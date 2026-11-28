@@ -2501,6 +2501,7 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "critical-section",
+ "xila-testing-support",
 ]
 
 [[package]]
@@ -2673,6 +2674,7 @@ dependencies = [
  "xila-shared",
  "xila-task",
  "xila-time",
+ "xila-users",
 ]
 
 [[package]]

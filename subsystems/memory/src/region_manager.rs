@@ -1488,37 +1488,6 @@ mod tests {
         // Sanity bound: on 64-bit host, 2 heaps (48B each) + descriptors + mutex + optional Debug stats.
         assert!(size_of::<RegionManager<2>>() <= 160);
     }
-
-    mod memory_trait_suite {
-        use super::*;
-
-        fn build_test_manager() -> RegionManager<2> {
-            let internal = alloc::boxed::Box::leak(alloc::boxed::Box::<[u8]>::new_uninit_slice(
-                2 * 1024 * 1024,
-            ));
-            let external = alloc::boxed::Box::leak(alloc::boxed::Box::<[u8]>::new_uninit_slice(
-                2 * 1024 * 1024,
-            ));
-
-            let manager = RegionManager::new(
-                [
-                    RegionDescriptor::new(
-                        CapabilityFlags::DirectMemoryAccess | CapabilityFlags::AlwaysAccessible,
-                    ),
-                    RegionDescriptor::new(CapabilityFlags::Executable),
-                ],
-                Some(4096),
-            );
-            assert!(manager.init_region_from_slice(0, internal));
-            assert!(manager.init_region_from_slice(1, external));
-            manager
-        }
-
-        crate::implement_memory_manager_tests!(
-            [#[test]], build_test_manager(),
-            capabilities = CapabilityFlags::all()
-        );
-    }
 }
 
 #[cfg(test)]

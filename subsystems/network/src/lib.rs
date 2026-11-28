@@ -19,7 +19,7 @@ pub use manager::*;
 pub use socket::*;
 
 #[cfg(test)]
-pub mod tests {
+mod tests {
     use alloc::boxed::Box;
     use file_system::AccessFlags;
     use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};

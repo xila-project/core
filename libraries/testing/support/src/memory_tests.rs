@@ -13,20 +13,20 @@
 //! functions for each test category:
 //!
 //! ```rust,ignore
-//! use memory::implement_memory_manager_tests;
+//! use testing_support::implement_memory_manager_tests;
 //!
 //! #[cfg(test)]
 //! mod tests {
 //!     use super::*;
 //!     use memory::{Manager, ManagerTrait};
-//!     
+//!
 //!     struct MyAllocator;
 //!     impl ManagerTrait for MyAllocator {
 //!         // ... implementation ...
 //!     }
-//!     
+//!
 //!     static ALLOCATOR: MyAllocator = MyAllocator;
-//!     
+//!
 //!     implement_memory_manager_tests! {
 //!         Manager::new(&ALLOCATOR)
 //!     }
@@ -41,7 +41,8 @@
 //! You can also call individual test functions directly:
 //!
 //! ```rust,ignore
-//! use memory::{Manager, test_template};
+//! use memory::Manager;
+//! use testing_support::memory_tests;
 //!
 //! #[cfg(test)]
 //! mod tests {
@@ -55,14 +56,9 @@
 //!     #[test]
 //!     fn test_basic_allocation() {
 //!         let manager = get_test_manager();
-//!         test_template::test_basic_allocation($manager);
+//!         memory_tests::test_basic_allocation(manager);
 //!     }
 //!
-//!     #[test]
-//!     fn test_all() {
-//!         let manager = get_test_manager();
-//!         test_template::run_all_tests($manager);
-//!     }
 //! }
 //! ```
 //!
@@ -90,8 +86,8 @@
 //! - `test_page_size` - Page size reporting
 //! - `test_cache_flush_operations` - Cache management operations
 
-use crate::{CapabilityFlags, Layout, Manager, ManagerTrait};
 use alloc::vec::Vec;
+use memory::{CapabilityFlags, Layout, Manager, ManagerTrait};
 
 /// Tests basic memory allocation.
 ///
@@ -597,19 +593,19 @@ pub fn test_allocation_pattern(allocator: impl ManagerTrait) {
 /// # Usage
 ///
 /// ```rust,ignore
-/// use memory::implement_memory_manager_tests;
+/// use testing_support::implement_memory_manager_tests;
 ///
 /// mod tests {
 ///     use super::*;
 ///     use memory::{Manager, ManagerTrait};
-///     
+///
 ///     struct MyAllocator;
 ///     impl ManagerTrait for MyAllocator {
 ///         // ... implementation ...
 ///     }
-///     
+///
 ///     static ALLOCATOR: MyAllocator = MyAllocator;
-///     
+///
 ///     implement_memory_manager_tests! {
 ///         Manager::new(&ALLOCATOR)
 ///     }
@@ -640,23 +636,23 @@ macro_rules! implement_memory_manager_tests {
     ([$($attribute:tt)*], $manager:expr, capabilities = $supported:expr) => {
         $crate::implement_memory_manager_tests!(
             @impl, [$($attribute)*], $manager,
-            $crate::test::test_supported_capabilities($manager, $supported)
+            $crate::memory_tests::test_supported_capabilities($manager, $supported)
         );
     };
     (@impl, [$($attribute:tt)*], $manager:expr, $capabilities_test:expr) => {
         $($attribute)*
         fn test_basic_allocation() {
-            $crate::test::test_basic_allocation($manager);
+            $crate::memory_tests::test_basic_allocation($manager);
         }
 
         $($attribute)*
         fn test_zero_sized_allocation() {
-            $crate::test::test_zero_sized_allocation($manager);
+            $crate::memory_tests::test_zero_sized_allocation($manager);
         }
 
         $($attribute)*
         fn test_aligned_allocation() {
-            $crate::test::test_aligned_allocation($manager);
+            $crate::memory_tests::test_aligned_allocation($manager);
         }
 
         $($attribute)*
@@ -666,58 +662,58 @@ macro_rules! implement_memory_manager_tests {
 
         $($attribute)*
         fn test_deallocation() {
-            $crate::test::test_deallocation($manager);
+            $crate::memory_tests::test_deallocation($manager);
         }
 
         $($attribute)*
         fn test_reallocation_grow() {
-            $crate::test::test_reallocation_grow($manager);
+            $crate::memory_tests::test_reallocation_grow($manager);
         }
 
         $($attribute)*
         fn test_reallocation_shrink() {
-            $crate::test::test_reallocation_shrink($manager);
+            $crate::memory_tests::test_reallocation_shrink($manager);
         }
 
         $($attribute)*
         fn test_reallocation_same_size() {
-            $crate::test::test_reallocation_same_size($manager);
+            $crate::memory_tests::test_reallocation_same_size($manager);
         }
 
         $($attribute)*
         fn test_multiple_allocations() {
-            $crate::test::test_multiple_allocations($manager);
+            $crate::memory_tests::test_multiple_allocations($manager);
         }
 
         $($attribute)*
         fn test_memory_statistics() {
-            $crate::test::test_memory_statistics($manager);
+            $crate::memory_tests::test_memory_statistics($manager);
         }
 
         $($attribute)*
         fn test_page_size() {
-            $crate::test::test_page_size($manager);
+            $crate::memory_tests::test_page_size($manager);
         }
 
         $($attribute)*
         fn test_cache_flush_operations() {
-            $crate::test::test_cache_flush_operations($manager);
+            $crate::memory_tests::test_cache_flush_operations($manager);
         }
 
         $($attribute)*
         fn test_large_allocation() {
-            $crate::test::test_large_allocation($manager);
+            $crate::memory_tests::test_large_allocation($manager);
         }
 
         $($attribute)*
         fn test_allocation_pattern() {
-            $crate::test::test_allocation_pattern($manager);
+            $crate::memory_tests::test_allocation_pattern($manager);
         }
     };
     ($manager:expr) => {
         $crate::implement_memory_manager_tests!(
             @impl, [#[test]], $manager,
-            $crate::test::test_allocation_with_capabilities($manager)
+            $crate::memory_tests::test_allocation_with_capabilities($manager)
         );
     };
 }

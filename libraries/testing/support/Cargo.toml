@@ -3,19 +3,22 @@ name = "xila-testing-support"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Host test devices, allocator, logger and executor for Xila"
+description = "Reusable test suites and host test helpers for Xila"
 
 [lints]
 workspace = true
 
 [dependencies]
+memory = { workspace = true }
+
+[target.'cfg(any(target_family = "unix", target_family = "windows"))'.dependencies]
 device = { workspace = true }
 file_system = { workspace = true }
 log = { workspace = true }
-memory = { workspace = true }
 shared = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 time = { workspace = true }
+users = { workspace = true }
 getrandom = "0.4"
 sha2 = "0.11"
 

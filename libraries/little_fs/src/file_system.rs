@@ -740,9 +740,9 @@ pub fn mount_disk<D: DirectBlockDevice>(
 mod tests {
     extern crate std;
 
-    use file_system::{
-        AttributeFlags, MemoryDevice, PartitionDevice,
-        file_system::tests::{FileSystemTestCapabilities, implement_file_system_tests},
+    use file_system::{AttributeFlags, MemoryDevice, PartitionDevice};
+    use testing_support::{
+        file_system_tests::FileSystemTestCapabilities, implement_file_system_tests,
     };
 
     use super::*;

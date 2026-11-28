@@ -11,6 +11,9 @@ workspace = true
 bitflags = { version = "2", default-features = false }
 critical-section = { workspace = true }
 
+[dev-dependencies]
+testing_support = { workspace = true }
+
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dev-dependencies]
 critical-section = { workspace = true, features = ["std"] }
 
