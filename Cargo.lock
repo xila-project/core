@@ -2367,6 +2367,7 @@ name = "xila-file-system"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "critical-section",
  "embedded-io-async",
  "mbrman",
  "xila-drivers-core",

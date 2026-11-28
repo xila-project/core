@@ -18,6 +18,7 @@ mbrman = { workspace = true }
 embedded-io-async = { workspace = true }
 
 [dev-dependencies]
+critical-section = { workspace = true, features = ["std"] }
 drivers_core = { workspace = true }
 
 [features]

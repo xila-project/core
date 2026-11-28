@@ -38,7 +38,7 @@
 //!
 //! ### Fundamental Types
 //! - [`Path`] - File system path representation
-//! - [`Kind`] - Common I/O error kind
+//! - [`io_error::Kind`] - Common I/O error kind
 //! - [`Size`] - Size and position types
 //! - [`Time`] - Timestamp handling
 //! - [`Flags`] - File operation flags
@@ -90,8 +90,8 @@
 //!
 //! ## Error Handling
 //!
-//! Device I/O returns `Poll<Result<T>>`; synchronous operations return [`Result<T>`].
-//! The [`Kind`] enum provides comprehensive error reporting for all file system operations.
+//! Device I/O returns `Poll<Result<T>>`; synchronous operations return [`io_error::Result<T>`].
+//! The [`io_error::Kind`] enum provides comprehensive error reporting for all file system operations.
 
 #![no_std]
 
