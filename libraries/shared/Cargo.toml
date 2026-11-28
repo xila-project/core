@@ -10,7 +10,6 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-xila_http = { workspace = true, features = ["alloc"] }
 log = { workspace = true }
 
 [lib]

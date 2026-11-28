@@ -10,16 +10,13 @@ extern crate alloc;
 #[path = "support/allocation.rs"]
 mod allocation;
 
-use drivers_peripherals::real_time_clock::{
-    GET_TIME, RealTimeClockTimeAbi, SET_TIME, mount_real_time_clock,
-};
+use device::real_time_clock::{ABI_VERSION, GET_TIME, RealTimeClockTimeAbi, SET_TIME};
+use drivers_peripherals::real_time_clock::mount_real_time_clock;
 use file_system::{AccessFlags, Flags, MemoryDevice};
 use io_error::Kind;
 use peripherals::real_time_clock::{MockRealTimeClock, RealTimeClockController, Time};
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
-
-use drivers_peripherals::real_time_clock::ABI_VERSION;
 
 fn leaked_mock(time: Option<Time>) -> &'static MockRealTimeClock {
     Box::leak(Box::new(MockRealTimeClock::new(time)))

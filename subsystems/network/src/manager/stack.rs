@@ -1,6 +1,5 @@
 use crate::{
-    DnsQueryKind, IpAddress, IpCidr, Ipv4, Ipv6, MacAddress, Port, ResolveError, ResolveResult,
-    Route, WakeSignal,
+    DnsQueryKind, IpAddress, IpCidr, Ipv4, Ipv6, MacAddress, Port, ResolveResult, Route, WakeSignal,
 };
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::{
@@ -8,7 +7,7 @@ use core::{
     time::Duration,
 };
 use file_system::DirectCharacterDevice;
-use io_error::{Kind, Result};
+use io_error::{Kind, ResolveError, Result};
 use shared::poll_pin_ready;
 use smoltcp::{
     config::{DNS_MAX_SERVER_COUNT, IFACE_MAX_ADDR_COUNT},

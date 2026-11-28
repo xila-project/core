@@ -29,7 +29,7 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
-pub use device::gpio::{
+use device::gpio::{
     ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, RELEASE, VersionAbi,
 };
 

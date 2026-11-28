@@ -16,10 +16,11 @@ mod allocation;
 
 use std::sync::{Arc, Mutex};
 
-use drivers_peripherals::human_interface::{
+use device::human_interface::{
     ABI_VERSION, EMULATION_PATH, GET_STATUS, INDICATOR_CAPS_LOCK, MESSAGE_SIZE, Message, Modifiers,
-    MouseButtons, StatusAbi, VersionAbi, keyboard, mount_human_interface, system,
+    MouseButtons, StatusAbi, VersionAbi, keyboard, system,
 };
+use drivers_peripherals::human_interface::mount_human_interface;
 use file_system::{AccessFlags, Flags, MemoryDevice};
 use io_error::Kind;
 use peripherals::human_interface::{

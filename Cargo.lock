@@ -2063,6 +2063,7 @@ dependencies = [
  "xila-time-zone",
  "xila-users",
  "xila-virtual-file-system",
+ "xila_http",
 ]
 
 [[package]]
@@ -2544,7 +2545,6 @@ name = "xila-shared"
 version = "0.1.0"
 dependencies = [
  "xila-log",
- "xila_http",
 ]
 
 [[package]]

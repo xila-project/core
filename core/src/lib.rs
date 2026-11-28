@@ -8,7 +8,7 @@
 //!   [`network`] and [`graphics`].
 //! - **System libraries & storage**: [`authentication`], [`executable`],
 //!   [`file_system`], [`little_fs`], [`memory_file_system`], [`internationalization`],
-//!   [`shared`], and [`synchronization`].
+//!   [`http`], [`shared`], and [`synchronization`].
 //! - **Optional capabilities**: [`audio`] (`audio`), [`neural_network`] and
 //!   [`drivers_neural_network`] (`neural_network`), [`bootsplash`] (`bootsplash`), and
 //!   [`time_zone`] and [`local_time`] (`time_zone`; the IANA zone name tables are
@@ -48,6 +48,7 @@ pub use task;
 pub use time;
 pub use users;
 pub use virtual_file_system;
+pub use xila_http as http;
 
 #[cfg(feature = "bootsplash")]
 pub use bootsplash;

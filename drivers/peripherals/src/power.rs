@@ -14,7 +14,7 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
-pub use device::power::{Capabilities, GET_CAPABILITIES, POWER_OFF, RESTART, SLEEP};
+use device::power::{GET_CAPABILITIES, POWER_OFF, RESTART, SLEEP};
 
 /// Adapts a power controller to [`PeripheralHandle`].
 pub struct PowerHandle<C>(C);
@@ -71,6 +71,7 @@ fn map_error(error: PowerError) -> Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use device::power::Capabilities;
 
     /// Restart-only controller recording the last request.
     #[derive(Default)]

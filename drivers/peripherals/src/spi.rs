@@ -27,11 +27,11 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
-pub use device::spi::{
+use device::spi::{
     SPI_ABI_VERSION, SPI_GET_CONFIGURATION, SPI_MAX_SEGMENTS, SPI_MAX_TRANSACTION_BYTES,
     SPI_MAX_TRANSFER_BYTES, SPI_SEGMENT_READ, SPI_SEGMENT_TRANSFER, SPI_SEGMENT_WRITE,
     SPI_SET_CONFIGURATION, SPI_TRANSACTION, SPI_TRANSFER, SpiConfigurationAbi, SpiSegmentAbi,
-    SpiTransactionInputAbi, SpiTransactionOutputAbi, SpiTransferInputAbi, SpiTransferOutputAbi,
+    SpiTransactionInputAbi,
 };
 
 fn configuration_to_abi(config: DeviceConfig) -> SpiConfigurationAbi {

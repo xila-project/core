@@ -11,12 +11,13 @@ mod allocation;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use drivers_peripherals::spi::{
+use device::spi::{
     SPI_ABI_VERSION, SPI_GET_CONFIGURATION, SPI_MAX_SEGMENTS, SPI_MAX_TRANSACTION_BYTES,
     SPI_MAX_TRANSFER_BYTES, SPI_SEGMENT_READ, SPI_SEGMENT_TRANSFER, SPI_SEGMENT_WRITE,
     SPI_SET_CONFIGURATION, SPI_TRANSACTION, SPI_TRANSFER, SpiConfigurationAbi, SpiSegmentAbi,
-    SpiTransactionInputAbi, SpiTransferInputAbi, mount_spi_device,
+    SpiTransactionInputAbi, SpiTransferInputAbi,
 };
+use drivers_peripherals::spi::mount_spi_device;
 use file_system::{AccessFlags, Flags, MemoryDevice, Position};
 use io_error::Kind;
 use peripherals::spi::{

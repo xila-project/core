@@ -39,7 +39,6 @@ mod time_driver;
 use core::{future::poll_fn, task::Poll, time::Duration};
 use embassy_time::{Instant, Timer};
 
-pub use embassy_executor;
 pub use environment_variable::*;
 pub use error::*;
 pub use join_handle::*;

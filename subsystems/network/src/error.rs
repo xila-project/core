@@ -3,8 +3,7 @@
 //! The translations from smoltcp live here, one per operation, because the same
 //! smoltcp error means different things for a bind, a send and a lookup.
 
-use io_error::Kind;
-pub use io_error::{GetAddrInfoError, ResolveError};
+use io_error::{Kind, ResolveError};
 
 use smoltcp::socket::{dns, icmp, udp};
 

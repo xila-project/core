@@ -20,13 +20,13 @@ use task::{SpawnerIdentifier, TaskIdentifier};
 use virtual_file_system::VirtualFileSystem;
 
 use crate::{
-    DnsQueryKind, IcmpSocket, IpAddress, ResolveError, ResolveResult, TcpSocket, UdpSocket,
+    DnsQueryKind, IcmpSocket, IpAddress, ResolveResult, TcpSocket, UdpSocket,
     manager::{
         device::NetworkDevice,
         stack::{Stack, StackInner},
     },
 };
-use io_error::{Kind, Result};
+use io_error::{Kind, ResolveError, Result};
 
 pub fn get_smoltcp_time(time_manager: &time::Manager<'_>) -> smoltcp::time::Instant {
     // smoltcp stores signed microseconds. Saturate only at its representable

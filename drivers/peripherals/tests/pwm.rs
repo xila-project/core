@@ -8,10 +8,11 @@ extern crate alloc;
 #[path = "support/allocation.rs"]
 mod allocation;
 
-use drivers_peripherals::pwm::{
+use device::pwm::{
     GET_INFO, PwmDutyPermilleAbi, PwmFrequencyAbi, PwmInfoAbi, PwmVersionAbi, SET_DUTY_PERMILLE,
-    SET_FREQUENCY, mount_pwm,
+    SET_FREQUENCY,
 };
+use drivers_peripherals::pwm::mount_pwm;
 use file_system::{AccessFlags, Flags, MemoryDevice};
 use io_error::Kind;
 use peripherals::pwm::{ChannelId, PwmController, PwmMock};

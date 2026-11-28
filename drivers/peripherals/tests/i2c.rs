@@ -8,10 +8,11 @@ extern crate alloc;
 #[path = "support/allocation.rs"]
 mod allocation;
 
-use drivers_peripherals::i2c::{
+use device::i2c::{
     FrequencyOutput, GET_FREQUENCY, SELECT_ADDRESS, SET_FREQUENCY, SelectAddressInput,
-    SetFrequencyInput, WRITE_READ, WriteReadInput, WriteReadOutput, mount_i2c_device,
+    SetFrequencyInput, WRITE_READ, WriteReadInput, WriteReadOutput,
 };
+use drivers_peripherals::i2c::mount_i2c_device;
 use file_system::{AccessFlags, Flags, MemoryDevice};
 use io_error::Kind;
 use peripherals::i2c::{

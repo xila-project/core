@@ -40,7 +40,7 @@ use task::TaskIdentifier;
 #[cfg(feature = "vfs")]
 use virtual_file_system::VirtualFileSystem;
 
-pub use device::i2c::{
+use device::i2c::{
     ABI_VERSION, FrequencyOutput, GET_FREQUENCY, MAX_TRANSFER_LENGTH, SELECT_ADDRESS,
     SET_FREQUENCY, SelectAddressInput, SetFrequencyInput, WRITE_READ, WriteReadInput,
     WriteReadOutput,

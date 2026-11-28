@@ -18,10 +18,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use drivers_peripherals::uart::{
+use device::uart::{
     ConfigAbi, FLOW_CONTROL_RTS_CTS, FLOW_CONTROL_XON_XOFF, FLUSH_RX, FLUSH_TX, GET_CONFIG,
-    PARITY_EVEN, SET_CONFIG, VersionAbi, mount_uart,
+    PARITY_EVEN, SET_CONFIG, VersionAbi,
 };
+use drivers_peripherals::uart::mount_uart;
 use file_system::{AccessFlags, Flags, MemoryDevice};
 use io_error::Kind;
 use peripherals::uart::{Capabilities, Config, Error as UartError, UartControl};

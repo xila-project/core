@@ -37,6 +37,6 @@ pub mod spi;
 #[cfg(feature = "uart")]
 pub mod uart;
 
-pub use device::*;
+pub use device::{PeripheralDevice, PeripheralHandle};
 #[cfg(feature = "vfs")]
 pub use mount::*;
