@@ -73,7 +73,7 @@ use synchronization::{
     mutex::Mutex,
 };
 use task::TaskIdentifier;
-use users::{ADMINISTRATOR_GROUP_NAME, GroupIdentifier, UserIdentifier};
+use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
 use virtual_file_system::{File, VirtualFileSystem};
 
 pub use time_zone::{self, ParseError, TimeZone};

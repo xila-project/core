@@ -23,6 +23,7 @@
 //! unsigned filesystem and WASI formats also reject pre-epoch/out-of-range UTC.
 
 #![no_std]
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
@@ -36,8 +37,10 @@ pub mod manual;
 pub mod real_time_clock;
 mod realtime;
 
-pub use error::*;
-pub use manager::*;
-pub use realtime::*;
+pub use error::{Error, Result};
+pub use manager::{EmbassyClock, Manager, MonotonicClock, initialize};
+pub use realtime::{
+    ClockSource, RealtimeSample, RealtimeSource, RealtimeStatus, Synchronization, Timestamp,
+};
 
 pub type Duration = core::time::Duration;

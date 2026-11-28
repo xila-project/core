@@ -5,23 +5,23 @@ use alloc::{
 };
 use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
 
-use super::*;
+use crate::{Error, GroupIdentifier, ROOT_HOME, Result, UserIdentifier};
 
 struct InternalUser {
-    pub name: String,
-    pub primary_group: GroupIdentifier,
+    name: String,
+    primary_group: GroupIdentifier,
     /// Home recorded in the account, never derived from the current name.
-    pub home: String,
+    home: String,
 }
 
 struct InternalGroup {
-    pub name: String,
-    pub users: BTreeSet<UserIdentifier>,
+    name: String,
+    users: BTreeSet<UserIdentifier>,
 }
 
 struct InternalManager {
-    pub users: BTreeMap<UserIdentifier, InternalUser>,
-    pub groups: BTreeMap<GroupIdentifier, InternalGroup>,
+    users: BTreeMap<UserIdentifier, InternalUser>,
+    groups: BTreeMap<GroupIdentifier, InternalGroup>,
 }
 
 pub struct Manager(RwLock<CriticalSectionRawMutex, InternalManager>);

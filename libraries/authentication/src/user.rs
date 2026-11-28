@@ -185,9 +185,9 @@ impl User {
 /// Home recorded for a new account: `/users/<user name>`.
 ///
 /// Returns [`Error::InvalidUserName`] unless `user_name` satisfies
-/// [`users::is_valid_user_name`].
+/// [`users::names::is_valid_user_name`].
 pub fn new_user_home(user_name: &str) -> Result<String> {
-    if !users::is_valid_user_name(user_name) {
+    if !users::names::is_valid_user_name(user_name) {
         return Err(Error::InvalidUserName);
     }
     Ok(format!("{}/{user_name}", Path::USERS.as_str()))
@@ -216,7 +216,7 @@ fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<User> {
 /// Constructs the file system path for a user's data file.
 ///
 /// Lookups accept any name that is a single, ordinary directory entry, so
-/// accounts created before [`users::is_valid_user_name`] still resolve, while
+/// accounts created before [`users::names::is_valid_user_name`] still resolve, while
 /// `/`, `.`, `..`, NUL and control characters can never leave the accounts
 /// directory.
 ///
@@ -297,7 +297,7 @@ pub async fn authenticate_user(
 ///
 /// # Errors
 ///
-/// - `InvalidUserName` - The name does not satisfy [`users::is_valid_user_name`]
+/// - `InvalidUserName` - The name does not satisfy [`users::names::is_valid_user_name`]
 /// - `UserHomeAlreadyUsed` - Another account records that home (for example a
 ///   renamed account that kept it), or it exists and is not a directory owned
 ///   by the new account
@@ -487,7 +487,7 @@ pub async fn change_user_password(
 ///
 /// # Errors
 ///
-/// - `InvalidUserName` - The new name does not satisfy [`users::is_valid_user_name`]
+/// - `InvalidUserName` - The new name does not satisfy [`users::names::is_valid_user_name`]
 /// - `FailedToRenameUser` - The new name is already used, or the account is
 ///   not registered
 /// - File system errors (reading, moving, writing user file)
@@ -497,7 +497,7 @@ pub async fn change_user_name(
     current_name: &str,
     new_name: &str,
 ) -> Result<()> {
-    if !users::is_valid_user_name(new_name) {
+    if !users::names::is_valid_user_name(new_name) {
         return Err(Error::InvalidUserName);
     }
     if current_name == new_name {

@@ -11,16 +11,8 @@ pub const BYTES_SUFFIX: Suffix = Suffix {
     name: "bytes",
     symbol: "B",
 };
-pub const BITS_SUFFIX: Suffix = Suffix {
-    name: "bits",
-    symbol: "b",
-};
-pub const FREQUENCY_SUFFIX: Suffix = Suffix {
-    name: "hertz",
-    symbol: "Hz",
-};
 
-pub const PREFIXES: &[PrefixTuple] = &[
+const PREFIXES: &[PrefixTuple] = &[
     (30, "quetta", "Q"),
     (27, "ronna", "R"),
     (24, "yotta", "Y"),

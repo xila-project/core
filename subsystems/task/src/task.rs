@@ -1,9 +1,9 @@
 use core::fmt::Display;
 
 #[cfg(target_pointer_width = "32")]
-pub type TaskIdentifierInner = u16;
+pub(crate) type TaskIdentifierInner = u16;
 #[cfg(target_pointer_width = "64")]
-pub type TaskIdentifierInner = u32;
+pub(crate) type TaskIdentifierInner = u32;
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(transparent)]

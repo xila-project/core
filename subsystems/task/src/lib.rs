@@ -1,4 +1,5 @@
 #![no_std]
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
@@ -31,7 +32,7 @@ mod join_handle;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod macrotask;
 mod manager;
-mod signal;
+pub mod signal;
 mod task;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod time_driver;
@@ -39,12 +40,13 @@ mod time_driver;
 use core::{future::poll_fn, task::Poll, time::Duration};
 use embassy_time::{Instant, Timer};
 
-pub use environment_variable::*;
-pub use error::*;
-pub use join_handle::*;
-pub use manager::*;
-pub use signal::*;
-pub use task::*;
+pub use environment_variable::EnvironmentVariable;
+pub use error::{Error, Result};
+pub use join_handle::JoinHandle;
+pub use manager::{Manager, SpawnerIdentifier, TaskAuthority, TaskSlot};
+#[cfg(any(test, feature = "test_harness"))]
+pub use manager::{get_instance, initialize, reset_test_manager, test_lock, test_manager};
+pub use task::TaskIdentifier;
 pub use task_macros::{run, test};
 
 /// The Embassy instant at which a wait of `nanoseconds` has fully elapsed.

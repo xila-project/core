@@ -10,7 +10,7 @@ use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     MountOperations, Size,
 };
-use shared::{AnyByLayout, align_slice_to};
+use shared::{AnyByLayout, slice::align_slice_to};
 use std::sync::Mutex;
 
 /// Error returned when creating a [`HeadlessScreenDevice`].

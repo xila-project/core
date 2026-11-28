@@ -11,7 +11,7 @@ use alloc::string::String;
 use file_system::{AccessFlags, CreateFlags, Flags, MemoryDevice, Permissions};
 use local_time::{CONFIGURATION_PATH, ENVIRONMENT_VARIABLE, Setting};
 use task::{TaskIdentifier, test};
-use users::{ADMINISTRATOR_GROUP_NAME, GroupIdentifier, UserIdentifier};
+use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
 use virtual_file_system::{File, VirtualFileSystem};
 
 const PARIS: &str = "CET-1CEST,M3.5.0,M10.5.0/3";

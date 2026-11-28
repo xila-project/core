@@ -23,7 +23,7 @@ pub trait ManagerTrait: Send + Sync {
     /// * `Layout` - Size and alignment requirements for the allocation
     ///
     /// # Returns
-    /// A pointer to the allocated memory, where the protection is set to [`crate::Protection::READ`], or a null pointer if allocation failed.
+    /// A pointer to the allocated memory, where the protection is set to [`crate::protection::Protection::READ`], or a null pointer if allocation failed.
     ///
     /// # Safety
     /// This function is unsafe because the caller must ensure that:

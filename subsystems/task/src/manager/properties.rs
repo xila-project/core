@@ -1,6 +1,7 @@
 // Properties module - handles task properties like user, group, and environment variables
 
-use super::*;
+use super::Manager;
+use crate::{EnvironmentVariable, Error, Result, TaskIdentifier};
 use alloc::{string::String, vec::Vec};
 use users::{GroupIdentifier, UserIdentifier};
 

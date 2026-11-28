@@ -6,7 +6,7 @@ use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permi
 use io_error::Result;
 use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use task::{Manager, TaskIdentifier};
-use users::{ADMINISTRATOR_GROUP_NAME, GroupIdentifier, UserIdentifier};
+use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
 use virtual_file_system::{Directory, File, VirtualFileSystem};
 
 use crate::{CRASH_LOOP_LIMIT, NATIVE_RECORD_CAPACITY, Record, RecordKind};

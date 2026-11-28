@@ -1,6 +1,7 @@
 // Utilities module - helper functions and common operations
 
-use super::*;
+use super::{Inner, Manager, Metadata};
+use crate::{Error, Result, TaskIdentifier};
 
 use alloc::collections::BTreeMap;
 use core::fmt::Debug;

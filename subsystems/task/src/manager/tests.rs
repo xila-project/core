@@ -4,7 +4,7 @@ mod allocation;
 extern crate std;
 
 use super::*;
-use crate::test;
+use crate::{EnvironmentVariable, Error, JoinHandle, signal::Signal, test, yield_now};
 use alloc::{collections::BTreeMap, format, vec, vec::Vec};
 use core::time::Duration;
 use users::{GroupIdentifier, UserIdentifier};

@@ -1,4 +1,5 @@
-use super::*;
+use super::{Inner, Manager, SpawnerIdentifier};
+use crate::{Error, JoinHandle, Result, TaskIdentifier, deadline_after_nanoseconds};
 use alloc::boxed::Box;
 use core::{
     future::{Future, poll_fn},

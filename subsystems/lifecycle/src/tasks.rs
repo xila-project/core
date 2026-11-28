@@ -9,7 +9,7 @@
 use crate::Error;
 use alloc::vec::Vec;
 use core::time::Duration;
-use task::{Manager, Signal, TaskIdentifier};
+use task::{Manager, TaskIdentifier, signal::Signal};
 
 /// Interval between liveness checks while waiting for tasks to finish.
 pub const POLL_INTERVAL: Duration = Duration::from_millis(20);

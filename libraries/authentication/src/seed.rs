@@ -5,7 +5,7 @@ pub const SEED_PENDING_PATH: &str = "/system/accounts/.seed-pending";
 pub const SEED_PENDING_CONTENT: &[u8] = b"xila-seed-v1\n";
 use alloc::vec::Vec;
 use file_system::AccessFlags;
-use users::{ADMINISTRATOR_GROUP_NAME, GroupIdentifier, UserIdentifier};
+use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
 use virtual_file_system::File;
 
 /// Load saved users and finish an explicitly pending seed installation.
