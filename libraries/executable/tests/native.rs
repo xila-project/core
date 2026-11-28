@@ -15,6 +15,7 @@ use native_loader::{Error as LoaderError, LoadedImage, Startup};
 use stackful::Stack;
 use virtual_file_system::{File, VirtualFileSystem};
 
+#[allow(clippy::mod_module_files, reason = "Cargo treats top-level Rust files in tests/ as integration test targets.")]
 mod common;
 
 use common::{FixtureEntropy, MAPPINGS, Mmap};

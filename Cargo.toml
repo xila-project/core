@@ -168,7 +168,7 @@ unreachable_pub = "allow"
 
 [workspace.lints.clippy]
 wildcard_imports = "allow"
-mod_module_files = "allow"
+mod_module_files = "warn"
 
 [patch.crates-io]
 littlefs2-sys = { path = "libraries/littlefs2_sys" }

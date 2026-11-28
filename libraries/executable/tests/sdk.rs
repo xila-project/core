@@ -7,6 +7,7 @@
 //! `XILA_SDK_DIRECTORY` to test another build.
 #![cfg(all(feature = "native-dev", target_os = "linux", target_arch = "x86_64"))]
 
+#[allow(clippy::mod_module_files, reason = "Cargo treats top-level Rust files in tests/ as integration test targets.")]
 mod common;
 
 use std::{
