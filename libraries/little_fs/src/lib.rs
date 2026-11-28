@@ -20,7 +20,7 @@ use error::*;
 use file::*;
 pub use file_system::*;
 use flags::*;
-pub mod stubs;
+mod stubs;
 
 mod open_metadata;
 
