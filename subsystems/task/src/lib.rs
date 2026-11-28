@@ -6,7 +6,7 @@ embedded_i18n::i18n!("locales");
 
 #[cfg(any(
     test,
-    feature = "std",
+    feature = "test_harness",
     target_os = "linux",
     target_os = "macos",
     target_os = "windows",

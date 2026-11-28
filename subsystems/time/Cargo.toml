@@ -13,7 +13,6 @@ embassy-time = { workspace = true }
 io_error.workspace = true
 log = { workspace = true }
 peripherals = { workspace = true, optional = true }
-shared = { workspace = true }
 synchronization = { workspace = true }
 task = { workspace = true, optional = true }
 users = { workspace = true, optional = true }

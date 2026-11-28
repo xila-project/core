@@ -187,9 +187,3 @@ impl From<u8> for Protection {
         Self(protection)
     }
 }
-
-/// Interface for implementing memory protection operations.
-///
-/// This trait should be implemented by memory managers or other components
-/// that can apply protection settings to memory regions.
-pub trait Protectable {}

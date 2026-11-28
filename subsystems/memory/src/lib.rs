@@ -2,7 +2,6 @@
 
 extern crate alloc;
 
-mod cache;
 mod capability;
 mod heap;
 mod r#macro;
@@ -13,7 +12,6 @@ mod statistics;
 mod r#trait;
 pub mod utilities;
 
-pub use cache::*;
 pub use capability::*;
 pub use manager::*;
 pub use protection::*;
