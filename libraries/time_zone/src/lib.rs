@@ -55,7 +55,10 @@
 extern crate std;
 
 mod civil;
-#[allow(clippy::mod_module_files, reason = "The IANA table generator writes this module to generated/mod.rs.")]
+#[allow(
+    clippy::mod_module_files,
+    reason = "The IANA table generator writes this module to generated/mod.rs."
+)]
 mod generated;
 pub mod iana;
 mod parse;
