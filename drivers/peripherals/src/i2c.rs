@@ -35,7 +35,6 @@ use crate::PeripheralHandle;
 
 #[cfg(feature = "vfs")]
 use file_system::Path;
-use io_error::Result as VirtualFileSystemResult;
 #[cfg(feature = "vfs")]
 use task::TaskIdentifier;
 #[cfg(feature = "vfs")]
@@ -248,7 +247,7 @@ pub async fn mount_i2c_device<C>(
     name: &str,
     controller: C,
     config: BusConfig,
-) -> VirtualFileSystemResult<()>
+) -> Result<()>
 where
     C: I2cController + Send + 'static,
 {
@@ -273,7 +272,7 @@ async fn ensure_directory(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
     path: &Path,
-) -> VirtualFileSystemResult<()> {
+) -> Result<()> {
     match virtual_file_system.create_directory(task, &path).await {
         Ok(()) => Ok(()),
         Err(Kind::AlreadyExists) => Ok(()),
