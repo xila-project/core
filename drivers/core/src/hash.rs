@@ -57,13 +57,13 @@ impl BaseOperations for HashDevice {
                 .get_private_data_mutable_of_type::<HashDeviceContext>()
                 .ok_or(io_error::Kind::InvalidArgument)?;
 
-            if buffer.len() < hash_context.hasher.output_size() {
-                return Err(Kind::InvalidArgument);
-            }
-
-            let result = hash_context.hasher.clone().finalize();
-            let length = result.len();
-            buffer[..length].copy_from_slice(&result);
+            let length = hash_context.hasher.output_size();
+            let output = buffer.get_mut(..length).ok_or(Kind::InvalidArgument)?;
+            hash_context
+                .hasher
+                .clone()
+                .finalize_into_reset(output)
+                .map_err(|_| Kind::InvalidArgument)?;
             Ok(length)
         })
     }
@@ -159,6 +159,17 @@ mod tests {
             device.write(&mut context, &mut cx, b"data", 0),
             Poll::Ready(Ok(4))
         );
+        let mut buffer = [0; 48];
+        assert_eq!(
+            device.read(&mut context, &mut cx, &mut buffer[..47], 0),
+            Poll::Ready(Err(Kind::InvalidArgument))
+        );
+        assert_eq!(
+            device.read(&mut context, &mut cx, &mut buffer, 0),
+            Poll::Ready(Ok(48))
+        );
+        assert_eq!(&buffer[..], Sha384::digest(b"data").as_slice());
+
         let mut copy = device.clone_context(&context).unwrap();
         assert_eq!(
             device.control(
@@ -171,7 +182,6 @@ mod tests {
             Poll::Ready(Ok(()))
         );
 
-        let mut buffer = [0; 48];
         assert_eq!(
             device.read(&mut context, &mut cx, &mut buffer, 0),
             Poll::Ready(Ok(48))
