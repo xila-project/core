@@ -7,7 +7,7 @@ use crate::{BRIGHTNESS_FULL, Color, Error, lvgl};
 use file_system::{AccessFlags, CreateFlags, Flags, Permissions};
 use task::TaskIdentifier;
 
-use virtual_file_system::{self, File, VirtualFileSystem};
+use virtual_file_system::{File, VirtualFileSystem};
 
 const RECORD_1_SIZE: usize = 11;
 const RECORD_SIZE: usize = 12;
