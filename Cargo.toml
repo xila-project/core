@@ -159,8 +159,10 @@ members = [
   "subsystems/graphics/bindings_generator",
 ]
 
-# Lints stay at `allow` until a crate removes its glob re-exports. Then the
-# crate overrides the level locally and the table moves to `warn`.
+# Lints stay at `allow` until a crate removes its glob re-exports. A member
+# that inherits this table cannot add its own `[lints]` table, so a finished
+# crate raises the level with an attribute in its root, for example
+# `#![warn(unreachable_pub)]`. The table moves to `warn` when all crates are done.
 [workspace.lints.rust]
 unreachable_pub = "allow"
 

@@ -5,6 +5,8 @@ edition = "2024"
 rust-version.workspace = true
 license = "Apache-2.0"
 description = "Raw bindings for Xila native applications"
+# No `[lints] workspace = true`: the SDK archive ships this manifest with an
+# empty `[workspace]` table, where the Core lint table does not exist.
 
 
 [dependencies]
