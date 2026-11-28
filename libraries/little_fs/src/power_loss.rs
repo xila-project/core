@@ -29,9 +29,10 @@ use alloc::boxed::Box;
 
 use file_system::{
     AccessFlags, AttributeFlags, Attributes, ControlCommand, ControlCommandIdentifier, CreateFlags,
-    DirectBaseOperations, DirectBlockDevice, Flags, IoErrorKind, Kind, MemoryDevice,
-    MountOperations, Operation, Path, Permissions, Result, Size, Time, block_device,
+    DirectBaseOperations, DirectBlockDevice, Flags, Kind, MemoryDevice, MountOperations, Operation,
+    Path, Permissions, Size, Time, block_device,
 };
+use io_error::Result;
 use shared::AnyByLayout;
 use users::{GroupIdentifier, UserIdentifier};
 
@@ -139,7 +140,7 @@ impl DirectBaseOperations for FaultDevice {
             && count - start < self.failing_read_length.load(Ordering::SeqCst)
         {
             // Transient read error: the device keeps working afterwards.
-            return Poll::Ready(Err(IoErrorKind::InputOutput));
+            return Poll::Ready(Err(io_error::Kind::InputOutput));
         }
         self.inner.read(cx, buffer, position)
     }
@@ -152,15 +153,15 @@ impl DirectBaseOperations for FaultDevice {
     ) -> Poll<Result<usize>> {
         let count = self.progs.fetch_add(1, Ordering::SeqCst) + 1;
         if self.failed.load(Ordering::SeqCst) {
-            return Poll::Ready(Err(IoErrorKind::InputOutput));
+            return Poll::Ready(Err(io_error::Kind::InputOutput));
         }
         if count > self.fail_after.load(Ordering::SeqCst) {
             self.failed.store(true, Ordering::SeqCst);
-            return Poll::Ready(Err(IoErrorKind::InputOutput));
+            return Poll::Ready(Err(io_error::Kind::InputOutput));
         }
         if count == self.fail_at.load(Ordering::SeqCst) {
             // Transient error: the device keeps working afterwards.
-            return Poll::Ready(Err(IoErrorKind::InputOutput));
+            return Poll::Ready(Err(io_error::Kind::InputOutput));
         }
         if count == self.torn_at.load(Ordering::SeqCst) {
             // Torn program: half of the buffer lands, then the power is gone.
@@ -170,7 +171,7 @@ impl DirectBaseOperations for FaultDevice {
             if let Poll::Ready(Err(error)) = applied {
                 return Poll::Ready(Err(error));
             }
-            return Poll::Ready(Err(IoErrorKind::InputOutput));
+            return Poll::Ready(Err(io_error::Kind::InputOutput));
         }
         self.inner.write(cx, buffer, position)
     }
@@ -185,7 +186,7 @@ impl DirectBaseOperations for FaultDevice {
         if command == block_device::ERASE::IDENTIFIER {
             // After the power cut, erases fail too.
             if self.failed.load(Ordering::SeqCst) {
-                return Poll::Ready(Err(IoErrorKind::InputOutput));
+                return Poll::Ready(Err(io_error::Kind::InputOutput));
             }
             self.erases.fetch_add(1, Ordering::SeqCst);
             let range = block_device::ERASE::cast_input(input)?;
@@ -248,7 +249,7 @@ fn classify_after_cut(device: &'static FaultDevice, path: &Path) -> CutState {
     device.allow_all();
     let fs = FileSystem::new(device, options()).unwrap();
     let state = match read_owner(path, &fs) {
-        Err(IoErrorKind::NotFound) => CutState::Absent,
+        Err(io_error::Kind::NotFound) => CutState::Absent,
         Ok(attributes) => {
             assert_eq!(attributes.get_user(), Some(&UserIdentifier::new(42)));
             assert_eq!(attributes.get_group(), Some(&GroupIdentifier::new(43)));
@@ -258,7 +259,7 @@ fn classify_after_cut(device: &'static FaultDevice, path: &Path) -> CutState {
             );
             CutState::Complete
         }
-        Err(IoErrorKind::MissingAttribute) => {
+        Err(io_error::Kind::MissingAttribute) => {
             // Fail closed for stored metadata, but the name exists and the
             // kind is still reported from the directory entry.
             let mut kind = Attributes::new().set_mask(AttributeFlags::Kind | AttributeFlags::Inode);
@@ -325,7 +326,7 @@ fn create_rejects_unsupported_attribute_masks() {
         let attributes = Attributes::new().set_size(8).set_links(2).set_mask(mask);
         assert_eq!(
             file_system::FileSystemOperations::create_file(&fs, path, &attributes),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
     }
 }
@@ -659,7 +660,7 @@ fn power_loss_during_directory_create_never_leaves_wrong_attributes() {
         let fs = FileSystem::new(device, options()).unwrap();
         let mut read = Attributes::new().set_mask(owner_mask());
         match file_system::FileSystemOperations::get_attributes(&fs, path, &mut read) {
-            Err(IoErrorKind::NotFound) => {}
+            Err(io_error::Kind::NotFound) => {}
             Ok(()) => {
                 assert_eq!(read.get_user(), Some(&UserIdentifier::new(7)));
                 assert_eq!(read.get_group(), Some(&GroupIdentifier::new(8)));
@@ -668,7 +669,7 @@ fn power_loss_during_directory_create_never_leaves_wrong_attributes() {
                     Some(&Permissions::DIRECTORY_DEFAULT)
                 );
             }
-            Err(IoErrorKind::MissingAttribute) => {
+            Err(io_error::Kind::MissingAttribute) => {
                 // The directory entry exists without attributes: kind is still
                 // reported from the directory entry, and the entry is removable.
                 let mut kind =
@@ -709,7 +710,7 @@ fn failed_create_removes_the_half_created_entry() {
         let mut kind = Attributes::new().set_mask(AttributeFlags::Kind);
         assert_eq!(
             file_system::FileSystemOperations::get_attributes(&fs, path, &mut kind),
-            Err(IoErrorKind::NotFound),
+            Err(io_error::Kind::NotFound),
             "half-created entry must be removed after failure at program {failure}"
         );
         std::mem::forget(fs);
@@ -744,7 +745,7 @@ fn failed_directory_create_removes_the_half_created_entry() {
         let mut kind = Attributes::new().set_mask(AttributeFlags::Kind);
         assert_eq!(
             file_system::FileSystemOperations::get_attributes(&fs, path, &mut kind),
-            Err(IoErrorKind::NotFound),
+            Err(io_error::Kind::NotFound),
             "half-created entry must be removed after failure at program {failure}"
         );
         std::mem::forget(fs);
@@ -768,7 +769,7 @@ fn read_fault_during_create_never_removes_a_preexisting_entry() {
     .unwrap();
     probe.reset_reads();
     let result = file_system::FileSystemOperations::create_file(&fs, path, &creation_attributes());
-    assert!(matches!(result, Err(IoErrorKind::AlreadyExists)));
+    assert!(matches!(result, Err(io_error::Kind::AlreadyExists)));
     let total_reads = probe.reads();
     assert!(total_reads > 0);
     std::mem::forget(fs);
@@ -832,7 +833,7 @@ fn read_fault_during_create_never_removes_a_preexisting_entry() {
         directory,
         &Attributes::new().set_kind(Kind::Directory),
     );
-    assert!(matches!(result, Err(IoErrorKind::AlreadyExists)));
+    assert!(matches!(result, Err(io_error::Kind::AlreadyExists)));
     let total_reads = probe.reads();
     assert!(total_reads > 0);
     std::mem::forget(fs);
@@ -1386,7 +1387,7 @@ mod randomised_sweep {
                         Path::new("/legacy"),
                         &sweep_attributes(99),
                     );
-                    assert!(matches!(result, Err(IoErrorKind::AlreadyExists)));
+                    assert!(matches!(result, Err(io_error::Kind::AlreadyExists)));
                     let total = probe_device.reads();
                     std::mem::forget(probe_fs);
                     // Reference tree from a fresh device.
@@ -1444,7 +1445,7 @@ mod randomised_sweep {
     fn create_over(
         target: &str,
         kind: Target,
-    ) -> impl Fn(&FileSystem) -> file_system::Result<()> + '_ {
+    ) -> impl Fn(&FileSystem) -> io_error::Result<()> + '_ {
         move |fs| match kind {
             Target::File => {
                 FileSystemOperations::create_file(fs, Path::new(target), &sweep_attributes(99))
@@ -1669,7 +1670,7 @@ mod randomised_sweep {
                     if result.is_ok() {
                         continue;
                     }
-                    assert_eq!(result, Err(IoErrorKind::InputOutput));
+                    assert_eq!(result, Err(io_error::Kind::InputOutput));
                     failures += 1;
 
                     let reference_device = restore(&dump(device));
@@ -1721,26 +1722,26 @@ mod randomised_sweep {
 
             device.reset_progs();
             device.fail_at(1);
-            assert_eq!(rename_source(&fs), Err(IoErrorKind::InputOutput));
+            assert_eq!(rename_source(&fs), Err(io_error::Kind::InputOutput));
             device.allow_all();
             device.reset_progs();
 
             let create = || fs.create_file(Path::new("/created"), &sweep_attributes(7));
-            assert_eq!(create(), Err(IoErrorKind::InputOutput));
+            assert_eq!(create(), Err(io_error::Kind::InputOutput));
             assert_eq!(
                 DirectoryOperations::read(&fs, &mut directory).map(|_| ()),
-                Err(IoErrorKind::InputOutput)
+                Err(io_error::Kind::InputOutput)
             );
             assert_eq!(
                 BaseOperations::close(&fs, &mut file),
-                Err(IoErrorKind::InputOutput)
+                Err(io_error::Kind::InputOutput)
             );
-            assert_eq!(create(), Err(IoErrorKind::InputOutput));
+            assert_eq!(create(), Err(io_error::Kind::InputOutput));
             DirectoryOperations::close(&fs, &mut directory).unwrap();
 
             device.reset_reads();
             device.fail_read_at(1);
-            assert_eq!(create(), Err(IoErrorKind::InputOutput));
+            assert_eq!(create(), Err(io_error::Kind::InputOutput));
             assert_eq!(device.progs(), 0);
             device.allow_all();
             create().unwrap();

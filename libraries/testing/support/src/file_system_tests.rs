@@ -88,7 +88,7 @@
 
 use file_system::{
     AccessFlags, AttributeFlags, Attributes, BaseOperations, Context, DirectoryOperations,
-    FileSystemOperations, IoErrorKind, Kind, Path, Permissions, Size, Time,
+    FileSystemOperations, Kind, Path, Permissions, Size, Time,
 };
 use users::{GroupIdentifier, UserIdentifier};
 
@@ -159,7 +159,7 @@ where
 
     let result = fs.create_file(test_file, &Attributes::new());
     assert!(
-        matches!(result, Err(IoErrorKind::AlreadyExists)),
+        matches!(result, Err(io_error::Kind::AlreadyExists)),
         "Creating duplicate file should return AlreadyExists error"
     );
 
@@ -209,7 +209,7 @@ where
     // Try to remove parent with child (should fail)
     let result = fs.remove(parent_dir);
     assert!(
-        matches!(result, Err(IoErrorKind::DirectoryNotEmpty)),
+        matches!(result, Err(io_error::Kind::DirectoryNotEmpty)),
         "Removing non-empty directory should fail with DirectoryNotEmpty"
     );
 
@@ -260,7 +260,7 @@ where
 
     // Test renaming non-existent file
     let result = fs.rename(source, destination);
-    assert_eq!(result, Err(IoErrorKind::NotFound),);
+    assert_eq!(result, Err(io_error::Kind::NotFound),);
 
     // Create both files
     fs.create_file(source, &Attributes::new()).unwrap();
@@ -270,7 +270,7 @@ where
     //let _ = fs.rename(source, destination);
     //assert_eq!(
     //    result,
-    //    Err(IoErrorKind::AlreadyExists),
+    //    Err(io_error::Kind::AlreadyExists),
     //);
 
     // Cleanup
@@ -397,7 +397,7 @@ pub fn test_attribute_operations_with_capabilities<F>(
             .set_mask(AttributeFlags::all());
         assert!(matches!(
             FileSystemOperations::set_attributes(fs, test_file, &changed),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         ));
 
         let mut after_rejection = Attributes::new().set_mask(readable);
@@ -883,7 +883,7 @@ where
     // Flush should succeed or be unsupported
     let result = BaseOperations::flush_sync(fs, &mut context);
     assert!(
-        result.is_ok() || matches!(result, Err(IoErrorKind::Unsupported)),
+        result.is_ok() || matches!(result, Err(io_error::Kind::Unsupported)),
         "Flush should succeed or be unsupported"
     );
 
@@ -1037,7 +1037,7 @@ where
         // Set position back to start
         let set_result = DirectoryOperations::set_position(fs, &mut context, 0);
         assert!(
-            set_result.is_ok() || matches!(set_result, Err(IoErrorKind::Unsupported)),
+            set_result.is_ok() || matches!(set_result, Err(io_error::Kind::Unsupported)),
             "Should set position or be unsupported"
         );
     }
@@ -1045,7 +1045,7 @@ where
     // Test rewind
     let rewind_result = fs.rewind(&mut context);
     assert!(
-        rewind_result.is_ok() || matches!(rewind_result, Err(IoErrorKind::Unsupported)),
+        rewind_result.is_ok() || matches!(rewind_result, Err(io_error::Kind::Unsupported)),
         "Should rewind or be unsupported"
     );
 
@@ -1119,7 +1119,7 @@ where
     let result = DirectoryOperations::read(fs, &mut context);
     // Either returns None immediately or returns . and .. entries
     assert!(
-        result.is_ok() || matches!(result, Err(IoErrorKind::NotFound)),
+        result.is_ok() || matches!(result, Err(io_error::Kind::NotFound)),
         "Reading empty directory should succeed or return not found"
     );
 
@@ -1198,7 +1198,7 @@ where
     // Close file
     let close_result = BaseOperations::close(fs, &mut context);
     assert!(
-        close_result.is_ok() || matches!(close_result, Err(IoErrorKind::Unsupported)),
+        close_result.is_ok() || matches!(close_result, Err(io_error::Kind::Unsupported)),
         "Should close file or be unsupported"
     );
 

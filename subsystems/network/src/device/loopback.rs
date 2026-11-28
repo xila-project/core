@@ -1,8 +1,9 @@
 use crate::{GET_KIND, InterfaceKind};
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    IoErrorKind, MountOperations,
+    MountOperations,
 };
+use io_error::Kind;
 use shared::AnyByLayout;
 pub use smoltcp::phy::Loopback;
 use smoltcp::phy::Medium;
@@ -15,8 +16,8 @@ impl DirectBaseOperations for LoopbackControllerDevice {
         _cx: &mut core::task::Context<'_>,
         _: &mut [u8],
         _: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
-        file_system::ready(|| Err(IoErrorKind::Unsupported))
+    ) -> core::task::Poll<io_error::Result<usize>> {
+        file_system::ready(|| Err(Kind::Unsupported))
     }
 
     fn write(
@@ -24,8 +25,8 @@ impl DirectBaseOperations for LoopbackControllerDevice {
         _cx: &mut core::task::Context<'_>,
         _: &[u8],
         _: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
-        file_system::ready(|| Err(IoErrorKind::Unsupported))
+    ) -> core::task::Poll<io_error::Result<usize>> {
+        file_system::ready(|| Err(Kind::Unsupported))
     }
 
     fn control(
@@ -34,14 +35,14 @@ impl DirectBaseOperations for LoopbackControllerDevice {
         command: ControlCommandIdentifier,
         _: &AnyByLayout,
         output: &mut AnyByLayout,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         file_system::ready(|| match command {
             GET_KIND::IDENTIFIER => {
                 let kind = GET_KIND::cast_output(output)?;
                 *kind = InterfaceKind::Ethernet as u8;
                 Ok(())
             }
-            _ => Err(IoErrorKind::Unsupported),
+            _ => Err(Kind::Unsupported),
         })
     }
 }

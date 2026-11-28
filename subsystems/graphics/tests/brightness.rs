@@ -25,15 +25,10 @@ struct Screen {
 impl MountOperations for Screen {}
 impl DirectCharacterDevice for Screen {}
 impl DirectBaseOperations for Screen {
-    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<file_system::Result<usize>> {
-        Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<io_error::Result<usize>> {
+        Poll::Ready(Err(io_error::Kind::Unsupported))
     }
-    fn write(
-        &self,
-        _: &mut Context<'_>,
-        bytes: &[u8],
-        _: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    fn write(&self, _: &mut Context<'_>, bytes: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
         Poll::Ready(Ok(bytes.len()))
     }
     fn control(
@@ -42,7 +37,7 @@ impl DirectBaseOperations for Screen {
         command: ControlCommandIdentifier,
         input: &AnyByLayout,
         output: &mut AnyByLayout,
-    ) -> Poll<file_system::Result<()>> {
+    ) -> Poll<io_error::Result<()>> {
         let supported = self.supported.load(Ordering::Relaxed);
         Poll::Ready(match command {
             GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
@@ -53,7 +48,7 @@ impl DirectBaseOperations for Screen {
                 .map(|level| *level = self.level.load(Ordering::Relaxed)),
             SET_BRIGHTNESS::IDENTIFIER if supported => SET_BRIGHTNESS::cast_input(input)
                 .map(|level| self.level.store(*level, Ordering::Relaxed)),
-            _ => Err(file_system::IoErrorKind::Unsupported),
+            _ => Err(io_error::Kind::Unsupported),
         })
     }
 }

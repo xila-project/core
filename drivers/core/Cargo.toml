@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+io_error.workspace = true
 file_system = { workspace = true }
 # `bluetooth_mock`
 bt-hci = { workspace = true, optional = true }

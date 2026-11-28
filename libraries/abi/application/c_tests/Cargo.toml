@@ -9,6 +9,7 @@ publish = false
 workspace = true
 
 [dependencies]
+io_error.workspace = true
 abi_application = { workspace = true, features = ["network"] }
 network.workspace = true
 

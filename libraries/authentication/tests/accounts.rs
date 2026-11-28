@@ -69,7 +69,7 @@ impl DirectBaseOperations for PausingRandomDevice {
         context: &mut PollContext<'_>,
         buffer: &mut [u8],
         position: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    ) -> Poll<io_error::Result<usize>> {
         if core::mem::take(&mut *self.0.lock().unwrap()) {
             context.waker().wake_by_ref();
             return Poll::Pending;
@@ -82,7 +82,7 @@ impl DirectBaseOperations for PausingRandomDevice {
         context: &mut PollContext<'_>,
         buffer: &[u8],
         position: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    ) -> Poll<io_error::Result<usize>> {
         testing_support::RandomDevice.write(context, buffer, position)
     }
 }
@@ -719,9 +719,7 @@ async fn an_existing_group_record_is_never_overwritten() {
     let identifier = GroupIdentifier::new(1001);
     assert!(matches!(
         authentication::create_group(&context, "unloaded", Some(identifier)).await,
-        Err(Error::FailedToWriteGroupFile(
-            file_system::IoErrorKind::AlreadyExists
-        ))
+        Err(Error::FailedToWriteGroupFile(io_error::Kind::AlreadyExists))
     ));
     assert_eq!(read(&context, path).await, record);
     assert!(

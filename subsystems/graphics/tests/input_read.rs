@@ -21,7 +21,7 @@ impl DirectBaseOperations for QueuedInput {
         _: &mut Context<'_>,
         buffer: &mut [u8],
         _: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    ) -> Poll<io_error::Result<usize>> {
         let mut events = self.0.lock().unwrap();
         let Some(event) = events.pop_front() else {
             return Poll::Ready(Ok(0));
@@ -32,8 +32,8 @@ impl DirectBaseOperations for QueuedInput {
         Poll::Ready(Ok(buffer.len()))
     }
 
-    fn write(&self, _: &mut Context<'_>, _: &[u8], _: Size) -> Poll<file_system::Result<usize>> {
-        Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+    fn write(&self, _: &mut Context<'_>, _: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
+        Poll::Ready(Err(io_error::Kind::Unsupported))
     }
 }
 

@@ -74,7 +74,7 @@ pub unsafe extern "C" fn erase_callback(
     match context.device.erase(position, block_size as u64) {
         Ok(()) => return 0,
         // Rewritable storage has no erase: clear the block instead.
-        Err(file_system::IoErrorKind::Unsupported) => (),
+        Err(io_error::Kind::Unsupported) => (),
         Err(_) => return littlefs::lfs_error_LFS_ERR_IO,
     }
 
@@ -113,9 +113,8 @@ mod tests {
         sync::atomic::{AtomicUsize, Ordering},
         task::{Context as TaskContext, Poll},
     };
-    use file_system::{
-        DirectBaseOperations, DirectBlockDevice, MountOperations, Operation, Result, Size,
-    };
+    use file_system::{DirectBaseOperations, DirectBlockDevice, MountOperations, Operation, Size};
+    use io_error::Result;
 
     struct PendingStorage {
         probes: AtomicUsize,
@@ -195,7 +194,7 @@ mod tests {
                     self.erases.fetch_add(1, Ordering::SeqCst);
                     Ok(())
                 }
-                _ => Err(file_system::IoErrorKind::Unsupported),
+                _ => Err(io_error::Kind::Unsupported),
             })
         }
     }

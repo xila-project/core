@@ -57,12 +57,42 @@ impl From<Error> for NonZeroU32 {
     }
 }
 
+impl From<Error> for io_error::Kind {
+    fn from(error: Error) -> Self {
+        use Error::*;
+        match error {
+            InvalidTaskIdentifier | ThreadNotRegistered | NoThreadForTask => Self::NoSuchTask,
+            InvalidSpawnerIdentifier | InvalidEnvironmentVariable => Self::InvalidArgument,
+            ThreadAlreadyRegistered | AlreadyInitialized | AlreadySet => Self::InvalidState,
+            FailedToCreateThread | FailedToSpawnThread | TooManyTasks | TooManySpawners => {
+                Self::OutOfMemory
+            }
+            NotInitialized | NoSpawnerAvailable => Self::DeviceUnavailable,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::format;
     use std::string::{String, ToString};
     use std::vec;
+
+    #[test]
+    fn task_errors_keep_their_cause() {
+        use Error::*;
+        for (error, kind) in [
+            (InvalidTaskIdentifier, io_error::Kind::NoSuchTask),
+            (NoThreadForTask, io_error::Kind::NoSuchTask),
+            (InvalidSpawnerIdentifier, io_error::Kind::InvalidArgument),
+            (AlreadySet, io_error::Kind::InvalidState),
+            (TooManyTasks, io_error::Kind::OutOfMemory),
+            (NoSpawnerAvailable, io_error::Kind::DeviceUnavailable),
+        ] {
+            assert_eq!(io_error::Kind::from(error), kind);
+        }
+    }
 
     #[test]
     fn test_error_type_display() {

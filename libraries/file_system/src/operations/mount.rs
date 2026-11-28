@@ -6,7 +6,7 @@ use synchronization::{
     mutex::{Mutex, MutexGuard},
 };
 
-use crate::{IoErrorKind, Result};
+use io_error::{Kind, Result};
 
 pub trait MountOperations {
     fn mount(&self) -> Result<()> {
@@ -14,7 +14,7 @@ pub trait MountOperations {
     }
 
     fn unmount(&self) -> Result<()> {
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     }
 }
 pub struct MountWrapper<T>(Option<Box<T>>);
@@ -32,7 +32,7 @@ impl<T> MountWrapper<T> {
 
     pub fn mount(&mut self, inner: T) -> Result<()> {
         if self.is_mounted() {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(Kind::ResourceBusy);
         }
         self.0 = Some(Box::new(inner));
 
@@ -41,7 +41,7 @@ impl<T> MountWrapper<T> {
 
     pub fn unmount(&mut self) -> Result<()> {
         if !self.is_mounted() {
-            return Err(IoErrorKind::DeviceUnavailable);
+            return Err(Kind::DeviceUnavailable);
         }
 
         self.0 = None;
@@ -55,14 +55,14 @@ impl<T> MountWrapper<T> {
     pub fn try_get_mutable(&mut self) -> Result<&mut T> {
         match &mut self.0 {
             Some(inner) => Ok(inner.as_mut()),
-            None => Err(IoErrorKind::DeviceUnavailable),
+            None => Err(Kind::DeviceUnavailable),
         }
     }
 
     pub fn try_get(&self) -> Result<&T> {
         match &self.0 {
             Some(inner) => Ok(inner.as_ref()),
-            None => Err(IoErrorKind::DeviceUnavailable),
+            None => Err(Kind::DeviceUnavailable),
         }
     }
 }
@@ -108,26 +108,26 @@ impl<M: RawMutex, T> MutexMountWrapper<M, T> {
     }
 
     pub fn mount(&self, inner: T) -> Result<()> {
-        let mut guard = self.0.try_lock().map_err(|_| IoErrorKind::WouldBlock)?;
+        let mut guard = self.0.try_lock().map_err(|_| Kind::WouldBlock)?;
         guard.mount(inner)
     }
 
     pub fn unmount(&self) -> Result<()> {
-        let mut guard = self.0.try_lock().map_err(|_| IoErrorKind::WouldBlock)?;
+        let mut guard = self.0.try_lock().map_err(|_| Kind::WouldBlock)?;
         guard.unmount()
     }
 
     pub fn is_mounted(&self) -> Result<bool> {
-        let guard = self.0.try_lock().map_err(|_| IoErrorKind::WouldBlock)?;
+        let guard = self.0.try_lock().map_err(|_| Kind::WouldBlock)?;
         Ok(guard.is_mounted())
     }
 
     pub fn try_get(&self) -> Result<MutexMountWrapperGuard<'_, M, T>> {
-        let mut guard = self.0.try_lock().map_err(|_| IoErrorKind::WouldBlock)?;
+        let mut guard = self.0.try_lock().map_err(|_| Kind::WouldBlock)?;
 
         // Verify mount before creating the guard
         if !guard.is_mounted() {
-            return Err(IoErrorKind::DeviceUnavailable);
+            return Err(Kind::DeviceUnavailable);
         }
 
         let inner_ptr = guard.try_get_mutable()? as *mut T;

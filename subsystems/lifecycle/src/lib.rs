@@ -326,7 +326,7 @@ pub(crate) async fn request_with(
     action: Action,
     status: u8,
 ) -> Result<(), Error> {
-    use virtual_file_system::IoErrorKind;
+    use io_error::Kind;
     let mut device = File::open(
         virtual_file_system,
         task,
@@ -335,8 +335,8 @@ pub(crate) async fn request_with(
     )
     .await
     .map_err(|error| match error {
-        IoErrorKind::PermissionDenied => Error::PermissionDenied,
-        IoErrorKind::ResourceBusy => Error::Busy,
+        Kind::PermissionDenied => Error::PermissionDenied,
+        Kind::ResourceBusy => Error::Busy,
         _ => Error::Unsupported,
     })?;
     let capabilities = device.control(device::power::GET_CAPABILITIES, &()).await;

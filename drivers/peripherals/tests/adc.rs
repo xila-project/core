@@ -12,7 +12,8 @@ use drivers_peripherals::adc::{
     ABI_VERSION, GET_INFO, InfoAbi, MillivoltsAbi, READ_MILLIVOLTS, SELECT_CHANNEL,
     SelectChannelAbi, VersionAbi, mount_adc,
 };
-use file_system::{AccessFlags, Flags, IoErrorKind, MemoryDevice};
+use file_system::{AccessFlags, Flags, MemoryDevice};
+use io_error::Kind;
 use peripherals::adc::AdcMock;
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
@@ -45,7 +46,7 @@ async fn open<'a>(
     vfs: &'a VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
-) -> virtual_file_system::Result<File<'a>> {
+) -> io_error::Result<File<'a>> {
     File::open(
         vfs,
         task,
@@ -92,11 +93,11 @@ async fn plain_read_returns_selected_channel_as_little_endian_u16() {
     // A plain read needs room for one sample.
     assert_eq!(
         file.read(&mut buffer[..1]).await.err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
 
     // Plain writes are not supported on an ADC.
-    assert_eq!(file.write(b"x").await.err(), Some(IoErrorKind::Unsupported));
+    assert_eq!(file.write(b"x").await.err(), Some(Kind::Unsupported));
 
     file.close(vfs).await.unwrap();
 }
@@ -160,7 +161,7 @@ async fn converter_without_reference_reports_it_and_refuses_millivolts() {
 
     assert_eq!(
         file.control(READ_MILLIVOLTS, &version()).await.err(),
-        Some(IoErrorKind::Unsupported)
+        Some(Kind::Unsupported)
     );
 
     file.close(vfs).await.unwrap();
@@ -177,7 +178,7 @@ async fn invalid_channel_and_bad_abi_are_rejected_and_keep_selection() {
 
     assert_eq!(
         file.control(SELECT_CHANNEL, &select(2)).await.err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     let mut buffer = [0u8; 2];
     file.read(&mut buffer).await.unwrap();
@@ -189,7 +190,7 @@ async fn invalid_channel_and_bad_abi_are_rejected_and_keep_selection() {
     };
     assert_eq!(
         file.control(SELECT_CHANNEL, &wrong_version).await.err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     let dirty_reserved = SelectChannelAbi {
         reserved: 1,
@@ -197,7 +198,7 @@ async fn invalid_channel_and_bad_abi_are_rejected_and_keep_selection() {
     };
     assert_eq!(
         file.control(SELECT_CHANNEL, &dirty_reserved).await.err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     assert_eq!(
         file.control(
@@ -209,7 +210,7 @@ async fn invalid_channel_and_bad_abi_are_rejected_and_keep_selection() {
         )
         .await
         .err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
 
     file.close(vfs).await.unwrap();
@@ -225,7 +226,7 @@ async fn second_open_of_the_same_node_is_busy() {
     let first = open(vfs, task, "/devices/adc/adc4").await.unwrap();
     assert_eq!(
         open(vfs, task, "/devices/adc/adc4").await.err(),
-        Some(IoErrorKind::ResourceBusy)
+        Some(Kind::ResourceBusy)
     );
 
     first.close(vfs).await.unwrap();

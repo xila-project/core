@@ -2,7 +2,8 @@ use audio::{
     Configuration, GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, PlaybackBuffer, SET_CONFIGURATION,
     SET_VOLUME, START, STOP, SampleFormat,
 };
-use file_system::{ControlCommand, DirectBaseOperations, IoErrorKind};
+use file_system::{ControlCommand, DirectBaseOperations};
+use io_error::Kind;
 use shared::AnyByLayout;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -50,7 +51,7 @@ fn control<C: ControlCommand>(
     device: &impl DirectBaseOperations,
     input: &C::Input,
     output: &mut C::Output,
-) -> file_system::Result<()> {
+) -> io_error::Result<()> {
     device.control_sync(
         C::IDENTIFIER,
         AnyByLayout::from(input),
@@ -69,24 +70,18 @@ fn configuration_and_frame_boundaries() {
         Configuration::new(48_000, 0, SampleFormat::I16),
         Configuration::new(48_000, 9, SampleFormat::I16),
     ] {
-        assert_eq!(configuration.validate(), Err(IoErrorKind::InvalidArgument));
+        assert_eq!(configuration.validate(), Err(Kind::InvalidArgument));
     }
     let configuration = Configuration::new(48_000, 2, SampleFormat::I16);
     assert_eq!(configuration.frame_size(), Ok(4));
     assert_eq!(size_of::<Configuration>(), 8);
-    assert_eq!(
-        SampleFormat::try_from(255),
-        Err(IoErrorKind::InvalidArgument)
-    );
+    assert_eq!(SampleFormat::try_from(255), Err(Kind::InvalidArgument));
     assert!(PlaybackBuffer::<6>::new().split(configuration).is_err());
     assert!(PlaybackBuffer::<2>::new().split(configuration).is_err());
 
     let mut buffer = PlaybackBuffer::<8>::new();
     let (device, _renderer) = buffer.split(configuration).unwrap();
-    assert_eq!(
-        device.write_sync(&[1, 2, 3], 0),
-        Err(IoErrorKind::InvalidArgument)
-    );
+    assert_eq!(device.write_sync(&[1, 2, 3], 0), Err(Kind::InvalidArgument));
     assert_eq!(device.write_sync(&[0; 12], 0), Ok(8));
     assert_eq!(device.write_sync(&[0; 4], 0), Ok(0));
     let mut writable = 99;
@@ -103,7 +98,7 @@ fn starts_paused_and_retains_audio_across_stop() {
     let mut output = [42i16; 2];
     assert_eq!(renderer.render_i16(&mut output), 0);
     assert_eq!(output, [0, 0]);
-    assert_eq!(device.flush_sync(), Err(IoErrorKind::WouldBlock));
+    assert_eq!(device.flush_sync(), Err(Kind::WouldBlock));
     start(&device);
     control::<STOP>(&device, &(), &mut ()).unwrap();
     assert_eq!(renderer.render_i16(&mut output), 0);
@@ -150,11 +145,11 @@ fn volume_is_applied_when_rendering_and_configuration_is_fixed() {
             &Configuration::new(44_100, 1, SampleFormat::I16),
             &mut (),
         ),
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     );
     assert_eq!(
         control::<SET_VOLUME>(&device, &101, &mut ()),
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     );
     device.write_sync(&1000i16.to_le_bytes(), 0).unwrap();
     control::<SET_VOLUME>(&device, &50, &mut ()).unwrap();
@@ -196,11 +191,11 @@ fn backend_failure_is_reported_instead_of_stalling() {
     start(&device);
     device.write_sync(&[0; 2], 0).unwrap();
     renderer.failure_reporter().fail();
-    assert_eq!(device.flush_sync(), Err(IoErrorKind::InputOutput));
-    assert_eq!(device.write_sync(&[0; 2], 0), Err(IoErrorKind::InputOutput));
+    assert_eq!(device.flush_sync(), Err(Kind::InputOutput));
+    assert_eq!(device.write_sync(&[0; 2], 0), Err(Kind::InputOutput));
     assert_eq!(
         control::<START>(&device, &(), &mut ()),
-        Err(IoErrorKind::InputOutput)
+        Err(Kind::InputOutput)
     );
     let mut output = [42.0; 2];
     assert_eq!(renderer.render_f32(&mut output), 0);
@@ -311,7 +306,7 @@ fn commands_have_unique_audio_identifiers_and_renderer_drop_fails_device() {
         .split(Configuration::new(48_000, 1, SampleFormat::I16))
         .unwrap();
     drop(renderer);
-    assert_eq!(device.write_sync(&[0; 2], 0), Err(IoErrorKind::InputOutput));
+    assert_eq!(device.write_sync(&[0; 2], 0), Err(Kind::InputOutput));
 }
 
 #[test]
@@ -327,7 +322,7 @@ fn rejects_oversized_misaligned_and_unexpected_command_payloads() {
             AnyByLayout::from(&[configuration; 2]),
             AnyByLayout::NONE,
         ),
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     );
     let mut oversized = [0u8; 2];
     assert_eq!(
@@ -336,7 +331,7 @@ fn rejects_oversized_misaligned_and_unexpected_command_payloads() {
             AnyByLayout::from(&()),
             AnyByLayout::from_mutable(&mut oversized),
         ),
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     );
     #[repr(align(4))]
     struct Aligned([u8; 16]);
@@ -348,7 +343,7 @@ fn rejects_oversized_misaligned_and_unexpected_command_payloads() {
             AnyByLayout::from(&()),
             AnyByLayout::from_mutable(misaligned),
         ),
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     );
     assert_eq!(
         device.control_sync(
@@ -356,7 +351,7 @@ fn rejects_oversized_misaligned_and_unexpected_command_payloads() {
             AnyByLayout::from(&0u8),
             AnyByLayout::NONE
         ),
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     );
     assert_eq!(
         device.control_sync(
@@ -364,6 +359,6 @@ fn rejects_oversized_misaligned_and_unexpected_command_payloads() {
             AnyByLayout::from(&()),
             AnyByLayout::NONE,
         ),
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     );
 }

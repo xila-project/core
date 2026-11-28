@@ -12,6 +12,7 @@ std = ["file_system/std"]
 default = []
 
 [dependencies]
+io_error.workspace = true
 file_system = { workspace = true }
 task = { workspace = true }
 users = { workspace = true }

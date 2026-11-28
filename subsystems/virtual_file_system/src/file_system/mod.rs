@@ -1,7 +1,7 @@
 mod utilities;
 
 use crate::pipe::Pipe;
-use crate::{Directory, File, IoErrorKind, ItemStatic, Result, ResultExt};
+use crate::{Directory, File, ItemStatic};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::{vec, vec::Vec};
@@ -12,6 +12,7 @@ use file_system::{
     AccessFlags, AttributeFlags, AttributeOperations, Attributes, BaseOperations, Context,
     FileSystemOperations, Flags, Inode, Kind, Path, PathOwned, StateFlags, Statistics,
 };
+use io_error::Result;
 use synchronization::{
     Arc,
     blocking_mutex::{Mutex as BlockingMutex, raw::CriticalSectionRawMutex},
@@ -195,7 +196,7 @@ impl<'a> DirectoryCapability<'a> {
                 true,
             )
             .await?;
-        Ok((file, statistics.ok_or(IoErrorKind::InputOutput)?))
+        Ok((file, statistics.ok_or(io_error::Kind::InputOutput)?))
     }
 
     pub async fn create_directory(&self, task: TaskIdentifier, path: &Path) -> Result<()> {
@@ -288,13 +289,13 @@ impl Owed {
                 Self::FileSystem(ptr::from_ref(*file_system).cast::<()>().addr()),
             ),
             ItemStatic::BlockDevice(_) => Some(Self::BlockDevice(
-                device_inode.ok_or(IoErrorKind::BadDescriptor)?,
+                device_inode.ok_or(io_error::Kind::BadDescriptor)?,
             )),
             ItemStatic::CharacterDevice(_) => Some(Self::CharacterDevice(
-                device_inode.ok_or(IoErrorKind::BadDescriptor)?,
+                device_inode.ok_or(io_error::Kind::BadDescriptor)?,
             )),
             ItemStatic::Pipe(_) => None,
-            ItemStatic::FileSystem(_) => return Err(IoErrorKind::BadDescriptor),
+            ItemStatic::FileSystem(_) => return Err(io_error::Kind::BadDescriptor),
         })
     }
 }
@@ -460,7 +461,7 @@ impl VirtualFileSystem {
             .iter()
             .any(|file_system| file_system.reference_count > 1)
         {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(io_error::Kind::ResourceBusy);
         }
         self.writes_frozen
             .store(true, portable_atomic::Ordering::Release);
@@ -522,23 +523,23 @@ impl VirtualFileSystem {
 
     async fn unmount_inner(&self, path: &Path, force: bool) -> Result<()> {
         if !path.is_valid() || !path.is_absolute() || path.is_root() {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
 
         let mut file_systems = self.file_systems.write().await;
         self.settle_file_systems(&mut file_systems);
 
         if Self::protects_mount(&file_systems, path, false) {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(io_error::Kind::ResourceBusy);
         }
 
-        let parent_path = path.go_parent().ok_or(IoErrorKind::InvalidPath)?;
+        let parent_path = path.go_parent().ok_or(io_error::Kind::InvalidPath)?;
 
         let (underlying_file_system, _, _) =
             Self::get_file_system_from_path(&file_systems, parent_path)?; // Get the file system identifier and the relative path
         let relative_path = path
             .strip_prefix_absolute(&underlying_file_system.mount_point)
-            .ok_or(IoErrorKind::InvalidPath)?;
+            .ok_or(io_error::Kind::InvalidPath)?;
 
         let mut attributes =
             Attributes::new().set_mask(AttributeFlags::Kind | AttributeFlags::Inode);
@@ -548,8 +549,8 @@ impl VirtualFileSystem {
             &mut attributes,
         )?;
 
-        let kind = attributes.get_kind().ok_or(IoErrorKind::InputOutput)?;
-        let inode = *attributes.get_inode().ok_or(IoErrorKind::InputOutput)?;
+        let kind = attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
+        let inode = *attributes.get_inode().ok_or(io_error::Kind::InputOutput)?;
 
         match kind {
             Kind::Directory => {
@@ -559,11 +560,11 @@ impl VirtualFileSystem {
                         let mount_point: &Path = file_system.mount_point.as_ref();
                         file_system.is_mounted && mount_point == path
                     })
-                    .ok_or(IoErrorKind::InvalidPath)?;
+                    .ok_or(io_error::Kind::InvalidPath)?;
                 let file_system = &file_systems[mountpoint_index];
 
                 if file_system.reference_count > 1 && !force {
-                    return Err(IoErrorKind::ResourceBusy);
+                    return Err(io_error::Kind::ResourceBusy);
                 }
 
                 // Unmount only removes the overlay; the original directory
@@ -576,10 +577,10 @@ impl VirtualFileSystem {
                 self.settle_block_devices(&mut block_devices);
                 let device = block_devices
                     .get_mut(&inode)
-                    .ok_or(IoErrorKind::StaleHandle)?;
+                    .ok_or(io_error::Kind::StaleHandle)?;
 
                 if device.reference_count > 1 && !force {
-                    return Err(IoErrorKind::ResourceBusy);
+                    return Err(io_error::Kind::ResourceBusy);
                 }
 
                 underlying_file_system.file_system.remove(relative_path)?;
@@ -590,17 +591,17 @@ impl VirtualFileSystem {
                 self.settle_character_devices(&mut character_devices);
                 let device = character_devices
                     .get_mut(&inode)
-                    .ok_or(IoErrorKind::StaleHandle)?;
+                    .ok_or(io_error::Kind::StaleHandle)?;
 
                 if device.reference_count > 1 && !force {
-                    return Err(IoErrorKind::ResourceBusy);
+                    return Err(io_error::Kind::ResourceBusy);
                 }
 
                 underlying_file_system.file_system.remove(relative_path)?;
                 device.device.unmount()?;
             }
             _ => {
-                return Err(IoErrorKind::Unsupported);
+                return Err(io_error::Kind::Unsupported);
             }
         }
 
@@ -650,7 +651,7 @@ impl VirtualFileSystem {
         path: impl AsRef<Path>,
     ) -> Result<PathOwned> {
         let file_systems = self.file_systems.read().await;
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         let mut resolved = self
             .resolve_path(&file_systems, path.as_ref(), true, false, user, task)
             .await?;
@@ -678,7 +679,7 @@ impl VirtualFileSystem {
         follow_final: bool,
     ) -> Result<DirectoryCapability<'a>> {
         let mut file_systems = self.file_systems.write().await;
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         let mut resolved = self
             .resolve_path_with_root(&file_systems, path, follow_final, false, user, task, root)
             .await?;
@@ -736,7 +737,7 @@ impl VirtualFileSystem {
             .file_system
             .supports_confined_namespace()
         {
-            return Err(IoErrorKind::PathEscapesRoot);
+            return Err(io_error::Kind::PathEscapesRoot);
         }
         let mut attributes = Attributes::new().set_mask(
             AttributeFlags::Kind
@@ -747,8 +748,8 @@ impl VirtualFileSystem {
         Self::target_attributes(file_systems, resolved, &mut attributes)?;
         match attributes.get_kind() {
             Some(Kind::Directory) => {}
-            Some(Kind::SymbolicLink) => return Err(IoErrorKind::SymlinkLoop),
-            _ => return Err(IoErrorKind::NotADirectory),
+            Some(Kind::SymbolicLink) => return Err(io_error::Kind::SymlinkLoop),
+            _ => return Err(io_error::Kind::NotADirectory),
         }
         self.check_attributes_permissions(&attributes, permission, user)
             .await
@@ -812,7 +813,7 @@ impl VirtualFileSystem {
     ) -> Result<Directory<'a>> {
         let mut file_systems = self.file_systems.write().await;
 
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         let mut resolved = self
             .resolve_path_with_root(&file_systems, path, follow_final, false, user, task, root)
             .await?;
@@ -824,13 +825,13 @@ impl VirtualFileSystem {
                 | AttributeFlags::Permissions,
         );
         Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
-        let kind = *attributes.get_kind().ok_or(IoErrorKind::InputOutput)?;
+        let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
 
         if kind == Kind::SymbolicLink {
-            return Err(IoErrorKind::SymlinkLoop);
+            return Err(io_error::Kind::SymlinkLoop);
         }
         if kind != Kind::Directory {
-            return Err(IoErrorKind::NotADirectory);
+            return Err(io_error::Kind::NotADirectory);
         }
 
         if !resolved.path.is_root()
@@ -922,13 +923,13 @@ impl VirtualFileSystem {
         task: TaskIdentifier,
         path: &Path,
     ) -> Result<()> {
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         let file_systems = self.file_systems.read().await;
         let mut resolved = self
             .resolve_path(&file_systems, path, true, true, user, task)
             .await?;
         if resolved.path.is_root() {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
         self.check_target_parent_permissions(
             &file_systems,
@@ -1050,23 +1051,19 @@ impl VirtualFileSystem {
         create_permissions: Permissions,
         include_statistics: bool,
     ) -> Result<(File<'a>, Option<Statistics>)> {
-        let authority = self.task_manager.authority(task).await.map_io_error()?;
+        let authority = self.task_manager.authority(task).await?;
 
         let mut file_systems = self.file_systems.write().await;
 
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
-        let group = self
-            .users_manager
-            .get_user_primary_group(user)
-            .await
-            .map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
+        let group = self.users_manager.get_user_primary_group(user).await?;
         let time = self.get_time();
         let (mode, open, _) = flags.split();
 
         if (open.contains(CreateFlags::Truncate) || flags.get_state().contains(StateFlags::Append))
             && !mode.contains(AccessFlags::Write)
         {
-            return Err(IoErrorKind::InvalidFlags);
+            return Err(io_error::Kind::InvalidFlags);
         }
         let exclusive_create =
             open.contains(CreateFlags::Create) && open.contains(CreateFlags::Exclusive);
@@ -1090,8 +1087,8 @@ impl VirtualFileSystem {
         let mut exists =
             match Self::target_attributes(&file_systems, &mut resolved, &mut attributes) {
                 Ok(()) => true,
-                Err(IoErrorKind::NotFound) => false,
-                Err(IoErrorKind::MissingAttribute) if open.contains(CreateFlags::Create) => {
+                Err(io_error::Kind::NotFound) => false,
+                Err(io_error::Kind::MissingAttribute) if open.contains(CreateFlags::Create) => {
                     replace_attribute_less = true;
                     false
                 }
@@ -1103,8 +1100,8 @@ impl VirtualFileSystem {
             // the former is reported as existing, the latter is replaced.
             let mut probe = Attributes::new().set_mask(AttributeFlags::User);
             match Self::target_attributes(&file_systems, &mut resolved, &mut probe) {
-                Ok(()) => return Err(IoErrorKind::AlreadyExists),
-                Err(IoErrorKind::MissingAttribute) => {
+                Ok(()) => return Err(io_error::Kind::AlreadyExists),
+                Err(io_error::Kind::MissingAttribute) => {
                     replace_attribute_less = true;
                     exists = false;
                 }
@@ -1113,9 +1110,9 @@ impl VirtualFileSystem {
         }
         if exists {
             match attributes.get_kind() {
-                Some(Kind::SymbolicLink) => return Err(IoErrorKind::SymlinkLoop),
+                Some(Kind::SymbolicLink) => return Err(io_error::Kind::SymlinkLoop),
                 Some(Kind::Directory) if matches!(root, Some(LookupRoot::Pinned(_))) => {
-                    return Err(IoErrorKind::IsADirectory);
+                    return Err(io_error::Kind::IsADirectory);
                 }
                 _ => {}
             }
@@ -1130,7 +1127,7 @@ impl VirtualFileSystem {
             .await?;
         } else if open.contains(CreateFlags::Create) {
             if requested_path.as_str().len() > 1 && requested_path.as_str().ends_with('/') {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             }
             // Authorize before mutating the filesystem, including failed redirections.
             self.check_target_parent_permissions(
@@ -1143,7 +1140,7 @@ impl VirtualFileSystem {
             .await?;
             if replace_attribute_less {
                 if self.protects_pinned_path(&file_systems[resolved.mount_index], &resolved.path) {
-                    return Err(IoErrorKind::ResourceBusy);
+                    return Err(io_error::Kind::ResourceBusy);
                 }
                 // Remove the attribute-less entry left by the interrupted
                 // creation; the create below replaces it. The sticky-bit check
@@ -1190,7 +1187,7 @@ impl VirtualFileSystem {
                 target_file_system.create_file(relative_path, &attributes)?;
             }
         } else {
-            return Err(IoErrorKind::NotFound);
+            return Err(io_error::Kind::NotFound);
         }
 
         // Preserve previous timestamps while UTC is unavailable; never publish
@@ -1212,13 +1209,13 @@ impl VirtualFileSystem {
             Attributes::new().set_mask(AttributeFlags::Inode | AttributeFlags::Kind);
         Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
 
-        let kind = *attributes.get_kind().ok_or(IoErrorKind::InputOutput)?;
-        let inode = *attributes.get_inode().ok_or(IoErrorKind::InputOutput)?;
+        let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
+        let inode = *attributes.get_inode().ok_or(io_error::Kind::InputOutput)?;
         let statistics = if include_statistics && kind != Kind::File {
             // Mounted executables expose their metadata on the namespace entry.
             let mut attributes = Attributes::new().set_mask(AttributeFlags::all());
             Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
-            Some(Statistics::from_attributes(&attributes).ok_or(IoErrorKind::InputOutput)?)
+            Some(Statistics::from_attributes(&attributes).ok_or(io_error::Kind::InputOutput)?)
         } else {
             None
         };
@@ -1229,7 +1226,7 @@ impl VirtualFileSystem {
             Kind::CharacterDevice => {
                 let mut devices = self.character_device.write().await;
 
-                let device = devices.get_mut(&inode).ok_or(IoErrorKind::StaleHandle)?;
+                let device = devices.get_mut(&inode).ok_or(io_error::Kind::StaleHandle)?;
 
                 device.device.open(&mut context)?;
                 device.reference_count += 1;
@@ -1245,7 +1242,7 @@ impl VirtualFileSystem {
             Kind::BlockDevice => {
                 let mut devices = self.block_device.write().await;
 
-                let device = devices.get_mut(&inode).ok_or(IoErrorKind::StaleHandle)?;
+                let device = devices.get_mut(&inode).ok_or(io_error::Kind::StaleHandle)?;
 
                 device.device.open(&mut context)?;
                 device.reference_count += 1;
@@ -1255,7 +1252,7 @@ impl VirtualFileSystem {
             }
             Kind::Pipe => {
                 let mut pipes = self.pipes.write().await;
-                let pipe = pipes.get_mut(&inode).ok_or(IoErrorKind::StaleHandle)?;
+                let pipe = pipes.get_mut(&inode).ok_or(io_error::Kind::StaleHandle)?;
 
                 context = pipe.pipe.open_context(flags.get_access())?;
                 File::new(self, ItemStatic::Pipe(pipe.pipe.clone()), flags, context)
@@ -1308,8 +1305,8 @@ impl VirtualFileSystem {
                     context,
                 )
             }
-            Kind::SymbolicLink => return Err(IoErrorKind::SymlinkLoop),
-            _ => Err(IoErrorKind::Unsupported)?,
+            Kind::SymbolicLink => return Err(io_error::Kind::SymlinkLoop),
+            _ => Err(io_error::Kind::Unsupported)?,
         };
 
         let mut file = file.with_authority(authority);
@@ -1376,7 +1373,7 @@ impl VirtualFileSystem {
         options: MountOptions,
     ) -> Result<()> {
         if !path.is_valid() || !path.is_absolute() || path.is_root() {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
 
         let mut file_systems = self.file_systems.write().await; // Get the file systems
@@ -1385,7 +1382,7 @@ impl VirtualFileSystem {
             let mount_point: &Path = file_system.mount_point.as_ref();
             file_system.is_mounted && mount_point == path
         }) {
-            return Err(IoErrorKind::AlreadyExists);
+            return Err(io_error::Kind::AlreadyExists);
         }
 
         let (parent_file_system, relative_path, _) =
@@ -1395,7 +1392,9 @@ impl VirtualFileSystem {
 
         self.check_permissions(
             parent_file_system.file_system,
-            relative_path.go_parent().ok_or(IoErrorKind::InvalidPath)?,
+            relative_path
+                .go_parent()
+                .ok_or(io_error::Kind::InvalidPath)?,
             Permission::Write,
             user,
             task,
@@ -1408,7 +1407,9 @@ impl VirtualFileSystem {
         let inode = match item {
             ItemStatic::BlockDevice(device) => {
                 let mut block_devices = self.block_device.write().await;
-                let inode = block_devices.allocate_inode().ok_or(IoErrorKind::NoSpace)?;
+                let inode = block_devices
+                    .allocate_inode()
+                    .ok_or(io_error::Kind::NoSpace)?;
                 block_devices.insert(
                     inode,
                     InternalBlockDevice {
@@ -1422,7 +1423,7 @@ impl VirtualFileSystem {
                 let mut character_devices = self.character_device.write().await;
                 let inode = character_devices
                     .allocate_inode()
-                    .ok_or(IoErrorKind::NoSpace)?;
+                    .ok_or(io_error::Kind::NoSpace)?;
                 character_devices.insert(
                     inode,
                     InternalCharacterDevice {
@@ -1435,12 +1436,12 @@ impl VirtualFileSystem {
             ItemStatic::FileSystem(_) => 0,
             ItemStatic::Pipe(ref pipe) => {
                 let mut pipes = self.pipes.write().await;
-                let inode = pipes.allocate_inode().ok_or(IoErrorKind::NoSpace)?;
+                let inode = pipes.allocate_inode().ok_or(io_error::Kind::NoSpace)?;
                 pipes.insert(inode, InternalPipe { pipe: pipe.clone() });
                 inode
             }
             _ => {
-                return Err(IoErrorKind::BadDescriptor);
+                return Err(io_error::Kind::BadDescriptor);
             }
         };
 
@@ -1450,7 +1451,7 @@ impl VirtualFileSystem {
             ItemStatic::CharacterDevice(_) => Kind::CharacterDevice,
             ItemStatic::Pipe(_) => Kind::Pipe,
             _ => {
-                return Err(IoErrorKind::BadDescriptor);
+                return Err(io_error::Kind::BadDescriptor);
             }
         };
 
@@ -1478,7 +1479,7 @@ impl VirtualFileSystem {
                 .create_directory(relative_path, &attributes)
             {
                 Ok(()) => {}
-                Err(IoErrorKind::AlreadyExists) => {
+                Err(io_error::Kind::AlreadyExists) => {
                     let mut kind_attributes = Attributes::new().set_mask(AttributeFlags::Kind);
                     Self::get_attributes(
                         parent_file_system.file_system,
@@ -1486,7 +1487,7 @@ impl VirtualFileSystem {
                         &mut kind_attributes,
                     )?;
                     if kind_attributes.get_kind() != Some(&Kind::Directory) {
-                        return Err(IoErrorKind::AlreadyExists);
+                        return Err(io_error::Kind::AlreadyExists);
                     }
                 }
                 Err(error) => {
@@ -1505,7 +1506,7 @@ impl VirtualFileSystem {
         }
 
         item.as_mount_operations()
-            .ok_or(IoErrorKind::Unsupported)?
+            .ok_or(io_error::Kind::Unsupported)?
             .mount()?;
 
         if let ItemStatic::FileSystem(file_system) = item {
@@ -1566,7 +1567,7 @@ impl VirtualFileSystem {
         task: TaskIdentifier,
     ) -> Result<()> {
         if size == 0 {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
         self.mount_static(
             task,
@@ -1582,7 +1583,7 @@ impl VirtualFileSystem {
         status: StateFlags,
     ) -> Result<(File<'a>, File<'a>)> {
         if size == 0 {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
         let pipe = synchronization::Arc::new(Pipe::new(size));
 
@@ -1626,7 +1627,7 @@ impl VirtualFileSystem {
         allow_directory: bool,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize path resolution with removal.
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         let mut resolved = self
             .resolve_path_with_root(&file_systems, path, false, false, user, task, root)
             .await?;
@@ -1634,7 +1635,7 @@ impl VirtualFileSystem {
         if root.is_some_and(|root| resolved.path.as_str() == root.path().as_str())
             || Self::protects_mount(&file_systems, &resolved.path, true)
         {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(io_error::Kind::ResourceBusy);
         }
 
         self.check_target_parent_permissions(
@@ -1658,18 +1659,18 @@ impl VirtualFileSystem {
         let (inode, kind) =
             match Self::target_attributes(&file_systems, &mut resolved, &mut attributes) {
                 Ok(()) => (
-                    *attributes.get_inode().ok_or(IoErrorKind::InputOutput)?,
-                    *attributes.get_kind().ok_or(IoErrorKind::InputOutput)?,
+                    *attributes.get_inode().ok_or(io_error::Kind::InputOutput)?,
+                    *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?,
                 ),
-                Err(IoErrorKind::MissingAttribute) => (0, Kind::File),
+                Err(io_error::Kind::MissingAttribute) => (0, Kind::File),
                 Err(error) => return Err(error),
             };
 
         if !allow_directory && kind == Kind::Directory {
-            return Err(IoErrorKind::IsADirectory);
+            return Err(io_error::Kind::IsADirectory);
         }
         if self.protects_pinned_path(&file_systems[resolved.mount_index], &resolved.path) {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(io_error::Kind::ResourceBusy);
         }
 
         if kind == Kind::Pipe {
@@ -1744,7 +1745,7 @@ impl VirtualFileSystem {
             || root.is_some_and(|root| resolved.path.as_str() == root.path().as_str())
             || resolved.relative_path(&file_systems)?.is_root()
         {
-            return Err(IoErrorKind::AlreadyExists);
+            return Err(io_error::Kind::AlreadyExists);
         }
 
         // Like POSIX mkdir, an existing entry is reported before the parent
@@ -1760,13 +1761,13 @@ impl VirtualFileSystem {
                 // the former is reported as existing, the latter is replaced.
                 let mut probe = Attributes::new().set_mask(AttributeFlags::User);
                 match Self::target_attributes(&file_systems, &mut resolved, &mut probe) {
-                    Ok(()) => return Err(IoErrorKind::AlreadyExists),
-                    Err(IoErrorKind::MissingAttribute) => replace_attribute_less = true,
+                    Ok(()) => return Err(io_error::Kind::AlreadyExists),
+                    Err(io_error::Kind::MissingAttribute) => replace_attribute_less = true,
                     Err(error) => return Err(error),
                 }
             }
-            Err(IoErrorKind::NotFound) => {}
-            Err(IoErrorKind::MissingAttribute) => replace_attribute_less = true,
+            Err(io_error::Kind::NotFound) => {}
+            Err(io_error::Kind::MissingAttribute) => replace_attribute_less = true,
             Err(error) => return Err(error),
         }
 
@@ -1781,7 +1782,7 @@ impl VirtualFileSystem {
 
         if replace_attribute_less {
             if self.protects_pinned_path(&file_systems[resolved.mount_index], &resolved.path) {
-                return Err(IoErrorKind::ResourceBusy);
+                return Err(io_error::Kind::ResourceBusy);
             }
             // Remove the attribute-less entry left by the interrupted
             // creation; the create below replaces it. The sticky-bit check of
@@ -1869,10 +1870,10 @@ impl VirtualFileSystem {
         // targets that cannot be used.
         if target.is_empty() {
             // POSIX `symlink("", link)` fails with ENOENT.
-            return Err(IoErrorKind::NotFound);
+            return Err(io_error::Kind::NotFound);
         }
         if target.get_length() > MAX_SYMLINK_TARGET_LENGTH {
-            return Err(IoErrorKind::NameTooLong);
+            return Err(io_error::Kind::NameTooLong);
         }
         if !target.is_valid()
             || !link.is_valid()
@@ -1880,10 +1881,10 @@ impl VirtualFileSystem {
             || link.is_root()
             || link.as_str().ends_with('/')
         {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
 
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         // Serialize staging and publication against other VFS namespace
         // mutations, so temporary entries are never opened through the VFS.
         let file_systems = self.file_systems.write().await;
@@ -1891,10 +1892,10 @@ impl VirtualFileSystem {
             .resolve_path_with_root(&file_systems, link, false, true, user, task, root)
             .await?;
         if resolved_link.path.is_root() || resolved_link.relative_path(&file_systems)?.is_root() {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
         if root.is_some_and(|root| resolved_link.path.as_str() == root.path().as_str()) {
-            return Err(IoErrorKind::AlreadyExists);
+            return Err(io_error::Kind::AlreadyExists);
         }
         self.check_target_parent_permissions(
             &file_systems,
@@ -1912,18 +1913,20 @@ impl VirtualFileSystem {
         {
             let mut existing = Attributes::new().set_mask(AttributeFlags::Kind);
             match Self::target_attributes(&file_systems, &mut resolved_link, &mut existing) {
-                Ok(()) => return Err(IoErrorKind::AlreadyExists),
-                Err(IoErrorKind::NotFound) => {}
+                Ok(()) => return Err(io_error::Kind::AlreadyExists),
+                Err(io_error::Kind::NotFound) => {}
                 Err(error) => return Err(error),
             }
 
             let relative_link = resolved_link.relative_path(&file_systems)?;
-            let stage_parent = relative_link.go_parent().ok_or(IoErrorKind::InvalidPath)?;
+            let stage_parent = relative_link
+                .go_parent()
+                .ok_or(io_error::Kind::InvalidPath)?;
             let (time, _, _) = self.get_time_user_group(task).await?;
             let attributes = Attributes::new()
                 .set_kind(Kind::SymbolicLink)
                 .set_user(user)
-                .set_group(self.task_manager.get_group(task).await.map_io_error()?)
+                .set_group(self.task_manager.get_group(task).await?)
                 .set_permissions(Permissions::ALL_FULL)
                 .set_creation(time)
                 .set_modification(time)
@@ -1931,7 +1934,7 @@ impl VirtualFileSystem {
                 .set_status(time);
 
             let mut published = false;
-            let mut last_error = IoErrorKind::AlreadyExists;
+            let mut last_error = io_error::Kind::AlreadyExists;
             for attempt in 0..64 {
                 // The first candidates stay deterministic for simple
                 // collision handling. Time-qualified candidates make stale
@@ -1956,7 +1959,7 @@ impl VirtualFileSystem {
                         &stage_attributes,
                     ) {
                         Ok(()) => {}
-                        Err(IoErrorKind::AlreadyExists) => continue,
+                        Err(io_error::Kind::AlreadyExists) => continue,
                         Err(error) => return Err(error),
                     }
                     let result = async {
@@ -1978,7 +1981,7 @@ impl VirtualFileSystem {
                         flush?;
                         close?;
                         if written != target.get_length() {
-                            return Err(IoErrorKind::InputOutput);
+                            return Err(io_error::Kind::InputOutput);
                         }
                         // The stage entry was created with the final attributes
                         // already persisted, so no second metadata commit here.
@@ -2005,7 +2008,7 @@ impl VirtualFileSystem {
                     let stage_path = stage_parent
                         .to_owned()
                         .join(Path::from_str(&stage_name))
-                        .ok_or(IoErrorKind::InvalidPath)?;
+                        .ok_or(io_error::Kind::InvalidPath)?;
                     let stage_attributes = attributes.clone().set_mask(
                         attributes
                             .get_mask()
@@ -2013,7 +2016,7 @@ impl VirtualFileSystem {
                     );
                     match target_file_system.create_file(&stage_path, &stage_attributes) {
                         Ok(()) => {}
-                        Err(IoErrorKind::AlreadyExists) => continue,
+                        Err(io_error::Kind::AlreadyExists) => continue,
                         Err(error) => return Err(error),
                     }
 
@@ -2035,7 +2038,7 @@ impl VirtualFileSystem {
                         flush?;
                         close?;
                         if written != target.get_length() {
-                            return Err(IoErrorKind::InputOutput);
+                            return Err(io_error::Kind::InputOutput);
                         }
 
                         // The stage entry was created with the final attributes
@@ -2067,7 +2070,7 @@ impl VirtualFileSystem {
                 let parent = resolved_link
                     .path
                     .go_parent()
-                    .ok_or(IoErrorKind::InvalidPath)?;
+                    .ok_or(io_error::Kind::InvalidPath)?;
                 let parent_depth = parent
                     .get_components()
                     .filter(|component| matches!(component, file_system::Component::Normal(_)))
@@ -2095,7 +2098,7 @@ impl VirtualFileSystem {
             let symlink_attributes = Attributes::new()
                 .set_kind(Kind::SymbolicLink)
                 .set_user(user)
-                .set_group(self.task_manager.get_group(task).await.map_io_error()?)
+                .set_group(self.task_manager.get_group(task).await?)
                 .set_permissions(Permissions::ALL_FULL)
                 .set_mask(
                     AttributeFlags::Kind
@@ -2154,16 +2157,16 @@ impl VirtualFileSystem {
         root: Option<LookupRoot<'_>>,
     ) -> Result<usize> {
         if !link.is_valid() || (root.is_none() && !link.is_absolute()) || link.is_root() {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
 
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         let file_systems = self.file_systems.read().await;
         let mut resolved_link = self
             .resolve_path_with_root(&file_systems, link, false, false, user, task, root)
             .await?;
         if resolved_link.path.is_root() || resolved_link.relative_path(&file_systems)?.is_root() {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
         self.check_target_parent_permissions(
             &file_systems,
@@ -2178,18 +2181,18 @@ impl VirtualFileSystem {
         Self::target_attributes(&file_systems, &mut resolved_link, &mut attributes)?;
         if attributes.get_kind() != Some(&Kind::SymbolicLink) {
             // POSIX `readlink` on something that is not a link: EINVAL.
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
-        let size = *attributes.get_size().ok_or(IoErrorKind::InputOutput)? as usize;
+        let size = *attributes.get_size().ok_or(io_error::Kind::InputOutput)? as usize;
         if size > MAX_SYMLINK_TARGET_LENGTH || size > buffer.len() {
-            return Err(IoErrorKind::NameTooLong);
+            return Err(io_error::Kind::NameTooLong);
         }
         let target_file_system = file_systems[resolved_link.mount_index].file_system;
         if let Some(parent) = resolved_link.parent_directory.as_ref() {
             let entry_name = resolved_link.entry_name(&file_systems)?;
             match target_file_system.read_symlink_entry(parent.context(), entry_name, buffer) {
                 Ok(read) => Ok(read),
-                Err(IoErrorKind::Unsupported) => {
+                Err(io_error::Kind::Unsupported) => {
                     let mut context = Context::new_empty();
                     target_file_system.lookup_file_entry(
                         parent.context(),
@@ -2202,7 +2205,7 @@ impl VirtualFileSystem {
                     let read = read?;
                     close?;
                     if read != size {
-                        return Err(IoErrorKind::CorruptData);
+                        return Err(io_error::Kind::CorruptData);
                     }
                     Ok(read)
                 }
@@ -2212,7 +2215,7 @@ impl VirtualFileSystem {
             let relative_link = resolved_link.relative_path(&file_systems)?;
             match target_file_system.read_symlink(relative_link, buffer) {
                 Ok(read) => Ok(read),
-                Err(IoErrorKind::Unsupported) => {
+                Err(io_error::Kind::Unsupported) => {
                     let mut context = Context::new_empty();
                     target_file_system.lookup_file(
                         &mut context,
@@ -2224,7 +2227,7 @@ impl VirtualFileSystem {
                     let read = read?;
                     close?;
                     if read != size {
-                        return Err(IoErrorKind::CorruptData);
+                        return Err(io_error::Kind::CorruptData);
                     }
                     Ok(read)
                 }
@@ -2271,7 +2274,7 @@ impl VirtualFileSystem {
         new_root: Option<LookupRoot<'_>>,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize source/destination resolution with rename.
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         let mut old_resolved = self
             .resolve_path_with_root(&file_systems, old_path, false, false, user, task, old_root)
             .await?;
@@ -2284,7 +2287,7 @@ impl VirtualFileSystem {
             || Self::protects_mount(&file_systems, &old_resolved.path, true)
             || Self::protects_mount(&file_systems, &new_resolved.path, true)
         {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(io_error::Kind::ResourceBusy);
         }
         // The backend checks actual ancestry for an open directory that can move.
         // Path-based backends such as LittleFS need the VFS check.
@@ -2296,12 +2299,12 @@ impl VirtualFileSystem {
                 && new_resolved.path.as_str().starts_with(source)
                 && new_resolved.path.as_str().as_bytes()[source.len()] == b'/'
             {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(io_error::Kind::InvalidArgument);
             }
         }
 
         if old_resolved.mount_index != new_resolved.mount_index {
-            return Err(IoErrorKind::CrossDevice);
+            return Err(io_error::Kind::CrossDevice);
         }
 
         self.check_target_parent_permissions(
@@ -2324,7 +2327,7 @@ impl VirtualFileSystem {
         self.check_target_sticky_permissions(&file_systems, &mut old_resolved, user)?;
 
         match self.check_target_sticky_permissions(&file_systems, &mut new_resolved, user) {
-            Ok(()) | Err(IoErrorKind::NotFound) => {}
+            Ok(()) | Err(io_error::Kind::NotFound) => {}
             Err(error) => return Err(error),
         }
 
@@ -2333,7 +2336,7 @@ impl VirtualFileSystem {
             && (self.protects_pinned_path(mount, &old_resolved.path)
                 || self.protects_pinned_path(mount, &new_resolved.path))
         {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(io_error::Kind::ResourceBusy);
         }
         let target_file_system = mount.file_system;
         if let (Some(old_parent), Some(new_parent)) = (
@@ -2407,7 +2410,7 @@ impl VirtualFileSystem {
         new_root: Option<LookupRoot<'_>>,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize source/destination resolution with the link.
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         let mut existing_resolved = self
             .resolve_path_with_root(
                 &file_systems,
@@ -2423,22 +2426,22 @@ impl VirtualFileSystem {
             .resolve_path_with_root(&file_systems, new_path, false, true, user, task, new_root)
             .await?;
         if Self::protects_mount(&file_systems, &new_resolved.path, true) {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(io_error::Kind::ResourceBusy);
         }
 
         if existing_resolved.mount_index != new_resolved.mount_index {
-            return Err(IoErrorKind::CrossDevice);
+            return Err(io_error::Kind::CrossDevice);
         }
 
         let mut kind = Attributes::new().set_mask(AttributeFlags::Kind);
         Self::target_attributes(&file_systems, &mut existing_resolved, &mut kind)?;
         if kind.get_kind() == Some(&Kind::Directory) {
-            return Err(IoErrorKind::IsADirectory);
+            return Err(io_error::Kind::IsADirectory);
         }
         let mut destination = Attributes::new().set_mask(AttributeFlags::Kind);
         match Self::target_attributes(&file_systems, &mut new_resolved, &mut destination) {
-            Ok(()) => return Err(IoErrorKind::AlreadyExists),
-            Err(IoErrorKind::NotFound) => {}
+            Ok(()) => return Err(io_error::Kind::AlreadyExists),
+            Err(io_error::Kind::NotFound) => {}
             Err(error) => return Err(error),
         }
         self.check_target_parent_permissions(
@@ -2471,11 +2474,7 @@ impl VirtualFileSystem {
     }
 
     pub async fn get_statistics(&self, path: &impl AsRef<Path>) -> Result<Statistics> {
-        let task = self
-            .task_manager
-            .try_get_current_task_identifier()
-            .await
-            .map_io_error()?;
+        let task = self.task_manager.try_get_current_task_identifier().await?;
         self.get_statistics_for_task(task, path).await
     }
 
@@ -2502,11 +2501,7 @@ impl VirtualFileSystem {
 
     /// Return metadata for the directory entry itself without following a final symbolic link.
     pub async fn get_link_statistics(&self, path: &impl AsRef<Path>) -> Result<Statistics> {
-        let task = self
-            .task_manager
-            .try_get_current_task_identifier()
-            .await
-            .map_io_error()?;
+        let task = self.task_manager.try_get_current_task_identifier().await?;
         self.get_link_statistics_for_task(task, path).await
     }
 
@@ -2535,14 +2530,14 @@ impl VirtualFileSystem {
         root: Option<LookupRoot<'_>>,
     ) -> Result<Statistics> {
         let file_systems = self.file_systems.read().await;
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         let mut resolved = self
             .resolve_path_with_root(&file_systems, path, follow_final, false, user, task, root)
             .await?;
 
         let mut attributes = Attributes::new().set_mask(AttributeFlags::all());
         Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
-        Statistics::from_attributes(&attributes).ok_or(IoErrorKind::InputOutput)
+        Statistics::from_attributes(&attributes).ok_or(io_error::Kind::InputOutput)
     }
 
     /// Take one more reference on the entry `item` was opened on.
@@ -2568,29 +2563,29 @@ impl VirtualFileSystem {
                             None
                         }
                     })
-                    .ok_or(IoErrorKind::BadDescriptor)?;
+                    .ok_or(io_error::Kind::BadDescriptor)?;
             }
             ItemStatic::Pipe(_) => {}
             ItemStatic::BlockDevice(_) => {
-                let inode = device_inode.ok_or(IoErrorKind::BadDescriptor)?;
+                let inode = device_inode.ok_or(io_error::Kind::BadDescriptor)?;
                 self.block_device
                     .write()
                     .await
                     .get_mut(&inode)
-                    .ok_or(IoErrorKind::BadDescriptor)?
+                    .ok_or(io_error::Kind::BadDescriptor)?
                     .reference_count += 1;
             }
             ItemStatic::CharacterDevice(_) => {
-                let inode = device_inode.ok_or(IoErrorKind::BadDescriptor)?;
+                let inode = device_inode.ok_or(io_error::Kind::BadDescriptor)?;
                 self.character_device
                     .write()
                     .await
                     .get_mut(&inode)
-                    .ok_or(IoErrorKind::BadDescriptor)?
+                    .ok_or(io_error::Kind::BadDescriptor)?
                     .reference_count += 1;
             }
             _ => {
-                return Err(IoErrorKind::BadDescriptor);
+                return Err(io_error::Kind::BadDescriptor);
             }
         }
 
@@ -2626,7 +2621,7 @@ impl VirtualFileSystem {
             }
         };
         if !released {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(io_error::Kind::BadDescriptor);
         }
         Self::close_context(item, context)
     }
@@ -2661,7 +2656,7 @@ impl VirtualFileSystem {
             };
             match released {
                 Ok(true) => {}
-                Ok(false) => return Err(IoErrorKind::BadDescriptor),
+                Ok(false) => return Err(io_error::Kind::BadDescriptor),
                 Err(_) => {
                     let queued = self.owed.lock(|owed| {
                         let mut owed = owed.borrow_mut();
@@ -2686,7 +2681,7 @@ impl VirtualFileSystem {
             operations.close(context)
         } else {
             item.as_base_operations()
-                .ok_or(IoErrorKind::Unsupported)?
+                .ok_or(io_error::Kind::Unsupported)?
                 .close(context)
         }
     }
@@ -2713,7 +2708,7 @@ impl VirtualFileSystem {
         }
         match AttributeOperations::set_attributes(file_system, context, &attributes.set_mask(mask))
         {
-            Err(IoErrorKind::Unsupported) => Ok(()),
+            Err(io_error::Kind::Unsupported) => Ok(()),
             result => result.map(|_| ()),
         }
     }
@@ -2755,26 +2750,23 @@ impl VirtualFileSystem {
         let _namespace = self
             .file_systems
             .try_write()
-            .map_err(|_| IoErrorKind::WouldBlock)?;
-        let user = authority
-            .try_user()
-            .map_io_error()?
-            .ok_or(IoErrorKind::WouldBlock)?;
+            .map_err(|_| io_error::Kind::WouldBlock)?;
+        let user = authority.try_user()?.ok_or(io_error::Kind::WouldBlock)?;
         let operations = item
             .as_attributes_operations()
-            .ok_or(IoErrorKind::Unsupported)?;
+            .ok_or(io_error::Kind::Unsupported)?;
         let mut current = Attributes::new().set_mask(attributes.get_mask() | AttributeFlags::User);
         operations.get_attributes(context, &mut current)?;
         Self::authorize_metadata_change(
             user,
-            *current.get_user().ok_or(IoErrorKind::InputOutput)?,
+            *current.get_user().ok_or(io_error::Kind::InputOutput)?,
             attributes,
         )?;
         if attributes
             .get_mask()
             .intersects(AttributeFlags::User | AttributeFlags::Group)
         {
-            return Err(IoErrorKind::Unsupported);
+            return Err(io_error::Kind::Unsupported);
         }
         let current_mask = current.get_mask().intersection(attributes.get_mask());
         let current_for_mask = current.set_mask(current_mask);
@@ -2816,7 +2808,7 @@ impl VirtualFileSystem {
         modification: Option<file_system::Time>,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await;
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
         let mut resolved = self
             .resolve_path_with_root(
                 &file_systems,
@@ -2839,7 +2831,7 @@ impl VirtualFileSystem {
         Self::target_attributes(&file_systems, &mut resolved, &mut owner)?;
         Self::authorize_metadata_change(
             user,
-            *owner.get_user().ok_or(IoErrorKind::InputOutput)?,
+            *owner.get_user().ok_or(io_error::Kind::InputOutput)?,
             &attributes,
         )?;
         Self::set_target_attributes(&file_systems, &mut resolved, &attributes)
@@ -2864,7 +2856,7 @@ impl VirtualFileSystem {
         group: Option<GroupIdentifier>,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize metadata authority with mutation.
-        let current_user = self.task_manager.get_user(task).await.map_io_error()?;
+        let current_user = self.task_manager.get_user(task).await?;
         let mut resolved = self
             .resolve_path(&file_systems, path, true, false, current_user, task)
             .await?;
@@ -2880,7 +2872,7 @@ impl VirtualFileSystem {
         Self::target_attributes(&file_systems, &mut resolved, &mut owner)?;
         Self::authorize_metadata_change(
             current_user,
-            *owner.get_user().ok_or(IoErrorKind::InputOutput)?,
+            *owner.get_user().ok_or(io_error::Kind::InputOutput)?,
             &attributes,
         )?;
         Self::set_target_attributes(&file_systems, &mut resolved, &attributes)
@@ -2903,7 +2895,7 @@ impl VirtualFileSystem {
         permissions: Permissions,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Get the file systems
-        let current_user = self.task_manager.get_user(task).await.map_io_error()?;
+        let current_user = self.task_manager.get_user(task).await?;
         let mut resolved = self
             .resolve_path(&file_systems, path, true, false, current_user, task)
             .await?;
@@ -2913,7 +2905,7 @@ impl VirtualFileSystem {
         Self::target_attributes(&file_systems, &mut resolved, &mut owner)?;
         Self::authorize_metadata_change(
             current_user,
-            *owner.get_user().ok_or(IoErrorKind::InputOutput)?,
+            *owner.get_user().ok_or(io_error::Kind::InputOutput)?,
             &attributes,
         )?;
         Self::set_target_attributes(&file_systems, &mut resolved, &attributes)

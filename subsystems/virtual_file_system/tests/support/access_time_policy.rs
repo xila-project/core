@@ -1,8 +1,9 @@
 use super::*;
 use file_system::{DirectBaseOperations, DirectBlockDevice, MountOperations, Permissions, Size};
+use io_error::Kind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use users::{GroupIdentifier, UserIdentifier};
-use virtual_file_system::{AccessTimePolicy, Directory, IoErrorKind, MountOptions};
+use virtual_file_system::{AccessTimePolicy, Directory, MountOptions};
 
 struct CountingDevice {
     inner: &'static MemoryDevice<512>,
@@ -32,7 +33,7 @@ impl DirectBaseOperations for CountingDevice {
         context: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         position: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         self.inner.read(context, buffer, position)
     }
 
@@ -41,7 +42,7 @@ impl DirectBaseOperations for CountingDevice {
         context: &mut core::task::Context<'_>,
         buffer: &[u8],
         position: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         self.writes.fetch_add(1, Ordering::SeqCst);
         self.inner.write(context, buffer, position)
     }
@@ -49,7 +50,7 @@ impl DirectBaseOperations for CountingDevice {
     fn flush(
         &self,
         context: &mut core::task::Context<'_>,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         self.inner.flush(context)
     }
 
@@ -59,7 +60,7 @@ impl DirectBaseOperations for CountingDevice {
         command: file_system::ControlCommandIdentifier,
         input: &shared::AnyByLayout,
         output: &mut shared::AnyByLayout,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         self.inner.control(context, command, input, output)
     }
 }
@@ -495,7 +496,7 @@ async fn identical_metadata_writes_are_skipped_without_changing_errors() {
     // Permission checks and handle ownership error behaviour remain unchanged.
     assert_eq!(
         file.set_owner(Some(UserIdentifier::ROOT), None).await,
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     );
     file.close(virtual_file_system).await.unwrap();
 
@@ -514,6 +515,6 @@ async fn identical_metadata_writes_are_skipped_without_changing_errors() {
         virtual_file_system
             .set_permissions(task, "/file", Permissions::ALL_FULL)
             .await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(Kind::PermissionDenied)
     );
 }

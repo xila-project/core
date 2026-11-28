@@ -1,6 +1,6 @@
 //! Allocation-neutral contract between the VFS adapter and an inference backend.
 use crate::{QuantizationEntry, TensorInfo};
-use file_system::Result;
+use io_error::Result;
 
 /// An immutable prepared model, with independent mutable execution storage per open.
 ///

@@ -213,5 +213,5 @@ pub async fn load_file(
 #[derive(Debug)]
 pub enum LoadError {
     Host(std::io::Error),
-    VirtualFileSystem(virtual_file_system::IoErrorKind),
+    VirtualFileSystem(io_error::Kind),
 }

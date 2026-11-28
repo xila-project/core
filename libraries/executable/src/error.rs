@@ -5,7 +5,7 @@ pub type Result<T> = core::result::Result<T, Error>;
 
 #[derive(Debug, Clone)]
 pub enum Error {
-    FileSystem(virtual_file_system::IoErrorKind),
+    FileSystem(io_error::Kind),
     Task(task::Error),
     FailedToGetMainFunction,
     InvalidStackSize,
@@ -36,8 +36,8 @@ impl Display for Error {
     }
 }
 
-impl From<virtual_file_system::IoErrorKind> for Error {
-    fn from(error: virtual_file_system::IoErrorKind) -> Self {
+impl From<io_error::Kind> for Error {
+    fn from(error: io_error::Kind) -> Self {
         Error::FileSystem(error)
     }
 }

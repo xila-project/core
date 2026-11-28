@@ -1,7 +1,8 @@
 use super::*;
 use file_system::Permissions;
+use io_error::Kind;
 use users::{GroupIdentifier, UserIdentifier};
-use virtual_file_system::{IoErrorKind, SynchronousFile};
+use virtual_file_system::SynchronousFile;
 
 async fn fixture() -> (TaskIdentifier, &'static VirtualFileSystem, UserIdentifier) {
     let (task, vfs) = initialize().await;
@@ -29,17 +30,17 @@ async fn readable_foreign_handle_and_duplicate_cannot_mutate_metadata() {
     vfs.task_manager().set_user(task, user).await.unwrap();
     assert_eq!(
         file.set_permissions(Permissions::ALL_FULL).await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(Kind::PermissionDenied)
     );
     assert_eq!(
         duplicate.set_owner(Some(user), None).await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(Kind::PermissionDenied)
     );
     assert_eq!(
         duplicate
             .as_synchronous_file_mut()
             .set_permissions(Permissions::ALL_FULL),
-        Err(IoErrorKind::PermissionDenied)
+        Err(Kind::PermissionDenied)
     );
 }
 
@@ -66,7 +67,7 @@ async fn retained_authority_tracks_demotion_and_current_owner() {
     vfs.task_manager().set_user(task, user).await.unwrap();
     assert_eq!(
         file.set_permissions(Permissions::ALL_FULL).await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(Kind::PermissionDenied)
     );
     vfs.task_manager()
         .set_user(task, UserIdentifier::ROOT)
@@ -87,11 +88,11 @@ async fn root_fd_ownership_is_explicitly_unsupported_and_path_chown_is_root_only
         .unwrap();
     assert_eq!(
         file.set_owner(Some(user), None).await,
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     );
     assert_eq!(
         file.set_owner(None, Some(GroupIdentifier::ROOT)).await,
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     );
     file.set_owner(None, None).await.unwrap();
     vfs.set_ownership(task, "/file", Some(user), None)
@@ -101,11 +102,11 @@ async fn root_fd_ownership_is_explicitly_unsupported_and_path_chown_is_root_only
     assert_eq!(
         vfs.set_ownership(task, "/file", Some(UserIdentifier::ROOT), None)
             .await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(Kind::PermissionDenied)
     );
     assert_eq!(
         file.set_owner(Some(UserIdentifier::ROOT), None).await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(Kind::PermissionDenied)
     );
 }
 
@@ -118,7 +119,7 @@ async fn root_readonly_littlefs_chmod_is_explicitly_unsupported() {
     let before = vfs.get_statistics(&"/file").await.unwrap().permissions;
     assert_eq!(
         file.set_permissions(Permissions::ALL_FULL).await,
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     );
     assert_eq!(
         vfs.get_statistics(&"/file").await.unwrap().permissions,

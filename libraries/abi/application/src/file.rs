@@ -431,7 +431,7 @@ pub unsafe extern "C" fn xila_file_control(
     result.map_or_else(Status::from, |()| Status::Ok)
 }
 
-fn file_flags(file: &SynchronousFile<'_>) -> file_system::Result<u32> {
+fn file_flags(file: &SynchronousFile<'_>) -> io_error::Result<u32> {
     let access = file.get_access()?;
     let state = file.get_state()?;
     Ok(
@@ -459,7 +459,7 @@ pub unsafe extern "C" fn xila_file_is_terminal(file: *mut File, terminal: *mut b
     };
     let value = match result {
         Ok(value) => value,
-        Err(file_system::IoErrorKind::Unsupported) => 0,
+        Err(io_error::Kind::Unsupported) => 0,
         Err(error) => return error.into(),
     };
     // The payload is a byte (`0` or `1`); an unknown byte is invalid.

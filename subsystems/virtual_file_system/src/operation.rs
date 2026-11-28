@@ -1,7 +1,8 @@
 //! Borrowed operation state: dropping the future detaches device registrations.
-use crate::{Result, SynchronousFile};
+use crate::SynchronousFile;
 use core::future::poll_fn;
 use file_system::{ControlCommand, Operation, Size};
+use io_error::Result;
 use shared::AnyByLayout;
 
 struct Guard<'operation, 'vfs> {

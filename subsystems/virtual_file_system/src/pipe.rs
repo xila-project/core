@@ -4,9 +4,10 @@ use core::{
     task::{Context as TaskContext, Poll, Waker},
 };
 use file_system::{
-    AccessFlags, BaseOperations, Context, IoErrorKind, MountOperations, Operation, ReadyEvents,
-    Result, Size, notify_readiness,
+    AccessFlags, BaseOperations, Context, MountOperations, Operation, ReadyEvents, Size,
+    notify_readiness,
 };
+use io_error::{Kind, Result};
 use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 /// Atomic write limit advertised by the native SDK's picolibc.
@@ -79,11 +80,11 @@ impl Pipe {
                 .slots
                 .iter()
                 .position(|slot| slot.access.is_none())
-                .ok_or(IoErrorKind::SystemFileLimit)?;
+                .ok_or(Kind::SystemFileLimit)?;
             state.slots[slot].access = Some(access);
             state.readers += usize::from(access.contains(AccessFlags::Read));
             state.writers += usize::from(access.contains(AccessFlags::Write));
-            Ok::<_, IoErrorKind>(slot)
+            Ok::<_, Kind>(slot)
         })?;
         context
             .get_private_data_mutable_of_type::<Opening>()
@@ -96,9 +97,9 @@ impl Pipe {
     fn opening(context: &Context, required: AccessFlags) -> Result<&Opening> {
         let opening = context
             .get_private_data_of_type::<Opening>()
-            .ok_or(IoErrorKind::BadDescriptor)?;
+            .ok_or(Kind::BadDescriptor)?;
         if !opening.access.contains(required) {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
         Ok(opening)
     }
@@ -148,7 +149,7 @@ impl Pipe {
         let result = self.state.lock(|state| {
             let mut state = state.borrow_mut();
             let result = operation(&mut state);
-            if result == Err(IoErrorKind::WouldBlock) && registration.is_some() {
+            if result == Err(Kind::WouldBlock) && registration.is_some() {
                 let (slot, waker) = registration.take().unwrap();
                 retired = state.slots[slot].waiter.replace((kind, waker));
                 return Poll::Pending;
@@ -190,7 +191,7 @@ impl Pipe {
                 return Ok(0);
             }
             if state.buffer.is_empty() && state.writers > 0 {
-                return Err(IoErrorKind::WouldBlock);
+                return Err(Kind::WouldBlock);
             }
             let mut length = 0;
             while length < data.len() {
@@ -217,11 +218,11 @@ impl Pipe {
                 return Ok(0);
             }
             if state.readers == 0 {
-                return Err(IoErrorKind::BrokenPipe);
+                return Err(Kind::BrokenPipe);
             }
             let free = self.capacity - state.buffer.len();
             if free == 0 || (data.len() <= self.atomic_write_limit() && data.len() > free) {
-                return Err(IoErrorKind::WouldBlock);
+                return Err(Kind::WouldBlock);
             }
             let length = data.len().min(free);
             state.buffer.extend(&data[..length]);
@@ -233,7 +234,7 @@ impl BaseOperations for Pipe {
     fn close(&self, context: &mut Context) -> Result<()> {
         let opening = context
             .take_private_data_of_type::<Opening>()
-            .ok_or(IoErrorKind::BadDescriptor)?;
+            .ok_or(Kind::BadDescriptor)?;
         let mut retired = None;
         let mut wake: WakeBatch = core::array::from_fn(|_| None);
         self.state.lock(|state| {
@@ -261,7 +262,7 @@ impl BaseOperations for Pipe {
         self.open_context(
             context
                 .get_private_data_of_type::<Opening>()
-                .ok_or(IoErrorKind::BadDescriptor)?
+                .ok_or(Kind::BadDescriptor)?
                 .access,
         )
     }
@@ -305,7 +306,7 @@ impl BaseOperations for Pipe {
     ) -> Poll<Result<usize>> {
         let opening = Self::opening(context, AccessFlags::Read)?;
         if delimiter.is_empty() {
-            return Poll::Ready(Err(IoErrorKind::InvalidArgument));
+            return Poll::Ready(Err(Kind::InvalidArgument));
         }
         self.read_inner(data, Some(delimiter), Some((opening.slot, cx.waker())))
     }
@@ -342,10 +343,7 @@ mod regression_tests {
         let _reader = pipe.open_context(AccessFlags::Read).unwrap();
         let mut writer = pipe.open_context(AccessFlags::Write).unwrap();
         assert_eq!(pipe.write_sync(&mut writer, b"abcdef", 0).unwrap(), 4);
-        assert_eq!(
-            pipe.write_sync(&mut writer, b"x", 0),
-            Err(IoErrorKind::WouldBlock)
-        );
+        assert_eq!(pipe.write_sync(&mut writer, b"x", 0), Err(Kind::WouldBlock));
     }
     #[test]
     fn eof_waits_for_every_writer_and_preserves_buffered_data() {
@@ -355,7 +353,7 @@ mod regression_tests {
         let mut duplicate = pipe.clone_context(&writer).unwrap();
         assert_eq!(
             pipe.read_sync(&mut reader, &mut [0; 1], 0),
-            Err(IoErrorKind::WouldBlock)
+            Err(Kind::WouldBlock)
         );
         pipe.write_sync(&mut writer, b"hi", 0).unwrap();
         pipe.close(&mut writer).unwrap();
@@ -363,16 +361,13 @@ mod regression_tests {
         assert_eq!(pipe.read_sync(&mut reader, &mut output, 0).unwrap(), 2);
         assert_eq!(
             pipe.read_sync(&mut reader, &mut output, 0),
-            Err(IoErrorKind::WouldBlock)
+            Err(Kind::WouldBlock)
         );
         pipe.close(&mut duplicate).unwrap();
         assert_eq!(pipe.read_sync(&mut reader, &mut output, 0).unwrap(), 0);
         pipe.close(&mut reader).unwrap();
         let mut writer = pipe.open_context(AccessFlags::Write).unwrap();
-        assert_eq!(
-            pipe.write_sync(&mut writer, b"x", 0),
-            Err(IoErrorKind::BrokenPipe)
-        );
+        assert_eq!(pipe.write_sync(&mut writer, b"x", 0), Err(Kind::BrokenPipe));
     }
 }
 

@@ -1,6 +1,6 @@
 use crate::{
-    DnsQueryKind, IoErrorKind, IpAddress, IpCidr, Ipv4, Ipv6, MacAddress, Port, ResolveError,
-    ResolveResult, Result, Route, WakeSignal,
+    DnsQueryKind, IpAddress, IpCidr, Ipv4, Ipv6, MacAddress, Port, ResolveError, ResolveResult,
+    Route, WakeSignal,
 };
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::{
@@ -8,6 +8,7 @@ use core::{
     time::Duration,
 };
 use file_system::DirectCharacterDevice;
+use io_error::{Kind, Result};
 use shared::poll_pin_ready;
 use smoltcp::{
     config::{DNS_MAX_SERVER_COUNT, IFACE_MAX_ADDR_COUNT},
@@ -268,7 +269,7 @@ impl StackInner {
 
         self.interface
             .routes_mut()
-            .update(|v| result = v.push(route).map_err(|_| IoErrorKind::NoBuffers));
+            .update(|v| result = v.push(route).map_err(|_| Kind::NoBuffers));
 
         result
     }
@@ -317,7 +318,7 @@ impl StackInner {
         }
 
         if self.dns_servers.len() >= DNS_MAX_SERVER_COUNT {
-            return Err(IoErrorKind::NoBuffers);
+            return Err(Kind::NoBuffers);
         }
 
         self.dns_servers.push(server);
@@ -594,13 +595,13 @@ impl StackInner {
         }
 
         if self.get_ip_addresses_count() >= IFACE_MAX_ADDR_COUNT {
-            return Err(IoErrorKind::NoBuffers);
+            return Err(Kind::NoBuffers);
         }
 
         let mut result = Ok(());
 
         self.interface.update_ip_addrs(|addrs| {
-            result = addrs.push(cidr).map_err(|_| IoErrorKind::NoBuffers);
+            result = addrs.push(cidr).map_err(|_| Kind::NoBuffers);
         });
 
         result
@@ -814,7 +815,7 @@ fn controller_link_state(controller: &dyn DirectCharacterDevice, fallback: bool)
     ) {
         // The controller wrote the payload; an unknown byte is not a valid flag.
         Ok(()) => bool::try_from(up).unwrap_or(false),
-        Err(file_system::IoErrorKind::Unsupported) => fallback,
+        Err(io_error::Kind::Unsupported) => fallback,
         Err(_) => false,
     }
 }
@@ -827,7 +828,7 @@ mod link_tests {
     use super::*;
     use file_system::{ControlCommandIdentifier, DirectBaseOperations, MountOperations};
     use shared::AnyByLayout;
-    struct Controller(Option<file_system::Result<bool>>);
+    struct Controller(Option<io_error::Result<bool>>);
     impl MountOperations for Controller {}
     impl DirectCharacterDevice for Controller {}
     impl DirectBaseOperations for Controller {
@@ -836,16 +837,16 @@ mod link_tests {
             _: &mut Context<'_>,
             _: &mut [u8],
             _: file_system::Size,
-        ) -> Poll<file_system::Result<usize>> {
-            Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+        ) -> Poll<io_error::Result<usize>> {
+            Poll::Ready(Err(io_error::Kind::Unsupported))
         }
         fn write(
             &self,
             _: &mut Context<'_>,
             _: &[u8],
             _: file_system::Size,
-        ) -> Poll<file_system::Result<usize>> {
-            Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+        ) -> Poll<io_error::Result<usize>> {
+            Poll::Ready(Err(io_error::Kind::Unsupported))
         }
         fn control(
             &self,
@@ -853,14 +854,14 @@ mod link_tests {
             _: ControlCommandIdentifier,
             _: &AnyByLayout,
             output: &mut AnyByLayout,
-        ) -> Poll<file_system::Result<()>> {
+        ) -> Poll<io_error::Result<()>> {
             Poll::Ready(match self.0 {
                 Some(Ok(value)) => {
                     *output.cast_mutable::<u8>().unwrap() = value as u8;
                     Ok(())
                 }
                 Some(Err(error)) => Err(error),
-                None => Err(file_system::IoErrorKind::Unsupported),
+                None => Err(io_error::Kind::Unsupported),
             })
         }
     }
@@ -893,11 +894,11 @@ mod link_tests {
         assert!(controller_link_state(&Controller(None), true));
         assert!(!controller_link_state(&Controller(None), false));
         assert!(!controller_link_state(
-            &Controller(Some(Err(file_system::IoErrorKind::ResourceBusy))),
+            &Controller(Some(Err(io_error::Kind::ResourceBusy))),
             true
         ));
         assert!(!controller_link_state(
-            &Controller(Some(Err(file_system::IoErrorKind::InputOutput))),
+            &Controller(Some(Err(io_error::Kind::InputOutput))),
             true
         ));
     }

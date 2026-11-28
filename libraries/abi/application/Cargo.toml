@@ -17,6 +17,7 @@ network = ["dep:network", "dep:smoltcp", "dep:embassy-futures"]
 graphics = ["dep:graphics"]
 
 [dependencies]
+io_error.workspace = true
 network = { workspace = true, optional = true }
 graphics = { workspace = true, optional = true }
 smoltcp = { workspace = true, optional = true }

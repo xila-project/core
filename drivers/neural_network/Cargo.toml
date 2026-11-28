@@ -11,6 +11,7 @@ workspace = true
 name = "drivers_neural_network"
 
 [dependencies]
+io_error.workspace = true
 neural_network = { workspace = true }
 device = { workspace = true }
 file_system = { workspace = true }

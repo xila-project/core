@@ -23,7 +23,8 @@
 //! Every struct starts with a `version` field equal to [`ABI_VERSION`] and carries zeroed
 //! `reserved` fields. A wrong version or a non-zero reserved field is `InvalidArgument`.
 
-use file_system::{ControlCommand, ControlCommandIdentifier, IoErrorKind, Result};
+use file_system::{ControlCommand, ControlCommandIdentifier};
+use io_error::{Kind, Result};
 use peripherals::human_interface::{
     Error as ControllerError, HumanInterfaceController, REPORT_MAX_BYTES,
 };
@@ -117,18 +118,18 @@ where
 {
     fn read(&mut self, _buffer: &mut [u8]) -> Result<usize> {
         // Reports are write-only; the status is the GET_STATUS control command.
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     }
 
     fn write(&mut self, buffer: &[u8]) -> Result<usize> {
         // One pass: decode and send message by message. When a message fails after earlier
         // ones were sent, the accepted byte count is returned; the error is returned only
         // when no message was sent.
-        let messages = Messages::new(buffer).map_err(|_| IoErrorKind::InvalidArgument)?;
+        let messages = Messages::new(buffer).map_err(|_| Kind::InvalidArgument)?;
         let mut sent = 0usize;
         for message in messages {
             let result = message
-                .map_err(|_| IoErrorKind::InvalidArgument)
+                .map_err(|_| Kind::InvalidArgument)
                 .and_then(|message| {
                     let report = Report::from_message(&message);
                     self.0
@@ -157,7 +158,7 @@ where
         if command == GET_STATUS::IDENTIFIER {
             let request = GET_STATUS::cast_input(input)?;
             if request.version != ABI_VERSION || request.reserved != 0 {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(Kind::InvalidArgument);
             }
             *GET_STATUS::cast_output(output)? = StatusAbi {
                 version: ABI_VERSION,
@@ -167,17 +168,17 @@ where
             };
             Ok(())
         } else {
-            Err(IoErrorKind::Unsupported)
+            Err(Kind::Unsupported)
         }
     }
 }
 
 /// Maps a controller error to the file system error seen by applications.
-fn map_error(error: ControllerError) -> IoErrorKind {
+fn map_error(error: ControllerError) -> Kind {
     match error {
-        ControllerError::NotConnected => IoErrorKind::NotConnected,
-        ControllerError::Busy => IoErrorKind::WouldBlock,
-        ControllerError::Other => IoErrorKind::InputOutput,
+        ControllerError::NotConnected => Kind::NotConnected,
+        ControllerError::Busy => Kind::WouldBlock,
+        ControllerError::Other => Kind::InputOutput,
     }
 }
 
@@ -190,18 +191,18 @@ pub async fn mount_human_interface<C>(
     task: task::TaskIdentifier,
     name: &str,
     controller: C,
-) -> virtual_file_system::Result<()>
+) -> io_error::Result<()>
 where
     C: HumanInterfaceController + Send + 'static,
 {
     use file_system::Path;
 
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
-        return Err(IoErrorKind::InvalidPath);
+        return Err(Kind::InvalidPath);
     }
     let path = Path::HUMAN_INTERFACE_DEVICES
         .join(name)
-        .ok_or(IoErrorKind::InvalidPath)?;
+        .ok_or(Kind::InvalidPath)?;
     let handle = HumanInterfaceHandle::new(controller);
 
     virtual_file_system::ignore_already_exists_error(
@@ -294,7 +295,7 @@ mod tests {
     #[test]
     fn read_is_unsupported_because_reports_are_write_only() {
         let mut handle = HumanInterfaceHandle::new(RecordingController::new());
-        assert_eq!(handle.read(&mut [0u8; 8]), Err(IoErrorKind::Unsupported));
+        assert_eq!(handle.read(&mut [0u8; 8]), Err(Kind::Unsupported));
     }
 
     #[test]
@@ -393,16 +394,16 @@ mod tests {
     fn an_invalid_first_message_fails_the_write_and_sends_nothing() {
         let mut handle = HumanInterfaceHandle::new(RecordingController::new());
         // A length that is not a multiple of 8.
-        assert_eq!(handle.write(&[0u8; 7]), Err(IoErrorKind::InvalidArgument));
-        assert_eq!(handle.write(&[0u8; 9]), Err(IoErrorKind::InvalidArgument));
+        assert_eq!(handle.write(&[0u8; 7]), Err(Kind::InvalidArgument));
+        assert_eq!(handle.write(&[0u8; 9]), Err(Kind::InvalidArgument));
         // An unknown kind.
         let mut message = Message::System { usage: 0 }.encode();
         message[0] = 77;
-        assert_eq!(handle.write(&message), Err(IoErrorKind::InvalidArgument));
+        assert_eq!(handle.write(&message), Err(Kind::InvalidArgument));
         // A non-zero reserved byte.
         let mut message = Message::System { usage: 0 }.encode();
         message[2] = 1;
-        assert_eq!(handle.write(&message), Err(IoErrorKind::InvalidArgument));
+        assert_eq!(handle.write(&message), Err(Kind::InvalidArgument));
         assert_eq!(handle.0.count, 0);
     }
 
@@ -420,9 +421,9 @@ mod tests {
     fn controller_errors_map_to_file_system_errors() {
         let mut handle = HumanInterfaceHandle::new(RecordingController::new());
         for (error, expected) in [
-            (ControllerError::NotConnected, IoErrorKind::NotConnected),
-            (ControllerError::Busy, IoErrorKind::WouldBlock),
-            (ControllerError::Other, IoErrorKind::InputOutput),
+            (ControllerError::NotConnected, Kind::NotConnected),
+            (ControllerError::Busy, Kind::WouldBlock),
+            (ControllerError::Other, Kind::InputOutput),
         ] {
             handle.0.fail_with = Some(error);
             assert_eq!(
@@ -487,7 +488,7 @@ mod tests {
         ] {
             assert_eq!(
                 control::<GET_STATUS>(&mut handle, &request, &mut status),
-                Err(IoErrorKind::InvalidArgument)
+                Err(Kind::InvalidArgument)
             );
         }
     }
@@ -502,7 +503,7 @@ mod tests {
                 AnyByLayout::from(&()),
                 AnyByLayout::from_mutable(&mut output),
             ),
-            Err(IoErrorKind::Unsupported)
+            Err(Kind::Unsupported)
         );
     }
 

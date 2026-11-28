@@ -1,8 +1,6 @@
 use core::fmt::Debug;
 
-use crate::{
-    IoErrorKind, ItemStatic, Result, VirtualFileSystem, suspend_on, suspend_on_cancellable,
-};
+use crate::{ItemStatic, VirtualFileSystem, suspend_on, suspend_on_cancellable};
 use alloc::{vec, vec::Vec};
 use exported_file_system::StateFlags;
 use exported_file_system::{ControlCommand, ControlCommandIdentifier, Permissions};
@@ -10,6 +8,7 @@ use file_system::{
     AccessFlags, AttributeFlags, Attributes, Context, Flags, Inode, Path, Position, Size,
     Statistics,
 };
+use io_error::{Kind, Result};
 use shared::AnyByLayout;
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
@@ -86,10 +85,7 @@ impl<'a> SynchronousFile<'a> {
     }
 
     pub fn set_position(&mut self, position: &Position) -> Result<Size> {
-        let operations = self
-            .item
-            .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?;
+        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
         let context = &mut self.context;
         self.cursor.update(|current| {
             let absolute;
@@ -97,7 +93,7 @@ impl<'a> SynchronousFile<'a> {
                 absolute = Position::Start(
                     current
                         .checked_add_signed(*delta)
-                        .ok_or(IoErrorKind::InvalidArgument)?,
+                        .ok_or(Kind::InvalidArgument)?,
                 );
                 &absolute
             } else {
@@ -123,16 +119,13 @@ impl<'a> SynchronousFile<'a> {
         offset: Option<Size>,
     ) -> core::task::Poll<Result<usize>> {
         if !self.flags.get_access().contains(AccessFlags::Read) {
-            return core::task::Poll::Ready(Err(IoErrorKind::BadDescriptor));
+            return core::task::Poll::Ready(Err(Kind::BadDescriptor));
         }
         if let Some(offset) = offset {
             let operations = Self::positional_operations(&self.item)?;
             return operations.read(&mut self.context, cx, buffer, offset);
         }
-        let operations = self
-            .item
-            .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?;
+        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
         let context = &mut self.context;
         self.cursor.poll_update(|position| {
             operations
@@ -148,12 +141,9 @@ impl<'a> SynchronousFile<'a> {
         delimiter: &[u8],
     ) -> core::task::Poll<Result<usize>> {
         if !self.flags.get_access().contains(AccessFlags::Read) {
-            return core::task::Poll::Ready(Err(IoErrorKind::BadDescriptor));
+            return core::task::Poll::Ready(Err(Kind::BadDescriptor));
         }
-        let operations = self
-            .item
-            .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?;
+        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
         let context = &mut self.context;
         self.cursor.poll_update(|position| {
             operations
@@ -187,7 +177,7 @@ impl<'a> SynchronousFile<'a> {
             .touch_handle_modification_time(&self.item, &mut self.context)
         {
             match error {
-                IoErrorKind::Unsupported | IoErrorKind::ResourceBusy | IoErrorKind::WouldBlock => {}
+                Kind::Unsupported | Kind::ResourceBusy | Kind::WouldBlock => {}
                 _ => {
                     // Log once per handle, not on every write of an errored one.
                     if !self.time_error_logged {
@@ -230,7 +220,7 @@ impl<'a> SynchronousFile<'a> {
         offset: Option<Size>,
     ) -> core::task::Poll<Result<usize>> {
         if !self.flags.get_access().contains(AccessFlags::Write) {
-            return core::task::Poll::Ready(Err(IoErrorKind::BadDescriptor));
+            return core::task::Poll::Ready(Err(Kind::BadDescriptor));
         }
         if let Some(offset) = offset {
             let result = Self::positional_operations(&self.item)?.write(
@@ -242,10 +232,7 @@ impl<'a> SynchronousFile<'a> {
             return self.after_write(result);
         }
         let append_position = self.append_position();
-        let operations = self
-            .item
-            .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?;
+        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
         let context = &mut self.context;
         let result = self.cursor.poll_update(|position| {
             let position = append_position.unwrap_or(position);
@@ -263,7 +250,7 @@ impl<'a> SynchronousFile<'a> {
         let result = self
             .item
             .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?
+            .ok_or(Kind::Unsupported)?
             .flush(&mut self.context, cx);
         // A successful flush committed the pending data and times: the next
         // write is a new mutation and records the times again.
@@ -285,23 +272,20 @@ impl<'a> SynchronousFile<'a> {
             .contains(file_system::ControlDirectionFlags::Write)
             && !self.flags.get_access().contains(AccessFlags::Write)
         {
-            return core::task::Poll::Ready(Err(IoErrorKind::BadDescriptor));
+            return core::task::Poll::Ready(Err(Kind::BadDescriptor));
         }
         self.item
             .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?
+            .ok_or(Kind::Unsupported)?
             .control(&mut self.context, cx, command, input, output)
     }
 
     pub fn write(&mut self, buffer: &[u8]) -> Result<usize> {
         if !self.flags.get_access().contains(AccessFlags::Write) {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
         let append_position = self.append_position();
-        let operations = self
-            .item
-            .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?;
+        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
         let context = &mut self.context;
         let result = self.cursor.update(|position| {
             let position = append_position.unwrap_or(position);
@@ -318,12 +302,9 @@ impl<'a> SynchronousFile<'a> {
 
     pub fn write_vectored(&mut self, buffers: &[&[u8]]) -> Result<usize> {
         if !self.flags.get_access().contains(AccessFlags::Write) {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
-        let operations = self
-            .item
-            .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?;
+        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
         let context = &mut self.context;
         let result = self.cursor.update(|position| {
             let count = operations.write_vectored_sync(context, buffers, position)?;
@@ -345,12 +326,9 @@ impl<'a> SynchronousFile<'a> {
 
     pub fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
         if !self.flags.get_access().contains(AccessFlags::Read) {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
-        let operations = self
-            .item
-            .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?;
+        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
         let context = &mut self.context;
         self.cursor.update(|position| {
             let count = operations.read_sync(context, buffer, position)?;
@@ -360,12 +338,9 @@ impl<'a> SynchronousFile<'a> {
 
     pub fn read_until(&mut self, buffer: &mut [u8], delimiter: &[u8]) -> Result<usize> {
         if !self.flags.get_access().contains(AccessFlags::Read) {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
-        let operations = self
-            .item
-            .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?;
+        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
         let context = &mut self.context;
         self.cursor.update(|position| {
             let count = operations.read_until_sync(context, buffer, position, delimiter)?;
@@ -398,7 +373,7 @@ impl<'a> SynchronousFile<'a> {
     pub fn flush(&mut self) -> Result<()> {
         self.item
             .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?
+            .ok_or(Kind::Unsupported)?
             .flush_sync(&mut self.context)?;
         // The flush committed the pending data and times: the next write is a
         // new mutation and records the times again.
@@ -411,7 +386,7 @@ impl<'a> SynchronousFile<'a> {
         let context = self
             .item
             .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?
+            .ok_or(Kind::Unsupported)?
             .clone_context(&self.context)?;
         suspend_on(
             self.virtual_file_system
@@ -439,10 +414,10 @@ impl<'a> SynchronousFile<'a> {
 
         self.item
             .as_attributes_operations()
-            .ok_or(IoErrorKind::Unsupported)?
+            .ok_or(Kind::Unsupported)?
             .get_attributes(&mut self.context, &mut attributes)?;
 
-        Statistics::from_attributes(&attributes).ok_or(IoErrorKind::InputOutput)
+        Statistics::from_attributes(&attributes).ok_or(Kind::InputOutput)
     }
 
     /// Resize through an already opened writable file without changing its cursor.
@@ -450,7 +425,7 @@ impl<'a> SynchronousFile<'a> {
     /// updated with the size change and committed together with it.
     pub fn set_size(&mut self, size: Size) -> Result<()> {
         if !self.flags.get_access().contains(AccessFlags::Write) {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
         let mut attributes = Attributes::new().set_size(size);
         if let Some(file_system) = self.file_system_operations()
@@ -468,7 +443,7 @@ impl<'a> SynchronousFile<'a> {
         }
         self.item
             .as_attributes_operations()
-            .ok_or(IoErrorKind::Unsupported)?
+            .ok_or(Kind::Unsupported)?
             .set_attributes(&mut self.context, &attributes)?;
         Ok(())
     }
@@ -491,15 +466,15 @@ impl<'a> SynchronousFile<'a> {
 
     fn positional_operations(item: &ItemStatic) -> Result<&dyn file_system::BaseOperations> {
         if matches!(item, ItemStatic::Pipe(_) | ItemStatic::CharacterDevice(_)) {
-            return Err(IoErrorKind::InvalidSeek);
+            return Err(Kind::InvalidSeek);
         }
-        item.as_base_operations().ok_or(IoErrorKind::Unsupported)
+        item.as_base_operations().ok_or(Kind::Unsupported)
     }
 
     /// Read at an explicit offset, leaving the shared cursor unchanged.
     pub fn read_at(&mut self, buffer: &mut [u8], offset: Size) -> Result<usize> {
         if !self.flags.get_access().contains(AccessFlags::Read) {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
         Self::positional_operations(&self.item)?.read_sync(&mut self.context, buffer, offset)
     }
@@ -507,7 +482,7 @@ impl<'a> SynchronousFile<'a> {
     /// Write at an explicit offset, leaving the shared cursor unchanged.
     pub fn write_at(&mut self, buffer: &[u8], offset: Size) -> Result<usize> {
         if !self.flags.get_access().contains(AccessFlags::Write) {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
         let result =
             Self::positional_operations(&self.item)?.write_sync(&mut self.context, buffer, offset);
@@ -549,12 +524,10 @@ impl<'a> SynchronousFile<'a> {
 
     fn set_metadata(&mut self, attributes: &Attributes) -> Result<()> {
         if self.closed {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
         self.virtual_file_system.set_handle_attributes(
-            self.authority
-                .as_ref()
-                .ok_or(IoErrorKind::PermissionDenied)?,
+            self.authority.as_ref().ok_or(Kind::PermissionDenied)?,
             &self.item,
             &mut self.context,
             attributes,
@@ -573,11 +546,11 @@ impl<'a> SynchronousFile<'a> {
             .contains(file_system::ControlDirectionFlags::Write)
             && !self.flags.get_access().contains(AccessFlags::Write)
         {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
         self.item
             .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?
+            .ok_or(Kind::Unsupported)?
             .control_sync(
                 &mut self.context,
                 C::IDENTIFIER,
@@ -600,11 +573,11 @@ impl<'a> SynchronousFile<'a> {
             .contains(file_system::ControlDirectionFlags::Write)
             && !self.flags.get_access().contains(AccessFlags::Write)
         {
-            return Err(IoErrorKind::BadDescriptor);
+            return Err(Kind::BadDescriptor);
         }
         self.item
             .as_base_operations()
-            .ok_or(IoErrorKind::Unsupported)?
+            .ok_or(Kind::Unsupported)?
             .control_sync(&mut self.context, command, input, output)?;
 
         Ok(())
@@ -617,7 +590,7 @@ impl<'a> SynchronousFile<'a> {
     /// Set status flags on this open file description, including its duplicates.
     pub fn set_state(&mut self, state: StateFlags) -> Result<()> {
         if state.intersects(StateFlags::Synchronous | StateFlags::SynchronousDataOnly) {
-            return Err(IoErrorKind::Unsupported);
+            return Err(Kind::Unsupported);
         }
         self.cursor.set_state(state);
         Ok(())
@@ -631,7 +604,10 @@ impl<'a> SynchronousFile<'a> {
         Ok(self.state())
     }
 
-    pub fn close_internal(&mut self, virtual_file_system: &VirtualFileSystem) -> crate::Result<()> {
+    pub fn close_internal(
+        &mut self,
+        virtual_file_system: &VirtualFileSystem,
+    ) -> io_error::Result<()> {
         if self.closed {
             return Ok(());
         }
@@ -647,16 +623,16 @@ impl<'a> SynchronousFile<'a> {
     /// Close using the VFS retained by this file, without consuming it, so that its owner
     /// can keep it where a cancellation can still reach it until the close is done. Closing
     /// again, or dropping, does nothing more once this has returned.
-    pub fn close_in_place(&mut self) -> crate::Result<()> {
+    pub fn close_in_place(&mut self) -> io_error::Result<()> {
         self.close_internal(self.virtual_file_system)
     }
 
     /// Close using the VFS retained by this file, reporting any close error.
-    pub fn close_owned(mut self) -> crate::Result<()> {
+    pub fn close_owned(mut self) -> io_error::Result<()> {
         self.close_internal(self.virtual_file_system)
     }
 
-    pub fn close(mut self, virtual_file_system: &VirtualFileSystem) -> crate::Result<()> {
+    pub fn close(mut self, virtual_file_system: &VirtualFileSystem) -> io_error::Result<()> {
         self.close_internal(virtual_file_system)
     }
 }

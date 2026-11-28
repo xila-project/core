@@ -1,7 +1,8 @@
 //! One object-safe polling contract for device I/O.
 use super::polling::Operation;
-use crate::{Context, ControlCommandIdentifier, IoErrorKind, Position, Result, Size};
+use crate::{Context, ControlCommandIdentifier, Position, Size};
 use core::task::{Context as TaskContext, Poll, Waker};
+use io_error::{Kind, Result};
 use shared::AnyByLayout;
 
 /// Complete an intrinsically synchronous backend operation with the polling contract.
@@ -14,7 +15,7 @@ fn immediate<T>(result: Poll<Result<T>>) -> Result<T> {
     match result {
         Poll::Ready(result) => result,
         // A synchronous adapter probes once: pending means "not ready now".
-        Poll::Pending => Err(IoErrorKind::WouldBlock),
+        Poll::Pending => Err(Kind::WouldBlock),
     }
 }
 
@@ -51,7 +52,7 @@ pub trait BaseOperations: Send + Sync {
         _input: &AnyByLayout,
         _output: &mut AnyByLayout,
     ) -> Poll<Result<()>> {
-        Poll::Ready(Err(IoErrorKind::Unsupported))
+        Poll::Ready(Err(Kind::Unsupported))
     }
     fn read_until(
         &self,
@@ -62,7 +63,7 @@ pub trait BaseOperations: Send + Sync {
         delimiter: &[u8],
     ) -> Poll<Result<usize>> {
         if delimiter.is_empty() {
-            return Poll::Ready(Err(IoErrorKind::InvalidArgument));
+            return Poll::Ready(Err(Kind::InvalidArgument));
         }
         let mut total = 0;
         while total < buffer.len() {
@@ -231,7 +232,7 @@ pub trait BaseOperations: Send + Sync {
         match position {
             Position::Start(value) => Ok(*value),
             Position::Current(offset) => Ok(current.wrapping_add(*offset as Size)),
-            Position::End(_) => Err(IoErrorKind::Unsupported),
+            Position::End(_) => Err(Kind::Unsupported),
         }
     }
     fn clone_context(&self, context: &Context) -> Result<Context>;
@@ -267,7 +268,7 @@ pub trait DirectBaseOperations: Send + Sync {
         _input: &AnyByLayout,
         _output: &mut AnyByLayout,
     ) -> Poll<Result<()>> {
-        Poll::Ready(Err(IoErrorKind::Unsupported))
+        Poll::Ready(Err(Kind::Unsupported))
     }
     fn read_until(
         &self,
@@ -277,7 +278,7 @@ pub trait DirectBaseOperations: Send + Sync {
         delimiter: &[u8],
     ) -> Poll<Result<usize>> {
         if delimiter.is_empty() {
-            return Poll::Ready(Err(IoErrorKind::InvalidArgument));
+            return Poll::Ready(Err(Kind::InvalidArgument));
         }
         let mut total = 0;
         while total < buffer.len() {
@@ -418,7 +419,7 @@ pub trait DirectBaseOperations: Send + Sync {
         match position {
             Position::Start(value) => Ok(*value),
             Position::Current(offset) => Ok(current.wrapping_add(*offset as Size)),
-            Position::End(_) => Err(IoErrorKind::Unsupported),
+            Position::End(_) => Err(Kind::Unsupported),
         }
     }
 }

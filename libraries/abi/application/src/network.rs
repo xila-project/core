@@ -366,7 +366,7 @@ pub unsafe extern "C" fn xila_tcp_connect(
                 .await
                 {
                     Either::First(result) => result,
-                    Either::Second(_) => Err(::network::IoErrorKind::TimedOut),
+                    Either::Second(_) => Err(::io_error::Kind::TimedOut),
                 }
             };
             if let Err(error) = result {
@@ -1100,12 +1100,9 @@ mod tests {
                 Status::InvalidArgument
             );
         }
+        assert_eq!(Status::from(::io_error::Kind::TimedOut), Status::TimedOut);
         assert_eq!(
-            Status::from(::network::IoErrorKind::TimedOut),
-            Status::TimedOut
-        );
-        assert_eq!(
-            Status::from(::network::IoErrorKind::ResourceBusy),
+            Status::from(::io_error::Kind::ResourceBusy),
             Status::ResourceBusy
         );
     }

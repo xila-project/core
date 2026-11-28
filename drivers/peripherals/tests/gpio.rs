@@ -7,7 +7,8 @@ use drivers_peripherals::{
         RELEASE, VersionAbi,
     },
 };
-use file_system::{ControlCommand, IoErrorKind};
+use file_system::ControlCommand;
+use io_error::Kind;
 use peripherals::gpio::{GpioMock, LineCapabilities, LineId, PinState};
 use shared::AnyByLayout;
 
@@ -37,10 +38,7 @@ fn configuration(direction: u8, pull: u8, drive_mode: u8, initial_level: u8) -> 
 const OUTPUT_LOW: (u8, u8, u8, u8) = (1, 0, 0, 0);
 const INPUT: (u8, u8, u8, u8) = (0, 0, 0, 0);
 
-fn configure(
-    handle: &mut GpioHandle<GpioMock<2>>,
-    request: ConfigureAbi,
-) -> file_system::Result<()> {
+fn configure(handle: &mut GpioHandle<GpioMock<2>>, request: ConfigureAbi) -> io_error::Result<()> {
     let mut output = VersionAbi::default();
     handle.control(
         CONFIGURE::IDENTIFIER,
@@ -49,7 +47,7 @@ fn configure(
     )
 }
 
-fn release(handle: &mut GpioHandle<GpioMock<2>>) -> file_system::Result<()> {
+fn release(handle: &mut GpioHandle<GpioMock<2>>) -> io_error::Result<()> {
     let input = VersionAbi {
         version: ABI_VERSION,
         reserved: 0,
@@ -62,11 +60,11 @@ fn release(handle: &mut GpioHandle<GpioMock<2>>) -> file_system::Result<()> {
     )
 }
 
-fn write(handle: &mut GpioHandle<GpioMock<2>>, level: u8) -> file_system::Result<usize> {
+fn write(handle: &mut GpioHandle<GpioMock<2>>, level: u8) -> io_error::Result<usize> {
     handle.write(&[level])
 }
 
-fn read(handle: &mut GpioHandle<GpioMock<2>>) -> file_system::Result<u8> {
+fn read(handle: &mut GpioHandle<GpioMock<2>>) -> io_error::Result<u8> {
     let mut byte = [0u8];
     handle.read(&mut byte)?;
     Ok(byte[0])
@@ -114,7 +112,7 @@ fn writing_an_input_is_unsupported() {
     let controller = controller(CAPABILITIES);
     let mut handle = configured(controller, 0, INPUT);
 
-    assert_eq!(write(&mut handle, 1), Err(IoErrorKind::Unsupported));
+    assert_eq!(write(&mut handle, 1), Err(Kind::Unsupported));
 }
 
 #[test]
@@ -122,8 +120,8 @@ fn unconfigured_line_reports_not_initialized() {
     let controller = controller(CAPABILITIES);
     let mut handle = GpioHandle::new(controller, LineId::new(0));
 
-    assert_eq!(read(&mut handle), Err(IoErrorKind::DeviceUnavailable));
-    assert_eq!(write(&mut handle, 1), Err(IoErrorKind::DeviceUnavailable));
+    assert_eq!(read(&mut handle), Err(Kind::DeviceUnavailable));
+    assert_eq!(write(&mut handle, 1), Err(Kind::DeviceUnavailable));
 }
 
 #[test]
@@ -138,10 +136,7 @@ fn invalid_fields_are_rejected() {
         configuration(1, 0, 0, 2),
     ];
     for request in invalid {
-        assert_eq!(
-            configure(&mut handle, request),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(configure(&mut handle, request), Err(Kind::InvalidArgument));
     }
 
     let wrong_version = ConfigureAbi {
@@ -150,7 +145,7 @@ fn invalid_fields_are_rejected() {
     };
     assert_eq!(
         configure(&mut handle, wrong_version),
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     );
 
     let reserved_set = ConfigureAbi {
@@ -159,7 +154,7 @@ fn invalid_fields_are_rejected() {
     };
     assert_eq!(
         configure(&mut handle, reserved_set),
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     );
 }
 
@@ -169,7 +164,7 @@ fn reconfiguring_releases_the_previous_line() {
     let mut handle = configured(controller, 0, OUTPUT_LOW);
 
     configure(&mut handle, configuration(0, 0, 0, 0)).unwrap();
-    assert_eq!(write(&mut handle, 1), Err(IoErrorKind::Unsupported));
+    assert_eq!(write(&mut handle, 1), Err(Kind::Unsupported));
 }
 
 #[test]
@@ -180,7 +175,7 @@ fn release_frees_the_line_for_another_handle() {
 
     assert_eq!(
         configure(&mut second, configuration(0, 0, 0, 0)),
-        Err(IoErrorKind::InputOutput)
+        Err(Kind::InputOutput)
     );
 
     release(&mut first).unwrap();
@@ -197,7 +192,7 @@ fn unsupported_pull_is_reported_as_input_output_error() {
 
     assert_eq!(
         configure(&mut handle, configuration(0, 1, 0, 0)),
-        Err(IoErrorKind::InputOutput)
+        Err(Kind::InputOutput)
     );
 }
 
@@ -250,6 +245,6 @@ fn unknown_command_is_unsupported() {
             AnyByLayout::from(&input),
             AnyByLayout::from_mutable(&mut output),
         ),
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     );
 }

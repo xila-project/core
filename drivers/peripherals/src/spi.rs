@@ -18,7 +18,8 @@
 //!   `n` starts at the sum of the lengths of segments `0..n`.
 
 use embedded_hal::spi::Operation;
-use file_system::{ControlCommand, ControlCommandIdentifier, IoErrorKind, Result};
+use file_system::{ControlCommand, ControlCommandIdentifier};
+use io_error::{Kind, Result};
 use peripherals::spi::{
     BitOrder, ChipSelect, DeviceConfig, Mode, Segment, SpiController, SpiDeviceHandle, SpiError,
 };
@@ -57,19 +58,19 @@ fn configuration_from_abi(abi: SpiConfigurationAbi) -> Result<DeviceConfig> {
         || abi.reserved != [0; 3]
         || !(1..=32).contains(&abi.bits_per_word)
     {
-        return Err(IoErrorKind::InvalidArgument);
+        return Err(Kind::InvalidArgument);
     }
     let mode = match abi.mode {
         0 => Mode::Mode0,
         1 => Mode::Mode1,
         2 => Mode::Mode2,
         3 => Mode::Mode3,
-        _ => return Err(IoErrorKind::InvalidArgument),
+        _ => return Err(Kind::InvalidArgument),
     };
     let bit_order = match abi.bit_order {
         0 => BitOrder::MsbFirst,
         1 => BitOrder::LsbFirst,
-        _ => return Err(IoErrorKind::InvalidArgument),
+        _ => return Err(Kind::InvalidArgument),
     };
     Ok(DeviceConfig {
         mode,
@@ -80,28 +81,28 @@ fn configuration_from_abi(abi: SpiConfigurationAbi) -> Result<DeviceConfig> {
 }
 
 /// Maps a contract error to the closest file system error.
-fn map_error(error: SpiError) -> IoErrorKind {
+fn map_error(error: SpiError) -> Kind {
     match error {
         // The bus is reserved for another transaction; the caller may retry.
-        SpiError::Busy => IoErrorKind::WouldBlock,
-        SpiError::InvalidChipSelect => IoErrorKind::NotFound,
+        SpiError::Busy => Kind::WouldBlock,
+        SpiError::InvalidChipSelect => Kind::NotFound,
         SpiError::ModeNotSupported
         | SpiError::FrequencyNotSupported
         | SpiError::BitsPerWordNotSupported
         | SpiError::BitOrderNotSupported
-        | SpiError::Unsupported => IoErrorKind::Unsupported,
-        SpiError::InvalidSegment => IoErrorKind::InvalidArgument,
+        | SpiError::Unsupported => Kind::Unsupported,
+        SpiError::InvalidSegment => Kind::InvalidArgument,
     }
 }
 
 /// Checks the header of a transaction input and returns (segment count, total length).
 fn validate_transaction(input: &SpiTransactionInputAbi) -> Result<(usize, usize)> {
     if input.version != SPI_ABI_VERSION || input.reserved != 0 {
-        return Err(IoErrorKind::InvalidArgument);
+        return Err(Kind::InvalidArgument);
     }
     let count = usize::from(input.segment_count);
     if count == 0 || count > SPI_MAX_SEGMENTS {
-        return Err(IoErrorKind::InvalidArgument);
+        return Err(Kind::InvalidArgument);
     }
 
     let mut total = 0usize;
@@ -111,12 +112,12 @@ fn validate_transaction(input: &SpiTransactionInputAbi) -> Result<(usize, usize)
             SPI_SEGMENT_WRITE | SPI_SEGMENT_READ | SPI_SEGMENT_TRANSFER
         ) || segment.cs_change > 1
         {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         total += usize::from(segment.length);
     }
     if total > SPI_MAX_TRANSACTION_BYTES {
-        return Err(IoErrorKind::InvalidArgument);
+        return Err(Kind::InvalidArgument);
     }
     Ok((count, total))
 }
@@ -229,7 +230,7 @@ impl<C: SpiController + Sync + 'static> PeripheralHandle for SpiDevice<C> {
             let (input, output) = SPI_TRANSFER::cast(input, output)?;
             let length = usize::from(input.length);
             if input.version != SPI_ABI_VERSION || length > SPI_MAX_TRANSFER_BYTES {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(Kind::InvalidArgument);
             }
 
             output.version = SPI_ABI_VERSION;
@@ -254,7 +255,7 @@ impl<C: SpiController + Sync + 'static> PeripheralHandle for SpiDevice<C> {
             // One reservation covers every segment, so no other master interleaves.
             self.run(segments)
         } else {
-            Err(IoErrorKind::Unsupported)
+            Err(Kind::Unsupported)
         }
     }
 }
@@ -272,7 +273,7 @@ pub async fn mount_spi_device<C>(
     chip_select: u8,
     controller: &'static C,
     config: DeviceConfig,
-) -> virtual_file_system::Result<()>
+) -> io_error::Result<()>
 where
     C: SpiController + Sync + 'static,
 {
@@ -280,7 +281,7 @@ where
 
     for directory in [Path::DEVICES, Path::SPI_DEVICES] {
         match virtual_file_system.create_directory(task, &directory).await {
-            Ok(()) | Err(virtual_file_system::IoErrorKind::AlreadyExists) => {}
+            Ok(()) | Err(io_error::Kind::AlreadyExists) => {}
             Err(error) => return Err(error),
         }
     }
@@ -301,6 +302,6 @@ mod tests {
 
     #[test]
     fn contention_is_retryable() {
-        assert_eq!(map_error(SpiError::Busy), IoErrorKind::WouldBlock);
+        assert_eq!(map_error(SpiError::Busy), Kind::WouldBlock);
     }
 }

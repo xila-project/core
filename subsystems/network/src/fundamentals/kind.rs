@@ -1,4 +1,4 @@
-use file_system::IoErrorKind;
+use io_error::Kind;
 
 #[repr(u8)]
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,14 +10,14 @@ pub enum InterfaceKind {
 }
 
 impl TryFrom<u8> for InterfaceKind {
-    type Error = IoErrorKind;
+    type Error = Kind;
 
-    fn try_from(value: u8) -> file_system::Result<Self> {
+    fn try_from(value: u8) -> io_error::Result<Self> {
         match value {
             0 => Ok(Self::Unknown),
             1 => Ok(Self::Ethernet),
             2 => Ok(Self::WiFi),
-            _ => Err(IoErrorKind::InvalidArgument),
+            _ => Err(Kind::InvalidArgument),
         }
     }
 }
@@ -31,13 +31,7 @@ mod tests {
         assert_eq!(InterfaceKind::try_from(0).unwrap(), InterfaceKind::Unknown);
         assert_eq!(InterfaceKind::try_from(1).unwrap(), InterfaceKind::Ethernet);
         assert_eq!(InterfaceKind::try_from(2).unwrap(), InterfaceKind::WiFi);
-        assert_eq!(
-            InterfaceKind::try_from(3),
-            Err(IoErrorKind::InvalidArgument)
-        );
-        assert_eq!(
-            InterfaceKind::try_from(255),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(InterfaceKind::try_from(3), Err(Kind::InvalidArgument));
+        assert_eq!(InterfaceKind::try_from(255), Err(Kind::InvalidArgument));
     }
 }

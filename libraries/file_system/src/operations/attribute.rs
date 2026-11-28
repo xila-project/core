@@ -1,4 +1,5 @@
-use crate::{Attributes, Result};
+use crate::Attributes;
+use io_error::Result;
 
 pub trait AttributeOperations {
     /// Populate the requested attributes for the open file or directory.
@@ -16,7 +17,7 @@ pub trait AttributeOperations {
     /// Change the fields selected by `attributes.get_mask()`.
     ///
     /// An empty mask succeeds without changing any fields. If any requested
-    /// field is unsupported, return [`crate::IoErrorKind::Unsupported`]
+    /// field is unsupported, return [`io_error::Kind::Unsupported`]
     /// before changing a supported field. A later backend I/O or permission
     /// failure does not guarantee rollback of earlier changes.
     fn set_attributes(&self, context: &mut crate::Context, attributes: &Attributes) -> Result<()>;

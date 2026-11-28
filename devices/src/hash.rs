@@ -1,4 +1,5 @@
-use file_system::{ControlCommand, IoErrorKind, Result, define_command};
+use file_system::{ControlCommand, define_command};
+use io_error::{Kind, Result};
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,7 +15,7 @@ pub enum HashAlgorithm {
 }
 
 impl TryFrom<u8> for HashAlgorithm {
-    type Error = IoErrorKind;
+    type Error = Kind;
 
     fn try_from(value: u8) -> Result<Self> {
         match value {
@@ -26,7 +27,7 @@ impl TryFrom<u8> for HashAlgorithm {
             5 => Ok(Self::Sha512),
             6 => Ok(Self::Sha512_224),
             7 => Ok(Self::Sha512_256),
-            _ => Err(IoErrorKind::InvalidArgument),
+            _ => Err(Kind::InvalidArgument),
         }
     }
 }
@@ -48,9 +49,6 @@ mod tests {
             HashAlgorithm::try_from(HashAlgorithm::Sha256 as u8).unwrap(),
             HashAlgorithm::Sha256
         );
-        assert_eq!(
-            HashAlgorithm::try_from(200),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(HashAlgorithm::try_from(200), Err(Kind::InvalidArgument));
     }
 }

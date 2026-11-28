@@ -127,8 +127,8 @@ impl<T: ExecutableTrait> DirectBaseOperations for ExecutableWrapper<T> {
         _cx: &mut core::task::Context<'_>,
         _buffer: &mut [u8],
         _absolute_position: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
-        file_system::ready(|| Err(file_system::IoErrorKind::Unsupported))
+    ) -> core::task::Poll<io_error::Result<usize>> {
+        file_system::ready(|| Err(io_error::Kind::Unsupported))
     }
 
     fn write(
@@ -136,8 +136,8 @@ impl<T: ExecutableTrait> DirectBaseOperations for ExecutableWrapper<T> {
         _cx: &mut core::task::Context<'_>,
         _buffer: &[u8],
         _absolute_position: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
-        file_system::ready(|| Err(file_system::IoErrorKind::Unsupported))
+    ) -> core::task::Poll<io_error::Result<usize>> {
+        file_system::ready(|| Err(io_error::Kind::Unsupported))
     }
 
     fn control(
@@ -146,7 +146,7 @@ impl<T: ExecutableTrait> DirectBaseOperations for ExecutableWrapper<T> {
         command: ControlCommandIdentifier,
         _: &AnyByLayout,
         output: &mut AnyByLayout,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         file_system::ready(|| {
             log::debug!("ExecutableWrapper control command: {:?}", command);
 
@@ -163,7 +163,7 @@ impl<T: ExecutableTrait> DirectBaseOperations for ExecutableWrapper<T> {
                     *output = MainFunctionAbi::from(main);
                     Ok(())
                 }
-                _ => Err(file_system::IoErrorKind::Unsupported),
+                _ => Err(io_error::Kind::Unsupported),
             }
         })
     }

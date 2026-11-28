@@ -82,7 +82,7 @@ async fn vfs_full_write_waits_then_reports_last_reader_close() {
     assert_eq!(count.0.load(Ordering::SeqCst), 2);
     assert_eq!(
         write.as_mut().poll(&mut cx),
-        Poll::Ready(Err(file_system::IoErrorKind::BrokenPipe))
+        Poll::Ready(Err(io_error::Kind::BrokenPipe))
     );
 }
 
@@ -95,7 +95,7 @@ async fn vfs_nonblocking_read_and_write_return_busy_without_waking() {
     let (count, waker) = counter();
     let mut cx = Context::from_waker(&waker);
     let mut byte = [0];
-    let busy = Poll::Ready(Err(file_system::IoErrorKind::WouldBlock));
+    let busy = Poll::Ready(Err(io_error::Kind::WouldBlock));
     {
         let mut read = pin!(reader.read(&mut byte));
         assert_eq!(read.as_mut().poll(&mut cx), busy);
@@ -348,7 +348,7 @@ async fn duplicate_capacity_failure_leaves_existing_descriptors_usable() {
     }
     assert!(matches!(
         readers[0].duplicate().await,
-        Err(file_system::IoErrorKind::SystemFileLimit)
+        Err(io_error::Kind::SystemFileLimit)
     ));
     readers.pop().unwrap().close(vfs).await.unwrap();
     let mut replacement = readers[0].duplicate().await.unwrap();

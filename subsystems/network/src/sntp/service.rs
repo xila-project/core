@@ -35,12 +35,13 @@ use task::{Manager as TaskManager, TaskIdentifier};
 use time::Timestamp;
 
 use crate::{
-    DnsQueryKind, IntoIoErrorKind, IpAddress, Manager, Result,
+    DnsQueryKind, IpAddress, Manager,
     sntp::{
         client::{self, Applied, Client, Failure, MAXIMUM_CLOCK_STEP, STEP_CONFIRMATION_TOLERANCE},
         configuration::{self, Configuration, MAXIMUM_RESYNC_INTERVAL},
     },
 };
+use io_error::Result;
 
 /// How often to check that an interface has an address while waiting for the
 /// network to come up.
@@ -356,7 +357,7 @@ impl Service {
             None => self.task_manager.spawn(task, name, None, service).await,
         }
         .map(|(_, identifier)| identifier)
-        .map_err(|error| error.into_io_error_kind())
+        .map_err(io_error::Kind::from)
     }
 }
 

@@ -1,8 +1,9 @@
 use device::hash::{self, HashAlgorithm, SET_ALGORITHM};
 use file_system::{
     BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
-    IoErrorKind, MountOperations, Result, Size,
+    MountOperations, Size,
 };
+use io_error::{Kind, Result};
 use sha2::{Digest, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, digest::DynDigest};
 use shared::AnyByLayout;
 
@@ -23,7 +24,7 @@ impl HashDeviceContext {
             HashAlgorithm::Sha512 => Box::new(Sha512::new()),
             HashAlgorithm::Sha512_224 => Box::new(Sha512_224::new()),
             HashAlgorithm::Sha512_256 => Box::new(Sha512_256::new()),
-            _ => return Err(IoErrorKind::InvalidArgument),
+            _ => return Err(Kind::InvalidArgument),
         };
 
         Ok(Self { hasher })
@@ -53,10 +54,10 @@ impl BaseOperations for HashDevice {
         file_system::ready(|| {
             let hash_context = context
                 .get_private_data_mutable_of_type::<HashDeviceContext>()
-                .ok_or(file_system::IoErrorKind::InvalidArgument)?;
+                .ok_or(io_error::Kind::InvalidArgument)?;
 
             if buffer.len() < hash_context.hasher.output_size() {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(Kind::InvalidArgument);
             }
 
             let result = hash_context.hasher.clone().finalize();
@@ -76,7 +77,7 @@ impl BaseOperations for HashDevice {
         file_system::ready(|| {
             let hash_context = context
                 .get_private_data_mutable_of_type::<HashDeviceContext>()
-                .ok_or(file_system::IoErrorKind::InvalidArgument)?;
+                .ok_or(io_error::Kind::InvalidArgument)?;
 
             hash_context.hasher.update(buffer);
             Ok(buffer.len())
@@ -94,7 +95,7 @@ impl BaseOperations for HashDevice {
         file_system::ready(|| {
             let hash_context = context
                 .get_private_data_mutable_of_type::<HashDeviceContext>()
-                .ok_or(file_system::IoErrorKind::InvalidArgument)?;
+                .ok_or(io_error::Kind::InvalidArgument)?;
 
             match command {
                 hash::RESET::IDENTIFIER => {
@@ -107,7 +108,7 @@ impl BaseOperations for HashDevice {
                     *hash_context = HashDeviceContext::new(algorithm)?;
                     Ok(())
                 }
-                _ => Err(file_system::IoErrorKind::Unsupported),
+                _ => Err(io_error::Kind::Unsupported),
             }
         })
     }
@@ -115,7 +116,7 @@ impl BaseOperations for HashDevice {
     fn clone_context(&self, context: &Context) -> Result<Context> {
         let hash_context = context
             .get_private_data_of_type::<HashDeviceContext>()
-            .ok_or(file_system::IoErrorKind::InvalidArgument)?;
+            .ok_or(io_error::Kind::InvalidArgument)?;
 
         Ok(Context::new(Some(hash_context.clone())))
     }
@@ -148,7 +149,7 @@ mod tests {
                 AnyByLayout::from(&invalid),
                 AnyByLayout::NONE,
             ),
-            Poll::Ready(Err(IoErrorKind::InvalidArgument))
+            Poll::Ready(Err(Kind::InvalidArgument))
         );
 
         let valid = HashAlgorithm::Sha384 as u8;

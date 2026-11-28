@@ -1,17 +1,16 @@
 use super::{FilePickerMode, FilePickerStatus};
 use alloc::{string::String, vec::Vec};
 use file_system::{AccessFlags, Entry, Kind, Path};
+use io_error::Result;
 use task::TaskIdentifier;
-use virtual_file_system::{
-    IoErrorKind, Result, SynchronousDirectory, SynchronousFile, VirtualFileSystem,
-};
+use virtual_file_system::{SynchronousDirectory, SynchronousFile, VirtualFileSystem};
 
 pub const PAGE_SIZE: usize = 16;
 pub const MAX_PATH: usize = 1023;
 
 pub fn normalize(path: &str) -> Result<String> {
     if !path.starts_with('/') || path.len() > MAX_PATH || path.as_bytes().contains(&0) {
-        return Err(IoErrorKind::InvalidPath);
+        return Err(io_error::Kind::InvalidPath);
     }
     // VFS resolves dot components, symlinks, and trailing-slash directory
     // requirements. Rewriting them here can silently select a different file.
@@ -113,7 +112,7 @@ impl Model {
     }
     pub fn navigate(&mut self, browser: &impl Browser, path: &str, offset: usize) -> Result<()> {
         if self.status != FilePickerStatus::Pending {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
         let path = normalize(path)?;
         let page = browser.page(self.caller, &path, offset)?;
@@ -140,7 +139,7 @@ impl Model {
 
     pub fn confirm(&mut self, browser: &impl Browser, path: &str) -> Result<()> {
         if self.status != FilePickerStatus::Pending {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
         let path = normalize(path)?;
         match (self.mode, browser.kind(self.caller, &path)) {
@@ -150,15 +149,15 @@ impl Model {
             (FilePickerMode::OpenFile | FilePickerMode::SaveFile, Ok(Kind::File)) => {
                 browser.file_access(self.caller, &path, self.mode == FilePickerMode::SaveFile)?;
             }
-            (FilePickerMode::SaveFile, Err(file_system::IoErrorKind::NotFound)) => {
+            (FilePickerMode::SaveFile, Err(io_error::Kind::NotFound)) => {
                 if browser.kind(self.caller, parent(&path))? != Kind::Directory {
-                    return Err(IoErrorKind::NotADirectory);
+                    return Err(io_error::Kind::NotADirectory);
                 }
                 browser.create_access(self.caller, &path)?;
             }
             (_, Err(error)) => return Err(error),
-            (FilePickerMode::Directory, _) => return Err(IoErrorKind::NotADirectory),
-            _ => return Err(IoErrorKind::IsADirectory),
+            (FilePickerMode::Directory, _) => return Err(io_error::Kind::NotADirectory),
+            _ => return Err(io_error::Kind::IsADirectory),
         }
         self.selected = Some(path);
         self.status = FilePickerStatus::Selected;
@@ -212,14 +211,14 @@ mod behavior_tests {
             match path {
                 "/" => Ok(Kind::Directory),
                 "/file" => Ok(Kind::File),
-                "/missing" => Err(file_system::IoErrorKind::NotFound),
-                _ => Err(IoErrorKind::PermissionDenied),
+                "/missing" => Err(io_error::Kind::NotFound),
+                _ => Err(io_error::Kind::PermissionDenied),
             }
         }
         fn page(&self, task: TaskIdentifier, path: &str, offset: usize) -> Result<Page> {
             self.calls.borrow_mut().push(task);
             if path != "/" {
-                return Err(IoErrorKind::PermissionDenied);
+                return Err(io_error::Kind::PermissionDenied);
             }
             let mut entries = Vec::new();
             for i in offset..core::cmp::min(offset + PAGE_SIZE, 33) {
@@ -254,7 +253,7 @@ mod behavior_tests {
         assert!(!model.page.more);
         assert_eq!(
             model.navigate(&backend, "/private", 0),
-            Err(IoErrorKind::PermissionDenied)
+            Err(io_error::Kind::PermissionDenied)
         );
         assert_eq!(model.directory, "/");
         assert_eq!(model.offset, 32);

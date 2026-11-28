@@ -1,7 +1,7 @@
 //! Aligned, owned byte storage for neural network models.
 use alloc::alloc::{Layout, alloc, alloc_zeroed, dealloc, realloc};
 use core::ptr::NonNull;
-use file_system::{IoErrorKind, Result};
+use io_error::{Kind, Result};
 
 /// An owned byte buffer guaranteed to be 16-byte aligned.
 ///
@@ -39,10 +39,10 @@ impl ModelBuffer {
         }
         let aligned_capacity = Self::align_capacity(capacity)?;
         let layout = Layout::from_size_align(aligned_capacity, Self::ALIGNMENT)
-            .map_err(|_| IoErrorKind::OutOfMemory)?;
+            .map_err(|_| Kind::OutOfMemory)?;
         // SAFETY: `aligned_capacity` is non-zero and alignment is valid.
         let raw = unsafe { alloc(layout) };
-        let ptr = NonNull::new(raw).ok_or(IoErrorKind::OutOfMemory)?;
+        let ptr = NonNull::new(raw).ok_or(Kind::OutOfMemory)?;
         Ok(Self {
             ptr,
             len: 0,
@@ -57,10 +57,10 @@ impl ModelBuffer {
         }
         let aligned_capacity = Self::align_capacity(len)?;
         let layout = Layout::from_size_align(aligned_capacity, Self::ALIGNMENT)
-            .map_err(|_| IoErrorKind::OutOfMemory)?;
+            .map_err(|_| Kind::OutOfMemory)?;
         // SAFETY: `aligned_capacity` is non-zero and alignment is valid.
         let raw = unsafe { alloc_zeroed(layout) };
-        let ptr = NonNull::new(raw).ok_or(IoErrorKind::OutOfMemory)?;
+        let ptr = NonNull::new(raw).ok_or(Kind::OutOfMemory)?;
         Ok(Self {
             ptr,
             len,
@@ -138,13 +138,11 @@ impl ModelBuffer {
     /// (rounded up to [`Self::ALIGNMENT`]), so amortized growth cannot overshoot a size cap.
     pub fn write_at_within(&mut self, offset: usize, data: &[u8], limit: usize) -> Result<()> {
         if offset > self.len {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
-        let end = offset
-            .checked_add(data.len())
-            .ok_or(IoErrorKind::FileTooLarge)?;
+        let end = offset.checked_add(data.len()).ok_or(Kind::FileTooLarge)?;
         if end > limit {
-            return Err(IoErrorKind::FileTooLarge);
+            return Err(Kind::FileTooLarge);
         }
         if end > self.capacity {
             self.reserve_within(end, limit)?;
@@ -174,17 +172,17 @@ impl ModelBuffer {
             .min(limit.max(minimum_capacity));
         let aligned_capacity = Self::align_capacity(target_capacity)?;
         let new_layout = Layout::from_size_align(aligned_capacity, Self::ALIGNMENT)
-            .map_err(|_| IoErrorKind::OutOfMemory)?;
+            .map_err(|_| Kind::OutOfMemory)?;
         let new_ptr = if self.capacity == 0 {
             // SAFETY: `aligned_capacity` > 0 and layout is valid.
             unsafe { alloc(new_layout) }
         } else {
             let old_layout = Layout::from_size_align(self.capacity, Self::ALIGNMENT)
-                .map_err(|_| IoErrorKind::OutOfMemory)?;
+                .map_err(|_| Kind::OutOfMemory)?;
             // SAFETY: `self.ptr` was allocated with `old_layout`.
             unsafe { realloc(self.ptr.as_ptr(), old_layout, aligned_capacity) }
         };
-        self.ptr = NonNull::new(new_ptr).ok_or(IoErrorKind::OutOfMemory)?;
+        self.ptr = NonNull::new(new_ptr).ok_or(Kind::OutOfMemory)?;
         self.capacity = aligned_capacity;
         Ok(())
     }
@@ -212,7 +210,7 @@ impl ModelBuffer {
     const fn align_capacity(capacity: usize) -> Result<usize> {
         match capacity.checked_add(Self::ALIGNMENT - 1) {
             Some(aligned) => Ok(aligned & !(Self::ALIGNMENT - 1)),
-            None => Err(IoErrorKind::OutOfMemory),
+            None => Err(Kind::OutOfMemory),
         }
     }
 }
@@ -286,10 +284,7 @@ mod tests {
         assert_eq!(buffer.as_slice(), &[]);
 
         // Writing at non-contiguous offset fails
-        assert_eq!(
-            buffer.write_at(5, &[1, 2, 3]),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(buffer.write_at(5, &[1, 2, 3]), Err(Kind::InvalidArgument));
 
         // Write first chunk
         buffer.write_at(0, &[1, 2, 3, 4]).unwrap();

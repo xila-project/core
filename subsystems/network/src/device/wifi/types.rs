@@ -1,7 +1,7 @@
 //! Fixed-layout Wi-Fi control payloads. Byte-backed state values deliberately
 //! accept every bit pattern: validate at the driver boundary before use.
 use core::fmt;
-use file_system::{IoErrorKind, Result};
+use io_error::{Kind, Result};
 
 macro_rules! byte_value {
     ($name:ident { $($constant:ident = $value:expr),* $(,)? }) => {
@@ -32,7 +32,7 @@ file_system::plain_data! {
 impl WifiSsid {
     pub fn new(bytes: &[u8]) -> Result<Self> {
         if bytes.is_empty() || bytes.len() > 32 {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         let mut ssid = Self::default();
         ssid.bytes[..bytes.len()].copy_from_slice(bytes);
@@ -41,7 +41,7 @@ impl WifiSsid {
     }
     pub fn as_bytes(&self) -> Result<&[u8]> {
         if !(1..=32).contains(&self.length) {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         Ok(&self.bytes[..self.length as usize])
     }
@@ -72,7 +72,7 @@ impl fmt::Debug for WifiPassword {
 impl WifiPassword {
     pub fn new(bytes: &[u8]) -> Result<Self> {
         if bytes.len() > 64 {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         let mut result = Self::default();
         result.bytes[..bytes.len()].copy_from_slice(bytes);
@@ -82,7 +82,7 @@ impl WifiPassword {
     pub fn as_bytes(&self) -> Result<&[u8]> {
         self.bytes
             .get(..self.length as usize)
-            .ok_or(IoErrorKind::InvalidArgument)
+            .ok_or(Kind::InvalidArgument)
     }
     pub fn clear(&mut self) {
         // Volatile stores prevent dead-store elimination of this owned buffer.
@@ -128,7 +128,7 @@ impl WifiClientConfiguration {
     pub fn validate(&self) -> Result<()> {
         self.ssid.as_bytes()?;
         if self.use_bssid > 1 || self.channel > 196 {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         let secret = self.credential.as_bytes()?;
         let valid = match self.authentication {
@@ -142,12 +142,12 @@ impl WifiClientConfiguration {
                     && core::str::from_utf8(secret).is_ok()
                     && !secret.contains(&0)
             }
-            _ => return Err(IoErrorKind::Unsupported),
+            _ => return Err(Kind::Unsupported),
         };
         if valid {
             Ok(())
         } else {
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         }
     }
 }
@@ -207,7 +207,7 @@ impl Default for WifiScanConfiguration {
 impl WifiScanConfiguration {
     pub fn validate(&self) -> Result<()> {
         if self.channel > 196 || self.passive > 1 || self.result_limit == 0 {
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         } else {
             Ok(())
         }

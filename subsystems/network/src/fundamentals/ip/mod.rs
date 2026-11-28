@@ -3,7 +3,7 @@ mod ipv6;
 
 use core::fmt::Display;
 
-use file_system::IoErrorKind;
+use io_error::Kind;
 
 pub use ipv4::*;
 pub use ipv6::*;
@@ -50,24 +50,24 @@ impl From<IpAddress> for IpAddressAbi {
 }
 
 impl TryFrom<IpAddressAbi> for IpAddress {
-    type Error = IoErrorKind;
+    type Error = Kind;
 
-    fn try_from(value: IpAddressAbi) -> file_system::Result<Self> {
+    fn try_from(value: IpAddressAbi) -> io_error::Result<Self> {
         match value.family {
             0 => {
                 // An IPv4 address uses only the first 4 address bytes; the
                 // trailing 12 must be zero.
                 if value.address[4..].iter().any(|byte| *byte != 0) {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 Ok(IpAddress::IPv4(Ipv4::from_inner(
                     value.address[..4]
                         .try_into()
-                        .map_err(|_| IoErrorKind::InvalidArgument)?,
+                        .map_err(|_| Kind::InvalidArgument)?,
                 )))
             }
             1 => Ok(IpAddress::IPv6(Ipv6::from_inner(value.address))),
-            _ => Err(IoErrorKind::InvalidArgument),
+            _ => Err(Kind::InvalidArgument),
         }
     }
 }
@@ -208,7 +208,7 @@ mod abi_tests {
             family: 2,
             address: [0; 16],
         };
-        assert_eq!(IpAddress::try_from(abi), Err(IoErrorKind::InvalidArgument));
+        assert_eq!(IpAddress::try_from(abi), Err(Kind::InvalidArgument));
     }
 
     #[test]
@@ -220,6 +220,6 @@ mod abi_tests {
             "IpAddressAbi must be padding-free"
         );
         abi.address[15] = 1;
-        assert_eq!(IpAddress::try_from(abi), Err(IoErrorKind::InvalidArgument));
+        assert_eq!(IpAddress::try_from(abi), Err(Kind::InvalidArgument));
     }
 }

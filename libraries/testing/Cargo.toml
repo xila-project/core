@@ -9,6 +9,7 @@ description = "Minimal std test support for Xila: test devices, allocator and en
 workspace = true
 
 [dependencies]
+io_error.workspace = true
 testing_support = { workspace = true }
 # `environment`: initialize() and load_file().
 authentication = { workspace = true, optional = true }

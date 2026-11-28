@@ -10,7 +10,7 @@ workspace = true
 [dependencies]
 embassy-futures = { workspace = true, optional = true }
 embassy-time = { workspace = true }
-file_system = { workspace = true }
+io_error.workspace = true
 log = { workspace = true }
 peripherals = { workspace = true, optional = true }
 shared = { workspace = true }

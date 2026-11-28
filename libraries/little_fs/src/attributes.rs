@@ -2,9 +2,8 @@ use core::fmt::Debug;
 
 use alloc::ffi::CString;
 
-use file_system::{
-    AttributeFlags, Attributes, Inode, IoErrorKind, Kind, Permissions, Result, Time,
-};
+use file_system::{AttributeFlags, Attributes, Inode, Kind, Permissions, Time};
+use io_error::Result;
 use users::{GroupIdentifier, UserIdentifier};
 
 use crate::{error::convert_result, littlefs};
@@ -53,7 +52,7 @@ pub(crate) fn entry_is_attribute_less(file_system: &mut littlefs::lfs_t, path: &
                 &mut buffer as *mut _ as *mut _,
                 size_of::<InternalAttributes>() as u32,
             )),
-            Err(IoErrorKind::MissingAttribute)
+            Err(io_error::Kind::MissingAttribute)
         )
     }
 }
@@ -101,7 +100,7 @@ impl InternalAttributes {
         if mask.difference(Self::PERSISTED_ATTRIBUTE_FLAGS).is_empty() {
             Ok(())
         } else {
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         }
     }
 

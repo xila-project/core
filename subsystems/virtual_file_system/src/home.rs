@@ -2,7 +2,8 @@ use file_system::{Kind, PathOwned, Permissions};
 use task::TaskIdentifier;
 use users::UserIdentifier;
 
-use crate::{IoErrorKind, Result, ResultExt, VirtualFileSystem};
+use crate::VirtualFileSystem;
+use io_error::Result;
 
 fn is_valid_application_identifier(application_id: &str) -> bool {
     !application_id.is_empty()
@@ -19,15 +20,11 @@ impl VirtualFileSystem {
     /// name, so renaming a user does not move or lose their home. Recorded
     /// homes are always a single entry directly below `/users`.
     pub async fn get_user_home(&self, user: UserIdentifier) -> Result<PathOwned> {
-        let home = self
-            .users_manager()
-            .get_user_home(user)
-            .await
-            .map_io_error()?;
+        let home = self.users_manager().get_user_home(user).await?;
         if !users::is_valid_user_home(&home) {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
-        PathOwned::new(home).ok_or(IoErrorKind::InvalidPath)
+        PathOwned::new(home).ok_or(io_error::Kind::InvalidPath)
     }
 
     /// The private directory of an application inside the user's recorded home.
@@ -37,13 +34,13 @@ impl VirtualFileSystem {
         application_id: &str,
     ) -> Result<PathOwned> {
         if !is_valid_application_identifier(application_id) {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
         self.get_user_home(user)
             .await?
             .append("applications")
             .and_then(|path| path.append(application_id))
-            .ok_or(IoErrorKind::InvalidPath)
+            .ok_or(io_error::Kind::InvalidPath)
     }
 
     /// Lazily create the user's private application configuration, data and cache directories.
@@ -54,47 +51,43 @@ impl VirtualFileSystem {
         application_id: &str,
     ) -> Result<PathOwned> {
         if !is_valid_application_identifier(application_id) {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
-        let current_user = self.task_manager().get_user(task).await.map_io_error()?;
+        let current_user = self.task_manager().get_user(task).await?;
         if current_user != user && current_user != UserIdentifier::ROOT {
-            return Err(IoErrorKind::PermissionDenied);
+            return Err(io_error::Kind::PermissionDenied);
         }
         let home = self.ensure_user_home(task, user).await?;
-        let group = self
-            .users_manager()
-            .get_user_primary_group(user)
-            .await
-            .map_io_error()?;
+        let group = self.users_manager().get_user_primary_group(user).await?;
         let application = self
             .get_user_application_directory(user, application_id)
             .await?;
         let paths = [
             home.append("applications")
-                .ok_or(IoErrorKind::InvalidPath)?,
+                .ok_or(io_error::Kind::InvalidPath)?,
             application.clone(),
             application
                 .clone()
                 .append("configuration")
-                .ok_or(IoErrorKind::InvalidPath)?,
+                .ok_or(io_error::Kind::InvalidPath)?,
             application
                 .clone()
                 .append("data")
-                .ok_or(IoErrorKind::InvalidPath)?,
+                .ok_or(io_error::Kind::InvalidPath)?,
             application
                 .clone()
                 .append("cache")
-                .ok_or(IoErrorKind::InvalidPath)?,
+                .ok_or(io_error::Kind::InvalidPath)?,
         ];
 
         for path in paths {
             match self.get_statistics(&path).await {
                 Ok(statistics) => {
                     if statistics.kind != Kind::Directory || statistics.user != user {
-                        return Err(IoErrorKind::PermissionDenied);
+                        return Err(io_error::Kind::PermissionDenied);
                     }
                 }
-                Err(IoErrorKind::NotFound) => {
+                Err(io_error::Kind::NotFound) => {
                     self.create_directory(task, &path).await?;
                     self.set_permissions(task, &path, Permissions::USER_FULL)
                         .await?;
@@ -121,23 +114,19 @@ impl VirtualFileSystem {
         match self.get_statistics(&path).await {
             Ok(statistics) => {
                 if statistics.kind != Kind::Directory {
-                    return Err(IoErrorKind::NotADirectory);
+                    return Err(io_error::Kind::NotADirectory);
                 }
                 if statistics.user != user {
-                    return Err(IoErrorKind::PermissionDenied);
+                    return Err(io_error::Kind::PermissionDenied);
                 }
                 self.set_permissions(task, &path, Permissions::USER_FULL)
                     .await?;
                 return Ok(path);
             }
-            Err(IoErrorKind::NotFound) => {}
+            Err(io_error::Kind::NotFound) => {}
             Err(error) => return Err(error),
         }
-        let group = self
-            .users_manager()
-            .get_user_primary_group(user)
-            .await
-            .map_io_error()?;
+        let group = self.users_manager().get_user_primary_group(user).await?;
         self.create_directory(task, &path).await?;
         self.set_permissions(task, &path, Permissions::USER_FULL)
             .await?;

@@ -296,7 +296,7 @@ impl DirectBaseOperations for Sink {
         _: &mut core::task::Context<'_>,
         _: &mut [u8],
         _: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    ) -> Poll<io_error::Result<usize>> {
         Poll::Ready(Ok(0))
     }
 
@@ -305,12 +305,12 @@ impl DirectBaseOperations for Sink {
         _: &mut core::task::Context<'_>,
         buffer: &[u8],
         _: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    ) -> Poll<io_error::Result<usize>> {
         Poll::Ready(Ok(buffer.len()))
     }
 }
 impl MountOperations for Sink {
-    fn unmount(&self) -> file_system::Result<()> {
+    fn unmount(&self) -> io_error::Result<()> {
         Ok(())
     }
 }

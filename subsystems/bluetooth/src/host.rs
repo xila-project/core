@@ -10,8 +10,9 @@ use bt_hci::{
 };
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, with_timeout};
-use file_system::{ControlCommand, IoErrorKind, Result};
+use file_system::ControlCommand;
 use heapless::Vec;
+use io_error::{Kind, Result};
 use trouble_host::{
     BleHostError, Error,
     prelude::{
@@ -192,16 +193,16 @@ async fn serve<C: Controller>(device: &BluetoothDevice, stack: &Host<'_, C>) {
                                 continue;
                             }
                             Ok(Err(error)) => Err(error),
-                            Err(_) => Err(IoErrorKind::TimedOut),
+                            Err(_) => Err(Kind::TimedOut),
                         };
                         device.complete(command, ConnectionHandle::NONE, result);
                         finish_link(link.take()).await;
                         continue;
                     }
                     Request::Connect(_) | Request::StartScan(_) | Request::StartAdvertising(_) => {
-                        Err(IoErrorKind::ResourceBusy)
+                        Err(Kind::ResourceBusy)
                     }
-                    _ => Err(IoErrorKind::NotConnected),
+                    _ => Err(Kind::NotConnected),
                 };
                 device.complete(command, ConnectionHandle::NONE, result);
             }
@@ -307,7 +308,7 @@ async fn serve_connection<C: Controller>(
         let result = if command == DISCONNECT::IDENTIFIER.get_number() {
             Ok(())
         } else {
-            Err(IoErrorKind::NotConnected)
+            Err(Kind::NotConnected)
         };
         device.complete(command, handle, result);
     }
@@ -362,7 +363,7 @@ async fn run_gatt<C: Controller>(
                 .iter()
                 .find(|s| *s.handle_range().start() == handle)
                 .cloned()
-                .ok_or(IoErrorKind::NotFound)?;
+                .ok_or(Kind::NotFound)?;
             for item in client
                 .characteristics::<DISCOVERY_LIMIT>(&service)
                 .await
@@ -400,7 +401,7 @@ async fn run_gatt<C: Controller>(
                 .await
                 .map_err(map_error)?;
             if length > VALUE_CAPACITY {
-                return Err(IoErrorKind::MessageTooLarge);
+                return Err(Kind::MessageTooLarge);
             }
             let mut value = AttributeValue {
                 handle,
@@ -411,9 +412,9 @@ async fn run_gatt<C: Controller>(
             emit(device, connection, command, Event::VALUE, value);
         }
         Request::Write(value) => {
-            let bytes = value.as_slice().ok_or(IoErrorKind::InvalidArgument)?;
+            let bytes = value.as_slice().ok_or(Kind::InvalidArgument)?;
             if bytes.len() + 3 > usize::from(maximum_transmission_unit) {
-                return Err(IoErrorKind::MessageTooLarge);
+                return Err(Kind::MessageTooLarge);
             }
             client
                 .write_handle(value.handle, bytes)
@@ -431,16 +432,16 @@ async fn run_gatt<C: Controller>(
                 return Ok(());
             }
             if enable && subscriptions.borrow().is_full() {
-                return Err(IoErrorKind::NoSpace);
+                return Err(Kind::NoSpace);
             }
             let characteristic = find_characteristic(client, services, handle).await?;
             if !characteristic
                 .props
                 .any(&[trouble_host::prelude::CharacteristicProp::Notify])
             {
-                return Err(IoErrorKind::Unsupported);
+                return Err(Kind::Unsupported);
             }
-            let configuration = characteristic.cccd_handle.ok_or(IoErrorKind::Unsupported)?;
+            let configuration = characteristic.cccd_handle.ok_or(Kind::Unsupported)?;
             if let Some(index) = index {
                 client
                     .write_handle(configuration, &[0, 0])
@@ -451,14 +452,14 @@ async fn run_gatt<C: Controller>(
                 subscriptions
                     .borrow_mut()
                     .push(handle)
-                    .map_err(|_| IoErrorKind::NoSpace)?;
+                    .map_err(|_| Kind::NoSpace)?;
                 if let Err(error) = client.write_handle(configuration, &[1, 0]).await {
                     subscriptions.borrow_mut().pop();
                     return Err(map_error(error));
                 }
             }
         }
-        _ => return Err(IoErrorKind::ResourceBusy),
+        _ => return Err(Kind::ResourceBusy),
     }
     Ok(())
 }
@@ -473,14 +474,14 @@ async fn find_characteristic<C: Controller>(
         .iter()
         .find(|s| s.handle_range().contains(&handle))
         .cloned()
-        .ok_or(IoErrorKind::NotFound)?;
+        .ok_or(Kind::NotFound)?;
     client
         .characteristics::<DISCOVERY_LIMIT>(&service)
         .await
         .map_err(map_error)?
         .into_iter()
         .find(|item| item.handle == handle)
-        .ok_or(IoErrorKind::NotFound)
+        .ok_or(Kind::NotFound)
 }
 
 fn emit(
@@ -506,34 +507,34 @@ fn uuid(source: trouble_host::prelude::Uuid) -> Uuid {
     uuid
 }
 
-fn map_error<E: embedded_io::Error>(error: BleHostError<E>) -> IoErrorKind {
+fn map_error<E: embedded_io::Error>(error: BleHostError<E>) -> Kind {
     use trouble_host::att::AttErrorCode;
 
     match error {
         BleHostError::Controller(error) => match error.kind() {
-            embedded_io::ErrorKind::TimedOut => IoErrorKind::TimedOut,
-            _ => IoErrorKind::InputOutput,
+            embedded_io::ErrorKind::TimedOut => Kind::TimedOut,
+            _ => Kind::InputOutput,
         },
         BleHostError::BleHost(error) => match error {
-            Error::Timeout => IoErrorKind::TimedOut,
-            Error::Disconnected => IoErrorKind::NotConnected,
+            Error::Timeout => Kind::TimedOut,
+            Error::Disconnected => Kind::NotConnected,
             Error::NotFound
             | Error::Att(AttErrorCode::INVALID_HANDLE | AttErrorCode::ATTRIBUTE_NOT_FOUND) => {
-                IoErrorKind::NotFound
+                Kind::NotFound
             }
             Error::Att(
                 AttErrorCode::READ_NOT_PERMITTED
                 | AttErrorCode::WRITE_NOT_PERMITTED
                 | AttErrorCode::INSUFFICIENT_AUTHENTICATION
                 | AttErrorCode::INSUFFICIENT_ENCRYPTION,
-            ) => IoErrorKind::PermissionDenied,
-            Error::InvalidValue => IoErrorKind::InvalidArgument,
-            Error::InsufficientSpace => IoErrorKind::NoSpace,
-            Error::OutOfMemory => IoErrorKind::OutOfMemory,
-            Error::Busy | Error::ConnectionLimitReached => IoErrorKind::ResourceBusy,
-            Error::NotSupported => IoErrorKind::Unsupported,
-            Error::Hci(bt_hci::param::Error::CONN_TIMEOUT) => IoErrorKind::TimedOut,
-            _ => IoErrorKind::ProtocolError,
+            ) => Kind::PermissionDenied,
+            Error::InvalidValue => Kind::InvalidArgument,
+            Error::InsufficientSpace => Kind::NoSpace,
+            Error::OutOfMemory => Kind::OutOfMemory,
+            Error::Busy | Error::ConnectionLimitReached => Kind::ResourceBusy,
+            Error::NotSupported => Kind::Unsupported,
+            Error::Hci(bt_hci::param::Error::CONN_TIMEOUT) => Kind::TimedOut,
+            _ => Kind::ProtocolError,
         },
     }
 }

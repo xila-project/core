@@ -14,7 +14,7 @@ struct ShortDevice {
 impl MountOperations for ShortDevice {}
 impl CharacterDevice for ShortDevice {}
 impl BaseOperations for ShortDevice {
-    fn clone_context(&self, _: &Context) -> file_system::Result<Context> {
+    fn clone_context(&self, _: &Context) -> io_error::Result<Context> {
         Ok(Context::new_empty())
     }
     fn read(
@@ -23,11 +23,11 @@ impl BaseOperations for ShortDevice {
         _: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         position: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         file_system::ready(|| {
             if position as usize >= self.stop {
                 return if self.fail {
-                    Err(file_system::IoErrorKind::InputOutput)
+                    Err(io_error::Kind::InputOutput)
                 } else {
                     Ok(0)
                 };
@@ -47,11 +47,11 @@ impl BaseOperations for ShortDevice {
         _: &mut core::task::Context<'_>,
         buffer: &[u8],
         position: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         file_system::ready(|| {
             if position as usize >= self.stop {
                 return if self.fail {
-                    Err(file_system::IoErrorKind::InputOutput)
+                    Err(io_error::Kind::InputOutput)
                 } else {
                     Ok(0)
                 };
@@ -64,7 +64,7 @@ impl BaseOperations for ShortDevice {
             Ok(count)
         })
     }
-    fn close(&self, _: &mut Context) -> file_system::Result<()> {
+    fn close(&self, _: &mut Context) -> io_error::Result<()> {
         self.closes.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }

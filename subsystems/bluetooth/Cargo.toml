@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+io_error.workspace = true
 bt-hci = { workspace = true }
 device = { workspace = true }
 embassy-futures = { workspace = true }

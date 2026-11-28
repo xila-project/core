@@ -39,7 +39,7 @@ impl BaseOperations for PendingDevice {
         cx: &mut Context<'_>,
         buffer: &mut [u8],
         _: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    ) -> Poll<io_error::Result<usize>> {
         if self.0.ready.load(Ordering::Relaxed) {
             buffer.copy_from_slice(b"ok");
             return Poll::Ready(Ok(2));
@@ -61,11 +61,11 @@ impl BaseOperations for PendingDevice {
         _: &mut Context<'_>,
         _: &[u8],
         _: Size,
-    ) -> Poll<file_system::Result<usize>> {
-        Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+    ) -> Poll<io_error::Result<usize>> {
+        Poll::Ready(Err(io_error::Kind::Unsupported))
     }
 
-    fn clone_context(&self, _: &DeviceContext) -> file_system::Result<DeviceContext> {
+    fn clone_context(&self, _: &DeviceContext) -> io_error::Result<DeviceContext> {
         Ok(DeviceContext::new_empty())
     }
 }
@@ -77,22 +77,17 @@ static SINK: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
 struct Sink;
 impl DirectBaseOperations for Sink {
-    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<file_system::Result<usize>> {
-        Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<io_error::Result<usize>> {
+        Poll::Ready(Err(io_error::Kind::Unsupported))
     }
 
-    fn write(
-        &self,
-        _: &mut Context<'_>,
-        buffer: &[u8],
-        _: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    fn write(&self, _: &mut Context<'_>, buffer: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
         SINK.lock().unwrap().extend_from_slice(buffer);
         Poll::Ready(Ok(buffer.len()))
     }
 }
 impl MountOperations for Sink {
-    fn unmount(&self) -> file_system::Result<()> {
+    fn unmount(&self) -> io_error::Result<()> {
         Ok(())
     }
 }
@@ -504,7 +499,7 @@ impl BaseOperations for Blocked {
         _: &mut Context<'_>,
         _: &mut [u8],
         _: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    ) -> Poll<io_error::Result<usize>> {
         Poll::Pending
     }
 
@@ -514,16 +509,16 @@ impl BaseOperations for Blocked {
         _: &mut Context<'_>,
         _: &[u8],
         _: Size,
-    ) -> Poll<file_system::Result<usize>> {
-        Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+    ) -> Poll<io_error::Result<usize>> {
+        Poll::Ready(Err(io_error::Kind::Unsupported))
     }
 
-    fn clone_context(&self, _: &DeviceContext) -> file_system::Result<DeviceContext> {
+    fn clone_context(&self, _: &DeviceContext) -> io_error::Result<DeviceContext> {
         Ok(DeviceContext::new_empty())
     }
 }
 impl MountOperations for Blocked {
-    fn unmount(&self) -> file_system::Result<()> {
+    fn unmount(&self) -> io_error::Result<()> {
         Ok(())
     }
 }

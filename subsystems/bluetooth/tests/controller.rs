@@ -4,9 +4,8 @@ use bluetooth::*;
 use drivers_core::bluetooth::{Attribute, AttributeData, Peripheral, Simulation};
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, with_timeout};
-use file_system::{
-    AccessFlags, ControlCommand, Flags, IoErrorKind, Path, ReadinessWaiter, ReadyEvents,
-};
+use file_system::{AccessFlags, ControlCommand, Flags, Path, ReadinessWaiter, ReadyEvents};
+use io_error::Kind;
 use virtual_file_system::File;
 
 const PEER: Address = Address {
@@ -95,7 +94,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
             File::open(&file_system, task, DEVICE_PATH, flags)
                 .await
                 .err(),
-            Some(IoErrorKind::ResourceBusy)
+            Some(Kind::ResourceBusy)
         );
         assert_eq!(
             file.control(GET_CAPABILITIES, &())
@@ -108,10 +107,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
         file.control(START_SCAN, &ScanConfiguration::default())
             .await
             .unwrap();
-        assert_eq!(
-            file.control(STOP_SCAN, &()).await,
-            Err(IoErrorKind::ResourceBusy)
-        );
+        assert_eq!(file.control(STOP_SCAN, &()).await, Err(Kind::ResourceBusy));
         let event = next_event(&mut file).await;
         completion(event, START_SCAN).unwrap();
         assert_eq!(file.control(GET_STATE, &()).await.unwrap().scanning, 1);
@@ -181,7 +177,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
         file.control(CONNECT, &missing).await.unwrap();
         assert_eq!(
             completion(next_event(&mut file).await, CONNECT),
-            Err(IoErrorKind::TimedOut)
+            Err(Kind::TimedOut)
         );
 
         let request = ConnectionRequest {
@@ -197,7 +193,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
         assert_eq!(
             file.control(DISCONNECT, &ConnectionHandle(connection.0 + 1))
                 .await,
-            Err(IoErrorKind::NotConnected)
+            Err(Kind::NotConnected)
         );
 
         file.control(DISCOVER_SERVICES, &connection).await.unwrap();
@@ -252,7 +248,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
         file.control(READ_ATTRIBUTE, &unknown).await.unwrap();
         assert_eq!(
             completion(stepped_event(&mut file, &controller).await, READ_ATTRIBUTE),
-            Err(IoErrorKind::NotFound)
+            Err(Kind::NotFound)
         );
         assert_eq!(
             read_value(&mut file, &controller, &attribute).await,
@@ -302,7 +298,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
         );
         assert_eq!(
             file.control(READ_ATTRIBUTE, &attribute).await,
-            Err(IoErrorKind::NotConnected)
+            Err(Kind::NotConnected)
         );
 
         // Closing during a delayed connection cancels the pending request.
@@ -312,7 +308,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
         let mut file = loop {
             match File::open(&file_system, task, DEVICE_PATH, flags).await {
                 Ok(reopened) => break reopened,
-                Err(IoErrorKind::ResourceBusy) => task::yield_now().await,
+                Err(Kind::ResourceBusy) => task::yield_now().await,
                 Err(error) => panic!("reopening Bluetooth device: {error:?}"),
             }
         };
@@ -326,7 +322,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
         assert_ne!(event.connection, connection);
         assert_eq!(
             file.control(DISCONNECT, &connection).await,
-            Err(IoErrorKind::NotConnected)
+            Err(Kind::NotConnected)
         );
 
         controller.disconnect_after(1, 0x08).unwrap();
@@ -347,7 +343,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
     }
 }
 
-fn completion<C: ControlCommand>(event: Event, _: C) -> Result<(), IoErrorKind> {
+fn completion<C: ControlCommand>(event: Event, _: C) -> Result<(), Kind> {
     assert_eq!(event.kind, Event::COMPLETION);
     assert_eq!(event.command, C::IDENTIFIER.get_number());
     event.completion()

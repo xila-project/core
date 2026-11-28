@@ -279,7 +279,7 @@ async fn execute_inner(
     // Admission barrier: once a lifecycle request is accepted, no new
     // executable may start and race the shutdown pipeline.
     if !lifecycle::SYSTEM.is_running() {
-        return Err(virtual_file_system::IoErrorKind::ResourceBusy.into());
+        return Err(io_error::Kind::ResourceBusy.into());
     }
     let task_instance = &context.task_manager;
 
@@ -302,9 +302,7 @@ async fn execute_inner(
             }
             let file =
                 File::open(virtual_file_system, task, path, AccessFlags::Read.into()).await?;
-            let name = path
-                .get_file_name()
-                .ok_or(virtual_file_system::IoErrorKind::InvalidPath)?;
+            let name = path.get_file_name().ok_or(io_error::Kind::InvalidPath)?;
             (name, file, statistics)
         }
         #[cfg(all(

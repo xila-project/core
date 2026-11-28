@@ -12,7 +12,8 @@ pub use device::bluetooth::*;
 pub use host::Controller;
 pub use node::BluetoothDevice;
 
-use file_system::{IoErrorKind, Path, Permissions, Result};
+use file_system::{Path, Permissions};
+use io_error::{Kind, Result};
 use task::TaskIdentifier;
 use virtual_file_system::{ItemStatic, VirtualFileSystem};
 
@@ -29,7 +30,7 @@ pub async fn mount(
         .create_directory(task, &Path::BLUETOOTH_DEVICES)
         .await
     {
-        Ok(()) | Err(IoErrorKind::AlreadyExists) => {}
+        Ok(()) | Err(Kind::AlreadyExists) => {}
         Err(error) => return Err(error),
     }
 

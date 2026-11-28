@@ -26,7 +26,8 @@
 //! discards queued output, which an application's `flush` must not do. The
 //! discarding behaviour is exposed explicitly as `FLUSH_TX`.
 
-use file_system::{ControlCommand, ControlCommandIdentifier, IoErrorKind, Result};
+use file_system::{ControlCommand, ControlCommandIdentifier};
+use io_error::{Kind, Result};
 use peripherals::uart::{
     Config, DataBits, Error as UartError, FlowControl, Parity, StopBits, UartControl,
 };
@@ -103,7 +104,7 @@ where
             self.uart.flush_tx().map_err(map_error)?;
             *FLUSH_TX::cast_output(output)? = version_abi();
         } else {
-            return Err(IoErrorKind::Unsupported);
+            return Err(Kind::Unsupported);
         }
         Ok(())
     }
@@ -119,7 +120,7 @@ fn check_version(version: u32) -> Result<()> {
     if version == ABI_VERSION {
         Ok(())
     } else {
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     }
 }
 
@@ -156,24 +157,24 @@ fn config_from_abi(abi: &ConfigAbi) -> Result<Config> {
         6 => DataBits::Six,
         7 => DataBits::Seven,
         8 => DataBits::Eight,
-        _ => return Err(IoErrorKind::InvalidArgument),
+        _ => return Err(Kind::InvalidArgument),
     };
     let stop_bits = match abi.stop_bits {
         1 => StopBits::One,
         2 => StopBits::Two,
-        _ => return Err(IoErrorKind::InvalidArgument),
+        _ => return Err(Kind::InvalidArgument),
     };
     let parity = match abi.parity {
         PARITY_NONE => Parity::None,
         PARITY_EVEN => Parity::Even,
         PARITY_ODD => Parity::Odd,
-        _ => return Err(IoErrorKind::InvalidArgument),
+        _ => return Err(Kind::InvalidArgument),
     };
     let flow_control = match abi.flow_control {
         FLOW_CONTROL_NONE => FlowControl::None,
         FLOW_CONTROL_RTS_CTS => FlowControl::RtsCts,
         FLOW_CONTROL_XON_XOFF => FlowControl::XonXoff,
-        _ => return Err(IoErrorKind::InvalidArgument),
+        _ => return Err(Kind::InvalidArgument),
     };
     Ok(Config::new(
         abi.baud_rate,
@@ -185,16 +186,16 @@ fn config_from_abi(abi: &ConfigAbi) -> Result<Config> {
 }
 
 /// Maps a UART error to the file system error seen by applications.
-fn map_error(error: UartError) -> IoErrorKind {
+fn map_error(error: UartError) -> Kind {
     match error {
-        UartError::WouldBlock => IoErrorKind::WouldBlock,
+        UartError::WouldBlock => Kind::WouldBlock,
         UartError::UnsupportedBaudRate
         | UartError::UnsupportedDataBits
         | UartError::UnsupportedStopBits
         | UartError::UnsupportedParity
-        | UartError::UnsupportedFlowControl => IoErrorKind::Unsupported,
+        | UartError::UnsupportedFlowControl => Kind::Unsupported,
         UartError::Framing | UartError::ParityError | UartError::Overrun | UartError::Io => {
-            IoErrorKind::InputOutput
+            Kind::InputOutput
         }
     }
 }
@@ -208,18 +209,16 @@ pub async fn mount_uart<U>(
     task: task::TaskIdentifier,
     name: &str,
     uart: U,
-) -> virtual_file_system::Result<()>
+) -> io_error::Result<()>
 where
     U: UartControl + embedded_io::Read + embedded_io::Write + Send + 'static,
 {
     use file_system::Path;
 
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
-        return Err(IoErrorKind::InvalidPath);
+        return Err(Kind::InvalidPath);
     }
-    let path = Path::UART_DEVICES
-        .join(name)
-        .ok_or(IoErrorKind::InvalidPath)?;
+    let path = Path::UART_DEVICES.join(name).ok_or(Kind::InvalidPath)?;
     let handle = UartHandle::new(uart)?;
 
     virtual_file_system::ignore_already_exists_error(

@@ -9,6 +9,7 @@ description = "The system time zone setting of Xila: storage, start-up and publi
 workspace = true
 
 [dependencies]
+io_error.workspace = true
 file_system = { workspace = true }
 log = { workspace = true }
 miniserde = { workspace = true }

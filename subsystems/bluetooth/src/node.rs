@@ -4,9 +4,10 @@ use core::task::{Context as TaskContext, Poll, Waker};
 
 use file_system::{
     BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
-    IoErrorKind, MountOperations, Operation, ReadyEvents, Result, Size, notify_readiness, ready,
+    MountOperations, Operation, ReadyEvents, Size, notify_readiness, ready,
 };
 use heapless::Deque;
+use io_error::{Kind, Result};
 use shared::AnyByLayout;
 use synchronization::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
@@ -101,7 +102,7 @@ impl BluetoothDevice {
     pub(crate) fn begin_run(&self) -> Result<Running<'_>> {
         self.with(|inner| {
             if inner.online || inner.session != Session::Idle {
-                return Err(IoErrorKind::ResourceBusy);
+                return Err(Kind::ResourceBusy);
             }
             self.closed.reset();
             self.work.reset();
@@ -159,7 +160,7 @@ impl BluetoothDevice {
 
     pub(crate) fn complete(&self, command: u8, handle: ConnectionHandle, result: Result<()>) {
         let mut event = Event::new(Event::COMPLETION, command, handle);
-        event.status = result.err().map_or(0, IoErrorKind::id);
+        event.status = result.err().map_or(0, Kind::id);
         self.emit(event);
     }
 
@@ -201,15 +202,15 @@ impl BluetoothDevice {
     ) -> Result<()> {
         self.with(|inner| {
             if !inner.online {
-                return Err(IoErrorKind::DeviceUnavailable);
+                return Err(Kind::DeviceUnavailable);
             }
             if let Some(handle) = handle
                 && (handle == ConnectionHandle::NONE || handle != inner.state.connection)
             {
-                return Err(IoErrorKind::NotConnected);
+                return Err(Kind::NotConnected);
             }
             if inner.busy {
-                return Err(IoErrorKind::ResourceBusy);
+                return Err(Kind::ResourceBusy);
             }
             inner.busy = true;
             inner.work = Some((command, request));
@@ -244,7 +245,7 @@ impl BluetoothDevice {
             START_SCAN::IDENTIFIER => {
                 let configuration = *START_SCAN::cast_input(input)?;
                 if configuration.active > 1 || configuration.filter_duplicates > 1 {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 (Request::StartScan(configuration), None)
             }
@@ -252,7 +253,7 @@ impl BluetoothDevice {
             START_ADVERTISING::IDENTIFIER => {
                 let data = *START_ADVERTISING::cast_input(input)?;
                 if data.as_slice().is_none_or(<[u8]>::is_empty) {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 (Request::StartAdvertising(data), None)
             }
@@ -263,7 +264,7 @@ impl BluetoothDevice {
                     || request.timeout_milliseconds == 0
                     || request.reserved != 0
                 {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 (Request::Connect(request), None)
             }
@@ -283,7 +284,7 @@ impl BluetoothDevice {
                     _ => READ_ATTRIBUTE::cast_input(input)?,
                 };
                 if request.reserved != 0 || request.handle == 0 {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 let operation = match command {
                     DISCOVER_CHARACTERISTICS::IDENTIFIER => {
@@ -297,7 +298,7 @@ impl BluetoothDevice {
             WRITE_ATTRIBUTE::IDENTIFIER => {
                 let request = WRITE_ATTRIBUTE::cast_input(input)?;
                 if request.value.handle == 0 || request.value.as_slice().is_none() {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 (Request::Write(request.value), Some(request.connection))
             }
@@ -308,14 +309,14 @@ impl BluetoothDevice {
                     || request.characteristic.reserved != 0
                     || request.reserved != [0; 3]
                 {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 (
                     Request::Notifications(request),
                     Some(request.characteristic.connection),
                 )
             }
-            _ => return Err(IoErrorKind::Unsupported),
+            _ => return Err(Kind::Unsupported),
         };
         self.submit(command.get_number(), request, handle)
     }
@@ -369,10 +370,10 @@ impl BaseOperations for BluetoothDevice {
     fn open(&self, context: &mut Context) -> Result<()> {
         self.with(|inner| {
             if !inner.online {
-                return Err(IoErrorKind::DeviceUnavailable);
+                return Err(Kind::DeviceUnavailable);
             }
             if inner.session != Session::Idle {
-                return Err(IoErrorKind::ResourceBusy);
+                return Err(Kind::ResourceBusy);
             }
             inner.session = Session::Open;
             Ok(())
@@ -398,7 +399,7 @@ impl BaseOperations for BluetoothDevice {
     }
 
     fn clone_context(&self, _: &Context) -> Result<Context> {
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     }
 
     fn read(
@@ -409,11 +410,11 @@ impl BaseOperations for BluetoothDevice {
         _: Size,
     ) -> Poll<Result<usize>> {
         if buffer.len() < size_of::<Event>() {
-            return Poll::Ready(Err(IoErrorKind::MessageTooLarge));
+            return Poll::Ready(Err(Kind::MessageTooLarge));
         }
         self.with(|inner| {
             if !inner.online {
-                return Poll::Ready(Err(IoErrorKind::DeviceUnavailable));
+                return Poll::Ready(Err(Kind::DeviceUnavailable));
             }
             if let Some(mut event) = inner.pop_event() {
                 let bytes = event.as_mutable_bytes();
@@ -438,7 +439,7 @@ impl BaseOperations for BluetoothDevice {
         _: &[u8],
         _: Size,
     ) -> Poll<Result<usize>> {
-        Poll::Ready(Err(IoErrorKind::Unsupported))
+        Poll::Ready(Err(Kind::Unsupported))
     }
 
     fn control(

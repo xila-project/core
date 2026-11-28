@@ -65,7 +65,7 @@ mod user;
 use alloc::{vec, vec::Vec};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 pub use error::*;
-use file_system::{AccessFlags, CreateFlags, Entry, Flags, IoErrorKind, Kind, Path, Permissions};
+use file_system::{AccessFlags, CreateFlags, Entry, Flags, Kind, Path, Permissions};
 pub use group::*;
 use task::TaskIdentifier;
 pub use user::*;
@@ -210,7 +210,7 @@ async fn create_record(
     context: &Context<'_>,
     path: &Path,
     contents: &[u8],
-) -> core::result::Result<(), IoErrorKind> {
+) -> core::result::Result<(), io_error::Kind> {
     let virtual_file_system = context.virtual_file_system;
     let mut file = File::open(
         virtual_file_system,
@@ -246,11 +246,11 @@ async fn remove_created_record(context: &Context<'_>, path: &Path) {
 async fn write_record(
     file: &mut File<'_>,
     mut contents: &[u8],
-) -> core::result::Result<(), IoErrorKind> {
+) -> core::result::Result<(), io_error::Kind> {
     while !contents.is_empty() {
         let count = file.write(contents).await?;
         if count == 0 {
-            return Err(IoErrorKind::WriteZero);
+            return Err(io_error::Kind::WriteZero);
         }
         contents = &contents[count..];
     }

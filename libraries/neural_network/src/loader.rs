@@ -1,6 +1,6 @@
 //! Dynamic model loader interface.
 use crate::{Backend, ModelBuffer, ModelEncoding};
-use file_system::Result;
+use io_error::Result;
 
 /// Lower-half interface for backends capable of dynamic model loading at runtime.
 ///
@@ -16,6 +16,6 @@ pub trait Loader: Send + Sync + 'static {
 
     /// Maximum model size in bytes accepted by this loader.
     ///
-    /// Writes beyond this bound return [`file_system::IoErrorKind::FileTooLarge`].
+    /// Writes beyond this bound return [`io_error::Kind::FileTooLarge`].
     fn maximum_model_size(&self) -> usize;
 }

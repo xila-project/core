@@ -37,7 +37,7 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
             }
             true
         }
-        Err(file_system::IoErrorKind::NotFound) => false,
+        Err(io_error::Kind::NotFound) => false,
         Err(error) => return Err(Error::FailedToReadUserFile(error)),
     };
     load_account_records(context).await?;
@@ -110,12 +110,12 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
 }
 
 pub(crate) fn invalid() -> Error {
-    Error::FailedToReadUserFile(file_system::IoErrorKind::CorruptData)
+    Error::FailedToReadUserFile(io_error::Kind::CorruptData)
 }
 async fn exists(context: &Context<'_>, path: &str) -> Result<bool> {
     match context.virtual_file_system.get_statistics(&path).await {
         Ok(_) => Ok(true),
-        Err(file_system::IoErrorKind::NotFound) => Ok(false),
+        Err(io_error::Kind::NotFound) => Ok(false),
         Err(error) => Err(Error::FailedToReadUserFile(error)),
     }
 }

@@ -7,7 +7,7 @@ use core::future::poll_fn;
 
 use alloc::{vec, vec::Vec};
 pub use context::*;
-use file_system::{DirectCharacterDevice, IntoIoErrorKind, Path};
+use file_system::{DirectCharacterDevice, Path};
 pub use runner::*;
 use smoltcp::{
     phy::Device,
@@ -20,13 +20,13 @@ use task::{SpawnerIdentifier, TaskIdentifier};
 use virtual_file_system::VirtualFileSystem;
 
 use crate::{
-    DnsQueryKind, IcmpSocket, IoErrorKind, IpAddress, ResolveError, ResolveResult, Result,
-    TcpSocket, UdpSocket,
+    DnsQueryKind, IcmpSocket, IpAddress, ResolveError, ResolveResult, TcpSocket, UdpSocket,
     manager::{
         device::NetworkDevice,
         stack::{Stack, StackInner},
     },
 };
+use io_error::{Kind, Result};
 
 pub fn get_smoltcp_time(time_manager: &time::Manager<'_>) -> smoltcp::time::Instant {
     // smoltcp stores signed microseconds. Saturate only at its representable
@@ -90,7 +90,7 @@ impl Manager {
         let mut buffer = [0u8; 8];
         self.random_device
             .read_sync(&mut buffer, 0)
-            .map_err(|_| IoErrorKind::InputOutput)?;
+            .map_err(|_| Kind::InputOutput)?;
         Ok(u64::from_le_bytes(buffer))
     }
 
@@ -144,10 +144,10 @@ impl Manager {
         match interface_name {
             Some(name) => Self::find_stack(stacks, name)
                 .await
-                .ok_or(IoErrorKind::DeviceUnavailable),
+                .ok_or(Kind::DeviceUnavailable),
             None => Self::find_first_available_stack(stacks)
                 .await
-                .ok_or(IoErrorKind::NetworkDown),
+                .ok_or(Kind::NetworkDown),
         }
     }
 
@@ -162,7 +162,7 @@ impl Manager {
         let mut stacks = self.stacks.write().await;
 
         if Self::find_stack(&stacks, name).await.is_some() {
-            return Err(IoErrorKind::AlreadyExists);
+            return Err(Kind::AlreadyExists);
         }
 
         let random_seed = self.generate_seed()?;
@@ -194,11 +194,11 @@ impl Manager {
                 },
             )
             .await
-            .map_err(IntoIoErrorKind::into_io_error_kind)?;
+            .map_err(io_error::Kind::from)?;
 
         let path = Path::NETWORK_DEVICES
             .join(Path::from_str(name))
-            .ok_or(IoErrorKind::InvalidArgument)?;
+            .ok_or(Kind::InvalidArgument)?;
 
         let device = NetworkDevice::new(stack.clone());
 
@@ -208,13 +208,13 @@ impl Manager {
             .await
         {
             Ok(_) => {}
-            Err(IoErrorKind::AlreadyExists) => {}
+            Err(Kind::AlreadyExists) => {}
             Err(e) => return Err(e),
         };
 
         match self.virtual_file_system.remove(task, &path).await {
             Ok(_) => {}
-            Err(IoErrorKind::NotFound) => {}
+            Err(Kind::NotFound) => {}
             Err(e) => return Err(e),
         };
 
@@ -244,7 +244,7 @@ impl Manager {
             Self::select_stack(&stacks, interface_name)
                 .await
                 .map_err(|error| match error {
-                    IoErrorKind::DeviceUnavailable => ResolveError::NoInterface,
+                    Kind::DeviceUnavailable => ResolveError::NoInterface,
                     _ => ResolveError::NetworkDown,
                 })?;
 
@@ -539,11 +539,11 @@ mod dns_tests {
         let stacks = StackList::new();
         assert_eq!(
             block_on(Manager::select_stack(&stacks, Some("wlan9"))).err(),
-            Some(IoErrorKind::DeviceUnavailable)
+            Some(Kind::DeviceUnavailable)
         );
         assert_eq!(
             block_on(Manager::select_stack(&stacks, None)).err(),
-            Some(IoErrorKind::NetworkDown)
+            Some(Kind::NetworkDown)
         );
     }
 

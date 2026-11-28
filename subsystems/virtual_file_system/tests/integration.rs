@@ -8,7 +8,7 @@ extern crate alloc;
 use task::TaskIdentifier;
 
 use file_system::{
-    AccessFlags, Context, CreateFlags, Flags, IoErrorKind, MemoryDevice, Path, Position, StateFlags,
+    AccessFlags, Context, CreateFlags, Flags, MemoryDevice, Path, Position, StateFlags,
 };
 #[cfg(target_os = "linux")]
 use task::test;
@@ -508,7 +508,7 @@ async fn hierarchy_reports_non_directory_conflicts() {
 
     assert_eq!(
         virtual_file_system::create_default_hierarchy(virtual_file_system, task).await,
-        Err(IoErrorKind::NotADirectory)
+        Err(io_error::Kind::NotADirectory)
     );
 }
 
@@ -556,7 +556,7 @@ async fn homes_come_from_the_account_record_not_the_current_name() {
     );
     assert_eq!(
         vfs.get_user_application_directory(alice, "..").await,
-        Err(IoErrorKind::InvalidPath)
+        Err(io_error::Kind::InvalidPath)
     );
 
     // An account saved before homes were recorded keeps its numeric home.
@@ -578,7 +578,7 @@ async fn homes_come_from_the_account_record_not_the_current_name() {
         .unwrap();
     assert_eq!(
         vfs.ensure_user_home(task, escaped).await,
-        Err(IoErrorKind::InvalidPath)
+        Err(io_error::Kind::InvalidPath)
     );
 }
 
@@ -635,7 +635,7 @@ async fn global_application_storage_follows_posix_and_user_app_storage_is_separa
     // cannot read it, irrespective of which binary they are running.
     assert_eq!(
         task::block_on(vfs.get_statistics_for_task(task, &global_directory)),
-        Err(IoErrorKind::PermissionDenied)
+        Err(io_error::Kind::PermissionDenied)
     );
     assert!(matches!(
         File::open(
@@ -645,7 +645,7 @@ async fn global_application_storage_follows_posix_and_user_app_storage_is_separa
             AccessFlags::Read.into()
         )
         .await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(io_error::Kind::PermissionDenied)
     ));
 
     // A user-owned private directory remains accessible to its owner.
@@ -673,8 +673,6 @@ mod device_polling;
 #[cfg(target_os = "linux")]
 #[test]
 async fn symlink_resolution_and_entry_operations_follow_vfs_semantics() {
-    use virtual_file_system::IoErrorKind;
-
     let (task, vfs) = initialize().await;
     vfs.create_directory(task, &Path::from_str("/links"))
         .await
@@ -842,7 +840,7 @@ async fn symlink_resolution_and_entry_operations_follow_vfs_semantics() {
         .await;
     assert!(matches!(
         trailing_slash_stats,
-        Err(IoErrorKind::NotADirectory)
+        Err(io_error::Kind::NotADirectory)
     ));
 
     // A trailing slash requires a directory, but must not make entry
@@ -953,7 +951,7 @@ async fn symlink_resolution_and_entry_operations_follow_vfs_semantics() {
     .unwrap();
     assert!(matches!(
         File::open(vfs, task, "/links/loop-a", AccessFlags::Read.into()).await,
-        Err(IoErrorKind::SymlinkLoop)
+        Err(io_error::Kind::SymlinkLoop)
     ));
 
     assert!(matches!(
@@ -964,7 +962,7 @@ async fn symlink_resolution_and_entry_operations_follow_vfs_semantics() {
             Flags::new(AccessFlags::Read, Some(CreateFlags::CREATE_EXCLUSIVE), None)
         )
         .await,
-        Err(IoErrorKind::AlreadyExists)
+        Err(io_error::Kind::AlreadyExists)
     ));
 
     vfs.rename(
@@ -1075,7 +1073,7 @@ async fn owner_permissions_do_not_fall_through_to_group_or_others() {
     vfs.task_manager().set_user(task, user).await.unwrap();
     assert!(matches!(
         File::open(vfs, task, "/owned", AccessFlags::Write.into()).await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(io_error::Kind::PermissionDenied)
     ));
 }
 
@@ -1094,7 +1092,7 @@ async fn group_permissions_do_not_fall_through_to_others() {
     vfs.task_manager().set_user(task, user).await.unwrap();
     assert!(matches!(
         File::open(vfs, task, "/foreign", AccessFlags::Write.into()).await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(io_error::Kind::PermissionDenied)
     ));
 }
 
@@ -1104,7 +1102,6 @@ async fn group_permissions_do_not_fall_through_to_others() {
 #[cfg(target_os = "linux")]
 #[test]
 async fn existing_directory_is_reported_before_the_parent_write_check() {
-    use virtual_file_system::IoErrorKind;
     let (task, vfs) = initialize().await;
     let user = unprivileged_user(vfs).await;
     vfs.create_directory(task, &"/shared").await.unwrap();
@@ -1134,13 +1131,13 @@ async fn existing_directory_is_reported_before_the_parent_write_check() {
     for path in ["/shared/existing", "/shared/file", "/shared/dangling"] {
         assert_eq!(
             vfs.create_directory(task, &path).await,
-            Err(IoErrorKind::AlreadyExists),
+            Err(io_error::Kind::AlreadyExists),
             "{path}"
         );
     }
     assert_eq!(
         vfs.create_directory(task, &"/shared/new").await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(io_error::Kind::PermissionDenied)
     );
 
     // Without search permission on the parent, existence stays hidden.
@@ -1158,7 +1155,7 @@ async fn existing_directory_is_reported_before_the_parent_write_check() {
     vfs.task_manager().set_user(task, user).await.unwrap();
     assert_eq!(
         vfs.create_directory(task, &"/shared/existing").await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(io_error::Kind::PermissionDenied)
     );
 }
 
@@ -1184,7 +1181,7 @@ async fn owner_can_chmod_path_but_cannot_change_ownership() {
     ] {
         assert_eq!(
             vfs.set_ownership(task, "/owned", uid, gid).await,
-            Err(IoErrorKind::PermissionDenied)
+            Err(io_error::Kind::PermissionDenied)
         );
     }
 }
@@ -1193,7 +1190,6 @@ async fn owner_can_chmod_path_but_cannot_change_ownership() {
 #[test]
 async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_bit() {
     use file_system::Permissions;
-    use virtual_file_system::IoErrorKind;
 
     let (task, vfs) = initialize().await;
     virtual_file_system::create_default_hierarchy(vfs, task)
@@ -1235,7 +1231,7 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
         .unwrap();
     assert!(matches!(
         File::write_to_path(vfs, task, "/temporary/sessions/alice", b"denied").await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(io_error::Kind::PermissionDenied)
     ));
 
     // User B can also create files there, but cannot remove, rename, or replace user A's files.
@@ -1247,22 +1243,22 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
     for path in ["/data/shared/alice", "/temporary/alice"] {
         assert_eq!(
             vfs.remove(task, path).await,
-            Err(IoErrorKind::PermissionDenied)
+            Err(io_error::Kind::PermissionDenied)
         );
         assert_eq!(
             vfs.rename(task, &path, &"/temporary/bob_stolen").await,
-            Err(IoErrorKind::PermissionDenied)
+            Err(io_error::Kind::PermissionDenied)
         );
     }
     assert_eq!(
         vfs.rename(task, &"/temporary/bob", &"/temporary/alice")
             .await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(io_error::Kind::PermissionDenied)
     );
     assert_eq!(
         vfs.rename(task, &"/temporary/bob", &"/data/shared/alice")
             .await,
-        Err(IoErrorKind::PermissionDenied)
+        Err(io_error::Kind::PermissionDenied)
     );
 
     // User B can rename their own file to a non-existent destination.
@@ -1330,11 +1326,11 @@ async fn zero_capacity_named_pipe_is_rejected_without_creating_an_entry() {
     let (task, vfs) = initialize().await;
     assert_eq!(
         vfs.create_named_pipe(&"/zero", 0, task).await,
-        Err(IoErrorKind::InvalidArgument)
+        Err(io_error::Kind::InvalidArgument)
     );
     assert!(matches!(
         vfs.get_statistics(&"/zero").await,
-        Err(IoErrorKind::NotFound)
+        Err(io_error::Kind::NotFound)
     ));
 }
 
@@ -1379,15 +1375,15 @@ async fn active_mount_ancestors_cannot_be_renamed_or_removed() {
     mount_test_filesystem(vfs, task, "/ancestor/mount").await;
     assert_eq!(
         vfs.rename(task, &"/ancestor", &"/moved").await,
-        Err(IoErrorKind::ResourceBusy)
+        Err(io_error::Kind::ResourceBusy)
     );
     assert_eq!(
         vfs.remove(task, "/ancestor/mount").await,
-        Err(IoErrorKind::ResourceBusy)
+        Err(io_error::Kind::ResourceBusy)
     );
     assert_eq!(
         vfs.rename(task, &"/ancestor/mount", &"/other").await,
-        Err(IoErrorKind::ResourceBusy)
+        Err(io_error::Kind::ResourceBusy)
     );
     // A shorter shared string prefix must not reserve unrelated siblings.
     vfs.create_directory(task, &"/anc").await.unwrap();
@@ -1410,7 +1406,7 @@ async fn unmount_refuses_to_orphan_nested_mounts_even_when_forced() {
     for force in [false, true] {
         assert_eq!(
             vfs.unmount("/parent", force).await,
-            Err(IoErrorKind::ResourceBusy)
+            Err(io_error::Kind::ResourceBusy)
         );
     }
     vfs.unmount("/parent/child", false).await.unwrap();
@@ -1425,7 +1421,7 @@ async fn invalid_or_pre_epoch_utc_does_not_become_unsigned_file_metadata() {
     let flags = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
     assert!(matches!(
         File::open(vfs, task, "/invalid-time", flags).await,
-        Err(IoErrorKind::DeviceUnavailable)
+        Err(io_error::Kind::DeviceUnavailable)
     ));
     time_manager
         .set_realtime(time::RealtimeSample {
@@ -1437,11 +1433,11 @@ async fn invalid_or_pre_epoch_utc_does_not_become_unsigned_file_metadata() {
         .unwrap();
     assert!(matches!(
         File::open(vfs, task, "/invalid-time", flags).await,
-        Err(IoErrorKind::Overflow)
+        Err(io_error::Kind::Overflow)
     ));
     assert!(matches!(
         vfs.get_statistics_for_task(task, &"/invalid-time").await,
-        Err(IoErrorKind::NotFound)
+        Err(io_error::Kind::NotFound)
     ));
     time_manager
         .set_realtime(time::RealtimeSample {
@@ -1573,7 +1569,7 @@ async fn confined_operations_reject_a_replaced_root_or_root_ancestor() {
         virtual_file_system
             .open_beneath(&relative, flags, task, root)
             .await,
-        Err(IoErrorKind::PathEscapesRoot)
+        Err(io_error::Kind::PathEscapesRoot)
     ));
 
     virtual_file_system.remove(task, "/granted").await.unwrap();
@@ -1593,7 +1589,7 @@ async fn confined_operations_reject_a_replaced_root_or_root_ancestor() {
         virtual_file_system
             .open_beneath(&relative, flags, task, root)
             .await,
-        Err(IoErrorKind::PathEscapesRoot)
+        Err(io_error::Kind::PathEscapesRoot)
     ));
 }
 
@@ -1620,13 +1616,13 @@ async fn confined_operations_do_not_dispatch_to_backends_without_namespace_guara
         virtual_file_system
             .get_statistics_beneath(task, &Path::new("mounted"), true, Path::new("/sandbox"))
             .await,
-        Err(IoErrorKind::PathEscapesRoot)
+        Err(io_error::Kind::PathEscapesRoot)
     );
     assert_eq!(
         virtual_file_system
             .get_statistics_beneath(task, &Path::new("."), true, path)
             .await,
-        Err(IoErrorKind::PathEscapesRoot)
+        Err(io_error::Kind::PathEscapesRoot)
     );
 }
 
@@ -1648,13 +1644,13 @@ async fn confined_namespace_changes_cannot_target_the_resolved_root() {
         virtual_file_system
             .remove_beneath(task, root_alias, root)
             .await,
-        Err(IoErrorKind::ResourceBusy)
+        Err(io_error::Kind::ResourceBusy)
     );
     assert_eq!(
         virtual_file_system
             .rename_beneath(task, &root_alias, &Path::new("moved"), root, Path::ROOT)
             .await,
-        Err(IoErrorKind::ResourceBusy)
+        Err(io_error::Kind::ResourceBusy)
     );
 }
 
@@ -1693,20 +1689,20 @@ async fn confined_open_can_decline_to_follow_the_final_link() {
         virtual_file_system
             .open_beneath_with_lookup(&dangling, flags, task, root, false)
             .await,
-        Err(IoErrorKind::SymlinkLoop)
+        Err(io_error::Kind::SymlinkLoop)
     ));
     assert!(matches!(
         virtual_file_system
             .open_beneath_with_lookup(&dangling, flags, task, root, true)
             .await,
-        Err(IoErrorKind::NotFound)
+        Err(io_error::Kind::NotFound)
     ));
     let create = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
     assert!(matches!(
         virtual_file_system
             .open_beneath_with_lookup(&dangling, create, task, root, false)
             .await,
-        Err(IoErrorKind::SymlinkLoop)
+        Err(io_error::Kind::SymlinkLoop)
     ));
     let exclusive = create.set_open(CreateFlags::CREATE_EXCLUSIVE);
     for follow in [false, true] {
@@ -1714,7 +1710,7 @@ async fn confined_open_can_decline_to_follow_the_final_link() {
             virtual_file_system
                 .open_beneath_with_lookup(&dangling, exclusive, task, root, follow)
                 .await,
-            Err(IoErrorKind::AlreadyExists)
+            Err(io_error::Kind::AlreadyExists)
         ));
     }
     let mut target = [0; 16];
@@ -1727,14 +1723,14 @@ async fn confined_open_can_decline_to_follow_the_final_link() {
         virtual_file_system
             .get_statistics_beneath(task, &Path::new("missing"), false, root)
             .await,
-        Err(IoErrorKind::NotFound)
+        Err(io_error::Kind::NotFound)
     );
 
     assert!(matches!(
         virtual_file_system
             .open_directory_beneath_with_lookup(task, &Path::new("alias"), root, false)
             .await,
-        Err(IoErrorKind::SymlinkLoop)
+        Err(io_error::Kind::SymlinkLoop)
     ));
     assert!(
         virtual_file_system
@@ -1753,7 +1749,6 @@ async fn confined_open_can_decline_to_follow_the_final_link() {
 #[cfg(target_os = "linux")]
 #[test]
 async fn beneath_resolution_confines_links_and_all_namespace_operations() {
-    use virtual_file_system::IoErrorKind;
     let (task, vfs) = initialize().await;
     let root = Path::new("/sandbox");
     for path in ["/sandbox", "/sandbox/sub", "/outside"] {
@@ -1798,7 +1793,7 @@ async fn beneath_resolution_confines_links_and_all_namespace_operations() {
                 None
             )
             .await,
-            Err(IoErrorKind::PathEscapesRoot)
+            Err(io_error::Kind::PathEscapesRoot)
         );
     }
     for path in [
@@ -1812,7 +1807,7 @@ async fn beneath_resolution_confines_links_and_all_namespace_operations() {
         assert_eq!(
             vfs.get_statistics_beneath(task, &Path::new(path), true, root)
                 .await,
-            Err(IoErrorKind::PathEscapesRoot),
+            Err(io_error::Kind::PathEscapesRoot),
             "{path}"
         );
     }
@@ -1835,7 +1830,7 @@ async fn beneath_resolution_confines_links_and_all_namespace_operations() {
     assert!(matches!(
         vfs.get_statistics_beneath(task, &Path::new("loop"), true, root)
             .await,
-        Err(IoErrorKind::SymlinkLoop)
+        Err(io_error::Kind::SymlinkLoop)
     ));
     assert!(
         vfs.get_statistics_for_task(task, &"/sandbox/absolute")
@@ -1855,22 +1850,22 @@ async fn beneath_resolution_confines_links_and_all_namespace_operations() {
             root
         )
         .await,
-        Err(IoErrorKind::PathEscapesRoot)
+        Err(io_error::Kind::PathEscapesRoot)
     ));
     assert!(matches!(
         vfs.open_directory_beneath(task, &Path::new("absolute"), root)
             .await,
-        Err(IoErrorKind::PathEscapesRoot)
+        Err(io_error::Kind::PathEscapesRoot)
     ));
     assert_eq!(
         vfs.create_directory_beneath(task, &Path::new("absolute/new"), root)
             .await,
-        Err(IoErrorKind::PathEscapesRoot)
+        Err(io_error::Kind::PathEscapesRoot)
     );
     assert_eq!(
         vfs.remove_beneath(task, Path::new("absolute/file"), root)
             .await,
-        Err(IoErrorKind::PathEscapesRoot)
+        Err(io_error::Kind::PathEscapesRoot)
     );
     assert_eq!(
         vfs.rename_beneath(
@@ -1881,7 +1876,7 @@ async fn beneath_resolution_confines_links_and_all_namespace_operations() {
             root
         )
         .await,
-        Err(IoErrorKind::PathEscapesRoot)
+        Err(io_error::Kind::PathEscapesRoot)
     );
     assert_eq!(
         vfs.rename_beneath(
@@ -1892,7 +1887,7 @@ async fn beneath_resolution_confines_links_and_all_namespace_operations() {
             root
         )
         .await,
-        Err(IoErrorKind::PathEscapesRoot)
+        Err(io_error::Kind::PathEscapesRoot)
     );
     vfs.create_symlink_beneath(task, Path::new("sub"), Path::new("newlink"), root)
         .await
@@ -1948,7 +1943,6 @@ async fn beneath_resolution_confines_links_and_all_namespace_operations() {
 #[cfg(target_os = "linux")]
 #[test]
 async fn hard_links_stay_beneath_their_roots_and_report_missing_backend_support() {
-    use virtual_file_system::IoErrorKind;
     let (task, vfs) = initialize().await;
     let root = Path::new("/sandbox");
     for path in ["/sandbox", "/sandbox/dir", "/outside"] {
@@ -1982,7 +1976,7 @@ async fn hard_links_stay_beneath_their_roots_and_report_missing_backend_support(
                 root
             )
             .await,
-            Err(IoErrorKind::PathEscapesRoot),
+            Err(io_error::Kind::PathEscapesRoot),
             "{existing} -> {new}"
         );
     }
@@ -1996,12 +1990,12 @@ async fn hard_links_stay_beneath_their_roots_and_report_missing_backend_support(
             root
         )
         .await,
-        Err(IoErrorKind::NotFound)
+        Err(io_error::Kind::NotFound)
     ));
     assert!(matches!(
         vfs.link_beneath(task, &Path::new("dir"), true, &Path::new("new"), root, root)
             .await,
-        Err(IoErrorKind::IsADirectory)
+        Err(io_error::Kind::IsADirectory)
     ));
     assert_eq!(
         vfs.link_beneath(
@@ -2013,7 +2007,7 @@ async fn hard_links_stay_beneath_their_roots_and_report_missing_backend_support(
             root
         )
         .await,
-        Err(IoErrorKind::AlreadyExists)
+        Err(io_error::Kind::AlreadyExists)
     );
     // LittleFS has no hard links: a valid request must say so instead of
     // pretending to succeed or silently copying.
@@ -2027,7 +2021,7 @@ async fn hard_links_stay_beneath_their_roots_and_report_missing_backend_support(
             root
         )
         .await,
-        Err(IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     );
     assert!(
         vfs.get_statistics_beneath(task, &Path::new("new"), false, root)
@@ -2048,12 +2042,12 @@ async fn hard_links_stay_beneath_their_roots_and_report_missing_backend_support(
             root
         )
         .await,
-        Err(IoErrorKind::InvalidArgument)
+        Err(io_error::Kind::InvalidArgument)
     );
     assert_eq!(
         vfs.rename_beneath(task, &Path::new("dir"), &Path::new("dir/moved"), root, root)
             .await,
-        Err(IoErrorKind::InvalidArgument)
+        Err(io_error::Kind::InvalidArgument)
     );
     vfs.rename_beneath(task, &Path::new("dir"), &Path::new("dir2"), root, root)
         .await
@@ -2078,7 +2072,7 @@ async fn hard_links_stay_beneath_their_roots_and_report_missing_backend_support(
             root
         )
         .await,
-        Err(IoErrorKind::CrossDevice)
+        Err(io_error::Kind::CrossDevice)
     );
     assert_eq!(
         vfs.rename_beneath(
@@ -2089,7 +2083,7 @@ async fn hard_links_stay_beneath_their_roots_and_report_missing_backend_support(
             root
         )
         .await,
-        Err(IoErrorKind::CrossDevice)
+        Err(io_error::Kind::CrossDevice)
     );
     assert_eq!(
         vfs.get_statistics_beneath(task, &Path::new("file"), false, root)
@@ -2112,7 +2106,7 @@ impl file_system::DirectBaseOperations for FlakyDevice {
         cx: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         position: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         self.inner.read(cx, buffer, position)
     }
 
@@ -2121,13 +2115,13 @@ impl file_system::DirectBaseOperations for FlakyDevice {
         cx: &mut core::task::Context<'_>,
         buffer: &[u8],
         position: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         self.inner.write(cx, buffer, position)
     }
 
-    fn flush(&self, cx: &mut core::task::Context<'_>) -> core::task::Poll<file_system::Result<()>> {
+    fn flush(&self, cx: &mut core::task::Context<'_>) -> core::task::Poll<io_error::Result<()>> {
         if self.fail_flush.load(std::sync::atomic::Ordering::SeqCst) {
-            return core::task::Poll::Ready(Err(IoErrorKind::InputOutput));
+            return core::task::Poll::Ready(Err(io_error::Kind::InputOutput));
         }
         self.inner.flush(cx)
     }
@@ -2138,7 +2132,7 @@ impl file_system::DirectBaseOperations for FlakyDevice {
         command: file_system::ControlCommandIdentifier,
         input: &shared::AnyByLayout,
         output: &mut shared::AnyByLayout,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         self.inner.control(cx, command, input, output)
     }
 }
@@ -2189,7 +2183,7 @@ async fn storage_shutdown_requires_closed_handles_and_freezes_io() {
     file.write(b"durable").await.unwrap();
     assert!(matches!(
         vfs.shutdown_storage().await,
-        Err(IoErrorKind::ResourceBusy)
+        Err(io_error::Kind::ResourceBusy)
     ));
     // A refused shutdown leaves storage fully usable.
     file.write(b" data").await.unwrap();
@@ -2221,9 +2215,9 @@ async fn storage_shutdown_requires_closed_handles_and_freezes_io() {
 mod recording_file_system {
     use file_system::{
         AttributeOperations, Attributes, BaseOperations, Context, DirectoryOperations, Entry,
-        FileOperations, FileSystemOperations, Flags, IoErrorKind, MountOperations, Path, Result,
-        Size,
+        FileOperations, FileSystemOperations, Flags, MountOperations, Path, Size,
     };
+    use io_error::Result;
     use std::sync::{Mutex, atomic::AtomicBool, atomic::Ordering};
 
     pub struct FileSystem {
@@ -2235,7 +2229,7 @@ mod recording_file_system {
     impl MountOperations for FileSystem {
         fn unmount(&self) -> Result<()> {
             if self.fail_next_unmount.swap(false, Ordering::SeqCst) {
-                return Err(IoErrorKind::InputOutput);
+                return Err(io_error::Kind::InputOutput);
             }
             self.unmounted.lock().unwrap().push(self.name);
             Ok(())
@@ -2368,7 +2362,10 @@ async fn storage_shutdown_unmounts_the_deepest_mount_first_and_resumes_after_a_f
         .unwrap();
 
     // `/side` fails once. The mounts after it in the order stay mounted.
-    assert_eq!(vfs.shutdown_storage().await, Err(IoErrorKind::InputOutput));
+    assert_eq!(
+        vfs.shutdown_storage().await,
+        Err(io_error::Kind::InputOutput)
+    );
     assert_eq!(*unmounted.lock().unwrap(), ["/outer/inner"]);
 
     // A second shutdown does not unmount `/outer/inner` again. Mount points of
@@ -2539,7 +2536,7 @@ impl file_system::DirectBaseOperations for CountingBlockDevice {
         task_context: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         absolute_position: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         self.inner.read(task_context, buffer, absolute_position)
     }
 
@@ -2548,7 +2545,7 @@ impl file_system::DirectBaseOperations for CountingBlockDevice {
         task_context: &mut core::task::Context<'_>,
         buffer: &[u8],
         absolute_position: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         self.write_count
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner.write(task_context, buffer, absolute_position)
@@ -2557,7 +2554,7 @@ impl file_system::DirectBaseOperations for CountingBlockDevice {
     fn flush(
         &self,
         task_context: &mut core::task::Context<'_>,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         self.inner.flush(task_context)
     }
 
@@ -2567,7 +2564,7 @@ impl file_system::DirectBaseOperations for CountingBlockDevice {
         command: file_system::ControlCommandIdentifier,
         input: &shared::AnyByLayout,
         output: &mut shared::AnyByLayout,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         self.inner.control(task_context, command, input, output)
     }
 }
@@ -2596,12 +2593,12 @@ impl file_system::DirectBaseOperations for LoopbackCharacterDevice {
         _task_context: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         _absolute_position: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         file_system::ready(|| {
             let mut stored = self
                 .buffer
                 .try_lock()
-                .map_err(|_| IoErrorKind::WouldBlock)?;
+                .map_err(|_| io_error::Kind::WouldBlock)?;
             let read_length = buffer.len().min(stored.len());
             buffer[..read_length].copy_from_slice(&stored[..read_length]);
             stored.drain(..read_length);
@@ -2614,12 +2611,12 @@ impl file_system::DirectBaseOperations for LoopbackCharacterDevice {
         _task_context: &mut core::task::Context<'_>,
         buffer: &[u8],
         _absolute_position: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         file_system::ready(|| {
             let mut stored = self
                 .buffer
                 .try_lock()
-                .map_err(|_| IoErrorKind::WouldBlock)?;
+                .map_err(|_| io_error::Kind::WouldBlock)?;
             stored.extend_from_slice(buffer);
             Ok(buffer.len())
         })
@@ -2950,7 +2947,7 @@ impl file_system::DirectBaseOperations for AttributesTerminalDevice {
         _task_context: &mut core::task::Context<'_>,
         _buffer: &mut [u8],
         _absolute_position: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         core::task::Poll::Ready(Ok(0))
     }
 
@@ -2959,7 +2956,7 @@ impl file_system::DirectBaseOperations for AttributesTerminalDevice {
         _task_context: &mut core::task::Context<'_>,
         buffer: &[u8],
         _absolute_position: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         core::task::Poll::Ready(Ok(buffer.len()))
     }
 
@@ -2969,7 +2966,7 @@ impl file_system::DirectBaseOperations for AttributesTerminalDevice {
         command: file_system::ControlCommandIdentifier,
         input: &shared::AnyByLayout,
         output: &mut shared::AnyByLayout,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         use file_system::ControlCommand;
         use file_system::character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES};
 
@@ -2982,12 +2979,12 @@ impl file_system::DirectBaseOperations for AttributesTerminalDevice {
             SET_TERMINAL_ATTRIBUTES::IDENTIFIER => {
                 let requested = *SET_TERMINAL_ATTRIBUTES::cast_input(input)?;
                 if !requested.has_only_known_flags() {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(io_error::Kind::InvalidArgument);
                 }
                 self.attributes.lock(|attributes| attributes.set(requested));
                 Ok(())
             }
-            _ => Err(IoErrorKind::Unsupported),
+            _ => Err(io_error::Kind::Unsupported),
         })
     }
 }
@@ -3068,7 +3065,7 @@ async fn vfs_keeps_not_found_and_permission_denied_through_embedded_io() {
         .await
         .err()
         .unwrap();
-    assert_eq!(missing, IoErrorKind::NotFound);
+    assert_eq!(missing, io_error::Kind::NotFound);
     assert_eq!(missing.kind(), ErrorKind::NotFound);
 
     let user = unprivileged_user(vfs).await;
@@ -3083,7 +3080,7 @@ async fn vfs_keeps_not_found_and_permission_denied_through_embedded_io() {
         .await
         .err()
         .unwrap();
-    assert_eq!(denied, IoErrorKind::PermissionDenied);
+    assert_eq!(denied, io_error::Kind::PermissionDenied);
     assert_eq!(denied.kind(), ErrorKind::PermissionDenied);
 }
 
@@ -3092,20 +3089,20 @@ async fn vfs_keeps_not_found_and_permission_denied_through_embedded_io() {
 #[cfg(target_os = "linux")]
 #[test]
 async fn readiness_and_administrative_busy_stay_distinct() {
-    use file_system::io_error::PosixErrno;
+    use io_error::PosixErrno;
     let (task, vfs) = initialize().await;
     let (mut reader, _writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::NonBlocking)
         .await
         .unwrap();
     let mut byte = [0];
     let not_ready = reader.read(&mut byte).await.err().unwrap();
-    assert_eq!(not_ready, IoErrorKind::WouldBlock);
+    assert_eq!(not_ready, io_error::Kind::WouldBlock);
     assert_eq!(not_ready.posix_errno(), PosixErrno::EAGAIN);
 
     vfs.create_directory(task, &"/ancestor").await.unwrap();
     mount_test_filesystem(vfs, task, "/ancestor/mount").await;
     let in_use = vfs.remove(task, "/ancestor/mount").await.unwrap_err();
-    assert_eq!(in_use, IoErrorKind::ResourceBusy);
+    assert_eq!(in_use, io_error::Kind::ResourceBusy);
     assert_eq!(in_use.posix_errno(), PosixErrno::EBUSY);
 }
 
@@ -3124,7 +3121,7 @@ async fn link_limit_and_invalid_link_target_are_different_failures() {
         File::open(vfs, task, "/a", AccessFlags::Read.into())
             .await
             .err(),
-        Some(IoErrorKind::SymlinkLoop)
+        Some(io_error::Kind::SymlinkLoop)
     );
 }
 
@@ -3133,7 +3130,7 @@ async fn link_limit_and_invalid_link_target_are_different_failures() {
 #[cfg(target_os = "linux")]
 #[test]
 async fn symlink_input_errors_describe_the_argument() {
-    use file_system::io_error::PosixErrno;
+    use io_error::PosixErrno;
     let (task, vfs) = initialize().await;
 
     // POSIX `symlink("", link)` fails with ENOENT.
@@ -3141,7 +3138,7 @@ async fn symlink_input_errors_describe_the_argument() {
         .create_symlink(task, Path::from_str(""), Path::from_str("/empty"))
         .await
         .unwrap_err();
-    assert_eq!(empty, IoErrorKind::NotFound);
+    assert_eq!(empty, io_error::Kind::NotFound);
     assert_eq!(empty.posix_errno(), PosixErrno::ENOENT);
 
     let long_target = "a".repeat(4097);
@@ -3149,7 +3146,7 @@ async fn symlink_input_errors_describe_the_argument() {
         .create_symlink(task, Path::new(&long_target), Path::from_str("/long"))
         .await
         .unwrap_err();
-    assert_eq!(too_long, IoErrorKind::NameTooLong);
+    assert_eq!(too_long, io_error::Kind::NameTooLong);
     assert_eq!(too_long.posix_errno(), PosixErrno::ENAMETOOLONG);
 
     for (target, link) in [
@@ -3162,7 +3159,7 @@ async fn symlink_input_errors_describe_the_argument() {
             .create_symlink(task, Path::new(target), Path::new(link))
             .await
             .unwrap_err();
-        assert_eq!(error, IoErrorKind::InvalidPath, "{target} -> {link}");
+        assert_eq!(error, io_error::Kind::InvalidPath, "{target} -> {link}");
         assert_eq!(error.posix_errno(), PosixErrno::EINVAL);
     }
 }
@@ -3171,7 +3168,7 @@ async fn symlink_input_errors_describe_the_argument() {
 #[cfg(target_os = "linux")]
 #[test]
 async fn read_symlink_on_a_regular_file_is_invalid_argument() {
-    use file_system::io_error::PosixErrno;
+    use io_error::PosixErrno;
     let (task, vfs) = initialize().await;
     File::open(
         vfs,
@@ -3186,7 +3183,7 @@ async fn read_symlink_on_a_regular_file_is_invalid_argument() {
         .read_symlink(task, Path::from_str("/regular"), &mut buffer)
         .await
         .unwrap_err();
-    assert_eq!(error, IoErrorKind::InvalidArgument);
+    assert_eq!(error, io_error::Kind::InvalidArgument);
     assert_eq!(error.posix_errno(), PosixErrno::EINVAL);
 }
 
@@ -3329,14 +3326,14 @@ mod symlink_confinement_regression_tests {
             kind: SimulatedNodeKind,
             permissions: Permissions,
             attributes: &Attributes,
-        ) -> file_system::Result<Inode> {
+        ) -> io_error::Result<Inode> {
             if let Some(SimulatedNode {
                 kind: SimulatedNodeKind::Directory { entries },
                 ..
             }) = state.nodes.get(&parent_inode)
                 && entries.contains_key(name)
             {
-                return Err(IoErrorKind::AlreadyExists);
+                return Err(io_error::Kind::AlreadyExists);
             }
             let inode = state.next_inode;
             state.next_inode += 1;
@@ -3360,16 +3357,12 @@ mod symlink_confinement_regression_tests {
             {
                 entries.insert(String::from(name), inode);
             } else {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             }
             Ok(inode)
         }
 
-        fn populate_directory(
-            &self,
-            parent_inode: Inode,
-            name: &str,
-        ) -> file_system::Result<Inode> {
+        fn populate_directory(&self, parent_inode: Inode, name: &str) -> io_error::Result<Inode> {
             let mut state = self.state();
             Self::insert_node(
                 &mut state,
@@ -3388,7 +3381,7 @@ mod symlink_confinement_regression_tests {
             parent_inode: Inode,
             name: &str,
             contents: &[u8],
-        ) -> file_system::Result<Inode> {
+        ) -> io_error::Result<Inode> {
             let mut state = self.state();
             Self::insert_node(
                 &mut state,
@@ -3407,7 +3400,7 @@ mod symlink_confinement_regression_tests {
             parent_inode: Inode,
             name: &str,
             target: &str,
-        ) -> file_system::Result<Inode> {
+        ) -> io_error::Result<Inode> {
             let mut state = self.state();
             Self::insert_node(
                 &mut state,
@@ -3486,31 +3479,31 @@ mod symlink_confinement_regression_tests {
             }
         }
 
-        fn context_inode(context: &Context) -> file_system::Result<Inode> {
+        fn context_inode(context: &Context) -> io_error::Result<Inode> {
             context
                 .get_private_data_of_type::<HandleState>()
                 .map(|handle| handle.inode)
-                .ok_or(IoErrorKind::BadDescriptor)
+                .ok_or(io_error::Kind::BadDescriptor)
         }
 
         fn lookup_child_inode(
             state: &SimulatedState,
             parent_inode: Inode,
             name: &str,
-        ) -> file_system::Result<Inode> {
+        ) -> io_error::Result<Inode> {
             let parent = state
                 .nodes
                 .get(&parent_inode)
-                .ok_or(IoErrorKind::StaleHandle)?;
+                .ok_or(io_error::Kind::StaleHandle)?;
             let SimulatedNodeKind::Directory { entries } = &parent.kind else {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             };
-            entries.get(name).copied().ok_or(IoErrorKind::NotFound)
+            entries.get(name).copied().ok_or(io_error::Kind::NotFound)
         }
 
         /// Resolve a path from the volume root. Only mount registration walks
         /// paths by name; confined lookups always use opened directory handles.
-        fn walk_path(state: &SimulatedState, path: &Path) -> file_system::Result<Inode> {
+        fn walk_path(state: &SimulatedState, path: &Path) -> io_error::Result<Inode> {
             let mut inode = 1;
             for component in path
                 .as_str()
@@ -3613,15 +3606,16 @@ mod symlink_confinement_regression_tests {
             _context_waker: &mut TaskContext<'_>,
             buffer: &mut [u8],
             position: Size,
-        ) -> Poll<file_system::Result<usize>> {
+        ) -> Poll<io_error::Result<usize>> {
             Poll::Ready((|| {
                 let inode = Self::context_inode(context)?;
                 let state = self.state();
-                let node = state.nodes.get(&inode).ok_or(IoErrorKind::StaleHandle)?;
+                let node = state.nodes.get(&inode).ok_or(io_error::Kind::StaleHandle)?;
                 let SimulatedNodeKind::File { contents } = &node.kind else {
-                    return Err(IoErrorKind::IsADirectory);
+                    return Err(io_error::Kind::IsADirectory);
                 };
-                let offset = usize::try_from(position).map_err(|_| IoErrorKind::InvalidArgument)?;
+                let offset =
+                    usize::try_from(position).map_err(|_| io_error::Kind::InvalidArgument)?;
                 if offset >= contents.len() {
                     return Ok(0);
                 }
@@ -3638,21 +3632,22 @@ mod symlink_confinement_regression_tests {
             _context_waker: &mut TaskContext<'_>,
             buffer: &[u8],
             position: Size,
-        ) -> Poll<file_system::Result<usize>> {
+        ) -> Poll<io_error::Result<usize>> {
             Poll::Ready((|| {
                 let inode = Self::context_inode(context)?;
                 let mut state = self.state();
                 let node = state
                     .nodes
                     .get_mut(&inode)
-                    .ok_or(IoErrorKind::StaleHandle)?;
+                    .ok_or(io_error::Kind::StaleHandle)?;
                 let SimulatedNodeKind::File { contents } = &mut node.kind else {
-                    return Err(IoErrorKind::IsADirectory);
+                    return Err(io_error::Kind::IsADirectory);
                 };
-                let offset = usize::try_from(position).map_err(|_| IoErrorKind::InvalidArgument)?;
+                let offset =
+                    usize::try_from(position).map_err(|_| io_error::Kind::InvalidArgument)?;
                 let end = offset
                     .checked_add(buffer.len())
-                    .ok_or(IoErrorKind::InvalidArgument)?;
+                    .ok_or(io_error::Kind::InvalidArgument)?;
                 if contents.len() < end {
                     contents.resize(end, 0);
                 }
@@ -3666,10 +3661,10 @@ mod symlink_confinement_regression_tests {
             context: &mut Context,
             _position: Size,
             from: &Position,
-        ) -> file_system::Result<Size> {
+        ) -> io_error::Result<Size> {
             let inode = Self::context_inode(context)?;
             let state = self.state();
-            let node = state.nodes.get(&inode).ok_or(IoErrorKind::StaleHandle)?;
+            let node = state.nodes.get(&inode).ok_or(io_error::Kind::StaleHandle)?;
             let size = match &node.kind {
                 SimulatedNodeKind::File { contents } => contents.len() as Size,
                 SimulatedNodeKind::Directory { entries } => entries.len() as Size,
@@ -3677,29 +3672,29 @@ mod symlink_confinement_regression_tests {
             };
             let handle = context
                 .get_private_data_mutable_of_type::<HandleState>()
-                .ok_or(IoErrorKind::BadDescriptor)?;
+                .ok_or(io_error::Kind::BadDescriptor)?;
             let target = match from {
                 Position::Start(offset) => *offset,
                 Position::Current(delta) => handle
                     .position
                     .checked_add_signed(*delta)
-                    .ok_or(IoErrorKind::InvalidArgument)?,
+                    .ok_or(io_error::Kind::InvalidArgument)?,
                 Position::End(delta) => size
                     .checked_add_signed(*delta)
-                    .ok_or(IoErrorKind::InvalidArgument)?,
+                    .ok_or(io_error::Kind::InvalidArgument)?,
             };
             handle.position = target;
             Ok(target)
         }
 
-        fn clone_context(&self, context: &Context) -> file_system::Result<Context> {
+        fn clone_context(&self, context: &Context) -> io_error::Result<Context> {
             let handle = context
                 .get_private_data_of_type::<HandleState>()
-                .ok_or(IoErrorKind::BadDescriptor)?;
+                .ok_or(io_error::Kind::BadDescriptor)?;
             Ok(Context::new(Some(*handle)))
         }
 
-        fn close(&self, context: &mut Context) -> file_system::Result<()> {
+        fn close(&self, context: &mut Context) -> io_error::Result<()> {
             let _ = context.take_private_data_of_type::<HandleState>();
             Ok(())
         }
@@ -3712,10 +3707,10 @@ mod symlink_confinement_regression_tests {
             &self,
             context: &mut Context,
             attributes: &mut Attributes,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             let inode = Self::context_inode(context)?;
             let state = self.state();
-            let node = state.nodes.get(&inode).ok_or(IoErrorKind::StaleHandle)?;
+            let node = state.nodes.get(&inode).ok_or(io_error::Kind::StaleHandle)?;
             Self::read_node_attributes(node, attributes);
             Ok(())
         }
@@ -3724,32 +3719,32 @@ mod symlink_confinement_regression_tests {
             &self,
             context: &mut Context,
             attributes: &Attributes,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             let inode = Self::context_inode(context)?;
             let mut state = self.state();
             let node = state
                 .nodes
                 .get_mut(&inode)
-                .ok_or(IoErrorKind::StaleHandle)?;
+                .ok_or(io_error::Kind::StaleHandle)?;
             Self::write_node_attributes(node, attributes);
             Ok(())
         }
     }
 
     impl DirectoryOperations for SimulatedDirectoryEntryFileSystem {
-        fn read(&self, context: &mut Context) -> file_system::Result<Option<Entry>> {
+        fn read(&self, context: &mut Context) -> io_error::Result<Option<Entry>> {
             let handle = context
                 .get_private_data_mutable_of_type::<HandleState>()
-                .ok_or(IoErrorKind::BadDescriptor)?;
+                .ok_or(io_error::Kind::BadDescriptor)?;
             let position =
-                usize::try_from(handle.position).map_err(|_| IoErrorKind::InvalidArgument)?;
+                usize::try_from(handle.position).map_err(|_| io_error::Kind::InvalidArgument)?;
             let state = self.state();
             let directory = state
                 .nodes
                 .get(&handle.inode)
-                .ok_or(IoErrorKind::StaleHandle)?;
+                .ok_or(io_error::Kind::StaleHandle)?;
             let SimulatedNodeKind::Directory { entries } = &directory.kind else {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             };
             let Some((name, child_inode)) = entries.iter().nth(position) else {
                 return Ok(None);
@@ -3757,7 +3752,7 @@ mod symlink_confinement_regression_tests {
             let child = state
                 .nodes
                 .get(child_inode)
-                .ok_or(IoErrorKind::StaleHandle)?;
+                .ok_or(io_error::Kind::StaleHandle)?;
             let kind = match child.kind {
                 SimulatedNodeKind::Directory { .. } => Kind::Directory,
                 SimulatedNodeKind::File { .. } => Kind::File,
@@ -3778,30 +3773,30 @@ mod symlink_confinement_regression_tests {
             )))
         }
 
-        fn set_position(&self, context: &mut Context, position: Size) -> file_system::Result<()> {
+        fn set_position(&self, context: &mut Context, position: Size) -> io_error::Result<()> {
             let handle = context
                 .get_private_data_mutable_of_type::<HandleState>()
-                .ok_or(IoErrorKind::BadDescriptor)?;
+                .ok_or(io_error::Kind::BadDescriptor)?;
             handle.position = position;
             Ok(())
         }
 
-        fn get_position(&self, context: &mut Context) -> file_system::Result<Size> {
+        fn get_position(&self, context: &mut Context) -> io_error::Result<Size> {
             let handle = context
                 .get_private_data_of_type::<HandleState>()
-                .ok_or(IoErrorKind::BadDescriptor)?;
+                .ok_or(io_error::Kind::BadDescriptor)?;
             Ok(handle.position)
         }
 
-        fn rewind(&self, context: &mut Context) -> file_system::Result<()> {
+        fn rewind(&self, context: &mut Context) -> io_error::Result<()> {
             let handle = context
                 .get_private_data_mutable_of_type::<HandleState>()
-                .ok_or(IoErrorKind::BadDescriptor)?;
+                .ok_or(io_error::Kind::BadDescriptor)?;
             handle.position = 0;
             Ok(())
         }
 
-        fn close(&self, context: &mut Context) -> file_system::Result<()> {
+        fn close(&self, context: &mut Context) -> io_error::Result<()> {
             let _ = context.take_private_data_of_type::<HandleState>();
             Ok(())
         }
@@ -3816,7 +3811,7 @@ mod symlink_confinement_regression_tests {
             true
         }
 
-        fn lookup_directory(&self, context: &mut Context, path: &Path) -> file_system::Result<()> {
+        fn lookup_directory(&self, context: &mut Context, path: &Path) -> io_error::Result<()> {
             assert!(
                 path.is_root(),
                 "directory-entry backend must never re-resolve a non-root path"
@@ -3833,14 +3828,14 @@ mod symlink_confinement_regression_tests {
             parent: &Context,
             name: &str,
             context: &mut Context,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             let parent_inode = Self::context_inode(parent)?;
             let state = self.state();
             let child_inode = Self::lookup_child_inode(&state, parent_inode, name)?;
             let child = state
                 .nodes
                 .get(&child_inode)
-                .ok_or(IoErrorKind::StaleHandle)?;
+                .ok_or(io_error::Kind::StaleHandle)?;
             match child.kind {
                 SimulatedNodeKind::Directory { .. } => {
                     *context = Context::new(Some(HandleState {
@@ -3849,8 +3844,8 @@ mod symlink_confinement_regression_tests {
                     }));
                     Ok(())
                 }
-                SimulatedNodeKind::SymbolicLink { .. } => Err(IoErrorKind::SymlinkLoop),
-                SimulatedNodeKind::File { .. } => Err(IoErrorKind::NotADirectory),
+                SimulatedNodeKind::SymbolicLink { .. } => Err(io_error::Kind::SymlinkLoop),
+                SimulatedNodeKind::File { .. } => Err(io_error::Kind::NotADirectory),
             }
         }
 
@@ -3859,7 +3854,7 @@ mod symlink_confinement_regression_tests {
             _context: &mut Context,
             _path: &Path,
             _flags: Flags,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             panic!("directory-entry backend must not receive path-based lookup_file");
         }
 
@@ -3869,7 +3864,7 @@ mod symlink_confinement_regression_tests {
             name: &str,
             context: &mut Context,
             flags: Flags,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             let parent_inode = Self::context_inode(parent)?;
             let mut state = self.state();
             let child_inode = Self::lookup_child_inode(&state, parent_inode, name)?;
@@ -3888,10 +3883,10 @@ mod symlink_confinement_regression_tests {
                 })
             );
             if is_directory {
-                return Err(IoErrorKind::IsADirectory);
+                return Err(io_error::Kind::IsADirectory);
             }
             if is_symlink {
-                return Err(IoErrorKind::SymlinkLoop);
+                return Err(io_error::Kind::SymlinkLoop);
             }
             if flags.get_create().contains(CreateFlags::Truncate)
                 && let Some(SimulatedNode {
@@ -3908,16 +3903,12 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn create_directory(
-            &self,
-            path: &Path,
-            _attributes: &Attributes,
-        ) -> file_system::Result<()> {
+        fn create_directory(&self, path: &Path, _attributes: &Attributes) -> io_error::Result<()> {
             // Mount registration creates the mount point through entry
             // operations first and only asks here whether it already exists.
             let state = self.state();
             if Self::walk_path(&state, path).is_ok() {
-                return Err(IoErrorKind::AlreadyExists);
+                return Err(io_error::Kind::AlreadyExists);
             }
             panic!("directory-entry backend must not receive path-based create_directory");
         }
@@ -3927,7 +3918,7 @@ mod symlink_confinement_regression_tests {
             parent: &Context,
             name: &str,
             attributes: &Attributes,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             let parent_inode = Self::context_inode(parent)?;
             let mut state = self.state();
             Self::insert_node(
@@ -3943,7 +3934,7 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn create_file(&self, _path: &Path, _attributes: &Attributes) -> file_system::Result<()> {
+        fn create_file(&self, _path: &Path, _attributes: &Attributes) -> io_error::Result<()> {
             panic!("directory-entry backend must not receive path-based create_file");
         }
 
@@ -3952,7 +3943,7 @@ mod symlink_confinement_regression_tests {
             parent: &Context,
             name: &str,
             attributes: &Attributes,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             let parent_inode = Self::context_inode(parent)?;
             let mut state = self.state();
             Self::insert_node(
@@ -3968,11 +3959,11 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn remove(&self, _path: &Path) -> file_system::Result<()> {
+        fn remove(&self, _path: &Path) -> io_error::Result<()> {
             panic!("directory-entry backend must not receive path-based remove");
         }
 
-        fn remove_entry(&self, parent: &Context, name: &str) -> file_system::Result<()> {
+        fn remove_entry(&self, parent: &Context, name: &str) -> io_error::Result<()> {
             let parent_inode = Self::context_inode(parent)?;
             let mut state = self.state();
             let child_inode = Self::lookup_child_inode(&state, parent_inode, name)?;
@@ -3982,7 +3973,7 @@ mod symlink_confinement_regression_tests {
             }) = state.nodes.get(&child_inode)
                 && !entries.is_empty()
             {
-                return Err(IoErrorKind::DirectoryNotEmpty);
+                return Err(io_error::Kind::DirectoryNotEmpty);
             }
             if let Some(SimulatedNode {
                 kind: SimulatedNodeKind::Directory { entries },
@@ -3995,7 +3986,7 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn rename(&self, _old_path: &Path, _new_path: &Path) -> file_system::Result<()> {
+        fn rename(&self, _old_path: &Path, _new_path: &Path) -> io_error::Result<()> {
             panic!("directory-entry backend must not receive path-based rename");
         }
 
@@ -4005,7 +3996,7 @@ mod symlink_confinement_regression_tests {
             old_name: &str,
             new_parent: &Context,
             new_name: &str,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             let old_parent_inode = Self::context_inode(old_parent)?;
             let new_parent_inode = Self::context_inode(new_parent)?;
             let mut state = self.state();
@@ -4013,7 +4004,7 @@ mod symlink_confinement_regression_tests {
             let mut remaining = alloc::vec![moved_inode];
             while let Some(inode) = remaining.pop() {
                 if inode == new_parent_inode {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(io_error::Kind::InvalidArgument);
                 }
                 if let Some(SimulatedNode {
                     kind: SimulatedNodeKind::Directory { entries },
@@ -4045,7 +4036,7 @@ mod symlink_confinement_regression_tests {
             _target: &Path,
             _link: &Path,
             _attributes: &Attributes,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             panic!("directory-entry backend must not receive path-based create_symlink");
         }
 
@@ -4055,7 +4046,7 @@ mod symlink_confinement_regression_tests {
             parent: &Context,
             name: &str,
             attributes: &Attributes,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             let parent_inode = Self::context_inode(parent)?;
             let mut state = self.state();
             Self::insert_node(
@@ -4071,7 +4062,7 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn read_symlink(&self, _link: &Path, _buffer: &mut [u8]) -> file_system::Result<usize> {
+        fn read_symlink(&self, _link: &Path, _buffer: &mut [u8]) -> io_error::Result<usize> {
             panic!("directory-entry backend must not receive path-based read_symlink");
         }
 
@@ -4080,31 +4071,27 @@ mod symlink_confinement_regression_tests {
             parent: &Context,
             name: &str,
             buffer: &mut [u8],
-        ) -> file_system::Result<usize> {
+        ) -> io_error::Result<usize> {
             let parent_inode = Self::context_inode(parent)?;
             let state = self.state();
             let child_inode = Self::lookup_child_inode(&state, parent_inode, name)?;
             let child = state
                 .nodes
                 .get(&child_inode)
-                .ok_or(IoErrorKind::StaleHandle)?;
+                .ok_or(io_error::Kind::StaleHandle)?;
             let SimulatedNodeKind::SymbolicLink { target } = &child.kind else {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(io_error::Kind::InvalidArgument);
             };
             let length = target.len().min(buffer.len());
             buffer[..length].copy_from_slice(&target.as_bytes()[..length]);
             Ok(length)
         }
 
-        fn get_attributes(
-            &self,
-            path: &Path,
-            attributes: &mut Attributes,
-        ) -> file_system::Result<()> {
+        fn get_attributes(&self, path: &Path, attributes: &mut Attributes) -> io_error::Result<()> {
             // Mount registration reads the mount point attributes by path.
             let state = self.state();
             let inode = Self::walk_path(&state, path)?;
-            let node = state.nodes.get(&inode).ok_or(IoErrorKind::StaleHandle)?;
+            let node = state.nodes.get(&inode).ok_or(io_error::Kind::StaleHandle)?;
             Self::read_node_attributes(node, attributes);
             Ok(())
         }
@@ -4114,7 +4101,7 @@ mod symlink_confinement_regression_tests {
             parent: &Context,
             name: &str,
             attributes: &mut Attributes,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             let parent_inode = Self::context_inode(parent)?;
             let mut state = self.state();
             let pending_hook = state
@@ -4132,7 +4119,7 @@ mod symlink_confinement_regression_tests {
             let child = state
                 .nodes
                 .get(&child_inode)
-                .ok_or(IoErrorKind::StaleHandle)?;
+                .ok_or(io_error::Kind::StaleHandle)?;
             Self::read_node_attributes(child, attributes);
             if let Some(hook) = pending_hook
                 && hook.after_attribute_check
@@ -4142,11 +4129,7 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn set_attributes(
-            &self,
-            _path: &Path,
-            _attributes: &Attributes,
-        ) -> file_system::Result<()> {
+        fn set_attributes(&self, _path: &Path, _attributes: &Attributes) -> io_error::Result<()> {
             panic!("directory-entry backend must not receive path-based set_attributes");
         }
 
@@ -4155,14 +4138,14 @@ mod symlink_confinement_regression_tests {
             parent: &Context,
             name: &str,
             attributes: &Attributes,
-        ) -> file_system::Result<()> {
+        ) -> io_error::Result<()> {
             let parent_inode = Self::context_inode(parent)?;
             let mut state = self.state();
             let child_inode = Self::lookup_child_inode(&state, parent_inode, name)?;
             let child = state
                 .nodes
                 .get_mut(&child_inode)
-                .ok_or(IoErrorKind::StaleHandle)?;
+                .ok_or(io_error::Kind::StaleHandle)?;
             Self::write_node_attributes(child, attributes);
             Ok(())
         }
@@ -4302,21 +4285,21 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
         assert_eq!(
             virtual_file_system
                 .resolve_directory_root(task, &"/real_preopen/nested/data.txt")
                 .await
                 .unwrap_err(),
-            IoErrorKind::NotADirectory
+            io_error::Kind::NotADirectory
         );
         assert_eq!(
             virtual_file_system
                 .resolve_directory_root(task, &"/dangling_root")
                 .await
                 .unwrap_err(),
-            IoErrorKind::NotFound
+            io_error::Kind::NotFound
         );
 
         virtual_file_system
@@ -4336,14 +4319,14 @@ mod symlink_confinement_regression_tests {
                 .resolve_directory_root(task, &"/unconfined_mount")
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
         assert_eq!(
             virtual_file_system
                 .pin_directory(task, Path::new("/unconfined_mount"))
                 .await
                 .err(),
-            Some(IoErrorKind::PathEscapesRoot)
+            Some(io_error::Kind::PathEscapesRoot)
         );
         assert!(
             virtual_file_system
@@ -4502,7 +4485,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
         assert_eq!(
             virtual_file_system
@@ -4514,7 +4497,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
 
         assert_eq!(
@@ -4527,7 +4510,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
         assert_eq!(
             virtual_file_system
@@ -4539,7 +4522,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
 
         let mut unconfined = virtual_file_system
@@ -4665,7 +4648,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
         assert_eq!(
             virtual_file_system
@@ -4677,7 +4660,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
     }
 
@@ -4762,7 +4745,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::NotFound
+            io_error::Kind::NotFound
         );
         assert_eq!(
             virtual_file_system
@@ -4775,7 +4758,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
         assert_eq!(
             virtual_file_system
@@ -4788,7 +4771,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
         assert_eq!(
             virtual_file_system
@@ -4799,7 +4782,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::NotFound
+            io_error::Kind::NotFound
         );
 
         {
@@ -4844,7 +4827,7 @@ mod symlink_confinement_regression_tests {
                     )
                     .await
                     .unwrap_err(),
-                IoErrorKind::AlreadyExists
+                io_error::Kind::AlreadyExists
             );
         }
         assert_eq!(
@@ -4856,7 +4839,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::NotFound
+            io_error::Kind::NotFound
         );
 
         assert_eq!(
@@ -4870,7 +4853,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
         assert_eq!(
             virtual_file_system
@@ -4881,7 +4864,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::NotFound
+            io_error::Kind::NotFound
         );
 
         assert_eq!(
@@ -4890,7 +4873,7 @@ mod symlink_confinement_regression_tests {
                 .await
                 .err()
                 .unwrap(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
         assert!(
             virtual_file_system
@@ -4927,7 +4910,7 @@ mod symlink_confinement_regression_tests {
                 .await
                 .err()
                 .unwrap(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
         assert_eq!(
             virtual_file_system
@@ -4939,7 +4922,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
     }
 
@@ -5030,7 +5013,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
         assert_eq!(
             virtual_file_system
@@ -5042,7 +5025,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
         assert_eq!(
             virtual_file_system
@@ -5054,7 +5037,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
 
         // Verify the iterative resolver executes zero allocations proportional
@@ -5123,7 +5106,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
     }
 
@@ -5177,7 +5160,7 @@ mod symlink_confinement_regression_tests {
                     Path::new("child/nested")
                 )
                 .await,
-            Err(IoErrorKind::InvalidArgument)
+            Err(io_error::Kind::InvalidArgument)
         );
 
         // A later lookup and a rewalk to the root both start from the same handle.
@@ -5353,7 +5336,7 @@ mod symlink_confinement_regression_tests {
                 .open(&"/host/created.txt", Flags::from(AccessFlags::Read), task)
                 .await
                 .unwrap_err(),
-            IoErrorKind::NotFound
+            io_error::Kind::NotFound
         );
         let mut verified_created = virtual_file_system
             .open(
@@ -5390,7 +5373,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
 
         // Case 4: swap the final directory entry to a symlink between VFS
@@ -5410,7 +5393,7 @@ mod symlink_confinement_regression_tests {
                 .await
                 .err()
                 .unwrap(),
-            IoErrorKind::SymlinkLoop
+            io_error::Kind::SymlinkLoop
         );
 
         // Cleanly close opened directories when traversing cross-mount into this backend.
@@ -5560,7 +5543,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
         assert_eq!(
             capability
@@ -5572,7 +5555,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PathEscapesRoot
+            io_error::Kind::PathEscapesRoot
         );
     }
 
@@ -5640,7 +5623,7 @@ mod symlink_confinement_regression_tests {
                 )
                 .await
                 .unwrap_err(),
-            IoErrorKind::PermissionDenied
+            io_error::Kind::PermissionDenied
         );
 
         // `child/self_link` resolves to the moved `child` directory. Opening it
@@ -5658,8 +5641,9 @@ mod symlink_confinement_regression_tests {
 /// them mounted side by side must still be told apart by their mount.
 mod zero_sized_device {
     use file_system::{
-        BaseOperations, BlockDevice, CharacterDevice, Context, MountOperations, Result, Size,
+        BaseOperations, BlockDevice, CharacterDevice, Context, MountOperations, Size,
     };
+    use io_error::Result;
 
     pub struct Device;
 
@@ -5733,7 +5717,7 @@ async fn device_reference_owed_by_a_drop_is_given_back_to_its_own_mount() {
     assert_eq!(virtual_file_system.unmount("/owed_a", false).await, Ok(()));
     assert_eq!(
         virtual_file_system.unmount("/owed_b", false).await,
-        Err(IoErrorKind::ResourceBusy),
+        Err(io_error::Kind::ResourceBusy),
         "/owed_b can be unmounted while its duplicate is open"
     );
 
@@ -5776,14 +5760,14 @@ async fn zero_sized_devices_release_references_on_their_own_mount() {
         );
         assert_eq!(
             virtual_file_system.unmount(path, false).await,
-            Err(IoErrorKind::ResourceBusy),
+            Err(io_error::Kind::ResourceBusy),
             "{path} can be unmounted while it is open"
         );
 
         first.close(virtual_file_system).await.unwrap();
         assert_eq!(
             virtual_file_system.unmount(path, false).await,
-            Err(IoErrorKind::ResourceBusy),
+            Err(io_error::Kind::ResourceBusy),
             "{path} can be unmounted while its duplicate is open"
         );
 

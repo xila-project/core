@@ -1,9 +1,10 @@
-use crate::{Duration, IoErrorKind, IpAddress, Port, Result, SocketContext};
+use crate::{Duration, IpAddress, Port, SocketContext};
 use alloc::vec;
 use core::{
     future::poll_fn,
     task::{Context, Poll},
 };
+use io_error::{Kind, Result};
 use smoltcp::{socket::icmp, wire};
 
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Clone)]
@@ -82,7 +83,7 @@ impl IcmpSocket {
         self.poll_with_mutable(context, |socket, context| {
             let send_capacity_too_small = socket.payload_send_capacity() < buffer.len();
             if send_capacity_too_small {
-                return Poll::Ready(Err(IoErrorKind::MessageTooLarge));
+                return Poll::Ready(Err(Kind::MessageTooLarge));
             }
 
             let remote_endpoint = remote_endpoint.into_smoltcp();
@@ -114,7 +115,7 @@ impl IcmpSocket {
                 let remote_endpoint = IpAddress::from_smoltcp(&remote_endpoint);
                 Poll::Ready(Ok((size, remote_endpoint)))
             }
-            Err(icmp::RecvError::Truncated) => Poll::Ready(Err(IoErrorKind::DatagramTruncated)),
+            Err(icmp::RecvError::Truncated) => Poll::Ready(Err(Kind::DatagramTruncated)),
             Err(icmp::RecvError::Exhausted) => {
                 socket.register_recv_waker(context.waker());
 
@@ -163,7 +164,7 @@ impl IcmpSocket {
 
         match select(receive, sleep).await {
             Either::First(result) => result,
-            Either::Second(_) => Err(IoErrorKind::TimedOut),
+            Either::Second(_) => Err(Kind::TimedOut),
         }
     }
 
@@ -385,7 +386,7 @@ fn remaining_timeout(
 ) -> Result<core::time::Duration> {
     let remaining = timeout.saturating_sub(now.saturating_sub(start));
     if remaining.is_zero() {
-        Err(IoErrorKind::TimedOut)
+        Err(Kind::TimedOut)
     } else {
         Ok(remaining)
     }
@@ -406,11 +407,11 @@ mod timeout_tests {
         );
         assert_eq!(
             remaining_timeout(start, StdDuration::from_secs(40), timeout),
-            Err(IoErrorKind::TimedOut)
+            Err(Kind::TimedOut)
         );
         assert_eq!(
             remaining_timeout(start, StdDuration::from_secs(41), timeout),
-            Err(IoErrorKind::TimedOut)
+            Err(Kind::TimedOut)
         );
     }
 }

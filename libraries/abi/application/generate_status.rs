@@ -19,8 +19,8 @@ pub fn generate(output: &Path) {
     source.push_str(
         "impl Status {\n\
          /// Recover the I/O kind, if this status represents an error in that domain.\n\
-         pub const fn io_kind(self) -> Option<file_system::IoErrorKind> {\n\
-         use file_system::IoErrorKind as Kind;\n\
+         pub const fn io_kind(self) -> Option<io_error::Kind> {\n\
+         use io_error::Kind;\n\
          match self {\n\
          Self::Ok | Self::End | Self::BufferTooSmall => None,\n",
     );
@@ -35,9 +35,9 @@ pub fn generate(output: &Path) {
     }
     source.push_str(
         "}\n}\n}\n\
-         impl From<file_system::IoErrorKind> for Status {\n\
-         fn from(kind: file_system::IoErrorKind) -> Self {\n\
-         use file_system::IoErrorKind as Kind;\n\
+         impl From<io_error::Kind> for Status {\n\
+         fn from(kind: io_error::Kind) -> Self {\n\
+         use io_error::Kind;\n\
          match kind {\n",
     );
     for &kind in Kind::ALL {
@@ -54,8 +54,8 @@ pub fn generate(output: &Path) {
     // Never panic at the ABI boundary: an unknown future kind is a generic failure.
     source.push_str(
         "_ => Self::InputOutput,\n}\n}\n}\n\
-         impl From<file_system::io_error::ResolveError> for Status {\n\
-         fn from(error: file_system::io_error::ResolveError) -> Self {\n\
+         impl From<io_error::ResolveError> for Status {\n\
+         fn from(error: io_error::ResolveError) -> Self {\n\
          Self::from(error.kind())\n}\n}\n",
     );
     fs::write(output, source).unwrap();

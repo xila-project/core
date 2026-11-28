@@ -1,6 +1,7 @@
 use crate::{
-    Attributes, Context, DirectoryOperations, FileOperations, Flags, MountOperations, Path, Result,
+    Attributes, Context, DirectoryOperations, FileOperations, Flags, MountOperations, Path,
 };
+use io_error::Result;
 
 pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOperations {
     /// Return whether this backend enforces confined, non-following namespace
@@ -35,7 +36,7 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         _name: &str,
         _context: &mut Context,
     ) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Open a child regular file `name` inside the opened `parent` directory
@@ -47,7 +48,7 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         _context: &mut Context,
         _flags: Flags,
     ) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Create a child directory `name` inside the opened `parent` directory,
@@ -58,7 +59,7 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         _name: &str,
         _attributes: &Attributes,
     ) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Create a child regular file `name` inside the opened `parent` directory,
@@ -69,13 +70,13 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         _name: &str,
         _attributes: &Attributes,
     ) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Remove a child entry `name` inside the opened `parent` directory
     /// without following symbolic links.
     fn remove_entry(&self, _parent: &Context, _name: &str) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Rename `source_name` inside `source_parent` to `destination_name` inside
@@ -88,7 +89,7 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         _destination_parent: &Context,
         _destination_name: &str,
     ) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Create `new_name` inside `new_parent` as a hard link to `existing_name`
@@ -100,7 +101,7 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         _new_parent: &Context,
         _new_name: &str,
     ) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Create a symbolic link named `name` inside the opened `parent`
@@ -113,7 +114,7 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         _name: &str,
         _attributes: &Attributes,
     ) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Read the target of symbolic link `name` inside the opened `parent`
@@ -124,7 +125,7 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         _name: &str,
         _buffer: &mut [u8],
     ) -> Result<usize> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Populate `attributes` for child entry `name` inside the opened `parent`
@@ -135,7 +136,7 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         _name: &str,
         _attributes: &mut Attributes,
     ) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Update `attributes` for child entry `name` inside the opened `parent`
@@ -146,7 +147,7 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         _name: &str,
         _attributes: &Attributes,
     ) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Create a symbolic link without resolving its target, persisting
@@ -154,21 +155,21 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
     /// not support native links or a durable Xila link representation may keep
     /// the default implementation.
     fn create_symlink(&self, _target: &Path, _link: &Path, _attributes: &Attributes) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Create `new` as an additional directory entry for the existing,
     /// non-directory object at `existing`, sharing its data. Backends without
     /// hard links (including LittleFS) keep the default implementation, which
-    /// reports [`crate::IoErrorKind::Unsupported`].
+    /// reports [`io_error::Kind::Unsupported`].
     fn link(&self, _existing: &Path, _new: &Path) -> Result<()> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Copy the stored target of a symbolic link into a caller-owned buffer.
     /// This operation must inspect the final directory entry without following it.
     fn read_symlink(&self, _link: &Path, _buffer: &mut [u8]) -> Result<usize> {
-        Err(crate::IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     /// Return the fields this backend can accept through `set_attributes`.
@@ -228,14 +229,14 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
     /// # Returns
     ///
     /// * `Ok(())` - File or directory successfully removed
-    /// * `Err(IoErrorKind)` - Error during removal
+    /// * `Err(io_error::Kind)` - Error during removal
     ///
     /// # Errors
     ///
-    /// * [`crate::IoErrorKind::NotFound`] - File or directory doesn't exist
-    /// * [`crate::IoErrorKind::PermissionDenied`] - Insufficient permissions
-    /// * [`crate::IoErrorKind::DirectoryNotEmpty`] - Directory contains files
-    /// * [`crate::IoErrorKind::ResourceBusy`] - File is currently in use
+    /// * [`io_error::Kind::NotFound`] - File or directory doesn't exist
+    /// * [`io_error::Kind::PermissionDenied`] - Insufficient permissions
+    /// * [`io_error::Kind::DirectoryNotEmpty`] - Directory contains files
+    /// * [`io_error::Kind::ResourceBusy`] - File is currently in use
     fn remove(&self, path: &Path) -> Result<()>;
 
     /// Rename or move a file or directory.
@@ -252,13 +253,13 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
     /// # Returns
     ///
     /// * `Ok(())` - File or directory successfully renamed/moved
-    /// * `Err(IoErrorKind)` - Error during rename operation
+    /// * `Err(io_error::Kind)` - Error during rename operation
     ///
     /// # Errors
     ///
-    /// * [`crate::IoErrorKind::NotFound`] - Source file doesn't exist
-    /// * [`crate::IoErrorKind::AlreadyExists`] - Destination already exists
-    /// * [`crate::IoErrorKind::PermissionDenied`] - Insufficient permissions
+    /// * [`io_error::Kind::NotFound`] - Source file doesn't exist
+    /// * [`io_error::Kind::AlreadyExists`] - Destination already exists
+    /// * [`io_error::Kind::PermissionDenied`] - Insufficient permissions
     fn rename(&self, source: &Path, destination: &Path) -> Result<()>;
 
     // - Directory
@@ -277,7 +278,7 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
     /// Change the fields selected by `attributes.get_mask()` for a path.
     ///
     /// An empty mask is a successful no-op. If any requested field is
-    /// unsupported, the operation must return [`crate::IoErrorKind::Unsupported`]
+    /// unsupported, the operation must return [`io_error::Kind::Unsupported`]
     /// before changing any supported field. A later backend I/O or permission
     /// failure may occur after an earlier supported field was changed; this
     /// operation does not promise rollback for such failures.

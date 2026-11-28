@@ -27,6 +27,7 @@ native = [
 ]
 
 [dependencies]
+io_error.workspace = true
 device = { workspace = true, optional = true }
 file_system = { workspace = true, optional = true }
 shared = { workspace = true, optional = true }

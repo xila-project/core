@@ -56,7 +56,7 @@ impl DirectBaseOperations for FaultDevice {
         context: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         position: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         self.inner.read(context, buffer, position)
     }
 
@@ -65,11 +65,11 @@ impl DirectBaseOperations for FaultDevice {
         context: &mut core::task::Context<'_>,
         buffer: &[u8],
         position: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         let count = self.progs.fetch_add(1, Ordering::SeqCst) + 1;
         if self.failed.load(Ordering::SeqCst) || count > self.fail_after.load(Ordering::SeqCst) {
             self.failed.store(true, Ordering::SeqCst);
-            return core::task::Poll::Ready(Err(IoErrorKind::InputOutput));
+            return core::task::Poll::Ready(Err(Kind::InputOutput));
         }
         self.inner.write(context, buffer, position)
     }
@@ -77,7 +77,7 @@ impl DirectBaseOperations for FaultDevice {
     fn flush(
         &self,
         context: &mut core::task::Context<'_>,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         self.inner.flush(context)
     }
 
@@ -87,13 +87,13 @@ impl DirectBaseOperations for FaultDevice {
         command: file_system::ControlCommandIdentifier,
         input: &shared::AnyByLayout,
         output: &mut shared::AnyByLayout,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         if command == file_system::block_device::ERASE::IDENTIFIER {
             // After the power cut, erases fail too. An erase is not a program
             // operation: zero the block directly on the inner device so it
             // does not count towards the program count.
             if self.failed.load(Ordering::SeqCst) {
-                return core::task::Poll::Ready(Err(IoErrorKind::InputOutput));
+                return core::task::Poll::Ready(Err(Kind::InputOutput));
             }
             let range = file_system::block_device::ERASE::cast_input(input)?;
             let block = vec![0u8; range.size as usize];
@@ -169,8 +169,8 @@ async fn classify(
     permissions: Permissions,
 ) -> CutState {
     match virtual_file_system.get_statistics(&Path::new(path)).await {
-        Err(IoErrorKind::NotFound) => CutState::Absent,
-        Err(IoErrorKind::MissingAttribute) => CutState::AttributeLess,
+        Err(Kind::NotFound) => CutState::Absent,
+        Err(Kind::MissingAttribute) => CutState::AttributeLess,
         Ok(statistics) => {
             assert_eq!(statistics.kind, kind);
             assert_eq!(statistics.user, users::UserIdentifier::ROOT);
@@ -238,7 +238,7 @@ async fn power_cut_during_file_create_leaves_absent_complete_or_removable_entry(
                 // An exclusive create over a complete entry still fails.
                 assert!(matches!(
                     File::open(virtual_file_system, task, "/cut", exclusive_create_flags()).await,
-                    Err(IoErrorKind::AlreadyExists)
+                    Err(Kind::AlreadyExists)
                 ));
             }
             CutState::AttributeLess => {
@@ -316,7 +316,7 @@ async fn power_cut_during_directory_create_leaves_absent_complete_or_removable_e
                     virtual_file_system
                         .create_directory(task, &Path::new("/cut"))
                         .await,
-                    Err(IoErrorKind::AlreadyExists)
+                    Err(Kind::AlreadyExists)
                 );
             }
             CutState::AttributeLess => {
@@ -398,7 +398,7 @@ async fn exclusive_create_replaces_an_attribute_less_entry() {
                 Flags::new(AccessFlags::READ_WRITE, None, None),
             )
             .await,
-            Err(IoErrorKind::MissingAttribute)
+            Err(Kind::MissingAttribute)
         ));
         let file = File::open(virtual_file_system, task, "/cut", exclusive_create_flags())
             .await

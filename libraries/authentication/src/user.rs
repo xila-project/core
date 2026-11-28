@@ -339,7 +339,7 @@ pub async fn create_user(
         {
             return Err(Error::UserHomeAlreadyUsed);
         }
-        Ok(_) | Err(file_system::IoErrorKind::NotFound) => {}
+        Ok(_) | Err(io_error::Kind::NotFound) => {}
         Err(error) => return Err(Error::FailedToReadUserFile(error)),
     }
 
@@ -350,7 +350,7 @@ pub async fn create_user(
         Ok(_) => {
             return Err(Error::FailedToCreateUser(users::Error::DuplicateUserName));
         }
-        Err(file_system::IoErrorKind::NotFound) => {}
+        Err(io_error::Kind::NotFound) => {}
         Err(error) => return Err(Error::FailedToReadUserFile(error)),
     }
 
@@ -394,7 +394,7 @@ pub async fn create_user(
     );
 
     match Directory::create(virtual_file_system, task, USERS_FOLDER_PATH).await {
-        Ok(_) | Err(virtual_file_system::IoErrorKind::AlreadyExists) => {}
+        Ok(_) | Err(io_error::Kind::AlreadyExists) => {}
         Err(error) => Err(Error::FailedToCreateUsersDirectory(error))?,
     }
 
@@ -403,7 +403,7 @@ pub async fn create_user(
     create_record(context, &user_file_path, user_json.as_bytes())
         .await
         .map_err(|error| match error {
-            file_system::IoErrorKind::AlreadyExists => {
+            io_error::Kind::AlreadyExists => {
                 Error::FailedToCreateUser(users::Error::DuplicateUserName)
             }
             error => Error::FailedToWriteUserFile(error),
@@ -532,7 +532,7 @@ pub async fn change_user_name(
         Ok(_) => {
             return Err(Error::FailedToRenameUser(users::Error::DuplicateUserName));
         }
-        Err(file_system::IoErrorKind::NotFound) => {}
+        Err(io_error::Kind::NotFound) => {}
         Err(error) => return Err(Error::FailedToReadUserFile(error)),
     }
 

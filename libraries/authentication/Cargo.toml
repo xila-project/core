@@ -14,6 +14,7 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
+io_error.workspace = true
 # Core Xila modules
 virtual_file_system = { workspace = true }
 users = { workspace = true }

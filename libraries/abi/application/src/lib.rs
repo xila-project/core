@@ -413,7 +413,7 @@ mod tests {
     }
     #[test]
     fn resolver_errors_report_the_status_of_their_kind() {
-        use file_system::io_error::ResolveError;
+        use io_error::ResolveError;
         assert_eq!(
             Status::from(ResolveError::NoAnswer),
             Status::NameNotResolved
@@ -432,7 +432,7 @@ mod tests {
 
     #[test]
     fn status_and_kind_match_frozen_wire_table() {
-        use file_system::IoErrorKind as Kind;
+        use io_error::Kind;
         let rows = [
             (Kind::InvalidArgument, Status::InvalidArgument, 0x0101),
             (Kind::InvalidData, Status::InvalidData, 0x0102),

@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+io_error.workspace = true
 file_system = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 task = { workspace = true, optional = true }

@@ -12,7 +12,8 @@ use drivers_peripherals::pwm::{
     GET_INFO, PwmDutyPermilleAbi, PwmFrequencyAbi, PwmInfoAbi, PwmVersionAbi, SET_DUTY_PERMILLE,
     SET_FREQUENCY, mount_pwm,
 };
-use file_system::{AccessFlags, Flags, IoErrorKind, MemoryDevice};
+use file_system::{AccessFlags, Flags, MemoryDevice};
+use io_error::Kind;
 use peripherals::pwm::{ChannelId, PwmController, PwmMock};
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
@@ -57,7 +58,7 @@ async fn open<'a>(
     vfs: &'a VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
-) -> virtual_file_system::Result<File<'a>> {
+) -> io_error::Result<File<'a>> {
     File::open(
         vfs,
         task,
@@ -106,15 +107,12 @@ async fn out_of_range_and_partial_writes_are_rejected() {
 
     assert_eq!(
         file.write(&(MAX_DUTY + 1).to_le_bytes()).await.err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
-    assert_eq!(
-        file.write(&[0x01]).await.err(),
-        Some(IoErrorKind::InvalidArgument)
-    );
+    assert_eq!(file.write(&[0x01]).await.err(), Some(Kind::InvalidArgument));
     assert_eq!(
         file.write(&[0x01, 0x00, 0x00]).await.err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     // Nothing was applied by the rejected writes.
     assert_eq!(mock.duty_cycle(ChannelId::new(0)), Ok(0));
@@ -155,7 +153,7 @@ async fn permille_maps_to_the_channel_max_duty() {
         )
         .await
         .err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
 
     file.close(vfs).await.unwrap();
@@ -208,7 +206,7 @@ async fn frequency_is_set_and_reported_by_get_info() {
         )
         .await
         .err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
 
     // Unknown ABI versions and non-zero reserved fields are refused.
@@ -222,7 +220,7 @@ async fn frequency_is_set_and_reported_by_get_info() {
         )
         .await
         .err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     assert_eq!(
         file.control(
@@ -234,7 +232,7 @@ async fn frequency_is_set_and_reported_by_get_info() {
         )
         .await
         .err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
 
     file.close(vfs).await.unwrap();
@@ -251,7 +249,7 @@ async fn second_open_of_the_node_is_busy() {
     let file = open(vfs, task, "/devices/pwm/busy0").await.unwrap();
     assert_eq!(
         open(vfs, task, "/devices/pwm/busy0").await.err(),
-        Some(IoErrorKind::ResourceBusy)
+        Some(Kind::ResourceBusy)
     );
 
     file.close(vfs).await.unwrap();
