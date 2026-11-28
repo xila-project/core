@@ -113,7 +113,7 @@ const _: () = {
     assert!(size_of::<Result<()>>() == 2);
     #[cfg(target_pointer_width = "32")]
     {
-        assert!(size_of::<Result<usize, Kind>>() == 8);
-        assert!(size_of::<Result<u64, Kind>>() <= 16);
+        assert!(size_of::<Result<usize>>() == 8);
+        assert!(size_of::<Result<u64>>() <= 16);
     }
 };

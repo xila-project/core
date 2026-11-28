@@ -18,10 +18,10 @@ mod synchronous_file;
 
 pub use directory::*;
 use exported_file_system::Flags;
-use io_error::Result;
 pub use file::*;
 pub use file_system::*;
 pub use hierarchy::*;
+use io_error::Result;
 pub use item::*;
 pub use pipe::PIPE_BUF;
 pub use readiness::*;

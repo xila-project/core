@@ -10,6 +10,7 @@ use alloc::vec;
 use file_system::{
     ControlCommand, DirectBaseOperations, DirectBlockDevice, MountOperations, Permissions, Size,
 };
+use io_error::Kind;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use virtual_file_system::{File, MountOptions, VirtualFileSystem};
 

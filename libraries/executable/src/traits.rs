@@ -176,8 +176,7 @@ macro_rules! mount_executables {
 
     ( $context:expr, $virtual_file_system:expr, $task:expr, &[ $( $(#[$attribute:meta])* ($path:expr, $executable:expr) ),* $(,)? ] ) => {
 
-    async || -> $crate::exported_virtual_file_system::Result<()>
-    {
+    async {
         use $crate::exported_file_system::{Permissions};
         use $crate::exported_virtual_file_system::ItemStatic;
 
@@ -192,8 +191,8 @@ macro_rules! mount_executables {
             }
         )*
 
-        Ok(())
-    }()
+        $crate::exported_virtual_file_system::mount_success()
+    }
 };
 
 }
