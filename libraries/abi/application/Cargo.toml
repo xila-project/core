@@ -5,6 +5,9 @@ edition = "2024"
 rust-version.workspace = true
 links = "xila_abi_application"
 
+[lints]
+workspace = true
+
 [lib]
 name = "abi_application"
 

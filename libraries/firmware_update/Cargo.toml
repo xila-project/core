@@ -6,6 +6,9 @@ rust-version.workspace = true
 license = "Apache-2.0"
 description = "Bounded firmware update transactions and VFS device adapter"
 
+[lints]
+workspace = true
+
 [lib]
 name = "firmware_update"
 

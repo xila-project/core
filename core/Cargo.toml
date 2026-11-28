@@ -8,6 +8,9 @@ repository.workspace = true
 license = "Apache-2.0"
 description = "An operating system for embedded systems written in Rust."
 
+[lints]
+workspace = true
+
 [dependencies]
 # - Always included
 embedded-i18n = { workspace = true }

@@ -5,6 +5,9 @@ edition = "2024"
 rust-version.workspace = true
 description = "Minimal std test support for Xila: test devices, allocator and environment setup, without platform drivers"
 
+[lints]
+workspace = true
+
 [dependencies]
 testing_support = { workspace = true }
 # `environment`: initialize() and load_file().

@@ -10,6 +10,9 @@ license = "See main project license"
 documentation = "README.md"
 readme = "README.md"
 
+[lints]
+workspace = true
+
 [dependencies]
 # Core Xila modules
 virtual_file_system = { workspace = true }

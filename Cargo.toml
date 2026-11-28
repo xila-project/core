@@ -159,5 +159,14 @@ members = [
   "subsystems/graphics/bindings_generator",
 ]
 
+# Lints stay at `allow` until a crate removes its glob re-exports. Then the
+# crate overrides the level locally and the table moves to `warn`.
+[workspace.lints.rust]
+unreachable_pub = "allow"
+
+[workspace.lints.clippy]
+wildcard_imports = "allow"
+mod_module_files = "allow"
+
 [patch.crates-io]
 littlefs2-sys = { path = "libraries/littlefs2_sys" }

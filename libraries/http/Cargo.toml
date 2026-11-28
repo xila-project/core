@@ -6,6 +6,9 @@ rust-version.workspace = true
 license = "Apache-2.0"
 description = "Bounded no_std HTTP/1 response framing and request writers"
 
+[lints]
+workspace = true
+
 [features]
 default = []
 alloc = []

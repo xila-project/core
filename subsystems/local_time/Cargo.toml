@@ -5,6 +5,9 @@ edition = "2024"
 rust-version.workspace = true
 description = "The system time zone setting of Xila: storage, start-up and publication as TZ"
 
+[lints]
+workspace = true
+
 [dependencies]
 file_system = { workspace = true }
 log = { workspace = true }
