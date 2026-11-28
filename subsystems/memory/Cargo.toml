@@ -4,6 +4,9 @@ version.workspace = true
 edition = "2024"
 rust-version.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 bitflags = { version = "2", default-features = false }
 critical-section = { workspace = true }

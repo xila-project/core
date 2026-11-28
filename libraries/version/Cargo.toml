@@ -5,5 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 description = "The running Xila version and its compatibility rule"
 
+[lints]
+workspace = true
+
 [lib]
 name = "xila_version"

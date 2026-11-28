@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 description = "Host test devices, allocator, logger and executor for Xila"
 
+[lints]
+workspace = true
+
 [dependencies]
 device = { workspace = true }
 file_system = { workspace = true }
