@@ -1,5 +1,11 @@
+//! Heap allocation for Xila.
+//!
+//! [`RegionManager`] allocates from fixed memory regions with different
+//! capabilities. [`Manager`] adapts a memory manager to the Rust global
+//! allocator interface.
+
 #![no_std]
-#![warn(unreachable_pub, clippy::wildcard_imports)]
+#![warn(missing_docs, unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
@@ -11,6 +17,7 @@ pub mod protection;
 mod region_manager;
 mod statistics;
 mod r#trait;
+/// Helpers for memory sizes.
 pub mod utilities;
 
 pub use capability::CapabilityFlags;
@@ -19,4 +26,5 @@ pub use region_manager::{RegionDescriptor, RegionManager};
 pub use statistics::{RegionStatistics, Statistics};
 pub use r#trait::ManagerTrait;
 
+/// Size and alignment requirements for a memory allocation.
 pub type Layout = core::alloc::Layout;

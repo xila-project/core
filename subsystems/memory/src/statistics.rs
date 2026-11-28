@@ -1,3 +1,4 @@
+/// Heap usage for one initialized memory region.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegionStatistics {
     /// Total usable size of the heap region in bytes.
@@ -10,9 +11,11 @@ pub struct RegionStatistics {
     pub free: usize,
 }
 
+/// Heap usage across `N` configured memory regions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Statistics<const N: usize = 3> {
-    /// Granular stats for all the configured memory regions.
+    /// Usage for each configured region, in region order.
+    /// An uninitialized region has a value of `None`.
     pub region_stats: [Option<RegionStatistics>; N],
 
     /// Total size of all combined heap regions in bytes.

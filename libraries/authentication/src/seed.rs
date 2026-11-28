@@ -2,6 +2,7 @@
 use crate::{ACCOUNT_MUTATIONS, Context, Error, Result, load_account_records};
 /// Marker for an explicitly provisioned reference image. Not application metadata.
 pub const SEED_PENDING_PATH: &str = "/system/accounts/.seed-pending";
+/// Exact bytes that authorize seed installation, including the final newline.
 pub const SEED_PENDING_CONTENT: &[u8] = b"xila-seed-v1\n";
 use alloc::vec::Vec;
 use file_system::AccessFlags;

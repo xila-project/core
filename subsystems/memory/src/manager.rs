@@ -117,10 +117,14 @@ impl<'a> Manager<'a> {
         pointer.map_or(null_mut(), |ptr| ptr.as_ptr())
     }
 
+    /// Returns the page size of the wrapped allocator in bytes.
     pub fn get_page_size(&self) -> usize {
         self.0.get_page_size()
     }
 
+    /// Requests a data cache flush from the wrapped allocator.
+    ///
+    /// The default allocator hook does nothing.
     pub fn flush_data_cache(&self) {
         self.0.flush_data_cache()
     }
@@ -192,6 +196,9 @@ unsafe impl<'a> GlobalAlloc for Manager<'a> {
     }
 }
 
+/// Returns the global memory manager.
+///
+/// The program must define it once with [`crate::instantiate_global_allocator`].
 pub fn global_manager() -> &'static Manager<'static> {
     unsafe { &__XILA_MEMORY_MANAGER }
 }
