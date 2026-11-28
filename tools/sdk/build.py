@@ -808,6 +808,7 @@ def rust_sdk_files():
 
     # Resolve the version crate's inherited fields without shipping the full Core workspace.
     version = (VERSION_CRATE / "Cargo.toml").read_text()
+    version = version.replace("[lints]\nworkspace = true\n\n", "")
     for field in ("version", "edition", "rust-version"):
         version = re.sub(rf"^{field}\.workspace = true$", f'{field} = "{workspace[field]}"',
                          version, flags=re.M)
