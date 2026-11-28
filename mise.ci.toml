@@ -86,17 +86,6 @@ env = { MBX_CARGO_SHIM_MODE = "1" }
 description = "Install continuous integration linker packages only when missing"
 run = "python3 tools/ci/install_packages.py ci"
 
-[tasks."ci:toolchain"]
-description = "Prepare the pinned stable compiler and report its cache key"
-tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
-run = """
-set -eu
-rustc --version
-if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  echo "version={{ vars.rust_version }}" >> "$GITHUB_OUTPUT"
-fi
-"""
-
 [tasks."ci:toolchain-xtensa"]
 description = "Install the pinned ESP32-S3 Rust, GCC and libclang toolchain"
 tools."github:esp-rs/espup" = "{{ vars.espup_version }}"
@@ -179,11 +168,6 @@ for crate in xila-sys hello; do
 done
 """
 
-[tasks."ci:format-toml"]
-description = "Check TOML formatting without native build dependencies"
-tools.taplo = "{{ vars.taplo_version }}"
-run = "taplo format --check"
-
 [tasks."ci:quality-js"]
 description = "Check JSON formatting and localization extractor tests"
 extends = "ci:node"
@@ -191,12 +175,6 @@ run = "npm exec prettier -- --check \"**/*.json\" && node --test tolgee.extracto
 
 [tasks."deps:npm"]
 extends = "ci:node"
-
-[tasks."ci:lint-workflows"]
-description = "Lint GitHub Actions workflows"
-tools."aqua:rhysd/actionlint" = "{{ vars.actionlint_version }}"
-tools."aqua:koalaman/shellcheck" = "{{ vars.shellcheck_version }}"
-run = "actionlint"
 
 [tasks."ci:host"]
 extends = "ci:rust-lint"

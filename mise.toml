@@ -22,6 +22,16 @@ ninja_version = "1.13.0"
 # Must match the `wasm-bindgen` crate version in Cargo.lock (checked by `tools/ci/test_workflows.py`).
 wasm_bindgen_version = "0.2.129"
 
+[settings]
+# Mise requires this setting for a task include from a git source.
+experimental = true
+
+[task_config]
+# Tasks shared by the Xila repositories. Move the commit with the workspace.
+includes = [
+  "git::https://github.com/xila-project/workspace.git//mise/shared_tasks.toml?ref=eebda4562ddd22b6ad04e9d570d8e8b19d0a8b1d",
+]
+
 [tasks."deps:npm"]
 description = "Install locked npm dependencies"
 run = "npm ci"

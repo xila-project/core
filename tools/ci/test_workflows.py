@@ -41,14 +41,31 @@ def configured_tasks(environment):
     return tasks
 
 
+# Tasks that come from the pinned workspace revision, not from `mise.ci.toml`.
+SHARED_TASKS = ["ci:format-toml", "ci:lint-workflows", "ci:toolchain"]
+
+
 @functools.lru_cache
 def ci_config():
     config = tomllib.loads((ROOT / "mise.ci.toml").read_text())
     resolved = configured_tasks("ci")
-    return config | {"tasks": {name: resolved[name] for name in config["tasks"]}}
+    names = [*config["tasks"], *SHARED_TASKS]
+    return config | {"tasks": {name: resolved[name] for name in names}}
 
 
 class WorkflowPolicy(unittest.TestCase):
+    def test_shared_tasks_come_from_a_pinned_workspace_commit(self):
+        config = tomllib.loads((ROOT / "mise.toml").read_text())
+        self.assertTrue(config["settings"]["experimental"])
+        (include,) = config["task_config"]["includes"]
+        self.assertRegex(
+            include,
+            r"^git::https://github\.com/xila-project/workspace\.git//mise/shared_tasks\.toml\?ref=[0-9a-f]{40}$",
+        )
+        ci = tomllib.loads((ROOT / "mise.ci.toml").read_text())["tasks"]
+        for name in SHARED_TASKS:
+            self.assertNotIn(name, ci)
+
     def test_localization_checks_share_one_target_directory(self):
         script = ci_config()["tasks"]["ci:localization"]["run"]
         with tempfile.TemporaryDirectory() as directory:
