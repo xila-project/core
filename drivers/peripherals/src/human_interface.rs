@@ -32,11 +32,8 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
-pub use device::human_interface::{
-    ABI_VERSION, EMULATION_PATH, GET_STATUS, INDICATOR_CAPS_LOCK, INDICATOR_NUM_LOCK,
-    INDICATOR_SCROLL_LOCK, KEY_COUNT, KIND_CONSUMER, KIND_KEYBOARD, KIND_MOUSE, KIND_SYSTEM,
-    MESSAGE_SIZE, Message, Messages, Modifiers, MouseButtons, StatusAbi, VersionAbi, consumer,
-    keyboard, system,
+use device::human_interface::{
+    ABI_VERSION, GET_STATUS, KEY_COUNT, MESSAGE_SIZE, Message, Messages, MouseButtons, StatusAbi,
 };
 pub use peripherals::human_interface::{
     REPORT_DESCRIPTOR, REPORT_IDENTIFIER_CONSUMER, REPORT_IDENTIFIER_KEYBOARD,
@@ -224,6 +221,7 @@ mod tests {
     use super::*;
     use alloc::vec::Vec;
     use device::human_interface::INDICATOR_NUM_LOCK;
+    use device::human_interface::{Modifiers, VersionAbi, consumer, keyboard, system};
     use peripherals::human_interface::REPORT_DESCRIPTOR;
 
     /// Controller that records reports and can fail with a chosen error.

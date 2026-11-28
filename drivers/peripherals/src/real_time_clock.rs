@@ -32,9 +32,8 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
-pub use device::real_time_clock::{
-    ABI_VERSION, GET_TIME, MAX_NANOSECONDS, NOT_VALID, REAL_TIME_CLOCK_PATH, RealTimeClockTimeAbi,
-    SET_TIME, VALID,
+use device::real_time_clock::{
+    ABI_VERSION, GET_TIME, MAX_NANOSECONDS, NOT_VALID, RealTimeClockTimeAbi, SET_TIME, VALID,
 };
 
 /// One real-time clock controller adapted to [`PeripheralHandle`].

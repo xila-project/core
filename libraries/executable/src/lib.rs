@@ -74,6 +74,7 @@ mod traits;
 #[cfg(feature = "building")]
 pub use building::*;
 pub use error::*;
+#[doc(hidden)]
 pub use file_system as exported_file_system;
 pub use format::*;
 #[cfg(all(
@@ -140,8 +141,10 @@ pub use native_loader;
 ))]
 pub use stackful;
 pub use standard::*;
+#[doc(hidden)]
 pub use task as exported_task;
 pub use traits::*;
+#[doc(hidden)]
 pub use virtual_file_system as exported_virtual_file_system;
 
 use alloc::{string::String, vec::Vec};

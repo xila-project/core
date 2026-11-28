@@ -1,12 +1,9 @@
 #![cfg(all(target_os = "linux", feature = "gpio"))]
 
-use drivers_peripherals::{
-    PeripheralHandle,
-    gpio::{
-        ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, GpioHandle,
-        RELEASE, VersionAbi,
-    },
+use device::gpio::{
+    ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, RELEASE, VersionAbi,
 };
+use drivers_peripherals::{PeripheralHandle, gpio::GpioHandle};
 use file_system::ControlCommand;
 use io_error::Kind;
 use peripherals::gpio::{GpioMock, LineCapabilities, LineId, PinState};

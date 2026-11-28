@@ -8,10 +8,11 @@ extern crate alloc;
 #[path = "support/allocation.rs"]
 mod allocation;
 
-use drivers_peripherals::adc::{
+use device::adc::{
     ABI_VERSION, GET_INFO, InfoAbi, MillivoltsAbi, READ_MILLIVOLTS, SELECT_CHANNEL,
-    SelectChannelAbi, VersionAbi, mount_adc,
+    SelectChannelAbi, VersionAbi,
 };
+use drivers_peripherals::adc::mount_adc;
 use file_system::{AccessFlags, Flags, MemoryDevice};
 use io_error::Kind;
 use peripherals::adc::AdcMock;

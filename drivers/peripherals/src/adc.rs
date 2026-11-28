@@ -26,9 +26,8 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
-pub use device::adc::{
-    ABI_VERSION, GET_INFO, InfoAbi, MillivoltsAbi, READ_MILLIVOLTS, SELECT_CHANNEL,
-    SelectChannelAbi, VersionAbi,
+use device::adc::{
+    ABI_VERSION, GET_INFO, InfoAbi, MillivoltsAbi, READ_MILLIVOLTS, SELECT_CHANNEL, VersionAbi,
 };
 
 /// Adapts an ADC converter to [`PeripheralHandle`]. The selected channel starts at 0.

@@ -27,9 +27,8 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
-pub use device::pwm::{
-    ABI_VERSION, GET_INFO, PERMILLE_FULL_SCALE, PwmDutyPermilleAbi, PwmFrequencyAbi, PwmInfoAbi,
-    PwmVersionAbi, SET_DUTY_PERMILLE, SET_FREQUENCY,
+use device::pwm::{
+    ABI_VERSION, GET_INFO, PERMILLE_FULL_SCALE, PwmInfoAbi, SET_DUTY_PERMILLE, SET_FREQUENCY,
 };
 
 /// One opened PWM channel adapted to [`PeripheralHandle`].

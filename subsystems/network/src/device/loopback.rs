@@ -5,8 +5,7 @@ use file_system::{
 };
 use io_error::Kind;
 use shared::AnyByLayout;
-pub use smoltcp::phy::Loopback;
-use smoltcp::phy::Medium;
+use smoltcp::phy::{Loopback, Medium};
 
 pub struct LoopbackControllerDevice;
 

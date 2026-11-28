@@ -35,7 +35,7 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
-pub use device::uart::{
+use device::uart::{
     ABI_VERSION, ConfigAbi, FLOW_CONTROL_NONE, FLOW_CONTROL_RTS_CTS, FLOW_CONTROL_XON_XOFF,
     FLUSH_RX, FLUSH_TX, GET_CONFIG, PARITY_EVEN, PARITY_NONE, PARITY_ODD, SET_CONFIG, VersionAbi,
 };
