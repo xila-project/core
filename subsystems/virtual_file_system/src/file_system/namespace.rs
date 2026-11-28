@@ -1,0 +1,358 @@
+use super::VirtualFileSystem;
+use super::utilities::LookupRoot;
+use exported_file_system::{Permission, Permissions};
+use file_system::{AttributeFlags, Attributes, Kind, Path};
+use io_error::Result;
+use task::TaskIdentifier;
+
+impl VirtualFileSystem {
+    pub async fn remove(&self, task: TaskIdentifier, path: impl AsRef<Path>) -> Result<()> {
+        self.remove_with_root(task, path.as_ref(), None, true).await
+    }
+
+    /// Resolve relative paths beneath the supplied root directory.
+    pub async fn remove_beneath(
+        &self,
+        task: TaskIdentifier,
+        path: impl AsRef<Path>,
+        root: &Path,
+    ) -> Result<()> {
+        self.remove_with_root(task, path.as_ref(), Some(LookupRoot::Path(root)), true)
+            .await
+    }
+
+    pub(super) async fn remove_with_root(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        root: Option<LookupRoot<'_>>,
+        allow_directory: bool,
+    ) -> Result<()> {
+        let file_systems = self.file_systems.write().await; // Serialize path resolution with removal.
+        let user = self.task_manager.get_user(task).await?;
+        let mut resolved = self
+            .resolve_path_with_root(&file_systems, path, false, false, user, task, root)
+            .await?;
+        // Protect the mount table conservatively if an open directory has moved.
+        if root.is_some_and(|root| resolved.path.as_str() == root.path().as_str())
+            || Self::protects_mount(&file_systems, &resolved.path, true)
+        {
+            return Err(io_error::Kind::ResourceBusy);
+        }
+
+        self.check_target_parent_permissions(
+            &file_systems,
+            &mut resolved,
+            Permission::Write | Permission::Execute,
+            user,
+            task,
+        )
+        .await?;
+
+        self.check_target_sticky_permissions(&file_systems, &mut resolved, user)?;
+
+        let mut attributes =
+            Attributes::new().set_mask(AttributeFlags::Kind | AttributeFlags::Inode);
+        // An entry left without attributes by a power loss during creation is
+        // not a pipe (those are VFS-created and always carry attributes), so
+        // removal proceeds with a regular-file kind and inode 0. Backends that
+        // report the kind from the directory entry itself (LittleFS) answer
+        // this request directly.
+        let (inode, kind) =
+            match Self::target_attributes(&file_systems, &mut resolved, &mut attributes) {
+                Ok(()) => (
+                    *attributes.get_inode().ok_or(io_error::Kind::InputOutput)?,
+                    *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?,
+                ),
+                Err(io_error::Kind::MissingAttribute) => (0, Kind::File),
+                Err(error) => return Err(error),
+            };
+
+        if !allow_directory && kind == Kind::Directory {
+            return Err(io_error::Kind::IsADirectory);
+        }
+        if self.protects_pinned_path(&file_systems[resolved.mount_index], &resolved.path) {
+            return Err(io_error::Kind::ResourceBusy);
+        }
+
+        if kind == Kind::Pipe {
+            let mut named_pipes = self.pipes.write().await;
+
+            named_pipes.remove(&inode);
+        }
+
+        let target_file_system = file_systems[resolved.mount_index].file_system;
+        if let Some(parent) = resolved.parent_directory.as_ref() {
+            let entry_name = resolved.entry_name(&file_systems)?;
+            target_file_system.remove_entry(parent.context(), entry_name)?;
+        } else {
+            let relative_path = resolved.relative_path(&file_systems)?;
+            target_file_system.remove(relative_path)?;
+        }
+
+        Ok(())
+    }
+
+    pub async fn create_directory(
+        &self,
+        task: TaskIdentifier,
+        path: &impl AsRef<Path>,
+    ) -> Result<()> {
+        self.create_directory_with_permissions(task, path, Permissions::DIRECTORY_DEFAULT)
+            .await
+    }
+
+    /// Create a directory with the specified permissions from the start.
+    pub async fn create_directory_with_permissions(
+        &self,
+        task: TaskIdentifier,
+        path: &impl AsRef<Path>,
+        permissions: Permissions,
+    ) -> Result<()> {
+        self.create_directory_with_root(task, path.as_ref(), None, permissions)
+            .await
+    }
+
+    /// Resolve relative paths beneath the supplied root directory.
+    pub async fn create_directory_beneath(
+        &self,
+        task: TaskIdentifier,
+        path: &impl AsRef<Path>,
+        root: &Path,
+    ) -> Result<()> {
+        self.create_directory_with_root(
+            task,
+            path.as_ref(),
+            Some(LookupRoot::Path(root)),
+            Permissions::DIRECTORY_DEFAULT,
+        )
+        .await
+    }
+
+    pub(super) async fn create_directory_with_root(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        root: Option<LookupRoot<'_>>,
+        permissions: Permissions,
+    ) -> Result<()> {
+        let file_systems = self.file_systems.write().await; // Serialize path resolution with creation.
+        let (time, user, group) = self.get_time_user_group(task).await?;
+        let mut resolved = self
+            .resolve_path_with_root(&file_systems, path, false, true, user, task, root)
+            .await?;
+
+        // A mount point or confinement root always exists.
+        if resolved.path.is_root()
+            || root.is_some_and(|root| resolved.path.as_str() == root.path().as_str())
+            || resolved.relative_path(&file_systems)?.is_root()
+        {
+            return Err(io_error::Kind::AlreadyExists);
+        }
+
+        // Like POSIX mkdir, an existing entry is reported before the parent
+        // write check: resolution already required search permission on the
+        // parent, so this reveals nothing a lookup would not. An entry left
+        // without attributes by a power loss during creation is replaced
+        // after the parent write check instead of failing the name.
+        let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
+        let mut replace_attribute_less = false;
+        match Self::target_attributes(&file_systems, &mut resolved, &mut attributes) {
+            Ok(()) => {
+                // Distinguish a complete entry from an attribute-less one:
+                // the former is reported as existing, the latter is replaced.
+                let mut probe = Attributes::new().set_mask(AttributeFlags::User);
+                match Self::target_attributes(&file_systems, &mut resolved, &mut probe) {
+                    Ok(()) => return Err(io_error::Kind::AlreadyExists),
+                    Err(io_error::Kind::MissingAttribute) => replace_attribute_less = true,
+                    Err(error) => return Err(error),
+                }
+            }
+            Err(io_error::Kind::NotFound) => {}
+            Err(io_error::Kind::MissingAttribute) => replace_attribute_less = true,
+            Err(error) => return Err(error),
+        }
+
+        self.check_target_parent_permissions(
+            &file_systems,
+            &mut resolved,
+            Permission::Write | Permission::Execute,
+            user,
+            task,
+        )
+        .await?;
+
+        if replace_attribute_less {
+            if self.protects_pinned_path(&file_systems[resolved.mount_index], &resolved.path) {
+                return Err(io_error::Kind::ResourceBusy);
+            }
+            // Remove the attribute-less entry left by the interrupted
+            // creation; the create below replaces it. The sticky-bit check of
+            // a plain remove does not apply here: an attribute-less entry has
+            // no readable owner, so on a sticky parent the replace is allowed
+            // for anyone with write permission on the parent, exactly like
+            // the remove path for root and the parent owner.
+            let target_file_system = file_systems[resolved.mount_index].file_system;
+            if let Some(parent) = resolved.parent_directory.as_ref() {
+                let entry_name = resolved.entry_name(&file_systems)?;
+                target_file_system.remove_entry(parent.context(), entry_name)?;
+            } else {
+                let relative_path = resolved.relative_path(&file_systems)?;
+                target_file_system.remove(relative_path)?;
+            }
+        }
+
+        let target_file_system = file_systems[resolved.mount_index].file_system;
+        // The backend persists these attributes with the new directory entry
+        // itself, so no separate metadata commit follows the creation.
+        let attributes = Attributes::new()
+            .set_inode(0)
+            .set_links(1)
+            .set_user(user)
+            .set_group(group)
+            .set_creation(time)
+            .set_modification(time)
+            .set_access(time)
+            .set_status(time)
+            .set_kind(Kind::Directory)
+            .set_permissions(permissions);
+        let mask = attributes
+            .get_mask()
+            .intersection(target_file_system.writable_attributes());
+        let attributes = attributes.set_mask(mask);
+
+        if let Some(parent) = resolved.parent_directory.as_ref() {
+            let entry_name = resolved.entry_name(&file_systems)?;
+            target_file_system.create_directory_entry(parent.context(), entry_name, &attributes)?;
+        } else {
+            let relative_path = resolved.relative_path(&file_systems)?;
+            target_file_system.create_directory(relative_path, &attributes)?;
+        }
+
+        Ok(())
+    }
+
+    pub async fn rename(
+        &self,
+        task: TaskIdentifier,
+        old_path: &impl AsRef<Path>,
+        new_path: &impl AsRef<Path>,
+    ) -> Result<()> {
+        self.rename_with_root(task, old_path.as_ref(), new_path.as_ref(), None, None)
+            .await
+    }
+
+    /// Resolve relative paths beneath the supplied root directory.
+    pub async fn rename_beneath(
+        &self,
+        task: TaskIdentifier,
+        old_path: &impl AsRef<Path>,
+        new_path: &impl AsRef<Path>,
+        old_root: &Path,
+        new_root: &Path,
+    ) -> Result<()> {
+        self.rename_with_root(
+            task,
+            old_path.as_ref(),
+            new_path.as_ref(),
+            Some(LookupRoot::Path(old_root)),
+            Some(LookupRoot::Path(new_root)),
+        )
+        .await
+    }
+
+    pub(super) async fn rename_with_root(
+        &self,
+        task: TaskIdentifier,
+        old_path: &Path,
+        new_path: &Path,
+        old_root: Option<LookupRoot<'_>>,
+        new_root: Option<LookupRoot<'_>>,
+    ) -> Result<()> {
+        let file_systems = self.file_systems.write().await; // Serialize source/destination resolution with rename.
+        let user = self.task_manager.get_user(task).await?;
+        let mut old_resolved = self
+            .resolve_path_with_root(&file_systems, old_path, false, false, user, task, old_root)
+            .await?;
+        let mut new_resolved = self
+            .resolve_path_with_root(&file_systems, new_path, false, true, user, task, new_root)
+            .await?;
+        // Protect the mount table conservatively if an open directory has moved.
+        if old_root.is_some_and(|root| old_resolved.path.as_str() == root.path().as_str())
+            || new_root.is_some_and(|root| new_resolved.path.as_str() == root.path().as_str())
+            || Self::protects_mount(&file_systems, &old_resolved.path, true)
+            || Self::protects_mount(&file_systems, &new_resolved.path, true)
+        {
+            return Err(io_error::Kind::ResourceBusy);
+        }
+        // The backend checks actual ancestry for an open directory that can move.
+        // Path-based backends such as LittleFS need the VFS check.
+        if !old_root.is_some_and(LookupRoot::is_handle_relative)
+            && !new_root.is_some_and(LookupRoot::is_handle_relative)
+        {
+            let source = old_resolved.path.as_str().trim_end_matches('/');
+            if new_resolved.path.as_str().len() > source.len()
+                && new_resolved.path.as_str().starts_with(source)
+                && new_resolved.path.as_str().as_bytes()[source.len()] == b'/'
+            {
+                return Err(io_error::Kind::InvalidArgument);
+            }
+        }
+
+        if old_resolved.mount_index != new_resolved.mount_index {
+            return Err(io_error::Kind::CrossDevice);
+        }
+
+        self.check_target_parent_permissions(
+            &file_systems,
+            &mut old_resolved,
+            Permission::Write | Permission::Execute,
+            user,
+            task,
+        )
+        .await?;
+        self.check_target_parent_permissions(
+            &file_systems,
+            &mut new_resolved,
+            Permission::Write | Permission::Execute,
+            user,
+            task,
+        )
+        .await?;
+
+        self.check_target_sticky_permissions(&file_systems, &mut old_resolved, user)?;
+
+        match self.check_target_sticky_permissions(&file_systems, &mut new_resolved, user) {
+            Ok(()) | Err(io_error::Kind::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+
+        let mount = &file_systems[old_resolved.mount_index];
+        if old_resolved.path.as_str() != new_resolved.path.as_str()
+            && (self.protects_pinned_path(mount, &old_resolved.path)
+                || self.protects_pinned_path(mount, &new_resolved.path))
+        {
+            return Err(io_error::Kind::ResourceBusy);
+        }
+        let target_file_system = mount.file_system;
+        if let (Some(old_parent), Some(new_parent)) = (
+            old_resolved.parent_directory.as_ref(),
+            new_resolved.parent_directory.as_ref(),
+        ) {
+            let old_name = old_resolved.entry_name(&file_systems)?;
+            let new_name = new_resolved.entry_name(&file_systems)?;
+            target_file_system.rename_entry(
+                old_parent.context(),
+                old_name,
+                new_parent.context(),
+                new_name,
+            )?;
+        } else {
+            let old_relative = old_resolved.relative_path(&file_systems)?;
+            let new_relative = new_resolved.relative_path(&file_systems)?;
+            target_file_system.rename(old_relative, new_relative)?;
+        }
+
+        Ok(())
+    }
+}
