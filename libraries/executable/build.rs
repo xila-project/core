@@ -7,12 +7,12 @@
 //!
 //! With the `native-dev` feature as well (the dual-mode suite of `tests/sdk.rs`) and a
 //! built host SDK (`XILA_SDK_DIRECTORY` or `target/sdk/x86_64-unknown-linux-gnu`), it
-//! also compiles the SDK's hexdump example against the SDK's packaged headers and
-//! localizes it with `tools/sdk/build.py link-archive` into `libxila_linked_hexdump.a`,
-//! which the test binary links and mounts as `/linked/hexdump`. Without a built SDK it
-//! writes a fallback module and emits no `xila_linked_hexdump` cfg, so the test skips
-//! the linked mode instead of failing the build (unless `XILA_REQUIRE_LINKED_HEXDUMP=1`
-//! is set, which fails the build loudly if the linked archive cannot be built).
+//! also builds the SDK's hexdump example with `tools/sdk/build.py link-example` into
+//! `libxila_linked_hexdump.a`, which the test binary links and mounts as
+//! `/linked/hexdump`. Without a built SDK it writes a fallback module and emits no
+//! `xila_linked_hexdump` cfg, so the test skips the linked mode instead of failing the
+//! build (unless `XILA_REQUIRE_LINKED_HEXDUMP=1` is set, which fails the build loudly if
+//! the linked archive cannot be built).
 
 use std::{
     env, fs,
@@ -27,8 +27,7 @@ const FIXTURES: [(&str, &str); 2] = [
     ("beta", "xila_c_beta_entry"),
 ];
 
-/// The SDK's hexdump example and the entry symbol its localized archive exposes.
-const HEXDUMP_SOURCE: &str = "../abi/application/sdk/example/hexdump/hexdump.c";
+/// The entry symbol that the localized archive of the SDK's hexdump example exposes.
 const HEXDUMP_ENTRY: &str = "xila_linked_hexdump";
 const HOST_TARGET: &str = "x86_64-unknown-linux-gnu";
 
@@ -58,7 +57,6 @@ fn main() {
         // Only emit rerun-if-changed for paths that actually exist: Cargo treats a
         // missing rerun-if-changed path as permanently dirty and rebuilds on every run.
         for relative in [
-            HEXDUMP_SOURCE,
             "../../tools/sdk/build.py",
             &format!("../../target/sdk/{HOST_TARGET}"),
         ] {
@@ -155,7 +153,7 @@ fn main() {
     // the test skips the linked mode instead of failing the build, unless
     // XILA_REQUIRE_LINKED_HEXDUMP=1 is set (as in test:native-loader).
     if native_dev {
-        match build_hexdump_archive(&out_dir, &manifest, &tools) {
+        match build_hexdump_archive(&out_dir, &manifest) {
             Ok(()) => {
                 println!("cargo:rustc-link-search=native={}", out_dir.display());
                 println!("cargo:rustc-link-lib=static=xila_linked_hexdump");
@@ -176,16 +174,17 @@ fn main() {
     }
 }
 
-/// Compile the SDK's hexdump example with the packaged SDK's headers and localize it
-/// with `tools/sdk/build.py link-archive`, exactly as a firmware build would. Returns
-/// `Err(reason)`, building nothing, when no host SDK is available or a tool is missing.
-fn build_hexdump_archive(out_dir: &Path, manifest: &Path, tools: &Tools) -> Result<(), String> {
+/// Build the SDK's hexdump example with `tools/sdk/build.py link-example`, which compiles
+/// the packaged example source against the packaged headers and localizes it, exactly as
+/// a firmware build would. Returns `Err(reason)`, building nothing, when no host SDK is
+/// available or a tool is missing.
+fn build_hexdump_archive(out_dir: &Path, manifest: &Path) -> Result<(), String> {
     let Some(sdk) = host_sdk_directory(manifest) else {
         return Err(format!(
             "no complete {HOST_TARGET} SDK found in XILA_SDK_DIRECTORY or target/sdk/{HOST_TARGET}"
         ));
     };
-    // link-archive needs all of these; check them here so a partial toolset skips the
+    // link-example needs all of these; check them here so a partial toolset skips the
     // archive instead of failing the build.
     for name in [
         "ld.lld",
@@ -201,11 +200,10 @@ fn build_hexdump_archive(out_dir: &Path, manifest: &Path, tools: &Tools) -> Resu
     let Some(python) = which("python3") else {
         return Err("missing python3 on PATH".into());
     };
-    let source = manifest.join(HEXDUMP_SOURCE);
     let build_py = manifest.join("../../tools/sdk/build.py");
     for file in [
         "sdk.json",
-        "cmake/xila-toolchain.cmake",
+        "share/xila/example/hexdump/hexdump.c",
         "lib/crt0_linked.o",
         "lib/libxila_posix.a",
         "lib/libxila.a",
@@ -214,54 +212,18 @@ fn build_hexdump_archive(out_dir: &Path, manifest: &Path, tools: &Tools) -> Resu
         println!("cargo:rerun-if-changed={}", sdk.join(file).display());
     }
 
-    let resource = Command::new(&tools.clang)
-        .arg("--target=x86_64-unknown-none-elf")
-        .arg("-print-resource-dir")
-        .clean_env()
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string());
-    let Some(resource) = resource else {
-        return Err("clang -print-resource-dir failed".into());
-    };
-    let object = out_dir.join("hexdump.o");
-    // The same flags and include layout as the SDK's toolchain file, over the packaged
-    // headers, so the object matches the one CMake builds for hexdump.elf.
-    run(Command::new(&tools.clang)
-        .arg("--target=x86_64-unknown-none-elf")
-        .arg("-c")
-        .arg(&source)
-        .arg("-o")
-        .arg(&object)
-        .arg("-std=gnu11")
-        .arg("-Os")
-        // -fPIE like every SDK object: the archive links into this PIE test binary.
-        .arg("-fPIE")
-        .arg("-ffunction-sections")
-        .arg("-fdata-sections")
-        .arg("-fno-stack-protector")
-        .arg("-fno-unwind-tables")
-        .arg("-fno-asynchronous-unwind-tables")
-        .arg("-D_GNU_SOURCE")
-        .arg("-Wall")
-        .arg("-Wextra")
-        .arg("-Werror")
-        .arg("-nostdinc")
-        .arg(format!("-isystem{}/include/posix", sdk.display()))
-        .arg(format!("-isystem{}/include", sdk.display()))
-        .arg(format!("-isystem{}/include", resource)));
     let archive = out_dir.join("libxila_linked_hexdump.a");
     run(Command::new(python)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
         .arg(&build_py)
-        .arg("link-archive")
+        .arg("link-example")
+        .arg("--target")
+        .arg(HOST_TARGET)
         .arg("--sdk")
         .arg(&sdk)
-        .arg("--entry")
-        .arg(HEXDUMP_ENTRY)
         .arg("--output")
         .arg(&archive)
-        .arg(&object));
+        .arg("hexdump"));
     Ok(())
 }
 
@@ -287,7 +249,8 @@ fn host_sdk_directory(manifest: &Path) -> Option<PathBuf> {
     found.pop().filter(|path| sdk_is_complete(path))
 }
 
-/// The files link-archive links a program against, for the host target.
+/// The files link-example builds the hexdump example from and links it against, for the
+/// host target.
 fn sdk_is_complete(sdk: &Path) -> bool {
     let target_matches = fs::read_to_string(sdk.join("sdk.json"))
         .ok()
@@ -297,6 +260,7 @@ fn sdk_is_complete(sdk: &Path) -> bool {
         });
     target_matches
         && [
+            "share/xila/example/hexdump/hexdump.c",
             "lib/crt0_linked.o",
             "lib/libxila_posix.a",
             "lib/libxila.a",
