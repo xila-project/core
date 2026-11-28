@@ -17,6 +17,18 @@ Shared tasks are defined in `mise.toml`, developer-only tasks and tools in `mise
 - The default `development` environment provides task-scoped local tools; use `MISE_ENV=ci` for CI tasks. Version pins are centralized in `[vars]` in `mise.toml`; tasks select tool clusters with `extends`. Run tasks to install only their tools, or optionally preinstall all development task tools with `mise install --include-task-tools`. Run `mise bootstrap packages apply --manager apt` for local native packages; CI build tasks apply only their required package sets through dependencies, while formatting tasks install no native packages or build toolset. No development container is required.
 - For localization, set `EMBEDDED_I18N_LOCALE` (strictness is configured in each crate's `[package.metadata.i18n]`), run `mise run localization:check`, and test extractor changes with `node --test tolgee.extractor.test.mjs`. Build host, guests, fonts and LittleFS images for the same locale; locale builds can share `CARGO_TARGET_DIR=target/localization`. Graphics' Rust build helpers cache four shipped font-range variants inside `OUT_DIR` and archive each font as a separate object with unique symbols. `src/fonts.rs` selects only the locale/fallback symbols at compile time; unselected font objects stay out of the executable. Font fallback coverage follows Graphics' `[package.metadata.i18n].fallback`, defaulting to `["en"]`. For font generation, only `lv_font_conv` runs JavaScript. Run font regressions with `mise run test:fonts`. Cleaning build output safely regenerates the font variants. Keep `docs/` local-only.
 
+# Design priorities
+
+Treat Xila as an optimization problem. The goal is to give the most features. Every change must respect these constraints, in this order of importance:
+
+1. RAM. Xila runs on devices with 256 KB of RAM or less.
+2. Flash memory, a little less important than RAM.
+3. CPU time, a little less important than flash memory.
+4. Security and stability, a little less important than CPU time.
+5. Maintainability: a small code base, a consistent style and a clear structure.
+
+When two constraints conflict, the higher one wins. A refactor that removes code but adds RAM or flash memory needs a measured reason before merge. Do not remove a security or stability check to save lines. Measure RAM and flash memory on a 32-bit target when a change adds shared, generic or async code.
+
 # Architecture & Implementation Guidelines
 
 - Visual identity is defined in `xila-project/brand`: Montserrat Regular 400 for proportional UI text, SemiBold 600 for web headings, and Bold 700 for the wordmark and emphasis. Preserve the embedded Regular glyph subsets and Unscii terminal font unless a task explicitly needs more weights. Browser fonts and README logos are local deployment copies; record their exact brand source revision when updating them. Never make builds fetch assets from the private brand repository.
