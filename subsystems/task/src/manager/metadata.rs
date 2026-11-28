@@ -1,6 +1,7 @@
 // Metadata module - handles task metadata and data structures
 
-use super::*;
+use super::{Inner, Manager};
+use crate::{EnvironmentVariable, Error, Result, TaskIdentifier, signal::SignalAccumulator};
 use alloc::{string::String, vec::Vec};
 use users::{GroupIdentifier, UserIdentifier};
 

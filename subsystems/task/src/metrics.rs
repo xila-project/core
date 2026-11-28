@@ -175,10 +175,13 @@ pub struct MetricsSnapshot {
 pub const ENABLED: bool = cfg!(feature = "metrics");
 
 #[cfg(feature = "metrics")]
-pub use enabled::*;
+pub use enabled::{ExecutorActivity, TICK_HERTZ, ticks_to_nanoseconds};
+
+#[cfg(feature = "metrics")]
+pub(crate) use enabled::{ExecutorCounters, TaskCounters, TaskInstrumentation, now};
 
 #[cfg(not(feature = "metrics"))]
-pub use disabled::*;
+pub use disabled::ExecutorActivity;
 
 #[cfg(not(feature = "metrics"))]
 mod disabled {
@@ -223,13 +226,13 @@ mod enabled {
         use std::{sync::OnceLock, time::Instant};
 
         /// The operating system's monotonic clock, in nanoseconds.
-        pub const HERTZ: u64 = 1_000_000_000;
+        pub(super) const HERTZ: u64 = 1_000_000_000;
 
         /// Nanoseconds since the first read, an origin unrelated to
         /// `embassy_time::Instant`'s. Embassy's std clock takes its driver's
         /// global mutex on every read; this one is lock-free.
         #[inline(always)]
-        pub fn now() -> u64 {
+        pub(super) fn now() -> u64 {
             static ORIGIN: OnceLock<Instant> = OnceLock::new();
             let elapsed = ORIGIN.get_or_init(Instant::now).elapsed().as_nanos();
             u64::try_from(elapsed).unwrap_or(u64::MAX)
@@ -239,10 +242,10 @@ mod enabled {
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     mod clock {
         /// Embassy's tick rate, set by the platform's time driver.
-        pub const HERTZ: u64 = embassy_time::TICK_HZ;
+        pub(super) const HERTZ: u64 = embassy_time::TICK_HZ;
 
         #[inline(always)]
-        pub fn now() -> u64 {
+        pub(super) fn now() -> u64 {
             embassy_time::Instant::now().as_ticks()
         }
     }

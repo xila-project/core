@@ -141,8 +141,6 @@ pub use native_loader;
 ))]
 pub use stackful;
 pub use standard::*;
-#[doc(hidden)]
-pub use task as exported_task;
 pub use traits::*;
 #[doc(hidden)]
 pub use virtual_file_system as exported_virtual_file_system;

@@ -1,6 +1,7 @@
 // Signals module - handles task signal management
 
-use super::*;
+use super::Manager;
+use crate::{Result, TaskIdentifier, signal::Signal};
 
 impl Manager {
     pub async fn send_signal(&self, task_identifier: TaskIdentifier, signal: Signal) -> Result<()> {

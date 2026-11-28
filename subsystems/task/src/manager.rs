@@ -1,5 +1,5 @@
 // - Dependencies
-use super::*;
+use crate::TaskIdentifier;
 
 // - Submodules
 mod lifecycle;
@@ -19,7 +19,7 @@ mod tests;
 
 pub(crate) use metadata::Metadata;
 pub use metadata::TaskAuthority;
-pub use spawner::*;
+pub use spawner::SpawnerIdentifier;
 
 // Manager module - core Manager structure and initialization
 

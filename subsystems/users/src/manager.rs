@@ -5,23 +5,23 @@ use alloc::{
 };
 use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
 
-use super::*;
+use crate::{Error, GroupIdentifier, ROOT_HOME, Result, UserIdentifier};
 
 struct InternalUser {
-    pub name: String,
-    pub primary_group: GroupIdentifier,
+    name: String,
+    primary_group: GroupIdentifier,
     /// Home recorded in the account, never derived from the current name.
-    pub home: String,
+    home: String,
 }
 
 struct InternalGroup {
-    pub name: String,
-    pub users: BTreeSet<UserIdentifier>,
+    name: String,
+    users: BTreeSet<UserIdentifier>,
 }
 
 struct InternalManager {
-    pub users: BTreeMap<UserIdentifier, InternalUser>,
-    pub groups: BTreeMap<GroupIdentifier, InternalGroup>,
+    users: BTreeMap<UserIdentifier, InternalUser>,
+    groups: BTreeMap<GroupIdentifier, InternalGroup>,
 }
 
 pub struct Manager(RwLock<CriticalSectionRawMutex, InternalManager>);
@@ -91,7 +91,7 @@ impl Manager {
     /// Register an account with the home recorded for it.
     ///
     /// Names are not validated here, so accounts saved before
-    /// [`is_valid_user_name`] existed still load; account stores validate
+    /// [`crate::names::is_valid_user_name`] existed still load; account stores validate
     /// names when they create or rename accounts.
     pub async fn add_user(
         &self,
@@ -351,10 +351,6 @@ impl Manager {
             .ok_or(Error::InvalidUserIdentifier)?
             .name = name.to_string();
         Ok(())
-    }
-
-    pub fn check_credentials(&self, _user_name: &str, _password: &str) -> bool {
-        true
     }
 }
 

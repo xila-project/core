@@ -1,6 +1,8 @@
 // Metrics module - read-only activity snapshots for monitoring applications
 
-use super::*;
+use super::Manager;
+#[cfg(feature = "metrics")]
+use super::SpawnerIdentifier;
 use crate::metrics::MetricsSnapshot;
 
 impl Manager {

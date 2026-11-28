@@ -9,7 +9,7 @@ use crash::{
 use file_system::{MemoryDevice, Path};
 use io_error::Kind;
 use task::test;
-use users::{ADMINISTRATOR_GROUP_NAME, GroupIdentifier, UserIdentifier};
+use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
 use virtual_file_system::VirtualFileSystem;
 
 #[test]

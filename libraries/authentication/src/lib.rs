@@ -20,7 +20,7 @@
 //!
 //! ## User names
 //!
-//! New and renamed accounts must satisfy [`users::is_valid_user_name`]: an
+//! New and renamed accounts must satisfy [`users::names::is_valid_user_name`]: an
 //! ASCII letter followed by at most 31 ASCII letters, digits, `_` or `-`.
 //! Existing accounts load whatever their name, but record lookups always
 //! reject names that are not a single ordinary directory entry.

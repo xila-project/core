@@ -69,17 +69,13 @@ pub enum Signal {
 }
 
 impl Signal {
-    pub const FIRST: Self = Self::Hangup;
-    pub const LAST: Self = Self::BadSystemCall;
-
-    pub const fn get_discriminant(&self) -> u8 {
-        *self as u8
-    }
+    const FIRST: Self = Self::Hangup;
+    const LAST: Self = Self::BadSystemCall;
 }
 
 #[derive(Debug, Copy, Clone)]
 #[repr(transparent)]
-pub struct SignalAccumulator {
+pub(crate) struct SignalAccumulator {
     accumulator: u32,
 }
 
@@ -90,23 +86,23 @@ impl Default for SignalAccumulator {
 }
 
 impl SignalAccumulator {
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self { accumulator: 0 }
     }
 
-    pub const fn send(&mut self, signal: Signal) {
+    pub(crate) const fn send(&mut self, signal: Signal) {
         self.accumulator |= 1 << signal as u32;
     }
 
-    pub const fn clear(&mut self, signal: Signal) {
+    const fn clear(&mut self, signal: Signal) {
         self.accumulator &= !(1 << signal as u32);
     }
 
-    pub const fn has_signal(&self, signal: Signal) -> bool {
+    pub(crate) const fn has_signal(&self, signal: Signal) -> bool {
         self.accumulator & (1 << signal as u32) != 0
     }
 
-    pub fn peek(&self) -> Option<Signal> {
+    pub(crate) fn peek(&self) -> Option<Signal> {
         for bit in Signal::FIRST as u8..=Signal::LAST as u8 {
             let signal = unsafe { core::mem::transmute::<u8, Signal>(bit) };
 
@@ -118,7 +114,7 @@ impl SignalAccumulator {
         None
     }
 
-    pub fn pop(&mut self) -> Option<Signal> {
+    pub(crate) fn pop(&mut self) -> Option<Signal> {
         if let Some(signal) = self.peek() {
             self.clear(signal);
 
@@ -158,13 +154,5 @@ mod tests {
         assert_eq!(acc.peek(), Some(Signal::User1));
         assert_eq!(acc.pop(), Some(Signal::User1));
         assert_eq!(acc.pop(), None);
-    }
-
-    #[test]
-    fn test_signal_discriminant() {
-        assert_eq!(
-            Signal::PowerFailure.get_discriminant(),
-            Signal::PowerFailure as u8
-        );
     }
 }

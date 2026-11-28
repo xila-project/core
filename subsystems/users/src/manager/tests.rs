@@ -1,6 +1,7 @@
 extern crate std;
 
 use super::*;
+use crate::names::ADMINISTRATOR_GROUP_NAME;
 
 use task::test;
 
@@ -326,12 +327,4 @@ async fn homes_are_recorded_and_kept_across_renames() {
             .await,
         Err(Error::InvalidUserIdentifier)
     );
-}
-
-#[test]
-async fn check_credentials() {
-    let manager = Manager::new();
-    let user_name = "Frank";
-    let password = "password123";
-    assert!(manager.check_credentials(user_name, password));
 }

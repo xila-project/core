@@ -1,23 +1,19 @@
 #![no_std]
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
 mod any;
-mod bijective_map;
-mod error;
 mod plain_data;
-pub mod shadow_type;
-mod slice;
-pub mod task;
+// Only `#[macro_export]` macros, which Rust places at the crate root.
+mod shadow_type;
+pub mod slice;
+// Only `#[macro_export]` macros, which Rust places at the crate root.
+mod task;
 mod time;
-mod unit;
-mod utf8;
+pub mod unit;
+pub mod utf8;
 
-pub use any::*;
-pub use bijective_map::*;
-pub use error::*;
-pub use plain_data::*;
-pub use slice::*;
-pub use time::*;
-pub use unit::*;
-pub use utf8::*;
+pub use any::AnyByLayout;
+pub use plain_data::PlainData;
+pub use time::decompose_unix_timestamp;

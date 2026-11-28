@@ -2,7 +2,8 @@
 
 use alloc::vec::Vec;
 
-use super::*;
+use super::Manager;
+use crate::{Result, TaskIdentifier};
 
 impl Manager {
     /// Number of currently registered tasks, including the root task.

@@ -62,11 +62,11 @@ pub fn decompose_unix_timestamp(unix_timestamp: i64) -> (u16, u8, u8, u8, u8, u8
     )
 }
 
-pub fn is_leap_year(year: i64) -> bool {
+fn is_leap_year(year: i64) -> bool {
     (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
 }
 
-pub fn days_in_month(year: i64, month: usize) -> i64 {
+fn days_in_month(year: i64, month: usize) -> i64 {
     // Number of days in each month (non-leap year)
     const DAYS_IN_MONTH: [i64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 

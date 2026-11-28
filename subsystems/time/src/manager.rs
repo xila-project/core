@@ -8,7 +8,7 @@ use synchronization::signal::Signal;
 
 /// Nominal resolution of the default monotonic source, rounded up to nanoseconds.
 /// Actual precision can be coarser (for example, browser privacy restrictions).
-pub const MONOTONIC_RESOLUTION: Duration =
+const MONOTONIC_RESOLUTION: Duration =
     Duration::from_nanos(1_000_000_000u64.div_ceil(embassy_time::TICK_HZ));
 
 /// An elapsed-time source with a stable, arbitrary epoch.

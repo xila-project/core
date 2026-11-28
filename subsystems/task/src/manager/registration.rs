@@ -1,7 +1,7 @@
 // Registration module - handles task registration and basic task data
 
-use super::*;
-use crate::manager::Metadata;
+use super::{Inner, Manager, Metadata};
+use crate::{Error, Result, TaskIdentifier, signal::SignalAccumulator, task::TaskIdentifierInner};
 use alloc::{string::String, vec::Vec};
 use users::{GroupIdentifier, UserIdentifier};
 

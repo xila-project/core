@@ -32,9 +32,9 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 }
 
-pub fn start() {
+pub(super) fn start() {
     COUNTS.set(Some((0, 0)));
 }
-pub fn finish() -> (usize, isize) {
+pub(super) fn finish() -> (usize, isize) {
     COUNTS.replace(None).unwrap()
 }
