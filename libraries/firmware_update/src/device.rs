@@ -6,8 +6,9 @@ use crate::{Error as FirmwareError, FirmwareBackend, Update};
 use alloc::boxed::Box;
 use file_system::{
     BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
-    IoErrorKind, MountOperations, Position, Result, Size, define_command,
+    MountOperations, Position, Size, define_command,
 };
+use io_error::{Kind, Result};
 use shared::AnyByLayout;
 use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 pub const DEVICE_PATH: &str = "/devices/system/firmware";
@@ -63,7 +64,7 @@ pub fn header() -> [u8; 8] {
 }
 pub fn begin_request(size: u64, metadata: &[u8]) -> Result<[u8; BEGIN_SIZE]> {
     if metadata.len() > MAX_METADATA {
-        return Err(IoErrorKind::InvalidArgument);
+        return Err(Kind::InvalidArgument);
     }
     let mut bytes = [0; BEGIN_SIZE];
     bytes[..8].copy_from_slice(&header());
@@ -76,18 +77,18 @@ fn validate(bytes: &[u8]) -> Result<()> {
     if bytes == header() {
         Ok(())
     } else {
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     }
 }
 /// Stable mapping into existing Xila file-system errors.
-fn error(error: FirmwareError) -> IoErrorKind {
+fn error(error: FirmwareError) -> Kind {
     match error {
-        FirmwareError::Unsupported => IoErrorKind::Unsupported,
-        FirmwareError::Storage | FirmwareError::Recovery => IoErrorKind::InputOutput,
+        FirmwareError::Unsupported => Kind::Unsupported,
+        FirmwareError::Storage | FirmwareError::Recovery => Kind::InputOutput,
         FirmwareError::Authentication | FirmwareError::Target | FirmwareError::SecurityVersion => {
-            IoErrorKind::PermissionDenied
+            Kind::PermissionDenied
         }
-        _ => IoErrorKind::InvalidArgument,
+        _ => Kind::InvalidArgument,
     }
 }
 struct Inner<B: FirmwareBackend> {
@@ -110,7 +111,7 @@ impl<B: FirmwareBackend> FirmwareDevice<B> {
     fn opening(context: &Context) -> Result<()> {
         context
             .get_private_data_of_type::<Opening>()
-            .ok_or(IoErrorKind::BadDescriptor)
+            .ok_or(Kind::BadDescriptor)
             .map(|_| ())
     }
 }
@@ -120,9 +121,9 @@ where
     B::Verified: Send,
 {
     fn open(&self, context: &mut Context) -> Result<()> {
-        let mut inner = self.inner.try_lock().map_err(|_| IoErrorKind::WouldBlock)?;
+        let mut inner = self.inner.try_lock().map_err(|_| Kind::WouldBlock)?;
         if inner.opened {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(Kind::ResourceBusy);
         }
         context.set_private_data(Box::new(Opening));
         inner.opened = true;
@@ -130,7 +131,7 @@ where
     }
     fn close(&self, context: &mut Context) -> Result<()> {
         Self::opening(context)?;
-        let mut inner = self.inner.try_lock().map_err(|_| IoErrorKind::WouldBlock)?;
+        let mut inner = self.inner.try_lock().map_err(|_| Kind::WouldBlock)?;
         // Keep exclusivity after abort failure; reopening an uncertain backend
         // requires reconstruction/recovery by the platform owner.
         inner.update.abort().map_err(error)?;
@@ -145,7 +146,7 @@ where
         _: &mut [u8],
         _: Size,
     ) -> core::task::Poll<Result<usize>> {
-        file_system::ready(|| Err(IoErrorKind::Unsupported))
+        file_system::ready(|| Err(Kind::Unsupported))
     }
     fn write(
         &self,
@@ -158,7 +159,7 @@ where
             Self::opening(context)?;
             self.inner
                 .try_lock()
-                .map_err(|_| IoErrorKind::WouldBlock)?
+                .map_err(|_| Kind::WouldBlock)?
                 .update
                 .write(bytes)
                 .map_err(error)
@@ -174,7 +175,7 @@ where
     ) -> core::task::Poll<Result<()>> {
         file_system::ready(|| {
             Self::opening(context)?;
-            let mut inner = self.inner.try_lock().map_err(|_| IoErrorKind::WouldBlock)?;
+            let mut inner = self.inner.try_lock().map_err(|_| Kind::WouldBlock)?;
             let update = &mut inner.update;
             let expected = match command {
                 GET_CAPABILITIES::IDENTIFIER => (8, 32),
@@ -184,10 +185,10 @@ where
                 | ACTIVATE::IDENTIFIER
                 | ABORT::IDENTIFIER
                 | CONFIRM::IDENTIFIER => (8, 0),
-                _ => return Err(IoErrorKind::Unsupported),
+                _ => return Err(Kind::Unsupported),
             };
             if input.get_size() != expected.0 || output.get_size() != expected.1 {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(Kind::InvalidArgument);
             }
             match command {
                 GET_CAPABILITIES::IDENTIFIER => {
@@ -218,7 +219,7 @@ where
                         || i[18..24] != [0; 6]
                         || i[24 + n..].iter().any(|b| *b != 0)
                     {
-                        return Err(IoErrorKind::InvalidArgument);
+                        return Err(Kind::InvalidArgument);
                     }
                     update
                         .begin(
@@ -241,15 +242,15 @@ where
                     }
                     .map_err(error)
                 }
-                _ => Err(IoErrorKind::Unsupported),
+                _ => Err(Kind::Unsupported),
             }
         })
     }
     fn set_position(&self, _: &mut Context, _: Size, _: &Position) -> Result<Size> {
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     }
     fn clone_context(&self, _: &Context) -> Result<Context> {
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     }
 }
 impl<B: FirmwareBackend> MountOperations for FirmwareDevice<B> {}

@@ -6,8 +6,8 @@ use crate as graphics;
 use crate::{BRIGHTNESS_FULL, Color, Error, lvgl};
 use file_system::{AccessFlags, CreateFlags, Flags, Permissions};
 use task::TaskIdentifier;
-use virtual_file_system::ResultExt as _;
-use virtual_file_system::{self, File, VirtualFileSystem};
+
+use virtual_file_system::{File, VirtualFileSystem};
 
 const RECORD_1_SIZE: usize = 11;
 const RECORD_SIZE: usize = 12;
@@ -128,19 +128,16 @@ impl Appearance {
         })
     }
 
-    pub async fn load(
-        vfs: &VirtualFileSystem,
-        task: TaskIdentifier,
-    ) -> virtual_file_system::Result<Self> {
-        let user = vfs.task_manager().get_user(task).await.map_io_error()?;
+    pub async fn load(vfs: &VirtualFileSystem, task: TaskIdentifier) -> io_error::Result<Self> {
+        let user = vfs.task_manager().get_user(task).await?;
         let path = vfs
             .get_user_home(user)
             .await?
             .append(".appearance")
-            .ok_or(virtual_file_system::IoErrorKind::InvalidPath)?;
+            .ok_or(io_error::Kind::InvalidPath)?;
         let mut file = match File::open(vfs, task, &path, AccessFlags::Read.into()).await {
             Ok(file) => file,
-            Err(file_system::IoErrorKind::NotFound) => {
+            Err(io_error::Kind::NotFound) => {
                 return Ok(Self::default());
             }
             Err(error) => return Err(error),
@@ -156,29 +153,25 @@ impl Appearance {
             length += read;
         }
         file.close(vfs).await?;
-        Self::decode(&bytes[..length]).ok_or(virtual_file_system::IoErrorKind::InvalidArgument)
+        Self::decode(&bytes[..length]).ok_or(io_error::Kind::InvalidArgument)
     }
 
     /// Persist this user's choices. Callers must serialize saves for that user;
     /// Settings does so with the LVGL lock held during event dispatch.
-    pub async fn save(
-        self,
-        vfs: &VirtualFileSystem,
-        task: TaskIdentifier,
-    ) -> virtual_file_system::Result<()> {
-        let user = vfs.task_manager().get_user(task).await.map_io_error()?;
+    pub async fn save(self, vfs: &VirtualFileSystem, task: TaskIdentifier) -> io_error::Result<()> {
+        let user = vfs.task_manager().get_user(task).await?;
         let home = vfs.ensure_user_home(task, user).await?;
         let path = home
             .clone()
             .append(".appearance")
-            .ok_or(virtual_file_system::IoErrorKind::InvalidPath)?;
+            .ok_or(io_error::Kind::InvalidPath)?;
         let temporary = home
             .append(".appearance.tmp")
-            .ok_or(virtual_file_system::IoErrorKind::InvalidPath)?;
+            .ok_or(io_error::Kind::InvalidPath)?;
         // The graphics lock serializes Settings writers. Remove any temporary
         // file left by an interrupted save.
         match vfs.remove(task, &temporary).await {
-            Ok(()) | Err(file_system::IoErrorKind::NotFound) => {}
+            Ok(()) | Err(io_error::Kind::NotFound) => {}
             Err(error) => return Err(error),
         }
         let mut file = File::open(
@@ -190,14 +183,14 @@ impl Appearance {
         .await?;
         let bytes = self.encode();
         if Self::decode(&bytes).is_none() {
-            return Err(virtual_file_system::IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
         file.set_permissions(Permissions::USER_READ_WRITE).await?;
         let mut written = 0;
         while written < bytes.len() {
             let count = file.write(&bytes[written..]).await?;
             if count == 0 {
-                return Err(virtual_file_system::IoErrorKind::WriteZero);
+                return Err(io_error::Kind::WriteZero);
             }
             written += count;
         }

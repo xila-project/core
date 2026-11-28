@@ -20,7 +20,7 @@
 use core::time::Duration;
 
 use alloc::{string::String, string::ToString, vec, vec::Vec};
-use file_system::{AccessFlags, IoErrorKind, Kind, Permission, Statistics};
+use file_system::{AccessFlags, Kind, Permission, Statistics};
 use miniserde::Deserialize;
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
@@ -159,7 +159,7 @@ pub async fn load(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier)
     .await
     {
         Ok(file) => file,
-        Err(IoErrorKind::NotFound) => return Configuration::default(),
+        Err(io_error::Kind::NotFound) => return Configuration::default(),
         Err(error) => {
             log::warning!("SNTP: cannot read {CONFIGURATION_PATH} ({error}); using the defaults");
             return Configuration::default();
@@ -169,7 +169,7 @@ pub async fn load(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier)
     let result = async {
         let statistics = file.get_statistics().await?;
         if statistics.kind != Kind::File || !is_written_by_root_only(&statistics) {
-            return Err(IoErrorKind::PermissionDenied);
+            return Err(io_error::Kind::PermissionDenied);
         }
         // The buffer is allocated once, on the heap, outside the task stack.
         let mut contents = vec![0u8; MAXIMUM_CONFIGURATION_SIZE + 1];
@@ -182,11 +182,11 @@ pub async fn load(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier)
             length += received;
         }
         if length > MAXIMUM_CONFIGURATION_SIZE {
-            return Err(IoErrorKind::FileTooLarge);
+            return Err(io_error::Kind::FileTooLarge);
         }
         let text =
-            core::str::from_utf8(&contents[..length]).map_err(|_| IoErrorKind::InvalidData)?;
-        parse(text).map_err(|_| IoErrorKind::InvalidData)
+            core::str::from_utf8(&contents[..length]).map_err(|_| io_error::Kind::InvalidData)?;
+        parse(text).map_err(|_| io_error::Kind::InvalidData)
     }
     .await;
 

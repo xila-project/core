@@ -25,6 +25,9 @@ pub use resolve::{GetAddrInfoError, ResolveError};
 #[cfg(feature = "std")]
 pub use std_error::map_std_error;
 
+/// Result of a file system, device I/O or network transport operation.
+pub type Result<T> = core::result::Result<T, Kind>;
+
 macro_rules! define_kinds {
     ($($kind:ident = $id:literal => $errno:ident, $embedded:ident;)*) => {
         /// A semantic I/O failure with a stable Xila ID.
@@ -64,7 +67,7 @@ macro_rules! define_kinds {
         impl TryFrom<u16> for Kind {
             type Error = UnknownKind;
 
-            fn try_from(id: u16) -> Result<Self, Self::Error> {
+            fn try_from(id: u16) -> core::result::Result<Self, Self::Error> {
                 match id {
                     $($id => Ok(Self::$kind),)*
                     _ => Err(UnknownKind(id)),
@@ -99,7 +102,7 @@ impl core::error::Error for UnknownKind {}
 impl fmt::Debug for Kind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Keep the variant-name table out of firmware using Debug.
-        write!(f, "IoErrorKind({:#06x})", self.id())
+        write!(f, "io_error::Kind({:#06x})", self.id())
     }
 }
 
@@ -107,10 +110,10 @@ impl core::error::Error for Kind {}
 
 const _: () = {
     assert!(size_of::<Kind>() == 2);
-    assert!(size_of::<Result<(), Kind>>() == 2);
+    assert!(size_of::<Result<()>>() == 2);
     #[cfg(target_pointer_width = "32")]
     {
-        assert!(size_of::<Result<usize, Kind>>() == 8);
-        assert!(size_of::<Result<u64, Kind>>() <= 16);
+        assert!(size_of::<Result<usize>>() == 8);
+        assert!(size_of::<Result<u64>>() <= 16);
     }
 };

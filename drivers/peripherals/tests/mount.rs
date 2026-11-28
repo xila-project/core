@@ -12,9 +12,9 @@ use alloc::vec::Vec;
 
 use drivers_peripherals::{PeripheralHandle, mount_peripheral};
 use file_system::{
-    AccessFlags, ControlCommand, ControlCommandIdentifier, Flags, IoErrorKind, MemoryDevice,
-    Position,
+    AccessFlags, ControlCommand, ControlCommandIdentifier, Flags, MemoryDevice, Position,
 };
+use io_error::Kind;
 use shared::AnyByLayout;
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
@@ -28,14 +28,14 @@ struct Loopback {
 }
 
 impl PeripheralHandle for Loopback {
-    fn read(&mut self, buffer: &mut [u8]) -> file_system::Result<usize> {
+    fn read(&mut self, buffer: &mut [u8]) -> io_error::Result<usize> {
         let count = buffer.len().min(self.queue.len());
         buffer[..count].copy_from_slice(&self.queue[..count]);
         self.queue.drain(..count);
         Ok(count)
     }
 
-    fn write(&mut self, buffer: &[u8]) -> file_system::Result<usize> {
+    fn write(&mut self, buffer: &[u8]) -> io_error::Result<usize> {
         self.queue.extend_from_slice(buffer);
         Ok(buffer.len())
     }
@@ -45,9 +45,9 @@ impl PeripheralHandle for Loopback {
         command: ControlCommandIdentifier,
         _input: &AnyByLayout,
         output: &mut AnyByLayout,
-    ) -> file_system::Result<()> {
+    ) -> io_error::Result<()> {
         if command != BYTES_QUEUED::IDENTIFIER {
-            return Err(IoErrorKind::Unsupported);
+            return Err(Kind::Unsupported);
         }
         let output = BYTES_QUEUED::cast_output(output)?;
         *output = self.queue.len();
@@ -83,7 +83,7 @@ async fn open<'a>(
     vfs: &'a VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
-) -> virtual_file_system::Result<File<'a>> {
+) -> io_error::Result<File<'a>> {
     File::open(
         vfs,
         task,
@@ -112,10 +112,7 @@ async fn mounted_loopback_is_exclusive_and_round_trips_bytes() {
     let mut file = open(vfs, task, path).await.unwrap();
 
     // A second opening while the first is held is refused.
-    assert_eq!(
-        open(vfs, task, path).await.err(),
-        Some(IoErrorKind::ResourceBusy)
-    );
+    assert_eq!(open(vfs, task, path).await.err(), Some(Kind::ResourceBusy));
 
     assert_eq!(file.write(b"ping").await.unwrap(), 4);
     assert_eq!(file.control(BYTES_QUEUED, &()).await.unwrap(), 4);

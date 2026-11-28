@@ -20,7 +20,8 @@ use drivers_peripherals::human_interface::{
     ABI_VERSION, EMULATION_PATH, GET_STATUS, INDICATOR_CAPS_LOCK, MESSAGE_SIZE, Message, Modifiers,
     MouseButtons, StatusAbi, VersionAbi, keyboard, mount_human_interface, system,
 };
-use file_system::{AccessFlags, Flags, IoErrorKind, MemoryDevice};
+use file_system::{AccessFlags, Flags, MemoryDevice};
+use io_error::Kind;
 use peripherals::human_interface::{
     Error as ControllerError, HumanInterfaceController, REPORT_IDENTIFIER_CONSUMER,
     REPORT_IDENTIFIER_KEYBOARD, REPORT_IDENTIFIER_MOUSE,
@@ -90,7 +91,7 @@ async fn open<'a>(
     vfs: &'a VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
-) -> virtual_file_system::Result<File<'a>> {
+) -> io_error::Result<File<'a>> {
     File::open(
         vfs,
         task,
@@ -123,7 +124,7 @@ async fn mounted_node_forwards_messages_as_reports_and_rejects_invalid_writes() 
     // A second opening of the same node is refused while the first is held.
     assert_eq!(
         open(vfs, task, EMULATION_PATH).await.err(),
-        Some(IoErrorKind::ResourceBusy)
+        Some(Kind::ResourceBusy)
     );
 
     // One write holds several 8-byte messages; each becomes one report.
@@ -171,13 +172,13 @@ async fn mounted_node_forwards_messages_as_reports_and_rejects_invalid_writes() 
     // Invalid writes fail with an invalid-argument error and send nothing.
     assert_eq!(
         file.write(&[0u8; MESSAGE_SIZE - 1]).await.err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     let mut unknown_kind = Message::System { usage: 0 }.encode();
     unknown_kind[0] = 99;
     assert_eq!(
         file.write(&unknown_kind).await.err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     // A valid message followed by an invalid one returns the accepted byte count;
     // the first report was already sent.
@@ -191,7 +192,7 @@ async fn mounted_node_forwards_messages_as_reports_and_rejects_invalid_writes() 
     let mut read_buffer = [0u8; 8];
     assert_eq!(
         file.read(&mut read_buffer).await.err(),
-        Some(IoErrorKind::Unsupported)
+        Some(Kind::Unsupported)
     );
 
     // The status comes from the GET_STATUS control command.
@@ -215,7 +216,7 @@ async fn mounted_node_forwards_messages_as_reports_and_rejects_invalid_writes() 
         )
         .await
         .err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
 
     file.close(vfs).await.unwrap();
@@ -241,7 +242,7 @@ async fn controller_failures_map_to_file_system_errors() {
         )
         .await
         .err(),
-        Some(IoErrorKind::NotConnected)
+        Some(Kind::NotConnected)
     );
     assert!(controller.state.lock().unwrap().reports.is_empty());
 
@@ -255,7 +256,7 @@ async fn controller_failures_map_to_file_system_errors() {
         )
         .await
         .err(),
-        Some(IoErrorKind::InputOutput)
+        Some(Kind::InputOutput)
     );
 
     // A full transport queue surfaces as WouldBlock, not as a silent drop.
@@ -269,7 +270,7 @@ async fn controller_failures_map_to_file_system_errors() {
         )
         .await
         .err(),
-        Some(IoErrorKind::WouldBlock)
+        Some(Kind::WouldBlock)
     );
 
     file.close(vfs).await.unwrap();
@@ -292,7 +293,7 @@ async fn mounting_twice_or_with_a_bad_name_is_refused() {
             mount_human_interface(vfs, task, bad_name, SharedController::default())
                 .await
                 .err(),
-            Some(IoErrorKind::InvalidPath)
+            Some(Kind::InvalidPath)
         );
     }
 }

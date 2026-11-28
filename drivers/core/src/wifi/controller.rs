@@ -8,8 +8,9 @@ use core::{
 };
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    IoErrorKind, MountOperations, Result,
+    MountOperations,
 };
+use io_error::{Kind, Result};
 use network::*;
 use shared::AnyByLayout;
 use synchronization::{
@@ -163,12 +164,12 @@ pub struct MockWifiController {
 impl MockWifiController {
     pub fn new(mut configuration: MockWifiConfiguration) -> Result<(Self, MockWifiRunner)> {
         if configuration.access_points.len() > MAXIMUM_MOCK_ACCESS_POINTS {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         for fixture in &configuration.access_points {
             fixture.access_point.ssid.as_bytes()?;
             if fixture.access_point.channel == 0 || fixture.access_point.channel > 196 {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(Kind::InvalidArgument);
             }
             // Extended/unsupported APs can be scanned but not connected.
             if fixture.access_point.authentication != WifiAuthentication::UNSUPPORTED {
@@ -243,10 +244,10 @@ impl MockWifiController {
                 SET_WIFI_RADIO_STATE::IDENTIFIER => {
                     let radio = *SET_WIFI_RADIO_STATE::cast_input(input)?;
                     if radio != WifiRadioState::ON && radio != WifiRadioState::OFF {
-                        return Err(IoErrorKind::InvalidArgument);
+                        return Err(Kind::InvalidArgument);
                     }
                     if !state.alive {
-                        return Err(IoErrorKind::InputOutput);
+                        return Err(Kind::InputOutput);
                     }
                     state.radio = radio;
                     if radio == WifiRadioState::OFF {
@@ -269,7 +270,7 @@ impl MockWifiController {
                     if request.generation != state.scan.generation
                         || request.index >= state.result_count
                     {
-                        return Err(IoErrorKind::InvalidArgument);
+                        return Err(Kind::InvalidArgument);
                     }
                     *GET_WIFI_SCAN_RESULT::cast_output(output)? =
                         state.results[request.index as usize];
@@ -279,7 +280,7 @@ impl MockWifiController {
                 }
                 GET_WIFI_CONNECTION_INFO::IDENTIFIER => {
                     if state.connection != WifiConnectionState::CONNECTED {
-                        return Err(IoErrorKind::NotFound);
+                        return Err(Kind::NotFound);
                     }
                     *GET_WIFI_CONNECTION_INFO::cast_output(output)? = state.info;
                 }
@@ -290,13 +291,13 @@ impl MockWifiController {
                 | CONNECT_WIFI_CLIENT::IDENTIFIER
                 | DISCONNECT_WIFI_CLIENT::IDENTIFIER => {
                     if !state.alive {
-                        return Err(IoErrorKind::InputOutput);
+                        return Err(Kind::InputOutput);
                     }
                     if state.radio != WifiRadioState::ON {
-                        return Err(IoErrorKind::InvalidArgument);
+                        return Err(Kind::InvalidArgument);
                     }
                     if state.pending.is_some() {
-                        return Err(IoErrorKind::AlreadyInProgress);
+                        return Err(Kind::AlreadyInProgress);
                     }
                     state.pending = Some(match command {
                         START_WIFI_SCAN::IDENTIFIER => {
@@ -320,7 +321,7 @@ impl MockWifiController {
                     });
                     state.revision = state.revision.wrapping_add(1);
                 }
-                _ => return Err(IoErrorKind::Unsupported),
+                _ => return Err(Kind::Unsupported),
             }
             Ok(())
         });
@@ -341,10 +342,10 @@ impl MockWifiController {
 }
 impl DirectBaseOperations for MockWifiController {
     fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: file_system::Size) -> Poll<Result<usize>> {
-        Poll::Ready(Err(IoErrorKind::Unsupported))
+        Poll::Ready(Err(Kind::Unsupported))
     }
     fn write(&self, _: &mut Context<'_>, _: &[u8], _: file_system::Size) -> Poll<Result<usize>> {
-        Poll::Ready(Err(IoErrorKind::Unsupported))
+        Poll::Ready(Err(Kind::Unsupported))
     }
     fn control(
         &self,

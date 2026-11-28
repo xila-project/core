@@ -1,6 +1,6 @@
 use core::fmt::{Debug, Display};
 
-use file_system::IoErrorKind;
+use io_error::Kind;
 
 use crate::{Ipv4, Ipv6};
 
@@ -143,16 +143,16 @@ impl From<IpCidr> for IpCidrAbi {
 }
 
 impl TryFrom<IpCidrAbi> for IpCidr {
-    type Error = IoErrorKind;
+    type Error = Kind;
 
-    fn try_from(value: IpCidrAbi) -> file_system::Result<Self> {
+    fn try_from(value: IpCidrAbi) -> io_error::Result<Self> {
         if value.reserved != [0; 3] {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         match value.family {
             0 => {
                 if value.prefix_length > 32 || value.address[4..].iter().any(|byte| *byte != 0) {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 let mut address = [0; 4];
                 address.copy_from_slice(&value.address[..4]);
@@ -163,14 +163,14 @@ impl TryFrom<IpCidrAbi> for IpCidr {
             }
             1 => {
                 if value.prefix_length > 128 {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 Ok(IpCidr::IPv6(Cidr::new(
                     Ipv6::from_inner(value.address),
                     value.prefix_length,
                 )))
             }
-            _ => Err(IoErrorKind::InvalidArgument),
+            _ => Err(Kind::InvalidArgument),
         }
     }
 }
@@ -216,45 +216,30 @@ mod abi_tests {
             prefix_length: 24,
             reserved: [0; 3],
         };
-        assert_eq!(
-            IpCidr::try_from(unknown_family),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(IpCidr::try_from(unknown_family), Err(Kind::InvalidArgument));
         let ipv4_too_long = IpCidrAbi {
             family: 0,
             address: [0; 16],
             prefix_length: 33,
             reserved: [0; 3],
         };
-        assert_eq!(
-            IpCidr::try_from(ipv4_too_long),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(IpCidr::try_from(ipv4_too_long), Err(Kind::InvalidArgument));
         let ipv6_too_long = IpCidrAbi {
             family: 1,
             address: [0; 16],
             prefix_length: 129,
             reserved: [0; 3],
         };
-        assert_eq!(
-            IpCidr::try_from(ipv6_too_long),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(IpCidr::try_from(ipv6_too_long), Err(Kind::InvalidArgument));
     }
 
     #[test]
     fn ip_cidr_abi_rejects_non_zero_reserved_and_ipv4_trailing_bytes() {
         let mut reserved = IpCidrAbi::from(IpCidr::new_ipv4([10, 0, 0, 1], 24));
         reserved.reserved = [1, 0, 0];
-        assert_eq!(
-            IpCidr::try_from(reserved),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(IpCidr::try_from(reserved), Err(Kind::InvalidArgument));
         let mut trailing = IpCidrAbi::from(IpCidr::new_ipv4([10, 0, 0, 1], 24));
         trailing.address[15] = 1;
-        assert_eq!(
-            IpCidr::try_from(trailing),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(IpCidr::try_from(trailing), Err(Kind::InvalidArgument));
     }
 }

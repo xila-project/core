@@ -2,9 +2,10 @@ use alloc::{boxed::Box, vec, vec::Vec};
 use core::task::{Context as TaskContext, Poll};
 use file_system::{
     AttributeFlags, AttributeOperations, Attributes, BaseOperations, Context, DirectoryOperations,
-    FileOperations, FileSystemOperations, Flags, IoErrorKind, Kind, MountOperations, Path,
-    Permissions, Position, Result, Size, mount::MutexMountWrapper,
+    FileOperations, FileSystemOperations, Flags, Kind, MountOperations, Path, Permissions,
+    Position, Size, mount::MutexMountWrapper,
 };
+use io_error::Result;
 use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 
 use crate::{
@@ -53,20 +54,20 @@ impl State {
         self.nodes
             .get(index)
             .and_then(|slot| slot.as_ref())
-            .ok_or(IoErrorKind::NotFound)
+            .ok_or(io_error::Kind::NotFound)
     }
 
     pub(crate) fn get_node_mutable(&mut self, index: usize) -> Result<&mut Node> {
         self.nodes
             .get_mut(index)
             .and_then(|slot| slot.as_mut())
-            .ok_or(IoErrorKind::NotFound)
+            .ok_or(io_error::Kind::NotFound)
     }
 
     pub(crate) fn get_node_with_generation(&self, index: usize, generation: u32) -> Result<&Node> {
         let node = self.get_node(index)?;
         if node.generation != generation {
-            return Err(IoErrorKind::NotFound);
+            return Err(io_error::Kind::NotFound);
         }
         Ok(node)
     }
@@ -78,7 +79,7 @@ impl State {
     ) -> Result<&mut Node> {
         let node = self.get_node_mutable(index)?;
         if node.generation != generation {
-            return Err(IoErrorKind::NotFound);
+            return Err(io_error::Kind::NotFound);
         }
         Ok(node)
     }
@@ -172,7 +173,7 @@ impl State {
         }
 
         if self.nodes.len() >= u32::MAX as usize {
-            return Err(IoErrorKind::NoSpace);
+            return Err(io_error::Kind::NoSpace);
         }
 
         let new_index = self.nodes.len();
@@ -196,7 +197,7 @@ impl State {
         // an empty relative path: like LittleFS, resolve it to the root.
         let path_string = path.as_str();
         if path_string.contains('\0') {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
         Ok(path_string)
     }
@@ -209,7 +210,7 @@ impl State {
                 continue;
             }
             if !self.get_node(current)?.is_directory() {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             }
             match segment {
                 "." => {}
@@ -219,7 +220,7 @@ impl State {
                 name => {
                     current = self
                         .find_child(current as u32, name)
-                        .ok_or(IoErrorKind::NotFound)?;
+                        .ok_or(io_error::Kind::NotFound)?;
                 }
             }
         }
@@ -233,7 +234,7 @@ impl State {
         let node_index = self.resolve_segments(path_string)?;
 
         if trailing_slash && !self.get_node(node_index)?.is_directory() {
-            return Err(IoErrorKind::NotADirectory);
+            return Err(io_error::Kind::NotADirectory);
         }
 
         Ok(node_index)
@@ -256,7 +257,7 @@ impl State {
         if name == "." || name == ".." {
             let existing = self.resolve_segments(trimmed)?;
             if trailing_slash && !self.get_node(existing)?.is_directory() {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             }
             return Ok(TargetPath::ExistingComponent(existing));
         }
@@ -266,7 +267,7 @@ impl State {
         } else {
             let index = self.resolve_segments(parent_string)?;
             if !self.get_node(index)?.is_directory() {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             }
             index
         };
@@ -280,14 +281,16 @@ impl State {
 
     fn create_directory(&mut self, path: &Path, attributes: &Attributes) -> Result<()> {
         match self.resolve_target_path(path)? {
-            TargetPath::Root | TargetPath::ExistingComponent(_) => Err(IoErrorKind::AlreadyExists),
+            TargetPath::Root | TargetPath::ExistingComponent(_) => {
+                Err(io_error::Kind::AlreadyExists)
+            }
             TargetPath::Child {
                 parent_index,
                 name,
                 trailing_slash: _,
             } => {
                 if self.find_child(parent_index as u32, name).is_some() {
-                    return Err(IoErrorKind::AlreadyExists);
+                    return Err(io_error::Kind::AlreadyExists);
                 }
                 self.insert_node(parent_index, name, Kind::Directory, attributes)?;
                 Ok(())
@@ -297,12 +300,12 @@ impl State {
 
     fn create_file(&mut self, path: &Path, attributes: &Attributes) -> Result<()> {
         match self.resolve_target_path(path)? {
-            TargetPath::Root => Err(IoErrorKind::IsADirectory),
+            TargetPath::Root => Err(io_error::Kind::IsADirectory),
             TargetPath::ExistingComponent(existing_index) => {
                 if self.get_node(existing_index)?.is_directory() {
-                    Err(IoErrorKind::IsADirectory)
+                    Err(io_error::Kind::IsADirectory)
                 } else {
-                    Err(IoErrorKind::AlreadyExists)
+                    Err(io_error::Kind::AlreadyExists)
                 }
             }
             TargetPath::Child {
@@ -312,12 +315,12 @@ impl State {
             } => {
                 if let Some(existing_index) = self.find_child(parent_index as u32, name) {
                     if self.get_node(existing_index)?.is_directory() {
-                        return Err(IoErrorKind::IsADirectory);
+                        return Err(io_error::Kind::IsADirectory);
                     }
-                    return Err(IoErrorKind::AlreadyExists);
+                    return Err(io_error::Kind::AlreadyExists);
                 }
                 if trailing_slash {
-                    return Err(IoErrorKind::InvalidPath);
+                    return Err(io_error::Kind::InvalidPath);
                 }
                 self.insert_node(parent_index, name, Kind::File, attributes)?;
                 Ok(())
@@ -328,11 +331,11 @@ impl State {
     fn remove(&mut self, path: &Path) -> Result<()> {
         let node_index = self.resolve_existing_path(path)?;
         if node_index == ROOT_NODE_INDEX {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
 
         if self.get_node(node_index)?.is_directory() && self.has_children(node_index as u32) {
-            return Err(IoErrorKind::DirectoryNotEmpty);
+            return Err(io_error::Kind::DirectoryNotEmpty);
         }
 
         self.remove_slot(node_index);
@@ -342,18 +345,18 @@ impl State {
     fn rename(&mut self, source: &Path, destination: &Path) -> Result<()> {
         let source_index = self.resolve_existing_path(source)?;
         if source_index == ROOT_NODE_INDEX {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
 
         let source_is_directory = self.get_node(source_index)?.is_directory();
 
         match self.resolve_target_path(destination)? {
-            TargetPath::Root => Err(IoErrorKind::InvalidArgument),
+            TargetPath::Root => Err(io_error::Kind::InvalidArgument),
             TargetPath::ExistingComponent(existing_index) => {
                 if existing_index == source_index {
                     Ok(())
                 } else {
-                    Err(IoErrorKind::InvalidArgument)
+                    Err(io_error::Kind::InvalidArgument)
                 }
             }
             TargetPath::Child {
@@ -362,7 +365,7 @@ impl State {
                 trailing_slash,
             } => {
                 if source_is_directory && self.is_ancestor(source_index, parent_index) {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(io_error::Kind::InvalidArgument);
                 }
 
                 if let Some(destination_index) = self.find_child(parent_index as u32, name) {
@@ -372,21 +375,21 @@ impl State {
 
                     let destination_is_directory = self.get_node(destination_index)?.is_directory();
                     if source_is_directory && !destination_is_directory {
-                        return Err(IoErrorKind::NotADirectory);
+                        return Err(io_error::Kind::NotADirectory);
                     }
                     if !source_is_directory && destination_is_directory {
-                        return Err(IoErrorKind::IsADirectory);
+                        return Err(io_error::Kind::IsADirectory);
                     }
                     if destination_is_directory && self.has_children(destination_index as u32) {
-                        return Err(IoErrorKind::DirectoryNotEmpty);
+                        return Err(io_error::Kind::DirectoryNotEmpty);
                     }
                     if trailing_slash && !source_is_directory {
-                        return Err(IoErrorKind::NotADirectory);
+                        return Err(io_error::Kind::NotADirectory);
                     }
 
                     self.remove_slot(destination_index);
                 } else if trailing_slash && !source_is_directory {
-                    return Err(IoErrorKind::NotADirectory);
+                    return Err(io_error::Kind::NotADirectory);
                 }
 
                 let source_node = self.get_node_mutable(source_index)?;
@@ -457,8 +460,10 @@ impl FileSystem {
         let mut state = self.state.try_get()?;
         let directory = context
             .get_private_data_of_type::<SharedContext<Directory>>()
-            .ok_or(IoErrorKind::InvalidArgument)?;
-        let mut directory = directory.try_lock().map_err(|_| IoErrorKind::WouldBlock)?;
+            .ok_or(io_error::Kind::InvalidArgument)?;
+        let mut directory = directory
+            .try_lock()
+            .map_err(|_| io_error::Kind::WouldBlock)?;
         operation(&mut state, &mut directory)
     }
 }
@@ -494,7 +499,7 @@ impl FileSystemOperations for FileSystem {
             let node_index = state.resolve_existing_path(path)?;
             let node = state.get_node(node_index)?;
             if !node.is_directory() {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             }
 
             let directory = Box::new(Directory::new(node_index, node.generation));
@@ -509,9 +514,9 @@ impl FileSystemOperations for FileSystem {
         self.with_state(|state| {
             let node_index = state.resolve_existing_path(path)?;
             if state.get_node(node_index)?.is_directory() {
-                return Err(IoErrorKind::IsADirectory);
+                return Err(io_error::Kind::IsADirectory);
             }
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         })
     }
 
@@ -574,7 +579,7 @@ impl BaseOperations for FileSystem {
         _buffer: &mut [u8],
         _absolute_position: Size,
     ) -> Poll<Result<usize>> {
-        Poll::Ready(Err(IoErrorKind::Unsupported))
+        Poll::Ready(Err(io_error::Kind::Unsupported))
     }
 
     fn write(
@@ -584,7 +589,7 @@ impl BaseOperations for FileSystem {
         _buffer: &[u8],
         _absolute_position: Size,
     ) -> Poll<Result<usize>> {
-        Poll::Ready(Err(IoErrorKind::Unsupported))
+        Poll::Ready(Err(io_error::Kind::Unsupported))
     }
 
     fn set_position(
@@ -593,7 +598,7 @@ impl BaseOperations for FileSystem {
         _current: Size,
         _position: &Position,
     ) -> Result<Size> {
-        Err(IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     fn flush(
@@ -601,22 +606,22 @@ impl BaseOperations for FileSystem {
         _context: &mut Context,
         _task_context: &mut TaskContext<'_>,
     ) -> Poll<Result<()>> {
-        Poll::Ready(Err(IoErrorKind::Unsupported))
+        Poll::Ready(Err(io_error::Kind::Unsupported))
     }
 
     fn open(&self, _context: &mut Context) -> Result<()> {
-        Err(IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     fn close(&self, _context: &mut Context) -> Result<()> {
-        Err(IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 
     fn clone_context(&self, context: &Context) -> Result<Context> {
         if let Some(directory) = context.get_private_data_of_type::<SharedContext<Directory>>() {
             Ok(Context::new(Some(directory.clone())))
         } else {
-            Err(IoErrorKind::InvalidArgument)
+            Err(io_error::Kind::InvalidArgument)
         }
     }
 }
@@ -648,7 +653,7 @@ impl DirectoryOperations for FileSystem {
             .take_private_data_of_type::<SharedContext<Directory>>()
             .is_none()
         {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument);
         }
         Ok(())
     }
@@ -803,11 +808,11 @@ mod tests {
         let mut context = Context::new_empty();
         assert_eq!(
             file_system.lookup_file(&mut context, node_path, AccessFlags::Read.into()),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
         assert_eq!(
             file_system.lookup_file(&mut context, Path::ROOT, AccessFlags::Read.into()),
-            Err(IoErrorKind::IsADirectory)
+            Err(io_error::Kind::IsADirectory)
         );
         assert_eq!(
             file_system.lookup_file(
@@ -815,33 +820,33 @@ mod tests {
                 Path::new("/missing"),
                 AccessFlags::Read.into()
             ),
-            Err(IoErrorKind::NotFound)
+            Err(io_error::Kind::NotFound)
         );
 
         let mut buffer = [0u8; 8];
         assert_eq!(
             BaseOperations::read_sync(&file_system, &mut context, &mut buffer, 0),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
         assert_eq!(
             BaseOperations::write_sync(&file_system, &mut context, b"data", 0),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
         assert_eq!(
             BaseOperations::flush_sync(&file_system, &mut context),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
         assert_eq!(
             BaseOperations::set_position(&file_system, &mut context, 0, &Position::Start(0)),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
         assert_eq!(
             BaseOperations::open(&file_system, &mut context),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
         assert_eq!(
             BaseOperations::close(&file_system, &mut context),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
     }
 
@@ -881,16 +886,16 @@ mod tests {
                 Path::new("/tty_link"),
                 &Attributes::new()
             ),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
         assert_eq!(
             file_system.link(Path::new("/tty0"), Path::new("/tty_hardlink")),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
         let mut symlink_buffer = [0u8; 16];
         assert_eq!(
             file_system.read_symlink(Path::new("/tty_link"), &mut symlink_buffer),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
     }
 
@@ -933,7 +938,7 @@ mod tests {
                 Path::new("/uart/uart0"),
                 &mut read_back
             ),
-            Err(IoErrorKind::NotFound)
+            Err(io_error::Kind::NotFound)
         );
         FileSystemOperations::get_attributes(
             &file_system,
@@ -965,21 +970,21 @@ mod tests {
             .unwrap();
         assert_eq!(
             file_system.rename(Path::new("/uart"), Path::new("/uart/child/nested")),
-            Err(IoErrorKind::InvalidArgument)
+            Err(io_error::Kind::InvalidArgument)
         );
 
         // Type mismatch and non-empty directory overwrite errors.
         assert_eq!(
             file_system.rename(Path::new("/serial/console"), Path::new("/uart")),
-            Err(IoErrorKind::IsADirectory)
+            Err(io_error::Kind::IsADirectory)
         );
         assert_eq!(
             file_system.rename(Path::new("/uart"), Path::new("/serial/console")),
-            Err(IoErrorKind::NotADirectory)
+            Err(io_error::Kind::NotADirectory)
         );
         assert_eq!(
             file_system.rename(Path::new("/serial"), Path::new("/uart")),
-            Err(IoErrorKind::DirectoryNotEmpty)
+            Err(io_error::Kind::DirectoryNotEmpty)
         );
     }
 
@@ -1050,9 +1055,12 @@ mod tests {
         file_system.unmount().unwrap();
         assert_eq!(
             file_system.create_file(Path::new("/after_unmount"), &Attributes::new()),
-            Err(IoErrorKind::DeviceUnavailable)
+            Err(io_error::Kind::DeviceUnavailable)
         );
-        assert_eq!(file_system.unmount(), Err(IoErrorKind::DeviceUnavailable));
+        assert_eq!(
+            file_system.unmount(),
+            Err(io_error::Kind::DeviceUnavailable)
+        );
 
         file_system.mount().unwrap();
         assert_eq!(
@@ -1061,7 +1069,7 @@ mod tests {
                 Path::new("/temporary_node"),
                 &mut attributes,
             ),
-            Err(IoErrorKind::NotFound)
+            Err(io_error::Kind::NotFound)
         );
     }
 
@@ -1124,7 +1132,7 @@ mod tests {
         // Removing a non-empty directory fails.
         assert_eq!(
             file_system.remove(Path::new("/devices")),
-            Err(IoErrorKind::DirectoryNotEmpty)
+            Err(io_error::Kind::DirectoryNotEmpty)
         );
 
         // Removing an empty directory invalidates open handles even if its slot is reused.
@@ -1141,7 +1149,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             DirectoryOperations::read(&file_system, &mut stale_context),
-            Err(IoErrorKind::NotFound)
+            Err(io_error::Kind::NotFound)
         );
     }
 
@@ -1158,7 +1166,7 @@ mod tests {
         let mut attributes = Attributes::new().set_kind(Kind::File);
         assert_eq!(
             FileSystemOperations::set_attributes(&file_system, Path::new("/folder"), &attributes),
-            Err(IoErrorKind::IsADirectory)
+            Err(io_error::Kind::IsADirectory)
         );
 
         attributes = Attributes::new().set_kind(Kind::Directory);
@@ -1168,7 +1176,7 @@ mod tests {
                 Path::new("/folder/node"),
                 &attributes
             ),
-            Err(IoErrorKind::InvalidArgument)
+            Err(io_error::Kind::InvalidArgument)
         );
 
         attributes = Attributes::new().set_kind(Kind::Pipe).set_inode(5);
@@ -1192,28 +1200,28 @@ mod tests {
                 Path::new("/folder/node/"),
                 &mut read_back,
             ),
-            Err(IoErrorKind::NotADirectory)
+            Err(io_error::Kind::NotADirectory)
         );
         assert_eq!(
             file_system.create_file(Path::new("/missing/node"), &Attributes::new()),
-            Err(IoErrorKind::NotFound)
+            Err(io_error::Kind::NotFound)
         );
         assert_eq!(
             file_system.create_file(Path::new("/folder/node/child"), &Attributes::new()),
-            Err(IoErrorKind::NotADirectory)
+            Err(io_error::Kind::NotADirectory)
         );
         // An empty path is the root, as for a mount point's own directory.
         assert_eq!(
             file_system.create_file(Path::EMPTY, &Attributes::new()),
-            Err(IoErrorKind::IsADirectory)
+            Err(io_error::Kind::IsADirectory)
         );
         assert_eq!(
             file_system.create_directory(Path::EMPTY, &Attributes::new()),
-            Err(IoErrorKind::AlreadyExists)
+            Err(io_error::Kind::AlreadyExists)
         );
         assert_eq!(
             file_system.create_file(Path::new("/bad\0name"), &Attributes::new()),
-            Err(IoErrorKind::InvalidArgument)
+            Err(io_error::Kind::InvalidArgument)
         );
     }
 

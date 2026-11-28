@@ -15,9 +15,9 @@ use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLo
 
 use crate::block_device::GET_BLOCK_SIZE;
 use crate::{
-    ControlCommand, DirectBaseOperations, DirectBlockDevice, IoErrorKind, MountOperations, Result,
-    Size, block_device,
+    ControlCommand, DirectBaseOperations, DirectBlockDevice, MountOperations, Size, block_device,
 };
+use io_error::{Kind, Result};
 
 /// In-memory device implementation with configurable block size.
 ///
@@ -142,10 +142,7 @@ impl<const BLOCK_SIZE: u32> DirectBaseOperations for MemoryDevice<BLOCK_SIZE> {
         absolute_position: Size,
     ) -> core::task::Poll<Result<usize>> {
         crate::ready(|| {
-            let inner = self
-                .0
-                .try_write()
-                .map_err(|_| crate::IoErrorKind::WouldBlock)?;
+            let inner = self.0.try_write().map_err(|_| io_error::Kind::WouldBlock)?;
 
             let absolute_position = absolute_position as usize;
 
@@ -165,10 +162,7 @@ impl<const BLOCK_SIZE: u32> DirectBaseOperations for MemoryDevice<BLOCK_SIZE> {
         absolute_position: Size,
     ) -> core::task::Poll<Result<usize>> {
         crate::ready(|| {
-            let mut inner = self
-                .0
-                .try_write()
-                .map_err(|_| crate::IoErrorKind::WouldBlock)?;
+            let mut inner = self.0.try_write().map_err(|_| io_error::Kind::WouldBlock)?;
 
             let absolute_position = absolute_position as usize;
 
@@ -201,11 +195,11 @@ impl<const BLOCK_SIZE: u32> DirectBaseOperations for MemoryDevice<BLOCK_SIZE> {
                     *output = (self
                         .0
                         .try_read()
-                        .map_err(|_| crate::IoErrorKind::WouldBlock)?
+                        .map_err(|_| io_error::Kind::WouldBlock)?
                         .len()
                         / BLOCK_SIZE as usize) as Size;
                 }
-                _ => return Err(IoErrorKind::Unsupported),
+                _ => return Err(Kind::Unsupported),
             }
 
             Ok(())

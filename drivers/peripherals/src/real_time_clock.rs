@@ -25,7 +25,8 @@ mod external;
 #[cfg(feature = "external-real-time-clock")]
 pub use external::ExternalRealTimeClock;
 
-use file_system::{ControlCommand, ControlCommandIdentifier, IoErrorKind, Result};
+use file_system::{ControlCommand, ControlCommandIdentifier};
+use io_error::{Kind, Result};
 use peripherals::real_time_clock::{Error as ControllerError, RealTimeClockController, Time};
 use shared::AnyByLayout;
 
@@ -77,12 +78,12 @@ where
 {
     /// The node is control-only: plain reads fail with `Unsupported`.
     fn read(&mut self, _buffer: &mut [u8]) -> Result<usize> {
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     }
 
     /// The node is control-only: plain writes fail with `Unsupported`.
     fn write(&mut self, _buffer: &[u8]) -> Result<usize> {
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     }
 
     fn control(
@@ -103,14 +104,14 @@ where
                 || request.valid != VALID
                 || request.nanoseconds >= MAX_NANOSECONDS
             {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(Kind::InvalidArgument);
             }
             let time = Time::new(request.seconds, request.nanoseconds);
             self.controller.write(time).map_err(map_error)?;
             let read_back = self.controller.read().map_err(map_error)?;
             *SET_TIME::cast_output(output)? = Self::payload(read_back);
         } else {
-            return Err(IoErrorKind::Unsupported);
+            return Err(Kind::Unsupported);
         }
         Ok(())
     }
@@ -120,16 +121,16 @@ fn check_header(version: u16, reserved: u8) -> Result<()> {
     if version == ABI_VERSION && reserved == 0 {
         Ok(())
     } else {
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     }
 }
 
 /// Maps a controller error to the file system error seen by applications.
-fn map_error(error: ControllerError) -> IoErrorKind {
+fn map_error(error: ControllerError) -> Kind {
     match error {
-        ControllerError::Invalid => IoErrorKind::InvalidArgument,
-        ControllerError::Busy => IoErrorKind::ResourceBusy,
-        ControllerError::Other => IoErrorKind::InputOutput,
+        ControllerError::Invalid => Kind::InvalidArgument,
+        ControllerError::Busy => Kind::ResourceBusy,
+        ControllerError::Other => Kind::InputOutput,
     }
 }
 
@@ -145,7 +146,7 @@ pub async fn mount_real_time_clock<C>(
     virtual_file_system: &virtual_file_system::VirtualFileSystem,
     task: task::TaskIdentifier,
     controller: &'static C,
-) -> virtual_file_system::Result<()>
+) -> io_error::Result<()>
 where
     C: RealTimeClockController + ?Sized + 'static,
 {

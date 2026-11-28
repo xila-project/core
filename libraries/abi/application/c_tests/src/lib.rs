@@ -244,7 +244,7 @@ mod tests {
         // LittleFS uses paths for entry operations. The open capability pins its root name.
         assert_eq!(
             vfs.rename(task, &"/grant", &"/renamed").await,
-            Err(file_system::IoErrorKind::ResourceBusy)
+            Err(io_error::Kind::ResourceBusy)
         );
         assert_eq!(open("value", XILA_OPEN_READ), Status::Ok);
         drop(grant);
@@ -321,9 +321,7 @@ mod tests {
                     )
                     .await
                 }
-                .map_err(|error| {
-                    Status::from(file_system::IntoIoErrorKind::into_io_error_kind(error))
-                })?;
+                .map_err(|error| Status::from(io_error::Kind::from(error)))?;
                 Ok(spawned)
             })
         }
@@ -342,12 +340,10 @@ mod tests {
             cx: &mut core::task::Context<'_>,
             buffer: &mut [u8],
             _: file_system::Size,
-        ) -> core::task::Poll<file_system::Result<usize>> {
+        ) -> core::task::Poll<io_error::Result<usize>> {
             match buffer.len() {
                 13 => {
-                    return core::task::Poll::Ready(Err(
-                        file_system::IoErrorKind::DeviceUnavailable,
-                    ));
+                    return core::task::Poll::Ready(Err(io_error::Kind::DeviceUnavailable));
                 }
                 17 => return core::task::Poll::Ready(Ok(0)),
                 19 => return core::task::Poll::Pending,
@@ -370,12 +366,12 @@ mod tests {
             _: &mut core::task::Context<'_>,
             _: &[u8],
             _: file_system::Size,
-        ) -> core::task::Poll<file_system::Result<usize>> {
-            core::task::Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+        ) -> core::task::Poll<io_error::Result<usize>> {
+            core::task::Poll::Ready(Err(io_error::Kind::Unsupported))
         }
     }
     impl file_system::MountOperations for ScriptedEntropy {
-        fn unmount(&self) -> file_system::Result<()> {
+        fn unmount(&self) -> io_error::Result<()> {
             Ok(())
         }
     }
@@ -783,7 +779,7 @@ mod tests {
                 cx: &mut TaskContext<'_>,
                 buffer: &mut [u8],
                 _: Size,
-            ) -> Poll<file_system::Result<usize>> {
+            ) -> Poll<io_error::Result<usize>> {
                 let polls = self.0.polls.fetch_add(1, Ordering::Relaxed);
                 if self.0.ready.load(Ordering::Relaxed) {
                     buffer.copy_from_slice(b"ok");
@@ -791,7 +787,7 @@ mod tests {
                 }
                 // Fail promptly if the caller polls again without letting the peer run.
                 if polls != 0 {
-                    return Poll::Ready(Err(file_system::IoErrorKind::Unsupported));
+                    return Poll::Ready(Err(io_error::Kind::Unsupported));
                 }
                 *self.0.waker.lock().unwrap() = Some(cx.waker().clone());
                 Poll::Pending
@@ -803,8 +799,8 @@ mod tests {
                 _: &mut TaskContext<'_>,
                 _: &[u8],
                 _: Size,
-            ) -> Poll<file_system::Result<usize>> {
-                Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+            ) -> Poll<io_error::Result<usize>> {
+                Poll::Ready(Err(io_error::Kind::Unsupported))
             }
 
             fn control(
@@ -814,10 +810,10 @@ mod tests {
                 command: file_system::ControlCommandIdentifier,
                 _: &shared::AnyByLayout,
                 output: &mut shared::AnyByLayout,
-            ) -> Poll<file_system::Result<()>> {
+            ) -> Poll<io_error::Result<()>> {
                 use file_system::{ControlCommand, character_device::IS_A_TERMINAL};
                 if command != IS_A_TERMINAL::IDENTIFIER {
-                    return Poll::Ready(Err(file_system::IoErrorKind::Unsupported));
+                    return Poll::Ready(Err(io_error::Kind::Unsupported));
                 }
                 if self.0.control_polls.fetch_add(1, Ordering::Relaxed) == 0 {
                     cx.waker().wake_by_ref();
@@ -827,7 +823,7 @@ mod tests {
                 Poll::Ready(Ok(()))
             }
 
-            fn clone_context(&self, _: &DeviceContext) -> file_system::Result<DeviceContext> {
+            fn clone_context(&self, _: &DeviceContext) -> io_error::Result<DeviceContext> {
                 Ok(DeviceContext::new_empty())
             }
 
@@ -837,10 +833,7 @@ mod tests {
         }
         impl MountOperations for PendingDevice {}
         impl CharacterDevice for PendingDevice {
-            fn readiness(
-                &self,
-                interests: ReadyEvents,
-            ) -> file_system::Result<Option<ReadyEvents>> {
+            fn readiness(&self, interests: ReadyEvents) -> io_error::Result<Option<ReadyEvents>> {
                 self.0.readiness_seen.store(true, Ordering::Relaxed);
                 Ok(Some(if self.0.ready.load(Ordering::Relaxed) {
                     interests
@@ -1027,7 +1020,7 @@ mod tests {
                 _: &mut Context<'_>,
                 buffer: &mut [u8],
                 _: Size,
-            ) -> Poll<file_system::Result<usize>> {
+            ) -> Poll<io_error::Result<usize>> {
                 if self.0.load(Ordering::Relaxed) == 2 {
                     buffer[0] = b'x';
                     Poll::Ready(Ok(1))
@@ -1042,8 +1035,8 @@ mod tests {
                 _: &mut Context<'_>,
                 _: &[u8],
                 _: Size,
-            ) -> Poll<file_system::Result<usize>> {
-                Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+            ) -> Poll<io_error::Result<usize>> {
+                Poll::Ready(Err(io_error::Kind::Unsupported))
             }
         }
         impl MountOperations for Input {}
@@ -1605,7 +1598,7 @@ mod tests {
                 _: &mut TaskContext<'_>,
                 _: &mut [u8],
                 _: Size,
-            ) -> Poll<file_system::Result<usize>> {
+            ) -> Poll<io_error::Result<usize>> {
                 Poll::Pending
             }
 
@@ -1615,19 +1608,19 @@ mod tests {
                 _: &mut TaskContext<'_>,
                 _: &[u8],
                 _: Size,
-            ) -> Poll<file_system::Result<usize>> {
-                Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+            ) -> Poll<io_error::Result<usize>> {
+                Poll::Ready(Err(io_error::Kind::Unsupported))
             }
 
             fn clone_context(
                 &self,
                 _: &file_system::Context,
-            ) -> file_system::Result<file_system::Context> {
+            ) -> io_error::Result<file_system::Context> {
                 Ok(file_system::Context::new_empty())
             }
         }
         impl MountOperations for Blocked {
-            fn unmount(&self) -> file_system::Result<()> {
+            fn unmount(&self) -> io_error::Result<()> {
                 Ok(())
             }
         }

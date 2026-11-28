@@ -11,9 +11,10 @@ use shared::AnyByLayout;
 
 use crate::{
     BaseOperations, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
-    DirectBlockDevice, IoErrorKind, MountOperations, Position, Result, Size,
+    DirectBlockDevice, MountOperations, Position, Size,
     block_device::{self, ERASE, EraseRange, GET_BLOCK_COUNT, GET_BLOCK_SIZE},
 };
+use io_error::{Kind, Result};
 
 /// A device implementation that represents a partition within a larger storage device.
 ///
@@ -197,7 +198,7 @@ impl<'a, D: DirectBaseOperations> DirectBaseOperations for PartitionDevice<'a, D
 
         let device_position = self
             .get_device_position(position)
-            .ok_or(IoErrorKind::InvalidArgument)?;
+            .ok_or(Kind::InvalidArgument)?;
 
         self.base_device
             .set_position(device_position, &Position::Start(0))?;
@@ -237,7 +238,7 @@ impl<'a, D: DirectBaseOperations> DirectBaseOperations for PartitionDevice<'a, D
                     .filter(|end| *end <= self.size)
                     .and_then(|_| self.offset.checked_add(range.position))
                 else {
-                    return core::task::Poll::Ready(Err(IoErrorKind::InvalidArgument));
+                    return core::task::Poll::Ready(Err(Kind::InvalidArgument));
                 };
                 let range = EraseRange {
                     position,
@@ -341,7 +342,7 @@ mod tests {
                     self.0.set(Some(*ERASE::cast_input(input)?));
                     Ok(())
                 }
-                _ => Err(IoErrorKind::Unsupported),
+                _ => Err(Kind::Unsupported),
             })
         }
     }
@@ -362,21 +363,15 @@ mod tests {
             })
         );
 
-        assert_eq!(
-            partition.erase(512, 1024),
-            Err(IoErrorKind::InvalidArgument)
-        );
-        assert_eq!(
-            partition.erase(u64::MAX, 2),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(partition.erase(512, 1024), Err(Kind::InvalidArgument));
+        assert_eq!(partition.erase(u64::MAX, 2), Err(Kind::InvalidArgument));
         assert_eq!(base.0.take(), None);
     }
 
     #[test]
     fn rewritable_device_reports_erase_as_unsupported() {
         let base = MemoryDevice::<512>::new(4096);
-        assert_eq!(base.erase(0, 512), Err(IoErrorKind::Unsupported));
+        assert_eq!(base.erase(0, 512), Err(Kind::Unsupported));
     }
 
     #[test]

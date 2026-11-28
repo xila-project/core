@@ -1,6 +1,6 @@
-use crate::{IoErrorKind, Result};
 use core::cell::RefCell;
 use file_system::{Size, StateFlags};
+use io_error::{Kind, Result};
 use portable_atomic::{AtomicU8, Ordering};
 use synchronization::{
     Arc,
@@ -76,7 +76,7 @@ impl Cursor {
                 .position
                 .try_lock()
                 .map(|position| *position)
-                .map_err(|_| IoErrorKind::WouldBlock),
+                .map_err(|_| Kind::WouldBlock),
         }
     }
 
@@ -107,10 +107,7 @@ impl Cursor {
                 Poll::Pending => Poll::Pending,
             },
             Err(shared) => {
-                let mut value = shared
-                    .position
-                    .try_lock()
-                    .map_err(|_| IoErrorKind::WouldBlock)?;
+                let mut value = shared.position.try_lock().map_err(|_| Kind::WouldBlock)?;
                 match operation(*value) {
                     Poll::Ready(Ok((result, next))) => {
                         *value = next;
@@ -133,10 +130,7 @@ impl Cursor {
                 Ok(result)
             }
             Err(shared) => {
-                let mut value = shared
-                    .position
-                    .try_lock()
-                    .map_err(|_| IoErrorKind::WouldBlock)?;
+                let mut value = shared.position.try_lock().map_err(|_| Kind::WouldBlock)?;
                 let (result, next) = operation(*value)?;
                 *value = next;
                 Ok(result)
@@ -176,7 +170,7 @@ mod tests {
             .update(|position| {
                 assert_eq!(
                     cursor.poll_update::<()>(|_| panic!("contended callback must not run")),
-                    Poll::Ready(Err(IoErrorKind::WouldBlock))
+                    Poll::Ready(Err(Kind::WouldBlock))
                 );
                 Ok(((), position))
             })
@@ -204,7 +198,7 @@ mod tests {
                 });
                 assert!(matches!(
                     duplicate.update(|_| Ok(((), 1))),
-                    Err(IoErrorKind::WouldBlock)
+                    Err(Kind::WouldBlock)
                 ));
                 Ok(((), position + 1))
             })

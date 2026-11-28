@@ -10,7 +10,6 @@ workspace = true
 [dependencies]
 bitflags = { version = "2", default-features = false }
 io_error.workspace = true
-task = { workspace = true }
 users = { workspace = true }
 shared = { workspace = true }
 synchronization = { workspace = true }
@@ -19,7 +18,7 @@ mbrman = { workspace = true }
 embedded-io-async = { workspace = true }
 
 [dev-dependencies]
-task = { workspace = true, features = ["test_harness"] }
+critical-section = { workspace = true, features = ["std"] }
 drivers_core = { workspace = true }
 
 [features]

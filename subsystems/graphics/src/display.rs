@@ -69,10 +69,10 @@ unsafe extern "C" fn binding_callback_function(
     unsafe { lvgl::lv_display_flush_ready(display) };
 }
 
-fn brightness_error(error: file_system::IoErrorKind) -> Error {
+fn brightness_error(error: io_error::Kind) -> Error {
     match error {
-        file_system::IoErrorKind::Unsupported => Error::Unsupported,
-        file_system::IoErrorKind::InvalidArgument => Error::InvalidParameter,
+        io_error::Kind::Unsupported => Error::Unsupported,
+        io_error::Kind::InvalidArgument => Error::InvalidParameter,
         _ => Error::DeviceFailure,
     }
 }

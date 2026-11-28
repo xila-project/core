@@ -1,6 +1,6 @@
 use core::time::Duration;
 
-use file_system::IoErrorKind;
+use io_error::Kind;
 
 use crate::{IpAddress, IpAddressAbi, IpCidr, IpCidrAbi};
 
@@ -47,20 +47,20 @@ impl From<Option<Duration>> for OptionalDurationAbi {
 }
 
 impl TryFrom<OptionalDurationAbi> for Option<Duration> {
-    type Error = IoErrorKind;
+    type Error = Kind;
 
-    fn try_from(value: OptionalDurationAbi) -> file_system::Result<Self> {
+    fn try_from(value: OptionalDurationAbi) -> io_error::Result<Self> {
         match value.present {
             0 if value.seconds == 0 && value.nanoseconds == 0 && value.reserved == [0; 3] => {
                 Ok(None)
             }
             1 => {
                 if value.nanoseconds >= 1_000_000_000 || value.reserved != [0; 3] {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 Ok(Some(Duration::new(value.seconds, value.nanoseconds)))
             }
-            _ => Err(IoErrorKind::InvalidArgument),
+            _ => Err(Kind::InvalidArgument),
         }
     }
 }
@@ -96,11 +96,11 @@ impl From<Route> for RouteAbi {
 }
 
 impl TryFrom<RouteAbi> for Route {
-    type Error = IoErrorKind;
+    type Error = Kind;
 
-    fn try_from(value: RouteAbi) -> file_system::Result<Self> {
+    fn try_from(value: RouteAbi) -> io_error::Result<Self> {
         if value.reserved != [0; 4] {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         Ok(Self {
             cidr: value.cidr.try_into()?,
@@ -224,7 +224,7 @@ mod abi_tests {
                 present: 2,
                 reserved: [0; 3],
             }),
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         );
         assert_eq!(
             Option::<Duration>::try_from(OptionalDurationAbi {
@@ -233,7 +233,7 @@ mod abi_tests {
                 present: 1,
                 reserved: [0; 3],
             }),
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         );
         assert_eq!(
             Option::<Duration>::try_from(OptionalDurationAbi {
@@ -242,7 +242,7 @@ mod abi_tests {
                 present: 0,
                 reserved: [0; 3],
             }),
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         );
         assert_eq!(
             Option::<Duration>::try_from(OptionalDurationAbi {
@@ -260,17 +260,11 @@ mod abi_tests {
     fn route_abi_rejects_an_invalid_nested_value() {
         let mut route = RouteAbi::default();
         route.cidr.family = 8;
-        assert_eq!(
-            Route::try_from(route).err(),
-            Some(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(Route::try_from(route).err(), Some(Kind::InvalidArgument));
         let route = RouteAbi {
             reserved: [1, 0, 0, 0],
             ..RouteAbi::default()
         };
-        assert_eq!(
-            Route::try_from(route).err(),
-            Some(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(Route::try_from(route).err(), Some(Kind::InvalidArgument));
     }
 }

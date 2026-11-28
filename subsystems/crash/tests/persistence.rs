@@ -6,7 +6,8 @@ use crash::{
     Architecture, CRASH_LOOP_LIMIT, Header, Limits, Record, RecordKind, ReportIdentifier, Writer,
     clear, import, list, read,
 };
-use file_system::{IoErrorKind, MemoryDevice, Path};
+use file_system::{MemoryDevice, Path};
+use io_error::Kind;
 use task::test;
 use users::{ADMINISTRATOR_GROUP_NAME, GroupIdentifier, UserIdentifier};
 use virtual_file_system::VirtualFileSystem;
@@ -41,7 +42,7 @@ async fn imports_rotates_and_protects_reports() {
     assert!(list(vfs, root).await.unwrap().is_empty());
     assert!(matches!(
         vfs.get_statistics(&Path::SYSTEM_CRASHES).await,
-        Err(IoErrorKind::NotFound)
+        Err(Kind::NotFound)
     ));
 
     let mut slot = [0; 512];
@@ -82,12 +83,9 @@ async fn imports_rotates_and_protects_reports() {
     let (reader, _) = task_manager
         .spawn(root, "Reader", None, move |reader| async move {
             task_manager.set_user(reader, user).await.unwrap();
-            assert_eq!(list(vfs, reader).await, Err(IoErrorKind::PermissionDenied));
-            assert_eq!(
-                read(vfs, reader, newest).await,
-                Err(IoErrorKind::PermissionDenied)
-            );
-            assert_eq!(clear(vfs, reader).await, Err(IoErrorKind::PermissionDenied));
+            assert_eq!(list(vfs, reader).await, Err(Kind::PermissionDenied));
+            assert_eq!(read(vfs, reader, newest).await, Err(Kind::PermissionDenied));
+            assert_eq!(clear(vfs, reader).await, Err(Kind::PermissionDenied));
         })
         .await
         .unwrap();

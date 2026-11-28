@@ -6,7 +6,8 @@
 //! [`GET_UNDERRUNS`] returns the number of output underruns since boot.
 //! The count saturates at `u32::MAX`.
 
-use file_system::{ControlCommand, IoErrorKind, Result, define_command};
+use file_system::{ControlCommand, define_command};
+use io_error::{Kind, Result};
 
 use crate::kind;
 
@@ -35,7 +36,7 @@ impl SampleFormat {
 }
 
 impl TryFrom<u8> for SampleFormat {
-    type Error = IoErrorKind;
+    type Error = Kind;
 
     fn try_from(value: u8) -> Result<Self> {
         match value {
@@ -44,7 +45,7 @@ impl TryFrom<u8> for SampleFormat {
             2 => Ok(Self::I24),
             3 => Ok(Self::I32),
             4 => Ok(Self::F32),
-            _ => Err(IoErrorKind::InvalidArgument),
+            _ => Err(Kind::InvalidArgument),
         }
     }
 }
@@ -80,7 +81,7 @@ impl Configuration {
 
     pub fn validate(&self) -> Result<()> {
         if self.sample_rate == 0 || !(1..=8).contains(&self.channels) || self.reserved != [0; 2] {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         self.sample_format()?;
         Ok(())

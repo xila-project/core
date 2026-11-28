@@ -1,9 +1,8 @@
 //! Std test devices: time, randomness and console.
 
 use core::time::Duration;
-use file_system::{
-    DirectBaseOperations, DirectCharacterDevice, IoErrorKind, MountOperations, Result, Size,
-};
+use file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations, Size};
+use io_error::{Kind, Result};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct TimeDevice;
@@ -17,12 +16,12 @@ impl DirectBaseOperations for TimeDevice {
     ) -> core::task::Poll<Result<usize>> {
         file_system::ready(|| {
             if buffer.len() < size_of::<Duration>() {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(Kind::InvalidArgument);
             }
 
             let duration = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
-                .map_err(|_| IoErrorKind::InputOutput)?;
+                .map_err(|_| Kind::InputOutput)?;
 
             let duration: Duration = Duration::new(duration.as_secs(), duration.subsec_nanos());
 
@@ -45,7 +44,7 @@ impl DirectBaseOperations for TimeDevice {
         _: &[u8],
         _: Size,
     ) -> core::task::Poll<Result<usize>> {
-        file_system::ready(|| Err(IoErrorKind::Unsupported))
+        file_system::ready(|| Err(Kind::Unsupported))
     }
 }
 
@@ -79,9 +78,9 @@ impl DirectBaseOperations for RandomDevice {
         _cx: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         _: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         file_system::ready(|| {
-            getrandom::fill(buffer).map_err(|_| file_system::IoErrorKind::InputOutput)?;
+            getrandom::fill(buffer).map_err(|_| io_error::Kind::InputOutput)?;
 
             Ok(buffer.len())
         })
@@ -92,16 +91,16 @@ impl DirectBaseOperations for RandomDevice {
         _cx: &mut core::task::Context<'_>,
         _: &[u8],
         _: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
-        file_system::ready(|| Err(file_system::IoErrorKind::Unsupported))
+    ) -> core::task::Poll<io_error::Result<usize>> {
+        file_system::ready(|| Err(io_error::Kind::Unsupported))
     }
 
     fn set_position(
         &self,
         _: Size,
         _position: &file_system::Position,
-    ) -> file_system::Result<file_system::Size> {
-        Err(file_system::IoErrorKind::Unsupported)
+    ) -> io_error::Result<file_system::Size> {
+        Err(io_error::Kind::Unsupported)
     }
 }
 
@@ -123,13 +122,11 @@ impl DirectBaseOperations for ConsoleDevice {
         _cx: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         _: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         use std::io::Read;
         file_system::ready(|| match self {
-            Self::Input => std::io::stdin()
-                .read(buffer)
-                .map_err(|_| IoErrorKind::InputOutput),
-            _ => Err(IoErrorKind::Unsupported),
+            Self::Input => std::io::stdin().read(buffer).map_err(|_| Kind::InputOutput),
+            _ => Err(Kind::Unsupported),
         })
     }
 
@@ -138,32 +135,25 @@ impl DirectBaseOperations for ConsoleDevice {
         _cx: &mut core::task::Context<'_>,
         buffer: &[u8],
         _: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         use std::io::Write;
         file_system::ready(|| match self {
-            Self::Input => Err(IoErrorKind::Unsupported),
+            Self::Input => Err(Kind::Unsupported),
             Self::Output => std::io::stdout()
                 .write(buffer)
-                .map_err(|_| IoErrorKind::InputOutput),
+                .map_err(|_| Kind::InputOutput),
             Self::Error => std::io::stderr()
                 .write(buffer)
-                .map_err(|_| IoErrorKind::InputOutput),
+                .map_err(|_| Kind::InputOutput),
         })
     }
 
-    fn flush(
-        &self,
-        _cx: &mut core::task::Context<'_>,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    fn flush(&self, _cx: &mut core::task::Context<'_>) -> core::task::Poll<io_error::Result<()>> {
         use std::io::Write;
         file_system::ready(|| match self {
             Self::Input => Ok(()),
-            Self::Output => std::io::stdout()
-                .flush()
-                .map_err(|_| IoErrorKind::InputOutput),
-            Self::Error => std::io::stderr()
-                .flush()
-                .map_err(|_| IoErrorKind::InputOutput),
+            Self::Output => std::io::stdout().flush().map_err(|_| Kind::InputOutput),
+            Self::Error => std::io::stderr().flush().map_err(|_| Kind::InputOutput),
         })
     }
 }

@@ -5,7 +5,8 @@ use crate::attributes::{
 use crate::constants;
 use alloc::{boxed::Box, ffi::CString};
 use core::ffi::c_void;
-use file_system::{AttributeFlags, Attributes, Flags, IoErrorKind, Path, Position, Result, Size};
+use file_system::{AttributeFlags, Attributes, Flags, Path, Position, Size};
+use io_error::{Kind, Result};
 
 // LittleFS uses signed 32-bit offsets. Reject what it cannot represent
 // instead of truncating, as a wrapped offset would read or overwrite the
@@ -16,7 +17,7 @@ fn convert_position(position: &Position) -> Result<(i32, i32)> {
         Position::Current(position) => i32::try_from(*position),
         Position::End(position) => i32::try_from(*position),
     }
-    .map_err(|_| IoErrorKind::FileTooLarge)?;
+    .map_err(|_| Kind::FileTooLarge)?;
     let whence = match position {
         Position::Start(_) => constants::SEEK_START,
         Position::Current(_) => constants::SEEK_CURRENT,
@@ -59,7 +60,7 @@ impl File {
         path: &Path,
         flags: Flags,
     ) -> Result<Box<Self>> {
-        let path = CString::new(path.as_str()).map_err(|_| IoErrorKind::InvalidArgument)?;
+        let path = CString::new(path.as_str()).map_err(|_| Kind::InvalidArgument)?;
 
         let little_fs_flags = convert_flags(flags);
 
@@ -132,7 +133,7 @@ impl File {
         path: &Path,
         attributes: &Attributes,
     ) -> Result<()> {
-        let path = CString::new(path.as_str()).map_err(|_| IoErrorKind::InvalidArgument)?;
+        let path = CString::new(path.as_str()).map_err(|_| Kind::InvalidArgument)?;
         InternalAttributes::validate_attribute_mask(attributes.get_mask())?;
 
         // Look the name up before the create, under the file system lock held
@@ -143,7 +144,7 @@ impl File {
             let status =
                 unsafe { littlefs::lfs_stat(file_system, path.as_ptr(), &mut information) };
             if status == 0 {
-                return Err(IoErrorKind::AlreadyExists);
+                return Err(Kind::AlreadyExists);
             }
             if status != littlefs::lfs_error_LFS_ERR_NOENT {
                 return convert_result(status).map(|_| ());
@@ -186,7 +187,7 @@ impl File {
             Ok(()) => Ok(()),
             // The exclusive check failed before any commit: the existing
             // entry must not be removed.
-            Err(error) if error == IoErrorKind::AlreadyExists => Err(error),
+            Err(error) if error == Kind::AlreadyExists => Err(error),
             Err(error) => {
                 // The entry commit may have landed before the failure. Remove
                 // the name best effort, but only when the entry is
@@ -244,19 +245,19 @@ impl File {
         // Read-only opens cannot persist configured attributes. Never report a
         // successful chmod that disappears when the descriptor closes.
         if self.file.flags & constants::FILE_ACCESS_MASK == constants::FILE_READ_ONLY {
-            return Err(IoErrorKind::Unsupported);
+            return Err(Kind::Unsupported);
         }
         // sync skips errored files and commits data together with attributes.
         // A dusty independent open has stale data; callers must reopen it.
         if self.file.flags & constants::FILE_ERRORED != 0 {
-            return Err(IoErrorKind::InputOutput);
+            return Err(Kind::InputOutput);
         }
         if self.file.flags & constants::FILE_DUSTY != 0 {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(Kind::ResourceBusy);
         }
         if let Some(size) = attributes.get_size() {
             // LittleFS uses signed 32-bit offsets and limits file sizes accordingly.
-            let size = i32::try_from(*size).map_err(|_| IoErrorKind::FileTooLarge)?;
+            let size = i32::try_from(*size).map_err(|_| Kind::FileTooLarge)?;
             convert_result(unsafe {
                 littlefs::lfs_file_truncate(file_system, &mut self.file, size as u32)
             })?;
@@ -302,7 +303,7 @@ impl File {
         self.file.flags |= constants::FILE_ERRORED;
         convert_result(unsafe { littlefs::lfs_file_close(file_system, &mut self.file) })?;
         if pending {
-            return Err(IoErrorKind::InputOutput);
+            return Err(Kind::InputOutput);
         }
         Ok(())
     }
@@ -339,7 +340,7 @@ impl File {
         buffer: &mut [u8],
         absolute_position: Size,
     ) -> Result<usize> {
-        let position = i32::try_from(absolute_position).map_err(|_| IoErrorKind::FileTooLarge)?;
+        let position = i32::try_from(absolute_position).map_err(|_| Kind::FileTooLarge)?;
         let result = unsafe {
             convert_result(littlefs::lfs_file_seek(
                 file_system,
@@ -372,7 +373,7 @@ impl File {
         buffer: &[u8],
         absolute_position: Size,
     ) -> Result<usize> {
-        let position = i32::try_from(absolute_position).map_err(|_| IoErrorKind::FileTooLarge)?;
+        let position = i32::try_from(absolute_position).map_err(|_| Kind::FileTooLarge)?;
         // A zero-byte write is not a mutation: it must not dirty the file and
         // must not trigger a metadata commit on close.
         if buffer.is_empty() {
@@ -455,15 +456,15 @@ mod tests {
             for position in [1u64 << 31, (1u64 << 32) + 100] {
                 assert_eq!(
                     file.read(native, &mut buffer, position),
-                    Err(IoErrorKind::FileTooLarge)
+                    Err(Kind::FileTooLarge)
                 );
                 assert_eq!(
                     file.write(native, b"oops", position),
-                    Err(IoErrorKind::FileTooLarge)
+                    Err(Kind::FileTooLarge)
                 );
                 assert_eq!(
                     file.set_position(native, 0, &Position::Start(position)),
-                    Err(IoErrorKind::FileTooLarge)
+                    Err(Kind::FileTooLarge)
                 );
             }
 
@@ -495,7 +496,7 @@ mod tests {
                     native,
                     &Attributes::new().set_permissions(file_system::Permissions::ALL_FULL)
                 ),
-                Err(IoErrorKind::InputOutput)
+                Err(Kind::InputOutput)
             );
             assert_eq!(file.internal_attributes.permissions, original);
             file.close(native)

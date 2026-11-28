@@ -3,10 +3,11 @@ extern crate alloc;
 use alloc::{format, vec::Vec};
 
 use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special};
+use io_error::Result;
 use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use task::{Manager, TaskIdentifier};
 use users::{ADMINISTRATOR_GROUP_NAME, GroupIdentifier, UserIdentifier};
-use virtual_file_system::{Directory, File, IoErrorKind, Result, VirtualFileSystem};
+use virtual_file_system::{Directory, File, VirtualFileSystem};
 
 use crate::{CRASH_LOOP_LIMIT, NATIVE_RECORD_CAPACITY, Record, RecordKind};
 
@@ -58,7 +59,7 @@ pub async fn list(
     task: TaskIdentifier,
 ) -> Result<Vec<ReportIdentifier>> {
     let mut directory = match Directory::open(file_system, task, Path::SYSTEM_CRASHES).await {
-        Err(IoErrorKind::NotFound) => return Ok(Vec::new()),
+        Err(io_error::Kind::NotFound) => return Ok(Vec::new()),
         result => result?,
     };
     let mut reports = Vec::new();
@@ -102,19 +103,19 @@ pub async fn read(
         let length = usize::try_from(file.get_statistics().await?.size)
             .ok()
             .filter(|length| *length <= NATIVE_RECORD_CAPACITY)
-            .ok_or(IoErrorKind::CorruptData)?;
+            .ok_or(io_error::Kind::CorruptData)?;
         let mut bytes = alloc::vec![0; length];
         let mut offset = 0;
         while offset < length {
             let count = file.read(&mut bytes[offset..]).await?;
             if count == 0 {
-                return Err(IoErrorKind::CorruptData);
+                return Err(io_error::Kind::CorruptData);
             }
             offset += count;
         }
-        let report = Record::read(&bytes).map_err(|_| IoErrorKind::CorruptData)?;
+        let report = Record::read(&bytes).map_err(|_| io_error::Kind::CorruptData)?;
         if report.bytes().len() != length {
-            return Err(IoErrorKind::CorruptData);
+            return Err(io_error::Kind::CorruptData);
         }
         Ok(bytes)
     }
@@ -132,15 +133,15 @@ pub async fn clear(file_system: &VirtualFileSystem, task: TaskIdentifier) -> Res
         .task_manager()
         .get_user(task)
         .await
-        .map_err(|_| IoErrorKind::PermissionDenied)?;
+        .map_err(|_| io_error::Kind::PermissionDenied)?;
     let users = file_system.users_manager();
     if user != UserIdentifier::ROOT {
         let group = users
             .get_group_identifier(ADMINISTRATOR_GROUP_NAME)
             .await
-            .map_err(|_| IoErrorKind::PermissionDenied)?;
+            .map_err(|_| io_error::Kind::PermissionDenied)?;
         if !users.is_in_group(user, group).await {
-            return Err(IoErrorKind::PermissionDenied);
+            return Err(io_error::Kind::PermissionDenied);
         }
     }
     let reports = list(file_system, ROOT).await?;
@@ -167,12 +168,12 @@ pub async fn import(
     bytes: &[u8],
     storage_capacity: u64,
 ) -> Result<Option<ReportIdentifier>> {
-    let report = Record::read(bytes).map_err(|_| IoErrorKind::CorruptData)?;
+    let report = Record::read(bytes).map_err(|_| io_error::Kind::CorruptData)?;
     if report.bytes().len() > NATIVE_RECORD_CAPACITY {
-        return Err(IoErrorKind::CorruptData);
+        return Err(io_error::Kind::CorruptData);
     }
     if report.header.kind == RecordKind::ApplicationCrash {
-        return Err(IoErrorKind::Unsupported);
+        return Err(io_error::Kind::Unsupported);
     }
     if report.header.consecutive_crashes >= CRASH_LOOP_LIMIT {
         return Ok(None);
@@ -189,14 +190,14 @@ pub async fn import(
         .create_directory_with_permissions(ROOT, &directory_path, DIRECTORY_PERMISSIONS)
         .await
     {
-        Ok(()) | Err(IoErrorKind::AlreadyExists) => {}
+        Ok(()) | Err(io_error::Kind::AlreadyExists) => {}
         Err(error) => return Err(error),
     }
     let directory = file_system
         .get_statistics_for_task(ROOT, &directory_path)
         .await?;
     if directory.kind != Kind::Directory || directory.user != UserIdentifier::ROOT {
-        return Err(IoErrorKind::PermissionDenied);
+        return Err(io_error::Kind::PermissionDenied);
     }
     if directory.permissions != DIRECTORY_PERMISSIONS {
         file_system
@@ -214,7 +215,7 @@ pub async fn import(
         .last()
         .map_or(0, |last| last.0)
         .max(sequence_floor(file_system).await?);
-    let identifier = ReportIdentifier(sequence.checked_add(1).ok_or(IoErrorKind::InputOutput)?);
+    let identifier = ReportIdentifier(sequence.checked_add(1).ok_or(io_error::Kind::InputOutput)?);
     let name = format!("{identifier}");
     let path = report_path(&name)?;
     write_temporary(file_system, report.bytes()).await?;
@@ -249,14 +250,14 @@ async fn sequence_floor(file_system: &VirtualFileSystem) -> Result<u64> {
     let mut bytes = [0; 8];
     match File::read_slice_from_path(file_system, ROOT, SEQUENCE, &mut bytes).await {
         Ok(()) => Ok(u64::from_le_bytes(bytes)),
-        Err(IoErrorKind::NotFound) => Ok(0),
+        Err(io_error::Kind::NotFound) => Ok(0),
         Err(error) => Err(error),
     }
 }
 
 async fn write_temporary(file_system: &VirtualFileSystem, bytes: &[u8]) -> Result<()> {
     match file_system.remove(ROOT, TEMPORARY_REPORT).await {
-        Ok(()) | Err(IoErrorKind::NotFound) => {}
+        Ok(()) | Err(io_error::Kind::NotFound) => {}
         Err(error) => return Err(error),
     }
     let mut file = File::open_with_permissions(
@@ -276,7 +277,7 @@ async fn write_temporary(file_system: &VirtualFileSystem, bytes: &[u8]) -> Resul
         while !remaining.is_empty() {
             let count = file.write(remaining).await?;
             if count == 0 {
-                return Err(IoErrorKind::WriteZero);
+                return Err(io_error::Kind::WriteZero);
             }
             remaining = &remaining[count..];
         }
@@ -290,7 +291,7 @@ async fn write_temporary(file_system: &VirtualFileSystem, bytes: &[u8]) -> Resul
 fn report_path(name: &str) -> Result<file_system::PathOwned> {
     Path::SYSTEM_CRASHES
         .append(name)
-        .ok_or(IoErrorKind::InvalidPath)
+        .ok_or(io_error::Kind::InvalidPath)
 }
 
 async fn remove_report(

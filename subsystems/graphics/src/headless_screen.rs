@@ -55,8 +55,8 @@ impl DirectBaseOperations for HeadlessScreenDevice {
         _context: &mut core::task::Context<'_>,
         _: &mut [u8],
         _: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
-        file_system::ready(|| Err(file_system::IoErrorKind::Unsupported))
+    ) -> core::task::Poll<io_error::Result<usize>> {
+        file_system::ready(|| Err(io_error::Kind::Unsupported))
     }
 
     fn write(
@@ -64,22 +64,22 @@ impl DirectBaseOperations for HeadlessScreenDevice {
         _context: &mut core::task::Context<'_>,
         buffer: &[u8],
         _: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         file_system::ready(|| {
             let pixels: &[RenderingColor] =
-                align_slice_to(buffer).ok_or(file_system::IoErrorKind::InvalidArgument)?;
+                align_slice_to(buffer).ok_or(io_error::Kind::InvalidArgument)?;
             let expected = self
                 .drawing_area
                 .lock()
-                .map_err(|_| file_system::IoErrorKind::InputOutput)
+                .map_err(|_| io_error::Kind::InputOutput)
                 .and_then(|area| {
                     validate_flush(self.resolution, *area, size_of::<RenderingColor>())
-                        .map_err(|_| file_system::IoErrorKind::InvalidArgument)
+                        .map_err(|_| io_error::Kind::InvalidArgument)
                 })?;
             if pixels.len().checked_mul(size_of::<RenderingColor>()) != Some(expected)
                 || buffer.len() != expected
             {
-                return Err(file_system::IoErrorKind::InvalidArgument);
+                return Err(io_error::Kind::InvalidArgument);
             }
             Ok(buffer.len())
         })
@@ -91,7 +91,7 @@ impl DirectBaseOperations for HeadlessScreenDevice {
         command: ControlCommandIdentifier,
         input: &AnyByLayout,
         output: &mut AnyByLayout,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         file_system::ready(|| {
             match command {
                 SET_DRAWING_AREA::IDENTIFIER => {
@@ -99,7 +99,7 @@ impl DirectBaseOperations for HeadlessScreenDevice {
                     *self
                         .drawing_area
                         .lock()
-                        .map_err(|_| file_system::IoErrorKind::InputOutput)? = area;
+                        .map_err(|_| io_error::Kind::InputOutput)? = area;
                 }
                 GET_RESOLUTION::IDENTIFIER => {
                     *GET_RESOLUTION::cast_output(output)? = self.resolution;
@@ -107,7 +107,7 @@ impl DirectBaseOperations for HeadlessScreenDevice {
                 WAS_RESIZED::IDENTIFIER => {
                     *WAS_RESIZED::cast_output(output)? = 0;
                 }
-                _ => return Err(file_system::IoErrorKind::Unsupported),
+                _ => return Err(io_error::Kind::Unsupported),
             }
             Ok(())
         })

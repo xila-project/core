@@ -1,7 +1,8 @@
 use crate::{
     AttributeOperations, Attributes, BaseOperations, Context, DirectoryOperations, Entry,
-    FileOperations, FileSystemOperations, Flags, MountOperations, Path, Result, Size,
+    FileOperations, FileSystemOperations, Flags, MountOperations, Path, Size,
 };
+use io_error::Result;
 
 pub struct DummyFileSystem;
 

@@ -1,6 +1,6 @@
 use abi_application::{ProcessHost, SpawnFuture, SpawnRequest, Status};
 use alloc::boxed::Box;
-use file_system::IntoIoErrorKind;
+
 use virtual_file_system::VirtualFileSystem;
 
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
 fn status(error: Error) -> Status {
     match error {
         Error::FileSystem(kind) => kind.into(),
-        Error::Task(error) => error.into_io_error_kind().into(),
+        Error::Task(error) => io_error::Kind::from(error).into(),
         Error::PermissionDenied => Status::PermissionDenied,
         // The file is not an image this firmware can run.
         Error::FailedToGetMainFunction => Status::ExecFormat,

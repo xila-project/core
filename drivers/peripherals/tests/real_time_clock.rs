@@ -13,7 +13,8 @@ mod allocation;
 use drivers_peripherals::real_time_clock::{
     GET_TIME, RealTimeClockTimeAbi, SET_TIME, mount_real_time_clock,
 };
-use file_system::{AccessFlags, Flags, IoErrorKind, MemoryDevice};
+use file_system::{AccessFlags, Flags, MemoryDevice};
+use io_error::Kind;
 use peripherals::real_time_clock::{MockRealTimeClock, RealTimeClockController, Time};
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
@@ -71,7 +72,7 @@ async fn open<'a>(
     vfs: &'a VirtualFileSystem,
     task: TaskIdentifier,
     access: AccessFlags,
-) -> virtual_file_system::Result<File<'a>> {
+) -> io_error::Result<File<'a>> {
     File::open(
         vfs,
         task,
@@ -183,7 +184,7 @@ async fn invalid_payloads_are_rejected() {
     for case in cases {
         assert_eq!(
             file.control(SET_TIME, &case).await.err(),
-            Some(IoErrorKind::InvalidArgument)
+            Some(Kind::InvalidArgument)
         );
     }
     // GET_TIME checks version and reserved of its input too.
@@ -197,7 +198,7 @@ async fn invalid_payloads_are_rejected() {
         )
         .await
         .err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     assert_eq!(
         file.control(
@@ -209,7 +210,7 @@ async fn invalid_payloads_are_rejected() {
         )
         .await
         .err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     // Nothing was written by the rejected commands.
     assert_eq!(mock.time(), Some(Time::new(42, 0)));
@@ -225,20 +226,14 @@ async fn plain_read_and_write_and_unknown_commands_are_unsupported() {
 
     let mut file = open(vfs, task, AccessFlags::READ_WRITE).await.unwrap();
     let mut buffer = [0u8; 4];
-    assert_eq!(
-        file.read(&mut buffer).await.err(),
-        Some(IoErrorKind::Unsupported)
-    );
-    assert_eq!(
-        file.write(&buffer).await.err(),
-        Some(IoErrorKind::Unsupported)
-    );
+    assert_eq!(file.read(&mut buffer).await.err(), Some(Kind::Unsupported));
+    assert_eq!(file.write(&buffer).await.err(), Some(Kind::Unsupported));
     // A command of another kind byte is unknown to this node.
     assert_eq!(
         file.control(device::power::GET_CAPABILITIES, &())
             .await
             .err(),
-        Some(IoErrorKind::Unsupported)
+        Some(Kind::Unsupported)
     );
     file.close(vfs).await.unwrap();
 }
@@ -253,7 +248,7 @@ async fn controller_failures_map_to_io_errors() {
     let mut file = open(vfs, task, AccessFlags::Read).await.unwrap();
     assert_eq!(
         file.control(GET_TIME, &query()).await.err(),
-        Some(IoErrorKind::InputOutput)
+        Some(Kind::InputOutput)
     );
     file.close(vfs).await.unwrap();
 
@@ -262,7 +257,7 @@ async fn controller_failures_map_to_io_errors() {
     let mut file = open(vfs, task, AccessFlags::READ_WRITE).await.unwrap();
     assert_eq!(
         file.control(SET_TIME, &request(1, 0)).await.err(),
-        Some(IoErrorKind::InputOutput)
+        Some(Kind::InputOutput)
     );
     assert_eq!(mock.write_count(), 0);
     file.close(vfs).await.unwrap();
@@ -277,7 +272,7 @@ async fn second_open_of_the_node_is_busy() {
     let file = open(vfs, task, AccessFlags::Read).await.unwrap();
     assert_eq!(
         open(vfs, task, AccessFlags::Read).await.err(),
-        Some(IoErrorKind::ResourceBusy)
+        Some(Kind::ResourceBusy)
     );
     file.close(vfs).await.unwrap();
     open(vfs, task, AccessFlags::Read).await.unwrap();
@@ -306,18 +301,18 @@ async fn writes_are_reserved_to_root_but_reads_are_open_to_all() {
     // A write-direction control command on a read-only handle is refused.
     assert_eq!(
         file.control(SET_TIME, &request(9, 9)).await.err(),
-        Some(IoErrorKind::BadDescriptor)
+        Some(Kind::BadDescriptor)
     );
     file.close(vfs).await.unwrap();
 
     // Opening for write is denied.
     assert_eq!(
         open(vfs, task, AccessFlags::Write).await.err(),
-        Some(IoErrorKind::PermissionDenied)
+        Some(Kind::PermissionDenied)
     );
     assert_eq!(
         open(vfs, task, AccessFlags::READ_WRITE).await.err(),
-        Some(IoErrorKind::PermissionDenied)
+        Some(Kind::PermissionDenied)
     );
 
     // Root can open for write and set the time.

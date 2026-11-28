@@ -25,13 +25,13 @@ pub enum Error {
     /// Failed to get the current task identifier
     FailedToGetCurrentTaskIdentifier(task::Error),
     /// Failed to read the users directory from the filesystem
-    FailedToReadUsersDirectory(virtual_file_system::IoErrorKind),
+    FailedToReadUsersDirectory(io_error::Kind),
     /// Failed to construct a valid user file path
     FailedToGetUserFilePath,
     /// Failed to open a user file for reading or writing
-    FailedToOpenUserFile(virtual_file_system::IoErrorKind),
+    FailedToOpenUserFile(io_error::Kind),
     /// Failed to read the contents of a user file
-    FailedToReadUserFile(virtual_file_system::IoErrorKind),
+    FailedToReadUserFile(io_error::Kind),
     /// Failed to parse JSON content from a user file
     FailedToParseUserFile(miniserde::Error),
     /// Failed to add a user to the Users manager
@@ -41,17 +41,17 @@ pub enum Error {
     /// Failed to create a new user account
     FailedToCreateUser(users::Error),
     /// Failed to write user data to a file
-    FailedToWriteUserFile(virtual_file_system::IoErrorKind),
+    FailedToWriteUserFile(io_error::Kind),
     /// Failed to create the users directory
-    FailedToCreateUsersDirectory(virtual_file_system::IoErrorKind),
+    FailedToCreateUsersDirectory(io_error::Kind),
     /// Failed to read the groups directory from the filesystem
-    FailedToReadGroupDirectory(virtual_file_system::IoErrorKind),
+    FailedToReadGroupDirectory(io_error::Kind),
     /// Failed to construct a valid group file path
     FailedToGetGroupFilePath,
     /// Failed to open a group file for reading or writing
-    FailedToOpenGroupFile(virtual_file_system::IoErrorKind),
+    FailedToOpenGroupFile(io_error::Kind),
     /// Failed to read the contents of a group file
-    FailedToReadGroupFile(virtual_file_system::IoErrorKind),
+    FailedToReadGroupFile(io_error::Kind),
     /// Failed to parse JSON content from a group file
     FailedToParseGroupFile(miniserde::Error),
     /// Failed to add a group to the Users manager
@@ -61,21 +61,21 @@ pub enum Error {
     /// Failed to create a new group
     FailedToCreateGroup(users::Error),
     /// Failed to write group data to a file
-    FailedToWriteGroupFile(virtual_file_system::IoErrorKind),
+    FailedToWriteGroupFile(io_error::Kind),
     /// Failed to create the groups directory
-    FailedToCreateGroupsDirectory(virtual_file_system::IoErrorKind),
+    FailedToCreateGroupsDirectory(io_error::Kind),
     /// The provided password is invalid or incorrect
     InvalidPassword,
     /// Failed to open the random device for salt generation
-    FailedToOpenRandomDevice(virtual_file_system::IoErrorKind),
+    FailedToOpenRandomDevice(io_error::Kind),
     /// Failed to read random data from the random device
-    FailedToReadRandomDevice(virtual_file_system::IoErrorKind),
+    FailedToReadRandomDevice(io_error::Kind),
     /// Failed to get user identifier from the Users manager
     FailedToGetUserIdentifier(users::Error),
     /// Failed to close a file
-    FailedToCloseFile(virtual_file_system::IoErrorKind),
+    FailedToCloseFile(io_error::Kind),
     /// Failed to hash
-    FailedToHashPassword(virtual_file_system::IoErrorKind),
+    FailedToHashPassword(io_error::Kind),
     /// The user name is not accepted for a new or renamed account
     InvalidUserName,
     /// An account record has no valid recorded home

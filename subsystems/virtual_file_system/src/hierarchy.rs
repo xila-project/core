@@ -4,11 +4,12 @@ use exported_file_system::Permissions;
 use file_system::{Kind, Path};
 use task::TaskIdentifier;
 
-use crate::{Directory, IoErrorKind, Result, VirtualFileSystem};
+use crate::{Directory, VirtualFileSystem};
+use io_error::Result;
 
 pub fn ignore_already_exists_error<T>(result: Result<T>) -> Result<()> {
     match result {
-        Ok(_) | Err(IoErrorKind::AlreadyExists) => Ok(()),
+        Ok(_) | Err(io_error::Kind::AlreadyExists) => Ok(()),
         Err(error) => Err(error),
     }
 }
@@ -87,14 +88,14 @@ pub async fn create_default_hierarchy(
     for path in paths {
         match virtual_file_system.create_directory(task, &path).await {
             Ok(()) => {}
-            Err(IoErrorKind::AlreadyExists) => {
+            Err(io_error::Kind::AlreadyExists) => {
                 if virtual_file_system
                     .get_statistics_for_task(task, &path)
                     .await?
                     .kind
                     != Kind::Directory
                 {
-                    return Err(IoErrorKind::NotADirectory);
+                    return Err(io_error::Kind::NotADirectory);
                 }
             }
             Err(error) => return Err(error),
@@ -177,7 +178,7 @@ async fn clear_directory_contents(
             }
             let entry_path = entry
                 .join_path(&directory_path)
-                .ok_or(IoErrorKind::InvalidPath)?;
+                .ok_or(io_error::Kind::InvalidPath)?;
             pending.push((entry_path, entry.kind != Kind::Directory));
         }
         // Never mutate a directory while its entries are being enumerated.
@@ -197,7 +198,9 @@ pub async fn clean_devices_in_directory(
             continue;
         }
 
-        let entry_path = path.append(&entry.name).ok_or(IoErrorKind::InvalidPath)?;
+        let entry_path = path
+            .append(&entry.name)
+            .ok_or(io_error::Kind::InvalidPath)?;
         let kind = virtual_file_system.get_statistics(&entry_path).await?.kind;
 
         if kind != Kind::CharacterDevice && kind != Kind::BlockDevice {
@@ -210,7 +213,7 @@ pub async fn clean_devices_in_directory(
             // in the unified model. Removal opens no descriptor with an access
             // mode, so the mode violations that moved from `PermissionDenied`
             // to `BadDescriptor` cannot reach this arm.
-            Ok(()) | Err(IoErrorKind::BadDescriptor) => {}
+            Ok(()) | Err(io_error::Kind::BadDescriptor) => {}
             Err(error) => return Err(error),
         }
     }
@@ -232,12 +235,12 @@ mod tests {
     #[test]
     fn ignore_already_exists_error_only_suppresses_existing_paths() {
         assert_eq!(
-            ignore_already_exists_error::<()>(Err(IoErrorKind::AlreadyExists)),
+            ignore_already_exists_error::<()>(Err(io_error::Kind::AlreadyExists)),
             Ok(())
         );
         assert_eq!(
-            ignore_already_exists_error::<()>(Err(IoErrorKind::PermissionDenied)),
-            Err(IoErrorKind::PermissionDenied)
+            ignore_already_exists_error::<()>(Err(io_error::Kind::PermissionDenied)),
+            Err(io_error::Kind::PermissionDenied)
         );
     }
 }

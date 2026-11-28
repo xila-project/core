@@ -5,9 +5,10 @@ use portable_atomic::{AtomicBool, Ordering};
 
 use alloc::boxed::Box;
 use file_system::{
-    BaseOperations, CharacterDevice, Context, ControlCommandIdentifier, IoErrorKind,
-    MountOperations, Result, Size, ready,
+    BaseOperations, CharacterDevice, Context, ControlCommandIdentifier, MountOperations, Size,
+    ready,
 };
+use io_error::{Kind, Result};
 use shared::AnyByLayout;
 use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 
@@ -15,7 +16,7 @@ use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex
 ///
 /// Every method is a single synchronous attempt. It must return promptly
 /// without waiting for hardware, because it runs on the executor. A peripheral
-/// that would have to wait returns `IoErrorKind::WouldBlock` (for example when a
+/// that would have to wait returns `Kind::WouldBlock` (for example when a
 /// UART reports `WouldBlock`), and the caller decides whether to retry. Callers
 /// do not retain buffers past the call.
 ///
@@ -40,7 +41,7 @@ pub trait PeripheralHandle: Send {
         _input: &AnyByLayout,
         _output: &mut AnyByLayout,
     ) -> Result<()> {
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     }
 }
 
@@ -51,7 +52,7 @@ struct Opening;
 /// Character device exposing a [`PeripheralHandle`] through the VFS polling contract.
 ///
 /// Opening is exclusive: while one opening is held, another `open` returns
-/// `IoErrorKind::ResourceBusy`. The exclusivity is released by `close` on the
+/// `Kind::ResourceBusy`. The exclusivity is released by `close` on the
 /// opening's own context. A context created by `clone_context` does not own
 /// the device. Read, write, flush and control never return `Pending`; they run
 /// once through `ready` and return `WouldBlock` if the handle is in use.
@@ -71,10 +72,7 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
 
     /// Runs `operation` on the handle once, without waiting for the lock.
     fn with_handle<R>(&self, operation: impl FnOnce(&mut H) -> Result<R>) -> Result<R> {
-        let mut handle = self
-            .handle
-            .try_lock()
-            .map_err(|_| IoErrorKind::WouldBlock)?;
+        let mut handle = self.handle.try_lock().map_err(|_| Kind::WouldBlock)?;
         operation(&mut handle)
     }
 }
@@ -83,7 +81,7 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
     fn open(&self, context: &mut Context) -> Result<()> {
         self.opened
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| IoErrorKind::ResourceBusy)?;
+            .map_err(|_| Kind::ResourceBusy)?;
         context.set_private_data(Box::new(Opening));
         Ok(())
     }
@@ -170,14 +168,14 @@ mod tests {
         device.open(&mut owner).unwrap();
         assert_eq!(
             device.open(&mut Context::new_empty()),
-            Err(IoErrorKind::ResourceBusy)
+            Err(Kind::ResourceBusy)
         );
 
         // Closing a context that does not own the opening keeps the device held.
         device.close(&mut clone).unwrap();
         assert_eq!(
             device.open(&mut Context::new_empty()),
-            Err(IoErrorKind::ResourceBusy)
+            Err(Kind::ResourceBusy)
         );
 
         device.close(&mut owner).unwrap();

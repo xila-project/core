@@ -1,6 +1,5 @@
-use file_system::{
-    AttributeFlags, Attributes, Inode, IoErrorKind, Kind, Permissions, Result, Time,
-};
+use file_system::{AttributeFlags, Attributes, Inode, Kind, Permissions, Time};
+use io_error::Result;
 use users::{GroupIdentifier, UserIdentifier};
 
 /// All attribute fields stored in RAM per node.
@@ -16,7 +15,7 @@ pub(crate) fn validate_attribute_mask(mask: AttributeFlags) -> Result<()> {
     if mask.difference(SUPPORTED_ATTRIBUTE_FLAGS).is_empty() {
         Ok(())
     } else {
-        Err(IoErrorKind::Unsupported)
+        Err(io_error::Kind::Unsupported)
     }
 }
 
@@ -102,10 +101,10 @@ impl NodeAttributes {
 
         if let Some(kind) = attributes.get_kind() {
             if self.kind == Kind::Directory && *kind != Kind::Directory {
-                return Err(IoErrorKind::IsADirectory);
+                return Err(io_error::Kind::IsADirectory);
             }
             if self.kind != Kind::Directory && *kind == Kind::Directory {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(io_error::Kind::InvalidArgument);
             }
         }
 

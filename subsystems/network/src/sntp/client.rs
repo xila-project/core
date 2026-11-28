@@ -13,10 +13,8 @@ use smoltcp::phy::PacketMeta;
 use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use time::{ClockSource, RealtimeSample, Timestamp};
 
-use crate::{
-    IntoIoErrorKind, IoErrorKind, IpAddress, Ipv4, Ipv6, Manager, Port, Result, UdpMetadata,
-    UdpSocket,
-};
+use crate::{IpAddress, Ipv4, Ipv6, Manager, Port, UdpMetadata, UdpSocket};
+use io_error::{Kind, Result};
 
 /// UDP port of the NTP servers.
 pub const SERVER_PORT: u16 = 123;
@@ -54,7 +52,7 @@ pub enum Failure {
     /// minimum timestamp.
     Protocol(sntpc::Error),
     /// The network or socket layer failed.
-    Io(IoErrorKind),
+    Io(Kind),
     /// No answer arrived within [`RESPONSE_TIMEOUT`].
     TimedOut,
 }
@@ -90,12 +88,12 @@ pub struct Applied {
 /// behind an asynchronous mutex; `sntpc` calls `send_to` and `recv_from`
 /// sequentially, never concurrently. Errors map to [`sntpc::Error`]: a
 /// truncated datagram is an incorrect payload, everything else is a network
-/// error, and the original [`IoErrorKind`] is kept in `last_io_error` because
+/// error, and the original [`Kind`] is kept in `last_io_error` because
 /// `sntpc` reports every I/O failure as `Error::Network`. The response source
 /// address is checked by `sntpc` itself.
 pub struct SntpUdpSocket {
     socket: Mutex<CriticalSectionRawMutex, UdpSocket>,
-    last_io_error: Mutex<CriticalSectionRawMutex, Option<IoErrorKind>>,
+    last_io_error: Mutex<CriticalSectionRawMutex, Option<Kind>>,
     last_response_source: Mutex<CriticalSectionRawMutex, Option<SocketAddr>>,
 }
 
@@ -126,7 +124,7 @@ impl SntpUdpSocket {
     }
 
     /// The kind of the last socket error, if any.
-    pub async fn last_io_error(&self) -> Option<IoErrorKind> {
+    pub async fn last_io_error(&self) -> Option<Kind> {
         *self.last_io_error.lock().await
     }
 
@@ -136,9 +134,9 @@ impl SntpUdpSocket {
     }
 
     /// Record a socket error and map it to the `sntpc` error.
-    async fn record_io_error(&self, kind: IoErrorKind) -> sntpc::Error {
+    async fn record_io_error(&self, kind: Kind) -> sntpc::Error {
         *self.last_io_error.lock().await = Some(kind);
-        if kind == IoErrorKind::DatagramTruncated {
+        if kind == Kind::DatagramTruncated {
             sntpc::Error::IncorrectPayload
         } else {
             sntpc::Error::Network
@@ -404,7 +402,7 @@ pub fn candidate(
     let result = &exchange.result;
     let round_trip = Duration::from_micros(result.roundtrip);
     if round_trip > MAXIMUM_ROUND_TRIP {
-        return Err(Failure::Io(IoErrorKind::TimedOut));
+        return Err(Failure::Io(Kind::TimedOut));
     }
     let server_nanos = result.seconds as i128 * NANOS_PER_SECOND
         + i128::from(sntpc::fraction_to_nanoseconds(result.seconds_fraction));
@@ -443,7 +441,7 @@ pub fn apply(
         resolution,
         accuracy: Some(accuracy),
     })
-    .map_err(|error| Failure::Io(error.into_io_error_kind()))?;
+    .map_err(|error| Failure::Io(io_error::Kind::from(error)))?;
     Ok(Applied {
         offset_nanos,
         server_offset_micros: exchange.result.offset,
@@ -481,14 +479,14 @@ fn short_format_to_nanos(value: u32) -> u128 {
 
 /// True when the error means the shared socket should be rebuilt, for example
 /// because the interface went away.
-pub fn invalidates_socket(error: IoErrorKind) -> bool {
+pub fn invalidates_socket(error: Kind) -> bool {
     matches!(
         error,
-        IoErrorKind::NetworkDown
-            | IoErrorKind::NetworkUnreachable
-            | IoErrorKind::HostUnreachable
-            | IoErrorKind::DeviceUnavailable
-            | IoErrorKind::InvalidState
+        Kind::NetworkDown
+            | Kind::NetworkUnreachable
+            | Kind::HostUnreachable
+            | Kind::DeviceUnavailable
+            | Kind::InvalidState
     )
 }
 
@@ -546,13 +544,13 @@ mod tests {
 
     #[test]
     fn invalidates_socket_only_for_network_failures() {
-        assert!(invalidates_socket(IoErrorKind::NetworkDown));
-        assert!(invalidates_socket(IoErrorKind::NetworkUnreachable));
-        assert!(invalidates_socket(IoErrorKind::HostUnreachable));
-        assert!(invalidates_socket(IoErrorKind::DeviceUnavailable));
-        assert!(invalidates_socket(IoErrorKind::InvalidState));
-        assert!(!invalidates_socket(IoErrorKind::TimedOut));
-        assert!(!invalidates_socket(IoErrorKind::InvalidData));
+        assert!(invalidates_socket(Kind::NetworkDown));
+        assert!(invalidates_socket(Kind::NetworkUnreachable));
+        assert!(invalidates_socket(Kind::HostUnreachable));
+        assert!(invalidates_socket(Kind::DeviceUnavailable));
+        assert!(invalidates_socket(Kind::InvalidState));
+        assert!(!invalidates_socket(Kind::TimedOut));
+        assert!(!invalidates_socket(Kind::InvalidData));
     }
 
     #[test]
@@ -638,7 +636,7 @@ mod tests {
         };
         assert_eq!(
             apply(&time_manager, &exchange, None),
-            Err(Failure::Io(IoErrorKind::TimedOut))
+            Err(Failure::Io(Kind::TimedOut))
         );
         assert!(
             time_manager.realtime_now().is_err(),

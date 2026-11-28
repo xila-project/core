@@ -18,7 +18,7 @@ use core::{
     ptr::{self, NonNull},
     slice, str,
 };
-use file_system::{IntoIoErrorKind, PathOwned, Statistics};
+use file_system::{PathOwned, Statistics};
 use task::{EnvironmentVariable, JoinHandle, TaskIdentifier};
 use virtual_file_system::{File as VfsFile, VirtualFileSystem};
 
@@ -46,7 +46,7 @@ const START_FAILURE: i32 = -1;
 
 /// The native status of a task manager failure: the canonical I/O kind mapping.
 fn task_status(error: task::Error) -> Status {
-    error.into_io_error_kind().into()
+    io_error::Kind::from(error).into()
 }
 
 /// A directory capability granted to a child as its home.

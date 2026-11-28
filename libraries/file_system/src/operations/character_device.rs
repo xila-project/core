@@ -153,7 +153,7 @@ pub trait CharacterDevice: BaseOperations + MountOperations {
     fn readiness(
         &self,
         _interests: crate::ReadyEvents,
-    ) -> crate::Result<Option<crate::ReadyEvents>> {
+    ) -> io_error::Result<Option<crate::ReadyEvents>> {
         Ok(None)
     }
 }
@@ -163,7 +163,7 @@ pub trait DirectCharacterDevice: DirectBaseOperations + MountOperations {
     fn readiness(
         &self,
         _interests: crate::ReadyEvents,
-    ) -> crate::Result<Option<crate::ReadyEvents>> {
+    ) -> io_error::Result<Option<crate::ReadyEvents>> {
         Ok(None)
     }
 }
@@ -172,7 +172,7 @@ impl<T: DirectCharacterDevice> CharacterDevice for T {
     fn readiness(
         &self,
         interests: crate::ReadyEvents,
-    ) -> crate::Result<Option<crate::ReadyEvents>> {
+    ) -> io_error::Result<Option<crate::ReadyEvents>> {
         DirectCharacterDevice::readiness(self, interests)
     }
 }

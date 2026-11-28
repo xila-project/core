@@ -2,7 +2,7 @@
 
 The shared failure vocabulary of file systems, the VFS, device files and network transport.
 
-- `Kind`: one fieldless, `#[repr(u16)]` kind (2 bytes) with a stable, explicitly assigned ID. File system, VFS and network operations all return it, so a failure keeps its meaning from the producer to the caller. `file_system::IoErrorKind`, `virtual_file_system::IoErrorKind` and `network::IoErrorKind` re-export it.
+- `Kind`: one fieldless, `#[repr(u16)]` kind (2 bytes) with a stable, explicitly assigned ID. File system, VFS and network operations all return it, so a failure keeps its meaning from the producer to the caller.
 - `ResolveError`: the compact typed DNS result. It separates a malformed name, an unavailable network and a confirmed negative answer from an unknown failure. Each variant has the ID of the `Kind` it projects to.
 - Boundary translations, each done once: `embedded_io::Error` (`Kind` implements it), `Kind::posix_errno()` (a pure projection to a symbolic errno for the WASI mapper and the future libc shim), the native ABI `Status` (generated from the catalog) and `ResolveError::getaddrinfo()`.
 - The optional `std` feature exposes `map_std_error` for generic host I/O failures. Apply any more precise raw operating system error mappings at the producer.
@@ -39,4 +39,5 @@ Classify at the producer closest to the evidence and keep that kind through the 
 - `SymlinkLoop` is the link limit; `CorruptData` is a link whose stored target is unusable.
 - `BadDescriptor` is a descriptor or access mode that does not permit the operation; `PermissionDenied` is an authorization decision.
 - `InputOutput` is a generic hard failure. It never implies a retry.
-- Task, users and time errors enter the I/O path through `file_system::IntoIoErrorKind`, an explicit mapping at the call site.
+- Task, users and time define `From<Error> for io_error::Kind` in their own crates.
+- Use `io_error::Result<T>` for operations that return `Kind`.

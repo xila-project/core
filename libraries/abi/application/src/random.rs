@@ -50,7 +50,7 @@ pub unsafe extern "C" fn xila_random_fill(buffer: *mut c_void, size: usize) -> S
             vfs.task_manager()
                 .try_get_current_task_identifier()
                 .await
-                .map_err(file_system::IntoIoErrorKind::into_io_error_kind)?
+                .map_err(io_error::Kind::from)?
         } else {
             Manager::ROOT_TASK_IDENTIFIER
         };

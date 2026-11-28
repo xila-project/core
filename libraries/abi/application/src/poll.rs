@@ -8,7 +8,8 @@ use core::{
     task::{Context, Poll, Waker},
 };
 use embassy_time::{Instant, Timer};
-use file_system::{IoErrorKind, ReadinessWaiter, ReadyEvents};
+use file_system::{ReadinessWaiter, ReadyEvents};
+use io_error::Kind;
 use virtual_file_system::FileReadiness;
 
 pub const XILA_POLL_IGNORE: u32 = 0;
@@ -108,7 +109,7 @@ impl<'a> Source<'a> {
                 events.bits() & (wanted | XILA_POLL_ERR | XILA_POLL_HUP),
                 precise,
             ),
-            Err(IoErrorKind::BadDescriptor) => (XILA_POLL_NVAL, true),
+            Err(Kind::BadDescriptor) => (XILA_POLL_NVAL, true),
             Err(_) => (XILA_POLL_ERR, true),
         }
     }

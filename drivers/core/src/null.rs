@@ -8,7 +8,7 @@ impl DirectBaseOperations for NullDevice {
         _cx: &mut core::task::Context<'_>,
         _: &mut [u8],
         _: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         file_system::ready(|| Ok(0))
     }
 
@@ -17,7 +17,7 @@ impl DirectBaseOperations for NullDevice {
         _cx: &mut core::task::Context<'_>,
         buffer: &[u8],
         _: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         file_system::ready(|| Ok(buffer.len() as _))
     }
 }
@@ -28,7 +28,7 @@ impl CharacterDevice for NullDevice {
     fn readiness(
         &self,
         interests: file_system::ReadyEvents,
-    ) -> file_system::Result<Option<file_system::ReadyEvents>> {
+    ) -> io_error::Result<Option<file_system::ReadyEvents>> {
         Ok(Some(interests))
     }
 }

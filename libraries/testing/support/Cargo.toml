@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 memory = { workspace = true }
+io_error.workspace = true
 
 [target.'cfg(any(target_family = "unix", target_family = "windows"))'.dependencies]
 device = { workspace = true }

@@ -5,7 +5,8 @@
 //! Each read returns one fixed-size [`Event`]. Use the VFS readiness API to
 //! wait for events, or use a blocking read.
 
-use file_system::{ControlCommand, IoErrorKind, define_command};
+use file_system::{ControlCommand, define_command};
+use io_error::Kind;
 
 define_command!(
     GET_CAPABILITIES,
@@ -396,13 +397,11 @@ impl Event {
         shared::AnyByLayout::from_mutable(self).as_mutable_bytes()
     }
 
-    pub fn completion(&self) -> Result<(), IoErrorKind> {
+    pub fn completion(&self) -> Result<(), Kind> {
         match (self.kind, self.status) {
             (Self::COMPLETION, 0) => Ok(()),
-            (Self::COMPLETION, status) => {
-                Err(IoErrorKind::try_from(status).unwrap_or(IoErrorKind::InvalidData))
-            }
-            _ => Err(IoErrorKind::InvalidData),
+            (Self::COMPLETION, status) => Err(Kind::try_from(status).unwrap_or(Kind::InvalidData)),
+            _ => Err(Kind::InvalidData),
         }
     }
 }

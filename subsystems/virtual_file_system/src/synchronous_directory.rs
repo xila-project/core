@@ -6,9 +6,9 @@ use file_system::{Context, DirectoryOperations, Entry, Flags, Path, Size};
 use task::TaskIdentifier;
 
 use crate::{
-    IoErrorKind, ItemStatic, Result, VirtualFileSystem, blocking_operation, suspend_on,
-    suspend_on_cancellable,
+    ItemStatic, VirtualFileSystem, blocking_operation, suspend_on, suspend_on_cancellable,
 };
+use io_error::{Kind, Result};
 
 pub struct SynchronousDirectory<'a> {
     closed: bool,
@@ -86,7 +86,7 @@ impl<'a> SynchronousDirectory<'a> {
                 &mut attributes,
             )?;
 
-            Statistics::from_attributes(&attributes).ok_or(IoErrorKind::InputOutput)
+            Statistics::from_attributes(&attributes).ok_or(Kind::InputOutput)
         })
     }
 

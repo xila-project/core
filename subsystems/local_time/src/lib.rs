@@ -66,8 +66,7 @@ extern crate alloc;
 use alloc::string::{String, ToString};
 use core::cell::RefCell;
 use file_system::{
-    AccessFlags, CreateFlags, Flags, IntoIoErrorKind, IoErrorKind, Kind, Path, Permission,
-    Permissions, Special, Statistics,
+    AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special, Statistics,
 };
 use synchronization::{
     blocking_mutex::{Mutex as BlockingMutex, raw::CriticalSectionRawMutex},
@@ -252,7 +251,7 @@ fn is_written_by_root_only(statistics: &Statistics) -> bool {
 pub async fn read(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
-) -> Result<Setting, IoErrorKind> {
+) -> Result<Setting, io_error::Kind> {
     let mut file = File::open(
         virtual_file_system,
         task,
@@ -264,7 +263,7 @@ pub async fn read(
     let result = async {
         let statistics = file.get_statistics().await?;
         if statistics.kind != Kind::File || !is_written_by_root_only(&statistics) {
-            return Err(IoErrorKind::PermissionDenied);
+            return Err(io_error::Kind::PermissionDenied);
         }
         // One byte more than the limit tells a full file from a larger one.
         // The buffer is on the heap for the duration of the read, so it does
@@ -279,11 +278,11 @@ pub async fn read(
             length += received;
         }
         if length > MAXIMUM_CONFIGURATION_SIZE {
-            return Err(IoErrorKind::FileTooLarge);
+            return Err(io_error::Kind::FileTooLarge);
         }
         let text =
-            core::str::from_utf8(&contents[..length]).map_err(|_| IoErrorKind::InvalidData)?;
-        Setting::from_json(text).ok_or(IoErrorKind::InvalidData)
+            core::str::from_utf8(&contents[..length]).map_err(|_| io_error::Kind::InvalidData)?;
+        Setting::from_json(text).ok_or(io_error::Kind::InvalidData)
     }
     .await;
 
@@ -359,13 +358,13 @@ pub async fn set(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
     setting: &Setting,
-) -> Result<(), IoErrorKind> {
+) -> Result<(), io_error::Kind> {
     let user = task_manager
         .get_user(task)
         .await
-        .map_err(IntoIoErrorKind::into_io_error_kind)?;
+        .map_err(io_error::Kind::from)?;
     if !is_administrator(users_manager, user).await {
-        return Err(IoErrorKind::PermissionDenied);
+        return Err(io_error::Kind::PermissionDenied);
     }
 
     let _guard = SET_LOCK.lock().await;
@@ -403,7 +402,7 @@ async fn write(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
     contents: &[u8],
-) -> Result<(), IoErrorKind> {
+) -> Result<(), io_error::Kind> {
     let temporary = Path::from_str(TEMPORARY_PATH);
     // Root can write; everyone can read, from the creation of the file on. A
     // temporary file left by an interrupted write is truncated and reused:
@@ -426,7 +425,7 @@ async fn write(
         while written < contents.len() {
             let count = file.write(&contents[written..]).await?;
             if count == 0 {
-                return Err(IoErrorKind::WriteZero);
+                return Err(io_error::Kind::WriteZero);
             }
             written += count;
         }

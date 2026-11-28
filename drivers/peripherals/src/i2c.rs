@@ -26,7 +26,8 @@
 //! becomes `Unsupported`.
 
 use embedded_hal::i2c::{Operation, SevenBitAddress, TenBitAddress};
-use file_system::{ControlCommand, ControlCommandIdentifier, IoErrorKind, Result};
+use file_system::{ControlCommand, ControlCommandIdentifier};
+use io_error::{Kind, Result};
 use peripherals::i2c::{Address, BusConfig, Error as BusError, I2cController, NoAcknowledge};
 use shared::AnyByLayout;
 
@@ -37,7 +38,7 @@ use file_system::Path;
 #[cfg(feature = "vfs")]
 use task::TaskIdentifier;
 #[cfg(feature = "vfs")]
-use virtual_file_system::{Result as VirtualFileSystemResult, VirtualFileSystem};
+use virtual_file_system::VirtualFileSystem;
 
 pub use device::i2c::{
     ABI_VERSION, FrequencyOutput, GET_FREQUENCY, MAX_TRANSFER_LENGTH, SELECT_ADDRESS,
@@ -71,7 +72,7 @@ impl<C: I2cController> I2cHandle<C> {
     /// Opens the bus, runs `operations` against the selected address as one
     /// transaction and releases the bus.
     fn transfer(&mut self, operations: &mut [Operation<'_>]) -> Result<()> {
-        let address = self.address.ok_or(IoErrorKind::DeviceUnavailable)?;
+        let address = self.address.ok_or(Kind::DeviceUnavailable)?;
         let mut bus = self
             .controller
             .open(BusConfig::new(self.frequency_hz))
@@ -93,20 +94,19 @@ impl<C: I2cController> I2cHandle<C> {
         let capabilities = self.controller.capabilities();
         let address = match input.ten_bit {
             0 => {
-                let value =
-                    u8::try_from(input.address).map_err(|_| IoErrorKind::InvalidArgument)?;
-                Address::seven_bit(value).ok_or(IoErrorKind::InvalidArgument)?
+                let value = u8::try_from(input.address).map_err(|_| Kind::InvalidArgument)?;
+                Address::seven_bit(value).ok_or(Kind::InvalidArgument)?
             }
             1 => {
                 if !capabilities.ten_bit {
-                    return Err(IoErrorKind::Unsupported);
+                    return Err(Kind::Unsupported);
                 }
-                Address::ten_bit(input.address).ok_or(IoErrorKind::InvalidArgument)?
+                Address::ten_bit(input.address).ok_or(Kind::InvalidArgument)?
             }
-            _ => return Err(IoErrorKind::InvalidArgument),
+            _ => return Err(Kind::InvalidArgument),
         };
         if !capabilities.supports_address(address) {
-            return Err(IoErrorKind::Unsupported);
+            return Err(Kind::Unsupported);
         }
         self.address = Some(address);
         Ok(())
@@ -120,7 +120,7 @@ impl<C: I2cController> I2cHandle<C> {
             || read_length > MAX_TRANSFER_LENGTH
             || (write_length == 0 && read_length == 0)
         {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
 
         output.version = ABI_VERSION;
@@ -149,7 +149,7 @@ impl<C: I2cController> I2cHandle<C> {
 /// Rejects a version other than [`ABI_VERSION`] or a non-zero reserved field.
 fn check_header(version: u16, reserved: u16) -> Result<()> {
     if version != ABI_VERSION || reserved != 0 {
-        return Err(IoErrorKind::InvalidArgument);
+        return Err(Kind::InvalidArgument);
     }
     Ok(())
 }
@@ -160,25 +160,25 @@ fn validate_frequency(
     frequency_hz: u32,
 ) -> Result<u32> {
     if frequency_hz == 0 {
-        return Err(IoErrorKind::InvalidArgument);
+        return Err(Kind::InvalidArgument);
     }
     if !capabilities.supports_config(BusConfig::new(frequency_hz)) {
-        return Err(IoErrorKind::Unsupported);
+        return Err(Kind::Unsupported);
     }
     Ok(frequency_hz)
 }
 
-fn map_error(error: BusError) -> IoErrorKind {
+fn map_error(error: BusError) -> Kind {
     match error {
         // The bus is held by another handle; the caller may retry.
-        BusError::Busy => IoErrorKind::WouldBlock,
-        BusError::NoAcknowledge(NoAcknowledge::Address) => IoErrorKind::NotFound,
+        BusError::Busy => Kind::WouldBlock,
+        BusError::NoAcknowledge(NoAcknowledge::Address) => Kind::NotFound,
         BusError::NoAcknowledge(_)
         | BusError::ArbitrationLoss
         | BusError::Timeout
-        | BusError::Bus => IoErrorKind::InputOutput,
-        BusError::Unsupported => IoErrorKind::Unsupported,
-        BusError::Other => IoErrorKind::InputOutput,
+        | BusError::Bus => Kind::InputOutput,
+        BusError::Unsupported => Kind::Unsupported,
+        BusError::Other => Kind::InputOutput,
     }
 }
 
@@ -228,7 +228,7 @@ where
                 let (input, output) = WRITE_READ::cast(input, output)?;
                 self.write_read(input, output)
             }
-            _ => Err(IoErrorKind::Unsupported),
+            _ => Err(Kind::Unsupported),
         }
     }
 }
@@ -247,7 +247,7 @@ pub async fn mount_i2c_device<C>(
     name: &str,
     controller: C,
     config: BusConfig,
-) -> VirtualFileSystemResult<()>
+) -> Result<()>
 where
     C: I2cController + Send + 'static,
 {
@@ -256,15 +256,13 @@ where
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
     if !valid_name {
-        return Err(IoErrorKind::InvalidPath);
+        return Err(Kind::InvalidPath);
     }
 
     ensure_directory(virtual_file_system, task, Path::DEVICES).await?;
     ensure_directory(virtual_file_system, task, Path::I2C_DEVICES).await?;
 
-    let path = Path::I2C_DEVICES
-        .join(name)
-        .ok_or(IoErrorKind::InvalidPath)?;
+    let path = Path::I2C_DEVICES.join(name).ok_or(Kind::InvalidPath)?;
     let handle = I2cHandle::new(controller, config)?;
     crate::mount_peripheral(virtual_file_system, task, path, handle).await
 }
@@ -274,10 +272,10 @@ async fn ensure_directory(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
     path: &Path,
-) -> VirtualFileSystemResult<()> {
+) -> Result<()> {
     match virtual_file_system.create_directory(task, &path).await {
         Ok(()) => Ok(()),
-        Err(IoErrorKind::AlreadyExists) => Ok(()),
+        Err(Kind::AlreadyExists) => Ok(()),
         Err(error) => Err(error),
     }
 }
@@ -288,6 +286,6 @@ mod tests {
 
     #[test]
     fn contention_is_retryable() {
-        assert_eq!(map_error(BusError::Busy), IoErrorKind::WouldBlock);
+        assert_eq!(map_error(BusError::Busy), Kind::WouldBlock);
     }
 }

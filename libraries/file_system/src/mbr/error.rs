@@ -4,7 +4,7 @@ pub type Result<T> = core::result::Result<T, Error>;
 
 #[derive(Debug, PartialEq, Clone, Copy, Eq)]
 pub enum Error {
-    Device(crate::IoErrorKind),
+    Device(io_error::Kind),
     InvalidPartition,
     InvalidSignature,
     DeviceTooSmall,
@@ -33,8 +33,8 @@ impl core::fmt::Display for Error {
     }
 }
 
-impl From<crate::IoErrorKind> for Error {
-    fn from(value: crate::IoErrorKind) -> Self {
+impl From<io_error::Kind> for Error {
+    fn from(value: io_error::Kind) -> Self {
         Error::Device(value)
     }
 }

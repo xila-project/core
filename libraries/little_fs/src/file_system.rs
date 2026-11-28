@@ -10,9 +10,10 @@ use crate::{
 use alloc::{boxed::Box, ffi::CString};
 use file_system::{
     AttributeFlags, AttributeOperations, Attributes, BaseOperations, Context, DirectBlockDevice,
-    DirectoryOperations, Entry, FileOperations, FileSystemOperations, Flags, IoErrorKind, Kind,
-    MountOperations, Path, Position, Result, Size, mount::MutexMountWrapper,
+    DirectoryOperations, Entry, FileOperations, FileSystemOperations, Flags, Kind, MountOperations,
+    Path, Position, Size, mount::MutexMountWrapper,
 };
+use io_error::Result;
 use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 
 // Duplicate contexts share a stable handle rather than copying native C caches.
@@ -70,7 +71,7 @@ impl MountedFileSystem {
             return Ok(());
         }
         if !self.native.mlist.is_null() {
-            return Err(IoErrorKind::InputOutput);
+            return Err(io_error::Kind::InputOutput);
         }
 
         // Mount reads the committed move state from disk. Keep the old mount
@@ -93,15 +94,15 @@ impl FileSystem {
     ) -> Result<littlefs::lfs_config> {
         let block_size = device
             .get_block_size()
-            .map_err(|_| IoErrorKind::InputOutput)?;
+            .map_err(|_| io_error::Kind::InputOutput)?;
         // LittleFS counts blocks in a 32-bit field. Reject a device with more
         // blocks than it can address instead of truncating the count.
         let block_count = u32::try_from(
             device
                 .get_block_count()
-                .map_err(|_| IoErrorKind::InputOutput)?,
+                .map_err(|_| io_error::Kind::InputOutput)?,
         )
-        .map_err(|_| IoErrorKind::InvalidArgument)?;
+        .map_err(|_| io_error::Kind::InvalidArgument)?;
 
         let mut configuration = Configuration::new(
             device,
@@ -110,7 +111,7 @@ impl FileSystem {
             options.cache_size,
             options.cache_size,
         )
-        .ok_or(IoErrorKind::InvalidArgument)?;
+        .ok_or(io_error::Kind::InvalidArgument)?;
 
         if let Some(block_cycles) = options.block_cycles {
             configuration = configuration.set_block_cycles(block_cycles);
@@ -118,7 +119,7 @@ impl FileSystem {
 
         configuration
             .try_into()
-            .map_err(|_| IoErrorKind::InvalidArgument)
+            .map_err(|_| io_error::Kind::InvalidArgument)
     }
 
     pub fn new_format(device: &'static dyn DirectBlockDevice, options: Options) -> Result<Self> {
@@ -161,7 +162,7 @@ impl FileSystem {
                 0,
             ));
 
-            if let Err(IoErrorKind::MissingAttribute) = result {
+            if let Err(io_error::Kind::MissingAttribute) = result {
                 // Set root attributes if not present
                 let mut internal_attributes = InternalAttributes::new();
                 internal_attributes.kind = Kind::Directory;
@@ -219,7 +220,7 @@ impl FileSystem {
         // cache key. Invalidate the cache before another operation uses it.
         if matches!(
             result,
-            Err(IoErrorKind::InputOutput | IoErrorKind::CorruptData)
+            Err(io_error::Kind::InputOutput | io_error::Kind::CorruptData)
         ) {
             attributes::drop_read_cache(file_system);
         }
@@ -233,8 +234,8 @@ impl FileSystem {
         self.operation(|file_system| {
             let file = context
                 .get_private_data_of_type::<SharedContext<I>>()
-                .ok_or(IoErrorKind::InvalidArgument)?;
-            let mut file = file.try_lock().map_err(|_| IoErrorKind::WouldBlock)?;
+                .ok_or(io_error::Kind::InvalidArgument)?;
+            let mut file = file.try_lock().map_err(|_| io_error::Kind::WouldBlock)?;
             operation(file_system, &mut file)
         })
     }
@@ -255,7 +256,7 @@ impl MountOperations for FileSystem {
             // Directory updates are committed immediately; `lfs_unmount` only
             // frees caches, so the backing device is synced explicitly first.
             if unsafe { super::callbacks::flush_callback(file_system.cfg) } != 0 {
-                return Err(IoErrorKind::InputOutput);
+                return Err(io_error::Kind::InputOutput);
             }
             convert_result(unsafe { littlefs::lfs_unmount(file_system) })?;
             let mut configuration =
@@ -285,10 +286,11 @@ impl FileSystemOperations for FileSystem {
     fn rename(&self, source: &Path, destination: &Path) -> Result<()> {
         self.operation_with_mount(|mount| {
             let file_system = &mut mount.native;
-            let source = CString::new(source.as_str()).map_err(|_| IoErrorKind::InvalidArgument)?;
+            let source =
+                CString::new(source.as_str()).map_err(|_| io_error::Kind::InvalidArgument)?;
 
             let destination =
-                CString::new(destination.as_str()).map_err(|_| IoErrorKind::InvalidArgument)?;
+                CString::new(destination.as_str()).map_err(|_| io_error::Kind::InvalidArgument)?;
 
             if source != destination {
                 let mut probe = littlefs::lfs_file_t::default();
@@ -304,7 +306,7 @@ impl FileSystemOperations for FileSystem {
                     let busy = crate::open_metadata::has_other_open(file_system, &probe);
                     convert_result(unsafe { littlefs::lfs_file_close(file_system, &mut probe) })?;
                     if busy {
-                        return Err(IoErrorKind::ResourceBusy);
+                        return Err(io_error::Kind::ResourceBusy);
                     }
                 } else if opened != littlefs::lfs_error_LFS_ERR_ISDIR {
                     convert_result(opened)?;
@@ -316,7 +318,9 @@ impl FileSystemOperations for FileSystem {
             });
             if matches!(
                 result,
-                Err(IoErrorKind::InputOutput | IoErrorKind::CorruptData | IoErrorKind::NoSpace)
+                Err(io_error::Kind::InputOutput
+                    | io_error::Kind::CorruptData
+                    | io_error::Kind::NoSpace)
             ) {
                 // A failed commit may already be on disk. Before any further
                 // operation, reload the move state. See littlefs-project/littlefs#1229.
@@ -327,7 +331,7 @@ impl FileSystemOperations for FileSystem {
     }
 
     fn remove(&self, path: &Path) -> Result<()> {
-        let path = CString::new(path.as_str()).map_err(|_| IoErrorKind::InvalidArgument)?;
+        let path = CString::new(path.as_str()).map_err(|_| io_error::Kind::InvalidArgument)?;
 
         self.operation(|file_system| {
             convert_result(unsafe { littlefs::lfs_remove(file_system, path.as_ptr()) })?;
@@ -375,7 +379,7 @@ impl FileSystemOperations for FileSystem {
         }
 
         self.operation(|file_system| {
-            let path = CString::new(path.as_str()).map_err(|_| IoErrorKind::InvalidArgument)?;
+            let path = CString::new(path.as_str()).map_err(|_| io_error::Kind::InvalidArgument)?;
 
             let mut internal_attributes = InternalAttributes::new();
 
@@ -410,7 +414,7 @@ impl FileSystemOperations for FileSystem {
                 // inspected and removed. Owner, permissions and times stay
                 // unavailable: requests for them fail closed with
                 // `MissingAttribute` instead of reporting root with no rights.
-                Err(IoErrorKind::MissingAttribute) => {
+                Err(io_error::Kind::MissingAttribute) => {
                     const STAT_FIELDS: AttributeFlags = AttributeFlags::Kind
                         .union(AttributeFlags::Inode)
                         .union(AttributeFlags::Size);
@@ -418,7 +422,7 @@ impl FileSystemOperations for FileSystem {
                     // anything asking for stored metadata (owner, permissions,
                     // times) still fails closed with `MissingAttribute`.
                     if !requested.difference(STAT_FIELDS).is_empty() {
-                        return Err(IoErrorKind::MissingAttribute);
+                        return Err(io_error::Kind::MissingAttribute);
                     }
                     let stat_only = requested;
                     let mut info = littlefs::lfs_info::default();
@@ -458,7 +462,7 @@ impl FileSystemOperations for FileSystem {
         InternalAttributes::validate_attribute_mask(mask)?;
 
         self.operation(|file_system| {
-            let path = CString::new(path.as_str()).map_err(|_| IoErrorKind::InvalidArgument)?;
+            let path = CString::new(path.as_str()).map_err(|_| io_error::Kind::InvalidArgument)?;
 
             let mut internal_attributes = InternalAttributes::new();
 
@@ -524,7 +528,7 @@ impl AttributeOperations for FileSystem {
         if let Some(file) = context.get_private_data_of_type::<SharedContext<File>>() {
             self.operation(|file_system| {
                 file.try_lock()
-                    .map_err(|_| IoErrorKind::WouldBlock)?
+                    .map_err(|_| io_error::Kind::WouldBlock)?
                     .get_attributes(file_system, attributes)
             })
         } else if let Some(directory) =
@@ -532,10 +536,10 @@ impl AttributeOperations for FileSystem {
         {
             directory
                 .try_lock()
-                .map_err(|_| IoErrorKind::WouldBlock)?
+                .map_err(|_| io_error::Kind::WouldBlock)?
                 .get_attributes(attributes)
         } else {
-            Err(IoErrorKind::InvalidArgument)
+            Err(io_error::Kind::InvalidArgument)
         }
     }
 
@@ -548,7 +552,7 @@ impl AttributeOperations for FileSystem {
         if let Some(file) = context.get_private_data_of_type::<SharedContext<File>>() {
             self.operation(|file_system| {
                 file.try_lock()
-                    .map_err(|_| IoErrorKind::WouldBlock)?
+                    .map_err(|_| io_error::Kind::WouldBlock)?
                     .set_attributes(file_system, attributes)
             })
         } else if let Some(directory) =
@@ -556,10 +560,10 @@ impl AttributeOperations for FileSystem {
         {
             directory
                 .try_lock()
-                .map_err(|_| IoErrorKind::WouldBlock)?
+                .map_err(|_| io_error::Kind::WouldBlock)?
                 .set_attributes(attributes)
         } else {
-            Err(IoErrorKind::InvalidArgument)
+            Err(io_error::Kind::InvalidArgument)
         }
     }
 }
@@ -624,7 +628,7 @@ impl BaseOperations for FileSystem {
         {
             Ok(Context::new(Some(directory.clone())))
         } else {
-            Err(IoErrorKind::InvalidArgument)
+            Err(io_error::Kind::InvalidArgument)
         }
     }
 
@@ -632,10 +636,10 @@ impl BaseOperations for FileSystem {
         let mut mount = self.file_system.try_get()?;
         let file = context
             .get_private_data_of_type::<SharedContext<File>>()
-            .ok_or(IoErrorKind::InvalidArgument)?;
+            .ok_or(io_error::Kind::InvalidArgument)?;
         let mut result = Ok(());
         if Arc::strong_count(file) == 1 {
-            let mut file = file.try_lock().map_err(|_| IoErrorKind::WouldBlock)?;
+            let mut file = file.try_lock().map_err(|_| io_error::Kind::WouldBlock)?;
             result = if mount.recovery_required {
                 file.close_without_sync(&mut mount.native)
             } else {
@@ -679,11 +683,11 @@ impl DirectoryOperations for FileSystem {
         let mut mount = self.file_system.try_get()?;
         let directory = context
             .get_private_data_of_type::<SharedContext<Directory>>()
-            .ok_or(IoErrorKind::InvalidArgument)?;
+            .ok_or(io_error::Kind::InvalidArgument)?;
         if Arc::strong_count(directory) == 1 {
             directory
                 .try_lock()
-                .map_err(|_| IoErrorKind::WouldBlock)?
+                .map_err(|_| io_error::Kind::WouldBlock)?
                 .close(&mut mount.native)?;
         }
         context.take_private_data_of_type::<SharedContext<Directory>>();
@@ -716,23 +720,24 @@ pub fn mount_disk<D: DirectBlockDevice>(
         XILA_DISK_SIGNATURE,
         mbr::{Mbr, PartitionKind, create_partition_device},
     };
-    let mbr = Mbr::read_from_device(device).map_err(|_| IoErrorKind::CorruptData)?;
+    let mbr = Mbr::read_from_device(device).map_err(|_| io_error::Kind::CorruptData)?;
     let count = device.get_block_count()?;
     for entry in mbr.partitions.iter().filter(|entry| entry.is_valid()) {
         if entry.start_block == 0 || entry.start_block as u64 + entry.block_count as u64 > count {
-            return Err(IoErrorKind::CorruptData);
+            return Err(io_error::Kind::CorruptData);
         }
     }
-    mbr.validate().map_err(|_| IoErrorKind::CorruptData)?;
+    mbr.validate().map_err(|_| io_error::Kind::CorruptData)?;
     if mbr.get_disk_signature() != XILA_DISK_SIGNATURE {
-        return Err(IoErrorKind::CorruptData);
+        return Err(io_error::Kind::CorruptData);
     }
     let entry = mbr
         .partitions
         .iter()
         .find(|entry| entry.is_valid() && entry.kind == PartitionKind::Xila)
-        .ok_or(IoErrorKind::CorruptData)?;
-    let partition = create_partition_device(device, entry).map_err(|_| IoErrorKind::CorruptData)?;
+        .ok_or(io_error::Kind::CorruptData)?;
+    let partition =
+        create_partition_device(device, entry).map_err(|_| io_error::Kind::CorruptData)?;
     FileSystem::new(Box::leak(Box::new(partition)), options)
 }
 
@@ -791,7 +796,7 @@ mod tests {
             let unsupported = Attributes::new().set_size(12).set_links(2).set_mask(mask);
             assert_eq!(
                 FileSystemOperations::set_attributes(&fs, file, &unsupported),
-                Err(IoErrorKind::Unsupported)
+                Err(io_error::Kind::Unsupported)
             );
         }
 
@@ -801,7 +806,7 @@ mod tests {
             .set_mask(AttributeFlags::Permissions | AttributeFlags::Size);
         assert_eq!(
             FileSystemOperations::set_attributes(&fs, file, &mixed),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
 
         let mut actual = Attributes::new().set_mask(AttributeFlags::Permissions);
@@ -830,7 +835,7 @@ mod tests {
                 &mut file_context,
                 &Attributes::new().set_size(8),
             ),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
         BaseOperations::close(&fs, &mut file_context).unwrap();
 
@@ -857,7 +862,7 @@ mod tests {
                 &mut directory_context,
                 &Attributes::new().set_mask(AttributeFlags::Kind),
             ),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
         AttributeOperations::set_attributes(&fs, &mut directory_context, &Attributes::new())
             .unwrap();
@@ -869,7 +874,7 @@ mod tests {
                 Path::new("/missing-attributes.txt"),
                 &Attributes::new().set_permissions(file_system::Permissions::NONE),
             ),
-            Err(IoErrorKind::NotFound)
+            Err(io_error::Kind::NotFound)
         );
     }
 
@@ -892,7 +897,7 @@ mod tests {
             .set_mask(AttributeFlags::all());
         assert_eq!(
             FileSystemOperations::set_attributes(&fs, file, &unsupported),
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         );
 
         let mut after_rejection = Attributes::new().set_mask(AttributeFlags::Permissions);
@@ -942,7 +947,7 @@ mod tests {
         // unsupported case instead of silently changing their object identity.
         assert_eq!(
             FileSystemOperations::rename(&fs, original, moved),
-            Err(IoErrorKind::ResourceBusy)
+            Err(io_error::Kind::ResourceBusy)
         );
         BaseOperations::close(&fs, &mut open).unwrap();
         FileSystemOperations::rename(&fs, original, moved).unwrap();
@@ -1026,7 +1031,7 @@ mod tests {
                 &mut stale,
                 &Attributes::new().set_permissions(file_system::Permissions::ALL_FULL)
             ),
-            Err(IoErrorKind::ResourceBusy)
+            Err(io_error::Kind::ResourceBusy)
         );
         BaseOperations::close(&fs, &mut stale).unwrap();
         BaseOperations::close(&fs, &mut writer).unwrap();
@@ -1153,15 +1158,15 @@ mod tests {
 
         assert_eq!(
             FileSystem::new(device, options).err(),
-            Some(IoErrorKind::InvalidArgument)
+            Some(io_error::Kind::InvalidArgument)
         );
         assert_eq!(
             FileSystem::format(device, options).err(),
-            Some(IoErrorKind::InvalidArgument)
+            Some(io_error::Kind::InvalidArgument)
         );
         assert_eq!(
             FileSystem::new_format(device, options).err(),
-            Some(IoErrorKind::InvalidArgument)
+            Some(io_error::Kind::InvalidArgument)
         );
     }
 

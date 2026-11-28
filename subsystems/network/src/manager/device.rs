@@ -9,8 +9,9 @@ use crate::{
 };
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    IoErrorKind, MountOperations, Result,
+    MountOperations,
 };
+use io_error::{Kind, Result};
 use shared::AnyByLayout;
 
 #[repr(transparent)]
@@ -20,13 +21,13 @@ pub struct NetworkDevice {
 
 impl NetworkDevice {
     pub fn with<R, F: FnOnce(&StackInner) -> R>(&self, f: F) -> Result<R> {
-        let stack = self.stack.try_lock().ok_or(IoErrorKind::WouldBlock)?;
+        let stack = self.stack.try_lock().ok_or(Kind::WouldBlock)?;
 
         Ok(f(&stack))
     }
 
     pub fn with_mut<R, F: FnOnce(&mut StackInner) -> R>(&self, f: F) -> Result<R> {
-        let mut stack = self.stack.try_lock().ok_or(IoErrorKind::WouldBlock)?;
+        let mut stack = self.stack.try_lock().ok_or(Kind::WouldBlock)?;
 
         Ok(f(&mut stack))
     }
@@ -44,8 +45,8 @@ impl DirectBaseOperations for NetworkDevice {
         _cx: &mut core::task::Context<'_>,
         _: &mut [u8],
         _: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
-        file_system::ready(|| Err(IoErrorKind::Unsupported))
+    ) -> core::task::Poll<io_error::Result<usize>> {
+        file_system::ready(|| Err(Kind::Unsupported))
     }
 
     fn write(
@@ -53,8 +54,8 @@ impl DirectBaseOperations for NetworkDevice {
         _cx: &mut core::task::Context<'_>,
         _: &[u8],
         _: file_system::Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
-        file_system::ready(|| Err(IoErrorKind::Unsupported))
+    ) -> core::task::Poll<io_error::Result<usize>> {
+        file_system::ready(|| Err(Kind::Unsupported))
     }
 
     fn control(
@@ -68,7 +69,7 @@ impl DirectBaseOperations for NetworkDevice {
             match command {
                 SET_STATE::IDENTIFIER => {
                     let state = SET_STATE::cast_input(input)?;
-                    let state = bool::try_from(*state).map_err(|_| IoErrorKind::InvalidArgument)?;
+                    let state = bool::try_from(*state).map_err(|_| Kind::InvalidArgument)?;
                     self.with_mut(|s| s.set_state(state))?;
                 }
                 GET_STATE::IDENTIFIER => {
@@ -107,13 +108,13 @@ impl DirectBaseOperations for NetworkDevice {
                     let (input, output) = GET_IP_ADDRESS::cast(input, output)?;
                     *output = IpCidrAbi::from(
                         self.with(|s| s.get_ip_address(*input))?
-                            .ok_or(IoErrorKind::InvalidArgument)?,
+                            .ok_or(Kind::InvalidArgument)?,
                     );
                 }
                 ADD_IP_ADDRESS::IDENTIFIER => {
                     let indexed = IpCidr::try_from(*ADD_IP_ADDRESS::cast_input(input)?)?;
                     self.with_mut(|s| s.add_ip_address(indexed))?
-                        .map_err(|_| IoErrorKind::InputOutput)?;
+                        .map_err(|_| Kind::InputOutput)?;
                 }
                 REMOVE_IP_ADDRESS::IDENTIFIER => {
                     let ip_address_index: &usize = REMOVE_IP_ADDRESS::cast_input(input)?;
@@ -127,13 +128,13 @@ impl DirectBaseOperations for NetworkDevice {
                     let (input, output) = GET_ROUTE::cast(input, output)?;
                     *output = RouteAbi::from(
                         self.with_mut(|s| s.get_route(*input))?
-                            .ok_or(IoErrorKind::InvalidArgument)?,
+                            .ok_or(Kind::InvalidArgument)?,
                     );
                 }
                 ADD_ROUTE::IDENTIFIER => {
                     let route = Route::try_from(*ADD_ROUTE::cast_input(input)?)?;
                     self.with_mut(|s| s.add_route(route))?
-                        .map_err(|_| IoErrorKind::InputOutput)?;
+                        .map_err(|_| Kind::InputOutput)?;
                 }
                 REMOVE_ROUTE::IDENTIFIER => {
                     let route_index: &usize = REMOVE_ROUTE::cast_input(input)?;
@@ -148,13 +149,13 @@ impl DirectBaseOperations for NetworkDevice {
 
                     *output = IpAddressAbi::from(
                         self.with_mut(|s| s.get_dns_server(*input))?
-                            .ok_or(IoErrorKind::InvalidArgument)?,
+                            .ok_or(Kind::InvalidArgument)?,
                     );
                 }
                 ADD_DNS_SERVER::IDENTIFIER => {
                     let dns_server = IpAddress::try_from(*ADD_DNS_SERVER::cast_input(input)?)?;
                     self.with_mut(|s| s.add_dns_server(dns_server))?
-                        .map_err(|_| IoErrorKind::InputOutput)?;
+                        .map_err(|_| Kind::InputOutput)?;
                 }
                 REMOVE_DNS_SERVER::IDENTIFIER => {
                     let index: &usize = REMOVE_DNS_SERVER::cast_input(input)?;
@@ -163,7 +164,7 @@ impl DirectBaseOperations for NetworkDevice {
                 SET_DHCP_STATE::IDENTIFIER => {
                     let dhcp_enabled = SET_DHCP_STATE::cast_input(input)?;
                     let dhcp_enabled =
-                        bool::try_from(*dhcp_enabled).map_err(|_| IoErrorKind::InvalidArgument)?;
+                        bool::try_from(*dhcp_enabled).map_err(|_| Kind::InvalidArgument)?;
                     self.with_mut(|s| s.set_dhcp_state(dhcp_enabled))?;
                 }
                 GET_DHCP_STATE::IDENTIFIER => {
@@ -229,7 +230,7 @@ mod tests {
                 AnyByLayout::from(&invalid),
                 AnyByLayout::NONE
             ),
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         );
         let valid = 1u8;
         assert!(
@@ -254,7 +255,7 @@ mod tests {
                 AnyByLayout::from(&invalid),
                 AnyByLayout::NONE
             ),
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         );
     }
 
@@ -304,7 +305,7 @@ mod tests {
                 AnyByLayout::from(&route),
                 AnyByLayout::NONE
             ),
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         );
     }
 
@@ -322,7 +323,7 @@ mod tests {
                 AnyByLayout::from(&dns_server),
                 AnyByLayout::NONE
             ),
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         );
     }
 
@@ -343,7 +344,7 @@ mod tests {
                 AnyByLayout::from(&unknown_family),
                 AnyByLayout::NONE
             ),
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         );
         // IPv4 prefix longer than 32 bits.
         let too_long = IpCidrAbi {
@@ -358,7 +359,7 @@ mod tests {
                 AnyByLayout::from(&too_long),
                 AnyByLayout::NONE
             ),
-            Err(IoErrorKind::InvalidArgument)
+            Err(Kind::InvalidArgument)
         );
     }
 

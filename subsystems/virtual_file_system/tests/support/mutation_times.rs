@@ -38,7 +38,7 @@ impl DirectBaseOperations for CountingDevice {
         context: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         position: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         self.inner.read(context, buffer, position)
     }
 
@@ -47,7 +47,7 @@ impl DirectBaseOperations for CountingDevice {
         context: &mut core::task::Context<'_>,
         buffer: &[u8],
         position: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<io_error::Result<usize>> {
         self.writes.fetch_add(1, Ordering::SeqCst);
         self.inner.write(context, buffer, position)
     }
@@ -55,7 +55,7 @@ impl DirectBaseOperations for CountingDevice {
     fn flush(
         &self,
         context: &mut core::task::Context<'_>,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         self.inner.flush(context)
     }
 
@@ -65,7 +65,7 @@ impl DirectBaseOperations for CountingDevice {
         command: file_system::ControlCommandIdentifier,
         input: &shared::AnyByLayout,
         output: &mut shared::AnyByLayout,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<io_error::Result<()>> {
         // An erase is not a program operation: zero the block directly on the
         // inner device so it does not count towards the write count (the
         // default pattern-write fallback would count one write per byte).

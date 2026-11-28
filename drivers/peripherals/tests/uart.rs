@@ -22,7 +22,8 @@ use drivers_peripherals::uart::{
     ConfigAbi, FLOW_CONTROL_RTS_CTS, FLOW_CONTROL_XON_XOFF, FLUSH_RX, FLUSH_TX, GET_CONFIG,
     PARITY_EVEN, SET_CONFIG, VersionAbi, mount_uart,
 };
-use file_system::{AccessFlags, Flags, IoErrorKind, MemoryDevice};
+use file_system::{AccessFlags, Flags, MemoryDevice};
+use io_error::Kind;
 use peripherals::uart::{Capabilities, Config, Error as UartError, UartControl};
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
@@ -169,7 +170,7 @@ async fn open<'a>(
     vfs: &'a VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
-) -> virtual_file_system::Result<File<'a>> {
+) -> io_error::Result<File<'a>> {
     File::open(
         vfs,
         task,
@@ -198,7 +199,7 @@ async fn loopback_ends_are_mounted_and_exchange_bytes_through_plain_file_io() {
     // A second opening of the same node is refused while the first is held.
     assert_eq!(
         open(vfs, task, "/devices/uart/loop0").await.err(),
-        Some(IoErrorKind::ResourceBusy)
+        Some(Kind::ResourceBusy)
     );
 
     assert_eq!(sender.write(b"ping").await.unwrap(), 4);
@@ -211,7 +212,7 @@ async fn loopback_ends_are_mounted_and_exchange_bytes_through_plain_file_io() {
     // Nothing is left, so an empty read is a non-blocking would-block result.
     assert_eq!(
         receiver.read(&mut buffer).await.err(),
-        Some(IoErrorKind::WouldBlock)
+        Some(Kind::WouldBlock)
     );
 
     // Reverse direction.
@@ -267,7 +268,7 @@ async fn configuration_round_trips_through_control_and_rejects_bad_values() {
     };
     assert_eq!(
         file.control(SET_CONFIG, &unsupported).await.err(),
-        Some(IoErrorKind::Unsupported)
+        Some(Kind::Unsupported)
     );
     assert_eq!(
         file.control(GET_CONFIG, &version()).await.unwrap(),
@@ -281,7 +282,7 @@ async fn configuration_round_trips_through_control_and_rejects_bad_values() {
     };
     assert_eq!(
         file.control(SET_CONFIG, &bad_parity).await.err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     let bad_version = ConfigAbi {
         version: 2,
@@ -289,13 +290,13 @@ async fn configuration_round_trips_through_control_and_rejects_bad_values() {
     };
     assert_eq!(
         file.control(SET_CONFIG, &bad_version).await.err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
     assert_eq!(
         file.control(GET_CONFIG, &VersionAbi { version: 2 })
             .await
             .err(),
-        Some(IoErrorKind::InvalidArgument)
+        Some(Kind::InvalidArgument)
     );
 
     // Queue flushes are accepted with a matching version.

@@ -1,9 +1,10 @@
 use super::VirtualFileSystem;
-use crate::{IoErrorKind, ItemStatic, Result, SynchronousFile, suspend_on};
+use crate::{ItemStatic, SynchronousFile, suspend_on};
 use alloc::{vec, vec::Vec};
 use embedded_io_async::ErrorType;
 use exported_file_system::{AccessFlags, ControlCommand, CreateFlags, Permissions};
 use file_system::{Context, Flags, Inode, Path, Position, Size, StateFlags, Statistics};
+use io_error::{Kind, Result};
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 
@@ -26,7 +27,7 @@ impl<'a> File<'a> {
 }
 
 impl ErrorType for File<'_> {
-    type Error = IoErrorKind;
+    type Error = Kind;
 }
 
 impl embedded_io_async::Write for File<'_> {
@@ -184,21 +185,21 @@ impl<'a> File<'a> {
         )
         .await
         {
-            Err(IoErrorKind::NotFound | IoErrorKind::StaleHandle) if require_character_device => {
-                return Err(IoErrorKind::DeviceUnavailable);
+            Err(Kind::NotFound | Kind::StaleHandle) if require_character_device => {
+                return Err(Kind::DeviceUnavailable);
             }
             opened => opened?,
         };
 
         let result = async {
             if require_character_device && !matches!(file.0.item, ItemStatic::CharacterDevice(_)) {
-                return Err(IoErrorKind::DeviceUnavailable);
+                return Err(Kind::DeviceUnavailable);
             }
             let mut offset = 0;
             while offset < buffer.len() {
                 let count = file.read(&mut buffer[offset..]).await?;
                 if count == 0 {
-                    return Err(IoErrorKind::InputOutput);
+                    return Err(Kind::InputOutput);
                 }
                 offset += count;
             }
@@ -269,7 +270,7 @@ impl<'a> File<'a> {
             while offset < buffer.len() {
                 let count = file.write(&buffer[offset..]).await?;
                 if count == 0 {
-                    return Err(IoErrorKind::WriteZero);
+                    return Err(Kind::WriteZero);
                 }
                 offset += count;
             }
@@ -286,12 +287,12 @@ impl<'a> File<'a> {
             let mut offset = 0;
             while offset < part.len() {
                 match self.write(&part[offset..]).await {
-                    Ok(0) => return Err(IoErrorKind::WriteZero),
+                    Ok(0) => return Err(Kind::WriteZero),
                     Ok(count) => {
                         offset += count;
                         written += count;
                     }
-                    Err(IoErrorKind::WouldBlock) if self.nonblocking() && written > 0 => {
+                    Err(Kind::WouldBlock) if self.nonblocking() && written > 0 => {
                         return Ok(written);
                     }
                     Err(error) => return Err(error),
@@ -316,7 +317,7 @@ impl<'a> File<'a> {
 
             w.write(&buffer[..bytes_read])
                 .await
-                .map_err(|_| IoErrorKind::WriteZero)?;
+                .map_err(|_| Kind::WriteZero)?;
         }
 
         Ok(())
@@ -355,7 +356,7 @@ impl<'a> File<'a> {
 
     pub async fn read_to_end(&mut self, buffer: &mut Vec<u8>, chunk_size: usize) -> Result<usize> {
         if chunk_size == 0 {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         let mut chunk = vec![0; chunk_size];
         let mut total = 0;
@@ -366,7 +367,7 @@ impl<'a> File<'a> {
                     buffer.extend_from_slice(&chunk[..count]);
                     total += count;
                 }
-                Err(IoErrorKind::WouldBlock) if self.nonblocking() && total > 0 => {
+                Err(Kind::WouldBlock) if self.nonblocking() && total > 0 => {
                     return Ok(total);
                 }
                 Err(error) => return Err(error),
@@ -416,7 +417,7 @@ impl<'a> File<'a> {
         Ok(self.0.flags.get_access())
     }
 
-    pub async fn close(self, virtual_file_system: &VirtualFileSystem) -> crate::Result<()> {
+    pub async fn close(self, virtual_file_system: &VirtualFileSystem) -> io_error::Result<()> {
         self.0.close(virtual_file_system)
     }
 

@@ -88,7 +88,7 @@ impl<'a> Standard<'a> {
         &mut self.standard_error
     }
 
-    pub async fn read_line(&mut self, buffer: &mut String) -> virtual_file_system::Result<()> {
+    pub async fn read_line(&mut self, buffer: &mut String) -> io_error::Result<()> {
         buffer.clear();
 
         // This function read_until the source until the delimiter '\n' is found.
@@ -114,7 +114,7 @@ impl<'a> Standard<'a> {
         Ok(())
     }
 
-    pub async fn duplicate(&self) -> virtual_file_system::Result<Self> {
+    pub async fn duplicate(&self) -> io_error::Result<Self> {
         Ok(Self {
             context: self.context,
             standard_in: self.standard_in.duplicate().await?,
@@ -127,10 +127,7 @@ impl<'a> Standard<'a> {
         (self.standard_in, self.standard_out, self.standard_error)
     }
 
-    pub async fn close(
-        self,
-        virtual_file_system: &VirtualFileSystem,
-    ) -> virtual_file_system::Result<()> {
+    pub async fn close(self, virtual_file_system: &VirtualFileSystem) -> io_error::Result<()> {
         self.standard_in.close(virtual_file_system).await?;
         self.standard_out.close(virtual_file_system).await?;
         self.standard_error.close(virtual_file_system).await?;

@@ -28,7 +28,7 @@ class DeviceContractTests(unittest.TestCase):
         dependencies = set(manifest.get("dependencies", {}))
         self.assertLessEqual(
             dependencies,
-            {"file_system", "shared"},
+            {"file_system", "io_error", "shared"},
             "xila-device holds contracts only; runtime dependencies create cycles",
         )
 

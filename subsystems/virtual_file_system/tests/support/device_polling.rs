@@ -6,8 +6,9 @@ use core::{
 };
 use file_system::{
     BaseOperations, CharacterDevice, Context as DeviceContext, ControlCommand,
-    ControlCommandIdentifier, MountOperations, Operation, Result, Size,
+    ControlCommandIdentifier, MountOperations, Operation, Size,
 };
+use io_error::Result;
 use shared::AnyByLayout;
 use std::sync::{
     Arc, Mutex,
@@ -31,9 +32,9 @@ impl State {
     }
     fn attempt(&self) -> Result<()> {
         match self.mode.load(Ordering::SeqCst) {
-            0 => Err(file_system::IoErrorKind::WouldBlock),
+            0 => Err(io_error::Kind::WouldBlock),
             1 => Ok(()),
-            _ => Err(file_system::IoErrorKind::InputOutput),
+            _ => Err(io_error::Kind::InputOutput),
         }
     }
     fn poll(&self, cx: &mut TaskContext<'_>) -> Poll<Result<()>> {
@@ -180,10 +181,7 @@ async fn flush_and_control_preserve_private_state_and_cleanup_on_all_exits() {
         2
     );
     state.signal(2); // Model a terminal device error/removal notification.
-    assert_eq!(
-        file.flush().await,
-        Err(file_system::IoErrorKind::InputOutput)
-    );
+    assert_eq!(file.flush().await, Err(io_error::Kind::InputOutput));
     assert_eq!(
         state.cleanup[Operation::Flush as usize].load(Ordering::SeqCst),
         2
@@ -193,7 +191,7 @@ async fn flush_and_control_preserve_private_state_and_cleanup_on_all_exits() {
 #[task::test]
 async fn nonblocking_flush_and_control_cancel_pending_without_retry() {
     let (state, mut file) = device(StateFlags::NonBlocking).await;
-    let busy = Err(file_system::IoErrorKind::WouldBlock);
+    let busy = Err(io_error::Kind::WouldBlock);
     assert_eq!(file.flush().await, busy);
     assert_eq!(file.control(WAIT_COMMAND, &5).await, busy.map(|_| 0));
     assert!(state.waker.lock().unwrap().is_none());
@@ -215,7 +213,7 @@ async fn an_explicit_busy_error_is_ready_and_never_retried() {
     let mut read = pin!(file.read(&mut byte));
     assert_eq!(
         read.as_mut().poll(&mut cx),
-        Poll::Ready(Err(file_system::IoErrorKind::WouldBlock))
+        Poll::Ready(Err(io_error::Kind::WouldBlock))
     );
     assert_eq!(
         state.cleanup[Operation::Read as usize].load(Ordering::SeqCst),

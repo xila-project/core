@@ -1,7 +1,9 @@
-use file_system::{AccessFlags, CharacterDevice, IoErrorKind, ReadyEvents};
+use file_system::{AccessFlags, CharacterDevice, ReadyEvents};
+use io_error::Kind;
 use synchronization::Arc;
 
-use crate::{ItemStatic, Result, SynchronousFile, pipe::Pipe};
+use crate::{ItemStatic, SynchronousFile, pipe::Pipe};
+use io_error::Result;
 
 /// A readiness probe detached from the I/O context. Retaining this probe does
 /// not retain the opening or postpone pipe EOF. Character devices are static.
@@ -41,7 +43,7 @@ impl FileReadiness {
                 Some(events) => (events, true),
                 None => (interests, false),
             }),
-            Source::Invalid => Err(IoErrorKind::BadDescriptor),
+            Source::Invalid => Err(Kind::BadDescriptor),
         }
     }
 }
@@ -63,7 +65,7 @@ impl SynchronousFile<'_> {
     pub fn pipe_bytes_available(&self) -> Result<usize> {
         match &self.item {
             ItemStatic::Pipe(pipe) => Ok(pipe.bytes_available()),
-            _ => Err(IoErrorKind::Unsupported),
+            _ => Err(Kind::Unsupported),
         }
     }
 }

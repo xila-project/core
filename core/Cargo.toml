@@ -32,6 +32,7 @@ users = { workspace = true }
 memory = { workspace = true }
 executable = { workspace = true }
 file_system = { workspace = true }
+io_error.workspace = true
 authentication = { workspace = true }
 log = { workspace = true }
 crash = { workspace = true, optional = true, features = ["persistence"] }

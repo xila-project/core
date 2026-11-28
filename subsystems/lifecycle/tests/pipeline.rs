@@ -31,7 +31,7 @@ impl DirectBaseOperations for Disk {
         cx: &mut TaskContext<'_>,
         buffer: &mut [u8],
         position: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    ) -> Poll<io_error::Result<usize>> {
         self.memory.read(cx, buffer, position)
     }
 
@@ -40,13 +40,13 @@ impl DirectBaseOperations for Disk {
         cx: &mut TaskContext<'_>,
         buffer: &[u8],
         position: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    ) -> Poll<io_error::Result<usize>> {
         self.memory.write(cx, buffer, position)
     }
 
-    fn flush(&self, cx: &mut TaskContext<'_>) -> Poll<file_system::Result<()>> {
+    fn flush(&self, cx: &mut TaskContext<'_>) -> Poll<io_error::Result<()>> {
         if self.fail_flush.load(Ordering::SeqCst) {
-            return Poll::Ready(Err(file_system::IoErrorKind::InputOutput));
+            return Poll::Ready(Err(io_error::Kind::InputOutput));
         }
         self.memory.flush(cx)
     }
@@ -57,7 +57,7 @@ impl DirectBaseOperations for Disk {
         command: ControlCommandIdentifier,
         input: &shared::AnyByLayout,
         output: &mut shared::AnyByLayout,
-    ) -> Poll<file_system::Result<()>> {
+    ) -> Poll<io_error::Result<()>> {
         self.memory.control(cx, command, input, output)
     }
 }

@@ -1,5 +1,6 @@
 use crate::{IpAddressAbi, IpCidrAbi, MacAddress, RouteAbi};
-use file_system::{ControlCommand, IoErrorKind, define_command};
+use file_system::{ControlCommand, define_command};
+use io_error::Kind;
 
 file_system::plain_data! {
     #[repr(C)]
@@ -31,14 +32,14 @@ impl From<Option<usize>> for OptionalUsizeAbi {
 }
 
 impl TryFrom<OptionalUsizeAbi> for Option<usize> {
-    type Error = IoErrorKind;
+    type Error = Kind;
 
-    fn try_from(value: OptionalUsizeAbi) -> file_system::Result<Self> {
+    fn try_from(value: OptionalUsizeAbi) -> io_error::Result<Self> {
         const RESERVED_SIZE: usize = core::mem::size_of::<usize>() - 1;
         match value.present {
             0 if value.value == 0 && value.reserved == [0; RESERVED_SIZE] => Ok(None),
             1 if value.reserved == [0; RESERVED_SIZE] => Ok(Some(value.value)),
-            _ => Err(IoErrorKind::InvalidArgument),
+            _ => Err(Kind::InvalidArgument),
         }
     }
 }
@@ -286,10 +287,7 @@ mod tests {
             reserved: [0; core::mem::size_of::<usize>() - 1],
             value: 0,
         };
-        assert_eq!(
-            Option::<usize>::try_from(abi),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(Option::<usize>::try_from(abi), Err(Kind::InvalidArgument));
     }
 
     #[test]
@@ -302,18 +300,12 @@ mod tests {
             reserved,
             value: 7,
         };
-        assert_eq!(
-            Option::<usize>::try_from(abi),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(Option::<usize>::try_from(abi), Err(Kind::InvalidArgument));
         let abi = OptionalUsizeAbi {
             present: 0,
             reserved,
             value: 0,
         };
-        assert_eq!(
-            Option::<usize>::try_from(abi),
-            Err(IoErrorKind::InvalidArgument)
-        );
+        assert_eq!(Option::<usize>::try_from(abi), Err(Kind::InvalidArgument));
     }
 }

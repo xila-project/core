@@ -385,7 +385,7 @@ impl FilePicker {
             lvgl::lv_obj_add_flag(&mut self.object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
         }
     }
-    unsafe fn show_result(&mut self, result: virtual_file_system::Result<()>) {
+    unsafe fn show_result(&mut self, result: io_error::Result<()>) {
         if let Some(state) = &self.state {
             let message = result
                 .err()
@@ -509,7 +509,7 @@ unsafe extern "C" fn callback(event: *mut lvgl::lv_event_t) {
             || ((target == state.path || target == state.keyboard)
                 && code == lvgl::lv_event_code_t_LV_EVENT_READY)
         {
-            path.map_err(|_| virtual_file_system::IoErrorKind::InvalidPath)
+            path.map_err(|_| io_error::Kind::InvalidPath)
                 .and_then(|path| state.model.activate(state.vfs, &path))
                 .map(|did_navigate| {
                     navigated = did_navigate;
@@ -561,7 +561,7 @@ unsafe extern "C" fn callback(event: *mut lvgl::lv_event_t) {
                 match path {
                     Ok(path) => (path, 0),
                     Err(_) => {
-                        picker.show_result(Err(virtual_file_system::IoErrorKind::InvalidPath));
+                        picker.show_result(Err(io_error::Kind::InvalidPath));
                         return;
                     }
                 }

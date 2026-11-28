@@ -3,7 +3,7 @@
 //! The translations from smoltcp live here, one per operation, because the same
 //! smoltcp error means different things for a bind, a send and a lookup.
 
-pub use file_system::{IntoIoErrorKind, IoErrorKind, Result, ResultExt, io_error};
+use io_error::Kind;
 pub use io_error::{GetAddrInfoError, ResolveError};
 
 use smoltcp::socket::{dns, icmp, udp};
@@ -34,18 +34,18 @@ pub(crate) fn dns_result_error(error: dns::GetQueryResultError) -> ResolveError 
 /// refused. smoltcp reports `Unaddressable` only for UDP port 0 and an
 /// unspecified ICMP endpoint, which are invalid arguments, not an address the
 /// host lacks.
-pub(crate) fn icmp_bind_error(error: icmp::BindError) -> IoErrorKind {
+pub(crate) fn icmp_bind_error(error: icmp::BindError) -> Kind {
     match error {
-        icmp::BindError::InvalidState => IoErrorKind::InvalidState,
-        icmp::BindError::Unaddressable => IoErrorKind::InvalidArgument,
+        icmp::BindError::InvalidState => Kind::InvalidState,
+        icmp::BindError::Unaddressable => Kind::InvalidArgument,
     }
 }
 
 /// See [`icmp_bind_error`].
-pub(crate) fn udp_bind_error(error: udp::BindError) -> IoErrorKind {
+pub(crate) fn udp_bind_error(error: udp::BindError) -> Kind {
     match error {
-        udp::BindError::InvalidState => IoErrorKind::InvalidState,
-        udp::BindError::Unaddressable => IoErrorKind::InvalidArgument,
+        udp::BindError::InvalidState => Kind::InvalidState,
+        udp::BindError::Unaddressable => Kind::InvalidArgument,
     }
 }
 
@@ -58,32 +58,28 @@ pub(crate) fn icmp_send_error(
     error: icmp::SendError,
     bound: bool,
     destination_given: bool,
-) -> IoErrorKind {
+) -> Kind {
     match error {
-        icmp::SendError::BufferFull => IoErrorKind::WouldBlock,
+        icmp::SendError::BufferFull => Kind::WouldBlock,
         icmp::SendError::Unaddressable => unaddressable_send(bound, destination_given),
     }
 }
 
 /// A UDP send was refused by smoltcp. See [`icmp_send_error`].
-pub(crate) fn udp_send_error(
-    error: udp::SendError,
-    bound: bool,
-    destination_given: bool,
-) -> IoErrorKind {
+pub(crate) fn udp_send_error(error: udp::SendError, bound: bool, destination_given: bool) -> Kind {
     match error {
-        udp::SendError::BufferFull => IoErrorKind::WouldBlock,
+        udp::SendError::BufferFull => Kind::WouldBlock,
         udp::SendError::Unaddressable => unaddressable_send(bound, destination_given),
     }
 }
 
-fn unaddressable_send(bound: bool, destination_given: bool) -> IoErrorKind {
+fn unaddressable_send(bound: bool, destination_given: bool) -> Kind {
     if !destination_given {
-        IoErrorKind::DestinationRequired
+        Kind::DestinationRequired
     } else if !bound {
-        IoErrorKind::InvalidState
+        Kind::InvalidState
     } else {
-        IoErrorKind::HostUnreachable
+        Kind::HostUnreachable
     }
 }
 
@@ -116,19 +112,19 @@ mod tests {
     fn bind_errors_split_state_and_argument() {
         assert_eq!(
             icmp_bind_error(icmp::BindError::InvalidState),
-            IoErrorKind::InvalidState
+            Kind::InvalidState
         );
         assert_eq!(
             icmp_bind_error(icmp::BindError::Unaddressable),
-            IoErrorKind::InvalidArgument
+            Kind::InvalidArgument
         );
         assert_eq!(
             udp_bind_error(udp::BindError::InvalidState),
-            IoErrorKind::InvalidState
+            Kind::InvalidState
         );
         assert_eq!(
             udp_bind_error(udp::BindError::Unaddressable),
-            IoErrorKind::InvalidArgument
+            Kind::InvalidArgument
         );
     }
 
@@ -137,19 +133,13 @@ mod tests {
         let error = udp::SendError::Unaddressable;
         assert_eq!(
             udp_send_error(error, true, false),
-            IoErrorKind::DestinationRequired
+            Kind::DestinationRequired
         );
-        assert_eq!(
-            udp_send_error(error, false, true),
-            IoErrorKind::InvalidState
-        );
-        assert_eq!(
-            udp_send_error(error, true, true),
-            IoErrorKind::HostUnreachable
-        );
+        assert_eq!(udp_send_error(error, false, true), Kind::InvalidState);
+        assert_eq!(udp_send_error(error, true, true), Kind::HostUnreachable);
         assert_eq!(
             icmp_send_error(icmp::SendError::BufferFull, true, true),
-            IoErrorKind::WouldBlock
+            Kind::WouldBlock
         );
     }
 }

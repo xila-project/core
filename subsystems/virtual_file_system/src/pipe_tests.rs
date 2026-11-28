@@ -82,7 +82,7 @@ fn full_write_waits_for_space_and_last_reader_close() {
     assert_eq!(count.0.load(Ordering::SeqCst), 2);
     assert_eq!(
         BaseOperations::write(&pipe, &mut writer, &mut cx, b"c", 0),
-        Poll::Ready(Err(IoErrorKind::BrokenPipe))
+        Poll::Ready(Err(Kind::BrokenPipe))
     );
 }
 
@@ -128,11 +128,11 @@ fn opening_capacity_is_explicit_and_slots_are_reused() {
     }
     assert!(matches!(
         pipe.open_context(AccessFlags::Write),
-        Err(IoErrorKind::SystemFileLimit)
+        Err(Kind::SystemFileLimit)
     ));
     assert!(matches!(
         pipe.clone_context(&contexts[0]),
-        Err(IoErrorKind::SystemFileLimit)
+        Err(Kind::SystemFileLimit)
     ));
     pipe.close(&mut contexts.pop().unwrap()).unwrap();
     let mut replacement = pipe.open_context(AccessFlags::Write).unwrap();
@@ -301,7 +301,7 @@ fn small_write_waits_until_the_entire_record_fits() {
     assert_eq!(pipe.write_sync(&mut writer, &[0; 400], 0), Ok(400));
     assert_eq!(
         pipe.write_sync(&mut writer, &[1; 200], 0),
-        Err(IoErrorKind::WouldBlock)
+        Err(Kind::WouldBlock)
     );
     assert_eq!(pipe.bytes_available(), 400);
     assert_eq!(

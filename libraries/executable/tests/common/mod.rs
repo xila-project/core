@@ -90,18 +90,18 @@ impl DirectBaseOperations for FixtureEntropy {
         _: &mut Context<'_>,
         buffer: &mut [u8],
         _: Size,
-    ) -> Poll<file_system::Result<usize>> {
+    ) -> Poll<io_error::Result<usize>> {
         let count = buffer.len().min(3);
         buffer[..count].fill(0xa5);
         Poll::Ready(Ok(count))
     }
 
-    fn write(&self, _: &mut Context<'_>, _: &[u8], _: Size) -> Poll<file_system::Result<usize>> {
-        Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+    fn write(&self, _: &mut Context<'_>, _: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
+        Poll::Ready(Err(io_error::Kind::Unsupported))
     }
 }
 impl MountOperations for FixtureEntropy {
-    fn unmount(&self) -> file_system::Result<()> {
+    fn unmount(&self) -> io_error::Result<()> {
         Ok(())
     }
 }

@@ -2,8 +2,9 @@
 
 use alloc::boxed::Box;
 use file_system::{Path, Permissions};
+use io_error::Result;
 use task::TaskIdentifier;
-use virtual_file_system::{ItemStatic, Result, VirtualFileSystem};
+use virtual_file_system::{ItemStatic, VirtualFileSystem};
 
 use crate::{PeripheralDevice, PeripheralHandle};
 

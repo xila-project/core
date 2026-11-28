@@ -1,11 +1,12 @@
 use super::DirectoryCapability;
-use crate::{AccessTimePolicy, IoErrorKind, Result, ResultExt, VirtualFileSystem, pipe::Pipe};
+use crate::{AccessTimePolicy, VirtualFileSystem, pipe::Pipe};
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use exported_file_system::{
     AccessFlags, AttributeFlags, AttributeOperations, Attributes, BaseOperations, BlockDevice,
     CharacterDevice, Context, DirectoryOperations, FileSystemOperations, Flags, Inode, Kind, Path,
     PathOwned, Permission, Permissions, Time,
 };
+use io_error::Result;
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 
@@ -199,7 +200,7 @@ impl<'a> ResolvedTarget<'a> {
     {
         self.path
             .strip_prefix_absolute(&file_systems[self.mount_index].mount_point)
-            .ok_or(IoErrorKind::InvalidPath)
+            .ok_or(io_error::Kind::InvalidPath)
     }
 
     pub fn entry_name<'b>(&'b self, file_systems: &[InternalFileSystem]) -> Result<&'b str>
@@ -208,7 +209,7 @@ impl<'a> ResolvedTarget<'a> {
     {
         self.relative_path(file_systems)?
             .get_file_name()
-            .ok_or(IoErrorKind::InvalidPath)
+            .ok_or(io_error::Kind::InvalidPath)
     }
 }
 
@@ -268,20 +269,20 @@ impl VirtualFileSystem {
     ) -> Result<usize> {
         let mut attributes = Attributes::new().set_mask(AttributeFlags::Size);
         Self::get_attributes(file_system, path, &mut attributes)?;
-        let size = *attributes.get_size().ok_or(IoErrorKind::InputOutput)? as usize;
+        let size = *attributes.get_size().ok_or(io_error::Kind::InputOutput)? as usize;
         if size == 0 || size > MAX_PATH_LENGTH {
-            return Err(IoErrorKind::CorruptData);
+            return Err(io_error::Kind::CorruptData);
         }
 
         buffer.resize(size, 0);
         match file_system.read_symlink(path, buffer.as_mut_slice()) {
             Ok(read) => {
                 if read != size {
-                    return Err(IoErrorKind::CorruptData);
+                    return Err(io_error::Kind::CorruptData);
                 }
                 return Ok(read);
             }
-            Err(IoErrorKind::Unsupported) => {}
+            Err(io_error::Kind::Unsupported) => {}
             Err(error) => return Err(error),
         }
 
@@ -292,7 +293,7 @@ impl VirtualFileSystem {
         let read = read?;
         close?;
         if read != size {
-            return Err(IoErrorKind::CorruptData);
+            return Err(io_error::Kind::CorruptData);
         }
         Ok(read)
     }
@@ -305,20 +306,20 @@ impl VirtualFileSystem {
     ) -> Result<usize> {
         let mut attributes = Attributes::new().set_mask(AttributeFlags::Size);
         file_system.get_entry_attributes(parent, name, &mut attributes)?;
-        let size = *attributes.get_size().ok_or(IoErrorKind::InputOutput)? as usize;
+        let size = *attributes.get_size().ok_or(io_error::Kind::InputOutput)? as usize;
         if size == 0 || size > MAX_PATH_LENGTH {
-            return Err(IoErrorKind::CorruptData);
+            return Err(io_error::Kind::CorruptData);
         }
 
         buffer.resize(size, 0);
         match file_system.read_symlink_entry(parent, name, buffer.as_mut_slice()) {
             Ok(read) => {
                 if read != size {
-                    return Err(IoErrorKind::CorruptData);
+                    return Err(io_error::Kind::CorruptData);
                 }
                 return Ok(read);
             }
-            Err(IoErrorKind::Unsupported) => {}
+            Err(io_error::Kind::Unsupported) => {}
             Err(error) => return Err(error),
         }
 
@@ -334,7 +335,7 @@ impl VirtualFileSystem {
         let read = read?;
         close?;
         if read != size {
-            return Err(IoErrorKind::CorruptData);
+            return Err(io_error::Kind::CorruptData);
         }
         Ok(read)
     }
@@ -354,7 +355,7 @@ impl VirtualFileSystem {
         let require_directory = path.as_str().len() > 1 && path.as_str().ends_with('/');
         let mut resolved = if require_directory {
             let normalized = PathOwned::try_from(path.as_str().trim_end_matches('/'))
-                .map_err(|_| IoErrorKind::InvalidPath)?;
+                .map_err(|_| io_error::Kind::InvalidPath)?;
             let ResolvedTarget {
                 path: resolved_path,
                 mount_index,
@@ -376,7 +377,7 @@ impl VirtualFileSystem {
                 )
                 .await?;
             let owned = PathOwned::try_from(resolved_path.as_str())
-                .map_err(|_| IoErrorKind::InvalidPath)?;
+                .map_err(|_| io_error::Kind::InvalidPath)?;
             ResolvedTarget {
                 path: ResolvedPath::Owned(owned),
                 mount_index,
@@ -413,13 +414,13 @@ impl VirtualFileSystem {
         let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
         match Self::target_attributes(file_systems, resolved, &mut attributes) {
             Ok(()) => {}
-            Err(IoErrorKind::NotFound) if allow_missing_final => {
+            Err(io_error::Kind::NotFound) if allow_missing_final => {
                 return Ok(());
             }
             Err(error) => return Err(error),
         }
         if attributes.get_kind() != Some(&Kind::Directory) {
-            return Err(IoErrorKind::NotADirectory);
+            return Err(io_error::Kind::NotADirectory);
         }
         Ok(())
     }
@@ -434,13 +435,13 @@ impl VirtualFileSystem {
         task: TaskIdentifier,
     ) -> Result<ConfinedRoot> {
         if !root.is_valid() || !root.is_absolute() || root.get_length() > MAX_PATH_LENGTH {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
 
         let (root_file_system, _, mut mount_index) =
             Self::get_file_system_from_path(file_systems, Path::ROOT)?;
         if !root_file_system.file_system.supports_confined_namespace() {
-            return Err(IoErrorKind::PathEscapesRoot);
+            return Err(io_error::Kind::PathEscapesRoot);
         }
         let mut current_directory = if root_file_system
             .file_system
@@ -465,7 +466,7 @@ impl VirtualFileSystem {
                 Self::get_attributes(root_file_system.file_system, Path::ROOT, &mut attributes)?;
             }
             if attributes.get_kind() != Some(&Kind::Directory) {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             }
             return Ok(ConfinedRoot {
                 path: PathOwned::root(),
@@ -483,7 +484,7 @@ impl VirtualFileSystem {
                 .map_or(text.len(), |offset| component_start + offset);
             let component = &text[component_start..component_end];
             if component.is_empty() || component == "." || component == ".." {
-                return Err(IoErrorKind::InvalidPath);
+                return Err(io_error::Kind::InvalidPath);
             }
 
             let parent_path = Path::from_str(&text[..parent_end]);
@@ -504,7 +505,7 @@ impl VirtualFileSystem {
                 .file_system
                 .supports_confined_namespace()
             {
-                return Err(IoErrorKind::PathEscapesRoot);
+                return Err(io_error::Kind::PathEscapesRoot);
             }
 
             let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
@@ -532,12 +533,12 @@ impl VirtualFileSystem {
                         &mut attributes,
                     )?;
                 }
-                let kind = *attributes.get_kind().ok_or(IoErrorKind::InputOutput)?;
+                let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
                 if kind == Kind::SymbolicLink {
-                    return Err(IoErrorKind::PathEscapesRoot);
+                    return Err(io_error::Kind::PathEscapesRoot);
                 }
                 if kind != Kind::Directory {
-                    return Err(IoErrorKind::NotADirectory);
+                    return Err(io_error::Kind::NotADirectory);
                 }
                 current_directory = new_directory;
                 mount_index = candidate_mount_index;
@@ -555,12 +556,12 @@ impl VirtualFileSystem {
                         &mut attributes,
                     )?;
                 }
-                let kind = *attributes.get_kind().ok_or(IoErrorKind::InputOutput)?;
+                let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
                 if kind == Kind::SymbolicLink {
-                    return Err(IoErrorKind::PathEscapesRoot);
+                    return Err(io_error::Kind::PathEscapesRoot);
                 }
                 if kind != Kind::Directory {
-                    return Err(IoErrorKind::NotADirectory);
+                    return Err(io_error::Kind::NotADirectory);
                 }
                 if let Some(directory) = current_directory.as_ref() {
                     current_directory = Some(directory.open_child(component)?);
@@ -605,7 +606,7 @@ impl VirtualFileSystem {
                 .await;
         };
         if path.is_absolute() {
-            return Err(IoErrorKind::PathEscapesRoot);
+            return Err(io_error::Kind::PathEscapesRoot);
         }
         let mut confined_root = match root {
             LookupRoot::Path(path) => {
@@ -614,13 +615,13 @@ impl VirtualFileSystem {
             }
             LookupRoot::Pinned(directory) => {
                 if !core::ptr::eq(self, directory.virtual_file_system) {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(io_error::Kind::InvalidArgument);
                 }
                 let (mount, _, mount_index) =
                     Self::get_file_system_from_path(file_systems, &directory.path)?;
                 let handle = &directory.directory;
                 if !core::ptr::eq(mount.file_system, handle.directory) {
-                    return Err(IoErrorKind::StaleHandle);
+                    return Err(io_error::Kind::StaleHandle);
                 }
                 let current = if mount.file_system.supports_directory_entry_operations() {
                     Some(OpenDirectoryHandle {
@@ -661,7 +662,7 @@ impl VirtualFileSystem {
         } else if joined.is_empty() {
             joined.push('/');
         }
-        let joined = PathOwned::try_from(joined).map_err(|_| IoErrorKind::InvalidPath)?;
+        let joined = PathOwned::try_from(joined).map_err(|_| io_error::Kind::InvalidPath)?;
         let root_path = confined_root.path.clone();
         let pinned_mount = root
             .is_handle_relative()
@@ -689,7 +690,7 @@ impl VirtualFileSystem {
         } = target;
         let owned = match target_path {
             ResolvedPath::Borrowed(borrowed) => {
-                PathOwned::try_from(borrowed.as_str()).map_err(|_| IoErrorKind::InvalidPath)?
+                PathOwned::try_from(borrowed.as_str()).map_err(|_| io_error::Kind::InvalidPath)?
             }
             ResolvedPath::Owned(path) => path,
         };
@@ -730,7 +731,7 @@ impl VirtualFileSystem {
         }
         let relative = path
             .strip_prefix_absolute(&internal_file_system.mount_point)
-            .ok_or(IoErrorKind::InvalidPath)?;
+            .ok_or(io_error::Kind::InvalidPath)?;
         self.check_permissions(
             internal_file_system.file_system,
             relative,
@@ -750,7 +751,7 @@ impl VirtualFileSystem {
         // The mount table identifies entries by path. An open directory can move,
         // so the table cannot establish that a mount lies under its handle.
         if pinned_mount.is_some_and(|pinned| pinned != selected.2) {
-            return Err(IoErrorKind::PathEscapesRoot);
+            return Err(io_error::Kind::PathEscapesRoot);
         }
         Ok(selected)
     }
@@ -763,7 +764,7 @@ impl VirtualFileSystem {
         confined_root: Option<ConfinedRoot>,
     ) -> Result<ResolvedTarget<'a>> {
         if !path.is_valid() || !path.is_absolute() || path.get_length() > MAX_PATH_LENGTH {
-            return Err(IoErrorKind::InvalidPath);
+            return Err(io_error::Kind::InvalidPath);
         }
 
         let text = path.as_str();
@@ -853,7 +854,7 @@ impl VirtualFileSystem {
                     .file_system
                     .supports_confined_namespace()
             {
-                return Err(IoErrorKind::PathEscapesRoot);
+                return Err(io_error::Kind::PathEscapesRoot);
             }
 
             let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
@@ -896,7 +897,7 @@ impl VirtualFileSystem {
 
             match found {
                 Ok(()) => {}
-                Err(IoErrorKind::NotFound) if !has_remaining && options.allow_missing_final => {
+                Err(io_error::Kind::NotFound) if !has_remaining && options.allow_missing_final => {
                     return Ok(ResolvedTarget {
                         path: ResolvedPath::Borrowed(path),
                         mount_index: if crossed_mount {
@@ -915,7 +916,7 @@ impl VirtualFileSystem {
                 Err(error) => return Err(error),
             }
 
-            let kind = *attributes.get_kind().ok_or(IoErrorKind::InputOutput)?;
+            let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
             if kind == Kind::SymbolicLink && (has_remaining || options.follow_final) {
                 let length = if let Some(directory) = current_directory.as_ref()
                     && !crossed_mount
@@ -934,12 +935,12 @@ impl VirtualFileSystem {
                     )?
                 };
                 let target = core::str::from_utf8(&target_buffer[..length])
-                    .map_err(|_| IoErrorKind::CorruptData)?;
+                    .map_err(|_| io_error::Kind::CorruptData)?;
                 if !Path::new(target).is_valid() || target.is_empty() {
-                    return Err(IoErrorKind::CorruptData);
+                    return Err(io_error::Kind::CorruptData);
                 }
                 if options.root.is_some() && target.starts_with('/') {
-                    return Err(IoErrorKind::PathEscapesRoot);
+                    return Err(io_error::Kind::PathEscapesRoot);
                 }
 
                 // A relative target continues from the link's containing directory,
@@ -976,7 +977,7 @@ impl VirtualFileSystem {
                 let pending_length =
                     target_trimmed.len() + usize::from(needs_separator) + suffix.len();
                 if resolved.len().saturating_add(pending_length) > MAX_PATH_LENGTH {
-                    return Err(IoErrorKind::NameTooLong);
+                    return Err(io_error::Kind::NameTooLong);
                 }
                 let mut pending = String::with_capacity(pending_length);
                 pending.push_str(target_trimmed);
@@ -1006,7 +1007,7 @@ impl VirtualFileSystem {
             }
 
             if has_remaining && kind != Kind::Directory {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             }
 
             if crossed_mount {
@@ -1020,7 +1021,7 @@ impl VirtualFileSystem {
                 if has_remaining {
                     let next_directory = current_directory
                         .as_ref()
-                        .ok_or(IoErrorKind::InvalidState)?
+                        .ok_or(io_error::Kind::InvalidState)?
                         .open_child(component)?;
                     parent_directory = current_directory.take();
                     current_directory = Some(next_directory);
@@ -1147,7 +1148,7 @@ impl VirtualFileSystem {
                     .root
                     .is_some_and(|root| state.resolved.as_str() == root.as_str())
                 {
-                    return Err(IoErrorKind::PathEscapesRoot);
+                    return Err(io_error::Kind::PathEscapesRoot);
                 }
                 if let Some(last_separator) = state.resolved.rfind('/') {
                     if last_separator == 0 {
@@ -1169,7 +1170,7 @@ impl VirtualFileSystem {
             }
             state.candidate.push_str(component);
             if !Path::new(&state.candidate).is_valid() || state.candidate.len() > MAX_PATH_LENGTH {
-                return Err(IoErrorKind::InvalidPath);
+                return Err(io_error::Kind::InvalidPath);
             }
 
             let (file_system, relative_path, candidate_mount_index) = Self::get_lookup_mount(
@@ -1178,7 +1179,7 @@ impl VirtualFileSystem {
                 options.pinned_mount,
             )?;
             if options.root.is_some() && !file_system.file_system.supports_confined_namespace() {
-                return Err(IoErrorKind::PathEscapesRoot);
+                return Err(io_error::Kind::PathEscapesRoot);
             }
 
             let crossed_mount = candidate_mount_index != state.mount_index;
@@ -1213,9 +1214,9 @@ impl VirtualFileSystem {
 
             match found {
                 Ok(()) => {}
-                Err(IoErrorKind::NotFound) if !has_remaining && options.allow_missing_final => {
+                Err(io_error::Kind::NotFound) if !has_remaining && options.allow_missing_final => {
                     let owned = PathOwned::try_from(core::mem::take(&mut state.candidate))
-                        .map_err(|_| IoErrorKind::InvalidPath)?;
+                        .map_err(|_| io_error::Kind::InvalidPath)?;
                     return Ok(ResolvedTarget {
                         path: ResolvedPath::Owned(owned),
                         mount_index: if crossed_mount {
@@ -1234,11 +1235,11 @@ impl VirtualFileSystem {
                 Err(error) => return Err(error),
             }
 
-            let kind = *attributes.get_kind().ok_or(IoErrorKind::InputOutput)?;
+            let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
             if kind == Kind::SymbolicLink && (has_remaining || options.follow_final) {
                 state.links_followed += 1;
                 if state.links_followed > MAX_SYMLINKS {
-                    return Err(IoErrorKind::SymlinkLoop);
+                    return Err(io_error::Kind::SymlinkLoop);
                 }
                 let target_length = if let Some(directory) = state.current_directory.as_ref()
                     && !crossed_mount
@@ -1257,16 +1258,16 @@ impl VirtualFileSystem {
                     )?
                 };
                 let target = core::str::from_utf8(&state.target_buffer[..target_length])
-                    .map_err(|_| IoErrorKind::CorruptData)?;
+                    .map_err(|_| io_error::Kind::CorruptData)?;
                 if target.is_empty()
                     || target_length > MAX_PATH_LENGTH
                     || !Path::new(target).is_valid()
                 {
-                    return Err(IoErrorKind::CorruptData);
+                    return Err(io_error::Kind::CorruptData);
                 }
 
                 if options.root.is_some() && target.starts_with('/') {
-                    return Err(IoErrorKind::PathEscapesRoot);
+                    return Err(io_error::Kind::PathEscapesRoot);
                 }
                 if target.starts_with('/') {
                     state.resolved.clear();
@@ -1293,7 +1294,7 @@ impl VirtualFileSystem {
                 let new_pending_length =
                     target_trimmed.len() + usize::from(needs_separator) + remaining_length;
                 if state.resolved.len().saturating_add(new_pending_length) > MAX_PATH_LENGTH {
-                    return Err(IoErrorKind::NameTooLong);
+                    return Err(io_error::Kind::NameTooLong);
                 }
 
                 state.pending.drain(..consumed);
@@ -1305,7 +1306,7 @@ impl VirtualFileSystem {
             }
 
             if has_remaining && kind != Kind::Directory {
-                return Err(IoErrorKind::NotADirectory);
+                return Err(io_error::Kind::NotADirectory);
             }
 
             if crossed_mount {
@@ -1320,7 +1321,7 @@ impl VirtualFileSystem {
                     let next_directory = state
                         .current_directory
                         .as_ref()
-                        .ok_or(IoErrorKind::InvalidState)?
+                        .ok_or(io_error::Kind::InvalidState)?
                         .open_child(component)?;
                     state.parent_directory = state.current_directory.take();
                     state.current_directory = Some(next_directory);
@@ -1335,7 +1336,7 @@ impl VirtualFileSystem {
         }
 
         let owned = PathOwned::try_from(core::mem::take(&mut state.resolved))
-            .map_err(|_| IoErrorKind::InvalidPath)?;
+            .map_err(|_| io_error::Kind::InvalidPath)?;
         Ok(ResolvedTarget {
             path: ResolvedPath::Owned(owned),
             mount_index: state.mount_index,
@@ -1454,14 +1455,14 @@ impl VirtualFileSystem {
         if asked_permissions.contains(Permission::Write)
             && self.writes_frozen.load(portable_atomic::Ordering::Acquire)
         {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(io_error::Kind::ResourceBusy);
         }
 
-        let owner_user = *attributes.get_user().ok_or(IoErrorKind::InputOutput)?;
-        let owner_group = *attributes.get_group().ok_or(IoErrorKind::InputOutput)?;
+        let owner_user = *attributes.get_user().ok_or(io_error::Kind::InputOutput)?;
+        let owner_group = *attributes.get_group().ok_or(io_error::Kind::InputOutput)?;
         let owner_permissions = *attributes
             .get_permissions()
-            .ok_or(IoErrorKind::InputOutput)?;
+            .ok_or(io_error::Kind::InputOutput)?;
 
         if !Self::has_permissions(
             self.users_manager,
@@ -1481,7 +1482,7 @@ impl VirtualFileSystem {
                 owner_group,
                 owner_permissions,
             );
-            return Err(IoErrorKind::PermissionDenied);
+            return Err(io_error::Kind::PermissionDenied);
         }
 
         Ok(())
@@ -1509,7 +1510,7 @@ impl VirtualFileSystem {
                 .check_attributes_permissions(&attributes, asked_permissions, user)
                 .await;
         }
-        let parent_path = target.path.go_parent().ok_or(IoErrorKind::InvalidPath)?;
+        let parent_path = target.path.go_parent().ok_or(io_error::Kind::InvalidPath)?;
         let (parent_file_system, relative_path, _) =
             Self::get_file_system_from_path(file_systems, parent_path)?;
         if parent_file_system
@@ -1593,10 +1594,10 @@ impl VirtualFileSystem {
             )?;
             let parent_owner = *parent_attributes
                 .get_user()
-                .ok_or(IoErrorKind::InputOutput)?;
+                .ok_or(io_error::Kind::InputOutput)?;
             let parent_permissions = *parent_attributes
                 .get_permissions()
-                .ok_or(IoErrorKind::InputOutput)?;
+                .ok_or(io_error::Kind::InputOutput)?;
             if !parent_permissions.get_special().get_sticky() || parent_owner == current_user {
                 return Ok(());
             }
@@ -1604,7 +1605,7 @@ impl VirtualFileSystem {
                 .path
                 .strip_prefix_absolute(&file_systems[target.mount_index].mount_point)
                 .and_then(|relative| relative.get_file_name())
-                .ok_or(IoErrorKind::InvalidPath)?;
+                .ok_or(io_error::Kind::InvalidPath)?;
             let mut entry_attributes = Attributes::default().set_mask(AttributeFlags::User);
             file_system.get_entry_attributes(
                 parent.context(),
@@ -1613,14 +1614,16 @@ impl VirtualFileSystem {
             )?;
             let entry_owner = *entry_attributes
                 .get_user()
-                .ok_or(IoErrorKind::InputOutput)?;
+                .ok_or(io_error::Kind::InputOutput)?;
             if entry_owner != current_user {
-                return Err(IoErrorKind::PermissionDenied);
+                return Err(io_error::Kind::PermissionDenied);
             }
             return Ok(());
         }
         let relative_path = target.relative_path(file_systems)?;
-        let parent_path = relative_path.go_parent().ok_or(IoErrorKind::InvalidPath)?;
+        let parent_path = relative_path
+            .go_parent()
+            .ok_or(io_error::Kind::InvalidPath)?;
         self.check_sticky_permissions(file_system, parent_path, relative_path, current_user)
     }
 
@@ -1662,7 +1665,7 @@ impl VirtualFileSystem {
             .intersects(AttributeFlags::User | AttributeFlags::Group)
             || current_user != owner
         {
-            return Err(IoErrorKind::PermissionDenied);
+            return Err(io_error::Kind::PermissionDenied);
         }
         Ok(())
     }
@@ -1738,7 +1741,7 @@ impl VirtualFileSystem {
                     path
                 );
 
-                IoErrorKind::InvalidPath
+                io_error::Kind::InvalidPath
             })?;
 
         Ok((internal_file_system, relative_path, i))
@@ -1754,7 +1757,7 @@ impl VirtualFileSystem {
 
         let relative_path = path
             .strip_prefix_absolute(&internal_file_system.mount_point)
-            .ok_or(IoErrorKind::InvalidPath)?;
+            .ok_or(io_error::Kind::InvalidPath)?;
 
         Ok((internal_file_system, relative_path, i))
     }
@@ -1763,10 +1766,8 @@ impl VirtualFileSystem {
     pub(super) fn get_time(&self) -> Result<Time> {
         Ok(self
             .time_manager
-            .realtime_now()
-            .map_io_error()?
-            .try_into_duration()
-            .map_io_error()?
+            .realtime_now()?
+            .try_into_duration()?
             .into())
     }
 
@@ -1776,13 +1777,9 @@ impl VirtualFileSystem {
     ) -> Result<(Time, UserIdentifier, GroupIdentifier)> {
         let time = self.get_time()?;
 
-        let user = self.task_manager.get_user(task).await.map_io_error()?;
+        let user = self.task_manager.get_user(task).await?;
 
-        let group = self
-            .users_manager
-            .get_user_primary_group(user)
-            .await
-            .map_io_error()?;
+        let group = self.users_manager.get_user_primary_group(user).await?;
 
         Ok((time, user, group))
     }
@@ -1806,18 +1803,18 @@ impl VirtualFileSystem {
         if asked_permissions.contains(Permission::Write)
             && self.writes_frozen.load(portable_atomic::Ordering::Acquire)
         {
-            return Err(IoErrorKind::ResourceBusy);
+            return Err(io_error::Kind::ResourceBusy);
         }
         let mut attributes = Attributes::default()
             .set_mask(AttributeFlags::User | AttributeFlags::Group | AttributeFlags::Permissions);
 
         Self::get_attributes(file_system, path, &mut attributes)?;
 
-        let owner_user = *attributes.get_user().ok_or(IoErrorKind::InputOutput)?;
-        let owner_group = *attributes.get_group().ok_or(IoErrorKind::InputOutput)?;
+        let owner_user = *attributes.get_user().ok_or(io_error::Kind::InputOutput)?;
+        let owner_group = *attributes.get_group().ok_or(io_error::Kind::InputOutput)?;
         let owner_permissions = *attributes
             .get_permissions()
-            .ok_or(IoErrorKind::InputOutput)?;
+            .ok_or(io_error::Kind::InputOutput)?;
 
         if !Self::has_permissions(
             self.users_manager,
@@ -1837,7 +1834,7 @@ impl VirtualFileSystem {
                 owner_group,
                 owner_permissions,
             );
-            return Err(IoErrorKind::PermissionDenied);
+            return Err(io_error::Kind::PermissionDenied);
         }
 
         Ok(())
@@ -1860,10 +1857,10 @@ impl VirtualFileSystem {
 
         let parent_owner = *parent_attributes
             .get_user()
-            .ok_or(IoErrorKind::InputOutput)?;
+            .ok_or(io_error::Kind::InputOutput)?;
         let parent_permissions = *parent_attributes
             .get_permissions()
-            .ok_or(IoErrorKind::InputOutput)?;
+            .ok_or(io_error::Kind::InputOutput)?;
 
         if !parent_permissions.get_special().get_sticky() || parent_owner == current_user {
             return Ok(());
@@ -1873,10 +1870,10 @@ impl VirtualFileSystem {
         Self::get_attributes(file_system, entry_path, &mut entry_attributes)?;
         let entry_owner = *entry_attributes
             .get_user()
-            .ok_or(IoErrorKind::InputOutput)?;
+            .ok_or(io_error::Kind::InputOutput)?;
 
         if entry_owner != current_user {
-            return Err(IoErrorKind::PermissionDenied);
+            return Err(io_error::Kind::PermissionDenied);
         }
 
         Ok(())
@@ -1981,7 +1978,7 @@ mod tests {
         );
         assert_eq!(
             VirtualFileSystem::get_lookup_mount(&file_systems, path, Some(1)).err(),
-            Some(IoErrorKind::PathEscapesRoot)
+            Some(io_error::Kind::PathEscapesRoot)
         );
 
         let path = Path::new("/host/grant/ordinary");

@@ -6,7 +6,8 @@ use core::{
 use embassy_futures::block_on;
 use smoltcp::socket::udp;
 
-use crate::{IoErrorKind, IpAddress, Port, Result, SocketContext, UdpMetadata};
+use crate::{IpAddress, Port, SocketContext, UdpMetadata};
+use io_error::{Kind, Result};
 
 pub struct UdpSocket {
     context: SocketContext,
@@ -91,7 +92,7 @@ impl UdpSocket {
                     capacity,
                     buffer.len()
                 );
-                return Poll::Ready(Err(IoErrorKind::MessageTooLarge));
+                return Poll::Ready(Err(Kind::MessageTooLarge));
             }
 
             let metadata = metadata.to_smoltcp();
@@ -138,7 +139,7 @@ impl UdpSocket {
                 }
                 Err(udp::RecvError::Truncated) => {
                     log::warning!("UDP receive truncated");
-                    Poll::Ready(Err(IoErrorKind::DatagramTruncated))
+                    Poll::Ready(Err(Kind::DatagramTruncated))
                 }
                 Err(udp::RecvError::Exhausted) => {
                     log::information!(

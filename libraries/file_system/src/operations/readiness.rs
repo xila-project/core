@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use core::{cell::RefCell, marker::PhantomPinned, pin::Pin, task::Waker};
 use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
-use crate::{IoErrorKind, Result};
+use io_error::{Kind, Result};
 
 bitflags::bitflags! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +39,7 @@ impl ReadinessWaiter {
                     .take()
                     .map(|waker| core::mem::replace(current, waker)));
             }
-            slots.try_reserve(1).map_err(|_| IoErrorKind::OutOfMemory)?;
+            slots.try_reserve(1).map_err(|_| Kind::OutOfMemory)?;
             if let Some(waker) = replacement.take() {
                 slots.push((key, waker));
             }

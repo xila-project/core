@@ -3,10 +3,9 @@ use core::{
     task::{Context, Poll},
 };
 
-use crate::{
-    Duration, IoErrorKind, IpAddress, IpEndpoint, IpListenEndpoint, Port, Result, SocketContext,
-};
+use crate::{Duration, IpAddress, IpEndpoint, IpListenEndpoint, Port, SocketContext};
 use embassy_futures::block_on;
+use io_error::{Kind, Result};
 use smoltcp::socket::tcp;
 
 #[repr(transparent)]
@@ -64,8 +63,8 @@ impl TcpSocket {
             .with_mutable(|s| -> Result<bool> {
                 if s.state() == tcp::State::Closed {
                     s.listen(endpoint).map_err(|e| match e {
-                        tcp::ListenError::InvalidState => IoErrorKind::InvalidState,
-                        tcp::ListenError::Unaddressable => IoErrorKind::InvalidArgument,
+                        tcp::ListenError::InvalidState => Kind::InvalidState,
+                        tcp::ListenError::Unaddressable => Kind::InvalidArgument,
                     })?;
                     Ok(true)
                 } else {
@@ -108,8 +107,8 @@ impl TcpSocket {
 
                 match socket.connect(stack.interface.context(), endpoint, local_port) {
                     Ok(()) => Ok(()),
-                    Err(tcp::ConnectError::InvalidState) => Err(IoErrorKind::InvalidState),
-                    Err(tcp::ConnectError::Unaddressable) => Err(IoErrorKind::HostUnreachable),
+                    Err(tcp::ConnectError::InvalidState) => Err(Kind::InvalidState),
+                    Err(tcp::ConnectError::Unaddressable) => Err(Kind::HostUnreachable),
                 }
             })
             .await?;
@@ -119,7 +118,7 @@ impl TcpSocket {
         poll_fn(|cx| {
             self.poll_with_mutable(cx, |socket, cx| match socket.state() {
                 tcp::State::Closed | tcp::State::TimeWait => {
-                    Poll::Ready(Err(IoErrorKind::ConnectionReset))
+                    Poll::Ready(Err(Kind::ConnectionReset))
                 }
                 tcp::State::Listen => unreachable!(),
                 tcp::State::SynSent | tcp::State::SynReceived => {
@@ -147,9 +146,9 @@ impl TcpSocket {
                 Err(tcp::RecvError::Finished) => Poll::Ready(Ok(0)),
                 Err(tcp::RecvError::InvalidState) => {
                     Poll::Ready(Err(if self.context.was_connected && !self.context.closed {
-                        IoErrorKind::ConnectionReset
+                        Kind::ConnectionReset
                     } else {
-                        IoErrorKind::NotConnected
+                        Kind::NotConnected
                     }))
                 }
             })
@@ -180,11 +179,11 @@ impl TcpSocket {
                                 | tcp::State::TimeWait
                         );
                     Poll::Ready(Err(if send_closed {
-                        IoErrorKind::BrokenPipe
+                        Kind::BrokenPipe
                     } else if self.context.was_connected {
-                        IoErrorKind::ConnectionReset
+                        Kind::ConnectionReset
                     } else {
-                        IoErrorKind::NotConnected
+                        Kind::NotConnected
                     }))
                 }
             })
@@ -333,11 +332,8 @@ mod tests {
         let manager = initialize().await;
         let mut socket = manager.new_tcp_socket(128, 128, None).await.unwrap();
 
-        assert_eq!(socket.write(b"data").await, Err(IoErrorKind::NotConnected));
-        assert_eq!(
-            socket.read(&mut [0; 1]).await,
-            Err(IoErrorKind::NotConnected)
-        );
+        assert_eq!(socket.write(b"data").await, Err(Kind::NotConnected));
+        assert_eq!(socket.read(&mut [0; 1]).await, Err(Kind::NotConnected));
         socket.close_forced().await;
     }
 
@@ -354,7 +350,7 @@ mod tests {
         assert_eq!(block_on(client.write(&[])), Ok(0));
 
         client.close().await;
-        assert_eq!(client.write(b"data").await, Err(IoErrorKind::BrokenPipe));
+        assert_eq!(client.write(b"data").await, Err(Kind::BrokenPipe));
         assert_eq!(client.write(&[]).await, Ok(0));
         listener.close_forced().await;
     }
@@ -379,10 +375,7 @@ mod tests {
         client.close_forced().await;
         assert_eq!(
             (read_result, write_result),
-            (
-                Err(IoErrorKind::ConnectionReset),
-                Err(IoErrorKind::ConnectionReset)
-            )
+            (Err(Kind::ConnectionReset), Err(Kind::ConnectionReset))
         );
     }
 

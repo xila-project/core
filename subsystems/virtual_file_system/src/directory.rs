@@ -4,7 +4,8 @@ use exported_file_system::{FileSystemOperations, StateFlags};
 use file_system::{Context, Entry, Flags, Path, Size};
 use task::TaskIdentifier;
 
-use crate::{ItemStatic, Result, SynchronousDirectory, VirtualFileSystem, suspend_on};
+use crate::{ItemStatic, SynchronousDirectory, VirtualFileSystem, suspend_on};
+use io_error::Result;
 
 pub struct Directory<'a>(SynchronousDirectory<'a>);
 

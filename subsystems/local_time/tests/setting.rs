@@ -77,7 +77,7 @@ async fn start_up_without_a_file_uses_utc() {
     let manager = vfs.task_manager();
     assert_eq!(
         local_time::read(vfs, task).await,
-        Err(file_system::IoErrorKind::NotFound)
+        Err(io_error::Kind::NotFound)
     );
     assert_eq!(
         local_time::initialize(manager, vfs, task).await,
@@ -173,7 +173,7 @@ async fn start_up_ignores_a_file_that_others_can_write() {
     file.close(vfs).await.unwrap();
     assert_eq!(
         local_time::read(vfs, task).await,
-        Err(file_system::IoErrorKind::PermissionDenied)
+        Err(io_error::Kind::PermissionDenied)
     );
     assert_eq!(local_time::load(vfs, task).await, Setting::utc());
 }
@@ -299,7 +299,7 @@ async fn set_needs_root_or_an_administrator() {
                 &setting
             )
             .await,
-            Err(file_system::IoErrorKind::PermissionDenied)
+            Err(io_error::Kind::PermissionDenied)
         );
         // Everyone can read the setting.
         assert_eq!(local_time::load(vfs, child).await, Setting::utc());

@@ -58,3 +58,40 @@ impl Display for Error {
         }
     }
 }
+
+impl From<Error> for io_error::Kind {
+    fn from(error: Error) -> Self {
+        use Error::*;
+        match error {
+            DuplicateGroupIdentifier
+            | DuplicateGroupName
+            | DuplicateUserIdentifier
+            | DuplicateUserName => Self::AlreadyExists,
+            // A stale owner or group is a broken invariant, not a caller mistake.
+            InvalidGroupIdentifier | InvalidUserIdentifier | PoisonedLock => Self::InputOutput,
+            TooManyGroups | TooManyUsers => Self::NoSpace,
+            NotInitialized => Self::DeviceUnavailable,
+            AlreadyInitialized => Self::InvalidState,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+
+    #[test]
+    fn users_errors_keep_their_cause() {
+        use Error::*;
+        for (error, kind) in [
+            (DuplicateUserName, io_error::Kind::AlreadyExists),
+            (InvalidUserIdentifier, io_error::Kind::InputOutput),
+            (PoisonedLock, io_error::Kind::InputOutput),
+            (TooManyUsers, io_error::Kind::NoSpace),
+            (NotInitialized, io_error::Kind::DeviceUnavailable),
+            (AlreadyInitialized, io_error::Kind::InvalidState),
+        ] {
+            assert_eq!(io_error::Kind::from(error), kind);
+        }
+    }
+}

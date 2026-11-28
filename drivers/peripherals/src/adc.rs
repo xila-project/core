@@ -19,7 +19,8 @@
 //! and `READ_MILLIVOLTS` on a converter without a reference voltage is
 //! `Unsupported`.
 
-use file_system::{ControlCommand, ControlCommandIdentifier, IoErrorKind, Result};
+use file_system::{ControlCommand, ControlCommandIdentifier};
+use io_error::{Kind, Result};
 use peripherals::adc::{AdcController, Error as AdcError, raw_to_millivolts};
 use shared::AnyByLayout;
 
@@ -63,7 +64,7 @@ where
 {
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
         if buffer.len() < 2 {
-            return Err(IoErrorKind::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         let raw = self.controller.read_raw(self.channel).map_err(map_error)?;
         buffer[..2].copy_from_slice(&raw.to_le_bytes());
@@ -71,7 +72,7 @@ where
     }
 
     fn write(&mut self, _buffer: &[u8]) -> Result<usize> {
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     }
 
     fn control(
@@ -87,7 +88,7 @@ where
             let request = SELECT_CHANNEL::cast_input(input)?;
             check_abi(request.version, request.reserved == 0)?;
             if request.channel >= self.controller.channel_count() {
-                return Err(IoErrorKind::InvalidArgument);
+                return Err(Kind::InvalidArgument);
             }
             self.channel = request.channel;
             *SELECT_CHANNEL::cast_output(output)? = version_abi();
@@ -96,7 +97,7 @@ where
             let reference = self
                 .controller
                 .reference_millivolts()
-                .ok_or(IoErrorKind::Unsupported)?;
+                .ok_or(Kind::Unsupported)?;
             let raw = self.controller.read_raw(self.channel).map_err(map_error)?;
             let millivolts = raw_to_millivolts(raw, self.controller.resolution_bits(), reference);
             *READ_MILLIVOLTS::cast_output(output)? = MillivoltsAbi {
@@ -105,7 +106,7 @@ where
                 millivolts,
             };
         } else {
-            return Err(IoErrorKind::Unsupported);
+            return Err(Kind::Unsupported);
         }
         Ok(())
     }
@@ -126,18 +127,18 @@ fn check_abi(version: u16, reserved_is_zero: bool) -> Result<()> {
     if version == ABI_VERSION && reserved_is_zero {
         Ok(())
     } else {
-        Err(IoErrorKind::InvalidArgument)
+        Err(Kind::InvalidArgument)
     }
 }
 
 /// Maps an ADC error to the file system error seen by applications.
-fn map_error(error: AdcError) -> IoErrorKind {
+fn map_error(error: AdcError) -> Kind {
     match error {
-        AdcError::InvalidChannel => IoErrorKind::InvalidArgument,
+        AdcError::InvalidChannel => Kind::InvalidArgument,
         // A conversion cannot start now; the caller may retry.
-        AdcError::Busy => IoErrorKind::WouldBlock,
-        AdcError::Unsupported => IoErrorKind::Unsupported,
-        AdcError::Other => IoErrorKind::InputOutput,
+        AdcError::Busy => Kind::WouldBlock,
+        AdcError::Unsupported => Kind::Unsupported,
+        AdcError::Other => Kind::InputOutput,
     }
 }
 
@@ -150,18 +151,16 @@ pub async fn mount_adc<C>(
     task: task::TaskIdentifier,
     name: &str,
     controller: C,
-) -> virtual_file_system::Result<()>
+) -> io_error::Result<()>
 where
     C: AdcController + Send + 'static,
 {
     use file_system::Path;
 
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
-        return Err(IoErrorKind::InvalidPath);
+        return Err(Kind::InvalidPath);
     }
-    let path = Path::ADC_DEVICES
-        .join(name)
-        .ok_or(IoErrorKind::InvalidPath)?;
+    let path = Path::ADC_DEVICES.join(name).ok_or(Kind::InvalidPath)?;
     let handle = AdcHandle::new(controller);
 
     virtual_file_system::ignore_already_exists_error(
@@ -184,6 +183,6 @@ mod tests {
 
     #[test]
     fn contention_is_retryable() {
-        assert_eq!(map_error(AdcError::Busy), IoErrorKind::WouldBlock);
+        assert_eq!(map_error(AdcError::Busy), Kind::WouldBlock);
     }
 }

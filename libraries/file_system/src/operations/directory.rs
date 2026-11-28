@@ -1,4 +1,5 @@
-use crate::{AttributeOperations, Entry, Result, Size};
+use crate::{AttributeOperations, Entry, Size};
+use io_error::Result;
 
 pub trait DirectoryOperations: AttributeOperations {
     fn read(&self, context: &mut crate::Context) -> Result<Option<Entry>>;

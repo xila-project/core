@@ -7,9 +7,8 @@ use crate::{
     littlefs,
 };
 use alloc::{borrow::ToOwned, boxed::Box, ffi::CString, string::ToString};
-use file_system::{
-    AttributeFlags, Attributes, Entry, IoErrorKind, Kind, Path, PathOwned, Result, Size, Time,
-};
+use file_system::{AttributeFlags, Attributes, Entry, Kind, Path, PathOwned, Size, Time};
+use io_error::Result;
 
 pub struct Directory {
     directory: littlefs::lfs_dir_t,
@@ -40,7 +39,7 @@ impl Directory {
         path: &Path,
         attributes: &Attributes,
     ) -> Result<()> {
-        let path = CString::new(path.as_str()).map_err(|_| IoErrorKind::InvalidArgument)?;
+        let path = CString::new(path.as_str()).map_err(|_| io_error::Kind::InvalidArgument)?;
         InternalAttributes::validate_attribute_mask(attributes.get_mask())?;
 
         let mut internal_attributes = InternalAttributes::from_attributes(attributes);
@@ -67,7 +66,7 @@ impl Directory {
             Ok(()) => Ok(()),
             // The exclusive check failed before any commit: an existing
             // entry must not be removed.
-            Err(error) if error == IoErrorKind::AlreadyExists => Err(error),
+            Err(error) if error == io_error::Kind::AlreadyExists => Err(error),
             Err(error) => {
                 // The directory entry may have landed before the attribute
                 // commit failed. Remove the name best effort, but only when
@@ -129,7 +128,7 @@ impl Directory {
         if attributes.get_mask().is_empty() {
             Ok(())
         } else {
-            Err(IoErrorKind::Unsupported)
+            Err(io_error::Kind::Unsupported)
         }
     }
 
@@ -154,7 +153,7 @@ impl Directory {
         // LittleFS directory positions are unsigned 32-bit offsets. Reject what
         // it cannot represent instead of truncating, as a wrapped position
         // would resume the listing at the wrong entry.
-        let position = u32::try_from(position).map_err(|_| IoErrorKind::FileTooLarge)?;
+        let position = u32::try_from(position).map_err(|_| io_error::Kind::FileTooLarge)?;
         convert_result(unsafe {
             littlefs::lfs_dir_seek(file_system, &mut self.directory, position)
         })?;
@@ -201,7 +200,7 @@ impl Directory {
                 stored_attributes.modification,
                 true,
             ),
-            Err(IoErrorKind::MissingAttribute) => (0, Time::new(0), false),
+            Err(io_error::Kind::MissingAttribute) => (0, Time::new(0), false),
             Err(error) => return Err(error),
         };
 
@@ -226,7 +225,7 @@ impl Directory {
                 } else {
                     directory.as_str()
                 };
-                CString::new(target).map_err(|_| IoErrorKind::InvalidArgument)
+                CString::new(target).map_err(|_| io_error::Kind::InvalidArgument)
             }
             ".." => {
                 let mut components = alloc::vec::Vec::new();
@@ -241,21 +240,21 @@ impl Directory {
                 }
                 components.pop();
                 if components.is_empty() {
-                    CString::new("/").map_err(|_| IoErrorKind::InvalidArgument)
+                    CString::new("/").map_err(|_| io_error::Kind::InvalidArgument)
                 } else {
                     let mut parent = alloc::string::String::new();
                     for component in components {
                         parent.push('/');
                         parent.push_str(component);
                     }
-                    CString::new(parent).map_err(|_| IoErrorKind::InvalidArgument)
+                    CString::new(parent).map_err(|_| io_error::Kind::InvalidArgument)
                 }
             }
             _ => {
                 let entry_path = directory
                     .join(Path::from_str(name))
-                    .ok_or(IoErrorKind::InvalidPath)?;
-                CString::new(entry_path.as_str()).map_err(|_| IoErrorKind::InvalidArgument)
+                    .ok_or(io_error::Kind::InvalidPath)?;
+                CString::new(entry_path.as_str()).map_err(|_| io_error::Kind::InvalidArgument)
             }
         }
     }
@@ -288,7 +287,7 @@ mod tests {
             for position in [(u32::MAX as Size) + 1, (1u64 << 32) + 2, (1u64 << 32) + 100] {
                 assert_eq!(
                     directory.set_position(native, position),
-                    Err(IoErrorKind::FileTooLarge)
+                    Err(io_error::Kind::FileTooLarge)
                 );
             }
 

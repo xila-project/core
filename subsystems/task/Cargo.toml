@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+io_error.workspace = true
 task_macros = { package = "xila-task-macros", path = "./task_macros" }
 users = { workspace = true }
 embassy-executor = { workspace = true, default-features = false }

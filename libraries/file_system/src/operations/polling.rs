@@ -13,20 +13,19 @@ pub enum Operation {
     reason = "host-only unit test counts operation cancellations"
 )]
 mod tests {
-    use crate::{
-        BaseOperations, Context, DirectBaseOperations, IoErrorKind, Operation, Result, Size,
-    };
+    use crate::{BaseOperations, Context, DirectBaseOperations, Operation, Size};
     use core::{
         sync::atomic::{AtomicUsize, Ordering},
         task::{Context as TaskContext, Poll, Waker},
     };
+    use io_error::{Kind, Result};
     struct Device(AtomicUsize);
     impl DirectBaseOperations for Device {
         fn read(&self, _: &mut TaskContext<'_>, _: &mut [u8], _: Size) -> Poll<Result<usize>> {
             Poll::Pending
         }
         fn write(&self, _: &mut TaskContext<'_>, _: &[u8], _: Size) -> Poll<Result<usize>> {
-            Poll::Ready(Err(IoErrorKind::InputOutput))
+            Poll::Ready(Err(Kind::InputOutput))
         }
         fn cancel_operation(&self, _: Operation) {
             self.0.fetch_add(1, Ordering::Relaxed);
@@ -41,7 +40,7 @@ mod tests {
         assert!(base.read(&mut context, &mut cx, &mut [0], 0).is_pending());
         assert_eq!(
             base.write(&mut context, &mut cx, b"x", 0),
-            Poll::Ready(Err(IoErrorKind::InputOutput))
+            Poll::Ready(Err(Kind::InputOutput))
         );
         base.cancel_operation(&mut context, Operation::Read);
         assert_eq!(device.0.load(Ordering::Relaxed), 1);
@@ -91,14 +90,14 @@ impl<const N: usize> WaitQueue<N> {
             )),
         }
     }
-    pub fn register(&self, waiter: &mut Waiter, waker: &Waker) -> crate::Result<()> {
+    pub fn register(&self, waiter: &mut Waiter, waker: &Waker) -> io_error::Result<()> {
         let mut replacement = Some(waker.clone());
         let result = self.slots.lock(|slots| {
             let mut slots = slots.borrow_mut();
             let index = match waiter.slot {
                 Some(index) => {
                     if index >= N || !slots[index].reserved {
-                        return Err(crate::IoErrorKind::InvalidState);
+                        return Err(io_error::Kind::InvalidState);
                     }
                     index
                 }
@@ -106,7 +105,7 @@ impl<const N: usize> WaitQueue<N> {
                     let index = slots
                         .iter()
                         .position(|s| !s.reserved)
-                        .ok_or(crate::IoErrorKind::SystemFileLimit)?;
+                        .ok_or(io_error::Kind::SystemFileLimit)?;
                     slots[index].reserved = true;
                     waiter.slot = Some(index);
                     index
@@ -151,11 +150,12 @@ impl<const N: usize> WaitQueue<N> {
 )]
 mod wait_tests {
     extern crate std;
-    use crate::{IoErrorKind, WaitQueue, Waiter};
+    use crate::{WaitQueue, Waiter};
     use core::{
         sync::atomic::{AtomicUsize, Ordering},
         task::Waker,
     };
+    use io_error::Kind;
     use std::{sync::Arc, task::Wake};
     #[derive(Default)]
     struct Count(AtomicUsize);
@@ -176,7 +176,7 @@ mod wait_tests {
         queue.register(&mut second, &waker).unwrap();
         assert_eq!(
             queue.register(&mut third, &waker),
-            Err(IoErrorKind::SystemFileLimit)
+            Err(Kind::SystemFileLimit)
         );
         queue.wake_all();
         assert_eq!(count.0.load(Ordering::Relaxed), 2);
