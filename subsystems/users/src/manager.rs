@@ -91,7 +91,7 @@ impl Manager {
     /// Register an account with the home recorded for it.
     ///
     /// Names are not validated here, so accounts saved before
-    /// [`is_valid_user_name`] existed still load; account stores validate
+    /// [`crate::names::is_valid_user_name`] existed still load; account stores validate
     /// names when they create or rename accounts.
     pub async fn add_user(
         &self,
