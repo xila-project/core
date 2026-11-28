@@ -24,7 +24,6 @@ portable-atomic = { workspace = true, optional = true }
 graphics = { workspace = true, optional = true }
 network = { workspace = true, optional = true }
 time = { workspace = true }
-synchronization = { workspace = true }
 native_loader = { workspace = true, optional = true }
 
 [target.'cfg(any(all(any(target_arch = "x86_64", target_arch = "aarch64"), target_os = "linux"), all(any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "arm", target_arch = "riscv32", target_arch = "xtensa"), target_os = "none")))'.dependencies]

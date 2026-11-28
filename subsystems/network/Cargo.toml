@@ -20,7 +20,6 @@ log = { workspace = true }
 virtual_file_system = { workspace = true }
 shared = { workspace = true }
 
-embedded-io-async = { workspace = true }
 embassy-time = { workspace = true }
 embassy-futures = { workspace = true }
 smoltcp = { workspace = true, features = [
@@ -45,7 +44,6 @@ smoltcp = { workspace = true, features = [
   "multicast",
   "auto-icmp-echo-reply",
 ] }
-heapless = { version = "0.9" }
 miniserde = { workspace = true }
 portable-atomic = { workspace = true }
 sntpc = { version = "0.11", default-features = false, features = ["log"] }
