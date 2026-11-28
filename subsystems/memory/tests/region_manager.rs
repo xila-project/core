@@ -1,3 +1,6 @@
+// This suite is an integration test on purpose. `testing_support` depends on the
+// `memory` library, so a unit test in `src/` would see a second `memory` crate
+// whose `RegionManager` does not implement the `ManagerTrait` of the suite.
 use memory::{CapabilityFlags, RegionDescriptor, RegionManager};
 
 fn build_test_manager() -> RegionManager<2> {

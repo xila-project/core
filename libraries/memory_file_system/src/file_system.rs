@@ -659,7 +659,7 @@ mod tests {
     use super::*;
     use alloc::{string::String, vec::Vec};
     use file_system::AccessFlags;
-    use testing::file_system_tests::{
+    use testing_support::file_system_tests::{
         FileSystemTestCapabilities, test_attribute_operations_with_capabilities,
         test_directory_attributes, test_directory_entry_metadata, test_directory_operations,
         test_directory_position_operations, test_directory_read_operations, test_directory_rewind,

@@ -45,10 +45,7 @@
 //! fn test_my_file_system() {
 //!     let fs = MyFileSystem::new();
 //!
-//!     // Run all tests
-//!     file_system_tests::run_all_tests(&fs);
-//!
-//!     // Or run individual test categories
+//!     // Run test categories
 //!     file_system_tests::test_file_operations(&fs);
 //!     file_system_tests::test_directory_operations(&fs);
 //!     file_system_tests::test_rename_operations(&fs);
