@@ -4,12 +4,12 @@
 extern crate alloc;
 
 mod any;
-#[cfg(test)]
-mod bijective_map;
 mod plain_data;
-pub mod shadow_type;
+// Only `#[macro_export]` macros, which Rust places at the crate root.
+mod shadow_type;
 pub mod slice;
-pub mod task;
+// Only `#[macro_export]` macros, which Rust places at the crate root.
+mod task;
 mod time;
 pub mod unit;
 pub mod utf8;
