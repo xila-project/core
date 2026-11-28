@@ -10,7 +10,6 @@ mod manager;
 mod protection;
 mod region_manager;
 mod statistics;
-pub mod test;
 mod r#trait;
 pub mod utilities;
 

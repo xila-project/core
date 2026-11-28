@@ -1,3 +1,5 @@
+#![cfg(any(target_family = "unix", target_family = "windows"))]
+
 //! The logger checks run against the test logger and a capturing logger.
 
 use log::{Level, LoggerTrait};

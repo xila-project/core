@@ -17,7 +17,7 @@ users = { workspace = true }
 synchronization = { workspace = true }
 
 [dev-dependencies]
-testing = { workspace = true }
+testing_support = { workspace = true }
 
 [lib]
 name = "memory_file_system"

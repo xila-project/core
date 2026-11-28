@@ -658,17 +658,15 @@ impl DirectoryOperations for FileSystem {
 mod tests {
     use super::*;
     use alloc::{string::String, vec::Vec};
-    use file_system::{
-        AccessFlags,
-        file_system::tests::{
-            FileSystemTestCapabilities, test_attribute_operations_with_capabilities,
-            test_directory_attributes, test_directory_entry_metadata, test_directory_operations,
-            test_directory_position_operations, test_directory_read_operations,
-            test_directory_rewind, test_empty_directory_read, test_error_handling,
-            test_file_creation_edge_cases, test_file_system_consistency, test_invalid_paths,
-            test_long_filenames, test_nested_directories, test_rename_edge_cases,
-            test_root_directory_operations, test_special_characters_in_names,
-        },
+    use file_system::AccessFlags;
+    use testing_support::file_system_tests::{
+        FileSystemTestCapabilities, test_attribute_operations_with_capabilities,
+        test_directory_attributes, test_directory_entry_metadata, test_directory_operations,
+        test_directory_position_operations, test_directory_read_operations, test_directory_rewind,
+        test_empty_directory_read, test_error_handling, test_file_creation_edge_cases,
+        test_file_system_consistency, test_invalid_paths, test_long_filenames,
+        test_nested_directories, test_rename_edge_cases, test_root_directory_operations,
+        test_special_characters_in_names,
     };
     use users::{GroupIdentifier, UserIdentifier};
 

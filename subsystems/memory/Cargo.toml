@@ -11,6 +11,10 @@ workspace = true
 bitflags = { version = "2", default-features = false }
 critical-section = { workspace = true }
 
+[dev-dependencies]
+# Only the integration tests in `tests/` use it. See `tests/region_manager.rs`.
+testing_support = { workspace = true }
+
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dev-dependencies]
 critical-section = { workspace = true, features = ["std"] }
 
