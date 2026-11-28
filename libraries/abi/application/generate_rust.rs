@@ -31,7 +31,13 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig, table:
     for item in &lib.items {
         if let Item::Mod(module) = item {
             let name = &module.ident;
-            if module.content.is_none() && name != "api" {
+            let test_only = module.attrs.iter().any(|attribute| {
+                attribute.path().is_ident("cfg")
+                    && attribute
+                        .parse_args::<syn::Ident>()
+                        .is_ok_and(|name| name == "test")
+            });
+            if module.content.is_none() && name != "api" && !test_only {
                 let file = src.join(format!("{name}.rs"));
                 let file = if file.is_file() {
                     file

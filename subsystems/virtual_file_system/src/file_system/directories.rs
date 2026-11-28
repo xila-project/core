@@ -1,0 +1,422 @@
+use super::utilities::{FileSystemsArray, InternalFileSystem, LookupRoot, ResolvedTarget};
+use super::{AccessTimePolicy, DirectoryCapability, DirectoryPathPin, VirtualFileSystem};
+use crate::{Directory, File};
+use alloc::borrow::ToOwned;
+use alloc::vec::Vec;
+use core::ptr;
+use exported_file_system::{Permission, Permissions};
+use file_system::{
+    AccessFlags, AttributeFlags, Attributes, Context, Flags, Kind, Path, PathOwned, Statistics,
+};
+use io_error::Result;
+use synchronization::Arc;
+use task::TaskIdentifier;
+use users::UserIdentifier;
+
+impl<'a> DirectoryCapability<'a> {
+    /// Open a child directory and make it the root of a new capability.
+    pub async fn pin_directory(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        follow_final: bool,
+    ) -> Result<Self> {
+        self.virtual_file_system
+            .pin_directory_with_root(task, path, Some(LookupRoot::Pinned(self)), follow_final)
+            .await
+    }
+
+    /// List a directory reached through this capability.
+    pub async fn open_directory(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+    ) -> Result<crate::SynchronousDirectory<'a>> {
+        self.virtual_file_system
+            .open_directory_with_root(task, path, Some(LookupRoot::Pinned(self)), true)
+            .await
+            .map(Directory::into_blocking_directory)
+    }
+
+    /// Open a file reached through this capability.
+    pub async fn open_file(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        flags: Flags,
+        follow_final: bool,
+    ) -> Result<File<'a>> {
+        self.virtual_file_system
+            .open_with_root(
+                path,
+                flags,
+                task,
+                Some(LookupRoot::Pinned(self)),
+                follow_final,
+                Permissions::FILE_DEFAULT,
+                false,
+            )
+            .await
+            .map(|(file, _)| file)
+    }
+
+    /// Open an executable for reading and return metadata from the same lookup.
+    pub async fn open_executable(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+    ) -> Result<(File<'a>, Statistics)> {
+        let (file, statistics) = self
+            .virtual_file_system
+            .open_with_root(
+                path,
+                AccessFlags::Read.into(),
+                task,
+                Some(LookupRoot::Pinned(self)),
+                true,
+                Permissions::FILE_DEFAULT,
+                true,
+            )
+            .await?;
+        Ok((file, statistics.ok_or(io_error::Kind::InputOutput)?))
+    }
+
+    pub async fn create_directory(&self, task: TaskIdentifier, path: &Path) -> Result<()> {
+        self.virtual_file_system
+            .create_directory_with_root(
+                task,
+                path,
+                Some(LookupRoot::Pinned(self)),
+                Permissions::DIRECTORY_DEFAULT,
+            )
+            .await
+    }
+
+    pub async fn remove(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        allow_directory: bool,
+    ) -> Result<()> {
+        self.virtual_file_system
+            .remove_with_root(task, path, Some(LookupRoot::Pinned(self)), allow_directory)
+            .await
+    }
+
+    pub async fn rename(
+        &self,
+        task: TaskIdentifier,
+        from: &Path,
+        to: &Self,
+        destination: &Path,
+    ) -> Result<()> {
+        self.virtual_file_system
+            .rename_with_root(
+                task,
+                from,
+                destination,
+                Some(LookupRoot::Pinned(self)),
+                Some(LookupRoot::Pinned(to)),
+            )
+            .await
+    }
+
+    pub async fn get_statistics(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        follow_final: bool,
+    ) -> Result<Statistics> {
+        self.virtual_file_system
+            .get_statistics_for_task_with_follow_with_root(
+                task,
+                path,
+                follow_final,
+                Some(LookupRoot::Pinned(self)),
+            )
+            .await
+    }
+}
+
+impl Drop for DirectoryCapability<'_> {
+    fn drop(&mut self) {
+        if self.pins_path {
+            self.virtual_file_system.path_pins.lock(|pins| {
+                let mut pins = pins.borrow_mut();
+                pins.retain(|pin| !Arc::ptr_eq(&pin.path, &self.path));
+                if pins.is_empty() {
+                    *pins = Vec::new();
+                }
+            });
+        }
+    }
+}
+
+impl VirtualFileSystem {
+    /// Resolve a directory path once, following symbolic links and verifying
+    /// that it names an accessible directory on a mount with confined namespace
+    /// guarantees.
+    ///
+    /// Callers can keep the returned canonical path as the `root` argument to
+    /// `*_beneath` operations; subsequent revalidation of that `root` does not
+    /// follow symbolic links.
+    pub async fn resolve_directory_root(
+        &self,
+        task: TaskIdentifier,
+        path: impl AsRef<Path>,
+    ) -> Result<PathOwned> {
+        let file_systems = self.file_systems.read().await;
+        let user = self.task_manager.get_user(task).await?;
+        let mut resolved = self
+            .resolve_path(&file_systems, path.as_ref(), true, false, user, task)
+            .await?;
+        self.check_capability_root(&file_systems, &mut resolved, user, Permission::Execute)
+            .await?;
+        self.validate_confined_root(&file_systems, &resolved.path, user, task)
+            .await?;
+        Ok(resolved.path.as_ref().to_owned())
+    }
+
+    /// Grant an absolute directory and pin it for later relative lookups.
+    pub async fn pin_directory<'a>(
+        &'a self,
+        task: TaskIdentifier,
+        path: &Path,
+    ) -> Result<DirectoryCapability<'a>> {
+        self.pin_directory_with_root(task, path, None, true).await
+    }
+
+    async fn pin_directory_with_root<'a>(
+        &'a self,
+        task: TaskIdentifier,
+        path: &Path,
+        root: Option<LookupRoot<'_>>,
+        follow_final: bool,
+    ) -> Result<DirectoryCapability<'a>> {
+        let mut file_systems = self.file_systems.write().await;
+        let user = self.task_manager.get_user(task).await?;
+        let mut resolved = self
+            .resolve_path_with_root(&file_systems, path, follow_final, false, user, task, root)
+            .await?;
+        self.check_capability_root(
+            &file_systems,
+            &mut resolved,
+            user,
+            Permission::Read | Permission::Execute,
+        )
+        .await?;
+        let path = Arc::new(resolved.path.as_ref().to_owned());
+        let context = Self::open_resolved_directory_context(&file_systems, &mut resolved)?;
+        let mount = &mut file_systems[resolved.mount_index];
+        let pins_path = !mount.file_system.supports_directory_entry_operations();
+        if pins_path {
+            self.path_pins.lock(|pins| {
+                pins.borrow_mut().push(DirectoryPathPin {
+                    file_system: mount.file_system,
+                    path: path.clone(),
+                });
+            });
+        }
+        Ok(DirectoryCapability {
+            virtual_file_system: self,
+            path,
+            directory: self
+                .directory_from_context(mount, context)
+                .into_synchronous_directory(),
+            pins_path,
+        })
+    }
+
+    pub(super) fn protects_pinned_path(&self, mount: &InternalFileSystem, path: &Path) -> bool {
+        let path = path.as_str().trim_end_matches('/');
+        self.path_pins.lock(|pins| {
+            pins.borrow().iter().any(|pin| {
+                ptr::eq(pin.file_system, mount.file_system)
+                    && pin
+                        .path
+                        .as_str()
+                        .strip_prefix(path)
+                        .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('/'))
+            })
+        })
+    }
+
+    async fn check_capability_root(
+        &self,
+        file_systems: &FileSystemsArray,
+        resolved: &mut ResolvedTarget<'_>,
+        user: UserIdentifier,
+        permission: Permission,
+    ) -> Result<()> {
+        if !file_systems[resolved.mount_index]
+            .file_system
+            .supports_confined_namespace()
+        {
+            return Err(io_error::Kind::PathEscapesRoot);
+        }
+        let mut attributes = Attributes::new().set_mask(
+            AttributeFlags::Kind
+                | AttributeFlags::User
+                | AttributeFlags::Group
+                | AttributeFlags::Permissions,
+        );
+        Self::target_attributes(file_systems, resolved, &mut attributes)?;
+        match attributes.get_kind() {
+            Some(Kind::Directory) => {}
+            Some(Kind::SymbolicLink) => return Err(io_error::Kind::SymlinkLoop),
+            _ => return Err(io_error::Kind::NotADirectory),
+        }
+        self.check_attributes_permissions(&attributes, permission, user)
+            .await
+    }
+
+    pub async fn open_directory<'a>(
+        &'a self,
+        task: TaskIdentifier,
+        path: &impl AsRef<Path>,
+    ) -> Result<Directory<'a>> {
+        self.open_directory_with_root(task, path.as_ref(), None, true)
+            .await
+    }
+
+    /// Open a directory, controlling whether a final symbolic link is followed.
+    pub async fn open_directory_with_lookup<'a>(
+        &'a self,
+        task: TaskIdentifier,
+        path: &impl AsRef<Path>,
+        follow_final: bool,
+    ) -> Result<Directory<'a>> {
+        self.open_directory_with_root(task, path.as_ref(), None, follow_final)
+            .await
+    }
+
+    /// Resolve relative paths beneath the supplied root directory.
+    pub async fn open_directory_beneath<'a>(
+        &'a self,
+        task: TaskIdentifier,
+        path: &impl AsRef<Path>,
+        root: &Path,
+    ) -> Result<Directory<'a>> {
+        self.open_directory_with_root(task, path.as_ref(), Some(LookupRoot::Path(root)), true)
+            .await
+    }
+
+    /// Resolve relative paths beneath the supplied root directory, controlling
+    /// whether a final symbolic link is followed.
+    pub async fn open_directory_beneath_with_lookup<'a>(
+        &'a self,
+        task: TaskIdentifier,
+        path: &impl AsRef<Path>,
+        root: &Path,
+        follow_final: bool,
+    ) -> Result<Directory<'a>> {
+        self.open_directory_with_root(
+            task,
+            path.as_ref(),
+            Some(LookupRoot::Path(root)),
+            follow_final,
+        )
+        .await
+    }
+
+    async fn open_directory_with_root<'a>(
+        &'a self,
+        task: TaskIdentifier,
+        path: &Path,
+        root: Option<LookupRoot<'_>>,
+        follow_final: bool,
+    ) -> Result<Directory<'a>> {
+        let mut file_systems = self.file_systems.write().await;
+
+        let user = self.task_manager.get_user(task).await?;
+        let mut resolved = self
+            .resolve_path_with_root(&file_systems, path, follow_final, false, user, task, root)
+            .await?;
+
+        let mut attributes = Attributes::new().set_mask(
+            AttributeFlags::Kind
+                | AttributeFlags::User
+                | AttributeFlags::Group
+                | AttributeFlags::Permissions,
+        );
+        Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
+        let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
+
+        if kind == Kind::SymbolicLink {
+            return Err(io_error::Kind::SymlinkLoop);
+        }
+        if kind != Kind::Directory {
+            return Err(io_error::Kind::NotADirectory);
+        }
+
+        if !resolved.path.is_root()
+            && !matches!(root, Some(LookupRoot::Pinned(root))
+                if resolved.path.as_str() == root.path.as_str())
+        {
+            self.check_target_parent_permissions(
+                &file_systems,
+                &mut resolved,
+                Permission::Execute,
+                user,
+                task,
+            )
+            .await?;
+        }
+        self.check_attributes_permissions(&attributes, Permission::Read, user)
+            .await?;
+
+        if file_systems[resolved.mount_index].access_time_policy == AccessTimePolicy::Always {
+            // An unsynchronized or unrepresentable UTC must not prevent reading
+            // existing storage. Keep its previous access timestamp in that case.
+            if let Ok(time) = self.get_time() {
+                let attributes = Attributes::new().set_access(time);
+                let mask = attributes.get_mask().intersection(
+                    file_systems[resolved.mount_index]
+                        .file_system
+                        .writable_attributes(),
+                );
+                Self::set_target_attributes(
+                    &file_systems,
+                    &mut resolved,
+                    &attributes.set_mask(mask),
+                )?;
+            }
+        }
+
+        let context = Self::open_resolved_directory_context(&file_systems, &mut resolved)?;
+        Ok(self.directory_from_context(&mut file_systems[resolved.mount_index], context))
+    }
+
+    fn open_resolved_directory_context(
+        file_systems: &FileSystemsArray,
+        resolved: &mut ResolvedTarget<'_>,
+    ) -> Result<Context> {
+        let backend = file_systems[resolved.mount_index].file_system;
+        if let Some(directory_handle) = resolved.current_directory.take() {
+            return Ok(directory_handle.into_context());
+        }
+        let mut context = Context::new_empty();
+        if let Some(parent) = resolved.parent_directory.as_ref() {
+            let entry_name = resolved.entry_name(file_systems)?;
+            backend.lookup_directory_entry(parent.context(), entry_name, &mut context)?;
+        } else {
+            let relative_path = resolved.relative_path(file_systems)?;
+            backend.lookup_directory(&mut context, relative_path)?;
+        }
+        Ok(context)
+    }
+
+    fn directory_from_context<'a>(
+        &'a self,
+        mount: &mut InternalFileSystem,
+        context: Context,
+    ) -> Directory<'a> {
+        mount.reference_count += 1;
+        Directory::new(
+            self,
+            mount.file_system,
+            Flags::new(AccessFlags::Read, None, None),
+            context,
+        )
+    }
+}
