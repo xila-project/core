@@ -33,7 +33,7 @@
 //!      A second [`LOAD`] on a ready descriptor returns [`io_error::Kind::InvalidState`].
 //!   6. Closing the descriptor frees both the dynamically allocated model and its execution state.
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 
 define_command!(
     GET_INPUT_COUNT,
@@ -112,7 +112,7 @@ define_command!(
 /// Maximum rank in the version-one VFS tensor metadata layout.
 pub const MAX_TENSOR_RANK: usize = 6;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Metadata returned by `GET_INPUT_INFO` and `GET_OUTPUT_INFO`.
     ///
@@ -131,7 +131,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Selects a quantization entry for an input or output tensor.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -141,7 +141,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// One scale/zero-point pair for a tensor quantization axis. Layout:
     /// `scale` at offset 0, `reserved` at offset 4 (must be zero when read
@@ -154,7 +154,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Request payload for the [`LOAD`] control command.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

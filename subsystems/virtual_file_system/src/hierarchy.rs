@@ -1,6 +1,6 @@
 use alloc::{borrow::ToOwned, vec::Vec};
 
-use exported_file_system::Permissions;
+use ::file_system::Permissions;
 use file_system::{Kind, Path};
 use task::TaskIdentifier;
 

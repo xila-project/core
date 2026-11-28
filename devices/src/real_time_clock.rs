@@ -27,7 +27,7 @@
 //! then `seconds` and `nanoseconds` are zero. A clock that cannot be read or
 //! written fails with `InputOutput`.
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 
 /// Path of the real-time clock device node in the virtual file system.
 pub const REAL_TIME_CLOCK_PATH: &str = "/devices/time/real_time_clock";
@@ -43,7 +43,7 @@ pub const NOT_VALID: u8 = 0;
 /// Largest accepted value of `nanoseconds` (exclusive).
 pub const MAX_NANOSECONDS: u32 = 1_000_000_000;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// UTC wall-clock time held by a real-time clock, plus its ABI version and
     /// validity. Field order keeps the struct free of padding on 32-bit and
@@ -82,6 +82,7 @@ define_command!(
 mod tests {
     use super::*;
     use core::mem::{offset_of, size_of};
+    use file_system::ControlCommand;
     use file_system::ControlDirectionFlags;
 
     #[test]

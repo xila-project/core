@@ -7,7 +7,7 @@ macro_rules! mount {
     async {
         $(
             let __device = Box::leak(Box::new($device));
-            $virtual_file_system.mount_static($task, $path, ItemStatic::$kind(__device)).await?;
+            $virtual_file_system.mount_static($task, $path, $crate::ItemStatic::$kind(__device)).await?;
 
         )*
 

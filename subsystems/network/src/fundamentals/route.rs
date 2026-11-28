@@ -15,7 +15,7 @@ pub struct Route {
     pub expires_at: Option<Duration>,
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Plain-data payload mirror of an optional [`Duration`]: same size (16
     /// bytes) and alignment (8) as `Option<Duration>`, but every byte pattern
@@ -65,7 +65,7 @@ impl TryFrom<OptionalDurationAbi> for Option<Duration> {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Plain-data payload mirror of [`Route`]: same size (80 bytes) and
     /// alignment (8), but every byte pattern is a valid value. Layout:

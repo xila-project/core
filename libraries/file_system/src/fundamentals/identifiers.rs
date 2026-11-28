@@ -7,6 +7,6 @@
 
 mod entry;
 
-pub use entry::*;
+pub use entry::EntryIdentifier;
 
 pub type Inode = u64;

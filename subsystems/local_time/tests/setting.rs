@@ -32,7 +32,7 @@ async fn boot() -> (TaskIdentifier, &'static VirtualFileSystem) {
     let vfs: &'static VirtualFileSystem = Box::leak(Box::new(
         virtual_file_system::initialize(task_manager, users, time, file_system).unwrap(),
     ));
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
     (task, vfs)

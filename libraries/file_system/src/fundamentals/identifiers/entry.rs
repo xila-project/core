@@ -1,7 +1,7 @@
 #[cfg(target_pointer_width = "32")]
-pub type EntryIdentifierInner = u16;
+type EntryIdentifierInner = u16;
 #[cfg(target_pointer_width = "64")]
-pub type EntryIdentifierInner = u32;
+type EntryIdentifierInner = u32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Ord, PartialOrd)]
 #[repr(transparent)]

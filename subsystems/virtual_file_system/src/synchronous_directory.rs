@@ -1,7 +1,7 @@
-use core::mem::forget;
-use exported_file_system::{
+use ::file_system::{
     AccessFlags, AttributeFlags, AttributeOperations, Attributes, StateFlags, Statistics,
 };
+use core::mem::forget;
 use file_system::{Context, DirectoryOperations, Entry, Flags, Path, Size};
 use task::TaskIdentifier;
 

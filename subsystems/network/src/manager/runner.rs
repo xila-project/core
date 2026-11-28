@@ -41,7 +41,7 @@ where
                 })
                 .await;
             if changed {
-                file_system::notify_readiness();
+                file_system::readiness::notify_readiness();
             }
 
             let sleep_duration = match next_poll_in {

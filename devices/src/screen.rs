@@ -17,11 +17,11 @@
 //! people pick a level should keep a visible minimum so that the screen
 //! cannot go dark by accident.
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 
 use crate::kind;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// A 2D coordinate or resolution (`x`, `y`) in screen pixels.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -85,7 +85,7 @@ impl From<Point> for (i16, i16) {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Inclusive rectangular drawing area defined by two corner [`Point`]s.
     #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -146,7 +146,7 @@ define_command!(WAS_RESIZED, Read, kind::SCREEN, 0x03, (), u8);
 
 pub const SCREENSHOT_PATH_MAX_BYTES: usize = 512;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenshotDimensions {
@@ -155,7 +155,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct ScreenshotRequest {

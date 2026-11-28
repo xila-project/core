@@ -153,12 +153,12 @@ where
 
     let handle = RealTimeClockHandle::new(controller);
 
-    virtual_file_system::ignore_already_exists_error(
+    virtual_file_system::hierarchy::ignore_already_exists_error(
         virtual_file_system
             .create_directory(task, &Path::DEVICES)
             .await,
     )?;
-    virtual_file_system::ignore_already_exists_error(
+    virtual_file_system::hierarchy::ignore_already_exists_error(
         virtual_file_system
             .create_directory(task, &Path::TIME_DEVICES)
             .await,

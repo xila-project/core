@@ -4,7 +4,7 @@ use core::task::{Context as TaskContext, Poll, Waker};
 
 use file_system::{
     BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
-    MountOperations, Operation, ReadyEvents, Size, notify_readiness, ready,
+    MountOperations, Operation, ReadyEvents, Size, readiness::notify_readiness, ready,
 };
 use heapless::Deque;
 use io_error::{Kind, Result};

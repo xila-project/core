@@ -221,12 +221,12 @@ where
     let path = Path::UART_DEVICES.join(name).ok_or(Kind::InvalidPath)?;
     let handle = UartHandle::new(uart)?;
 
-    virtual_file_system::ignore_already_exists_error(
+    virtual_file_system::hierarchy::ignore_already_exists_error(
         virtual_file_system
             .create_directory(task, &Path::DEVICES)
             .await,
     )?;
-    virtual_file_system::ignore_already_exists_error(
+    virtual_file_system::hierarchy::ignore_already_exists_error(
         virtual_file_system
             .create_directory(task, &Path::UART_DEVICES)
             .await,

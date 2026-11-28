@@ -50,7 +50,7 @@
 use core::fmt;
 use core::ops::{BitAnd, BitOr};
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 
 /// Path of the emulation device node in the virtual file system.
 pub const EMULATION_PATH: &str = "/devices/human_interface/emulation";
@@ -494,7 +494,7 @@ pub mod system {
     pub const WAKE_UP: u8 = 0x83;
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Carries only the ABI version and a reserved field. Input of [`GET_STATUS`].
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -504,7 +504,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Connection state and keyboard indicators of the computer. Output of [`GET_STATUS`].
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -531,6 +531,7 @@ define_command!(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use file_system::ControlCommand;
     use file_system::ControlDirectionFlags;
 
     fn keyboard_message() -> Message {

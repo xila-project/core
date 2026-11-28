@@ -1,6 +1,6 @@
 use core::mem::forget;
 
-use exported_file_system::{FileSystemOperations, StateFlags};
+use ::file_system::{FileSystemOperations, StateFlags};
 use file_system::{Context, Entry, Flags, Path, Size};
 use task::TaskIdentifier;
 

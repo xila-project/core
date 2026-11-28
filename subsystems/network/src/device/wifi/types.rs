@@ -7,7 +7,7 @@ macro_rules! byte_value {
     ($name:ident { $($constant:ident = $value:expr),* $(,)? }) => {
         // A transparent wrapper over a `u8` accepts every bit pattern, so it
         // is plain data and can be a control payload as-is.
-        file_system::plain_data! {
+        shared::plain_data! {
             #[repr(transparent)]
             #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
             pub struct $name(pub u8);
@@ -21,7 +21,7 @@ byte_value!(WifiScanPhase { IDLE = 0, SCANNING = 1, COMPLETED = 2, FAILED = 3 })
 byte_value!(WifiConnectionState { DISCONNECTED = 0, CONNECTING = 1, CONNECTED = 2, DISCONNECTING = 3 });
 byte_value!(WifiConnectionErrorKind { NONE = 0, AUTHENTICATION = 1, ACCESS_POINT_NOT_FOUND = 2, ASSOCIATION = 3, TIMEOUT = 4, UNSUPPORTED_CONFIGURATION = 5, RADIO = 6, DRIVER = 7 });
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub struct WifiSsid {
@@ -47,7 +47,7 @@ impl WifiSsid {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Never printed or returned by status commands. Clear caller-owned copies too.
     #[derive(Clone, Eq, PartialEq)]
@@ -100,7 +100,7 @@ impl Drop for WifiPassword {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Debug, Default, Eq, PartialEq)]
     pub struct WifiClientConfiguration {
@@ -152,7 +152,7 @@ impl WifiClientConfiguration {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub struct WifiAccessPoint {
@@ -169,7 +169,7 @@ file_system::plain_data! {
 /// Connection metadata never contains credentials.
 pub type WifiConnectionInfo = WifiAccessPoint;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub struct WifiCapabilities {
@@ -185,7 +185,7 @@ impl WifiCapabilities {
         authentication.0 < 8 && self.authentication_mask & (1 << authentication.0) != 0
     }
 }
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub struct WifiScanConfiguration {
@@ -213,7 +213,7 @@ impl WifiScanConfiguration {
         }
     }
 }
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub struct WifiScanState {
@@ -223,7 +223,7 @@ file_system::plain_data! {
         pub reserved: [u8; 3],
     }
 }
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub struct WifiScanResultCount {
@@ -232,7 +232,7 @@ file_system::plain_data! {
         pub reserved: [u8; 2],
     }
 }
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub struct WifiScanResultRequest {

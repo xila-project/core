@@ -14,7 +14,7 @@
 //! below; an unknown code is `InvalidArgument`, and a setting the driver
 //! cannot express is `Unsupported`.
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 
 /// Version of every UART control ABI struct in this module.
 pub const ABI_VERSION: u32 = 1;
@@ -29,7 +29,7 @@ pub const FLOW_CONTROL_NONE: u8 = 0;
 pub const FLOW_CONTROL_RTS_CTS: u8 = 1;
 pub const FLOW_CONTROL_XON_XOFF: u8 = 2;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Carries only the ABI version. Used as input and output of commands that
     /// have no other payload.
@@ -39,7 +39,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// UART line configuration.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

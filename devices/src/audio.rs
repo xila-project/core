@@ -6,7 +6,7 @@
 //! [`GET_UNDERRUNS`] returns the number of output underruns since boot.
 //! The count saturates at `u32::MAX`.
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 use io_error::{Kind, Result};
 
 use crate::kind;
@@ -50,7 +50,7 @@ impl TryFrom<u8> for SampleFormat {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Fixed-width device payload. Frames contain one sample per interleaved channel.
     ///

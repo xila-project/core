@@ -94,6 +94,7 @@
 //! The [`io_error::Kind`] enum provides comprehensive error reporting for all file system operations.
 
 #![no_std]
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
@@ -107,13 +108,24 @@ pub mod mbr;
 mod operations;
 mod time;
 
-pub use shared::{PlainData, plain_data};
+#[doc(hidden)]
+pub mod __private {
+    pub use shared::PlainData;
+}
 
-pub use context::*;
+pub use context::Context;
 
-pub use devices::*;
-pub use fundamentals::*;
-pub use operations::*;
-pub use time::*;
-
-pub const XILA_DISK_SIGNATURE: u32 = u32::from_le_bytes(*b"Xila");
+pub use devices::{DummyFileSystem, MemoryDevice, PartitionDevice};
+pub use fundamentals::{
+    AccessFlags, AttributeFlags, Attributes, Block, Component, Components, ControlCommand,
+    ControlCommandIdentifier, ControlDirectionFlags, CreateFlags, EXTENSION_SEPARATOR, Entry,
+    EntryIdentifier, Flags, Inode, Kind, Path, PathOwned, Permission, Permissions, Position,
+    SEPARATOR, Size, Special, StateFlags, Statistics,
+};
+pub use operations::{
+    AttributeOperations, BaseOperations, BlockDevice, CharacterDevice, DirectBaseOperations,
+    DirectBlockDevice, DirectCharacterDevice, DirectoryOperations, FileOperations,
+    FileSystemOperations, MountOperations, Operation, ReadyEvents, WaitQueue, Waiter, ready,
+};
+pub use operations::{block_device, character_device, mount, readiness};
+pub use time::Time;

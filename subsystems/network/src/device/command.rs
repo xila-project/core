@@ -1,8 +1,8 @@
 use crate::{IpAddressAbi, IpCidrAbi, MacAddress, RouteAbi};
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 use io_error::Kind;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Plain-data payload mirror of `Option<usize>`: same size and alignment
     /// on every target, but every byte pattern is a valid value. Layout:

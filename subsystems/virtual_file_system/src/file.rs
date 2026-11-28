@@ -1,8 +1,8 @@
 use super::VirtualFileSystem;
 use crate::{ItemStatic, SynchronousFile, suspend_on};
+use ::file_system::{AccessFlags, ControlCommand, CreateFlags, Permissions};
 use alloc::{vec, vec::Vec};
 use embedded_io_async::ErrorType;
-use exported_file_system::{AccessFlags, ControlCommand, CreateFlags, Permissions};
 use file_system::{Context, Flags, Inode, Path, Position, Size, StateFlags, Statistics};
 use io_error::{Kind, Result};
 use task::TaskIdentifier;

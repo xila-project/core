@@ -5,7 +5,7 @@ use core::{
 };
 use file_system::{
     AccessFlags, BaseOperations, Context, MountOperations, Operation, ReadyEvents, Size,
-    notify_readiness,
+    readiness::notify_readiness,
 };
 use io_error::{Kind, Result};
 use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
@@ -15,7 +15,7 @@ pub const PIPE_BUF: usize = 512;
 
 /// Maximum simultaneous openings (including duplicates) of one pipe.
 /// Slots are reserved during open, never allocated on the I/O path.
-pub const MAX_PIPE_OPENINGS: usize = 16;
+pub(crate) const MAX_PIPE_OPENINGS: usize = 16;
 type WakeBatch = [Option<Waker>; MAX_PIPE_OPENINGS];
 
 #[derive(Debug)]

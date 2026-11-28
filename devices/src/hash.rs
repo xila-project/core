@@ -1,4 +1,4 @@
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 use io_error::{Kind, Result};
 
 #[repr(u8)]

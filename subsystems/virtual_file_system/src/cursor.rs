@@ -21,14 +21,14 @@ enum Description {
 /// Store the cursor and status flags inline until an opening is duplicated.
 pub(crate) struct Cursor(Mutex<CriticalSectionRawMutex, RefCell<Description>>);
 impl Cursor {
-    pub const fn new(position: Size, state: StateFlags) -> Self {
+    pub(crate) const fn new(position: Size, state: StateFlags) -> Self {
         Self(Mutex::new(RefCell::new(Description::Exclusive {
             position,
             state,
         })))
     }
 
-    pub fn duplicate(&self) -> Self {
+    pub(crate) fn duplicate(&self) -> Self {
         self.0.lock(|description| {
             let mut description = description.borrow_mut();
             let shared = match &*description {
@@ -46,7 +46,7 @@ impl Cursor {
         })
     }
 
-    pub fn state(&self) -> StateFlags {
+    pub(crate) fn state(&self) -> StateFlags {
         self.0.lock(|description| match &*description.borrow() {
             Description::Exclusive { state, .. } => *state,
             Description::Shared(shared) => {
@@ -55,7 +55,7 @@ impl Cursor {
         })
     }
 
-    pub fn set_state(&mut self, flags: StateFlags) {
+    pub(crate) fn set_state(&mut self, flags: StateFlags) {
         match self.0.get_mut().get_mut() {
             Description::Exclusive { state, .. } => *state = flags,
             Description::Shared(shared) => shared.state.store(flags.bits(), Ordering::Relaxed),
@@ -69,7 +69,7 @@ impl Cursor {
         })
     }
 
-    pub fn position(&self) -> Result<Size> {
+    pub(crate) fn position(&self) -> Result<Size> {
         match self.current_position() {
             Ok(position) => Ok(position),
             Err(shared) => shared
@@ -92,7 +92,7 @@ impl Cursor {
     }
 
     /// Commit position only after completed I/O, releasing the lock on Pending.
-    pub fn poll_update<T>(
+    pub(crate) fn poll_update<T>(
         &self,
         operation: impl FnOnce(Size) -> core::task::Poll<Result<(T, Size)>>,
     ) -> core::task::Poll<Result<T>> {
@@ -120,7 +120,7 @@ impl Cursor {
         }
     }
 
-    pub fn update<T>(&self, operation: impl FnOnce(Size) -> Result<(T, Size)>) -> Result<T> {
+    pub(crate) fn update<T>(&self, operation: impl FnOnce(Size) -> Result<(T, Size)>) -> Result<T> {
         // Never hold the global critical section across device I/O. Contended
         // duplicated streams return WouldBlock without changing the cursor.
         match self.current_position() {

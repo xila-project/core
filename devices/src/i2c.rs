@@ -10,7 +10,7 @@
 //!   START, against the selected address. Lengths are at most
 //!   [`MAX_TRANSFER_LENGTH`] and at least one of them must be non-zero.
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 
 /// Version carried in the first field of every command input and output.
 pub const ABI_VERSION: u16 = 1;
@@ -18,7 +18,7 @@ pub const ABI_VERSION: u16 = 1;
 /// Largest write or read length of one `WRITE_READ` transfer.
 pub const MAX_TRANSFER_LENGTH: usize = 64;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Input of `SELECT_ADDRESS`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,7 +31,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Output of `GET_FREQUENCY`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -45,7 +45,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Input of `SET_FREQUENCY`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,7 +56,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Input of `WRITE_READ`. Only the first `write_length` bytes of `write` are sent.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +79,7 @@ impl Default for WriteReadInput {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Output of `WRITE_READ`. The first `read_length` bytes of `read` are valid.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

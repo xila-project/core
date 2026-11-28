@@ -36,7 +36,7 @@ async fn imports_rotates_and_protects_reports() {
     let vfs: &'static VirtualFileSystem = Box::leak(Box::new(
         virtual_file_system::initialize(task_manager, users, time, filesystem).unwrap(),
     ));
-    virtual_file_system::create_default_hierarchy(vfs, root)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, root)
         .await
         .unwrap();
     assert!(list(vfs, root).await.unwrap().is_empty());

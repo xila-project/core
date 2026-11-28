@@ -4,16 +4,7 @@ use core::{cell::RefCell, marker::PhantomPinned, pin::Pin, task::Waker};
 use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 use io_error::{Kind, Result};
-
-bitflags::bitflags! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct ReadyEvents: u16 {
-        const READ = 1;
-        const WRITE = 2;
-        const ERROR = 4;
-        const HANGUP = 8;
-    }
-}
+pub(super) mod events;
 
 type Registration = (usize, Waker);
 static WAITERS: Mutex<CriticalSectionRawMutex, RefCell<Vec<Registration>>> =

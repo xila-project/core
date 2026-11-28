@@ -7,16 +7,8 @@ use synchronization::{
 };
 
 use io_error::{Kind, Result};
+pub(super) mod traits;
 
-pub trait MountOperations {
-    fn mount(&self) -> Result<()> {
-        Ok(())
-    }
-
-    fn unmount(&self) -> Result<()> {
-        Err(Kind::Unsupported)
-    }
-}
 pub struct MountWrapper<T>(Option<Box<T>>);
 
 impl<T> Default for MountWrapper<T> {

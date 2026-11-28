@@ -716,10 +716,7 @@ pub fn mount_disk<D: DirectBlockDevice>(
     device: &'static D,
     options: Options,
 ) -> Result<FileSystem> {
-    use file_system::{
-        XILA_DISK_SIGNATURE,
-        mbr::{Mbr, PartitionKind, create_partition_device},
-    };
+    use file_system::mbr::{Mbr, PartitionKind, XILA_DISK_SIGNATURE, create_partition_device};
     let mbr = Mbr::read_from_device(device).map_err(|_| io_error::Kind::CorruptData)?;
     let count = device.get_block_count()?;
     for entry in mbr.partitions.iter().filter(|entry| entry.is_valid()) {

@@ -1,6 +1,6 @@
 use core::fmt::Debug;
 
-use exported_file_system::{
+use ::file_system::{
     AttributeOperations, BaseOperations, BlockDevice, CharacterDevice, FileSystemOperations,
     MountOperations,
 };

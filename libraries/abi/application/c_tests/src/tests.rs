@@ -448,7 +448,7 @@ async fn real_vfs_and_c_client() {
         virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
     ));
     abi_application::initialize(time);
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
     let network: &'static network::Manager = Box::leak(Box::new(network::Manager::new(
@@ -753,7 +753,7 @@ async fn stackful_file_read_yields_to_executor_peer() {
     use core::task::{Context as TaskContext, Poll, Waker};
     use file_system::{
         BaseOperations, CharacterDevice, Context as DeviceContext, MountOperations, Operation,
-        ReadyEvents, Size, notify_readiness,
+        ReadyEvents, Size, readiness::notify_readiness,
     };
     use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Mutex;
@@ -848,7 +848,7 @@ async fn stackful_file_read_yields_to_executor_peer() {
     let vfs = Box::leak(Box::new(
         virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
     ));
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
 
@@ -1130,7 +1130,10 @@ async fn fallback_poll_yields_to_input_producer() {
 #[task::test]
 async fn process_exit_cancels_suspended_pipe_poll() {
     use core::{cell::Cell, ffi::c_void};
-    use file_system::{StateFlags, notify_readiness, readiness_waiter_count};
+    use file_system::{
+        StateFlags,
+        readiness::{notify_readiness, readiness_waiter_count},
+    };
 
     std::thread_local! {
         static READER: Cell<*mut File> = const { Cell::new(ptr::null_mut()) };
@@ -1330,7 +1333,7 @@ async fn stackful_processes_spawn_wait_exit_and_inherit_environment() {
     let vfs = Box::leak(Box::new(
         virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
     ));
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
     for program in [

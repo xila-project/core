@@ -1,7 +1,7 @@
 use super::VirtualFileSystem;
 use super::utilities::LookupRoot;
+use ::file_system::{Permission, Permissions};
 use alloc::borrow::ToOwned;
-use exported_file_system::{Permission, Permissions};
 use file_system::BaseOperations;
 use file_system::{AccessFlags, AttributeFlags, Attributes, Context, Flags, Kind, Path};
 use io_error::Result;

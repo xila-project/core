@@ -19,10 +19,9 @@
 //! rejects flags it does not know with `InvalidArgument`, so a program can
 //! tell when a setting it asked for is not available.
 
-use crate::{
-    BaseOperations, ControlCommand, DirectBaseOperations, MountOperations, define_command,
-};
+use crate::define_command;
 use bitflags::bitflags;
+pub(super) mod traits;
 
 // Kind byte `b'T'` is registered as `device::kind::TERMINAL` (kept as a literal here because `device` depends on `file_system`).
 // The output is a byte (`0` or `1`), not a `bool`: a payload byte pattern such
@@ -68,14 +67,14 @@ bitflags! {
 
 // SAFETY: `TerminalFlags` is `#[repr(transparent)]` over a `u32` (see the
 // `bitflags!` invocation above), so every bit pattern is a valid value.
-unsafe impl crate::PlainData for TerminalFlags {}
+unsafe impl shared::PlainData for TerminalFlags {}
 
 const _: () = assert!(
     core::mem::size_of::<TerminalFlags>() == 4,
     "TerminalFlags must stay a transparent u32"
 );
 
-crate::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Terminal line discipline settings, exchanged by
     /// [`GET_TERMINAL_ATTRIBUTES`] and [`SET_TERMINAL_ATTRIBUTES`].
@@ -143,44 +142,10 @@ impl Default for TerminalAttributes {
     }
 }
 
-pub trait CharacterDevice: BaseOperations + MountOperations {
-    /// Snapshot device readiness without consuming data. Return `None` to use
-    /// the VFS fallback, which reports the requested read/write directions
-    /// allowed by the opening's access mode. I/O on such devices may still suspend.
-    ///
-    /// Drivers overriding this with a precise probe must call
-    /// [`crate::notify_readiness`] after changes that can wake a poller.
-    fn readiness(
-        &self,
-        _interests: crate::ReadyEvents,
-    ) -> io_error::Result<Option<crate::ReadyEvents>> {
-        Ok(None)
-    }
-}
-
-pub trait DirectCharacterDevice: DirectBaseOperations + MountOperations {
-    /// See [`CharacterDevice::readiness`] for the default and notification contract.
-    fn readiness(
-        &self,
-        _interests: crate::ReadyEvents,
-    ) -> io_error::Result<Option<crate::ReadyEvents>> {
-        Ok(None)
-    }
-}
-
-impl<T: DirectCharacterDevice> CharacterDevice for T {
-    fn readiness(
-        &self,
-        interests: crate::ReadyEvents,
-    ) -> io_error::Result<Option<crate::ReadyEvents>> {
-        DirectCharacterDevice::readiness(self, interests)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ControlDirectionFlags;
+    use crate::{ControlCommand, ControlDirectionFlags};
 
     #[test]
     fn is_a_terminal_payload_is_a_flag_byte_not_a_bool() {

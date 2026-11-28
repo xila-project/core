@@ -4,9 +4,9 @@ use super::utilities::{
 use super::{MountOptions, VirtualFileSystem};
 use crate::ItemStatic;
 use crate::pipe::Pipe;
+use ::file_system::{BlockDevice, CharacterDevice, Permission, Permissions};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
-use exported_file_system::{BlockDevice, CharacterDevice, Permission, Permissions};
 use file_system::{AttributeFlags, Attributes, FileSystemOperations, Inode, Kind, Path};
 use io_error::Result;
 use task::TaskIdentifier;

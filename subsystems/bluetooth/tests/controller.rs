@@ -4,7 +4,9 @@ use bluetooth::*;
 use drivers_core::bluetooth::{Attribute, AttributeData, Peripheral, Simulation};
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, with_timeout};
-use file_system::{AccessFlags, ControlCommand, Flags, Path, ReadinessWaiter, ReadyEvents};
+use file_system::{
+    AccessFlags, ControlCommand, Flags, Path, ReadyEvents, readiness::ReadinessWaiter,
+};
 use io_error::Kind;
 use virtual_file_system::File;
 

@@ -23,7 +23,7 @@ mod tests {
     use alloc::boxed::Box;
     use file_system::AccessFlags;
     use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
-    use virtual_file_system::{File, create_default_hierarchy};
+    use virtual_file_system::{File, hierarchy::create_default_hierarchy};
 
     use super::*;
 

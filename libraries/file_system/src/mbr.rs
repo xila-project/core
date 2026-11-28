@@ -12,8 +12,11 @@ use crate::{DirectBlockDevice, PartitionDevice, Position, Size};
 mod error;
 mod partition;
 
-pub use error::*;
-pub use partition::*;
+/// Disk signature for Xila partition tables.
+pub const XILA_DISK_SIGNATURE: u32 = u32::from_le_bytes(*b"Xila");
+
+pub use error::{Error, Result};
+pub use partition::{PartitionEntry, PartitionKind};
 
 #[cfg(test)]
 use crate::MemoryDevice;
