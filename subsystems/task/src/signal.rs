@@ -69,12 +69,8 @@ pub enum Signal {
 }
 
 impl Signal {
-    pub const FIRST: Self = Self::Hangup;
-    pub const LAST: Self = Self::BadSystemCall;
-
-    pub const fn get_discriminant(&self) -> u8 {
-        *self as u8
-    }
+    const FIRST: Self = Self::Hangup;
+    const LAST: Self = Self::BadSystemCall;
 }
 
 #[derive(Debug, Copy, Clone)]
@@ -158,13 +154,5 @@ mod tests {
         assert_eq!(acc.peek(), Some(Signal::User1));
         assert_eq!(acc.pop(), Some(Signal::User1));
         assert_eq!(acc.pop(), None);
-    }
-
-    #[test]
-    fn test_signal_discriminant() {
-        assert_eq!(
-            Signal::PowerFailure.get_discriminant(),
-            Signal::PowerFailure as u8
-        );
     }
 }

@@ -328,11 +328,3 @@ async fn homes_are_recorded_and_kept_across_renames() {
         Err(Error::InvalidUserIdentifier)
     );
 }
-
-#[test]
-async fn check_credentials() {
-    let manager = Manager::new();
-    let user_name = "Frank";
-    let password = "password123";
-    assert!(manager.check_credentials(user_name, password));
-}

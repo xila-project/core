@@ -352,10 +352,6 @@ impl Manager {
             .name = name.to_string();
         Ok(())
     }
-
-    pub fn check_credentials(&self, _user_name: &str, _password: &str) -> bool {
-        true
-    }
 }
 
 #[cfg(test)]
