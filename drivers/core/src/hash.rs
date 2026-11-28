@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use device::hash::{self, HashAlgorithm, SET_ALGORITHM};
 use file_system::{
     BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
@@ -132,6 +133,61 @@ mod tests {
     use core::task::{Poll, Waker};
     use file_system::{BaseOperations, ControlCommand};
     use shared::AnyByLayout;
+
+    #[test]
+    fn reset_preserves_the_algorithm_and_only_affects_one_context() {
+        let device = HashDevice;
+        let mut context = Context::new_empty();
+        let mut separate = Context::new_empty();
+        let mut cx = core::task::Context::from_waker(Waker::noop());
+        for context in [&mut context, &mut separate] {
+            device.open(context).unwrap();
+        }
+
+        let algorithm = HashAlgorithm::Sha384 as u8;
+        assert_eq!(
+            device.control(
+                &mut context,
+                &mut cx,
+                SET_ALGORITHM::IDENTIFIER,
+                AnyByLayout::from(&algorithm),
+                AnyByLayout::NONE,
+            ),
+            Poll::Ready(Ok(()))
+        );
+        assert_eq!(
+            device.write(&mut context, &mut cx, b"data", 0),
+            Poll::Ready(Ok(4))
+        );
+        let mut copy = device.clone_context(&context).unwrap();
+        assert_eq!(
+            device.control(
+                &mut context,
+                &mut cx,
+                hash::RESET::IDENTIFIER,
+                AnyByLayout::NONE,
+                AnyByLayout::NONE,
+            ),
+            Poll::Ready(Ok(()))
+        );
+
+        let mut buffer = [0; 48];
+        assert_eq!(
+            device.read(&mut context, &mut cx, &mut buffer, 0),
+            Poll::Ready(Ok(48))
+        );
+        assert_eq!(&buffer[..], Sha384::digest(b"").as_slice());
+        assert_eq!(
+            device.read(&mut copy, &mut cx, &mut buffer, 0),
+            Poll::Ready(Ok(48))
+        );
+        assert_eq!(&buffer[..], Sha384::digest(b"data").as_slice());
+        assert_eq!(
+            device.read(&mut separate, &mut cx, &mut buffer, 0),
+            Poll::Ready(Ok(32))
+        );
+        assert_eq!(&buffer[..32], Sha256::digest(b"").as_slice());
+    }
 
     #[test]
     fn set_algorithm_rejects_an_invalid_payload_byte() {
