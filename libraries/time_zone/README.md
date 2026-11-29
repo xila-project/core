@@ -26,7 +26,7 @@ itself, so the value stays 32 bytes with no extra tag.
 - When the daylight saving rules are missing, the United States rules
   `M3.2.0/2,M11.1.0/2` apply.
 - When the daylight saving offset is missing, it is one hour ahead of the
-  standard offset.
+  standard offset, but not more than 24 hours east of UTC.
 - When a rule time is missing, it is 02:00:00.
 - The zone offset is limited to 24 hours (POSIX allows 0 to 24), and rule
   times to 167 hours (POSIX 2024 allows -167 to 167).
@@ -91,7 +91,7 @@ bytes itself, without `memcmp`.
 | `iana-atlantic` | `Atlantic/...` | 10 | 2 |
 | `iana-australia` | `Australia/...` | 11 | 12 |
 | `iana-etc` | `Etc/...` and `GMT`, the fixed offset zones | 29 | 15 |
-| `iana-europe` | `Europe/...` | 58 | 17 |
+| `iana-europe` | `Europe/...`, and `Asia/Famagusta` when `iana-asia` is off | 59 | 17 |
 | `iana-indian` | `Indian/...` | 11 | 0 |
 | `iana-pacific` | `Pacific/...` | 38 | 13 |
 | `iana-all` | every region | 451 | 146 |
