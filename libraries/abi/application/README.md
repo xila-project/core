@@ -890,3 +890,5 @@ trips, capability failures and numeric DNS.
 - [0218. Confine native lookups to the open directory capability](../../../documentation/decisions/0218-confine-native-directory-capabilities.md)
 - [0220. Store native handle kinds in link pointer bits](../../../documentation/decisions/0220-tag-native-handle-links.md)
 - [0221. Run lifecycle arrays when the native entry declares support](../../../documentation/decisions/0221-run-declared-lifecycle-arrays.md)
+- [0224. Deny network access unless a launch grants it](../../../documentation/decisions/0224-deny-network-access-unless-a-launch-grants-it.md)
+- [0225. Give each native process its own heap](../../../documentation/decisions/0225-give-each-native-process-its-own-heap.md)

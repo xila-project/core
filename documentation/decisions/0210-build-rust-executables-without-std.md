@@ -1,7 +1,7 @@
 # 0210. Start native Rust support with no_std
 
 - Status: Accepted
-- Date: 2026-11-20
+- Date: 2026-11-19
 - Source: Recorded ([Core #687](https://github.com/xila-project/core/issues/687))
 - Crates: xila-abi-application, xila-sys
 - Review trigger: The SDK can ship a compatible position-independent Rust sysroot.

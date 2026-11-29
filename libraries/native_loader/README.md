@@ -243,3 +243,4 @@ cargo test --locked -p xila-executable --features gdb-jit --test sdk \
 - [0221. Run lifecycle arrays when the native entry declares support](../../documentation/decisions/0221-run-declared-lifecycle-arrays.md)
 - [0222. Check RISC-V image extensions against the firmware target](../../documentation/decisions/0222-check-risc-v-image-extensions.md)
 - [0223. Register relocated image symbols through the GDB JIT interface](../../documentation/decisions/0223-register-loaded-symbols-with-gdb.md)
+- [0225. Give each native process its own heap](../../documentation/decisions/0225-give-each-native-process-its-own-heap.md)
