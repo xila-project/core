@@ -1,4 +1,4 @@
-/// Rounds `size` up to a multiple of `page_size`.
+/// Rounds `size` in bytes up to a multiple of `page_size` in bytes.
 ///
 /// Returns `None` if `page_size` is zero or is not a power of two, or if
 /// the result exceeds `usize::MAX`.

@@ -1,6 +1,7 @@
 use bitflags::bitflags;
 
 bitflags! {
+    /// Memory properties that a region provides or an allocation requires.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct CapabilityFlags: u8 {
         /// Memory can be used for code execution.

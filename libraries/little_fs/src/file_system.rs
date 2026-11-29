@@ -61,6 +61,11 @@ impl Options {
     }
 }
 
+/// A LittleFS mount backed by a direct block device.
+///
+/// Operations on the same mount use a mutex to serialize access to LittleFS.
+/// A synchronous operation returns [`io_error::Kind::WouldBlock`] if the mount
+/// is busy.
 pub struct FileSystem {
     file_system: Mutex<CriticalSectionRawMutex, MountWrapper<MountedFileSystem>>,
 }
@@ -127,12 +132,27 @@ impl FileSystem {
         Configuration::new(device, block_size, block_count, options).map(Box::new)
     }
 
+    /// Formats the device, then mounts the resulting file system.
+    ///
+    /// This replaces any existing file system.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error from [`Self::format`] or [`Self::new`].
     pub fn new_format(device: &'static dyn DirectBlockDevice, options: Options) -> Result<Self> {
         Self::format(device, options)?;
 
         Self::new(device, options)
     }
 
+    /// Mounts the device or formats it if the first mount fails.
+    ///
+    /// Any error from the first mount triggers an attempt to seek to byte zero,
+    /// format the device and mount it again. Formatting replaces existing data.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the seek, format or second mount fails.
     pub fn get_or_format(device: &'static dyn DirectBlockDevice, options: Options) -> Result<Self> {
         match Self::new(device, options) {
             Ok(file_system) => Ok(file_system),
@@ -146,6 +166,24 @@ impl FileSystem {
         }
     }
 
+    /// Mounts an existing LittleFS file system.
+    ///
+    /// Writes directory attributes to the root if its attributes are missing.
+    /// The device block size must be at least 128 bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io_error::Kind::InputOutput`] if the device geometry cannot be
+    /// read. Returns [`io_error::Kind::InvalidArgument`] if the configuration
+    /// is not valid:
+    ///
+    /// - the block size is less than 128 bytes or more than `u32::MAX / 2 + 8`;
+    /// - the block count is less than 2 or does not fit in a `u32`;
+    /// - the cache size is zero, is not a multiple of 16, does not divide the
+    ///   block size, or is more than `u32::MAX / 8`;
+    /// - `block_cycles` is `Some(0)`.
+    ///
+    /// Propagates errors from the mount and root attribute operations.
     pub fn new(device: &'static dyn DirectBlockDevice, options: Options) -> Result<Self> {
         let configuration = Box::into_raw(Self::build_configuration(device, options)?);
         let mut native = littlefs::lfs_t::default();
@@ -200,6 +238,15 @@ impl FileSystem {
         }
     }
 
+    /// Creates an empty LittleFS file system on the device.
+    ///
+    /// This replaces any existing file system. See [`Self::new`] for the
+    /// device geometry requirements.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same configuration errors as [`Self::new`]. Propagates
+    /// errors from LittleFS formatting.
     pub fn format(device: &'static dyn DirectBlockDevice, options: Options) -> Result<()> {
         let configuration = Self::build_configuration(device, options)?;
 
@@ -210,6 +257,20 @@ impl FileSystem {
         convert_result(result).map(drop)
     }
 
+    /// Runs a synchronous closure with exclusive access to the native mount.
+    ///
+    /// Attempts pending mount recovery before it calls the closure.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io_error::Kind::WouldBlock`] if the mount is busy or
+    /// [`io_error::Kind::DeviceUnavailable`] if it has been unmounted.
+    /// Propagates errors from recovery or the closure. Recovery returns
+    /// [`io_error::Kind::InputOutput`] if handles are still open.
+    ///
+    /// # Panics
+    ///
+    /// A panic from the closure propagates to the caller.
     pub fn operation<T>(
         &self,
         operation: impl FnOnce(&mut littlefs::lfs_t) -> Result<T>,
@@ -249,6 +310,19 @@ impl FileSystem {
         }
     }
 
+    /// Runs a synchronous closure with exclusive access to the mount and handle.
+    ///
+    /// The context must hold a LittleFS handle of type `I`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors from [`Self::operation`]. Returns
+    /// [`io_error::Kind::InvalidArgument`] if the context lacks the requested
+    /// handle type or [`io_error::Kind::WouldBlock`] if the handle is busy.
+    ///
+    /// # Panics
+    ///
+    /// A panic from the closure propagates to the caller.
     pub fn operation_with_context<I: 'static, T>(
         &self,
         context: &mut Context,
@@ -711,8 +785,17 @@ impl DirectoryOperations for FileSystem {
     }
 }
 
-/// Mount an existing Xila disk without ever formatting it. Validate partition
-/// extents before overlap arithmetic, including malicious overflowing entries.
+/// Mounts the first valid Xila partition on an existing disk.
+///
+/// Checks the master boot record, the disk signature and the partition
+/// bounds before mounting. The mount can initialize root attributes.
+///
+/// # Errors
+///
+/// Returns [`io_error::Kind::CorruptData`] if the partition table cannot be
+/// read or is invalid, the disk signature is wrong, or the Xila partition
+/// is missing or cannot be opened. Propagates errors from reading the device
+/// block count and mounting the partition.
 pub fn mount_disk<D: DirectBlockDevice>(
     device: &'static D,
     options: Options,

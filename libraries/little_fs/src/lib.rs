@@ -1,4 +1,10 @@
+//! LittleFS storage for Xila block devices.
+//!
+//! Use [`FileSystem`] to format or mount a block device. Use [`mount_disk`]
+//! to mount the LittleFS partition on an existing Xila disk.
+
 #![no_std]
+#![warn(missing_docs)]
 
 extern crate alloc;
 

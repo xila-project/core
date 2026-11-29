@@ -48,6 +48,7 @@
 //! ignores the new fields and falls back to `/users/<identifier>`.
 
 #![no_std]
+#![warn(missing_docs)]
 
 extern crate alloc;
 
@@ -85,9 +86,13 @@ const RANDOM_DEVICE_PATH: &str = "/devices/random/source";
 
 /// The dependencies required by authentication operations.
 pub struct Context<'a> {
+    /// Virtual file system used to open account records and the random device.
     pub virtual_file_system: &'a VirtualFileSystem,
+    /// Task manager supplied by the caller.
     pub task_manager: &'a task::Manager,
+    /// Manager that holds the active users and groups in memory.
     pub users_manager: &'a users::Manager,
+    /// Identifier of the task that opens account files and devices.
     pub task: TaskIdentifier,
 }
 
