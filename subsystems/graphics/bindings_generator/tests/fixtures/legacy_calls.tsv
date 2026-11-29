@@ -1090,3 +1090,4 @@
 61464	spinner_set_animation
 61456	switch_create
 61442	window_pop_pointer_event
+61489	window_set_caption

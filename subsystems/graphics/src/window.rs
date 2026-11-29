@@ -6,7 +6,9 @@ use crate::{
     event_queue::{self, EventQueue},
     input::Key,
 };
+use alloc::boxed::Box;
 use core::{
+    ffi::CStr,
     mem::ManuallyDrop,
     ptr::{self, NonNull},
 };
@@ -83,6 +85,8 @@ pub struct Window {
     event_queue: EventQueue,
     icon_text: IconText,
     icon_color: Color,
+    application_name: Box<str>,
+    title_label: *mut lvgl::lv_obj_t,
     waker: AtomicWaker,
     deferred_delete: DeferredLink,
 }
@@ -103,6 +107,8 @@ unsafe extern "C" fn window_constructor(
         ptr::write(&raw mut (*window).event_queue, EventQueue::new());
         ptr::write(&raw mut (*window).icon_text, IconText::new("Wi"));
         ptr::write(&raw mut (*window).icon_color, Color::BLACK);
+        ptr::write(&raw mut (*window).application_name, Box::default());
+        ptr::write(&raw mut (*window).title_label, ptr::null_mut());
         ptr::write(&raw mut (*window).waker, AtomicWaker::new());
         ptr::write(&raw mut (*window).deferred_delete, DeferredLink::new());
 
@@ -121,6 +127,7 @@ unsafe extern "C" fn window_destructor(
     // is destroying. No owner can still access this instance.
     unsafe {
         WINDOWS.forget(NonNull::new_unchecked(obj));
+        ptr::drop_in_place(&raw mut (*obj.cast::<Window>()).application_name);
         ptr::drop_in_place(&raw mut (*obj.cast::<Window>()).waker);
     }
 }
@@ -141,11 +148,15 @@ unsafe fn is_in_tree(root: *mut lvgl::lv_obj_t, target: *mut lvgl::lv_obj_t) -> 
 /// an event is queued or a press is followed.
 unsafe fn forget_dead_targets(window: *mut Window) {
     unsafe {
+        let root = window.cast::<lvgl::lv_obj_t>();
+        let label = (*window).title_label;
+        if !label.is_null() && !is_in_tree(root, label) {
+            (*window).title_label = ptr::null_mut();
+        }
         let queue = &mut (*window).event_queue;
         if queue.is_empty() && !queue.follows_presses() {
             return;
         }
-        let root = window as *mut lvgl::lv_obj_t;
         queue.clear_dead_targets(|target| is_in_tree(root, target));
     }
 }
@@ -430,6 +441,64 @@ impl Window {
         }
     }
 
+    /// Read the application name and the current title.
+    ///
+    /// # Safety
+    ///
+    /// The caller holds the graphics lock and the window is live.
+    pub(crate) unsafe fn caption(
+        window: NonNull<Self>,
+    ) -> (alloc::string::String, alloc::string::String) {
+        // SAFETY: the caller protects the live name and label. The window
+        // clears the label when it leaves the tree.
+        unsafe {
+            let window = window.as_ptr();
+            let name = alloc::string::String::from(&*(*window).application_name);
+            let label = (*window).title_label;
+            let title = if label.is_null() || !is_in_tree(window.cast(), label) {
+                ""
+            } else {
+                CStr::from_ptr(lvgl::lv_label_get_text(label))
+                    .to_str()
+                    .unwrap_or_default()
+            };
+            const TITLE_LIMIT: usize = 128;
+            (
+                name,
+                alloc::string::String::from(&title[..title.floor_char_boundary(TITLE_LIMIT)]),
+            )
+        }
+    }
+
+    /// Set the application name and use a descendant label as the window title.
+    ///
+    /// # Safety
+    ///
+    /// The caller holds the graphics lock. Both objects are live.
+    pub(crate) unsafe fn set_caption(
+        window: NonNull<Self>,
+        name: &str,
+        label: *mut lvgl::lv_obj_t,
+    ) -> bool {
+        let root = window.as_ptr().cast();
+        // SAFETY: the caller keeps both objects live while checking the tree.
+        unsafe {
+            if !label.is_null()
+                && (!lvgl::lv_obj_check_type(label, &raw const lvgl::lv_label_class)
+                    || !is_in_tree(root, label))
+            {
+                return false;
+            }
+            let name = &name[..name.floor_char_boundary(64)];
+            let window = window.as_ptr();
+            if &*(*window).application_name != name {
+                (*window).application_name = Box::from(name);
+            }
+            (*window).title_label = label;
+            true
+        }
+    }
+
     /// Convert a raw pointer to a window object.
     ///
     /// # Returns
@@ -576,6 +645,13 @@ impl OwnedWindow {
     pub fn set_icon(&mut self, _lvgl: &mut Lvgl, icon_string: &str, icon_color: Color) {
         // SAFETY: the owner keeps the window live and the session holds the lock.
         unsafe { Window::set_icon(self.0, icon_string, icon_color) };
+    }
+
+    /// Set the application name shown by the shell. The name can contain
+    /// at most 64 bytes. Longer names end at the last complete character.
+    pub fn set_application_name(&mut self, _lvgl: &mut Lvgl, name: &str) {
+        // SAFETY: the session protects the live window and the name is copied.
+        unsafe { Window::set_caption(self.0, name, ptr::null_mut()) };
     }
 
     pub fn wake_up(&self) {

@@ -883,6 +883,7 @@ pub enum FunctionCall {
     ObjectSetThemeError = 61482,
     BadgeCreate = 61483,
     CardCreate = 61484,
+    WindowSetCaption = 61489,
 }
 pub type TextLeadingTrim = core::ffi::c_uint;
 pub type BlurQuality = core::ffi::c_uint;
@@ -2051,4 +2052,18 @@ pub unsafe fn badge_create(
 /// Pointers must be valid for the call, and the call must run in a native process.
 pub unsafe fn card_create(parent: *mut Object) -> Result<*mut Object> {
     unsafe { call(FunctionCall::CardCreate, &[parent as usize]) }
+}
+/// # Safety
+/// Pointers must be valid for the call, and the call must run in a native process.
+pub unsafe fn window_set_caption(
+    window: *mut Object,
+    name: *const core::ffi::c_char,
+    label: *mut Object,
+) -> Result<()> {
+    unsafe {
+        call(
+            FunctionCall::WindowSetCaption,
+            &[window as usize, name as usize, label as usize],
+        )
+    }
 }

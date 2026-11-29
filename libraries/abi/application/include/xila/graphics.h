@@ -320,6 +320,7 @@ enum XilaGraphicsFunctionCall
   XILA_GRAPHICS_FUNCTION_CALL_OBJECT_SET_THEME_ERROR = 61482,
   XILA_GRAPHICS_FUNCTION_CALL_BADGE_CREATE = 61483,
   XILA_GRAPHICS_FUNCTION_CALL_CARD_CREATE = 61484,
+  XILA_GRAPHICS_FUNCTION_CALL_WINDOW_SET_CAPTION = 61489,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -895,6 +896,10 @@ int32_t xila_graphics_badge_create(struct XilaGraphicsObject *parent,
 
 int32_t xila_graphics_card_create(struct XilaGraphicsObject *parent,
                                   struct XilaGraphicsObject **__result_pointer);
+
+int32_t xila_graphics_window_set_caption(struct XilaGraphicsObject *window,
+                                         const char *name,
+                                         struct XilaGraphicsObject *label);
 
 #ifdef __cplusplus
 }  // extern "C"

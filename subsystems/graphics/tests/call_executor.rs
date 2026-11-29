@@ -150,12 +150,75 @@ fn executor_runs_calls_for_independent_processes() {
     call_table_keeps_catalog_ids();
     dispatch_rejects_malformed_calls(manager);
     handles_belong_to_one_process(manager);
+    window_title_uses_a_live_descendant_label(manager);
     generated_adapters_and_kinds(manager);
     every_declared_call_reaches_a_handler(manager);
     pointer_arguments_follow_the_transport(manager);
     events_come_from_the_process_window(manager);
     a_process_that_exits_leaves_nothing(manager);
     system_keyboard_enable_is_idempotent(manager);
+}
+
+fn window_title_uses_a_live_descendant_label(manager: &'static Manager) {
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    memory
+        .bytes_mut(16, 7)
+        .unwrap()
+        .copy_from_slice(b"Notes\0\0");
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let identifier = manager
+        .with_lvgl_sync(|lvgl| {
+            let index = manager.get_window_count(lvgl)? - 1;
+            manager.get_window_identifier(lvgl, index)
+        })
+        .unwrap();
+    let other = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let other_label = word(&mut state, &mut memory, Function::LabelCreate, &[other]);
+    let label = word(&mut state, &mut memory, Function::LabelCreate, &[window]);
+    let title = || {
+        manager
+            .with_lvgl_sync(|lvgl| manager.get_window_caption(lvgl, identifier))
+            .unwrap()
+            .1
+    };
+    assert_eq!(
+        call(
+            &mut state,
+            &mut memory,
+            Function::WindowSetCaption,
+            &[window, 16, other_label],
+            RESULT
+        ),
+        Err(Error::InvalidValue)
+    );
+    call(
+        &mut state,
+        &mut memory,
+        Function::LabelSetText,
+        &[label, 16],
+        RESULT,
+    )
+    .unwrap();
+    call(
+        &mut state,
+        &mut memory,
+        Function::WindowSetCaption,
+        &[window, 16, label],
+        RESULT,
+    )
+    .unwrap();
+    assert_eq!(title(), "Notes");
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectDelete,
+        &[label],
+        RESULT,
+    )
+    .unwrap();
+    assert!(title().is_empty());
 }
 
 fn system_keyboard_enable_is_idempotent(manager: &Manager) {

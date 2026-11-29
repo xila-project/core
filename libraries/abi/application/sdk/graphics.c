@@ -695,3 +695,8 @@ int32_t xila_graphics_card_create(XilaGraphicsObject * parent, XilaGraphicsObjec
     size_t arguments[] = {(size_t)parent};
     return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_CARD_CREATE, arguments, 1, __result_pointer);
 }
+
+int32_t xila_graphics_window_set_caption(XilaGraphicsObject * window, char const * name, XilaGraphicsObject * label) {
+    size_t arguments[] = {(size_t)window, (size_t)name, (size_t)label};
+    return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_WINDOW_SET_CAPTION, arguments, 3, NULL);
+}
