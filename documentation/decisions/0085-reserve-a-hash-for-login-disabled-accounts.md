@@ -1,4 +1,4 @@
-# 0083. Reserve a hash for accounts with login disabled
+# 0085. Reserve a hash for accounts with login disabled
 
 - Status: Accepted
 - Date: 2026-11-29
