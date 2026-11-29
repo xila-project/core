@@ -29,3 +29,8 @@ the record. The flag stays in the users manager for callers that grant
 identities.
 
 The built-in root identity does not accept credentials from an account file.
+
+## Design decisions
+
+- [0084. Create the seeded administrator account without a password](../../documentation/decisions/0084-seeded-administrator-without-password.md)
+- [0085. Reserve a hash for accounts with login disabled](../../documentation/decisions/0085-reserve-a-hash-for-login-disabled-accounts.md)
