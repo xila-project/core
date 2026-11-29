@@ -488,7 +488,21 @@ mod component_tests {
             browser_state(manager, browser),
             (FileBrowserStatus::Pending, None, Some(String::from("/")))
         );
-        press(manager, Key::Escape);
+        // A key sent to the root acts as on a part.
+        manager
+            .with_lvgl_sync(|_| {
+                let mut key = graphics::lvgl::lv_key_t_LV_KEY_ESC;
+                // SAFETY: the graphics lock is held and the root is live.
+                unsafe {
+                    graphics::lvgl::lv_obj_send_event(
+                        browser.as_ptr().cast(),
+                        graphics::lvgl::lv_event_code_t_LV_EVENT_KEY,
+                        (&raw mut key).cast(),
+                    )
+                };
+                Ok(())
+            })
+            .unwrap();
         assert_eq!(
             browser_state(manager, browser).0,
             FileBrowserStatus::Cancelled

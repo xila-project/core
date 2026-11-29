@@ -50,6 +50,7 @@ pub enum FileBrowserStatus {
 
 /// The part of the browser that an event handler belongs to, carried as the handler data.
 mod part {
+    pub(super) const ROOT: u32 = 0;
     pub(super) const UP: u32 = 1;
     pub(super) const PATH: u32 = 2;
     pub(super) const NEW_FOLDER: u32 = 3;
@@ -1489,6 +1490,9 @@ impl FileBrowser {
             let private_keyboard =
                 !unsafe { crate::on_screen_keyboard::enabled_for(browser.as_ptr().cast()) };
             let parts = build(lv, root, private_keyboard)?;
+            // Keys sent to the root, such as Escape, act as on any part.
+            root.get(lv)?
+                .on_with(EventCode::KEY, part::ROOT, dispatch)?;
             root.get(lv)?
                 .parent()
                 .ok_or(Error::InvalidReference)?
