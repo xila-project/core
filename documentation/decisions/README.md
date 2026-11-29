@@ -87,6 +87,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0079](0079-deepest-mount-first.md)                           | Select shutdown mounts without a sort buffer                        | Accepted           | 2026-11-28 |
 | [0080](0080-portable-hash-driver.md)                          | Give the portable hash device one owner in Core                     | Accepted           | 2026-11-29 |
 | [0081](0081-synchronous-backend-probes.md)                    | Keep synchronous VFS backend operations out of async state machines | Accepted           | 2026-11-28 |
+| [0082](0082-montserrat-single-ui-font.md)                     | Use Montserrat as the single UI font                                | Accepted           | 2026-10-17 |
 | [0200](0200-native-application-portability.md)                | Build portable native applications outside the firmware             | Accepted           | 2026-10-16 |
 | [0201](0201-opaque-native-handles.md)                         | Pass typed opaque handles in the native interface                   | Accepted           | 2026-11-12 |
 | [0202](0202-startup-capabilities.md)                          | Pass launch capabilities in a size-prefixed startup block           | Accepted           | 2026-11-12 |
@@ -141,3 +142,6 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0329](0329-restrict-littlefs-string-stub-to-bare-metal.md)   | Restrict the LittleFS string stub to bare metal                     | Accepted           | 2026-11-28 |
 | [0330](0330-inherit-core-workspace-lints.md)                  | Inherit Core's workspace lint levels                                | Accepted           | 2026-11-28 |
 | [0331](0331-reject-full-httparse-replacement.md)              | Reject the full httparse parser replacement                         | Rejected           | 2026-11-29 |
+| [0332](0332-firmware-update-trust-boundary.md)                | Keep trust material out of the firmware update API                  | Accepted           | 2026-10-26 |
+| [0333](0333-version-bumps-in-release-pull-requests.md)        | Bump the Xila version only in release pull requests                 | Accepted           | 2026-11-22 |
+| [0334](0334-no-crates-io-before-the-first-release.md)         | Keep Core crates off crates.io before the first release             | Accepted           | 2026-11-22 |

@@ -90,3 +90,4 @@ Before any board implementation is accepted: produce actual signed boot/provisio
 ## Design decisions
 
 - [0310. Separate firmware verification from activation](../../documentation/decisions/0310-explicit-firmware-update-transactions.md)
+- [0332. Keep trust material out of the firmware update API](../../documentation/decisions/0332-firmware-update-trust-boundary.md)

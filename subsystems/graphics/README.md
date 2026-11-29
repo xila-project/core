@@ -229,4 +229,5 @@ revision with Core's configuration; Xila helpers retain their `0xf000+` IDs.
 - [0052. Use one generated graphics executor](../../documentation/decisions/0052-shared-graphics-executor.md)
 - [0059. Offer a light rendering mode for slow displays](../../documentation/decisions/0059-light-rendering.md)
 - [0067. Require an LVGL session for access to window state](../../documentation/decisions/0067-graphics-session.md)
+- [0082. Use Montserrat as the single UI font](../../documentation/decisions/0082-montserrat-single-ui-font.md)
 - [0314. Bound and redact debug inspection](../../documentation/decisions/0314-bound-and-redact-debug-inspection.md)
