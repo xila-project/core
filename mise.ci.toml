@@ -355,6 +355,8 @@ cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila
 cargo nextest run --locked -p xila-crash -p xila-task --features xila-crash/persistence,xila-task/crash
 cargo nextest run --locked -p xila-abi-application --no-default-features
 cargo test --locked -p xila-abi-application --no-default-features --doc
+# The stack high-water mark is opt-in: test and lint it on its own.
+cargo nextest run --locked -p xila-stackful -p xila-executable --features xila-stackful/stack-high-water-mark,xila-executable/linked-stack-high-water-mark
 # The IANA table features are not in the workspace feature list above: no
 # table (the workspace run), one region, Arctic (listed aliases only), two
 # regions, all, and all with the legacy aliases.
