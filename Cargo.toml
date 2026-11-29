@@ -44,7 +44,6 @@ authentication = { package = "xila-authentication", path = "libraries/authentica
 log = { package = "xila-log", path = "subsystems/log" }
 crash = { package = "xila-crash", path = "subsystems/crash" }
 shared = { package = "xila-shared", path = "libraries/shared" }
-synchronization = { package = "xila-synchronization", path = "libraries/synchronization" }
 network = { package = "xila-network", path = "subsystems/network" }
 bluetooth = { package = "xila-bluetooth", path = "subsystems/bluetooth" }
 debug_protocol = { package = "xila-debug-protocol", path = "libraries/debug_protocol" }

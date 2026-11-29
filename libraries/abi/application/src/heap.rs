@@ -296,7 +296,7 @@ mod tests {
     #[test]
     #[cfg_attr(miri, ignore)]
     fn owner_reclaims_heap_after_coroutine_cancellation() {
-        let before = testing::MemoryManager::thread_allocations();
+        let before = testing_support::MemoryManager::thread_allocations();
         let mut heap = Heap::new();
         let capability = &mut heap as *mut Heap;
         let mut coroutine = unsafe {
@@ -308,10 +308,10 @@ mod tests {
                 0
             })
         };
-        let before_resume = testing::MemoryManager::thread_allocations();
+        let before_resume = testing_support::MemoryManager::thread_allocations();
         let mut context = core::task::Context::from_waker(core::task::Waker::noop());
         assert!(coroutine.resume(&mut context).is_pending());
-        let delta = testing::MemoryManager::thread_allocations().since(before_resume);
+        let delta = testing_support::MemoryManager::thread_allocations().since(before_resume);
         // Exactly the two blocks: the heap allocates no metadata.
         assert_eq!(delta.allocations(), 2);
         assert_eq!(delta.allocated_bytes(), 123 + 45 + 2 * HEADER_SIZE);
@@ -320,7 +320,7 @@ mod tests {
         // the heap releases them when the owner drops it. Nothing is left.
         drop(coroutine);
         drop(heap);
-        let delta = testing::MemoryManager::thread_allocations().since(before);
+        let delta = testing_support::MemoryManager::thread_allocations().since(before);
         assert_eq!(delta.net_bytes(), 0);
     }
 }

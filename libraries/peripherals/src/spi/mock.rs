@@ -1,6 +1,6 @@
 use portable_atomic::{AtomicBool, Ordering};
 
-use synchronization::{
+use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex,
     mutex::{Mutex, MutexGuard},
 };
@@ -303,8 +303,8 @@ fn transfer_operation(device: &mut dyn SimulatedSpiDevice, operation: Operation<
 
 #[cfg(all(test, feature = "mock"))]
 mod tests {
+    use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
     use embedded_hal::spi::{ErrorKind, Operation, SpiBus};
-    use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 
     use super::{BusCapabilities, SimulatedSpiDevice, SpiMock};
     use crate::spi::{

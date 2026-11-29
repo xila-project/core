@@ -151,18 +151,18 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
         .unwrap();
 
         let disabled = if network_slots.remove(name.as_str()) {
-            Some(&mut disabled_network)
+            Some((&mut disabled_network, false))
         } else if graphics_slots.remove(name.as_str()) {
-            Some(&mut disabled_graphics)
+            Some((&mut disabled_graphics, false))
         } else if ["thread_", "mutex_", "condition_"]
             .iter()
             .any(|prefix| name.starts_with(prefix))
         {
-            Some(&mut disabled_threads)
+            Some((&mut disabled_threads, true))
         } else {
             None
         };
-        if let Some(disabled) = disabled {
+        if let Some((disabled, public)) = disabled {
             let mut parameters = Vec::new();
             for input in &signature.inputs {
                 let ty = &input.ty;
@@ -170,9 +170,19 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
                 parameters.push(format!("_: {tokens}"));
             }
             let parameters = parameters.join(", ");
+            let visibility = if public {
+                writeln!(
+                    disabled,
+                    "/// Returns `Unsupported` on targets without native threads.\n///\n/// # Safety\n/// This function does not access its arguments."
+                )
+                .unwrap();
+                "pub "
+            } else {
+                ""
+            };
             writeln!(
                 disabled,
-                "pub unsafe extern \"C\" fn xila_{name}({parameters}) -> Status {{ Status::Unsupported }}"
+                "{visibility}unsafe extern \"C\" fn xila_{name}({parameters}) -> Status {{ Status::Unsupported }}"
             ).unwrap();
         }
     }

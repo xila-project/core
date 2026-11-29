@@ -1,4 +1,5 @@
-use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use portable_atomic_util::Arc;
 
 /// A result can cross threads only when it is Send.
 /// ```compile_fail

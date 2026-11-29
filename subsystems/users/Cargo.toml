@@ -8,8 +8,8 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+embassy-sync = { workspace = true }
 io_error.workspace = true
-synchronization = { workspace = true }
 embedded-i18n = { workspace = true }
 
 [dev-dependencies]

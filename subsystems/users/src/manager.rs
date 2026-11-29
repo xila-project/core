@@ -3,7 +3,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
 
 use crate::{Error, GroupIdentifier, ROOT_HOME, Result, UserIdentifier};
 

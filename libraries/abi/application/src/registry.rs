@@ -322,11 +322,11 @@ mod kind {
     macro_rules! handle_kinds {
         ($($(#[$attribute:meta])* $handle:ident = $tag:literal),+ $(,)?) => {
             #[repr(u8)]
-            pub enum Kind {
+            pub(crate) enum Kind {
                 $($(#[$attribute])* $handle = $tag),+
             }
 
-            pub trait Tagged {
+            pub(crate) trait Tagged {
                 const KIND: Kind;
             }
 

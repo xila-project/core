@@ -59,7 +59,7 @@ pub(crate) fn entry_is_attribute_less(file_system: &mut littlefs::lfs_t, path: &
 
 #[derive(Clone)]
 #[repr(C)] // For stable layout
-pub struct InternalAttributes {
+pub(crate) struct InternalAttributes {
     pub inode: Inode,
     pub creation: Time,
     pub modification: Time,
@@ -90,13 +90,13 @@ impl Debug for InternalAttributes {
 }
 
 impl InternalAttributes {
-    pub const IDENTIFIER: u8 = 1;
+    pub(crate) const IDENTIFIER: u8 = 1;
 
-    pub const PERSISTED_ATTRIBUTE_FLAGS: AttributeFlags = AttributeFlags::all()
+    pub(crate) const PERSISTED_ATTRIBUTE_FLAGS: AttributeFlags = AttributeFlags::all()
         .difference(AttributeFlags::Size)
         .difference(AttributeFlags::Links);
 
-    pub fn validate_attribute_mask(mask: AttributeFlags) -> Result<()> {
+    pub(crate) fn validate_attribute_mask(mask: AttributeFlags) -> Result<()> {
         if mask.difference(Self::PERSISTED_ATTRIBUTE_FLAGS).is_empty() {
             Ok(())
         } else {
@@ -106,7 +106,7 @@ impl InternalAttributes {
 
     /// Backend defaults: no owner rights, regular file kind, zero times and
     /// inode. The create path applies the caller's attribute mask on top.
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             inode: 0,
             creation: Time::new(0),
@@ -125,7 +125,7 @@ impl InternalAttributes {
     /// fields selected by `attributes.get_mask()` applied on top. Used on the
     /// create path so the real owner, permissions and times are committed
     /// together with the entry instead of being rewritten afterwards.
-    pub fn from_attributes(attributes: &Attributes) -> Self {
+    pub(crate) fn from_attributes(attributes: &Attributes) -> Self {
         let mut internal = Self::new();
         // Ignore the result: fields absent from the mask keep their defaults,
         // and the mask was already validated by the caller.
@@ -133,7 +133,7 @@ impl InternalAttributes {
         internal
     }
 
-    pub fn update_attributes(&self, statistics: &mut Attributes) -> Result<()> {
+    pub(crate) fn update_attributes(&self, statistics: &mut Attributes) -> Result<()> {
         let requested = statistics.get_mask();
         let available = requested.intersection(Self::PERSISTED_ATTRIBUTE_FLAGS);
         *statistics = statistics.clone().set_mask(available);
@@ -177,7 +177,7 @@ impl InternalAttributes {
         Ok(())
     }
 
-    pub fn update_with_attributes(&mut self, statistics: &Attributes) -> Result<()> {
+    pub(crate) fn update_with_attributes(&mut self, statistics: &Attributes) -> Result<()> {
         self.reserved = 0;
         if let Some(inode) = statistics.get_inode() {
             self.inode = *inode;

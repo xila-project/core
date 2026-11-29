@@ -8,12 +8,13 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+portable-atomic-util = { workspace = true }
+embassy-sync = { workspace = true }
 io_error.workspace = true
 file_system = { workspace = true }
 task = { workspace = true }
 users = { workspace = true }
 time = { workspace = true }
-synchronization = { workspace = true }
 shared = { workspace = true }
 log = { workspace = true }
 portable-atomic = { workspace = true }

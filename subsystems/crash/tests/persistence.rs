@@ -3,8 +3,9 @@
 testing_support::instantiate_global_allocator!();
 
 use crash::{
-    Architecture, CRASH_LOOP_LIMIT, Header, Limits, Record, RecordKind, ReportIdentifier, Writer,
-    clear, import, list, read,
+    Architecture, CRASH_LOOP_LIMIT, Header, Limits, Record, RecordKind, Writer,
+    persistence::ReportIdentifier,
+    persistence::{clear, import, list, read},
 };
 use file_system::{MemoryDevice, Path};
 use io_error::Kind;

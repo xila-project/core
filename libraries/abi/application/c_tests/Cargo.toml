@@ -17,7 +17,7 @@ network.workspace = true
 cc = "1"
 
 [dev-dependencies]
-testing.workspace = true
+testing_support = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 file_system = { workspace = true, features = ["test_harness"] }
 virtual_file_system = { workspace = true, features = ["test_harness"] }

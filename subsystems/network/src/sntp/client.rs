@@ -9,44 +9,44 @@ use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use core::time::Duration;
 
 use embassy_futures::select::{Either, select};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use smoltcp::phy::PacketMeta;
-use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use time::{ClockSource, RealtimeSample, Timestamp};
 
 use crate::{IpAddress, Ipv4, Ipv6, Manager, Port, UdpMetadata, UdpSocket};
 use io_error::{Kind, Result};
 
 /// UDP port of the NTP servers.
-pub const SERVER_PORT: u16 = 123;
+pub(crate) const SERVER_PORT: u16 = 123;
 
 /// Size of an SNTP packet, in bytes.
-pub const PACKET_LENGTH: usize = 48;
+pub(crate) const PACKET_LENGTH: usize = 48;
 
 /// How many datagrams the socket buffers during one exchange, so that a stray
 /// answer cannot overflow the buffer before the real answer is read.
-pub const RECEIVE_PACKETS: usize = 4;
+pub(crate) const RECEIVE_PACKETS: usize = 4;
 
 /// How long one exchange waits for the server answer in total.
-pub const RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Answers whose measured round trip exceeds this bound are rejected: the
 /// clock cannot be trusted from an answer that old. With the 5 s response
 /// timeout this catches answers that arrived almost too late.
-pub const MAXIMUM_ROUND_TRIP: Duration = Duration::from_secs(2);
+pub(crate) const MAXIMUM_ROUND_TRIP: Duration = Duration::from_secs(2);
 
 /// After the first network synchronization, a clock step larger than this is
 /// only applied when a second answer agrees within
 /// [`STEP_CONFIRMATION_TOLERANCE`].
-pub const MAXIMUM_CLOCK_STEP: Duration = Duration::from_secs(1000);
+pub(crate) const MAXIMUM_CLOCK_STEP: Duration = Duration::from_secs(1000);
 
 /// How close two answers must be to confirm a large clock step.
-pub const STEP_CONFIRMATION_TOLERANCE: Duration = Duration::from_secs(5);
+pub(crate) const STEP_CONFIRMATION_TOLERANCE: Duration = Duration::from_secs(5);
 
 const NANOS_PER_SECOND: i128 = 1_000_000_000;
 
 /// Why one exchange failed.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Failure {
+pub(crate) enum Failure {
     /// The `sntpc` protocol layer rejected the exchange or the answer, for
     /// example a kiss-of-death packet, or an answer before the platform's
     /// minimum timestamp.
@@ -60,7 +60,7 @@ pub enum Failure {
 /// What one successful exchange produced: the `sntpc` result, the monotonic
 /// instant just after the answer was processed, and the address that answered.
 #[derive(Clone, Debug)]
-pub struct Exchange {
+pub(crate) struct Exchange {
     pub result: sntpc::NtpResult,
     pub received_monotonic: Duration,
     /// The address the answer came from.
@@ -69,7 +69,7 @@ pub struct Exchange {
 
 /// What applying an exchange changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Applied {
+pub(crate) struct Applied {
     /// How far the new UTC moves the clock, in nanoseconds; `None` when the
     /// clock was unsynchronized before, so there was nothing to compare with.
     pub offset_nanos: Option<i128>,
@@ -91,14 +91,14 @@ pub struct Applied {
 /// error, and the original [`Kind`] is kept in `last_io_error` because
 /// `sntpc` reports every I/O failure as `Error::Network`. The response source
 /// address is checked by `sntpc` itself.
-pub struct SntpUdpSocket {
+pub(crate) struct SntpUdpSocket {
     socket: Mutex<CriticalSectionRawMutex, UdpSocket>,
     last_io_error: Mutex<CriticalSectionRawMutex, Option<Kind>>,
     last_response_source: Mutex<CriticalSectionRawMutex, Option<SocketAddr>>,
 }
 
 impl SntpUdpSocket {
-    pub fn new(socket: UdpSocket) -> Self {
+    pub(crate) fn new(socket: UdpSocket) -> Self {
         Self {
             socket: Mutex::new(socket),
             last_io_error: Mutex::new(None),
@@ -109,7 +109,7 @@ impl SntpUdpSocket {
     /// Drop datagrams that are still queued, for example an answer that
     /// arrived too late for a previous exchange: `sntpc` would reject it on
     /// the originate timestamp check anyway.
-    pub async fn discard_pending(&self) {
+    pub(crate) async fn discard_pending(&self) {
         let socket = self.socket.lock().await;
         while socket.with(|s| s.can_recv()).await {
             let mut stale = [0u8; PACKET_LENGTH];
@@ -119,17 +119,17 @@ impl SntpUdpSocket {
 
     /// Bind a fresh ephemeral source port, so that every exchange sends from a
     /// new port. This also drops queued datagrams.
-    pub async fn rebind_ephemeral(&self) -> Result<Port> {
+    pub(crate) async fn rebind_ephemeral(&self) -> Result<Port> {
         self.socket.lock().await.rebind_ephemeral().await
     }
 
     /// The kind of the last socket error, if any.
-    pub async fn last_io_error(&self) -> Option<Kind> {
+    pub(crate) async fn last_io_error(&self) -> Option<Kind> {
         *self.last_io_error.lock().await
     }
 
     /// The source address of the last received datagram, if any.
-    pub async fn last_response_source(&self) -> Option<SocketAddr> {
+    pub(crate) async fn last_response_source(&self) -> Option<SocketAddr> {
         *self.last_response_source.lock().await
     }
 
@@ -184,14 +184,14 @@ impl sntpc::NtpUdpSocket for SntpUdpSocket {
 /// the build date at boot, so this fallback is only a safety net for a manager
 /// that was never seeded.
 #[derive(Clone, Copy)]
-pub struct ManagerTimestampGenerator<'a> {
+pub(crate) struct ManagerTimestampGenerator<'a> {
     time: &'a time::Manager<'a>,
     seconds: u64,
     subsec_micros: u32,
 }
 
 impl<'a> ManagerTimestampGenerator<'a> {
-    pub fn new(time: &'a time::Manager<'a>) -> Self {
+    pub(crate) fn new(time: &'a time::Manager<'a>) -> Self {
         Self {
             time,
             seconds: 0,
@@ -228,7 +228,7 @@ impl sntpc::NtpTimestampGenerator for ManagerTimestampGenerator<'_> {
 }
 
 /// A client bound to the network and time subsystems.
-pub struct Client<'a> {
+pub(crate) struct Client<'a> {
     network: &'a Manager,
     time: &'a time::Manager<'a>,
     minimum_timestamp: Option<Timestamp>,
@@ -237,7 +237,7 @@ pub struct Client<'a> {
 impl<'a> Client<'a> {
     /// `minimum_timestamp` is the platform's floor for UTC, for example the
     /// build date: answers before it are rejected.
-    pub fn new(
+    pub(crate) fn new(
         network: &'a Manager,
         time: &'a time::Manager<'a>,
         minimum_timestamp: Option<Timestamp>,
@@ -251,7 +251,7 @@ impl<'a> Client<'a> {
 
     /// Return the shared socket, creating and binding it on first use. The
     /// socket buffers are the only per-exchange structure.
-    pub async fn ensure_socket<'b>(
+    pub(crate) async fn ensure_socket<'b>(
         &self,
         socket: &'b mut Option<SntpUdpSocket>,
     ) -> Result<&'b mut SntpUdpSocket> {
@@ -275,7 +275,7 @@ impl<'a> Client<'a> {
     /// Exchange with each address in turn until one answers. One deadline
     /// covers all the addresses of the name. A kiss-of-death answer is kept in
     /// preference to the errors of the later addresses.
-    pub async fn exchange_addresses(
+    pub(crate) async fn exchange_addresses(
         &self,
         addresses: &[IpAddress],
         socket: &SntpUdpSocket,
@@ -381,12 +381,15 @@ impl<'a> Client<'a> {
     }
 
     /// The UTC value an exchange would set, without setting the clock.
-    pub fn candidate(&self, exchange: &Exchange) -> core::result::Result<Timestamp, Failure> {
+    pub(crate) fn candidate(
+        &self,
+        exchange: &Exchange,
+    ) -> core::result::Result<Timestamp, Failure> {
         candidate(self.time, exchange, self.minimum_timestamp)
     }
 
     /// Apply a successful exchange to the system UTC clock. See [`apply`].
-    pub fn apply(&self, exchange: &Exchange) -> core::result::Result<Applied, Failure> {
+    pub(crate) fn apply(&self, exchange: &Exchange) -> core::result::Result<Applied, Failure> {
         apply(self.time, exchange, self.minimum_timestamp)
     }
 }
@@ -394,7 +397,7 @@ impl<'a> Client<'a> {
 /// The UTC value of an exchange: the server transmit time plus half the round
 /// trip, carried over to now. The answer is rejected when the round trip is
 /// too long or the value is before the platform's minimum timestamp.
-pub fn candidate(
+pub(crate) fn candidate(
     time: &time::Manager<'_>,
     exchange: &Exchange,
     minimum_timestamp: Option<Timestamp>,
@@ -423,7 +426,7 @@ pub fn candidate(
 /// trip, with [`ClockSource::Network`]. The accuracy estimate is half the round
 /// trip plus the server precision, the server root distance and the local clock
 /// resolution. Returns what changed.
-pub fn apply(
+pub(crate) fn apply(
     time: &time::Manager<'_>,
     exchange: &Exchange,
     minimum_timestamp: Option<Timestamp>,
@@ -479,7 +482,7 @@ fn short_format_to_nanos(value: u32) -> u128 {
 
 /// True when the error means the shared socket should be rebuilt, for example
 /// because the interface went away.
-pub fn invalidates_socket(error: Kind) -> bool {
+pub(crate) fn invalidates_socket(error: Kind) -> bool {
     matches!(
         error,
         Kind::NetworkDown

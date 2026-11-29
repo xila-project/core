@@ -1,12 +1,13 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::task::{Context as TaskContext, Poll};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{
     AttributeFlags, AttributeOperations, Attributes, BaseOperations, Context, DirectoryOperations,
     FileOperations, FileSystemOperations, Flags, Kind, MountOperations, Path, Permissions,
     Position, Size, mount::MutexMountWrapper,
 };
 use io_error::Result;
-use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
+use portable_atomic_util::Arc;
 
 use crate::{
     attributes::{NodeAttributes, SUPPORTED_ATTRIBUTE_FLAGS},

@@ -38,7 +38,6 @@ log = { workspace = true }
 crash = { workspace = true, optional = true, features = ["persistence"] }
 shared = { workspace = true }
 xila_http = { workspace = true, features = ["alloc"] }
-synchronization = { workspace = true }
 bootsplash = { workspace = true, optional = true }
 network = { workspace = true, optional = true }
 time_zone = { workspace = true, optional = true }

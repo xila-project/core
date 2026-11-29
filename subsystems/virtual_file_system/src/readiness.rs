@@ -1,6 +1,6 @@
 use file_system::{AccessFlags, CharacterDevice, ReadyEvents};
 use io_error::Kind;
-use synchronization::Arc;
+use portable_atomic_util::Arc;
 
 use crate::{ItemStatic, SynchronousFile, pipe::Pipe};
 use io_error::Result;

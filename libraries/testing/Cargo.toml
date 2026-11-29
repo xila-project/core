@@ -10,10 +10,10 @@ workspace = true
 
 [dependencies]
 io_error.workspace = true
-testing_support = { workspace = true }
+testing_support = { workspace = true, optional = true }
 # `environment`: initialize() and load_file().
 authentication = { workspace = true, optional = true }
-drivers_core = { workspace = true, optional = true }
+drivers_core = { workspace = true, optional = true, features = ["hash"] }
 executable = { workspace = true, optional = true }
 file_system = { workspace = true, optional = true }
 little_fs = { workspace = true, optional = true }
@@ -41,10 +41,10 @@ environment = [
   "dep:log",
   "dep:network",
   "dep:task",
+  "dep:testing_support",
   "dep:time",
   "dep:users",
   "dep:virtual_file_system",
-  "drivers_core/wifi_mock",
   "executable/network",
 ]
 # Headless screen (no window) for graphics tests.

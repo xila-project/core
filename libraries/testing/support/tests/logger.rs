@@ -5,7 +5,7 @@
 use log::{Level, LoggerTrait};
 use std::fmt;
 use std::sync::Mutex;
-use testing_support::Logger;
+use testing_support::logger::Logger;
 use testing_support::logger::{test_flush, test_log, test_write};
 
 #[test]

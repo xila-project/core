@@ -24,9 +24,9 @@
 
 use core::cell::RefCell;
 
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use peripherals::real_time_clock::{Error, RealTimeClockController, Time};
 use rtcc::{DateTime, DateTimeAccess};
-use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 /// Adapter from an `rtcc` chip driver to Xila's real-time clock controller.
 ///

@@ -138,7 +138,7 @@ async fn spawn(
     let task_manager = Box::leak(Box::new(task::Manager::new()));
     let users_manager = Box::leak(Box::new(users::Manager::new()));
     if !log::is_initialized() {
-        log::initialize(&testing_support::Logger).unwrap();
+        log::initialize(&testing_support::logger::Logger).unwrap();
     }
     let task = task_manager.get_current_task_identifier().await;
     let file_system = little_fs::FileSystem::new(device, options()).unwrap();

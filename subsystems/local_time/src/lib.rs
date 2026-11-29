@@ -65,12 +65,12 @@ extern crate alloc;
 
 use alloc::string::{String, ToString};
 use core::cell::RefCell;
-use file_system::{
-    AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special, Statistics,
-};
-use synchronization::{
+use embassy_sync::{
     blocking_mutex::{Mutex as BlockingMutex, raw::CriticalSectionRawMutex},
     mutex::Mutex,
+};
+use file_system::{
+    AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special, Statistics,
 };
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};

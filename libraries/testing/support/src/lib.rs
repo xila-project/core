@@ -8,6 +8,7 @@
 //! binary links a second copy of those symbols and fails. The workspace link
 //! check in `ci:host-tests` (with `xila-testing/graphics`) enforces this.
 
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![cfg_attr(not(any(target_family = "unix", target_family = "windows")), no_std)]
 #![allow(clippy::disallowed_types, reason = "test helpers use host types")]
 
@@ -27,13 +28,7 @@ mod memory_manager;
 #[cfg(any(target_family = "unix", target_family = "windows"))]
 pub use devices::{ConsoleDevice, RandomDevice, TimeDevice};
 #[cfg(any(target_family = "unix", target_family = "windows"))]
-pub use drivers_core::HashDevice;
-#[cfg(any(target_family = "unix", target_family = "windows"))]
-pub use logger::Logger;
-#[cfg(any(target_family = "unix", target_family = "windows"))]
 pub use memory_manager::{MemoryManager, ThreadAllocations};
-#[cfg(any(target_family = "unix", target_family = "windows"))]
-pub use task::test_executor::{Executor, new_thread_executor};
 
 #[cfg(any(target_family = "unix", target_family = "windows"))]
 #[doc(hidden)]

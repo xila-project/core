@@ -32,12 +32,14 @@ fn leaked_mock() -> &'static PwmMock<2> {
 }
 
 async fn initialize() -> (TaskIdentifier, &'static VirtualFileSystem) {
-    let time_manager = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time_manager = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let task_instance = Box::leak(Box::new(task::Manager::new()));
     let users_manager = Box::leak(Box::new(users::Manager::new()));
 
     if !log::is_initialized() {
-        log::initialize(&testing::Logger).unwrap();
+        log::initialize(&testing_support::logger::Logger).unwrap();
     }
 
     let task = task_instance.get_current_task_identifier().await;

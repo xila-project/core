@@ -18,7 +18,7 @@ const PARIS: &str = "CET-1CEST,M3.5.0,M10.5.0/3";
 
 async fn boot() -> (TaskIdentifier, &'static VirtualFileSystem) {
     if !log::is_initialized() {
-        let _ = log::initialize(&testing_support::Logger);
+        let _ = log::initialize(&testing_support::logger::Logger);
     }
     let task_manager = task::test_manager();
     let task = task_manager.get_current_task_identifier().await;

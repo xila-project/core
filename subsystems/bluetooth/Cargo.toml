@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+embassy-sync = { workspace = true }
 io_error.workspace = true
 bt-hci = { workspace = true }
 device = { workspace = true }
@@ -17,7 +18,6 @@ embedded-io = { workspace = true }
 file_system = { workspace = true }
 heapless = "0.9"
 shared = { workspace = true }
-synchronization = { workspace = true }
 task = { workspace = true }
 virtual_file_system = { workspace = true }
 trouble-host = { version = "0.8", default-features = false, features = [

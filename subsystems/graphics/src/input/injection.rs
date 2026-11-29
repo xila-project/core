@@ -1,10 +1,8 @@
 use alloc::collections::VecDeque;
 use core::cell::{Cell, RefCell};
 
-use synchronization::{
-    Arc,
-    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
-};
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use portable_atomic_util::Arc;
 
 use crate::{Error, Result, lvgl};
 use device::screen::Point;

@@ -4,9 +4,11 @@
 //! coroutine. The task owns the identity, the parent link, the user and group
 //! and the environment. This module adds no process table: it reads and writes
 //! the task manager, and starts children through the host's executable path.
+
+use crate::directory::path_input;
+use crate::startup::{Resources, enter};
 use crate::{
-    Directory, File, Heap, HostState, Resources, Status, XILA_RIGHT_READ, XilaString, enter,
-    is_in_coroutine, path_input,
+    Directory, File, Heap, HostState, Status, XILA_RIGHT_READ, XilaString, is_in_coroutine,
     registry::{self, Handle},
     suspend_dynamic, suspend_on_cancellable,
 };

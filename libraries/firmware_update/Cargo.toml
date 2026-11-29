@@ -14,7 +14,7 @@ name = "firmware_update"
 
 [features]
 default = []
-device = ["dep:device", "dep:file_system", "dep:shared", "dep:synchronization"]
+device = ["dep:device", "dep:file_system", "dep:shared", "dep:embassy-sync"]
 
 native = [
   "device",
@@ -27,11 +27,11 @@ native = [
 ]
 
 [dependencies]
+embassy-sync = { workspace = true, optional = true }
 io_error.workspace = true
 device = { workspace = true, optional = true }
 file_system = { workspace = true, optional = true }
 shared = { workspace = true, optional = true }
-synchronization = { workspace = true, optional = true }
 
 virtual_file_system = { workspace = true, optional = true }
 task = { workspace = true, optional = true }
@@ -41,7 +41,7 @@ little_fs = { workspace = true, optional = true }
 critical-section = { workspace = true, optional = true, features = ["std"] }
 
 [dev-dependencies]
-testing = { workspace = true }
+testing_support = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 critical-section = { workspace = true, features = ["std"] }
 

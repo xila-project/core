@@ -1,5 +1,5 @@
 use crate::{Status, is_in_coroutine};
-use synchronization::once_lock::OnceLock;
+use embassy_sync::once_lock::OnceLock;
 
 static TIME: OnceLock<&'static time::Manager<'static>> = OnceLock::new();
 /// Install the runtime's clock once. The native executable handler calls this

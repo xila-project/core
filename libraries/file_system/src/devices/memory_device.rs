@@ -10,8 +10,8 @@ use core::fmt::Debug;
 
 use alloc::vec::Vec;
 use alloc::{boxed::Box, vec};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
 use shared::AnyByLayout;
-use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
 
 use crate::block_device::GET_BLOCK_SIZE;
 use crate::{

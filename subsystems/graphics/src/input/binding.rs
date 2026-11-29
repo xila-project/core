@@ -1,7 +1,7 @@
 use core::cell::Cell;
 
 use file_system::DirectCharacterDevice;
-use synchronization::Arc;
+use portable_atomic_util::Arc;
 
 use crate::lvgl;
 

@@ -9,13 +9,13 @@
 
 use core::ptr::null_mut;
 use core::{ffi::c_void, ptr::NonNull};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::Mutex;
 use log::warning;
 use memory::CapabilityFlags;
-use synchronization::blocking_mutex::raw::CriticalSectionRawMutex;
-use synchronization::mutex::Mutex;
 use task::block_on;
 
-use crate::Allocated;
+use crate::memory::Allocated;
 
 /// Memory capability flags requested from the memory manager.
 pub type MemoryCapabilities = u8;

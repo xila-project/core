@@ -8,13 +8,13 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+embassy-sync = { workspace = true, optional = true }
 io_error.workspace = true
 file_system = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 task = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
 log = { workspace = true, optional = true }
-synchronization = { workspace = true, optional = true }
 
 [features]
 persistence = [
@@ -23,7 +23,7 @@ persistence = [
   "dep:task",
   "dep:users",
   "dep:log",
-  "dep:synchronization",
+  "dep:embassy-sync",
 ]
 
 [dev-dependencies]

@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+embassy-sync = { workspace = true }
 io_error.workspace = true
 device = { workspace = true }
 embedded-io = { workspace = true, optional = true }
@@ -17,14 +18,14 @@ peripherals = { workspace = true, optional = true }
 portable-atomic = { workspace = true }
 rtcc = { workspace = true, optional = true }
 shared = { workspace = true }
-synchronization = { workspace = true }
 task = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 
 [dev-dependencies]
+testing_support = { workspace = true }
+memory = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 virtual_file_system = { workspace = true }
-testing = { workspace = true }
 embedded-hal = { workspace = true }
 peripherals = { workspace = true, features = ["mock"] }
 little_fs = { workspace = true }

@@ -5,11 +5,11 @@ use alloc::{
     vec::Vec,
 };
 use device::screen::Point;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::{Mutex, MutexGuard};
+use embassy_sync::rwlock::RwLock;
 use file_system::DirectCharacterDevice;
 use lvgl_rust::Lvgl;
-use synchronization::blocking_mutex::raw::CriticalSectionRawMutex;
-use synchronization::mutex::{Mutex, MutexGuard};
-use synchronization::rwlock::RwLock;
 use task::block_on;
 
 use core::{cell::Cell, future::Future, marker::PhantomData};
@@ -101,7 +101,7 @@ struct Inner {
 pub struct Manager {
     inner: RwLock<CriticalSectionRawMutex, Inner>,
     window_parent: AtomicPtr<lvgl::lv_obj_t>,
-    injected_inputs: synchronization::Arc<InputQueue>,
+    injected_inputs: portable_atomic_util::Arc<InputQueue>,
 }
 
 /// Bounds for UI tree snapshots. These limits keep diagnostics safe on small targets.
@@ -762,7 +762,7 @@ impl Manager {
         input_devices: &[(&'static dyn DirectCharacterDevice, InputKind)],
         buffer_size: usize,
         double_buffered: bool,
-        injected_inputs: synchronization::Arc<InputQueue>,
+        injected_inputs: portable_atomic_util::Arc<InputQueue>,
     ) -> Result<(Display, Vec<Input>)> {
         // SAFETY: initialization holds the lock and the manager drops the
         // display under the lock before deinitializing LVGL.

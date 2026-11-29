@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use authentication::{Context, initialize_seeded};
+use authentication::{Context, seed::initialize_seeded};
 use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, ItemStatic};
 testing_support::instantiate_global_allocator!();
@@ -32,7 +32,7 @@ async fn fixture() -> Context<'static> {
     vfs.mount_static(
         task,
         &"/devices/compute/hasher",
-        ItemStatic::CharacterDevice(&testing_support::HashDevice),
+        ItemStatic::CharacterDevice(&drivers_core::HashDevice),
     )
     .await
     .unwrap();
@@ -57,7 +57,7 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
     for interrupted_after_group in [false, true] {
         let context = fixture().await;
         if interrupted_after_group {
-            authentication::create_group(
+            authentication::group::create_group(
                 &context,
                 "administrator",
                 Some(GroupIdentifier::new(1000)),
@@ -73,7 +73,7 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
         };
         initialize_seeded(&boot).await.unwrap();
         assert_eq!(
-            authentication::authenticate_user(&boot, "administrator", "")
+            authentication::user::authenticate_user(&boot, "administrator", "")
                 .await
                 .unwrap(),
             UserIdentifier::new(1000)
@@ -95,7 +95,7 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
         assert_eq!(statistics.group, GroupIdentifier::new(1000));
         assert_eq!(statistics.permissions, file_system::Permissions::USER_FULL);
 
-        authentication::change_user_password(&boot, "administrator", "keep-me")
+        authentication::user::change_user_password(&boot, "administrator", "keep-me")
             .await
             .unwrap();
         // Simulate loss of power after accounts were saved but before clearing pending state.
@@ -114,12 +114,12 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
         };
         initialize_seeded(&reboot).await.unwrap();
         assert!(
-            authentication::authenticate_user(&reboot, "administrator", "keep-me")
+            authentication::user::authenticate_user(&reboot, "administrator", "keep-me")
                 .await
                 .is_ok()
         );
         assert!(
-            authentication::authenticate_user(&reboot, "administrator", "")
+            authentication::user::authenticate_user(&reboot, "administrator", "")
                 .await
                 .is_err()
         );
@@ -138,7 +138,7 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
         };
         initialize_seeded(&existing).await.unwrap();
         assert!(
-            authentication::authenticate_user(&existing, "administrator", "keep-me")
+            authentication::user::authenticate_user(&existing, "administrator", "keep-me")
                 .await
                 .is_ok()
         );
@@ -165,9 +165,13 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
     )
     .await
     .unwrap();
-    authentication::create_group(&context, "administrator", Some(GroupIdentifier::new(1001)))
-        .await
-        .unwrap();
+    authentication::group::create_group(
+        &context,
+        "administrator",
+        Some(GroupIdentifier::new(1001)),
+    )
+    .await
+    .unwrap();
     let users = users::Manager::new();
     let boot = Context {
         users_manager: &users,
@@ -175,7 +179,7 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
     };
     assert!(initialize_seeded(&boot).await.is_err());
     let mut data = vec![];
-    let group = authentication::read_group_file(&boot, &mut data, "administrator")
+    let group = authentication::group::read_group_file(&boot, &mut data, "administrator")
         .await
         .unwrap();
     assert_eq!(group.get_identifier(), GroupIdentifier::new(1001));

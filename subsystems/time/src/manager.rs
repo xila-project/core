@@ -3,8 +3,8 @@ use crate::{
 };
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
-use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
-use synchronization::signal::Signal;
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::signal::Signal;
 
 /// Nominal resolution of the default monotonic source, rounded up to nanoseconds.
 /// Actual precision can be coarser (for example, browser privacy restrictions).

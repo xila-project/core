@@ -11,13 +11,13 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
+use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::rwlock::RwLock;
 use file_system::{FileSystemOperations, Path, PathOwned};
 use handles::Owed;
 use io_error::Result;
-use synchronization::Arc;
-use synchronization::blocking_mutex::Mutex as BlockingMutex;
-use synchronization::blocking_mutex::raw::CriticalSectionRawMutex;
-use synchronization::rwlock::RwLock;
+use portable_atomic_util::Arc;
 use utilities::{
     BlockDevicesMap, CharacterDevicesMap, FileSystemsArray, InodeMap, InternalFileSystem, PipeMap,
 };

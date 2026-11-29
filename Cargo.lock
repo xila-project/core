@@ -2057,7 +2057,6 @@ dependencies = [
  "xila-network",
  "xila-neural-network",
  "xila-shared",
- "xila-synchronization",
  "xila-task",
  "xila-time",
  "xila-time-zone",
@@ -2072,7 +2071,10 @@ version = "0.1.0"
 dependencies = [
  "cbindgen",
  "embassy-futures",
+ "embassy-sync",
  "embassy-time",
+ "portable-atomic",
+ "portable-atomic-util",
  "prettyplease 0.3.0",
  "quote",
  "smoltcp",
@@ -2084,9 +2086,8 @@ dependencies = [
  "xila-memory-file-system",
  "xila-network",
  "xila-stackful",
- "xila-synchronization",
  "xila-task",
- "xila-testing",
+ "xila-testing-support",
  "xila-time",
  "xila-users",
  "xila-version",
@@ -2107,7 +2108,7 @@ dependencies = [
  "xila-shared",
  "xila-stackful",
  "xila-task",
- "xila-testing",
+ "xila-testing-support",
  "xila-time",
  "xila-users",
  "xila-virtual-file-system",
@@ -2118,13 +2119,13 @@ name = "xila-audio"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "embassy-sync",
  "nanoaudio",
  "portable-atomic",
  "xila-device",
  "xila-file-system",
  "xila-io-error",
  "xila-shared",
- "xila-synchronization",
 ]
 
 [[package]]
@@ -2135,6 +2136,7 @@ dependencies = [
  "embedded-i18n",
  "miniserde",
  "xila-device",
+ "xila-drivers-core",
  "xila-file-system",
  "xila-io-error",
  "xila-little-fs",
@@ -2152,6 +2154,7 @@ version = "0.1.0"
 dependencies = [
  "bt-hci",
  "embassy-futures",
+ "embassy-sync",
  "embassy-time",
  "embedded-io",
  "heapless",
@@ -2163,7 +2166,6 @@ dependencies = [
  "xila-log",
  "xila-memory-file-system",
  "xila-shared",
- "xila-synchronization",
  "xila-task",
  "xila-testing-support",
  "xila-time",
@@ -2181,7 +2183,7 @@ dependencies = [
  "xila-io-error",
  "xila-shared",
  "xila-task",
- "xila-testing",
+ "xila-testing-support",
  "xila-time",
 ]
 
@@ -2189,9 +2191,9 @@ dependencies = [
 name = "xila-c-support"
 version = "0.1.0"
 dependencies = [
+ "embassy-sync",
  "xila-log",
  "xila-memory",
- "xila-synchronization",
  "xila-task",
  "xila-testing-support",
 ]
@@ -2200,11 +2202,11 @@ dependencies = [
 name = "xila-crash"
 version = "0.1.0"
 dependencies = [
+ "embassy-sync",
  "xila-file-system",
  "xila-io-error",
  "xila-little-fs",
  "xila-log",
- "xila-synchronization",
  "xila-task",
  "xila-testing-support",
  "xila-time",
@@ -2235,15 +2237,16 @@ dependencies = [
  "bt-hci",
  "bt-hci-transport",
  "embassy-futures",
+ "embassy-sync",
  "embedded-io",
  "heapless",
+ "portable-atomic-util",
  "sha2",
  "xila-device",
  "xila-file-system",
  "xila-io-error",
  "xila-network",
  "xila-shared",
- "xila-synchronization",
  "xila-task",
 ]
 
@@ -2264,6 +2267,7 @@ name = "xila-drivers-peripherals"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "embassy-sync",
  "embedded-hal 1.0.0",
  "embedded-io",
  "portable-atomic",
@@ -2273,12 +2277,12 @@ dependencies = [
  "xila-io-error",
  "xila-little-fs",
  "xila-log",
+ "xila-memory",
  "xila-memory-file-system",
  "xila-peripherals",
  "xila-shared",
- "xila-synchronization",
  "xila-task",
- "xila-testing",
+ "xila-testing-support",
  "xila-time",
  "xila-users",
  "xila-virtual-file-system",
@@ -2319,12 +2323,12 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "critical-section",
+ "embassy-sync",
  "embedded-io-async",
  "mbrman",
  "xila-drivers-core",
  "xila-io-error",
  "xila-shared",
- "xila-synchronization",
  "xila-users",
 ]
 
@@ -2333,14 +2337,14 @@ name = "xila-firmware-update"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "embassy-sync",
  "xila-device",
  "xila-file-system",
  "xila-io-error",
  "xila-little-fs",
  "xila-shared",
- "xila-synchronization",
  "xila-task",
- "xila-testing",
+ "xila-testing-support",
  "xila-time",
  "xila-users",
  "xila-virtual-file-system",
@@ -2351,10 +2355,12 @@ name = "xila-graphics"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "embassy-sync",
  "embedded-i18n",
  "lvgl-rust",
  "lvgl-rust-sys",
  "portable-atomic",
+ "portable-atomic-util",
  "serde_json",
  "sha2",
  "toml 1.2.1+spec-1.1.0",
@@ -2369,7 +2375,6 @@ dependencies = [
  "xila-log",
  "xila-memory",
  "xila-shared",
- "xila-synchronization",
  "xila-task",
  "xila-testing-support",
  "xila-time",
@@ -2421,14 +2426,15 @@ dependencies = [
 name = "xila-little-fs"
 version = "0.1.0"
 dependencies = [
+ "embassy-sync",
  "littlefs2-sys",
+ "portable-atomic-util",
  "xila-c-support",
  "xila-drivers-core",
  "xila-file-system",
  "xila-io-error",
  "xila-log",
  "xila-shared",
- "xila-synchronization",
  "xila-task",
  "xila-testing-support",
  "xila-time",
@@ -2440,12 +2446,12 @@ name = "xila-local-time"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
+ "embassy-sync",
  "miniserde",
  "xila-file-system",
  "xila-io-error",
  "xila-little-fs",
  "xila-log",
- "xila-synchronization",
  "xila-task",
  "xila-testing-support",
  "xila-time",
@@ -2459,8 +2465,8 @@ name = "xila-log"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "embassy-sync",
  "log",
- "xila-synchronization",
 ]
 
 [[package]]
@@ -2476,9 +2482,10 @@ dependencies = [
 name = "xila-memory-file-system"
 version = "0.1.0"
 dependencies = [
+ "embassy-sync",
+ "portable-atomic-util",
  "xila-file-system",
  "xila-io-error",
- "xila-synchronization",
  "xila-testing-support",
  "xila-users",
 ]
@@ -2500,9 +2507,11 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "embassy-futures",
+ "embassy-sync",
  "embassy-time",
  "miniserde",
  "portable-atomic",
+ "portable-atomic-util",
  "smoltcp",
  "sntpc",
  "xila-device",
@@ -2511,7 +2520,6 @@ dependencies = [
  "xila-little-fs",
  "xila-log",
  "xila-shared",
- "xila-synchronization",
  "xila-task",
  "xila-testing-support",
  "xila-time",
@@ -2534,12 +2542,12 @@ name = "xila-peripherals"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "embassy-sync",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "embedded-io",
  "embedded-io-async",
  "portable-atomic",
- "xila-synchronization",
 ]
 
 [[package]]
@@ -2563,11 +2571,6 @@ dependencies = [
 [[package]]
 name = "xila-synchronization"
 version = "0.1.0"
-dependencies = [
- "critical-section",
- "embassy-sync",
- "portable-atomic-util",
-]
 
 [[package]]
 name = "xila-sys"
@@ -2583,6 +2586,7 @@ dependencies = [
  "critical-section",
  "embassy-executor",
  "embassy-futures",
+ "embassy-sync",
  "embassy-time",
  "embassy-time-driver",
  "embassy-time-queue-utils",
@@ -2590,11 +2594,11 @@ dependencies = [
  "js-sys",
  "libc",
  "portable-atomic",
+ "portable-atomic-util",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "xila-io-error",
- "xila-synchronization",
  "xila-task-macros",
  "xila-users",
 ]
@@ -2636,12 +2640,10 @@ name = "xila-testing-support"
 version = "0.1.0"
 dependencies = [
  "getrandom",
- "xila-drivers-core",
  "xila-file-system",
  "xila-io-error",
  "xila-log",
  "xila-memory",
- "xila-task",
  "xila-time",
  "xila-users",
 ]
@@ -2652,12 +2654,12 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "embassy-futures",
+ "embassy-sync",
  "embassy-time",
  "embedded-i18n",
  "xila-io-error",
  "xila-log",
  "xila-peripherals",
- "xila-synchronization",
  "xila-task",
  "xila-testing-support",
  "xila-users",
@@ -2675,10 +2677,10 @@ dependencies = [
 name = "xila-users"
 version = "0.1.0"
 dependencies = [
+ "embassy-sync",
  "embedded-i18n",
  "xila-drivers-core",
  "xila-io-error",
- "xila-synchronization",
  "xila-task",
 ]
 
@@ -2690,8 +2692,10 @@ version = "0.1.0"
 name = "xila-virtual-file-system"
 version = "0.1.0"
 dependencies = [
+ "embassy-sync",
  "embedded-io-async",
  "portable-atomic",
+ "portable-atomic-util",
  "xila-drivers-core",
  "xila-executable",
  "xila-file-system",
@@ -2701,7 +2705,6 @@ dependencies = [
  "xila-memory-file-system",
  "xila-shared",
  "xila-stackful",
- "xila-synchronization",
  "xila-task",
  "xila-testing-support",
  "xila-time",

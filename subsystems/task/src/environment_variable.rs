@@ -1,6 +1,6 @@
 use alloc::{ffi::CString, format};
 use core::fmt::Debug;
-use synchronization::Arc;
+use portable_atomic_util::Arc;
 
 #[derive(Clone, Eq, PartialEq, Hash)]
 pub struct EnvironmentVariable(Arc<CString>, usize);

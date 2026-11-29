@@ -1,7 +1,7 @@
 use super::controller::{Pending, Shared};
 use embassy_futures::select::{Either, select};
-use network::WifiConnectionErrorKind;
-use synchronization::Arc;
+use network::wifi::WifiConnectionErrorKind;
+use portable_atomic_util::Arc;
 
 /// Consumed by run, so cancelling its task also marks the controller unavailable.
 pub struct MockWifiRunner {

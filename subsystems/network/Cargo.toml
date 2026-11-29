@@ -8,11 +8,12 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+portable-atomic-util = { workspace = true }
+embassy-sync = { workspace = true }
 io_error.workspace = true
 bitflags = { version = "2", default-features = false }
 device = { workspace = true }
 file_system = { workspace = true }
-synchronization = { workspace = true }
 time = { workspace = true }
 task = { workspace = true }
 users = { workspace = true }

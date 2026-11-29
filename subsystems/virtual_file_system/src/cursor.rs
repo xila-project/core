@@ -1,12 +1,12 @@
 use core::cell::RefCell;
-use file_system::{Size, StateFlags};
-use io_error::{Kind, Result};
-use portable_atomic::{AtomicU8, Ordering};
-use synchronization::{
-    Arc,
+use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
     mutex::Mutex as AsyncMutex,
 };
+use file_system::{Size, StateFlags};
+use io_error::{Kind, Result};
+use portable_atomic::{AtomicU8, Ordering};
+use portable_atomic_util::Arc;
 
 struct SharedDescription {
     position: AsyncMutex<CriticalSectionRawMutex, Size>,

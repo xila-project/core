@@ -1,6 +1,6 @@
-use xila_http::{BodyDecoder, parse_response_head};
+use xila_http::framing::{BodyDecoder, parse_response_head};
 
-fn decode(wire: &[u8], split: usize, head: bool) -> Result<Vec<u8>, xila_http::Error> {
+fn decode(wire: &[u8], split: usize, head: bool) -> Result<Vec<u8>, xila_http::framing::Error> {
     let mut buffer = Vec::new();
     let mut decoder = None;
     let mut out = Vec::new();
@@ -68,7 +68,7 @@ fn truncated_and_ambiguous() {
 #[test]
 fn one_byte_at_a_time() {
     let wire = b"A;extension=ignored\r\n0123456789\r\n0\r\nTrailer: value\r\n\r\n";
-    let mut decoder = BodyDecoder::new(xila_http::BodyKind::Chunked);
+    let mut decoder = BodyDecoder::new(xila_http::framing::BodyKind::Chunked);
     let mut result = Vec::new();
     for byte in wire {
         let mut byte = [*byte];
@@ -94,10 +94,10 @@ fn framing_errors_and_no_body_precedence() {
             .unwrap()
             .unwrap()
             .body,
-        xila_http::BodyKind::Empty
+        xila_http::framing::BodyKind::Empty
     );
     for wire in [b"g\r\n".as_slice(), b"1\r\naX\n", b"10000000000000000\r\n"] {
-        let mut decoder = BodyDecoder::new(xila_http::BodyKind::Chunked);
+        let mut decoder = BodyDecoder::new(xila_http::framing::BodyKind::Chunked);
         assert!(decoder.decode(&mut wire.to_vec()).is_err());
     }
 }
@@ -113,7 +113,7 @@ fn url_has_no_trailing_separator() {
 
 #[test]
 fn chunk_extension_whitespace() {
-    let mut decoder = BodyDecoder::new(xila_http::BodyKind::Chunked);
+    let mut decoder = BodyDecoder::new(xila_http::framing::BodyKind::Chunked);
     let mut body = b"1 \t;foo=bar\r\na\r\n0\r\n\r\n".to_vec();
     assert_eq!(decoder.decode(&mut body).unwrap(), 1);
     assert_eq!(body[0], b'a');

@@ -6,17 +6,16 @@
 //! environment. Real drivers (windows, network interfaces, host file systems)
 //! belong to platform crates and their integration tests.
 
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![allow(clippy::disallowed_types, reason = "host-only std test support crate")]
 
 extern crate alloc;
 extern crate std;
 
-/// Deterministic Wi-Fi control-plane mock (`drivers_core::wifi`); it never changes the host's Wi-Fi.
-#[cfg(feature = "environment")]
-pub use drivers_core::wifi;
 #[cfg(feature = "graphics")]
-pub use graphics::headless_screen::{HeadlessError, HeadlessScreenDevice};
-pub use testing_support::*;
+use graphics::headless_screen::HeadlessScreenDevice;
+#[cfg(feature = "environment")]
+use testing_support::{ConsoleDevice, RandomDevice, TimeDevice, logger::Logger};
 
 #[cfg(feature = "environment")]
 use alloc::boxed::Box;
@@ -39,7 +38,7 @@ static RANDOM: RandomDevice = RandomDevice;
 /// the current task: a formatted LittleFS on a memory device, the default
 /// hierarchy, test devices, and an `administrator` user and group.
 ///
-/// With `graphics_enabled`, graphics runs on a [`HeadlessScreenDevice`]
+/// With `graphics_enabled`, graphics runs on a `HeadlessScreenDevice`
 /// (800×600, no input devices). With `network_enabled`, a network manager
 /// is created without interfaces or HTTP clients: tests needing real
 /// connectivity belong to platform integration tests.
@@ -124,7 +123,11 @@ pub async fn initialize(graphics_enabled: bool, network_enabled: bool) -> Standa
                 CharacterDevice,
                 drivers_core::NullDevice
             ),
-            (&"/devices/compute/hasher", CharacterDevice, HashDevice),
+            (
+                &"/devices/compute/hasher",
+                CharacterDevice,
+                drivers_core::HashDevice
+            ),
         ]
     )
     .await
@@ -156,10 +159,10 @@ pub async fn initialize(graphics_enabled: bool, network_enabled: bool) -> Standa
         users_manager: users,
         task,
     };
-    authentication::create_group(&authentication_context, "administrator", Some(group))
+    authentication::group::create_group(&authentication_context, "administrator", Some(group))
         .await
         .unwrap();
-    authentication::create_user(&authentication_context, "administrator", "", group, None)
+    authentication::user::create_user(&authentication_context, "administrator", "", group, None)
         .await
         .unwrap();
 

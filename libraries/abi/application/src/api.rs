@@ -1,4 +1,30 @@
-use crate::*;
+use crate::{
+    Child, Condition, Directory, DirectoryIterator, File, Heap, Mutex, Network, NetworkAddress,
+    PollEntry, Process, Spawn, Statistics, Status, Tcp, TcpListener, ThreadEntry, ThreadLibc, Udp,
+    XILA_VERSION_MAJOR, XILA_VERSION_MINOR, xila_condition_destroy, xila_condition_init,
+    xila_condition_notify, xila_condition_wait, xila_directory_close, xila_directory_create,
+    xila_directory_get_statistics, xila_directory_iterator_close, xila_directory_iterator_next,
+    xila_directory_iterator_open, xila_directory_iterator_rewind, xila_directory_open,
+    xila_directory_remove, xila_directory_rename, xila_env_entry, xila_env_get, xila_env_remove,
+    xila_env_set, xila_file_close, xila_file_control, xila_file_duplicate, xila_file_flush,
+    xila_file_get_statistics, xila_file_is_terminal, xila_file_open, xila_file_read,
+    xila_file_read_at, xila_file_seek, xila_file_set_size, xila_file_write, xila_file_write_at,
+    xila_heap_allocate, xila_heap_free, xila_heap_reallocate, xila_mutex_destroy, xila_mutex_init,
+    xila_mutex_lock, xila_mutex_unlock, xila_pipe_create, xila_poll_wait, xila_process_child_close,
+    xila_process_child_id, xila_process_exit, xila_process_id, xila_process_parent_id,
+    xila_process_spawn, xila_process_wait, xila_random_fill, xila_thread_current,
+    xila_thread_detach, xila_thread_exit, xila_thread_has_workers, xila_thread_join,
+    xila_thread_key_create, xila_thread_key_delete, xila_thread_libc, xila_thread_spawn,
+    xila_thread_stop_others, xila_thread_tls_get, xila_thread_tls_set, xila_thread_yield,
+    xila_time_monotonic, xila_time_realtime, xila_time_resolution, xila_time_sleep,
+};
+#[cfg(feature = "network")]
+use crate::{
+    xila_network_close, xila_network_resolve, xila_tcp_accept, xila_tcp_close, xila_tcp_connect,
+    xila_tcp_listen, xila_tcp_listener_close, xila_tcp_local_address, xila_tcp_peer_address,
+    xila_tcp_receive, xila_tcp_send, xila_tcp_shutdown, xila_udp_bind, xila_udp_close,
+    xila_udp_receive_from, xila_udp_send_to,
+};
 use core::ffi::{c_char, c_void};
 
 /// Native application entry points, in slot order. The header precedes slot zero.

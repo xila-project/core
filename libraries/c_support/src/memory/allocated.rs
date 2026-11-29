@@ -2,7 +2,7 @@ use core::{alloc::Layout, ptr::NonNull};
 
 use memory::CapabilityFlags;
 
-use crate::CompactLayout;
+use crate::memory::CompactLayout;
 
 pub struct Allocated {
     pointer: NonNull<u8>,

@@ -1,6 +1,6 @@
 use alloc::boxed::Box;
 use file_system::DirectCharacterDevice;
-use synchronization::Arc;
+use portable_atomic_util::Arc;
 
 use core::cell::Cell;
 use core::ffi::c_void;

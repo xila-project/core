@@ -111,7 +111,7 @@ fn add_jitter(network: &Manager, base: Duration) -> Duration {
 /// The per-server state the kiss-of-death policy keeps. It lives in memory
 /// only: a reboot or a new configuration starts every server fresh.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ServerState {
+pub(crate) struct ServerState {
     /// `DENY` or `RSTR`: the server is not queried again.
     banned: bool,
     /// How many times a `RATE` kiss of death doubled this server's interval.
@@ -196,7 +196,7 @@ pub(crate) fn handle_kiss_of_death(
 
 /// One successful synchronization.
 #[derive(Clone, Debug)]
-pub struct Outcome {
+pub(crate) struct Outcome {
     /// The server that answered.
     pub server: &'static str,
     /// What applying the answer changed.

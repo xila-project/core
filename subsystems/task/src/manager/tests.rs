@@ -1101,8 +1101,8 @@ async fn task_count_tracks_registration_and_completion() {
     let manager = initialize();
     let parent = manager.get_current_task_identifier().await;
     let before = manager.get_task_count().await;
-    let release = synchronization::Arc::new(synchronization::signal::Signal::<
-        synchronization::blocking_mutex::raw::CriticalSectionRawMutex,
+    let release = portable_atomic_util::Arc::new(embassy_sync::signal::Signal::<
+        embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
         (),
     >::new());
     let child_release = release.clone();
@@ -1204,7 +1204,7 @@ async fn storage_is_reused_and_future_captures_are_dropped() {
     let local = unsafe { embassy_executor::Spawner::for_current_executor().await };
     manager.register_spawner(local).unwrap();
     let root = manager.get_current_task_identifier().await;
-    let capture = synchronization::Arc::new(());
+    let capture = portable_atomic_util::Arc::new(());
     // Warm the slot vector and BTreeMap nodes before counting steady state.
     manager
         .spawn(root, "warm", None, async |_| {})
@@ -1237,7 +1237,7 @@ async fn storage_is_reused_and_future_captures_are_dropped() {
         retained < 32 * 1024,
         "profiling retained {retained} bytes for 1000 completed tasks"
     );
-    assert_eq!(synchronization::Arc::strong_count(&capture), 1);
+    assert_eq!(portable_atomic_util::Arc::strong_count(&capture), 1);
     let slots = manager.0.read().await.slots.len();
     assert_eq!(slots, before);
     assert!(slots <= 4, "sequential spawning grew storage to {slots}");
@@ -1511,12 +1511,10 @@ async fn metrics_count_task_polls_and_executor_load() {
     let manager = initialize();
     let root = manager.get_current_task_identifier().await;
     let first = manager.get_metrics().await.unwrap();
-    let release: &'static synchronization::signal::Signal<
-        synchronization::blocking_mutex::raw::CriticalSectionRawMutex,
+    let release: &'static embassy_sync::signal::Signal<
+        embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
         (),
-    > = alloc::boxed::Box::leak(alloc::boxed::Box::new(
-        synchronization::signal::Signal::new(),
-    ));
+    > = alloc::boxed::Box::leak(alloc::boxed::Box::new(embassy_sync::signal::Signal::new()));
     let (worker, worker_identifier) = manager
         .spawn(root, "metrics worker", None, async move |_| {
             for _ in 0..3 {

@@ -2,7 +2,7 @@
 #![cfg(target_os = "linux")]
 #![allow(clippy::disallowed_types, reason = "host-only test")]
 
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU8, Ordering};
@@ -64,7 +64,9 @@ unsafe extern "C" fn on_delete(_event: *mut lvgl::lv_event_t) {
 
 #[test]
 fn stop_deletes_the_logo_under_the_graphics_lock() {
-    let time = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let manager: &'static Manager = Box::leak(Box::new(task::block_on(
         graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false),
     )));

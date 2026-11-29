@@ -28,16 +28,16 @@ use virtual_file_system::{File, VirtualFileSystem};
 
 /// The configuration file of the SNTP service. Only root may have written it,
 /// like the other files of `/configuration/system`.
-pub const CONFIGURATION_PATH: &str = "/configuration/system/sntp.json";
+pub(crate) const CONFIGURATION_PATH: &str = "/configuration/system/sntp.json";
 
 /// The largest configuration file read, in bytes.
-pub const MAXIMUM_CONFIGURATION_SIZE: usize = 1024;
+pub(crate) const MAXIMUM_CONFIGURATION_SIZE: usize = 1024;
 
 /// The largest number of configured servers.
-pub const MAXIMUM_SERVERS: usize = 3;
+pub(crate) const MAXIMUM_SERVERS: usize = 3;
 
 /// The largest server name kept, in bytes: the DNS limit for a host name.
-pub const MAXIMUM_SERVER_NAME_LENGTH: usize = 253;
+pub(crate) const MAXIMUM_SERVER_NAME_LENGTH: usize = 253;
 
 /// The server queried when the configuration file names none.
 ///
@@ -47,22 +47,22 @@ pub const MAXIMUM_SERVER_NAME_LENGTH: usize = 253;
 /// the default configuration in your application or appliance." A vendor zone
 /// such as `xila.pool.ntp.org` must be requested from the NTP Pool by the
 /// project owner before release; see <https://www.ntppool.org/vendors.html>.
-pub const DEFAULT_SERVER: &str = "pool.ntp.org";
+pub(crate) const DEFAULT_SERVER: &str = "pool.ntp.org";
 
 /// How often UTC is resynchronized after a success, when the configuration
 /// file says nothing.
-pub const DEFAULT_RESYNC_INTERVAL: Duration = Duration::from_secs(3600);
+pub(crate) const DEFAULT_RESYNC_INTERVAL: Duration = Duration::from_secs(3600);
 
 /// The smallest accepted resynchronization interval.
-pub const MINIMUM_RESYNC_INTERVAL: Duration = Duration::from_secs(60);
+pub(crate) const MINIMUM_RESYNC_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The largest accepted resynchronization interval: 7 days.
-pub const MAXIMUM_RESYNC_INTERVAL: Duration = Duration::from_secs(7 * 24 * 3600);
+pub(crate) const MAXIMUM_RESYNC_INTERVAL: Duration = Duration::from_secs(7 * 24 * 3600);
 
 /// The parsed SNTP configuration. The server names are heap allocated once at
 /// startup, so the struct itself stays small.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Configuration {
+pub(crate) struct Configuration {
     /// The servers queried in order until one answers.
     pub servers: Vec<String>,
     /// How long to wait after a success before resynchronizing.
@@ -87,7 +87,7 @@ struct ConfigurationFile {
 
 /// Why a configuration file was rejected.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ConfigurationError {
+pub(crate) enum ConfigurationError {
     /// Not a JSON object with the expected value types.
     Syntax,
     /// An empty server list.
@@ -99,7 +99,7 @@ pub enum ConfigurationError {
 }
 
 /// Parse a configuration file body.
-pub fn parse(text: &str) -> Result<Configuration, ConfigurationError> {
+pub(crate) fn parse(text: &str) -> Result<Configuration, ConfigurationError> {
     let file: ConfigurationFile =
         miniserde::json::from_str(text).map_err(|_| ConfigurationError::Syntax)?;
 
@@ -149,7 +149,10 @@ fn is_written_by_root_only(statistics: &Statistics) -> bool {
 
 /// Load the configuration, falling back to the defaults when the file is
 /// absent, unreadable or invalid (a warning says so once, at startup).
-pub async fn load(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier) -> Configuration {
+pub(crate) async fn load(
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+) -> Configuration {
     let mut file = match File::open(
         virtual_file_system,
         task,

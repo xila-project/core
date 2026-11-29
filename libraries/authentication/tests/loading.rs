@@ -57,7 +57,7 @@ async fn fixture() -> Context<'static> {
         ),
         (
             "/devices/compute/hasher",
-            ItemStatic::CharacterDevice(&testing_support::HashDevice),
+            ItemStatic::CharacterDevice(&drivers_core::HashDevice),
         ),
     ] {
         vfs.mount_static(task, &path, device).await.unwrap();
@@ -109,11 +109,11 @@ async fn random_password(context: &Context<'_>) -> String {
 async fn loading_skips_special_entries_and_logs_only_real_failures() {
     log::initialize(&CAPTURE).unwrap();
     let context = fixture().await;
-    authentication::create_group(&context, "people", Some(GroupIdentifier::new(1000)))
+    authentication::group::create_group(&context, "people", Some(GroupIdentifier::new(1000)))
         .await
         .unwrap();
     let password = random_password(&context).await;
-    let alice = authentication::create_user(
+    let alice = authentication::user::create_user(
         &context,
         "alice",
         &password,

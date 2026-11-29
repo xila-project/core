@@ -10,7 +10,7 @@ use alloc::{borrow::ToOwned, boxed::Box, ffi::CString, string::ToString};
 use file_system::{AttributeFlags, Attributes, Entry, Kind, Path, PathOwned, Size, Time};
 use io_error::Result;
 
-pub struct Directory {
+pub(crate) struct Directory {
     directory: littlefs::lfs_dir_t,
     path: PathOwned,
 }
@@ -34,7 +34,7 @@ impl Directory {
     /// emptying the read cache: a stale cache left by a failed read can show
     /// an older twin of a metadata pair, so a pre-existing entry is never
     /// deleted, even when a transient read error fails the create.
-    pub fn create(
+    pub(crate) fn create(
         file_system: &mut littlefs::lfs_t,
         path: &Path,
         attributes: &Attributes,
@@ -94,7 +94,7 @@ impl Directory {
         }
     }
 
-    pub fn lookup(file_system: &mut littlefs::lfs_t, path: &Path) -> Result<Box<Self>> {
+    pub(crate) fn lookup(file_system: &mut littlefs::lfs_t, path: &Path) -> Result<Box<Self>> {
         let path_owned = path.to_owned();
         let path = CString::new(path.as_str()).unwrap();
 
@@ -111,7 +111,7 @@ impl Directory {
         Ok(directory)
     }
 
-    pub fn get_attributes(&self, attributes: &mut Attributes) -> Result<()> {
+    pub(crate) fn get_attributes(&self, attributes: &mut Attributes) -> Result<()> {
         let requested = attributes.get_mask();
         *attributes = attributes
             .clone()
@@ -124,7 +124,7 @@ impl Directory {
         Ok(())
     }
 
-    pub fn set_attributes(&self, attributes: &Attributes) -> Result<()> {
+    pub(crate) fn set_attributes(&self, attributes: &Attributes) -> Result<()> {
         if attributes.get_mask().is_empty() {
             Ok(())
         } else {
@@ -132,20 +132,20 @@ impl Directory {
         }
     }
 
-    pub fn rewind(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
+    pub(crate) fn rewind(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
         convert_result(unsafe { littlefs::lfs_dir_rewind(file_system, &mut self.directory) })?;
 
         Ok(())
     }
 
-    pub fn get_position(&mut self, file_system: &mut littlefs::lfs_t) -> Result<Size> {
+    pub(crate) fn get_position(&mut self, file_system: &mut littlefs::lfs_t) -> Result<Size> {
         let offset =
             convert_result(unsafe { littlefs::lfs_dir_tell(file_system, &mut self.directory) })?;
 
         Ok(offset as _)
     }
 
-    pub fn set_position(
+    pub(crate) fn set_position(
         &mut self,
         file_system: &mut littlefs::lfs_t,
         position: Size,
@@ -161,7 +161,7 @@ impl Directory {
         Ok(())
     }
 
-    pub fn read(&mut self, file_system: &mut littlefs::lfs_t) -> Result<Option<Entry>> {
+    pub(crate) fn read(&mut self, file_system: &mut littlefs::lfs_t) -> Result<Option<Entry>> {
         let informations = MaybeUninit::<littlefs::lfs_info>::uninit();
 
         let mut informations = unsafe { informations.assume_init() };
@@ -259,7 +259,7 @@ impl Directory {
         }
     }
 
-    pub fn close(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
+    pub(crate) fn close(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
         convert_result(unsafe { littlefs::lfs_dir_close(file_system, &mut self.directory) })?;
 
         Ok(())

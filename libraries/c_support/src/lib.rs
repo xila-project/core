@@ -8,15 +8,13 @@
 //! This crate is plain Rust: it exports no C symbols, ships no header and is
 //! not an application ABI. The public native ABI is `xila-abi-application`.
 
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 
 extern crate alloc;
 
-mod memory;
-mod string;
-
-pub use memory::*;
-pub use string::*;
+pub mod memory;
+pub mod string;
 
 #[cfg(test)]
 mod tests {

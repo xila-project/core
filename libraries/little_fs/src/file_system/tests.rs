@@ -11,7 +11,7 @@ testing_support::instantiate_global_allocator!();
 
 fn initialize() -> FileSystem {
     if !log::is_initialized() {
-        let _ = log::initialize(&testing_support::Logger);
+        let _ = log::initialize(&testing_support::logger::Logger);
     }
 
     let device = Box::leak(Box::new(MemoryDevice::<512>::new(2048 * 512)));

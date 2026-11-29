@@ -1,4 +1,5 @@
 use core::cell::RefCell;
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     MountOperations, Size,
@@ -7,7 +8,6 @@ use io_error::{Kind, Result};
 use nanoaudio::{Consumer, Producer, RingBuffer, Sample, Stream, Volume};
 use portable_atomic::{AtomicBool, AtomicU8, Ordering};
 use shared::AnyByLayout;
-use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 use device::audio::{
     Configuration, GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, SET_CONFIGURATION, SET_VOLUME,

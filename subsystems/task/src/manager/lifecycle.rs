@@ -147,7 +147,7 @@ impl Manager {
     /// target executor, so its future may be !Send, as with Embassy's tasks.
     /// ```
     /// async fn remote(manager: &'static task::Manager) {
-    ///     let state = synchronization::Arc::new(());
+    ///     let state = portable_atomic_util::Arc::new(());
     ///     let root = task::Manager::ROOT_TASK_IDENTIFIER;
     ///     let _ = manager.spawn_send(root, "", None, move |_| async move {
     ///         let local = std::rc::Rc::new(state);

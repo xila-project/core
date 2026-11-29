@@ -21,8 +21,8 @@ use core::{
     cell::{Cell, UnsafeCell},
     ptr::NonNull,
 };
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use lvgl_rust::{self as safe, WidgetExt};
-use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 pub(crate) const MAX_GRID_TRACKS_PER_VM: usize = 512;
 

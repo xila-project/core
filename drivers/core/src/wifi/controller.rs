@@ -6,26 +6,27 @@ use core::{
     task::{Context, Poll},
     time::Duration,
 };
+use embassy_sync::{
+    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
+    signal::Signal,
+};
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     MountOperations,
 };
 use io_error::{Kind, Result};
-use network::{
-    CONNECT_WIFI_CLIENT, DISCONNECT_WIFI_CLIENT, GET_KIND, GET_WIFI_CAPABILITIES,
-    GET_WIFI_CONNECTION_INFO, GET_WIFI_CONNECTION_STATE, GET_WIFI_LAST_CONNECTION_ERROR,
-    GET_WIFI_RADIO_STATE, GET_WIFI_SCAN_RESULT, GET_WIFI_SCAN_RESULT_COUNT, GET_WIFI_SCAN_STATE,
-    IS_LINK_UP, InterfaceKind, SET_WIFI_RADIO_STATE, START_WIFI_SCAN, WifiAccessPoint,
-    WifiAuthentication, WifiCapabilities, WifiClientConfiguration, WifiConnectionErrorKind,
-    WifiConnectionInfo, WifiConnectionState, WifiPassword, WifiRadioState, WifiScanConfiguration,
-    WifiScanPhase, WifiScanResultCount, WifiScanState, WifiSsid,
+use network::wifi::{
+    CONNECT_WIFI_CLIENT, DISCONNECT_WIFI_CLIENT, GET_WIFI_CAPABILITIES, GET_WIFI_CONNECTION_INFO,
+    GET_WIFI_CONNECTION_STATE, GET_WIFI_LAST_CONNECTION_ERROR, GET_WIFI_RADIO_STATE,
+    GET_WIFI_SCAN_RESULT, GET_WIFI_SCAN_RESULT_COUNT, GET_WIFI_SCAN_STATE, SET_WIFI_RADIO_STATE,
+    START_WIFI_SCAN, WifiAccessPoint, WifiAuthentication, WifiCapabilities,
+    WifiClientConfiguration, WifiConnectionErrorKind, WifiConnectionInfo, WifiConnectionState,
+    WifiPassword, WifiRadioState, WifiScanConfiguration, WifiScanPhase, WifiScanResultCount,
+    WifiScanState, WifiSsid,
 };
+use network::{GET_KIND, IS_LINK_UP, InterfaceKind};
+use portable_atomic_util::Arc;
 use shared::AnyByLayout;
-use synchronization::{
-    Arc,
-    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
-    signal::Signal,
-};
 
 pub const MAXIMUM_MOCK_ACCESS_POINTS: usize = 16;
 

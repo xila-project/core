@@ -1,6 +1,6 @@
 use portable_atomic::{AtomicBool, Ordering};
 
-use synchronization::{
+use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex,
     mutex::{Mutex, MutexGuard},
 };

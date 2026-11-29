@@ -1,17 +1,21 @@
 //! The XCR1 crash report format. Capture writes to caller-provided storage.
 
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 
 mod boot_guard;
 mod record;
 
 pub use boot_guard::{BOOT_GUARD_SIZE, BootGuard, CRASH_LOOP_LIMIT};
-pub use record::*;
+pub use record::{
+    Architecture, BuildIdentifier, BuildIdentifierKind, DecodeError, ESPRESSIF_RECORD_CAPACITY,
+    FRAMES_TRUNCATED, HEADER_SIZE, Header, LOG_SKIPPED_CONTENTION, Limits, MAGIC,
+    MESSAGE_TRUNCATED, NATIVE_RECORD_CAPACITY, Record, RecordKind, ResetReason,
+    SECONDARY_CORE_UNHALTED, STACK_TRUNCATED, VERSION, Writer, complete_reset_reason, invalidate,
+};
 
 #[cfg(feature = "persistence")]
-mod persistence;
-#[cfg(feature = "persistence")]
-pub use persistence::*;
+pub mod persistence;
 
 use core::sync::atomic::{Ordering, compiler_fence, fence};
 

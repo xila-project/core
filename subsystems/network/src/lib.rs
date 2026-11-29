@@ -1,3 +1,4 @@
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 
 extern crate alloc;
@@ -12,26 +13,38 @@ mod manager;
 pub mod sntp;
 mod socket;
 
-pub use device::*;
-pub use error::*;
-pub use fundamentals::*;
-pub use manager::*;
-pub use socket::*;
+pub use device::{
+    ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, GET_DHCP_STATE, GET_DNS_SERVER,
+    GET_DNS_SERVER_COUNT, GET_HARDWARE_ADDRESS, GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_KIND,
+    GET_MAXIMUM_BURST_SIZE, GET_MAXIMUM_TRANSMISSION_UNIT, GET_ROUTE, GET_ROUTE_COUNT, GET_STATE,
+    IS_LINK_UP, LoopbackControllerDevice, OptionalUsizeAbi, REMOVE_DNS_SERVER, REMOVE_IP_ADDRESS,
+    REMOVE_ROUTE, SET_DHCP_STATE, SET_HARDWARE_ADDRESS, SET_STATE, create_loopback_device, wifi,
+};
+pub use error::ResolveResult;
+pub use fundamentals::{
+    Cidr, DnsQueryKind, Duration, InterfaceKind, IpAddress, IpAddressAbi, IpCidr, IpCidrAbi,
+    IpEndpoint, IpListenEndpoint, Ipv4, Ipv6, MacAddress, OptionalDurationAbi, Port, Route,
+    RouteAbi, UdpMetadata,
+};
+pub use manager::{Manager, initialize};
+pub(crate) use manager::{SocketContext, get_smoltcp_time};
+#[cfg(test)]
+pub(crate) use manager::{TEST_MANAGER, test_manager};
+pub use socket::{IcmpEndpoint, IcmpSocket, TcpSocket, UdpSocket};
 
 #[cfg(test)]
 mod tests {
     use alloc::boxed::Box;
+    use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
     use file_system::AccessFlags;
-    use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
     use virtual_file_system::{File, hierarchy::create_default_hierarchy};
 
     use super::*;
 
     testing_support::instantiate_global_allocator!();
 
-    pub(crate) static TEST_TASK_MANAGER: synchronization::once_lock::OnceLock<
-        &'static task::Manager,
-    > = synchronization::once_lock::OnceLock::new();
+    pub(crate) static TEST_TASK_MANAGER: embassy_sync::once_lock::OnceLock<&'static task::Manager> =
+        embassy_sync::once_lock::OnceLock::new();
 
     pub(crate) async fn initialize() -> &'static crate::Manager {
         static INITIALIZE_MUTEX: Mutex<CriticalSectionRawMutex, bool> = Mutex::new(false);
@@ -51,7 +64,7 @@ mod tests {
         TEST_TASK_MANAGER.get_or_init(|| task_manager);
         // Tests run on separate test-harness executors, unknown to this manager.
         // Its root and the stack runner live on one shared executor thread.
-        let spawner = testing_support::new_thread_executor(task_manager).await;
+        let spawner = task::test_executor::new_thread_executor(task_manager).await;
         let (_, task) = task_manager
             .spawn_send(
                 task::Manager::ROOT_TASK_IDENTIFIER,
@@ -62,7 +75,7 @@ mod tests {
             .await
             .unwrap();
 
-        log::initialize(&testing_support::Logger).unwrap();
+        log::initialize(&testing_support::logger::Logger).unwrap();
 
         let user_manager = Box::leak(Box::new(users::Manager::new()));
 

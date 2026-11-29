@@ -1,9 +1,4 @@
+//! Synchronization package. Import synchronization types from their defining crates.
+
 #![no_std]
-
-extern crate alloc;
-
-mod arc;
-
-pub use arc::*;
-
-pub use embassy_sync::*;
+#![warn(unreachable_pub, clippy::wildcard_imports)]

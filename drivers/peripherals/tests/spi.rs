@@ -18,13 +18,13 @@ use device::spi::{
     SpiTransactionInputAbi, SpiTransferInputAbi,
 };
 use drivers_peripherals::spi::mount_spi_device;
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{AccessFlags, Flags, MemoryDevice, Position};
 use io_error::Kind;
 use peripherals::spi::{
     BusCapabilities, DeviceConfig, Mode, SimulatedSpiDevice, SpiController, SpiError, SpiMock,
     SpiMockReservation,
 };
-use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 
@@ -79,12 +79,14 @@ impl SpiController for SimulatedBus {
 }
 
 async fn initialize() -> (TaskIdentifier, &'static VirtualFileSystem) {
-    let time_manager = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time_manager = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let task_instance = Box::leak(Box::new(task::Manager::new()));
     let users_manager = Box::leak(Box::new(users::Manager::new()));
 
     if !log::is_initialized() {
-        log::initialize(&testing::Logger).unwrap();
+        log::initialize(&testing_support::logger::Logger).unwrap();
     }
 
     let task = task_instance.get_current_task_identifier().await;

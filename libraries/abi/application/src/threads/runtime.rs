@@ -1,9 +1,12 @@
-use super::*;
+use super::{
+    ThreadEntry, ThreadLibc, XILA_THREAD_KEYS_MAX, XILA_THREAD_STACK_MAX, XILA_THREAD_STACK_MIN,
+};
 use crate::{Process, Status, XilaStartup, registry::Registry, suspend_dynamic};
 use alloc::{alloc::alloc, boxed::Box, vec::Vec};
 use core::{
     alloc::Layout,
     cell::{Cell, RefCell, UnsafeCell},
+    ffi::c_void,
     future::poll_fn,
     pin::pin,
     ptr::{self, NonNull},
@@ -12,7 +15,10 @@ use core::{
 use stackful::{Coroutine, Stack};
 
 mod sync;
-pub use sync::*;
+pub use sync::{
+    xila_condition_destroy, xila_condition_init, xila_condition_notify, xila_condition_wait,
+    xila_mutex_destroy, xila_mutex_init, xila_mutex_lock, xila_mutex_unlock,
+};
 
 const MAIN_THREAD: usize = 1;
 
@@ -642,6 +648,7 @@ pub unsafe extern "C" fn xila_thread_libc(location: *mut *mut ThreadLibc) -> Sta
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    use crate::{Condition, Mutex};
     use core::{future::Future, task::Context};
 
     #[test]

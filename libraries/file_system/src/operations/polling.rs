@@ -48,7 +48,7 @@ mod tests {
 }
 
 use core::{cell::RefCell, task::Waker};
-use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 /// One opening's reservation in a WaitQueue. Never share or clone reservations
 /// between openings; always cancel before discarding an opening.

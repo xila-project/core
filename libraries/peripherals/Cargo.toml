@@ -8,12 +8,12 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+embassy-sync = { workspace = true, optional = true }
 embedded-hal = { workspace = true, optional = true }
 embedded-hal-async = { workspace = true, optional = true }
 embedded-io = { workspace = true, optional = true }
 embedded-io-async = { workspace = true, optional = true }
 portable-atomic = { workspace = true, optional = true }
-synchronization = { workspace = true, optional = true }
 
 [dev-dependencies]
 critical-section = { workspace = true, features = ["std"] }
@@ -44,7 +44,7 @@ mock = [
   "spi",
   "uart",
   "dep:portable-atomic",
-  "dep:synchronization",
+  "dep:embassy-sync",
 ]
 
 [lib]

@@ -1,4 +1,5 @@
 //! Raw bindings for the startup-supplied native application ABI.
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 #![cfg_attr(all(xila_static_pie, not(test)), feature(link_arg_attribute))]
 
