@@ -9,8 +9,8 @@
 
 node_modules
 /.dev-environment/
-# Local documentation; never commit it.
-/docs/
+# Local planning documents; never commit them.
+/documentation/superpowers/
 
 /tools/profiling/target/
 
