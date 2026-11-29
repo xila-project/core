@@ -1,6 +1,6 @@
 use super::controller::{Pending, Shared};
+use device::wifi::WifiConnectionErrorKind;
 use embassy_futures::select::{Either, select};
-use network::wifi::WifiConnectionErrorKind;
 use portable_atomic_util::Arc;
 
 /// Consumed by run, so cancelling its task also marks the controller unavailable.

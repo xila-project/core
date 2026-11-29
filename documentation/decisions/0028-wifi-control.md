@@ -33,4 +33,4 @@ The caller observes progress and reads results separately. A new publication can
 ## References
 
 - [Issue 405](https://github.com/xila-project/core/issues/405)
-- [`subsystems/network/src/device/wifi.rs`](../../subsystems/network/src/device/wifi.rs)
+- [`devices/src/wifi.rs`](../../devices/src/wifi.rs)

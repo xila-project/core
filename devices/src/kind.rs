@@ -25,7 +25,7 @@
 //! | `b'r'`    | `0x72` | Real-time clock     | `device::real_time_clock` / `drivers_peripherals::real_time_clock` |
 //! | `b's'`    | `0x73` | SPI                 | `device::spi` / `drivers_peripherals::spi`|
 //! | `b'u'`    | `0x75` | UART                | `device::uart` / `drivers_peripherals::uart` |
-//! | `b'w'`    | `0x77` | Wi-Fi               | `network`                                |
+//! | `b'w'`    | `0x77` | Wi-Fi               | `device::wifi`                           |
 
 /// Audio playback and stream control (`b'A'`).
 pub const AUDIO: u8 = b'A';
