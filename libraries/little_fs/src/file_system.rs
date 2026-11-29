@@ -4,17 +4,20 @@ use super::{Configuration, Directory, convert_result, littlefs};
 use crate::{
     File,
     attributes::{self, InternalAttributes},
-    configuration::{self},
     constants,
 };
 use alloc::{boxed::Box, ffi::CString};
 use file_system::{
     AttributeFlags, AttributeOperations, Attributes, BaseOperations, Context, DirectBlockDevice,
     DirectoryOperations, Entry, FileOperations, FileSystemOperations, Flags, Kind, MountOperations,
-    Path, Position, Size, mount::MutexMountWrapper,
+    Path, Position, Size, mount::MountWrapper,
 };
 use io_error::Result;
-use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
+use synchronization::{
+    Arc,
+    blocking_mutex::raw::CriticalSectionRawMutex,
+    mutex::{Mutex, MutexGuard},
+};
 
 // Duplicate contexts share a stable handle rather than copying native C caches.
 type SharedContext<T> = Arc<Mutex<CriticalSectionRawMutex, Box<T>>>;
@@ -22,20 +25,22 @@ type SharedContext<T> = Arc<Mutex<CriticalSectionRawMutex, Box<T>>>;
 /// Mount and format options for [`FileSystem`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
-    /// Size of the read and program caches in bytes.
-    pub cache_size: usize,
-    /// Number of erase cycles before LittleFS evicts a metadata block for wear
-    /// levelling, or `None` for the LittleFS default (`-1`, wear levelling
-    /// disabled).
+    /// Size of each read, program, and lookahead cache in bytes.
     ///
-    /// LittleFS recommends values in the range `100`–`1000`. Flash-backed
+    /// Use a positive multiple of 16 that divides the device block size.
+    /// The cache size must fit in a 32-bit unsigned integer when converted to bits.
+    pub cache_size: usize,
+    /// Positive number of erase cycles before LittleFS evicts a metadata block
+    /// for wear levelling. Use `None` to disable wear levelling.
+    ///
+    /// LittleFS recommends values in the range `100` to `1000`. Flash-backed
     /// devices should set this (for example, `Some(500)`), while RAM or
     /// host-file storage can leave it unset.
     pub block_cycles: Option<u16>,
 }
 
 impl Options {
-    /// Creates options with `cache_size` and `block_cycles` unset (`None`).
+    /// Creates options with the specified cache size and wear levelling disabled.
     pub const fn new(cache_size: usize) -> Self {
         Self {
             cache_size,
@@ -43,13 +48,13 @@ impl Options {
         }
     }
 
-    /// Sets the read and program cache size in bytes.
+    /// Sets the cache size in bytes. See [`Self::cache_size`].
     pub const fn set_cache_size(mut self, cache_size: usize) -> Self {
         self.cache_size = cache_size;
         self
     }
 
-    /// Sets the metadata block wear-levelling cycle count.
+    /// Sets the wear levelling cycle count. See [`Self::block_cycles`].
     pub const fn set_block_cycles(mut self, block_cycles: u16) -> Self {
         self.block_cycles = Some(block_cycles);
         self
@@ -57,7 +62,7 @@ impl Options {
 }
 
 pub struct FileSystem {
-    file_system: MutexMountWrapper<CriticalSectionRawMutex, MountedFileSystem>,
+    file_system: Mutex<CriticalSectionRawMutex, MountWrapper<MountedFileSystem>>,
 }
 
 struct MountedFileSystem {
@@ -87,11 +92,26 @@ impl MountedFileSystem {
     }
 }
 
+// The caller must pass a mounted file system that owns its configuration.
+unsafe fn release_mount(native: &mut littlefs::lfs_t) {
+    let configuration = native.cfg.cast_mut().cast::<Configuration>();
+    unsafe {
+        littlefs::lfs_unmount(native);
+        drop(Box::from_raw(configuration));
+    }
+}
+
+impl Drop for MountedFileSystem {
+    fn drop(&mut self) {
+        unsafe { release_mount(&mut self.native) };
+    }
+}
+
 impl FileSystem {
     fn build_configuration(
         device: &'static dyn DirectBlockDevice,
         options: Options,
-    ) -> Result<littlefs::lfs_config> {
+    ) -> Result<Box<Configuration>> {
         let block_size = device
             .get_block_size()
             .map_err(|_| io_error::Kind::InputOutput)?;
@@ -104,22 +124,7 @@ impl FileSystem {
         )
         .map_err(|_| io_error::Kind::InvalidArgument)?;
 
-        let mut configuration = Configuration::new(
-            device,
-            block_size,
-            block_count,
-            options.cache_size,
-            options.cache_size,
-        )
-        .ok_or(io_error::Kind::InvalidArgument)?;
-
-        if let Some(block_cycles) = options.block_cycles {
-            configuration = configuration.set_block_cycles(block_cycles);
-        }
-
-        configuration
-            .try_into()
-            .map_err(|_| io_error::Kind::InvalidArgument)
+        Configuration::new(device, block_size, block_count, options).map(Box::new)
     }
 
     pub fn new_format(device: &'static dyn DirectBlockDevice, options: Options) -> Result<Self> {
@@ -142,49 +147,57 @@ impl FileSystem {
     }
 
     pub fn new(device: &'static dyn DirectBlockDevice, options: Options) -> Result<Self> {
-        let configuration = Self::build_configuration(device, options)?;
+        let configuration = Box::into_raw(Self::build_configuration(device, options)?);
+        let mut native = littlefs::lfs_t::default();
+        let result = unsafe { littlefs::lfs_mount(&mut native, configuration.cast()) };
+        if let Err(error) = convert_result(result) {
+            // LittleFS already released its caches on failure.
+            unsafe { drop(Box::from_raw(configuration)) };
+            return Err(error);
+        }
 
-        let configuration = Box::new(configuration);
+        if let Err(error) = Self::ensure_root_attributes(&mut native) {
+            unsafe { release_mount(&mut native) };
+            return Err(error);
+        }
 
-        let mut file_system = littlefs::lfs_t::default();
+        let mut file_system = MountWrapper::new();
+        file_system.mount(MountedFileSystem {
+            native,
+            recovery_required: false,
+        })?;
 
+        Ok(Self {
+            file_system: Mutex::new(file_system),
+        })
+    }
+
+    #[inline(never)]
+    fn ensure_root_attributes(file_system: &mut littlefs::lfs_t) -> Result<()> {
         unsafe {
-            convert_result(littlefs::lfs_mount(
-                &mut file_system,
-                Box::leak(configuration),
-            ))?;
-
             let result = convert_result(littlefs::lfs_getattr(
-                &mut file_system,
+                file_system,
                 c"/".as_ptr(),
                 InternalAttributes::IDENTIFIER,
                 null_mut(),
                 0,
             ));
 
-            if let Err(io_error::Kind::MissingAttribute) = result {
-                // Set root attributes if not present
-                let mut internal_attributes = InternalAttributes::new();
-                internal_attributes.kind = Kind::Directory;
-
-                convert_result(littlefs::lfs_setattr(
-                    &mut file_system,
-                    c"/".as_ptr(),
-                    InternalAttributes::IDENTIFIER,
-                    &internal_attributes as *const _ as *const _,
-                    size_of::<InternalAttributes>() as u32,
-                ))?;
-            } else {
-                result?;
+            if result != Err(io_error::Kind::MissingAttribute) {
+                return result.map(drop);
             }
-        }
 
-        Ok(Self {
-            file_system: MutexMountWrapper::new_mounted(MountedFileSystem {
-                native: file_system,
-                recovery_required: false,
-            }),
-        })
+            let mut internal_attributes = InternalAttributes::new();
+            internal_attributes.kind = Kind::Directory;
+            convert_result(littlefs::lfs_setattr(
+                file_system,
+                c"/".as_ptr(),
+                InternalAttributes::IDENTIFIER,
+                &raw const internal_attributes as *const _,
+                size_of::<InternalAttributes>() as u32,
+            ))
+            .map(drop)
+        }
     }
 
     pub fn format(device: &'static dyn DirectBlockDevice, options: Options) -> Result<()> {
@@ -192,9 +205,9 @@ impl FileSystem {
 
         let mut file_system = littlefs::lfs_t::default();
 
-        convert_result(unsafe { littlefs::lfs_format(&mut file_system, &configuration) })?;
-
-        Ok(())
+        let result = unsafe { littlefs::lfs_format(&mut file_system, configuration.as_raw()) };
+        drop(configuration);
+        convert_result(result).map(drop)
     }
 
     pub fn operation<T>(
@@ -204,13 +217,23 @@ impl FileSystem {
         self.operation_with_mount(|mount| operation(&mut mount.native))
     }
 
+    #[inline(never)]
+    fn lock_mount(
+        &self,
+    ) -> Result<MutexGuard<'_, CriticalSectionRawMutex, MountWrapper<MountedFileSystem>>> {
+        self.file_system
+            .try_lock()
+            .map_err(|_| io_error::Kind::WouldBlock)
+    }
+
     fn operation_with_mount<T>(
         &self,
         operation: impl FnOnce(&mut MountedFileSystem) -> Result<T>,
     ) -> Result<T> {
-        let mut mount = self.file_system.try_get()?;
+        let mut guard = self.lock_mount()?;
+        let mount = guard.try_get_mutable()?;
         mount.recover()?;
-        let result = operation(&mut mount);
+        let result = operation(mount);
         Self::drop_read_cache_on_error(&mut mount.native, &result);
         result
     }
@@ -245,28 +268,18 @@ unsafe impl Send for FileSystem {}
 unsafe impl Sync for FileSystem {}
 
 impl MountOperations for FileSystem {
-    /// Without open handles, sync the backing device, then `lfs_unmount` and
-    /// release the configuration; a failed sync leaves the filesystem mounted.
-    /// With open handles (a forced detach), only stop serving: their caches
-    /// stay allocated and their unsynchronized data is not committed.
+    /// Sync the backing device before unmounting if there are no open handles.
+    /// A sync error leaves the file system mounted. A forced detach leaves
+    /// open handles' unsynchronized data uncommitted.
     fn unmount(&self) -> Result<()> {
-        let mut mount = self.file_system.try_get()?;
-        let file_system = &mut mount.native;
-        if file_system.mlist.is_null() {
-            // Directory updates are committed immediately; `lfs_unmount` only
-            // frees caches, so the backing device is synced explicitly first.
-            if unsafe { super::callbacks::flush_callback(file_system.cfg) } != 0 {
-                return Err(io_error::Kind::InputOutput);
-            }
-            convert_result(unsafe { littlefs::lfs_unmount(file_system) })?;
-            let mut configuration =
-                unsafe { Box::from_raw(file_system.cfg as *mut littlefs::lfs_config) };
-            unsafe {
-                configuration::Context::take_from_configuration(&mut *configuration);
-            }
+        let mut guard = self.lock_mount()?;
+        let file_system = &mut guard.try_get_mutable()?.native;
+        if file_system.mlist.is_null()
+            && unsafe { super::callbacks::flush_callback(file_system.cfg) } != 0
+        {
+            return Err(io_error::Kind::InputOutput);
         }
-        drop(mount);
-        self.file_system.unmount()
+        guard.unmount()
     }
 }
 
@@ -633,7 +646,8 @@ impl BaseOperations for FileSystem {
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        let mut mount = self.file_system.try_get()?;
+        let mut guard = self.lock_mount()?;
+        let mount = guard.try_get_mutable()?;
         let file = context
             .get_private_data_of_type::<SharedContext<File>>()
             .ok_or(io_error::Kind::InvalidArgument)?;
@@ -680,7 +694,8 @@ impl DirectoryOperations for FileSystem {
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        let mut mount = self.file_system.try_get()?;
+        let mut guard = self.lock_mount()?;
+        let mount = guard.try_get_mutable()?;
         let directory = context
             .get_private_data_of_type::<SharedContext<Directory>>()
             .ok_or(io_error::Kind::InvalidArgument)?;
@@ -693,20 +708,6 @@ impl DirectoryOperations for FileSystem {
         context.take_private_data_of_type::<SharedContext<Directory>>();
 
         Ok(())
-    }
-}
-
-impl Drop for FileSystem {
-    fn drop(&mut self) {
-        if let Ok(mut mount) = self.file_system.try_get() {
-            let file_system = &mut mount.native;
-            unsafe {
-                littlefs::lfs_unmount(file_system);
-
-                let mut configuration = Box::from_raw(file_system.cfg as *mut littlefs::lfs_config);
-                configuration::Context::take_from_configuration(&mut *configuration);
-            }
-        }
     }
 }
 

@@ -1982,3 +1982,96 @@ mod randomised_sweep {
         }
     }
 }
+
+#[test]
+fn format_and_mount_release_allocations_on_completion_and_error() {
+    use testing_support::MemoryManager;
+
+    let device = FaultDevice::new(DEVICE_SIZE);
+    let options = options();
+    let without_leaks = |operation: &mut dyn FnMut()| {
+        let before = MemoryManager::thread_allocations();
+        operation();
+        assert_eq!(
+            MemoryManager::thread_allocations()
+                .since(before)
+                .net_bytes(),
+            0
+        );
+    };
+
+    without_leaks(&mut || {
+        for _ in 0..3 {
+            FileSystem::format(device, options).unwrap();
+        }
+    });
+
+    device.reset_progs();
+    device.fail_at(1);
+    without_leaks(&mut || {
+        assert_eq!(
+            FileSystem::format(device, options),
+            Err(io_error::Kind::InputOutput)
+        );
+    });
+    device.allow_all();
+    FileSystem::format(device, options).unwrap();
+
+    device.reset_reads();
+    device.fail_read_at(1);
+    without_leaks(&mut || {
+        assert_eq!(
+            FileSystem::new(device, options).map(drop),
+            Err(io_error::Kind::InputOutput)
+        );
+    });
+    device.allow_all();
+
+    // Format does not write the root attribute. Fail the first program
+    // operation after mount, when the wrapper sets that attribute.
+    device.reset_progs();
+    device.fail_at(1);
+    without_leaks(&mut || {
+        assert_eq!(
+            FileSystem::new(device, options).map(drop),
+            Err(io_error::Kind::InputOutput)
+        );
+    });
+    assert_eq!(device.progs(), 1);
+    device.allow_all();
+
+    let configuration = crate::Configuration::new(
+        device,
+        device.get_block_size().unwrap(),
+        device.get_block_count().unwrap().try_into().unwrap(),
+        options,
+    )
+    .unwrap();
+    device.reset_reads();
+    let mut native = crate::littlefs::lfs_t::default();
+    unsafe {
+        crate::convert_result(crate::littlefs::lfs_mount(
+            &mut native,
+            configuration.as_raw(),
+        ))
+        .unwrap();
+        crate::convert_result(crate::littlefs::lfs_unmount(&mut native)).unwrap();
+    }
+    // Fail the first read after mount, during the root attribute check.
+    let mount_reads = device.reads();
+    device.reset_reads();
+    device.fail_read_at(mount_reads + 1);
+    without_leaks(&mut || {
+        assert_eq!(
+            FileSystem::new(device, options).map(drop),
+            Err(io_error::Kind::InputOutput)
+        );
+    });
+    device.allow_all();
+
+    without_leaks(&mut || {
+        let file_system = FileSystem::new(device, options).unwrap();
+        file_system.unmount().unwrap();
+        drop(FileSystem::new(device, options).unwrap());
+    });
+}

@@ -14,7 +14,7 @@ mod file;
 mod file_system;
 mod flags;
 
-use configuration::*;
+use configuration::Configuration;
 use directory::*;
 use error::*;
 use file::*;
