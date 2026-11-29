@@ -90,6 +90,12 @@ pub enum Error {
     UserHomeAlreadyUsed,
     /// Failed to rename a user in the Users manager
     FailedToRenameUser(users::Error),
+    /// The account has no password, or an empty one: set a password first
+    PasswordNotSet,
+    /// An empty password is not accepted
+    EmptyPassword,
+    /// The account already has a password
+    PasswordAlreadySet,
 }
 
 impl Display for Error {
@@ -304,6 +310,15 @@ impl Display for Error {
                     "{}",
                     t!("errors.failed_to_rename_user", arg0 = error)
                 )
+            }
+            Self::PasswordNotSet => {
+                write!(formatter, "{}", t!("errors.password_not_set"))
+            }
+            Self::EmptyPassword => {
+                write!(formatter, "{}", t!("errors.empty_password"))
+            }
+            Self::PasswordAlreadySet => {
+                write!(formatter, "{}", t!("errors.password_already_set"))
             }
         }
     }

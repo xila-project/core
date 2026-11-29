@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use authentication::{Context, seed::initialize_seeded};
+use authentication::{Context, Error, seed::initialize_seeded};
 use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, ItemStatic};
 testing_support::instantiate_global_allocator!();
@@ -72,12 +72,13 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
             ..context
         };
         initialize_seeded(&boot).await.unwrap();
-        assert_eq!(
-            authentication::user::authenticate_user(&boot, "administrator", "")
-                .await
-                .unwrap(),
-            UserIdentifier::new(1000)
-        );
+        // The seeded account has no password: no input opens a session.
+        for password in ["", "administrator", "keep-me"] {
+            assert!(matches!(
+                authentication::user::authenticate_user(&boot, "administrator", password).await,
+                Err(Error::PasswordNotSet)
+            ));
+        }
         assert_eq!(
             users
                 .get_user_home(UserIdentifier::new(1000))
@@ -95,9 +96,12 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
         assert_eq!(statistics.group, GroupIdentifier::new(1000));
         assert_eq!(statistics.permissions, file_system::Permissions::USER_FULL);
 
-        authentication::user::change_user_password(&boot, "administrator", "keep-me")
-            .await
-            .unwrap();
+        assert_eq!(
+            authentication::user::set_first_password(&boot, "administrator", "keep-me")
+                .await
+                .unwrap(),
+            UserIdentifier::new(1000)
+        );
         // Simulate loss of power after accounts were saved but before clearing pending state.
         File::write_to_path(
             boot.virtual_file_system,
@@ -183,4 +187,157 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
         .await
         .unwrap();
     assert_eq!(group.get_identifier(), GroupIdentifier::new(1001));
+}
+
+async fn read_record(context: &Context<'_>) -> String {
+    let mut buffer = vec![];
+    File::read_from_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/administrator",
+        &mut buffer,
+    )
+    .await
+    .unwrap();
+    String::from_utf8(buffer).unwrap()
+}
+
+/// SHA-512 of the empty password followed by `salt`, as the hash device
+/// computes it, in lowercase hexadecimal.
+async fn empty_password_hash(context: &Context<'_>, salt: &str) -> String {
+    use device::hash::{HashAlgorithm, SET_ALGORITHM};
+    let mut file = File::open(
+        context.virtual_file_system,
+        context.task,
+        "/devices/compute/hasher",
+        file_system::AccessFlags::READ_WRITE.into(),
+    )
+    .await
+    .unwrap();
+    file.control(SET_ALGORITHM, &(HashAlgorithm::Sha512 as u8))
+        .await
+        .unwrap();
+    file.write(salt.as_bytes()).await.unwrap();
+    let mut hash = [0; 64];
+    file.read(&mut hash).await.unwrap();
+    file.close(context.virtual_file_system).await.unwrap();
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[task::test]
+async fn the_seeded_record_has_no_password_until_the_first_login_sets_one() {
+    let context = fixture().await;
+    initialize_seeded(&context).await.unwrap();
+    let record = read_record(&context).await;
+    assert!(record.contains(r#""hash":"""#), "{record}");
+    assert!(record.contains(r#""salt":"""#), "{record}");
+    assert!(record.contains(r#""version":1"#), "{record}");
+
+    assert!(matches!(
+        authentication::user::set_first_password(&context, "administrator", "").await,
+        Err(Error::EmptyPassword)
+    ));
+    // A refused change keeps the account without a password.
+    assert!(matches!(
+        authentication::user::authenticate_user(&context, "administrator", "").await,
+        Err(Error::PasswordNotSet)
+    ));
+    assert!(matches!(
+        authentication::user::change_user_password(&context, "administrator", "").await,
+        Err(Error::EmptyPassword)
+    ));
+
+    authentication::user::set_first_password(&context, "administrator", "chosen")
+        .await
+        .unwrap();
+    assert_eq!(
+        authentication::user::authenticate_user(&context, "administrator", "chosen")
+            .await
+            .unwrap(),
+        UserIdentifier::new(1000)
+    );
+    for password in ["", "other"] {
+        assert!(matches!(
+            authentication::user::authenticate_user(&context, "administrator", password).await,
+            Err(Error::InvalidPassword)
+        ));
+    }
+    // Once set, the password changes only through authentication.
+    assert!(matches!(
+        authentication::user::set_first_password(&context, "administrator", "taken").await,
+        Err(Error::PasswordAlreadySet)
+    ));
+    assert!(
+        authentication::user::authenticate_user(&context, "administrator", "chosen")
+            .await
+            .is_ok()
+    );
+}
+
+#[task::test]
+async fn a_record_saved_with_an_empty_password_must_set_a_password() {
+    let context = fixture().await;
+    initialize_seeded(&context).await.unwrap();
+    // The record of an earlier seed: a hash of the empty password.
+    let salt = "abcdefghijklmnop";
+    let hash = empty_password_hash(&context, salt).await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/administrator",
+        format!(
+            r#"{{"version":1,"identifier":1000,"name":"administrator","primary_group":1000,"home":"/users/administrator","hash":"{hash}","salt":"{salt}"}}"#
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+
+    assert!(matches!(
+        authentication::user::authenticate_user(&context, "administrator", "").await,
+        Err(Error::PasswordNotSet)
+    ));
+    assert!(matches!(
+        authentication::user::authenticate_user(&context, "administrator", "guess").await,
+        Err(Error::InvalidPassword)
+    ));
+    authentication::user::set_first_password(&context, "administrator", "chosen")
+        .await
+        .unwrap();
+    assert!(
+        authentication::user::authenticate_user(&context, "administrator", "chosen")
+            .await
+            .is_ok()
+    );
+    assert!(!read_record(&context).await.contains(&hash));
+}
+
+#[task::test]
+async fn a_first_password_is_refused_for_an_account_with_a_password() {
+    let context = fixture().await;
+    initialize_seeded(&context).await.unwrap();
+    let group = GroupIdentifier::new(1000);
+    authentication::user::create_user(&context, "alice", "secret", group, None)
+        .await
+        .unwrap();
+    assert!(matches!(
+        authentication::user::set_first_password(&context, "alice", "replaced").await,
+        Err(Error::PasswordAlreadySet)
+    ));
+    assert!(
+        authentication::user::authenticate_user(&context, "alice", "secret")
+            .await
+            .is_ok()
+    );
+    assert!(matches!(
+        authentication::user::create_user(&context, "bob", "", group, None).await,
+        Err(Error::EmptyPassword)
+    ));
+    assert!(
+        context
+            .virtual_file_system
+            .get_statistics(&"/system/accounts/users/bob")
+            .await
+            .is_err()
+    );
 }

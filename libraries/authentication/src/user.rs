@@ -59,7 +59,8 @@ pub struct User {
     primary_group: GroupIdentifierInner,
     /// Home directory recorded when the account was created
     home: String,
-    /// SHA-512 hash of the user's password combined with salt
+    /// SHA-512 hash of the user's password combined with salt, or empty
+    /// when the account has no password ([`User::has_no_password`])
     hash: String,
     /// Random salt used for password hashing
     salt: String,
@@ -161,6 +162,15 @@ impl User {
         &self.salt
     }
 
+    /// Returns `true` when the record has no password: its hash is empty.
+    ///
+    /// The seed creates the administrator account so. No password matches an
+    /// empty hash, so [`authenticate_user`] refuses the account until
+    /// [`set_first_password`] gives it one.
+    pub fn has_no_password(&self) -> bool {
+        self.hash.is_empty()
+    }
+
     /// Updates the user's password hash.
     pub fn set_hash(&mut self, hash: String) {
         self.hash = hash;
@@ -251,6 +261,9 @@ pub fn get_user_file_path(user_name: &str) -> Result<PathOwned> {
 /// - `FailedToReadUserFile` - I/O error reading user file
 /// - `FailedToParseUserFile` - Invalid JSON format in user file
 /// - `InvalidPassword` - Password doesn't match stored hash
+/// - `PasswordNotSet` - The account has no password, or an empty one. No
+///   session may start: the caller asks for a new password and calls
+///   [`set_first_password`]
 pub async fn authenticate_user(
     context: &Context<'_>,
     user_name: &str,
@@ -279,14 +292,84 @@ pub async fn authenticate_user(
 
     let user = parse_user_record(&buffer, user_name)?;
 
+    // A seeded account has no password: no input can match it.
+    if user.has_no_password() {
+        return Err(Error::PasswordNotSet);
+    }
+
     let hashed_password =
         hash_password(virtual_file_system, task, password, user.get_salt()).await?;
 
-    if hashed_password == user.get_hash() {
-        Ok(user.get_identifier())
-    } else {
-        Err(Error::InvalidPassword)
+    if hashed_password != user.get_hash() {
+        return Err(Error::InvalidPassword);
     }
+    // A record saved with an empty password, for example by a seed of an
+    // earlier firmware, is treated as an account without a password.
+    if password.is_empty() {
+        return Err(Error::PasswordNotSet);
+    }
+    Ok(user.get_identifier())
+}
+
+/// Sets the first password of an account that has no password, and returns
+/// the account identifier so that the caller can start the session.
+///
+/// An account has no password when its record has an empty `hash` (the seed
+/// writes it so) or when its password is empty (records saved before empty
+/// passwords were refused). [`authenticate_user`] refuses these accounts with
+/// [`Error::PasswordNotSet`]. The caller does not prove anything: a person
+/// who can reach the login of such an account can already open it, so this
+/// operation gives no new access. It only replaces a password that is not
+/// set with one that the person chose.
+///
+/// # Errors
+///
+/// - `EmptyPassword` - `new_password` is empty
+/// - `PasswordAlreadySet` - The account has a password: use
+///   [`authenticate_user`] and [`change_user_password`] instead
+/// - File system errors (reading, writing user file)
+/// - Salt generation failures
+/// - JSON parsing errors
+pub async fn set_first_password(
+    context: &Context<'_>,
+    user_name: &str,
+    new_password: &str,
+) -> Result<UserIdentifier> {
+    if new_password.is_empty() {
+        return Err(Error::EmptyPassword);
+    }
+    let _mutation = ACCOUNT_MUTATIONS.lock().await;
+    let virtual_file_system = context.virtual_file_system;
+    let task = context.task;
+
+    let user_file_path = get_user_file_path(user_name)?;
+    let mut buffer = Vec::new();
+    File::read_from_path(virtual_file_system, task, &user_file_path, &mut buffer)
+        .await
+        .map_err(Error::FailedToReadUserFile)?;
+    let mut user = parse_user_record(&buffer, user_name)?;
+
+    // Checked while ACCOUNT_MUTATIONS is held, so two first logins cannot
+    // both set a password.
+    if !user.has_no_password()
+        && hash_password(virtual_file_system, task, "", user.get_salt()).await? != user.get_hash()
+    {
+        return Err(Error::PasswordAlreadySet);
+    }
+
+    let salt = generate_salt(virtual_file_system, task).await?;
+    let hash = hash_password(virtual_file_system, task, new_password, &salt).await?;
+    user.set_hash(hash);
+    user.set_salt(salt);
+
+    atomic_write(
+        context,
+        &temporary_record_path(user.get_identifier()),
+        user_file_path.as_str(),
+        miniserde::json::to_string(&user).as_bytes(),
+    )
+    .await?;
+    Ok(user.get_identifier())
 }
 
 /// Creates a new user account with the specified parameters.
@@ -298,6 +381,7 @@ pub async fn authenticate_user(
 /// # Errors
 ///
 /// - `InvalidUserName` - The name does not satisfy [`users::names::is_valid_user_name`]
+/// - `EmptyPassword` - `password` is empty
 /// - `UserHomeAlreadyUsed` - Another account records that home (for example a
 ///   renamed account that kept it), or it exists and is not a directory owned
 ///   by the new account
@@ -317,6 +401,9 @@ pub async fn create_user(
     let users_manager = context.users_manager;
 
     let home = new_user_home(user_name)?;
+    if password.is_empty() {
+        return Err(Error::EmptyPassword);
+    }
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
 
     // - New user identifier if not provided.
@@ -442,6 +529,7 @@ pub(crate) async fn provision_user_home(context: &Context<'_>, user: &User) -> R
 ///
 /// # Errors
 ///
+/// - `EmptyPassword` - `new_password` is empty
 /// - File system errors (opening, reading, writing user file)
 /// - Salt generation failures
 /// - JSON parsing errors
@@ -450,6 +538,9 @@ pub async fn change_user_password(
     user_name: &str,
     new_password: &str,
 ) -> Result<()> {
+    if new_password.is_empty() {
+        return Err(Error::EmptyPassword);
+    }
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let virtual_file_system = context.virtual_file_system;
     let task = context.task;

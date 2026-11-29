@@ -33,6 +33,9 @@
     "invalid_user_name": "Nome utente non valido",
     "invalid_user_record": "Record utente non valido",
     "unsupported_user_record_version": "Versione del record utente non supportata",
-    "user_home_already_used": "Cartella home già in uso"
+    "user_home_already_used": "Cartella home già in uso",
+    "password_not_set": "L'account non ha una password. Imposta una nuova password.",
+    "empty_password": "La password non può essere vuota",
+    "password_already_set": "L'account ha già una password"
   }
 }
