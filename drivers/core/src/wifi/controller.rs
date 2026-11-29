@@ -24,6 +24,7 @@ use network::wifi::{
     WifiPassword, WifiRadioState, WifiScanConfiguration, WifiScanPhase, WifiScanResultCount,
     WifiScanState, WifiSsid,
 };
+use network::{GET_KIND, IS_LINK_UP, InterfaceKind};
 use portable_atomic_util::Arc;
 use shared::AnyByLayout;
 
