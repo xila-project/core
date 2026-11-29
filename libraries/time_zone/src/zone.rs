@@ -2,7 +2,7 @@
 
 use crate::civil::{DateTime, SECONDS_PER_DAY, civil_from_days};
 use crate::parse::{self, ParseError};
-use crate::rule::Rule;
+use crate::rule::{Rule, write_signed_time};
 use core::fmt;
 
 /// The number of bytes of an abbreviation buffer. The longest abbreviation in
@@ -41,11 +41,14 @@ impl Abbreviation {
         // The parser only accepts ASCII names.
         core::str::from_utf8(&self.bytes[..self.length as usize]).unwrap_or("")
     }
-}
 
-impl fmt::Debug for Abbreviation {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+    fn write_posix_name(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = self.as_str();
+        if name.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+            f.write_str(name)
+        } else {
+            write!(f, "<{name}>")
+        }
     }
 }
 
@@ -64,7 +67,7 @@ const NO_DAYLIGHT_SAVING: i32 = i32::MIN;
 ///
 /// Offsets are seconds east of UTC, so `Europe/Paris` has a standard offset of
 /// 3600 and a daylight saving offset of 7200.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TimeZone {
     standard_abbreviation: Abbreviation,
     daylight_saving_abbreviation: Abbreviation,
@@ -95,7 +98,7 @@ impl TimeZone {
     ///   minutes and seconds of 0 to 59, and it defaults to 02:00:00.
     /// - A daylight saving name without rules uses the United States rules
     ///   `M3.2.0/2,M11.1.0/2`, and a daylight saving offset without a value is
-    ///   one hour ahead of the standard offset.
+    ///   one hour ahead of the standard offset, up to 24 hours east of UTC.
     ///
     /// Invalid strings return a [`ParseError`] that says which part is wrong.
     pub fn parse(input: &str) -> Result<Self, ParseError> {
@@ -283,8 +286,6 @@ impl TimeZone {
     /// hold also returns [`LocalToUtc::Nonexistent`], because no UTC instant
     /// can represent it.
     pub fn to_utc(&self, local: DateTime) -> LocalToUtc {
-        // A local time whose seconds count leaves the `i64` range has no
-        // representable UTC instant.
         let Some(local_seconds) = local.unix_seconds_checked() else {
             return LocalToUtc::Nonexistent;
         };
@@ -303,7 +304,7 @@ impl TimeZone {
         ];
         for offset in offsets {
             // A candidate outside the i64 range cannot be represented.
-            let Some(utc) = local_seconds.checked_sub(i64::from(offset)) else {
+            let Ok(utc) = i64::try_from(local_seconds - i128::from(offset)) else {
                 continue;
             };
             // The candidate is valid when the zone really uses this offset at
@@ -321,6 +322,19 @@ impl TimeZone {
                 later: found[0].max(found[1]),
             },
         }
+    }
+}
+
+impl fmt::Debug for TimeZone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.standard_abbreviation.write_posix_name(f)?;
+        write_signed_time(f, -self.standard_offset)?;
+        if self.has_daylight_saving() {
+            self.daylight_saving_abbreviation.write_posix_name(f)?;
+            write_signed_time(f, -self.daylight_saving_offset)?;
+            write!(f, ",{:?},{:?}", self.start, self.end)?;
+        }
+        Ok(())
     }
 }
 
