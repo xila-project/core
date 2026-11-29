@@ -522,7 +522,7 @@ async fn default_hierarchy_provisions_the_root_home_and_preserves_its_contents()
         Err(io_error::Kind::NotFound)
     ));
 
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
     let statistics = vfs.get_statistics(home).await.unwrap();
@@ -535,7 +535,7 @@ async fn default_hierarchy_provisions_the_root_home_and_preserves_its_contents()
     File::write_to_path(vfs, task, notes, b"kept")
         .await
         .unwrap();
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
     let mut contents = [0; 4];
