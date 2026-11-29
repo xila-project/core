@@ -96,6 +96,7 @@ impl Manager {
 
         environment_variables.iter().for_each(|(name, value)| {
             let environment_variable = EnvironmentVariable::new(name, value);
+            remove_named(&mut metadata.environment_variables, name);
             metadata.environment_variables.push(environment_variable);
         });
 
