@@ -119,3 +119,11 @@ fn chunk_extension_whitespace() {
     assert_eq!(body[0], b'a');
     decoder.finish().unwrap();
 }
+
+#[test]
+fn get_body_accepts_bare_line_feeds() {
+    assert_eq!(
+        xila_http::get_body(b"HTTP/1.0 200\nX: y\n\nbody"),
+        Some(b"body".as_slice())
+    );
+}
