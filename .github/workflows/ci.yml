@@ -50,6 +50,8 @@ jobs:
         run: mise run ci:format-toml
       - name: "Lint | JavaScript and translation assets"
         run: mise run ci:quality-js
+      - name: "Lint | Public glob re-exports"
+        run: mise run ci:check-glob-exports
       - name: "Test | CI policy regressions"
         run: mise run ci:policy-tests
       - name: "Lint | GitHub Actions"
