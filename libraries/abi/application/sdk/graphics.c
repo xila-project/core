@@ -466,6 +466,26 @@ int32_t xila_graphics_textarea_get_text_length(XilaGraphicsObject * textarea, in
     return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_GET_TEXT_LENGTH, arguments, 1, __result_pointer);
 }
 
+int32_t xila_graphics_textarea_get_password_mode(XilaGraphicsObject const * obj, bool *__result_pointer) {
+    size_t arguments[] = {(size_t)obj};
+    return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_GET_PASSWORD_MODE, arguments, 1, __result_pointer);
+}
+
+int32_t xila_graphics_textarea_set_password_mode(XilaGraphicsObject * obj, bool en) {
+    size_t arguments[] = {(size_t)obj, (size_t)en};
+    return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_PASSWORD_MODE, arguments, 2, NULL);
+}
+
+int32_t xila_graphics_textarea_set_password_show_time(XilaGraphicsObject * obj, uint32_t time) {
+    size_t arguments[] = {(size_t)obj, (size_t)time};
+    return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_PASSWORD_SHOW_TIME, arguments, 2, NULL);
+}
+
+int32_t xila_graphics_textarea_set_password_bullet(XilaGraphicsObject * obj, char const * bullet) {
+    size_t arguments[] = {(size_t)obj, (size_t)bullet};
+    return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_PASSWORD_BULLET, arguments, 2, NULL);
+}
+
 int32_t xila_graphics_keyboard_create(XilaGraphicsObject * parent, XilaGraphicsObject * *__result_pointer) {
     size_t arguments[] = {(size_t)parent};
     return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_KEYBOARD_CREATE, arguments, 1, __result_pointer);

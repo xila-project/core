@@ -39,6 +39,10 @@ fn every_declaration_matches_the_discovered_c_signature_and_keeps_its_catalog_id
     assert_eq!(id("object_create"), 248);
     assert_eq!(id("file_picker_create"), 0xf02d);
     assert_eq!(id("window_pop_pointer_event"), 0xf002);
+    assert_eq!(id("textarea_get_password_mode"), 1009);
+    assert_eq!(id("textarea_set_password_bullet"), 1021);
+    assert_eq!(id("textarea_set_password_mode"), 1022);
+    assert_eq!(id("textarea_set_password_show_time"), 1023);
 }
 
 #[test]
@@ -52,6 +56,14 @@ fn constructors_are_generated_and_the_rest_name_a_handler_or_the_manual_match() 
     assert_eq!(
         registry.adapter_for("window_create"),
         Some(AdapterPolicy::Manual)
+    );
+    assert_eq!(
+        registry.adapter_for("textarea_get_password_mode"),
+        Some(AdapterPolicy::Object {
+            kind: Some("Textarea"),
+            operation: graphics_bindgen::registry::ObjectOperation::GetBool,
+            native: None,
+        })
     );
     assert_eq!(
         registry.adapter_for("object_set_flex_flow"),

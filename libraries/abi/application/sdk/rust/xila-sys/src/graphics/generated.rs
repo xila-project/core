@@ -837,6 +837,10 @@ pub enum FunctionCall {
     TextareaSetMaxLength = 1019,
     TextareaGetText = 1035,
     TextareaGetTextLength = 1036,
+    TextareaGetPasswordMode = 1009,
+    TextareaSetPasswordMode = 1022,
+    TextareaSetPasswordShowTime = 1023,
+    TextareaSetPasswordBullet = 1021,
     KeyboardCreate = 61443,
     KeyboardSetTextarea = 61444,
     ObjectRemoveFlag = 518,
@@ -1621,6 +1625,36 @@ pub unsafe fn textarea_get_text(
 /// Pointers must be valid for the call, and the call must run in a native process.
 pub unsafe fn textarea_get_text_length(textarea: *mut Object) -> Result<i32> {
     unsafe { call(FunctionCall::TextareaGetTextLength, &[textarea as usize]) }
+}
+/// # Safety
+/// Pointers must be valid for the call, and the call must run in a native process.
+pub unsafe fn textarea_get_password_mode(obj: *const Object) -> Result<bool> {
+    unsafe { call(FunctionCall::TextareaGetPasswordMode, &[obj as usize]) }
+}
+/// # Safety
+/// Pointers must be valid for the call, and the call must run in a native process.
+pub unsafe fn textarea_set_password_mode(obj: *mut Object, en: bool) -> Result<()> {
+    unsafe { call(FunctionCall::TextareaSetPasswordMode, &[obj as usize, en as usize]) }
+}
+/// # Safety
+/// Pointers must be valid for the call, and the call must run in a native process.
+pub unsafe fn textarea_set_password_show_time(
+    obj: *mut Object,
+    time: u32,
+) -> Result<()> {
+    unsafe {
+        call(FunctionCall::TextareaSetPasswordShowTime, &[obj as usize, time as usize])
+    }
+}
+/// # Safety
+/// Pointers must be valid for the call, and the call must run in a native process.
+pub unsafe fn textarea_set_password_bullet(
+    obj: *mut Object,
+    bullet: *const core::ffi::c_char,
+) -> Result<()> {
+    unsafe {
+        call(FunctionCall::TextareaSetPasswordBullet, &[obj as usize, bullet as usize])
+    }
 }
 /// # Safety
 /// Pointers must be valid for the call, and the call must run in a native process.
