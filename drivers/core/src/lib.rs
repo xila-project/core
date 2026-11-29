@@ -6,6 +6,11 @@ mod null;
 
 pub use null::*;
 
+#[cfg(feature = "hash")]
+mod hash;
+#[cfg(feature = "hash")]
+pub use hash::HashDevice;
+
 #[cfg(feature = "wifi_mock")]
 pub mod wifi;
 

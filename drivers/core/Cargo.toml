@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 io_error.workspace = true
 file_system = { workspace = true }
+sha2 = { version = "0.11", optional = true }
 # `bluetooth_mock`
 bt-hci = { workspace = true, optional = true }
 bt-hci-transport = { version = "0.1", optional = true }
@@ -25,6 +26,7 @@ task = { workspace = true, optional = true }
 
 [features]
 default = []
+hash = ["dep:device", "dep:sha2", "dep:shared"]
 bluetooth_mock = [
   "dep:bt-hci",
   "dep:bt-hci-transport",

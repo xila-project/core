@@ -2236,6 +2236,7 @@ dependencies = [
  "embassy-futures",
  "embedded-io",
  "heapless",
+ "sha2",
  "xila-device",
  "xila-file-system",
  "xila-io-error",
@@ -2633,13 +2634,11 @@ name = "xila-testing-support"
 version = "0.1.0"
 dependencies = [
  "getrandom",
- "sha2",
- "xila-device",
+ "xila-drivers-core",
  "xila-file-system",
  "xila-io-error",
  "xila-log",
  "xila-memory",
- "xila-shared",
  "xila-task",
  "xila-time",
  "xila-users",
