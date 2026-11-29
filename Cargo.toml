@@ -75,8 +75,8 @@ quote = { version = "1.0" }
 proc-macro2 = { version = "1.0" }
 # Raw bindings and the safe layer come from the same lvgl-rust release: the
 # safe layer defines LVGL's OBJ_ID hooks for the bindings' library.
-lvgl_rust_sys = { version = "0.3.1", package = "lvgl-rust-sys", default-features = false }
-lvgl-rust = { version = "0.3.1", default-features = false }
+lvgl_rust_sys = { version = "0.3.2", package = "lvgl-rust-sys", default-features = false }
+lvgl-rust = { version = "0.3.2", default-features = false }
 # Fork branch `xila`: corosensei 0.3.4 with the Xtensa backend (proposed in the issue
 # Amanieu/corosensei#79) and the Cortex-M `d8`-`d15` clobber fix (Amanieu/corosensei#80). Drop the
 # fork once both are released.
