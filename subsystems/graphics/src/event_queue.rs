@@ -209,7 +209,8 @@ impl PressGroup {
 /// not take part in the match: the moves and value changes that two devices
 /// make on one widget merge into the latest one. Consumers read the widget's
 /// current state, and events carry no device, which would cost a word per
-/// slot.
+/// slot. A newer event without a pointer position (a keypad
+/// `Pressing`) keeps the position of the event it replaces.
 ///
 /// When the queue is full, an arrival evicts the oldest low event, or else the
 /// oldest transient event, or else the oldest state event, but never an event
@@ -384,11 +385,16 @@ impl EventQueue {
 
     /// Queue `event` by its tier. `uses_reservation` means a slot reserved
     /// for the end of its press was just released for it.
-    fn insert(&mut self, event: Event, uses_reservation: bool) -> PushOutcome {
+    fn insert(&mut self, mut event: Event, uses_reservation: bool) -> PushOutcome {
         let tier = tier(event.code);
         if tier.coalesces()
             && let Some(index) = self.superseded_by(&event)
         {
+            // A keypad `Pressing` carries no position: it must not erase the
+            // position of a pointer drag on the same widget.
+            if event.pointer.is_none() {
+                event.pointer = self.get(index).and_then(|queued| queued.pointer);
+            }
             self.remove(index);
             self.append(event);
             return PushOutcome::Coalesced;

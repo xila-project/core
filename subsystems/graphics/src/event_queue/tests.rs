@@ -1495,3 +1495,24 @@ fn a_burst_never_grows_the_ring() {
     assert_eq!(size_of::<EventQueue>(), size);
     assert!(queue.dropped() > 0);
 }
+
+#[test]
+fn a_press_repeat_without_a_position_keeps_the_pointer_position() {
+    let mut queue = EventQueue::new();
+    queue.send(pointer_move(1, 7));
+    // A keypad `Pressing` carries no position.
+    queue.send(event(EventKind::Pressing, 1));
+    let queued = queue.pop_front().unwrap();
+    assert_eq!(queued.pointer, Some([7, 0, 100, 100]));
+    assert!(queue.is_empty());
+
+    // A newer position replaces the older one.
+    queue.send(pointer_move(1, 7));
+    queue.send(pointer_move(1, 9));
+    assert_eq!(queue.pop_front().unwrap().pointer, Some([9, 0, 100, 100]));
+
+    // Nothing to keep: the event stays without position.
+    queue.send(event(EventKind::Pressing, 1));
+    queue.send(event(EventKind::Pressing, 1));
+    assert_eq!(queue.pop_front().unwrap().pointer, None);
+}

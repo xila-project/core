@@ -233,8 +233,17 @@ unsafe extern "C" fn window_event_callback(
             // widget, which would fill the bounded ring and push out clicks.
             lvgl::lv_event_code_t_LV_EVENT_CHILD_CHANGED => return,
             lvgl::lv_event_code_t_LV_EVENT_CHILD_CREATED => {
-                let child = lvgl::lv_event_get_param(event) as *mut lvgl::lv_obj_t;
-                lvgl::lv_obj_add_flag(child, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_EVENT_BUBBLE);
+                let mut child = lvgl::lv_event_get_param(event) as *mut lvgl::lv_obj_t;
+                if child.is_null() {
+                    // `lv_obj_set_parent` sends no parameter. It appends the
+                    // moved widget to its new parent, which is the target of
+                    // this event: the moved widget is that parent's last child.
+                    // Its descendants keep the flags they already have.
+                    child = lvgl::lv_obj_get_child(target, -1);
+                }
+                if !child.is_null() {
+                    lvgl::lv_obj_add_flag(child, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_EVENT_BUBBLE);
+                }
                 return;
             }
             lvgl::lv_event_code_t_LV_EVENT_CHILD_DELETED => {
