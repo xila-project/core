@@ -94,7 +94,7 @@ impl Browser for VirtualFileSystem {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sort {
+pub(crate) enum Sort {
     Name,
     Size,
     Modification,
@@ -140,6 +140,7 @@ impl Model {
         self.directory = path;
         self.offset = offset;
         self.page = page;
+        self.sort_page();
         Ok(())
     }
     /// Shared activation for pointer confirmation and either keyboard.
