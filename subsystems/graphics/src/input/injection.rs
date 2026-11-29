@@ -339,6 +339,7 @@ mod tests {
         if !in_lvgl_test_process("injected_text_chunk_is_delivered_in_one_poll") {
             return;
         }
+        let _graphics = crate::manager::lock_for_test();
         unsafe {
             lvgl::lv_init();
             let display = lvgl::lv_display_create(32, 32);
@@ -380,6 +381,7 @@ mod tests {
         if !in_lvgl_test_process("injected_pointer_click_registers_in_one_poll") {
             return;
         }
+        let _graphics = crate::manager::lock_for_test();
         let clicks = Cell::new(0_u32);
         unsafe {
             lvgl::lv_init();

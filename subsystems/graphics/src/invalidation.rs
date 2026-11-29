@@ -82,6 +82,7 @@ mod tests {
 
     #[test]
     fn invalidated_areas_are_attributed_to_the_deepest_object_that_holds_them() {
+        let _graphics = crate::manager::lock_for_test();
         unsafe {
             lvgl::lv_init();
             let display = lvgl::lv_display_create(320, 240);
