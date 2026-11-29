@@ -1,7 +1,7 @@
 # 0080. Give the portable hash device one owner in Core
 
 - Status: Accepted
-- Date: 2026-11-28
+- Date: 2026-11-29
 - Source: Recorded ([Pull request 943](https://github.com/xila-project/core/pull/943))
 - Crates: `drivers_core`, `device`
 - Review trigger: A target cannot use the portable device without exceeding its flash budget.
