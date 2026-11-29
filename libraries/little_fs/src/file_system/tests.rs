@@ -552,3 +552,33 @@ fn directory_listing_falls_back_to_zero_when_attributes_are_missing() {
     assert_eq!(dir_entry.kind, Kind::Directory);
     assert_eq!(dir_entry.modification, file_system::Time::new(0));
 }
+
+#[test]
+fn format_and_mount_reject_invalid_settings() {
+    let device = MemoryDevice::<128>::new_static(128 * 16);
+    let small_blocks = MemoryDevice::<112>::new_static(112 * 16);
+    let one_block = MemoryDevice::<128>::new_static(128);
+    let invalid = Err(io_error::Kind::InvalidArgument);
+
+    for (device, options) in [
+        (device as &dyn DirectBlockDevice, Options::new(0)),
+        (device, Options::new(8)),
+        (device, Options::new(48)),
+        (device, Options::new(144)),
+        (device, Options::new(16).set_block_cycles(0)),
+        (small_blocks, Options::new(16)),
+        (one_block, Options::new(16)),
+    ] {
+        assert_eq!(FileSystem::format(device, options), invalid);
+        assert_eq!(FileSystem::new(device, options).map(drop), invalid);
+    }
+
+    for options in [
+        Options::new(16),
+        Options::new(16).set_block_cycles(1),
+        Options::new(128).set_block_cycles(u16::MAX),
+    ] {
+        FileSystem::format(device, options).unwrap();
+        FileSystem::new(device, options).unwrap();
+    }
+}

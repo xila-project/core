@@ -7,7 +7,7 @@ use core::ffi::{c_int, c_void};
 
 use alloc::slice;
 
-use crate::configuration::Context;
+use crate::configuration::Configuration;
 
 use super::littlefs;
 
@@ -18,7 +18,7 @@ pub unsafe extern "C" fn read_callback(
     buffer: *mut c_void,
     size: littlefs::lfs_size_t,
 ) -> c_int {
-    let context = unsafe { Context::get_from_configuration(configuration) };
+    let device = unsafe { Configuration::device(configuration) };
 
     let buffer = unsafe { slice::from_raw_parts_mut(buffer as *mut u8, size as usize) };
 
@@ -27,7 +27,7 @@ pub unsafe extern "C" fn read_callback(
     let position = block as u64 * block_size as u64 + offset as u64;
 
     {
-        match context.device.read_sync(buffer, position) {
+        match device.read_sync(buffer, position) {
             Ok(count) if count == buffer.len() => (),
 
             _ => return littlefs::lfs_error_LFS_ERR_IO,
@@ -44,7 +44,7 @@ pub unsafe extern "C" fn programm_callback(
     buffer: *const c_void,
     size: littlefs::lfs_size_t,
 ) -> c_int {
-    let context = unsafe { Context::get_from_configuration(configuration) };
+    let device = unsafe { Configuration::device(configuration) };
     let buffer = unsafe { slice::from_raw_parts(buffer as *const u8, size as usize) };
 
     let block_size = unsafe { configuration.read().block_size };
@@ -52,7 +52,7 @@ pub unsafe extern "C" fn programm_callback(
     let position = block as u64 * block_size as u64 + offset as u64;
 
     {
-        match context.device.write_sync(buffer, position) {
+        match device.write_sync(buffer, position) {
             Ok(count) if count == buffer.len() => (),
 
             _ => return littlefs::lfs_error_LFS_ERR_IO,
@@ -66,22 +66,19 @@ pub unsafe extern "C" fn erase_callback(
     configuration: *const littlefs::lfs_config,
     block: littlefs::lfs_block_t,
 ) -> c_int {
-    let context = unsafe { Context::get_from_configuration(configuration) };
+    let device = unsafe { Configuration::device(configuration) };
     let block_size = unsafe { configuration.read().block_size };
 
     let position = block as u64 * block_size as u64;
 
-    match context.device.erase(position, block_size as u64) {
+    match device.erase(position, block_size as u64) {
         Ok(()) => return 0,
         // Rewritable storage has no erase: clear the block instead.
         Err(io_error::Kind::Unsupported) => (),
         Err(_) => return littlefs::lfs_error_LFS_ERR_IO,
     }
 
-    match context
-        .device
-        .write_pattern_sync(&[0x00], block_size as usize, position)
-    {
+    match device.write_pattern_sync(&[0x00], block_size as usize, position) {
         Ok(count) if count == block_size as usize => 0,
 
         _ => littlefs::lfs_error_LFS_ERR_IO,
@@ -89,9 +86,9 @@ pub unsafe extern "C" fn erase_callback(
 }
 
 pub unsafe extern "C" fn flush_callback(configuration: *const littlefs::lfs_config) -> c_int {
-    let context = unsafe { Context::get_from_configuration(configuration) };
+    let device = unsafe { Configuration::device(configuration) };
     {
-        match context.device.flush_sync() {
+        match device.flush_sync() {
             Ok(()) => (),
 
             _ => return littlefs::lfs_error_LFS_ERR_IO,
@@ -141,15 +138,10 @@ mod tests {
             probes: AtomicUsize::new(0),
             cancellations: AtomicUsize::new(0),
         }));
-        let mut context = Context { device };
-        let configuration = littlefs::lfs_config {
-            context: (&mut context as *mut Context).cast(),
-            block_size: 512,
-            ..crate::configuration::Configuration::DEFAULT_RAW
-        };
+        let configuration = Configuration::new(device, 512, 2, crate::Options::new(16)).unwrap();
         let mut bytes = [0; 8];
         assert_eq!(
-            unsafe { read_callback(&configuration, 0, 0, bytes.as_mut_ptr().cast(), 8) },
+            unsafe { read_callback(configuration.as_raw(), 0, 0, bytes.as_mut_ptr().cast(), 8) },
             littlefs::lfs_error_LFS_ERR_IO
         );
         assert_eq!(device.probes.load(Ordering::SeqCst), 1);
@@ -207,13 +199,8 @@ mod tests {
             erases: AtomicUsize::new(0),
             patterns: AtomicUsize::new(0),
         }));
-        let mut context = Context { device };
-        let configuration = littlefs::lfs_config {
-            context: (&mut context as *mut Context).cast(),
-            block_size: 512,
-            ..crate::configuration::Configuration::DEFAULT_RAW
-        };
-        assert_eq!(unsafe { erase_callback(&configuration, 3) }, 0);
+        let configuration = Configuration::new(device, 512, 2, crate::Options::new(16)).unwrap();
+        assert_eq!(unsafe { erase_callback(configuration.as_raw(), 3) }, 0);
         (
             device.erases.load(Ordering::SeqCst),
             device.patterns.load(Ordering::SeqCst),
