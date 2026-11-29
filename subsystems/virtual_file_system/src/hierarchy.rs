@@ -3,6 +3,7 @@ use alloc::{borrow::ToOwned, vec::Vec};
 use exported_file_system::Permissions;
 use file_system::{Kind, Path};
 use task::TaskIdentifier;
+use users::{GroupIdentifier, ROOT_HOME, UserIdentifier};
 
 use crate::{Directory, VirtualFileSystem};
 use io_error::Result;
@@ -127,7 +128,14 @@ pub async fn create_default_hierarchy(
         .await?;
     }
 
-    Ok(())
+    virtual_file_system
+        .provision_user_home(
+            task,
+            Path::from_str(ROOT_HOME),
+            UserIdentifier::ROOT,
+            GroupIdentifier::ROOT,
+        )
+        .await
 }
 
 /// Remove every entry below `/temporary`, preserving the directory itself and

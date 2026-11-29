@@ -85,6 +85,16 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
                 .unwrap(),
             "/users/administrator"
         );
+        let statistics = boot
+            .virtual_file_system
+            .get_statistics(&"/users/administrator")
+            .await
+            .unwrap();
+        assert_eq!(statistics.kind, file_system::Kind::Directory);
+        assert_eq!(statistics.user, UserIdentifier::new(1000));
+        assert_eq!(statistics.group, GroupIdentifier::new(1000));
+        assert_eq!(statistics.permissions, file_system::Permissions::USER_FULL);
+
         authentication::change_user_password(&boot, "administrator", "keep-me")
             .await
             .unwrap();

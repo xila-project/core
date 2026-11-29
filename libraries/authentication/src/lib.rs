@@ -27,11 +27,9 @@
 //!
 //! ## Home directories
 //!
-//! Like the home field of `/etc/passwd`, each account records its home. It is
-//! set to `/users/<user name>` when the account is created and read from the
-//! account afterwards (`VirtualFileSystem::get_user_home`), never recomputed
-//! from the current name. The directory itself is created at the first login.
-//! The built-in root account has no record; its home is [`users::ROOT_HOME`].
+//! Account creation records and provisions a home at `/users/<user name>`.
+//! File system initialization provisions the built-in root account's home at
+//! [`users::ROOT_HOME`].
 //!
 //! Renaming an account ([`change_user_name`]) keeps its recorded home, as Linux
 //! `usermod --login` does without `--move-home`. Moving a home is a separate,

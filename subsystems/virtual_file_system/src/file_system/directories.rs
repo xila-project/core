@@ -88,6 +88,7 @@ impl<'a> DirectoryCapability<'a> {
                 path,
                 Some(LookupRoot::Pinned(self)),
                 Permissions::DIRECTORY_DEFAULT,
+                None,
             )
             .await
     }

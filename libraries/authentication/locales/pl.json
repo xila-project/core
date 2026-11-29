@@ -19,6 +19,7 @@
     "failed_to_open_user_file": "Nie udało się otworzyć pliku użytkownika: {arg0}",
     "failed_to_parse_group_file": "Nie udało się przetworzyć pliku grupy: {arg0}",
     "failed_to_parse_user_file": "Nie udało się przetworzyć pliku użytkownika: {arg0}",
+    "failed_to_provision_user_home": "Nie udało się przygotować katalogu domowego: {arg0}",
     "failed_to_read_group_directory": "Nie udało się odczytać katalogu grup: {arg0}",
     "failed_to_read_group_file": "Nie udało się odczytać pliku grupy: {arg0}",
     "failed_to_read_random_device": "Nie udało się odczytać urządzenia losowego: {arg0}",

@@ -4,6 +4,7 @@ use exported_file_system::{Permission, Permissions};
 use file_system::{AttributeFlags, Attributes, Kind, Path};
 use io_error::Result;
 use task::TaskIdentifier;
+use users::{GroupIdentifier, UserIdentifier};
 
 impl VirtualFileSystem {
     pub async fn remove(&self, task: TaskIdentifier, path: impl AsRef<Path>) -> Result<()> {
@@ -109,7 +110,7 @@ impl VirtualFileSystem {
         path: &impl AsRef<Path>,
         permissions: Permissions,
     ) -> Result<()> {
-        self.create_directory_with_root(task, path.as_ref(), None, permissions)
+        self.create_directory_with_root(task, path.as_ref(), None, permissions, None)
             .await
     }
 
@@ -125,6 +126,33 @@ impl VirtualFileSystem {
             path.as_ref(),
             Some(LookupRoot::Path(root)),
             Permissions::DIRECTORY_DEFAULT,
+            None,
+        )
+        .await
+    }
+
+    /// Provision a recorded home before registering an account.
+    ///
+    /// The parent directory must exist. An existing home must belong to the
+    /// account. This operation preserves its contents and sets its group and
+    /// permissions.
+    #[inline(never)]
+    pub async fn provision_user_home(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        user: UserIdentifier,
+        group: GroupIdentifier,
+    ) -> Result<()> {
+        if !users::is_valid_user_home(path.as_str()) {
+            return Err(io_error::Kind::InvalidPath);
+        }
+        self.create_directory_with_root(
+            task,
+            path,
+            None,
+            Permissions::USER_FULL,
+            Some((user, group)),
         )
         .await
     }
@@ -135,17 +163,30 @@ impl VirtualFileSystem {
         path: &Path,
         root: Option<LookupRoot<'_>>,
         permissions: Permissions,
+        home_owner: Option<(UserIdentifier, GroupIdentifier)>,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize path resolution with creation.
-        let (time, user, group) = self.get_time_user_group(task).await?;
+        let user = self.task_manager.get_user(task).await?;
+        let (owner, group) = if let Some(ownership) = home_owner
+            && user == UserIdentifier::ROOT
+        {
+            ownership
+        } else {
+            let ownership = (user, self.users_manager.get_user_primary_group(user).await?);
+            if home_owner.is_some_and(|requested| requested != ownership) {
+                return Err(io_error::Kind::PermissionDenied);
+            }
+            ownership
+        };
         let mut resolved = self
             .resolve_path_with_root(&file_systems, path, false, true, user, task, root)
             .await?;
 
         // A mount point or confinement root always exists.
-        if resolved.path.is_root()
-            || root.is_some_and(|root| resolved.path.as_str() == root.path().as_str())
-            || resolved.relative_path(&file_systems)?.is_root()
+        if home_owner.is_none()
+            && (resolved.path.is_root()
+                || root.is_some_and(|root| resolved.path.as_str() == root.path().as_str())
+                || resolved.relative_path(&file_systems)?.is_root())
         {
             return Err(io_error::Kind::AlreadyExists);
         }
@@ -155,12 +196,36 @@ impl VirtualFileSystem {
         // parent, so this reveals nothing a lookup would not. An entry left
         // without attributes by a power loss during creation is replaced
         // after the parent write check instead of failing the name.
-        let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
+        let mask = if home_owner.is_some() {
+            AttributeFlags::Kind
+                | AttributeFlags::User
+                | AttributeFlags::Group
+                | AttributeFlags::Permissions
+        } else {
+            AttributeFlags::Kind
+        };
+        let mut attributes = Attributes::new().set_mask(mask);
         let mut replace_attribute_less = false;
         match Self::target_attributes(&file_systems, &mut resolved, &mut attributes) {
             Ok(()) => {
-                // Distinguish a complete entry from an attribute-less one:
-                // the former is reported as existing, the latter is replaced.
+                if home_owner.is_some() {
+                    if attributes.get_kind() != Some(&Kind::Directory) {
+                        return Err(io_error::Kind::NotADirectory);
+                    }
+                    if attributes.get_user() != Some(&owner) {
+                        return Err(io_error::Kind::PermissionDenied);
+                    }
+                    let mut changes = Attributes::new();
+                    if attributes.get_group() != Some(&group) {
+                        changes = changes.set_group(group);
+                    }
+                    if attributes.get_permissions() != Some(&permissions) {
+                        changes = changes.set_permissions(permissions);
+                    }
+                    Self::authorize_metadata_change(user, owner, &changes)?;
+                    return Self::set_target_attributes(&file_systems, &mut resolved, &changes);
+                }
+                // A complete entry has an owner.
                 let mut probe = Attributes::new().set_mask(AttributeFlags::User);
                 match Self::target_attributes(&file_systems, &mut resolved, &mut probe) {
                     Ok(()) => return Err(io_error::Kind::AlreadyExists),
@@ -182,7 +247,12 @@ impl VirtualFileSystem {
         )
         .await?;
 
+        let time = self.get_time()?;
         if replace_attribute_less {
+            // A home can hold user data even when its ownership is unavailable.
+            if home_owner.is_some() {
+                return Err(io_error::Kind::MissingAttribute);
+            }
             if self.protects_pinned_path(&file_systems[resolved.mount_index], &resolved.path) {
                 return Err(io_error::Kind::ResourceBusy);
             }
@@ -208,7 +278,7 @@ impl VirtualFileSystem {
         let attributes = Attributes::new()
             .set_inode(0)
             .set_links(1)
-            .set_user(user)
+            .set_user(owner)
             .set_group(group)
             .set_creation(time)
             .set_modification(time)

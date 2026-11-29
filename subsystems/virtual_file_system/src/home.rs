@@ -103,35 +103,15 @@ impl VirtualFileSystem {
         Ok(application)
     }
 
-    /// Provision a private home before dropping login's privileges. Existing
-    /// homes must belong to the expected user; their contents are preserved.
+    /// Provision the home recorded for a registered account.
     pub async fn ensure_user_home(
         &self,
         task: TaskIdentifier,
         user: UserIdentifier,
     ) -> Result<PathOwned> {
         let path = self.get_user_home(user).await?;
-        match self.get_statistics(&path).await {
-            Ok(statistics) => {
-                if statistics.kind != Kind::Directory {
-                    return Err(io_error::Kind::NotADirectory);
-                }
-                if statistics.user != user {
-                    return Err(io_error::Kind::PermissionDenied);
-                }
-                self.set_permissions(task, &path, Permissions::USER_FULL)
-                    .await?;
-                return Ok(path);
-            }
-            Err(io_error::Kind::NotFound) => {}
-            Err(error) => return Err(error),
-        }
         let group = self.users_manager().get_user_primary_group(user).await?;
-        self.create_directory(task, &path).await?;
-        self.set_permissions(task, &path, Permissions::USER_FULL)
-            .await?;
-        self.set_ownership(task, &path, Some(user), Some(group))
-            .await?;
+        self.provision_user_home(task, &path, user, group).await?;
         Ok(path)
     }
 }

@@ -6,7 +6,8 @@ use core::{
     task::{Context as PollContext, Poll},
 };
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, Kind, MountOperations, Size,
+    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, Kind, MountOperations,
+    Permissions, Size,
 };
 use std::sync::Mutex;
 use users::{GroupIdentifier, UserIdentifier};
@@ -142,7 +143,7 @@ async fn reload(context: &Context<'_>) -> &'static users::Manager {
 }
 
 #[task::test]
-async fn creating_a_user_records_a_home_named_after_the_user() {
+async fn creating_a_user_provisions_the_recorded_home() {
     let context = fixture().await;
     let group = GroupIdentifier::new(1000);
     let password = random_password(&context).await;
@@ -158,13 +159,15 @@ async fn creating_a_user_records_a_home_named_after_the_user() {
     assert!(record.contains(r#""version":1"#), "{record}");
     assert!(record.contains(r#""home":"/users/alice""#), "{record}");
 
-    // The directory is created lazily, owned by the user.
-    let vfs = context.virtual_file_system;
-    let home = vfs.ensure_user_home(context.task, alice).await.unwrap();
-    assert_eq!(home.as_str(), "/users/alice");
-    let statistics = vfs.get_statistics(&home).await.unwrap();
+    let statistics = context
+        .virtual_file_system
+        .get_statistics(&"/users/alice")
+        .await
+        .unwrap();
     assert_eq!(statistics.kind, Kind::Directory);
     assert_eq!(statistics.user, alice);
+    assert_eq!(statistics.group, group);
+    assert_eq!(statistics.permissions, Permissions::USER_FULL);
 
     // The recorded home survives a reboot.
     let users_manager = reload(&context).await;
@@ -201,7 +204,7 @@ async fn invalid_user_names_are_rejected() {
         );
     }
     assert!(!exists(&context, "/system/accounts/users/a").await);
-    assert!(!exists(&context, "/users/root").await);
+    assert!(!exists(&context, "/system/accounts/users/root").await);
 
     authentication::create_user(&context, "alice", &password, group, None)
         .await
@@ -436,6 +439,56 @@ async fn an_interrupted_rename_loads_under_the_new_name() {
             .unwrap(),
         alice
     );
+}
+
+#[task::test]
+async fn creating_an_account_preserves_an_existing_home() {
+    let context = fixture().await;
+    let group = GroupIdentifier::new(1000);
+    let identifier = UserIdentifier::new(1500);
+    let password = random_password(&context).await;
+    let vfs = context.virtual_file_system;
+    vfs.create_directory(context.task, &"/users/carol")
+        .await
+        .unwrap();
+    File::write_to_path(vfs, context.task, &"/users/carol/notes", b"kept")
+        .await
+        .unwrap();
+    vfs.set_ownership(context.task, &"/users/carol", Some(identifier), None)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        authentication::create_user(&context, "carol", &password, group, Some(identifier))
+            .await
+            .unwrap(),
+        identifier
+    );
+
+    let statistics = vfs.get_statistics(&"/users/carol").await.unwrap();
+    assert_eq!(statistics.user, identifier);
+    assert_eq!(statistics.group, group);
+    assert_eq!(statistics.permissions, Permissions::USER_FULL);
+    assert_eq!(read(&context, "/users/carol/notes").await, "kept");
+}
+
+#[task::test]
+async fn a_missing_home_parent_prevents_account_creation() {
+    let context = fixture().await;
+    let group = GroupIdentifier::new(1000);
+    let identifier = UserIdentifier::new(1500);
+    let password = random_password(&context).await;
+    let vfs = context.virtual_file_system;
+    vfs.remove(context.task, users::ROOT_HOME).await.unwrap();
+    vfs.remove(context.task, "/users").await.unwrap();
+
+    assert!(matches!(
+        authentication::create_user(&context, "carol", &password, group, Some(identifier)).await,
+        Err(Error::FailedToProvisionUserHome(io_error::Kind::NotFound))
+    ));
+    assert!(!context.users_manager.exists_user(identifier).await.unwrap());
+    assert!(!exists(&context, "/system/accounts/users/carol").await);
+    assert!(!exists(&context, "/users").await);
 }
 
 #[task::test]

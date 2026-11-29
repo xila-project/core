@@ -16,7 +16,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use file_system::{AccessFlags, Kind, Path, PathOwned};
+use file_system::{AccessFlags, Path, PathOwned};
 use miniserde::{Deserialize, Serialize};
 use users::{GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner};
 use virtual_file_system::{Directory, File};
@@ -291,9 +291,8 @@ pub async fn authenticate_user(
 
 /// Creates a new user account with the specified parameters.
 ///
-/// The account records `/users/<user_name>` as its home. The home directory
-/// itself is created lazily, at the first login, by
-/// `VirtualFileSystem::ensure_user_home`.
+/// This operation provisions the home at `/users/<user_name>` before it saves
+/// the account record.
 ///
 /// # Errors
 ///
@@ -332,15 +331,6 @@ pub async fn create_user(
     // - Never hand an existing home to a different account.
     if users_manager.is_user_home(&home).await {
         return Err(Error::UserHomeAlreadyUsed);
-    }
-    match virtual_file_system.get_statistics(&home.as_str()).await {
-        Ok(statistics)
-            if statistics.user != user_identifier || statistics.kind != Kind::Directory =>
-        {
-            return Err(Error::UserHomeAlreadyUsed);
-        }
-        Ok(_) | Err(io_error::Kind::NotFound) => {}
-        Err(error) => return Err(Error::FailedToReadUserFile(error)),
     }
 
     // - Never overwrite an existing record, including one that was skipped
@@ -398,6 +388,7 @@ pub async fn create_user(
         Err(error) => Err(Error::FailedToCreateUsersDirectory(error))?,
     }
 
+    provision_user_home(context, &user).await?;
     let user_json = miniserde::json::to_string(&user);
 
     create_record(context, &user_file_path, user_json.as_bytes())
@@ -418,6 +409,24 @@ pub async fn create_user(
     }
 
     Ok(user_identifier)
+}
+
+pub(crate) async fn provision_user_home(context: &Context<'_>, user: &User) -> Result<()> {
+    context
+        .virtual_file_system
+        .provision_user_home(
+            context.task,
+            Path::from_str(user.get_home()),
+            user.get_identifier(),
+            user.get_primary_group(),
+        )
+        .await
+        .map_err(|error| match error {
+            io_error::Kind::NotADirectory | io_error::Kind::PermissionDenied => {
+                Error::UserHomeAlreadyUsed
+            }
+            error => Error::FailedToProvisionUserHome(error),
+        })
 }
 
 /// Changes a user's password by generating a new salt and hash.

@@ -19,6 +19,7 @@
     "failed_to_open_user_file": "Benutzerdatei konnte nicht geöffnet werden: {arg0}",
     "failed_to_parse_group_file": "Gruppendatei konnte nicht verarbeitet werden: {arg0}",
     "failed_to_parse_user_file": "Benutzerdatei konnte nicht verarbeitet werden: {arg0}",
+    "failed_to_provision_user_home": "Home-Verzeichnis konnte nicht eingerichtet werden: {arg0}",
     "failed_to_read_group_directory": "Gruppenverzeichnis konnte nicht gelesen werden: {arg0}",
     "failed_to_read_group_file": "Gruppendatei konnte nicht gelesen werden: {arg0}",
     "failed_to_read_random_device": "Zufallsgerät konnte nicht gelesen werden: {arg0}",
