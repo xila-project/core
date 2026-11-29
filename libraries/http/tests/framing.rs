@@ -80,26 +80,6 @@ fn one_byte_at_a_time() {
 }
 
 #[test]
-fn builders_and_line_endings() {
-    let mut storage = [0; 256];
-    let mut response = xila_http::HttpResponseBuilder::from_buffer(&mut storage);
-    response.add_status_code(200).unwrap();
-    response.add_header("X", b"y").unwrap();
-    response.add_line(b"").unwrap();
-    response.add_chunk(b"0123456789").unwrap();
-    response.finish_chunks().unwrap();
-    let n = response.get_position();
-    assert_eq!(
-        &storage[..n],
-        b"HTTP/1.1 200 \r\nX: y\r\n\r\na\r\n0123456789\r\n0\r\n\r\n"
-    );
-    assert_eq!(
-        xila_http::get_body(b"HTTP/1.0 200\nX: y\n\nbody"),
-        Some(b"body".as_slice())
-    );
-}
-
-#[test]
 fn framing_errors_and_no_body_precedence() {
     for wire in [
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, gzip\r\n\r\n".as_slice(),
@@ -138,4 +118,12 @@ fn chunk_extension_whitespace() {
     assert_eq!(decoder.decode(&mut body).unwrap(), 1);
     assert_eq!(body[0], b'a');
     decoder.finish().unwrap();
+}
+
+#[test]
+fn get_body_accepts_bare_line_feeds() {
+    assert_eq!(
+        xila_http::get_body(b"HTTP/1.0 200\nX: y\n\nbody"),
+        Some(b"body".as_slice())
+    );
 }

@@ -119,15 +119,3 @@ pub fn format_url<'a>(
 
     url
 }
-
-fn number(mut value: usize, radix: usize, storage: &mut [u8]) -> &[u8] {
-    let mut pos = storage.len();
-    loop {
-        pos -= 1;
-        storage[pos] = b"0123456789abcdef"[value % radix];
-        value /= radix;
-        if value == 0 {
-            return &storage[pos..];
-        }
-    }
-}
