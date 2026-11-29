@@ -22,7 +22,7 @@ Use one `graphics::FileBrowser` component for open file, save file, choose folde
 
 ## Impact on the design priorities
 
-RAM uses bounded row and page storage for every directory size. Flash removes the duplicate native file manager view. CPU time increases when a page is read or sorted. Security and stability keep the caller task for every file system operation. Maintainability improves because picker and explorer behavior share one component. Measurements are pending.
+RAM uses bounded row and page storage for every directory size. Flash removes the duplicate native file manager view. CPU time increases when a page is read or sorted. Security and stability keep the caller task for every file system operation. Maintainability improves because picker and explorer behavior share one component. Measured on 2026-11-29: an open browser holds about 24.2 KB on the 64-bit host for 10, 128 and 500 entries, where the old file manager held 22 KB, 198 KB and 752 KB. The WT32-SC01 Plus image is 7,264 bytes smaller.
 
 ## Alternatives that were rejected
 
