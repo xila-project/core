@@ -46,7 +46,9 @@ pub use draw_buffer::{
 pub use error::{Error, Result};
 pub use event::{Event, EventKind};
 pub use event_queue::WINDOW_EVENT_QUEUE_CAPACITY;
-pub use file_browser::{FileBrowser, FileBrowserMode, FileBrowserStatus, get_file_browser_class};
+pub use file_browser::{
+    FileBrowser, FileBrowserMode, FileBrowserSort, FileBrowserStatus, get_file_browser_class,
+};
 pub use manager::{
     GraphicsGuard, Manager, UI_TREE_MAX_DEPTH, UI_TREE_MAX_ELEMENTS, ffi_manager, initialize,
     initialize_with_input_devices, set_ffi_manager, try_ffi_manager,

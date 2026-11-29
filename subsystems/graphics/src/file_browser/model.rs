@@ -94,7 +94,7 @@ impl Browser for VirtualFileSystem {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Sort {
+pub enum Sort {
     Name,
     Size,
     Modification,
@@ -191,11 +191,8 @@ impl Model {
     fn sort_page(&mut self) {
         match self.sort {
             Sort::Name => self.page.entries.sort_by(|a, b| a.name.cmp(&b.name)),
-            Sort::Size => self.page.entries.sort_by(|a, b| a.size.cmp(&b.size)),
-            Sort::Modification => self
-                .page
-                .entries
-                .sort_by(|a, b| a.modification.cmp(&b.modification)),
+            Sort::Size => self.page.entries.sort_by_key(|a| a.size),
+            Sort::Modification => self.page.entries.sort_by_key(|a| a.modification),
         }
     }
 
@@ -376,5 +373,116 @@ mod activation_tests {
         let mut directory = Model::new(TaskIdentifier::new(42), FileBrowserMode::Directory);
         assert_eq!(directory.activate(&BrowserFixture, "/"), Ok(false));
         assert_eq!(directory.selected.as_deref(), Some("/"));
+    }
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::*;
+    use alloc::{format, vec::Vec};
+    use core::cell::RefCell;
+
+    struct LargeBrowser {
+        created: RefCell<Vec<String>>,
+    }
+
+    impl Browser for LargeBrowser {
+        fn kind(&self, _: TaskIdentifier, path: &str) -> Result<Kind> {
+            if path == "/" || path == "/new" {
+                Ok(Kind::Directory)
+            } else if path == "/existing" {
+                Ok(Kind::Directory)
+            } else {
+                Ok(Kind::File)
+            }
+        }
+
+        fn file_access(&self, _: TaskIdentifier, _: &str, _: bool) -> Result<()> {
+            Ok(())
+        }
+
+        fn create_access(&self, _: TaskIdentifier, _: &str) -> Result<()> {
+            Ok(())
+        }
+
+        fn create_directory(&self, _: TaskIdentifier, path: &str) -> Result<()> {
+            if path == "/existing" {
+                return Err(io_error::Kind::AlreadyExists);
+            }
+            self.created.borrow_mut().push(String::from(path));
+            Ok(())
+        }
+
+        fn page(&self, _: TaskIdentifier, _: &str, offset: usize) -> Result<Page> {
+            let end = core::cmp::min(offset + PAGE_SIZE, 500);
+            let entries = (offset..end)
+                .map(|index| {
+                    Entry::new(
+                        index as _,
+                        format!("entry{:03}", 500 - index),
+                        Kind::File,
+                        (500 - index) as _,
+                        file_system::Time::new(index as _),
+                    )
+                })
+                .collect();
+            Ok(Page {
+                entries,
+                more: end < 500,
+            })
+        }
+    }
+
+    #[test]
+    fn pages_cross_the_128_entry_boundary_and_reach_500_entries() {
+        let browser = LargeBrowser {
+            created: RefCell::new(Vec::new()),
+        };
+        let mut model = Model::new(TaskIdentifier::new(1), FileBrowserMode::Browse);
+        model.navigate(&browser, "/", 112).unwrap();
+        assert_eq!(model.page.entries.len(), PAGE_SIZE);
+        model.navigate(&browser, "/", 128).unwrap();
+        assert_eq!(model.page.entries[0].name, "entry357");
+        model.navigate(&browser, "/", 496).unwrap();
+        assert_eq!(model.page.entries.len(), 4);
+        assert!(!model.page.more);
+    }
+
+    #[test]
+    fn sorts_by_name_size_and_modification_date() {
+        let browser = LargeBrowser {
+            created: RefCell::new(Vec::new()),
+        };
+        let mut model = Model::new(TaskIdentifier::new(1), FileBrowserMode::Browse);
+        model.navigate(&browser, "/", 0).unwrap();
+        assert_eq!(model.page.entries[0].name, "entry485");
+        model.set_sort(&browser, Sort::Size).unwrap();
+        assert_eq!(model.page.entries[0].size, 485);
+        model.set_sort(&browser, Sort::Modification).unwrap();
+        assert_eq!(
+            model.page.entries[0].modification,
+            file_system::Time::new(0)
+        );
+        model.set_sort(&browser, Sort::Name).unwrap();
+        assert_eq!(model.page.entries[0].name, "entry485");
+    }
+
+    #[test]
+    fn creates_new_folders_and_rejects_invalid_or_existing_names() {
+        let browser = LargeBrowser {
+            created: RefCell::new(Vec::new()),
+        };
+        let mut model = Model::new(TaskIdentifier::new(1), FileBrowserMode::Browse);
+        model.navigate(&browser, "/", 0).unwrap();
+        model.new_folder(&browser, "new").unwrap();
+        assert_eq!(browser.created.borrow().as_slice(), ["/new"]);
+        assert_eq!(
+            model.new_folder(&browser, "bad/name"),
+            Err(io_error::Kind::InvalidPath)
+        );
+        assert_eq!(
+            model.new_folder(&browser, "existing"),
+            Err(io_error::Kind::AlreadyExists)
+        );
     }
 }

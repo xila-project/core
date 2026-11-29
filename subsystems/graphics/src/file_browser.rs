@@ -9,7 +9,9 @@ use core::{
 };
 use embassy_sync::once_lock::OnceLock;
 use embedded_i18n::t;
-use model::{Browser, MAX_PATH, Model, PAGE_SIZE};
+use lvgl_rust::{Component, HandleCell, Obj, WidgetExt};
+pub use model::Sort as FileBrowserSort;
+use model::{Browser, MAX_PATH, Model, PAGE_SIZE, Sort};
 use task::TaskIdentifier;
 use virtual_file_system::VirtualFileSystem;
 
@@ -130,6 +132,7 @@ struct State {
 pub struct FileBrowser {
     object: lvgl::lv_obj_t,
     state: Option<Box<State>>,
+    root: HandleCell<Obj>,
 }
 struct Class(lvgl::lv_obj_class_t);
 unsafe impl Send for Class {}
@@ -155,6 +158,7 @@ pub fn get_file_browser_class() -> &'static lvgl::lv_obj_class_t {
 unsafe extern "C" fn construct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl::lv_obj_t) {
     unsafe {
         ptr::write(&mut (*(object as *mut FileBrowser)).state, None);
+        (*(object as *mut FileBrowser)).root = HandleCell::new();
     }
 }
 unsafe extern "C" fn destruct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl::lv_obj_t) {
@@ -163,6 +167,7 @@ unsafe extern "C" fn destruct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl:
         drop(state);
     }
 }
+// SAFETY: callers hold the graphics lock and pass a live label object.
 unsafe fn text(object: *mut lvgl::lv_obj_t, value: &str) {
     if let Ok(value) = CString::new(value) {
         unsafe {
@@ -170,6 +175,7 @@ unsafe fn text(object: *mut lvgl::lv_obj_t, value: &str) {
         }
     }
 }
+// SAFETY: callers hold the graphics lock and pass a live parent object.
 unsafe fn button(
     parent: *mut lvgl::lv_obj_t,
     value: &str,
@@ -194,6 +200,7 @@ unsafe fn button(
         object
     }
 }
+// SAFETY: the keyboard belongs to the live browser object.
 unsafe fn hide_private_keyboard(keyboard: *mut lvgl::lv_obj_t) {
     if !keyboard.is_null() {
         unsafe {
@@ -222,6 +229,11 @@ impl FileBrowser {
             let mut picker =
                 NonNull::new(object.cast::<Self>()).ok_or(Error::FailedToCreateObject)?;
             lvgl::lv_obj_class_init_obj(object);
+            let lv = lvgl_rust::Lvgl::assume();
+            let root = Obj::from_raw(lv, picker.cast())
+                .handle()
+                .map_err(|_| Error::FailedToCreateObject)?;
+            picker.as_ref().root.set(Some(root));
             lvgl::lv_obj_add_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_IGNORE_LAYOUT);
             lvgl::lv_obj_remove_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_EVENT_BUBBLE);
             lvgl::lv_obj_set_size(object, lvgl::lv_pct(100), lvgl::lv_pct(100));
@@ -377,6 +389,38 @@ impl FileBrowser {
     pub fn selected_path(&self) -> Option<&str> {
         self.state.as_ref()?.model.selected.as_deref()
     }
+
+    /// Change the ordering of the visible directory page.
+    ///
+    /// The graphics lock must be held.
+    ///
+    /// # Safety
+    /// The browser must be live and the graphics lock must be held.
+    pub unsafe fn set_sort(&mut self, sort: Sort) -> Result<()> {
+        let state = self.state.as_mut().ok_or(Error::InvalidReference)?;
+        let result = state.model.set_sort(state.vfs, sort);
+        unsafe {
+            self.refresh();
+            self.show_result(result);
+        }
+        Ok(())
+    }
+
+    /// Create a directory in the current location and refresh the page.
+    ///
+    /// The graphics lock must be held.
+    ///
+    /// # Safety
+    /// The browser must be live and the graphics lock must be held.
+    pub unsafe fn new_folder(&mut self, name: &str) -> Result<()> {
+        let state = self.state.as_mut().ok_or(Error::InvalidReference)?;
+        let result = state.model.new_folder(state.vfs, name);
+        unsafe {
+            self.refresh();
+            self.show_result(result);
+        }
+        Ok(())
+    }
     pub fn as_object_mutable(&mut self) -> &mut lvgl::lv_obj_t {
         &mut self.object
     }
@@ -443,6 +487,17 @@ impl FileBrowser {
         }
     }
 }
+impl Component for FileBrowser {
+    type Root = Obj;
+
+    fn root(&self) -> lvgl_rust::Handle<Self::Root> {
+        self.root
+            .get()
+            .expect("FileBrowser root handle is initialized")
+    }
+}
+
+// SAFETY: LVGL invokes this callback with a live event during the graphics session.
 unsafe extern "C" fn callback(event: *mut lvgl::lv_event_t) {
     unsafe {
         let code = lvgl::lv_event_get_code(event);
