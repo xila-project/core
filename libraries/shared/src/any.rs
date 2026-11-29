@@ -99,7 +99,10 @@ impl AnyByLayout {
     }
 
     pub fn get_alignment(&self) -> usize {
-        self.0.as_ptr().align_offset(1)
+        // The lowest set bit of the address is the largest power of two that
+        // divides it. A slice pointer is never null, so the result is not 0.
+        let address = self.0.as_ptr() as usize;
+        address & address.wrapping_neg()
     }
 
     pub fn as_mutable_bytes(&mut self) -> &mut [u8] {
@@ -239,6 +242,29 @@ mod tests {
         let aligned = unsafe { AnyByLayout::from_raw_parts(bytes.0.as_mut_ptr(), 4) };
         assert!(aligned.cast::<u32>().is_some());
         assert!(aligned.cast_mutable::<u32>().is_some());
+    }
+
+    #[test]
+    fn test_get_alignment_is_the_largest_power_of_two_dividing_the_address() {
+        #[repr(align(16))]
+        struct Aligned([u8; 16]);
+
+        let mut bytes = Aligned([0; 16]);
+        let base = bytes.0.as_mut_ptr();
+        for (offset, alignment) in [(1, 1), (2, 2), (3, 1), (4, 4), (6, 2), (8, 8), (12, 4)] {
+            let payload = unsafe { AnyByLayout::from_raw_parts(base.add(offset), 4) };
+            assert_eq!(payload.get_alignment(), alignment, "offset {offset}");
+        }
+        let payload = unsafe { AnyByLayout::from_raw_parts(base, 4) };
+        assert!(payload.get_alignment() >= 16);
+        assert!(payload.get_alignment().is_power_of_two());
+    }
+
+    #[test]
+    fn test_get_alignment_allows_a_cast_to_the_same_type() {
+        let mut value: u64 = 1;
+        let any = AnyByLayout::from_mutable(&mut value);
+        assert!(any.get_alignment() >= align_of::<u64>());
     }
 
     #[test]
