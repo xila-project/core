@@ -10,7 +10,7 @@ pub use boot_guard::{BOOT_GUARD_SIZE, BootGuard, CRASH_LOOP_LIMIT};
 pub use record::{
     Architecture, BuildIdentifier, BuildIdentifierKind, DecodeError, ESPRESSIF_RECORD_CAPACITY,
     FRAMES_TRUNCATED, HEADER_SIZE, Header, LOG_SKIPPED_CONTENTION, Limits, MAGIC,
-    MESSAGE_TRUNCATED, NATIVE_RECORD_CAPACITY, Record, RecordKind, ResetReason,
+    MESSAGE_TRUNCATED, NATIVE_RECORD_CAPACITY, RawWriter, Record, RecordKind, ResetReason,
     SECONDARY_CORE_UNHALTED, STACK_TRUNCATED, VERSION, Writer, complete_reset_reason, invalidate,
 };
 
