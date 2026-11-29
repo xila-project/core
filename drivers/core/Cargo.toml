@@ -38,6 +38,7 @@ bluetooth_mock = [
 ]
 # Deterministic Wi-Fi control-plane mock (demos and tests); never touches host Wi-Fi.
 wifi_mock = [
+  "dep:device",
   "dep:embassy-futures",
   "dep:network",
   "dep:shared",

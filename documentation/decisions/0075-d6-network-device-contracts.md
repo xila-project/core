@@ -28,10 +28,17 @@ Documenting the exception would leave driver contracts in two locations.
 
 ## Consequences
 
-The approved structure audit records the move. The current code still keeps these contracts in `network`. The cited issue documents the layer model.
+The approved structure audit records the move. The cited issue documents the layer model.
+
+The Wi-Fi control contract is in `device::wifi` (`devices/src/wifi.rs`). It holds the command identifiers (kind byte `b'w'`), the fixed-layout payload types and their validation. The `network` crate does not re-export it. A Wi-Fi driver or a caller imports it from `device`. The wire layout and the command numbers did not change.
+
+`network` keeps the control commands of the network interface (kind byte `b'n'`). Their payloads are the address, route and interface types of the running stack. A driver that reports the interface kind or the link state still depends on `network`.
+
+No Ethernet-specific control command exists. An Ethernet interface uses the generic interface commands of `network`. A future Ethernet-specific contract goes in `device::ethernet`.
 
 ## References
 
+- [`devices/src/wifi.rs`](../../devices/src/wifi.rs)
 - [`subsystems/network/src/device.rs`](../../subsystems/network/src/device.rs)
 - [`devices/README.md`](../../devices/README.md)
 - [0034. Separate device contracts from hardware traits and adapters](0034-device-layers.md)

@@ -9,5 +9,3 @@ pub use command::{
     SET_DHCP_STATE, SET_HARDWARE_ADDRESS, SET_STATE,
 };
 pub use loopback::{LoopbackControllerDevice, create_loopback_device};
-
-pub mod wifi;

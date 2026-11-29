@@ -8,7 +8,7 @@ use file_system::define_command;
 define_command!(
     GET_WIFI_CAPABILITIES,
     Read,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     0,
     (),
     WifiCapabilities
@@ -16,7 +16,7 @@ define_command!(
 define_command!(
     GET_WIFI_RADIO_STATE,
     Read,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     1,
     (),
     WifiRadioState
@@ -24,7 +24,7 @@ define_command!(
 define_command!(
     SET_WIFI_RADIO_STATE,
     Write,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     2,
     WifiRadioState,
     ()
@@ -32,7 +32,7 @@ define_command!(
 define_command!(
     START_WIFI_SCAN,
     Write,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     3,
     WifiScanConfiguration,
     ()
@@ -40,7 +40,7 @@ define_command!(
 define_command!(
     GET_WIFI_SCAN_STATE,
     Read,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     4,
     (),
     WifiScanState
@@ -48,7 +48,7 @@ define_command!(
 define_command!(
     GET_WIFI_SCAN_RESULT_COUNT,
     Read,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     5,
     (),
     WifiScanResultCount
@@ -57,7 +57,7 @@ define_command!(
 define_command!(
     GET_WIFI_SCAN_RESULT,
     Read,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     6,
     WifiScanResultRequest,
     WifiAccessPoint
@@ -65,16 +65,16 @@ define_command!(
 define_command!(
     CONNECT_WIFI_CLIENT,
     Write,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     7,
     WifiClientConfiguration,
     ()
 );
-define_command!(DISCONNECT_WIFI_CLIENT, Write, device::kind::WIFI, 8, (), ());
+define_command!(DISCONNECT_WIFI_CLIENT, Write, crate::kind::WIFI, 8, (), ());
 define_command!(
     GET_WIFI_CONNECTION_STATE,
     Read,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     9,
     (),
     WifiConnectionState
@@ -83,7 +83,7 @@ define_command!(
 define_command!(
     GET_WIFI_CONNECTION_INFO,
     Read,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     10,
     (),
     WifiConnectionInfo
@@ -91,7 +91,7 @@ define_command!(
 define_command!(
     GET_WIFI_LAST_CONNECTION_ERROR,
     Read,
-    device::kind::WIFI,
+    crate::kind::WIFI,
     11,
     (),
     WifiConnectionErrorKind
