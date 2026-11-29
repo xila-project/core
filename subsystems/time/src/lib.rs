@@ -23,7 +23,7 @@
 //! unsigned filesystem and WASI formats also reject pre-epoch/out-of-range UTC.
 
 #![no_std]
-#![warn(unreachable_pub, clippy::wildcard_imports)]
+#![warn(missing_docs, unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
@@ -43,4 +43,6 @@ pub use realtime::{
     ClockSource, RealtimeSample, RealtimeSource, RealtimeStatus, Synchronization, Timestamp,
 };
 
+/// Duration type that this crate uses for elapsed time, resolution and accuracy.
+/// It is an alias of [`core::time::Duration`].
 pub type Duration = core::time::Duration;

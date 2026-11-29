@@ -3,6 +3,10 @@ use core::slice;
 
 use crate::PlainData;
 
+/// Unsized view of a byte payload that crosses the host and guest boundary.
+///
+/// The view does not own the bytes. Use [`AnyByLayout::cast`] and [`AnyByLayout::cast_mutable`] to
+/// read the bytes as a [`PlainData`] value.
 #[repr(transparent)]
 #[derive(Debug, PartialEq, Eq)]
 pub struct AnyByLayout([u8]);
@@ -20,6 +24,7 @@ impl<'a, T: PlainData> From<&'a T> for &'a AnyByLayout {
 }
 
 impl AnyByLayout {
+    /// Empty payload of zero bytes.
     pub const NONE: &mut Self = Self::from_mutable(&mut [0u8; 0]);
 
     /// Creates an `AnyByLayout` from raw parts.
@@ -94,10 +99,14 @@ impl AnyByLayout {
         self.0.len() == size_of::<T>() && address.is_multiple_of(align_of::<T>())
     }
 
+    /// Return the length of the payload in bytes.
     pub fn get_size(&self) -> usize {
         self.0.len()
     }
 
+    /// Return the alignment of the payload address in bytes.
+    ///
+    /// The value is the largest power of two that divides the address.
     pub fn get_alignment(&self) -> usize {
         // The lowest set bit of the address is the largest power of two that
         // divides it. A slice pointer is never null, so the result is not 0.
@@ -105,6 +114,9 @@ impl AnyByLayout {
         address & address.wrapping_neg()
     }
 
+    /// Return the payload as mutable bytes.
+    ///
+    /// The caller can write any byte pattern. Every byte pattern is valid for a [`PlainData`] type.
     pub fn as_mutable_bytes(&mut self) -> &mut [u8] {
         &mut self.0
     }

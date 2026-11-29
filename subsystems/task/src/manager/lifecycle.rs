@@ -313,6 +313,8 @@ impl Manager {
         result
     }
 
+    /// Wait for `duration`. The wait ends at the next clock tick after the duration elapsed, never
+    /// earlier. A duration longer than `u64::MAX` nanoseconds waits as long as possible.
     pub async fn sleep(duration: Duration) {
         let nanoseconds = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
         Timer::at(deadline_after_nanoseconds(nanoseconds)).await
@@ -331,6 +333,15 @@ impl Manager {
         .await
     }
 
+    /// Return the identifier of the task that calls this function.
+    ///
+    /// The first Embassy task that calls this function on a manager without a root task becomes the
+    /// root task.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::ThreadNotRegistered`] if the caller is not a registered task of this
+    /// manager.
     pub async fn try_get_current_task_identifier(&self) -> Result<TaskIdentifier> {
         let internal = Self::get_current_internal_identifier().await?;
         let mut inner = self.0.write().await;

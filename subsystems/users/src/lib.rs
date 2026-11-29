@@ -1,5 +1,12 @@
+//! Users and groups.
+//!
+//! [`Manager`] keeps users, groups, primary groups, memberships and recorded home
+//! directories in RAM. [`UserIdentifier`] and [`GroupIdentifier`] are 16-bit identifiers.
+//! The identifier 0 is the root user and the root group.
+//! The crate does not store passwords and does not save the data.
+
 #![no_std]
-#![warn(unreachable_pub, clippy::wildcard_imports)]
+#![warn(missing_docs, unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 

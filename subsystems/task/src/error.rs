@@ -1,24 +1,40 @@
 use core::{fmt, num::NonZeroU32};
 use embedded_i18n::t;
 
+/// Result of a task operation. The error type is [`Error`].
 pub type Result<T> = core::result::Result<T, Error>;
 
+/// Failure of a task operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Error {
+    /// No task has this identifier, or the registration ended.
     InvalidTaskIdentifier = 1,
+    /// No spawner has this identifier.
     InvalidSpawnerIdentifier,
+    /// The caller is not a registered task of the manager.
     ThreadNotRegistered,
+    /// The thread is already registered. The manager does not return this error now.
     ThreadAlreadyRegistered,
+    /// A thread could not be created. The manager does not return this error now.
     FailedToCreateThread,
+    /// No thread exists for the task. The manager does not return this error now.
     NoThreadForTask,
+    /// A thread could not be started. The manager does not return this error now.
     FailedToSpawnThread,
+    /// No environment variable has this name.
     InvalidEnvironmentVariable,
+    /// The manager reached its maximum number of tasks, or a task identifier counter overflowed.
     TooManyTasks,
+    /// All spawner identifiers are in use.
     TooManySpawners,
+    /// The manager already exists. The manager does not return this error now.
     AlreadyInitialized,
+    /// A spawner still runs tasks, so the manager cannot remove it.
     AlreadySet,
+    /// The manager does not exist yet. The manager does not return this error now.
     NotInitialized,
+    /// The spawner does not exist, or no registered spawner can run the task.
     NoSpawnerAvailable,
 }
 

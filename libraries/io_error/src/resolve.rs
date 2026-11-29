@@ -10,13 +10,13 @@ use core::fmt;
 use crate::{Kind, UnknownKind};
 
 macro_rules! define_resolve_errors {
-    ($($name:ident = $kind:ident => $gai:ident;)*) => {
+    ($($(#[$meta:meta])* $name:ident = $kind:ident => $gai:ident;)*) => {
         /// A resolver failure with a stable Xila ID (equal to its [`Kind`]'s).
         #[derive(Clone, Copy, PartialEq, Eq)]
         #[non_exhaustive]
         #[repr(u16)]
         pub enum ResolveError {
-            $($name = Kind::$kind as u16,)*
+            $($(#[$meta])* $name = Kind::$kind as u16,)*
         }
 
         impl ResolveError {
@@ -75,19 +75,33 @@ pub enum GetAddrInfoError {
 }
 
 define_resolve_errors! {
+    /// The name is not valid.
     InvalidName = InvalidDnsName => EAI_NONAME;
+    /// The name is too long.
     NameTooLong = NameTooLong => EAI_NONAME;
+    /// The resolver does not support the query.
     UnsupportedQuery = UnsupportedDnsQuery => EAI_FAIL;
+    /// The resolver does not support the address family.
     UnsupportedFamily = AddressFamilyUnsupported => EAI_FAMILY;
+    /// The name has no answer.
     NoAnswer = NameNotResolved => EAI_NONAME;
+    /// The resolver failed. Try again later.
     TemporaryFailure = ResolverTemporaryFailure => EAI_AGAIN;
+    /// The resolver failed permanently.
     Failure = ResolverFailure => EAI_FAIL;
+    /// The resolver has no memory left.
     OutOfMemory = OutOfMemory => EAI_MEMORY;
+    /// The resolver has no free query slot.
     NoQuerySlots = NoBuffers => EAI_AGAIN;
+    /// No network interface can serve the query.
     NoInterface = DeviceUnavailable => EAI_SYSTEM;
+    /// The network is down.
     NetworkDown = NetworkDown => EAI_SYSTEM;
+    /// The network is unreachable.
     NetworkUnreachable = NetworkUnreachable => EAI_SYSTEM;
+    /// The query timed out.
     TimedOut = TimedOut => EAI_AGAIN;
+    /// An input or output failure occurred.
     SystemIo = InputOutput => EAI_SYSTEM;
 }
 

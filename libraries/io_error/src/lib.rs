@@ -5,6 +5,7 @@
 //! classification and a localized message. [`ResolveError`] is the typed DNS
 //! result. See the crate README for the ID bands and the rules for choosing a kind.
 #![no_std]
+#![warn(missing_docs, unreachable_pub, clippy::wildcard_imports)]
 
 #[cfg(feature = "std")]
 extern crate std;
@@ -29,13 +30,13 @@ pub use std_error::map_std_error;
 pub type Result<T> = core::result::Result<T, Kind>;
 
 macro_rules! define_kinds {
-    ($($kind:ident = $id:literal => $errno:ident, $embedded:ident;)*) => {
+    ($($(#[$meta:meta])* $kind:ident = $id:literal => $errno:ident, $embedded:ident;)*) => {
         /// A semantic I/O failure with a stable Xila ID.
         #[derive(Clone, Copy, PartialEq, Eq)]
         #[non_exhaustive]
         #[repr(u16)]
         pub enum Kind {
-            $($kind = $id,)*
+            $($(#[$meta])* $kind = $id,)*
         }
 
         impl Kind {

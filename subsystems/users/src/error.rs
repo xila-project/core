@@ -1,21 +1,34 @@
 use core::fmt::Display;
 use embedded_i18n::t;
 
+/// Result of a user or group operation. The error type is [`Error`].
 pub type Result<T> = core::result::Result<T, Error>;
 
+/// Failure of a user or group operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub enum Error {
+    /// A group with the same identifier exists.
     DuplicateGroupIdentifier,
+    /// A group with the same name exists.
     DuplicateGroupName,
+    /// A user with the same identifier exists.
     DuplicateUserIdentifier,
+    /// A user with the same name exists.
     DuplicateUserName,
+    /// No group has this identifier or name.
     InvalidGroupIdentifier,
+    /// No user has this identifier or name.
     InvalidUserIdentifier,
+    /// All group identifiers are in use.
     TooManyGroups,
+    /// All user identifiers are in use.
     TooManyUsers,
+    /// A lock was poisoned. The manager does not return this error now.
     PoisonedLock,
+    /// The manager does not exist yet. The manager in this crate does not return this error now.
     NotInitialized,
+    /// The manager already exists. The manager in this crate does not return this error now.
     AlreadyInitialized,
 }
 

@@ -121,18 +121,22 @@ use alloc::{string::String, vec::Vec};
 /// Cumulative counters of one registered task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskMetrics {
+    /// Identifier of the task.
     pub identifier: TaskIdentifier,
     /// Distinguishes registrations that reuse the same identifier.
     pub generation: u64,
+    /// Name of the task.
     pub name: String,
     /// Spawner registration running the task; `usize::MAX` for adopted tasks.
     pub spawner: SpawnerIdentifier,
     /// Executor running the task, as in [`ExecutorMetrics::executor`];
     /// `None` for adopted tasks.
     pub executor: Option<usize>,
+    /// Number of completed and started polls of the task.
     pub polls: u64,
     /// Wall-clock time spent in completed polls.
     pub busy_nanoseconds: u64,
+    /// Duration of the longest completed poll, in nanoseconds.
     pub longest_poll_nanoseconds: u64,
 }
 
@@ -145,6 +149,7 @@ pub struct ExecutorMetrics {
     /// Embassy executor identifier (`Spawner::executor_id`), stable for the
     /// executor's lifetime.
     pub executor: usize,
+    /// Number of polls of managed tasks on this executor.
     pub polls: u64,
     /// Wall-clock time spent polling managed tasks, including a poll in
     /// progress. Never decreases.
@@ -167,7 +172,9 @@ pub struct MetricsSnapshot {
     /// same clock as the counters. Use it for task shares; executors carry
     /// their own [`ExecutorMetrics::timestamp_nanoseconds`].
     pub timestamp_nanoseconds: u64,
+    /// Counters of all registered tasks.
     pub tasks: Vec<TaskMetrics>,
+    /// Counters of all executors.
     pub executors: Vec<ExecutorMetrics>,
 }
 
@@ -194,6 +201,7 @@ mod disabled {
     }
 
     impl ExecutorActivity {
+        /// Create the hook. It does nothing.
         #[inline(always)]
         pub fn new(_spawner: Spawner) -> Self {
             Self {
@@ -201,6 +209,7 @@ mod disabled {
             }
         }
 
+        /// Call `wait` and return its result. The call records nothing.
         #[inline(always)]
         pub fn measure_idle<R>(&self, wait: impl FnOnce() -> R) -> R {
             wait()

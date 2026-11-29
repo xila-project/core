@@ -1,21 +1,30 @@
 use core::ops::{Add, AddAssign};
 
+/// Integer type that stores a user identifier.
 pub type UserIdentifierInner = u16;
 
+/// Identifier of a user. The value is an unsigned 16-bit integer.
+///
+/// Arithmetic with `+` and `+=` panics on overflow in a debug build and wraps in a release build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Ord, PartialOrd)]
 #[repr(transparent)]
 pub struct UserIdentifier(UserIdentifierInner);
 
 impl UserIdentifier {
+    /// Identifier of the built-in root user. The value is 0.
     pub const ROOT: Self = Self::new(0);
 
+    /// Smallest identifier that the manager assigns to a new user. The value is 1.
     pub const MINIMUM: Self = Self::new(1);
+    /// Largest value of the identifier type. The value is 65535.
     pub const MAXIMUM: Self = Self::new(UserIdentifierInner::MAX);
 
+    /// Create an identifier from an integer.
     pub const fn new(identifier: UserIdentifierInner) -> Self {
         Self(identifier)
     }
 
+    /// Return the identifier as an integer.
     pub const fn as_u16(self) -> UserIdentifierInner {
         self.0
     }
@@ -46,22 +55,31 @@ impl From<UserIdentifier> for UserIdentifierInner {
     }
 }
 
+/// Integer type that stores a group identifier.
 pub type GroupIdentifierInner = u16;
 
+/// Identifier of a group. The value is an unsigned 16-bit integer.
+///
+/// Arithmetic with `+` and `+=` panics on overflow in a debug build and wraps in a release build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Ord, PartialOrd)]
 #[repr(transparent)]
 pub struct GroupIdentifier(GroupIdentifierInner);
 
 impl GroupIdentifier {
+    /// Identifier of the built-in root group. The value is 0.
     pub const ROOT: Self = Self::new(0);
 
+    /// Smallest identifier that the manager assigns to a new group. The value is 1.
     pub const MINIMUM: Self = Self::new(1);
+    /// Largest value of the identifier type. The value is 65535.
     pub const MAXIMUM: Self = Self::new(GroupIdentifierInner::MAX);
 
+    /// Create an identifier from an integer.
     pub const fn new(identifier: GroupIdentifierInner) -> Self {
         Self(identifier)
     }
 
+    /// Return the identifier as an integer.
     pub const fn as_u16(self) -> GroupIdentifierInner {
         self.0
     }

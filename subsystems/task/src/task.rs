@@ -5,12 +5,16 @@ pub(crate) type TaskIdentifierInner = u16;
 #[cfg(target_pointer_width = "64")]
 pub(crate) type TaskIdentifierInner = u32;
 
+/// Identifier of a task. The inner integer has 16 bits on a 32-bit target and 32 bits on a 64-bit
+/// target.
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(transparent)]
 pub struct TaskIdentifier(TaskIdentifierInner);
 
 impl TaskIdentifier {
+    /// Largest value of the inner integer.
     pub const MAXIMUM: TaskIdentifierInner = TaskIdentifierInner::MAX;
+    /// Smallest value of the inner integer.
     pub const MINIMUM: TaskIdentifierInner = TaskIdentifierInner::MIN;
 }
 
@@ -21,10 +25,12 @@ impl Display for TaskIdentifier {
 }
 
 impl TaskIdentifier {
+    /// Create an identifier from an integer.
     pub const fn new(identifier: TaskIdentifierInner) -> Self {
         Self(identifier)
     }
 
+    /// Return the inner integer.
     pub const fn into_inner(self) -> TaskIdentifierInner {
         self.0
     }
