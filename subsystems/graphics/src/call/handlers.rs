@@ -8,8 +8,8 @@ use super::{
     Call, Function, Word,
     error::{Error, Result},
     marshal::{
-        ButtonMap, MAX_STRING_BYTES, MAX_WIDGET_OPTIONS_BYTES, read_c_string, read_utf8_c_string,
-        read_widget_options,
+        ButtonMap, MAX_STRING_BYTES, MAX_WIDGET_OPTIONS_BYTES, read_c_string, read_text,
+        read_utf8_c_string, read_widget_options,
     },
     state::{Kind, State},
     transport::Transport,
@@ -611,8 +611,8 @@ pub(super) fn object_set_u32_limit(
     Ok(())
 }
 
-/// A string of at most `limit` bytes, NUL included. LVGL copies it, so it
-/// never retains the caller's memory.
+/// A UTF-8 string of at most `limit` bytes, NUL included. LVGL copies it, so
+/// it never retains the caller's memory.
 pub(super) fn object_set_text(
     state: &mut State,
     memory: &dyn Transport,
@@ -622,7 +622,10 @@ pub(super) fn object_set_text(
     native: fn(Object, *const core::ffi::c_char),
 ) -> Result<()> {
     let object = state.object(call.arguments[0], kind)?;
-    native(object, memory.c_string(call.arguments[1], limit)?.as_ptr());
+    native(
+        object,
+        read_text(memory, call.arguments[1], limit)?.as_ptr(),
+    );
     Ok(())
 }
 
