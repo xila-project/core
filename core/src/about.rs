@@ -44,7 +44,8 @@ pub const fn get_commit() -> Option<&'static str> {
 
 /// Build date of the final firmware as `YYYY-MM-DD` (UTC), from
 /// `SOURCE_DATE_EPOCH`, which the platform build sets to the commit time.
-/// `None` when the variable is missing or not a decimal number of seconds.
+/// `None` when the variable is missing, not a decimal number of seconds, or
+/// when the resulting year falls outside 0 to 9999.
 pub const fn get_build_date() -> Option<&'static str> {
     BUILD_DATE
 }
