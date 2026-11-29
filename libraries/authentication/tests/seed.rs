@@ -1,10 +1,23 @@
 #![cfg(target_os = "linux")]
 use authentication::{Context, Error, seed::initialize_seeded};
+use core::{
+    future::{Future, poll_fn},
+    pin::{Pin, pin},
+    task::{Context as PollContext, Poll},
+};
+use file_system::{
+    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, MountOperations, Size,
+};
+use std::sync::Mutex;
 use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, ItemStatic};
 testing_support::instantiate_global_allocator!();
 
 async fn fixture() -> Context<'static> {
+    fixture_with_random(&testing_support::RandomDevice).await
+}
+
+async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'static> {
     let task_manager = task::test_manager();
     let users_manager = Box::leak(Box::new(users::Manager::new()));
     let time = Box::leak(Box::new(
@@ -25,7 +38,7 @@ async fn fixture() -> Context<'static> {
     vfs.mount_static(
         task,
         &"/devices/random/source",
-        ItemStatic::CharacterDevice(&testing_support::RandomDevice),
+        ItemStatic::CharacterDevice(random),
     )
     .await
     .unwrap();
@@ -376,4 +389,92 @@ async fn a_first_password_is_refused_for_an_account_with_a_password() {
             .await
             .is_err()
     );
+}
+
+/// Suspend the next salt read for one poll.
+#[derive(Default)]
+struct PausingRandomDevice(Mutex<bool>);
+
+impl DirectBaseOperations for PausingRandomDevice {
+    fn read(
+        &self,
+        context: &mut PollContext<'_>,
+        buffer: &mut [u8],
+        position: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        if core::mem::take(&mut *self.0.lock().unwrap()) {
+            context.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        testing_support::RandomDevice.read(context, buffer, position)
+    }
+
+    fn write(
+        &self,
+        context: &mut PollContext<'_>,
+        buffer: &[u8],
+        position: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        testing_support::RandomDevice.write(context, buffer, position)
+    }
+}
+
+impl MountOperations for PausingRandomDevice {}
+impl DirectCharacterDevice for PausingRandomDevice {}
+
+async fn assert_pending<F: Future>(mut operation: Pin<&mut F>) {
+    poll_fn(|context| {
+        assert!(operation.as_mut().poll(context).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+}
+
+#[task::test]
+async fn two_first_logins_cannot_both_set_a_password() {
+    let random = Box::leak(Box::<PausingRandomDevice>::default());
+    let context = fixture_with_random(random).await;
+    initialize_seeded(&context).await.unwrap();
+    let typed = random_password(&context).await;
+    let first_password = random_password(&context).await;
+    let second_password = random_password(&context).await;
+    let temporary = "/system/accounts/.user-1000.tmp";
+
+    // The first login stops in its salt generation, with the account lock held.
+    *random.0.lock().unwrap() = true;
+    let mut first = pin!(authentication::user::set_first_password(
+        &context,
+        "administrator",
+        &typed,
+        &first_password
+    ));
+    assert_pending(first.as_mut()).await;
+    assert!(!*random.0.lock().unwrap());
+
+    let mut second = pin!(authentication::user::set_first_password(
+        &context,
+        "administrator",
+        &typed,
+        &second_password
+    ));
+    assert_pending(second.as_mut()).await;
+
+    assert_eq!(first.await.unwrap(), UserIdentifier::new(1000));
+    assert!(matches!(second.await, Err(Error::PasswordAlreadySet)));
+    assert!(
+        context
+            .virtual_file_system
+            .get_statistics(&temporary)
+            .await
+            .is_err()
+    );
+    assert!(
+        authentication::user::authenticate_user(&context, "administrator", &first_password)
+            .await
+            .is_ok()
+    );
+    assert!(matches!(
+        authentication::user::authenticate_user(&context, "administrator", &second_password).await,
+        Err(Error::InvalidPassword)
+    ));
 }

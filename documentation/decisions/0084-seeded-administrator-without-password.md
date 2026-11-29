@@ -26,8 +26,9 @@ The record format does not change, so its version stays 1.
 
 - RAM: no new field. A seeded record holds two empty strings instead of a 128 character hash and a 32 character salt.
 - Flash memory: the `xila-authentication` code grows by 886 bytes of `.text` and 214 bytes of `.rodata` (release build for `riscv32imac-unknown-none-elf`), mostly `set_first_password` and the three messages in each language.
-- Processor time: the seed no longer reads the random device or hashes a password. A login with an empty password computes one hash, as before.
-- Security: a seeded device has no account with a known password. The first person who logs in as `administrator` chooses its password. That person could already open the account before this decision, so `set_first_password` gives no new access.
+- CPU time: the seed no longer reads the random device or hashes a password. A login with an empty password computes one hash, as before.
+- Security and stability: a seeded device has no account with a known password. The first person who logs in as `administrator` chooses its password. That person could already open the account before this decision, so `set_first_password` gives no new access. A path that does not know the new state still refuses the account, because no password matches an empty hash.
+- Maintainability: the record format and its version do not change, so no migration code exists. The login screens handle one more error, `Error::PasswordNotSet`.
 
 ## Alternatives that were rejected
 
