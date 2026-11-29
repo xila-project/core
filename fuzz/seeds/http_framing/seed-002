@@ -1,0 +1,14 @@
+HTTP/1.1 103 Early Hints
+Link: x
+
+HTTP/1.1 200 OK
+Transfer-Encoding: chunked
+Content-Length: 999
+
+A;foo=bar
+0123456789
+1
+x
+0
+X-Trailer: ignored
+

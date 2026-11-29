@@ -49,6 +49,10 @@ miniserde = { workspace = true }
 portable-atomic = { workspace = true }
 sntpc = { version = "0.11", default-features = false, features = ["log"] }
 
+[features]
+# Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
+fuzzing = []
+
 [dev-dependencies]
 testing_support = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }

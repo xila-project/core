@@ -1,0 +1,182 @@
+[package]
+name = "xila-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "Apache-2.0"
+description = "Fuzz harnesses for the Core parsers that read untrusted data"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Separate workspace: the harnesses and their nightly-only libFuzzer build
+# never change the main workspace, its lockfile, its MSRV (1.97) or the
+# firmware builds.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+critical-section = { version = "1.2", features = ["std"] }
+serde_json = "1.0"
+smoltcp = { version = "0.14", default-features = false, features = [
+  "alloc",
+  "medium-ip",
+  "proto-ipv4",
+  "proto-ipv6",
+  "proto-dns",
+  "socket-dns",
+] }
+authentication = { package = "xila-authentication", path = "../libraries/authentication", features = [
+  "fuzzing",
+] }
+crash = { package = "xila-crash", path = "../subsystems/crash" }
+device = { package = "xila-device", path = "../devices", optional = true }
+debug_protocol = { package = "xila-debug-protocol", path = "../libraries/debug_protocol" }
+graphics = { package = "xila-graphics", path = "../subsystems/graphics", features = [
+  "rendering_xrgb8888",
+], optional = true }
+io_error = { package = "xila-io-error", path = "../libraries/io_error", optional = true }
+shared = { package = "xila-shared", path = "../libraries/shared", optional = true }
+file_system = { package = "xila-file-system", path = "../libraries/file_system" }
+little_fs = { package = "xila-little-fs", path = "../libraries/little_fs" }
+local_time = { package = "xila-local-time", path = "../subsystems/local_time" }
+log = { package = "xila-log", path = "../subsystems/log" }
+native_loader = { package = "xila-native-loader", path = "../libraries/native_loader", features = [
+  "fuzzing",
+] }
+network = { package = "xila-network", path = "../subsystems/network", features = [
+  "fuzzing",
+] }
+# Embassy's std pender, which every target that links the task executor needs.
+task = { package = "xila-task", path = "../subsystems/task", features = [
+  "test_harness",
+] }
+testing_support = { package = "xila-testing-support", path = "../libraries/testing/support" }
+# Every IANA zone table, so the seed generator writes every shipped TZ string.
+time_zone = { package = "xila-time-zone", path = "../libraries/time_zone", features = [
+  "iana-all",
+] }
+xila_version = { package = "xila-version", path = "../libraries/version" }
+time = { package = "xila-time", path = "../subsystems/time" }
+users = { package = "xila-users", path = "../subsystems/users" }
+virtual_file_system = { package = "xila-virtual-file-system", path = "../subsystems/virtual_file_system" }
+xila_http = { path = "../libraries/http" }
+
+[features]
+# The graphics call target builds LVGL and the fonts, which need Node.js and
+# the npm dependencies of the repository. The other targets do not.
+graphics = ["dep:device", "dep:graphics", "dep:io_error", "dep:shared"]
+
+# The same patch as the main workspace, so LittleFS builds from the vendored
+# sources in `libraries/littlefs2_sys`.
+[patch.crates-io]
+littlefs2-sys = { path = "../libraries/littlefs2_sys" }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "http_framing"
+path = "fuzz_targets/http_framing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http_response"
+path = "fuzz_targets/http_response.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "native_loader"
+path = "fuzz_targets/native_loader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "time_zone"
+path = "fuzz_targets/time_zone.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "local_time_configuration"
+path = "fuzz_targets/local_time_configuration.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path"
+path = "fuzz_targets/path.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mbr"
+path = "fuzz_targets/mbr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "little_fs"
+path = "fuzz_targets/little_fs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "debug_protocol"
+path = "fuzz_targets/debug_protocol.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crash_record"
+path = "fuzz_targets/crash_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "account_records"
+path = "fuzz_targets/account_records.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sntp_configuration"
+path = "fuzz_targets/sntp_configuration.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dns_response"
+path = "fuzz_targets/dns_response.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vfs_path"
+path = "fuzz_targets/vfs_path.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "graphics_call"
+path = "fuzz_targets/graphics_call.rs"
+test = false
+doc = false
+bench = false
+required-features = ["graphics"]

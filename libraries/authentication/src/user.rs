@@ -219,7 +219,7 @@ fn legacy_user_home(identifier: UserIdentifier) -> String {
 ///
 /// The file name is authoritative for the user name: a rename moves the record
 /// file first, so an interrupted rename leaves the previous name inside it.
-fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<User> {
+pub(crate) fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<User> {
     let text = core::str::from_utf8(buffer).map_err(|_| Error::InvalidUserRecord)?;
     let mut user = miniserde::json::from_str::<UserRecord>(text)
         .map_err(Error::FailedToParseUserFile)?

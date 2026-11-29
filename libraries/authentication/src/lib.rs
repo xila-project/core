@@ -74,6 +74,9 @@ extern crate alloc;
 embedded_i18n::i18n!("locales");
 
 mod error;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 pub mod group;
 mod hash;
 pub mod seed;

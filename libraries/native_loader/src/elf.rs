@@ -60,7 +60,7 @@ pub(crate) trait Abi: 'static {
     /// The extensions of the firmware, as a comma-separated list. An image must
     /// declare a `Tag_RISCV_arch` that this list covers. `None` skips the check;
     /// only the tests use it, for fixtures without a `.riscv.attributes` section.
-    #[cfg(any(target_arch = "riscv32", test))]
+    #[cfg(any(target_arch = "riscv32", test, feature = "fuzzing"))]
     const RISCV_FEATURES: Option<&'static str> = None;
     #[cfg(any(target_arch = "xtensa", test))]
     const XTENSA_CONFIGURATION: Option<[u8; 2]> = None;
@@ -456,7 +456,7 @@ impl<'a, A: Abi> Elf<'a, A> {
     }
 
     fn check_attributes(&self, sections: &[u8]) -> Result<(), Error> {
-        #[cfg(any(target_arch = "riscv32", test))]
+        #[cfg(any(target_arch = "riscv32", test, feature = "fuzzing"))]
         if let (Arch::Riscv32, Some(features)) = (A::ARCH, A::RISCV_FEATURES) {
             const SHT_RISCV_ATTRIBUTES: u32 = 0x7000_0003;
             // A missing section is an error: the ELF header flags do not give

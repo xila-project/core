@@ -150,3 +150,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0334](0334-no-crates-io-before-the-first-release.md)         | Keep Core crates off crates.io before the first release             | Accepted                   | 2026-11-22 |
 | [0335](0335-require-risc-v-architecture-attributes.md)        | Require RISC-V architecture attributes                              | Accepted                   | 2026-11-29 |
 | [0336](0336-require-xtensa-configuration-notes.md)            | Require Xtensa configuration notes                                  | Accepted                   | 2026-11-30 |
+| [0337](0337-fuzz-untrusted-parsers.md)                        | Fuzz the parsers that read untrusted data in a separate workspace   | Accepted                   | 2026-11-30 |

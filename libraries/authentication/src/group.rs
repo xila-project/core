@@ -170,6 +170,11 @@ pub async fn read_group_file(
         .await
         .map_err(Error::FailedToCloseFile)?;
 
+    parse_group_record(buffer)
+}
+
+/// Parses a group record read from a group file.
+pub(crate) fn parse_group_record(buffer: &[u8]) -> Result<Group> {
     let text = core::str::from_utf8(buffer)
         .map_err(|_| Error::FailedToParseGroupFile(miniserde::Error))?;
 
