@@ -55,7 +55,7 @@ Model retention and shared ownership are backend responsibilities.
 3. Issue the `LOAD` control command with a `LoadRequest` payload (`version = 1`, `encoding = 0`
    for TensorFlow Lite).
 4. Upon successful loading, the handle transitions to ready state and thereafter functions
-   identically to a `NeuralNetworkDevice` handle (steps 1–5 of the inference protocol).
+   identically to a `NeuralNetworkDevice` handle (steps 1-5 of the inference protocol).
 5. Issuing inference commands before `LOAD` returns `InvalidState`. Issuing a second `LOAD`
    on a ready handle returns `InvalidState`.
 6. Closing the file descriptor deallocates both the model storage and the execution arena.
@@ -68,3 +68,8 @@ it does not claim to yield between operators or to validate hardware accelerator
 The version-one `TensorInfo` layout supports up to six dimensions and retains the
 TensorFlow Lite numeric tensor-type codes for compatibility. Backends translate their
 metadata into that layout. The protocol and command identifiers remain stable across engines.
+
+## Design decisions
+
+- [0313. Keep inference state in the backend](../../documentation/decisions/0313-backend-owned-inference-state.md)
+- [0316. Bound runtime model loading](../../documentation/decisions/0316-bounded-runtime-model-loading.md)

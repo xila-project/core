@@ -52,13 +52,13 @@ The public API never accepts a flash address, caller-chosen slot, trust key or s
 
 ## Byte ABI v1
 
-Control kind is `F`. Prefix: bytes 0–1 contain `1` as little-endian u16; bytes 2–7 are zero. Exact payload sizes are required, including zero-length output for mutations.
+Control kind is `F`. Prefix: bytes 0-1 contain `1` as little-endian u16; bytes 2-7 are zero. Exact payload sizes are required, including zero-length output for mutations.
 
 | Command number | Direction | Input | Output |
 | --- | --- | --- | --- |
 | 0 `GET_CAPABILITIES` | Read | 8-byte prefix | 32 bytes: prefix, max image u64 at 8, max chunk u32 at 16, guarantee bits u32 at 20; rest zero |
-| 1 `GET_STATUS` | Read | prefix | 24 bytes: prefix, stream state u8 at 8, zero 9–15, received u64 at 16 |
-| 2 `BEGIN` | Write | 280 bytes: prefix, image size u64 at 8, metadata length u16 at 16, zero 18–23, up to 256 metadata bytes at 24, zero trailing capacity | none |
+| 1 `GET_STATUS` | Read | prefix | 24 bytes: prefix, stream state u8 at 8, zero 9-15, received u64 at 16 |
+| 2 `BEGIN` | Write | 280 bytes: prefix, image size u64 at 8, metadata length u16 at 16, zero 18-23, up to 256 metadata bytes at 24, zero trailing capacity | none |
 | 3 `FINISH` | Write | prefix | none |
 | 4 `ACTIVATE` | Write | prefix | none |
 | 5 `ABORT` | Write | prefix | none |
@@ -86,3 +86,7 @@ Tests cover positive signed streams; wrong key/target/size/version; malformed me
 ## Measurements and remaining gates
 
 Before any board implementation is accepted: produce actual signed boot/provisioning and recovery builds, a partition map, before/after linked flash and `.data/.bss`, peak signature/OTA stack, SDK/driver heap, caller/alignment buffers, reset and fault evidence, watchdog/brownout and flash-encryption behavior, monotonic-counter ordering and filesystem compatibility. Validate one ESP32-S3 and the chosen MCUboot board; assess single-bank, XIP, multicore and read-only capabilities explicitly. Do not burn eFuses or change irreversible protection on ordinary development boards automatically. Keep #526 open until those acceptance criteria have evidence.
+
+## Design decisions
+
+- [0310. Separate firmware verification from activation](../../documentation/decisions/0310-explicit-firmware-update-transactions.md)

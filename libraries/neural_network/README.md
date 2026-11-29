@@ -18,3 +18,8 @@ Platforms can either:
 - Mount a dynamic loader node (e.g. `/devices/nn/cpu`) wrapping a [`Loader`] implementation, allowing applications to stage and load their own models at runtime.
 
 [`ModelBuffer`] ensures 16-byte alignment as required by TensorFlow Lite FlatBuffers for zero-copy parsing.
+
+## Design decisions
+
+- [0313. Keep inference state in the backend](../../documentation/decisions/0313-backend-owned-inference-state.md)
+- [0316. Bound runtime model loading](../../documentation/decisions/0316-bounded-runtime-model-loading.md)

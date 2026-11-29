@@ -42,3 +42,7 @@ Upstream release: [v2.9.3][upstream-release]
 littlefs is licensed under [BSD-3-Clause][bsd-3-clause], as are these bindings.
 
 [bsd-3-clause]: https://github.com/ARMmbed/littlefs/blob/master/LICENSE.md
+
+## Design decisions
+
+- [0311. Vendor LittleFS with a default Core configuration](../../documentation/decisions/0311-vendor-littlefs-with-core-configuration.md)
