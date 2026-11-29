@@ -1,0 +1,179 @@
+use alloc::{sync::Arc, vec::Vec};
+use core::cell::RefCell;
+use ed25519_dalek::VerifyingKey;
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use io_error::{Kind, Result};
+use rustls::{
+    CertificateError, DigitallySignedStruct, Error, SignatureScheme,
+    client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
+    crypto::{verify_tls12_signature, verify_tls13_signature},
+    pki_types::{CertificateDer, ServerName, TrustAnchor, UnixTime},
+};
+use sha2::{Digest, Sha256};
+use virtual_file_system::VirtualFileSystem;
+use webpki::{EndEntityCert, KeyUsage};
+
+use super::{anchors, signatures};
+
+const MAXIMUM_CERTIFICATE_BYTES: usize = 12 * 1024;
+const MAXIMUM_CERTIFICATES: usize = 8;
+
+struct Peer {
+    end_entity: CertificateDer<'static>,
+    intermediates: Vec<CertificateDer<'static>>,
+    time: UnixTime,
+}
+
+pub(super) struct Verifier {
+    peer: Mutex<CriticalSectionRawMutex, RefCell<Option<Peer>>>,
+}
+
+impl core::fmt::Debug for Verifier {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str("Xila TLS certificate verifier")
+    }
+}
+
+impl Verifier {
+    pub(super) fn new() -> Self {
+        Self {
+            peer: Mutex::new(RefCell::new(None)),
+        }
+    }
+
+    pub(super) fn has_peer(&self) -> bool {
+        self.peer.lock(|peer| peer.borrow().is_some())
+    }
+
+    pub(super) async fn authenticate(
+        &self,
+        file_system: &VirtualFileSystem,
+        trust_key: &VerifyingKey,
+        #[cfg(feature = "transport_layer_security_recovery")] recovery: &[TrustAnchor<'static>],
+    ) -> Result<()> {
+        let peer = self
+            .peer
+            .lock(|peer| peer.borrow_mut().take())
+            .ok_or(Kind::PermissionDenied)?;
+        let leaf = EndEntityCert::try_from(&peer.end_entity).map_err(|_| Kind::PermissionDenied)?;
+        if !anchors::store_exists(file_system).await? {
+            #[cfg(feature = "transport_layer_security_recovery")]
+            if !recovery.is_empty() && verify_path(&leaf, &peer, recovery) {
+                return Ok(());
+            }
+            return Err(Kind::PermissionDenied);
+        }
+        let mut searched = [[0u8; 32]; MAXIMUM_CERTIFICATES];
+        let mut searched_count = 0;
+        for certificate in core::iter::once(&peer.end_entity).chain(&peer.intermediates) {
+            let Ok(certificate) = EndEntityCert::try_from(certificate) else {
+                continue;
+            };
+            let hash: [u8; 32] = Sha256::digest(certificate.issuer()).into();
+            if searched[..searched_count].contains(&hash) {
+                continue;
+            }
+            searched[searched_count] = hash;
+            searched_count += 1;
+            match anchors::read_bucket(file_system, &hash).await {
+                Ok(bytes) => {
+                    let anchors = anchors::verify_bucket(trust_key, &hash, &bytes)?;
+                    if verify_path(&leaf, &peer, &anchors) {
+                        return Ok(());
+                    }
+                }
+                Err(Kind::NotFound | Kind::MissingPathComponent | Kind::MissingFinalEntry) => {}
+                Err(error) => return Err(error),
+            }
+        }
+
+        Err(Kind::PermissionDenied)
+    }
+}
+
+fn verify_path(leaf: &EndEntityCert<'_>, peer: &Peer, anchors: &[TrustAnchor<'_>]) -> bool {
+    leaf.verify_for_usage(
+        signatures::ALGORITHMS.all,
+        anchors,
+        &peer.intermediates,
+        peer.time,
+        KeyUsage::server_auth(),
+        None,
+        None,
+    )
+    .is_ok()
+}
+
+impl ServerCertVerifier for Verifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        time: UnixTime,
+    ) -> core::result::Result<ServerCertVerified, Error> {
+        if intermediates.len() >= MAXIMUM_CERTIFICATES
+            || end_entity.len() + intermediates.iter().map(|cert| cert.len()).sum::<usize>()
+                > MAXIMUM_CERTIFICATE_BYTES
+        {
+            return Err(Error::InvalidCertificate(CertificateError::BadEncoding));
+        }
+        let leaf = EndEntityCert::try_from(end_entity)
+            .map_err(|_| Error::InvalidCertificate(CertificateError::BadEncoding))?;
+        leaf.verify_is_valid_for_subject_name(server_name)
+            .map_err(|_| Error::InvalidCertificate(CertificateError::NotValidForName))?;
+
+        // The unbuffered transport resolves the trust anchor asynchronously before
+        // transmitting Finished or returning an application-facing connection.
+        let peer = Peer {
+            end_entity: end_entity.clone().into_owned(),
+            intermediates: intermediates
+                .iter()
+                .cloned()
+                .map(CertificateDer::into_owned)
+                .collect(),
+            time,
+        };
+        self.peer.lock(|previous| previous.replace(Some(peer)));
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> core::result::Result<HandshakeSignatureValid, Error> {
+        verify_tls12_signature(message, certificate, signature, &signatures::ALGORITHMS)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> core::result::Result<HandshakeSignatureValid, Error> {
+        verify_tls13_signature(message, certificate, signature, &signatures::ALGORITHMS)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        signatures::ALGORITHMS.supported_schemes()
+    }
+}
+
+pub(super) fn config(
+    clock: Arc<dyn rustls::time_provider::TimeProvider>,
+    verifier: Arc<Verifier>,
+) -> core::result::Result<rustls::ClientConfig, Error> {
+    let mut configuration =
+        rustls::ClientConfig::builder_with_details(Arc::new(super::crypto::provider()), clock)
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .dangerous()
+            .with_custom_certificate_verifier(verifier)
+            .with_no_client_auth();
+    configuration.enable_early_data = false;
+    configuration.resumption = rustls::client::Resumption::disabled();
+    configuration.max_fragment_size = Some(super::MAXIMUM_PLAINTEXT_WRITE + 5);
+    Ok(configuration)
+}

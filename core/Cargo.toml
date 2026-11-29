@@ -55,6 +55,11 @@ linked-stack-high-water-mark = ["executable/linked-stack-high-water-mark"]
 audio = ["dep:audio"]
 neural_network = ["dep:neural_network", "dep:drivers_neural_network"]
 network = ["dep:network", "executable/network"]
+transport_layer_security = ["network", "network/transport_layer_security"]
+transport_layer_security_recovery = [
+  "transport_layer_security",
+  "network/transport_layer_security_recovery",
+]
 bluetooth = ["dep:bluetooth"]
 bootsplash = ["dep:bootsplash"]
 time_zone = ["dep:time_zone", "dep:local_time"]
