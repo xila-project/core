@@ -22,6 +22,10 @@ mod allocation;
 mod access_time_policy;
 
 #[cfg(target_os = "linux")]
+#[path = "support/counting_device.rs"]
+mod counting_device;
+
+#[cfg(target_os = "linux")]
 #[path = "support/metadata_authorization.rs"]
 mod metadata_authorization;
 

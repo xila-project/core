@@ -215,22 +215,10 @@ where
 {
     use file_system::Path;
 
-    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
-        return Err(Kind::InvalidPath);
-    }
-    let path = Path::UART_DEVICES.join(name).ok_or(Kind::InvalidPath)?;
+    let path = crate::mount::device_path(Path::UART_DEVICES, name)?;
     let handle = UartHandle::new(uart)?;
 
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::DEVICES)
-            .await,
-    )?;
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::UART_DEVICES)
-            .await,
-    )?;
+    crate::mount::prepare_device_directory(virtual_file_system, task, Path::UART_DEVICES).await?;
 
     crate::mount_peripheral(virtual_file_system, task, path, handle).await
 }

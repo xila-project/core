@@ -7,12 +7,15 @@
 
 extern crate alloc;
 
-#[path = "support/allocation.rs"]
-mod allocation;
+#[expect(
+    dead_code,
+    reason = "this suite uses the managers and opens files with explicit access flags"
+)]
+mod support;
 
 use device::real_time_clock::{ABI_VERSION, GET_TIME, RealTimeClockTimeAbi, SET_TIME};
 use drivers_peripherals::real_time_clock::mount_real_time_clock;
-use file_system::{AccessFlags, Flags, MemoryDevice};
+use file_system::{AccessFlags, Flags};
 use io_error::Kind;
 use peripherals::real_time_clock::{MockRealTimeClock, Time};
 use task::TaskIdentifier;
@@ -28,27 +31,8 @@ async fn initialize() -> (
     &'static task::Manager,
     &'static users::Manager,
 ) {
-    let time_manager = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let task_instance = Box::leak(Box::new(task::Manager::new()));
-    let users_manager = Box::leak(Box::new(users::Manager::new()));
-
-    if !log::is_initialized() {
-        log::initialize(&testing_support::logger::Logger).unwrap();
-    }
-
-    let task = task_instance.get_current_task_identifier().await;
-
-    let device = MemoryDevice::<512>::new_static(1024 * 512);
-    let options = little_fs::Options::new(256);
-    little_fs::FileSystem::format(device, options).unwrap();
-    let file_system = little_fs::FileSystem::new(device, options).unwrap();
-
-    let virtual_file_system = Box::leak(Box::new(
-        virtual_file_system::initialize(task_instance, users_manager, time_manager, file_system)
-            .unwrap(),
-    ));
+    let (task, virtual_file_system, task_instance, users_manager) =
+        support::initialize_with_managers().await;
     // Like the firmware, `/devices` is an in-memory file system whose entries
     // carry permissions, and the default hierarchy sets `/` and the device
     // directories to the default directory permissions.

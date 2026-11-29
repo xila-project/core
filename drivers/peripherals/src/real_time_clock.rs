@@ -153,16 +153,7 @@ where
 
     let handle = RealTimeClockHandle::new(controller);
 
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::DEVICES)
-            .await,
-    )?;
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::TIME_DEVICES)
-            .await,
-    )?;
+    crate::mount::prepare_device_directory(virtual_file_system, task, Path::TIME_DEVICES).await?;
 
     crate::mount_peripheral_with_permissions(
         virtual_file_system,

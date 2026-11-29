@@ -220,22 +220,10 @@ where
 {
     use file_system::Path;
 
-    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
-        return Err(Kind::InvalidPath);
-    }
-    let path = Path::GPIO_DEVICES.join(name).ok_or(Kind::InvalidPath)?;
+    let path = crate::mount::device_path(Path::GPIO_DEVICES, name)?;
     let handle = GpioHandle::new(controller, line);
 
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::DEVICES)
-            .await,
-    )?;
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::GPIO_DEVICES)
-            .await,
-    )?;
+    crate::mount::prepare_device_directory(virtual_file_system, task, Path::GPIO_DEVICES).await?;
 
     crate::mount_peripheral(virtual_file_system, task, path, handle).await
 }

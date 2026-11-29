@@ -5,19 +5,16 @@
 
 extern crate alloc;
 
-#[path = "support/allocation.rs"]
-mod allocation;
+mod support;
 
 use device::pwm::{
     GET_INFO, PwmDutyPermilleAbi, PwmFrequencyAbi, PwmInfoAbi, PwmVersionAbi, SET_DUTY_PERMILLE,
     SET_FREQUENCY,
 };
 use drivers_peripherals::pwm::mount_pwm;
-use file_system::{AccessFlags, Flags, MemoryDevice};
 use io_error::Kind;
 use peripherals::pwm::{ChannelId, PwmController, PwmMock};
-use task::TaskIdentifier;
-use virtual_file_system::{File, VirtualFileSystem};
+use support::{initialize, open};
 
 const MIN_FREQUENCY_HZ: u32 = 1_000;
 const MAX_FREQUENCY_HZ: u32 = 100_000;
@@ -29,46 +26,6 @@ fn leaked_mock() -> &'static PwmMock<2> {
         MAX_FREQUENCY_HZ,
         MAX_DUTY,
     )))
-}
-
-async fn initialize() -> (TaskIdentifier, &'static VirtualFileSystem) {
-    let time_manager = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let task_instance = Box::leak(Box::new(task::Manager::new()));
-    let users_manager = Box::leak(Box::new(users::Manager::new()));
-
-    if !log::is_initialized() {
-        log::initialize(&testing_support::logger::Logger).unwrap();
-    }
-
-    let task = task_instance.get_current_task_identifier().await;
-
-    let device = MemoryDevice::<512>::new_static(1024 * 512);
-    let options = little_fs::Options::new(256);
-    little_fs::FileSystem::format(device, options).unwrap();
-    let file_system = little_fs::FileSystem::new(device, options).unwrap();
-
-    let virtual_file_system = Box::leak(Box::new(
-        virtual_file_system::initialize(task_instance, users_manager, time_manager, file_system)
-            .unwrap(),
-    ));
-
-    (task, virtual_file_system)
-}
-
-async fn open<'a>(
-    vfs: &'a VirtualFileSystem,
-    task: TaskIdentifier,
-    path: &str,
-) -> io_error::Result<File<'a>> {
-    File::open(
-        vfs,
-        task,
-        path,
-        Flags::new(AccessFlags::READ_WRITE, None, None),
-    )
-    .await
 }
 
 fn version() -> PwmVersionAbi {
