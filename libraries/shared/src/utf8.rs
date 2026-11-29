@@ -5,7 +5,7 @@ const REPLACEMENT: &str = "\u{FFFD}";
 ///
 /// The iterator yields each maximal valid prefix as a borrowed chunk. It yields
 /// the replacement character `U+FFFD` for each invalid sequence, as
-/// [`String::from_utf8_lossy`] does. The iterator never yields an empty chunk,
+/// `String::from_utf8_lossy` does. The iterator never yields an empty chunk,
 /// so a consumer that stops at the first empty chunk does not lose input.
 ///
 /// An incomplete sequence at the end of `bytes` counts as invalid. The iterator
