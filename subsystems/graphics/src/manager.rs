@@ -802,6 +802,17 @@ impl Manager {
         Ok((text.as_str().to_string(), color))
     }
 
+    /// Read the application name and the title of this window. Each value
+    /// defaults to an empty string.
+    pub fn get_window_caption(&self, lvgl: &Lvgl, identifier: usize) -> Result<(String, String)> {
+        let object = self.find_window(lvgl, identifier)?;
+        // SAFETY: the session protects the live window and its title label.
+        unsafe {
+            let window = Window::from_raw(object).ok_or(Error::InvalidWindowIdentifier)?;
+            Ok(Window::caption(window))
+        }
+    }
+
     pub fn get_window_identifier(&self, lvgl: &Lvgl, index: usize) -> Result<usize> {
         let index = i32::try_from(index).map_err(|_| Error::InvalidWindowIdentifier)?;
         let parent = self.window_parent(lvgl)?;

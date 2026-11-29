@@ -163,6 +163,7 @@ pub const EXTRA: &[Declaration] = &[
     ("object_set_theme_error", &["*mut lv_obj_t", "bool"], "None", None),
     ("badge_create", &["*mut lv_obj_t", "*const core::ffi::c_char", "u32"], "Word", Some("*mut lv_obj_t")),
     ("card_create", &["*mut lv_obj_t"], "Word", Some("*mut lv_obj_t")),
+    ("window_set_caption", &["*mut lv_obj_t", "*const core::ffi::c_char", "*mut lv_obj_t"], "None", None),
 ];
 
 /// Constructors with the `(parent) -> object` shape. Each registers its new

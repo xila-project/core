@@ -81,6 +81,10 @@ pub fn get() -> TokenStream {
             /// excluding NUL, or -1 without a selection. Short buffers are errors.
             pub fn file_picker_get_path(picker: *mut lv_obj_t, buffer: *mut i8, size: usize) -> i32;
 
+            /// Copy the application name. Use a descendant label for its window title.
+            /// Pass a null label when the window has no title.
+            pub fn window_set_caption(window: *mut lv_obj_t, name: *const core::ffi::c_char, label: *mut lv_obj_t);
+
             pub fn window_create() -> *mut lv_obj_t;
 
             pub fn window_pop_event(

@@ -1200,6 +1200,23 @@ pub(super) fn manual(
         Function::ObjectDelete => {
             unsafe { lvgl::lv_obj_delete(state.object(a, None)?) };
         }
+        Function::WindowSetCaption => {
+            let pointer = state.object(a, Some(Kind::Window))?;
+            let name = read_utf8_c_string(memory, b)?;
+            let label = if c == 0 {
+                core::ptr::null_mut()
+            } else {
+                state.object(c, Some(Kind::Label))?
+            };
+            // SAFETY: the session protects both objects. The handles belong
+            // to this process and the window checks the label's parent tree.
+            unsafe {
+                let window = Window::from_raw(pointer).ok_or(Error::InvalidHandle)?;
+                if !Window::set_caption(window, name, label) {
+                    return Err(Error::InvalidValue);
+                }
+            }
+        }
         Function::WindowSetIcon => {
             let pointer = state.object(a, Some(Kind::Window))?;
             let text = read_c_string(memory, b)?
