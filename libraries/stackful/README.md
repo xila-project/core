@@ -297,3 +297,12 @@ assignments need an explicit policy. Mutex/condition-variable adapters need
 real async wait queues, atomic unlock plus wait registration, wake-one/wake-all
 semantics and cancellation handling; recursive locks and ownership must
 identify coroutines. Per-core current state remains a prerequisite for multi-core (core#682).
+
+## Design decisions
+
+- [0203. Suspend blocking native calls on stackful coroutines](../../documentation/decisions/0203-suspend-blocking-native-calls.md)
+- [0209. Keep C library thread state in the coroutine](../../documentation/decisions/0209-keep-c-state-per-coroutine.md)
+- [0211. Use corosensei for stack switching](../../documentation/decisions/0211-use-corosensei-for-stack-switches.md)
+- [0212. Keep native process resources outside suspended call frames](../../documentation/decisions/0212-own-native-resources-outside-call-frames.md)
+- [0215. Track the current coroutine separately on each processor core](../../documentation/decisions/0215-track-the-current-coroutine-per-core.md)
+- [0217. Allow allocation of coroutine stacks in always-accessible memory](../../documentation/decisions/0217-select-memory-for-coroutine-stacks.md)

@@ -102,3 +102,6 @@ or binary-size comparison.
 - [0072. Use the shared error paths and standard conversions](../../documentation/decisions/0072-d3-canonical-error-types.md)
 - [0079. Select shutdown mounts without a sort buffer](../../documentation/decisions/0079-deepest-mount-first.md)
 - [0081. Keep synchronous VFS backend operations out of async state machines](../../documentation/decisions/0081-synchronous-backend-probes.md)
+- [0203. Suspend blocking native calls on stackful coroutines](../../documentation/decisions/0203-suspend-blocking-native-calls.md)
+- [0212. Keep native process resources outside suspended call frames](../../documentation/decisions/0212-own-native-resources-outside-call-frames.md)
+- [0218. Confine native lookups to the open directory capability](../../documentation/decisions/0218-confine-native-directory-capabilities.md)

@@ -331,7 +331,7 @@ yield explicitly through `xila_thread_yield`. A worker that never yields or
 waits can monopolize the executor.
 
 A zero stack size selects 4 KiB on bare metal or 64 KiB on Linux. Explicit sizes
-are 2–64 KiB inclusive, rounded up to 16 bytes with a 64-byte guard. Size for the
+are 2-64 KiB inclusive, rounded up to 16 bytes with a 64-byte guard. Size for the
 deepest ABI call, debug frames and any interrupts that share the stack. Stacks
 and worker records are allocated on demand. A worker's own state (its ID, TLS
 values, libc storage and the pointer to its process group) lives in its record on
@@ -428,10 +428,10 @@ and call through `XilaStartup.api`. Its optional runtime supplies an entry
 macro, a panic hook, and a process allocator. See [Rust in the SDK
 README](sdk/README.md#rust) for the guest build and example.
 
-Status zero is success. The unified status ranges are `0x0100–0x01FF` for
-common errors, `0x0200–0x02FF` for storage and paths, `0x0300–0x03FF` for
-device and task errors, `0x0400–0x04FF` for transport, and `0x0500–0x05FF`
-for DNS. The `0x0600–0x06FF` band is reserved and `0x0700–0x07FF` contains
+Status zero is success. The unified status ranges are `0x0100-0x01FF` for
+common errors, `0x0200-0x02FF` for storage and paths, `0x0300-0x03FF` for
+device and task errors, `0x0400-0x04FF` for transport, and `0x0500-0x05FF`
+for DNS. The `0x0600-0x06FF` band is reserved and `0x0700-0x07FF` contains
 native-only outcomes. ExecFormat, NoChild, ArgumentListTooLong, Deadlock and
 InappropriateIoControl hold the IDs for ENOEXEC, ECHILD, E2BIG, EDEADLK and
 ENOTTY. Existing Rust subsystems are still translated into the status space at
@@ -871,3 +871,22 @@ zero queries the required size; an undersized nonempty array returns Overflow
 without changing outputs. A second query may yield a different count. The C test
 member enables networking and exercises smoltcp loopback TCP echo, UDP round
 trips, capability failures and numeric DNS.
+
+## Design decisions
+
+- [0200. Build portable native applications outside the firmware](../../../documentation/decisions/0200-native-application-portability.md)
+- [0201. Pass typed opaque handles in the native interface](../../../documentation/decisions/0201-opaque-native-handles.md)
+- [0202. Pass launch capabilities in a size-prefixed startup block](../../../documentation/decisions/0202-startup-capabilities.md)
+- [0203. Suspend blocking native calls on stackful coroutines](../../../documentation/decisions/0203-suspend-blocking-native-calls.md)
+- [0204. Generate the native interface from XilaApi](../../../documentation/decisions/0204-generate-the-application-abi.md)
+- [0206. Reject lifecycle functions in the first loader](../../../documentation/decisions/0206-reject-static-image-initializers.md)
+- [0207. Remove the legacy public C interface and keep internal C support](../../../documentation/decisions/0207-keep-c-support-internal.md)
+- [0208. Build target-specific SDK archives with picolibc and a POSIX layer](../../../documentation/decisions/0208-build-target-specific-posix-kits.md)
+- [0209. Keep C library thread state in the coroutine](../../../documentation/decisions/0209-keep-c-state-per-coroutine.md)
+- [0210. Start native Rust support with no_std](../../../documentation/decisions/0210-build-rust-executables-without-std.md)
+- [0212. Keep native process resources outside suspended call frames](../../../documentation/decisions/0212-own-native-resources-outside-call-frames.md)
+- [0213. Run firmware-linked entries through the native process runtime](../../../documentation/decisions/0213-run-firmware-linked-native-programs.md)
+- [0214. Localize linked C archives and serialize each program](../../../documentation/decisions/0214-localize-linked-c-archives.md)
+- [0218. Confine native lookups to the open directory capability](../../../documentation/decisions/0218-confine-native-directory-capabilities.md)
+- [0220. Store native handle kinds in link pointer bits](../../../documentation/decisions/0220-tag-native-handle-links.md)
+- [0221. Run lifecycle arrays when the native entry declares support](../../../documentation/decisions/0221-run-declared-lifecycle-arrays.md)

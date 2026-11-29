@@ -87,6 +87,30 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0079](0079-deepest-mount-first.md)                         | Select shutdown mounts without a sort buffer                        | Accepted           | 2026-11-28 |
 | [0080](0080-portable-hash-driver.md)                        | Give the portable hash device one owner in Core                     | Accepted           | 2026-11-28 |
 | [0081](0081-synchronous-backend-probes.md)                  | Keep synchronous VFS backend operations out of async state machines | Accepted           | 2026-11-28 |
+| [0200](0200-native-application-portability.md)              | Build portable native applications outside the firmware             | Accepted           | 2026-10-16 |
+| [0201](0201-opaque-native-handles.md)                       | Pass typed opaque handles in the native interface                   | Accepted           | 2026-11-12 |
+| [0202](0202-startup-capabilities.md)                        | Pass launch capabilities in a size-prefixed startup block           | Accepted           | 2026-11-12 |
+| [0203](0203-suspend-blocking-native-calls.md)               | Suspend blocking native calls on stackful coroutines                | Accepted           | 2026-11-12 |
+| [0204](0204-generate-the-application-abi.md)                | Generate the native interface from XilaApi                          | Accepted           | 2026-11-19 |
+| [0205](0205-load-static-position-independent-images.md)     | Load static position-independent images into executable memory      | Accepted           | 2026-11-19 |
+| [0206](0206-reject-static-image-initializers.md)            | Reject lifecycle functions in the first loader                      | Superseded by 0221 | 2026-11-19 |
+| [0207](0207-keep-c-support-internal.md)                     | Remove the legacy public C interface and keep internal C support    | Accepted           | 2026-11-19 |
+| [0208](0208-build-target-specific-posix-kits.md)            | Build target-specific SDK archives with picolibc and a POSIX layer  | Accepted           | 2026-11-20 |
+| [0209](0209-keep-c-state-per-coroutine.md)                  | Keep C library thread state in the coroutine                        | Accepted           | 2026-11-20 |
+| [0210](0210-build-rust-executables-without-std.md)          | Start native Rust support with no_std                               | Accepted           | 2026-11-20 |
+| [0211](0211-use-corosensei-for-stack-switches.md)           | Use corosensei for stack switching                                  | Accepted           | 2026-11-21 |
+| [0212](0212-own-native-resources-outside-call-frames.md)    | Keep native process resources outside suspended call frames         | Accepted           | 2026-11-21 |
+| [0213](0213-run-firmware-linked-native-programs.md)         | Run firmware-linked entries through the native process runtime      | Accepted           | 2026-11-26 |
+| [0214](0214-localize-linked-c-archives.md)                  | Localize linked C archives and serialize each program               | Accepted           | 2026-11-26 |
+| [0215](0215-track-the-current-coroutine-per-core.md)        | Track the current coroutine separately on each processor core       | Accepted           | 2026-11-26 |
+| [0216](0216-map-split-bus-xtensa-images.md)                 | Map Xtensa executable and data addresses separately                 | Accepted           | 2026-11-26 |
+| [0217](0217-select-memory-for-coroutine-stacks.md)          | Allow allocation of coroutine stacks in always-accessible memory    | Accepted           | 2026-11-26 |
+| [0218](0218-confine-native-directory-capabilities.md)       | Confine native lookups to the open directory capability             | Accepted           | 2026-11-28 |
+| [0219](0219-link-packaged-sdk-examples.md)                  | Build linked examples from the SDK archive                          | Accepted           | 2026-11-28 |
+| [0220](0220-tag-native-handle-links.md)                     | Store native handle kinds in link pointer bits                      | Accepted           | 2026-11-28 |
+| [0221](0221-run-declared-lifecycle-arrays.md)               | Run lifecycle arrays when the native entry declares support         | Accepted           | 2026-11-28 |
+| [0222](0222-check-risc-v-image-extensions.md)               | Check RISC-V image extensions against the firmware target           | Accepted           | 2026-11-28 |
+| [0223](0223-register-loaded-symbols-with-gdb.md)            | Register relocated image symbols through the GDB JIT interface      | Accepted           | 2026-11-28 |
 | [0300](0300-use-littlefs-as-block-storage-backend.md)       | Use LittleFS as the block storage backend                           | Accepted           | 2024-09-26 |
 | [0301](0301-use-external-localization-library.md)           | Use an external localization library                                | Accepted           | 2026-07-09 |
 | [0302](0302-mold-for-linux-host-linking.md)                 | Use mold for Linux host linking                                     | Accepted           | 2026-10-02 |
