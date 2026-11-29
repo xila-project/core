@@ -529,6 +529,7 @@ struct LogoClass(lvgl::lv_obj_class_t);
 /// for application-defined classes. The view is zero-sized and carries no
 /// ownership. Its handle reports `Error::Dead` after LVGL deletes the object.
 #[repr(transparent)]
+#[allow(dead_code)]
 pub(crate) struct LogoWidget(Obj);
 
 // SAFETY: LogoWidget is a transparent view of lv_obj_t. Every object with the
@@ -545,6 +546,7 @@ unsafe impl Widget for LogoWidget {
 unsafe impl lvgl_rust::IsA<Obj> for LogoWidget {}
 
 /// A handle-backed logo component.
+#[allow(dead_code)]
 pub(crate) struct LogoComponent {
     root: Handle<LogoWidget>,
 }
@@ -579,6 +581,7 @@ fn logo_class() -> &'static lvgl::lv_obj_class_t {
         .0
 }
 
+#[allow(dead_code)]
 impl LogoComponent {
     /// Build a logo below `parent` and register a typed root handle.
     ///
