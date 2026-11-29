@@ -49,6 +49,7 @@ fn thread_allocated_bytes() -> usize {
 
 #[test]
 fn event_bursts_do_not_allocate_and_keep_clicks() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     unsafe { lvgl::lv_init() };
     unsafe { lvgl::lv_display_create(320, 240) };
@@ -143,6 +144,7 @@ fn event_bursts_do_not_allocate_and_keep_clicks() {
 
 #[test]
 fn long_text_insertion_keeps_lifecycle_events() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     unsafe { lvgl::lv_init() };
     unsafe { lvgl::lv_display_create(320, 240) };
@@ -178,6 +180,7 @@ fn long_text_insertion_keeps_lifecycle_events() {
 /// the list, and LVGL may give a new button the freed button's address.
 #[test]
 fn queued_events_never_match_widgets_created_after_a_rebuild() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     unsafe { lvgl::lv_init() };
     unsafe { lvgl::lv_display_create(320, 240) };
@@ -244,6 +247,7 @@ fn queued_events_never_match_widgets_created_after_a_rebuild() {
 /// queue in between. Tree and hover notifications must leave room for input.
 #[test]
 fn tree_and_hover_notifications_are_never_queued() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     unsafe { lvgl::lv_init() };
     unsafe { lvgl::lv_display_create(320, 240) };
@@ -303,6 +307,7 @@ fn tree_and_hover_notifications_are_never_queued() {
 /// The consumer must still receive the press with its release and clicks.
 #[test]
 fn a_press_survives_a_burst_bubbled_from_child_widgets() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     unsafe { lvgl::lv_init() };
     unsafe { lvgl::lv_display_create(320, 240) };
@@ -401,6 +406,7 @@ fn a_press_survives_a_burst_bubbled_from_child_widgets() {
 /// notifications to every object: none of them may take a slot.
 #[test]
 fn rendering_notifications_are_never_queued() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     const WIDTH: i32 = 64;
     const HEIGHT: i32 = 48;
@@ -483,6 +489,7 @@ fn rendering_notifications_are_never_queued() {
 /// busy: the bubbled scroll burst must not push the resize out.
 #[test]
 fn a_scroll_burst_keeps_the_window_resize() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     unsafe { lvgl::lv_init() };
     unsafe { lvgl::lv_display_create(320, 240) };
@@ -591,6 +598,7 @@ unsafe fn rejected_clicks(window: TestWindow, target: *mut lvgl::lv_obj_t, count
 /// is held: the window gives its reservation back.
 #[test]
 fn a_press_whose_device_is_deleted_or_reset_gives_its_reservation_back() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     unsafe {
         lvgl::lv_init();
@@ -646,6 +654,7 @@ fn a_press_whose_device_is_deleted_or_reset_gives_its_reservation_back() {
 /// it gives the reservation back once the keypad is released.
 #[test]
 fn a_keypad_press_ended_in_another_window_gives_its_reservation_back() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     unsafe {
         lvgl::lv_init();

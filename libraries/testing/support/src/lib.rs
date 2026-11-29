@@ -31,5 +31,22 @@ pub use devices::{ConsoleDevice, RandomDevice, TimeDevice};
 pub use memory_manager::{MemoryManager, ThreadAllocations};
 
 #[cfg(any(target_family = "unix", target_family = "windows"))]
+mod graphics_tests {
+    use std::sync::{Mutex, MutexGuard};
+
+    static LVGL_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Serialize host tests that use LVGL process-global state.
+    pub fn lock_lvgl() -> MutexGuard<'static, ()> {
+        LVGL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[cfg(any(target_family = "unix", target_family = "windows"))]
+pub use graphics_tests::lock_lvgl;
+
+#[cfg(any(target_family = "unix", target_family = "windows"))]
 #[doc(hidden)]
 pub use ::memory as memory_crate;

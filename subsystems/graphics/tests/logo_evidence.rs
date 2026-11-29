@@ -77,6 +77,7 @@ fn median_ns(draw: impl Fn()) -> u128 {
 #[test]
 #[ignore = "writes comparison inputs and measures host redraws"]
 fn capture_logo_evidence() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lock = LVGL.lock().unwrap();
     let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/logo-capture");
     fs::create_dir_all(&output).unwrap();
@@ -161,6 +162,7 @@ fn capture_logo_evidence() {
 #[test]
 #[ignore = "measures host redraw allocations"]
 fn count_logo_redraw_allocations() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lock = LVGL.lock().unwrap();
     const SIZE: i32 = 128;
     unsafe extern "C" fn flush(

@@ -13,6 +13,7 @@ use testing_support::MemoryManager;
 
 #[test]
 fn deleting_a_window_frees_its_logo() {
+    let _lvgl = testing_support::lock_lvgl();
     unsafe {
         lvgl::lv_init();
         let display = lvgl::lv_display_create(320, 240);

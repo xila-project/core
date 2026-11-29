@@ -31,6 +31,7 @@ fn configured_pool_size() -> usize {
 
 #[test]
 fn lvgl_allocations_come_from_the_selected_allocator() {
+    let _lvgl = testing_support::lock_lvgl();
     unsafe { lvgl::lv_init() };
 
     let system_before = thread_allocated();
