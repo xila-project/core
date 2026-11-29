@@ -18,6 +18,7 @@ graphics = ["dep:graphics"]
 linked-stack-high-water-mark = ["stackful/stack-high-water-mark"]
 
 [dependencies]
+portable-atomic.workspace = true
 portable-atomic-util = { workspace = true }
 embassy-sync = { workspace = true }
 io_error.workspace = true

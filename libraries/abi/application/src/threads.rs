@@ -74,6 +74,10 @@ mod runtime;
         target_os = "none"
     )
 ))]
+pub(crate) use runtime::{
+    bind_process, bind_registry, bind_startup, current_startup, prepare_exit, registry,
+    stop_workers,
+};
 #[cfg(any(
     all(
         any(target_arch = "x86_64", target_arch = "aarch64"),
@@ -90,10 +94,6 @@ mod runtime;
         target_os = "none"
     )
 ))]
-pub(crate) use runtime::{
-    bind_process, bind_registry, bind_startup, current_startup, prepare_exit, registry,
-    stop_workers,
-};
 pub use runtime::{
     drive_process, xila_condition_destroy, xila_condition_init, xila_condition_notify,
     xila_condition_wait, xila_mutex_destroy, xila_mutex_init, xila_mutex_lock, xila_mutex_unlock,
@@ -120,9 +120,9 @@ pub use runtime::{
     )
 )))]
 mod unsupported {
-    use super::{Condition, Mutex, ThreadEntry, ThreadLibc};
+    use super::{Condition, Mutex, ThreadEntry, ThreadLibc, c_void};
     use crate::{Process, Status};
-    use core::sync::atomic::{AtomicPtr, Ordering};
+    use portable_atomic::{AtomicPtr, Ordering};
     include!(concat!(env!("OUT_DIR"), "/disabled_threads.rs"));
 
     pub(crate) fn bind_process(_: *const Process) {}

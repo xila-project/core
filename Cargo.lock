@@ -2073,6 +2073,7 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
+ "portable-atomic",
  "portable-atomic-util",
  "prettyplease 0.3.0",
  "quote",
