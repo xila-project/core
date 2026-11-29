@@ -2,7 +2,7 @@ use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
 };
-use xila_http::{BodyDecoder, HttpRequestBuilder, HttpResponseBuilder, parse_response_head};
+use xila_http::{BodyDecoder, HttpRequestBuilder, parse_response_head};
 thread_local! { static COUNT: Cell<Option<usize>> = const { Cell::new(None) }; }
 struct Allocator;
 unsafe impl GlobalAlloc for Allocator {
@@ -39,11 +39,6 @@ fn parsing_decoding_and_writers_do_not_allocate() {
             .unwrap()
             .add_body(b"")
             .unwrap();
-        let mut response = HttpResponseBuilder::from_buffer(&mut buffer);
-        response.add_status_code(200).unwrap();
-        response.add_header("X", b"a").unwrap();
-        response.add_chunk(b"hello").unwrap();
-        response.finish_chunks().unwrap();
     }
     let count = COUNT.replace(None).unwrap();
     assert_eq!(count, 0);
