@@ -11,7 +11,7 @@ Callers never request memory by physical location (such as "internal" or "extern
 | `Executable` | `1 << 0` | Memory can be executed as machine instructions (JIT/Wasm code buffers). |
 | `DirectMemoryAccess` | `1 << 1` | Memory is reachable by platform DMA controllers and satisfies the region's alignment rules. |
 | `AlwaysAccessible` | `1 << 2` | Memory remains CPU-accessible while external flash instruction/data caches are disabled (e.g., ISRs or flash-safe paths running during internal flash erase/program operations). |
-| `empty()` (`0`) | — | No special hardware constraints; the platform places the allocation according to its default placement policy. |
+| `empty()` (`0`) | - | No special hardware constraints; the platform places the allocation according to its default placement policy. |
 
 ### Why `AlwaysAccessible`?
 
@@ -32,7 +32,7 @@ accessed data must also be available in that path.
 
 ### DMA Alignment Without Per-Allocation Headers
 
-`ManagerTrait::deallocate` receives `(pointer, layout)` without `CapabilityFlags` and `RegionManager` stores zero per-allocation headers. Silently rounding up `layout.size()` or `layout.align()` inside `allocate` would cause the region heap's `deallocate` to recompute a different block size and corrupt free-list accounting—and on cached targets, sharing a cache line between a DMA buffer and adjacent heap metadata causes data corruption during cache invalidation.
+`ManagerTrait::deallocate` receives `(pointer, layout)` without `CapabilityFlags` and `RegionManager` stores zero per-allocation headers. Silently rounding up `layout.size()` or `layout.align()` inside `allocate` would cause the region heap's `deallocate` to recompute a different block size and corrupt free-list accounting-and on cached targets, sharing a cache line between a DMA buffer and adjacent heap metadata causes data corruption during cache invalidation.
 
 Instead, each [`RegionDescriptor`](./src/region_manager.rs) encodes a power-of-two DMA alignment in one byte. When `CapabilityFlags::DirectMemoryAccess` is requested, a region qualifies only if:
 - its `CapabilityFlags` contain `DirectMemoryAccess`, and
@@ -144,3 +144,9 @@ is 240 B (thumb) and 134 B (RISC-V) of flash for the two-region manager without
 [dma-engine]: https://docs.rs/crate/esp-hal/1.2.2/source/src/dma/
 [flash-concurrency]: https://docs.espressif.com/projects/esp-idf/en/stable/esp32p4/api-reference/peripherals/spi_flash/spi_flash_concurrency.html
 [external-ram]: https://docs.espressif.com/projects/esp-idf/en/stable/esp32p4/api-guides/external-ram.html
+
+## Design decisions
+
+- [0039. Use the system heap for LVGL by default](../../documentation/decisions/0039-lvgl-heap.md)
+- [0045. Select memory regions by capability](../../documentation/decisions/0045-memory-capabilities.md)
+- [0047. Resize heap blocks in place when possible](../../documentation/decisions/0047-in-place-resize.md)

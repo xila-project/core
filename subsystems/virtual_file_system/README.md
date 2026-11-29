@@ -71,3 +71,34 @@ cache described above is additional. Task metadata adds one `u64` generation,
 and each manager adds one `u64` counter, without registration heap allocations.
 These observations are not MCU measurements, a peak-heap benchmark, or a latency
 or binary-size comparison.
+
+## Design decisions
+
+- [0004. Associate running tasks with user and group identities](../../documentation/decisions/0004-task-identity.md)
+- [0005. Use borrowed paths for file system operations](../../documentation/decisions/0005-borrowed-paths.md)
+- [0006. Separate file paths from file system implementations](../../documentation/decisions/0006-virtual-file-system.md)
+- [0007. Keep subsystem managers in process-wide singletons](../../documentation/decisions/0007-manager-singletons.md)
+- [0009. Keep task and user policy above file system backends](../../documentation/decisions/0009-file-system-policy.md)
+- [0017. Pass runtime managers explicitly](../../documentation/decisions/0017-explicit-managers.md)
+- [0019. Use one polling contract for device input and output](../../documentation/decisions/0019-polling-input-output.md)
+- [0020. Authorize shared state through application identities](../../documentation/decisions/0020-application-identity.md)
+- [0021. Separate executable payloads from mutable data](../../documentation/decisions/0021-runtime-hierarchy.md)
+- [0022. Resolve symbolic links in the VFS namespace](../../documentation/decisions/0022-symbolic-links.md)
+- [0023. Expose system shutdown as a device command](../../documentation/decisions/0023-shutdown-control-device.md)
+- [0025. Bind descriptor metadata changes to the opening task](../../documentation/decisions/0025-descriptor-authority.md)
+- [0026. Protect mount points from namespace changes](../../documentation/decisions/0026-mount-namespace.md)
+- [0027. Select one permission class for each access check](../../documentation/decisions/0027-permission-classes.md)
+- [0032. Use user and group permissions for application state](../../documentation/decisions/0032-posix-applications.md)
+- [0036. Separate shutdown from hardware power control](../../documentation/decisions/0036-system-lifecycle.md)
+- [0043. Allow shared writes with sticky directory protection](../../documentation/decisions/0043-shared-sticky-directories.md)
+- [0044. Mount device nodes on a memory file system](../../documentation/decisions/0044-volatile-device-mount.md)
+- [0048. Treat native code as trusted in Core](../../documentation/decisions/0048-native-trust.md)
+- [0049. Store each account's home independently of its name](../../documentation/decisions/0049-recorded-home.md)
+- [0053. Use one input and output error catalog](../../documentation/decisions/0053-unified-input-output-errors.md)
+- [0055. Track open device references by mount identity](../../documentation/decisions/0055-device-mount-identity.md)
+- [0056. Enforce directory confinement during path resolution](../../documentation/decisions/0056-directory-confinement.md)
+- [0062. Pass final metadata to the backend when creating an entry](../../documentation/decisions/0062-creation-attributes.md)
+- [0069. Use sorted vectors for small file system registries](../../documentation/decisions/0069-compact-file-system-registries.md)
+- [0072. Use the shared error paths and standard conversions](../../documentation/decisions/0072-d3-canonical-error-types.md)
+- [0079. Select shutdown mounts without a sort buffer](../../documentation/decisions/0079-deepest-mount-first.md)
+- [0081. Keep synchronous VFS backend operations out of async state machines](../../documentation/decisions/0081-synchronous-backend-probes.md)

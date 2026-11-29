@@ -81,3 +81,9 @@ through an executable or device.
   storage, not a graceful teardown.
 - `VirtualFileSystem::uninitialize` and `unmount_all` are not shutdown entry
   points.
+
+## Design decisions
+
+- [0023. Expose system shutdown as a device command](../../documentation/decisions/0023-shutdown-control-device.md)
+- [0036. Separate shutdown from hardware power control](../../documentation/decisions/0036-system-lifecycle.md)
+- [0079. Select shutdown mounts without a sort buffer](../../documentation/decisions/0079-deepest-mount-first.md)

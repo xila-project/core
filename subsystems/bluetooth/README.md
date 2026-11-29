@@ -55,3 +55,7 @@ controller. It has configurable peers and attribute tables. Call
 simulator can delay an advertisement, connection or attribute response, drop a
 connection, or leave a connection request unanswered. The VFS integration
 test drives the same host path that a hardware controller would use.
+
+## Design decisions
+
+- [0065. Expose an optional bounded Bluetooth Low Energy service](../../documentation/decisions/0065-bluetooth-service.md)

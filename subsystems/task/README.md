@@ -151,3 +151,29 @@ and, on hosts, time the thread was descheduled outside polls. Core's test
 executor uses the hook. The Linux-only `profiling` feature is unchanged; it
 adds per-thread CPU clocks, allocation attribution and finished-task history
 for recordings, and both features can be enabled together.
+
+## Design decisions
+
+- [0002. Map early Rust tasks to host threads](../../documentation/decisions/0002-host-thread-per-task.md)
+- [0004. Associate running tasks with user and group identities](../../documentation/decisions/0004-task-identity.md)
+- [0007. Keep subsystem managers in process-wide singletons](../../documentation/decisions/0007-manager-singletons.md)
+- [0010. Accumulate cooperative task signals](../../documentation/decisions/0010-task-signals.md)
+- [0012. Run Core tasks on a cooperative async executor](../../documentation/decisions/0012-cooperative-task-runtime.md)
+- [0015. Wake window consumers when events arrive](../../documentation/decisions/0015-window-wakeup.md)
+- [0017. Pass runtime managers explicitly](../../documentation/decisions/0017-explicit-managers.md)
+- [0020. Authorize shared state through application identities](../../documentation/decisions/0020-application-identity.md)
+- [0025. Bind descriptor metadata changes to the opening task](../../documentation/decisions/0025-descriptor-authority.md)
+- [0029. Separate monotonic time from adjustable UTC](../../documentation/decisions/0029-clock-domains.md)
+- [0032. Use user and group permissions for application state](../../documentation/decisions/0032-posix-applications.md)
+- [0036. Separate shutdown from hardware power control](../../documentation/decisions/0036-system-lifecycle.md)
+- [0037. Reuse bounded executor task storage](../../documentation/decisions/0037-task-storage.md)
+- [0048. Treat native code as trusted in Core](../../documentation/decisions/0048-native-trust.md)
+- [0050. Make task activity metrics optional and portable](../../documentation/decisions/0050-task-metrics.md)
+- [0051. Yield to browser tasks when a managed task yields](../../documentation/decisions/0051-browser-yield.md)
+- [0054. Use a monotonic microsecond clock for browser timers](../../documentation/decisions/0054-browser-time.md)
+- [0057. Retain granted identity provenance through task descendants](../../documentation/decisions/0057-granted-task-identity.md)
+- [0064. Keep time zone policy separate from UTC clocks](../../documentation/decisions/0064-local-time-configuration.md)
+- [0066. Make cross-executor task placement explicit](../../documentation/decisions/0066-executor-placement.md)
+- [0068. Capture crash reports without allocating](../../documentation/decisions/0068-retained-crash-report.md)
+- [0072. Use the shared error paths and standard conversions](../../documentation/decisions/0072-d3-canonical-error-types.md)
+- [0073. Resolve the default task test path at the call site](../../documentation/decisions/0073-d4-task-test-path.md)
