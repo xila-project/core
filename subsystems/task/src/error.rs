@@ -4,9 +4,9 @@ use embedded_i18n::t;
 /// Result of a task operation. The error type is [`Error`].
 pub type Result<T> = core::result::Result<T, Error>;
 
+/// Failure of a task operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
-/// Failure of a task operation.
 pub enum Error {
     /// No task has this identifier, or the registration ended.
     InvalidTaskIdentifier = 1,
@@ -24,7 +24,7 @@ pub enum Error {
     FailedToSpawnThread,
     /// No environment variable has this name.
     InvalidEnvironmentVariable,
-    /// All task identifiers are in use.
+    /// The manager reached its maximum number of tasks, or a task identifier counter overflowed.
     TooManyTasks,
     /// All spawner identifiers are in use.
     TooManySpawners,

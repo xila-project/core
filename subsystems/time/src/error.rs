@@ -1,8 +1,8 @@
 use core::fmt::Display;
 use embedded_i18n::t;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Failure of a clock operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// UTC is not valid because no source set it, or it was invalidated.
     Unsynchronized,

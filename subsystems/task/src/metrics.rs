@@ -201,16 +201,16 @@ mod disabled {
     }
 
     impl ExecutorActivity {
-        #[inline(always)]
         /// Create the hook. It does nothing.
+        #[inline(always)]
         pub fn new(_spawner: Spawner) -> Self {
             Self {
                 not_send: PhantomData,
             }
         }
 
-        #[inline(always)]
         /// Call `wait` and return its result. The call records nothing.
+        #[inline(always)]
         pub fn measure_idle<R>(&self, wait: impl FnOnce() -> R) -> R {
             wait()
         }

@@ -147,7 +147,7 @@ pub struct TaskSample {
     pub max_poll_wall_nanoseconds: u64,
     /// Number of polls for which a clock read failed.
     pub clock_errors: u64,
-    /// `true` if the future completed or was dropped.
+    /// `true` if the future completed.
     pub completed: bool,
     /// `true` while a poll is running.
     pub poll_active: bool,
@@ -155,7 +155,8 @@ pub struct TaskSample {
     pub allocation_requests: u64,
     /// Total size of the allocation requests made during polls, in bytes.
     pub allocation_request_bytes: u64,
-    /// Operating system identifier of the thread that created the task. It is 0 for the summary sample.
+    /// Operating system identifier of the thread that created the task. It is 0 for the summary
+    /// sample.
     pub thread_id: u64,
 }
 

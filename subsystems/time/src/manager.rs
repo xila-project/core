@@ -96,7 +96,8 @@ impl<'a> Manager<'a> {
     ///
     /// # Errors
     ///
-    /// Return the error of `source`. Return [`Error::InvalidResolution`] or [`Error::Overflow`] if the sample is not valid.
+    /// Return the error of `source`. Return [`Error::InvalidResolution`] or [`Error::Overflow`] if
+    /// the sample is not valid.
     pub fn new(source: &dyn RealtimeSource) -> Result<Self> {
         Self::with_monotonic_clock(source, &EMBASSY_CLOCK)
     }

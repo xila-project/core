@@ -1,7 +1,8 @@
 #[macro_export]
 /// Evaluate a [`core::task::Poll`] value and return its value when it is ready.
 ///
-/// If the value is `Poll::Pending`, the macro returns `Poll::Pending` from the enclosing function. The enclosing function must return `Poll<_>`.
+/// If the value is `Poll::Pending`, the macro returns `Poll::Pending` from the enclosing function.
+/// The enclosing function must return `Poll<_>`.
 macro_rules! poll_ready {
     ($expr:expr) => {
         match $expr {

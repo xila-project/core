@@ -1,10 +1,13 @@
 /// Convert a Unix timestamp to a calendar date and time in UTC.
 ///
-/// The argument is the number of seconds since 1970-01-01 00:00:00 UTC. It can be negative. The function uses the proleptic Gregorian calendar and applies no timezone and no leap seconds.
+/// The argument is the number of seconds since 1970-01-01 00:00:00 UTC. It can be negative. The
+/// function uses the proleptic Gregorian calendar and applies no timezone and no leap seconds.
 ///
-/// Return `(year, month, day, hour, minute, second)`. The month is in the range 1 to 12. The day is in the range 1 to 31.
+/// Return `(year, month, day, hour, minute, second)`. The month is in the range 1 to 12. The day is
+/// in the range 1 to 31.
 ///
-/// The year is cast to `u16`, so the result is wrong for years outside 0 to 65535. The function loops once per year, so the run time grows with the distance from 1970.
+/// The year is cast to `u16`, so the result is wrong for years outside 0 to 65535. The function
+/// loops once per year, so the run time grows with the distance from 1970.
 pub fn decompose_unix_timestamp(unix_timestamp: i64) -> (u16, u8, u8, u8, u8, u8) {
     // Constants for calculations
     const SECONDS_IN_MINUTE: i64 = 60;

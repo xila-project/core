@@ -196,7 +196,8 @@ impl Manager {
         }
     }
 
-    /// Remove the environment variables of a task with this name. Nothing happens if the task has no such variable.
+    /// Remove the environment variables of a task with this name. Nothing happens if the task has
+    /// no such variable.
     ///
     /// # Errors
     ///
@@ -229,7 +230,8 @@ impl Manager {
     ///
     /// # Errors
     ///
-    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist. Return [`Error::InvalidEnvironmentVariable`] if it has no such variable.
+    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist. Return
+    /// [`Error::InvalidEnvironmentVariable`] if it has no such variable.
     pub async fn get_environment_variable(
         &self,
         task_identifier: TaskIdentifier,

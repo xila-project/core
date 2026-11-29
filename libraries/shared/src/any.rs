@@ -3,11 +3,12 @@ use core::slice;
 
 use crate::PlainData;
 
-#[repr(transparent)]
-#[derive(Debug, PartialEq, Eq)]
 /// Unsized view of a byte payload that crosses the host and guest boundary.
 ///
-/// The view does not own the bytes. Use [`AnyByLayout::cast`] and [`AnyByLayout::cast_mutable`] to read the bytes as a [`PlainData`] value.
+/// The view does not own the bytes. Use [`AnyByLayout::cast`] and [`AnyByLayout::cast_mutable`] to
+/// read the bytes as a [`PlainData`] value.
+#[repr(transparent)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct AnyByLayout([u8]);
 
 impl<'a, T: PlainData> From<&'a mut T> for &'a mut AnyByLayout {

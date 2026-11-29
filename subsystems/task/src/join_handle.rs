@@ -18,7 +18,8 @@ unsafe impl<T: Send> Sync for JoinHandle<T> {}
 impl<T> JoinHandle<T> {
     /// Create a pair of handles that share one result slot.
     ///
-    /// The task keeps one handle to send the result. The caller keeps the other handle to wait for the result.
+    /// The task keeps one handle to send the result. The caller keeps the other handle to wait for
+    /// the result.
     pub fn new() -> (Self, Self) {
         let signal = Signal::<CriticalSectionRawMutex, T>::new();
 

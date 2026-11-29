@@ -74,8 +74,8 @@ static TEST_MANAGER: embassy_sync::once_lock::OnceLock<&'static Manager> =
 #[cfg(any(test, feature = "test_harness"))]
 static TEST_MANAGER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-#[cfg(any(test, feature = "test_harness"))]
 /// Return the lock that serializes tests that use the shared test manager.
+#[cfg(any(test, feature = "test_harness"))]
 pub fn test_lock() -> &'static std::sync::Mutex<()> {
     &TEST_MANAGER_LOCK
 }
@@ -99,14 +99,14 @@ pub fn reset_test_manager() -> &'static Manager {
     manager
 }
 
-#[cfg(any(test, feature = "test_harness"))]
 /// Return the shared test manager. This function is the same as [`get_instance`].
+#[cfg(any(test, feature = "test_harness"))]
 pub fn initialize() -> &'static Manager {
     test_manager()
 }
 
-#[cfg(any(test, feature = "test_harness"))]
 /// Return the shared test manager, which is created at the first call.
+#[cfg(any(test, feature = "test_harness"))]
 pub fn get_instance() -> &'static Manager {
     test_manager()
 }

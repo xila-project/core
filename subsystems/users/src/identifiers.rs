@@ -3,11 +3,11 @@ use core::ops::{Add, AddAssign};
 /// Integer type that stores a user identifier.
 pub type UserIdentifierInner = u16;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Ord, PartialOrd)]
-#[repr(transparent)]
 /// Identifier of a user. The value is an unsigned 16-bit integer.
 ///
 /// Arithmetic with `+` and `+=` panics on overflow in a debug build and wraps in a release build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Ord, PartialOrd)]
+#[repr(transparent)]
 pub struct UserIdentifier(UserIdentifierInner);
 
 impl UserIdentifier {
@@ -58,11 +58,11 @@ impl From<UserIdentifier> for UserIdentifierInner {
 /// Integer type that stores a group identifier.
 pub type GroupIdentifierInner = u16;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Ord, PartialOrd)]
-#[repr(transparent)]
 /// Identifier of a group. The value is an unsigned 16-bit integer.
 ///
 /// Arithmetic with `+` and `+=` panics on overflow in a debug build and wraps in a release build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Ord, PartialOrd)]
+#[repr(transparent)]
 pub struct GroupIdentifier(GroupIdentifierInner);
 
 impl GroupIdentifier {

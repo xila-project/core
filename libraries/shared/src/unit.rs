@@ -8,7 +8,8 @@ pub struct Suffix {
     pub symbol: &'static str,
 }
 
-/// SI prefix as `(exponent, name, symbol)`. The prefix multiplies the unit by 10 to the power of `exponent`.
+/// SI prefix as `(exponent, name, symbol)`. The prefix multiplies the unit by 10 to the power of
+/// `exponent`.
 pub type PrefixTuple = (i32, &'static str, &'static str);
 
 /// Suffix of the byte unit. The name is `bytes` and the symbol is `B`.
@@ -47,7 +48,8 @@ const PREFIXES: &[PrefixTuple] = &[
 
 /// Value with an SI prefix and a unit suffix, ready to display.
 ///
-/// The [`core::fmt::Display`] implementation prints the value scaled by the prefix, followed by the prefix symbol and the suffix.
+/// The [`core::fmt::Display`] implementation prints the value scaled by the prefix, followed by the
+/// prefix symbol and the suffix.
 pub struct Unit<'a, T> {
     /// Unscaled value.
     pub value: T,
@@ -95,7 +97,8 @@ where
 {
     /// Create a value and select its prefix.
     ///
-    /// The prefix is the largest SI prefix that is not larger than the absolute value. A value that cannot convert to `f64`, a value of zero and a value smaller than 1e-30 use no prefix.
+    /// The prefix is the largest SI prefix that is not larger than the absolute value. A value that
+    /// cannot convert to `f64`, a value of zero and a value smaller than 1e-30 use no prefix.
     pub fn new(value: T, suffix: &'a str) -> Self {
         let prefix = get_prefix(value);
         Self {
@@ -121,7 +124,8 @@ where
 
     /// Write the scaled value, the prefix symbol and the suffix to `fmt`.
     ///
-    /// The output has no decimal digits if the scaled value is a whole number. Otherwise it has two decimal digits. A value that cannot convert to `f64` prints as 0.
+    /// The output has no decimal digits if the scaled value is a whole number. Otherwise it has two
+    /// decimal digits. A value that cannot convert to `f64` prints as 0.
     pub fn format(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (exponent, _, symbol) = self.prefix;
 

@@ -14,7 +14,8 @@ impl Manager {
             .map(|task| task.signals.send(signal))
     }
 
-    /// Remove the next signal of a task from its queue and return it. Return `None` if the queue is empty.
+    /// Remove the next signal of a task from its queue and return it. Return `None` if the queue is
+    /// empty.
     ///
     /// # Errors
     ///

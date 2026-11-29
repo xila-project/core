@@ -2,10 +2,10 @@ use alloc::{ffi::CString, format};
 use core::fmt::Debug;
 use portable_atomic_util::Arc;
 
-#[derive(Clone, Eq, PartialEq, Hash)]
 /// Environment variable of a task, stored as one `name=value` string.
 ///
 /// Copies share the string, so a copy costs no allocation.
+#[derive(Clone, Eq, PartialEq, Hash)]
 pub struct EnvironmentVariable(Arc<CString>, usize);
 
 impl Debug for EnvironmentVariable {

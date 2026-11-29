@@ -26,7 +26,9 @@ struct InternalManager {
 
 /// In-memory database of users and groups.
 ///
-/// The manager keeps all data in RAM. It does not save or load data. A new manager contains the user `root` and the group `root`, both with identifier 0. All methods that take `&self` use an asynchronous read-write lock, so they wait if another task holds the lock for writing.
+/// The manager keeps all data in RAM. It does not save or load data. A new manager contains the
+/// user `root` and the group `root`, both with identifier 0. All methods that take `&self` use an
+/// asynchronous read-write lock, so they wait if another task holds the lock for writing.
 pub struct Manager(RwLock<CriticalSectionRawMutex, InternalManager>);
 
 impl Default for Manager {
@@ -64,7 +66,8 @@ impl Manager {
     ///
     /// # Errors
     ///
-    /// Return [`Error::TooManyGroups`] if the search reaches the identifier 65535. The search never returns 65535.
+    /// Return [`Error::TooManyGroups`] if the search reaches the identifier 65535. The search never
+    /// returns 65535.
     pub async fn get_new_group_identifier(&self) -> Result<GroupIdentifier> {
         let inner = self.0.read().await;
 
@@ -86,7 +89,8 @@ impl Manager {
     ///
     /// # Errors
     ///
-    /// Return [`Error::TooManyUsers`] if the search reaches the identifier 65535. The search never returns 65535.
+    /// Return [`Error::TooManyUsers`] if the search reaches the identifier 65535. The search never
+    /// returns 65535.
     pub async fn get_new_user_identifier(&self) -> Result<UserIdentifier> {
         let inner = self.0.read().await;
 
@@ -157,7 +161,8 @@ impl Manager {
     ///
     /// # Errors
     ///
-    /// Return [`Error::DuplicateGroupIdentifier`] or [`Error::DuplicateGroupName`] if a group already uses the identifier or the name.
+    /// Return [`Error::DuplicateGroupIdentifier`] or [`Error::DuplicateGroupName`] if a group
+    /// already uses the identifier or the name.
     pub async fn add_group(
         &self,
         identifier: GroupIdentifier,
@@ -193,7 +198,8 @@ impl Manager {
         UserIdentifier::ROOT == identifier
     }
 
-    /// Return `true` if the user is a member of the group. Return `false` if the group does not exist.
+    /// Return `true` if the user is a member of the group. Return `false` if the group does not
+    /// exist.
     pub async fn is_in_group(
         &self,
         user_identifier: UserIdentifier,
@@ -212,7 +218,8 @@ impl Manager {
 
     /// Return the identifiers of all groups that contain the user.
     ///
-    /// The set is empty if the user is in no group. The function does not check that the user exists.
+    /// The set is empty if the user is in no group. The function does not check that the user
+    /// exists.
     pub async fn get_user_groups(
         &self,
         identifier: UserIdentifier,
@@ -248,7 +255,8 @@ impl Manager {
     ///
     /// # Errors
     ///
-    /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist. Return [`Error::DuplicateGroupIdentifier`] if the user is already a member.
+    /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist. Return
+    /// [`Error::DuplicateGroupIdentifier`] if the user is already a member.
     pub async fn add_to_group(
         &self,
         user_identifier: UserIdentifier,

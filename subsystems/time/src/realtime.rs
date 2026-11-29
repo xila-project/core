@@ -95,8 +95,8 @@ pub trait RealtimeSource: Send + Sync {
     fn read(&self) -> Result<RealtimeSample>;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Description of the last successful UTC update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Synchronization {
     /// Source that the caller reported for the update.
     pub source: ClockSource,

@@ -5,9 +5,10 @@ pub(crate) type TaskIdentifierInner = u16;
 #[cfg(target_pointer_width = "64")]
 pub(crate) type TaskIdentifierInner = u32;
 
+/// Identifier of a task. The inner integer has 16 bits on a 32-bit target and 32 bits on a 64-bit
+/// target.
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(transparent)]
-/// Identifier of a task. The inner integer has 16 bits on a 32-bit target and 32 bits on a 64-bit target.
 pub struct TaskIdentifier(TaskIdentifierInner);
 
 impl TaskIdentifier {

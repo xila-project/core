@@ -1,7 +1,7 @@
 //! Task manager.
 //!
 //! [`Manager`] registers tasks and spawners. It stores for each task the name, the user,
-//! the group, the environment variables, the signal queue and the parent relation.
+//! the group, the environment variables, the signal set and the parent relation.
 //! Tasks run on Embassy executors.
 
 #![no_std]
@@ -38,7 +38,7 @@ mod join_handle;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod macrotask;
 mod manager;
-/// Task signals and their queue.
+/// Task signals and the set that holds them.
 pub mod signal;
 mod task;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -164,7 +164,8 @@ pub async fn suspend(function: impl FnOnce(&mut core::task::Context<'_>)) {
 
 /// Run a future to completion on the calling thread and return its output.
 ///
-/// The call blocks the thread. Do not call it from a task that an executor runs, because the executor cannot poll other tasks while the call blocks.
+/// The call blocks the thread. Do not call it from a task that an executor runs, because the
+/// executor cannot poll other tasks while the call blocks.
 pub fn block_on<F: core::future::Future>(future: F) -> F::Output {
     embassy_futures::block_on(future)
 }
