@@ -247,3 +247,114 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
         .await
         .unwrap();
 }
+
+#[cfg(target_os = "linux")]
+mod component_tests {
+    use core::task::{Context, Poll};
+    use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
+    use file_system::{
+        ControlCommand, DirectBaseOperations, DirectCharacterDevice, MountOperations, Size,
+    };
+    use graphics::Manager;
+    use lvgl_rust::Component;
+    use shared::AnyByLayout;
+
+    struct Screen;
+    impl MountOperations for Screen {}
+    impl DirectCharacterDevice for Screen {}
+    impl DirectBaseOperations for Screen {
+        fn read(
+            &self,
+            _: &mut Context<'_>,
+            _: &mut [u8],
+            _: Size,
+        ) -> Poll<io_error::Result<usize>> {
+            Poll::Ready(Ok(0))
+        }
+        fn write(
+            &self,
+            _: &mut Context<'_>,
+            bytes: &[u8],
+            _: Size,
+        ) -> Poll<io_error::Result<usize>> {
+            Poll::Ready(Ok(bytes.len()))
+        }
+        fn control(
+            &self,
+            _: &mut Context<'_>,
+            command: file_system::ControlCommandIdentifier,
+            _: &AnyByLayout,
+            output: &mut AnyByLayout,
+        ) -> Poll<io_error::Result<()>> {
+            Poll::Ready(match command {
+                GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
+                    .map(|resolution| *resolution = Point::new(320, 240)),
+                WAS_RESIZED::IDENTIFIER => {
+                    WAS_RESIZED::cast_output(output).map(|resized| *resized = 0)
+                }
+                SET_DRAWING_AREA::IDENTIFIER => Ok(()),
+                _ => Err(io_error::Kind::Unsupported),
+            })
+        }
+    }
+
+    #[task::test]
+    async fn file_browser_root_handle_reports_dead_after_root_deletion() {
+        let time = Box::leak(Box::new(
+            time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
+        let manager: &'static Manager = Box::leak(Box::new(
+            graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false).await,
+        ));
+        let task_manager = task::test_manager();
+        let caller = task_manager.get_current_task_identifier().await;
+        let users = Box::leak(Box::new(users::Manager::new()));
+        let device = file_system::MemoryDevice::<512>::new_static(1024 * 512);
+        let options = little_fs::Options::new(256);
+        little_fs::FileSystem::format(device, options).unwrap();
+        let fs = little_fs::FileSystem::new(device, options).unwrap();
+        let vfs: &'static virtual_file_system::VirtualFileSystem = Box::leak(Box::new(
+            virtual_file_system::initialize(task_manager, users, time, fs).unwrap(),
+        ));
+        vfs.set_permissions(
+            caller,
+            "/",
+            file_system::Permissions::from_octal(0o755).unwrap(),
+        )
+        .await
+        .unwrap();
+
+        let window = manager
+            .with_lvgl_sync(|access| manager.create_window(access))
+            .unwrap();
+        let browser = manager
+            .with_lvgl_sync(|_| unsafe {
+                graphics::FileBrowser::new(
+                    window.as_object(),
+                    vfs,
+                    caller,
+                    graphics::FileBrowserMode::Browse,
+                    "/",
+                )
+            })
+            .unwrap();
+        let root = unsafe { browser.as_ref().root() };
+        manager
+            .with_lvgl_sync(|access| {
+                let object = root.get(access)?.as_ptr();
+                // SAFETY: the graphics lock holds the live browser root.
+                unsafe { graphics::lvgl::lv_obj_delete(object) };
+                Ok(())
+            })
+            .unwrap();
+        manager
+            .with_lvgl_sync(|access| {
+                assert!(matches!(root.get(access), Err(lvgl_rust::Error::Dead)));
+                Ok(())
+            })
+            .unwrap();
+        manager
+            .with_lvgl_sync(|access| Ok(window.delete(access)))
+            .unwrap();
+    }
+}
