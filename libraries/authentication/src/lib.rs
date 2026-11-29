@@ -27,11 +27,9 @@
 //!
 //! ## Home directories
 //!
-//! Like the home field of `/etc/passwd`, each account records its home. It is
-//! set to `/users/<user name>` when the account is created and read from the
-//! account afterwards (`VirtualFileSystem::get_user_home`), never recomputed
-//! from the current name. The directory itself is created at the first login.
-//! The built-in root account has no record; its home is [`users::ROOT_HOME`].
+//! Account creation records and provisions a home at `/users/<user name>`.
+//! File system initialization provisions the built-in root account's home at
+//! [`users::ROOT_HOME`].
 //!
 //! Renaming an account ([`change_user_name`]) keeps its recorded home, as Linux
 //! `usermod --login` does without `--move-home`. Moving a home is a separate,
@@ -228,18 +226,18 @@ async fn create_record(
     let close = file.close(virtual_file_system).await;
     let result = write.and(close);
     if result.is_err() {
-        remove_created_record(context, path).await;
+        remove_created_entry(context, path).await;
     }
     result
 }
 
-async fn remove_created_record(context: &Context<'_>, path: &Path) {
+async fn remove_created_entry(context: &Context<'_>, path: &Path) {
     if let Err(error) = context
         .virtual_file_system
         .remove(context.task, &path)
         .await
     {
-        log::warning!("Failed to remove a record after creation failed: {error}");
+        log::warning!("Failed to remove an entry after creation failed: {error}");
     }
 }
 

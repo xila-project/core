@@ -19,6 +19,7 @@
     "failed_to_open_user_file": "Failed to open user file: {arg0}",
     "failed_to_parse_group_file": "Failed to parse group file: {arg0}",
     "failed_to_parse_user_file": "Failed to parse user file: {arg0}",
+    "failed_to_provision_user_home": "Failed to provision the home directory: {arg0}",
     "failed_to_read_group_directory": "Failed to read group directory: {arg0}",
     "failed_to_read_group_file": "Failed to read group file: {arg0}",
     "failed_to_read_random_device": "Failed to read random device: {arg0}",

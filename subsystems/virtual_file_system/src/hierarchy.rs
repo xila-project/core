@@ -3,6 +3,7 @@ use alloc::{borrow::ToOwned, vec::Vec};
 use ::file_system::Permissions;
 use file_system::{Kind, Path};
 use task::TaskIdentifier;
+use users::{GroupIdentifier, ROOT_HOME, UserIdentifier};
 
 use crate::{Directory, VirtualFileSystem};
 use io_error::Result;
@@ -35,6 +36,9 @@ async fn set_permissions_if_different(
 }
 
 /// Create the system-owned directory tree. Repeated calls preserve contents.
+///
+/// An existing `/users/root` must be a directory owned by root. Return
+/// `NotADirectory` for other entry types or `PermissionDenied` for a different owner.
 pub async fn create_default_hierarchy(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
@@ -127,7 +131,15 @@ pub async fn create_default_hierarchy(
         .await?;
     }
 
-    Ok(())
+    virtual_file_system
+        .provision_user_home(
+            task,
+            Path::from_str(ROOT_HOME),
+            UserIdentifier::ROOT,
+            GroupIdentifier::ROOT,
+        )
+        .await
+        .map(|_| ())
 }
 
 /// Remove every entry below `/temporary`, preserving the directory itself and

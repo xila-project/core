@@ -42,6 +42,8 @@ pub enum Error {
     FailedToCreateUser(users::Error),
     /// Failed to write user data to a file
     FailedToWriteUserFile(io_error::Kind),
+    /// Failed to provision a home directory
+    FailedToProvisionUserHome(io_error::Kind),
     /// Failed to create the users directory
     FailedToCreateUsersDirectory(io_error::Kind),
     /// Failed to read the groups directory from the filesystem
@@ -136,6 +138,13 @@ impl Display for Error {
                     formatter,
                     "{}",
                     t!("errors.failed_to_add_user", arg0 = error)
+                )
+            }
+            Self::FailedToProvisionUserHome(error) => {
+                write!(
+                    formatter,
+                    "{}",
+                    t!("errors.failed_to_provision_user_home", arg0 = error)
                 )
             }
             Self::FailedToCreateUsersDirectory(error) => {

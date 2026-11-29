@@ -19,6 +19,7 @@
     "failed_to_open_user_file": "No se pudo abrir el archivo de usuario: {arg0}",
     "failed_to_parse_group_file": "No se pudo analizar el archivo de grupo: {arg0}",
     "failed_to_parse_user_file": "No se pudo analizar el archivo de usuario: {arg0}",
+    "failed_to_provision_user_home": "No se pudo preparar el directorio personal: {arg0}",
     "failed_to_read_group_directory": "No se pudo leer el directorio de grupos: {arg0}",
     "failed_to_read_group_file": "No se pudo leer el archivo de grupo: {arg0}",
     "failed_to_read_random_device": "No se pudo leer el dispositivo aleatorio: {arg0}",

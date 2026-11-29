@@ -19,6 +19,7 @@
     "failed_to_open_user_file": "打开用户文件失败：{arg0}",
     "failed_to_parse_group_file": "解析用户组文件失败：{arg0}",
     "failed_to_parse_user_file": "解析用户文件失败：{arg0}",
+    "failed_to_provision_user_home": "无法准备主目录：{arg0}",
     "failed_to_read_group_directory": "读取用户组目录失败：{arg0}",
     "failed_to_read_group_file": "读取用户组文件失败：{arg0}",
     "failed_to_read_random_device": "读取随机数设备失败：{arg0}",

@@ -71,7 +71,8 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
             .await
             .map_err(Error::FailedToAddGroup)?;
     }
-    if exists(context, "/system/accounts/users/administrator").await? {
+    let user_exists = exists(context, "/system/accounts/users/administrator").await?;
+    let user = if user_exists {
         let user = crate::read_user_file(context, &mut buffer, "administrator").await?;
         if user.get_identifier() != user_id
             || user.get_primary_group() != group_id
@@ -79,6 +80,7 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
         {
             return Err(invalid());
         }
+        user
     } else {
         if context.users_manager.get_user_name(user_id).await.is_ok() {
             return Err(invalid());
@@ -89,7 +91,10 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
         }
         let salt = crate::hash::generate_salt(vfs, task).await?;
         let hash = crate::hash::hash_password(vfs, task, "", &salt).await?;
-        let user = crate::User::new(1000, "administrator".into(), 1000, home, hash, salt);
+        crate::User::new(1000, "administrator".into(), 1000, home, hash, salt)
+    };
+    crate::user::provision_user_home(context, &user).await?;
+    if !user_exists {
         crate::atomic_write(
             context,
             "/system/accounts/.seed-user.tmp",

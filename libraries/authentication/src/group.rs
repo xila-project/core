@@ -21,7 +21,7 @@ use virtual_file_system::{Directory, File};
 
 use crate::{
     ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, create_record,
-    remove_created_record,
+    remove_created_entry,
 };
 
 /// Represents a user group with associated metadata and member list.
@@ -253,7 +253,7 @@ pub async fn create_group(
         .add_group(group_identifier, group_name, &[])
         .await
     {
-        remove_created_record(context, &group_file_path).await;
+        remove_created_entry(context, &group_file_path).await;
         return Err(Error::FailedToAddGroup(error));
     }
 

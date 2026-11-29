@@ -514,6 +514,39 @@ async fn hierarchy_reports_non_directory_conflicts() {
 
 #[cfg(target_os = "linux")]
 #[test]
+async fn default_hierarchy_provisions_the_root_home_and_preserves_its_contents() {
+    let (task, vfs) = initialize().await;
+    let home = &users::ROOT_HOME;
+    assert!(matches!(
+        vfs.get_statistics(home).await,
+        Err(io_error::Kind::NotFound)
+    ));
+
+    virtual_file_system::create_default_hierarchy(vfs, task)
+        .await
+        .unwrap();
+    let statistics = vfs.get_statistics(home).await.unwrap();
+    assert_eq!(statistics.kind, file_system::Kind::Directory);
+    assert_eq!(statistics.user, users::UserIdentifier::ROOT);
+    assert_eq!(statistics.group, users::GroupIdentifier::ROOT);
+    assert_eq!(statistics.permissions, file_system::Permissions::USER_FULL);
+
+    let notes = &"/users/root/notes";
+    File::write_to_path(vfs, task, notes, b"kept")
+        .await
+        .unwrap();
+    virtual_file_system::create_default_hierarchy(vfs, task)
+        .await
+        .unwrap();
+    let mut contents = [0; 4];
+    File::read_slice_from_path(vfs, task, notes, &mut contents)
+        .await
+        .unwrap();
+    assert_eq!(&contents, b"kept");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 async fn homes_come_from_the_account_record_not_the_current_name() {
     let (task, vfs) = initialize().await;
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
