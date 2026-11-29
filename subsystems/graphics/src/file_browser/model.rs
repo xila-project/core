@@ -188,6 +188,17 @@ impl Model {
         self.status = FileBrowserStatus::Selected;
         Ok(())
     }
+    fn sort_page(&mut self) {
+        match self.sort {
+            Sort::Name => self.page.entries.sort_by(|a, b| a.name.cmp(&b.name)),
+            Sort::Size => self.page.entries.sort_by(|a, b| a.size.cmp(&b.size)),
+            Sort::Modification => self
+                .page
+                .entries
+                .sort_by(|a, b| a.modification.cmp(&b.modification)),
+        }
+    }
+
     pub(crate) fn set_sort(&mut self, browser: &impl Browser, sort: Sort) -> Result<()> {
         if self.status != FileBrowserStatus::Pending {
             return Err(io_error::Kind::InvalidArgument);
