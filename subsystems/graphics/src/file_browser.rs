@@ -1243,7 +1243,15 @@ fn activate_row(lv: &Lvgl, state: &mut State, index: usize, pointer: bool) {
     let Some(entry) = state.model.page.entries.get(entry_index) else {
         return;
     };
-    let path = model::join(&state.model.directory, &entry.name);
+    // A path longer than the limit must not reach the fields: it would name another entry
+    // once LVGL truncates it.
+    let path = match model::normalize(&model::join(&state.model.directory, &entry.name)) {
+        Ok(path) => path,
+        Err(error) => {
+            show_result(lv, state, Err(error));
+            return;
+        }
+    };
     if entry.kind == file_system::Kind::Directory {
         open(lv, state, &path);
         return;
