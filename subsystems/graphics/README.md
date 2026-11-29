@@ -214,5 +214,19 @@ revision with Core's configuration; Xila helpers retain their `0xf000+` IDs.
 
 ## Design decisions
 
-- [0307. Link only the selected font objects](../../documentation/decisions/0307-link-only-selected-font-objects.md)
+- [0003. Keep screen device contracts independent of LVGL](../../documentation/decisions/0003-independent-screen-contract.md)
+- [0008. Use the LVGL C interface through generated Rust bindings](../../documentation/decisions/0008-raw-lvgl-bindings.md)
+- [0015. Wake window consumers when events arrive](../../documentation/decisions/0015-window-wakeup.md)
+- [0016. Give windows an LVGL class and an explicit owner](../../documentation/decisions/0016-window-class.md)
+- [0024. Link only the selected font variants](../../documentation/decisions/0024-font-linking.md)
+- [0030. Provide a reusable file picker with bounded directory pages](../../documentation/decisions/0030-file-picker.md)
+- [0038. Bound window events and preserve complete input gestures](../../documentation/decisions/0038-bounded-window-events.md)
+- [0039. Use the system heap for LVGL by default](../../documentation/decisions/0039-lvgl-heap.md)
+- [0040. Encode the client owner in graphics handles](../../documentation/decisions/0040-owner-tagged-graphics-handles.md)
+- [0041. Adopt typed sessions for access to LVGL](../../documentation/decisions/0041-safe-lvgl-bindings.md)
+- [0042. Use process-scoped LVGL handles](../../documentation/decisions/0042-lvgl-object-identity.md)
+- [0048. Treat native code as trusted in Core](../../documentation/decisions/0048-native-trust.md)
+- [0052. Use one generated graphics executor](../../documentation/decisions/0052-shared-graphics-executor.md)
+- [0059. Offer a light rendering mode for slow displays](../../documentation/decisions/0059-light-rendering.md)
+- [0067. Require an LVGL session for access to window state](../../documentation/decisions/0067-graphics-session.md)
 - [0314. Bound and redact debug inspection](../../documentation/decisions/0314-bound-and-redact-debug-inspection.md)

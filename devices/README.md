@@ -5,3 +5,17 @@
 It is a dependency-light contract crate that depends only on `file_system` (and small pure crates when strictly needed), never on runtime subsystems, the VFS implementation, or hardware drivers.
 
 Platform-independent VFS device adapters live in [drivers](../drivers/README.md) (see the layer model there), hardware-facing controller traits live in [libraries](../libraries/README.md) (such as `peripherals`), and runtime-owned services live in [subsystems](../subsystems/README.md).
+
+## Design decisions
+
+- [0003. Keep screen device contracts independent of LVGL](../documentation/decisions/0003-independent-screen-contract.md)
+- [0013. Expose hashing as a character device](../documentation/decisions/0013-hashing-device.md)
+- [0023. Expose system shutdown as a device command](../documentation/decisions/0023-shutdown-control-device.md)
+- [0034. Separate device contracts from hardware traits and adapters](../documentation/decisions/0034-device-layers.md)
+- [0036. Separate shutdown from hardware power control](../documentation/decisions/0036-system-lifecycle.md)
+- [0060. Require plain data for device control payloads](../documentation/decisions/0060-data-only-device-payloads.md)
+- [0063. Keep the hardware real-time clock separate from the timer source](../documentation/decisions/0063-hardware-real-time-clock.md)
+- [0065. Expose an optional bounded Bluetooth Low Energy service](../documentation/decisions/0065-bluetooth-service.md)
+- [0074. Name device crates for their layer roles](../documentation/decisions/0074-d5-device-layer-names.md)
+- [0075. Place Wi-Fi and Ethernet control contracts in the device layer](../documentation/decisions/0075-d6-network-device-contracts.md)
+- [0080. Give the portable hash device one owner in Core](../documentation/decisions/0080-portable-hash-driver.md)

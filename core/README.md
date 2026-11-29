@@ -16,3 +16,10 @@ runtime. Use the individual libraries for smaller configurations.
 
 The minimum supported Rust version is 1.97. Development and CI use Rust
 1.97.0. Host checks do not establish support on any particular MCU.
+
+## Design decisions
+
+- [0031. Keep the public xila facade in a dedicated crate](../documentation/decisions/0031-virtual-cargo-workspace.md)
+- [0073. Resolve the default task test path at the call site](../documentation/decisions/0073-d4-task-test-path.md)
+- [0076. Keep internal dependencies on individual Core crates](../documentation/decisions/0076-d7-facade-boundary.md)
+- [0077. Keep facade imports explicit](../documentation/decisions/0077-d8-no-prelude.md)

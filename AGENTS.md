@@ -19,7 +19,7 @@ Shared tasks are defined in `mise.toml`, developer-only tasks and tools in `mise
 
 # Architecture & Implementation Guidelines
 
-- Read `documentation/decisions/` before you change a design that a record covers. Add or supersede a record when you make a design choice.
+- Read [the design decision records](documentation/decisions/) before you change a design that a record covers. Add or supersede a decision record when you make a design choice.
 
 - Visual identity is defined in `xila-project/brand`: Montserrat Regular 400 for proportional UI text, SemiBold 600 for web headings, and Bold 700 for the wordmark and emphasis. Preserve the embedded Regular glyph subsets and Unscii terminal font unless a task explicitly needs more weights. Browser fonts and README logos are local deployment copies; record their exact brand source revision when updating them. Never make builds fetch assets from the private brand repository.
 

@@ -41,3 +41,8 @@ Classify at the producer closest to the evidence and keep that kind through the 
 - `InputOutput` is a generic hard failure. It never implies a retry.
 - Task, users and time define `From<Error> for io_error::Kind` in their own crates.
 - Use `io_error::Result<T>` for operations that return `Kind`.
+
+## Design decisions
+
+- [0053. Use one input and output error catalog](../../documentation/decisions/0053-unified-input-output-errors.md)
+- [0072. Use the shared error paths and standard conversions](../../documentation/decisions/0072-d3-canonical-error-types.md)

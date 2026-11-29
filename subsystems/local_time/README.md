@@ -101,3 +101,7 @@ string, with corrupt files and with a file that others can write; the
 inheritance of `TZ` by a new task; `set` as root, as a member of the
 administrator group and as another user; a task with its own `TZ`; a failed
 write; and two concurrent `set` calls, after which the file and `TZ` agree.
+
+## Design decisions
+
+- [0064. Keep time zone policy separate from UTC clocks](../../documentation/decisions/0064-local-time-configuration.md)
