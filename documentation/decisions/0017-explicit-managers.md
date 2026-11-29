@@ -8,7 +8,7 @@
 
 ## Context
 
-Module-wide singletons hide dependencies and make it difficult to run an independent subsystem in a test.
+Module-wide singletons hide dependencies and make it difficult to run an independent subsystem in a test. [Pull request 246](https://github.com/xila-project/core/pull/246) records the reasons for explicit references: they make dependencies visible and improve modularity, testability and clarity, and they let tests supply their own managers.
 
 ## Decision
 

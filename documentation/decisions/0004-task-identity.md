@@ -2,15 +2,13 @@
 
 - Status: Accepted
 - Date: 2024-06-16
-- Source: Inferred
+- Source: Recorded ([Commit `51d76d7f`](https://github.com/xila-project/core/commit/51d76d7ff822679924a2a2ec1771c0735b554fa8), [Pull request 54](https://github.com/xila-project/core/pull/54))
 - Crates: `task`, `users`, `virtual_file_system`
 - Review trigger: A service needs an identity that a user and group cannot represent.
 
 ## Context
 
-No recorded decision was found. This record is inferred from the code and the history; it states the probable reasons, not a recorded decision.
-
-File operations need a user identity to enforce permissions consistently across entry points.
+On 2024-06-16 the maintainer added an owner user identifier to each task (commit `51d76d7f`, "Add owner user in task"): task creation takes an optional owner and the manager exposes `Get_owner`. On 2025-01-19 group ownership followed (commit `b56bd456`), and [pull request 54](https://github.com/xila-project/core/pull/54) (2025-01-30) added the authentication module with user and group management. File operations need a user identity to enforce permissions consistently across entry points.
 
 ## Decision
 

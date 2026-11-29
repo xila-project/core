@@ -2,13 +2,13 @@
 
 - Status: Accepted
 - Date: 2026-10-20
-- Source: Recorded ([Pull request 477](https://github.com/xila-project/core/pull/477))
+- Source: Recorded ([Issue 255](https://github.com/xila-project/core/issues/255), [Pull request 477](https://github.com/xila-project/core/pull/477))
 - Crates: `virtual_file_system`, `users`
 - Review trigger: A new storage role cannot fit the existing mount and permission model.
 
 ## Context
 
-An embedded multi-user system needs distinct locations for executable files, configuration, persistent data and device endpoints.
+An embedded multi-user system needs distinct locations for executable files, configuration, persistent data and device endpoints. [Issue 255](https://github.com/xila-project/core/issues/255) (2026-10-12) records the goal: a clear Xila contract with full directory names kept, not a conversion to Linux FHS conventions.
 
 ## Decision
 
@@ -32,6 +32,7 @@ Mounts and access policies can follow the role of each root. Account home paths 
 
 ## References
 
+- [Issue 255](https://github.com/xila-project/core/issues/255)
 - [Pull request 561](https://github.com/xila-project/core/pull/561)
 - [Pull request 670](https://github.com/xila-project/core/pull/670)
 - [`subsystems/virtual_file_system/src/lib.rs`](../../subsystems/virtual_file_system/src/lib.rs)

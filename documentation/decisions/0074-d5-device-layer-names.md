@@ -32,6 +32,7 @@ The approved structure audit groups these renames with the library rename. The c
 
 ## References
 
+- [Issue 382](https://github.com/xila-project/core/issues/382)
 - [`devices/README.md`](../../devices/README.md)
 - [`drivers/README.md`](../../drivers/README.md)
 - [0071. Prefix Core library names with xila](0071-d2-prefixed-library-names.md)

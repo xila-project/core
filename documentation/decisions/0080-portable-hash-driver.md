@@ -28,9 +28,10 @@ Keeping copies in host and test code would maintain the same algorithms and cont
 
 ## Consequences
 
-The approved reduction audit selects this owner. The move is still in review. The device command contract stays in the device layer.
+The approved reduction audit selects this owner. The move merged in [pull request 943](https://github.com/xila-project/core/pull/943) on 2026-11-29; [pull request 965](https://github.com/xila-project/core/pull/965) moved the test-support re-export with it. The device command contract stays in the device layer.
 
 ## References
 
 - [0013. Expose hashing as a character device](0013-hashing-device.md)
+- [Pull request 965](https://github.com/xila-project/core/pull/965)
 - [`drivers/README.md`](../../drivers/README.md)

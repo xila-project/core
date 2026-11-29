@@ -8,7 +8,7 @@
 
 ## Context
 
-Different clients need the same names and comparisons for filtering log messages.
+Different clients need the same names and comparisons for filtering log messages. [Pull request 841](https://github.com/xila-project/core/pull/841) (2026-11-23) is step 1 of the plan in [issue 840](https://github.com/xila-project/core/issues/840): spell out the level names, derive ordering by verbosity, and add the ordered filter.
 
 ## Decision
 

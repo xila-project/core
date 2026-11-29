@@ -8,7 +8,7 @@
 
 ## Context
 
-An ordinary user needs access to temporary storage and shared data. A world-writable directory also lets users attempt to remove each other's files.
+An ordinary user needs access to temporary storage and shared data. A world-writable directory also lets users attempt to remove each other's files. The default hierarchy created `/data/shared`, `/temporary` and `/temporary/cache` root-owned with mode `rwxrwxr-x`, so an ordinary user could not create entries there; [pull request 635](https://github.com/xila-project/core/pull/635) (2026-11-17) gave them the Unix `/tmp` mode 1777 with the sticky bit, like Linux solves it.
 
 ## Decision
 
@@ -28,7 +28,7 @@ A private directory for every caller would prevent shared workflows. Unrestricte
 
 ## Consequences
 
-Directory write access alone does not permit removing or renaming another user's entry in a sticky directory.
+Directory write access alone does not permit removing or renaming another user's entry in a sticky directory. Permissions are set only when they differ, so repeated boots do not rewrite flash metadata ([pull request 635](https://github.com/xila-project/core/pull/635)).
 
 ## References
 

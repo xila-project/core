@@ -18,7 +18,7 @@ Keep the handle identifier in LVGL's object ID field. Validate it against the ca
 
 ## Impact on the design priorities
 
-- RAM: On 32-bit targets, a process stores four bytes per handle. The registry uses eight bytes per slot, plus a four-byte object ID field.
+- RAM: On 32-bit targets, a process stores four bytes per handle. The registry uses eight bytes per slot, plus a four-byte object ID field. On Cortex-M4F the LVGL object grows from 48 to 52 bytes for the ID field ([pull request 626](https://github.com/xila-project/core/pull/626), 2026-11-13). The previous Wasm host spent about 200 bytes and three allocations per object.
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: not measured.

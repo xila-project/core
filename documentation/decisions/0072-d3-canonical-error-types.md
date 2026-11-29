@@ -32,5 +32,6 @@ The previous kind identifiers remain stable. The file system no longer depends o
 
 ## References
 
+- [Pull request 753](https://github.com/xila-project/core/pull/753)
 - [`libraries/io_error/README.md`](../../libraries/io_error/README.md)
 - [0053. Use one input and output error catalog](0053-unified-input-output-errors.md)

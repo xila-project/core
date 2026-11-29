@@ -16,8 +16,8 @@ Use the fieldless 16-bit `io_error::Kind` with explicit identifiers in assigned 
 
 ## Impact on the design priorities
 
-- RAM: A kind uses two bytes. The Cortex-M inventory found eight-byte VFS errors and twelve-byte network errors before the change.
-- Flash memory: not measured.
+- RAM: A kind uses two bytes. The Cortex-M inventory found one-byte file system errors, eight-byte VFS errors and twelve-byte network errors before the change; all become two bytes.
+- Flash memory: in a no-board ABI-table image (`thumbv7em-none-eabihf`, opt-level=z, fat LTO, panic=abort, locale en), `.text` shrank from 61,552 to 56,876 bytes (-4,676) and `.rodata` from 6,236 to 2,316 bytes (-3,920) once the `Display` and `Debug` of the three old error types were removed ([pull request 753](https://github.com/xila-project/core/pull/753), 2026-11-20).
 - CPU time: not measured.
 - Security and stability: not measured.
 - Maintainability: not measured.

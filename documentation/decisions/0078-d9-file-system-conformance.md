@@ -28,9 +28,10 @@ Keeping a test feature in the file system contract would leave testing support i
 
 ## Consequences
 
-Implementations can test the same contract without expanding the production contract. Test fixtures stay outside the runtime API.
+Implementations can test the same contract without expanding the production contract. All 447 focused tests passed after the move ([pull request 932](https://github.com/xila-project/core/pull/932), 2026-11-28). Test fixtures stay outside the runtime API.
 
 ## References
 
+- [Pull request 965](https://github.com/xila-project/core/pull/965)
 - [`libraries/file_system/src/lib.rs`](../../libraries/file_system/src/lib.rs)
 - [Pull request 930](https://github.com/xila-project/core/pull/930)

@@ -2,13 +2,13 @@
 
 - Status: Accepted
 - Date: 2026-11-19
-- Source: Recorded ([Pull request 670](https://github.com/xila-project/core/pull/670))
+- Source: Recorded (maintainer decision of 2026-11-18; [Pull request 670](https://github.com/xila-project/core/pull/670))
 - Crates: `users`, `virtual_file_system`
 - Review trigger: A supported account operation needs to move an existing home.
 
 ## Context
 
-Renaming a user must preserve access to the same files. Existing accounts already have homes named by numeric identifier.
+Renaming a user must preserve access to the same files. Existing accounts already have homes named by numeric identifier. The maintainer confirmed on 2026-11-18 that new accounts start at `/users/<user name>` and that renaming a user keeps the recorded home.
 
 ## Decision
 

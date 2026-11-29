@@ -8,7 +8,7 @@
 
 ## Context
 
-A caller could access a window after another executor deleted it. The earlier lock convention did not require proof of access.
+A caller could access a window after another executor deleted it. The earlier lock convention did not require proof of access: safe code could skip the lock and race the LVGL thread running on another executor ([issue 673](https://github.com/xila-project/core/issues/673), [issue 674](https://github.com/xila-project/core/issues/674)). [Pull request 899](https://github.com/xila-project/core/pull/899) (2026-11-27) made the lock a type, not a convention, and closes those issues plus 713 and 714.
 
 ## Decision
 

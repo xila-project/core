@@ -2,13 +2,13 @@
 
 - Status: Accepted
 - Date: 2025-02-12
-- Source: Recorded ([Issue 69](https://github.com/xila-project/core/issues/69))
+- Source: Recorded ([Issue 69](https://github.com/xila-project/core/issues/69), [Pull request 76](https://github.com/xila-project/core/pull/76))
 - Crates: all
 - Review trigger: A required runtime dependency needs the Rust standard library on a bare-metal target.
 
 ## Context
 
-Microcontrollers such as STM32 and Nordic nRF devices do not provide the services that the Rust standard library requires.
+Microcontrollers such as STM32 and Nordic nRF devices do not provide the services that the Rust standard library requires. [Issue 69](https://github.com/xila-project/core/issues/69) (2025-02-12) records the decision with its reason: moving to `#![no_std]` with Embassy supports architectures without `std`, and only drivers rely on `std`. [Pull request 76](https://github.com/xila-project/core/pull/76) (2025-06-26) implemented the move and replaced `std` synchronization primitives with an embedded synchronization module.
 
 ## Decision
 

@@ -32,6 +32,7 @@ A device validates command-specific ranges after the layout check. Payload types
 
 ## References
 
+- [Issue 875](https://github.com/xila-project/core/issues/875)
 - [Pull request 873](https://github.com/xila-project/core/pull/873)
 - [Pull request 886](https://github.com/xila-project/core/pull/886)
 - [`devices/README.md`](../../devices/README.md)

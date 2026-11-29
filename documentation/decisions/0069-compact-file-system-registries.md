@@ -17,7 +17,7 @@ Keep these registries in inode order in vectors. Find entries by binary search. 
 ## Impact on the design priorities
 
 - RAM: not measured.
-- Flash memory: The sorted registry step reduced the measured Nano 33 BLE image by approximately 7,984 bytes.
+- Flash memory: The sorted registry step reduced the measured Nano 33 BLE image by exactly 7,984 bytes (461,960 to 453,976 bytes; raw image from `llvm-objcopy -O binary`, `thumbv7em-none-eabihf`, Rust 1.97.0, `release-embedded`, default features, Platforms `0d1f364`, Applications `85aa4c8a`); the full pull request reduced it by 25,520 bytes ([pull request 924](https://github.com/xila-project/core/pull/924), 2026-11-28).
 - CPU time: not measured.
 - Security and stability: not measured.
 - Maintainability: not measured.

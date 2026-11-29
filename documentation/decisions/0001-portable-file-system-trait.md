@@ -2,15 +2,13 @@
 
 - Status: Accepted
 - Date: 2023-11-20
-- Source: Inferred
+- Source: Recorded ([Commit `ad4f293c`](https://github.com/xila-project/core/commit/ad4f293ca89310a5b83e0df34304165402ad5254), [Commit `0b5cd413`](https://github.com/xila-project/core/commit/0b5cd413668142095b886ac9e23e4b9b6c7a80d1), [Pull request 3](https://github.com/xila-project/core/pull/3))
 - Crates: `file_system`
 - Review trigger: A backend requires a host-only type in the file system contract.
 
 ## Context
 
-No recorded decision was found. This record is inferred from the code and the history; it states the probable reasons, not a recorded decision.
-
-The initial file system implementation targeted Linux. A backend contract lets the same file operations serve another storage implementation.
+The first file system implementation targeted Linux only (commit `357765aa`, 2023-11-05). On 2023-11-20 the maintainer reorganized the module and started an SD card driver (commit `ad4f293c`, "Reorganize everything and start to add SD driver"). The module then split the file operation contracts (`File_system/Generics`) from the drivers (`File_system/Drivers`): the native driver implements the contract for the host file system, and the SD driver implements it for a card (commit `0b5cd413`, 2023-11-22). A backend contract lets the same file operations serve another storage implementation.
 
 ## Decision
 
@@ -34,6 +32,8 @@ The first backend used the host file system. The later virtual file system used 
 
 ## References
 
+- [Commit `ad4f293c`](https://github.com/xila-project/core/commit/ad4f293ca89310a5b83e0df34304165402ad5254)
+- [Commit `0b5cd413`](https://github.com/xila-project/core/commit/0b5cd413668142095b886ac9e23e4b9b6c7a80d1)
 - [Commit `4b917e43`](https://github.com/xila-project/core/commit/4b917e438265ea879929419e8a6e307a79beac9e)
 - [Commit `357765aa`](https://github.com/xila-project/core/commit/357765aad7532de60f63700711707f3936cc62fe)
 - [Pull request 3](https://github.com/xila-project/core/pull/3)

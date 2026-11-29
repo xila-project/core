@@ -8,7 +8,7 @@
 
 ## Context
 
-Two mounts can wrap the same device or share an address for zero-sized values. Comparing the device address can charge a reference to a different mount.
+Two mounts can wrap the same device or share an address for zero-sized values. Comparing the device address can charge a reference to a different mount: every `Box` of a zero-sized type has the same dangling address, so close and duplicate could find the wrong entry while open found the right one ([issue 796](https://github.com/xila-project/core/issues/796), 2026-11-22).
 
 ## Decision
 

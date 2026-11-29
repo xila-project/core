@@ -17,7 +17,7 @@ Select the deepest remaining mount at each step. Keep mount registration order a
 ## Impact on the design priorities
 
 - RAM: not measured.
-- Flash memory: The shutdown selection step reduced the measured Nano 33 BLE image by approximately 6,832 bytes.
+- Flash memory: The shutdown selection step reduced the measured Nano 33 BLE image by 6,832 bytes (per-step splits are approximate because link-time optimization merges functions; the total pull request delta of -25,520 bytes is exact; same setup as [0069](0069-compact-file-system-registries.md), [pull request 924](https://github.com/xila-project/core/pull/924), 2026-11-28).
 - CPU time: not measured.
 - Security and stability: not measured.
 - Maintainability: not measured.
@@ -32,5 +32,6 @@ The selection loop can scan the mount list more than once. The order and the fir
 
 ## References
 
+- [Issue 922](https://github.com/xila-project/core/issues/922)
 - [`subsystems/lifecycle/README.md`](../../subsystems/lifecycle/README.md)
 - [`subsystems/virtual_file_system/src/file_system/mounts.rs`](../../subsystems/virtual_file_system/src/file_system/mounts.rs)

@@ -16,8 +16,8 @@ Write a bounded, checksummed record to retained memory. Capture the active task 
 
 ## Impact on the design priorities
 
-- RAM: not measured.
-- Flash memory: not measured.
+- RAM: retained memory costs 4,112 of 8,192 bytes in the RTC region and 109 of 128 bytes of DRAM statics on the measured boards; the existing Nano 33 BLE crash buffer is 256 bytes in the last 256 bytes of SRAM ([issue 900](https://github.com/xila-project/core/issues/900) and [pull request 902](https://github.com/xila-project/core/pull/902), measured 2026-11-27).
+- Flash memory: the firmware grew by 60,080 bytes before a review fix replaced the identifier sort (9,084 bytes with `sort_unstable`) by an insertion sort (96 bytes) to fit the 4 KiB code-size target; the final WT32-SC01 Plus image is 3,950,368 of 4,194,304 bytes.
 - CPU time: not measured.
 - Security and stability: not measured.
 - Maintainability: not measured.

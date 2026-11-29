@@ -8,7 +8,7 @@
 
 ## Context
 
-Native programs on microcontrollers can share the kernel address space. Permission APIs still need to detect accidental use of the wrong task context.
+Native programs on microcontrollers can share the kernel address space. Permission APIs still need to detect accidental use of the wrong task context. [Pull request 527](https://github.com/xila-project/core/pull/527) (2026-10-25) records the policy: native code is trusted kernel code; the VFS checks prevent metadata and API misuse between native components, not isolation; untrusted code belongs in the WebAssembly runtime.
 
 ## Decision
 

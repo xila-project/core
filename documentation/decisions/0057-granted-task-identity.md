@@ -8,7 +8,7 @@
 
 ## Context
 
-A launcher can start a program with an explicit identity. A descendant must retain this provenance after reparenting or a credential change.
+A launcher can start a program with an explicit identity, for the `sudo` command ([pull request 819](https://github.com/xila-project/core/pull/819)). A descendant must retain this provenance after reparenting or a credential change. An environment variable cannot carry provenance: any task can rewrite its own environment, and descendants are reparented to the root task when their parent exits.
 
 ## Decision
 

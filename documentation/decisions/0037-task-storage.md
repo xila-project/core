@@ -12,7 +12,7 @@ A pool allocated for each spawn retained the task storage even after completion.
 
 ## Decision
 
-Box futures behind one storage type. Reuse slots and grow only at peak occupancy, up to a limit. Keep slot headers alive for stale wakers and timer entries.
+Box futures behind one storage type. Reuse slots and grow only at peak occupancy, in chunks of two, up to a configurable limit that defaults to 256 tasks. Keep slot headers alive for stale wakers and timer entries.
 
 ## Impact on the design priorities
 

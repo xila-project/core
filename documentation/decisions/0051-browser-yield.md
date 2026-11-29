@@ -8,7 +8,7 @@
 
 ## Context
 
-A managed task that wakes itself through a promise can keep the browser processing microtasks. Rendering and input then wait. A fixed ten-millisecond delay adds latency.
+A managed task that wakes itself through a promise can keep the browser processing microtasks. Rendering and input then wait. On `wasm32`, the previous `yield_now` was a 10 ms timer sleep; with the 1 ms-floored clock and the clamped `setTimeout(0)` re-arm, each out-of-fuel quantum cost about 14 ms ([pull request 765](https://github.com/xila-project/core/pull/765), 2026-11-20).
 
 ## Decision
 
@@ -18,7 +18,7 @@ Post work through `MessageChannel` where the browser provides it. Share one chan
 
 - RAM: not measured.
 - Flash memory: not measured.
-- CPU time: not measured.
+- CPU time: in headless Chromium 156, inside a managed task, 1,000 consecutive yields take 22 ms with this change; the previous 10 ms timer yield took 13.8 ms per yield (200 yields took 2,756 ms) ([pull request 765](https://github.com/xila-project/core/pull/765), 2026-11-20).
 - Security and stability: not measured.
 - Maintainability: not measured.
 

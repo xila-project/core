@@ -8,7 +8,7 @@
 
 ## Context
 
-Portable microcontrollers need task concurrency without host threads or a stack for every routine that waits.
+Portable microcontrollers need task concurrency without host threads or a stack for every routine that waits. [Issue 69](https://github.com/xila-project/core/issues/69) (2025-02-12) records that Embassy enables architectures without `std`. [Issue 484](https://github.com/xila-project/core/issues/484) (2026-10-21) kept the cooperative Embassy executor as the baseline while it studied preemption; it is not an approval to replace Embassy.
 
 ## Decision
 

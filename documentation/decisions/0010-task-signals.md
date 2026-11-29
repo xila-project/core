@@ -8,7 +8,7 @@
 
 ## Context
 
-A task needs to receive events such as a termination request while it performs other work.
+A task needs to receive events such as a termination request while it performs other work. [Issue 58](https://github.com/xila-project/core/issues/58) (2025-02-10) records the requirements: the signal is processed by the task itself, similar to Linux signals, and signals are not queued; they act like flags.
 
 ## Decision
 

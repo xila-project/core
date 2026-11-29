@@ -28,7 +28,7 @@ Per-width switches in each crate duplicate target support code. Selecting a fall
 
 ## Consequences
 
-Production code uses one atomic interface. Build scripts and host-only tests can use the standard library.
+Production code uses one atomic interface. Build scripts and host-only tests can use the standard library. The firmware selects the `portable-atomic` backend features; Core selects none, so a target without compare-and-swap (ESP32-C2, ESP32-C3, ESP32-S2) builds with the single-core assumption flag, and a `ci:bare-metal-no-cas` task checks that configuration ([pull request 650](https://github.com/xila-project/core/pull/650), 2026-11-18).
 
 ## References
 

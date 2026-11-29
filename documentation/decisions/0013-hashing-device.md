@@ -8,7 +8,7 @@
 
 ## Context
 
-Authentication needs a common hashing interface for software and hardware implementations.
+Authentication needs a common hashing interface for software and hardware implementations. [Pull request 142](https://github.com/xila-project/core/pull/142) (2025-11-30) moved authentication password hashing off the linked `sha2` crate onto the character device registered at `/devices/hasher`, so software and hardware backends share one interface and the algorithm is selected through control commands.
 
 ## Decision
 

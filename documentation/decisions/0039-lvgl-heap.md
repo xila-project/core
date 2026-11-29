@@ -8,11 +8,11 @@
 
 ## Context
 
-A fixed graphics pool reserves memory while other subsystems may need it. A 64 KiB reservation uses a quarter of the RAM on a 256 KiB device.
+A fixed graphics pool reserves memory while other subsystems may need it. On a device with 256 KiB of RAM, such as the Arduino Nano 33 BLE, a 64 KiB reservation uses a quarter of the RAM.
 
 ## Decision
 
-Use the system allocator for LVGL by default. Allow a fixed LVGL pool when a target explicitly configures one.
+Use the system allocator for LVGL by default. Allow a fixed LVGL pool when a target explicitly configures one; the opt-in pool defaults to 64 KiB through the build configuration ([pull request 622](https://github.com/xila-project/core/pull/622), 2026-11-13).
 
 ## Impact on the design priorities
 
