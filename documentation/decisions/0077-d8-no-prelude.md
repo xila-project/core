@@ -1,7 +1,7 @@
 # 0077. Keep facade imports explicit
 
 - Status: Accepted
-- Date: 2026-11-28
+- Date: 2026-10-27
 - Source: Recorded ([Pull request 549](https://github.com/xila-project/core/pull/549))
 - Crates: `xila`
 - Review trigger: An import inventory finds the same small set of names in most facade callers.

@@ -1,7 +1,7 @@
 # 0022. Resolve symbolic links in the VFS namespace
 
 - Status: Accepted
-- Date: 2026-10-21
+- Date: 2026-10-20
 - Source: Recorded ([Issue 476](https://github.com/xila-project/core/issues/476))
 - Crates: `file_system`, `virtual_file_system`
 - Review trigger: A backend needs a link operation that crosses the mount boundary.

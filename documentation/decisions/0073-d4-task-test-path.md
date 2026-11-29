@@ -1,7 +1,7 @@
 # 0073. Resolve the default task test path at the call site
 
 - Status: Accepted
-- Date: 2026-11-28
+- Date: 2026-11-12
 - Source: Recorded ([Pull request 616](https://github.com/xila-project/core/pull/616))
 - Crates: `task`, `xila`
 - Review trigger: The same test defaults cause repeated overrides in Core or its consumers.

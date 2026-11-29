@@ -1,7 +1,7 @@
 # 0001. Separate file operations from the host implementation
 
 - Status: Accepted
-- Date: 2023-12-23
+- Date: 2023-11-20
 - Source: Inferred
 - Crates: `file_system`
 - Review trigger: A backend requires a host-only type in the file system contract.

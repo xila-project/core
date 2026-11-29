@@ -1,7 +1,7 @@
 # 0074. Name device crates for their layer roles
 
 - Status: Accepted
-- Date: 2026-11-28
+- Date: 2026-11-09
 - Source: Recorded ([Pull request 586](https://github.com/xila-project/core/pull/586))
 - Crates: `device`, `peripherals`, `drivers_peripherals`, `drivers_core`
 - Review trigger: A new device role no longer fits the four crate boundaries.

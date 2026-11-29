@@ -33,4 +33,3 @@ The adapter still translates storage operations and errors to the Xila contracts
 ## References
 
 - [`libraries/file_system/src/lib.rs`](../../libraries/file_system/src/lib.rs)
-- [Issue 350](https://github.com/xila-project/core/issues/350)

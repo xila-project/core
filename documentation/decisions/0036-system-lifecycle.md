@@ -1,7 +1,7 @@
 # 0036. Separate shutdown from hardware power control
 
 - Status: Accepted
-- Date: 2026-11-12
+- Date: 2026-11-13
 - Source: Recorded ([Pull request 621](https://github.com/xila-project/core/pull/621))
 - Crates: `lifecycle`, `task`, `virtual_file_system`, `device`, `drivers_peripherals`
 - Review trigger: A new target cannot finish the storage or driver stop phase within its power budget.

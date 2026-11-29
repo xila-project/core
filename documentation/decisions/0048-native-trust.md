@@ -1,7 +1,7 @@
 # 0048. Treat native code as trusted in Core
 
 - Status: Accepted
-- Date: 2026-11-19
+- Date: 2026-10-25
 - Source: Recorded ([Pull request 527](https://github.com/xila-project/core/pull/527))
 - Crates: `task`, `users`, `virtual_file_system`, `graphics`
 - Review trigger: A supported target can isolate native processes with a hardware protection boundary.

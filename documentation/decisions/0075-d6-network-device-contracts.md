@@ -1,7 +1,7 @@
 # 0075. Place Wi-Fi and Ethernet control contracts in the device layer
 
 - Status: Accepted
-- Date: 2026-11-28
+- Date: 2026-10-17
 - Source: Recorded ([Issue 382](https://github.com/xila-project/core/issues/382))
 - Crates: `device`, `network`, `drivers_core`
 - Review trigger: A network device contract cannot be separated from live network state.

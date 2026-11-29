@@ -1,12 +1,12 @@
 # Core design decisions
 
-Each decision record gives the context, decision, impact, alternatives and consequences. The source identifies a recorded choice or an inference from the code and history. Add a record for a new design choice. When a choice changes, add a record and mark the earlier record as superseded.
+Each decision record gives the context, decision, impact, alternatives and consequences. The source identifies a recorded choice or an inference from the code and history. Add a record for a new design choice. When a choice changes, add a record and mark the earlier record as superseded. Dates are the UTC merge date of the source pull request, the creation date of the source issue, or, for an inferred record, the date of the first commit that introduced the choice.
 
 Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0046, 0060 and 0062.
 
 | Number                                                      | Title                                                               | Status             | Date       |
 | ----------------------------------------------------------- | ------------------------------------------------------------------- | ------------------ | ---------- |
-| [0001](0001-portable-file-system-trait.md)                  | Separate file operations from the host implementation               | Accepted           | 2023-12-23 |
+| [0001](0001-portable-file-system-trait.md)                  | Separate file operations from the host implementation               | Accepted           | 2023-11-20 |
 | [0002](0002-host-thread-per-task.md)                        | Map early Rust tasks to host threads                                | Superseded by 0012 | 2023-12-27 |
 | [0003](0003-independent-screen-contract.md)                 | Keep screen device contracts independent of LVGL                    | Accepted           | 2024-06-06 |
 | [0004](0004-task-identity.md)                               | Associate running tasks with user and group identities              | Accepted           | 2024-06-16 |
@@ -27,7 +27,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0019](0019-polling-input-output.md)                        | Use one polling contract for device input and output                | Accepted           | 2026-10-19 |
 | [0020](0020-application-identity.md)                        | Authorize shared state through application identities               | Superseded by 0032 | 2026-10-20 |
 | [0021](0021-runtime-hierarchy.md)                           | Separate executable payloads from mutable data                      | Accepted           | 2026-10-20 |
-| [0022](0022-symbolic-links.md)                              | Resolve symbolic links in the VFS namespace                         | Accepted           | 2026-10-21 |
+| [0022](0022-symbolic-links.md)                              | Resolve symbolic links in the VFS namespace                         | Accepted           | 2026-10-20 |
 | [0023](0023-shutdown-control-device.md)                     | Expose system shutdown as a device command                          | Rejected           | 2026-10-22 |
 | [0024](0024-font-linking.md)                                | Link only the selected font variants                                | Accepted           | 2026-10-24 |
 | [0025](0025-descriptor-authority.md)                        | Bind descriptor metadata changes to the opening task                | Accepted           | 2026-10-25 |
@@ -41,7 +41,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0033](0033-portable-device-mocks.md)                       | Keep reusable simulated devices in Core drivers                     | Accepted           | 2026-11-03 |
 | [0034](0034-device-layers.md)                               | Separate device contracts from hardware traits and adapters         | Accepted           | 2026-11-09 |
 | [0035](0035-partition-tables.md)                            | Delegate partition table handling to mbrman                         | Accepted           | 2026-11-11 |
-| [0036](0036-system-lifecycle.md)                            | Separate shutdown from hardware power control                       | Accepted           | 2026-11-12 |
+| [0036](0036-system-lifecycle.md)                            | Separate shutdown from hardware power control                       | Accepted           | 2026-11-13 |
 | [0037](0037-task-storage.md)                                | Reuse bounded executor task storage                                 | Accepted           | 2026-11-12 |
 | [0038](0038-bounded-window-events.md)                       | Bound window events and preserve complete input gestures            | Accepted           | 2026-11-13 |
 | [0039](0039-lvgl-heap.md)                                   | Use the system heap for LVGL by default                             | Accepted           | 2026-11-13 |
@@ -53,7 +53,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0045](0045-memory-capabilities.md)                         | Select memory regions by capability                                 | Accepted           | 2026-11-18 |
 | [0046](0046-portable-atomics.md)                            | Use portable atomics in runtime code                                | Accepted           | 2026-11-18 |
 | [0047](0047-in-place-resize.md)                             | Resize heap blocks in place when possible                           | Accepted           | 2026-11-19 |
-| [0048](0048-native-trust.md)                                | Treat native code as trusted in Core                                | Accepted           | 2026-11-19 |
+| [0048](0048-native-trust.md)                                | Treat native code as trusted in Core                                | Accepted           | 2026-10-25 |
 | [0049](0049-recorded-home.md)                               | Store each account's home independently of its name                 | Accepted           | 2026-11-19 |
 | [0050](0050-task-metrics.md)                                | Make task activity metrics optional and portable                    | Accepted           | 2026-11-19 |
 | [0051](0051-browser-yield.md)                               | Yield to browser tasks when a managed task yields                   | Accepted           | 2026-11-20 |
@@ -68,7 +68,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0060](0060-data-only-device-payloads.md)                   | Require plain data for device control payloads                      | Accepted           | 2026-11-25 |
 | [0061](0061-network-time.md)                                | Run network clock synchronization in the network subsystem          | Accepted           | 2026-11-25 |
 | [0062](0062-creation-attributes.md)                         | Pass final metadata to the backend when creating an entry           | Accepted           | 2026-11-26 |
-| [0063](0063-hardware-real-time-clock.md)                    | Keep the hardware real-time clock separate from the timer source    | Accepted           | 2026-11-26 |
+| [0063](0063-hardware-real-time-clock.md)                    | Keep the hardware real-time clock separate from the timer source    | Accepted           | 2026-11-25 |
 | [0064](0064-local-time-configuration.md)                    | Keep time zone policy separate from UTC clocks                      | Accepted           | 2026-11-26 |
 | [0065](0065-bluetooth-service.md)                           | Expose an optional bounded Bluetooth Low Energy service             | Accepted           | 2026-11-27 |
 | [0066](0066-executor-placement.md)                          | Make cross-executor task placement explicit                         | Accepted           | 2026-11-27 |
@@ -78,11 +78,11 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0070](0070-d1-explicit-exports.md)                         | Expose domain modules and explicit crate-root types                 | Accepted           | 2026-11-28 |
 | [0071](0071-d2-prefixed-library-names.md)                   | Prefix Core library names with xila                                 | Accepted           | 2026-11-28 |
 | [0072](0072-d3-canonical-error-types.md)                    | Use the shared error paths and standard conversions                 | Accepted           | 2026-11-28 |
-| [0073](0073-d4-task-test-path.md)                           | Resolve the default task test path at the call site                 | Accepted           | 2026-11-28 |
-| [0074](0074-d5-device-layer-names.md)                       | Name device crates for their layer roles                            | Accepted           | 2026-11-28 |
-| [0075](0075-d6-network-device-contracts.md)                 | Place Wi-Fi and Ethernet control contracts in the device layer      | Accepted           | 2026-11-28 |
-| [0076](0076-d7-facade-boundary.md)                          | Keep internal dependencies on individual Core crates                | Accepted           | 2026-11-28 |
-| [0077](0077-d8-no-prelude.md)                               | Keep facade imports explicit                                        | Accepted           | 2026-11-28 |
+| [0073](0073-d4-task-test-path.md)                           | Resolve the default task test path at the call site                 | Accepted           | 2026-11-12 |
+| [0074](0074-d5-device-layer-names.md)                       | Name device crates for their layer roles                            | Accepted           | 2026-11-09 |
+| [0075](0075-d6-network-device-contracts.md)                 | Place Wi-Fi and Ethernet control contracts in the device layer      | Accepted           | 2026-10-17 |
+| [0076](0076-d7-facade-boundary.md)                          | Keep internal dependencies on individual Core crates                | Accepted           | 2026-10-27 |
+| [0077](0077-d8-no-prelude.md)                               | Keep facade imports explicit                                        | Accepted           | 2026-10-27 |
 | [0078](0078-d9-file-system-conformance.md)                  | Keep file system conformance tests in testing support               | Accepted           | 2026-11-28 |
 | [0079](0079-deepest-mount-first.md)                         | Select shutdown mounts without a sort buffer                        | Accepted           | 2026-11-28 |
 | [0080](0080-portable-hash-driver.md)                        | Give the portable hash device one owner in Core                     | Accepted           | 2026-11-28 |

@@ -8,7 +8,7 @@
 
 ## Context
 
-A fixed graphics pool reserves memory while other subsystems may need it. A 128 KiB reservation uses half the RAM on a 256 KiB device.
+A fixed graphics pool reserves memory while other subsystems may need it. A 64 KiB reservation uses a quarter of the RAM on a 256 KiB device.
 
 ## Decision
 
@@ -16,7 +16,7 @@ Use the system allocator for LVGL by default. Allow a fixed LVGL pool when a tar
 
 ## Impact on the design priorities
 
-- RAM: The default reserves no fixed graphics pool. The rejected 128 KiB default would reserve half the RAM of a 256 KiB device.
+- RAM: The default reserves no fixed graphics pool. The rejected 64 KiB default would reserve a quarter of the RAM of a 256 KiB device.
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: not measured.

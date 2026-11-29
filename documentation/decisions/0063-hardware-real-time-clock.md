@@ -1,7 +1,7 @@
 # 0063. Keep the hardware real-time clock separate from the timer source
 
 - Status: Accepted
-- Date: 2026-11-26
+- Date: 2026-11-25
 - Source: Recorded ([Pull request 887](https://github.com/xila-project/core/pull/887))
 - Crates: `time`, `device`, `peripherals`, `drivers_peripherals`
 - Review trigger: A supported real-time clock cannot represent UTC or signal validity.

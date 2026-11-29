@@ -1,7 +1,7 @@
 # 0076. Keep internal dependencies on individual Core crates
 
 - Status: Accepted
-- Date: 2026-11-28
+- Date: 2026-10-27
 - Source: Recorded ([Pull request 549](https://github.com/xila-project/core/pull/549))
 - Crates: `xila`, `drivers_core`, `drivers_peripherals`
 - Review trigger: A Core component cannot depend directly on the owner of an interface.
