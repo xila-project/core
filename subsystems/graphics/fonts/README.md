@@ -17,7 +17,7 @@ The upstream build uses `unscii-16.hex` for this variant. Only the separate
 `unscii-16-full` variant merges the Fixedsys Excelsior and GNU Unifont fill.
 Core uses the plain variant for every terminal font and checks its digest before
 generation. The removed fill includes the extra French range entries
-U+01A4, U+01B4 and U+01F1–U+01F3. No French catalog strings use those characters.
+U+01A4, U+01B4 and U+01F1-U+01F3. No French catalog strings use those characters.
 
 ## Simplified Chinese
 
@@ -50,7 +50,7 @@ These are object-section sizes, not measured MCU flash or peak runtime RAM;
 target-specific linking and validation are still necessary.
 
 `embedded-i18n` 0.1.3 already recognizes `zh-CN`, but its generic ranges include
-all of `U+4E00–U+9FFF` and omit Chinese punctuation. Catalog subsetting avoids
+all of `U+4E00-U+9FFF` and omit Chinese punctuation. Catalog subsetting avoids
 that full-range cost and includes punctuation such as `。` and `：`. Arbitrary
 Chinese text outside the catalogs is not guaranteed to have a glyph. This is
 compile-time localization, not runtime language switching; other locales retain
