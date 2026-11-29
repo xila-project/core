@@ -8,11 +8,13 @@ use file_system::{
 use io_error::{Kind, Result};
 use shared::AnyByLayout;
 
-use crate::{
-    Backend, COMPUTE, GET_INPUT_COUNT, GET_INPUT_INFO, GET_INPUT_QUANTIZATION, GET_OUTPUT_COUNT,
-    GET_OUTPUT_INFO, GET_OUTPUT_QUANTIZATION, LOAD, LoadRequest, Loader, ModelBuffer,
-    ModelEncoding, SET_INPUT_INDEX, SET_OUTPUT_INDEX, command::validate_command,
+use ::device::neural_network::{
+    COMPUTE, GET_INPUT_COUNT, GET_INPUT_INFO, GET_INPUT_QUANTIZATION, GET_OUTPUT_COUNT,
+    GET_OUTPUT_INFO, GET_OUTPUT_QUANTIZATION, LOAD, LoadRequest, SET_INPUT_INDEX, SET_OUTPUT_INDEX,
 };
+use neural_network::{Backend, Loader, ModelBuffer, ModelEncoding};
+
+use crate::command::validate_command;
 
 /// A portable VFS character device backed by a statically selected inference backend.
 ///

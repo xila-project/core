@@ -1,10 +1,10 @@
-use crate::{Configuration, SampleFormat};
 use core::{
     cell::UnsafeCell,
     marker::PhantomPinned,
     ops::{Deref, DerefMut},
     pin::Pin,
 };
+use device::audio::{Configuration, SampleFormat};
 use io_error::{Kind, Result};
 use nanoaudio::{Consumer, Mixer, Producer, RingBuffer, Volume};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};

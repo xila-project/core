@@ -22,7 +22,11 @@ use trouble_host::{
     },
 };
 
-use crate::{node::Request, *};
+use crate::{BluetoothDevice, node::Request};
+use device::bluetooth::{
+    Address, AttributeValue, Characteristic, ConnectionHandle, DISCONNECT, Descriptor, Event,
+    ScanResult, Service, Uuid, VALUE_CAPACITY,
+};
 
 const DISCOVERY_LIMIT: usize = 8;
 type Pool = DefaultPacketPool;
@@ -31,7 +35,7 @@ type Client<'a, C> = GattClient<'a, C, Pool, DISCOVERY_LIMIT>;
 type HostCharacteristic = trouble_host::prelude::Characteristic<[u8]>;
 
 /// Controller requirements for the platform that starts the host runner.
-/// Use the typed commands and transport in [`crate::hci`] to implement them.
+/// Use the typed commands and transport in [`bt_hci`] to implement them.
 pub trait Controller: trouble_host::Controller + ControllerCmdSync<LeSetScanParams> {}
 
 impl<C> Controller for C where C: trouble_host::Controller + ControllerCmdSync<LeSetScanParams> {}

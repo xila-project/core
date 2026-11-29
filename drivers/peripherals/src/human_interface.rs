@@ -26,7 +26,9 @@
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
 use peripherals::human_interface::{
-    Error as ControllerError, HumanInterfaceController, REPORT_MAX_BYTES,
+    Error as ControllerError, HumanInterfaceController, REPORT_DESCRIPTOR,
+    REPORT_IDENTIFIER_CONSUMER, REPORT_IDENTIFIER_KEYBOARD, REPORT_IDENTIFIER_MOUSE,
+    REPORT_IDENTIFIER_SYSTEM, REPORT_MAX_BYTES,
 };
 use shared::AnyByLayout;
 
@@ -34,10 +36,6 @@ use crate::PeripheralHandle;
 
 use device::human_interface::{
     ABI_VERSION, GET_STATUS, KEY_COUNT, MESSAGE_SIZE, Message, Messages, MouseButtons, StatusAbi,
-};
-pub use peripherals::human_interface::{
-    REPORT_DESCRIPTOR, REPORT_IDENTIFIER_CONSUMER, REPORT_IDENTIFIER_KEYBOARD,
-    REPORT_IDENTIFIER_MOUSE, REPORT_IDENTIFIER_SYSTEM,
 };
 
 /// One HID report: its identifier and its bytes without the identifier byte, matching

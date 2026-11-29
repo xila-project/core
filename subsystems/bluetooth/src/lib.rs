@@ -1,14 +1,13 @@
 //! Platform-independent Bluetooth Low Energy host service.
 
 #![no_std]
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
 mod host;
 mod node;
 
-pub use bt_hci as hci;
-pub use device::bluetooth::*;
 pub use host::Controller;
 pub use node::BluetoothDevice;
 

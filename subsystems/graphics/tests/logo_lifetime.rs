@@ -3,7 +3,12 @@
 
 testing_support::instantiate_global_allocator!();
 
-use graphics::{Color, Logo, LogoArmPose, LogoPose, Window, lvgl};
+use graphics::{
+    Window,
+    color::Color,
+    logo::{Logo, LogoArmPose, LogoPose},
+    lvgl,
+};
 use testing_support::MemoryManager;
 
 #[test]

@@ -9,7 +9,7 @@ use portable_atomic::{AtomicBool, AtomicU8, Ordering};
 use shared::AnyByLayout;
 use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
-use crate::{
+use device::audio::{
     Configuration, GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, SET_CONFIGURATION, SET_VOLUME,
     START, STOP,
 };

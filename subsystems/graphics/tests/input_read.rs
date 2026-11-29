@@ -2,8 +2,12 @@
 
 testing_support::instantiate_global_allocator!();
 
+use device::screen::Point;
 use file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations, Size};
-use graphics::{Input, InputData, InputKind, Key, Point, State, lvgl};
+use graphics::{
+    input::{Input, InputData, InputKind, Key, State},
+    lvgl,
+};
 use std::{
     cell::Cell,
     collections::VecDeque,

@@ -5,15 +5,16 @@
 testing_support::instantiate_global_allocator!();
 
 use core::task::{Context, Poll};
+use device::screen::{
+    BRIGHTNESS_FULL, GET_BRIGHTNESS, GET_RESOLUTION, Point, SET_BRIGHTNESS, SET_DRAWING_AREA,
+    WAS_RESIZED,
+};
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     MountOperations, Size,
 };
 use graphics::appearance::{Appearance, MINIMUM_BRIGHTNESS};
-use graphics::{
-    BRIGHTNESS_FULL, Error, GET_BRIGHTNESS, GET_RESOLUTION, Manager, Point, SET_BRIGHTNESS,
-    SET_DRAWING_AREA, WAS_RESIZED,
-};
+use graphics::{Error, Manager};
 use portable_atomic::{AtomicBool, AtomicU8, Ordering};
 use shared::AnyByLayout;
 

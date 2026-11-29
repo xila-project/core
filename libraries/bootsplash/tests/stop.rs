@@ -7,11 +7,12 @@ testing::instantiate_global_allocator!();
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU8, Ordering};
 use core::task::{Context, Poll};
+use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     MountOperations, Size,
 };
-use graphics::{GET_RESOLUTION, Manager, Point, SET_DRAWING_AREA, WAS_RESIZED, lvgl};
+use graphics::{Manager, lvgl};
 use shared::AnyByLayout;
 
 /// A screen that accepts every frame.

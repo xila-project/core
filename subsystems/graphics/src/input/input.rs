@@ -7,7 +7,10 @@ use core::ffi::c_void;
 
 use crate::{Result, lvgl};
 
-use super::{InputKind, InputQueue, UserData, binding_callback_function};
+use super::{
+    InputKind, InputQueue,
+    binding::{UserData, binding_callback_function},
+};
 
 pub struct Input {
     #[allow(dead_code)]

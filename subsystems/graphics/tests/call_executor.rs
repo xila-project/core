@@ -9,12 +9,13 @@ use core::{
     ffi::CStr,
     task::{Context, Poll},
 };
+use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     MountOperations, Size,
 };
 use graphics::{
-    GET_RESOLUTION, Manager, Point, SET_DRAWING_AREA, WAS_RESIZED,
+    Manager,
     call::{
         Call, EVENT_CLOSE_REQUESTED, Error, EventCode, Function, LinearMemory, State, Transport,
         Word, execute,

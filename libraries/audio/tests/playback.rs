@@ -1,6 +1,7 @@
-use audio::{
-    Configuration, GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, PlaybackBuffer, SET_CONFIGURATION,
-    SET_VOLUME, START, STOP, SampleFormat,
+use audio::PlaybackBuffer;
+use device::audio::{
+    Configuration, GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, SET_CONFIGURATION, SET_VOLUME,
+    START, STOP, SampleFormat,
 };
 use file_system::{ControlCommand, DirectBaseOperations};
 use io_error::Kind;

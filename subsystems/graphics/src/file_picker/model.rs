@@ -5,10 +5,10 @@ use io_error::Result;
 use task::TaskIdentifier;
 use virtual_file_system::{SynchronousDirectory, SynchronousFile, VirtualFileSystem};
 
-pub const PAGE_SIZE: usize = 16;
-pub const MAX_PATH: usize = 1023;
+pub(crate) const PAGE_SIZE: usize = 16;
+pub(crate) const MAX_PATH: usize = 1023;
 
-pub fn normalize(path: &str) -> Result<String> {
+pub(crate) fn normalize(path: &str) -> Result<String> {
     if !path.starts_with('/') || path.len() > MAX_PATH || path.as_bytes().contains(&0) {
         return Err(io_error::Kind::InvalidPath);
     }
@@ -16,17 +16,17 @@ pub fn normalize(path: &str) -> Result<String> {
     // requirements. Rewriting them here can silently select a different file.
     Ok(String::from(path))
 }
-pub fn parent(path: &str) -> &str {
+pub(crate) fn parent(path: &str) -> &str {
     match path.rfind('/') {
         Some(0) | None => "/",
         Some(index) => &path[..index],
     }
 }
-pub struct Page {
+pub(crate) struct Page {
     pub entries: Vec<Entry>,
     pub more: bool,
 }
-pub trait Browser {
+pub(crate) trait Browser {
     fn kind(&self, task: TaskIdentifier, path: &str) -> Result<Kind>;
     fn file_access(&self, task: TaskIdentifier, path: &str, write: bool) -> Result<()>;
     fn create_access(&self, task: TaskIdentifier, path: &str) -> Result<()>;
@@ -86,7 +86,7 @@ impl Browser for VirtualFileSystem {
         })
     }
 }
-pub struct Model {
+pub(crate) struct Model {
     pub caller: TaskIdentifier,
     pub mode: FilePickerMode,
     pub status: FilePickerStatus,
@@ -96,7 +96,7 @@ pub struct Model {
     pub selected: Option<String>,
 }
 impl Model {
-    pub fn new(caller: TaskIdentifier, mode: FilePickerMode) -> Self {
+    pub(crate) fn new(caller: TaskIdentifier, mode: FilePickerMode) -> Self {
         Self {
             caller,
             mode,
@@ -110,7 +110,12 @@ impl Model {
             selected: None,
         }
     }
-    pub fn navigate(&mut self, browser: &impl Browser, path: &str, offset: usize) -> Result<()> {
+    pub(crate) fn navigate(
+        &mut self,
+        browser: &impl Browser,
+        path: &str,
+        offset: usize,
+    ) -> Result<()> {
         if self.status != FilePickerStatus::Pending {
             return Err(io_error::Kind::InvalidArgument);
         }
@@ -124,7 +129,7 @@ impl Model {
     /// Shared activation for pointer confirmation and either keyboard.
     /// File modes enter directories; directory mode selects the typed directory.
     /// Returns true when the caller should refresh its directory listing.
-    pub fn activate(&mut self, browser: &impl Browser, path: &str) -> Result<bool> {
+    pub(crate) fn activate(&mut self, browser: &impl Browser, path: &str) -> Result<bool> {
         let path = normalize(path)?;
         if self.mode != FilePickerMode::Directory
             && matches!(browser.kind(self.caller, &path), Ok(Kind::Directory))
@@ -137,7 +142,7 @@ impl Model {
         }
     }
 
-    pub fn confirm(&mut self, browser: &impl Browser, path: &str) -> Result<()> {
+    pub(crate) fn confirm(&mut self, browser: &impl Browser, path: &str) -> Result<()> {
         if self.status != FilePickerStatus::Pending {
             return Err(io_error::Kind::InvalidArgument);
         }
@@ -163,7 +168,7 @@ impl Model {
         self.status = FilePickerStatus::Selected;
         Ok(())
     }
-    pub fn cancel(&mut self) {
+    pub(crate) fn cancel(&mut self) {
         if self.status == FilePickerStatus::Pending {
             self.status = FilePickerStatus::Cancelled;
         }

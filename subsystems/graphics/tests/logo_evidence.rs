@@ -3,7 +3,11 @@
 
 use std::{cell::Cell, fmt::Write as _, fs, path::Path, ptr::NonNull, sync::Mutex, time::Instant};
 
-use graphics::{Color, Logo, LogoStyle, lvgl};
+use graphics::{
+    color::Color,
+    logo::{Logo, LogoStyle},
+    lvgl,
+};
 use memory::{CapabilityFlags, Layout, ManagerTrait};
 use testing_support::{MemoryManager, ThreadAllocations};
 

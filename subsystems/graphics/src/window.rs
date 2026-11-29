@@ -1,8 +1,10 @@
 use super::{icon_text::IconText, lvgl};
 use crate::{
-    Color, Error, EventKind, Key, Result,
+    Error, EventKind, Result,
+    color::Color,
     event::Event,
     event_queue::{self, EventQueue},
+    input::Key,
 };
 use core::{
     mem::ManuallyDrop,
@@ -12,7 +14,7 @@ use lvgl_rust::{DeferredClass, DeferredLink, Lvgl};
 use synchronization::{once_lock::OnceLock, waitqueue::AtomicWaker};
 
 #[repr(transparent)]
-pub struct ClassWrapper(lvgl::lv_obj_class_t);
+struct ClassWrapper(lvgl::lv_obj_class_t);
 
 unsafe impl Send for ClassWrapper {}
 unsafe impl Sync for ClassWrapper {}

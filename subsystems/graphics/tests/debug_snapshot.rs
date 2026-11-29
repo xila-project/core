@@ -3,11 +3,12 @@
 testing_support::instantiate_global_allocator!();
 
 use core::task::{Context, Poll};
+use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     MountOperations, Size,
 };
-use graphics::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED, lvgl};
+use graphics::lvgl;
 use shared::AnyByLayout;
 
 struct Screen;
@@ -47,7 +48,7 @@ fn snapshot_describes_widget_roles_labels_and_explicit_state() {
     )));
     graphics::set_ffi_manager(manager);
     // The safe session and raw compatibility API share one LVGL and lock.
-    use graphics::lvgl_rust::{Error, Obj, WidgetExt};
+    use lvgl_rust::{Error, Obj, WidgetExt};
     let window = manager
         .with_lvgl_sync(|access| manager.create_window(access))
         .unwrap();

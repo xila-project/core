@@ -12,6 +12,7 @@
 //! input and output structs must be versioned, `#[repr(C)]`, and live in the
 //! class module.
 #![no_std]
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
@@ -39,4 +40,4 @@ pub mod uart;
 
 pub use device::{PeripheralDevice, PeripheralHandle};
 #[cfg(feature = "vfs")]
-pub use mount::*;
+pub use mount::{mount_peripheral, mount_peripheral_with_permissions};

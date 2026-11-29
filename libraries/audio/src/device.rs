@@ -8,9 +8,9 @@ use file_system::{
 use io_error::{Kind, Result};
 use shared::AnyByLayout;
 
-use crate::{
-    AudioSystem, GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, SET_CONFIGURATION, SET_VOLUME, START,
-    STOP, StreamHandle,
+use crate::{AudioSystem, StreamHandle};
+use device::audio::{
+    GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, SET_CONFIGURATION, SET_VOLUME, START, STOP,
 };
 
 fn validate_payload<T>(payload: &AnyByLayout) -> Result<()> {

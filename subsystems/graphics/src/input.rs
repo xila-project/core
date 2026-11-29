@@ -9,10 +9,9 @@ mod key;
 mod state;
 mod r#type;
 
-use binding::*;
-pub use data::*;
+pub use data::InputData;
 pub(crate) use injection::InputQueue;
-pub use input::*;
-pub use key::*;
-pub use state::*;
-pub use r#type::*;
+pub use input::Input;
+pub use key::Key;
+pub use state::State;
+pub use r#type::InputKind;

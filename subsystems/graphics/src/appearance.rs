@@ -3,7 +3,8 @@
 //! brightness, still load at full brightness, and a saved brightness outside
 //! the allowed range is clamped on load instead of rejecting the record.
 use crate as graphics;
-use crate::{BRIGHTNESS_FULL, Color, Error, lvgl};
+use crate::{Error, color::Color, lvgl};
+use device::screen::BRIGHTNESS_FULL;
 use file_system::{AccessFlags, CreateFlags, Flags, Permissions};
 use task::TaskIdentifier;
 

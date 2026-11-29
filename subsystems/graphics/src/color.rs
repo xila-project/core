@@ -4,10 +4,10 @@ mod rgb565;
 mod rgb888;
 mod rgba8888;
 
-pub use argb8888::*;
-pub use rgb565::*;
-pub use rgb888::*;
-pub use rgba8888::*;
+pub use argb8888::ColorARGB8888;
+pub use rgb565::ColorRGB565;
+pub use rgb888::ColorRGB888;
+pub use rgba8888::ColorRGBA8888;
 
 pub type Color = ColorRGB888;
 

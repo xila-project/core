@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 extern crate alloc;
 testing_support::instantiate_global_allocator!();
-use graphics::{FilePickerMode, FilePickerStatus};
+use graphics::file_picker::{FilePickerMode, FilePickerStatus};
 #[path = "../src/file_picker/model.rs"]
 mod model;
 

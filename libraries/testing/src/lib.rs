@@ -53,7 +53,7 @@ pub async fn initialize(graphics_enabled: bool, network_enabled: bool) -> Standa
 
     #[cfg(feature = "graphics")]
     let graphics_manager = if graphics_enabled {
-        let resolution = graphics::Point::new(800, 600);
+        let resolution = device::screen::Point::new(800, 600);
         let screen: &'static HeadlessScreenDevice =
             Box::leak(Box::new(HeadlessScreenDevice::new(resolution).unwrap()));
         let manager = graphics::initialize_with_input_devices(

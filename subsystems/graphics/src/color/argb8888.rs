@@ -1,6 +1,6 @@
 use core::fmt::Debug;
 
-use crate::ColorRGB888;
+use crate::color::ColorRGB888;
 
 use super::{ColorRGB565, ColorRGBA8888};
 

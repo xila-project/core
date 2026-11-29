@@ -285,7 +285,7 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
             memory: &mut dyn Transport,
             call: &Call,
             function: Function,
-            lvgl: &mut crate::lvgl_rust::Lvgl,
+            lvgl: &mut lvgl_rust::Lvgl,
         ) -> Result<()> {
             match function {
                 #(#arms,)*

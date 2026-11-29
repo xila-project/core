@@ -8,23 +8,27 @@ use super::{
 use alloc::vec::Vec;
 use core::ffi::{CStr, c_char};
 
-pub const MAX_STRING_BYTES: usize = 1024;
-pub const MAX_TEXTAREA_BYTES: usize = 4097;
-pub const MAX_WIDGET_OPTIONS_BYTES: usize = 1024;
-pub const MAX_WIDGET_OPTIONS: usize = 64;
-pub const MAX_ROLLER_INFINITE_OPTIONS_BYTES: usize = 512;
-pub const MAX_WIDGET_OPTIONS_BYTES_PER_VM: usize = 8192;
+pub(crate) const MAX_STRING_BYTES: usize = 1024;
+pub(crate) const MAX_TEXTAREA_BYTES: usize = 4097;
+pub(crate) const MAX_WIDGET_OPTIONS_BYTES: usize = 1024;
+pub(crate) const MAX_WIDGET_OPTIONS: usize = 64;
+pub(crate) const MAX_ROLLER_INFINITE_OPTIONS_BYTES: usize = 512;
+pub(crate) const MAX_WIDGET_OPTIONS_BYTES_PER_VM: usize = 8192;
 /// Includes the sentinel. Calculator uses 48 entries.
-pub const MAX_MAP_ENTRIES: usize = 64;
+pub(crate) const MAX_MAP_ENTRIES: usize = 64;
 /// Includes every string's NUL and the native empty-string sentinel.
-pub const MAX_MAP_BYTES: usize = 8192;
+pub(crate) const MAX_MAP_BYTES: usize = 8192;
 /// Includes the LVGL sentinel for each axis; each axis may have at most 31 tracks.
-pub const MAX_GRID_TRACKS_PER_AXIS: usize = 32;
+pub(crate) const MAX_GRID_TRACKS_PER_AXIS: usize = 32;
 const VALID_STYLE_STATES: u32 = 0xF3FD;
 
 /// LVGL's void setters may retain the old value on allocation failure, so
 /// replacements conservatively retain the per-object high-water charge.
-pub fn updated_widget_options_usage(total: usize, previous: usize, new: usize) -> Result<usize> {
+pub(crate) fn updated_widget_options_usage(
+    total: usize,
+    previous: usize,
+    new: usize,
+) -> Result<usize> {
     let used = total
         .checked_sub(previous)
         .ok_or(Error::InvalidValue)?
@@ -38,7 +42,7 @@ pub fn updated_widget_options_usage(total: usize, previous: usize, new: usize) -
 }
 
 /// Restrict style selectors to known LVGL parts and state bits.
-pub fn validate_style_selector(selector: u32) -> Result<()> {
+pub(crate) fn validate_style_selector(selector: u32) -> Result<()> {
     let part = selector & !0xffff;
     let state = selector & 0xffff;
     if matches!(
@@ -56,10 +60,10 @@ pub fn validate_style_selector(selector: u32) -> Result<()> {
 /// the grid layout is replaced or its object is deleted.
 /// Layout: `[columns_len, columns..., rows...]`.
 #[derive(Debug, PartialEq, Eq)]
-pub struct GridTracks(Vec<i32>);
+pub(crate) struct GridTracks(Vec<i32>);
 
 impl GridTracks {
-    pub fn decode(
+    pub(crate) fn decode(
         memory: &dyn Transport,
         columns: Word,
         rows: Word,
@@ -108,35 +112,35 @@ impl GridTracks {
 
     #[cfg(test)]
     #[allow(dead_code)]
-    pub fn columns(&self) -> &[i32] {
+    pub(crate) fn columns(&self) -> &[i32] {
         &self.0[1..1 + self.columns_len()]
     }
 
     #[cfg(test)]
     #[allow(dead_code)]
-    pub fn rows(&self) -> &[i32] {
+    pub(crate) fn rows(&self) -> &[i32] {
         &self.0[1 + self.columns_len()..]
     }
 
-    pub fn track_count(&self) -> usize {
+    pub(crate) fn track_count(&self) -> usize {
         self.0.len() - 1
     }
 
-    pub fn columns_ptr(&self) -> *const i32 {
+    pub(crate) fn columns_ptr(&self) -> *const i32 {
         self.0.as_ptr().wrapping_add(1)
     }
 
-    pub fn rows_ptr(&self) -> *const i32 {
+    pub(crate) fn rows_ptr(&self) -> *const i32 {
         self.0.as_ptr().wrapping_add(1 + self.columns_len())
     }
 }
 
-pub fn read_c_string(memory: &dyn Transport, address: Word) -> Result<&CStr> {
+pub(crate) fn read_c_string(memory: &dyn Transport, address: Word) -> Result<&CStr> {
     memory.c_string(address, MAX_STRING_BYTES)
 }
 
 /// Reads a bounded, NUL-terminated UTF-8 string for LVGL text APIs.
-pub fn read_utf8_c_string(memory: &dyn Transport, address: Word) -> Result<&str> {
+pub(crate) fn read_utf8_c_string(memory: &dyn Transport, address: Word) -> Result<&str> {
     read_c_string(memory, address)?
         .to_str()
         .map_err(|_| Error::InvalidValue)
@@ -144,7 +148,7 @@ pub fn read_utf8_c_string(memory: &dyn Transport, address: Word) -> Result<&str>
 
 /// Reads newline-separated widget options. LVGL's dynamic setters copy this
 /// string, so the returned borrow is only valid for the current call.
-pub fn read_widget_options(memory: &dyn Transport, address: Word) -> Result<&CStr> {
+pub(crate) fn read_widget_options(memory: &dyn Transport, address: Word) -> Result<&CStr> {
     let options = memory.c_string(address, MAX_WIDGET_OPTIONS_BYTES)?;
     let mut count = 0;
     for entry in options.to_bytes().split(|byte| *byte == b'\n') {
@@ -161,12 +165,12 @@ pub fn read_widget_options(memory: &dyn Transport, address: Word) -> Result<&CSt
 
 /// One aligned allocation: native pointer array followed by NUL-terminated
 /// strings. Moving the Vec owner never moves or retags its allocation.
-pub struct ButtonMap {
+pub(crate) struct ButtonMap {
     storage: Vec<usize>,
 }
 
 impl ButtonMap {
-    pub fn decode(memory: &dyn Transport, table: Word) -> Result<Self> {
+    pub(crate) fn decode(memory: &dyn Transport, table: Word) -> Result<Self> {
         // (address, length including NUL) of each string.
         let mut ranges = [(0, 0); MAX_MAP_ENTRIES];
         let mut total = 1; // Native sentinel, even when the caller uses a null pointer.
@@ -222,7 +226,7 @@ impl ButtonMap {
         Ok(Self { storage })
     }
 
-    pub fn as_ptr(&self) -> *const *const c_char {
+    pub(crate) fn as_ptr(&self) -> *const *const c_char {
         self.storage.as_ptr().cast()
     }
 }

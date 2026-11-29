@@ -1,4 +1,4 @@
-pub use device::audio::{Configuration, SampleFormat};
+use device::audio::SampleFormat;
 
 pub(crate) const fn native_format(format: SampleFormat) -> nanoaudio::Format {
     match format {

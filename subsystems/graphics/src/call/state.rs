@@ -24,7 +24,7 @@ use core::{
 use lvgl_rust::{self as safe, WidgetExt};
 use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
-pub const MAX_GRID_TRACKS_PER_VM: usize = 512;
+pub(crate) const MAX_GRID_TRACKS_PER_VM: usize = 512;
 
 // Accessed only under Manager's process-wide graphics lock. Boxes keep these
 // addresses stable when State moves. The observer never calls LVGL.
@@ -423,10 +423,10 @@ impl State {
         // Exact classes preserve distinctions such as Slider versus Bar and
         // Keyboard versus ButtonMatrix. Alias kinds live only in the side table.
         let class = unsafe { lvgl::lv_obj_get_class(pointer) };
-        if core::ptr::eq(class, crate::get_window_class()) {
+        if core::ptr::eq(class, crate::window::get_window_class()) {
             return Ok(Kind::Window);
         }
-        if core::ptr::eq(class, crate::get_file_picker_class()) {
+        if core::ptr::eq(class, crate::file_picker::get_file_picker_class()) {
             return Ok(Kind::FilePicker);
         }
         macro_rules! classes {

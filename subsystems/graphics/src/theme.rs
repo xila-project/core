@@ -3,7 +3,7 @@
 //! The C theme owns shared styles and follows the display's lifetime. Call theme
 //! helpers while holding the graphics manager's LVGL lock.
 
-use crate::{Color, Display, Error, Result, fonts, lvgl};
+use crate::{Display, Error, Result, color::Color, fonts, lvgl};
 
 mod adjustments;
 
@@ -178,7 +178,7 @@ mod tests {
             let screen = lvgl::lv_display_get_screen_active(display);
             let logos = [1, 2, 4].map(|factor| {
                 (
-                    crate::Logo::new(screen, factor, Color::WHITE).unwrap(),
+                    crate::logo::Logo::new(screen, factor, Color::WHITE).unwrap(),
                     factor,
                 )
             });
@@ -188,7 +188,7 @@ mod tests {
             // The desktop watermark follows the palette instead of a fixed color.
             let themed = &logos[2].0;
             themed.follow_palette_color(PaletteColor::Input);
-            let logo_color = |logo: &crate::Logo| {
+            let logo_color = |logo: &crate::logo::Logo| {
                 lvgl::lv_obj_get_style_text_color(logo.get_inner_object(), lvgl::LV_PART_MAIN)
             };
             assert!(lvgl::lv_color_eq(
@@ -261,7 +261,7 @@ mod tests {
             lvgl::lv_deinit();
         }
     }
-    unsafe fn assert_logo_geometry(logo: &crate::Logo, factor: u8) {
+    unsafe fn assert_logo_geometry(logo: &crate::logo::Logo, factor: u8) {
         unsafe {
             let object = logo.get_inner_object();
             let size = 32 * i32::from(factor);

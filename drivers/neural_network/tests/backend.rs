@@ -1,8 +1,8 @@
-use drivers_neural_network::{
-    Backend, COMPUTE, NeuralNetworkDevice, QuantizationEntry, TensorInfo,
-};
+use device::neural_network::{COMPUTE, QuantizationEntry, TensorInfo};
+use drivers_neural_network::NeuralNetworkDevice;
 use file_system::{BaseOperations, Context, ControlCommand};
 use io_error::{Kind, Result};
+use neural_network::Backend;
 
 struct Model(u32);
 struct Execution {

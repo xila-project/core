@@ -2,6 +2,7 @@
 //! Pair with a smoltcp packet device and spawn the returned runner explicitly.
 mod controller;
 mod runner;
-pub use controller::*;
-pub use network::create_loopback_device;
-pub use runner::*;
+pub use controller::{
+    MAXIMUM_MOCK_ACCESS_POINTS, MockWifiAccessPoint, MockWifiConfiguration, MockWifiController,
+};
+pub use runner::MockWifiRunner;

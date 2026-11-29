@@ -24,7 +24,7 @@ const PRESS_END_RESERVATION: u8 = 4;
 const PRESS_TRACKING_CAPACITY: usize = 4;
 
 /// Minimum time between two loss reports, in LVGL ticks (milliseconds).
-pub const LOSS_REPORT_INTERVAL: u32 = 1000;
+pub(crate) const LOSS_REPORT_INTERVAL: u32 = 1000;
 
 // Indices are stored as `u8`.
 const _: () = assert!(WINDOW_EVENT_QUEUE_CAPACITY > 0 && RING_CAPACITY <= u8::MAX as usize);
@@ -34,11 +34,11 @@ const _: () = assert!(2 * (PRESS_END_RESERVATION as usize + 1) < WINDOW_EVENT_QU
 
 /// The LVGL input device that sent an event, compared by address only. Null
 /// for events sent by code.
-pub type InputDevice = *const lvgl::lv_indev_t;
+pub(crate) type InputDevice = *const lvgl::lv_indev_t;
 
 /// What [`EventQueue::push`] did with an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PushOutcome {
+pub(crate) enum PushOutcome {
     /// The event was appended.
     Queued,
     /// The event merged with a queued event.
@@ -51,14 +51,14 @@ pub enum PushOutcome {
 
 impl PushOutcome {
     /// Whether an event was lost: evicted or rejected.
-    pub const fn lost_an_event(self) -> bool {
+    pub(crate) const fn lost_an_event(self) -> bool {
         matches!(self, Self::EvictedOldest | Self::Dropped)
     }
 }
 
 /// Events lost since the previous report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LossReport {
+pub(crate) struct LossReport {
     /// Events lost since the previous report.
     pub lost: u32,
     /// Events lost since the queue was created.
@@ -123,7 +123,7 @@ const fn tier(kind: EventKind) -> Tier {
 
 /// Whether the window must tell which input device sent an event of `kind`:
 /// it takes part in a press, or it reports that a device was reset.
-pub const fn carries_input_device(kind: EventKind) -> bool {
+pub(crate) const fn carries_input_device(kind: EventKind) -> bool {
     press_role(kind).is_some() || matches!(kind, EventKind::InputDeviceReset)
 }
 
@@ -229,7 +229,7 @@ impl PressGroup {
 /// Every evicted or rejected event is counted, and
 /// [`EventQueue::take_loss_report`] summarizes the losses at most once per
 /// [`LOSS_REPORT_INTERVAL`].
-pub struct EventQueue {
+pub(crate) struct EventQueue {
     slots: [Option<Event>; RING_CAPACITY],
     head: u8,
     length: u8,
@@ -243,7 +243,7 @@ pub struct EventQueue {
 }
 
 impl EventQueue {
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             slots: [const { None }; RING_CAPACITY],
             head: 0,
@@ -257,11 +257,11 @@ impl EventQueue {
         }
     }
 
-    pub const fn len(&self) -> usize {
+    pub(crate) const fn len(&self) -> usize {
         self.length as usize
     }
 
-    pub const fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.length == 0
     }
 
@@ -269,30 +269,30 @@ impl EventQueue {
         self.len() - usize::from(self.close_requested) == WINDOW_EVENT_QUEUE_CAPACITY
     }
 
-    pub const fn has_close_request(&self) -> bool {
+    pub(crate) const fn has_close_request(&self) -> bool {
         self.close_requested
     }
 
     /// Whether a press is followed: its target must be forgotten when it dies.
-    pub const fn follows_presses(&self) -> bool {
+    pub(crate) const fn follows_presses(&self) -> bool {
         self.press_count > 0
     }
 
     /// Number of events lost to overflow since creation, including rejections
     /// and evictions.
-    pub const fn dropped(&self) -> u32 {
+    pub(crate) const fn dropped(&self) -> u32 {
         self.dropped
     }
 
     /// Whether losses happened since the last report.
-    pub const fn has_unreported_losses(&self) -> bool {
+    pub(crate) const fn has_unreported_losses(&self) -> bool {
         self.unreported > 0
     }
 
     /// Summarize the losses since the last report, unless there were none or
     /// the last report is less than [`LOSS_REPORT_INTERVAL`] ticks old. `now`
     /// is the current LVGL tick.
-    pub fn take_loss_report(&mut self, now: u32) -> Option<LossReport> {
+    pub(crate) fn take_loss_report(&mut self, now: u32) -> Option<LossReport> {
         if self.unreported == 0 {
             return None;
         }
@@ -312,7 +312,7 @@ impl EventQueue {
     /// policy. `device` only matters for press events and device resets (see
     /// [`carries_input_device`]). Press events sent by code, without a device,
     /// are queued by tier only: nothing ends such a press reliably.
-    pub fn push(&mut self, event: Event, device: InputDevice) -> PushOutcome {
+    pub(crate) fn push(&mut self, event: Event, device: InputDevice) -> PushOutcome {
         if event.code == EventKind::CloseRequested {
             if self.close_requested {
                 return PushOutcome::Coalesced;
@@ -420,11 +420,11 @@ impl EventQueue {
         }
     }
 
-    pub fn front(&self) -> Option<&Event> {
+    pub(crate) fn front(&self) -> Option<&Event> {
         self.get(0)
     }
 
-    pub fn pop_front(&mut self) -> Option<Event> {
+    pub(crate) fn pop_front(&mut self) -> Option<Event> {
         if self.is_empty() {
             return None;
         }
@@ -447,7 +447,10 @@ impl EventQueue {
     /// forgetting a rejected one is safe because its end was already sent.
     /// `may_continue` must only compare the address: the device may already
     /// be deleted.
-    pub fn forget_ended_presses(&mut self, mut may_continue: impl FnMut(InputDevice) -> bool) {
+    pub(crate) fn forget_ended_presses(
+        &mut self,
+        mut may_continue: impl FnMut(InputDevice) -> bool,
+    ) {
         self.forget_presses(|group| !may_continue(group.device));
     }
 
@@ -457,7 +460,7 @@ impl EventQueue {
     /// close request and keeps the start and end of a press paired when a
     /// keypad ends its press on another widget. This method only compares
     /// addresses.
-    pub fn discard_target(&mut self, target: *mut lvgl::lv_obj_t) {
+    pub(crate) fn discard_target(&mut self, target: *mut lvgl::lv_obj_t) {
         let mut kept = 0;
         for index in 0..self.len() {
             let source = self.physical(index);
@@ -484,7 +487,7 @@ impl EventQueue {
     /// Keep every event but null the ones aimed at `target`, and give up the
     /// reservation of an accepted press of `target`.
     /// Only compares addresses; never dereferences `target`.
-    pub fn clear_target(&mut self, target: *mut lvgl::lv_obj_t) {
+    pub(crate) fn clear_target(&mut self, target: *mut lvgl::lv_obj_t) {
         for event in self.slots.iter_mut().flatten() {
             if event.target == target {
                 event.target = ptr::null_mut();
@@ -498,7 +501,10 @@ impl EventQueue {
     /// rejected targets. `is_live` is called once per distinct run of targets
     /// and once per accepted press, and must only compare the address; the
     /// targets may already be deleted.
-    pub fn clear_dead_targets(&mut self, mut is_live: impl FnMut(*mut lvgl::lv_obj_t) -> bool) {
+    pub(crate) fn clear_dead_targets(
+        &mut self,
+        mut is_live: impl FnMut(*mut lvgl::lv_obj_t) -> bool,
+    ) {
         let mut last = (ptr::null_mut(), true);
         for event in self.slots.iter_mut().flatten() {
             if event.target.is_null() {
