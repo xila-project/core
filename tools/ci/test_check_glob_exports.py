@@ -41,10 +41,12 @@ class GlobExportCheck(unittest.TestCase):
                     "pub /* comment */ use\n"
                     "    added::{Item, nested::*};\n"
                     "pub use allowed::*;\n"
+                    "pub use::root::*;\n"
                 )
             result = subprocess.run(command, cwd=root, capture_output=True, text=True)
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertEqual(result.stdout.splitlines(), [
                 "tracked.rs:7: public glob re-export: pub use added::{Item,nested::*};",
                 "tracked.rs:9: public glob re-export: pub use allowed::*;",
+                "tracked.rs:10: public glob re-export: pub use ::root::*;",
             ])

@@ -19,7 +19,7 @@ NON_CODE = re.compile(
     re.DOTALL,
 )
 BLOCK_DELIMITER = re.compile(r"/\*|\*/")
-PUBLIC_USE = re.compile(r"\bpub\s+use\s+([^;]+);")
+PUBLIC_USE = re.compile(r"\bpub\s+use\b\s*([^;]+);")
 GLOB = re.compile(r"(?:\s*:\s*:|[{,])\s*\*")
 
 
