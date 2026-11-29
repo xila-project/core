@@ -85,7 +85,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0077](0077-d8-no-prelude.md)                                 | Keep facade imports explicit                                        | Accepted           | 2026-10-27 |
 | [0078](0078-d9-file-system-conformance.md)                    | Keep file system conformance tests in testing support               | Accepted           | 2026-11-28 |
 | [0079](0079-deepest-mount-first.md)                           | Select shutdown mounts without a sort buffer                        | Accepted           | 2026-11-28 |
-| [0080](0080-portable-hash-driver.md)                          | Give the portable hash device one owner in Core                     | Accepted           | 2026-11-28 |
+| [0080](0080-portable-hash-driver.md)                          | Give the portable hash device one owner in Core                     | Accepted           | 2026-11-29 |
 | [0081](0081-synchronous-backend-probes.md)                    | Keep synchronous VFS backend operations out of async state machines | Accepted           | 2026-11-28 |
 | [0200](0200-native-application-portability.md)                | Build portable native applications outside the firmware             | Accepted           | 2026-10-16 |
 | [0201](0201-opaque-native-handles.md)                         | Pass typed opaque handles in the native interface                   | Accepted           | 2026-11-12 |
