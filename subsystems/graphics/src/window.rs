@@ -455,12 +455,18 @@ impl Window {
             let window = window.as_ptr();
             let name = alloc::string::String::from(&*(*window).application_name);
             let label = (*window).title_label;
-            let title = if label.is_null() || !is_in_tree(window.cast(), label) {
+            let text = if !label.is_null()
+                && is_in_tree(window.cast(), label)
+                && lvgl::lv_obj_check_type(label, &raw const lvgl::lv_label_class)
+            {
+                lvgl::lv_label_get_text(label)
+            } else {
+                ptr::null()
+            };
+            let title = if text.is_null() {
                 ""
             } else {
-                CStr::from_ptr(lvgl::lv_label_get_text(label))
-                    .to_str()
-                    .unwrap_or_default()
+                CStr::from_ptr(text).to_str().unwrap_or_default()
             };
             const TITLE_LIMIT: usize = 128;
             (

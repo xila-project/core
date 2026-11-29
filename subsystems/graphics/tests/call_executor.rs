@@ -218,6 +218,8 @@ fn window_title_uses_a_live_descendant_label(manager: &'static Manager) {
         RESULT,
     )
     .unwrap();
+    let replacement = word(&mut state, &mut memory, Function::ButtonCreate, &[window]);
+    assert_ne!(replacement, label);
     assert!(title().is_empty());
 }
 
