@@ -116,28 +116,36 @@ impl PathOwned {
         Some(PathOwned(self.0[path.0.len()..].to_string()))
     }
 
+    /// Remove `.` components, empty components and the `..` components that
+    /// follow a name, without file system access.
+    ///
+    /// An absolute path stays absolute: `..` at the root is the root, as in
+    /// POSIX. A relative path stays relative: it keeps its leading `..`
+    /// components, and an empty result is `.`.
     pub fn canonicalize(mut self) -> Self {
+        let absolute = self.is_absolute();
         let mut stack: Vec<&str> = Vec::new();
-
-        if self.is_absolute() {
-            stack.push("");
-        }
 
         for component in self.0.split(SEPARATOR) {
             match component {
-                ".." => {
+                ".." if stack.last().is_some_and(|last| *last != "..") => {
                     stack.pop();
                 }
+                ".." if absolute => {}
                 "." | "" => continue,
                 _ => stack.push(component),
             }
         }
 
-        self.0 = stack.join("/");
-
-        if self.0.is_empty() {
-            self.0.push('/');
+        let mut canonical = String::with_capacity(self.0.len());
+        if absolute {
+            canonical.push(SEPARATOR);
         }
+        canonical.push_str(&stack.join("/"));
+        if canonical.is_empty() {
+            canonical.push('.');
+        }
+        self.0 = canonical;
 
         self
     }
@@ -251,5 +259,24 @@ mod tests {
 
         let path = PathOwned::try_from("./home/../home/user/./file.txt").unwrap();
         assert_eq!(path.canonicalize().as_str(), "home/user/file.txt");
+    }
+
+    #[test]
+    fn canonicalize_keeps_absolute_paths_absolute_and_relative_paths_relative() {
+        for (path, canonical) in [
+            ("/../b", "/b"),
+            ("/./../b/", "/b"),
+            ("/..", "/"),
+            ("/a/../..", "/"),
+            ("/", "/"),
+            ("../a", "../a"),
+            ("a/../../b", "../b"),
+            ("a/..", "."),
+            ("..", ".."),
+            (".", "."),
+        ] {
+            let path = unsafe { PathOwned::new_unchecked(path.to_string()) };
+            assert_eq!(path.canonicalize().as_str(), canonical);
+        }
     }
 }
