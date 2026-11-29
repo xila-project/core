@@ -29,12 +29,12 @@
 //! feature compiles and adds nothing: a linked program cannot suspend there, so it has no
 //! safe way to share an executor with other tasks.
 
-use abi_application::{HomeGrant, NativeEntry, ProcessLaunch, ProcessOwner, start_process};
+use abi_application::{HomeGrant, NativeEntry, ProcessLaunch, ProcessOwner, drive_owned};
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::num::NonZeroUsize;
 use file_system::PathOwned;
 use portable_atomic::Ordering;
-use stackful::{DEFAULT_MIN_STACK_SIZE, MIN_STACK_SIZE, Stack};
+use stackful::{Coroutine, DEFAULT_MIN_STACK_SIZE, MIN_STACK_SIZE, Stack};
 
 /// The flag type of an [`ExclusiveSlot`], re-exported so a declaration site (and the
 /// `exclusive` form of `linked_executable!`) can name it.
@@ -166,6 +166,10 @@ fn exit_code(status: i32) -> core::result::Result<(), NonZeroUsize> {
 /// An exit status of zero resolves to `Ok(())`. Any other status resolves to an error that
 /// holds its absolute value. A program that cannot start resolves to [`START_FAILURE`].
 ///
+/// Enable `linked-stack-high-water-mark` to log the estimated peak stack use when
+/// the program returns or exits. The estimate excludes the overflow guard
+/// and worker stacks. It can miss reserved bytes that still match the paint pattern.
+///
 /// # Safety
 /// The caller vouches that `entry` is trusted code that obeys the startup rules of
 /// `XilaStartup`, fits on the configured stack and returns without unwinding. Linked code is
@@ -201,9 +205,14 @@ pub unsafe fn run_linked(
         ) else {
             return Err(START_FAILURE);
         };
-        // SAFETY: the caller vouches for the entry. The future runs on the executor that
-        // polls it, which is the one of the task that started it.
-        let status = unsafe { start_process(stack, owner, entry, Some(launch)) }.await;
+        #[cfg(not(feature = "linked-stack-high-water-mark"))]
+        let new_coroutine = Coroutine::new;
+        #[cfg(feature = "linked-stack-high-water-mark")]
+        let new_coroutine = Coroutine::new_measured;
+        // SAFETY: the caller vouches for the entry. The driver keeps the owner
+        // alive until after the coroutine stops.
+        let coroutine = unsafe { new_coroutine(stack, owner.entry(entry, Some(launch))) };
+        let status = drive_owned(coroutine, owner.erase()).await;
         exit_code(status)
     })
 }

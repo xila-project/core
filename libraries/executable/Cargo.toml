@@ -45,6 +45,7 @@ crash = ["stackful?/crash"]
 native-dev = ["dep:abi_application", "dep:native_loader", "dep:stackful"]
 gdb-jit = ["native-dev", "native_loader/gdb-jit"]
 native-linked = ["dep:abi_application", "dep:stackful", "dep:portable-atomic"]
+linked-stack-high-water-mark = ["native-linked", "abi_application/linked-stack-high-water-mark"]
 graphics = ["dep:graphics", "abi_application?/graphics"]
 network = ["dep:network", "abi_application?/network"]
 

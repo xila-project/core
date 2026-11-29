@@ -1,8 +1,10 @@
 //! Stackful, executor-affine native coroutines. See README.md for the safety contract.
 #![no_std]
-// The floating-point control registers are read with Xtensa inline assembly.
 #![cfg_attr(
-    all(target_arch = "xtensa", stackful_fp_control),
+    all(
+        target_arch = "xtensa",
+        any(stackful_fp_control, feature = "stack-high-water-mark")
+    ),
     feature(asm_experimental_arch)
 )]
 

@@ -15,6 +15,7 @@ name = "abi_application"
 default = []
 network = ["dep:network", "dep:smoltcp", "dep:embassy-futures"]
 graphics = ["dep:graphics"]
+linked-stack-high-water-mark = ["stackful/stack-high-water-mark"]
 
 [dependencies]
 io_error.workspace = true
