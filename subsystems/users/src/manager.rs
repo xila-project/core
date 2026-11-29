@@ -113,6 +113,13 @@ impl Manager {
     /// Names are not validated here, so accounts saved before
     /// [`crate::names::is_valid_user_name`] existed still load; account stores validate
     /// names when they create or rename accounts.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::DuplicateUserIdentifier`] or [`Error::DuplicateUserName`] if a user
+    /// already uses the identifier or the name. Return [`Error::InvalidGroupIdentifier`] if the
+    /// primary group does not exist. The function checks the group before it changes any state,
+    /// so an error leaves the manager unchanged.
     pub async fn add_user(
         &self,
         identifier: UserIdentifier,
@@ -251,12 +258,12 @@ impl Manager {
 
     /// Add a user to a group.
     ///
-    /// The function does not check that the user exists.
+    /// The call succeeds if the user is already a member. The function does not check that the
+    /// user exists.
     ///
     /// # Errors
     ///
-    /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist. Return
-    /// [`Error::DuplicateGroupIdentifier`] if the user is already a member.
+    /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist.
     pub async fn add_to_group(
         &self,
         user_identifier: UserIdentifier,

@@ -104,9 +104,9 @@ impl AnyByLayout {
         self.0.len()
     }
 
-    /// Return the offset that aligns the payload address to one byte.
+    /// Return the alignment of the payload address in bytes.
     ///
-    /// This value is always 0. It is not the alignment of the payload address. See issue 974.
+    /// The value is the largest power of two that divides the address.
     pub fn get_alignment(&self) -> usize {
         // The lowest set bit of the address is the largest power of two that
         // divides it. A slice pointer is never null, so the result is not 0.
