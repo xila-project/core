@@ -3,7 +3,11 @@
 
 testing_support::instantiate_global_allocator!();
 
-use graphics::{Color, Logo, LogoStyle, lvgl};
+use graphics::{
+    color::Color,
+    logo::{Logo, LogoStyle},
+    lvgl,
+};
 
 #[test]
 fn logo_snapshot_preserves_geometry_and_blends_opacity() {

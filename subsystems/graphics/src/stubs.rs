@@ -14,7 +14,7 @@ use c_support::{string_duplicate, string_duplicate_bounded};
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_memset(destination: *mut c_void, value: u8, size: usize) {
+unsafe extern "C" fn lv_memset(destination: *mut c_void, value: u8, size: usize) {
     unsafe { memory_set(destination, value as c_int, size) };
 }
 
@@ -38,7 +38,7 @@ const _: () = assert!(
 /// This function is unsafe because it may involve low-level memory operations.
 #[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_mem_deinit() {
+unsafe extern "C" fn lv_mem_deinit() {
     log::information!("Deinitializing memory manager");
     // This function is a no-op in this stub.
     // In a real implementation, you would clean up memory resources here.
@@ -50,7 +50,7 @@ pub unsafe extern "C" fn lv_mem_deinit() {
 /// This function is unsafe because it may involve low-level memory operations.
 #[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_mem_init() {
+unsafe extern "C" fn lv_mem_init() {
     log::information!("Initializing memory manager");
     // This function is a no-op in this stub.
     // In a real implementation, you would set up memory resources here.
@@ -62,7 +62,7 @@ pub unsafe extern "C" fn lv_mem_init() {
 /// This function is unsafe because it dereferences raw pointers.
 #[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_malloc_core(size: usize) -> *mut c_void {
+unsafe extern "C" fn lv_malloc_core(size: usize) -> *mut c_void {
     unsafe { memory_allocate_core(size) }
 }
 
@@ -72,7 +72,7 @@ pub unsafe extern "C" fn lv_malloc_core(size: usize) -> *mut c_void {
 /// This function is unsafe because it dereferences raw pointers.
 #[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_free_core(pointer: *mut c_void) {
+unsafe extern "C" fn lv_free_core(pointer: *mut c_void) {
     unsafe { memory_deallocate(pointer) }
 }
 
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn lv_free_core(pointer: *mut c_void) {
 /// This function is unsafe because it dereferences raw pointers.
 #[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_realloc_core(pointer: *mut c_void, new_size: usize) -> *mut c_void {
+unsafe extern "C" fn lv_realloc_core(pointer: *mut c_void, new_size: usize) -> *mut c_void {
     unsafe { memory_reallocate(pointer, new_size) }
 }
 
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn lv_realloc_core(pointer: *mut c_void, new_size: usize) 
 /// `monitor` must be null or point to a writable `lv_mem_monitor_t`.
 #[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_mem_monitor_core(monitor: *mut crate::lvgl::lv_mem_monitor_t) {
+unsafe extern "C" fn lv_mem_monitor_core(monitor: *mut crate::lvgl::lv_mem_monitor_t) {
     let Some(monitor) = (unsafe { monitor.as_mut() }) else {
         return;
     };
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn lv_mem_monitor_core(monitor: *mut crate::lvgl::lv_mem_m
 /// Always safe to call.
 #[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_mem_test_core() -> crate::lvgl::lv_result_t {
+unsafe extern "C" fn lv_mem_test_core() -> crate::lvgl::lv_result_t {
     crate::lvgl::lv_result_t_LV_RESULT_OK
 }
 
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn lv_mem_test_core() -> crate::lvgl::lv_result_t {
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_memcpy(
+unsafe extern "C" fn lv_memcpy(
     destination: *mut c_void,
     source: *const c_void,
     size: usize,
@@ -137,7 +137,7 @@ pub unsafe extern "C" fn lv_memcpy(
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_strcmp(str1: *const c_char, str2: *const c_char) -> c_int {
+unsafe extern "C" fn lv_strcmp(str1: *const c_char, str2: *const c_char) -> c_int {
     unsafe { string_compare(str1, str2) }
 }
 
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn lv_strcmp(str1: *const c_char, str2: *const c_char) -> 
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_strlen(string: *const c_char) -> usize {
+unsafe extern "C" fn lv_strlen(string: *const c_char) -> usize {
     unsafe { string_get_length(string) }
 }
 
@@ -155,7 +155,7 @@ pub unsafe extern "C" fn lv_strlen(string: *const c_char) -> usize {
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_snprintf(
+unsafe extern "C" fn lv_snprintf(
     _: *mut c_char,
     _: usize,
     _: *const c_char,
@@ -171,7 +171,7 @@ pub unsafe extern "C" fn lv_snprintf(
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_vsnprintf(
+unsafe extern "C" fn lv_vsnprintf(
     _: *mut c_char,
     _: usize,
     _: *const c_char,
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn lv_vsnprintf(
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_strcpy(destination: *mut c_char, source: *const c_char) -> *mut c_char {
+unsafe extern "C" fn lv_strcpy(destination: *mut c_char, source: *const c_char) -> *mut c_char {
     unsafe { string_copy(destination, source) }
 }
 
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn lv_strcpy(destination: *mut c_char, source: *const c_ch
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_strncpy(
+unsafe extern "C" fn lv_strncpy(
     destination: *mut c_char,
     source: *const c_char,
     size: usize,
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn lv_strncpy(
 /// This function is unsafe because it dereferences raw pointers.
 #[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_strdup(string: *const c_char) -> *mut c_char {
+unsafe extern "C" fn lv_strdup(string: *const c_char) -> *mut c_char {
     unsafe { string_duplicate(string) }
 }
 
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn lv_strdup(string: *const c_char) -> *mut c_char {
 /// This function is unsafe because it dereferences raw pointers.
 #[cfg(not(lvgl_system_heap))]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_strdup(string: *const c_char) -> *mut c_char {
+unsafe extern "C" fn lv_strdup(string: *const c_char) -> *mut c_char {
     unsafe { duplicate_into_pool(string, string_get_length(string)) }
 }
 
@@ -250,7 +250,7 @@ unsafe fn duplicate_into_pool(string: *const c_char, length: usize) -> *mut c_ch
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_memmove(
+unsafe extern "C" fn lv_memmove(
     destination: *mut c_void,
     source: *const c_void,
     size: usize,
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn lv_memmove(
 /// This function is unsafe because it dereferences raw pointers.
 #[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_strndup(string: *const c_char, size: usize) -> *mut c_char {
+unsafe extern "C" fn lv_strndup(string: *const c_char, size: usize) -> *mut c_char {
     unsafe { string_duplicate_bounded(string, size) }
 }
 
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn lv_strndup(string: *const c_char, size: usize) -> *mut 
 /// This function is unsafe because it dereferences raw pointers.
 #[cfg(not(lvgl_system_heap))]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_strndup(string: *const c_char, size: usize) -> *mut c_char {
+unsafe extern "C" fn lv_strndup(string: *const c_char, size: usize) -> *mut c_char {
     let mut length = 0;
     while length < size && unsafe { *string.add(length) } != 0 {
         length += 1;
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn lv_strndup(string: *const c_char, size: usize) -> *mut 
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_memcmp(ptr1: *const c_void, ptr2: *const c_void, size: usize) -> c_int {
+unsafe extern "C" fn lv_memcmp(ptr1: *const c_void, ptr2: *const c_void, size: usize) -> c_int {
     unsafe { memory_compare(ptr1, ptr2, size) }
 }
 
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn lv_memcmp(ptr1: *const c_void, ptr2: *const c_void, siz
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_strcat(destination: *mut c_char, source: *const c_char) -> *mut c_char {
+unsafe extern "C" fn lv_strcat(destination: *mut c_char, source: *const c_char) -> *mut c_char {
     unsafe { string_concatenate(destination, source) }
 }
 
@@ -311,10 +311,6 @@ pub unsafe extern "C" fn lv_strcat(destination: *mut c_char, source: *const c_ch
 ///
 /// This function is unsafe because it dereferences raw pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lv_strncmp(
-    str1: *const c_char,
-    str2: *const c_char,
-    size: usize,
-) -> c_int {
+unsafe extern "C" fn lv_strncmp(str1: *const c_char, str2: *const c_char, size: usize) -> c_int {
     unsafe { string_compare_bounded(str1, str2, size) }
 }

@@ -11,7 +11,8 @@
 use core::{mem::ManuallyDrop, ptr};
 use synchronization::once_lock::OnceLock;
 
-use crate::{Color, Error, Point, Result, lvgl, theme};
+use crate::{Error, Result, color::Color, lvgl, theme};
+use device::screen::Point;
 
 /// Width of the supplied artwork, in source units.
 const EXTENT: f32 = 617.45;

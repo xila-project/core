@@ -6,7 +6,8 @@ use synchronization::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
 };
 
-use crate::{Error, Point, Result, lvgl};
+use crate::{Error, Result, lvgl};
+use device::screen::Point;
 
 use super::{InputData, InputKind, Key, State};
 
@@ -335,7 +336,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn injected_text_chunk_is_delivered_in_one_poll() {
-        use crate::Input;
+        use crate::input::Input;
 
         if !in_lvgl_test_process("injected_text_chunk_is_delivered_in_one_poll") {
             return;
@@ -370,7 +371,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn injected_pointer_click_registers_in_one_poll() {
-        use crate::Input;
+        use crate::input::Input;
         use core::ptr;
 
         unsafe extern "C" fn count_click(event: *mut lvgl::lv_event_t) {

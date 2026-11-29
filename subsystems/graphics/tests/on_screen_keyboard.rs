@@ -9,7 +9,16 @@ use graphics::lvgl;
 
 #[test]
 fn keyboard_opens_on_click_and_detaches_before_deletion() {
-    use lvgl::*;
+    use lvgl::{
+        lv_align_t_LV_ALIGN_BOTTOM_MID, lv_area_t, lv_deinit, lv_display_create,
+        lv_display_get_layer_top, lv_display_get_screen_active, lv_event_code_t_LV_EVENT_CLICKED,
+        lv_event_code_t_LV_EVENT_DEFOCUSED, lv_event_code_t_LV_EVENT_READY, lv_group_create,
+        lv_group_get_focused, lv_group_set_default, lv_init, lv_keyboard_get_textarea,
+        lv_obj_align, lv_obj_create, lv_obj_delete, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+        lv_obj_get_child, lv_obj_get_child_count, lv_obj_get_coords, lv_obj_get_height,
+        lv_obj_has_flag, lv_obj_send_event, lv_obj_set_size, lv_pct, lv_screen_load,
+        lv_textarea_create,
+    };
     use on_screen_keyboard::OnScreenKeyboard;
     use std::ptr;
 

@@ -1,7 +1,8 @@
 use alloc::{vec, vec::Vec};
 use core::slice;
 
-use crate::{ColorRGB888, Point, RenderingColor};
+use crate::color::{ColorRGB888, RenderingColor};
+use device::screen::Point;
 
 /// Alignment of the start of a draw buffer, in bytes. LVGL refuses buffers
 /// that are not aligned to `LV_DRAW_BUF_ALIGN` (`include/lv_conf.h`), which

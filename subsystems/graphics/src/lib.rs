@@ -1,4 +1,5 @@
 #![no_std]
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
@@ -7,55 +8,46 @@ extern crate std;
 
 embedded_i18n::i18n!("locales");
 
-mod area;
-mod color;
+pub mod appearance;
+pub mod call;
+pub mod color;
+pub mod file_picker;
+pub mod fonts;
+#[cfg(feature = "headless_screen")]
+pub mod headless_screen;
+pub mod input;
+pub mod inspection;
+pub mod invalidation;
+pub mod logo;
+pub mod lvgl;
+pub mod screenshot;
+pub mod symbol;
+pub mod theme;
+
 mod display;
 mod draw_buffer;
 mod error;
 mod event;
 mod event_queue;
-#[cfg(feature = "headless_screen")]
-pub mod headless_screen;
 mod icon_text;
-mod input;
-mod inspection;
-mod logo;
-pub mod macros;
+mod macros;
 mod manager;
 mod on_screen_keyboard;
-pub use inspection::*;
-mod point;
-mod screen;
-mod screenshot;
-pub mod symbol;
+mod stubs;
 mod window;
 
-pub mod lvgl;
-/// The safe LVGL layer (sessions, views, generational handles). Enter it with
-/// [`Manager::with_lvgl`]; see the README.
-pub use lvgl_rust;
+// The raw LVGL helpers use this type through the crate root.
+use device::screen::Point;
 
-pub use area::*;
-pub use color::*;
-pub use display::*;
-pub use draw_buffer::*;
-pub use error::*;
-pub use event::*;
+pub use display::Display;
+pub use draw_buffer::{
+    Buffer, DRAW_BUFFER_ALIGNMENT, get_minimal_buffer_size, get_recommended_buffer_size,
+};
+pub use error::{Error, Result};
+pub use event::{Event, EventKind};
 pub use event_queue::WINDOW_EVENT_QUEUE_CAPACITY;
-pub use input::*;
-pub use manager::*;
-pub use point::*;
-pub use screen::*;
-pub use screenshot::*;
-pub use window::*;
-pub mod stubs;
-pub use logo::*;
-pub mod appearance;
-pub mod call;
-pub mod fonts;
-pub mod invalidation;
-pub mod theme;
-pub use theme::RenderingMode;
-
-mod file_picker;
-pub use file_picker::*;
+pub use manager::{
+    GraphicsGuard, Manager, UI_TREE_MAX_DEPTH, UI_TREE_MAX_ELEMENTS, ffi_manager, initialize,
+    initialize_with_input_devices, set_ffi_manager, try_ffi_manager,
+};
+pub use window::{OwnedWindow, Window};

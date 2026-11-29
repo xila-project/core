@@ -1,10 +1,11 @@
 #![no_std]
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
 mod null;
 
-pub use null::*;
+pub use null::NullDevice;
 
 #[cfg(feature = "hash")]
 mod hash;

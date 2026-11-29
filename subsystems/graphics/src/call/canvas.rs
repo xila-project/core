@@ -26,12 +26,12 @@ impl IndexedCanvas {
         unsafe { &*self.storage.as_ptr().cast::<IndexedCanvasHeader>() }
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.header().length
     }
 
     #[cfg(test)]
-    pub fn pixels(&self) -> &[u8] {
+    pub(crate) fn pixels(&self) -> &[u8] {
         let header = self.header();
         // SAFETY: `new` allocates `size_of::<IndexedCanvasHeader>() + header.length` bytes.
         unsafe {
@@ -46,11 +46,11 @@ impl IndexedCanvas {
     }
 
     #[cfg(test)]
-    pub fn palette(&self) -> &[u32; 256] {
+    pub(crate) fn palette(&self) -> &[u32; 256] {
         &self.header().palette
     }
 
-    pub fn upload(
+    pub(crate) fn upload(
         &mut self,
         pixels: &[u8],
         palette: impl ExactSizeIterator<Item = u32>,
@@ -85,7 +85,7 @@ impl IndexedCanvas {
         Ok(())
     }
 
-    pub fn new(width: usize, height: usize) -> Result<Self> {
+    pub(crate) fn new(width: usize, height: usize) -> Result<Self> {
         let length = width.checked_mul(height).ok_or(Error::InvalidValue)?;
         if width == 0 || height == 0 || length > MAX_CANVAS_PIXELS {
             return Err(Error::InvalidValue);
@@ -109,7 +109,7 @@ impl IndexedCanvas {
         Ok(Self { storage })
     }
 
-    pub unsafe fn attach(&mut self, object: *mut lvgl::lv_obj_t) -> Result<()> {
+    pub(crate) unsafe fn attach(&mut self, object: *mut lvgl::lv_obj_t) -> Result<()> {
         unsafe {
             lvgl::lv_obj_set_style_pad_all(object, 0, 0);
             lvgl::lv_obj_set_style_border_width(object, 0, 0);

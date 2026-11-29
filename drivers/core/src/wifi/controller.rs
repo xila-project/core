@@ -11,7 +11,15 @@ use file_system::{
     MountOperations,
 };
 use io_error::{Kind, Result};
-use network::*;
+use network::{
+    CONNECT_WIFI_CLIENT, DISCONNECT_WIFI_CLIENT, GET_KIND, GET_WIFI_CAPABILITIES,
+    GET_WIFI_CONNECTION_INFO, GET_WIFI_CONNECTION_STATE, GET_WIFI_LAST_CONNECTION_ERROR,
+    GET_WIFI_RADIO_STATE, GET_WIFI_SCAN_RESULT, GET_WIFI_SCAN_RESULT_COUNT, GET_WIFI_SCAN_STATE,
+    IS_LINK_UP, InterfaceKind, SET_WIFI_RADIO_STATE, START_WIFI_SCAN, WifiAccessPoint,
+    WifiAuthentication, WifiCapabilities, WifiClientConfiguration, WifiConnectionErrorKind,
+    WifiConnectionInfo, WifiConnectionState, WifiPassword, WifiRadioState, WifiScanConfiguration,
+    WifiScanPhase, WifiScanResultCount, WifiScanState, WifiSsid,
+};
 use shared::AnyByLayout;
 use synchronization::{
     Arc,
@@ -87,7 +95,7 @@ pub(super) struct State {
     pub alive: bool,
 }
 impl State {
-    pub fn cancel(&mut self) {
+    pub(super) fn cancel(&mut self) {
         self.pending = None; // drops and clears an ephemeral connection credential
         self.revision = self.revision.wrapping_add(1);
         if self.scan.phase == WifiScanPhase::SCANNING {
@@ -96,7 +104,7 @@ impl State {
         self.connection = WifiConnectionState::DISCONNECTED;
         self.info = WifiConnectionInfo::default();
     }
-    pub fn complete(&mut self) {
+    pub(super) fn complete(&mut self) {
         match self.pending.take() {
             Some(Pending::Scan(configuration)) => {
                 let mut count = 0;

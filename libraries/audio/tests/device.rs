@@ -1,6 +1,7 @@
-use audio::{
-    AudioStreamDevice, AudioSystem, Configuration, GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE,
-    SET_CONFIGURATION, SET_VOLUME, START, STOP, SampleFormat,
+use audio::{AudioStreamDevice, AudioSystem};
+use device::audio::{
+    Configuration, GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, SET_CONFIGURATION, SET_VOLUME,
+    START, STOP, SampleFormat,
 };
 use file_system::{BaseOperations, Context, ControlCommand};
 use io_error::Kind;

@@ -1,4 +1,8 @@
-use drivers_neural_network::*;
+use device::neural_network::{
+    COMPUTE, GET_INPUT_COUNT, GET_INPUT_INFO, GET_INPUT_QUANTIZATION, GET_OUTPUT_COUNT,
+    GET_OUTPUT_INFO, GET_OUTPUT_QUANTIZATION, LOAD, LoadRequest, QuantizationEntry,
+    QuantizationRequest, SET_INPUT_INDEX, SET_OUTPUT_INDEX, TensorInfo,
+};
 use file_system::{ControlCommand, ControlCommandIdentifier};
 
 #[test]
@@ -9,7 +13,7 @@ fn command_identifiers_use_the_nn_prefix_and_stable_numbers() {
     );
     assert_eq!(
         GET_INPUT_INFO::IDENTIFIER,
-        ControlCommandIdentifier::new_read::<u32, drivers_neural_network::TensorInfo>(b'N', 0x02)
+        ControlCommandIdentifier::new_read::<u32, TensorInfo>(b'N', 0x02)
     );
     assert_eq!(
         SET_INPUT_INDEX::IDENTIFIER,
@@ -21,7 +25,7 @@ fn command_identifiers_use_the_nn_prefix_and_stable_numbers() {
     );
     assert_eq!(
         GET_OUTPUT_INFO::IDENTIFIER,
-        ControlCommandIdentifier::new_read::<u32, drivers_neural_network::TensorInfo>(b'N', 0x05)
+        ControlCommandIdentifier::new_read::<u32, TensorInfo>(b'N', 0x05)
     );
     assert_eq!(
         SET_OUTPUT_INDEX::IDENTIFIER,

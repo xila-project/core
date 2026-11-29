@@ -1,6 +1,25 @@
 use core::{cell::Cell, ptr};
 
-use crate::lvgl::{self, *};
+use crate::lvgl::{
+    self, _lv_style_id_t_LV_STYLE_PAD_BOTTOM, lv_align_t_LV_ALIGN_BOTTOM_MID,
+    lv_display_add_event_cb, lv_display_get_event_count, lv_display_get_event_dsc,
+    lv_display_get_horizontal_resolution, lv_display_get_layer_top, lv_display_get_screen_active,
+    lv_display_t, lv_event_code_t_LV_EVENT_CANCEL, lv_event_code_t_LV_EVENT_CHILD_CREATED,
+    lv_event_code_t_LV_EVENT_CLICKED, lv_event_code_t_LV_EVENT_DEFOCUSED,
+    lv_event_code_t_LV_EVENT_DELETE, lv_event_code_t_LV_EVENT_LEAVE,
+    lv_event_code_t_LV_EVENT_READY, lv_event_code_t_LV_EVENT_SCREEN_LOADED, lv_event_dsc_get_cb,
+    lv_event_get_code, lv_event_get_current_target_obj, lv_event_get_param,
+    lv_event_get_target_obj, lv_event_get_user_data, lv_event_t, lv_keyboard_create,
+    lv_keyboard_get_textarea, lv_keyboard_set_textarea, lv_obj_add_event_cb, lv_obj_add_flag,
+    lv_obj_align, lv_obj_flag_t_LV_OBJ_FLAG_CLICK_FOCUSABLE, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+    lv_obj_get_child, lv_obj_get_child_count, lv_obj_get_display, lv_obj_get_height,
+    lv_obj_get_local_style_prop, lv_obj_get_parent, lv_obj_get_screen, lv_obj_get_style_pad_bottom,
+    lv_obj_has_class, lv_obj_has_flag, lv_obj_move_foreground,
+    lv_obj_remove_event_cb_with_user_data, lv_obj_remove_flag, lv_obj_remove_local_style_prop,
+    lv_obj_scroll_to_view_recursive, lv_obj_set_size, lv_obj_set_style_pad_bottom, lv_obj_t,
+    lv_obj_update_layout, lv_pct, lv_style_prop_t, lv_style_res_t_LV_STYLE_RES_FOUND,
+    lv_style_value_t, lv_textarea_class,
+};
 
 pub(crate) struct OnScreenKeyboard {
     keyboard: Cell<*mut lv_obj_t>,

@@ -5,9 +5,9 @@ use shared::AnyByLayout;
 use core::{ffi::c_void, ptr::null_mut, slice};
 use portable_atomic::{AtomicBool, Ordering};
 
-use crate::{
-    Area, Error, GET_BRIGHTNESS, GET_RESOLUTION, Point, RenderingColor, Result, SET_BRIGHTNESS,
-    SET_DRAWING_AREA, WAS_RESIZED, draw_buffer::Buffer,
+use crate::{Error, Result, color::RenderingColor, draw_buffer::Buffer};
+use device::screen::{
+    Area, GET_BRIGHTNESS, GET_RESOLUTION, Point, SET_BRIGHTNESS, SET_DRAWING_AREA, WAS_RESIZED,
 };
 
 use super::lvgl;
@@ -230,8 +230,8 @@ impl Display {
     }
 
     /// Read the screen's backlight brightness, from
-    /// [`BRIGHTNESS_OFF`](crate::BRIGHTNESS_OFF) to
-    /// [`BRIGHTNESS_FULL`](crate::BRIGHTNESS_FULL).
+    /// [`BRIGHTNESS_OFF`](device::screen::BRIGHTNESS_OFF) to
+    /// [`BRIGHTNESS_FULL`](device::screen::BRIGHTNESS_FULL).
     ///
     /// Returns [`Error::Unsupported`] when the screen has no brightness
     /// control. This only talks to the screen device, not to LVGL, so it does
@@ -290,14 +290,14 @@ impl Display {
     }
 
     /// The caller holds the graphics lock.
-    pub(crate) unsafe fn capture_screen(&self) -> Result<crate::ScreenSnapshot> {
+    pub(crate) unsafe fn capture_screen(&self) -> Result<crate::screenshot::ScreenSnapshot> {
         // SAFETY: the caller holds the lock.
         let resolution = unsafe { self.get_resolution() };
         if resolution.get_x() <= 0
             || resolution.get_y() <= 0
             || (resolution.get_x() as usize)
                 .checked_mul(resolution.get_y() as usize)
-                .is_none_or(|pixels| pixels > crate::SCREEN_SNAPSHOT_MAX_PIXELS)
+                .is_none_or(|pixels| pixels > crate::screenshot::SCREEN_SNAPSHOT_MAX_PIXELS)
         {
             return Err(crate::Error::InvalidParameter);
         }

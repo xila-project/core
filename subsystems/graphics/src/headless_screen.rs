@@ -2,10 +2,8 @@
 
 use core::fmt;
 
-use crate::{
-    Area, GET_RESOLUTION, Point, RenderingColor, SCREEN_SNAPSHOT_MAX_PIXELS, SET_DRAWING_AREA,
-    WAS_RESIZED,
-};
+use crate::{color::RenderingColor, screenshot::SCREEN_SNAPSHOT_MAX_PIXELS};
+use device::screen::{Area, GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     MountOperations, Size,

@@ -15,7 +15,7 @@ const MAX_EVENTS_PER_READ: u16 = 512;
 /// # Safety
 ///
 /// This function may dereference a raw pointer.
-pub unsafe extern "C" fn binding_callback_function(
+pub(super) unsafe extern "C" fn binding_callback_function(
     input_device: *mut lvgl::lv_indev_t,
     data: *mut lvgl::lv_indev_data_t,
 ) {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::Key;
+use crate::input::Key;
 use alloc::vec::Vec;
 
 impl EventQueue {

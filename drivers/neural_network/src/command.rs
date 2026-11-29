@@ -3,7 +3,7 @@ use file_system::ControlCommand;
 use io_error::{Kind, Result};
 use shared::AnyByLayout;
 
-pub fn validate_command<C: ControlCommand>(
+pub(crate) fn validate_command<C: ControlCommand>(
     input: &AnyByLayout,
     output: &AnyByLayout,
 ) -> Result<()> {
@@ -22,7 +22,7 @@ fn validate_payload<T>(payload: &AnyByLayout) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use device::neural_network::*;
+    use device::neural_network::{GET_INPUT_INFO, LOAD, LoadRequest, TensorInfo};
 
     #[test]
     fn command_payloads_require_exact_layout() {

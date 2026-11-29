@@ -1,6 +1,7 @@
 use core::mem::transmute;
 
-use crate::{Point, lvgl};
+use crate::lvgl;
+use device::screen::Point;
 
 use super::{Key, State};
 

@@ -1,4 +1,5 @@
 #![no_std]
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 extern crate alloc;
 
 mod backend;
@@ -8,6 +9,5 @@ mod loader;
 
 pub use backend::Backend;
 pub use buffer::ModelBuffer;
-pub use device::neural_network::{LoadRequest, QuantizationEntry, TensorInfo};
 pub use encoding::ModelEncoding;
 pub use loader::Loader;

@@ -6,13 +6,14 @@
 extern crate alloc;
 
 use alloc::{vec, vec::Vec};
-use drivers_neural_network::{
-    Backend, COMPUTE, GET_INPUT_COUNT, GET_INPUT_INFO, LOAD, LoadRequest, Loader, LoaderDevice,
-    ModelBuffer, ModelEncoding, NeuralNetworkDevice, QuantizationEntry, SET_INPUT_INDEX,
-    SET_OUTPUT_INDEX, TensorInfo,
+use device::neural_network::{
+    COMPUTE, GET_INPUT_COUNT, GET_INPUT_INFO, LOAD, LoadRequest, QuantizationEntry,
+    SET_INPUT_INDEX, SET_OUTPUT_INDEX, TensorInfo,
 };
+use drivers_neural_network::{LoaderDevice, NeuralNetworkDevice};
 use file_system::{BaseOperations, Context, ControlCommand};
 use io_error::{Kind, Result};
+use neural_network::{Backend, Loader, ModelBuffer, ModelEncoding};
 use shared::AnyByLayout;
 use std::sync::{
     Arc,
@@ -68,7 +69,7 @@ impl Backend for MockBackend {
         if index != 0 {
             return Err(Kind::InvalidArgument);
         }
-        let mut dimensions = [0; drivers_neural_network::MAX_TENSOR_RANK];
+        let mut dimensions = [0; device::neural_network::MAX_TENSOR_RANK];
         dimensions[0] = self.tensor_len as i32;
         Ok(TensorInfo {
             data_type: 3,

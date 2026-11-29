@@ -1,4 +1,5 @@
-use audio::{AudioSystem, Configuration, SampleFormat};
+use audio::AudioSystem;
+use device::audio::{Configuration, SampleFormat};
 use io_error::Kind;
 use std::{
     alloc::{GlobalAlloc, Layout, System as NativeAllocator},

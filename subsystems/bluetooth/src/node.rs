@@ -14,7 +14,13 @@ use synchronization::{
     signal::Signal,
 };
 
-use crate::*;
+use device::bluetooth::{
+    Address, AdvertisingData, AttributeValue, CONNECT, Capabilities, ConnectionHandle,
+    ConnectionRequest, DISCONNECT, DISCOVER_CHARACTERISTICS, DISCOVER_DESCRIPTORS,
+    DISCOVER_SERVICES, Event, GET_CAPABILITIES, GET_STATE, NotificationRequest, READ_ATTRIBUTE,
+    SET_NOTIFICATIONS, START_ADVERTISING, START_SCAN, STOP_ADVERTISING, STOP_SCAN,
+    ScanConfiguration, State, VALUE_CAPACITY, WRITE_ATTRIBUTE,
+};
 
 const EVENT_CAPACITY: usize = 16;
 type Lock = CriticalSectionRawMutex;

@@ -2175,6 +2175,7 @@ dependencies = [
 name = "xila-bootsplash"
 version = "0.1.0"
 dependencies = [
+ "xila-device",
  "xila-file-system",
  "xila-graphics",
  "xila-io-error",
@@ -2614,6 +2615,7 @@ name = "xila-testing"
 version = "0.1.0"
 dependencies = [
  "xila-authentication",
+ "xila-device",
  "xila-drivers-core",
  "xila-executable",
  "xila-file-system",

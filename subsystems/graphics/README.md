@@ -132,7 +132,7 @@ An event's target may have been deleted, by safe code too, after the window queu
 Graphics builds LVGL 9.6 through `lvgl-rust-sys`, using `include/lv_conf.h`.
 The existing `graphics::lvgl` module keeps the raw API and Xila helpers.
 Allocator hooks, locale fonts and the shadcn theme remain owned by Core.
-The safe API is re-exported as `graphics::lvgl_rust`.
+Use the `lvgl-rust` crate for the safe API.
 
 ### Safe sessions
 

@@ -1,4 +1,4 @@
-use crate::{Key, lvgl};
+use crate::{input::Key, lvgl};
 use core::{ffi::c_void, ptr::NonNull};
 
 /// An event a window queued for one of its objects.

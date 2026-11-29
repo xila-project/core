@@ -5,7 +5,8 @@ extern crate alloc;
 use core::ffi::c_void;
 
 use graphics::{
-    Color, Logo, LogoArmPose, LogoPose,
+    color::Color,
+    logo::{Logo, LogoArmPose, LogoPose},
     lvgl::{
         _lv_obj_t, LV_PART_MAIN, lv_align_t_LV_ALIGN_CENTER, lv_anim_completed_cb_t,
         lv_anim_delete, lv_anim_exec_xcb_t, lv_anim_init, lv_anim_set_completed_cb,

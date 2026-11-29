@@ -10,15 +10,13 @@ use core::{
     pin::pin,
     task::{Context, Poll, Waker},
 };
+use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     MountOperations, Size,
 };
-use graphics::lvgl_rust::{self, Obj, ScreenAnim, ScreenLoadAnim, WidgetExt};
-use graphics::{
-    EventKind, GET_RESOLUTION, Manager, Point, SET_DRAWING_AREA, WAS_RESIZED,
-    WINDOW_EVENT_QUEUE_CAPACITY, lvgl,
-};
+use graphics::{EventKind, Manager, WINDOW_EVENT_QUEUE_CAPACITY, lvgl};
+use lvgl_rust::{self, Obj, ScreenAnim, ScreenLoadAnim, WidgetExt};
 use portable_atomic::{AtomicU32, Ordering};
 use shared::AnyByLayout;
 
@@ -107,7 +105,8 @@ fn safe_code_cannot_delete_an_owned_window() {
     )));
     // Input registration waits for the same guard as the LVGL loop.
     let guard = manager.synchronous_lock();
-    let mut register_input = pin!(manager.add_input_device(&Screen, graphics::InputKind::Keypad));
+    let mut register_input =
+        pin!(manager.add_input_device(&Screen, graphics::input::InputKind::Keypad));
     let mut context = Context::from_waker(Waker::noop());
     assert!(register_input.as_mut().poll(&mut context).is_pending());
     drop(guard);

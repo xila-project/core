@@ -3,8 +3,11 @@
 
 testing_support::instantiate_global_allocator!();
 
+use device::screen::Point;
 use graphics::{
-    EventKind, InputData, Key, Point, State, WINDOW_EVENT_QUEUE_CAPACITY, Window, lvgl,
+    EventKind, WINDOW_EVENT_QUEUE_CAPACITY, Window,
+    input::{InputData, Key, State},
+    lvgl,
 };
 use std::{
     ptr::{self, NonNull},

@@ -24,6 +24,7 @@ time = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 # `graphics`: headless screen.
+device = { workspace = true, optional = true }
 graphics = { workspace = true, optional = true }
 
 [features]
@@ -49,6 +50,7 @@ environment = [
 # Headless screen (no window) for graphics tests.
 graphics = [
   "environment",
+  "dep:device",
   "dep:graphics",
   "graphics/headless_screen",
   "graphics/rendering_xrgb8888",

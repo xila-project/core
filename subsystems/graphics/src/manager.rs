@@ -4,6 +4,7 @@ use alloc::{
     vec,
     vec::Vec,
 };
+use device::screen::Point;
 use file_system::DirectCharacterDevice;
 use lvgl_rust::Lvgl;
 use synchronization::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -19,12 +20,12 @@ use core::time::Duration;
 use super::lvgl;
 
 use crate::input::InputQueue;
+use crate::input::{Input, InputKind, Key, State};
 use crate::on_screen_keyboard::OnScreenKeyboard;
 use crate::window::Window;
-use crate::{Color, theme};
 use crate::{Display, OwnedWindow};
 use crate::{Error, Result};
-use crate::{Input, InputKind, Key, State};
+use crate::{color::Color, theme};
 
 static GRAPHICS_LOCK: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 static TICK_TIME_MANAGER: AtomicPtr<time::Manager<'static>> = AtomicPtr::new(core::ptr::null_mut());
@@ -106,7 +107,7 @@ pub struct Manager {
 /// Bounds for UI tree snapshots. These limits keep diagnostics safe on small targets.
 pub const UI_TREE_MAX_ELEMENTS: usize = 256;
 pub const UI_TREE_MAX_DEPTH: usize = 24;
-use crate::UiTreeSnapshot;
+use crate::inspection::UiTreeSnapshot;
 use crate::inspection::inspect_children;
 #[cfg(test)]
 use crate::inspection::semantic_role;
@@ -311,7 +312,7 @@ impl Manager {
         if owner != target {
             return Err("target_obscured");
         }
-        let point = crate::Point::new(
+        let point = Point::new(
             i16::try_from(x).map_err(|_| "invalid_coordinates")?,
             i16::try_from(y).map_err(|_| "invalid_coordinates")?,
         );
@@ -325,7 +326,7 @@ impl Manager {
     }
 
     /// Capture the active LVGL screen into an owned, bounded RGBA8888 buffer.
-    pub async fn capture_screen(&self) -> Result<crate::ScreenSnapshot> {
+    pub async fn capture_screen(&self) -> Result<crate::screenshot::ScreenSnapshot> {
         let mut guard = self.lock().await;
         guard.with_lvgl(|_| ())?;
         let inner = self.inner.read().await;
@@ -335,7 +336,7 @@ impl Manager {
     }
 
     /// Return the current active LVGL display resolution.
-    pub async fn get_resolution(&self) -> Result<crate::Point> {
+    pub async fn get_resolution(&self) -> Result<Point> {
         let _lock = self.lock().await;
         let inner = self.inner.read().await;
         let display = inner.displays.first().ok_or(Error::NotAvailable)?;
@@ -344,8 +345,8 @@ impl Manager {
     }
 
     /// Read the backlight brightness of the main screen, from
-    /// [`BRIGHTNESS_OFF`](crate::BRIGHTNESS_OFF) to
-    /// [`BRIGHTNESS_FULL`](crate::BRIGHTNESS_FULL).
+    /// [`BRIGHTNESS_OFF`](device::screen::BRIGHTNESS_OFF) to
+    /// [`BRIGHTNESS_FULL`](device::screen::BRIGHTNESS_FULL).
     ///
     /// Returns [`Error::Unsupported`] when the screen has no brightness
     /// control. Brightness does not touch LVGL: callers may hold the LVGL lock
@@ -360,7 +361,7 @@ impl Manager {
     }
 
     /// Set the backlight brightness of the main screen; see
-    /// [`Manager::get_brightness`]. Level [`BRIGHTNESS_OFF`](crate::BRIGHTNESS_OFF)
+    /// [`Manager::get_brightness`]. Level [`BRIGHTNESS_OFF`](device::screen::BRIGHTNESS_OFF)
     /// turns the backlight off.
     pub async fn set_brightness(&self, level: u8) -> Result<()> {
         let inner = self.inner.read().await;
@@ -372,7 +373,7 @@ impl Manager {
     }
 
     /// Queue a pointer move for the graphics-owned LVGL pointer input.
-    pub async fn inject_pointer_move(&self, point: crate::Point) -> Result<()> {
+    pub async fn inject_pointer_move(&self, point: Point) -> Result<()> {
         let _lock = self.lock().await;
         let inner = self.inner.read().await;
         let display = inner.displays.first().ok_or(Error::NotAvailable)?;
@@ -383,7 +384,7 @@ impl Manager {
     }
 
     /// Atomically queue a pointer move and complete click at a valid display point.
-    pub async fn inject_pointer_click(&self, point: crate::Point) -> Result<()> {
+    pub async fn inject_pointer_click(&self, point: Point) -> Result<()> {
         let _lock = self.lock().await;
         let inner = self.inner.read().await;
         let display = inner.displays.first().ok_or(Error::NotAvailable)?;
@@ -429,7 +430,7 @@ impl Manager {
     }
 }
 
-fn validate_pointer_point(point: crate::Point, resolution: crate::Point) -> Result<()> {
+fn validate_pointer_point(point: Point, resolution: Point) -> Result<()> {
     if point.get_x() < 0
         || point.get_y() < 0
         || point.get_x() >= resolution.get_x()
@@ -490,17 +491,17 @@ mod injected_input_tests {
 
     #[test]
     fn injected_pointer_rejects_right_and_bottom_edges() {
-        let resolution = crate::Point::new(640, 480);
+        let resolution = Point::new(640, 480);
         assert_eq!(
-            validate_pointer_point(crate::Point::new(639, 479), resolution),
+            validate_pointer_point(Point::new(639, 479), resolution),
             Ok(())
         );
         assert_eq!(
-            validate_pointer_point(crate::Point::new(640, 10), resolution),
+            validate_pointer_point(Point::new(640, 10), resolution),
             Err(Error::InvalidParameter)
         );
         assert_eq!(
-            validate_pointer_point(crate::Point::new(10, 480), resolution),
+            validate_pointer_point(Point::new(10, 480), resolution),
             Err(Error::InvalidParameter)
         );
     }

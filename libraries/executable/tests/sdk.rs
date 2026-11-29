@@ -909,11 +909,11 @@ async fn runs_sdk_c_program_through_the_posix_layer() {
 #[cfg(feature = "graphics")]
 mod screen {
     use core::task::{Context, Poll};
+    use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
     use file_system::{
         ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
         MountOperations, Size,
     };
-    use graphics::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
     use shared::AnyByLayout;
 
     pub struct Screen;

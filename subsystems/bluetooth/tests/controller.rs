@@ -1,6 +1,14 @@
 #![cfg(target_os = "linux")]
 
-use bluetooth::*;
+use bluetooth::{BluetoothDevice, DEVICE_PATH, mount};
+use device::bluetooth::{
+    Address, AdvertisingData, AttributeRequest, AttributeValue, CONNECT, Characteristic,
+    ConnectionHandle, ConnectionRequest, DISCONNECT, DISCOVER_CHARACTERISTICS,
+    DISCOVER_DESCRIPTORS, DISCOVER_SERVICES, Descriptor, Event, GET_CAPABILITIES, GET_STATE,
+    NotificationRequest, READ_ATTRIBUTE, SET_NOTIFICATIONS, START_ADVERTISING, START_SCAN,
+    STOP_ADVERTISING, STOP_SCAN, ScanConfiguration, ScanResult, Service, State, Uuid,
+    WRITE_ATTRIBUTE, WriteRequest,
+};
 use drivers_core::bluetooth::{Attribute, AttributeData, Peripheral, Simulation};
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, with_timeout};
