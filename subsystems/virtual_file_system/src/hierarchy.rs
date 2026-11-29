@@ -36,6 +36,9 @@ async fn set_permissions_if_different(
 }
 
 /// Create the system-owned directory tree. Repeated calls preserve contents.
+///
+/// An existing `/users/root` must be a directory owned by root. Return
+/// `NotADirectory` for other entry types or `PermissionDenied` for a different owner.
 pub async fn create_default_hierarchy(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
@@ -136,6 +139,7 @@ pub async fn create_default_hierarchy(
             GroupIdentifier::ROOT,
         )
         .await
+        .map(|_| ())
 }
 
 /// Remove every entry below `/temporary`, preserving the directory itself and

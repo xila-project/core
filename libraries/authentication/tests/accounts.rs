@@ -6,7 +6,7 @@ use core::{
     task::{Context as PollContext, Poll},
 };
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, Kind, MountOperations,
+    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, Kind, MountOperations, Path,
     Permissions, Size,
 };
 use std::sync::Mutex;
@@ -622,6 +622,112 @@ async fn a_home_that_is_not_a_directory_is_not_used() {
         Err(Error::UserHomeAlreadyUsed)
     ));
     assert!(!context.users_manager.exists_user(identifier).await.unwrap());
+}
+
+#[task::test]
+async fn a_symbolic_link_is_not_used_as_a_home() {
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    let vfs = context.virtual_file_system;
+    let identifier = UserIdentifier::new(1500);
+    let home = Path::from_str("/users/carol");
+    vfs.create_symlink(context.task, Path::SYSTEM, home)
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        authentication::create_user(
+            &context,
+            "carol",
+            &password,
+            GroupIdentifier::new(1000),
+            Some(identifier)
+        )
+        .await,
+        Err(Error::UserHomeAlreadyUsed)
+    ));
+    assert!(!context.users_manager.exists_user(identifier).await.unwrap());
+    assert!(!exists(&context, "/system/accounts/users/carol").await);
+    let mut target = [0; 7];
+    assert_eq!(
+        vfs.read_symlink(context.task, home, &mut target)
+            .await
+            .unwrap(),
+        7
+    );
+    assert_eq!(&target, b"/system");
+}
+
+#[task::test]
+async fn a_failed_record_save_leaves_the_home_available_for_retry() {
+    for existing_home in [false, true] {
+        let random = Box::leak(Box::<PausingRandomDevice>::default());
+        let context = fixture_with_random(random).await;
+        let group = GroupIdentifier::new(1000);
+        let password = random_password(&context).await;
+        let vfs = context.virtual_file_system;
+        let record = "/system/accounts/users/carol";
+        let first_identifier = UserIdentifier::new(1500);
+        let home = "/users/carol";
+        if existing_home {
+            vfs.create_directory(context.task, &home).await.unwrap();
+            vfs.set_ownership(context.task, &home, Some(first_identifier), None)
+                .await
+                .unwrap();
+        }
+
+        // Install a conflicting record after the initial check, so the exclusive save fails.
+        *random.0.lock().unwrap() = true;
+        let mut create = pin!(authentication::create_user(
+            &context,
+            "carol",
+            &password,
+            group,
+            Some(first_identifier)
+        ));
+        assert_pending(create.as_mut()).await;
+        assert!(!*random.0.lock().unwrap());
+        File::write_to_path(vfs, context.task, &record, b"existing")
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            create.await,
+            Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
+        ));
+        assert_eq!(read(&context, record).await, "existing");
+        assert!(
+            !context
+                .users_manager
+                .exists_user(first_identifier)
+                .await
+                .unwrap()
+        );
+        assert_eq!(exists(&context, home).await, existing_home);
+
+        vfs.remove(context.task, record).await.unwrap();
+        let retry_identifier = if existing_home {
+            first_identifier
+        } else {
+            UserIdentifier::new(1501)
+        };
+        assert_eq!(
+            authentication::create_user(
+                &context,
+                "carol",
+                &password,
+                group,
+                Some(retry_identifier)
+            )
+            .await
+            .unwrap(),
+            retry_identifier
+        );
+        assert_eq!(
+            vfs.get_statistics(&home).await.unwrap().user,
+            retry_identifier
+        );
+    }
 }
 
 #[task::test]

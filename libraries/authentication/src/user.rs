@@ -25,7 +25,7 @@ use crate::{
     ACCOUNT_MUTATIONS, Context, Error, READ_CHUNK_SIZE, Result, USERS_FOLDER_PATH, atomic_write,
     create_record,
     hash::{generate_salt, hash_password},
-    remove_created_record,
+    remove_created_entry,
 };
 
 /// Version written to every account record.
@@ -292,7 +292,8 @@ pub async fn authenticate_user(
 /// Creates a new user account with the specified parameters.
 ///
 /// This operation provisions the home at `/users/<user_name>` before it saves
-/// the account record.
+/// the account record. If saving or registering the account fails, this
+/// operation attempts to remove the home directory it created.
 ///
 /// # Errors
 ///
@@ -388,30 +389,34 @@ pub async fn create_user(
         Err(error) => Err(Error::FailedToCreateUsersDirectory(error))?,
     }
 
-    provision_user_home(context, &user).await?;
-    let user_json = miniserde::json::to_string(&user);
+    let created_home = provision_user_home(context, &user).await?;
+    let record = {
+        let user_json = miniserde::json::to_string(&user);
+        create_record(context, &user_file_path, user_json.as_bytes()).await
+    };
 
-    create_record(context, &user_file_path, user_json.as_bytes())
-        .await
-        .map_err(|error| match error {
-            io_error::Kind::AlreadyExists => {
-                Error::FailedToCreateUser(users::Error::DuplicateUserName)
+    let result = match record {
+        Ok(()) => {
+            let registration = users_manager
+                .add_user(user_identifier, user_name, primary_group, user.get_home())
+                .await;
+            if registration.is_err() {
+                remove_created_entry(context, &user_file_path).await;
             }
-            error => Error::FailedToWriteUserFile(error),
-        })?;
-
-    if let Err(error) = users_manager
-        .add_user(user_identifier, user_name, primary_group, user.get_home())
-        .await
-    {
-        remove_created_record(context, &user_file_path).await;
-        return Err(Error::FailedToCreateUser(error));
+            registration.map_err(Error::FailedToCreateUser)
+        }
+        Err(io_error::Kind::AlreadyExists) => {
+            Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
+        }
+        Err(error) => Err(Error::FailedToWriteUserFile(error)),
+    };
+    if result.is_err() && created_home {
+        remove_created_entry(context, Path::from_str(user.get_home())).await;
     }
-
-    Ok(user_identifier)
+    result.map(|()| user_identifier)
 }
 
-pub(crate) async fn provision_user_home(context: &Context<'_>, user: &User) -> Result<()> {
+pub(crate) async fn provision_user_home(context: &Context<'_>, user: &User) -> Result<bool> {
     context
         .virtual_file_system
         .provision_user_home(

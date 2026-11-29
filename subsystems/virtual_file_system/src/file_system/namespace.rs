@@ -112,6 +112,7 @@ impl VirtualFileSystem {
     ) -> Result<()> {
         self.create_directory_with_root(task, path.as_ref(), None, permissions, None)
             .await
+            .map(|_| ())
     }
 
     /// Resolve relative paths beneath the supplied root directory.
@@ -129,13 +130,14 @@ impl VirtualFileSystem {
             None,
         )
         .await
+        .map(|_| ())
     }
 
     /// Provision a recorded home before registering an account.
     ///
     /// The parent directory must exist. An existing home must belong to the
     /// account. This operation preserves its contents and sets its group and
-    /// permissions.
+    /// permissions. Return true if this operation created the directory.
     #[inline(never)]
     pub async fn provision_user_home(
         &self,
@@ -143,7 +145,7 @@ impl VirtualFileSystem {
         path: &Path,
         user: UserIdentifier,
         group: GroupIdentifier,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if !users::is_valid_user_home(path.as_str()) {
             return Err(io_error::Kind::InvalidPath);
         }
@@ -164,7 +166,7 @@ impl VirtualFileSystem {
         root: Option<LookupRoot<'_>>,
         permissions: Permissions,
         home_owner: Option<(UserIdentifier, GroupIdentifier)>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let file_systems = self.file_systems.write().await; // Serialize path resolution with creation.
         let user = self.task_manager.get_user(task).await?;
         let (owner, group) = if let Some(ownership) = home_owner
@@ -196,13 +198,14 @@ impl VirtualFileSystem {
         // parent, so this reveals nothing a lookup would not. An entry left
         // without attributes by a power loss during creation is replaced
         // after the parent write check instead of failing the name.
+        // Request the owner with the kind to detect such entries.
         let mask = if home_owner.is_some() {
             AttributeFlags::Kind
                 | AttributeFlags::User
                 | AttributeFlags::Group
                 | AttributeFlags::Permissions
         } else {
-            AttributeFlags::Kind
+            AttributeFlags::Kind | AttributeFlags::User
         };
         let mut attributes = Attributes::new().set_mask(mask);
         let mut replace_attribute_less = false;
@@ -223,15 +226,10 @@ impl VirtualFileSystem {
                         changes = changes.set_permissions(permissions);
                     }
                     Self::authorize_metadata_change(user, owner, &changes)?;
-                    return Self::set_target_attributes(&file_systems, &mut resolved, &changes);
+                    Self::set_target_attributes(&file_systems, &mut resolved, &changes)?;
+                    return Ok(false);
                 }
-                // A complete entry has an owner.
-                let mut probe = Attributes::new().set_mask(AttributeFlags::User);
-                match Self::target_attributes(&file_systems, &mut resolved, &mut probe) {
-                    Ok(()) => return Err(io_error::Kind::AlreadyExists),
-                    Err(io_error::Kind::MissingAttribute) => replace_attribute_less = true,
-                    Err(error) => return Err(error),
-                }
+                return Err(io_error::Kind::AlreadyExists);
             }
             Err(io_error::Kind::NotFound) => {}
             Err(io_error::Kind::MissingAttribute) => replace_attribute_less = true,
@@ -299,7 +297,7 @@ impl VirtualFileSystem {
             target_file_system.create_directory(relative_path, &attributes)?;
         }
 
-        Ok(())
+        Ok(true)
     }
 
     pub async fn rename(

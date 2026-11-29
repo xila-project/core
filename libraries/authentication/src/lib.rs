@@ -226,18 +226,18 @@ async fn create_record(
     let close = file.close(virtual_file_system).await;
     let result = write.and(close);
     if result.is_err() {
-        remove_created_record(context, path).await;
+        remove_created_entry(context, path).await;
     }
     result
 }
 
-async fn remove_created_record(context: &Context<'_>, path: &Path) {
+async fn remove_created_entry(context: &Context<'_>, path: &Path) {
     if let Err(error) = context
         .virtual_file_system
         .remove(context.task, &path)
         .await
     {
-        log::warning!("Failed to remove a record after creation failed: {error}");
+        log::warning!("Failed to remove an entry after creation failed: {error}");
     }
 }
 

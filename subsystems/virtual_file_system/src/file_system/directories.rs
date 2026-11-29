@@ -91,6 +91,7 @@ impl<'a> DirectoryCapability<'a> {
                 None,
             )
             .await
+            .map(|_| ())
     }
 
     pub async fn remove(
