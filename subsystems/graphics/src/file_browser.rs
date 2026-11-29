@@ -1,9 +1,10 @@
 //! Shared file browser: the open file, save file and choose folder pickers, and the file explorer.
 //!
-//! One model ([`model::Model`]) holds the directory cursor, the loaded page, the sort order and
-//! the result. One view shows the page as a virtual list (see [`layout`]): a pool of rows for the
-//! visible height plus one, so RAM does not grow with the directory size. The list loads the next
-//! or the previous page when it scrolls to an end of the page, or when the focus moves past one.
+//! One model (`model::Model`) holds the directory cursor, the loaded page, the sort order and
+//! the result. One view shows the page as a virtual list (see the private `layout` module): a
+//! pool of rows for the visible height plus one, so RAM does not grow with the directory size.
+//! The list loads the next or the previous page when it scrolls to an end of the page, or when
+//! the focus moves past one.
 //!
 //! The parts are built through the `lvgl_rust` safe layer and kept as typed handles: a deleted
 //! part reports [`lvgl_rust::Error::Dead`] instead of a dangling pointer. The root object has its
