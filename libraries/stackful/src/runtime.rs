@@ -2,6 +2,8 @@
 mod fp;
 #[path = "stack.rs"]
 mod stack;
+#[cfg(feature = "stack-high-water-mark")]
+use stack::high_water_mark_at;
 use stack::{Backing, check_guard_at};
 pub use stack::{
     DEFAULT_MIN_STACK_SIZE, MIN_STACK_SIZE, Stack, StackAllocateFn, StackAllocator,
@@ -48,6 +50,8 @@ struct Control {
     native: UnsafeCell<Native>,
     /// The stack's painted guard, which `native` owns.
     guard: NonNull<u8>,
+    #[cfg(feature = "stack-high-water-mark")]
+    measured_stack_size: usize,
     #[cfg(all(feature = "crash", target_arch = "xtensa"))]
     stack_bounds: StackBounds,
     /// Set when the entry starts; stays valid, on the coroutine stack, until it ends.
@@ -255,6 +259,53 @@ impl Coroutine {
     /// files and directories) while a coroutine is live would see that coroutine as its
     /// own and switch onto its stack.
     pub unsafe fn new<F: FnOnce() -> i32 + 'static>(stack: Stack, entry: F) -> Self {
+        // SAFETY: the caller satisfies the constructor's requirements.
+        unsafe {
+            Self::new_inner(
+                stack,
+                entry,
+                #[cfg(feature = "stack-high-water-mark")]
+                0,
+            )
+        }
+    }
+
+    /// Paint the usable range before creating the coroutine.
+    ///
+    /// Call [`Self::stack_high_water_mark`] to read the estimate.
+    ///
+    /// # Safety
+    /// The caller must follow the same requirements as for [`Self::new`].
+    #[cfg(feature = "stack-high-water-mark")]
+    pub unsafe fn new_measured<F: FnOnce() -> i32 + 'static>(mut stack: Stack, entry: F) -> Self {
+        stack.paint_usable();
+        let size = stack.usable_size();
+        // SAFETY: the caller satisfies the constructor's requirements.
+        unsafe { Self::new_inner(stack, entry, size) }
+    }
+
+    /// Return the estimated peak use and the usable size, in bytes, of a painted stack.
+    ///
+    /// The estimate includes coroutine frames and counts from the lowest byte
+    /// that differs from the paint pattern. It can miss untouched slots or bytes
+    /// that still match the pattern.
+    #[cfg(feature = "stack-high-water-mark")]
+    pub fn stack_high_water_mark(&mut self) -> Option<(usize, usize)> {
+        let size = self.control.measured_stack_size;
+        if size == 0 {
+            return None;
+        }
+        self.control.check_guard();
+        // SAFETY: the coroutine is inactive and still owns its painted stack.
+        let used = unsafe { high_water_mark_at(self.control.guard, size) };
+        Some((used, size))
+    }
+
+    unsafe fn new_inner<F: FnOnce() -> i32 + 'static>(
+        stack: Stack,
+        entry: F,
+        #[cfg(feature = "stack-high-water-mark")] measured_stack_size: usize,
+    ) -> Self {
         // The entry and corosensei's initial frame sit at the top of the stack.
         assert!(
             stack.usable_size()
@@ -280,6 +331,8 @@ impl Coroutine {
             control: Rc::new(Control {
                 native: UnsafeCell::new(native),
                 guard,
+                #[cfg(feature = "stack-high-water-mark")]
+                measured_stack_size,
                 #[cfg(all(feature = "crash", target_arch = "xtensa"))]
                 stack_bounds,
                 yielder: Cell::new(core::ptr::null()),
@@ -428,6 +481,7 @@ impl Drop for Coroutine {
         }
     }
 }
+
 impl Future for JoinHandle {
     type Output = Result<i32, Cancelled>;
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {

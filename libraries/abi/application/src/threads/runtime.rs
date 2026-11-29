@@ -340,6 +340,8 @@ pub async fn drive_process(main: Coroutine) -> i32 {
                     let result = main.resume(cx);
                     unsafe { main.set_native_context(ptr::null()) };
                     if result.is_ready() {
+                        #[cfg(feature = "linked-stack-high-water-mark")]
+                        report_stack_high_water_mark(&mut main);
                         return result;
                     }
                     *group.main.borrow_mut() = Some(main);
@@ -350,6 +352,10 @@ pub async fn drive_process(main: Coroutine) -> i32 {
         if group.shutdown_thread.get() != MAIN_THREAD {
             let result = group.poll_workers(cx.waker());
             if result.is_ready() {
+                #[cfg(feature = "linked-stack-high-water-mark")]
+                if let Some(main) = group.main.borrow_mut().as_mut() {
+                    report_stack_high_water_mark(main);
+                }
                 return result;
             }
         }
@@ -359,6 +365,14 @@ pub async fn drive_process(main: Coroutine) -> i32 {
         Poll::Pending
     })
     .await
+}
+
+#[cfg(feature = "linked-stack-high-water-mark")]
+#[inline(never)]
+fn report_stack_high_water_mark(main: &mut Coroutine) {
+    if let Some((used, size)) = main.stack_high_water_mark() {
+        log::debug!("Linked program stack high-water mark: {used} / {size} bytes");
+    }
 }
 
 fn status(result: Result<(), Status>) -> Status {

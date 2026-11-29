@@ -32,6 +32,26 @@ fn coroutine(entry: impl FnOnce() -> i32 + 'static) -> Coroutine {
     // These bounded test entries fit well within 64 KiB and never unwind.
     unsafe { Coroutine::new(Stack::new(64 * 1024), entry) }
 }
+
+#[cfg(feature = "stack-high-water-mark")]
+#[test]
+fn measures_a_completed_coroutine_without_changing_its_status() {
+    const STACK_SIZE: usize = 16 * 1024;
+    // SAFETY: the bounded entry fits on this stack and never unwinds.
+    let mut measured = unsafe {
+        Coroutine::new_measured(Stack::new(STACK_SIZE), || {
+            let buffer = [0; 1024];
+            core::hint::black_box(&buffer);
+            37
+        })
+    };
+    assert_eq!(embassy_futures::block_on(&mut measured), 37);
+    let (used, size) = measured.stack_high_water_mark().unwrap();
+    assert_eq!(size, STACK_SIZE);
+    assert!((1024..STACK_SIZE).contains(&used));
+    assert_eq!(coroutine(|| 0).stack_high_water_mark(), None);
+}
+
 #[test]
 fn signal_uses_real_waker_and_does_not_spin() {
     let signal = Rc::new(Signal::<NoopRawMutex, i32>::new());

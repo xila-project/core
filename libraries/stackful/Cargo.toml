@@ -15,6 +15,7 @@ critical-section = { workspace = true }
 
 [features]
 crash = []
+stack-high-water-mark = []
 
 [dev-dependencies]
 embassy-sync = { workspace = true }

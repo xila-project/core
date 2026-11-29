@@ -156,7 +156,8 @@ impl Stack {
         // SAFETY: `layout` has non-zero size (at least MIN_STACK_SIZE + GUARD) and valid
         // 16-byte alignment; `allocator` satisfies the `set_stack_allocator` contract.
         let memory = NonNull::new(unsafe { (allocator.allocate)(layout) })?;
-        unsafe { memory.as_ptr().write_bytes(PAINT, layout.size()) };
+        // SAFETY: the first GUARD bytes belong to this allocation.
+        unsafe { memory.as_ptr().write_bytes(PAINT, GUARD) };
         Some(Self {
             memory,
             layout,
@@ -168,6 +169,16 @@ impl Stack {
     }
     pub fn usable_size(&self) -> usize {
         self.layout.size() - GUARD
+    }
+    #[cfg(feature = "stack-high-water-mark")]
+    pub(crate) fn paint_usable(&mut self) {
+        // SAFETY: this stack owns the usable range and is not running.
+        unsafe {
+            self.memory
+                .as_ptr()
+                .add(GUARD)
+                .write_bytes(PAINT, self.usable_size())
+        };
     }
     pub fn guard_intact(&self) -> bool {
         // SAFETY: this Stack still owns the allocation containing the guard.
@@ -210,6 +221,44 @@ unsafe impl corosensei::stack::Stack for Backing {
 /// The allocation holding the guard must be alive.
 unsafe fn guard_intact_at(guard: NonNull<u8>) -> bool {
     (0..GUARD).all(|i| unsafe { guard.as_ptr().add(i).read_volatile() == PAINT })
+}
+
+/// # Safety
+/// The stack must be inactive and its painted usable range must still be allocated.
+#[cfg(feature = "stack-high-water-mark")]
+pub(crate) unsafe fn high_water_mark_at(guard: NonNull<u8>, usable_size: usize) -> usize {
+    const PAINT_WORD: u32 = u32::from_ne_bytes([PAINT; 4]);
+    for offset in (0..usable_size).step_by(4) {
+        // SAFETY: the usable range is aligned and its length is a multiple of 16.
+        // Read physical memory because stack frames can contain uninitialized padding.
+        let address = unsafe { guard.as_ptr().add(GUARD + offset) };
+        let word: u32;
+        #[cfg(target_arch = "x86_64")]
+        unsafe {
+            core::arch::asm!("mov {word:e}, [{address}]", word = out(reg) word, address = in(reg) address, options(readonly, nostack));
+        }
+        #[cfg(target_arch = "aarch64")]
+        unsafe {
+            core::arch::asm!("ldr {word:w}, [{address}]", word = out(reg) word, address = in(reg) address, options(readonly, nostack));
+        }
+        #[cfg(target_arch = "arm")]
+        unsafe {
+            core::arch::asm!("ldr {word}, [{address}]", word = out(reg) word, address = in(reg) address, options(readonly, nostack));
+        }
+        #[cfg(target_arch = "riscv32")]
+        unsafe {
+            core::arch::asm!("lw {word}, 0({address})", word = out(reg) word, address = in(reg) address, options(readonly, nostack));
+        }
+        #[cfg(target_arch = "xtensa")]
+        unsafe {
+            core::arch::asm!("l32i {word}, {address}, 0", word = out(reg) word, address = in(reg) address, options(readonly, nostack));
+        }
+        if word != PAINT_WORD {
+            let matching_bytes = (word ^ PAINT_WORD).to_le().trailing_zeros() as usize / 8;
+            return usable_size - offset - matching_bytes;
+        }
+    }
+    0
 }
 
 /// Terminate the program if the painted guard was damaged.
@@ -345,6 +394,27 @@ mod tests {
             unsafe { stack.memory.as_ptr().add(GUARD - 1).write(0) };
             assert!(!stack.guard_intact());
         }
+    }
+
+    #[cfg(feature = "stack-high-water-mark")]
+    #[test]
+    fn measures_from_the_lowest_changed_byte_and_excludes_the_guard() {
+        let _guard = ALLOCATOR_TEST_LOCK.read().unwrap();
+        let mut stack = Stack::new(DEFAULT_MIN_STACK_SIZE);
+        let base = stack.guard();
+        // SAFETY: the last guard byte belongs to this inactive stack.
+        unsafe { base.as_ptr().add(GUARD - 1).write(0) };
+        stack.paint_usable();
+        let size = stack.usable_size();
+        // SAFETY: the stack is painted, inactive and owns these bytes.
+        unsafe {
+            assert_eq!(high_water_mark_at(base, size), 0);
+            base.as_ptr().add(GUARD + size - 9).write(0);
+            assert_eq!(high_water_mark_at(base, size), 9);
+            base.as_ptr().add(GUARD).write(0);
+            assert_eq!(high_water_mark_at(base, size), size);
+        }
+        assert!(!stack.guard_intact());
     }
 
     #[test]
