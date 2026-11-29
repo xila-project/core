@@ -10,6 +10,7 @@ use crate::{Error, GroupIdentifier, ROOT_HOME, Result, UserIdentifier};
 struct InternalUser {
     name: String,
     primary_group: GroupIdentifier,
+    login_disabled: bool,
     /// Home recorded in the account, never derived from the current name.
     home: String,
 }
@@ -55,6 +56,7 @@ impl Manager {
             InternalUser {
                 name: "root".to_string(),
                 primary_group: GroupIdentifier::ROOT,
+                login_disabled: false,
                 home: ROOT_HOME.to_string(),
             },
         );
@@ -127,6 +129,22 @@ impl Manager {
         primary_group: GroupIdentifier,
         home: &str,
     ) -> Result<()> {
+        self.add_user_with_login_state(identifier, name, primary_group, home, false)
+            .await
+    }
+
+    /// Register an account and record whether it accepts logins.
+    ///
+    /// A disabled account can still own files and run tasks started by the
+    /// system. See [`Self::add_user`] for registration errors.
+    pub async fn add_user_with_login_state(
+        &self,
+        identifier: UserIdentifier,
+        name: &str,
+        primary_group: GroupIdentifier,
+        home: &str,
+        login_disabled: bool,
+    ) -> Result<()> {
         let mut inner = self.0.write().await;
 
         // - Check if user identifier is unique
@@ -155,6 +173,7 @@ impl Manager {
             InternalUser {
                 name: name.to_string(),
                 primary_group,
+                login_disabled,
                 home: home.to_string(),
             },
         );
@@ -371,6 +390,20 @@ impl Manager {
             .ok_or(Error::InvalidUserIdentifier)?
             .name
             .clone())
+    }
+
+    /// Return whether the account is disabled for logins and elevation.
+    ///
+    /// Return [`Error::InvalidUserIdentifier`] if the user does not exist.
+    pub async fn is_login_disabled(&self, identifier: UserIdentifier) -> Result<bool> {
+        Ok(self
+            .0
+            .read()
+            .await
+            .users
+            .get(&identifier)
+            .ok_or(Error::InvalidUserIdentifier)?
+            .login_disabled)
     }
 
     /// Return the primary group of a user.

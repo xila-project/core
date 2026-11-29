@@ -34,6 +34,7 @@
     "invalid_user_record": "無効なユーザーレコードです",
     "unsupported_user_record_version": "サポートされていないユーザーレコードのバージョンです",
     "user_home_already_used": "ホームディレクトリは既に使用されています",
+    "login_disabled": "このアカウントではログインが無効です。",
     "password_not_set": "このアカウントにはパスワードがありません。新しいパスワードを設定してください。",
     "empty_password": "パスワードを空にすることはできません",
     "password_already_set": "このアカウントには既にパスワードがあります"

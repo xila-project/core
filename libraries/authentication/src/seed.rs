@@ -83,7 +83,11 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
         let user = crate::user::read_user_file(context, &mut buffer, "administrator").await?;
         if user.get_identifier() != user_id
             || user.get_primary_group() != group_id
-            || user.get_name() != "administrator"
+            || context
+                .users_manager
+                .get_user_identifier("administrator")
+                .await
+                != Ok(user_id)
         {
             return Err(invalid());
         }
