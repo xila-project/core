@@ -230,3 +230,17 @@ ignored test to check GDB on Linux. It reports a skip if GDB is absent.
 cargo test --locked -p xila-executable --features gdb-jit --test sdk \
   -- stops_in_sdk_image_with_gdb --ignored --exact --nocapture
 ```
+
+## Design decisions
+
+- [0200. Build portable native applications outside the firmware](../../documentation/decisions/0200-native-application-portability.md)
+- [0205. Load static position-independent images into executable memory](../../documentation/decisions/0205-load-static-position-independent-images.md)
+- [0206. Reject lifecycle functions in the first loader](../../documentation/decisions/0206-reject-static-image-initializers.md)
+- [0212. Keep native process resources outside suspended call frames](../../documentation/decisions/0212-own-native-resources-outside-call-frames.md)
+- [0213. Run firmware-linked entries through the native process runtime](../../documentation/decisions/0213-run-firmware-linked-native-programs.md)
+- [0216. Map Xtensa executable and data addresses separately](../../documentation/decisions/0216-map-split-bus-xtensa-images.md)
+- [0218. Confine native lookups to the open directory capability](../../documentation/decisions/0218-confine-native-directory-capabilities.md)
+- [0221. Run lifecycle arrays when the native entry declares support](../../documentation/decisions/0221-run-declared-lifecycle-arrays.md)
+- [0222. Check RISC-V image extensions against the firmware target](../../documentation/decisions/0222-check-risc-v-image-extensions.md)
+- [0223. Register relocated image symbols through the GDB JIT interface](../../documentation/decisions/0223-register-loaded-symbols-with-gdb.md)
+- [0225. Give each native process its own heap](../../documentation/decisions/0225-give-each-native-process-its-own-heap.md)

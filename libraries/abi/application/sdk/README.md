@@ -789,3 +789,19 @@ applies to every later `apt install` on the machine, which is harmless on a thro
 else the task changes no apt configuration and installs the recommended packages; to install only the
 two required packages on your own machine, run
 `sudo apt-get install --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi`.
+
+## Design decisions
+
+- [0200. Build portable native applications outside the firmware](../../../../documentation/decisions/0200-native-application-portability.md)
+- [0204. Generate the native interface from XilaApi](../../../../documentation/decisions/0204-generate-the-application-abi.md)
+- [0205. Load static position-independent images into executable memory](../../../../documentation/decisions/0205-load-static-position-independent-images.md)
+- [0206. Reject lifecycle functions in the first loader](../../../../documentation/decisions/0206-reject-static-image-initializers.md)
+- [0208. Build target-specific SDK archives with picolibc and a POSIX layer](../../../../documentation/decisions/0208-build-target-specific-posix-kits.md)
+- [0209. Keep C library thread state in the coroutine](../../../../documentation/decisions/0209-keep-c-state-per-coroutine.md)
+- [0210. Start native Rust support with no_std](../../../../documentation/decisions/0210-build-rust-executables-without-std.md)
+- [0213. Run firmware-linked entries through the native process runtime](../../../../documentation/decisions/0213-run-firmware-linked-native-programs.md)
+- [0214. Localize linked C archives and serialize each program](../../../../documentation/decisions/0214-localize-linked-c-archives.md)
+- [0216. Map Xtensa executable and data addresses separately](../../../../documentation/decisions/0216-map-split-bus-xtensa-images.md)
+- [0219. Build linked examples from the SDK archive](../../../../documentation/decisions/0219-link-packaged-sdk-examples.md)
+- [0221. Run lifecycle arrays when the native entry declares support](../../../../documentation/decisions/0221-run-declared-lifecycle-arrays.md)
+- [0222. Check RISC-V image extensions against the firmware target](../../../../documentation/decisions/0222-check-risc-v-image-extensions.md)
