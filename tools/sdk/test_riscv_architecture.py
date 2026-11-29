@@ -94,7 +94,7 @@ class RiscvTargetDeclarationTest(unittest.TestCase):
                 if config["machine"] == "riscv32"}
 
     def test_lists_exactly_the_riscv_sdk_targets(self):
-        declared = {name for name, *_ in build.riscv_policy_lines("riscv_targets.txt")}
+        declared = {name for name, *_ in build.loader_policy_lines("riscv_targets.txt")}
         self.assertEqual(declared, self.riscv_targets())
 
     def test_matches_the_march_option_of_each_sdk_target(self):

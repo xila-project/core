@@ -60,7 +60,7 @@ SECTIONS
   } :data
   .bss (NOLOAD) : { *(.bss .bss.* .sbss .sbss.* COMMON) } :data
 
-  /* Keep .riscv.attributes: the loader rejects a RISC-V image without it. */
+  /* Keep .riscv.attributes and .xtensa.info for the loader. */
   /DISCARD/ : {
     *(.comment .note.GNU-stack)
     *(.xt.lit .xt.prop .xt.insn)
