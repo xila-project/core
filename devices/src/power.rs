@@ -16,7 +16,7 @@
 //! An unsupported action fails with `Unsupported`; a successful
 //! action may never return. Payloads are plain bytes.
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 
 define_command!(GET_CAPABILITIES, Read, crate::kind::POWER, 0, (), u8);
 define_command!(POWER_OFF, Write, crate::kind::POWER, 1, u8, ());
@@ -46,6 +46,7 @@ impl Capabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use file_system::ControlCommand;
     use file_system::ControlDirectionFlags;
 
     #[test]

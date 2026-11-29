@@ -14,12 +14,12 @@
 //! `InvalidArgument`. A controller refusal to take the line (unsupported
 //! option, line already in use) is reported as `InputOutput`.
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 
 /// Version of every GPIO control ABI struct in this module.
 pub const ABI_VERSION: u16 = 1;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Carries only the ABI version. Used as input of commands without payload and
     /// as output of commands that report success.
@@ -30,7 +30,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Requested configuration of the line.
     ///
@@ -49,7 +49,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Line capabilities; each flag is `0` or `1`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

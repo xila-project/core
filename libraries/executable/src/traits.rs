@@ -11,7 +11,7 @@ pub type MainFunction = Option<
     Box<dyn Fn(&'static ExecutableContext, Standard<'static>, Vec<String>) -> MainFuture + 'static>,
 >;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Plain-data payload of [`GET_MAIN_FUNCTION`]: the two words of a
     /// [`MainFunction`] fat pointer, so the payload size and layout are

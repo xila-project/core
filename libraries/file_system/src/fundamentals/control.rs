@@ -89,12 +89,12 @@ macro_rules! define_command {
             // A payload crosses the host/guest boundary as raw bytes: both
             // payload types must accept every bit pattern.
             #[allow(dead_code)]
-            fn require_plain_data<T: $crate::PlainData>() {}
+            fn require_plain_data<T: $crate::__private::PlainData>() {}
             let _: fn() = require_plain_data::<$I>;
             let _: fn() = require_plain_data::<$O>;
         };
 
-        impl ControlCommand for $name {
+        impl $crate::ControlCommand for $name {
             type Input = $I;
             type Output = $O;
 

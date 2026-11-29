@@ -32,7 +32,7 @@ async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'s
         virtual_file_system::initialize(task_manager, users_manager, time, fs).unwrap(),
     ));
     let task = task_manager.get_current_task_identifier().await;
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
     for (path, device) in [

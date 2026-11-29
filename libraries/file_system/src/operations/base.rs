@@ -501,12 +501,3 @@ impl<T: DirectBaseOperations> BaseOperations for T {
         DirectBaseOperations::cancel_operation(self, operation)
     }
 }
-pub fn open_close_operation<D: DirectBaseOperations, R>(
-    device: &D,
-    operation: impl Fn(&D) -> Result<R>,
-) -> Result<R> {
-    device.open()?;
-    let result = operation(device);
-    device.close()?;
-    result
-}

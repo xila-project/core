@@ -16,17 +16,17 @@ mod position;
 mod size;
 mod statistics;
 
-pub use attributes::*;
-pub use control::*;
-pub use entry::*;
-pub use flags::*;
-pub use identifiers::*;
-pub use kind::*;
-pub use path::*;
-pub use permission::*;
-pub use position::*;
-pub use size::*;
-pub use statistics::*;
+pub use attributes::{AttributeFlags, Attributes};
+pub use control::{ControlCommand, ControlCommandIdentifier, ControlDirectionFlags};
+pub use entry::Entry;
+pub use flags::{AccessFlags, CreateFlags, Flags, StateFlags};
+pub use identifiers::{EntryIdentifier, Inode};
+pub use kind::Kind;
+pub use path::{Component, Components, EXTENSION_SEPARATOR, Path, PathOwned, SEPARATOR};
+pub use permission::{Permission, Permissions, Special};
+pub use position::Position;
+pub use size::Size;
+pub use statistics::Statistics;
 
 /// Standard block size representation for file system operations.
 ///

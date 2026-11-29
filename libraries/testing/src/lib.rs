@@ -27,7 +27,7 @@ use file_system::{AccessFlags, CreateFlags, Flags, MemoryDevice, Path};
 #[cfg(feature = "environment")]
 use users::GroupIdentifier;
 #[cfg(feature = "environment")]
-use virtual_file_system::{VirtualFileSystem, create_default_hierarchy, mount_static};
+use virtual_file_system::{VirtualFileSystem, hierarchy::create_default_hierarchy, mount_static};
 
 #[cfg(feature = "environment")]
 static TIME: TimeDevice = TimeDevice;

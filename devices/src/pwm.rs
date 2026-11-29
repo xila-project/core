@@ -13,7 +13,7 @@
 //! or an out-of-range value is `InvalidArgument`. A frequency the controller
 //! cannot express, or a fixed-period controller, is `Unsupported`.
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 
 /// Version of every PWM control ABI struct in this module.
 pub const ABI_VERSION: u16 = 1;
@@ -21,7 +21,7 @@ pub const ABI_VERSION: u16 = 1;
 /// Largest value accepted by [`SET_DUTY_PERMILLE`].
 pub const PERMILLE_FULL_SCALE: u16 = 1_000;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Carries only the ABI version and a reserved field. Input of [`GET_INFO`].
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,7 +31,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Channel description returned by every PWM command.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,7 +47,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Input of [`SET_FREQUENCY`].
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,7 +58,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Input of [`SET_DUTY_PERMILLE`]. `permille` is 0..=[`PERMILLE_FULL_SCALE`].
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -2,7 +2,8 @@ use core::borrow::Borrow;
 
 use alloc::{borrow::ToOwned, format, string::ToString};
 
-use super::*;
+use super::path_owned::is_valid_string;
+use super::{Components, EXTENSION_SEPARATOR, PathOwned, SEPARATOR};
 
 /// A borrowed path type.
 /// The implementation is very similar to the standard library's `std::path::Path`.

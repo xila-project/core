@@ -9,9 +9,9 @@ mod components;
 mod path_owned;
 mod path_reference;
 
-pub use components::*;
-pub use path_owned::*;
-pub use path_reference::*;
+pub use components::{Component, Components};
+pub use path_owned::PathOwned;
+pub use path_reference::Path;
 
 /// Separator character used in paths.
 pub const SEPARATOR: char = '/';

@@ -1,4 +1,5 @@
 #![no_std]
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 
 extern crate alloc;
 
@@ -6,7 +7,7 @@ mod cursor;
 mod directory;
 mod file;
 mod file_system;
-mod hierarchy;
+pub mod hierarchy;
 mod home;
 mod item;
 mod r#macro;
@@ -16,19 +17,21 @@ mod readiness;
 mod synchronous_directory;
 mod synchronous_file;
 
-pub use directory::*;
-use exported_file_system::Flags;
-pub use file::*;
-pub use file_system::*;
-pub use hierarchy::*;
-use io_error::Result;
-pub use item::*;
+pub use directory::Directory;
+pub use file::{File, FileControlIterator};
+pub use file_system::{
+    AccessTimePolicy, DirectoryCapability, MountOptions, VirtualFileSystem, initialize,
+    initialize_with_options,
+};
+pub use item::ItemStatic;
 pub use pipe::PIPE_BUF;
-pub use readiness::*;
-pub use synchronous_directory::*;
-pub use synchronous_file::*;
+pub use readiness::FileReadiness;
+pub use synchronous_directory::SynchronousDirectory;
+pub use synchronous_file::SynchronousFile;
 
-pub extern crate file_system as exported_file_system;
+// The local `file_system` module hides the crate of the same name: use an absolute path.
+use ::file_system::Flags;
+use io_error::Result;
 
 // Give the mount macros a concrete result type, including for an empty list.
 #[doc(hidden)]
@@ -36,7 +39,7 @@ pub const fn mount_success() -> io_error::Result<()> {
     Ok(())
 }
 
-pub fn blocking_operation<O>(_flags: Flags, operation: impl FnOnce() -> Result<O>) -> Result<O> {
+fn blocking_operation<O>(_flags: Flags, operation: impl FnOnce() -> Result<O>) -> Result<O> {
     operation()
 }
 

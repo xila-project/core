@@ -1,9 +1,9 @@
 use core::fmt::Debug;
 
 use crate::{ItemStatic, VirtualFileSystem, suspend_on, suspend_on_cancellable};
+use ::file_system::StateFlags;
+use ::file_system::{ControlCommand, ControlCommandIdentifier, Permissions};
 use alloc::{vec, vec::Vec};
-use exported_file_system::StateFlags;
-use exported_file_system::{ControlCommand, ControlCommandIdentifier, Permissions};
 use file_system::{
     AccessFlags, AttributeFlags, Attributes, Context, Flags, Inode, Path, Position, Size,
     Statistics,

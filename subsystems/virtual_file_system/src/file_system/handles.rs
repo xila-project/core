@@ -2,8 +2,8 @@ use super::VirtualFileSystem;
 use super::utilities::{BlockDevicesMap, CharacterDevicesMap, FileSystemsArray, LookupRoot};
 use crate::pipe::Pipe;
 use crate::{File, ItemStatic};
+use ::file_system::{CreateFlags, Permission, Permissions};
 use core::ptr;
-use exported_file_system::{CreateFlags, Permission, Permissions};
 use file_system::{
     AccessFlags, AttributeFlags, Attributes, Context, Flags, Inode, Kind, Path, StateFlags,
     Statistics,

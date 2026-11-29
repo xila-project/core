@@ -276,10 +276,10 @@ async fn test_device() {
 async fn default_hierarchy_creates_canonical_roots_and_is_idempotent() {
     let (task, virtual_file_system) = initialize().await;
 
-    virtual_file_system::create_default_hierarchy(virtual_file_system, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(virtual_file_system, task)
         .await
         .unwrap();
-    task::block_on(virtual_file_system::create_default_hierarchy(
+    task::block_on(virtual_file_system::hierarchy::create_default_hierarchy(
         virtual_file_system,
         task,
     ))
@@ -353,7 +353,7 @@ async fn clear_temporary_handles_an_empty_directory_and_repeated_calls() {
     directory.close(vfs).await.unwrap();
 
     for _ in 0..2 {
-        virtual_file_system::clear_temporary(vfs, task)
+        virtual_file_system::hierarchy::clear_temporary(vfs, task)
             .await
             .unwrap();
         assert_eq!(
@@ -367,7 +367,7 @@ async fn clear_temporary_handles_an_empty_directory_and_repeated_calls() {
 #[test]
 async fn clear_temporary_removes_nested_contents_and_preserves_root() {
     let (task, virtual_file_system) = initialize().await;
-    virtual_file_system::create_default_hierarchy(virtual_file_system, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(virtual_file_system, task)
         .await
         .unwrap();
     virtual_file_system
@@ -402,7 +402,7 @@ async fn clear_temporary_removes_nested_contents_and_preserves_root() {
         file.close(virtual_file_system).await.unwrap();
     }
 
-    virtual_file_system::clear_temporary(virtual_file_system, task)
+    virtual_file_system::hierarchy::clear_temporary(virtual_file_system, task)
         .await
         .unwrap();
 
@@ -479,7 +479,7 @@ async fn clear_temporary_removes_deep_and_branching_directories() {
             .unwrap();
     }
 
-    virtual_file_system::clear_temporary(vfs, task)
+    virtual_file_system::hierarchy::clear_temporary(vfs, task)
         .await
         .unwrap();
     assert!(
@@ -507,7 +507,7 @@ async fn hierarchy_reports_non_directory_conflicts() {
     .unwrap();
 
     assert_eq!(
-        virtual_file_system::create_default_hierarchy(virtual_file_system, task).await,
+        virtual_file_system::hierarchy::create_default_hierarchy(virtual_file_system, task).await,
         Err(io_error::Kind::NotADirectory)
     );
 }
@@ -516,7 +516,7 @@ async fn hierarchy_reports_non_directory_conflicts() {
 #[test]
 async fn homes_come_from_the_account_record_not_the_current_name() {
     let (task, vfs) = initialize().await;
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
     let users_manager = vfs.users_manager();
@@ -586,7 +586,7 @@ async fn homes_come_from_the_account_record_not_the_current_name() {
 #[test]
 async fn global_application_storage_follows_posix_and_user_app_storage_is_separate() {
     let (task, vfs) = initialize().await;
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
 
@@ -1192,7 +1192,7 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
     use file_system::Permissions;
 
     let (task, vfs) = initialize().await;
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
 
@@ -1302,7 +1302,7 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
     vfs.remove(task, "/temporary/cache/alice").await.unwrap();
 
     // Repeated create_default_hierarchy keeps SHARED_DIRECTORY permissions.
-    virtual_file_system::create_default_hierarchy(vfs, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
     for path in ["/data/shared", "/temporary", "/temporary/cache"] {
@@ -2681,7 +2681,7 @@ async fn embedded_boot_writes_nothing_after_a_reset() {
             .mount_file_system(memory_file_system::FileSystem::new(), Path::DEVICES, task)
             .await
             .unwrap();
-        virtual_file_system::create_default_hierarchy(virtual_file_system, task)
+        virtual_file_system::hierarchy::create_default_hierarchy(virtual_file_system, task)
             .await
             .unwrap();
         virtual_file_system
@@ -2692,7 +2692,7 @@ async fn embedded_boot_writes_nothing_after_a_reset() {
             )
             .await
             .unwrap();
-        virtual_file_system::clear_temporary(virtual_file_system, task)
+        virtual_file_system::hierarchy::clear_temporary(virtual_file_system, task)
             .await
             .unwrap();
         virtual_file_system
@@ -2788,7 +2788,7 @@ async fn default_hierarchy_over_memory_devices_writes_nothing_on_second_boot() {
         .mount_file_system(memory_file_system::FileSystem::new(), Path::DEVICES, task)
         .await
         .unwrap();
-    virtual_file_system::create_default_hierarchy(virtual_file_system, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(virtual_file_system, task)
         .await
         .unwrap();
     assert_eq!(
@@ -2801,7 +2801,7 @@ async fn default_hierarchy_over_memory_devices_writes_nothing_on_second_boot() {
     );
 
     let writes_after_first_boot = counting_device.write_count();
-    virtual_file_system::create_default_hierarchy(virtual_file_system, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(virtual_file_system, task)
         .await
         .unwrap();
     assert_eq!(counting_device.write_count(), writes_after_first_boot);

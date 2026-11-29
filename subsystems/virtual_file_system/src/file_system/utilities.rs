@@ -1,11 +1,11 @@
 use super::DirectoryCapability;
 use crate::{AccessTimePolicy, VirtualFileSystem, pipe::Pipe};
-use alloc::{borrow::ToOwned, string::String, vec::Vec};
-use exported_file_system::{
+use ::file_system::{
     AccessFlags, AttributeFlags, AttributeOperations, Attributes, BaseOperations, BlockDevice,
     CharacterDevice, Context, DirectoryOperations, FileSystemOperations, Flags, Inode, Kind, Path,
     PathOwned, Permission, Permissions, Time,
 };
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use io_error::Result;
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
@@ -22,7 +22,7 @@ const MAX_SYMLINKS: usize = 40;
 pub(super) struct InodeMap<T>(Vec<(Inode, T)>);
 
 impl<T> InodeMap<T> {
-    pub const fn new() -> Self {
+    pub(super) const fn new() -> Self {
         Self(Vec::new())
     }
 
@@ -31,7 +31,7 @@ impl<T> InodeMap<T> {
     }
 
     /// Return the lowest inode above 0 that has no entry.
-    pub fn allocate_inode(&self) -> Option<Inode> {
+    pub(super) fn allocate_inode(&self) -> Option<Inode> {
         let mut candidate: Inode = 1;
         for &(inode, _) in &self.0 {
             if inode > candidate {
@@ -45,41 +45,41 @@ impl<T> InodeMap<T> {
     }
 
     /// Add the entry, or replace the value of an entry with the same inode.
-    pub fn insert(&mut self, inode: Inode, value: T) {
+    pub(super) fn insert(&mut self, inode: Inode, value: T) {
         match self.position(inode) {
             Ok(index) => self.0[index].1 = value,
             Err(index) => self.0.insert(index, (inode, value)),
         }
     }
 
-    pub fn get_mut(&mut self, inode: &Inode) -> Option<&mut T> {
+    pub(super) fn get_mut(&mut self, inode: &Inode) -> Option<&mut T> {
         let index = self.position(*inode).ok()?;
         Some(&mut self.0[index].1)
     }
 
-    pub fn remove(&mut self, inode: &Inode) -> Option<T> {
+    pub(super) fn remove(&mut self, inode: &Inode) -> Option<T> {
         let index = self.position(*inode).ok()?;
         Some(self.0.remove(index).1)
     }
 
     /// Iterate over the values in ascending inode order.
-    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut T> {
+    pub(super) fn values_mut(&mut self) -> impl Iterator<Item = &mut T> {
         self.0.iter_mut().map(|(_, value)| value)
     }
 
-    pub fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         self.0.clear();
     }
 }
 
 pub(super) struct InternalFileSystem {
-    pub reference_count: usize,
+    pub(super) reference_count: usize,
     /// Whether this filesystem participates in path resolution. Inactive
     /// entries remain here while open contexts still hold its static handle.
-    pub is_mounted: bool,
-    pub mount_point: PathOwned,
-    pub access_time_policy: AccessTimePolicy,
-    pub file_system: &'static dyn FileSystemOperations,
+    pub(super) is_mounted: bool,
+    pub(super) mount_point: PathOwned,
+    pub(super) access_time_policy: AccessTimePolicy,
+    pub(super) file_system: &'static dyn FileSystemOperations,
 }
 
 #[derive(Clone, Copy)]
@@ -89,11 +89,11 @@ pub(super) enum LookupRoot<'a> {
 }
 
 impl<'a> LookupRoot<'a> {
-    pub fn is_handle_relative(self) -> bool {
+    pub(super) fn is_handle_relative(self) -> bool {
         matches!(self, Self::Pinned(directory) if !directory.pins_path)
     }
 
-    pub fn path(self) -> &'a Path {
+    pub(super) fn path(self) -> &'a Path {
         match self {
             Self::Path(path) => path,
             Self::Pinned(directory) => &directory.path,
@@ -102,17 +102,17 @@ impl<'a> LookupRoot<'a> {
 }
 
 pub(super) struct InternalBlockDevice {
-    pub reference_count: usize,
-    pub device: &'static dyn BlockDevice,
+    pub(super) reference_count: usize,
+    pub(super) device: &'static dyn BlockDevice,
 }
 
 pub(super) struct InternalCharacterDevice {
-    pub reference_count: usize,
-    pub device: &'static dyn CharacterDevice,
+    pub(super) reference_count: usize,
+    pub(super) device: &'static dyn CharacterDevice,
 }
 
 pub(super) struct InternalPipe {
-    pub pipe: synchronization::Arc<Pipe>,
+    pub(super) pipe: synchronization::Arc<Pipe>,
 }
 
 pub(super) type FileSystemsArray = Vec<InternalFileSystem>;
@@ -134,7 +134,7 @@ pub(super) struct OpenDirectoryHandle {
 }
 
 impl OpenDirectoryHandle {
-    pub fn open_root(file_system: &'static dyn FileSystemOperations) -> Result<Self> {
+    pub(super) fn open_root(file_system: &'static dyn FileSystemOperations) -> Result<Self> {
         let mut context = Context::new_empty();
         file_system.lookup_directory(&mut context, Path::ROOT)?;
         Ok(Self {
@@ -144,7 +144,7 @@ impl OpenDirectoryHandle {
         })
     }
 
-    pub fn open_child(&self, name: &str) -> Result<Self> {
+    pub(super) fn open_child(&self, name: &str) -> Result<Self> {
         let mut context = Context::new_empty();
         self.file_system
             .lookup_directory_entry(&self.context, name, &mut context)?;
@@ -155,7 +155,7 @@ impl OpenDirectoryHandle {
         })
     }
 
-    pub fn duplicate(&self) -> Result<Self> {
+    pub(super) fn duplicate(&self) -> Result<Self> {
         let context = self.file_system.clone_context(&self.context)?;
         Ok(Self {
             file_system: self.file_system,
@@ -164,15 +164,15 @@ impl OpenDirectoryHandle {
         })
     }
 
-    pub fn context(&self) -> &Context {
+    pub(super) fn context(&self) -> &Context {
         &self.context
     }
 
-    pub fn context_mutable(&mut self) -> &mut Context {
+    pub(super) fn context_mutable(&mut self) -> &mut Context {
         &mut self.context
     }
 
-    pub fn into_context(mut self) -> Context {
+    pub(super) fn into_context(mut self) -> Context {
         self.closed = true;
         core::mem::replace(&mut self.context, Context::new_empty())
     }
@@ -187,14 +187,17 @@ impl Drop for OpenDirectoryHandle {
 }
 
 pub(super) struct ResolvedTarget<'a> {
-    pub path: ResolvedPath<'a>,
-    pub mount_index: usize,
-    pub current_directory: Option<OpenDirectoryHandle>,
-    pub parent_directory: Option<OpenDirectoryHandle>,
+    pub(super) path: ResolvedPath<'a>,
+    pub(super) mount_index: usize,
+    pub(super) current_directory: Option<OpenDirectoryHandle>,
+    pub(super) parent_directory: Option<OpenDirectoryHandle>,
 }
 
 impl<'a> ResolvedTarget<'a> {
-    pub fn relative_path<'b>(&'b self, file_systems: &[InternalFileSystem]) -> Result<&'b Path>
+    pub(super) fn relative_path<'b>(
+        &'b self,
+        file_systems: &[InternalFileSystem],
+    ) -> Result<&'b Path>
     where
         'a: 'b,
     {
@@ -203,7 +206,7 @@ impl<'a> ResolvedTarget<'a> {
             .ok_or(io_error::Kind::InvalidPath)
     }
 
-    pub fn entry_name<'b>(&'b self, file_systems: &[InternalFileSystem]) -> Result<&'b str>
+    pub(super) fn entry_name<'b>(&'b self, file_systems: &[InternalFileSystem]) -> Result<&'b str>
     where
         'a: 'b,
     {

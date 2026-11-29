@@ -177,12 +177,12 @@ where
     let path = Path::PWM_DEVICES.join(name).ok_or(Kind::InvalidPath)?;
     let handle = PwmHandle::new(controller, channel)?;
 
-    virtual_file_system::ignore_already_exists_error(
+    virtual_file_system::hierarchy::ignore_already_exists_error(
         virtual_file_system
             .create_directory(task, &Path::DEVICES)
             .await,
     )?;
-    virtual_file_system::ignore_already_exists_error(
+    virtual_file_system::hierarchy::ignore_already_exists_error(
         virtual_file_system
             .create_directory(task, &Path::PWM_DEVICES)
             .await,

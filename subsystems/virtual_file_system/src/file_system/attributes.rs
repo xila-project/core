@@ -1,7 +1,7 @@
 use super::VirtualFileSystem;
 use super::utilities::{LookupRoot, attributes_equal};
 use crate::ItemStatic;
-use exported_file_system::Permissions;
+use ::file_system::Permissions;
 use file_system::AttributeOperations;
 use file_system::{AttributeFlags, Attributes, Context, FileSystemOperations, Path, Statistics};
 use io_error::Result;

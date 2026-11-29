@@ -1,10 +1,10 @@
 use super::utilities::{FileSystemsArray, InternalFileSystem, LookupRoot, ResolvedTarget};
 use super::{AccessTimePolicy, DirectoryCapability, DirectoryPathPin, VirtualFileSystem};
 use crate::{Directory, File};
+use ::file_system::{Permission, Permissions};
 use alloc::borrow::ToOwned;
 use alloc::vec::Vec;
 use core::ptr;
-use exported_file_system::{Permission, Permissions};
 use file_system::{
     AccessFlags, AttributeFlags, Attributes, Context, Flags, Kind, Path, PathOwned, Statistics,
 };

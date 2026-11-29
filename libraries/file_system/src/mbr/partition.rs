@@ -3,5 +3,5 @@
 mod entry;
 mod kind;
 
-pub use entry::*;
-pub use kind::*;
+pub use entry::PartitionEntry;
+pub use kind::PartitionKind;

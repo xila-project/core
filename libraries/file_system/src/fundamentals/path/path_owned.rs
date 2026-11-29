@@ -143,7 +143,7 @@ impl PathOwned {
     }
 }
 
-pub fn is_valid_string(string: &str) -> bool {
+pub(super) fn is_valid_string(string: &str) -> bool {
     let invalid = ['\0', ':', '*', '?', '"', '<', '>', '|', ' '];
 
     for character in string.chars() {

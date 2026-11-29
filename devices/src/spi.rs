@@ -12,7 +12,7 @@
 //!   out back to back in both the input and output `data` arrays, so segment
 //!   `n` starts at the sum of the lengths of segments `0..n`.
 
-use file_system::{ControlCommand, ControlDirectionFlags, define_command};
+use file_system::{ControlDirectionFlags, define_command};
 
 /// ABI version carried by every command input and output struct.
 pub const SPI_ABI_VERSION: u16 = 1;
@@ -30,7 +30,7 @@ pub const SPI_SEGMENT_READ: u8 = 1;
 /// [`SpiSegmentAbi::kind`] value for a full-duplex segment.
 pub const SPI_SEGMENT_TRANSFER: u8 = 2;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Device settings. Mode is 0..=3, bit order is 0 (MSB first) or 1 (LSB first).
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,7 +46,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Input of [`SPI_TRANSFER`]: `length` bytes of `tx` are sent while the same
     /// number of bytes is received into [`SpiTransferOutputAbi::rx`].
@@ -58,7 +58,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Output of [`SPI_TRANSFER`].
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +79,7 @@ impl Default for SpiTransferOutputAbi {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// One segment of [`SPI_TRANSACTION`]. `kind` is one of the `SPI_SEGMENT_*`
     /// values and `cs_change` is 0 or 1.
@@ -91,7 +91,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Input of [`SPI_TRANSACTION`]. Only the first `segment_count` segments are
     /// read. `reserved` must be zero.
@@ -105,7 +105,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Output of [`SPI_TRANSACTION`]. `length` is the total data length. Bytes of
     /// write-only segments are zero.

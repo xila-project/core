@@ -104,7 +104,7 @@ impl Display for IpCidr {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Plain-data payload mirror of [`IpCidr`]: same size (24 bytes) and
     /// alignment (4) as the `#[repr(C)]` enum, but every byte pattern is a

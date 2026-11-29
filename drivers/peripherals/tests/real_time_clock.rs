@@ -58,7 +58,7 @@ async fn initialize() -> (
         )
         .await
         .unwrap();
-    virtual_file_system::create_default_hierarchy(virtual_file_system, task)
+    virtual_file_system::hierarchy::create_default_hierarchy(virtual_file_system, task)
         .await
         .unwrap();
 

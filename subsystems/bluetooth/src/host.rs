@@ -489,7 +489,7 @@ fn emit(
     connection: ConnectionHandle,
     command: u8,
     kind: u8,
-    value: impl file_system::PlainData,
+    value: impl shared::PlainData,
 ) {
     device.emit(Event::new(kind, command, connection).with_payload(value));
 }

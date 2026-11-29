@@ -1,5 +1,5 @@
 use super::*;
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 
 define_command!(
     GET_WIFI_CAPABILITIES,

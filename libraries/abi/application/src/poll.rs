@@ -8,7 +8,7 @@ use core::{
     task::{Context, Poll, Waker},
 };
 use embassy_time::{Instant, Timer};
-use file_system::{ReadinessWaiter, ReadyEvents};
+use file_system::{ReadyEvents, readiness::ReadinessWaiter};
 use io_error::Kind;
 use virtual_file_system::FileReadiness;
 

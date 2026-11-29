@@ -15,7 +15,7 @@ pub enum IpAddress {
     IPv6(Ipv6),
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     /// Plain-data payload mirror of [`IpAddress`]: same size (20 bytes) and
     /// alignment (4) as the `#[repr(C)]` enum, but every byte pattern is a

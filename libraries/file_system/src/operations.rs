@@ -1,23 +1,23 @@
-pub mod attribute;
-pub mod base;
+mod attribute;
+mod base;
 pub mod block_device;
 pub mod character_device;
-pub mod directory;
-pub mod file;
-pub mod file_system;
+mod directory;
+mod file;
+mod file_system;
 pub mod mount;
 
 pub use attribute::AttributeOperations;
 pub use base::{BaseOperations, DirectBaseOperations, ready};
-pub use block_device::{BlockDevice, DirectBlockDevice};
-pub use character_device::{CharacterDevice, DirectCharacterDevice};
+pub use block_device::traits::{BlockDevice, DirectBlockDevice};
+pub use character_device::traits::{CharacterDevice, DirectCharacterDevice};
 pub use directory::DirectoryOperations;
 pub use file::FileOperations;
 pub use file_system::FileSystemOperations;
-pub use mount::MountOperations;
+pub use mount::traits::MountOperations;
 
 mod polling;
-pub use polling::*;
+pub use polling::{Operation, WaitQueue, Waiter};
 
-mod readiness;
-pub use readiness::*;
+pub mod readiness;
+pub use readiness::events::ReadyEvents;

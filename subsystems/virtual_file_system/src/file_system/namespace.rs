@@ -1,6 +1,6 @@
 use super::VirtualFileSystem;
 use super::utilities::LookupRoot;
-use exported_file_system::{Permission, Permissions};
+use ::file_system::{Permission, Permissions};
 use file_system::{AttributeFlags, Attributes, Kind, Path};
 use io_error::Result;
 use task::TaskIdentifier;

@@ -5,7 +5,7 @@
 //! Each read returns one fixed-size [`Event`]. Use the VFS readiness API to
 //! wait for events, or use a blocking read.
 
-use file_system::{ControlCommand, define_command};
+use file_system::define_command;
 use io_error::Kind;
 
 define_command!(
@@ -100,7 +100,7 @@ define_command!(
 );
 define_command!(STOP_ADVERTISING, Write, crate::kind::BLUETOOTH, 13, (), ());
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Capabilities {
@@ -118,7 +118,7 @@ impl Capabilities {
     pub const GATT_CLIENT: u16 = 8;
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(transparent)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ConnectionHandle(pub u32);
@@ -128,7 +128,7 @@ impl ConnectionHandle {
     pub const NONE: Self = Self(0);
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct State {
@@ -139,7 +139,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Address {
@@ -154,7 +154,7 @@ impl Address {
     pub const RANDOM: u8 = 1;
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScanConfiguration {
@@ -165,7 +165,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ConnectionRequest {
@@ -176,7 +176,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AdvertisingData {
@@ -191,7 +191,7 @@ impl AdvertisingData {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScanResult {
@@ -203,7 +203,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Uuid {
@@ -224,7 +224,7 @@ impl Uuid {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Service {
@@ -235,7 +235,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Characteristic {
@@ -247,7 +247,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Descriptor {
@@ -257,7 +257,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AttributeRequest {
@@ -270,7 +270,7 @@ file_system::plain_data! {
 
 pub const VALUE_CAPACITY: usize = 41;
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct AttributeValue {
@@ -296,7 +296,7 @@ impl AttributeValue {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct WriteRequest {
@@ -305,7 +305,7 @@ file_system::plain_data! {
     }
 }
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NotificationRequest {
@@ -318,7 +318,7 @@ file_system::plain_data! {
 
 const EVENT_PAYLOAD_SIZE: usize = size_of::<AttributeValue>();
 
-file_system::plain_data! {
+shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Event {
@@ -372,7 +372,7 @@ impl Event {
         }
     }
 
-    pub fn with_payload<T: file_system::PlainData>(mut self, mut payload: T) -> Self {
+    pub fn with_payload<T: shared::PlainData>(mut self, mut payload: T) -> Self {
         const { assert!(size_of::<T>() <= EVENT_PAYLOAD_SIZE) };
         let bytes = shared::AnyByLayout::from_mutable(&mut payload).as_mutable_bytes();
         self.payload[..bytes.len()].copy_from_slice(bytes);
@@ -381,7 +381,7 @@ impl Event {
     }
 
     /// Decode a payload after checking the event kind and length.
-    pub fn payload<T: file_system::PlainData + Default>(&self, kind: u8) -> Option<T> {
+    pub fn payload<T: shared::PlainData + Default>(&self, kind: u8) -> Option<T> {
         let bytes = self.payload.get(..usize::from(self.length))?;
         if self.kind != kind || bytes.len() != size_of::<T>() {
             return None;
