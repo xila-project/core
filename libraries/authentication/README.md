@@ -23,3 +23,5 @@ The loader keeps the first account registered for an identifier. It logs the
 identifier of each duplicate record it skips and continues to load the other
 accounts. The skipped record stays on disk. It cannot grant a session or change
 the password for the registered account.
+
+The built-in root identity does not accept credentials from an account file.

@@ -27,6 +27,7 @@ can check the target without reading its account file.
 Keep the first account registered for an identifier. Log the duplicate
 identifier and continue loading. Require the file name and identifier to
 match a registered account before authentication or password changes.
+The built-in root identity cannot get credentials from an account file.
 
 ## Impact on the design priorities
 

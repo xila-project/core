@@ -257,11 +257,14 @@ pub fn get_user_file_path(user_name: &str) -> Result<PathOwned> {
 
 // Only a registered record can grant access to its identifier.
 async fn check_login(context: &Context<'_>, user: &User) -> Result<()> {
-    if context
-        .users_manager
-        .get_user_identifier(user.get_name())
-        .await
-        != Ok(user.get_identifier())
+    let identifier = user.get_identifier();
+    // The built-in root identity has no account record.
+    if identifier == UserIdentifier::ROOT
+        || context
+            .users_manager
+            .get_user_identifier(user.get_name())
+            .await
+            != Ok(identifier)
     {
         return Err(Error::FailedToGetUserIdentifier(
             users::Error::InvalidUserIdentifier,
