@@ -1,5 +1,5 @@
 .dev-environment/
 target/
 node_modules/
-docs/superpowers/
+documentation/superpowers/
 .application-src/

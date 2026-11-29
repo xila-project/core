@@ -117,7 +117,7 @@ class CargoPackageNames(unittest.TestCase):
             for path in ROOT.rglob("Cargo.toml")
             if ".git" not in path.parts
             and not path.is_relative_to(ROOT / "target")
-            and not path.is_relative_to(ROOT / "docs" / "superpowers")
+            and not path.is_relative_to(ROOT / "documentation" / "superpowers")
             and ".superpowers" not in path.parts
             and ".application-src" not in path.parts
             and "node_modules" not in path.parts
@@ -244,7 +244,7 @@ class CargoPackageNames(unittest.TestCase):
                 or ".git" in path.parts
                 or ".superpowers" in path.parts
                 or path.is_relative_to(ROOT / "target")
-                or path.is_relative_to(ROOT / "docs" / "superpowers")
+                or path.is_relative_to(ROOT / "documentation" / "superpowers")
             ):
                 continue
             for line_number, line in enumerate(path.read_text(errors="ignore").splitlines(), 1):
