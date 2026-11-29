@@ -199,3 +199,13 @@ pub(crate) const TABLE_WITH_LEGACY_ALIASES: Table = Table {
     ),
     string_offsets: &[0, 8, 16, 43, 49, 78, 103, 130, 136, 162],
 };
+
+/// Additional zone for Cyprus (names: 1, TZ strings: 1).
+#[cfg(not(feature = "iana-asia"))]
+pub(crate) const CYPRUS_TABLE: Table = Table {
+    names: "Asia/Famagusta\0",
+    name_offsets: &[0, 15],
+    zone_string: &[0],
+    strings: "EET-2EEST,M3.5.0/3,M10.5.0/4\0",
+    string_offsets: &[0, 29],
+};

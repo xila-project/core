@@ -193,16 +193,16 @@ impl<'a> Parser<'a> {
                     Some(b'>') => {
                         let name = &self.input[start..self.pos];
                         self.pos += 1;
+                        if !name.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'-'
+                        }) {
+                            return Err(ParseError::InvalidNameCharacter);
+                        }
                         if name.len() < 3 {
                             return Err(ParseError::NameTooShort);
                         }
                         if name.len() > ABBREVIATION_MAX {
                             return Err(ParseError::NameTooLong);
-                        }
-                        if !name.bytes().all(|byte| {
-                            byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'-'
-                        }) {
-                            return Err(ParseError::InvalidNameCharacter);
                         }
                         return Ok(name);
                     }
@@ -317,7 +317,7 @@ impl<'a> Parser<'a> {
         let daylight_saving_offset = if next_starts_offset {
             -self.parse_zone_offset()? as i32
         } else {
-            standard_offset + 3600
+            (standard_offset + 3600).min(MAX_OFFSET_SECONDS as i32)
         };
         let (start, end) = if self.eat(b',') {
             let start = self.parse_rule()?;

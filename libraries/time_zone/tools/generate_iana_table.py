@@ -292,7 +292,7 @@ def rust_string(text):
     return text.replace("\\", "\\\\").replace('"', '\\"').replace("\0", "\\0")
 
 
-def table_lines(constant, zones, names, description):
+def table_lines(constant, zones, names, description, condition):
     """The Rust lines of one table constant."""
     strings = sorted(set(zones[name] for name in names))
     string_index = {value: index for index, value in enumerate(strings)}
@@ -320,10 +320,7 @@ def table_lines(constant, zones, names, description):
         return [f"    {field}: concat!("] + [f'        "{rust_string(value)}\\0",' for value in values] + ["    ),"]
 
     lines = [f"/// {description} (names: {len(names)}, TZ strings: {len(strings)})."]
-    if constant == "TABLE_WITH_LEGACY_ALIASES":
-        lines.append('#[cfg(feature = "iana-legacy-aliases")]')
-    else:
-        lines.append('#[cfg(not(feature = "iana-legacy-aliases"))]')
+    lines.append(f"#[cfg({condition})]")
     lines.append(f"pub(crate) const {constant}: Table = Table {{")
     lines += blob("names", names)
     lines.append("    name_offsets: &[")
@@ -354,7 +351,11 @@ def emit_region(path, version, zones, region, canonical, legacy, command):
         "",
     ]
     lines += table_lines(
-        "TABLE", zones, canonical, f"Canonical names and listed aliases of the {REGIONS[region]} region"
+        "TABLE",
+        zones,
+        canonical,
+        f"Canonical names and listed aliases of the {REGIONS[region]} region",
+        'not(feature = "iana-legacy-aliases")',
     )
     lines.append("")
     lines += table_lines(
@@ -362,7 +363,17 @@ def emit_region(path, version, zones, region, canonical, legacy, command):
         zones,
         sorted(canonical + legacy),
         f"All names of the {REGIONS[region]} region, with the legacy aliases",
+        'feature = "iana-legacy-aliases"',
     )
+    if region == "europe":
+        lines.append("")
+        lines += table_lines(
+            "CYPRUS_TABLE",
+            zones,
+            ["Asia/Famagusta"],
+            "Additional zone for Cyprus",
+            'not(feature = "iana-asia")',
+        )
     lines.append("")
     path.write_text("\n".join(lines))
 

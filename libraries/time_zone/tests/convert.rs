@@ -447,3 +447,36 @@ fn local_to_utc_result_helpers() {
     assert!(nonexistent.is_nonexistent());
     assert_eq!(nonexistent.earliest(), None);
 }
+
+#[test]
+fn round_trip_at_timestamp_limits() {
+    for specification in ["UTC0", "EAS-24", "WES24", "EET-2EEST,M3.5.0/3,M10.5.0/4"] {
+        let zone = TimeZone::parse(specification).unwrap();
+        for instant in [i64::MIN, i64::MIN + 1, i64::MAX - 1, i64::MAX] {
+            let local = zone.from_utc(instant);
+            assert_eq!(
+                zone.to_utc(local.date_time),
+                LocalToUtc::Unique(instant),
+                "{specification}, {instant}"
+            );
+        }
+    }
+}
+
+#[test]
+fn reject_local_dates_outside_the_timestamp_range() {
+    let zone = TimeZone::utc();
+    for year in [i64::MIN, i64::MAX] {
+        assert_eq!(
+            zone.to_utc(DateTime {
+                year,
+                ..zone.from_utc(0).date_time
+            }),
+            LocalToUtc::Nonexistent
+        );
+    }
+    for (offset, instant) in [("EAS-24", i64::MAX), ("WES24", i64::MIN)] {
+        let date_time = TimeZone::parse(offset).unwrap().from_utc(instant).date_time;
+        assert_eq!(zone.to_utc(date_time), LocalToUtc::Nonexistent);
+    }
+}

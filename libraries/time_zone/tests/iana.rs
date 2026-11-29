@@ -65,7 +65,6 @@ fn names_are_unique_and_looked_up() {
     assert!(TimeZone::from_iana_name("Not/AZone").is_none());
 }
 
-/// Each region holds the names with its prefix only.
 #[test]
 fn regions_follow_the_prefix() {
     let regions = [
@@ -231,11 +230,21 @@ fn europe_region() {
 #[test]
 fn europe_region_alone() {
     let expected = if cfg!(feature = "iana-legacy-aliases") {
-        75
+        76
     } else {
-        58
+        59
     };
     assert_eq!(iana::zone_count(), expected);
     assert!(!iana::contains("Atlantic/Madeira"));
     assert!(!iana::contains("America/New_York"));
+}
+
+#[test]
+fn famagusta_is_in_the_europe_and_asia_subsets() {
+    let zone = iana::time_zone_string("Asia/Famagusta");
+    if cfg!(any(feature = "iana-europe", feature = "iana-asia")) {
+        assert_eq!(zone, Some("EET-2EEST,M3.5.0/3,M10.5.0/4"));
+    } else {
+        assert_eq!(zone, None);
+    }
 }

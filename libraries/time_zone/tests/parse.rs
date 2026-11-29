@@ -278,3 +278,42 @@ fn error_display_is_not_empty() {
         assert!(!error.to_string().is_empty());
     }
 }
+
+#[test]
+fn default_daylight_offset_stays_within_24_hours() {
+    for specification in ["EDT-24EDT", "NST-23:30NDT"] {
+        let zone = TimeZone::parse(specification).unwrap();
+        assert_eq!(zone.daylight_saving_offset_seconds(), Some(24 * 3600));
+    }
+    assert_eq!(
+        TimeZone::parse("EDT-24EDT-25"),
+        Err(ParseError::OffsetOutOfRange)
+    );
+}
+
+#[test]
+fn quoted_name_reports_invalid_characters_before_length() {
+    for specification in ["<é>-1", "<$>-1", "<abcdefgé>-1", "CET-1<é>"] {
+        assert_eq!(
+            TimeZone::parse(specification),
+            Err(ParseError::InvalidNameCharacter)
+        );
+    }
+}
+
+#[test]
+fn debug_prints_the_posix_form() {
+    for specification in [
+        "UTC0",
+        "<+0545>-5:45",
+        "<-033015>3:30:15",
+        "CET-1CEST-2,M3.5.0,M10.5.0/3",
+        "NST3:30NDT2:30,J60/-1,300/2:04:05",
+        "EDT-24EDT-24,M3.2.0,M11.1.0",
+    ] {
+        let zone = TimeZone::parse(specification).unwrap();
+        let formatted = format!("{zone:?}");
+        assert_eq!(formatted, specification);
+        assert_eq!(TimeZone::parse(&formatted), Ok(zone));
+    }
+}

@@ -184,24 +184,27 @@ impl fmt::Debug for Rule {
             RuleKind::ZeroBasedDay => write!(f, "{}", self.zero_based_day())?,
         }
         if self.has_explicit_time() {
-            write!(f, "/")?;
-            let seconds = self.time_seconds();
-            if seconds < 0 {
-                write!(f, "-")?;
-            }
-            let absolute = seconds.abs();
-            let hours = absolute / 3600;
-            let minutes = (absolute % 3600) / 60;
-            let rest = absolute % 60;
-            if rest != 0 {
-                write!(f, "{hours}:{minutes:02}:{rest:02}")?;
-            } else if minutes != 0 {
-                write!(f, "{hours}:{minutes:02}")?;
-            } else {
-                write!(f, "{hours}")?;
-            }
+            f.write_str("/")?;
+            write_signed_time(f, self.time_seconds())?;
         }
         Ok(())
+    }
+}
+
+pub(crate) fn write_signed_time(f: &mut fmt::Formatter<'_>, seconds: i32) -> fmt::Result {
+    if seconds < 0 {
+        f.write_str("-")?;
+    }
+    let absolute = seconds.abs();
+    let hours = absolute / 3600;
+    let minutes = (absolute % 3600) / 60;
+    let rest = absolute % 60;
+    if rest != 0 {
+        write!(f, "{hours}:{minutes:02}:{rest:02}")
+    } else if minutes != 0 {
+        write!(f, "{hours}:{minutes:02}")
+    } else {
+        write!(f, "{hours}")
     }
 }
 

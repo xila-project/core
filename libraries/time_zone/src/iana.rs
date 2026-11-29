@@ -12,8 +12,9 @@
 //! | `iana-etc` | the fixed offset zones `Etc/...` and `GMT` |
 //! | `iana-all` | every region |
 //!
-//! A region holds the names with its prefix only: `Atlantic/Madeira` is in
-//! `iana-atlantic`, not in `iana-europe`. The four canonical names without a
+//! A region usually holds names with its prefix. For Cyprus,
+//! `iana-europe` also provides `Asia/Famagusta` when `iana-asia` is disabled.
+//! The four canonical names without a
 //! prefix, `CST6CDT`, `EST5EDT`, `MST7MDT` and `PST8PDT`, are in
 //! `iana-america`. `Factory` is in no table.
 //!
@@ -141,6 +142,8 @@ const TABLES: &[&Table] = &[
     &generated::etc::TABLE,
     #[cfg(all(feature = "iana-etc", feature = "iana-legacy-aliases"))]
     &generated::etc::TABLE_WITH_LEGACY_ALIASES,
+    #[cfg(all(feature = "iana-europe", not(feature = "iana-asia")))]
+    &generated::europe::CYPRUS_TABLE,
     #[cfg(all(feature = "iana-europe", not(feature = "iana-legacy-aliases")))]
     &generated::europe::TABLE,
     #[cfg(all(feature = "iana-europe", feature = "iana-legacy-aliases"))]

@@ -41,41 +41,18 @@ impl DateTime {
             && self.second <= 59
     }
 
-    /// Seconds since the Unix epoch of this date and time read as UTC, or
-    /// `None` when the fields are so far out that the count leaves the `i64`
-    /// range. The fields themselves are not checked; see [`DateTime::is_valid`].
-    pub(crate) fn unix_seconds_checked(self) -> Option<i64> {
-        let days = days_from_civil_checked(self.year, self.month, self.day)?;
+    /// Local seconds before applying the UTC offset.
+    pub(crate) fn unix_seconds_checked(self) -> Option<i128> {
+        // Years beyond this bound cannot yield an i64 UTC timestamp.
+        // The bound also keeps the civil day calculation within i64.
+        if self.year.unsigned_abs() > 300_000_000_000 {
+            return None;
+        }
+        let days = days_from_civil(self.year, self.month, self.day);
         let second_of_day =
             i64::from(self.hour) * 3600 + i64::from(self.minute) * 60 + i64::from(self.second);
-        days.checked_mul(SECONDS_PER_DAY)?
-            .checked_add(second_of_day)
+        Some(i128::from(days) * i128::from(SECONDS_PER_DAY) + i128::from(second_of_day))
     }
-}
-
-/// Days from 1970-01-01 to the given civil date, or `None` when the year is
-/// so far out that the count leaves the `i64` range. Used only for unchecked
-/// local input of [`crate::TimeZone::to_utc`]; the hot paths use
-/// [`days_from_civil`] and [`civil_from_days`], whose results always stay in
-/// range.
-pub(crate) fn days_from_civil_checked(year: i64, month: u8, day: u8) -> Option<i64> {
-    let year = if month <= 2 {
-        year.checked_sub(1)?
-    } else {
-        year
-    };
-    let era = year.div_euclid(400);
-    let yoe = year.rem_euclid(400); // [0, 399]
-    let mp = (month as i64 + 9) % 12; // March is 0
-    let doy = (153 * mp + 2) / 5 + day as i64 - 1; // [0, 365]
-    let doe = yoe
-        .checked_mul(365)?
-        .checked_add(yoe / 4)?
-        .checked_sub(yoe / 100)?
-        .checked_add(doy)?; // [0, 146096]
-    era.checked_mul(146_097)?
-        .checked_add(doe)?
-        .checked_sub(719_468)
 }
 
 /// Days from 1970-01-01 to the given civil date. The inverse of
