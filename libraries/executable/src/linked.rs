@@ -166,9 +166,9 @@ fn exit_code(status: i32) -> core::result::Result<(), NonZeroUsize> {
 /// An exit status of zero resolves to `Ok(())`. Any other status resolves to an error that
 /// holds its absolute value. A program that cannot start resolves to [`START_FAILURE`].
 ///
-/// Enable `linked-stack-high-water-mark` to log the estimated peak stack use when
-/// the program returns or exits. The estimate excludes the overflow guard
-/// and worker stacks. It can miss reserved bytes that still match the paint pattern.
+/// Enable `linked-stack-high-water-mark` and debug logging to see the estimated
+/// peak stack use when the program returns or exits. The estimate excludes the
+/// overflow guard and worker stacks. It can miss bytes that still match the paint.
 ///
 /// # Safety
 /// The caller vouches that `entry` is trusted code that obeys the startup rules of

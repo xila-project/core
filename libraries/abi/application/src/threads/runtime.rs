@@ -371,7 +371,7 @@ pub async fn drive_process(main: Coroutine) -> i32 {
 #[inline(never)]
 fn report_stack_high_water_mark(main: &mut Coroutine) {
     if let Some((used, size)) = main.stack_high_water_mark() {
-        log::information!("Linked program stack high-water mark: {used} / {size} bytes");
+        log::debug!("Linked program stack high-water mark: {used} / {size} bytes");
     }
 }
 
