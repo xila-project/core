@@ -4,13 +4,18 @@ use crate::{ACCOUNT_MUTATIONS, Context, Error, Result, load_account_records};
 pub const SEED_PENDING_PATH: &str = "/system/accounts/.seed-pending";
 /// Exact bytes that authorize seed installation, including the final newline.
 pub const SEED_PENDING_CONTENT: &[u8] = b"xila-seed-v1\n";
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 use file_system::AccessFlags;
 use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
 use virtual_file_system::File;
 
 /// Load saved users and finish an explicitly pending seed installation.
 /// An unmarked disk never authorizes account creation or password replacement.
+///
+/// The seed creates the `administrator` account without a password
+/// ([`crate::user::User::has_no_password`]). No session can start for it
+/// until the first login sets a password with
+/// [`crate::user::set_first_password`].
 pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let vfs = context.virtual_file_system;
@@ -91,9 +96,16 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
         if context.users_manager.is_user_home(&home).await {
             return Err(Error::UserHomeAlreadyUsed);
         }
-        let salt = crate::hash::generate_salt(vfs, task).await?;
-        let hash = crate::hash::hash_password(vfs, task, "", &salt).await?;
-        crate::user::User::new(1000, "administrator".into(), 1000, home, hash, salt)
+        // No password: login refuses the account until the first login sets
+        // one with `set_first_password`.
+        crate::user::User::new(
+            1000,
+            "administrator".into(),
+            1000,
+            home,
+            String::new(),
+            String::new(),
+        )
     };
     crate::user::provision_user_home(context, &user).await?;
     if !user_exists {

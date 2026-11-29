@@ -35,6 +35,19 @@
 //! `usermod --login` does without `--move-home`. Moving a home is a separate,
 //! explicit operation that Xila does not perform implicitly.
 //!
+//! ## Accounts without a password
+//!
+//! An empty password never opens a session. [`user::authenticate_user`]
+//! returns [`Error::PasswordNotSet`] for an account whose record has an empty
+//! `hash` (the seed creates the `administrator` account so) and for an account
+//! whose password is empty (records saved before empty passwords were
+//! refused). The login asks for a new password and calls
+//! [`user::set_first_password`], which works only for such an account.
+//! [`user::create_user`] and [`user::change_user_password`] refuse an empty
+//! password with [`Error::EmptyPassword`]. Decision record 0084
+//! (`documentation/decisions/0084-seeded-administrator-without-password.md`)
+//! gives the reasons.
+//!
 //! ## Account record versions
 //!
 //! Records carry a `version` field ([`user::USER_RECORD_VERSION`]). Version 1 adds

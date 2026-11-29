@@ -33,6 +33,9 @@
     "invalid_user_name": "Nom d’utilisateur invalide",
     "invalid_user_record": "Fiche utilisateur invalide",
     "unsupported_user_record_version": "Version de fiche utilisateur non prise en charge",
-    "user_home_already_used": "Dossier personnel déjà utilisé"
+    "user_home_already_used": "Dossier personnel déjà utilisé",
+    "password_not_set": "Le compte n’a pas de mot de passe. Définissez un nouveau mot de passe.",
+    "empty_password": "Le mot de passe ne doit pas être vide",
+    "password_already_set": "Le compte a déjà un mot de passe"
   }
 }
