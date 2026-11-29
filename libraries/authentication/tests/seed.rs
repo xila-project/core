@@ -72,8 +72,10 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
             ..context
         };
         initialize_seeded(&boot).await.unwrap();
+        let empty = String::new();
+        let keep = random_password(&boot).await;
         // The seeded account has no password: no input opens a session.
-        for password in ["", "administrator", "keep-me"] {
+        for password in [&empty, &keep] {
             assert!(matches!(
                 authentication::user::authenticate_user(&boot, "administrator", password).await,
                 Err(Error::PasswordNotSet)
@@ -97,7 +99,7 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
         assert_eq!(statistics.permissions, file_system::Permissions::USER_FULL);
 
         assert_eq!(
-            authentication::user::set_first_password(&boot, "administrator", "keep-me")
+            authentication::user::set_first_password(&boot, "administrator", &empty, &keep)
                 .await
                 .unwrap(),
             UserIdentifier::new(1000)
@@ -118,12 +120,12 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
         };
         initialize_seeded(&reboot).await.unwrap();
         assert!(
-            authentication::user::authenticate_user(&reboot, "administrator", "keep-me")
+            authentication::user::authenticate_user(&reboot, "administrator", &keep)
                 .await
                 .is_ok()
         );
         assert!(
-            authentication::user::authenticate_user(&reboot, "administrator", "")
+            authentication::user::authenticate_user(&reboot, "administrator", &empty)
                 .await
                 .is_err()
         );
@@ -142,7 +144,7 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
         };
         initialize_seeded(&existing).await.unwrap();
         assert!(
-            authentication::user::authenticate_user(&existing, "administrator", "keep-me")
+            authentication::user::authenticate_user(&existing, "administrator", &keep)
                 .await
                 .is_ok()
         );
@@ -224,6 +226,19 @@ async fn empty_password_hash(context: &Context<'_>, salt: &str) -> String {
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+async fn random_password(context: &Context<'_>) -> String {
+    let mut bytes = [0; 16];
+    File::read_slice_from_path(
+        context.virtual_file_system,
+        context.task,
+        "/devices/random/source",
+        &mut bytes,
+    )
+    .await
+    .unwrap();
+    format!("{:032x}", u128::from_ne_bytes(bytes))
+}
+
 #[task::test]
 async fn the_seeded_record_has_no_password_until_the_first_login_sets_one() {
     let context = fixture().await;
@@ -232,43 +247,50 @@ async fn the_seeded_record_has_no_password_until_the_first_login_sets_one() {
     assert!(record.contains(r#""hash":"""#), "{record}");
     assert!(record.contains(r#""salt":"""#), "{record}");
     assert!(record.contains(r#""version":1"#), "{record}");
+    let empty = String::new();
+    let typed = random_password(&context).await;
+    let chosen = random_password(&context).await;
 
     assert!(matches!(
-        authentication::user::set_first_password(&context, "administrator", "").await,
+        authentication::user::set_first_password(&context, "administrator", &typed, &empty).await,
         Err(Error::EmptyPassword)
     ));
     // A refused change keeps the account without a password.
     assert!(matches!(
-        authentication::user::authenticate_user(&context, "administrator", "").await,
+        authentication::user::authenticate_user(&context, "administrator", &empty).await,
         Err(Error::PasswordNotSet)
     ));
     assert!(matches!(
-        authentication::user::change_user_password(&context, "administrator", "").await,
+        authentication::user::change_user_password(&context, "administrator", &empty).await,
         Err(Error::EmptyPassword)
     ));
 
-    authentication::user::set_first_password(&context, "administrator", "chosen")
+    // Any typed password leads to the first password of a seeded record.
+    authentication::user::set_first_password(&context, "administrator", &typed, &chosen)
         .await
         .unwrap();
     assert_eq!(
-        authentication::user::authenticate_user(&context, "administrator", "chosen")
+        authentication::user::authenticate_user(&context, "administrator", &chosen)
             .await
             .unwrap(),
         UserIdentifier::new(1000)
     );
-    for password in ["", "other"] {
+    for password in [&empty, &typed] {
         assert!(matches!(
             authentication::user::authenticate_user(&context, "administrator", password).await,
             Err(Error::InvalidPassword)
         ));
     }
     // Once set, the password changes only through authentication.
-    assert!(matches!(
-        authentication::user::set_first_password(&context, "administrator", "taken").await,
-        Err(Error::PasswordAlreadySet)
-    ));
+    for current in [&empty, &chosen] {
+        assert!(matches!(
+            authentication::user::set_first_password(&context, "administrator", current, &typed)
+                .await,
+            Err(Error::PasswordAlreadySet)
+        ));
+    }
     assert!(
-        authentication::user::authenticate_user(&context, "administrator", "chosen")
+        authentication::user::authenticate_user(&context, "administrator", &chosen)
             .await
             .is_ok()
     );
@@ -279,8 +301,8 @@ async fn a_record_saved_with_an_empty_password_must_set_a_password() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
     // The record of an earlier seed: a hash of the empty password.
-    let salt = "abcdefghijklmnop";
-    let hash = empty_password_hash(&context, salt).await;
+    let salt = random_password(&context).await;
+    let hash = empty_password_hash(&context, &salt).await;
     File::write_to_path(
         context.virtual_file_system,
         context.task,
@@ -292,20 +314,28 @@ async fn a_record_saved_with_an_empty_password_must_set_a_password() {
     )
     .await
     .unwrap();
+    let empty = String::new();
+    let guess = random_password(&context).await;
+    let chosen = random_password(&context).await;
 
     assert!(matches!(
-        authentication::user::authenticate_user(&context, "administrator", "").await,
+        authentication::user::authenticate_user(&context, "administrator", &empty).await,
         Err(Error::PasswordNotSet)
     ));
     assert!(matches!(
-        authentication::user::authenticate_user(&context, "administrator", "guess").await,
+        authentication::user::authenticate_user(&context, "administrator", &guess).await,
         Err(Error::InvalidPassword)
     ));
-    authentication::user::set_first_password(&context, "administrator", "chosen")
+    // Only the empty password, the one the login typed, proves the state.
+    assert!(matches!(
+        authentication::user::set_first_password(&context, "administrator", &guess, &chosen).await,
+        Err(Error::PasswordAlreadySet)
+    ));
+    authentication::user::set_first_password(&context, "administrator", &empty, &chosen)
         .await
         .unwrap();
     assert!(
-        authentication::user::authenticate_user(&context, "administrator", "chosen")
+        authentication::user::authenticate_user(&context, "administrator", &chosen)
             .await
             .is_ok()
     );
@@ -317,20 +347,26 @@ async fn a_first_password_is_refused_for_an_account_with_a_password() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
     let group = GroupIdentifier::new(1000);
-    authentication::user::create_user(&context, "alice", "secret", group, None)
+    let secret = random_password(&context).await;
+    let replacement = random_password(&context).await;
+    let empty = String::new();
+    authentication::user::create_user(&context, "alice", &secret, group, None)
         .await
         .unwrap();
-    assert!(matches!(
-        authentication::user::set_first_password(&context, "alice", "replaced").await,
-        Err(Error::PasswordAlreadySet)
-    ));
+    for current in [&secret, &empty] {
+        assert!(matches!(
+            authentication::user::set_first_password(&context, "alice", current, &replacement)
+                .await,
+            Err(Error::PasswordAlreadySet)
+        ));
+    }
     assert!(
-        authentication::user::authenticate_user(&context, "alice", "secret")
+        authentication::user::authenticate_user(&context, "alice", &secret)
             .await
             .is_ok()
     );
     assert!(matches!(
-        authentication::user::create_user(&context, "bob", "", group, None).await,
+        authentication::user::create_user(&context, "bob", &empty, group, None).await,
         Err(Error::EmptyPassword)
     ));
     assert!(

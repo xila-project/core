@@ -29,9 +29,20 @@ use users::GroupIdentifier;
 use virtual_file_system::{VirtualFileSystem, hierarchy::create_default_hierarchy, mount_static};
 
 /// Password of the `administrator` account that [`initialize`] creates.
-/// Authentication refuses empty passwords, so the account needs one.
+///
+/// Authentication refuses empty passwords, so the account needs one. It is
+/// random and stays the same for the whole test process.
 #[cfg(feature = "environment")]
-pub const ADMINISTRATOR_PASSWORD: &str = "administrator-password";
+pub fn administrator_password() -> &'static str {
+    use core::hash::{BuildHasher, Hasher};
+    static PASSWORD: std::sync::OnceLock<alloc::string::String> = std::sync::OnceLock::new();
+    PASSWORD.get_or_init(|| {
+        let random = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish();
+        alloc::format!("{random:016x}")
+    })
+}
 
 #[cfg(feature = "environment")]
 static TIME: TimeDevice = TimeDevice;
@@ -42,7 +53,7 @@ static RANDOM: RandomDevice = RandomDevice;
 /// Set up an in-memory Xila environment and return the standard streams of
 /// the current task: a formatted LittleFS on a memory device, the default
 /// hierarchy, test devices, and an `administrator` user and group. The
-/// `administrator` password is [`ADMINISTRATOR_PASSWORD`].
+/// `administrator` password is [`administrator_password`].
 ///
 /// With `graphics_enabled`, graphics runs on a `HeadlessScreenDevice`
 /// (800×600, no input devices). With `network_enabled`, a network manager
@@ -171,7 +182,7 @@ pub async fn initialize(graphics_enabled: bool, network_enabled: bool) -> Standa
     authentication::user::create_user(
         &authentication_context,
         "administrator",
-        ADMINISTRATOR_PASSWORD,
+        administrator_password(),
         group,
         None,
     )

@@ -317,10 +317,12 @@ pub async fn authenticate_user(
 /// An account has no password when its record has an empty `hash` (the seed
 /// writes it so) or when its password is empty (records saved before empty
 /// passwords were refused). [`authenticate_user`] refuses these accounts with
-/// [`Error::PasswordNotSet`]. The caller does not prove anything: a person
-/// who can reach the login of such an account can already open it, so this
-/// operation gives no new access. It only replaces a password that is not
-/// set with one that the person chose.
+/// [`Error::PasswordNotSet`]. `current_password` is the password that the
+/// login gave to [`authenticate_user`]: it must be empty for a record with an
+/// empty password, and it is not used for a record with an empty `hash`.
+/// A person who can reach the login of such an account can already open it,
+/// so this operation gives no new access. It only replaces a password that
+/// is not set with one that the person chose.
 ///
 /// # Errors
 ///
@@ -333,6 +335,7 @@ pub async fn authenticate_user(
 pub async fn set_first_password(
     context: &Context<'_>,
     user_name: &str,
+    current_password: &str,
     new_password: &str,
 ) -> Result<UserIdentifier> {
     if new_password.is_empty() {
@@ -352,7 +355,9 @@ pub async fn set_first_password(
     // Checked while ACCOUNT_MUTATIONS is held, so two first logins cannot
     // both set a password.
     if !user.has_no_password()
-        && hash_password(virtual_file_system, task, "", user.get_salt()).await? != user.get_hash()
+        && (!current_password.is_empty()
+            || hash_password(virtual_file_system, task, current_password, user.get_salt()).await?
+                != user.get_hash())
     {
         return Err(Error::PasswordAlreadySet);
     }
