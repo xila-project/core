@@ -1,6 +1,6 @@
 # 0222. Check RISC-V image extensions against the firmware target
 
-- Status: Accepted
+- Status: Superseded by 0335
 - Date: 2026-11-28
 - Source: Recorded ([Core #917](https://github.com/xila-project/core/pull/917))
 - Crates: xila-native-loader

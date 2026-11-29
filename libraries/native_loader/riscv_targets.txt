@@ -1,0 +1,8 @@
+# Base RISC-V extensions of each SDK target, before the rules of riscv_extensions.txt.
+# Read by libraries/native_loader/build.rs (loader check) and tools/sdk/build.py
+# (SDK image check, link-archive input check). Format: one target per line, the Rust
+# target name followed by its extensions, separated by spaces. Blank lines and text
+# after `#` are ignored. The extensions must match the `-march` of the SDK target.
+# build.rs fails when the extensions of the Rust target differ from this list.
+riscv32imac-unknown-none-elf i m a c
+riscv32imafc-unknown-none-elf i m a c f

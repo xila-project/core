@@ -166,6 +166,8 @@ run = "uv run --no-project --with meson=={{ vars.meson_version }} --with ninja==
 [tasks."sdk:test"]
 description = "Run the SDK tools' Python tests (unittest discover over tools/sdk)"
 tools.uv = "{{ vars.uv_version }}"
+# rustc prints the default RISC-V target features that the tests compare with riscv_targets.txt.
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
 run = "uv run --no-project python -m unittest discover -s tools/sdk -v"
 
 [tasks."sdk:rust-example"]

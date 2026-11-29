@@ -16,7 +16,9 @@ through `xila-executable`'s linked-program support, with every libc, POSIX, crt0
 application symbol of the program localized, so two such programs never collide. Weak
 undefined symbols are resolved to the absolute 0 first, so they read as null instead of
 binding to a host symbol (glibc's `stderr` in a Linux test binary); any other undefined
-symbol is an error unless the firmware provides it (`--allow-undefined`).
+symbol is an error unless the firmware provides it (`--allow-undefined`). On RISC-V
+targets, `link-archive` also rejects an input whose architecture attribute names an
+extension that the firmware lacks, or that has no such attribute.
 """
 
 import argparse
@@ -728,14 +730,19 @@ def link_archive(args):
     for path in inputs:
         if not path.exists():
             sys.exit(f"error: input {path} not found")
-    builtins = sdk_builtins(sdk, args.builtins)
-    allow_undefined = FIRMWARE_DEFINED | set(args.allow_undefined)
-    output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
     sdk_target = HOST_TARGET
     info = sdk / "sdk.json"
     if info.exists():
         sdk_target = json.loads(info.read_text()).get("target", HOST_TARGET)
+    # An input that needs an extension the firmware lacks fails at run time, as an
+    # illegal instruction: reject it before the link.
+    if TARGETS.get(sdk_target, {}).get("machine") == "riscv32":
+        for path in inputs:
+            verify_riscv_architecture(path, sdk_target)
+    builtins = sdk_builtins(sdk, args.builtins)
+    allow_undefined = FIRMWARE_DEFINED | set(args.allow_undefined)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
     tools = {
         "lld": find_target_tool(sdk_target, "lld"),
         "objcopy": find_target_tool(sdk_target, "objcopy"),
@@ -1011,33 +1018,67 @@ def check_target(data, target):
     return check(data, config["machine"], float_abi=config["float_abi"])
 
 
-def verify_riscv_architecture(image, target):
-    """Compare the linker-merged architecture with the firmware's extension set."""
-    readelf = find_target_tool(target, "readelf")
-    output = subprocess.check_output([readelf, "--arch-specific", image], text=True)
-    architecture = re.search(r"Value:\s+(rv32\S+)", output)
-    if not architecture:
-        sys.exit(f"{image}: missing RISC-V architecture attribute")
-    extensions = set()
-    for extension in architecture[1].removeprefix("rv32").split("_"):
-        match = re.fullmatch(r"([a-z][a-z0-9]*?)[0-9]+p[0-9]+", extension)
-        if not match:
-            sys.exit(f"{image}: invalid RISC-V extension {extension}")
-        extensions.add(match[1])
-    supported = set("imac")
-    if TARGETS[target]["float_abi"] == "single":
-        supported.add("f")
-    policy = ROOT / "libraries/native_loader/riscv_extensions.txt"
-    # See riscv_extensions.txt for the rule format, shared with the loader build script.
-    for line in policy.read_text().splitlines():
-        names = line.split("#", 1)[0].split()
-        if not names:
-            continue
-        extension, *requirements = names
+RISCV_POLICY_DIRECTORY = ROOT / "libraries/native_loader"
+
+
+def riscv_policy_lines(name):
+    """The words of each non-empty line of a data file of the native loader. The loader
+    build script reads the same files: see the header of each file for its format."""
+    for line in (RISCV_POLICY_DIRECTORY / name).read_text().splitlines():
+        words = line.split("#", 1)[0].split()
+        if words:
+            yield words
+
+
+def riscv_declared_extensions(target):
+    """The base extensions of `target` from riscv_targets.txt, before the rules."""
+    for name, *extensions in riscv_policy_lines("riscv_targets.txt"):
+        if name == target:
+            return set(extensions)
+    sys.exit(f"error: riscv_targets.txt declares no extensions for {target}")
+
+
+def riscv_apply_rules(extensions):
+    """`extensions` and every extension that the rules of riscv_extensions.txt add."""
+    supported = set(extensions)
+    for extension, *requirements in riscv_policy_lines("riscv_extensions.txt"):
         if supported.issuperset(requirements):
             supported.add(extension)
-    if unsupported := extensions - supported:
-        sys.exit(f"{image}: RISC-V firmware lacks {', '.join(sorted(unsupported))}")
+    return supported
+
+
+def riscv_firmware_extensions(target):
+    """The extensions of the firmware of `target`: the declared set and every extension
+    that the rules add."""
+    return riscv_apply_rules(riscv_declared_extensions(target))
+
+
+def verify_riscv_architecture(image, target):
+    """Compare the architecture attributes of `image` (a linked image, an object or an
+    archive) with the extension set of the firmware of `target`."""
+    readelf = find_target_tool(target, "readelf")
+    output = subprocess.check_output([readelf, "--arch-specific", image], text=True)
+    # An archive lists each member under a `File:` header. Every member needs its own
+    # architecture value: one member with attributes must not hide another without.
+    parts = re.split(r"^File: (.*)$", output, flags=re.MULTILINE)
+    members = list(zip(parts[1::2], parts[2::2]))
+    members = members or [(str(image), output)]
+    supported = riscv_firmware_extensions(target)
+    for name, body in members:
+        architectures = re.findall(r"Value:\s+(rv\d+\S+)", body)
+        if not architectures:
+            sys.exit(f"{name}: missing RISC-V architecture attribute")
+        for architecture in architectures:
+            if not architecture.startswith("rv32"):
+                sys.exit(f"{name}: RISC-V architecture {architecture} is not rv32")
+            extensions = set()
+            for extension in architecture.removeprefix("rv32").split("_"):
+                match = re.fullmatch(r"([a-z][a-z0-9]*?)[0-9]+p[0-9]+", extension)
+                if not match:
+                    sys.exit(f"{name}: invalid RISC-V extension {extension}")
+                extensions.add(match[1])
+            if unsupported := extensions - supported:
+                sys.exit(f"{name}: RISC-V firmware lacks {', '.join(sorted(unsupported))}")
 
 
 def verify_image(image, target):

@@ -18,6 +18,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -223,6 +224,73 @@ class LinkArchiveValidationTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as raised:
             build.link_archive(self.args())
         self.assertIn("app.o", str(raised.exception))
+
+
+class LinkArchiveRiscvInputTest(unittest.TestCase):
+    """On RISC-V targets, link-archive reads the architecture attribute of each input
+    before it links."""
+
+    SOFT = "riscv32imac-unknown-none-elf"
+
+    class Reached(Exception):
+        """Raised by the patched `run`: the inputs passed the check."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="xila-test-link-archive-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        fake_sdk(self.root / "sdk")
+        self.write_target(self.SOFT)
+        self.inputs = []
+        for name in ("first.o", "second.o"):
+            (self.root / name).write_bytes(b"")
+            self.inputs.append(str(self.root / name))
+
+    def write_target(self, target):
+        (self.root / "sdk" / "sdk.json").write_text(json.dumps({"target": target}))
+
+    def link(self, readelf_outputs):
+        """Run link_archive with `readelf` printing `readelf_outputs`, one per input."""
+        args = types.SimpleNamespace(
+            sdk=str(self.root / "sdk"), entry="my_app", output=str(self.root / "out.a"),
+            builtins=[], allow_undefined=[], inputs=self.inputs)
+        with patch.object(build, "find_target_tool", return_value="llvm-readelf"), \
+                patch.object(build.subprocess, "check_output",
+                             side_effect=readelf_outputs) as read, \
+                patch.object(build, "sdk_builtins", return_value=[]), \
+                patch.object(build, "run", side_effect=self.Reached):
+            try:
+                build.link_archive(args)
+            finally:
+                self.reads = read.call_count
+
+    def test_accepts_inputs_within_the_target_extensions(self):
+        with self.assertRaises(self.Reached):
+            self.link(["Value: rv32i2p1_m2p0_c2p0_zicsr2p0", "Value: rv32i2p1_m2p0_a2p1_c2p0"])
+        self.assertEqual(self.reads, 2)
+
+    def test_rejects_an_input_built_for_a_larger_extension_set_before_the_link(self):
+        with self.assertRaisesRegex(SystemExit, r"second\.o: RISC-V firmware lacks f"):
+            self.link(["Value: rv32i2p1_m2p0_a2p1_c2p0", "Value: rv32i2p1_f2p2_m2p0_c2p0"])
+
+    def test_rejects_an_input_without_an_architecture_attribute(self):
+        with self.assertRaisesRegex(SystemExit, r"first\.o: missing RISC-V architecture"):
+            self.link(["", ""])
+
+    def test_rejects_an_input_of_another_base(self):
+        with self.assertRaisesRegex(SystemExit, "is not rv32"):
+            self.link(["Value: rv64i2p1", ""])
+
+    def test_the_larger_target_accepts_its_own_extensions(self):
+        self.write_target("riscv32imafc-unknown-none-elf")
+        with self.assertRaises(self.Reached):
+            self.link(["Value: rv32i2p1_f2p2_c2p0_zcf1p0", "Value: rv32i2p1_m2p0"])
+
+    def test_other_targets_read_no_attributes(self):
+        self.write_target("x86_64-unknown-linux-gnu")
+        with self.assertRaises(self.Reached):
+            self.link([])
+        self.assertEqual(self.reads, 0)
 
 
 class SdkBuiltinsTest(unittest.TestCase):

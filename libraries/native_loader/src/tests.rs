@@ -16,7 +16,23 @@ impl Abi for Riscv32 {
     const MACHINE: u16 = 243;
     const RELATIVE: u32 = 3;
     const ARCH: Arch = Arch::Riscv32;
-    const RISCV_FEATURES: &'static str = "i,m,c,zca,zicsr,zifencei,zmmul";
+    const RISCV_COMPRESSED: bool = true;
+    const THUMB_ONLY: bool = false;
+    fn flags_supported(flags: u32) -> bool {
+        riscv_flags_supported(flags, true, 0, false)
+    }
+}
+
+/// The same target with an extension list. The loader requires a `.riscv.attributes`
+/// section for it. The other fixtures have no such section, so they use [`Riscv32`],
+/// which skips the architecture check.
+struct Riscv32Attributes;
+impl Abi for Riscv32Attributes {
+    const WORD: usize = 4;
+    const MACHINE: u16 = 243;
+    const RELATIVE: u32 = 3;
+    const ARCH: Arch = Arch::Riscv32;
+    const RISCV_FEATURES: Option<&'static str> = Some("i,m,c,zca,zicsr,zifencei,zmmul");
     const RISCV_COMPRESSED: bool = true;
     const THUMB_ONLY: bool = false;
     fn flags_supported(flags: u32) -> bool {
@@ -353,76 +369,151 @@ fn reads_an_initialization_section_without_dynamic_array_tags() {
     assert_eq!(check::<Arm32>(&file), Err(Error::InvalidLifecycleArray));
 }
 
-fn attributes_section(architecture: &[u8]) -> ([u8; FILE + 200], usize) {
+/// An image with a section header table whose second entry has type `kind`, followed
+/// by a vendor block that declares `architecture`. Returns the image and the offset
+/// of the block.
+fn attributes_section_of_kind(architecture: &[u8], kind: u32) -> ([u8; FILE + 200], usize) {
     const SECTION: usize = FILE + 40;
     const ATTRIBUTES: usize = SECTION + 80;
     let mut file = [0; FILE + 200];
-    file[..FILE].copy_from_slice(&fixture::<Riscv32>(true));
-    put::<Riscv32>(&mut file, 32, FILE);
+    file[..FILE].copy_from_slice(&fixture::<Riscv32Attributes>(true));
+    put::<Riscv32Attributes>(&mut file, 32, FILE);
     write(&mut file, 46, &40u16.to_le_bytes());
     write(&mut file, 48, &2u16.to_le_bytes());
-    put::<Riscv32>(&mut file, SECTION + 4, 0x7000_0003);
-    put::<Riscv32>(&mut file, SECTION + 16, ATTRIBUTES);
+    put::<Riscv32Attributes>(&mut file, SECTION + 4, kind as usize);
+    put::<Riscv32Attributes>(&mut file, SECTION + 16, ATTRIBUTES);
     let size = 20 + architecture.len();
-    put::<Riscv32>(&mut file, SECTION + 20, size);
+    put::<Riscv32Attributes>(&mut file, SECTION + 20, size);
     file[ATTRIBUTES] = b'A';
-    put::<Riscv32>(&mut file, ATTRIBUTES + 1, size - 1);
+    put::<Riscv32Attributes>(&mut file, ATTRIBUTES + 1, size - 1);
     write(&mut file, ATTRIBUTES + 5, b"riscv\0");
     file[ATTRIBUTES + 11] = 1;
-    put::<Riscv32>(&mut file, ATTRIBUTES + 12, size - 11);
+    put::<Riscv32Attributes>(&mut file, ATTRIBUTES + 12, size - 11);
     write(&mut file, ATTRIBUTES + 16, &[4, 16, 5]);
     write(&mut file, ATTRIBUTES + 19, architecture);
     (file, ATTRIBUTES)
 }
 
+fn attributes_section(architecture: &[u8]) -> ([u8; FILE + 200], usize) {
+    attributes_section_of_kind(architecture, 0x7000_0003)
+}
+
 #[test]
 fn checks_riscv_architecture_attributes() {
-    check::<Riscv32>(&fixture::<Riscv32>(true)).unwrap();
+    use Error::{IncompatibleRiscvArchitecture as Incompatible, InvalidRiscvAttributes as Invalid};
     for (architecture, result) in [
+        // The firmware extensions, with `zicsr` and `zifencei` implied or spelled.
         (&b"rv32i2p1_m2p0_c2p0_zmmul1p0"[..], Ok(())),
+        (&b"rv32i2p1_m2p0_c2p0"[..], Ok(())),
+        (&b"rv32i2p1"[..], Ok(())),
         (&b"rv32i2p1_zicsr2p0_zifencei2p0"[..], Ok(())),
+        (&b"rv32i2p1_zicsr2p0"[..], Ok(())),
+        (&b"rv32i2p1_zifencei2p0"[..], Ok(())),
         (
-            &b"rv32i2p1_m2p0_a2p1_c2p0"[..],
-            Err(Error::IncompatibleRiscvArchitecture),
+            &b"rv32i2p1_m2p0_c2p0_zca1p0_zmmul1p0_zicsr2p0_zifencei2p0"[..],
+            Ok(()),
         ),
-        (
-            &b"rv32i2p1_zalrsc1p0"[..],
-            Err(Error::IncompatibleRiscvArchitecture),
-        ),
-        (
-            &b"rv32i2p1_f2p2"[..],
-            Err(Error::IncompatibleRiscvArchitecture),
-        ),
-        (
-            &b"rv32i2p1_d2p2"[..],
-            Err(Error::IncompatibleRiscvArchitecture),
-        ),
-        (&b"rv64i2p1"[..], Err(Error::IncompatibleRiscvArchitecture)),
-        (&b"rv32e2p0"[..], Err(Error::IncompatibleRiscvArchitecture)),
-        (
-            &b"rv32i2p1_zve32x1p0"[..],
-            Err(Error::IncompatibleRiscvArchitecture),
-        ),
-        (&b"rv32i_m2p0"[..], Err(Error::InvalidRiscvAttributes)),
+        (&b"rv32i2p1_zmmul1p0"[..], Ok(())),
+        // Another base: 64-bit, embedded, or none.
+        (&b"rv64i2p1"[..], Err(Incompatible)),
+        (&b"rv32e2p0"[..], Err(Incompatible)),
+        (&b"rv128i2p1"[..], Err(Incompatible)),
+        (&b"i2p1"[..], Err(Incompatible)),
+        // An extension that the firmware lacks, spelled or implied by a larger name.
+        (&b"rv32i2p1_m2p0_a2p1_c2p0"[..], Err(Incompatible)),
+        (&b"rv32i2p1_zaamo1p0"[..], Err(Incompatible)),
+        (&b"rv32i2p1_zalrsc1p0"[..], Err(Incompatible)),
+        (&b"rv32i2p1_f2p2"[..], Err(Incompatible)),
+        (&b"rv32i2p1_d2p2"[..], Err(Incompatible)),
+        (&b"rv32i2p1_zcf1p0"[..], Err(Incompatible)),
+        (&b"rv32i2p1_zbb1p0"[..], Err(Incompatible)),
+        (&b"rv32i2p1_zve32x1p0"[..], Err(Incompatible)),
+        (&b"rv32i2p1_xtheadba1p0"[..], Err(Incompatible)),
+        (&b"rv32i2p1_m2p0_c2p0_zicsr2p0_a2p1"[..], Err(Incompatible)),
+        // A malformed string.
+        (&b"rv32i_m2p0"[..], Err(Invalid)),
+        (&b"rv32i2p1__m2p0"[..], Err(Invalid)),
+        (&b"rv32i2p1_"[..], Err(Invalid)),
+        (&b"rv32i2p1_M2p0"[..], Err(Invalid)),
+        (&b"rv32m2p0"[..], Err(Invalid)),
+        (&b"rv32"[..], Err(Invalid)),
     ] {
         let (file, _) = attributes_section(architecture);
-        assert_eq!(check::<Riscv32>(&file), result, "{architecture:?}");
+        assert_eq!(
+            check::<Riscv32Attributes>(&file),
+            result,
+            "{:?}",
+            core::str::from_utf8(architecture)
+        );
     }
 
     let (file, at) = attributes_section(b"rv32i2p1");
     for (offset, byte) in [(0, b'B'), (1, 0), (12, 1), (16, 0xff), (18, 7), (27, b'!')] {
         let mut malformed = file;
         malformed[at + offset] = byte;
-        assert_eq!(
-            check::<Riscv32>(&malformed),
-            Err(Error::InvalidRiscvAttributes)
-        );
+        assert_eq!(check::<Riscv32Attributes>(&malformed), Err(Invalid));
     }
+    assert_eq!(check::<Riscv32Attributes>(&file[..at + 19]), Err(Invalid));
+    crate::riscv::check(&file[at..at + 28], "i").unwrap();
+}
+
+#[test]
+fn rejects_a_riscv_image_without_architecture_attributes() {
+    use Error::MissingRiscvAttributes as Missing;
+    // No section header table.
     assert_eq!(
-        check::<Riscv32>(&file[..at + 19]),
+        check::<Riscv32Attributes>(&fixture::<Riscv32Attributes>(true)),
+        Err(Missing)
+    );
+    // A section header table without the RISC-V attributes section.
+    for kind in [0, 1, 3, 0x7000_0000, 0x7000_0002, 0x7000_0004] {
+        let (file, _) = attributes_section_of_kind(b"rv32i2p1", kind);
+        assert_eq!(check::<Riscv32Attributes>(&file), Err(Missing), "{kind:#x}");
+    }
+    // Other architectures do not need the section, and the other fixtures skip the check.
+    check::<Native>(&fixture::<Native>(true)).unwrap();
+    check::<Arm32>(&fixture::<Arm32>(true)).unwrap();
+    check::<Riscv32>(&fixture::<Riscv32>(true)).unwrap();
+
+    // Two sections are malformed, not missing.
+    let (mut file, _) = attributes_section(b"rv32i2p1");
+    file[FILE + 4..FILE + 8].copy_from_slice(&0x7000_0003u32.to_le_bytes());
+    assert_eq!(
+        check::<Riscv32Attributes>(&file),
         Err(Error::InvalidRiscvAttributes)
     );
-    crate::riscv::check(&file[at..at + 28], "i").unwrap();
+}
+
+#[test]
+fn compares_riscv_extensions_with_the_firmware_list() {
+    let (file, at) = attributes_section(b"rv32i2p1_zicsr2p0_zifencei2p0_m2p0_zmmul1p0");
+    let attributes = &file[at..at + 20 + 43];
+    for (features, result) in [
+        ("i,zicsr,zifencei,m,zmmul", Ok(())),
+        ("zmmul,m,zifencei,zicsr,i", Ok(())),
+        ("i,zicsr,zifencei,m,zmmul,a,c", Ok(())),
+        (
+            "i,zifencei,m,zmmul",
+            Err(Error::IncompatibleRiscvArchitecture),
+        ),
+        ("i,zicsr,m,zmmul", Err(Error::IncompatibleRiscvArchitecture)),
+        (
+            "i,zicsr,zifencei,zmmul",
+            Err(Error::IncompatibleRiscvArchitecture),
+        ),
+        // Names match as whole words: `zicsr` does not satisfy `z`, `zi` or `zicsr2`.
+        (
+            "i,zicsrx,zifencei,m,zmmul",
+            Err(Error::IncompatibleRiscvArchitecture),
+        ),
+        ("", Err(Error::IncompatibleRiscvArchitecture)),
+    ] {
+        assert_eq!(
+            crate::riscv::check(attributes, features),
+            result,
+            "{features}"
+        );
+    }
 }
 
 #[test]
