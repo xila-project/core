@@ -1,3 +1,4 @@
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 
 extern crate alloc;
@@ -72,11 +73,15 @@ mod standard;
 mod traits;
 
 #[cfg(feature = "building")]
-pub use building::*;
-pub use error::*;
+pub use building::{build_crate, build_crate_with_manifest};
+pub use error::{Error, Result};
 #[doc(hidden)]
 pub use file_system as exported_file_system;
-pub use format::*;
+use format::find_format;
+pub use format::{
+    ExecutableFormat, FormatHandler, FormatLaunch, FormatRequest, Home, Identity, Launch,
+    NetworkRights,
+};
 #[cfg(all(
     feature = "native-linked",
     any(
@@ -96,7 +101,31 @@ pub use format::*;
         )
     )
 ))]
-pub use linked::*;
+#[doc(hidden)]
+pub use linked::AtomicBool;
+#[cfg(all(
+    feature = "native-linked",
+    any(
+        all(
+            any(target_arch = "x86_64", target_arch = "aarch64"),
+            target_os = "linux"
+        ),
+        all(
+            any(
+                target_arch = "x86_64",
+                target_arch = "aarch64",
+                target_arch = "arm",
+                target_arch = "riscv32",
+                target_arch = "xtensa"
+            ),
+            target_os = "none"
+        )
+    )
+))]
+pub use linked::{
+    BUSY_FAILURE, LinkedArguments, LinkedEntry, LinkedHome, LinkedOptions, START_FAILURE,
+    linked_entry, run_linked, run_linked_exclusive,
+};
 #[cfg(all(
     feature = "native-dev",
     any(
@@ -118,30 +147,11 @@ pub use linked::*;
 ))]
 pub use native::NativeFormat;
 
-#[cfg(feature = "native-dev")]
-pub use native_loader;
-#[cfg(all(
-    any(feature = "native-dev", feature = "native-linked"),
-    any(
-        all(
-            any(target_arch = "x86_64", target_arch = "aarch64"),
-            target_os = "linux"
-        ),
-        all(
-            any(
-                target_arch = "x86_64",
-                target_arch = "aarch64",
-                target_arch = "arm",
-                target_arch = "riscv32",
-                target_arch = "xtensa"
-            ),
-            target_os = "none"
-        )
-    )
-))]
-pub use stackful;
-pub use standard::*;
-pub use traits::*;
+pub use standard::Standard;
+pub use traits::{
+    ExecutableContext, ExecutableTrait, ExecutableWrapper, GET_MAIN_FUNCTION, MainFunction,
+    MainFunctionAbi, MainFuture,
+};
 #[doc(hidden)]
 pub use virtual_file_system as exported_virtual_file_system;
 

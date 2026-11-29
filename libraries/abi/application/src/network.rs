@@ -1,7 +1,7 @@
+use crate::directory::path_input;
 use crate::{
     Network, NetworkAddress, Status, Tcp, TcpListener, Udp, XILA_ADDRESS_IPV4, XILA_ADDRESS_IPV6,
     XILA_NETWORK_CONNECT, XILA_NETWORK_LISTEN, XILA_NETWORK_RESOLVE, XILA_SHUTDOWN_WRITE,
-    path_input,
     registry::{self, Handle},
     suspend_on, suspend_on_cancellable,
 };
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn xila_tcp_listen(
             network: Network::new(network.manager, u32::from(network.rights))?,
             address,
             inner,
-            reset_deadline: synchronization::blocking_mutex::Mutex::new(core::cell::Cell::new(0)),
+            reset_deadline: embassy_sync::blocking_mutex::Mutex::new(core::cell::Cell::new(0)),
         }
         .into_raw())
     })();

@@ -1,7 +1,7 @@
+use crate::directory::{path_input, relative_path};
 use crate::{
-    Directory, Process, Status, XILA_RIGHT_READ, XILA_RIGHT_WRITE, path_input,
+    Directory, Process, Status, XILA_RIGHT_READ, XILA_RIGHT_WRITE,
     registry::{self, Handle},
-    relative_path,
 };
 use core::{
     ffi::{c_char, c_void},

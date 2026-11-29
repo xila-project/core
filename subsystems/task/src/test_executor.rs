@@ -8,10 +8,10 @@ extern crate std;
 use alloc::boxed::Box;
 use core::marker::PhantomData;
 use embassy_executor::{Spawner, raw};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
 use portable_atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
-use synchronization::blocking_mutex::raw::CriticalSectionRawMutex;
-use synchronization::signal::Signal;
 
 use crate::{Manager, SpawnerIdentifier, metrics::ExecutorActivity};
 

@@ -217,8 +217,8 @@ mod enabled {
         marker::PhantomData,
     };
     use embassy_executor::Spawner;
+    use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
     use portable_atomic::{AtomicU32, Ordering, fence};
-    use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     mod clock {

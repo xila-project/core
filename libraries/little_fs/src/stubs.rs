@@ -21,7 +21,7 @@ use core::ffi::c_char;
 /// `data` must be valid for reads of `size` bytes, or null, in which case
 /// `crc` is returned unchanged.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lfs_crc(mut crc: u32, data: *const c_void, size: usize) -> u32 {
+pub(crate) unsafe extern "C" fn lfs_crc(mut crc: u32, data: *const c_void, size: usize) -> u32 {
     const RTABLE: [u32; 16] = [
         0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4, 0x4db26158,
         0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4,
@@ -65,7 +65,10 @@ pub unsafe extern "C" fn lfs_crc(mut crc: u32, data: *const c_void, size: usize)
 ///   duration of the call.
 #[cfg(target_os = "none")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn strcpy(destination: *mut c_char, source: *const c_char) -> *mut c_char {
+pub(crate) unsafe extern "C" fn strcpy(
+    destination: *mut c_char,
+    source: *const c_char,
+) -> *mut c_char {
     if destination.is_null() || source.is_null() {
         return destination;
     }
@@ -95,8 +98,15 @@ pub unsafe extern "C" fn strcpy(destination: *mut c_char, source: *const c_char)
 /// The caller must ensure that the allocated memory is properly freed
 /// using `lfs_free` to avoid memory leaks.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lfs_malloc(size: usize) -> *mut c_void {
-    unsafe { c_support::memory_allocate(null_mut(), size, 1, c_support::MEMORY_CAPABILITIES_NONE) }
+pub(crate) unsafe extern "C" fn lfs_malloc(size: usize) -> *mut c_void {
+    unsafe {
+        c_support::memory::memory_allocate(
+            null_mut(),
+            size,
+            1,
+            c_support::memory::MEMORY_CAPABILITIES_NONE,
+        )
+    }
 }
 
 /// Frees memory allocated with lfs_malloc
@@ -106,9 +116,9 @@ pub unsafe extern "C" fn lfs_malloc(size: usize) -> *mut c_void {
 /// The caller must ensure that the pointer was allocated with lfs_malloc
 /// and has not already been freed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lfs_free(p: *mut c_void) {
+pub(crate) unsafe extern "C" fn lfs_free(p: *mut c_void) {
     unsafe {
-        c_support::memory_deallocate(p);
+        c_support::memory::memory_deallocate(p);
     }
 }
 

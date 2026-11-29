@@ -8,6 +8,8 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+portable-atomic-util = { workspace = true }
+embassy-sync = { workspace = true }
 io_error.workspace = true
 device = { workspace = true }
 file_system = { workspace = true }
@@ -25,7 +27,6 @@ lvgl-rust = { workspace = true, features = [
 ] }
 time = { workspace = true }
 shared = { workspace = true }
-synchronization = { workspace = true }
 log = { workspace = true }
 c_support = { workspace = true }
 memory = { workspace = true }

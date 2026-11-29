@@ -7,17 +7,17 @@ use crate::{
     constants,
 };
 use alloc::{boxed::Box, ffi::CString};
+use embassy_sync::{
+    blocking_mutex::raw::CriticalSectionRawMutex,
+    mutex::{Mutex, MutexGuard},
+};
 use file_system::{
     AttributeFlags, AttributeOperations, Attributes, BaseOperations, Context, DirectBlockDevice,
     DirectoryOperations, Entry, FileOperations, FileSystemOperations, Flags, Kind, MountOperations,
     Path, Position, Size, mount::MountWrapper,
 };
 use io_error::Result;
-use synchronization::{
-    Arc,
-    blocking_mutex::raw::CriticalSectionRawMutex,
-    mutex::{Mutex, MutexGuard},
-};
+use portable_atomic_util::Arc;
 
 // Duplicate contexts share a stable handle rather than copying native C caches.
 type SharedContext<T> = Arc<Mutex<CriticalSectionRawMutex, Box<T>>>;

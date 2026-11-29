@@ -525,7 +525,7 @@ impl VirtualFileSystem {
         if size == 0 {
             return Err(io_error::Kind::InvalidArgument);
         }
-        let pipe = synchronization::Arc::new(Pipe::new(size));
+        let pipe = portable_atomic_util::Arc::new(Pipe::new(size));
 
         let writer = File::new(
             self,

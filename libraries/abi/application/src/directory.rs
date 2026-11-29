@@ -4,7 +4,7 @@ use crate::{
 };
 use core::{ffi::c_char, slice, str};
 use file_system::Path;
-use synchronization::Arc;
+use portable_atomic_util::Arc;
 use virtual_file_system::{DirectoryCapability, VirtualFileSystem};
 
 pub const XILA_RIGHT_READ: u32 = 1;

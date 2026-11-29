@@ -51,8 +51,8 @@ pub struct TcpListener {
     /// Stale afterwards. Behind a mutex because concurrent poll waits are allowed and
     /// 64-bit atomics are not available on every target.
     #[cfg(feature = "network")]
-    pub(crate) reset_deadline: synchronization::blocking_mutex::Mutex<
-        synchronization::blocking_mutex::raw::CriticalSectionRawMutex,
+    pub(crate) reset_deadline: embassy_sync::blocking_mutex::Mutex<
+        embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
         core::cell::Cell<u64>,
     >,
 }

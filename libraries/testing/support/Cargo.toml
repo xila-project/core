@@ -13,10 +13,8 @@ memory = { workspace = true }
 io_error.workspace = true
 
 [target.'cfg(any(target_family = "unix", target_family = "windows"))'.dependencies]
-drivers_core = { workspace = true, features = ["hash"] }
 file_system = { workspace = true }
 log = { workspace = true }
-task = { workspace = true, features = ["test_harness"] }
 time = { workspace = true }
 users = { workspace = true }
 getrandom = "0.4"

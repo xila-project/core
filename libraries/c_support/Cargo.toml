@@ -9,9 +9,9 @@ description = "Internal libc-style memory and string helpers for the C libraries
 workspace = true
 
 [dependencies]
+embassy-sync = { workspace = true }
 task = { workspace = true }
 memory = { workspace = true }
-synchronization = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]

@@ -2,7 +2,7 @@ use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
 };
-use xila_http::{BodyDecoder, HttpRequestBuilder, parse_response_head};
+use xila_http::{HttpRequestBuilder, framing::BodyDecoder, framing::parse_response_head};
 thread_local! { static COUNT: Cell<Option<usize>> = const { Cell::new(None) }; }
 struct Allocator;
 unsafe impl GlobalAlloc for Allocator {

@@ -7,9 +7,9 @@ use core::{
     ffi::CStr,
     ptr::{self, NonNull},
 };
+use embassy_sync::once_lock::OnceLock;
 use embedded_i18n::t;
 use model::{Browser, MAX_PATH, Model, PAGE_SIZE};
-use synchronization::once_lock::OnceLock;
 use task::TaskIdentifier;
 use virtual_file_system::VirtualFileSystem;
 

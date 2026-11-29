@@ -28,12 +28,14 @@ async fn initialize() -> (
     &'static task::Manager,
     &'static users::Manager,
 ) {
-    let time_manager = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time_manager = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let task_instance = Box::leak(Box::new(task::Manager::new()));
     let users_manager = Box::leak(Box::new(users::Manager::new()));
 
     if !log::is_initialized() {
-        log::initialize(&testing::Logger).unwrap();
+        log::initialize(&testing_support::logger::Logger).unwrap();
     }
 
     let task = task_instance.get_current_task_identifier().await;

@@ -1,13 +1,16 @@
 use core::ffi::{c_char, c_int, c_void};
 
 #[cfg(lvgl_system_heap)]
-use c_support::{memory_allocate_core, memory_deallocate, memory_reallocate};
-use c_support::{
-    memory_compare, memory_copy, memory_move, memory_set, string_compare, string_compare_bounded,
-    string_concatenate, string_copy, string_copy_bounded, string_get_length,
-};
+use c_support::memory::{memory_allocate_core, memory_deallocate, memory_reallocate};
 #[cfg(lvgl_system_heap)]
-use c_support::{string_duplicate, string_duplicate_bounded};
+use c_support::string::{string_duplicate, string_duplicate_bounded};
+use c_support::{
+    memory::{memory_compare, memory_copy, memory_move, memory_set},
+    string::{
+        string_compare, string_compare_bounded, string_concatenate, string_copy,
+        string_copy_bounded, string_get_length,
+    },
+};
 
 /// Set a block of memory to a specific value
 ///

@@ -6,7 +6,7 @@ use ::file_system::{
 };
 
 use crate::pipe::Pipe;
-use synchronization::Arc;
+use portable_atomic_util::Arc;
 
 #[derive(Clone)]
 pub enum ItemStatic {

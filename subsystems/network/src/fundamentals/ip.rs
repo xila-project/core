@@ -5,8 +5,8 @@ use core::fmt::Display;
 
 use io_error::Kind;
 
-pub use ipv4::*;
-pub use ipv6::*;
+pub use ipv4::Ipv4;
+pub use ipv6::Ipv6;
 
 #[repr(C)]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

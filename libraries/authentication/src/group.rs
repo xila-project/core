@@ -1,3 +1,5 @@
+//! Read and create group records.
+
 // Group management functionality for the Authentication module.
 //
 // This module provides group management capabilities including:

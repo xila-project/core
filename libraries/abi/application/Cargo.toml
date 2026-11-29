@@ -18,6 +18,8 @@ graphics = ["dep:graphics"]
 linked-stack-high-water-mark = ["stackful/stack-high-water-mark"]
 
 [dependencies]
+portable-atomic-util = { workspace = true }
+embassy-sync = { workspace = true }
 io_error.workspace = true
 network = { workspace = true, optional = true }
 graphics = { workspace = true, optional = true }
@@ -28,7 +30,6 @@ file_system.workspace = true
 log.workspace = true
 task.workspace = true
 time.workspace = true
-synchronization.workspace = true
 embassy-time.workspace = true
 xila_version.workspace = true
 
@@ -44,7 +45,7 @@ quote.workspace = true
 prettyplease = { workspace = true }
 
 [dev-dependencies]
-testing.workspace = true
+testing_support = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 users.workspace = true
 memory_file_system.workspace = true

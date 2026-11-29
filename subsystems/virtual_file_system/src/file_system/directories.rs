@@ -9,7 +9,7 @@ use file_system::{
     AccessFlags, AttributeFlags, Attributes, Context, Flags, Kind, Path, PathOwned, Statistics,
 };
 use io_error::Result;
-use synchronization::Arc;
+use portable_atomic_util::Arc;
 use task::TaskIdentifier;
 use users::UserIdentifier;
 

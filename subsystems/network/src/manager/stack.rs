@@ -1,13 +1,14 @@
-use crate::{
-    DnsQueryKind, IpAddress, IpCidr, Ipv4, Ipv6, MacAddress, Port, ResolveResult, Route, WakeSignal,
-};
+use super::runner::WakeSignal;
+use crate::{DnsQueryKind, IpAddress, IpCidr, Ipv6, MacAddress, Port, ResolveResult, Route};
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::{
     task::{Context, Poll, Waker},
     time::Duration,
 };
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::DirectCharacterDevice;
 use io_error::{Kind, ResolveError, Result};
+use portable_atomic_util::Arc;
 use shared::poll_pin_ready;
 use smoltcp::{
     config::{DNS_MAX_SERVER_COUNT, IFACE_MAX_ADDR_COUNT},
@@ -16,7 +17,6 @@ use smoltcp::{
     socket::{AnySocket, Socket, dhcpv4, dns},
     wire::{self, DnsQueryType, EthernetAddress, Ipv4Address, Ipv4Cidr},
 };
-use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 
 /// A DHCP lease and what it added to the stack, so that exactly that can be
 /// removed again. Entries that were already present, such as static ones, are
@@ -42,7 +42,7 @@ impl DhcpLease {
     }
 }
 
-pub struct StackInner {
+pub(crate) struct StackInner {
     pub name: String,
     pub is_up: bool,
     pub enabled: bool,
@@ -61,14 +61,14 @@ pub struct StackInner {
 }
 
 #[derive(Clone)]
-pub struct Stack {
+pub(crate) struct Stack {
     inner: Arc<Mutex<CriticalSectionRawMutex, StackInner>>,
     wake_signal: WakeSignal,
     time_manager: &'static time::Manager<'static>,
 }
 
 impl Stack {
-    pub fn new(inner: StackInner, wake_signal: WakeSignal) -> Self {
+    pub(crate) fn new(inner: StackInner, wake_signal: WakeSignal) -> Self {
         let time_manager = inner.time_manager;
         Stack {
             inner: Arc::new(Mutex::new(inner)),
@@ -77,39 +77,35 @@ impl Stack {
         }
     }
 
-    pub fn wake_up(&self) -> &WakeSignal {
-        &self.wake_signal
-    }
-
-    pub fn time_manager(&self) -> &'static time::Manager<'static> {
+    pub(crate) fn time_manager(&self) -> &'static time::Manager<'static> {
         self.time_manager
     }
 
     /// Try to lock the inner stack without blocking. Returns None if the lock is held.
-    pub fn try_lock(
+    pub(crate) fn try_lock(
         &self,
-    ) -> Option<synchronization::mutex::MutexGuard<'_, CriticalSectionRawMutex, StackInner>> {
+    ) -> Option<embassy_sync::mutex::MutexGuard<'_, CriticalSectionRawMutex, StackInner>> {
         self.inner.try_lock().ok()
     }
 
     /// Lock the inner stack asynchronously.
-    pub async fn lock(
+    pub(crate) async fn lock(
         &self,
-    ) -> synchronization::mutex::MutexGuard<'_, CriticalSectionRawMutex, StackInner> {
+    ) -> embassy_sync::mutex::MutexGuard<'_, CriticalSectionRawMutex, StackInner> {
         self.inner.lock().await
     }
 
     /// Signal the runner to wake up (call after modifying the stack outside of with_mutable).
-    pub fn wake_runner(&self) {
+    pub(crate) fn wake_runner(&self) {
         self.wake_signal.signal(());
     }
 
-    pub async fn with<R, F: FnOnce(&StackInner) -> R>(&self, f: F) -> R {
+    pub(crate) async fn with<R, F: FnOnce(&StackInner) -> R>(&self, f: F) -> R {
         let stack = self.inner.lock().await;
         f(&stack)
     }
 
-    pub async fn with_mutable<R, F: FnOnce(&mut StackInner) -> R>(&self, f: F) -> R {
+    pub(crate) async fn with_mutable<R, F: FnOnce(&mut StackInner) -> R>(&self, f: F) -> R {
         let mut stack = self.inner.lock().await;
         let r = f(&mut stack);
         // Wake the runner via signal
@@ -117,12 +113,12 @@ impl Stack {
         r
     }
 
-    pub async fn with_mutable_no_wake<R, F: FnOnce(&mut StackInner) -> R>(&self, f: F) -> R {
+    pub(crate) async fn with_mutable_no_wake<R, F: FnOnce(&mut StackInner) -> R>(&self, f: F) -> R {
         let mut stack = self.inner.lock().await;
         f(&mut stack)
     }
 
-    pub fn poll_with<R, F: FnOnce(&StackInner, &mut Context<'_>) -> Poll<R>>(
+    pub(crate) fn poll_with<R, F: FnOnce(&StackInner, &mut Context<'_>) -> Poll<R>>(
         &self,
         context: &mut Context<'_>,
         f: F,
@@ -147,7 +143,7 @@ impl Stack {
         r
     }
 
-    pub fn poll_with_mutable<R, F: FnOnce(&mut StackInner, &mut Context<'_>) -> Poll<R>>(
+    pub(crate) fn poll_with_mutable<R, F: FnOnce(&mut StackInner, &mut Context<'_>) -> Poll<R>>(
         &self,
         context: &mut core::task::Context<'_>,
         f: F,
@@ -157,7 +153,7 @@ impl Stack {
 }
 
 impl StackInner {
-    pub fn new(
+    pub(crate) fn new(
         name: impl AsRef<str>,
         device: &mut (impl Device + 'static),
         controller_device: impl DirectCharacterDevice + 'static,
@@ -207,23 +203,23 @@ impl StackInner {
         }
     }
 
-    pub fn is_available(&self) -> bool {
+    pub(crate) fn is_available(&self) -> bool {
         self.enabled && self.is_link_up()
     }
 
-    pub fn is_link_up(&self) -> bool {
+    pub(crate) fn is_link_up(&self) -> bool {
         controller_link_state(self.controller.as_ref(), self.is_up)
     }
 
-    pub fn get_state(&self) -> bool {
+    pub(crate) fn get_state(&self) -> bool {
         self.enabled
     }
 
-    pub fn set_state(&mut self, enabled: bool) {
+    pub(crate) fn set_state(&mut self, enabled: bool) {
         self.enabled = enabled;
     }
 
-    pub fn get_route(&mut self, index: usize) -> Option<Route> {
+    pub(crate) fn get_route(&mut self, index: usize) -> Option<Route> {
         let mut route = None;
 
         self.interface.routes_mut().update(|v| {
@@ -235,7 +231,7 @@ impl StackInner {
         route.map(Route::from_smoltcp)
     }
 
-    pub fn get_route_count(&mut self) -> usize {
+    pub(crate) fn get_route_count(&mut self) -> usize {
         let mut count = 0;
 
         self.interface.routes_mut().update(|v| count = v.len());
@@ -243,7 +239,7 @@ impl StackInner {
         count
     }
 
-    pub fn add_route(&mut self, route: Route) -> Result<()> {
+    pub(crate) fn add_route(&mut self, route: Route) -> Result<()> {
         let route = route.into_smoltcp();
         if let Some(lease) = &mut self.dhcp_lease
             && lease.owns_route
@@ -273,7 +269,7 @@ impl StackInner {
         result
     }
 
-    pub fn remove_route(&mut self, index: usize) -> Option<Route> {
+    pub(crate) fn remove_route(&mut self, index: usize) -> Option<Route> {
         let mut route = None;
 
         self.interface.routes_mut().update(|v| {
@@ -294,15 +290,15 @@ impl StackInner {
         route.map(Route::from_smoltcp)
     }
 
-    pub fn get_dns_servers_count(&self) -> usize {
+    pub(crate) fn get_dns_servers_count(&self) -> usize {
         self.dns_servers.len()
     }
 
-    pub fn get_dns_server(&self, index: usize) -> Option<IpAddress> {
+    pub(crate) fn get_dns_server(&self, index: usize) -> Option<IpAddress> {
         self.dns_servers.get(index).map(IpAddress::from_smoltcp)
     }
 
-    pub fn add_dns_server(&mut self, server: IpAddress) -> Result<()> {
+    pub(crate) fn add_dns_server(&mut self, server: IpAddress) -> Result<()> {
         let server = server.into_smoltcp();
         if let wire::IpAddress::Ipv4(address) = server
             && let Some(lease) = &mut self.dhcp_lease
@@ -325,7 +321,7 @@ impl StackInner {
         Ok(())
     }
 
-    pub fn remove_dns_server(&mut self, index: usize) -> Option<IpAddress> {
+    pub(crate) fn remove_dns_server(&mut self, index: usize) -> Option<IpAddress> {
         if index >= self.dns_servers.len() {
             return None;
         }
@@ -351,11 +347,12 @@ impl StackInner {
         }
     }
 
-    pub fn get_dns_servers(&self) -> &[wire::IpAddress] {
+    #[cfg(test)]
+    pub(crate) fn get_dns_servers(&self) -> &[wire::IpAddress] {
         &self.dns_servers
     }
 
-    pub fn set_dhcp_state(&mut self, enabled: bool) {
+    pub(crate) fn set_dhcp_state(&mut self, enabled: bool) {
         if enabled {
             if self.dhcp_socket.is_none() {
                 let handle = self.sockets.add(dhcpv4::Socket::new());
@@ -567,22 +564,22 @@ impl StackInner {
         true
     }
 
-    pub fn get_dhcp_state(&self) -> bool {
+    pub(crate) fn get_dhcp_state(&self) -> bool {
         self.dhcp_socket.is_some()
     }
 
-    pub fn get_ip_addresses_count(&self) -> usize {
+    pub(crate) fn get_ip_addresses_count(&self) -> usize {
         self.interface.ip_addrs().len()
     }
 
-    pub fn get_ip_address(&self, index: usize) -> Option<IpCidr> {
+    pub(crate) fn get_ip_address(&self, index: usize) -> Option<IpCidr> {
         self.interface
             .ip_addrs()
             .get(index)
             .map(IpCidr::from_smoltcp)
     }
 
-    pub fn add_ip_address(&mut self, cidr: IpCidr) -> Result<()> {
+    pub(crate) fn add_ip_address(&mut self, cidr: IpCidr) -> Result<()> {
         let cidr = cidr.into_smoltcp();
         if let Some(lease) = &mut self.dhcp_lease
             && lease.owns_address
@@ -606,7 +603,7 @@ impl StackInner {
         result
     }
 
-    pub fn remove_ip_address(&mut self, index: usize) -> Option<IpCidr> {
+    pub(crate) fn remove_ip_address(&mut self, index: usize) -> Option<IpCidr> {
         let mut cidr = None;
 
         self.interface.update_ip_addrs(|addrs| {
@@ -625,48 +622,34 @@ impl StackInner {
         cidr.as_ref().map(IpCidr::from_smoltcp)
     }
 
-    pub fn set_hardware_address(&mut self, address: &MacAddress) {
+    pub(crate) fn set_hardware_address(&mut self, address: &MacAddress) {
         self.interface
             .set_hardware_addr(smoltcp::wire::HardwareAddress::Ethernet(
                 smoltcp::wire::EthernetAddress(*address),
             ));
     }
 
-    pub fn get_hardware_address(&self) -> Option<MacAddress> {
-        match self.interface.hardware_addr() {
-            smoltcp::wire::HardwareAddress::Ethernet(addr) => Some(MacAddress::from(addr.0)),
-            _ => None,
-        }
-    }
-
-    pub fn get_maximum_transmission_unit(&self) -> usize {
+    pub(crate) fn get_maximum_transmission_unit(&self) -> usize {
         self.maximum_transmission_unit
     }
 
-    pub fn get_maximum_burst_size(&self) -> Option<usize> {
+    pub(crate) fn get_maximum_burst_size(&self) -> Option<usize> {
         self.maximum_burst_size
     }
 
-    pub fn add_socket(&mut self, socket: impl AnySocket<'static>) -> smoltcp::iface::SocketHandle {
+    pub(crate) fn add_socket(
+        &mut self,
+        socket: impl AnySocket<'static>,
+    ) -> smoltcp::iface::SocketHandle {
         self.sockets.add(socket)
     }
 
-    pub fn remove_socket<'a>(&'a mut self, handle: smoltcp::iface::SocketHandle) -> Socket<'a> {
-        self.sockets.remove(handle)
-    }
-
-    pub fn get_source_ip_v6_address(&mut self, remote: Ipv6) -> Ipv6 {
+    pub(crate) fn get_source_ip_v6_address(&mut self, remote: Ipv6) -> Ipv6 {
         let ip = self
             .interface
             .get_source_address_ipv6(&remote.into_smoltcp());
 
         Ipv6::from_smoltcp(&ip)
-    }
-
-    pub fn get_source_ip_v4_address(&mut self, remote: Ipv4) -> Option<Ipv4> {
-        self.interface
-            .get_source_address_ipv4(&remote.into_smoltcp())
-            .map(|ip| Ipv4::from_smoltcp(&ip))
     }
 
     /// Release datagram sockets immediately; let TCP dispatch queued data and
@@ -700,7 +683,7 @@ impl StackInner {
         });
     }
 
-    pub fn poll(&mut self, device: &mut impl Device) -> (Option<Duration>, bool) {
+    pub(crate) fn poll(&mut self, device: &mut impl Device) -> (Option<Duration>, bool) {
         let now = crate::get_smoltcp_time(self.time_manager);
 
         let mut changed = self.interface.poll(now, device, &mut self.sockets)
@@ -717,14 +700,7 @@ impl StackInner {
         )
     }
 
-    pub fn get_socket<S: AnySocket<'static>>(
-        &mut self,
-        handle: smoltcp::iface::SocketHandle,
-    ) -> &mut S {
-        self.sockets.get_mut::<S>(handle)
-    }
-
-    pub fn get_next_port(&mut self) -> Port {
+    pub(crate) fn get_next_port(&mut self) -> Port {
         let port = self.next_local_port;
 
         self.next_local_port = if port.into_inner() == Port::MAXIMUM.into_inner() {
@@ -736,7 +712,7 @@ impl StackInner {
         port
     }
 
-    pub fn get_dns_socket_handle(&mut self) -> SocketHandle {
+    pub(crate) fn get_dns_socket_handle(&mut self) -> SocketHandle {
         match self.dns_socket {
             Some(handle) => handle,
             None => {
@@ -748,7 +724,7 @@ impl StackInner {
         }
     }
 
-    pub fn start_dns_query(
+    pub(crate) fn start_dns_query(
         &mut self,
         name: &str,
         kind: DnsQueryKind,
@@ -777,7 +753,7 @@ impl StackInner {
         Ok(query_handle)
     }
 
-    pub fn get_dns_query_result(
+    pub(crate) fn get_dns_query_result(
         &mut self,
         query_handle: dns::QueryHandle,
         waker: Option<&Waker>,

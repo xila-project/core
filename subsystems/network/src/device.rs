@@ -1,8 +1,13 @@
 mod command;
 mod loopback;
 
-pub use command::*;
-pub use loopback::*;
+pub use command::{
+    ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, GET_DHCP_STATE, GET_DNS_SERVER,
+    GET_DNS_SERVER_COUNT, GET_HARDWARE_ADDRESS, GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_KIND,
+    GET_MAXIMUM_BURST_SIZE, GET_MAXIMUM_TRANSMISSION_UNIT, GET_ROUTE, GET_ROUTE_COUNT, GET_STATE,
+    IS_LINK_UP, OptionalUsizeAbi, REMOVE_DNS_SERVER, REMOVE_IP_ADDRESS, REMOVE_ROUTE,
+    SET_DHCP_STATE, SET_HARDWARE_ADDRESS, SET_STATE,
+};
+pub use loopback::{LoopbackControllerDevice, create_loopback_device};
 
 pub mod wifi;
-pub use wifi::*;

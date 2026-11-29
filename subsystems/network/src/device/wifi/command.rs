@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    WifiAccessPoint, WifiCapabilities, WifiClientConfiguration, WifiConnectionErrorKind,
+    WifiConnectionInfo, WifiConnectionState, WifiRadioState, WifiScanConfiguration,
+    WifiScanResultCount, WifiScanResultRequest, WifiScanState,
+};
 use file_system::define_command;
 
 define_command!(

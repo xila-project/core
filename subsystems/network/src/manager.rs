@@ -6,15 +6,14 @@ mod stack;
 use core::future::poll_fn;
 
 use alloc::{vec, vec::Vec};
-pub use context::*;
+pub(crate) use context::SocketContext;
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock, signal::Signal};
 use file_system::{DirectCharacterDevice, Path};
-pub use runner::*;
+use portable_atomic_util::Arc;
+use runner::{StackRunner, WakeSignal};
 use smoltcp::{
     phy::Device,
     socket::{icmp, tcp, udp},
-};
-use synchronization::{
-    Arc, blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock, signal::Signal,
 };
 use task::{SpawnerIdentifier, TaskIdentifier};
 use virtual_file_system::VirtualFileSystem;
@@ -28,7 +27,7 @@ use crate::{
 };
 use io_error::{Kind, ResolveError, Result};
 
-pub fn get_smoltcp_time(time_manager: &time::Manager<'_>) -> smoltcp::time::Instant {
+pub(crate) fn get_smoltcp_time(time_manager: &time::Manager<'_>) -> smoltcp::time::Instant {
     // smoltcp stores signed microseconds. Saturate only at its representable
     // limit rather than wrapping into a negative timestamp.
     let micros = i64::try_from(time_manager.monotonic_now().as_micros()).unwrap_or(i64::MAX);
@@ -46,8 +45,8 @@ pub struct Manager {
 }
 
 #[cfg(test)]
-pub(crate) static TEST_MANAGER: synchronization::once_lock::OnceLock<Manager> =
-    synchronization::once_lock::OnceLock::new();
+pub(crate) static TEST_MANAGER: embassy_sync::once_lock::OnceLock<Manager> =
+    embassy_sync::once_lock::OnceLock::new();
 
 #[cfg(test)]
 pub(crate) fn test_manager() -> &'static Manager {

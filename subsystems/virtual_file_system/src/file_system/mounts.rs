@@ -468,7 +468,7 @@ impl VirtualFileSystem {
         self.mount_static(
             task,
             path,
-            ItemStatic::Pipe(synchronization::Arc::new(Pipe::new(size))),
+            ItemStatic::Pipe(portable_atomic_util::Arc::new(Pipe::new(size))),
         )
         .await
     }

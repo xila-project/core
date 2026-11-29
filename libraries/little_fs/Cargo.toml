@@ -12,13 +12,14 @@ std = ["file_system/std"]
 default = []
 
 [dependencies]
+portable-atomic-util = { workspace = true }
+embassy-sync = { workspace = true }
 io_error.workspace = true
 file_system = { workspace = true }
 task = { workspace = true }
 users = { workspace = true }
 time = { workspace = true }
 littlefs2-sys = { version = "0.4", features = ["malloc", "tinyrlibc"] }
-synchronization = { workspace = true }
 
 log = { workspace = true }
 c_support = { workspace = true }

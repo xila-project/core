@@ -74,7 +74,34 @@ mod runtime;
         target_os = "none"
     )
 ))]
-pub use runtime::*;
+#[cfg(any(
+    all(
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        target_os = "linux"
+    ),
+    all(
+        any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            target_arch = "arm",
+            target_arch = "riscv32",
+            target_arch = "xtensa"
+        ),
+        target_os = "none"
+    )
+))]
+pub(crate) use runtime::{
+    bind_process, bind_registry, bind_startup, current_startup, prepare_exit, registry,
+    stop_workers,
+};
+pub use runtime::{
+    drive_process, xila_condition_destroy, xila_condition_init, xila_condition_notify,
+    xila_condition_wait, xila_mutex_destroy, xila_mutex_init, xila_mutex_lock, xila_mutex_unlock,
+    xila_thread_current, xila_thread_detach, xila_thread_exit, xila_thread_has_workers,
+    xila_thread_join, xila_thread_key_create, xila_thread_key_delete, xila_thread_libc,
+    xila_thread_spawn, xila_thread_stop_others, xila_thread_tls_get, xila_thread_tls_set,
+    xila_thread_yield,
+};
 
 #[cfg(not(any(
     all(
@@ -93,7 +120,7 @@ pub use runtime::*;
     )
 )))]
 mod unsupported {
-    use super::*;
+    use super::{Condition, Mutex, ThreadEntry, ThreadLibc};
     use crate::{Process, Status};
     use core::sync::atomic::{AtomicPtr, Ordering};
     include!(concat!(env!("OUT_DIR"), "/disabled_threads.rs"));
@@ -133,4 +160,29 @@ mod unsupported {
         target_os = "none"
     )
 )))]
-pub use unsupported::*;
+pub(crate) use unsupported::{
+    bind_process, bind_registry, bind_startup, current_startup, prepare_exit, stop_workers,
+};
+#[cfg(not(any(
+    all(
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        target_os = "linux"
+    ),
+    all(
+        any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            target_arch = "arm",
+            target_arch = "riscv32",
+            target_arch = "xtensa"
+        ),
+        target_os = "none"
+    )
+)))]
+pub use unsupported::{
+    xila_condition_destroy, xila_condition_init, xila_condition_notify, xila_condition_wait,
+    xila_mutex_destroy, xila_mutex_init, xila_mutex_lock, xila_mutex_unlock, xila_thread_current,
+    xila_thread_detach, xila_thread_exit, xila_thread_has_workers, xila_thread_join,
+    xila_thread_key_create, xila_thread_key_delete, xila_thread_libc, xila_thread_spawn,
+    xila_thread_stop_others, xila_thread_tls_get, xila_thread_tls_set, xila_thread_yield,
+};

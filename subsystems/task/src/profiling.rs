@@ -6,8 +6,8 @@ use core::{
     pin::pin,
 };
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
+use portable_atomic_util::Arc;
 use std::{sync::Mutex, time::Instant};
-use synchronization::Arc;
 
 std::thread_local! { static CURRENT: core::cell::RefCell<Option<Arc<Counters>>> = const { core::cell::RefCell::new(None) }; }
 

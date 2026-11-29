@@ -8,7 +8,7 @@
 //!   [`network`] and [`graphics`].
 //! - **System libraries & storage**: [`authentication`], [`executable`],
 //!   [`file_system`], [`little_fs`], [`memory_file_system`], [`internationalization`],
-//!   [`http`], [`shared`], and [`synchronization`].
+//!   [`http`], and [`shared`].
 //! - **Optional capabilities**: [`audio`] (`audio`), [`neural_network`] and
 //!   [`drivers_neural_network`] (`neural_network`), [`bootsplash`] (`bootsplash`), and
 //!   [`time_zone`] and [`local_time`] (`time_zone`; the IANA zone name tables are
@@ -43,7 +43,6 @@ pub use memory_file_system;
 #[cfg(feature = "network")]
 pub use network;
 pub use shared;
-pub use synchronization;
 pub use task;
 pub use time;
 pub use users;

@@ -4,13 +4,13 @@ use core::task::Poll;
 use portable_atomic::{AtomicBool, Ordering};
 
 use alloc::boxed::Box;
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{
     BaseOperations, CharacterDevice, Context, ControlCommandIdentifier, MountOperations, Size,
     ready,
 };
 use io_error::{Kind, Result};
 use shared::AnyByLayout;
-use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 
 /// Class-specific handle wrapped by [`PeripheralDevice`].
 ///

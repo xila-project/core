@@ -32,7 +32,7 @@ fn convert_length(length: usize) -> u32 {
     length.min(i32::MAX as usize) as u32
 }
 
-pub struct File {
+pub(crate) struct File {
     internal_attributes: InternalAttributes,
     attributes: littlefs::lfs_attr,
     configuration: littlefs::lfs_file_config,
@@ -55,7 +55,7 @@ unsafe impl Send for File {}
 unsafe impl Sync for File {}
 
 impl File {
-    pub fn lookup(
+    pub(crate) fn lookup(
         file_system: &mut littlefs::lfs_t,
         path: &Path,
         flags: Flags,
@@ -128,7 +128,7 @@ impl File {
     /// pair and report a pre-existing entry as attribute-less, so the probe
     /// empties the cache first and a pre-existing entry is never deleted, even
     /// when a transient read error fails the create.
-    pub fn create(
+    pub(crate) fn create(
         file_system: &mut littlefs::lfs_t,
         path: &Path,
         attributes: &Attributes,
@@ -214,7 +214,7 @@ impl File {
         }
     }
 
-    pub fn get_attributes(
+    pub(crate) fn get_attributes(
         &mut self,
         file_system: &mut littlefs::lfs_t,
         attributes: &mut Attributes,
@@ -231,7 +231,7 @@ impl File {
         Ok(())
     }
 
-    pub fn set_attributes(
+    pub(crate) fn set_attributes(
         &mut self,
         file_system: &mut littlefs::lfs_t,
         attributes: &Attributes,
@@ -308,7 +308,7 @@ impl File {
         Ok(())
     }
 
-    pub fn close(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
+    pub(crate) fn close(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
         unsafe {
             // Publish this handle's metadata to the other open handles only
             // when it had pending state: a clean handle (for example a
@@ -334,7 +334,7 @@ impl File {
         Ok(())
     }
 
-    pub fn read(
+    pub(crate) fn read(
         &mut self,
         file_system: &mut littlefs::lfs_t,
         buffer: &mut [u8],
@@ -367,7 +367,7 @@ impl File {
         Ok(result? as _)
     }
 
-    pub fn write(
+    pub(crate) fn write(
         &mut self,
         file_system: &mut littlefs::lfs_t,
         buffer: &[u8],
@@ -398,7 +398,7 @@ impl File {
         Ok(bytes_written as _)
     }
 
-    pub fn set_position(
+    pub(crate) fn set_position(
         &mut self,
         file_system: &mut littlefs::lfs_t,
         _: Size,
@@ -418,7 +418,7 @@ impl File {
         Ok(offset as _)
     }
 
-    pub fn flush(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
+    pub(crate) fn flush(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
         // Publish only when this handle had pending state before the sync: a
         // clean handle's copy may be stale and must not revert another
         // handle's pending metadata.

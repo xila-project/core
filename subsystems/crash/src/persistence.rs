@@ -2,9 +2,9 @@ extern crate alloc;
 
 use alloc::{format, vec::Vec};
 
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special};
 use io_error::Result;
-use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use task::{Manager, TaskIdentifier};
 use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
 use virtual_file_system::{Directory, File, VirtualFileSystem};

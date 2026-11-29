@@ -33,7 +33,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
     let time_manager = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
     ));
-    log::initialize(&testing_support::Logger).unwrap();
+    log::initialize(&testing_support::logger::Logger).unwrap();
     let task = task_manager.get_current_task_identifier().await;
     let file_system = virtual_file_system::initialize(
         task_manager,

@@ -50,7 +50,8 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
     let user_id = UserIdentifier::new(1000);
     let mut buffer = Vec::new();
     if exists(context, "/system/accounts/groups/administrator").await? {
-        let group = crate::read_group_file(context, &mut buffer, ADMINISTRATOR_GROUP_NAME).await?;
+        let group =
+            crate::group::read_group_file(context, &mut buffer, ADMINISTRATOR_GROUP_NAME).await?;
         if group.get_identifier() != group_id || group.get_name() != ADMINISTRATOR_GROUP_NAME {
             return Err(invalid());
         }
@@ -58,7 +59,7 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
         if context.users_manager.get_group_name(group_id).await.is_ok() {
             return Err(invalid());
         }
-        let group = crate::Group::new(1000, ADMINISTRATOR_GROUP_NAME.into(), Vec::new());
+        let group = crate::group::Group::new(1000, ADMINISTRATOR_GROUP_NAME.into(), Vec::new());
         crate::atomic_write(
             context,
             "/system/accounts/.seed-group.tmp",
@@ -74,7 +75,7 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
     }
     let user_exists = exists(context, "/system/accounts/users/administrator").await?;
     let user = if user_exists {
-        let user = crate::read_user_file(context, &mut buffer, "administrator").await?;
+        let user = crate::user::read_user_file(context, &mut buffer, "administrator").await?;
         if user.get_identifier() != user_id
             || user.get_primary_group() != group_id
             || user.get_name() != "administrator"
@@ -86,13 +87,13 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
         if context.users_manager.get_user_name(user_id).await.is_ok() {
             return Err(invalid());
         }
-        let home = crate::new_user_home("administrator")?;
+        let home = crate::user::new_user_home("administrator")?;
         if context.users_manager.is_user_home(&home).await {
             return Err(Error::UserHomeAlreadyUsed);
         }
         let salt = crate::hash::generate_salt(vfs, task).await?;
         let hash = crate::hash::hash_password(vfs, task, "", &salt).await?;
-        crate::User::new(1000, "administrator".into(), 1000, home, hash, salt)
+        crate::user::User::new(1000, "administrator".into(), 1000, home, hash, salt)
     };
     crate::user::provision_user_home(context, &user).await?;
     if !user_exists {

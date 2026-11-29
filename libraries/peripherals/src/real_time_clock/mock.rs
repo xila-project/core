@@ -1,6 +1,6 @@
 use core::cell::RefCell;
 
-use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 use super::{Error, RealTimeClockController, Time};
 

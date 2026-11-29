@@ -23,9 +23,9 @@ use bt_hci::{
 };
 use bt_hci_transport::{PacketToController, PacketToHost, Transport};
 use device::bluetooth::{Address, AdvertisingData};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embedded_io::{ErrorKind, ErrorType};
 use heapless::Vec;
-use synchronization::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 
 pub use attribute::{Attribute, AttributeData};
 

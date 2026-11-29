@@ -1,5 +1,5 @@
 use core::task::{Poll, Waker};
-use synchronization::{
+use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex,
     mutex::{Mutex, MutexGuard},
 };

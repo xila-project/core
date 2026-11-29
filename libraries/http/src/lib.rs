@@ -1,19 +1,19 @@
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
-mod framing;
-pub use framing::*;
+pub mod framing;
 mod request;
 mod response;
 mod url;
 
 #[cfg(feature = "alloc")]
 use alloc::string::String;
-pub use request::*;
-pub use response::*;
-pub use url::*;
+pub use request::{HttpRequestBuilder, HttpRequestParser};
+pub use response::HttpResponseParser;
+pub use url::Url;
 
 pub const LINE_ENDING: &str = "\r\n";
 pub const HEADER_SEPARATOR: &str = ": ";

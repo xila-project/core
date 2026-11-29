@@ -50,10 +50,10 @@ extern crate alloc;
 use alloc::fmt;
 use core::cmp::Ordering;
 use core::str::FromStr;
+use embassy_sync::once_lock::OnceLock;
 use log_external::Log;
 use log_external::Metadata;
 pub use log_external::{debug, error, info as information, trace, warn as warning};
-use synchronization::once_lock::OnceLock;
 
 const BOLD: &str = "\x1b[0;1m";
 const RED: &str = "\x1b[0;41m";

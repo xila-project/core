@@ -1,7 +1,7 @@
 use core::ops::{Deref, DerefMut};
 
 use alloc::boxed::Box;
-use synchronization::{
+use embassy_sync::{
     blocking_mutex::raw::RawMutex,
     mutex::{Mutex, MutexGuard},
 };

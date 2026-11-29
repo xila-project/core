@@ -60,10 +60,11 @@ pub(crate) mod support {
     use alloc::vec::Vec;
     use core::time::Duration;
 
-    use smoltcp::phy::PacketMeta;
-    use synchronization::{
-        Arc, blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex, signal::Signal,
+    use embassy_sync::{
+        blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex, signal::Signal,
     };
+    use portable_atomic_util::Arc;
+    use smoltcp::phy::PacketMeta;
 
     use super::client::SERVER_PORT;
     use crate::UdpMetadata;

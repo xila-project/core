@@ -38,6 +38,7 @@ use stackful::{Coroutine, DEFAULT_MIN_STACK_SIZE, MIN_STACK_SIZE, Stack};
 
 /// The flag type of an [`ExclusiveSlot`], re-exported so a declaration site (and the
 /// `exclusive` form of `linked_executable!`) can name it.
+#[doc(hidden)]
 pub use portable_atomic::AtomicBool;
 
 use crate::{Home, MainFuture, NetworkRights, Standard};
@@ -224,19 +225,19 @@ pub unsafe fn run_linked(
 /// two different programs never collide; two concurrent launches of the same program,
 /// however, share that program's globals. An exclusive program therefore runs one instance
 /// at a time: the slot is taken before the entry runs and released when the run ends.
-pub struct ExclusiveSlot {
+struct ExclusiveSlot {
     active: &'static AtomicBool,
 }
 
 impl ExclusiveSlot {
     /// A slot over a static flag: `false` means no instance is running.
-    pub const fn new(active: &'static AtomicBool) -> Self {
+    const fn new(active: &'static AtomicBool) -> Self {
         Self { active }
     }
 
     /// Take the slot if it is free, else return `None`: the caller must not touch the entry
     /// or its globals when the slot is busy.
-    pub fn try_acquire(&self) -> Option<ExclusiveGuard> {
+    fn try_acquire(&self) -> Option<ExclusiveGuard> {
         self.active
             .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
             .ok()
@@ -249,7 +250,7 @@ impl ExclusiveSlot {
 /// Holds an [`ExclusiveSlot`] until it is dropped. Dropping releases the slot with
 /// `store(false, Ordering::Release)`, so a normal return and a cancellation (the run future
 /// dropped while the program is suspended mid-call) both free it.
-pub struct ExclusiveGuard {
+struct ExclusiveGuard {
     active: &'static AtomicBool,
 }
 

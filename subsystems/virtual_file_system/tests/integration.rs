@@ -47,7 +47,7 @@ async fn initialize_with_time(
     let users_manager = Box::leak(Box::new(users::Manager::new()));
 
     if !log::is_initialized() {
-        log::initialize(&testing_support::Logger).unwrap();
+        log::initialize(&testing_support::logger::Logger).unwrap();
     }
 
     let task = task_instance.get_current_task_identifier().await;
@@ -2182,7 +2182,7 @@ async fn initialize_on(
     let task_manager = Box::leak(Box::new(task::Manager::new()));
     let users_manager = Box::leak(Box::new(users::Manager::new()));
     if !log::is_initialized() {
-        log::initialize(&testing_support::Logger).unwrap();
+        log::initialize(&testing_support::logger::Logger).unwrap();
     }
     let task = task_manager.get_current_task_identifier().await;
     let file_system =
@@ -2606,8 +2606,8 @@ impl file_system::MountOperations for CountingBlockDevice {}
 impl file_system::DirectBlockDevice for CountingBlockDevice {}
 
 struct LoopbackCharacterDevice {
-    buffer: synchronization::mutex::Mutex<
-        synchronization::blocking_mutex::raw::CriticalSectionRawMutex,
+    buffer: embassy_sync::mutex::Mutex<
+        embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
         Vec<u8>,
     >,
 }
@@ -2615,7 +2615,7 @@ struct LoopbackCharacterDevice {
 impl LoopbackCharacterDevice {
     const fn new() -> Self {
         Self {
-            buffer: synchronization::mutex::Mutex::new(Vec::new()),
+            buffer: embassy_sync::mutex::Mutex::new(Vec::new()),
         }
     }
 }
@@ -2685,7 +2685,7 @@ async fn embedded_boot_writes_nothing_after_a_reset() {
     let task_manager = task::get_instance();
     let users_manager = Box::leak(Box::new(users::Manager::new()));
     if !log::is_initialized() {
-        log::initialize(&testing_support::Logger).unwrap();
+        log::initialize(&testing_support::logger::Logger).unwrap();
     }
     let task = task_manager.get_current_task_identifier().await;
     let counting_device = CountingBlockDevice::new_static();
@@ -2797,7 +2797,7 @@ async fn default_hierarchy_over_memory_devices_writes_nothing_on_second_boot() {
     let task_manager = Box::leak(Box::new(task::Manager::new()));
     let users_manager = Box::leak(Box::new(users::Manager::new()));
     if !log::is_initialized() {
-        log::initialize(&testing_support::Logger).unwrap();
+        log::initialize(&testing_support::logger::Logger).unwrap();
     }
 
     let task = task_manager.get_current_task_identifier().await;
@@ -2849,7 +2849,7 @@ async fn memory_file_system_mounted_on_devices_avoids_little_fs_writes() {
     let task_manager = Box::leak(Box::new(task::Manager::new()));
     let users_manager = Box::leak(Box::new(users::Manager::new()));
     if !log::is_initialized() {
-        log::initialize(&testing_support::Logger).unwrap();
+        log::initialize(&testing_support::logger::Logger).unwrap();
     }
 
     let task = task_manager.get_current_task_identifier().await;
@@ -2968,8 +2968,8 @@ async fn memory_file_system_mounted_on_devices_avoids_little_fs_writes() {
 
 /// Character device keeping only terminal attributes, like a serial console.
 struct AttributesTerminalDevice {
-    attributes: synchronization::blocking_mutex::Mutex<
-        synchronization::blocking_mutex::raw::CriticalSectionRawMutex,
+    attributes: embassy_sync::blocking_mutex::Mutex<
+        embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
         core::cell::Cell<file_system::character_device::TerminalAttributes>,
     >,
 }
@@ -3038,7 +3038,7 @@ async fn terminal_attributes_change_through_a_read_only_handle() {
             task,
             Path::from_str("/terminal"),
             AttributesTerminalDevice {
-                attributes: synchronization::blocking_mutex::Mutex::new(core::cell::Cell::new(
+                attributes: embassy_sync::blocking_mutex::Mutex::new(core::cell::Cell::new(
                     TerminalAttributes::INTERACTIVE,
                 )),
             },

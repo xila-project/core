@@ -1,6 +1,6 @@
 extern crate std;
 
-use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 
 use crate::tests::initialize;
 
@@ -163,7 +163,8 @@ async fn test_tcp_connect() {
     let _lock = TEST_MUTEX.lock().await;
     let network_manager = initialize().await;
     let port = Port::from_inner(51001);
-    use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+    use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+    use portable_atomic_util::Arc;
     let server_ready = Arc::new(Signal::<CriticalSectionRawMutex, ()>::new());
     let connection_established = Arc::new(Signal::<CriticalSectionRawMutex, ()>::new());
     let client_done = Arc::new(Signal::<CriticalSectionRawMutex, ()>::new());
@@ -212,7 +213,8 @@ async fn test_tcp_connect() {
 
 #[task::test]
 async fn test_tcp_send_receive() {
-    use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+    use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+    use portable_atomic_util::Arc;
     let _lock = TEST_MUTEX.lock().await;
     let network_manager = initialize().await;
     let port = Port::from_inner(51002);
@@ -313,7 +315,8 @@ async fn test_tcp_endpoints() {
         .new_tcp_socket(1024, 1024, None)
         .await
         .expect("Failed to create listener");
-    use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+    use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+    use portable_atomic_util::Arc;
     let server_ready = Arc::new(Signal::<CriticalSectionRawMutex, ()>::new());
     let connection_ready = Arc::new(Signal::<CriticalSectionRawMutex, ()>::new());
     let endpoints_checked = Arc::new(Signal::<CriticalSectionRawMutex, ()>::new());

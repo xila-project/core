@@ -105,7 +105,7 @@ pub unsafe extern "C" fn xila_directory_iterator_next(
     }
     unsafe {
         name_length.write(entry.name.len());
-        kind.write(crate::kind_value(entry.kind));
+        kind.write(crate::metadata::kind_value(entry.kind));
     }
     iterator.pending = None;
     Status::Ok

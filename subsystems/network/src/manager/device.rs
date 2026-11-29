@@ -15,18 +15,18 @@ use io_error::{Kind, Result};
 use shared::AnyByLayout;
 
 #[repr(transparent)]
-pub struct NetworkDevice {
+pub(crate) struct NetworkDevice {
     stack: Stack,
 }
 
 impl NetworkDevice {
-    pub fn with<R, F: FnOnce(&StackInner) -> R>(&self, f: F) -> Result<R> {
+    pub(crate) fn with<R, F: FnOnce(&StackInner) -> R>(&self, f: F) -> Result<R> {
         let stack = self.stack.try_lock().ok_or(Kind::WouldBlock)?;
 
         Ok(f(&stack))
     }
 
-    pub fn with_mut<R, F: FnOnce(&mut StackInner) -> R>(&self, f: F) -> Result<R> {
+    pub(crate) fn with_mut<R, F: FnOnce(&mut StackInner) -> R>(&self, f: F) -> Result<R> {
         let mut stack = self.stack.try_lock().ok_or(Kind::WouldBlock)?;
 
         Ok(f(&mut stack))
@@ -34,7 +34,7 @@ impl NetworkDevice {
 }
 
 impl NetworkDevice {
-    pub fn new(stack: Stack) -> NetworkDevice {
+    pub(crate) fn new(stack: Stack) -> NetworkDevice {
         NetworkDevice { stack }
     }
 }
@@ -190,8 +190,9 @@ mod tests {
     use super::*;
     use crate::create_loopback_device;
     use alloc::boxed::Box;
+    use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
     use file_system::DirectBaseOperations;
-    use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+    use portable_atomic_util::Arc;
 
     fn test_network_device() -> NetworkDevice {
         let clock = Box::leak(Box::new(

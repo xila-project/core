@@ -23,8 +23,8 @@ disallowed-types = [
   { path = "std::sync::atomic::AtomicIsize", reason = "Use `portable_atomic::AtomicIsize` so targets without atomic CAS stay supported." },
   { path = "std::sync::atomic::AtomicUsize", reason = "Use `portable_atomic::AtomicUsize` so targets without atomic CAS stay supported." },
   { path = "std::sync::atomic::AtomicPtr", reason = "Use `portable_atomic::AtomicPtr` so targets without atomic CAS stay supported." },
-  { path = "alloc::sync::Arc", reason = "Use `synchronization::Arc` so targets without atomic CAS stay supported." },
-  { path = "alloc::sync::Weak", reason = "Use `synchronization::Weak` so targets without atomic CAS stay supported." },
-  { path = "std::sync::Arc", reason = "Use `synchronization::Arc` so targets without atomic CAS stay supported." },
-  { path = "std::sync::Weak", reason = "Use `synchronization::Weak` so targets without atomic CAS stay supported." },
+  { path = "alloc::sync::Arc", reason = "Use `portable_atomic_util::Arc` so targets without atomic CAS stay supported." },
+  { path = "alloc::sync::Weak", reason = "Use `portable_atomic_util::Weak` so targets without atomic CAS stay supported." },
+  { path = "std::sync::Arc", reason = "Use `portable_atomic_util::Arc` so targets without atomic CAS stay supported." },
+  { path = "std::sync::Weak", reason = "Use `portable_atomic_util::Weak` so targets without atomic CAS stay supported." },
 ]

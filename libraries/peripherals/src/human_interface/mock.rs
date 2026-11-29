@@ -1,10 +1,10 @@
 //! Mock human interface controller for tests of the upper half.
 
-use portable_atomic::{AtomicBool, AtomicU8, Ordering};
-use synchronization::{
+use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex,
     mutex::{Mutex, MutexGuard},
 };
+use portable_atomic::{AtomicBool, AtomicU8, Ordering};
 
 use super::{Error, HumanInterfaceController, REPORT_MAX_BYTES};
 

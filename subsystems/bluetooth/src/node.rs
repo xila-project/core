@@ -2,6 +2,10 @@ use alloc::boxed::Box;
 use core::cell::RefCell;
 use core::task::{Context as TaskContext, Poll, Waker};
 
+use embassy_sync::{
+    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
+    signal::Signal,
+};
 use file_system::{
     BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
     MountOperations, Operation, ReadyEvents, Size, readiness::notify_readiness, ready,
@@ -9,10 +13,6 @@ use file_system::{
 use heapless::Deque;
 use io_error::{Kind, Result};
 use shared::AnyByLayout;
-use synchronization::{
-    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
-    signal::Signal,
-};
 
 use device::bluetooth::{
     Address, AdvertisingData, AttributeValue, CONNECT, Capabilities, ConnectionHandle,

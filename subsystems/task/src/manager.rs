@@ -26,7 +26,7 @@ pub use spawner::SpawnerIdentifier;
 #[cfg(any(test, feature = "test_harness"))]
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
 
 /// Backing storage for a task and its scheduler and timer queue links.
 /// A platform can place these slots in RAM that supports atomic operations.
@@ -60,15 +60,15 @@ pub(crate) struct Inner {
 /// A manager for tasks.
 pub struct Manager(
     pub(crate) RwLock<CriticalSectionRawMutex, Inner>,
-    synchronization::blocking_mutex::Mutex<
+    embassy_sync::blocking_mutex::Mutex<
         CriticalSectionRawMutex,
         core::cell::RefCell<BTreeMap<usize, spawner::SpawnerState>>,
     >,
 );
 
 #[cfg(any(test, feature = "test_harness"))]
-static TEST_MANAGER: synchronization::once_lock::OnceLock<&'static Manager> =
-    synchronization::once_lock::OnceLock::new();
+static TEST_MANAGER: embassy_sync::once_lock::OnceLock<&'static Manager> =
+    embassy_sync::once_lock::OnceLock::new();
 
 #[cfg(any(test, feature = "test_harness"))]
 static TEST_MANAGER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -147,7 +147,7 @@ impl Manager {
                 counters: alloc::vec::Vec::new(),
                 maximum_tasks,
             }),
-            synchronization::blocking_mutex::Mutex::new(core::cell::RefCell::new(BTreeMap::new())),
+            embassy_sync::blocking_mutex::Mutex::new(core::cell::RefCell::new(BTreeMap::new())),
         )
     }
 }

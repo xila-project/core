@@ -8,7 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-synchronization = { workspace = true }
+embassy-sync = { workspace = true }
 log_external = { package = "log", version = "0.4" }
 
 # `log` only provides its safe setters with pointer compare-and-swap.

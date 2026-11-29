@@ -3,7 +3,7 @@ use core::task::{Context, Poll};
 use crate::manager::stack::Stack;
 use smoltcp::iface::SocketHandle;
 
-pub struct SocketContext {
+pub(crate) struct SocketContext {
     pub handle: SocketHandle,
     pub stack: Stack,
     pub closed: bool,
@@ -11,7 +11,7 @@ pub struct SocketContext {
 }
 
 impl SocketContext {
-    pub async fn with<F, S, R>(&self, f: F) -> R
+    pub(crate) async fn with<F, S, R>(&self, f: F) -> R
     where
         F: FnOnce(&S) -> R,
         S: smoltcp::socket::AnySocket<'static>,
@@ -24,7 +24,7 @@ impl SocketContext {
             .await
     }
 
-    pub async fn with_mutable<F, S, R>(&self, f: F) -> R
+    pub(crate) async fn with_mutable<F, S, R>(&self, f: F) -> R
     where
         F: FnOnce(&mut S) -> R,
         S: smoltcp::socket::AnySocket<'static>,
@@ -37,7 +37,7 @@ impl SocketContext {
             .await
     }
 
-    pub fn poll_with<F, S, R>(&self, context: &mut Context<'_>, f: F) -> Poll<R>
+    pub(crate) fn poll_with<F, S, R>(&self, context: &mut Context<'_>, f: F) -> Poll<R>
     where
         F: FnOnce(&S, &mut Context<'_>) -> Poll<R>,
         S: smoltcp::socket::AnySocket<'static>,
@@ -49,7 +49,11 @@ impl SocketContext {
         })
     }
 
-    pub fn poll_with_mutable<F, S, R>(&self, context: &mut core::task::Context<'_>, f: F) -> Poll<R>
+    pub(crate) fn poll_with_mutable<F, S, R>(
+        &self,
+        context: &mut core::task::Context<'_>,
+        f: F,
+    ) -> Poll<R>
     where
         F: FnOnce(&mut S, &mut Context<'_>) -> Poll<R>,
         S: smoltcp::socket::AnySocket<'static>,

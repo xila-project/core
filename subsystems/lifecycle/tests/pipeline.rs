@@ -92,7 +92,7 @@ struct System {
 
 async fn boot(disk: Option<&'static Disk>) -> System {
     if !log::is_initialized() {
-        let _ = log::initialize(&testing_support::Logger);
+        let _ = log::initialize(&testing_support::logger::Logger);
     }
     let task_manager = task::test_manager();
     let task = task_manager.get_current_task_identifier().await;

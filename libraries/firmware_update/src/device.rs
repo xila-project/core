@@ -4,13 +4,13 @@
 //! untrusted callers must pass through the VFS and its Wasm pointer checks.
 use crate::{Error as FirmwareError, FirmwareBackend, Update};
 use alloc::boxed::Box;
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{
     BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
     MountOperations, Position, Size, define_command,
 };
 use io_error::{Kind, Result};
 use shared::AnyByLayout;
-use synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 pub const DEVICE_PATH: &str = "/devices/system/firmware";
 pub const ABI_VERSION: u16 = 1;
 pub const MAX_METADATA: usize = 256;

@@ -8,11 +8,11 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+embassy-sync = { workspace = true }
 io_error.workspace = true
 device = { workspace = true }
 file_system = { workspace = true }
 shared = { workspace = true }
-synchronization = { workspace = true }
 nanoaudio = { workspace = true, features = ["buffer", "dsp"] }
 portable-atomic = { workspace = true }
 

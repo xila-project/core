@@ -31,13 +31,13 @@
 //! File system initialization provisions the built-in root account's home at
 //! [`users::ROOT_HOME`].
 //!
-//! Renaming an account ([`change_user_name`]) keeps its recorded home, as Linux
+//! Renaming an account ([`user::change_user_name`]) keeps its recorded home, as Linux
 //! `usermod --login` does without `--move-home`. Moving a home is a separate,
 //! explicit operation that Xila does not perform implicitly.
 //!
 //! ## Account record versions
 //!
-//! Records carry a `version` field ([`USER_RECORD_VERSION`]). Version 1 adds
+//! Records carry a `version` field ([`user::USER_RECORD_VERSION`]). Version 1 adds
 //! the `home` field. Records without a `version` are version 0, written before
 //! homes were recorded: their home is `/users/<identifier>`, the path they
 //! already used. That fallback is applied in memory when the record is read,
@@ -47,6 +47,7 @@
 //! records without a valid home, are rejected. Firmware older than version 1
 //! ignores the new fields and falls back to `/users/<identifier>`.
 
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 #![warn(missing_docs)]
 
@@ -55,19 +56,16 @@ extern crate alloc;
 embedded_i18n::i18n!("locales");
 
 mod error;
-mod seed;
-pub use seed::{SEED_PENDING_CONTENT, SEED_PENDING_PATH, initialize_seeded};
-mod group;
+pub mod group;
 mod hash;
-mod user;
+pub mod seed;
+pub mod user;
 
 use alloc::{vec, vec::Vec};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
-pub use error::*;
+pub use error::{Error, Result};
 use file_system::{AccessFlags, CreateFlags, Entry, Flags, Kind, Path, Permissions};
-pub use group::*;
 use task::TaskIdentifier;
-pub use user::*;
 use virtual_file_system::{File, VirtualFileSystem};
 
 // Keep the file system and users manager in step across asynchronous operations.

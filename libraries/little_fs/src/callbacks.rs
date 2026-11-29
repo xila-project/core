@@ -11,7 +11,7 @@ use crate::configuration::Configuration;
 
 use super::littlefs;
 
-pub unsafe extern "C" fn read_callback(
+pub(crate) unsafe extern "C" fn read_callback(
     configuration: *const littlefs::lfs_config,
     block: littlefs::lfs_block_t,
     offset: littlefs::lfs_off_t,
@@ -37,7 +37,7 @@ pub unsafe extern "C" fn read_callback(
     0
 }
 
-pub unsafe extern "C" fn programm_callback(
+pub(crate) unsafe extern "C" fn programm_callback(
     configuration: *const littlefs::lfs_config,
     block: littlefs::lfs_block_t,
     offset: littlefs::lfs_off_t,
@@ -62,7 +62,7 @@ pub unsafe extern "C" fn programm_callback(
     0
 }
 
-pub unsafe extern "C" fn erase_callback(
+pub(crate) unsafe extern "C" fn erase_callback(
     configuration: *const littlefs::lfs_config,
     block: littlefs::lfs_block_t,
 ) -> c_int {
@@ -85,7 +85,9 @@ pub unsafe extern "C" fn erase_callback(
     }
 }
 
-pub unsafe extern "C" fn flush_callback(configuration: *const littlefs::lfs_config) -> c_int {
+pub(crate) unsafe extern "C" fn flush_callback(
+    configuration: *const littlefs::lfs_config,
+) -> c_int {
     let device = unsafe { Configuration::device(configuration) };
     {
         match device.flush_sync() {

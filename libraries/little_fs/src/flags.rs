@@ -1,7 +1,7 @@
 use crate::constants;
 use file_system::{AccessFlags, CreateFlags, Flags, StateFlags};
 
-pub fn convert_flags(flags: Flags) -> i32 {
+pub(crate) fn convert_flags(flags: Flags) -> i32 {
     let mode = flags.get_access();
 
     let mut little_fs_flags = 0;

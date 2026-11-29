@@ -3,6 +3,7 @@
 //! Use [`FileSystem`] to format or mount a block device. Use [`mount_disk`]
 //! to mount the LittleFS partition on an existing Xila disk.
 
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 #![warn(missing_docs)]
 
@@ -21,11 +22,11 @@ mod file_system;
 mod flags;
 
 use configuration::Configuration;
-use directory::*;
-use error::*;
-use file::*;
-pub use file_system::*;
-use flags::*;
+use directory::Directory;
+use error::convert_result;
+use file::File;
+pub use file_system::{FileSystem, Options, mount_disk};
+use flags::convert_flags;
 mod stubs;
 
 mod open_metadata;

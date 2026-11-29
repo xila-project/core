@@ -3,12 +3,12 @@ use core::{
     cell::RefCell,
     task::{Context as TaskContext, Poll, Waker},
 };
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use file_system::{
     AccessFlags, BaseOperations, Context, MountOperations, Operation, ReadyEvents, Size,
     readiness::notify_readiness,
 };
 use io_error::{Kind, Result};
-use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 /// Atomic write limit advertised by the native SDK's picolibc.
 pub const PIPE_BUF: usize = 512;

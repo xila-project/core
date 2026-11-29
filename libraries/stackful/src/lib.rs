@@ -1,4 +1,5 @@
 //! Stackful, executor-affine native coroutines. See README.md for the safety contract.
+#![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 #![cfg_attr(
     all(
@@ -47,4 +48,13 @@ mod runtime;
     ),
     any(target_os = "linux", target_os = "none")
 ))]
-pub use runtime::*;
+pub use runtime::{
+    Cancelled, CoreIdProvider, Coroutine, DEFAULT_MIN_STACK_SIZE, JoinHandle, MAX_CORES,
+    MIN_STACK_SIZE, Stack, StackAllocateFn, StackAllocator, StackDeallocateFn, TLS_SLOTS, TlsError,
+    control_allocation_size, drive, exit, is_in_coroutine, native_context, set_core_id_provider,
+    set_native_context, set_stack_allocator, spawn, spawn_with_driver, spawn_with_result,
+    suspend_on, suspend_on_cancellable, tls_get, tls_set,
+};
+
+#[cfg(all(feature = "crash", target_arch = "xtensa", target_os = "none"))]
+pub use runtime::{StackBounds, current_stack_bounds};

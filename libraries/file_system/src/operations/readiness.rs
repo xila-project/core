@@ -1,7 +1,7 @@
 //! Non-consuming I/O readiness and notification across multiple handles.
 use alloc::vec::Vec;
 use core::{cell::RefCell, marker::PhantomPinned, pin::Pin, task::Waker};
-use synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 use io_error::{Kind, Result};
 pub(super) mod events;

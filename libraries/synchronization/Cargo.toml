@@ -7,15 +7,5 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
-[dependencies]
-embassy-sync = { workspace = true }
-portable-atomic-util = { workspace = true }
-
-[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
-embassy-sync = { workspace = true, features = ["std"] }
-
-[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dev-dependencies]
-critical-section = { workspace = true, features = ["std"] }
-
 [lib]
 name = "synchronization"

@@ -1,9 +1,16 @@
 extern crate std;
 use super::*;
+use crate::{
+    directory::{path_input, relative_path, validate_rights},
+    file::open_flags,
+    metadata::kind_value,
+    process::identifier,
+    startup::enter,
+};
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::ptr::{self, NonNull};
 use file_system::{AccessFlags, CreateFlags, StateFlags};
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 #[test]
 fn generated_header_and_sdk() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -628,7 +635,7 @@ async fn process_capability_and_empty_environment_allocate_nothing() {
     let host: &'static NoSpawnHost = Box::leak(Box::new(NoSpawnHost(tasks)));
     let mut heap = Heap::new();
     let mut state = HostState::new(Vec::new(), None, None, None);
-    let before = testing::MemoryManager::thread_allocations();
+    let before = testing_support::MemoryManager::thread_allocations();
     let status_with = unsafe {
         enter(
             NonNull::from(&mut state),
@@ -637,8 +644,8 @@ async fn process_capability_and_empty_environment_allocate_nothing() {
             Some((host, task)),
         )
     };
-    let with = testing::MemoryManager::thread_allocations().since(before);
-    let before = testing::MemoryManager::thread_allocations();
+    let with = testing_support::MemoryManager::thread_allocations().since(before);
+    let before = testing_support::MemoryManager::thread_allocations();
     let status_without = unsafe {
         enter(
             NonNull::from(&mut state),
@@ -647,7 +654,7 @@ async fn process_capability_and_empty_environment_allocate_nothing() {
             None,
         )
     };
-    let without = testing::MemoryManager::thread_allocations().since(before);
+    let without = testing_support::MemoryManager::thread_allocations().since(before);
     assert_eq!((status_with, status_without), (0, 0));
     assert_eq!(with.allocations(), 0);
     assert_eq!(without.allocations(), 0);
@@ -686,7 +693,7 @@ async fn exit_and_return_release_the_same_memory() {
     let task = tasks.get_current_task_identifier().await;
     let host: &'static NoSpawnHost = Box::leak(Box::new(NoSpawnHost(tasks)));
     let run = async |entry: unsafe extern "C" fn(*const XilaStartup) -> i32| {
-        let before = testing::MemoryManager::thread_allocations();
+        let before = testing_support::MemoryManager::thread_allocations();
         let heap = Box::into_raw(Box::new(Heap::new()));
         let state = Box::into_raw(Box::new(HostState::new(
             vec!["argument".into()],
@@ -727,7 +734,7 @@ async fn exit_and_return_release_the_same_memory() {
         task::yield_now().await;
         drop(unsafe { Box::from_raw(state) });
         drop(unsafe { Box::from_raw(heap) });
-        let delta = testing::MemoryManager::thread_allocations().since(before);
+        let delta = testing_support::MemoryManager::thread_allocations().since(before);
         (status, delta.net_bytes())
     };
     // The first runs grow the task manager's retained pool.
@@ -750,7 +757,7 @@ async fn release_drops_the_graphics_state_with_its_task_identity() {
     let task = tasks.get_current_task_identifier().await;
     let users = Box::leak(Box::new(users::Manager::new()));
     let time = Box::leak(Box::new(
-        ::time::Manager::new(&testing::TimeDevice).unwrap(),
+        ::time::Manager::new(&testing_support::TimeDevice).unwrap(),
     ));
     let vfs = Box::leak(Box::new(virtual_file_system::VirtualFileSystem::new(
         tasks,

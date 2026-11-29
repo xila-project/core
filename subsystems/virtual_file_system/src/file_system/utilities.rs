@@ -112,7 +112,7 @@ pub(super) struct InternalCharacterDevice {
 }
 
 pub(super) struct InternalPipe {
-    pub(super) pipe: synchronization::Arc<Pipe>,
+    pub(super) pipe: portable_atomic_util::Arc<Pipe>,
 }
 
 pub(super) type FileSystemsArray = Vec<InternalFileSystem>;

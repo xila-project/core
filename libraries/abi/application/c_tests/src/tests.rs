@@ -16,10 +16,10 @@ fn run_state(
         NonNull::from(Box::leak(Box::new(Heap::new()))),
     )
 }
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 
 #[unsafe(no_mangle)]
-pub extern "C" fn application_c_pause() {
+pub(crate) extern "C" fn application_c_pause() {
     std::thread::sleep(core::time::Duration::from_millis(1));
 }
 
@@ -55,7 +55,9 @@ fn sdk_checks_compatibility_at_major_and_minor_boundaries() {
 async fn directory_capabilities_use_confined_lookup() {
     use file_system::{AccessFlags, CreateFlags, Flags, Path};
 
-    let time = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let tasks = task::test_manager();
     let users = Box::leak(Box::new(users::Manager::new()));
     let task = tasks.get_current_task_identifier().await;
@@ -381,7 +383,9 @@ async fn install_entropy() -> &'static virtual_file_system::VirtualFileSystem {
         let tasks = task::test_manager();
         let parent = tasks.get_current_task_identifier().await;
         let users = Box::leak(Box::new(users::Manager::new()));
-        let time = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+        let time = Box::leak(Box::new(
+            time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
         let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
         let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
         let vfs = Box::leak(Box::new(VirtualFileSystem::new(tasks, users, time, fs)));
@@ -404,17 +408,17 @@ async fn install_entropy() -> &'static virtual_file_system::VirtualFileSystem {
 
 #[test]
 fn process_heap_reclaims_c_allocations_on_return() {
-    let before = testing::MemoryManager::thread_allocations();
+    let before = testing_support::MemoryManager::thread_allocations();
     let mut heap = Heap::new();
     let result = unsafe { run_main(startup_heap_main, &mut heap, &[], None, None, None, None) };
     assert!(
-        testing::MemoryManager::thread_allocations()
+        testing_support::MemoryManager::thread_allocations()
             .since(before)
             .net_bytes()
             > 0
     );
     drop(heap);
-    let delta = testing::MemoryManager::thread_allocations().since(before);
+    let delta = testing_support::MemoryManager::thread_allocations().since(before);
     assert_eq!(result, 0);
     assert!(delta.allocations() >= 2);
     assert_eq!(delta.net_bytes(), 0);
@@ -438,7 +442,9 @@ fn sdk_startup_dispatches_through_supplied_api() {
 
 #[task::test]
 async fn real_vfs_and_c_client() {
-    let time = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let tasks = Box::leak(Box::new(task::Manager::new()));
     let users = Box::leak(Box::new(users::Manager::new()));
     let task = tasks.get_current_task_identifier().await;
@@ -455,12 +461,12 @@ async fn real_vfs_and_c_client() {
         tasks,
         vfs,
         time,
-        &testing::RandomDevice,
+        &testing_support::RandomDevice,
     )));
     // The C client blocks its thread, so the interface runner needs its own
     // executor. `mount_interface` spawns the runner on the calling executor:
     // mount from a task sent to that thread.
-    let spawner = testing::new_thread_executor(tasks).await;
+    let spawner = task::test_executor::new_thread_executor(tasks).await;
     tasks
         .spawn_send(task, "Mount loopback", Some(spawner), move |_| async move {
             let (device, controller) = network::create_loopback_device();
@@ -838,7 +844,9 @@ async fn stackful_file_read_yields_to_executor_peer() {
         }
     }
 
-    let time = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let tasks = task::test_manager();
     let users = Box::leak(Box::new(users::Manager::new()));
     let task = tasks.get_current_task_identifier().await;
@@ -1036,7 +1044,9 @@ async fn fallback_poll_yields_to_input_producer() {
     let parent = tasks.get_current_task_identifier().await;
     let spawner = tasks.get_spawner(parent).await.unwrap();
     let users = Box::leak(Box::new(users::Manager::new()));
-    let time = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let vfs = Box::leak(Box::new(virtual_file_system::VirtualFileSystem::new(
@@ -1175,7 +1185,9 @@ async fn process_exit_cancels_suspended_pipe_poll() {
 
     let tasks = task::test_manager();
     let users = Box::leak(Box::new(users::Manager::new()));
-    let time = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let vfs = Box::leak(Box::new(virtual_file_system::VirtualFileSystem::new(
@@ -1324,7 +1336,9 @@ async fn stackful_processes_spawn_wait_exit_and_inherit_environment() {
     use file_system::{AccessFlags, CreateFlags, Flags, Path, PathOwned};
     use virtual_file_system::SynchronousFile;
 
-    let time = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let tasks = task::test_manager();
     let users = Box::leak(Box::new(users::Manager::new()));
     let task = tasks.get_current_task_identifier().await;
@@ -1502,7 +1516,9 @@ async fn standard_streams_stay_off_the_coroutine_stack() {
     let tasks = task::test_manager();
     let task = tasks.get_current_task_identifier().await;
     let users = Box::leak(Box::new(users::Manager::new()));
-    let time = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
     let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let vfs = Box::leak(Box::new(virtual_file_system::VirtualFileSystem::new(
@@ -1632,7 +1648,9 @@ mod cancellation {
         let tasks = task::test_manager();
         let task = tasks.get_current_task_identifier().await;
         let users = Box::leak(Box::new(users::Manager::new()));
-        let time = Box::leak(Box::new(time::Manager::new(&testing::TimeDevice).unwrap()));
+        let time = Box::leak(Box::new(
+            time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
         let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
         let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
         let vfs = Box::leak(Box::new(VirtualFileSystem::new(tasks, users, time, fs)));
@@ -1867,7 +1885,7 @@ mod cancellation {
     /// what that allocated. The calls are the same inside and outside a process: only
     /// inside one are the handles registered.
     unsafe fn exercise(home: *const Directory) -> (usize, usize) {
-        let before = testing::MemoryManager::thread_allocations();
+        let before = testing_support::MemoryManager::thread_allocations();
         let (mut file, mut directory, mut listing) =
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         unsafe {
@@ -1887,7 +1905,7 @@ mod cancellation {
             assert_eq!(xila_directory_close(directory), Status::Ok);
             assert_eq!(xila_file_close(file), Status::Ok);
         }
-        let delta = testing::MemoryManager::thread_allocations().since(before);
+        let delta = testing_support::MemoryManager::thread_allocations().since(before);
         assert_eq!(delta.net_bytes(), 0);
         (delta.allocations(), delta.allocated_bytes())
     }
@@ -2028,7 +2046,7 @@ mod cancellation {
         warm.cancel();
         drop(warm);
 
-        let before = testing::MemoryManager::thread_allocations();
+        let before = testing_support::MemoryManager::thread_allocations();
         let mut run = start().await;
         assert!(run.poll().await.is_pending());
         assert_eq!(run.open_handles(), 1, "the worker's file");
@@ -2039,7 +2057,7 @@ mod cancellation {
         assert_eq!(run.open_handles(), 0);
         busy(vfs, "/device", "with only the test's handle open").await;
         drop(run);
-        let delta = testing::MemoryManager::thread_allocations().since(before);
+        let delta = testing_support::MemoryManager::thread_allocations().since(before);
         kept.close(vfs).await.unwrap();
         assert_eq!(
             delta.net_bytes(),
@@ -2299,9 +2317,9 @@ mod cancellation {
         };
         // The first round grows the task manager's retained pool.
         assert_eq!(run_once().await, Poll::Ready(0));
-        let before = testing::MemoryManager::thread_allocations();
+        let before = testing_support::MemoryManager::thread_allocations();
         let ended = run_once().await;
-        let delta = testing::MemoryManager::thread_allocations().since(before);
+        let delta = testing_support::MemoryManager::thread_allocations().since(before);
         assert_eq!(
             ended,
             Poll::Ready(0),
@@ -2341,15 +2359,15 @@ mod cancellation {
         }
         let mut counts = Vec::new();
         for entry in [open_then_return, open_then_exit] {
-            let before = testing::MemoryManager::thread_allocations();
+            let before = testing_support::MemoryManager::thread_allocations();
             let mut run = Run::new(world.host, entry, None, home());
             assert!(run.poll().await.is_ready());
             drop(run);
-            let delta = testing::MemoryManager::thread_allocations().since(before);
+            let delta = testing_support::MemoryManager::thread_allocations().since(before);
             assert_eq!(delta.net_bytes(), 0, "a process that ends leaves nothing");
             counts.push(delta.allocations());
         }
-        let before = testing::MemoryManager::thread_allocations();
+        let before = testing_support::MemoryManager::thread_allocations();
         let input = VfsFile::open(vfs, task, "/blocked", AccessFlags::Read.into())
             .await
             .unwrap();
@@ -2357,7 +2375,7 @@ mod cancellation {
         assert!(run.poll().await.is_pending());
         run.cancel();
         drop(run);
-        let delta = testing::MemoryManager::thread_allocations().since(before);
+        let delta = testing_support::MemoryManager::thread_allocations().since(before);
         assert_eq!(
             delta.net_bytes(),
             0,

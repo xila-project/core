@@ -10,8 +10,8 @@ use core::{
     mem::ManuallyDrop,
     ptr::{self, NonNull},
 };
+use embassy_sync::{once_lock::OnceLock, waitqueue::AtomicWaker};
 use lvgl_rust::{DeferredClass, DeferredLink, Lvgl};
-use synchronization::{once_lock::OnceLock, waitqueue::AtomicWaker};
 
 #[repr(transparent)]
 struct ClassWrapper(lvgl::lv_obj_class_t);

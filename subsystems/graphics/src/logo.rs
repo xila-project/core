@@ -9,7 +9,7 @@
 //! between the pieces at every factor.
 
 use core::{mem::ManuallyDrop, ptr};
-use synchronization::once_lock::OnceLock;
+use embassy_sync::once_lock::OnceLock;
 
 use crate::{Error, Result, color::Color, lvgl, theme};
 use device::screen::Point;

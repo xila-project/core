@@ -1,13 +1,14 @@
 use crate::manager::stack::Stack;
 use core::time::Duration;
 use embassy_futures::select::select;
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use portable_atomic_util::Arc;
 use smoltcp::phy::Device;
-use synchronization::{Arc, blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 
 /// A signal used to wake the runner when socket activity occurs.
-pub type WakeSignal = Arc<Signal<CriticalSectionRawMutex, ()>>;
+pub(crate) type WakeSignal = Arc<Signal<CriticalSectionRawMutex, ()>>;
 
-pub struct StackRunner<T> {
+pub(crate) struct StackRunner<T> {
     stack: Stack,
     device: T,
     wake_signal: WakeSignal,
@@ -19,7 +20,7 @@ impl<T> StackRunner<T>
 where
     T: Device,
 {
-    pub fn new(stack: Stack, device: T, wake_signal: WakeSignal) -> Self {
+    pub(crate) fn new(stack: Stack, device: T, wake_signal: WakeSignal) -> Self {
         Self {
             stack,
             device,
@@ -27,7 +28,7 @@ where
         }
     }
 
-    pub async fn run(&mut self) -> ! {
+    pub(crate) async fn run(&mut self) -> ! {
         loop {
             let (next_poll_in, changed) = self
                 .stack

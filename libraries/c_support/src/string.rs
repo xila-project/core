@@ -276,7 +276,7 @@ pub unsafe fn string_concatenate(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory_deallocate;
+    use crate::memory::memory_deallocate;
     use core::ffi::CStr;
 
     #[test]

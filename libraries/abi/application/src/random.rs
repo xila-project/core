@@ -1,7 +1,7 @@
 use crate::Status;
 use core::{ffi::c_void, slice};
+use embassy_sync::once_lock::OnceLock;
 use file_system::Kind;
-use synchronization::once_lock::OnceLock;
 use task::Manager;
 use virtual_file_system::{File, VirtualFileSystem};
 
