@@ -113,6 +113,39 @@ async fn a_seeded_service_account_keeps_its_identifier_but_cannot_log_in() {
 }
 
 #[task::test]
+async fn hashes_near_the_disabled_marker_remain_login_enabled() {
+    for hash in ["!!", " "] {
+        let context = fixture().await;
+        authentication::group::create_group(&context, "clock", Some(GroupIdentifier::new(1001)))
+            .await
+            .unwrap();
+        let record = format!(
+            r#"{{"version":1,"identifier":1001,"name":"clock","primary_group":1001,"home":"/users/clock","hash":"{hash}","salt":""}}"#
+        );
+        File::write_to_path(
+            context.virtual_file_system,
+            context.task,
+            "/system/accounts/users/clock",
+            record.as_bytes(),
+        )
+        .await
+        .unwrap();
+        let users_manager = users::Manager::new();
+        let boot = Context {
+            users_manager: &users_manager,
+            ..context
+        };
+        initialize_seeded(&boot).await.unwrap();
+        let identifier = UserIdentifier::new(1001);
+        assert_eq!(users_manager.is_login_disabled(identifier).await, Ok(false));
+        assert!(matches!(
+            authentication::user::authenticate_user(&boot, "clock", "password").await,
+            Err(Error::InvalidPassword)
+        ));
+    }
+}
+
+#[task::test]
 async fn first_install_and_restarts_preserve_existing_credentials() {
     for interrupted_after_group in [false, true] {
         let context = fixture().await;
@@ -184,18 +217,17 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
                 .await
                 .is_ok()
         );
-        assert!(
-            authentication::user::authenticate_user(&reboot, "administrator", &empty)
-                .await
-                .is_err()
-        );
-        assert!(
+        assert!(matches!(
+            authentication::user::authenticate_user(&reboot, "administrator", &empty).await,
+            Err(Error::InvalidPassword)
+        ));
+        assert!(matches!(
             reboot
                 .virtual_file_system
                 .get_statistics(&"/system/accounts/.seed-pending")
-                .await
-                .is_err()
-        );
+                .await,
+            Err(io_error::Kind::NotFound)
+        ));
         // A legacy/existing installation has no pending marker and still reloads its users.
         let users = users::Manager::new();
         let existing = Context {
@@ -222,7 +254,10 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
     )
     .await
     .unwrap();
-    assert!(initialize_seeded(&context).await.is_err());
+    assert!(matches!(
+        initialize_seeded(&context).await,
+        Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
+    ));
     File::write_to_path(
         context.virtual_file_system,
         context.task,
@@ -243,7 +278,10 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
         users_manager: &users,
         ..context
     };
-    assert!(initialize_seeded(&boot).await.is_err());
+    assert!(matches!(
+        initialize_seeded(&boot).await,
+        Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
+    ));
     let mut data = vec![];
     let group = authentication::group::read_group_file(&boot, &mut data, "administrator")
         .await

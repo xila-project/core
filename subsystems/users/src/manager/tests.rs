@@ -189,6 +189,10 @@ async fn is_root() {
     let root_id = UserIdentifier::ROOT;
     assert!(Manager::is_root(root_id));
     assert!(!Manager::is_root(UserIdentifier::new(1000)));
+    assert_eq!(
+        Manager::new().is_login_disabled(UserIdentifier::ROOT).await,
+        Ok(false)
+    );
 }
 
 #[test]

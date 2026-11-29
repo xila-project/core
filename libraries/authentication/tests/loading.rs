@@ -274,11 +274,10 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     )
     .await
     .unwrap();
-    assert!(
-        authentication::user::set_first_password(&boot, "bob", "", "new password")
-            .await
-            .is_err()
-    );
+    assert!(matches!(
+        authentication::user::set_first_password(&boot, "bob", "", "new password").await,
+        Err(authentication::Error::FailedToGetUserIdentifier(_))
+    ));
     let conflicts: Vec<_> = messages()
         .into_iter()
         .filter(|message| message.contains("duplicate user identifier"))
@@ -340,4 +339,76 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
         authentication::user::set_first_password(&root_boot, "root", "", "new password").await,
         Err(authentication::Error::FailedToGetUserIdentifier(_))
     ));
+}
+
+#[task::test]
+async fn root_record_cannot_authenticate_or_change_password() {
+    log::initialize(&CAPTURE).unwrap();
+    let context = fixture().await;
+    authentication::group::create_group(&context, "people", Some(GroupIdentifier::new(1000)))
+        .await
+        .unwrap();
+    let password = random_password(&context).await;
+    authentication::user::create_user(
+        &context,
+        "alice",
+        &password,
+        GroupIdentifier::new(1000),
+        None,
+    )
+    .await
+    .unwrap();
+    let mut buffer = Vec::new();
+    let alice_record = authentication::user::read_user_file(&context, &mut buffer, "alice")
+        .await
+        .unwrap();
+    let root = authentication::user::User::new(
+        0,
+        "root".into(),
+        0,
+        users::ROOT_HOME.into(),
+        alice_record.get_hash().into(),
+        alice_record.get_salt().into(),
+    );
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        &"/system/accounts/users/root",
+        miniserde::json::to_string(&root).as_bytes(),
+    )
+    .await
+    .unwrap();
+
+    clear_messages();
+    let boot = Context {
+        users_manager: load(&context).await,
+        ..context
+    };
+    let log_messages = messages();
+    assert!(
+        log_messages
+            .iter()
+            .any(|message| message.contains("identifier 0")),
+        "{log_messages:?}"
+    );
+    assert!(
+        log_messages.iter().all(|message| !message.contains("root")),
+        "{log_messages:?}"
+    );
+    for result in [
+        authentication::user::authenticate_user(&boot, "root", &password)
+            .await
+            .map(|_| ()),
+        authentication::user::set_first_password(&boot, "root", &password, "replacement")
+            .await
+            .map(|_| ()),
+        authentication::user::change_user_password(&boot, "root", "replacement")
+            .await
+            .map(|_| ()),
+    ] {
+        assert!(matches!(
+            result,
+            Err(authentication::Error::FailedToGetUserIdentifier(_))
+        ));
+    }
 }
