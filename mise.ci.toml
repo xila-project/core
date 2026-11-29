@@ -338,6 +338,11 @@ tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal", compone
   "thumbv7em-none-eabi",
 ] }
 
+[tasks."ci:check-glob-exports"]
+description = "Report new public glob re-exports"
+tools.uv = "{{ vars.uv_version }}"
+run = "uv run --no-project python -I tools/ci/check_glob_exports.py"
+
 [tasks."ci:policy-tests"]
 description = "Test CI workflow and task policies"
 tools.uv = "{{ vars.uv_version }}"
