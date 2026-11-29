@@ -328,3 +328,110 @@ async fn homes_are_recorded_and_kept_across_renames() {
         Err(Error::InvalidUserIdentifier)
     );
 }
+
+#[test]
+async fn add_user_with_a_missing_primary_group_does_not_register_the_user() {
+    let manager = Manager::new();
+    let user = UserIdentifier::new(1000);
+    let missing_group = GroupIdentifier::new(2000);
+
+    assert_eq!(
+        manager
+            .add_user(user, "alice", missing_group, "/users/alice")
+            .await,
+        Err(Error::InvalidGroupIdentifier)
+    );
+    assert!(!manager.exists_user(user).await.unwrap());
+    assert_eq!(
+        manager.get_user_identifier("alice").await,
+        Err(Error::InvalidUserIdentifier)
+    );
+
+    // The same identifier and name work once the group exists.
+    manager
+        .add_group(missing_group, "staff", &[])
+        .await
+        .unwrap();
+    assert_eq!(
+        manager
+            .add_user(user, "alice", missing_group, "/users/alice")
+            .await,
+        Ok(())
+    );
+    assert!(manager.is_in_group(user, missing_group).await);
+}
+
+#[test]
+async fn add_to_group_is_idempotent_for_a_member() {
+    let manager = Manager::new();
+    let user = UserIdentifier::new(1000);
+    let group = GroupIdentifier::new(2000);
+    manager.add_group(group, "staff", &[]).await.unwrap();
+    manager
+        .add_user(user, "alice", GroupIdentifier::ROOT, "/users/alice")
+        .await
+        .unwrap();
+
+    assert_eq!(manager.add_to_group(user, group).await, Ok(()));
+    assert_eq!(manager.add_to_group(user, group).await, Ok(()));
+    assert_eq!(manager.get_group_users(group).await.unwrap(), [user]);
+
+    // The primary group membership is also a membership.
+    assert_eq!(
+        manager.add_to_group(user, GroupIdentifier::ROOT).await,
+        Ok(())
+    );
+}
+
+#[test]
+async fn add_to_group_rejects_a_missing_group() {
+    let manager = Manager::new();
+    assert_eq!(
+        manager
+            .add_to_group(UserIdentifier::new(1000), GroupIdentifier::new(2000))
+            .await,
+        Err(Error::InvalidGroupIdentifier)
+    );
+}
+
+#[test]
+async fn identifier_allocation_never_returns_the_maximum_identifier() {
+    // 65535 is reserved: it is the `(uid_t)-1` "no identifier" value of POSIX.
+    let manager = Manager::new();
+    assert_eq!(
+        manager.get_new_user_identifier().await,
+        Ok(UserIdentifier::MINIMUM)
+    );
+
+    {
+        let mut inner = manager.0.write().await;
+        for identifier in UserIdentifier::MINIMUM.as_u16()..UserIdentifier::MAXIMUM.as_u16() {
+            inner.users.insert(
+                UserIdentifier::new(identifier),
+                InternalUser {
+                    name: String::new(),
+                    primary_group: GroupIdentifier::ROOT,
+                    home: String::new(),
+                },
+            );
+        }
+        for identifier in GroupIdentifier::MINIMUM.as_u16()..GroupIdentifier::MAXIMUM.as_u16() {
+            inner.groups.insert(
+                GroupIdentifier::new(identifier),
+                InternalGroup {
+                    name: String::new(),
+                    users: BTreeSet::new(),
+                },
+            );
+        }
+    }
+
+    assert_eq!(
+        manager.get_new_user_identifier().await,
+        Err(Error::TooManyUsers)
+    );
+    assert_eq!(
+        manager.get_new_group_identifier().await,
+        Err(Error::TooManyGroups)
+    );
+}

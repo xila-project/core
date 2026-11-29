@@ -64,6 +64,7 @@ impl Manager {
         while inner.groups.contains_key(&identifier) {
             identifier += 1;
 
+            // The maximum identifier is reserved: it is the POSIX "no identifier" value.
             if identifier == GroupIdentifier::MAXIMUM {
                 return Err(Error::TooManyGroups);
             }
@@ -80,6 +81,7 @@ impl Manager {
         while inner.users.contains_key(&identifier) {
             identifier += 1;
 
+            // The maximum identifier is reserved: it is the POSIX "no identifier" value.
             if identifier == UserIdentifier::MAXIMUM {
                 return Err(Error::TooManyUsers);
             }
@@ -112,25 +114,25 @@ impl Manager {
             return Err(Error::DuplicateUserName);
         }
 
-        // - Add user to the users map
-        let user = InternalUser {
-            name: name.to_string(),
-            primary_group,
-            home: home.to_string(),
-        };
-
-        if inner.users.insert(identifier, user).is_some() {
-            return Err(Error::DuplicateUserIdentifier); // Shouldn't happen
-        }
-
-        // Saved groups are loaded before users, so primary membership may
-        // already exist. Duplicate user identifiers/names were checked above.
-        inner
+        // - Check that the primary group exists before any state changes.
+        //   Saved groups are loaded before users, so primary membership may
+        //   already exist. Duplicate user identifiers and names were checked above.
+        let inner = &mut *inner;
+        let group = inner
             .groups
             .get_mut(&primary_group)
-            .ok_or(Error::InvalidGroupIdentifier)?
-            .users
-            .insert(identifier);
+            .ok_or(Error::InvalidGroupIdentifier)?;
+
+        // - Add the user to the users map and to the primary group
+        group.users.insert(identifier);
+        inner.users.insert(
+            identifier,
+            InternalUser {
+                name: name.to_string(),
+                primary_group,
+                home: home.to_string(),
+            },
+        );
 
         Ok(())
     }
@@ -221,15 +223,13 @@ impl Manager {
             return Err(Error::InvalidGroupIdentifier);
         }
         let mut inner = self.0.write().await;
-        if !inner
+        // A user that is already a member stays a member: the call succeeds.
+        inner
             .groups
             .get_mut(&group_identifier)
             .ok_or(Error::InvalidGroupIdentifier)?
             .users
-            .insert(user_identifier)
-        {
-            return Err(Error::DuplicateGroupIdentifier);
-        }
+            .insert(user_identifier);
         Ok(())
     }
 
