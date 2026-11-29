@@ -79,8 +79,6 @@ fn one_byte_at_a_time() {
     assert_eq!(result, b"0123456789");
 }
 
-
-
 #[test]
 fn framing_errors_and_no_body_precedence() {
     for wire in [
