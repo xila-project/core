@@ -2569,10 +2569,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xila-synchronization"
-version = "0.1.0"
-
-[[package]]
 name = "xila-sys"
 version = "0.1.0"
 dependencies = [

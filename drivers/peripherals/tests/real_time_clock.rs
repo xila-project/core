@@ -14,7 +14,7 @@ use device::real_time_clock::{ABI_VERSION, GET_TIME, RealTimeClockTimeAbi, SET_T
 use drivers_peripherals::real_time_clock::mount_real_time_clock;
 use file_system::{AccessFlags, Flags, MemoryDevice};
 use io_error::Kind;
-use peripherals::real_time_clock::{MockRealTimeClock, RealTimeClockController, Time};
+use peripherals::real_time_clock::{MockRealTimeClock, Time};
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 
@@ -334,7 +334,7 @@ mod external {
     //! The `rtcc` adapter with a mock `DateTimeAccess` chip.
     use super::*;
     use drivers_peripherals::real_time_clock::ExternalRealTimeClock;
-    use peripherals::real_time_clock::Error;
+    use peripherals::real_time_clock::{Error, RealTimeClockController};
     use rtcc::{DateTimeAccess, NaiveDate, NaiveDateTime};
     use std::sync::{Arc, Mutex as StdMutex};
 
