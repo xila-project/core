@@ -411,6 +411,7 @@ async fn identifier_allocation_never_returns_the_maximum_identifier() {
                 InternalUser {
                     name: String::new(),
                     primary_group: GroupIdentifier::ROOT,
+                    login_disabled: false,
                     home: String::new(),
                 },
             );

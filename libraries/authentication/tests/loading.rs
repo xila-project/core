@@ -207,4 +207,80 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
             .any(|message| message.contains("Skipped an account record")),
         "{skipped:?}"
     );
+
+    // The duplicate has a working password from the first account. It must
+    // never authenticate as that account, and the later account must load.
+    let mut duplicate = Vec::new();
+    File::read_from_path(
+        context.virtual_file_system,
+        context.task,
+        &"/system/accounts/users/alice",
+        &mut duplicate,
+    )
+    .await
+    .unwrap();
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        &"/system/accounts/users/bob",
+        &duplicate,
+    )
+    .await
+    .unwrap();
+    let carol = authentication::user::create_user(
+        &context,
+        "carol",
+        &password,
+        GroupIdentifier::new(1000),
+        None,
+    )
+    .await
+    .unwrap();
+    clear_messages();
+    let users_manager = load(&context).await;
+    let boot = Context {
+        users_manager,
+        ..context
+    };
+    assert_eq!(users_manager.get_user_name(alice).await.unwrap(), "alice");
+    assert_eq!(users_manager.get_user_name(carol).await.unwrap(), "carol");
+    assert!(users_manager.get_user_identifier("bob").await.is_err());
+    assert_eq!(
+        authentication::user::authenticate_user(&boot, "alice", &password)
+            .await
+            .unwrap(),
+        alice
+    );
+    assert!(
+        authentication::user::authenticate_user(&boot, "bob", &password)
+            .await
+            .is_err()
+    );
+    let unset = authentication::user::User::new(
+        alice.as_u16(),
+        "bob".into(),
+        1000,
+        "/users/bob".into(),
+        String::new(),
+        String::new(),
+    );
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        &"/system/accounts/users/bob",
+        miniserde::json::to_string(&unset).as_bytes(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        authentication::user::set_first_password(&boot, "bob", "", "new password")
+            .await
+            .is_err()
+    );
+    let conflicts: Vec<_> = messages()
+        .into_iter()
+        .filter(|message| message.contains("duplicate user identifier"))
+        .collect();
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+    assert!(conflicts[0].contains(&alice.as_u16().to_string()));
 }

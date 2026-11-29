@@ -34,6 +34,7 @@
     "invalid_user_record": "Registro de usuário inválido",
     "unsupported_user_record_version": "Versão do registro de usuário não suportada",
     "user_home_already_used": "A pasta pessoal já está em uso",
+    "login_disabled": "O acesso a esta conta está desativado.",
     "password_not_set": "A conta não tem senha. Defina uma nova senha.",
     "empty_password": "A senha não pode ficar vazia",
     "password_already_set": "A conta já tem uma senha"

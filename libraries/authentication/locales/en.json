@@ -34,6 +34,7 @@
     "invalid_user_record": "Invalid user record",
     "unsupported_user_record_version": "Unsupported user record version",
     "user_home_already_used": "User home already used",
+    "login_disabled": "Login is disabled for this account.",
     "password_not_set": "The account has no password. Set a new password.",
     "empty_password": "The password must not be empty",
     "password_already_set": "The account already has a password"

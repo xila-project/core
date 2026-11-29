@@ -66,6 +66,53 @@ async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'s
 }
 
 #[task::test]
+async fn a_seeded_service_account_keeps_its_identifier_but_cannot_log_in() {
+    let context = fixture().await;
+    authentication::group::create_group(&context, "clock", Some(GroupIdentifier::new(1001)))
+        .await
+        .unwrap();
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/clock",
+        br#"{"version":1,"identifier":1001,"name":"clock","primary_group":1001,"home":"/users/clock","hash":"!","salt":""}"#,
+    )
+    .await
+    .unwrap();
+
+    let mut users_manager = users::Manager::new();
+    for _ in 0..2 {
+        let boot = Context {
+            users_manager: &users_manager,
+            ..context
+        };
+        initialize_seeded(&boot).await.unwrap();
+        let identifier = UserIdentifier::new(1001);
+        assert_eq!(
+            users_manager.get_user_identifier("clock").await.unwrap(),
+            identifier
+        );
+        assert!(users_manager.is_login_disabled(identifier).await.unwrap());
+        for password in ["", "!", "another password"] {
+            let result = authentication::user::authenticate_user(&boot, "clock", password).await;
+            assert!(matches!(result, Err(Error::LoginDisabled)));
+            let result =
+                authentication::user::set_first_password(&boot, "clock", password, "new password")
+                    .await;
+            assert!(matches!(result, Err(Error::LoginDisabled)));
+        }
+        let result =
+            authentication::user::change_user_password(&boot, "clock", "replacement").await;
+        assert!(matches!(result, Err(Error::LoginDisabled)));
+        assert!(matches!(
+            authentication::user::authenticate_user(&boot, "administrator", "").await,
+            Err(Error::PasswordNotSet)
+        ));
+        users_manager = users::Manager::new();
+    }
+}
+
+#[task::test]
 async fn first_install_and_restarts_preserve_existing_credentials() {
     for interrupted_after_group in [false, true] {
         let context = fixture().await;
