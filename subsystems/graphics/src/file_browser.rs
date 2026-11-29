@@ -15,14 +15,16 @@ use virtual_file_system::VirtualFileSystem;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
-pub enum FilePickerMode {
+pub enum FileBrowserMode {
     OpenFile = 0,
     SaveFile = 1,
     Directory = 2,
+    /// Explore directories without selecting a path.
+    Browse = 3,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
-pub enum FilePickerStatus {
+pub enum FileBrowserStatus {
     Pending = 0,
     Selected = 1,
     Cancelled = 2,
@@ -125,7 +127,7 @@ struct State {
 }
 
 #[repr(C)]
-pub struct FilePicker {
+pub struct FileBrowser {
     object: lvgl::lv_obj_t,
     state: Option<Box<State>>,
 }
@@ -133,7 +135,7 @@ struct Class(lvgl::lv_obj_class_t);
 unsafe impl Send for Class {}
 unsafe impl Sync for Class {}
 static CLASS: OnceLock<Class> = OnceLock::new();
-pub fn get_file_picker_class() -> &'static lvgl::lv_obj_class_t {
+pub fn get_file_browser_class() -> &'static lvgl::lv_obj_class_t {
     &CLASS
         .get_or_init(|| {
             let mut class = lvgl::lv_obj_class_t {
@@ -145,19 +147,19 @@ pub fn get_file_picker_class() -> &'static lvgl::lv_obj_class_t {
                 name: c"file_picker".as_ptr(),
                 ..Default::default()
             };
-            class.set_instance_size(size_of::<FilePicker>() as _);
+            class.set_instance_size(size_of::<FileBrowser>() as _);
             Class(class)
         })
         .0
 }
 unsafe extern "C" fn construct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl::lv_obj_t) {
     unsafe {
-        ptr::write(&mut (*(object as *mut FilePicker)).state, None);
+        ptr::write(&mut (*(object as *mut FileBrowser)).state, None);
     }
 }
 unsafe extern "C" fn destruct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl::lv_obj_t) {
     unsafe {
-        let state = (*(object as *mut FilePicker)).state.take();
+        let state = (*(object as *mut FileBrowser)).state.take();
         drop(state);
     }
 }
@@ -171,7 +173,7 @@ unsafe fn text(object: *mut lvgl::lv_obj_t, value: &str) {
 unsafe fn button(
     parent: *mut lvgl::lv_obj_t,
     value: &str,
-    picker: *mut FilePicker,
+    picker: *mut FileBrowser,
 ) -> *mut lvgl::lv_obj_t {
     unsafe {
         let object = lvgl::lv_button_create(parent);
@@ -201,7 +203,7 @@ unsafe fn hide_private_keyboard(keyboard: *mut lvgl::lv_obj_t) {
     }
 }
 
-impl FilePicker {
+impl FileBrowser {
     /// Create a picker under `parent`; deleting its LVGL parent also drops all Rust state.
     ///
     /// # Safety
@@ -210,13 +212,13 @@ impl FilePicker {
         parent: *mut lvgl::lv_obj_t,
         vfs: &'static VirtualFileSystem,
         caller: TaskIdentifier,
-        mode: FilePickerMode,
+        mode: FileBrowserMode,
         initial: &str,
     ) -> Result<NonNull<Self>> {
         let initial = model::normalize(initial).map_err(|_| Error::InvalidParameter)?;
         unsafe {
             let modal = ModalFocus::capture()?;
-            let object = lvgl::lv_obj_class_create_obj(get_file_picker_class(), parent);
+            let object = lvgl::lv_obj_class_create_obj(get_file_browser_class(), parent);
             let mut picker =
                 NonNull::new(object.cast::<Self>()).ok_or(Error::FailedToCreateObject)?;
             lvgl::lv_obj_class_init_obj(object);
@@ -247,9 +249,10 @@ impl FilePicker {
             let confirm = button(
                 toolbar,
                 match mode {
-                    FilePickerMode::OpenFile => t!("file_picker.open"),
-                    FilePickerMode::SaveFile => t!("file_picker.save"),
-                    FilePickerMode::Directory => t!("file_picker.select_directory"),
+                    FileBrowserMode::OpenFile => t!("file_picker.open"),
+                    FileBrowserMode::SaveFile => t!("file_picker.save"),
+                    FileBrowserMode::Directory => t!("file_picker.select_directory"),
+                    FileBrowserMode::Browse => t!("file_picker.open"),
                 },
                 picker.as_ptr(),
             );
@@ -317,7 +320,7 @@ impl FilePicker {
     ///
     /// # Safety
     /// The graphics lock must be held and this must be a live LVGL picker.
-    pub unsafe fn reset(&mut self, mode: FilePickerMode, initial: &str) -> Result<()> {
+    pub unsafe fn reset(&mut self, mode: FileBrowserMode, initial: &str) -> Result<()> {
         let initial = model::normalize(initial).map_err(|_| Error::InvalidParameter)?;
         unsafe {
             let state = self.state.as_mut().ok_or(Error::InvalidReference)?;
@@ -349,9 +352,10 @@ impl FilePicker {
             text(
                 lvgl::lv_obj_get_child(state.confirm, 0),
                 match mode {
-                    FilePickerMode::OpenFile => t!("file_picker.open"),
-                    FilePickerMode::SaveFile => t!("file_picker.save"),
-                    FilePickerMode::Directory => t!("file_picker.select_directory"),
+                    FileBrowserMode::OpenFile => t!("file_picker.open"),
+                    FileBrowserMode::SaveFile => t!("file_picker.save"),
+                    FileBrowserMode::Directory => t!("file_picker.select_directory"),
+                    FileBrowserMode::Browse => t!("file_picker.open"),
                 },
             );
             state._modal.activate();
@@ -365,10 +369,10 @@ impl FilePicker {
             Ok(())
         }
     }
-    pub fn status(&self) -> FilePickerStatus {
+    pub fn status(&self) -> FileBrowserStatus {
         self.state
             .as_ref()
-            .map_or(FilePickerStatus::Pending, |s| s.model.status)
+            .map_or(FileBrowserStatus::Pending, |s| s.model.status)
     }
     pub fn selected_path(&self) -> Option<&str> {
         self.state.as_ref()?.model.selected.as_deref()
@@ -452,7 +456,7 @@ unsafe extern "C" fn callback(event: *mut lvgl::lv_event_t) {
         ) {
             return;
         }
-        let picker = lvgl::lv_event_get_user_data(event).cast::<FilePicker>();
+        let picker = lvgl::lv_event_get_user_data(event).cast::<FileBrowser>();
         if picker.is_null() {
             return;
         }
@@ -460,7 +464,7 @@ unsafe extern "C" fn callback(event: *mut lvgl::lv_event_t) {
         let Some(state) = &mut picker.state else {
             return;
         };
-        if state.model.status != FilePickerStatus::Pending {
+        if state.model.status != FileBrowserStatus::Pending {
             return;
         }
         let target = lvgl::lv_event_get_target_obj(event);
@@ -574,7 +578,7 @@ unsafe extern "C" fn callback(event: *mut lvgl::lv_event_t) {
             picker.refresh();
         }
         picker.show_result(result);
-        if picker.status() != FilePickerStatus::Pending {
+        if picker.status() != FileBrowserStatus::Pending {
             picker.finish();
         }
     }

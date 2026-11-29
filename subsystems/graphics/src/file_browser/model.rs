@@ -1,5 +1,5 @@
-use super::{FilePickerMode, FilePickerStatus};
-use alloc::{string::String, vec::Vec};
+use super::{FileBrowserMode, FileBrowserStatus};
+use alloc::{format, string::String, vec::Vec};
 use file_system::{AccessFlags, Entry, Kind, Path};
 use io_error::Result;
 use task::TaskIdentifier;
@@ -27,12 +27,19 @@ pub(crate) struct Page {
     pub more: bool,
 }
 pub(crate) trait Browser {
+    /// Create a directory after checking the caller permissions.
+    fn create_directory(&self, _task: TaskIdentifier, _path: &str) -> Result<()> {
+        Err(io_error::Kind::Unsupported)
+    }
     fn kind(&self, task: TaskIdentifier, path: &str) -> Result<Kind>;
     fn file_access(&self, task: TaskIdentifier, path: &str, write: bool) -> Result<()>;
     fn create_access(&self, task: TaskIdentifier, path: &str) -> Result<()>;
     fn page(&self, task: TaskIdentifier, path: &str, offset: usize) -> Result<Page>;
 }
 impl Browser for VirtualFileSystem {
+    fn create_directory(&self, task: TaskIdentifier, path: &str) -> Result<()> {
+        task::block_on(self.create_directory(task, &Path::from_str(path)))
+    }
     fn create_access(&self, task: TaskIdentifier, path: &str) -> Result<()> {
         task::block_on(self.check_create_file_access(task, &Path::from_str(path)))
     }
@@ -86,21 +93,29 @@ impl Browser for VirtualFileSystem {
         })
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sort {
+    Name,
+    Size,
+    Modification,
+}
+
 pub(crate) struct Model {
     pub caller: TaskIdentifier,
-    pub mode: FilePickerMode,
-    pub status: FilePickerStatus,
+    pub mode: FileBrowserMode,
+    pub status: FileBrowserStatus,
     pub directory: String,
     pub offset: usize,
     pub page: Page,
     pub selected: Option<String>,
+    pub sort: Sort,
 }
 impl Model {
-    pub(crate) fn new(caller: TaskIdentifier, mode: FilePickerMode) -> Self {
+    pub(crate) fn new(caller: TaskIdentifier, mode: FileBrowserMode) -> Self {
         Self {
             caller,
             mode,
-            status: FilePickerStatus::Pending,
+            status: FileBrowserStatus::Pending,
             directory: String::from("/"),
             offset: 0,
             page: Page {
@@ -108,6 +123,7 @@ impl Model {
                 more: false,
             },
             selected: None,
+            sort: Sort::Name,
         }
     }
     pub(crate) fn navigate(
@@ -116,7 +132,7 @@ impl Model {
         path: &str,
         offset: usize,
     ) -> Result<()> {
-        if self.status != FilePickerStatus::Pending {
+        if self.status != FileBrowserStatus::Pending {
             return Err(io_error::Kind::InvalidArgument);
         }
         let path = normalize(path)?;
@@ -131,7 +147,7 @@ impl Model {
     /// Returns true when the caller should refresh its directory listing.
     pub(crate) fn activate(&mut self, browser: &impl Browser, path: &str) -> Result<bool> {
         let path = normalize(path)?;
-        if self.mode != FilePickerMode::Directory
+        if self.mode != FileBrowserMode::Directory
             && matches!(browser.kind(self.caller, &path), Ok(Kind::Directory))
         {
             self.navigate(browser, &path, 0)?;
@@ -143,34 +159,58 @@ impl Model {
     }
 
     pub(crate) fn confirm(&mut self, browser: &impl Browser, path: &str) -> Result<()> {
-        if self.status != FilePickerStatus::Pending {
+        if self.status != FileBrowserStatus::Pending {
             return Err(io_error::Kind::InvalidArgument);
         }
         let path = normalize(path)?;
         match (self.mode, browser.kind(self.caller, &path)) {
-            (FilePickerMode::Directory, Ok(Kind::Directory)) => {
+            (FileBrowserMode::Directory | FileBrowserMode::Browse, Ok(Kind::Directory)) => {
                 let _ = browser.page(self.caller, &path, 0)?;
             }
-            (FilePickerMode::OpenFile | FilePickerMode::SaveFile, Ok(Kind::File)) => {
-                browser.file_access(self.caller, &path, self.mode == FilePickerMode::SaveFile)?;
+            (
+                FileBrowserMode::OpenFile | FileBrowserMode::SaveFile | FileBrowserMode::Browse,
+                Ok(Kind::File),
+            ) => {
+                browser.file_access(self.caller, &path, self.mode == FileBrowserMode::SaveFile)?;
             }
-            (FilePickerMode::SaveFile, Err(io_error::Kind::NotFound)) => {
+            (FileBrowserMode::SaveFile, Err(io_error::Kind::NotFound)) => {
                 if browser.kind(self.caller, parent(&path))? != Kind::Directory {
                     return Err(io_error::Kind::NotADirectory);
                 }
                 browser.create_access(self.caller, &path)?;
             }
             (_, Err(error)) => return Err(error),
-            (FilePickerMode::Directory, _) => return Err(io_error::Kind::NotADirectory),
+            (FileBrowserMode::Directory, _) => return Err(io_error::Kind::NotADirectory),
             _ => return Err(io_error::Kind::IsADirectory),
         }
         self.selected = Some(path);
-        self.status = FilePickerStatus::Selected;
+        self.status = FileBrowserStatus::Selected;
         Ok(())
     }
+    pub(crate) fn set_sort(&mut self, browser: &impl Browser, sort: Sort) -> Result<()> {
+        if self.status != FileBrowserStatus::Pending {
+            return Err(io_error::Kind::InvalidArgument);
+        }
+        self.sort = sort;
+        self.navigate(browser, &self.directory.clone(), self.offset)
+    }
+
+    pub(crate) fn new_folder(&mut self, browser: &impl Browser, name: &str) -> Result<()> {
+        if self.status != FileBrowserStatus::Pending {
+            return Err(io_error::Kind::InvalidArgument);
+        }
+        if name.is_empty() || name.contains('/') || name.as_bytes().contains(&0) {
+            return Err(io_error::Kind::InvalidPath);
+        }
+        let path = format!("{}/{}", self.directory.trim_end_matches('/'), name);
+        let path = normalize(&path)?;
+        browser.create_directory(self.caller, &path)?;
+        self.navigate(browser, &self.directory.clone(), self.offset)
+    }
+
     pub(crate) fn cancel(&mut self) {
-        if self.status == FilePickerStatus::Pending {
-            self.status = FilePickerStatus::Cancelled;
+        if self.status == FileBrowserStatus::Pending {
+            self.status = FileBrowserStatus::Cancelled;
         }
     }
 }
@@ -247,7 +287,7 @@ mod behavior_tests {
             calls: RefCell::new(Vec::new()),
         };
         let caller = TaskIdentifier::new(42);
-        let mut model = Model::new(caller, FilePickerMode::OpenFile);
+        let mut model = Model::new(caller, FileBrowserMode::OpenFile);
         model.navigate(&backend, "/", 0).unwrap();
         assert_eq!(model.page.entries.len(), 16);
         assert!(model.page.more);
@@ -269,21 +309,21 @@ mod behavior_tests {
         let backend = Backend {
             calls: RefCell::new(Vec::new()),
         };
-        let mut model = Model::new(TaskIdentifier::new(7), FilePickerMode::OpenFile);
+        let mut model = Model::new(TaskIdentifier::new(7), FileBrowserMode::OpenFile);
         assert!(model.confirm(&backend, "/").is_err());
         assert!(model.confirm(&backend, "/missing").is_err());
         model.confirm(&backend, "/file").unwrap();
-        assert_eq!(model.status, FilePickerStatus::Selected);
+        assert_eq!(model.status, FileBrowserStatus::Selected);
         assert_eq!(model.selected.as_deref(), Some("/file"));
-        let mut model = Model::new(TaskIdentifier::new(7), FilePickerMode::Directory);
+        let mut model = Model::new(TaskIdentifier::new(7), FileBrowserMode::Directory);
         assert!(model.confirm(&backend, "/file").is_err());
         model.confirm(&backend, "/").unwrap();
-        let mut model = Model::new(TaskIdentifier::new(7), FilePickerMode::SaveFile);
+        let mut model = Model::new(TaskIdentifier::new(7), FileBrowserMode::SaveFile);
         model.confirm(&backend, "/missing").unwrap();
         assert_eq!(model.selected.as_deref(), Some("/missing"));
-        let mut model = Model::new(TaskIdentifier::new(7), FilePickerMode::OpenFile);
+        let mut model = Model::new(TaskIdentifier::new(7), FileBrowserMode::OpenFile);
         model.cancel();
-        assert_eq!(model.status, FilePickerStatus::Cancelled);
+        assert_eq!(model.status, FileBrowserStatus::Cancelled);
         assert!(model.selected.is_none());
         assert!(model.confirm(&backend, "/file").is_err());
     }
@@ -316,12 +356,12 @@ mod activation_tests {
     }
     #[test]
     fn same_activation_browses_directories_and_selects_files_in_file_mode() {
-        let mut model = Model::new(TaskIdentifier::new(42), FilePickerMode::OpenFile);
+        let mut model = Model::new(TaskIdentifier::new(42), FileBrowserMode::OpenFile);
         assert_eq!(model.activate(&BrowserFixture, "/"), Ok(true));
-        assert_eq!(model.status, FilePickerStatus::Pending);
+        assert_eq!(model.status, FileBrowserStatus::Pending);
         assert_eq!(model.activate(&BrowserFixture, "/file"), Ok(false));
         assert_eq!(model.selected.as_deref(), Some("/file"));
-        let mut directory = Model::new(TaskIdentifier::new(42), FilePickerMode::Directory);
+        let mut directory = Model::new(TaskIdentifier::new(42), FileBrowserMode::Directory);
         assert_eq!(directory.activate(&BrowserFixture, "/"), Ok(false));
         assert_eq!(directory.selected.as_deref(), Some("/"));
     }

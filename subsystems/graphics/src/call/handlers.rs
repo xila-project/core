@@ -817,30 +817,30 @@ pub(super) fn manual(
             state.ensure_capacity()?;
             let parent = state.parent(a)?;
             let mode = match b {
-                0 => crate::file_picker::FilePickerMode::OpenFile,
-                1 => crate::file_picker::FilePickerMode::SaveFile,
-                2 => crate::file_picker::FilePickerMode::Directory,
+                0 => crate::file_browser::FileBrowserMode::OpenFile,
+                1 => crate::file_browser::FileBrowserMode::SaveFile,
+                2 => crate::file_browser::FileBrowserMode::Directory,
                 _ => return Err(Error::InvalidValue),
             };
             let initial = read_utf8_c_string(memory, c)?;
             let (vfs, task) = state.file_system.ok_or(Error::Unavailable)?;
             let picker =
-                unsafe { crate::file_picker::FilePicker::new(parent, vfs, task, mode, initial) }
+                unsafe { crate::file_browser::FileBrowser::new(parent, vfs, task, mode, initial) }
                     .map_err(|error| match error {
                         crate::Error::InvalidParameter => Error::InvalidValue,
                         _ => Error::NativeFailure,
                     })?;
-            let handle = state.insert(picker.as_ptr().cast(), Kind::FilePicker, Some(a))?;
+            let handle = state.insert(picker.as_ptr().cast(), Kind::FileBrowser, Some(a))?;
             memory.put_word(call.result, handle);
         }
         Function::FilePickerReset => {
             let picker = state
-                .object(a, Some(Kind::FilePicker))?
-                .cast::<crate::file_picker::FilePicker>();
+                .object(a, Some(Kind::FileBrowser))?
+                .cast::<crate::file_browser::FileBrowser>();
             let mode = match b {
-                0 => crate::file_picker::FilePickerMode::OpenFile,
-                1 => crate::file_picker::FilePickerMode::SaveFile,
-                2 => crate::file_picker::FilePickerMode::Directory,
+                0 => crate::file_browser::FileBrowserMode::OpenFile,
+                1 => crate::file_browser::FileBrowserMode::SaveFile,
+                2 => crate::file_browser::FileBrowserMode::Directory,
                 _ => return Err(Error::InvalidValue),
             };
             let initial = read_utf8_c_string(memory, c)?;
@@ -851,19 +851,19 @@ pub(super) fn manual(
         }
         Function::FilePickerGetStatus => {
             let picker = state
-                .object(a, Some(Kind::FilePicker))?
-                .cast::<crate::file_picker::FilePicker>();
+                .object(a, Some(Kind::FileBrowser))?
+                .cast::<crate::file_browser::FileBrowser>();
             let status = match unsafe { (*picker).status() } {
-                crate::file_picker::FilePickerStatus::Pending => 0u32,
-                crate::file_picker::FilePickerStatus::Selected => 1,
-                crate::file_picker::FilePickerStatus::Cancelled => 2,
+                crate::file_browser::FileBrowserStatus::Pending => 0u32,
+                crate::file_browser::FileBrowserStatus::Selected => 1,
+                crate::file_browser::FileBrowserStatus::Cancelled => 2,
             };
             memory.put::<u32>(call.result, status);
         }
         Function::FilePickerGetPath => {
             let picker = state
-                .object(a, Some(Kind::FilePicker))?
-                .cast::<crate::file_picker::FilePicker>();
+                .object(a, Some(Kind::FileBrowser))?
+                .cast::<crate::file_browser::FileBrowser>();
             let path = unsafe { (*picker).selected_path() };
             let length = if let Some(path) = path {
                 if path.len() as Word >= c {

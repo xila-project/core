@@ -1,8 +1,8 @@
 #![cfg(target_os = "linux")]
 extern crate alloc;
 testing_support::instantiate_global_allocator!();
-use graphics::file_picker::{FilePickerMode, FilePickerStatus};
-#[path = "../src/file_picker/model.rs"]
+use graphics::file_browser::{FileBrowserMode, FileBrowserStatus};
+#[path = "../src/file_browser/model.rs"]
 mod model;
 
 #[task::test]
@@ -144,7 +144,7 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
                     vfs.page(worker, "/private", 0).is_ok(),
                     "worker itself has permission"
                 );
-                let mut model = Model::new(caller, FilePickerMode::OpenFile);
+                let mut model = Model::new(caller, FileBrowserMode::OpenFile);
                 model.navigate(vfs, "/", 0).unwrap();
                 assert_eq!(
                     model.navigate(vfs, "/private", 0),
@@ -155,7 +155,7 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
                     model.confirm(vfs, "/private/file"),
                     Err(Kind::PermissionDenied)
                 );
-                assert_eq!(model.status, FilePickerStatus::Pending);
+                assert_eq!(model.status, FileBrowserStatus::Pending);
                 assert!(model.selected.is_none());
                 assert_eq!(
                     vfs.kind(caller, "/restricted").unwrap(),
@@ -167,22 +167,22 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
                     Err(Kind::PermissionDenied)
                 );
                 for path in ["/target/file/.", "/target/file/"] {
-                    let mut invalid = Model::new(caller, FilePickerMode::OpenFile);
+                    let mut invalid = Model::new(caller, FileBrowserMode::OpenFile);
                     assert!(
                         invalid.confirm(vfs, path).is_err(),
                         "must preserve VFS directory requirement: {path}"
                     );
                     assert!(invalid.selected.is_none());
                 }
-                let mut via_link = Model::new(caller, FilePickerMode::OpenFile);
+                let mut via_link = Model::new(caller, FileBrowserMode::OpenFile);
                 via_link.confirm(vfs, "/link/../file").unwrap();
                 assert_eq!(via_link.selected.as_deref(), Some("/link/../file"));
-                let mut directory = Model::new(caller, FilePickerMode::Directory);
+                let mut directory = Model::new(caller, FileBrowserMode::Directory);
                 assert_eq!(
                     directory.confirm(vfs, "/private"),
                     Err(Kind::PermissionDenied)
                 );
-                let mut save = Model::new(caller, FilePickerMode::SaveFile);
+                let mut save = Model::new(caller, FileBrowserMode::SaveFile);
                 assert_eq!(
                     save.confirm(vfs, "/restricted"),
                     Err(Kind::PermissionDenied)
@@ -195,9 +195,9 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
                     vfs.kind(worker, "/private/new"),
                     Err(io_error::Kind::NotFound)
                 ));
-                let mut save = Model::new(caller, FilePickerMode::SaveFile);
+                let mut save = Model::new(caller, FileBrowserMode::SaveFile);
                 assert_eq!(save.confirm(vfs, "/new"), Err(Kind::PermissionDenied));
-                assert_eq!(save.status, FilePickerStatus::Pending);
+                assert_eq!(save.status, FileBrowserStatus::Pending);
                 assert!(save.selected.is_none());
                 assert!(matches!(
                     vfs.kind(worker, "/new"),
@@ -209,14 +209,14 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
                     vfs.kind(worker, "/writable/new"),
                     Err(io_error::Kind::NotFound)
                 ));
-                let mut linked_save = Model::new(caller, FilePickerMode::SaveFile);
+                let mut linked_save = Model::new(caller, FileBrowserMode::SaveFile);
                 linked_save.confirm(vfs, "/dangling").unwrap();
                 assert_eq!(linked_save.selected.as_deref(), Some("/dangling"));
                 assert!(matches!(
                     vfs.kind(worker, "/writable/new-link-target"),
                     Err(io_error::Kind::NotFound)
                 ));
-                let mut denied_save = Model::new(caller, FilePickerMode::SaveFile);
+                let mut denied_save = Model::new(caller, FileBrowserMode::SaveFile);
                 assert_eq!(
                     denied_save.confirm(vfs, "/denied-link"),
                     Err(Kind::PermissionDenied)
@@ -225,7 +225,7 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
                     vfs.kind(worker, "/private/new-link-target"),
                     Err(io_error::Kind::NotFound)
                 ));
-                let mut save = Model::new(caller, FilePickerMode::SaveFile);
+                let mut save = Model::new(caller, FileBrowserMode::SaveFile);
                 save.confirm(vfs, "/retained").unwrap();
                 assert_eq!(save.selected.as_deref(), Some("/retained"));
                 let mut retained = File::open(vfs, worker, "/retained", AccessFlags::Read.into())
