@@ -813,6 +813,7 @@ pub(super) fn manual(
             let handle = state.insert(window.as_ptr().cast(), Kind::Window, None)?;
             memory.put_word(call.result, handle);
         }
+        #[cfg(feature = "file_browser")]
         Function::FilePickerCreate => {
             state.ensure_capacity()?;
             let parent = state.parent(a)?;
@@ -824,15 +825,17 @@ pub(super) fn manual(
             };
             let initial = read_utf8_c_string(memory, c)?;
             let (vfs, task) = state.file_system.ok_or(Error::Unavailable)?;
-            let picker =
-                unsafe { crate::file_browser::FileBrowser::new(parent, vfs, task, mode, initial) }
-                    .map_err(|error| match error {
-                        crate::Error::InvalidParameter => Error::InvalidValue,
-                        _ => Error::NativeFailure,
-                    })?;
+            let picker = unsafe {
+                crate::file_browser::FileBrowser::new(lvgl, parent, vfs, task, mode, initial)
+            }
+            .map_err(|error| match error {
+                crate::Error::InvalidParameter => Error::InvalidValue,
+                _ => Error::NativeFailure,
+            })?;
             let handle = state.insert(picker.as_ptr().cast(), Kind::FileBrowser, Some(a))?;
             memory.put_word(call.result, handle);
         }
+        #[cfg(feature = "file_browser")]
         Function::FilePickerReset => {
             let picker = state
                 .object(a, Some(Kind::FileBrowser))?
@@ -844,11 +847,12 @@ pub(super) fn manual(
                 _ => return Err(Error::InvalidValue),
             };
             let initial = read_utf8_c_string(memory, c)?;
-            unsafe { (*picker).reset(mode, initial) }.map_err(|error| match error {
+            unsafe { (*picker).reset(lvgl, mode, initial) }.map_err(|error| match error {
                 crate::Error::InvalidParameter => Error::InvalidValue,
                 _ => Error::NativeFailure,
             })?;
         }
+        #[cfg(feature = "file_browser")]
         Function::FilePickerGetStatus => {
             let picker = state
                 .object(a, Some(Kind::FileBrowser))?
@@ -860,6 +864,7 @@ pub(super) fn manual(
             };
             memory.put::<u32>(call.result, status);
         }
+        #[cfg(feature = "file_browser")]
         Function::FilePickerGetPath => {
             let picker = state
                 .object(a, Some(Kind::FileBrowser))?

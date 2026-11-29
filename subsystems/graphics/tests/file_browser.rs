@@ -253,11 +253,16 @@ mod component_tests {
     use core::task::{Context, Poll};
     use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
     use file_system::{
-        ControlCommand, DirectBaseOperations, DirectCharacterDevice, MountOperations, Size,
+        AccessFlags, ControlCommand, CreateFlags, DirectBaseOperations, DirectCharacterDevice,
+        Flags, MountOperations, Size,
     };
-    use graphics::Manager;
+    use graphics::{
+        FileBrowser, FileBrowserMode, FileBrowserStatus, Manager,
+        input::{InputData, InputKind, Key, State},
+    };
     use lvgl_rust::Component;
     use shared::AnyByLayout;
+    use std::{collections::VecDeque, sync::Mutex};
 
     struct Screen;
     impl MountOperations for Screen {}
@@ -298,13 +303,84 @@ mod component_tests {
         }
     }
 
+    /// A keypad that gives the queued key events to LVGL.
+    struct Keypad(Mutex<VecDeque<InputData>>);
+    impl MountOperations for Keypad {}
+    impl DirectCharacterDevice for Keypad {}
+    impl DirectBaseOperations for Keypad {
+        fn read(
+            &self,
+            _: &mut Context<'_>,
+            buffer: &mut [u8],
+            _: Size,
+        ) -> Poll<io_error::Result<usize>> {
+            let mut events = self.0.lock().unwrap();
+            let Some(event) = events.pop_front() else {
+                return Poll::Ready(Ok(0));
+            };
+            let data: &mut InputData = buffer.try_into().unwrap();
+            *data = event;
+            data.set_continue(!events.is_empty());
+            Poll::Ready(Ok(buffer.len()))
+        }
+        fn write(&self, _: &mut Context<'_>, _: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
+            Poll::Ready(Err(io_error::Kind::Unsupported))
+        }
+    }
+    static KEYPAD: Keypad = Keypad(Mutex::new(VecDeque::new()));
+
+    /// Press and release `key`, then let LVGL read every input device.
+    fn press(manager: &'static Manager, key: Key) {
+        KEYPAD.0.lock().unwrap().extend(
+            [State::Pressed, State::Released]
+                .map(|state| InputData::new(Point::default(), state, key, false)),
+        );
+        manager
+            .with_lvgl_sync(|_| {
+                // SAFETY: the graphics lock is held; reading a device sends its events.
+                unsafe {
+                    let mut input = graphics::lvgl::lv_indev_get_next(core::ptr::null_mut());
+                    while !input.is_null() {
+                        graphics::lvgl::lv_indev_read(input);
+                        input = graphics::lvgl::lv_indev_get_next(input);
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn browser_state(
+        manager: &'static Manager,
+        browser: core::ptr::NonNull<FileBrowser>,
+    ) -> (FileBrowserStatus, Option<String>, Option<String>) {
+        manager
+            .with_lvgl_sync(|_| {
+                // SAFETY: the graphics lock is held and the browser is live.
+                let browser = unsafe { browser.as_ref() };
+                Ok((
+                    browser.status(),
+                    browser.selected_path().map(String::from),
+                    browser.directory().map(String::from),
+                ))
+            })
+            .unwrap()
+    }
+
     #[task::test]
-    async fn file_browser_root_handle_reports_dead_after_root_deletion() {
+    async fn file_browser_works_with_a_keypad_and_reports_dead_roots() {
         let time = Box::leak(Box::new(
             time::Manager::new(&testing_support::TimeDevice).unwrap(),
         ));
         let manager: &'static Manager = Box::leak(Box::new(
-            graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false).await,
+            graphics::initialize_with_input_devices(
+                time,
+                &Screen,
+                &[(&KEYPAD, InputKind::Keypad)],
+                1024,
+                false,
+            )
+            .await,
         ));
         let task_manager = task::test_manager();
         let caller = task_manager.get_current_task_identifier().await;
@@ -323,21 +399,122 @@ mod component_tests {
         )
         .await
         .unwrap();
+        vfs.create_directory(caller, &"/files").await.unwrap();
+        // More entries than one page (16), so the keypad crosses page boundaries.
+        for index in 0..40 {
+            virtual_file_system::File::open(
+                vfs,
+                caller,
+                format!("/files/file{index:02}").as_str(),
+                Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None),
+            )
+            .await
+            .unwrap()
+            .close(vfs)
+            .await
+            .unwrap();
+        }
 
         let window = manager
             .with_lvgl_sync(|access| manager.create_window(access))
             .unwrap();
+
+        // The pool holds the visible rows plus one, not a fixed page of rows.
         let browser = manager
-            .with_lvgl_sync(|_| unsafe {
-                graphics::FileBrowser::new(
+            .with_lvgl_sync(|access| unsafe {
+                FileBrowser::new(
+                    access,
                     window.as_object(),
                     vfs,
                     caller,
-                    graphics::FileBrowserMode::Browse,
-                    "/",
+                    FileBrowserMode::OpenFile,
+                    "/files",
                 )
             })
             .unwrap();
+        let rows = manager
+            .with_lvgl_sync(|_| Ok(unsafe { browser.as_ref() }.row_count()))
+            .unwrap();
+        assert!((3..16).contains(&rows), "{rows} rows at 320x240");
+
+        // The first row has the focus. Down moves through the pages, Enter opens the file.
+        for _ in 0..30 {
+            press(manager, Key::Down);
+        }
+        press(manager, Key::Enter);
+        assert_eq!(
+            browser_state(manager, browser),
+            (
+                FileBrowserStatus::Selected,
+                Some(String::from("/files/file30")),
+                Some(String::from("/files")),
+            )
+        );
+
+        // Up goes back over the page boundary.
+        manager
+            .with_lvgl_sync(|access| unsafe {
+                browser.as_ptr().as_mut().unwrap().reset(
+                    access,
+                    FileBrowserMode::OpenFile,
+                    "/files",
+                )
+            })
+            .unwrap();
+        for _ in 0..20 {
+            press(manager, Key::Down);
+        }
+        for _ in 0..18 {
+            press(manager, Key::Up);
+        }
+        press(manager, Key::Enter);
+        assert_eq!(
+            browser_state(manager, browser).1.as_deref(),
+            Some("/files/file02")
+        );
+
+        // Escape goes up one directory, then cancels the picker at the root.
+        manager
+            .with_lvgl_sync(|access| unsafe {
+                browser.as_ptr().as_mut().unwrap().reset(
+                    access,
+                    FileBrowserMode::Directory,
+                    "/files",
+                )
+            })
+            .unwrap();
+        press(manager, Key::Escape);
+        assert_eq!(
+            browser_state(manager, browser),
+            (FileBrowserStatus::Pending, None, Some(String::from("/")))
+        );
+        press(manager, Key::Escape);
+        assert_eq!(
+            browser_state(manager, browser).0,
+            FileBrowserStatus::Cancelled
+        );
+
+        // Enter on a folder row opens it.
+        manager
+            .with_lvgl_sync(|access| unsafe {
+                browser
+                    .as_ptr()
+                    .as_mut()
+                    .unwrap()
+                    .reset(access, FileBrowserMode::Browse, "/")
+            })
+            .unwrap();
+        press(manager, Key::Enter);
+        assert_eq!(
+            browser_state(manager, browser),
+            (
+                FileBrowserStatus::Pending,
+                None,
+                Some(String::from("/files"))
+            )
+        );
+
+        // Deleting the root deletes the parts; the root handle reports it.
         let root = unsafe { browser.as_ref().root() };
         manager
             .with_lvgl_sync(|access| {

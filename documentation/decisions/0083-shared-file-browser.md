@@ -12,7 +12,13 @@ File selection and file exploration used separate user interface implementations
 
 ## Decision
 
-Use one `graphics::FileBrowser` component for open file, save file, choose folder and browse modes. Keep one model and one view. Keep a fixed pool of visible rows. Read directory pages through a cursor and keep at most one page plus one look-ahead entry in memory. Sort entries by name, size or modification time when the caller requests a sort.
+Use one `graphics::FileBrowser` component for open file, save file, choose folder and browse modes. Keep one model and one view. The component is behind the `file_browser` Cargo feature of `xila-graphics`.
+
+- The view is a virtual list. It has a pool of row objects: the rows that the list height shows, plus one. Two spacers give the list the height of the whole page. The pool size comes from the browser size at creation and after each size change.
+- The model reads directory pages of 16 entries through the caller task. When the list scrolls to an end of the page, or the keypad focus moves past one, the model loads the page that continues it.
+- Rows show an icon and the name, and in the regular layout the size or the modification date. Screens narrower than 320 pixels or lower than 240 pixels use a compact layout: small font, names only, icon buttons.
+- Every control and every row is in a private focus group, so a keypad or an encoder reaches all of them. Enter opens, Escape goes up one directory and cancels a picker at the root.
+- The sort order applies to the loaded page. A directory larger than one page is sorted page by page.
 
 ## Impact on the design priorities
 

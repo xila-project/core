@@ -11,6 +11,7 @@ embedded_i18n::i18n!("locales");
 pub mod appearance;
 pub mod call;
 pub mod color;
+#[cfg(feature = "file_browser")]
 pub mod file_browser;
 pub mod fonts;
 #[cfg(feature = "headless_screen")]
@@ -46,6 +47,7 @@ pub use draw_buffer::{
 pub use error::{Error, Result};
 pub use event::{Event, EventKind};
 pub use event_queue::WINDOW_EVENT_QUEUE_CAPACITY;
+#[cfg(feature = "file_browser")]
 pub use file_browser::{
     FileBrowser, FileBrowserMode, FileBrowserSort, FileBrowserStatus, get_file_browser_class,
 };

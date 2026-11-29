@@ -15,14 +15,14 @@
     "device_failure": "デバイスエラー",
     "unsupported": "サポートされていません"
   },
-  "file_picker": {
-    "parent": "親フォルダー",
-    "previous": "前へ",
-    "next": "次へ",
+  "file_browser": {
     "cancel": "キャンセル",
     "error": "パスを選択できません",
     "open": "開く",
     "save": "保存",
-    "select_directory": "フォルダーを選択"
+    "select_directory": "フォルダーを選択",
+    "file_name": "ファイル名",
+    "folder_name": "新しいフォルダー名",
+    "empty": "空のフォルダー"
   }
 }

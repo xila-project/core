@@ -15,14 +15,14 @@
     "device_failure": "Errore del dispositivo",
     "unsupported": "Non supportato"
   },
-  "file_picker": {
-    "parent": "Cartella superiore",
-    "previous": "Precedente",
-    "next": "Successivo",
+  "file_browser": {
     "cancel": "Annulla",
     "error": "Impossibile selezionare il percorso",
     "open": "Apri",
     "save": "Salva",
-    "select_directory": "Seleziona cartella"
+    "select_directory": "Seleziona cartella",
+    "file_name": "Nome del file",
+    "folder_name": "Nome della nuova cartella",
+    "empty": "Cartella vuota"
   }
 }

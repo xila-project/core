@@ -22,6 +22,10 @@ pub(crate) fn parent(path: &str) -> &str {
         Some(index) => &path[..index],
     }
 }
+/// The path of `name` in `directory`.
+pub(crate) fn join(directory: &str, name: &str) -> String {
+    format!("{}/{}", directory.trim_end_matches('/'), name)
+}
 pub(crate) struct Page {
     pub entries: Vec<Entry>,
     pub more: bool,
@@ -211,8 +215,7 @@ impl Model {
         if name.is_empty() || name.contains('/') || name.as_bytes().contains(&0) {
             return Err(io_error::Kind::InvalidPath);
         }
-        let path = format!("{}/{}", self.directory.trim_end_matches('/'), name);
-        let path = normalize(&path)?;
+        let path = normalize(&join(&self.directory, name))?;
         browser.create_directory(self.caller, &path)?;
         self.navigate(browser, &self.directory.clone(), self.offset)
     }

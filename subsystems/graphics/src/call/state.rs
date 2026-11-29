@@ -449,6 +449,7 @@ impl State {
         if core::ptr::eq(class, crate::window::get_window_class()) {
             return Ok(Kind::Window);
         }
+        #[cfg(feature = "file_browser")]
         if core::ptr::eq(class, crate::file_browser::get_file_browser_class()) {
             return Ok(Kind::FileBrowser);
         }
