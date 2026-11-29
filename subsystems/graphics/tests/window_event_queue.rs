@@ -696,3 +696,90 @@ fn a_keypad_press_ended_in_another_window_gives_its_reservation_back() {
         lvgl::lv_display_delete(display);
     }
 }
+
+/// A keypad press and a pointer drag may act on one widget at once. The
+/// keypad sends `Pressing` with no position while the key is held: it must
+/// not erase the position of the pointer's drag (xila-project/core#838).
+#[test]
+fn a_keypad_pressing_event_keeps_the_pointer_drag_position() {
+    let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    unsafe {
+        lvgl::lv_init();
+        let display = lvgl::lv_display_create(320, 240);
+        let (window, widget) = window_with_widget(display);
+        let group = lvgl::lv_group_create();
+        lvgl::lv_group_add_obj(group, widget);
+        lvgl::lv_group_focus_obj(widget);
+        let pointer = HeldDevice::new(lvgl::lv_indev_type_t_LV_INDEV_TYPE_POINTER, display);
+        let keypad = HeldDevice::new(lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD, display);
+        lvgl::lv_indev_set_group(keypad.device, group);
+        while window.pop_event().is_some() {}
+
+        pointer.read(Point::new(20, 20), State::Pressed, Key::Enter);
+        keypad.read(Point::default(), State::Pressed, Key::Enter);
+        pointer.read(Point::new(30, 25), State::Pressed, Key::Enter);
+        // The key is still held: the keypad repeats `Pressing` on the widget.
+        keypad.read(Point::default(), State::Pressed, Key::Enter);
+
+        let events: Vec<_> = core::iter::from_fn(|| window.pop_event()).collect();
+        let pressed = events
+            .iter()
+            .find(|event| event.code == EventKind::Pressed && event.pointer.is_some())
+            .and_then(|event| event.pointer)
+            .expect("the pointer press carries its position");
+        // The keypad's `Pressing` merges with the pointer's last one.
+        let last_pressing = events
+            .iter()
+            .rfind(|event| event.code == EventKind::Pressing && event.is_target(widget))
+            .expect("the held key and the drag are still reported");
+        let position = last_pressing.pointer.expect("the drag position is kept");
+        assert_eq!(position[0], pressed[0] + 10);
+        assert_eq!(position[1], pressed[1] + 5);
+
+        keypad.delete();
+        pointer.delete();
+        lvgl::lv_group_delete(group);
+        lvgl::lv_obj_delete(window.object());
+        lvgl::lv_display_delete(display);
+    }
+}
+
+/// `lv_obj_set_parent` announces the new child to its parent with a null
+/// event parameter: the window finds the child itself, so that the clicks of
+/// a re-parented widget still reach the window (xila-project/core#710).
+#[test]
+fn a_widget_moved_into_a_window_bubbles_its_events_to_it() {
+    let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    unsafe {
+        lvgl::lv_init();
+        let display = lvgl::lv_display_create(320, 240);
+        let screen = lvgl::lv_display_get_screen_active(display);
+        // SAFETY: the test holds LVGL and keeps the screen live.
+        let window = TestWindow::new(screen);
+        let nested = lvgl::lv_obj_create(window.object());
+        let outside = lvgl::lv_obj_create(screen);
+        let moved_to_window = lvgl::lv_obj_create(outside);
+        let moved_to_nested = lvgl::lv_obj_create(outside);
+        while window.pop_event().is_some() {}
+
+        lvgl::lv_obj_set_parent(moved_to_window, window.object());
+        lvgl::lv_obj_set_parent(moved_to_nested, nested);
+        for moved in [moved_to_window, moved_to_nested] {
+            lvgl::lv_obj_send_event(
+                moved,
+                lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                ptr::null_mut(),
+            );
+            let event = window
+                .pop_event()
+                .expect("the click of a moved widget reaches the window");
+            assert_eq!(event.code, EventKind::Clicked);
+            assert!(event.is_target(moved));
+        }
+        assert!(window.pop_event().is_none());
+
+        lvgl::lv_obj_delete(window.object());
+        lvgl::lv_obj_delete(outside);
+        lvgl::lv_display_delete(display);
+    }
+}
