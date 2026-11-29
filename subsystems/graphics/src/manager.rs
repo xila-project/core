@@ -674,7 +674,9 @@ impl Manager {
                     if let Some(keyboard) = &inner.on_screen_keyboard {
                         // SAFETY: the session and graphics lock protect the
                         // live display and keyboard.
-                        unsafe { keyboard.update(inner.displays[0].get_lvgl_display(), lvgl) };
+                        unsafe {
+                            keyboard.update_with_lv(inner.displays[0].get_lvgl_display(), lvgl)
+                        };
                     }
                     Ok::<_, Error>(time_until_next)
                 })??;

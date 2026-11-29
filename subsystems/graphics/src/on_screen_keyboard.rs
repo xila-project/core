@@ -10,15 +10,16 @@ use crate::lvgl::{
     lv_event_code_t_LV_EVENT_DELETE, lv_event_code_t_LV_EVENT_LEAVE,
     lv_event_code_t_LV_EVENT_READY, lv_event_code_t_LV_EVENT_SCREEN_LOADED, lv_event_dsc_get_cb,
     lv_event_get_code, lv_event_get_current_target_obj, lv_event_get_param,
-    lv_event_get_target_obj, lv_event_get_user_data, lv_event_t, lv_keyboard_get_textarea,
-    lv_keyboard_set_textarea, lv_obj_add_event_cb, lv_obj_add_flag, lv_obj_align,
-    lv_obj_flag_t_LV_OBJ_FLAG_CLICK_FOCUSABLE, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN, lv_obj_get_child,
-    lv_obj_get_child_count, lv_obj_get_display, lv_obj_get_height, lv_obj_get_local_style_prop,
-    lv_obj_get_parent, lv_obj_get_screen, lv_obj_get_style_pad_bottom, lv_obj_has_class,
-    lv_obj_has_flag, lv_obj_move_foreground, lv_obj_remove_event_cb_with_user_data,
-    lv_obj_remove_flag, lv_obj_remove_local_style_prop, lv_obj_scroll_to_view_recursive,
-    lv_obj_set_size, lv_obj_set_style_pad_bottom, lv_obj_t, lv_obj_update_layout, lv_pct,
-    lv_style_prop_t, lv_style_res_t_LV_STYLE_RES_FOUND, lv_style_value_t, lv_textarea_class,
+    lv_event_get_target_obj, lv_event_get_user_data, lv_event_t, lv_keyboard_create,
+    lv_keyboard_get_textarea, lv_keyboard_set_textarea, lv_obj_add_event_cb, lv_obj_add_flag,
+    lv_obj_align, lv_obj_flag_t_LV_OBJ_FLAG_CLICK_FOCUSABLE, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+    lv_obj_get_child, lv_obj_get_child_count, lv_obj_get_display, lv_obj_get_height,
+    lv_obj_get_local_style_prop, lv_obj_get_parent, lv_obj_get_screen, lv_obj_get_style_pad_bottom,
+    lv_obj_has_class, lv_obj_has_flag, lv_obj_move_foreground,
+    lv_obj_remove_event_cb_with_user_data, lv_obj_remove_flag, lv_obj_remove_local_style_prop,
+    lv_obj_scroll_to_view_recursive, lv_obj_set_size, lv_obj_set_style_pad_bottom, lv_obj_t,
+    lv_obj_update_layout, lv_pct, lv_style_prop_t, lv_style_res_t_LV_STYLE_RES_FOUND,
+    lv_style_value_t, lv_textarea_class,
 };
 
 pub(crate) struct OnScreenKeyboard {
@@ -111,7 +112,20 @@ impl OnScreenKeyboard {
         }
     }
 
-    pub(crate) unsafe fn update(&self, display: *mut lv_display_t, lv: &mut Lvgl) {
+    #[allow(dead_code)]
+    pub(crate) unsafe fn update(&self, display: *mut lv_display_t) {
+        // SAFETY: this compatibility entry point is used by the raw LVGL
+        // integration tests, which hold the LVGL lock directly.
+        unsafe { self.update_inner(display, None) };
+    }
+
+    #[allow(dead_code)]
+    pub(crate) unsafe fn update_with_lv(&self, display: *mut lv_display_t, lv: &mut Lvgl) {
+        // SAFETY: the session token proves exclusive LVGL access.
+        unsafe { self.update_inner(display, Some(lv)) };
+    }
+
+    unsafe fn update_inner(&self, display: *mut lv_display_t, mut lv: Option<&mut Lvgl>) {
         unsafe {
             let target = self.target.get();
             let screen = lv_display_get_screen_active(display);
@@ -140,24 +154,34 @@ impl OnScreenKeyboard {
 
             self.restore_viewport();
             let keyboard = if keyboard.is_null() {
-                let layer = lv_display_get_layer_top(display);
-                let Some(layer) = ptr::NonNull::new(layer) else {
-                    return;
+                let keyboard = if let Some(lv) = lv.as_deref_mut() {
+                    let layer = lv_display_get_layer_top(display);
+                    let Some(layer) = ptr::NonNull::new(layer) else {
+                        return;
+                    };
+                    // SAFETY: the display layer is live while the graphics
+                    // lock and session token are held.
+                    let parent = Obj::from_raw(lv, layer);
+                    let Ok(mut parent) = parent.handle().and_then(|handle| handle.get_mut(lv))
+                    else {
+                        return;
+                    };
+                    let Ok(keyboard_view) = Keyboard::create(&mut parent) else {
+                        return;
+                    };
+                    let Ok(handle) = keyboard_view.handle() else {
+                        return;
+                    };
+                    self.keyboard_handle.set(Some(handle));
+                    keyboard_view.as_ptr()
+                } else {
+                    let keyboard = lv_keyboard_create(lv_display_get_layer_top(display));
+                    if keyboard.is_null() {
+                        return;
+                    }
+                    self.keyboard.set(keyboard);
+                    keyboard
                 };
-                // SAFETY: the display layer is live while the graphics lock
-                // and session token are held.
-                let parent = Obj::from_raw(lv, layer);
-                let Ok(mut parent) = parent.handle().and_then(|handle| handle.get_mut(lv)) else {
-                    return;
-                };
-                let Ok(keyboard_view) = Keyboard::create(&mut parent) else {
-                    return;
-                };
-                let Ok(handle) = keyboard_view.handle() else {
-                    return;
-                };
-                let keyboard = keyboard_view.as_ptr();
-                self.keyboard_handle.set(Some(handle));
                 self.keyboard.set(keyboard);
                 lv_obj_align(keyboard, lv_align_t_LV_ALIGN_BOTTOM_MID, 0, 0);
                 lv_obj_remove_flag(keyboard, lv_obj_flag_t_LV_OBJ_FLAG_CLICK_FOCUSABLE);
