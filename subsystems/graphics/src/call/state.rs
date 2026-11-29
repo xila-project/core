@@ -133,6 +133,22 @@ pub(crate) enum Kind {
     Card,
 }
 
+impl Kind {
+    /// Whether a caller can create a child under an object of this kind.
+    ///
+    /// LVGL widgets with internal parts find them by child index (the roller
+    /// takes child 0 as its label) or treat each child as one of their parts
+    /// (the tileview reads each child as a tile). An extra child makes LVGL read
+    /// the wrong object, so only plain containers take children. Tabviews
+    /// and tileviews get their pages through their own calls.
+    const fn holds_children(self) -> bool {
+        matches!(
+            self,
+            Self::Window | Self::Object | Self::Card | Self::Tile | Self::Button | Self::List
+        )
+    }
+}
+
 struct ChartSeries {
     series: [Option<NonNull<lvgl::lv_chart_series_t>>; 8],
     count: u8,
@@ -464,6 +480,15 @@ impl State {
     pub(crate) fn object_with_kind(&self, handle: Word) -> Result<(*mut lvgl::lv_obj_t, Kind)> {
         let (raw, pointer) = self.resolve_raw(handle)?;
         Ok((pointer, self.kind_of(raw, pointer)?))
+    }
+
+    /// Resolve `handle` as the parent of a new object: it must be a container.
+    pub(crate) fn parent(&self, handle: Word) -> Result<*mut lvgl::lv_obj_t> {
+        let (pointer, kind) = self.object_with_kind(handle)?;
+        if !kind.holds_children() {
+            return Err(Error::InvalidHandle);
+        }
+        Ok(pointer)
     }
 
     pub(crate) fn is_child_of(&self, child: Word, parent: Word, kind: Kind) -> Result<bool> {

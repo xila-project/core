@@ -156,7 +156,203 @@ fn executor_runs_calls_for_independent_processes() {
     pointer_arguments_follow_the_transport(manager);
     events_come_from_the_process_window(manager);
     a_process_that_exits_leaves_nothing(manager);
+    only_containers_take_children(manager);
+    deleted_active_tile_is_not_read(manager);
     system_keyboard_enable_is_idempotent(manager);
+}
+
+/// Widgets that keep internal parts find them by child index or treat every
+/// child as one of their parts. A guest child under such a widget makes LVGL
+/// read a wrong object, so only plain containers take children.
+fn only_containers_take_children(manager: &'static Manager) {
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    memory.bytes_mut(16, 2).unwrap().copy_from_slice(b"A\0");
+    // The sequence of xila-project/core#993: a roller under a roller and an
+    // arc under a roller. Dropping the state deleted the window, and LVGL
+    // read the arc as the label of the roller.
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let roller = word(&mut state, &mut memory, Function::RollerCreate, &[window]);
+    word(&mut state, &mut memory, Function::RollerCreate, &[window]);
+    let arc = call(
+        &mut state,
+        &mut memory,
+        Function::ArcCreate,
+        &[roller],
+        RESULT,
+    );
+    let other = word(&mut state, &mut memory, Function::RollerCreate, &[window]);
+    word(&mut state, &mut memory, Function::ButtonCreate, &[window]);
+    let nested = call(
+        &mut state,
+        &mut memory,
+        Function::RollerCreate,
+        &[other],
+        RESULT,
+    );
+    drop(state);
+    assert_eq!(arc, Err(Error::InvalidHandle));
+    assert_eq!(nested, Err(Error::InvalidHandle));
+
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let create = |state: &mut State, memory: &mut LinearMemory<'_>, function, parent| {
+        let arguments: &[Word] = match function {
+            Function::BadgeCreate => &[parent, 16, 0],
+            Function::IndexedCanvasCreate => &[parent, 4, 4],
+            Function::FilePickerCreate => &[parent, 0, 16],
+            _ => &[parent],
+        };
+        call(state, memory, function, arguments, RESULT).map(|()| u32_at(memory, RESULT) as Word)
+    };
+    let constructors = [
+        Function::ObjectCreate,
+        Function::CardCreate,
+        Function::ButtonCreate,
+        Function::LabelCreate,
+        Function::BadgeCreate,
+        Function::CheckboxCreate,
+        Function::ButtonmatrixCreate,
+        Function::KeyboardCreate,
+        Function::ArcCreate,
+        Function::BarCreate,
+        Function::SliderCreate,
+        Function::SwitchCreate,
+        Function::SpinnerCreate,
+        Function::LedCreate,
+        Function::LineCreate,
+        Function::DropdownCreate,
+        Function::RollerCreate,
+        Function::TextareaCreate,
+        Function::SpinboxCreate,
+        Function::ChartCreate,
+        Function::CalendarCreate,
+        Function::TabviewCreate,
+        Function::TileviewCreate,
+        Function::ListCreate,
+        Function::IndexedCanvasCreate,
+    ];
+    let mut parents = Vec::new();
+    for function in constructors {
+        let parent = create(&mut state, &mut memory, function, window).unwrap();
+        parents.push((function, parent));
+    }
+    let find = |wanted| parents.iter().find(|(f, _)| *f == wanted).unwrap().1;
+    let tabview = find(Function::TabviewCreate);
+    let tileview = find(Function::TileviewCreate);
+    let list = find(Function::ListCreate);
+    let tab = word(
+        &mut state,
+        &mut memory,
+        Function::TabviewAddTab,
+        &[tabview, 16],
+    );
+    let tile = word(
+        &mut state,
+        &mut memory,
+        Function::TileviewAddTile,
+        &[tileview, 0, 0, 0],
+    );
+    let list_text = word(&mut state, &mut memory, Function::ListAddText, &[list, 16]);
+    let list_button = word(
+        &mut state,
+        &mut memory,
+        Function::ListAddTextButton,
+        &[list, 16],
+    );
+    let containers = [
+        window,
+        find(Function::ObjectCreate),
+        find(Function::CardCreate),
+        find(Function::ButtonCreate),
+        list,
+        tab,
+        tile,
+    ];
+    let mut others: Vec<Word> = parents
+        .iter()
+        .map(|(_, parent)| *parent)
+        .filter(|parent| !containers.contains(parent))
+        .collect();
+    others.extend([list_text, list_button]);
+    let children = [
+        Function::ObjectCreate,
+        Function::LabelCreate,
+        Function::ArcCreate,
+        Function::RollerCreate,
+        Function::CardCreate,
+        Function::BadgeCreate,
+        Function::IndexedCanvasCreate,
+        Function::FilePickerCreate,
+    ];
+    for parent in others {
+        let count = state.handle_count();
+        for function in children {
+            assert_eq!(
+                create(&mut state, &mut memory, function, parent),
+                Err(Error::InvalidHandle),
+                "{function:?} under handle {parent}"
+            );
+        }
+        assert_eq!(state.handle_count(), count);
+    }
+    for parent in containers {
+        for function in [Function::LabelCreate, Function::RollerCreate] {
+            create(&mut state, &mut memory, function, parent).unwrap();
+        }
+    }
+    drop(state);
+}
+
+/// The tileview keeps the address of its active tile after the tile is
+/// deleted. Reading the active tile must not read the freed object.
+fn deleted_active_tile_is_not_read(manager: &'static Manager) {
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let view = word(&mut state, &mut memory, Function::TileviewCreate, &[window]);
+    let tile = word(
+        &mut state,
+        &mut memory,
+        Function::TileviewAddTile,
+        &[view, 0, 0, 0],
+    );
+    call(
+        &mut state,
+        &mut memory,
+        Function::TileviewSetTile,
+        &[view, tile, 0],
+        RESULT,
+    )
+    .unwrap();
+    assert_eq!(
+        word(
+            &mut state,
+            &mut memory,
+            Function::TileviewGetTileActive,
+            &[view]
+        ),
+        tile
+    );
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectDelete,
+        &[tile],
+        RESULT,
+    )
+    .unwrap();
+    assert_eq!(
+        word(
+            &mut state,
+            &mut memory,
+            Function::TileviewGetTileActive,
+            &[view]
+        ),
+        0
+    );
 }
 
 fn window_title_uses_a_live_descendant_label(manager: &'static Manager) {
