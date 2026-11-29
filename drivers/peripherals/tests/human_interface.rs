@@ -11,8 +11,7 @@
 
 extern crate alloc;
 
-#[path = "support/allocation.rs"]
-mod allocation;
+mod support;
 
 use std::sync::{Arc, Mutex};
 
@@ -21,14 +20,12 @@ use device::human_interface::{
     MouseButtons, StatusAbi, VersionAbi, keyboard, system,
 };
 use drivers_peripherals::human_interface::mount_human_interface;
-use file_system::{AccessFlags, Flags, MemoryDevice};
 use io_error::Kind;
 use peripherals::human_interface::{
     Error as ControllerError, HumanInterfaceController, REPORT_IDENTIFIER_CONSUMER,
     REPORT_IDENTIFIER_KEYBOARD, REPORT_IDENTIFIER_MOUSE,
 };
-use task::TaskIdentifier;
-use virtual_file_system::{File, VirtualFileSystem};
+use support::{initialize, open};
 
 #[derive(Default)]
 struct Recorded {
@@ -62,46 +59,6 @@ impl HumanInterfaceController for SharedController {
     fn indicators(&self) -> u8 {
         self.state.lock().unwrap().indicators
     }
-}
-
-async fn initialize() -> (TaskIdentifier, &'static VirtualFileSystem) {
-    let time_manager = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let task_instance = Box::leak(Box::new(task::Manager::new()));
-    let users_manager = Box::leak(Box::new(users::Manager::new()));
-
-    if !log::is_initialized() {
-        log::initialize(&testing_support::logger::Logger).unwrap();
-    }
-
-    let task = task_instance.get_current_task_identifier().await;
-
-    let device = MemoryDevice::<512>::new_static(1024 * 512);
-    let options = little_fs::Options::new(256);
-    little_fs::FileSystem::format(device, options).unwrap();
-    let file_system = little_fs::FileSystem::new(device, options).unwrap();
-
-    let virtual_file_system = Box::leak(Box::new(
-        virtual_file_system::initialize(task_instance, users_manager, time_manager, file_system)
-            .unwrap(),
-    ));
-
-    (task, virtual_file_system)
-}
-
-async fn open<'a>(
-    vfs: &'a VirtualFileSystem,
-    task: TaskIdentifier,
-    path: &str,
-) -> io_error::Result<File<'a>> {
-    File::open(
-        vfs,
-        task,
-        path,
-        Flags::new(AccessFlags::READ_WRITE, None, None),
-    )
-    .await
 }
 
 fn version() -> VersionAbi {

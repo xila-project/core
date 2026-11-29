@@ -5,19 +5,15 @@
 
 extern crate alloc;
 
-#[path = "support/allocation.rs"]
-mod allocation;
+mod support;
 
 use alloc::vec::Vec;
 
 use drivers_peripherals::{PeripheralHandle, mount_peripheral};
-use file_system::{
-    AccessFlags, ControlCommand, ControlCommandIdentifier, Flags, MemoryDevice, Position,
-};
+use file_system::{ControlCommand, ControlCommandIdentifier, Position};
 use io_error::Kind;
 use shared::AnyByLayout;
-use task::TaskIdentifier;
-use virtual_file_system::{File, VirtualFileSystem};
+use support::{initialize, open};
 
 file_system::define_command!(BYTES_QUEUED, Read, device::kind::UART, 0, (), usize);
 
@@ -53,46 +49,6 @@ impl PeripheralHandle for Loopback {
         *output = self.queue.len();
         Ok(())
     }
-}
-
-async fn initialize() -> (TaskIdentifier, &'static VirtualFileSystem) {
-    let time_manager = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let task_instance = Box::leak(Box::new(task::Manager::new()));
-    let users_manager = Box::leak(Box::new(users::Manager::new()));
-
-    if !log::is_initialized() {
-        log::initialize(&testing_support::logger::Logger).unwrap();
-    }
-
-    let task = task_instance.get_current_task_identifier().await;
-
-    let device = MemoryDevice::<512>::new_static(1024 * 512);
-    let options = little_fs::Options::new(256);
-    little_fs::FileSystem::format(device, options).unwrap();
-    let file_system = little_fs::FileSystem::new(device, options).unwrap();
-
-    let virtual_file_system = Box::leak(Box::new(
-        virtual_file_system::initialize(task_instance, users_manager, time_manager, file_system)
-            .unwrap(),
-    ));
-
-    (task, virtual_file_system)
-}
-
-async fn open<'a>(
-    vfs: &'a VirtualFileSystem,
-    task: TaskIdentifier,
-    path: &str,
-) -> io_error::Result<File<'a>> {
-    File::open(
-        vfs,
-        task,
-        path,
-        Flags::new(AccessFlags::READ_WRITE, None, None),
-    )
-    .await
 }
 
 #[task::test]
