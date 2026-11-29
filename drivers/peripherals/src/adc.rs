@@ -156,22 +156,10 @@ where
 {
     use file_system::Path;
 
-    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
-        return Err(Kind::InvalidPath);
-    }
-    let path = Path::ADC_DEVICES.join(name).ok_or(Kind::InvalidPath)?;
+    let path = crate::mount::device_path(Path::ADC_DEVICES, name)?;
     let handle = AdcHandle::new(controller);
 
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::DEVICES)
-            .await,
-    )?;
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::ADC_DEVICES)
-            .await,
-    )?;
+    crate::mount::prepare_device_directory(virtual_file_system, task, Path::ADC_DEVICES).await?;
 
     crate::mount_peripheral(virtual_file_system, task, path, handle).await
 }

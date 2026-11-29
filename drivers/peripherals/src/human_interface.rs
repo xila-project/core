@@ -192,24 +192,15 @@ where
 {
     use file_system::Path;
 
-    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
-        return Err(Kind::InvalidPath);
-    }
-    let path = Path::HUMAN_INTERFACE_DEVICES
-        .join(name)
-        .ok_or(Kind::InvalidPath)?;
+    let path = crate::mount::device_path(Path::HUMAN_INTERFACE_DEVICES, name)?;
     let handle = HumanInterfaceHandle::new(controller);
 
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::DEVICES)
-            .await,
-    )?;
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::HUMAN_INTERFACE_DEVICES)
-            .await,
-    )?;
+    crate::mount::prepare_device_directory(
+        virtual_file_system,
+        task,
+        Path::HUMAN_INTERFACE_DEVICES,
+    )
+    .await?;
 
     crate::mount_peripheral(virtual_file_system, task, path, handle).await
 }

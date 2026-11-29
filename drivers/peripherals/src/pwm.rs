@@ -171,22 +171,10 @@ where
 {
     use file_system::Path;
 
-    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
-        return Err(Kind::InvalidPath);
-    }
-    let path = Path::PWM_DEVICES.join(name).ok_or(Kind::InvalidPath)?;
+    let path = crate::mount::device_path(Path::PWM_DEVICES, name)?;
     let handle = PwmHandle::new(controller, channel)?;
 
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::DEVICES)
-            .await,
-    )?;
-    virtual_file_system::hierarchy::ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::PWM_DEVICES)
-            .await,
-    )?;
+    crate::mount::prepare_device_directory(virtual_file_system, task, Path::PWM_DEVICES).await?;
 
     crate::mount_peripheral(virtual_file_system, task, path, handle).await
 }

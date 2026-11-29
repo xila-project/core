@@ -47,3 +47,41 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
         )
         .await
 }
+
+#[cfg(any(
+    feature = "adc",
+    feature = "gpio",
+    feature = "human-interface",
+    feature = "pwm",
+    feature = "uart",
+))]
+pub(crate) fn device_path(directory: &Path, name: &str) -> Result<file_system::PathOwned> {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
+        return Err(io_error::Kind::InvalidPath);
+    }
+
+    directory.join(name).ok_or(io_error::Kind::InvalidPath)
+}
+
+#[cfg(any(
+    feature = "adc",
+    feature = "gpio",
+    feature = "human-interface",
+    feature = "pwm",
+    feature = "real-time-clock",
+    feature = "uart",
+))]
+pub(crate) async fn prepare_device_directory(
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+    directory: &Path,
+) -> Result<()> {
+    use virtual_file_system::hierarchy::ignore_already_exists_error;
+
+    ignore_already_exists_error(
+        virtual_file_system
+            .create_directory(task, &Path::DEVICES)
+            .await,
+    )?;
+    ignore_already_exists_error(virtual_file_system.create_directory(task, &directory).await)
+}
