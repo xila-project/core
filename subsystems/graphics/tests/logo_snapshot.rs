@@ -11,6 +11,7 @@ use graphics::{
 
 #[test]
 fn logo_snapshot_preserves_geometry_and_blends_opacity() {
+    let _lvgl = testing_support::lock_lvgl();
     unsafe {
         lvgl::lv_init();
         for (factor, square_half) in [(1, 3), (2, 6), (4, 12), (5, 15)] {

@@ -574,6 +574,12 @@ pub(crate) async fn lock_graphics() -> GraphicsGuard<'static> {
     }
 }
 
+#[cfg(test)]
+/// Serialize tests that call LVGL directly. LVGL uses process-global state.
+pub(crate) fn lock_for_test() -> GraphicsGuard<'static> {
+    block_on(lock_graphics())
+}
+
 pub(crate) fn try_lock_graphics() -> Option<GraphicsGuard<'static>> {
     GRAPHICS_LOCK.try_lock().ok().map(|lock| GraphicsGuard {
         access: LvglGuard { _lock: lock },

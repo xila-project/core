@@ -53,6 +53,7 @@ static BACKLOG: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
 
 #[test]
 fn keypad_delivers_the_whole_queue_in_one_read() {
+    let _lvgl = testing_support::lock_lvgl();
     let events = b"aab".iter().copied().flat_map(|byte| {
         [State::Pressed, State::Released]
             .map(|state| InputData::new(Point::default(), state, Key::Character(byte), false))
@@ -88,6 +89,7 @@ fn keypad_delivers_the_whole_queue_in_one_read() {
 
 #[test]
 fn pointer_press_and_release_in_one_read_register_a_click() {
+    let _lvgl = testing_support::lock_lvgl();
     unsafe extern "C" fn count_click(event: *mut lvgl::lv_event_t) {
         let count = unsafe { &*lvgl::lv_event_get_user_data(event).cast::<Cell<u32>>() };
         count.set(count.get() + 1);
@@ -127,6 +129,7 @@ fn pointer_press_and_release_in_one_read_register_a_click() {
 
 #[test]
 fn a_short_drain_leaves_the_next_read_its_full_budget() {
+    let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|error| error.into_inner());
     let (after_short, after_first, after_second) = unsafe {
         lvgl::lv_init();

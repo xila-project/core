@@ -171,6 +171,7 @@ mod tests {
 
     #[test]
     fn palette_updates_preserve_widget_styles_and_logo_geometry() {
+        let _graphics = crate::manager::lock_for_test();
         unsafe {
             lvgl::lv_init();
             let display = lvgl::lv_display_create(320, 240);

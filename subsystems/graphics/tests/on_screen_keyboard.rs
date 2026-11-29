@@ -9,6 +9,7 @@ use graphics::lvgl;
 
 #[test]
 fn keyboard_opens_on_click_and_detaches_before_deletion() {
+    let _lvgl = testing_support::lock_lvgl();
     use lvgl::{
         lv_align_t_LV_ALIGN_BOTTOM_MID, lv_area_t, lv_deinit, lv_display_create,
         lv_display_get_layer_top, lv_display_get_screen_active, lv_event_code_t_LV_EVENT_CLICKED,

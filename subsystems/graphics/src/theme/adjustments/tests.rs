@@ -451,6 +451,7 @@ const THEMES: [Theme; 3] = [
 
 #[test]
 fn adjustments_cut_what_pointer_scenarios_redraw() {
+    let _graphics = crate::manager::lock_for_test();
     unsafe {
         let window = THEMES.map(|theme| touch_window(theme));
         print("touch window", window);
@@ -502,6 +503,7 @@ fn adjustments_cut_what_pointer_scenarios_redraw() {
 
 #[test]
 fn light_mode_overrides_theme_styles_and_can_be_left() {
+    let _graphics = crate::manager::lock_for_test();
     unsafe {
         let scene = Scene::new(Theme::Mode(RenderingMode::Light));
         assert_eq!(get_rendering_mode(), RenderingMode::Light);
@@ -548,6 +550,7 @@ fn light_mode_overrides_theme_styles_and_can_be_left() {
 
 #[test]
 fn leaving_light_mode_restores_the_theme_exactly() {
+    let _graphics = crate::manager::lock_for_test();
     unsafe {
         let scene = Scene::new(Theme::Mode(RenderingMode::Default));
         let scrolled = lvgl::lv_state_t_LV_STATE_SCROLLED as lvgl::lv_state_t;
