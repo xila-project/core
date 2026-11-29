@@ -283,4 +283,30 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
         .collect();
     assert_eq!(conflicts.len(), 1, "{conflicts:?}");
     assert!(conflicts[0].contains(&alice.as_u16().to_string()));
+
+    // A record cannot attach credentials to the built-in root identity.
+    let root = authentication::user::User::new(
+        0,
+        "root".into(),
+        0,
+        users::ROOT_HOME.into(),
+        String::new(),
+        String::new(),
+    );
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        &"/system/accounts/users/root",
+        miniserde::json::to_string(&root).as_bytes(),
+    )
+    .await
+    .unwrap();
+    let root_boot = Context {
+        users_manager: load(&context).await,
+        ..context
+    };
+    assert!(matches!(
+        authentication::user::set_first_password(&root_boot, "root", "", "new password").await,
+        Err(authentication::Error::FailedToGetUserIdentifier(_))
+    ));
 }
