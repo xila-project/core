@@ -388,9 +388,7 @@ mod boundary_tests {
 
     impl Browser for LargeBrowser {
         fn kind(&self, _: TaskIdentifier, path: &str) -> Result<Kind> {
-            if path == "/" || path == "/new" {
-                Ok(Kind::Directory)
-            } else if path == "/existing" {
+            if matches!(path, "/" | "/new" | "/existing") {
                 Ok(Kind::Directory)
             } else {
                 Ok(Kind::File)
