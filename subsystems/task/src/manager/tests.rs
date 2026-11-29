@@ -174,6 +174,52 @@ async fn test_environment_variables() {
 }
 
 #[test(task_path = crate)]
+async fn test_environment_batch_replaces_existing_names() {
+    let manager = initialize();
+    let task = manager.get_current_task_identifier().await;
+    manager
+        .set_environment_variable(task, "BatchKey", "old")
+        .await
+        .unwrap();
+    manager
+        .set_environment_variable(task, "Unchanged", "keep")
+        .await
+        .unwrap();
+
+    manager
+        .set_environment_variables(
+            task,
+            &[
+                ("BatchKey", "first"),
+                ("NewKey", "new"),
+                ("BatchKey", "last"),
+            ],
+        )
+        .await
+        .unwrap();
+
+    let variables = manager.get_environment_variables(task).await.unwrap();
+    assert_eq!(
+        variables
+            .iter()
+            .filter(|variable| variable.get_name() == "BatchKey")
+            .map(EnvironmentVariable::get_value)
+            .collect::<Vec<_>>(),
+        ["last"]
+    );
+    for (name, value) in [("NewKey", "new"), ("Unchanged", "keep")] {
+        assert_eq!(
+            manager
+                .get_environment_variable(task, name)
+                .await
+                .unwrap()
+                .get_value(),
+            value
+        );
+    }
+}
+
+#[test(task_path = crate)]
 async fn test_environment_replacement() {
     let manager = initialize();
 
