@@ -354,7 +354,10 @@ mod component_tests {
             })
             .unwrap();
         manager
-            .with_lvgl_sync(|access| Ok(window.delete(access)))
+            .with_lvgl_sync(|access| {
+                window.delete(access);
+                Ok(())
+            })
             .unwrap();
     }
 }
