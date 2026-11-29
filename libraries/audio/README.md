@@ -198,3 +198,7 @@ bridge are available. See [Synth](https://github.com/xila-project/applications/t
 native/browser example setup and smoke test. ESP32 I2S and system sounds remain
 follow-up work. Applications can choose
 nanoaudio codecs independently when they need decoding.
+
+## Design decisions
+
+- [0304. Use caller-owned bounded audio queues](../../documentation/decisions/0304-caller-owned-audio-queues.md)

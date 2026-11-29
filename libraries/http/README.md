@@ -34,3 +34,8 @@ are bounded to 15 seconds).
 Validation: `cargo test -p xila_http --all-features` covers fragmentation,
 truncation, framing precedence and allocation-free parsing/writing. Driver tests
 exercise polling, buffer limits and peak heap for generated 4 KiB/4 MiB downloads.
+
+## Design decisions
+
+- [0309. Decode HTTP response bodies with bounded storage](../../documentation/decisions/0309-bounded-http-response-framing.md)
+- [0331. Reject the full httparse parser replacement](../../documentation/decisions/0331-reject-full-httparse-replacement.md)

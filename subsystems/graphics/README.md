@@ -211,3 +211,8 @@ fonts, and the guest/host generator.
 The guest catalog excludes the seven object-ID functions newly enabled by
 this migration. Its fixture records every legacy ID from the prior sys
 revision with Core's configuration; Xila helpers retain their `0xf000+` IDs.
+
+## Design decisions
+
+- [0307. Link only the selected font objects](../../documentation/decisions/0307-link-only-selected-font-objects.md)
+- [0314. Bound and redact debug inspection](../../documentation/decisions/0314-bound-and-redact-debug-inspection.md)

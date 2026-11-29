@@ -224,3 +224,7 @@ southern hemisphere, the permanent daylight saving idiom
 transition instants including the ambiguous and nonexistent local times, and
 a comparison of a sample of instants with the host IANA database through the
 `chrono` and `chrono-tz` development dependencies (used only in tests).
+
+## Design decisions
+
+- [0324. Convert civil time with compact time zone rules](../../documentation/decisions/0324-convert-civil-time-with-posix-rules.md)
