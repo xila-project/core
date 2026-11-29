@@ -669,11 +669,15 @@ impl Manager {
                 // One timer handler can drain up to 512 events per input device.
                 // Draining a large paste therefore holds the graphics lock longer than an
                 // ordinary frame; how long has not been measured on ESP32.
-                let time_until_next = guard.with_lvgl(Lvgl::timer_handler)?;
-                if let Some(keyboard) = &inner.on_screen_keyboard {
-                    // SAFETY: the graphics lock protects the live display and keyboard.
-                    unsafe { keyboard.update(inner.displays[0].get_lvgl_display()) };
-                }
+                let time_until_next = guard.with_lvgl(|lvgl| {
+                    let time_until_next = Lvgl::timer_handler(lvgl);
+                    if let Some(keyboard) = &inner.on_screen_keyboard {
+                        // SAFETY: the session and graphics lock protect the
+                        // live display and keyboard.
+                        unsafe { keyboard.update(inner.displays[0].get_lvgl_display(), lvgl) };
+                    }
+                    Ok::<_, Error>(time_until_next)
+                })??;
 
                 if call_count >= 30 {
                     for display in &inner.displays {

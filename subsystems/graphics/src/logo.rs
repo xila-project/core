@@ -9,7 +9,8 @@
 //! between the pieces at every factor.
 
 use core::{mem::ManuallyDrop, ptr};
-use embassy_sync::once_lock::OnceLock;
+use lvgl_rust::{Component, Handle, Lvgl, Obj, Widget, WidgetExt};
+use synchronization::once_lock::OnceLock;
 
 use crate::{Error, Result, color::Color, lvgl, theme};
 use device::screen::Point;
@@ -522,6 +523,40 @@ struct LogoObject {
 
 struct LogoClass(lvgl::lv_obj_class_t);
 
+/// The safe-layer view of the custom logo class.
+///
+/// The class is created by this module because LVGL has no public constructor
+/// for application-defined classes. The view is zero-sized and carries no
+/// ownership. Its handle reports `Error::Dead` after LVGL deletes the object.
+#[repr(transparent)]
+pub(crate) struct LogoWidget(Obj);
+
+// SAFETY: LogoWidget is a transparent view of lv_obj_t. Every object with the
+// logo class supports the base widget operations used by the safe layer.
+unsafe impl Widget for LogoWidget {
+    type Base = Obj;
+
+    fn class() -> *const lvgl::lv_obj_class_t {
+        logo_class()
+    }
+}
+
+// SAFETY: LogoWidget is an LVGL object and can be used wherever Obj is valid.
+unsafe impl lvgl_rust::IsA<Obj> for LogoWidget {}
+
+/// A handle-backed logo component.
+pub(crate) struct LogoComponent {
+    root: Handle<LogoWidget>,
+}
+
+impl Component for LogoComponent {
+    type Root = LogoWidget;
+
+    fn root(&self) -> Handle<Self::Root> {
+        self.root
+    }
+}
+
 // The descriptor is immutable after initialization and points to static data.
 unsafe impl Send for LogoClass {}
 unsafe impl Sync for LogoClass {}
@@ -542,6 +577,54 @@ fn logo_class() -> &'static lvgl::lv_obj_class_t {
             LogoClass(class)
         })
         .0
+}
+
+impl LogoComponent {
+    /// Build a logo below `parent` and register a typed root handle.
+    ///
+    /// The custom class still needs the raw LVGL constructor. The handle is
+    /// minted from the live object before the exclusive borrow ends.
+    pub(crate) fn build(
+        parent: Handle<Obj>,
+        lv: &mut Lvgl,
+        factor: u8,
+        color: Color,
+        style: LogoStyle,
+    ) -> Result<Self> {
+        if factor == 0 {
+            return Err(Error::InvalidParameter);
+        }
+        let parent = parent.get_mut(lv).map_err(Error::from)?;
+        let parent = parent.view().as_ptr();
+        let size = i32::from(Logo::BASE_SIZE.get_x()) * i32::from(factor);
+        // SAFETY: the parent view is live and `lv` proves exclusive LVGL
+        // access. The class descriptor is initialized before construction.
+        let object = unsafe { lvgl::lv_obj_class_create_obj(logo_class(), parent) };
+        if object.is_null() {
+            return Err(Error::FailedToCreateObject);
+        }
+        // SAFETY: LVGL returned a live object of the custom logo class.
+        unsafe {
+            lvgl::lv_obj_class_init_obj(object);
+            (*object.cast::<LogoObject>()).style = style;
+            lvgl::lv_obj_remove_style_all(object);
+            lvgl::lv_obj_set_size(object, size, size);
+            lvgl::lv_obj_remove_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE);
+            lvgl::lv_obj_remove_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
+            lvgl::lv_obj_set_style_text_color(object, color.into_lvgl_color(), 0);
+        }
+        // SAFETY: the object is live, belongs to the custom class, and is not
+        // being deleted while the exclusive token is held.
+        let view = unsafe { Obj::from_raw(lv, core::ptr::NonNull::new_unchecked(object)) };
+        let view = unsafe { &*(view as *const Obj as *const LogoWidget) };
+        Ok(Self {
+            root: view.handle().map_err(Error::from)?,
+        })
+    }
+
+    pub(crate) fn handle(&self) -> Handle<LogoWidget> {
+        self.root
+    }
 }
 
 unsafe extern "C" fn construct_logo(_: *const lvgl::lv_obj_class_t, object: *mut lvgl::lv_obj_t) {
