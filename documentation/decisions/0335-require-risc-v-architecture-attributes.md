@@ -21,11 +21,11 @@ The base extension set of each SDK target was written in two places: the loader 
 
 ## Impact on the design priorities
 
-- RAM: no static RAM and no heap. The check reads the section in place.
-- Flash memory: 8 bytes of object code on `riscv32imac-unknown-none-elf`.
-- Stack: the frames of `Elf::parse` and `LoadedImage::load` do not change.
+- RAM: no static RAM and no heap. The check reads the section in place. The stack frames of `Elf::parse` and `LoadedImage::load` do not change.
+- Flash memory: +6 bytes of object code on `riscv32imac-unknown-none-elf`.
 - CPU time: not measured. The check adds one branch on a missing section.
 - Security and stability: an image without extension information no longer loads.
+- Maintainability: one data file, read by the loader build script and `tools/sdk/build.py`, replaces two separate definitions.
 
 ## Alternatives that were rejected
 

@@ -58,11 +58,20 @@ class VerifyRiscvArchitecture(unittest.TestCase):
             with self.subTest(architecture=architecture), self.assertRaisesRegex(SystemExit, message):
                 self.verify(f"Value: {architecture}", self.SOFT)
 
-    def test_checks_every_architecture_of_an_archive(self):
-        both = "Value: rv32i2p1_m2p0\nValue: rv32i2p1_m2p0_c2p0\n"
-        self.verify(both, self.SOFT)
-        with self.assertRaisesRegex(SystemExit, "firmware lacks f"):
-            self.verify(both + "Value: rv32i2p1_f2p2\n", self.SOFT)
+    def test_checks_every_member_of_an_archive(self):
+        member = "\nFile: lib.a({name})\nBuildAttributes {{\n{body}}}\n"
+        good = "  Attribute {\n    Value: rv32i2p1_m2p0_c2p0\n  }\n"
+        larger = "  Attribute {\n    Value: rv32i2p1_f2p2\n  }\n"
+        self.verify(member.format(name="a.o", body=good) + member.format(name="b.o", body=good),
+                    self.SOFT)
+        with self.assertRaisesRegex(SystemExit, r"lib\.a\(b\.o\): RISC-V firmware lacks f"):
+            self.verify(member.format(name="a.o", body=good)
+                        + member.format(name="b.o", body=larger), self.SOFT)
+        # A member without attributes is not hidden by a member that has them.
+        with self.assertRaisesRegex(SystemExit,
+                                    r"lib\.a\(b_noattr\.o\): missing RISC-V architecture"):
+            self.verify(member.format(name="a.o", body=good)
+                        + member.format(name="b_noattr.o", body=""), self.SOFT)
 
     def test_reads_the_target_set_from_the_shared_files(self):
         self.assertEqual(build.riscv_declared_extensions(self.SOFT), set("imac"))
@@ -146,6 +155,9 @@ class RiscvObjectTest(unittest.TestCase):
 
     def setUp(self):
         self.clang, self.readelf = riscv_object_tools()
+        # The other LLVM tools sit beside llvm-readelf.
+        self.objcopy = str(Path(self.readelf).with_name("llvm-objcopy"))
+        self.ar = str(Path(self.readelf).with_name("llvm-ar"))
         self.temporary = tempfile.TemporaryDirectory(prefix="xila-test-riscv-")
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
@@ -167,6 +179,19 @@ class RiscvObjectTest(unittest.TestCase):
         self.verify(self.compile("rv32imc", "ilp32"), VerifyRiscvArchitecture.SOFT)
         self.verify(self.compile("rv32imafc", "ilp32f"), VerifyRiscvArchitecture.SINGLE)
         self.verify(self.compile("rv32imac", "ilp32"), VerifyRiscvArchitecture.SINGLE)
+
+    def test_rejects_an_archive_member_without_attributes(self):
+        good = self.compile("rv32imac", "ilp32")
+        stripped = self.directory / "b_noattr.o"
+        subprocess.run([self.objcopy, "--remove-section=.riscv.attributes",
+                        str(self.compile("rv32imc", "ilp32")), str(stripped)], check=True)
+        archive = self.directory / "mixed.a"
+        subprocess.run([self.ar, "rcs", str(archive), str(good), str(stripped)], check=True)
+        self.verify(good, VerifyRiscvArchitecture.SOFT)
+        with self.assertRaisesRegex(SystemExit, r"b_noattr\.o: missing RISC-V architecture"):
+            self.verify(stripped, VerifyRiscvArchitecture.SOFT)
+        with self.assertRaisesRegex(SystemExit, r"mixed\.a\(b_noattr\.o\): missing RISC-V architecture"):
+            self.verify(archive, VerifyRiscvArchitecture.SOFT)
 
     def test_rejects_an_object_built_for_a_larger_extension_set(self):
         with self.assertRaisesRegex(SystemExit, "firmware lacks"):

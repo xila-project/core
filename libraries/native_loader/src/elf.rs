@@ -450,7 +450,7 @@ impl<'a, A: Abi> Elf<'a, A> {
             // A missing section is an error: the ELF header flags do not give
             // the extensions that the code uses, for example atomics.
             let mut sections = sections
-                .chunks_exact(40)
+                .chunks_exact(section_header_size::<A>())
                 .filter(|section| u32_at(section, 4) == SHT_RISCV_ATTRIBUTES);
             let section = sections.next().ok_or(Error::MissingRiscvAttributes)?;
             if sections.next().is_some() {

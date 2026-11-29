@@ -1058,21 +1058,27 @@ def verify_riscv_architecture(image, target):
     archive) with the extension set of the firmware of `target`."""
     readelf = find_target_tool(target, "readelf")
     output = subprocess.check_output([readelf, "--arch-specific", image], text=True)
-    architectures = re.findall(r"Value:\s+(rv\d+\S+)", output)
-    if not architectures:
-        sys.exit(f"{image}: missing RISC-V architecture attribute")
+    # An archive lists each member under a `File:` header. Every member needs its own
+    # architecture value: one member with attributes must not hide another without.
+    parts = re.split(r"^File: (.*)$", output, flags=re.MULTILINE)
+    members = list(zip(parts[1::2], parts[2::2]))
+    members = members or [(str(image), output)]
     supported = riscv_firmware_extensions(target)
-    for architecture in architectures:
-        if not architecture.startswith("rv32"):
-            sys.exit(f"{image}: RISC-V architecture {architecture} is not rv32")
-        extensions = set()
-        for extension in architecture.removeprefix("rv32").split("_"):
-            match = re.fullmatch(r"([a-z][a-z0-9]*?)[0-9]+p[0-9]+", extension)
-            if not match:
-                sys.exit(f"{image}: invalid RISC-V extension {extension}")
-            extensions.add(match[1])
-        if unsupported := extensions - supported:
-            sys.exit(f"{image}: RISC-V firmware lacks {', '.join(sorted(unsupported))}")
+    for name, body in members:
+        architectures = re.findall(r"Value:\s+(rv\d+\S+)", body)
+        if not architectures:
+            sys.exit(f"{name}: missing RISC-V architecture attribute")
+        for architecture in architectures:
+            if not architecture.startswith("rv32"):
+                sys.exit(f"{name}: RISC-V architecture {architecture} is not rv32")
+            extensions = set()
+            for extension in architecture.removeprefix("rv32").split("_"):
+                match = re.fullmatch(r"([a-z][a-z0-9]*?)[0-9]+p[0-9]+", extension)
+                if not match:
+                    sys.exit(f"{name}: invalid RISC-V extension {extension}")
+                extensions.add(match[1])
+            if unsupported := extensions - supported:
+                sys.exit(f"{name}: RISC-V firmware lacks {', '.join(sorted(unsupported))}")
 
 
 def verify_image(image, target):
