@@ -17,11 +17,21 @@ and no TSO. Other targets
 require zero flags, except Xtensa, whose flags are not checked.
 
 On RISC-V, the loader also reads `Tag_RISCV_arch` in `.riscv.attributes`.
-It rejects malformed attributes and extensions that the firmware target does
-not enable. It checks extension names independently of their version numbers.
-For example, an image that requires atomics cannot run on `rv32imc`. If the
-section is absent, the loader checks only the ELF header and its architecture
-flags as before. The Xila firmware baseline includes `zicsr` and `zifencei`.
+The section is required. An image without it gives
+`Error::MissingRiscvAttributes`, because the header flags do not give the
+extensions that the code uses. Do not remove the section with `strip`, and do
+not build with `-mno-riscv-attribute`. The loader rejects malformed attributes
+and extensions that the firmware target does not enable. It checks extension
+names independently of their version numbers. For example, an image that
+requires atomics cannot run on `rv32imc`. The Xila firmware baseline includes
+`zicsr` and `zifencei`.
+
+The files `riscv_targets.txt` and `riscv_extensions.txt` define the extensions
+of the firmware for each SDK target. The loader build script and
+`tools/sdk/build.py` read the same files. The build script fails when the
+extensions of a listed Rust target differ from `riscv_targets.txt`. The SDK
+tool applies the same rules to linked images and, in `link-archive`, to each
+input object.
 
 ### Constructors and destructors
 
@@ -30,8 +40,9 @@ from the dynamic table or the corresponding ELF sections. When both are
 present, they must describe the same array. Each relocated function pointer
 must be nonzero and point into an executable segment. A zero entry gives
 `Error::InvalidLifecycleEntry`. The loader rejects legacy `DT_INIT` and
-`DT_FINI` functions. When removing the section header table, set both
-`e_shoff` and `e_shnum` to zero. Inconsistent table metadata gives
+`DT_FINI` functions. When removing the section header table of a non-RISC-V
+image, set both `e_shoff` and `e_shnum` to zero. A RISC-V image needs its
+section header table. Inconsistent table metadata gives
 `Error::InvalidSectionHeaders`.
 
 The SDK entries install the ABI on the process coroutine, then run

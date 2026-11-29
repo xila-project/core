@@ -43,6 +43,8 @@ pub enum Error {
     },
     InvalidDynamic,
     InvalidSectionHeaders,
+    /// A RISC-V image has no `.riscv.attributes` section, so its extensions are unknown.
+    MissingRiscvAttributes,
     InvalidRiscvAttributes,
     IncompatibleRiscvArchitecture,
     InvalidLifecycleArray,

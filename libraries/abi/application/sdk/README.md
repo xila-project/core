@@ -49,6 +49,11 @@ it, because the image's gp is not the firmware's. Call relaxation (pc-relative
 run on the Linux host loader, so CI validates them structurally with
 `check_elf.py`, like Cortex-M.
 
+A RISC-V image must keep its `.riscv.attributes` section. The loader reads
+`Tag_RISCV_arch` and rejects an image without it or with an extension that the firmware
+lacks. `build.py verify` applies the same check to each example image. The extensions of
+each target are in `libraries/native_loader/riscv_targets.txt` and `riscv_extensions.txt`.
+
 ## Layout
 
 ```text
@@ -182,7 +187,10 @@ the firmware provides it (`__xila_current_startup`, or `--allow-undefined <symbo
 It then renames `xila_linked_start` to `--entry` and localizes every other symbol
 (`llvm-objcopy --redefine-sym`, then `--keep-global-symbol=<entry>`), and packs the
 result with `llvm-ar rcs`. `--entry` must be a C identifier
-(`^[A-Za-z_][A-Za-z0-9_]*$`).
+(`^[A-Za-z_][A-Za-z0-9_]*$`). On a RISC-V target, `link-archive` first reads the
+architecture attribute of each input and rejects an input that has none, has another
+base, or needs an extension that the firmware target lacks (for example `f` on
+`riscv32imac-unknown-none-elf`).
 
 Every libc, POSIX, crt0 and application global or static of the program becomes local,
 so `main`, `malloc`, `printf`, `exit`, `stdout`, `xila_process`, `xila_sdk_api`, ...

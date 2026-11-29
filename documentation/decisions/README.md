@@ -111,7 +111,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0219](0219-link-packaged-sdk-examples.md)                    | Build linked examples from the SDK archive                          | Accepted           | 2026-11-28 |
 | [0220](0220-tag-native-handle-links.md)                       | Store native handle kinds in link pointer bits                      | Accepted           | 2026-11-28 |
 | [0221](0221-run-declared-lifecycle-arrays.md)                 | Run lifecycle arrays when the native entry declares support         | Accepted           | 2026-11-28 |
-| [0222](0222-check-risc-v-image-extensions.md)                 | Check RISC-V image extensions against the firmware target           | Accepted           | 2026-11-28 |
+| [0222](0222-check-risc-v-image-extensions.md)                 | Check RISC-V image extensions against the firmware target           | Superseded by 0335 | 2026-11-28 |
 | [0223](0223-register-loaded-symbols-with-gdb.md)              | Register relocated image symbols through the GDB JIT interface      | Accepted           | 2026-11-28 |
 | [0224](0224-deny-network-access-unless-a-launch-grants-it.md) | Deny network access unless a launch grants it                       | Accepted           | 2026-11-22 |
 | [0225](0225-give-each-native-process-its-own-heap.md)         | Give each native process its own heap                               | Accepted           | 2026-11-19 |
@@ -146,3 +146,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0332](0332-firmware-update-trust-boundary.md)                | Keep trust material out of the firmware update API                  | Accepted           | 2026-10-26 |
 | [0333](0333-version-bumps-in-release-pull-requests.md)        | Bump the Xila version only in release pull requests                 | Accepted           | 2026-11-22 |
 | [0334](0334-no-crates-io-before-the-first-release.md)         | Keep Core crates off crates.io before the first release             | Accepted           | 2026-11-22 |
+| [0335](0335-require-risc-v-architecture-attributes.md)        | Require RISC-V architecture attributes                              | Accepted           | 2026-11-29 |

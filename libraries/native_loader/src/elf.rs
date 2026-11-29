@@ -57,8 +57,11 @@ pub(crate) trait Abi: 'static {
     /// Bare-metal Arm cores run Thumb only, so the entry must select Thumb.
     const THUMB_ONLY: bool;
     const RISCV_COMPRESSED: bool = false;
+    /// The extensions of the firmware, as a comma-separated list. An image must
+    /// declare a `Tag_RISCV_arch` that this list covers. `None` skips the check;
+    /// only the tests use it, for fixtures without a `.riscv.attributes` section.
     #[cfg(any(target_arch = "riscv32", test))]
-    const RISCV_FEATURES: &'static str = "";
+    const RISCV_FEATURES: Option<&'static str> = None;
     const HEADER: usize = if Self::WORD == 8 { 64 } else { 52 };
     const PROGRAM_HEADER: usize = if Self::WORD == 8 { 56 } else { 32 };
 
@@ -238,7 +241,7 @@ impl Abi for Native {
         Arch::Unsupported
     };
     #[cfg(target_arch = "riscv32")]
-    const RISCV_FEATURES: &'static str = env!("NATIVE_LOADER_RISCV_FEATURES");
+    const RISCV_FEATURES: Option<&'static str> = Some(env!("NATIVE_LOADER_RISCV_FEATURES"));
     const RISCV_COMPRESSED: bool = cfg!(any(target_feature = "c", target_feature = "zca"));
     const THUMB_ONLY: bool = cfg!(all(target_arch = "arm", target_os = "none"));
 
@@ -442,20 +445,20 @@ impl<'a, A: Abi> Elf<'a, A> {
 
     fn check_attributes(&self, sections: &[u8]) -> Result<(), Error> {
         #[cfg(any(target_arch = "riscv32", test))]
-        if A::ARCH == Arch::Riscv32 {
+        if let (Arch::Riscv32, Some(features)) = (A::ARCH, A::RISCV_FEATURES) {
             const SHT_RISCV_ATTRIBUTES: u32 = 0x7000_0003;
+            // A missing section is an error: the ELF header flags do not give
+            // the extensions that the code uses, for example atomics.
             let mut sections = sections
                 .chunks_exact(40)
                 .filter(|section| u32_at(section, 4) == SHT_RISCV_ATTRIBUTES);
-            if let Some(section) = sections.next() {
-                if sections.next().is_some() {
-                    return Err(Error::InvalidRiscvAttributes);
-                }
-                let attributes =
-                    subrange(self.bytes, A::word_at(section, 16), A::word_at(section, 20))
-                        .ok_or(Error::InvalidRiscvAttributes)?;
-                crate::riscv::check(attributes, A::RISCV_FEATURES)?;
+            let section = sections.next().ok_or(Error::MissingRiscvAttributes)?;
+            if sections.next().is_some() {
+                return Err(Error::InvalidRiscvAttributes);
             }
+            let attributes = subrange(self.bytes, A::word_at(section, 16), A::word_at(section, 20))
+                .ok_or(Error::InvalidRiscvAttributes)?;
+            crate::riscv::check(attributes, features)?;
         }
         let _ = sections;
         Ok(())
