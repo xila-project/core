@@ -201,16 +201,6 @@ fn build_hexdump_archive(out_dir: &Path, manifest: &Path) -> Result<(), String> 
         return Err("missing python3 on PATH".into());
     };
     let build_py = manifest.join("../../tools/sdk/build.py");
-    for file in [
-        "sdk.json",
-        "share/xila/example/hexdump/hexdump.c",
-        "lib/crt0_linked.o",
-        "lib/libxila_posix.a",
-        "lib/libxila.a",
-        "lib/libc.a",
-    ] {
-        println!("cargo:rerun-if-changed={}", sdk.join(file).display());
-    }
 
     let archive = out_dir.join("libxila_linked_hexdump.a");
     run(Command::new(python)
@@ -252,22 +242,27 @@ fn host_sdk_directory(manifest: &Path) -> Option<PathBuf> {
 /// The files link-example builds the hexdump example from and links it against, for the
 /// host target.
 fn sdk_is_complete(sdk: &Path) -> bool {
-    let target_matches = fs::read_to_string(sdk.join("sdk.json"))
+    const MANIFEST: &str = "sdk.json";
+    const REQUIRED_FILES: [&str; 5] = [
+        "share/xila/example/hexdump/hexdump.c",
+        "lib/crt0_linked.o",
+        "lib/libxila_posix.a",
+        "lib/libxila.a",
+        "lib/libc.a",
+    ];
+
+    println!("cargo:rerun-if-changed={}", sdk.display());
+    for file in [MANIFEST].into_iter().chain(REQUIRED_FILES) {
+        println!("cargo:rerun-if-changed={}", sdk.join(file).display());
+    }
+
+    let target_matches = fs::read_to_string(sdk.join(MANIFEST))
         .ok()
         .is_some_and(|text| {
             let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
             compact.contains(&format!("\"target\":\"{HOST_TARGET}\""))
         });
-    target_matches
-        && [
-            "share/xila/example/hexdump/hexdump.c",
-            "lib/crt0_linked.o",
-            "lib/libxila_posix.a",
-            "lib/libxila.a",
-            "lib/libc.a",
-        ]
-        .iter()
-        .all(|file| sdk.join(file).is_file())
+    target_matches && REQUIRED_FILES.iter().all(|file| sdk.join(file).is_file())
 }
 
 /// The generated module of tests/sdk.rs: the linked hexdump entry when the archive was
