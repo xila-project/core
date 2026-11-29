@@ -849,4 +849,15 @@ mod tests {
             assert!(get_user_file_path(name).is_err(), "{name:?}");
         }
     }
+
+    #[test]
+    fn login_disabled_hash_requires_an_exact_match() {
+        for (hash, disabled) in [("!", true), ("!!", false), (" ", false)] {
+            let user = parse(&format!(
+                r#"{{"version":1,"identifier":42,"name":"bob","primary_group":1000,"home":"/users/bob","hash":"{hash}","salt":""}}"#
+            ))
+            .unwrap();
+            assert_eq!(user.is_login_disabled(), disabled, "{hash:?}");
+        }
+    }
 }

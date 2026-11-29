@@ -220,6 +220,12 @@ async fn load_account_records(context: &Context<'_>) -> Result<()> {
                         identifier.as_u16()
                     );
                 }
+                Err(users::Error::DuplicateUserName) => {
+                    log::error!(
+                        "Skipped an account record with duplicate user name for identifier {}",
+                        identifier.as_u16()
+                    );
+                }
                 Err(error) => return Err(Error::FailedToAddUser(error)),
             }
         }

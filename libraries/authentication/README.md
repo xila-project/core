@@ -19,9 +19,13 @@ so that commands that grant identities can refuse it.
 
 ## Duplicate user identifiers
 
-The loader keeps the first account registered for an identifier. It logs the
-identifier of each duplicate record it skips and continues to load the other
-accounts. The skipped record stays on disk. It cannot grant a session or change
-the password for the registered account.
+The loader keeps the first account in directory order for a duplicate
+identifier. It logs the identifier of each duplicate record it skips and
+continues to load the other accounts. The skipped record stays on disk. It
+cannot grant a session or change the password for the registered account.
+
+The loader reads the disabled-login flag from the account hash when it loads
+the record. The flag stays in the users manager for callers that grant
+identities.
 
 The built-in root identity does not accept credentials from an account file.

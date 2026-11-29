@@ -251,6 +251,43 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
     assert_eq!(group.get_identifier(), GroupIdentifier::new(1001));
 }
 
+#[task::test]
+async fn a_user_that_takes_the_seed_identifier_keeps_seed_pending() {
+    let context = fixture().await;
+    let conflicting_user = authentication::user::User::new(
+        1000,
+        "existing".into(),
+        0,
+        "/users/existing".into(),
+        String::new(),
+        String::new(),
+    );
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/existing",
+        miniserde::json::to_string(&conflicting_user).as_bytes(),
+    )
+    .await
+    .unwrap();
+    let users = users::Manager::new();
+    let boot = Context {
+        users_manager: &users,
+        ..context
+    };
+
+    assert!(matches!(
+        initialize_seeded(&boot).await,
+        Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
+    ));
+    assert!(
+        boot.virtual_file_system
+            .get_statistics(&"/system/accounts/.seed-pending")
+            .await
+            .is_ok()
+    );
+}
+
 async fn read_record(context: &Context<'_>) -> String {
     let mut buffer = vec![];
     File::read_from_path(

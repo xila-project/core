@@ -244,18 +244,20 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     };
     assert_eq!(users_manager.get_user_name(alice).await.unwrap(), "alice");
     assert_eq!(users_manager.get_user_name(carol).await.unwrap(), "carol");
-    assert!(users_manager.get_user_identifier("bob").await.is_err());
+    assert!(matches!(
+        users_manager.get_user_identifier("bob").await,
+        Err(users::Error::InvalidUserIdentifier)
+    ));
     assert_eq!(
         authentication::user::authenticate_user(&boot, "alice", &password)
             .await
             .unwrap(),
         alice
     );
-    assert!(
-        authentication::user::authenticate_user(&boot, "bob", &password)
-            .await
-            .is_err()
-    );
+    assert!(matches!(
+        authentication::user::authenticate_user(&boot, "bob", &password).await,
+        Err(authentication::Error::FailedToGetUserIdentifier(_))
+    ));
     let unset = authentication::user::User::new(
         alice.as_u16(),
         "bob".into(),
@@ -286,10 +288,10 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
 
     // A record cannot attach credentials to the built-in root identity.
     let root = authentication::user::User::new(
-        0,
+        1500,
         "root".into(),
         0,
-        users::ROOT_HOME.into(),
+        "/users/root-record".into(),
         String::new(),
         String::new(),
     );
@@ -301,10 +303,39 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     )
     .await
     .unwrap();
+    clear_messages();
     let root_boot = Context {
         users_manager: load(&context).await,
         ..context
     };
+    let root_messages = messages();
+    assert!(
+        root_messages
+            .iter()
+            .any(|message| message.contains("duplicate user name for identifier 1500")),
+        "{root_messages:?}"
+    );
+    assert!(
+        root_messages
+            .iter()
+            .all(|message| !message.contains("root")),
+        "{root_messages:?}"
+    );
+    assert_eq!(
+        root_boot
+            .users_manager
+            .get_user_name(users::UserIdentifier::ROOT)
+            .await
+            .unwrap(),
+        "root"
+    );
+    assert!(matches!(
+        root_boot
+            .users_manager
+            .get_user_name(users::UserIdentifier::new(1500))
+            .await,
+        Err(users::Error::InvalidUserIdentifier)
+    ));
     assert!(matches!(
         authentication::user::set_first_password(&root_boot, "root", "", "new password").await,
         Err(authentication::Error::FailedToGetUserIdentifier(_))
