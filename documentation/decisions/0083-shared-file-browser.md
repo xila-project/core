@@ -1,7 +1,7 @@
-# 0082. Share one bounded file browser component
+# 0083. Share one bounded file browser component
 
 - Status: Accepted
-- Date: YYYY-MM-DD
+- Date: 2026-11-29
 - Source: Recorded (implementation brief)
 - Crates: xila-graphics
 - Review trigger: a target with less than 256 KB RAM or a directory larger than the paging limit
