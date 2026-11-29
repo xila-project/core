@@ -70,6 +70,11 @@ impl TaskAuthority<'_> {
 }
 
 impl Manager {
+    /// Return the authority of a task registration.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidTaskIdentifier`] if no task has this identifier.
     pub async fn authority(&self, task: TaskIdentifier) -> Result<TaskAuthority<'_>> {
         let inner = self.0.read().await;
         let metadata = inner.tasks.get(&task).ok_or(Error::InvalidTaskIdentifier)?;

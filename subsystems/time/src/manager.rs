@@ -17,6 +17,7 @@ const MONOTONIC_RESOLUTION: Duration =
 /// reads. UTC corrections must not affect this source. Suspend accounting is a
 /// platform property; callers must not assume suspended time is included.
 pub trait MonotonicClock: Send + Sync {
+    /// Return the elapsed time since the epoch of this clock.
     fn now(&self) -> Duration;
 
     /// Nominal source quantization; override for custom platform clocks.
@@ -90,6 +91,12 @@ pub struct Manager<'a> {
 }
 
 impl<'a> Manager<'a> {
+    /// Create a manager and synchronize UTC once from `source`.
+    /// The monotonic clock is [`EmbassyClock`].
+    ///
+    /// # Errors
+    ///
+    /// Return the error of `source`. Return [`Error::InvalidResolution`] or [`Error::Overflow`] if the sample is not valid.
     pub fn new(source: &dyn RealtimeSource) -> Result<Self> {
         Self::with_monotonic_clock(source, &EMBASSY_CLOCK)
     }
@@ -132,6 +139,7 @@ impl<'a> Manager<'a> {
         self.monotonic_clock.now()
     }
 
+    /// Return the nominal quantization of the monotonic clock.
     pub fn monotonic_resolution(&self) -> Duration {
         self.monotonic_clock.resolution()
     }
@@ -202,6 +210,7 @@ impl<'a> Manager<'a> {
         self.set_realtime(source.read()?)
     }
 
+    /// Return the UTC correction in nanoseconds and the current synchronization, if any.
     pub fn status(&self) -> RealtimeStatus {
         self.realtime.lock(|state| *state.borrow())
     }
@@ -261,6 +270,8 @@ impl<'a> Manager<'a> {
     }
 }
 
+/// Create a [`Manager`] that synchronizes UTC once from `source`.
+/// This function calls [`Manager::new`] and returns its errors.
 pub fn initialize(source: &dyn RealtimeSource) -> Result<Manager<'static>> {
     Manager::new(source)
 }

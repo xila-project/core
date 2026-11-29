@@ -1,12 +1,17 @@
 use core::fmt::{self, Debug, Display};
 
+/// Unit suffix with a long name and a short symbol, for example `bytes` and `B`.
 pub struct Suffix {
+    /// Long name of the unit, in lowercase.
     pub name: &'static str,
+    /// Short symbol of the unit.
     pub symbol: &'static str,
 }
 
+/// SI prefix as `(exponent, name, symbol)`. The prefix multiplies the unit by 10 to the power of `exponent`.
 pub type PrefixTuple = (i32, &'static str, &'static str);
 
+/// Suffix of the byte unit. The name is `bytes` and the symbol is `B`.
 pub const BYTES_SUFFIX: Suffix = Suffix {
     name: "bytes",
     symbol: "B",
@@ -40,9 +45,15 @@ const PREFIXES: &[PrefixTuple] = &[
     (-30, "quecto", "q"),
 ];
 
+/// Value with an SI prefix and a unit suffix, ready to display.
+///
+/// The [`core::fmt::Display`] implementation prints the value scaled by the prefix, followed by the prefix symbol and the suffix.
 pub struct Unit<'a, T> {
+    /// Unscaled value.
     pub value: T,
+    /// SI prefix that the formatter uses.
     pub prefix: PrefixTuple,
+    /// Unit suffix, for example `m` or `Hz`.
     pub suffix: &'a str,
 }
 
@@ -82,6 +93,9 @@ impl<'a, T> Unit<'a, T>
 where
     T: Copy + PartialOrd + TryInto<f64>,
 {
+    /// Create a value and select its prefix.
+    ///
+    /// The prefix is the largest SI prefix that is not larger than the absolute value. A value that cannot convert to `f64`, a value of zero and a value smaller than 1e-30 use no prefix.
     pub fn new(value: T, suffix: &'a str) -> Self {
         let prefix = get_prefix(value);
         Self {
@@ -91,6 +105,7 @@ where
         }
     }
 
+    /// Create a value with a prefix that the caller chooses.
     pub fn with_custom_prefix(value: T, prefix: PrefixTuple, suffix: &'a str) -> Self {
         Self {
             value,
@@ -99,10 +114,14 @@ where
         }
     }
 
+    /// Return the prefix.
     pub fn get_prefix(&self) -> PrefixTuple {
         self.prefix
     }
 
+    /// Write the scaled value, the prefix symbol and the suffix to `fmt`.
+    ///
+    /// The output has no decimal digits if the scaled value is a whole number. Otherwise it has two decimal digits. A value that cannot convert to `f64` prints as 0.
     pub fn format(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (exponent, _, symbol) = self.prefix;
 
@@ -116,6 +135,9 @@ where
         }
     }
 
+    /// Write the scaled value, the prefix name and the suffix to `fmt`.
+    ///
+    /// The rules for decimal digits are the same as for [`Unit::format`].
     pub fn format_full_name(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (exponent, name, _) = self.prefix;
 

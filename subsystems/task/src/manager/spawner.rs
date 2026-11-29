@@ -2,6 +2,7 @@ use super::Manager;
 use crate::{Error, Result, TaskIdentifier};
 use embassy_executor::{SendSpawner, Spawner};
 
+/// Identifier of a registered spawner.
 pub type SpawnerIdentifier = usize;
 
 pub(super) struct SpawnerState {
@@ -25,6 +26,11 @@ std::thread_local! {
 }
 
 impl Manager {
+    /// Register an Embassy spawner with the manager and return its identifier.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::TooManySpawners`] if all identifiers are in use.
     pub fn register_spawner(&'static self, spawner: Spawner) -> Result<SpawnerIdentifier> {
         #[cfg(feature = "metrics")]
         let counters = crate::metrics::ExecutorCounters::get(spawner.executor_id());
@@ -134,6 +140,11 @@ impl Manager {
         });
     }
 
+    /// Return the spawner that runs a task.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist.
     pub async fn get_spawner(&self, task: TaskIdentifier) -> Result<SpawnerIdentifier> {
         Self::get_task(&*self.0.read().await, task).map(|task| task.spawner_identifier)
     }

@@ -10,10 +10,12 @@ const NANOS_PER_SECOND: i128 = 1_000_000_000;
 pub struct Timestamp(i128);
 
 impl Timestamp {
+    /// Create a timestamp from signed nanoseconds since the Unix epoch.
     pub const fn from_nanos(nanoseconds: i128) -> Self {
         Self(nanoseconds)
     }
 
+    /// Return the signed nanoseconds since the Unix epoch.
     pub const fn as_nanos(self) -> i128 {
         self.0
     }
@@ -46,13 +48,17 @@ impl From<Duration> for Timestamp {
 /// Provenance claimed by a trusted runtime caller, not an authentication mechanism.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClockSource {
+    /// The clock of the host operating system or browser.
     Host,
+    /// A battery-backed real-time clock.
     Rtc,
     /// The firmware's build date, used as the fallback epoch when no real-time
     /// clock, network or manual source established UTC. It is never written
     /// back to a real-time clock.
     BuildDate,
+    /// A value that a user or a runtime policy entered.
     Manual,
+    /// A network time service.
     Network,
 }
 
@@ -64,9 +70,13 @@ pub enum ClockSource {
 /// The caller must account for acquisition/transport delay before submitting it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RealtimeSample {
+    /// Epoch value at the time of sampling.
     pub timestamp: Timestamp,
+    /// Provenance that the caller claims.
     pub source: ClockSource,
+    /// Quantization of the source. It must not be zero.
     pub resolution: Duration,
+    /// Uncertainty of the timestamp at the time of sampling. `None` means unknown.
     pub accuracy: Option<Duration>,
 }
 
@@ -77,14 +87,24 @@ pub struct RealtimeSample {
 /// epoch when unavailable. The sample is anchored when read completes; slow sources
 /// should compensate latency and include its uncertainty in the supplied accuracy.
 pub trait RealtimeSource: Send + Sync {
+    /// Read one sample from the source.
+    ///
+    /// # Errors
+    ///
+    /// Return an error if the source cannot supply an epoch.
     fn read(&self) -> Result<RealtimeSample>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Description of the last successful UTC update.
 pub struct Synchronization {
+    /// Source that the caller reported for the update.
     pub source: ClockSource,
+    /// Monotonic time at which the update happened.
     pub at_monotonic: Duration,
+    /// Resolution that the source reported.
     pub resolution: Duration,
+    /// Accuracy that the source reported. `None` means unknown.
     pub accuracy: Option<Duration>,
 }
 
@@ -93,6 +113,8 @@ pub struct Synchronization {
 /// replaced (never accumulated) by each successful set operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RealtimeStatus {
+    /// Signed nanoseconds that the manager adds to the monotonic time to compute UTC.
     pub correction_nanoseconds: i128,
+    /// Last successful update, or `None` while UTC is not valid.
     pub synchronization: Option<Synchronization>,
 }

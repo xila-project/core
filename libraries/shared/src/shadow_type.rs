@@ -1,4 +1,9 @@
 #[macro_export]
+/// Generate an opaque zero-sized type that stands for a real type behind a raw pointer.
+///
+/// The first argument is the name of the generated type. The second argument is the real type. The generated type has these functions: `from_real`, `into_real`, `as_real` and `as_real_mut`. It also implements `Deref`, `DerefMut`, `AsRef` and `AsMut` for the real type. Code that holds a reference to the generated type must obtain it from a pointer to a valid real value.
+///
+/// The generated functions do not allocate. `from_real` reinterprets the reference as a pointer and does not move the value.
 macro_rules! generate_shadow_type {
     ($proxy_name:ident, $real_type:ty) => {
         /// Opaque shadow type generated for FFI pointer boundaries.

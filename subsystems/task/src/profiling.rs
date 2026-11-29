@@ -127,20 +127,35 @@ struct Counters {
 /// A cumulative sample of a live task, a recently finished one, or (with
 /// [`RETIRED_GENERATION`]) the summed totals of older finished tasks.
 pub struct TaskSample {
+    /// Registration counter of the task. It is `RETIRED_GENERATION` for the summary sample.
     pub generation: usize,
+    /// Identifier of the manager that owns the task. It is 0 for the summary sample.
     pub manager: usize,
+    /// Identifier of the task. For the summary sample, the number of folded tasks.
     pub task: usize,
+    /// Name of the task.
     pub name: String,
+    /// Identifier of the spawner that runs the task. It is 0 for the summary sample.
     pub spawner: usize,
+    /// Number of polls.
     pub polls: u64,
+    /// CPU time of the polling thread during polls, in nanoseconds.
     pub cpu_nanoseconds: u64,
+    /// Wall-clock time spent in polls, in nanoseconds.
     pub poll_wall_nanoseconds: u64,
+    /// Longest wall-clock time of one poll, in nanoseconds.
     pub max_poll_wall_nanoseconds: u64,
+    /// Number of polls for which a clock read failed.
     pub clock_errors: u64,
+    /// `true` if the future completed or was dropped.
     pub completed: bool,
+    /// `true` while a poll is running.
     pub poll_active: bool,
+    /// Number of allocation requests made during polls.
     pub allocation_requests: u64,
+    /// Total size of the allocation requests made during polls, in bytes.
     pub allocation_request_bytes: u64,
+    /// Operating system identifier of the thread that created the task. It is 0 for the summary sample.
     pub thread_id: u64,
 }
 

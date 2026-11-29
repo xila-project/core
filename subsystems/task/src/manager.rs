@@ -39,6 +39,7 @@ impl Default for TaskSlot {
 }
 
 impl TaskSlot {
+    /// Create an empty slot.
     pub const fn new() -> Self {
         Self(embassy_executor::raw::TaskStorage::new())
     }
@@ -74,6 +75,7 @@ static TEST_MANAGER: embassy_sync::once_lock::OnceLock<&'static Manager> =
 static TEST_MANAGER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(any(test, feature = "test_harness"))]
+/// Return the lock that serializes tests that use the shared test manager.
 pub fn test_lock() -> &'static std::sync::Mutex<()> {
     &TEST_MANAGER_LOCK
 }
@@ -98,11 +100,13 @@ pub fn reset_test_manager() -> &'static Manager {
 }
 
 #[cfg(any(test, feature = "test_harness"))]
+/// Return the shared test manager. This function is the same as [`get_instance`].
 pub fn initialize() -> &'static Manager {
     test_manager()
 }
 
 #[cfg(any(test, feature = "test_harness"))]
+/// Return the shared test manager, which is created at the first call.
 pub fn get_instance() -> &'static Manager {
     test_manager()
 }
@@ -114,6 +118,7 @@ impl Default for Manager {
 }
 
 impl Manager {
+    /// Identifier of the root task. The value is 0.
     pub const ROOT_TASK_IDENTIFIER: TaskIdentifier = TaskIdentifier::new(0);
 
     /// Create a new task manager instance,

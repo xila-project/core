@@ -8,7 +8,9 @@ use crate::TaskIdentifier;
 const NAME_CAPACITY: usize = 32;
 
 #[derive(Clone, Copy)]
+/// Identifier and name of a task that a thread or a core is polling.
 pub struct ActiveTask {
+    /// Identifier of the task, truncated to 32 bits.
     pub identifier: u32,
     name: [u8; NAME_CAPACITY],
     length: u8,
@@ -26,6 +28,7 @@ impl ActiveTask {
         }
     }
 
+    /// Return the name of the task. The name holds at most 32 bytes. A longer name is cut at a character boundary.
     pub fn name(&self) -> &str {
         core::str::from_utf8(&self.name[..usize::from(self.length)]).unwrap_or_default()
     }

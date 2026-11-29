@@ -30,6 +30,7 @@ impl Default for Executor {
 }
 
 impl Executor {
+    /// Create an executor. The executor leaks its signaling state, so create few of them.
     pub fn new() -> Self {
         let signaler = Box::leak(Box::new(Signaler::new()));
         Self {
@@ -40,11 +41,13 @@ impl Executor {
         }
     }
 
+    /// Ask the executor to leave [`Self::run`] and wake it.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
         self.signaler.signal();
     }
 
+    /// Return a spawner for tasks of this executor.
     pub fn spawner(&'static self) -> Spawner {
         self.inner.spawner()
     }

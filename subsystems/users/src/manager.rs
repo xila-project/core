@@ -24,6 +24,9 @@ struct InternalManager {
     groups: BTreeMap<GroupIdentifier, InternalGroup>,
 }
 
+/// In-memory database of users and groups.
+///
+/// The manager keeps all data in RAM. It does not save or load data. A new manager contains the user `root` and the group `root`, both with identifier 0. All methods that take `&self` use an asynchronous read-write lock, so they wait if another task holds the lock for writing.
 pub struct Manager(RwLock<CriticalSectionRawMutex, InternalManager>);
 
 impl Default for Manager {
@@ -33,6 +36,7 @@ impl Default for Manager {
 }
 
 impl Manager {
+    /// Create a manager that contains only the root user and the root group.
     pub fn new() -> Self {
         let mut groups = BTreeMap::new();
         groups.insert(
@@ -56,6 +60,11 @@ impl Manager {
         Self(RwLock::new(InternalManager { users, groups }))
     }
 
+    /// Return the smallest group identifier, from 1 upward, that no group uses.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::TooManyGroups`] if the search reaches the identifier 65535. The search never returns 65535.
     pub async fn get_new_group_identifier(&self) -> Result<GroupIdentifier> {
         let inner = self.0.read().await;
 
@@ -73,6 +82,11 @@ impl Manager {
         Ok(identifier)
     }
 
+    /// Return the smallest user identifier, from 1 upward, that no user uses.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::TooManyUsers`] if the search reaches the identifier 65535. The search never returns 65535.
     pub async fn get_new_user_identifier(&self) -> Result<UserIdentifier> {
         let inner = self.0.read().await;
 
@@ -137,6 +151,13 @@ impl Manager {
         Ok(())
     }
 
+    /// Register a group with the given members.
+    ///
+    /// The function does not check that the members exist.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::DuplicateGroupIdentifier`] or [`Error::DuplicateGroupName`] if a group already uses the identifier or the name.
     pub async fn add_group(
         &self,
         identifier: GroupIdentifier,
@@ -167,10 +188,12 @@ impl Manager {
         Ok(())
     }
 
+    /// Return `true` if `identifier` is the root user.
     pub fn is_root(identifier: UserIdentifier) -> bool {
         UserIdentifier::ROOT == identifier
     }
 
+    /// Return `true` if the user is a member of the group. Return `false` if the group does not exist.
     pub async fn is_in_group(
         &self,
         user_identifier: UserIdentifier,
@@ -187,6 +210,9 @@ impl Manager {
         false
     }
 
+    /// Return the identifiers of all groups that contain the user.
+    ///
+    /// The set is empty if the user is in no group. The function does not check that the user exists.
     pub async fn get_user_groups(
         &self,
         identifier: UserIdentifier,
@@ -206,14 +232,23 @@ impl Manager {
         Ok(user_groups)
     }
 
+    /// Return `true` if a group has this identifier.
     pub async fn exists_group(&self, identifier: GroupIdentifier) -> Result<bool> {
         Ok(self.0.read().await.groups.contains_key(&identifier))
     }
 
+    /// Return `true` if a user has this identifier.
     pub async fn exists_user(&self, identifier: UserIdentifier) -> Result<bool> {
         Ok(self.0.read().await.users.contains_key(&identifier))
     }
 
+    /// Add a user to a group.
+    ///
+    /// The function does not check that the user exists.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist. Return [`Error::DuplicateGroupIdentifier`] if the user is already a member.
     pub async fn add_to_group(
         &self,
         user_identifier: UserIdentifier,
@@ -233,6 +268,11 @@ impl Manager {
         Ok(())
     }
 
+    /// Return the name of a group.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist.
     pub async fn get_group_name(&self, identifier: GroupIdentifier) -> Result<String> {
         Ok(self
             .0
@@ -245,6 +285,11 @@ impl Manager {
             .clone())
     }
 
+    /// Return the identifier of the user with this name.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidUserIdentifier`] if no user has this name.
     pub async fn get_user_identifier(&self, name: &str) -> Result<UserIdentifier> {
         Ok(*self
             .0
@@ -257,6 +302,11 @@ impl Manager {
             .0)
     }
 
+    /// Return the identifier of the group with this name.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidGroupIdentifier`] if no group has this name.
     pub async fn get_group_identifier(&self, name: &str) -> Result<GroupIdentifier> {
         Ok(*self
             .0
@@ -269,6 +319,11 @@ impl Manager {
             .0)
     }
 
+    /// Return the members of a group in ascending order of identifier.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist.
     pub async fn get_group_users(
         &self,
         identifier: GroupIdentifier,
@@ -286,6 +341,11 @@ impl Manager {
             .collect())
     }
 
+    /// Return the name of a user.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidUserIdentifier`] if the user does not exist.
     pub async fn get_user_name(&self, identifier: UserIdentifier) -> Result<String> {
         Ok(self
             .0
@@ -298,6 +358,11 @@ impl Manager {
             .clone())
     }
 
+    /// Return the primary group of a user.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidUserIdentifier`] if the user does not exist.
     pub async fn get_user_primary_group(
         &self,
         identifier: UserIdentifier,

@@ -12,6 +12,11 @@ fn remove_named(variables: &mut Vec<EnvironmentVariable>, name: &str) {
 }
 
 impl Manager {
+    /// Set the user of a task.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist.
     pub async fn set_user(
         &self,
         task_identifier: TaskIdentifier,
@@ -22,6 +27,11 @@ impl Manager {
         Ok(())
     }
 
+    /// Set the group of a task.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist.
     pub async fn set_group(
         &self,
         task_identifier: TaskIdentifier,
@@ -67,6 +77,15 @@ impl Manager {
         Self::get_task(&*self.0.read().await, task_identifier).map(|task| task.identity_granted)
     }
 
+    /// Set an environment variable of a task. A variable with the same name is replaced.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist.
+    ///
+    /// # Panics
+    ///
+    /// Panic if `name` or `value` contains a NUL byte.
     pub async fn set_environment_variable(
         &self,
         task_identifier: TaskIdentifier,
@@ -86,6 +105,17 @@ impl Manager {
         Ok(())
     }
 
+    /// Append environment variables to a task.
+    ///
+    /// The function does not remove existing variables of the same names.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist.
+    ///
+    /// # Panics
+    ///
+    /// Panic if a name or a value contains a NUL byte.
     pub async fn set_environment_variables(
         &self,
         task_identifier: TaskIdentifier,
@@ -166,6 +196,11 @@ impl Manager {
         }
     }
 
+    /// Remove the environment variables of a task with this name. Nothing happens if the task has no such variable.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist.
     pub async fn remove_environment_variable(
         &self,
         task_identifier: TaskIdentifier,
@@ -190,6 +225,11 @@ impl Manager {
         Self::get_task(&*self.0.read().await, task_identifier).map(|task| task.group)
     }
 
+    /// Return the first environment variable of a task with this name.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist. Return [`Error::InvalidEnvironmentVariable`] if it has no such variable.
     pub async fn get_environment_variable(
         &self,
         task_identifier: TaskIdentifier,
@@ -216,6 +256,11 @@ impl Manager {
             .cloned())
     }
 
+    /// Return a copy of the environment of a task.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist.
     pub async fn get_environment_variables(
         &self,
         task_identifier: TaskIdentifier,
