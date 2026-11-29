@@ -18,6 +18,23 @@ async fn create_user() {
 }
 
 #[test]
+async fn create_user_with_login_state() {
+    let manager = Manager::new();
+    let identifier = UserIdentifier::new(1000);
+    manager
+        .add_user_with_login_state(
+            identifier,
+            "service",
+            GroupIdentifier::ROOT,
+            "/users/service",
+            true,
+        )
+        .await
+        .unwrap();
+    assert_eq!(manager.is_login_disabled(identifier).await, Ok(true));
+}
+
+#[test]
 async fn create_user_with_restored_primary_group_membership() {
     let manager = Manager::new();
     let user = UserIdentifier::new(42);
@@ -171,6 +188,17 @@ async fn create_group_duplicate() {
 async fn is_root() {
     let root_id = UserIdentifier::ROOT;
     assert!(Manager::is_root(root_id));
+    assert!(!Manager::is_root(UserIdentifier::new(1000)));
+}
+
+#[test]
+async fn login_state_for_unknown_user_is_rejected() {
+    assert_eq!(
+        Manager::new()
+            .is_login_disabled(UserIdentifier::new(1000))
+            .await,
+        Err(Error::InvalidUserIdentifier)
+    );
 }
 
 #[test]
