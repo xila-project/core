@@ -8,7 +8,12 @@
 
 ## Context
 
-Account changes update both the persistent record and the users manager. Concurrent changes can race for a record name or for a password change's temporary file.
+Account changes update both the persistent record and the users manager.
+Concurrent changes can race for a record name or for a password change's
+temporary file: a concurrent create and rename can overwrite a moved record
+and lose the original credentials, and two password changes on one account share
+the temporary file `/system/accounts/.user-<id>.tmp`, so the second rename can
+fail although its contents were moved into place (Core #744, 2026-11-26).
 
 ## Decision
 
@@ -28,5 +33,6 @@ Account writes wait for the active change. Error handling includes rollback wher
 
 ## References
 
+- [Serialized account changes](https://github.com/xila-project/core/pull/896)
 - [Account mutation lock](../../libraries/authentication/src/lib.rs)
 - [Account consistency analysis](https://github.com/xila-project/core/issues/744)

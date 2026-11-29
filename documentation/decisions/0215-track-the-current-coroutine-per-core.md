@@ -9,7 +9,8 @@
 ## Context
 
 A single bare-metal current-coroutine pointer mixes the state of executors on
-different processor cores.
+different processor cores. The dual-core ESP32-S3 needs a per-core current
+pointer read from the core identifier (Core #682, 2026-11-19).
 
 ## Decision
 
@@ -19,9 +20,8 @@ coroutines on other cores.
 
 ## Impact on the design priorities
 
-- The bare-metal table has eight pointer slots.
-- Flash use is not measured.
-- Processor time is not measured.
+- The bare-metal table has eight pointer slots (64 bytes on 32-bit targets).
+- Flash use and processor time are not measured.
 - A core reads its own coroutine state. Interrupt handlers must not invoke
   coroutine operations.
 - Single-core firmware needs no provider configuration.
@@ -39,4 +39,5 @@ that excludes other cores. Each coroutine remains on its own executor.
 ## References
 
 - [Per-core slot decision](https://github.com/xila-project/core/pull/893)
+- [Dual-core problem statement](https://github.com/xila-project/core/issues/682)
 - [Current coroutine contract](https://github.com/xila-project/core/blob/9192cac4/libraries/stackful/README.md)

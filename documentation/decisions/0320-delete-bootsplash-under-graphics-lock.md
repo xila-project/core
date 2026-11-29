@@ -8,7 +8,11 @@
 
 ## Context
 
-Rust drops function parameters after local variables. When the lock guard is local, automatic cleanup of the boot splash can delete its logo after the guard releases the lock.
+Rust drops function parameters after local variables. When the lock guard is
+local, automatic cleanup of the boot splash can delete its logo after the guard
+releases the lock: in `Bootsplash::stop` the `_lock` guard was released first
+and `Logo::drop` then called the deletion function with no graphics lock held
+(Core #708, merged 2026-11-19, fixes Core #705).
 
 ## Decision
 
@@ -28,5 +32,7 @@ The logo owner remains responsible for its cleanup. Callers stop the boot splash
 
 ## References
 
+- [Drop order fix](https://github.com/xila-project/core/pull/708)
+- [Lock ordering problem](https://github.com/xila-project/core/issues/705)
 - [Boot splash stop](../../libraries/bootsplash/src/lib.rs)
 - [Lock regression test](../../libraries/bootsplash/tests/stop.rs)

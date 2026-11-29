@@ -8,7 +8,14 @@
 
 ## Context
 
-Third-party application and driver authors asked for the application-facing crates on crates.io. Before 1.0, breaking changes are allowed and frequent, and a crates.io version is permanent: it can only be yanked. Cross-repository dependencies today use `branch = "main"` with the exact commit in `Cargo.lock`.
+Third-party application and driver authors asked for the application-facing
+crates on crates.io. Before 1.0, breaking changes are allowed and frequent, and
+a crates.io version is permanent: it can only be yanked. Cross-repository
+dependencies today use `branch = "main"` with the exact commit in
+`Cargo.lock`. The decision is recorded in Core #282 ("Decision (November
+2026)", status re-checked 2026-11-27): on 2026-11-24 the maintainer decided to
+publish later and only the guest bindings and the native SDK, and the issue was
+narrowed the same day.
 
 ## Decision
 
@@ -24,7 +31,13 @@ Do not publish the Core workspace to crates.io before the first release. Core op
 
 ## Alternatives that were rejected
 
-Publishing the whole workspace now: rejected because published versions are permanent and publishing would force ordered releases across the workspace. Third-party authors already use Git dependencies. Publishing only some crates now: rejected because their interfaces are not stable and their dependency trees still contain Git-only crates.
+Publishing the whole workspace now: rejected because published versions are
+permanent and publishing would force ordered releases across about 40 crates.
+Third-party authors already use Git dependencies. Publishing only some crates
+now: rejected because their interfaces are not stable and their dependency trees
+still contain Git-only crates: the pinned corosensei fork (Core #802) and the
+vendored `littlefs2-sys` copy that shadows the published crate (Core #803,
+Core #282 status of 2026-11-27).
 
 ## Consequences
 

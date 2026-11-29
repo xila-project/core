@@ -8,7 +8,12 @@
 
 ## Context
 
-A global `strcpy` symbol in the LittleFS wrapper can replace the host C library's implementation for other libraries in the process. Bare-metal builds still need the symbol.
+A global `strcpy` symbol in the LittleFS wrapper, exported on every target, took
+precedence over the host C library's implementation for every shared library in
+the process through ELF symbol interposition on hosted targets (Core #929,
+2026-11-28). Bare-metal builds still need the symbol: the Xtensa, RISC-V and
+Cortex-M CI targets link no C library, and the vendored binding compiles its
+tiny C library support only with `strlen`, `strchr`, `strspn` and `strcspn`.
 
 ## Decision
 
@@ -16,7 +21,11 @@ Export the wrapper's `strcpy` only when `target_os = "none"`. Let hosted builds 
 
 ## Impact on the design priorities
 
-RAM, flash memory and processor time were not measured. Symbol inspection confirmed absence on the host and presence on the tested Cortex-M target. Hosted builds no longer replace the process-wide C library symbol.
+Symbol inspection with `nm` on the built libraries confirmed absence on the host
+and presence on the Cortex-M target (Rust 1.97.0; Core #933, merged 2026-11-28).
+`cargo test --locked -p xila-little-fs` passed 80 tests and the crate checks on
+Cortex-M4F and riscv32imac. RAM, flash memory and processor time were not
+measured. Hosted builds no longer replace the process-wide C library symbol.
 
 ## Alternatives that were rejected
 
@@ -28,5 +37,6 @@ Bare-metal LittleFS builds keep the required fallback. A host directory-listing 
 
 ## References
 
+- [Bare-metal-only stub](https://github.com/xila-project/core/pull/933)
 - [LittleFS C stubs](../../libraries/little_fs/src/stubs.rs)
 - [Hosted symbol collision](https://github.com/xila-project/core/issues/929)

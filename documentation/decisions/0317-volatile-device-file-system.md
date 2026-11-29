@@ -8,7 +8,10 @@
 
 ## Context
 
-A persistent device tree writes flash to register nodes that the system can rebuild at boot.
+A persistent device tree writes flash to register nodes that the system can
+rebuild at boot. The idea followed the in-memory device file system model of
+Linux, and the maintainer decided on 2026-11-17 to check on the Arduino Nano 33
+BLE that a normal boot writes nothing.
 
 ## Decision
 
@@ -16,7 +19,7 @@ Provide a file system for directories and metadata-only device or pipe nodes in 
 
 ## Impact on the design priorities
 
-The node table uses RAM in proportion to its stored entries. The integration test observed zero root block-device writes after mounting the memory file system on `/devices`. Flash code size and processor time were not measured. The mount retains ownership and permission metadata.
+The node table uses RAM in proportion to its stored entries. The integration test observed zero root block-device writes after mounting the memory file system on `/devices` (Core #637, merged 2026-11-17). Three boots over the same LittleFS device that reset without unmounting wrote nothing on boots two and three, and creating the hierarchy twice wrote nothing on the second pass (Core #640, merged 2026-11-17). Flash code size and processor time were not measured. The mount retains ownership and permission metadata.
 
 ## Alternatives that were rejected
 
@@ -28,5 +31,6 @@ The file system supports node metadata and directory operations. It rejects regu
 
 ## References
 
+- [Memory file system for `/devices`](https://github.com/xila-project/core/pull/637)
 - [Memory file system implementation](../../libraries/memory_file_system/src/file_system.rs)
 - [Repeated boot write checks](https://github.com/xila-project/core/pull/640)

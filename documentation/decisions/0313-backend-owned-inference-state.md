@@ -16,7 +16,15 @@ Define a portable `Backend` trait. Store the concrete backend and execution stat
 
 ## Impact on the design priorities
 
-The adapter adds no tensor staging buffers, backend allocation or dynamic dispatch. Flash memory and processor time were not measured. Each open has independent execution state. A failed inference invalidates its output.
+The adapter adds no tensor staging buffers, backend allocation or dynamic
+dispatch. In Platforms, the reference classifier opens with exactly three
+allocations (arena, counters, context) and its later write, compute and read
+cycles allocate zero (Core #582, 2026-11-09). Core has no inference engine
+dependency: model loading, read-only memory and heap ownership stay in
+Platforms. The abstraction models runtimes, not individual neural-network
+operators (Core #391, Core #399). Flash memory and processor time were not
+measured. Each open has independent execution state. A failed inference
+invalidates its output.
 
 ## Alternatives that were rejected
 
@@ -28,5 +36,8 @@ Engines supply their own execution storage. The layout change keeps inference en
 
 ## References
 
+- [Backend interface](https://github.com/xila-project/core/pull/582)
+- [Runtime abstraction scope](https://github.com/xila-project/core/issues/391)
+- [Neural-network roadmap](https://github.com/xila-project/core/issues/399)
 - [Inference backend interface](../../libraries/neural_network/README.md)
 - [Contract and adapter layout](https://github.com/xila-project/core/pull/593)

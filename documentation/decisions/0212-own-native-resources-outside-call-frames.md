@@ -22,7 +22,9 @@ releasing host state.
 ## Impact on the design priorities
 
 - The registry uses one pointer per process and no separate allocation per
-  handle. The initial link used 12 bytes on 32-bit targets.
+  handle. Measured type layouts on Cortex-M4F with Rust 1.97.0: the link is
+  12 bytes per handle, the registry 4 bytes per process, and the host state grew
+  from 384 to 392 bytes (Core #797, 2026-11-21).
 - Flash use is not measured.
 - Registering or removing a handle uses a bounded number of pointer updates.
   Processor time is not measured.
@@ -31,8 +33,11 @@ releasing host state.
 
 ## Alternatives that were rejected
 
-Reject a growable tracking array because opening a handle would gain a second
-allocation failure path. Reject relying on native stack unwinding for cleanup.
+Reject a growable tracking array (`Vec`): it adds a header of 8 bytes per entry,
+reallocation and an OutOfMemory failure on every `open` (Core #797). Reject
+relying on native stack unwinding for cleanup: cancellation discards call frames
+without running destructors (Core #731, Core #797). Reject tracking handles per
+task in the virtual file system: the registry in the ABI owns them (Core #797).
 
 ## Consequences
 

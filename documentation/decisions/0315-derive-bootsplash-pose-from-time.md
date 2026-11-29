@@ -8,7 +8,10 @@
 
 ## Context
 
-The previous boot splash advanced a shared mutable part counter. The new monogram needs repeatable motion for each arm.
+The previous boot splash advanced a shared mutable (`static mut`) part counter,
+which Core #595 (merged 2026-11-10) replaced with a timeline that is a pure
+function of elapsed time. The new monogram needs repeatable motion for each
+arm.
 
 ## Decision
 
@@ -24,9 +27,13 @@ Advance animation through a shared counter. A counter retains progress outside t
 
 ## Consequences
 
-Animation callers need an elapsed time value. The logo renderer can change without changing the timeline.
+Animation callers need an elapsed time value. The logo renderer can change
+without changing the timeline: Core #723 (merged 2026-11-19) replaced the bitmap
+logo with graphics primitives using `set_pose` and measured the change on x86_64
+(persistent bytes at 128 px: 15,705 to 318).
 
 ## References
 
+- [Elapsed-time timeline](https://github.com/xila-project/core/pull/595)
 - [Boot splash timeline](../../libraries/bootsplash/src/lib.rs)
 - [Logo primitive renderer](https://github.com/xila-project/core/pull/723)

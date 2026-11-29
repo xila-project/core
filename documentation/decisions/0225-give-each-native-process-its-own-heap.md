@@ -29,9 +29,15 @@ as OutOfMemory.
 ## Impact on the design priorities
 
 - Each allocation carries 16 bytes of header on 32-bit targets and 32 bytes on
-  64-bit targets.
-- Flash use: the owner tag replaced an earlier hash index. It saved 2,710 bytes
-  of text on Cortex-M and 3,348 bytes on RV32.
+  64-bit targets (Core #721, 2026-11-19).
+- Flash use: the owner tag replaced an earlier hash index and saved 2,710 bytes
+  of text on Cortex-M and 3,348 bytes on RV32; the isolated unwrap change saved
+  2,476 bytes of text and 1,026 bytes of read-only data on Cortex-M, and 660
+  bytes of text and 2,185 bytes of read-only data on RV32. Setup: Rust 1.97.0
+  release builds of `xila-abi-application` with the network feature, sums of
+  `.text*` and `.rodata*` from `size -A` on the ABI archive before firmware
+  linking: 124,186 and 8,417 bytes on Cortex-M4F, 142,432 and 9,947 bytes on
+  riscv32imac (Core #721).
 - The doubly linked list keeps free and resize constant time. Processor time is
   not measured.
 - Metadata never allocates, so a shrinking resize cannot fail because of it.

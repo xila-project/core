@@ -22,7 +22,10 @@ The base extension set of each SDK target was written in two places: the loader 
 ## Impact on the design priorities
 
 - RAM: no static RAM and no heap. The check reads the section in place. The stack frames of `Elf::parse` and `LoadedImage::load` do not change.
-- Flash memory: +6 bytes of object code on `riscv32imac-unknown-none-elf`.
+- Flash memory: +6 bytes of object code on `riscv32imac-unknown-none-elf`
+  (12,617 to 12,623 bytes; release build of `xila-native-loader`, Rust 1.97.0,
+  one code generation unit, compared with `origin/main`; Core #985, merged
+  2026-11-29).
 - CPU time: not measured. The check adds one branch on a missing section.
 - Security and stability: an image without extension information no longer loads.
 - Maintainability: one data file, read by the loader build script and `tools/sdk/build.py`, replaces two separate definitions.
@@ -39,5 +42,9 @@ A new SDK target needs one line in `riscv_targets.txt`. The Python tests check t
 
 ## References
 
-- [Core #917](https://github.com/xila-project/core/pull/917)
+- [Attribute check in the loader](https://github.com/xila-project/core/pull/917)
+- [Mandatory attributes and the +6-byte measurement](https://github.com/xila-project/core/pull/985)
+- [Missing-section problem](https://github.com/xila-project/core/issues/925)
+- [Duplicated extension sets](https://github.com/xila-project/core/issues/926)
+- [link-archive attribute check](https://github.com/xila-project/core/issues/927)
 - [Loader README](../../libraries/native_loader/README.md)

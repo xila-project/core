@@ -16,7 +16,11 @@ Reuse `embedded-hal` operations for I²C and serial peripheral interface transfe
 
 ## Impact on the design priorities
 
-RAM, flash memory and processor time were not measured. The mutex permits mocks that implement `Send`. Standard traits reduce adapter code and let Core reuse embedded implementations.
+RAM, flash memory and processor time were not measured. The mutex permits mocks
+that implement `Send`, so the device layer can mount them (Core #571,
+2026-11-04). Standard traits reduce adapter code and let Core reuse embedded
+implementations. The contracts serve the device nodes of Core #385 (serial),
+#386 (I²C) and #387 (serial peripheral interface).
 
 ## Alternatives that were rejected
 
@@ -28,5 +32,9 @@ Hardware implementations can reuse standard bus operations. Tests select the moc
 
 ## References
 
+- [Peripheral contracts with Send mocks](https://github.com/xila-project/core/pull/571)
+- [Serial device node](https://github.com/xila-project/core/issues/385)
+- [I²C device node](https://github.com/xila-project/core/issues/386)
+- [SPI device node](https://github.com/xila-project/core/issues/387)
 - [Peripheral library](../../libraries/peripherals/src/lib.rs)
 - [Driver roles](../../drivers/README.md)

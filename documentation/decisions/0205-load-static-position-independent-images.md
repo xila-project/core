@@ -23,7 +23,13 @@ caches.
 
 - Installation holds the input buffer and the executable allocation. The
   installed span includes zero-initialized data, alignment and gaps.
-- Flash use is not measured.
+- Phase 1 loads into RAM or PSRAM only: a static position-independent image
+  accesses its data PC-relatively at link-time-fixed offsets with no dynamic
+  relocations, so it cannot run from flash with a heap-allocated data segment
+  (Core #334, Core #689).
+- Flash use is not measured. The loader object size was measured later, with
+  the lifecycle change of [0221](0221-run-declared-lifecycle-arrays.md)
+  (Core #917).
 - Installation uses one pass over relative relocations. Processor time is not
   measured.
 - Reject interpreters, shared-library dependencies and symbol relocations. Raw
@@ -34,7 +40,12 @@ caches.
 ## Alternatives that were rejected
 
 Defer runtime symbol binding and execute-in-place flash images. Apply no
-firmware symbol table to an application image.
+firmware symbol table to an application image: the loader refuses any
+relocation that is not relative (Core #725). Reject images the target cannot
+run before allocating: wrong `e_flags`, an alignment that is not a power of two
+or above 64 KiB, more than 16 program headers, or `ET_DYN` without `PT_DYNAMIC`
+(Core #725). Shared-library dependencies with `DT_NEEDED`, hashed symbol
+identifiers or `dlopen` are not implemented (Core #690).
 
 ## Consequences
 
@@ -46,6 +57,7 @@ register file formats by their identifying bytes. The Xtensa split-bus case uses
 ## References
 
 - [Static position-independent loader](https://github.com/xila-project/core/pull/725)
+- [Loader scope](https://github.com/xila-project/core/issues/685)
 - [Deferred flash execution](https://github.com/xila-project/core/issues/689)
 - [Deferred shared-library support](https://github.com/xila-project/core/issues/690)
 - [Loader contract](https://github.com/xila-project/core/blob/9192cac4/libraries/native_loader/README.md)

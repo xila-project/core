@@ -16,7 +16,12 @@ Use dotted identifiers in the form `feature.component.purpose`. Keep the identif
 
 ## Impact on the design priorities
 
-RAM, flash memory and runtime processor time were not measured. Validation checks that the migration preserves existing translation values. Stable identifiers let authors change wording without renaming every entry.
+RAM, flash memory and runtime processor time were not measured. The migration
+converted the 20 non-empty crate namespaces and preserved the existing
+translation values in eight locales (`en`, `fr`, `de`, `es`, `it`, `pl`,
+`pt-BR`, `zh-CN`), checked against the baseline `9a711cd4` with per-namespace
+mapping manifests (Core #517, 2026-10-24). Stable identifiers let authors change
+wording without renaming every entry.
 
 ## Alternatives that were rejected
 
@@ -28,5 +33,6 @@ A change in meaning or placeholders can require a new identifier. The extractor 
 
 ## References
 
+- [Identifier migration](https://github.com/xila-project/core/pull/517)
 - [Translation identifier rules](../../tools/localization/README.md)
 - [Migration maps](../../tools/localization/mappings)

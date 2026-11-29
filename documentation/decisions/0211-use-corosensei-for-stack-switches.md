@@ -8,8 +8,10 @@
 
 ## Context
 
-Core maintained assembly switches for each supported architecture. The original
-implementation did not support Xtensa.
+Core maintained assembly switches for each supported architecture: 1,001 lines
+with 189 assembly template lines in `libraries/stackful`. The original
+implementation did not support Xtensa, which needs windowed register spill and
+restore (Core #648). The decision is recorded in Core #794 (2026-11-21).
 
 ## Decision
 
@@ -19,17 +21,28 @@ supplies Xtensa and the Cortex-M register preservation fix.
 
 ## Impact on the design priorities
 
-- The measured control allocation stayed at 96 bytes on Cortex-M4F and RISC-V.
-- Probe flash decreased by 270 bytes on Cortex-M4F and increased by 572 bytes on
-  RISC-V.
-- The Linux x86-64 median switch probe changed from about 124 to 88 nanoseconds.
-- Core retains overflow detection at switches.
-- The change removed 188 lines from the measured Core implementation.
+- The measured control allocation stayed at 88 or 96 bytes (`-Zprint-type-sizes`),
+  unchanged from the hand-written switch.
+- Probe flash (`.text` plus `.rodata`, release, opt-level 3, Rust 1.97.0, probe
+  firmware from Core #729, base `fda8f089`) decreased by 270 bytes on Cortex-M4F
+  and increased by 572 bytes on RISC-V (Core #794).
+- The Linux x86-64 median switch probe (release, eight alternating runs) changed
+  from about 124 to 88 nanoseconds. Xtensa round trip under QEMU measured 534
+  ticks on ESP32 and 568 on ESP32-S3 (`CCOUNT`, not cycles). Real silicon timings
+  were not measured (Core #794).
+- Core retains overflow detection at switches: the painted 64-byte guard is
+  checked on every switch. Bare-metal targets have no memory management unit, so
+  no protected guard page exists (Core #612, Core #794).
+- The change removed 188 lines from `libraries/stackful` (1,001 to 813 lines,
+  189 to 16 assembly template lines, 63 to 42 unsafe lines) (Core #794).
 
 ## Alternatives that were rejected
 
-Replace Core's hand-written switches. Keep the former guard strategy because the
-bare-metal targets cannot provide protected guard pages.
+Replace Core's hand-written switches with a port of the verified Xtensa windowed
+protocol as a new architecture module: this was the recommendation of the
+research prototype in Core #729, superseded by Core #794 once the fork carried
+the Xtensa backend and the Cortex-M d8-d15 register fix. Keep the former guard
+strategy because the bare-metal targets cannot provide protected guard pages.
 
 ## Consequences
 
@@ -40,5 +53,7 @@ host timings do not establish timing or interrupt behavior on hardware.
 
 - [Original assembly switches](https://github.com/xila-project/core/pull/612)
 - [Backend replacement and measurements](https://github.com/xila-project/core/pull/794)
+- [Research prototype, superseded](https://github.com/xila-project/core/pull/729)
+- [Xtensa support problem](https://github.com/xila-project/core/issues/648)
 - [Xtensa hardware validation](https://github.com/xila-project/core/issues/795)
 - [Stack and backend contract](https://github.com/xila-project/core/blob/9192cac4/libraries/stackful/README.md)

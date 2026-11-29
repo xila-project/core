@@ -10,7 +10,7 @@
 
 Existing C, C++ and Rust programs need a common interface to Xila services.
 Rebuilding the firmware for each program makes ports and updates depend on the
-firmware build.
+firmware build. The plan is recorded in Core #334 (2026-10-16).
 
 ## Decision
 
@@ -22,17 +22,23 @@ memory. Defer flash execution in place and dynamic linking.
 
 ## Impact on the design priorities
 
-- RAM use is not measured.
-- Flash use is not measured.
-- Processor time is not measured.
+- RAM, flash memory and processor time on the 256 KiB RAM target are not
+  measured yet. Core #334 lists these measurements as open acceptance criteria
+  (status of 2026-11-27).
 - The loader runs trusted native code.
 - The SDK lets applications build separately from the firmware.
 
 ## Alternatives that were rejected
 
 Defer shared libraries and runtime symbol resolution until the static loading
-contract works. Defer direct execution from flash because the first format fixes
-the distance between code and data.
+contract works. Defer direct execution from flash: a static position-independent
+executable on ARM or RISC-V accesses its data PC-relatively at link-time-fixed
+offsets with no dynamic relocations, so it cannot run from flash with a
+heap-allocated data segment (Core #334, Core #689). The flash execution options
+evaluated were a fixed RAM data window, ARM RWPI and `--emit-relocs` payloads
+with an install-time linker; none was chosen (Core #689, status of 2026-11-27).
+The shared-library designs with `DT_NEEDED` eager binding, hashed symbol
+identifiers or opt-in `dlopen` are not implemented (Core #690).
 
 ## Consequences
 

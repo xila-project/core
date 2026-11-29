@@ -19,9 +19,11 @@ Replace the output archive after a successful build.
 
 ## Impact on the design priorities
 
-- This is a build-time change. Runtime RAM use is not measured.
-- Flash use is not measured.
-- Build time is not measured.
+- This is a build-time change. Runtime RAM use and build time are not measured.
+- The linked hexdump program added to board release builds: 25,536 bytes on
+  ESP32-S3 QEMU, 15,584 bytes on ESP32-C6 QEMU and 21,216 bytes on the WT32-SC01
+  Plus; the Nano 33 BLE `native-linked` build used 540,144 bytes in its
+  589,824-byte slot with 49,680 bytes free (Platforms #255, 2026-11-28).
 - A target mismatch fails before compilation.
 - Core's verification and example callers use the same build path.
 
@@ -39,4 +41,7 @@ linked hexdump test fixture.
 
 - [Packaged example build command](https://github.com/xila-project/core/pull/915)
 - [Core hexdump migration](https://github.com/xila-project/core/pull/936)
+- [Example tracking issue](https://github.com/xila-project/core/issues/913)
+- [Board flash measurements](https://github.com/xila-project/platforms/pull/255)
+- [Linked hexdump costs per target](https://github.com/xila-project/applications/pull/235)
 - [Link example command](https://github.com/xila-project/core/blob/9192cac4/libraries/abi/application/sdk/README.md#link-an-sdk-example)

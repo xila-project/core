@@ -37,10 +37,12 @@ only mapped sections and the sized function and object symbols defined in them.
 
 ## Consequences
 
-The symbol file omits source lines and unwind information. GDB testing covered
-Linux x86-64. Hardware debugger sessions remain unverified.
+The symbol file omits source lines and unwind information. GDB testing passed on
+Linux x86-64 with GDB 16.3 in batch mode. Hardware debugger sessions with OpenOCD
+or probe-rs remain unverified (Core #923).
 
 ## References
 
 - [Debugger registration and measurements](https://github.com/xila-project/core/pull/923)
+- [Original request with the measurement goal](https://github.com/xila-project/core/issues/722)
 - [Debugger feature contract](https://github.com/xila-project/core/blob/9192cac4/libraries/native_loader/README.md#gdb-symbol-registration)

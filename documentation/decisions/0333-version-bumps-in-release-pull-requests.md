@@ -8,7 +8,14 @@
 
 ## Context
 
-Nothing has been released yet, so the workspace version stays at 0.1.0. The version drives `xila_version::RUNNING` and the native application ABI (see [0322](0322-derive-core-compatibility-from-version.md)). Bumping the version on each pull request adds review noise and can mismatch an SDK with its firmware during development.
+Nothing has been released yet, so the workspace version stays at 0.1.0. The
+policy was agreed on 2026-11-21 in Core #276: no version needs bumping before
+0.1.0, and release preparation goes through a reviewable release pull request
+with a changelog. The version drives `xila_version::RUNNING` and the native
+application ABI (see [0322](0322-derive-core-compatibility-from-version.md)).
+Bumping the version on each pull request adds review noise and can mismatch an
+SDK with its firmware during development. Implemented in Core #814 (merged
+2026-11-22); the first release is tracked in workspace #19.
 
 ## Decision
 

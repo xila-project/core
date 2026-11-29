@@ -22,7 +22,13 @@ scripts and build configuration in the archives.
 ## Impact on the design priorities
 
 - The first Cortex-M4F SDK hello program occupied 13,987 bytes of installed
-  image RAM.
+  image RAM (text, data and BSS, `-Os`, llvm-size) (Core #758, 2026-11-20).
+- The C library probe measured picolibc at 48 bytes of static RAM on ESP32-S3
+  and 9.5 KB of flash (2 to 4 KB for an integer-only printf), 4 bytes per thread
+  for `errno`, against newlib-nano at 608 to 640 bytes of RAM and 6.7 to 7.1 KB
+  of flash plus a per-thread reent block, and full newlib at 2,572 bytes of RAM
+  and 27.7 KB of flash (probe of `snprintf`, `malloc` and `puts` on Cortex-M4
+  and ESP32-S3; Core #686 decision comment, 2026-11-19).
 - The SDK links the C library into each application. Firmware flash impact is
   not measured.
 - Processor time is not measured.
@@ -31,8 +37,13 @@ scripts and build configuration in the archives.
 
 ## Alternatives that were rejected
 
-Reject using the host C library on Linux. Limit the POSIX layer to operations
-that fit the runtime. Omit `fork`, asynchronous signals and general `mmap`.
+Reject using the host C library on Linux: picolibc serves every target, so an
+application behaves the same on the host and on devices (Core #686 decision
+comment, 2026-11-19). Reject newlib-nano: slightly smaller flash but over ten
+times the RAM plus a per-thread block, which matters more for the 256 KiB RAM
+target. Reject musl or wasi-libc: buffered streams and the thread control block
+are sized for Linux. Limit the POSIX layer to operations that fit the runtime:
+omit `fork`, asynchronous signals and general `mmap` (Core #686).
 
 ## Consequences
 

@@ -11,7 +11,9 @@
 The native interface already has socket and resolver calls. They need a
 capability that says which process may use the network. WebAssembly applications
 get no sockets. The launcher starts each native process and knows which rights
-that process needs.
+that process needs. The default-deny decision is recorded in Core #831
+(2026-11-22): no process gets network rights implicitly, and deciding who gets
+the network is the launcher's job.
 
 ## Decision
 
