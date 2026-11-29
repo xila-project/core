@@ -5,6 +5,7 @@ from pathlib import Path
 import os
 import re
 import subprocess
+import sys
 
 
 GENERATED_DIRECTORY = "libraries/time_zone/src/generated/"
@@ -19,8 +20,40 @@ NON_CODE = re.compile(
     re.DOTALL,
 )
 BLOCK_DELIMITER = re.compile(r"/\*|\*/")
+MACRO_DEFINITION = re.compile(
+    r"(?<!#)\b(?:(?P<legacy>macro_rules)\s*!\s*|macro\s+)"
+    r"(?:r#)?[^\W\d]\w*\s*(?P<opening>[({\[])"
+)
+DELIMITER = re.compile(r"[(){}\[\]]")
 PUBLIC_USE = re.compile(r"\bpub\s+use\b\s*([^;]+);")
 GLOB = re.compile(r"(?:\s*:\s*:|[{,])\s*\*")
+
+
+def token_tree_end(code, start):
+    """Return the position after a delimited Rust token tree."""
+    depth = 0
+    for delimiter in DELIMITER.finditer(code, start):
+        depth += 1 if delimiter[0] in "({[" else -1
+        if depth == 0:
+            return delimiter.end()
+    return len(code)
+
+
+def without_macro_definitions(code):
+    """Mask macro definitions while preserving source line numbers."""
+    parts = []
+    end = 0
+    while match := MACRO_DEFINITION.search(code, end):
+        parts.append(code[end:match.start()])
+        end = token_tree_end(code, match.start("opening"))
+        if not match["legacy"] and match["opening"] == "(":
+            # A `macro` definition with a separate matcher has a second group.
+            body = re.match(r"\s*\{", code[end:])
+            if body:
+                end = token_tree_end(code, end + body.end() - 1)
+        parts.append("~" + "\n" * code.count("\n", match.start(), end))
+    parts.append(code[end:])
+    return "".join(parts)
 
 
 def glob_exports(source):
@@ -42,7 +75,7 @@ def glob_exports(source):
         prefix = "" if match[0].startswith("/") else "~"
         parts.append(prefix + "\n" * source.count("\n", match.start(), end) + " ")
     parts.append(source[end:])
-    code = "".join(parts)
+    code = without_macro_definitions("".join(parts))
 
     for match in PUBLIC_USE.finditer(code):
         if GLOB.search(match[1]):
@@ -67,6 +100,10 @@ def main():
         try:
             source = (root / path).read_text(encoding="utf-8")
         except FileNotFoundError:
+            continue
+        except UnicodeDecodeError as error:
+            print(f"{path}: invalid UTF-8 at byte {error.start}", file=sys.stderr)
+            failed = True
             continue
         for line, export in glob_exports(source):
             entry = f"{path} {export}"
