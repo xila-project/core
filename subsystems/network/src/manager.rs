@@ -314,6 +314,8 @@ impl Manager {
             stack: stack.clone(),
             closed: false,
             was_connected: false,
+            #[cfg(feature = "transport_layer_security")]
+            tls_slot: None,
         };
 
         Ok(TcpSocket::new(context))
@@ -348,6 +350,8 @@ impl Manager {
             stack: stack.clone(),
             closed: false,
             was_connected: false,
+            #[cfg(feature = "transport_layer_security")]
+            tls_slot: None,
         };
 
         Ok(UdpSocket::new(context))
@@ -382,6 +386,8 @@ impl Manager {
             stack: stack.clone(),
             closed: false,
             was_connected: false,
+            #[cfg(feature = "transport_layer_security")]
+            tls_slot: None,
         };
 
         let socket = IcmpSocket::new(context);

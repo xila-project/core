@@ -2004,7 +2004,7 @@ dependencies = [
  "once_cell",
  "ring",
  "rustls-pki-types",
- "rustls-webpki",
+ "rustls-webpki 0.103.17",
  "subtle",
  "zeroize",
 ]
@@ -2025,6 +2025,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
 dependencies = [
  "ring",
+ "rustls-pki-types",
+ "untrusted",
+]
+
+[[package]]
+name = "rustls-webpki"
+version = "0.104.0-alpha.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8180a98d9218fd7c5164f44184e58de0c77b1843e4393a6ffc537d1a08d49b7c"
+dependencies = [
  "rustls-pki-types",
  "untrusted",
 ]
@@ -3424,7 +3434,7 @@ dependencies = [
  "rcgen",
  "rsa",
  "rustls",
- "rustls-webpki",
+ "rustls-webpki 0.104.0-alpha.9",
  "sha2 0.10.9",
  "smoltcp",
  "sntpc",

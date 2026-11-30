@@ -14,6 +14,60 @@ fn an_unsigned_bucket_is_rejected() {
     );
 }
 
+struct FixedMonotonicClock;
+
+impl time::MonotonicClock for FixedMonotonicClock {
+    fn now(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+fn set_clock(manager: &time::Manager<'_>, source: time::ClockSource, seconds: u64) {
+    manager
+        .set_realtime(time::RealtimeSample {
+            timestamp: time::Timestamp::from_nanos(i128::from(seconds) * 1_000_000_000),
+            source,
+            resolution: Duration::from_secs(1),
+            accuracy: None,
+        })
+        .unwrap();
+}
+
+#[test]
+fn tls_rejects_unsynchronized_and_non_network_time() {
+    let manager = &time::Manager::with_clock(&FixedMonotonicClock);
+    let clock = Clock::new(manager, Some(100));
+    assert_eq!(clock.current_time(), None);
+    set_clock(manager, time::ClockSource::BuildDate, 100);
+    assert_eq!(clock.current_time(), None);
+    set_clock(manager, time::ClockSource::Host, 101);
+    assert_eq!(clock.current_time(), None);
+}
+
+#[test]
+fn tls_rejects_network_time_before_the_build_date() {
+    let manager = &time::Manager::with_clock(&FixedMonotonicClock);
+    let clock = Clock::new(manager, Some(100));
+    set_clock(manager, time::ClockSource::Network, 99);
+    assert_eq!(clock.current_time(), None);
+    set_clock(manager, time::ClockSource::Network, 100);
+    assert_eq!(clock.current_time().unwrap().as_secs(), 100);
+}
+
+#[test]
+fn tls_rejects_clock_rollback_above_the_build_date() {
+    let manager = &time::Manager::with_clock(&FixedMonotonicClock);
+    let clock = Clock::new(manager, Some(100));
+    set_clock(manager, time::ClockSource::Network, 120);
+    assert_eq!(clock.current_time().unwrap().as_secs(), 120);
+    set_clock(manager, time::ClockSource::Network, 110);
+    assert_eq!(clock.current_time(), None);
+    set_clock(manager, time::ClockSource::Manual, 130);
+    assert_eq!(clock.current_time(), None);
+    set_clock(manager, time::ClockSource::Network, 120);
+    assert_eq!(clock.current_time().unwrap().as_secs(), 120);
+}
+
 #[cfg(not(any(target_os = "none", target_family = "wasm")))]
 mod native {
     use super::*;
@@ -40,6 +94,24 @@ mod native {
 
     impl Fixture {
         fn new(key: KeyPair, leaf_key: KeyPair, fragment: bool, expired: bool) -> Self {
+            Self::with_key_usage(
+                key,
+                leaf_key,
+                fragment,
+                expired,
+                vec![],
+                KeyUsagePurpose::KeyCertSign,
+            )
+        }
+
+        fn with_key_usage(
+            key: KeyPair,
+            leaf_key: KeyPair,
+            fragment: bool,
+            expired: bool,
+            leaf_usage: Vec<KeyUsagePurpose>,
+            intermediate_usage: KeyUsagePurpose,
+        ) -> Self {
             let mut root = CertificateParams::default();
             root.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
             root.key_usages = vec![KeyUsagePurpose::KeyCertSign];
@@ -52,12 +124,13 @@ mod native {
                 .distinguished_name
                 .push(rcgen::DnType::CommonName, "TLS test intermediate");
             intermediate.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
-            intermediate.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+            intermediate.key_usages = vec![intermediate_usage];
             let key = KeyPair::generate().unwrap();
             let intermediate_certificate = intermediate.signed_by(&key, &issuer).unwrap();
             let issuer = Issuer::new(intermediate, key);
 
             let mut leaf = CertificateParams::new(["localhost".into()]).unwrap();
+            leaf.key_usages = leaf_usage;
             leaf.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
             if expired {
                 leaf.not_after = rcgen::date_time_ymd(2020, 1, 1);
@@ -221,12 +294,47 @@ mod native {
     }
 
     #[task::test]
+    async fn retired_socket_keeps_its_tls_slot_until_reaped() {
+        use smoltcp::socket::tcp::{Socket as Tcp, SocketBuffer};
+
+        static SLOTS: Slots = Slots::new(1);
+        let manager = crate::tests::initialize().await;
+        let stack = manager.stacks.read().await[0].clone();
+        let slot = SLOTS.try_acquire(1).unwrap();
+        stack
+            .with_mutable(|stack| {
+                let mut socket = Tcp::new(
+                    SocketBuffer::new(vec![0; SOCKET_CAPACITY]),
+                    SocketBuffer::new(vec![0; SOCKET_CAPACITY]),
+                );
+                socket.listen(4567).unwrap();
+                let handle = stack.add_socket(socket);
+
+                stack.retire_socket(handle, Some(slot));
+                stack.reap_retired_sockets();
+                assert!(SLOTS.try_acquire(1).is_none());
+
+                stack.sockets.get_mut::<Tcp>(handle).abort();
+                stack.reap_retired_sockets();
+                assert!(!stack.sockets.iter().any(|(socket, _)| socket == handle));
+                assert!(SLOTS.try_acquire(1).is_some());
+            })
+            .await;
+    }
+
+    #[task::test]
     async fn authenticates_before_exposing_local_tls_connections() {
         let manager = crate::tests::initialize().await;
         let file_system = manager.tls_file_system();
         let signing_key = SigningKey::from_bytes(&[33; 32]);
         let policy = TrustPolicy::new(signing_key.verifying_key().to_bytes(), None).unwrap();
-        let service = manager.configure_tls(policy, NonZeroUsize::MIN).unwrap();
+        let clock = crate::sntp::support::host_time_manager();
+        set_clock(
+            clock,
+            time::ClockSource::Network,
+            u64::try_from(clock.realtime_now().unwrap().as_nanos() / 1_000_000_000).unwrap(),
+        );
+        let service = &Service::new(manager, clock, policy, NonZeroUsize::MIN).unwrap();
         let fixture = Fixture::new(
             KeyPair::generate().unwrap(),
             KeyPair::generate().unwrap(),
@@ -246,7 +354,6 @@ mod native {
                 .with_recovery(alloc::boxed::Box::leak(alloc::boxed::Box::new([
                     anchor.to_owned()
                 ])));
-            let clock = crate::sntp::support::host_time_manager();
             let service = Service::new(manager, clock, policy, NonZeroUsize::MIN).unwrap();
             exchange(&service, &fixture, "localhost").await.unwrap();
             service
@@ -326,6 +433,32 @@ mod native {
             exchange(service, &expired, "localhost").await,
             Err(Kind::PermissionDenied)
         );
+
+        for (leaf_usage, intermediate_usage) in [
+            (
+                vec![KeyUsagePurpose::KeyEncipherment],
+                KeyUsagePurpose::KeyCertSign,
+            ),
+            (
+                vec![KeyUsagePurpose::DigitalSignature],
+                KeyUsagePurpose::CrlSign,
+            ),
+        ] {
+            let fixture = Fixture::with_key_usage(
+                KeyPair::generate().unwrap(),
+                KeyPair::generate().unwrap(),
+                false,
+                false,
+                leaf_usage,
+                intermediate_usage,
+            );
+            let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
+            write_bucket(file_system, &anchor, &signing_key, true).await;
+            assert_eq!(
+                exchange(service, &fixture, "localhost").await,
+                Err(Kind::PermissionDenied)
+            );
+        }
 
         use rsa::pkcs8::EncodePrivateKey;
         let rsa = rsa::RsaPrivateKey::new(&mut rand_core_06::OsRng, 2048).unwrap();

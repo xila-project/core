@@ -42,6 +42,13 @@ impl DhcpLease {
     }
 }
 
+struct RetiredSocket {
+    handle: SocketHandle,
+    deadline: smoltcp::time::Instant,
+    #[cfg(feature = "transport_layer_security")]
+    _tls_slot: Option<crate::tls::ConnectionSlot>,
+}
+
 pub(crate) struct StackInner {
     pub name: String,
     pub is_up: bool,
@@ -57,7 +64,7 @@ pub(crate) struct StackInner {
     pub maximum_burst_size: Option<usize>,
     pub next_local_port: Port,
     time_manager: &'static time::Manager<'static>,
-    retired_sockets: Vec<(SocketHandle, smoltcp::time::Instant)>,
+    retired_sockets: Vec<RetiredSocket>,
 }
 
 #[derive(Clone)]
@@ -654,7 +661,11 @@ impl StackInner {
 
     /// Release datagram sockets immediately; let TCP dispatch queued data and
     /// FIN/RST before reclaiming its storage. Bound abandoned shutdowns.
-    pub(crate) fn retire_socket(&mut self, handle: SocketHandle) {
+    pub(crate) fn retire_socket(
+        &mut self,
+        handle: SocketHandle,
+        #[cfg(feature = "transport_layer_security")] tls_slot: Option<crate::tls::ConnectionSlot>,
+    ) {
         let pending_tcp = self.sockets.iter().any(|(h, socket)| {
             h == handle
                 && matches!(socket, Socket::Tcp(s) if s.is_open() || s.remote_endpoint().is_some())
@@ -662,7 +673,12 @@ impl StackInner {
         if pending_tcp {
             let deadline =
                 crate::get_smoltcp_time(self.time_manager) + smoltcp::time::Duration::from_secs(15);
-            self.retired_sockets.push((handle, deadline));
+            self.retired_sockets.push(RetiredSocket {
+                handle,
+                deadline,
+                #[cfg(feature = "transport_layer_security")]
+                _tls_slot: tls_slot,
+            });
         } else {
             self.sockets.remove(handle);
         }
@@ -670,12 +686,14 @@ impl StackInner {
 
     pub(crate) fn reap_retired_sockets(&mut self) {
         let now = crate::get_smoltcp_time(self.time_manager);
-        self.retired_sockets.retain(|(handle, deadline)| {
-            let socket = self.sockets.get::<smoltcp::socket::tcp::Socket>(*handle);
+        self.retired_sockets.retain(|retired| {
+            let socket = self
+                .sockets
+                .get::<smoltcp::socket::tcp::Socket>(retired.handle);
             let finished = (!socket.is_open() && socket.remote_endpoint().is_none())
                 || socket.state() == smoltcp::socket::tcp::State::TimeWait;
-            if finished || now >= *deadline {
-                self.sockets.remove(*handle);
+            if finished || now >= retired.deadline {
+                self.sockets.remove(retired.handle);
                 false
             } else {
                 true

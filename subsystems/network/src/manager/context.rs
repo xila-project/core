@@ -8,6 +8,8 @@ pub(crate) struct SocketContext {
     pub stack: Stack,
     pub closed: bool,
     pub was_connected: bool,
+    #[cfg(feature = "transport_layer_security")]
+    pub tls_slot: Option<crate::tls::ConnectionSlot>,
 }
 
 impl SocketContext {
@@ -74,7 +76,11 @@ impl Drop for SocketContext {
         // Retire it for every protocol and explicit/implicit close path; TCP
         // storage remains owned by the runner until shutdown is dispatched.
         embassy_futures::block_on(self.stack.with_mutable(|stack| {
-            stack.retire_socket(self.handle);
+            stack.retire_socket(
+                self.handle,
+                #[cfg(feature = "transport_layer_security")]
+                self.tls_slot.take(),
+            );
         }));
     }
 }

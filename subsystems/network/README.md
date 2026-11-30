@@ -17,23 +17,25 @@ A driver that reports the interface kind or the link state still uses `GET_KIND`
 Enable `transport_layer_security` in the firmware. Configure the network
 manager once with `Manager::configure_tls`. Supply the number of concurrent
 connections, the trust store publisher's Ed25519 public key and the firmware
-build epoch when available. The clock uses system UTC with the build epoch as
-a lower bound. If system UTC is unavailable, it uses the build epoch plus
-uptime. If neither is available, certificate authentication fails.
+build epoch when available. Certificate validation requires a network time
+sample since boot. System UTC must still come from the network and must be at
+or after the build epoch and the latest time observed by TLS.
 
 `Service::connect` waits for a slot, resolves and connects to the server, then
 authenticates it before returning a byte stream. Use the host name from the
 request as the server name. The stream implements `embedded_io_async`. The
 caller limits read and write times and drops the stream when it cancels a
-write. Dropping the stream releases its slot.
+write. The slot remains in use until the network stack frees the TCP buffers.
+A socket can remain in the stack for up to 15 seconds after drop.
 
 The service uses TLS 1.3 with AES-128-GCM, SHA-256 and P-256 key exchange. It
 checks certificate time, identity, key usage, chain signatures and the
 server's handshake signature. It supports DNS names and IP addresses.
 ECDSA P-256 and P-384 and RSA 2048 to 4096 bit certificates are supported.
-An authentication failure returns `PermissionDenied`. The service disables
-session resumption and early data. It does not check revocation or negotiate
-a reduced receive record size.
+A certificate authentication failure returns `PermissionDenied`. An
+unavailable or rejected clock returns `InvalidState`. The service disables
+certificate compression, session resumption and early data. It does not
+check revocation or negotiate a reduced receive record size.
 
 ### Trust store
 
@@ -59,4 +61,4 @@ directory is absent. An existing store with a missing, invalid or untrusted
 anchor does not fall back to recovery. Both TLS features default to off.
 
 For the crate choice and memory limits, see
-[0336](../../documentation/decisions/0336-verified-tls-service.md).
+[0338](../../documentation/decisions/0338-verified-tls-service.md).

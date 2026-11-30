@@ -4,14 +4,14 @@ use ed25519_dalek::VerifyingKey;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use io_error::{Kind, Result};
 use rustls::{
-    CertificateError, DigitallySignedStruct, Error, SignatureScheme,
+    CertificateError, DigitallySignedStruct, Error, PeerIncompatible, PeerMisbehaved,
+    SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::{verify_tls12_signature, verify_tls13_signature},
     pki_types::{CertificateDer, ServerName, TrustAnchor, UnixTime},
 };
 use sha2::{Digest, Sha256};
 use virtual_file_system::VirtualFileSystem;
-use webpki::{EndEntityCert, KeyUsage};
+use webpki::{EndEntityCert, ExtendedKeyUsage, PathBuilder};
 
 use super::{anchors, signatures};
 
@@ -92,15 +92,14 @@ impl Verifier {
 }
 
 fn verify_path(leaf: &EndEntityCert<'_>, peer: &Peer, anchors: &[TrustAnchor<'_>]) -> bool {
-    leaf.verify_for_usage(
+    PathBuilder::new(
+        &[&peer.intermediates],
+        None,
+        &ExtendedKeyUsage::SERVER_AUTH,
         signatures::ALGORITHMS.all,
         anchors,
-        &peer.intermediates,
-        peer.time,
-        KeyUsage::server_auth(),
-        None,
-        None,
     )
+    .build(leaf, peer.time)
     .is_ok()
 }
 
@@ -141,11 +140,11 @@ impl ServerCertVerifier for Verifier {
 
     fn verify_tls12_signature(
         &self,
-        message: &[u8],
-        certificate: &CertificateDer<'_>,
-        signature: &DigitallySignedStruct,
+        _message: &[u8],
+        _certificate: &CertificateDer<'_>,
+        _signature: &DigitallySignedStruct,
     ) -> core::result::Result<HandshakeSignatureValid, Error> {
-        verify_tls12_signature(message, certificate, signature, &signatures::ALGORITHMS)
+        Err(PeerIncompatible::Tls12NotOffered.into())
     }
 
     fn verify_tls13_signature(
@@ -154,7 +153,34 @@ impl ServerCertVerifier for Verifier {
         certificate: &CertificateDer<'_>,
         signature: &DigitallySignedStruct,
     ) -> core::result::Result<HandshakeSignatureValid, Error> {
-        verify_tls13_signature(message, certificate, signature, &signatures::ALGORITHMS)
+        // The RSA PKCS#1 schemes in the advertised list are for certificate
+        // signatures. TLS 1.3 requires RSA-PSS for the handshake signature.
+        let algorithm = signatures::ALGORITHMS
+            .mapping
+            .iter()
+            .find(|(scheme, _)| *scheme == signature.scheme)
+            .filter(|(scheme, _)| {
+                !matches!(
+                    scheme,
+                    SignatureScheme::RSA_PKCS1_SHA256
+                        | SignatureScheme::RSA_PKCS1_SHA384
+                        | SignatureScheme::RSA_PKCS1_SHA512
+                )
+            })
+            .and_then(|(_, algorithms)| algorithms.first())
+            .ok_or(PeerMisbehaved::SignedHandshakeWithUnadvertisedSigScheme)?;
+        let leaf = EndEntityCert::try_from(certificate)
+            .map_err(|_| Error::InvalidCertificate(CertificateError::BadEncoding))?;
+        leaf.verify_signature(*algorithm, message, signature.signature())
+            .map_err(|error| {
+                Error::InvalidCertificate(match error {
+                    webpki::Error::KeyUsageMissingDigitalSignature => {
+                        CertificateError::InvalidPurpose
+                    }
+                    _ => CertificateError::BadSignature,
+                })
+            })?;
+        Ok(HandshakeSignatureValid::assertion())
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
@@ -173,6 +199,7 @@ pub(super) fn config(
             .with_custom_certificate_verifier(verifier)
             .with_no_client_auth();
     configuration.enable_early_data = false;
+    configuration.cert_decompressors.clear();
     configuration.resumption = rustls::client::Resumption::disabled();
     configuration.max_fragment_size = Some(super::MAXIMUM_PLAINTEXT_WRITE + 5);
     Ok(configuration)

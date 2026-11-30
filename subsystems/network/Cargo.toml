@@ -68,7 +68,7 @@ rsa = { version = "0.9", default-features = false, features = [
 ], optional = true }
 rustls = { version = "0.23.46", default-features = false, optional = true }
 sha2 = { version = "0.10", default-features = false, optional = true }
-webpki = { package = "rustls-webpki", version = "0.103.17", default-features = false, optional = true }
+webpki = { package = "rustls-webpki", version = "=0.104.0-alpha.9", default-features = false, optional = true }
 
 [features]
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.

@@ -17,6 +17,11 @@ impl TcpSocket {
     pub(crate) fn new(context: SocketContext) -> Self {
         Self { context }
     }
+    #[cfg(feature = "transport_layer_security")]
+    pub(crate) fn retain_tls_slot(&mut self, slot: crate::tls::ConnectionSlot) {
+        self.context.tls_slot = Some(slot);
+    }
+
     pub async fn with<F, R>(&self, f: F) -> R
     where
         F: FnOnce(&tcp::Socket<'static>) -> R,
