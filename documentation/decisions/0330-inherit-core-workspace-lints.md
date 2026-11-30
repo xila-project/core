@@ -8,7 +8,14 @@
 
 ## Context
 
-Core needs consistent lint settings across members while it changes existing imports and module layouts. The standalone software development kit also builds outside Core.
+Core needs consistent lint settings across members while it changes existing
+imports and module layouts. The standalone software development kit also builds
+outside Core. The first table (Core #930, merged 2026-11-28) sets
+`unreachable_pub`, `clippy::wildcard_imports` and `clippy::mod_module_files` to
+allow, inherited by 43 workspace members; `xila-sys` is a 44th member that does
+not inherit because the SDK archive ships its manifest with an empty workspace
+table, and the archived `xila-version` manifest omits the inherited table so
+the Rust SDK builds outside the Core workspace.
 
 ## Decision
 
@@ -20,13 +27,18 @@ RAM, flash memory and processor time were not measured. Lint inheritance gives t
 
 ## Alternatives that were rejected
 
-Repeat a lint table in each member. Per-member copies can diverge during the migration.
+Repeat a lint table in each member. Per-member copies can diverge during the
+migration, and a member that inherits cannot add its own `[lints]` table; it
+must raise a level with a crate root attribute (Core #930).
 
 ## Consequences
 
-The first table allowed all three new lints. Core later raised `clippy::mod_module_files` to a warning after renaming module files.
+The first table allowed all three new lints. Core #938 (merged 2026-11-28) moved
+26 module files from `name/mod.rs` to `name.rs` and raised
+`clippy::mod_module_files` to a warning.
 
 ## References
 
+- [Workspace lint inheritance](https://github.com/xila-project/core/pull/930)
 - [Workspace lint table](../../Cargo.toml)
 - [Module layout migration](https://github.com/xila-project/core/pull/938)

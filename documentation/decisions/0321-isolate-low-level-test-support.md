@@ -8,7 +8,11 @@
 
 ## Context
 
-Cargo can unify features across a workspace test build. Low-level crates that depend on the full test environment can link duplicate runtime symbols.
+Cargo can unify features across a workspace test build. The `environment`
+feature of `xila-testing` depends on the legacy ABI definitions; when any
+workspace member enabled it, the feature unified across the test build and the
+ABI definitions' own test binary linked the library twice (Core #732, merged
+2026-11-19, fixes Core #711).
 
 ## Decision
 
@@ -16,7 +20,12 @@ Put low-level helpers in `testing_support`. Keep runtime fixture setup in `testi
 
 ## Impact on the design priorities
 
-Target RAM, flash memory and processor time were not measured. The split removed 118 duplicate-symbol errors in the reproduced host build. Conformance suites stay out of production library interfaces.
+Target RAM, flash memory and processor time were not measured. In the host
+workspace test build with the graphics feature enabled (Rust 1.97.0), linking
+reproduced 118 duplicate-symbol errors before the split and links after (Core
+#732). All 447 focused tests passed after the conformance suite move (Core
+#932, 2026-11-28). Conformance suites stay out of production library
+interfaces.
 
 ## Alternatives that were rejected
 
@@ -28,5 +37,7 @@ Low-level crates depend on the small support crate. Host helpers are gated by ta
 
 ## References
 
+- [Support split](https://github.com/xila-project/core/pull/732)
+- [Duplicate-symbol problem](https://github.com/xila-project/core/issues/711)
 - [Test support](../../libraries/testing/support)
 - [Conformance suite move](https://github.com/xila-project/core/pull/932)

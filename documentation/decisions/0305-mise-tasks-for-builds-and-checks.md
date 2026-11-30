@@ -8,7 +8,9 @@
 
 ## Context
 
-Core used Cargo Make and a shared development container. Local and hosted checks need the same commands and tool versions.
+Core used Cargo Make and a shared development container. Local and hosted
+checks need the same commands and tool versions, one task per step (Core #480
+principles; migration in Core #509, merged 2026-10-23).
 
 ## Decision
 
@@ -16,7 +18,10 @@ Use native mise tasks for local builds and hosted checks. Pin tool versions cent
 
 ## Impact on the design priorities
 
-RAM, flash memory and runtime processor time were not measured. Task-scoped tools avoid installing build packages for formatting. The same tasks serve local and hosted runs.
+RAM, flash memory and runtime processor time were not measured; the change is a
+build and check setup change. Task-scoped tools avoid installing build packages
+for formatting. The same tasks serve local and hosted runs. Validation: 32 mise
+tasks and 25 CI policy tests passed (Core #509).
 
 ## Alternatives that were rejected
 
@@ -28,5 +33,7 @@ Check-only tasks can run without the native build packages. Native build tasks n
 
 ## References
 
+- [Mise migration](https://github.com/xila-project/core/pull/509)
+- [CI principles](https://github.com/xila-project/core/issues/480)
 - [Shared task definitions](../../mise.toml)
 - [Task and tool setup](../../tools/ci/README.md)

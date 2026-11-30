@@ -22,17 +22,28 @@ switching.
 ## Impact on the design priorities
 
 - A linked program needs a coroutine stack and process state, without a separate
-  executable image allocation.
-- Linked program code occupies firmware flash. The change has no single flash
-  cost.
+  executable image allocation. Measured on the x86-64 test host, one suspended
+  program held 7,847 bytes of live heap in 7 allocations (4,160-byte stack,
+  2,768-byte boxed future, 728-byte process record, about 190-byte coroutine
+  control block) (Core #890, 2026-11-26). The process record is 728 bytes on
+  x86-64 and 456 bytes on Cortex-M4F (`-Zprint-type-sizes`, no graphics or
+  network).
+- Linked program code occupies firmware flash. Measured object sizes on
+  Cortex-M4F before the final link: `xila-executable` with `native-linked`
+  116,773 bytes, adapter symbols 12,690 bytes (the `run_linked` state machine
+  alone 9,872 bytes), the whole `xila-abi-application` 179,638 bytes. Core has no
+  firmware image, so the final firmware delta must be measured in Platforms
+  (Core #890).
 - Processor time is not measured.
 - The launch controls each process's home, streams and optional network rights.
 - Linked and loaded paths share process ownership.
 
 ## Alternatives that were rejected
 
-Reject requiring the loader for firmware-linked entries. Reject a synchronous
-fallback because it would block the executor.
+Reject requiring the loader for firmware-linked entries: a linked entry needs
+no ELF file and no executable memory (Core #890). Reject a synchronous fallback
+on targets without stack switching, because it would block the executor
+(Core #890).
 
 ## Consequences
 

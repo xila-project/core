@@ -16,7 +16,9 @@ The public API accepts only the image stream and its metadata. It never accepts 
 
 ## Impact on the design priorities
 
-- RAM: not measured.
+- RAM: allocator instrumentation with a positive control recorded zero heap
+  requests during the native provision, stream, verify, activate, boot and
+  confirm path (Core #532, 2026-10-26).
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: key material stays inside the backend; a caller cannot redirect or re-key an update through the portable API.

@@ -20,16 +20,20 @@ explicitly in their entry point.
 
 ## Impact on the design priorities
 
-- RAM use is not measured.
-- Flash use is not measured.
-- Processor time is not measured.
-- The first loader fails the load when it cannot honor initialization metadata.
+- No RAM, flash or processor measurement existed at the 2026-11-19 decision.
+  The superseding change measured its loader cost (Core #917; see
+  [0221](0221-run-declared-lifecycle-arrays.md)).
+- The first loader fails the load before it allocates any memory, so a
+  constructor is never silently skipped (Core #725).
 - The first SDK and loader require only one application entry convention.
 
 ## Alternatives that were rejected
 
-Reject silently ignoring the arrays. Defer executing them until the entry can
-declare which lifecycle contract it implements.
+Reject silently ignoring the arrays: a constructor must never be silently
+skipped, so the load fails with a constructors error before any allocation
+(Core #725). Defer executing them until the entry can declare which lifecycle
+contract it implements: this became the note-declared array contract of
+[0221](0221-run-declared-lifecycle-arrays.md) (Core #917, 2026-11-28).
 
 ## Consequences
 

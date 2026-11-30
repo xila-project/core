@@ -22,16 +22,20 @@ the table.
 ## Impact on the design priorities
 
 - The table adds no per-slot allocation to each process.
-- The initial table occupied 164 bytes on 32-bit targets.
-- A call uses a function pointer. Processor time is not measured.
+- The table occupied 164 bytes on both 32-bit targets (Cortex-M4F and
+  riscv32imac) in Rust 1.97.0 release builds with the network feature enabled
+  (Core #721, 2026-11-19).
+- A call uses a function pointer. Per-call processor time is not measured.
 - Disabled services keep their slots and return `XILA_STATUS_UNSUPPORTED`.
 - Generation keeps guest declarations in the same order as the host.
 
 ## Alternatives that were rejected
 
 Issue #334 proposed an `abi.toml` specification. The merged implementation uses
-the Rust structure directly. Direct symbol imports would bind applications to
-firmware exports.
+the Rust structure directly, so one source generates the C header, the stubs, the
+slot snapshot and the Rust declarations, and CI checks that the generated files
+are up to date (Core #684, Core #721). Direct symbol imports would bind
+applications to firmware exports.
 
 ## Consequences
 
@@ -42,6 +46,7 @@ version policy is a workspace decision.
 ## References
 
 - [Original proposal](https://github.com/xila-project/core/issues/334)
+- [Single-source scope](https://github.com/xila-project/core/issues/684)
 - [Startup table and generated C interface](https://github.com/xila-project/core/pull/721)
 - [Generated Rust interface](https://github.com/xila-project/core/pull/772)
 - [Core version integration](https://github.com/xila-project/core/pull/810)

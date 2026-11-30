@@ -8,7 +8,10 @@
 
 ## Context
 
-Embedded targets need translated messages without the cost of runtime locale selection. Changes to catalog files must trigger a rebuild.
+Embedded targets need translated messages without the cost of runtime locale
+selection. The work followed the constraint of adding no features that require
+runtime overhead (Core #281, 2026-10-13). Changes to catalog files must trigger
+a rebuild.
 
 ## Decision
 
@@ -16,7 +19,14 @@ Use `embedded-i18n` to select the locale at build time. Check catalog coverage i
 
 ## Impact on the design priorities
 
-A release probe kept identical text, initialized data and zero-initialized data sizes after the tracking change. Whole-firmware RAM and flash memory were not measured. The tracking change adds no runtime calls. Strict checks catch missing translations. Manifest settings keep build policy with each catalog.
+A stripped release probe using the production file system error formatter kept
+identical sizes after the tracking change: 283,487 bytes of text, 9,560 bytes of
+initialized data and 3,834 bytes of zero-initialized data, Rust 1.99.0 (Core
+#302, 2026-10-14; probe evidence, not a whole-firmware size measurement).
+Whole-firmware RAM and flash memory were not measured. The tracking change adds
+no runtime calls. Strict checks catch missing translations and fail the
+required host checks status. Manifest settings keep build policy with each
+catalog.
 
 ## Alternatives that were rejected
 
@@ -28,5 +38,7 @@ A locale change requires a new build. Core's later migration changed the macros 
 
 ## References
 
+- [Build-time locale selection](https://github.com/xila-project/core/pull/302)
+- [No-overhead constraint](https://github.com/xila-project/core/issues/281)
 - [Migration to manifest settings](https://github.com/xila-project/core/pull/583)
 - [Localization guide](../../tools/localization/README.md)

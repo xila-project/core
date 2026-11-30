@@ -16,7 +16,12 @@ Use thread-local allocation counters for operations executed by the test thread.
 
 ## Impact on the design priorities
 
-Target RAM, flash memory and processor time were not measured. The event queue test went from 20 failures in 500 runs to zero in 500 runs on the measured host. The measurement now isolates test threads.
+Target RAM, flash memory and processor time were not measured. On
+x86_64-unknown-linux-gnu with default parallel test threads, the window event
+queue test failed 20 of 500 runs before the change (revision `db3fd5af`, for
+example left 9,804 right 9,795) and 0 of 500 after (revision `285690a0`); the
+graphics heap test failed 0 of 300 both before and after (Core #677, merged
+2026-11-19). The measurement now isolates test threads.
 
 ## Alternatives that were rejected
 
@@ -28,4 +33,6 @@ A thread-local delta measures activity on the current thread. Use broader instru
 
 ## References
 
+- [Thread-local counters](https://github.com/xila-project/core/pull/677)
+- [Flaky allocation tests](https://github.com/xila-project/core/issues/675)
 - [Test allocation counters](../../libraries/testing/support/src/memory_manager.rs)

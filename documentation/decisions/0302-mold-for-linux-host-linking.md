@@ -8,7 +8,10 @@
 
 ## Context
 
-Core builds and links native executables for host validation. Link time adds to the time of each check.
+Core builds and links native executables for host validation. Link time adds to
+the time of each check, and the hosted jobs should use the same linker as local
+builds (Core #242, 2026-10-02, adds Clang and mold to the CI package set for
+faster native builds).
 
 ## Decision
 
@@ -28,5 +31,6 @@ The Linux host jobs and local builds use the same linker settings. Host builders
 
 ## References
 
+- [Clang and mold for faster native builds](https://github.com/xila-project/core/pull/242)
 - [Cargo linker settings](../../.cargo/config.toml)
 - [Continuous integration guide](../../tools/ci/README.md)

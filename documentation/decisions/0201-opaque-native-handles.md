@@ -20,15 +20,19 @@ reduce rights. Read and write directly through the caller's buffer.
 ## Impact on the design priorities
 
 - Read and write allocate no intermediate buffer.
-- Flash use is not measured.
-- Calls avoid the table lookup. Processor time is not measured.
+- On x86_64 the `File` object is 104 bytes and the `Directory` object 40 bytes
+  (Core #609, 2026-11-12).
+- Calls avoid the table lookup. Flash use and per-call processor time are not
+  measured.
 - Callers must supply live pointers and serialize access to each object.
 - The ABI keeps the object layout private.
 
 ## Alternatives that were rejected
 
-Reject a global integer handle table at the ABI boundary. The POSIX layer can
-provide its own file descriptor table above that boundary.
+Reject a global integer handle table at the ABI boundary. Each call would pay a
+table lookup, take a context argument and read global state (Core #609). The
+POSIX layer provides its own file descriptor table above that boundary on the
+process heap (Core #758).
 
 ## Consequences
 

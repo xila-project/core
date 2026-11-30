@@ -8,7 +8,9 @@
 
 ## Context
 
-Core kept translation macros in an internal crate. The migration consolidated localization in the external library.
+Core kept translation macros in an internal crate. The request to move that
+responsibility to a separate repository is Core #234 (2026-07-09), and the
+migration to the external, maintained crate is Core #235 (merged 2026-07-09).
 
 ## Decision
 
@@ -29,4 +31,5 @@ Core's catalogs and builds follow the external library's macro and catalog inter
 ## References
 
 - [Request to move the localization crate](https://github.com/xila-project/core/issues/234)
+- [Migration to the external crate](https://github.com/xila-project/core/pull/235)
 - [Build-time translation checks](0303-compile-translations-into-the-build.md)

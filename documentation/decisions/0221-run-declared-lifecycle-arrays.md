@@ -22,10 +22,14 @@ remain.
 
 ## Impact on the design priorities
 
-- The measured Cortex-M4F process allocation increased by 24 bytes. The combined
-  change added no static loader RAM.
-- The combined lifecycle and architecture change added 2,680 bytes of loader
-  code and read-only data before firmware linking.
+- Measured on Cortex-M4F (release build of `xila-native-loader` for
+  thumbv7em-none-eabihf, Rust 1.97.0, compared with `3f27bb4c`; Core #917,
+  2026-11-28): loader object code and read-only data 5,857 to 8,537 bytes
+  (+2,680), static loader RAM 0 bytes, heap record per loaded process 488 to
+  512 bytes (+24), `LoadedImage::load` stack frame 208 to 272 bytes (+64), C
+  hello ELF file 45,564 to 45,996 bytes (+432), loaded image span 17,469 to
+  17,729 bytes (+260). The loader code figure comes from the archive before the
+  final firmware link.
 - Processor time is not measured.
 - Reject invalid function addresses. Reject an image with nonempty arrays if it
   lacks the lifecycle note.

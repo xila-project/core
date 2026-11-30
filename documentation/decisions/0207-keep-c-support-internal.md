@@ -18,16 +18,20 @@ Core's bundled C dependencies use in `xila-c-support`.
 
 ## Impact on the design priorities
 
-- The measured Nano 33 BLE firmware used 8 fewer bytes of RAM.
-- The same link used 1,488 fewer bytes of code and read-only data.
+- The measured Arduino Nano 33 BLE firmware link used 8 fewer bytes of RAM and
+  1,488 fewer bytes of code and read-only data (405,600 to 404,112 bytes, text
+  plus read-only data, LTO with `--gc-sections`) (Core #739, 2026-11-19).
 - Processor time is not measured.
 - Native programs use the one public application ABI.
 - Core maintains a smaller internal interface for its C dependencies.
 
 ## Alternatives that were rejected
 
-Reject a deprecation period and compatibility aliases for the unreleased ABI.
-Reject removing the C primitives that bundled dependencies still use.
+Reject a deprecation period and compatibility aliases: Xila is not released, so
+the legacy ABI is removed outright (Core #739). Reject removing the C
+primitives that bundled dependencies still use: the graphics library and
+LittleFS call the memory and string functions, so they stay in the internal
+`xila-c-support` crate as plain Rust functions (Core #739).
 
 ## Consequences
 

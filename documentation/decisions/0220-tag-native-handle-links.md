@@ -9,7 +9,8 @@
 ## Context
 
 The handle registry needs a kind for cleanup. One release function pointer per
-handle increases memory use on small devices.
+handle increases memory use on small devices. The tag was the last open item of
+Core #798 (2026-11-21).
 
 ## Decision
 
@@ -20,19 +21,21 @@ the object after the link.
 
 ## Impact on the design priorities
 
-- The link shrank from 12 to 8 bytes on 32-bit targets. Measured Cortex-M4F
-  allocations saved 4 or 8 bytes per handle.
-- Flash use is not measured.
-- Processor time is not measured.
+- The link shrank from 12 to 8 bytes on 32-bit targets (Cortex-M4F, Core #920,
+  2026-11-28). The total allocation saves 4 bytes for a handle with 4-byte
+  alignment and 8 bytes for 8-byte alignment.
+- Flash use and processor time are not measured.
 - Compile-time checks enforce the required alignment. Cleanup still releases
   each handle once in newest-first order.
 - The registry dispatches cleanup by kind in one place.
 
 ## Alternatives that were rejected
 
-Replace each handle's release function pointer. Reject deriving the cleanup
-pointer from a reference to only the link because it does not cover the entire
-allocation.
+Replace each handle's release function pointer with the kind tag: the pointer
+costs memory on small devices (Core #798). Reject deriving the cleanup pointer
+from a reference to only the link: the raw pointer from the boxed allocation
+covers the entire allocation, so cleanup reaches the handle after the link
+(Core #920).
 
 ## Consequences
 

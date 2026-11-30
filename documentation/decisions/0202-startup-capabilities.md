@@ -28,8 +28,12 @@ Keep the host responsible for borrowed launch resources.
 
 ## Alternatives that were rejected
 
-Avoid growing the entry signature for each additional grant. Avoid global launch
-state because each entry needs its own values.
+Avoid growing the entry signature for each additional grant: the size-prefixed
+structure is extensible, and an entry checks the size before it reads an
+appended field. Core #831 appended `XilaStartup.network` as the last field, and
+images built before that change keep starting because the entry refuses only a
+startup block smaller than the one it was built with. Avoid global launch state
+because concurrent invocations would share those values.
 
 ## Consequences
 

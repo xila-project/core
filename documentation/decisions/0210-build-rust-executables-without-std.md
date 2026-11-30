@@ -9,8 +9,9 @@
 ## Context
 
 Rust's prebuilt libraries for the bare-metal targets do not provide the
-position-independent code required by this loader. A full Rust standard library
-port needs a target for Xila.
+position-independent code required by this loader: the target specifications
+use a static relocation model (Core #687, 2026-11-19). A full Rust standard
+library port needs a target for Xila.
 
 ## Decision
 
@@ -20,16 +21,20 @@ libraries from source. Defer the full standard library port.
 
 ## Impact on the design priorities
 
-- RAM use is not measured.
-- Flash use is not measured.
-- Processor time is not measured.
+- Firmware RAM, flash and processor impact are not measured. The example guest
+  images were measured: stripped release builds with the pinned nightly and LLD
+  22 (llvm-size) gave an 8,872-byte ELF on x86_64 Linux and a 6,224-byte ELF on
+  Cortex-M4F (Core #772, 2026-11-20), and 5,587 bytes of text plus 256 bytes of
+  data and 4 bytes of BSS on riscv32imac (Core #774, 2026-11-20).
 - Rust applications use the same startup and version checks as C applications.
 - Bindings come from Core's table. The SDK supplies the link contract.
 
 ## Alternatives that were rejected
 
-Defer shipping a prebuilt position-independent Rust sysroot. Defer porting `std`
-until the lower-level interface is available.
+Defer shipping a prebuilt position-independent Rust sysroot: it stays open in
+Core #687 while the pinned nightly with `build-std` works. Defer porting `std`
+until the lower-level interface is available: a `target_os = "xila"` port needs
+changes to the standard library's own source, tracked in Core #688.
 
 ## Consequences
 
