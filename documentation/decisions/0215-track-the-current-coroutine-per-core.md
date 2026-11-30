@@ -20,7 +20,8 @@ coroutines on other cores.
 
 ## Impact on the design priorities
 
-- The bare-metal table has eight pointer slots (64 bytes on 32-bit targets).
+- On a 32-bit target, the eight pointer-sized slots occupy 32 bytes. The
+  provider function pointer adds 4 bytes.
 - Flash use and processor time are not measured.
 - A core reads its own coroutine state. Interrupt handlers must not invoke
   coroutine operations.
@@ -38,6 +39,7 @@ that excludes other cores. Each coroutine remains on its own executor.
 
 ## References
 
+- [Table and provider layout](https://github.com/xila-project/core/blob/a7d496c26304e1b04356ced206aa664f128b3ed6/libraries/stackful/src/runtime.rs#L57-L72)
 - [Per-core slot decision](https://github.com/xila-project/core/pull/893)
 - [Dual-core problem statement](https://github.com/xila-project/core/issues/682)
 - [Current coroutine contract](https://github.com/xila-project/core/blob/9192cac4/libraries/stackful/README.md)

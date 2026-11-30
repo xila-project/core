@@ -10,13 +10,13 @@
 
 Buffering an entire Hypertext Transfer Protocol (HTTP) response made peak heap use grow with download size.
 
+After Core #522, the HTTP and HTTPS devices used one 2 KiB buffer per
+open exchange and accepted up to 32 headers. They returned a file-too-large
+error if the response head exceeded those limits.
+
 ## Decision
 
-Use `httparse` for response headers and chunk sizes. Parse the head into one
-fixed per-opening buffer (2 KiB, 32 headers; an oversized head maps to a
-file-too-large error) and stream the body through an incremental decoder that
-decodes in place (Core #522, 2026-10-25). Let each caller set the header limit
-and supply the input buffer.
+Use `httparse` for response headers and chunk sizes. Keep body framing in an incremental decoder that decodes in place. Let each caller set the header limit and supply the input buffer.
 
 ## Impact on the design priorities
 
@@ -38,5 +38,6 @@ Callers handle partial headers and supply request information when it changes fr
 ## References
 
 - [Bounded response implementation](https://github.com/xila-project/core/pull/522)
+- [Original device limits](https://github.com/xila-project/core/blob/b9bf376cd8edec6230e4d71b0aad90423a7138e1/drivers/shared/src/devices/http_exchange.rs)
 - [Response framing contract](../../libraries/http/README.md)
 - [Bounded response design](https://github.com/xila-project/core/issues/319)

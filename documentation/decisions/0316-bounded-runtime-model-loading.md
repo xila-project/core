@@ -12,13 +12,9 @@ A fixed model per device node requires the platform to choose all models at boot
 
 ## Decision
 
-Use a `Loader` device node that declares the maximum model size. Stage data in
-an owned `ModelBuffer` with 16-byte alignment, which permits zero-copy
-FlatBuffer parsing without a second model buffer. Transfer that buffer to the
-loader on an explicit load command (kind neural network, identifier `0x0A`,
-request version 1, encoding 0 for TensorFlow Lite). Writes above
-`maximum_model_size()` fail with a file-too-large error (Core #606, merged
-2026-11-11).
+Use the `Loader` trait to declare the maximum model size. Stage data in an owned
+`ModelBuffer` with 16-byte alignment. Transfer that buffer to the loader on an
+explicit load command.
 
 ## Impact on the design priorities
 
@@ -32,7 +28,11 @@ Runtime loading through the separate loader node is allowed instead (Core #606).
 
 ## Consequences
 
-The memory bound applies per open handle. Fixed-model and loader nodes share the inference path after loading.
+`LoaderDevice<L>` implements the device node. It rejects writes that exceed
+`maximum_model_size()` with a file-too-large error. The load command uses the
+neural network device kind, identifier `0x0A` and request version 1. Encoding 0
+selects TensorFlow Lite (Core #606). The memory bound applies per open handle.
+Fixed-model and loader nodes share the inference path after loading.
 
 ## References
 

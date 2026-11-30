@@ -21,8 +21,10 @@ supplies Xtensa and the Cortex-M register preservation fix.
 
 ## Impact on the design priorities
 
-- The measured control allocation stayed at 88 or 96 bytes (`-Zprint-type-sizes`),
-  unchanged from the hand-written switch.
+- On the Cortex-M4F and RISC-V probes, `Control` occupies 88 bytes. The
+  allocation occupies 96 bytes, including the reference-counting header.
+  Both sizes are unchanged from the hand-written switch
+  (`-Zprint-type-sizes`, Core #794).
 - Probe flash (`.text` plus `.rodata`, release, opt-level 3, Rust 1.97.0, probe
   firmware from Core #729, base `fda8f089`) decreased by 270 bytes on Cortex-M4F
   and increased by 572 bytes on RISC-V (Core #794).
