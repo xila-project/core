@@ -49,9 +49,44 @@ miniserde = { workspace = true }
 portable-atomic = { workspace = true }
 sntpc = { version = "0.11", default-features = false, features = ["log"] }
 
+aes-gcm = { version = "0.10", default-features = false, features = [
+  "aes",
+], optional = true }
+ed25519-dalek = { version = "3", default-features = false, optional = true }
+embedded-io = { workspace = true, optional = true }
+embedded-io-async = { workspace = true, optional = true }
+hmac = { version = "0.12", default-features = false, optional = true }
+p256 = { version = "0.13", default-features = false, features = [
+  "ecdh",
+  "ecdsa",
+], optional = true }
+p384 = { version = "0.13", default-features = false, features = [
+  "ecdsa",
+], optional = true }
+rsa = { version = "0.9", default-features = false, features = [
+  "sha2",
+], optional = true }
+rustls = { version = "0.23.46", default-features = false, optional = true }
+sha2 = { version = "0.10", default-features = false, optional = true }
+webpki = { package = "rustls-webpki", version = "=0.104.0-alpha.9", default-features = false, optional = true }
+
 [features]
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
 fuzzing = []
+transport_layer_security = [
+  "dep:aes-gcm",
+  "dep:ed25519-dalek",
+  "dep:embedded-io",
+  "dep:embedded-io-async",
+  "dep:hmac",
+  "dep:p256",
+  "dep:p384",
+  "dep:rsa",
+  "dep:rustls",
+  "dep:sha2",
+  "dep:webpki",
+]
+transport_layer_security_recovery = ["transport_layer_security"]
 
 [dev-dependencies]
 testing_support = { workspace = true }
@@ -60,3 +95,13 @@ little_fs = { workspace = true }
 
 [lib]
 name = "network"
+
+[target.'cfg(not(any(target_os = "none", target_family = "wasm")))'.dev-dependencies]
+rand_core_06 = { package = "rand_core", version = "0.6", features = [
+  "getrandom",
+] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+rustls = { version = "0.23.46", default-features = false, features = [
+  "ring",
+  "std",
+] }

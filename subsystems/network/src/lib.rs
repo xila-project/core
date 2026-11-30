@@ -161,3 +161,6 @@ mod tests {
             .expect("Network test task manager not initialized")
     }
 }
+
+#[cfg(feature = "transport_layer_security")]
+pub mod tls;

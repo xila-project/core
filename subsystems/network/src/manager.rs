@@ -41,6 +41,8 @@ pub struct Manager {
     virtual_file_system: &'static VirtualFileSystem,
     time_manager: &'static time::Manager<'static>,
     pub(crate) random_device: &'static dyn DirectCharacterDevice,
+    #[cfg(feature = "transport_layer_security")]
+    tls: embassy_sync::once_lock::OnceLock<crate::tls::Service>,
     pub(crate) stacks: RwLock<CriticalSectionRawMutex, StackList>,
 }
 
@@ -81,8 +83,27 @@ impl Manager {
             virtual_file_system,
             time_manager,
             random_device,
+            #[cfg(feature = "transport_layer_security")]
+            tls: embassy_sync::once_lock::OnceLock::new(),
             stacks: RwLock::new(Vec::new()),
         }
+    }
+
+    /// Configure the shared TLS service. Return AlreadyExists if it was configured before.
+    #[cfg(feature = "transport_layer_security")]
+    pub fn configure_tls(
+        &'static self,
+        policy: crate::tls::TrustPolicy,
+        slots: core::num::NonZeroUsize,
+    ) -> Result<&'static crate::tls::Service> {
+        let service = crate::tls::Service::new(self, self.time_manager, policy, slots)?;
+        self.tls.init(service).map_err(|_| Kind::AlreadyExists)?;
+        self.tls.try_get().ok_or(Kind::InvalidState)
+    }
+
+    #[cfg(feature = "transport_layer_security")]
+    pub(crate) fn tls_file_system(&self) -> &'static VirtualFileSystem {
+        self.virtual_file_system
     }
 
     fn generate_seed(&self) -> Result<u64> {
@@ -293,6 +314,8 @@ impl Manager {
             stack: stack.clone(),
             closed: false,
             was_connected: false,
+            #[cfg(feature = "transport_layer_security")]
+            tls_slot: None,
         };
 
         Ok(TcpSocket::new(context))
@@ -327,6 +350,8 @@ impl Manager {
             stack: stack.clone(),
             closed: false,
             was_connected: false,
+            #[cfg(feature = "transport_layer_security")]
+            tls_slot: None,
         };
 
         Ok(UdpSocket::new(context))
@@ -361,6 +386,8 @@ impl Manager {
             stack: stack.clone(),
             closed: false,
             was_connected: false,
+            #[cfg(feature = "transport_layer_security")]
+            tls_slot: None,
         };
 
         let socket = IcmpSocket::new(context);
