@@ -23,13 +23,6 @@ const MEMORY_SIZE: usize = 4096;
 const RESULT: Word = 8;
 /// Calls per input.
 const MAXIMUM_CALLS: usize = 24;
-/// Calls whose result can be the parent of a new widget.
-const CONTAINERS: [Function; 4] = [
-    Function::WindowCreate,
-    Function::ObjectCreate,
-    Function::ButtonCreate,
-    Function::TabviewAddTab,
-];
 
 /// A 320 x 240 screen that accepts every frame.
 struct Screen;
@@ -127,9 +120,9 @@ impl Input<'_> {
 // into its linear memory. The input fills the guest memory, then gives a
 // sequence of calls. Each argument starts with a selector byte: a small
 // number, a handle that an earlier call returned, an offset into the guest
-// memory, or a raw 32-bit word. The parent of a new widget is always a
-// window, a plain object, a button or a tab (xila-project/core#993). Set
-// `XILA_FUZZ_TRACE` to print each call.
+// memory, or a raw 32-bit word. Any handle can be the parent of a new
+// widget: the executor refuses parents that are not containers
+// (xila-project/core#993). Set `XILA_FUZZ_TRACE` to print each call.
 fuzz_target!(|data: &[u8]| {
     let setup = setup();
     let Some((memory_bytes, calls)) = data.split_at_checked(data.len().min(256)) else {
@@ -140,7 +133,6 @@ fuzz_target!(|data: &[u8]| {
     let mut memory = LinearMemory::new(&mut bytes, 32);
     let mut state = State::new(Some(setup.manager));
     let mut handles: Vec<Word> = Vec::new();
-    let mut containers: Vec<Word> = Vec::new();
     let mut input = Input(calls);
 
     for _ in 0..MAXIMUM_CALLS {
@@ -162,15 +154,6 @@ fuzz_target!(|data: &[u8]| {
                 _ => input.word() as Word,
             };
         }
-        // A new widget gets a container as its parent: widgets with internal
-        // children crash LVGL as parents (xila-project/core#993).
-        let name = format!("{function:?}");
-        if name.ends_with("Create") && count > 0 {
-            arguments[0] = containers
-                .get(arguments[0] % containers.len().max(1))
-                .copied()
-                .unwrap_or(0);
-        }
         let call = Call {
             function: function.id(),
             arguments,
@@ -188,9 +171,6 @@ fuzz_target!(|data: &[u8]| {
         }
         if outcome.is_ok() && result != 0 && handles.len() < 64 {
             handles.push(result);
-            if CONTAINERS.contains(&function) {
-                containers.push(result);
-            }
         }
     }
     drop(state);
