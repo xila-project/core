@@ -268,10 +268,13 @@ impl Model {
         })
     }
     /// Read the current page again from its first entry.
+    /// The first page reads again from the start, so a new entry that sorts before its first
+    /// entry stays visible.
     pub(crate) fn reload(&mut self, browser: &impl Browser) -> Result<()> {
+        let first_page = self.page.offset == 0;
         self.load(browser, |entries| match entries.first() {
-            Some(first) => Anchor::From(Bound::Included(first)),
-            None => Anchor::From(Bound::Unbounded),
+            Some(first) if !first_page => Anchor::From(Bound::Included(first)),
+            _ => Anchor::From(Bound::Unbounded),
         })
     }
     /// Shared activation for pointer confirmation and either keyboard.
@@ -601,6 +604,18 @@ mod boundary_tests {
             self.scans.set(self.scans.get() + 1);
             for position in 0..self.count {
                 if visit(self.entry(position)).is_break() {
+                    return Ok(());
+                }
+            }
+            for (index, path) in self.created.borrow().iter().enumerate() {
+                let entry = Entry::new(
+                    (self.count + index) as _,
+                    String::from(path.trim_start_matches('/')),
+                    Kind::Directory,
+                    0,
+                    file_system::Time::new(0),
+                );
+                if visit(entry).is_break() {
                     break;
                 }
             }
@@ -747,5 +762,15 @@ mod boundary_tests {
             model.new_folder(&browser, "existing"),
             Err(io_error::Kind::AlreadyExists)
         );
+    }
+
+    #[test]
+    fn a_new_folder_that_sorts_first_appears_on_the_first_page() {
+        let browser = ShuffledBrowser::new(41);
+        let mut model = Model::new(TaskIdentifier::new(1), FileBrowserMode::Browse);
+        model.navigate(&browser, "/").unwrap();
+        model.new_folder(&browser, "aaa").unwrap();
+        assert_eq!(model.page.offset, 0);
+        assert_eq!(names(&model).first().map(String::as_str), Some("aaa"));
     }
 }
