@@ -141,15 +141,19 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
                     .unwrap();
                 assert_ne!(worker, caller);
                 assert!(
-                    vfs.page(worker, "/private", 0, Sort::Name).is_ok(),
+                    model::read_page(
+                        vfs,
+                        worker,
+                        "/private",
+                        Sort::Name,
+                        model::Anchor::From(core::ops::Bound::Unbounded)
+                    )
+                    .is_ok(),
                     "worker itself has permission"
                 );
                 let mut model = Model::new(caller, FileBrowserMode::OpenFile);
-                model.navigate(vfs, "/", 0).unwrap();
-                assert_eq!(
-                    model.navigate(vfs, "/private", 0),
-                    Err(Kind::PermissionDenied)
-                );
+                model.navigate(vfs, "/").unwrap();
+                assert_eq!(model.navigate(vfs, "/private"), Err(Kind::PermissionDenied));
                 assert_eq!(model.directory, "/");
                 assert_eq!(
                     model.confirm(vfs, "/private/file"),
@@ -246,6 +250,87 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
         .set_user(caller, users::UserIdentifier::ROOT)
         .await
         .unwrap();
+}
+
+/// Size and date pages on the real file system: files created in another order than their
+/// names, with equal sizes, reach every entry once forward and backward.
+#[task::test]
+async fn virtual_file_system_pages_reach_every_entry_once() {
+    use core::ops::ControlFlow;
+    use file_system::{AccessFlags, CreateFlags, Flags, MemoryDevice, Permissions};
+    use model::{Browser, Model, Sort};
+    use virtual_file_system::{File, VirtualFileSystem};
+    let manager = task::test_manager();
+    let caller = manager.get_current_task_identifier().await;
+    let users = Box::leak(Box::new(users::Manager::new()));
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let device = MemoryDevice::<512>::new_static(1024 * 1024);
+    let options = little_fs::Options::new(256);
+    little_fs::FileSystem::format(device, options).unwrap();
+    let fs = little_fs::FileSystem::new(device, options).unwrap();
+    let vfs: &'static VirtualFileSystem = Box::leak(Box::new(
+        virtual_file_system::initialize(manager, users, time, fs).unwrap(),
+    ));
+    vfs.set_permissions(caller, "/", Permissions::from_octal(0o755).unwrap())
+        .await
+        .unwrap();
+    vfs.create_directory(caller, &"/directory").await.unwrap();
+    let count = 40;
+    for position in 0..count {
+        let index = (position * 37) % count;
+        let mut file = File::open(
+            vfs,
+            caller,
+            format!("/directory/file_{index:02}").as_str(),
+            Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None),
+        )
+        .await
+        .unwrap();
+        file.write(&vec![b'x'; (index * 11) % 23]).await.unwrap();
+        file.close(vfs).await.unwrap();
+    }
+    for sort in [Sort::Size, Sort::Modification] {
+        let mut expected = Vec::new();
+        vfs.scan(caller, "/directory", &mut |entry| {
+            if !entry.name.starts_with('.') {
+                expected.push(entry);
+            }
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+        expected.sort_by(|left, right| model::order(left, right, sort));
+        let expected: Vec<String> = expected.into_iter().map(|entry| entry.name).collect();
+        let names = |model: &Model| -> Vec<String> {
+            model
+                .page
+                .entries
+                .iter()
+                .map(|entry| entry.name.clone())
+                .collect()
+        };
+        let mut model = Model::new(caller, FileBrowserMode::Browse);
+        model.navigate(vfs, "/directory").unwrap();
+        model.set_sort(vfs, sort).unwrap();
+        let mut forward = names(&model);
+        let mut pages = 1;
+        while model.page.more {
+            model.page_after(vfs, model.page.entries.len() - 1).unwrap();
+            forward.extend(names(&model));
+            pages += 1;
+        }
+        assert_eq!(pages, 3);
+        assert_eq!(forward, expected, "{sort:?} forward");
+        let mut backward = names(&model);
+        while model.page.offset > 0 {
+            model.page_before(vfs, 0).unwrap();
+            let mut page = names(&model);
+            page.extend(backward);
+            backward = page;
+        }
+        assert_eq!(backward, expected, "{sort:?} backward");
+    }
 }
 
 #[cfg(target_os = "linux")]

@@ -124,11 +124,12 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
         "held memory grows with the directory size: {held:?}"
     );
 
-    let before = MemoryManager::thread_allocations();
-    for _ in 0..50 {
-        let window = manager
-            .with_lvgl_sync(|access| manager.create_window(access))
-            .unwrap();
+    // Create and delete the browser under one live window: the browser must remove its handler
+    // from the window, or each cycle leaves about 40 bytes there.
+    let window = manager
+        .with_lvgl_sync(|access| manager.create_window(access))
+        .unwrap();
+    let cycle = || {
         let browser = manager
             .with_lvgl_sync(|access| unsafe {
                 FileBrowser::new(
@@ -145,20 +146,30 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
             .with_lvgl_sync(|access| Ok(lvgl_rust::Lvgl::timer_handler(access)))
             .unwrap();
         manager
-            .with_lvgl_sync(|access| {
-                window.delete(access);
+            .with_lvgl_sync(|_| {
+                // SAFETY: the browser is live and the graphics lock is held.
+                unsafe { graphics::lvgl::lv_obj_delete(browser.as_ptr().cast()) };
                 Ok(())
             })
             .unwrap();
-        let _ = browser;
+        manager
+            .with_lvgl_sync(|access| Ok(lvgl_rust::Lvgl::timer_handler(access)))
+            .unwrap();
+    };
+    // The first cycle fills the caches that LVGL and the handle registry keep.
+    cycle();
+    let before = MemoryManager::thread_allocations();
+    for _ in 0..50 {
+        cycle();
     }
+    let net = MemoryManager::thread_allocations()
+        .since(before)
+        .net_bytes();
     manager
-        .with_lvgl_sync(|access| Ok(lvgl_rust::Lvgl::timer_handler(access)))
+        .with_lvgl_sync(|access| {
+            window.delete(access);
+            Ok(())
+        })
         .unwrap();
-    assert_eq!(
-        MemoryManager::thread_allocations()
-            .since(before)
-            .net_bytes(),
-        0
-    );
+    assert_eq!(net, 0, "50 browser cycles under one window");
 }

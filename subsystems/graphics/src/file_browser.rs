@@ -17,12 +17,17 @@ mod model;
 
 use crate::{Error, Result, fonts, lvgl, symbol};
 use alloc::{boxed::Box, ffi::CString, format, string::String, vec, vec::Vec};
-use core::{cell::Cell, ffi::CStr, ptr, ptr::NonNull};
+use core::{
+    cell::Cell,
+    ffi::{CStr, c_void},
+    ptr,
+    ptr::NonNull,
+};
 use embassy_sync::once_lock::OnceLock;
 use embedded_i18n::t;
 use layout::Metrics;
 use lvgl_rust::{
-    Component, Event, EventSub, Font, Handle, HandleCell, Lvgl, Obj, WidgetExt,
+    Component, Event, Font, Handle, HandleCell, Lvgl, Obj, WidgetExt,
     enums::{Dir, EventCode, FlexAlign, FlexFlow, LabelLongMode, ScrollbarMode},
     functions::pct,
     widgets::{Button, Keyboard, Label, TextArea},
@@ -361,7 +366,6 @@ pub struct FileBrowser {
     object: lvgl::lv_obj_t,
     state: Option<Box<State>>,
     root: HandleCell<Obj>,
-    parent_handler: Option<EventSub>,
     /// Set while the browser changes its parts: the events that these changes send are ignored.
     busy: Cell<bool>,
 }
@@ -404,15 +408,17 @@ unsafe extern "C" fn construct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl
         let browser = object.cast::<FileBrowser>();
         ptr::write(&raw mut (*browser).state, None);
         ptr::write(&raw mut (*browser).root, HandleCell::new());
-        ptr::write(&raw mut (*browser).parent_handler, None);
         ptr::write(&raw mut (*browser).busy, Cell::new(false));
     }
 }
 unsafe extern "C" fn destruct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl::lv_obj_t) {
-    // SAFETY: LVGL calls the destructor for a live object of this class.
+    // SAFETY: LVGL calls the destructor for a live object of this class, inside `lv_obj_delete`
+    // under the graphics lock.
     unsafe {
         let browser = &mut *(object as *mut FileBrowser);
-        let _parent_handler = browser.parent_handler.take();
+        if let Some(root) = browser.root.get() {
+            remove_parent_handler(object, root);
+        }
         let state = browser.state.take();
         drop(state);
     }
@@ -486,9 +492,7 @@ fn button(
     let mut parent = parent.get_mut(lv)?;
     let button = Button::create(&mut parent)?;
     raw::set_variant(button, variant);
-    button.on_with(EventCode::CLICKED, identifier, dispatch)?;
-    button.on_with(EventCode::KEY, identifier, dispatch)?;
-    button.on_with(EventCode::FOCUSED, identifier, dispatch)?;
+    button.on_with(EventCode::ALL, identifier, dispatch)?;
     let button = button.handle()?;
     let mut edit = button.get_mut(lv)?;
     let label = Label::create(&mut edit)?;
@@ -503,9 +507,7 @@ fn text_field(lv: &mut Lvgl, parent: Handle<Obj>, identifier: u32) -> Result<Han
     let field = TextArea::create(&mut parent)?;
     field.set_max_length(MAX_PATH as u32);
     field.set_scrollbar_mode(ScrollbarMode::OFF);
-    field.on_with(EventCode::KEY, identifier, dispatch)?;
-    field.on_with(EventCode::READY, identifier, dispatch)?;
-    field.on_with(EventCode::CANCEL, identifier, dispatch)?;
+    field.on_with(EventCode::ALL, identifier, dispatch)?;
     let field = field.handle()?;
     let mut edit = field.get_mut(lv)?;
     edit.set_one_line(true);
@@ -545,8 +547,7 @@ fn build(lv: &mut Lvgl, root: Handle<Obj>, private_keyboard: bool) -> Result<Par
         let view = list.get(lv)?;
         view.set_scroll_dir(Dir::VER);
         view.set_scrollbar_mode(ScrollbarMode::AUTO);
-        view.on_with(EventCode::SCROLL, part::LIST, dispatch)?;
-        view.on_with(EventCode::SCROLL_END, part::LIST, dispatch)?;
+        view.on_with(EventCode::ALL, part::LIST, dispatch)?;
         let mut edit = list.get_mut(lv)?;
         edit.set_width(pct(100));
         edit.set_flex_grow(1);
@@ -585,8 +586,7 @@ fn build(lv: &mut Lvgl, root: Handle<Obj>, private_keyboard: bool) -> Result<Par
     let keyboard = if private_keyboard {
         let mut root = root.get_mut(lv)?;
         let keyboard = Keyboard::create(&mut root)?;
-        keyboard.on_with(EventCode::READY, part::KEYBOARD, dispatch)?;
-        keyboard.on_with(EventCode::CANCEL, part::KEYBOARD, dispatch)?;
+        keyboard.on_with(EventCode::ALL, part::KEYBOARD, dispatch)?;
         let keyboard = keyboard.handle()?;
         let mut edit = keyboard.get_mut(lv)?;
         edit.set_size(pct(100), pct(45));
@@ -631,9 +631,7 @@ fn add_row(lv: &mut Lvgl, parts: &Parts, index: usize) -> Result<Row> {
     );
     raw::remove_flags(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLL_ON_FOCUS);
     button.set_scroll_dir(Dir::NONE);
-    button.on_with(EventCode::CLICKED, part::ROW + index as u32, dispatch)?;
-    button.on_with(EventCode::KEY, part::ROW + index as u32, dispatch)?;
-    button.on_with(EventCode::FOCUSED, part::ROW + index as u32, dispatch)?;
+    button.on_with(EventCode::ALL, part::ROW + index as u32, dispatch)?;
     let button = button.handle()?;
     let mut edit = button.get_mut(lv)?;
     // The rows sit between the spacers: index 0 is the top spacer.
@@ -770,6 +768,7 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
     {
         let mut edit = state.parts.message.get_mut(lv)?;
         edit.set_style_pad_hor(metrics.row_padding, lvgl_rust::Selector::DEFAULT);
+        edit.set_style_text_font(layout_font(&metrics).0, lvgl_rust::Selector::DEFAULT);
     }
 
     // The file name field: in the bottom bar of the regular layout, in place of the path in the
@@ -894,11 +893,70 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
     show_page(lv, state, Some(0))
 }
 
-/// The handler of the parent: lay the browser out again when the parent size changes. The handler
-/// stays on the parent after the browser is deleted and then does nothing.
-fn parent_resized(event: &Event<'_>, root: Handle<Obj>) {
-    if event.code() == EventCode::SIZE_CHANGED && root.get(event.lv()).is_ok() {
-        let _ = event.lv().post(relayout, root);
+/// The user data of the parent handler: the raw root handle, which identifies this browser.
+fn parent_handler_data(root: Handle<Obj>) -> *mut c_void {
+    root.into_raw() as usize as *mut c_void
+}
+
+/// The `SIZE_CHANGED` handler of the parent: lay the browser out again when the parent size
+/// changes. It is a raw LVGL handler, so that `destruct` can remove it without exclusive access.
+unsafe extern "C" fn parent_resized(event: *mut lvgl::lv_event_t) {
+    // SAFETY: LVGL runs event handlers inside a call of the graphics lock holder, and the guard
+    // stays in this function.
+    let Some(guard) = (unsafe { Lvgl::enter_callback() }) else {
+        return;
+    };
+    // SAFETY: LVGL passes a live event during its dispatch.
+    let data = unsafe { lvgl::lv_event_get_user_data(event) };
+    let Some(root) = Handle::<Obj>::from_raw(data as usize as u32) else {
+        return;
+    };
+    let lv = guard.lv();
+    if root.get(lv).is_ok() {
+        let _ = lv.post(relayout, root);
+    }
+}
+
+/// Add the size handler of the browser `root` to `parent`.
+fn add_parent_handler(parent: &Obj, root: Handle<Obj>) -> Result<()> {
+    // SAFETY: `parent` is a live object and `&Obj` proves that the graphics lock is held. The
+    // handler is a function and its data a value, so both stay valid. `FileBrowser::new` has
+    // exclusive access: LVGL is not sending an event to `parent`.
+    let descriptor = unsafe {
+        lvgl::lv_obj_add_event_cb(
+            parent.as_ptr(),
+            Some(parent_resized),
+            lvgl::lv_event_code_t_LV_EVENT_SIZE_CHANGED,
+            parent_handler_data(root),
+        )
+    };
+    if descriptor.is_null() {
+        return Err(Error::OutOfMemory);
+    }
+    Ok(())
+}
+
+/// Remove the size handler of the browser `root` from the parent of `object`.
+///
+/// # Safety
+/// `object` must be the browser object in its destructor, under the graphics lock.
+unsafe fn remove_parent_handler(object: *mut lvgl::lv_obj_t, root: Handle<Obj>) {
+    // SAFETY: LVGL deletes the children of an object before the object itself, and removes a
+    // deleted object from its parent only after its destructor. So the parent is still allocated
+    // here. The removal compares the callback and the data with each descriptor, which LVGL owns.
+    // When LVGL is sending an event to the parent, it only marks the descriptor and frees it
+    // after the dispatch. When the parent is being deleted, its handlers are already removed and
+    // nothing matches. A browser moved to another parent leaves its handler on the first parent,
+    // where the dead root handle makes it do nothing.
+    unsafe {
+        let parent = lvgl::lv_obj_get_parent(object);
+        if !parent.is_null() {
+            lvgl::lv_obj_remove_event_cb_with_user_data(
+                parent,
+                Some(parent_resized),
+                parent_handler_data(root),
+            );
+        }
     }
 }
 
@@ -986,7 +1044,7 @@ fn show_result(lv: &Lvgl, state: &State, result: io_error::Result<()>) {
             state,
             Some(&format!("{}: {}", t!("file_browser.error"), error)),
         ),
-        Ok(()) if state.model.page.entries.is_empty() && state.model.offset == 0 => {
+        Ok(()) if state.model.page.entries.is_empty() && state.model.page.offset == 0 => {
             set_message(lv, state, Some(t!("file_browser.empty")))
         }
         Ok(()) => set_message(lv, state, None),
@@ -1020,7 +1078,7 @@ fn show_page(lv: &Lvgl, state: &mut State, focus: Option<usize>) -> Result<()> {
 /// Open `directory` at its first page.
 fn open(lv: &Lvgl, state: &mut State, directory: &str) {
     let focus_list = is_row_focused(lv, state);
-    let result = state.model.navigate(state.vfs, directory, 0);
+    let result = state.model.navigate(state.vfs, directory);
     if result.is_ok() {
         state.first = 0;
         state.selected = None;
@@ -1053,27 +1111,29 @@ fn row_of(lv: &Lvgl, state: &State, object: *mut lvgl::lv_obj_t) -> Option<usize
 fn slide(lv: &Lvgl, state: &mut State, forward: bool) -> Option<isize> {
     let pool = state.parts.rows.len();
     let count = state.model.page.entries.len();
-    let (offset, shift) = if forward {
-        if !state.model.page.more {
+    let offset = state.model.page.offset;
+    let result = if forward {
+        if !state.model.page.more || count == 0 {
             return None;
         }
+        // The new page starts with the last `pool` entries of this page.
         let step = count.saturating_sub(pool).max(1);
-        (state.model.offset + step, -(step as isize))
+        state.model.page_after(state.vfs, step - 1)
     } else {
-        if state.model.offset == 0 {
+        if offset == 0 {
             return None;
         }
-        let step = state
+        // The new page ends with the first entries of this page.
+        let step = offset.min(PAGE_SIZE.saturating_sub(pool).max(1));
+        state
             .model
-            .offset
-            .min(PAGE_SIZE.saturating_sub(pool).max(1));
-        (state.model.offset - step, step as isize)
+            .page_before(state.vfs, (PAGE_SIZE - step).min(count))
     };
-    let directory = state.model.directory.clone();
-    if let Err(error) = state.model.navigate(state.vfs, &directory, offset) {
+    if let Err(error) = result {
         show_result(lv, state, Err(error));
         return None;
     }
+    let shift = offset as isize - state.model.page.offset as isize;
     state.selected = state
         .selected
         .and_then(|selected| selected.checked_add_signed(shift))
@@ -1107,7 +1167,7 @@ fn on_scroll_end(lv: &Lvgl, state: &mut State) {
     let total = state.model.page.entries.len() as i32 * state.metrics.row_height;
     let forward = if scroll + height >= total - 1 && state.model.page.more {
         true
-    } else if scroll <= 0 && state.model.offset > 0 {
+    } else if scroll <= 0 && state.model.page.offset > 0 {
         false
     } else {
         return;
@@ -1524,7 +1584,7 @@ impl FileBrowser {
             root.get(lv)?
                 .on_with(EventCode::KEY, part::ROOT, dispatch)?;
             let parent = root.get(lv)?.parent().ok_or(Error::InvalidReference)?;
-            let handler = parent.on_removable(EventCode::SIZE_CHANGED, root, parent_resized)?;
+            add_parent_handler(parent, root)?;
             let state = Box::new(State {
                 modal,
                 vfs,
@@ -1538,7 +1598,6 @@ impl FileBrowser {
             });
             // SAFETY: the browser is busy: no handler reads the state while it is written.
             unsafe {
-                (*browser.as_ptr()).parent_handler = Some(handler);
                 (*browser.as_ptr()).state = Some(state);
             }
             Ok::<_, Error>(())
@@ -1616,7 +1675,7 @@ impl FileBrowser {
                 Ok(file_system::Kind::Directory) => initial.as_str(),
                 _ => model::parent(&initial),
             };
-            let navigation = state.model.navigate(state.vfs, directory, 0);
+            let navigation = state.model.navigate(state.vfs, directory);
             if let Some(name) = state.parts.name
                 && let Ok(field) = name.get(lv)
             {
@@ -1664,7 +1723,7 @@ impl FileBrowser {
             .map_or(0, |state| state.parts.rows.len())
     }
 
-    /// Change the sort order of the directory page.
+    /// Change the sort order and show the first page in the new order.
     ///
     /// # Safety
     /// `lv` must be the access of the graphics lock holder and this must be a live LVGL browser.
@@ -1711,9 +1770,10 @@ impl FileBrowser {
     }
 
     /// Release the focus group and hide the browser after a selection or a cancellation.
-    unsafe fn finish(browser: NonNull<FileBrowser>, lv: &Lvgl) {
+    unsafe fn finish(mut browser: NonNull<FileBrowser>, lv: &Lvgl) {
         // SAFETY: the caller owns the live browser root and no reference to it remains in use.
-        let this = unsafe { browser.as_ptr().as_mut().unwrap_unchecked() };
+        // `NonNull` makes the null check unnecessary.
+        let this = unsafe { browser.as_mut() };
         if let Some(state) = this.state.as_deref_mut() {
             state.modal.release();
             hide_keyboard(lv, state);
