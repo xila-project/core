@@ -28,6 +28,11 @@ stackful = { workspace = true }
 # Hooks for tests in other crates: `VirtualFileSystem::hold_namespace_lock` and
 # `hold_character_device_lock`.
 test_harness = []
+# The format operation: `VirtualFileSystem::register_format_target` and
+# `VirtualFileSystem::format_block_device`, which format a registered block
+# device with a file system kind and mount it. Off on boards with little
+# flash; see the crate README.
+storage-format = ["file_system/storage-format", "little_fs/storage-format"]
 
 [dev-dependencies]
 testing_support = { workspace = true }

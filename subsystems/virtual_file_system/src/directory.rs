@@ -1,5 +1,3 @@
-use core::mem::forget;
-
 use ::file_system::{FileSystemOperations, StateFlags};
 use file_system::{Context, Entry, Flags, Path, Size};
 use task::TaskIdentifier;
@@ -68,14 +66,13 @@ impl<'a> Directory<'a> {
 
     pub async fn close(mut self, virtual_file_system: &VirtualFileSystem) -> Result<()> {
         let result = virtual_file_system
-            .close(
+            .close_retaining(
                 &ItemStatic::Directory(self.0.directory),
                 None,
                 &mut self.0.context,
             )
             .await;
-        forget(self.0);
-
+        self.0.closed = true;
         result
     }
 

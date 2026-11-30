@@ -1,15 +1,21 @@
 //! Count Rust allocator requests only on the measuring test's thread, preserving
 //! the Xila allocator symbol used by the ABI and LittleFS.
+#[cfg(feature = "storage-format")]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{
     alloc::{GlobalAlloc, Layout},
     cell::Cell,
 };
+
 static NATIVE: testing_support::MemoryManager = testing_support::MemoryManager::new();
 #[unsafe(no_mangle)]
 pub static __XILA_MEMORY_MANAGER: testing_support::memory_crate::Manager<'static> =
     testing_support::memory_crate::Manager::new(&NATIVE);
 
 std::thread_local! { static REQUESTS: Cell<Option<usize>> = const { Cell::new(None) }; }
+// Zero means no address is watched. The allocator marks a release with usize::MAX.
+#[cfg(feature = "storage-format")]
+pub static WATCHED_BACKEND: AtomicUsize = AtomicUsize::new(0);
 struct Tracking;
 #[global_allocator]
 static ALLOCATOR: Tracking = Tracking;
@@ -34,6 +40,13 @@ unsafe impl GlobalAlloc for Tracking {
         unsafe { __XILA_MEMORY_MANAGER.realloc(ptr, layout, size) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        #[cfg(feature = "storage-format")]
+        let _ = WATCHED_BACKEND.compare_exchange(
+            ptr as usize,
+            usize::MAX,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
         unsafe { __XILA_MEMORY_MANAGER.dealloc(ptr, layout) }
     }
 }

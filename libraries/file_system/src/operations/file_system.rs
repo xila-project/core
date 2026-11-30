@@ -4,6 +4,13 @@ use crate::{
 use io_error::Result;
 
 pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOperations {
+    /// Report whether this mount uses the given block device as its backing storage.
+    /// Block-backed implementations must provide this check when storage formatting is enabled.
+    #[cfg(feature = "storage-format")]
+    fn uses_block_device(&self, _device: &dyn crate::DirectBlockDevice) -> Result<bool> {
+        Ok(false)
+    }
+
     /// Return whether this backend enforces confined, non-following namespace
     /// semantics for operations beneath a directory root.
     ///

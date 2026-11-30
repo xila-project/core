@@ -611,8 +611,11 @@ impl<'a> SynchronousFile<'a> {
         if self.closed {
             return Ok(());
         }
-        let result =
-            suspend_on(virtual_file_system.close(&self.item, self.device_inode, &mut self.context));
+        let result = suspend_on(virtual_file_system.close_retaining(
+            &self.item,
+            self.device_inode,
+            &mut self.context,
+        ));
         // Marked only once the close has run. A coroutine cancelled while the close waits
         // for the file system never gets here, and whoever owns the file next, which is the
         // native host closing what a cancelled process held, closes it instead of skipping it.
@@ -622,7 +625,7 @@ impl<'a> SynchronousFile<'a> {
 
     /// Close using the VFS retained by this file, without consuming it, so that its owner
     /// can keep it where a cancellation can still reach it until the close is done. Closing
-    /// again, or dropping, does nothing more once this has returned.
+    /// again does nothing. The backend reference is released when the file is dropped.
     pub fn close_in_place(&mut self) -> io_error::Result<()> {
         self.close_internal(self.virtual_file_system)
     }
@@ -642,13 +645,14 @@ impl Drop for SynchronousFile<'_> {
     /// cancellation could abandon it halfway (see
     /// [`VirtualFileSystem::close_without_waiting`]). Errors are only logged.
     fn drop(&mut self) {
-        if self.closed {
-            return;
-        }
-        self.closed = true;
         let _ = self
             .virtual_file_system
-            .close_without_waiting(&self.item, self.device_inode, &mut self.context)
+            .drop_handle(
+                &self.item,
+                self.device_inode,
+                &mut self.context,
+                self.closed,
+            )
             .map_err(|e| {
                 log::warning!("Failed to close SynchronousFile in Drop: {e}");
             });

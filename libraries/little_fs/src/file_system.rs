@@ -358,6 +358,14 @@ impl MountOperations for FileSystem {
 }
 
 impl FileSystemOperations for FileSystem {
+    #[cfg(feature = "storage-format")]
+    fn uses_block_device(&self, device: &dyn DirectBlockDevice) -> Result<bool> {
+        let guard = self.lock_mount()?;
+        let configuration = guard.try_get()?.native.cfg;
+        let backing = unsafe { Configuration::device(configuration) };
+        Ok(core::ptr::addr_eq(backing, device))
+    }
+
     fn supports_confined_namespace(&self) -> bool {
         true
     }

@@ -23,6 +23,8 @@ pub use file_system::{
     AccessTimePolicy, DirectoryCapability, MountOptions, VirtualFileSystem, initialize,
     initialize_with_options,
 };
+#[cfg(feature = "storage-format")]
+pub use file_system::{FormatFunction, FormatOutcome, FormatTarget};
 pub use item::ItemStatic;
 pub use pipe::PIPE_BUF;
 pub use readiness::FileReadiness;
