@@ -9,7 +9,7 @@ mod model;
 async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
     use file_system::{AccessFlags, CreateFlags, Flags, MemoryDevice, Permissions};
     use io_error::Kind;
-    use model::{Browser, Model};
+    use model::{Browser, Model, Sort};
     use virtual_file_system::{File, VirtualFileSystem};
     let manager = task::test_manager();
     let caller = manager.get_current_task_identifier().await;
@@ -141,7 +141,7 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
                     .unwrap();
                 assert_ne!(worker, caller);
                 assert!(
-                    vfs.page(worker, "/private", 0).is_ok(),
+                    vfs.page(worker, "/private", 0, Sort::Name).is_ok(),
                     "worker itself has permission"
                 );
                 let mut model = Model::new(caller, FileBrowserMode::OpenFile);
