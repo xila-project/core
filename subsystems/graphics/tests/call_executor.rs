@@ -159,6 +159,26 @@ fn executor_runs_calls_for_independent_processes() {
     only_containers_take_children(manager);
     deleted_active_tile_is_not_read(manager);
     system_keyboard_enable_is_idempotent(manager);
+    file_picker_rejects_the_browse_mode(manager);
+}
+
+/// Mode 3 is the browse mode of the native file manager: guests can only open the picker modes.
+fn file_picker_rejects_the_browse_mode(manager: &'static Manager) {
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    memory.bytes_mut(16, 2).unwrap().copy_from_slice(b"/\0");
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    assert_eq!(
+        call(
+            &mut state,
+            &mut memory,
+            Function::FilePickerCreate,
+            &[window, 3, 16],
+            RESULT
+        ),
+        Err(Error::InvalidValue)
+    );
 }
 
 /// Widgets that keep internal parts find them by child index or treat every

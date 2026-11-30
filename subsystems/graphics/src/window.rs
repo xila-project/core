@@ -29,9 +29,15 @@ fn lvgl_rust_external_class_policy(
 ) -> lvgl_rust::ExternalClassPolicy {
     // The descriptor is initialized under the graphics lock before use. A
     // policy lookup may only read it; initializing it calls LVGL.
-    if WINDOW_CLASS
-        .try_get()
-        .is_some_and(|window| core::ptr::eq(&window.0, class))
+    // The file browser keeps its parts as handles, so safe code may build and edit them.
+    #[cfg(feature = "file_browser")]
+    let file_browser = crate::file_browser::is_file_browser_class(class);
+    #[cfg(not(feature = "file_browser"))]
+    let file_browser = false;
+    if file_browser
+        || WINDOW_CLASS
+            .try_get()
+            .is_some_and(|window| core::ptr::eq(&window.0, class))
     {
         lvgl_rust::ExternalClassPolicy::ChildrenOnly
     } else {

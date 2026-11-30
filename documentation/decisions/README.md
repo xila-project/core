@@ -4,148 +4,149 @@ Each decision record gives the context, decision, impact, alternatives and conse
 
 Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0046, 0060 and 0062.
 
-| Number                                                        | Title                                                               | Status             | Date       |
-| ------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------ | ---------- |
-| [0001](0001-portable-file-system-trait.md)                    | Separate file operations from the host implementation               | Accepted           | 2023-11-20 |
-| [0002](0002-host-thread-per-task.md)                          | Map early Rust tasks to host threads                                | Superseded by 0012 | 2023-12-27 |
-| [0003](0003-independent-screen-contract.md)                   | Keep screen device contracts independent of LVGL                    | Accepted           | 2024-06-06 |
-| [0004](0004-task-identity.md)                                 | Associate running tasks with user and group identities              | Accepted           | 2024-06-16 |
-| [0005](0005-borrowed-paths.md)                                | Use borrowed paths for file system operations                       | Accepted           | 2024-06-26 |
-| [0006](0006-virtual-file-system.md)                           | Separate file paths from file system implementations                | Accepted           | 2024-06-26 |
-| [0007](0007-manager-singletons.md)                            | Keep subsystem managers in process-wide singletons                  | Superseded by 0017 | 2024-07-06 |
-| [0008](0008-raw-lvgl-bindings.md)                             | Use the LVGL C interface through generated Rust bindings            | Superseded by 0041 | 2024-09-23 |
-| [0009](0009-file-system-policy.md)                            | Keep task and user policy above file system backends                | Accepted           | 2024-11-28 |
-| [0010](0010-task-signals.md)                                  | Accumulate cooperative task signals                                 | Accepted           | 2025-02-10 |
-| [0011](0011-no-standard-library.md)                           | Keep Core usable without the Rust standard library                  | Accepted           | 2025-02-12 |
-| [0012](0012-cooperative-task-runtime.md)                      | Run Core tasks on a cooperative async executor                      | Accepted           | 2025-06-26 |
-| [0013](0013-hashing-device.md)                                | Expose hashing as a character device                                | Accepted           | 2025-11-30 |
-| [0014](0014-portable-network-stack.md)                        | Use smoltcp for the network subsystem                               | Accepted           | 2026-01-25 |
-| [0015](0015-window-wakeup.md)                                 | Wake window consumers when events arrive                            | Accepted           | 2026-05-13 |
-| [0016](0016-window-class.md)                                  | Give windows an LVGL class and an explicit owner                    | Accepted           | 2026-05-27 |
-| [0017](0017-explicit-managers.md)                             | Pass runtime managers explicitly                                    | Accepted           | 2026-10-09 |
-| [0018](0018-core-layout.md)                                   | Classify Core crates by runtime ownership                           | Accepted           | 2026-10-17 |
-| [0019](0019-polling-input-output.md)                          | Use one polling contract for device input and output                | Accepted           | 2026-10-19 |
-| [0020](0020-application-identity.md)                          | Authorize shared state through application identities               | Superseded by 0032 | 2026-10-20 |
-| [0021](0021-runtime-hierarchy.md)                             | Separate executable payloads from mutable data                      | Accepted           | 2026-10-20 |
-| [0022](0022-symbolic-links.md)                                | Resolve symbolic links in the VFS namespace                         | Accepted           | 2026-10-20 |
-| [0023](0023-shutdown-control-device.md)                       | Expose system shutdown as a device command                          | Rejected           | 2026-10-22 |
-| [0024](0024-font-linking.md)                                  | Link only the selected font variants                                | Accepted           | 2026-10-24 |
-| [0025](0025-descriptor-authority.md)                          | Bind descriptor metadata changes to the opening task                | Accepted           | 2026-10-25 |
-| [0026](0026-mount-namespace.md)                               | Protect mount points from namespace changes                         | Accepted           | 2026-10-25 |
-| [0027](0027-permission-classes.md)                            | Select one permission class for each access check                   | Accepted           | 2026-10-25 |
-| [0028](0028-wifi-control.md)                                  | Use bounded asynchronous Wi-Fi controls                             | Accepted           | 2026-10-25 |
-| [0029](0029-clock-domains.md)                                 | Separate monotonic time from adjustable UTC                         | Accepted           | 2026-10-26 |
-| [0030](0030-file-picker.md)                                   | Provide a reusable file picker with bounded directory pages         | Accepted           | 2026-10-26 |
-| [0031](0031-virtual-cargo-workspace.md)                       | Keep the public xila facade in a dedicated crate                    | Accepted           | 2026-10-27 |
-| [0032](0032-posix-applications.md)                            | Use user and group permissions for application state                | Accepted           | 2026-11-02 |
-| [0033](0033-portable-device-mocks.md)                         | Keep reusable simulated devices in Core drivers                     | Accepted           | 2026-11-03 |
-| [0034](0034-device-layers.md)                                 | Separate device contracts from hardware traits and adapters         | Accepted           | 2026-11-09 |
-| [0035](0035-partition-tables.md)                              | Delegate partition table handling to mbrman                         | Accepted           | 2026-11-11 |
-| [0036](0036-system-lifecycle.md)                              | Separate shutdown from hardware power control                       | Accepted           | 2026-11-13 |
-| [0037](0037-task-storage.md)                                  | Reuse bounded executor task storage                                 | Accepted           | 2026-11-12 |
-| [0038](0038-bounded-window-events.md)                         | Bound window events and preserve complete input gestures            | Accepted           | 2026-11-13 |
-| [0039](0039-lvgl-heap.md)                                     | Use the system heap for LVGL by default                             | Accepted           | 2026-11-13 |
-| [0040](0040-owner-tagged-graphics-handles.md)                 | Encode the client owner in graphics handles                         | Superseded by 0042 | 2026-11-13 |
-| [0041](0041-safe-lvgl-bindings.md)                            | Adopt typed sessions for access to LVGL                             | Accepted           | 2026-11-13 |
-| [0042](0042-lvgl-object-identity.md)                          | Use process-scoped LVGL handles                                     | Accepted           | 2026-11-15 |
-| [0043](0043-shared-sticky-directories.md)                     | Allow shared writes with sticky directory protection                | Accepted           | 2026-11-17 |
-| [0044](0044-volatile-device-mount.md)                         | Mount device nodes on a memory file system                          | Accepted           | 2026-11-17 |
-| [0045](0045-memory-capabilities.md)                           | Select memory regions by capability                                 | Accepted           | 2026-11-18 |
-| [0046](0046-portable-atomics.md)                              | Use portable atomics in runtime code                                | Accepted           | 2026-11-18 |
-| [0047](0047-in-place-resize.md)                               | Resize heap blocks in place when possible                           | Accepted           | 2026-11-19 |
-| [0048](0048-native-trust.md)                                  | Treat native code as trusted in Core                                | Accepted           | 2026-10-25 |
-| [0049](0049-recorded-home.md)                                 | Store each account's home independently of its name                 | Accepted           | 2026-11-19 |
-| [0050](0050-task-metrics.md)                                  | Make task activity metrics optional and portable                    | Accepted           | 2026-11-19 |
-| [0051](0051-browser-yield.md)                                 | Yield to browser tasks when a managed task yields                   | Accepted           | 2026-11-20 |
-| [0052](0052-shared-graphics-executor.md)                      | Use one generated graphics executor                                 | Accepted           | 2026-11-20 |
-| [0053](0053-unified-input-output-errors.md)                   | Use one input and output error catalog                              | Accepted           | 2026-11-20 |
-| [0054](0054-browser-time.md)                                  | Use a monotonic microsecond clock for browser timers                | Accepted           | 2026-11-22 |
-| [0055](0055-device-mount-identity.md)                         | Track open device references by mount identity                      | Accepted           | 2026-11-22 |
-| [0056](0056-directory-confinement.md)                         | Enforce directory confinement during path resolution                | Accepted           | 2026-11-22 |
-| [0057](0057-granted-task-identity.md)                         | Retain granted identity provenance through task descendants         | Accepted           | 2026-11-22 |
-| [0058](0058-log-levels.md)                                    | Use explicit log levels and an ordered filter                       | Accepted           | 2026-11-23 |
-| [0059](0059-light-rendering.md)                               | Offer a light rendering mode for slow displays                      | Accepted           | 2026-11-24 |
-| [0060](0060-data-only-device-payloads.md)                     | Require plain data for device control payloads                      | Accepted           | 2026-11-25 |
-| [0061](0061-network-time.md)                                  | Run network clock synchronization in the network subsystem          | Accepted           | 2026-11-25 |
-| [0062](0062-creation-attributes.md)                           | Pass final metadata to the backend when creating an entry           | Accepted           | 2026-11-26 |
-| [0063](0063-hardware-real-time-clock.md)                      | Keep the hardware real-time clock separate from the timer source    | Accepted           | 2026-11-25 |
-| [0064](0064-local-time-configuration.md)                      | Keep time zone policy separate from UTC clocks                      | Accepted           | 2026-11-26 |
-| [0065](0065-bluetooth-service.md)                             | Expose an optional bounded Bluetooth Low Energy service             | Accepted           | 2026-11-27 |
-| [0066](0066-executor-placement.md)                            | Make cross-executor task placement explicit                         | Accepted           | 2026-11-27 |
-| [0067](0067-graphics-session.md)                              | Require an LVGL session for access to window state                  | Accepted           | 2026-11-27 |
-| [0068](0068-retained-crash-report.md)                         | Capture crash reports without allocating                            | Accepted           | 2026-11-27 |
-| [0069](0069-compact-file-system-registries.md)                | Use sorted vectors for small file system registries                 | Accepted           | 2026-11-28 |
-| [0070](0070-d1-explicit-exports.md)                           | Expose domain modules and explicit crate-root types                 | Accepted           | 2026-11-28 |
-| [0071](0071-d2-prefixed-library-names.md)                     | Prefix Core library names with xila                                 | Accepted           | 2026-11-28 |
-| [0072](0072-d3-canonical-error-types.md)                      | Use the shared error paths and standard conversions                 | Accepted           | 2026-11-28 |
-| [0073](0073-d4-task-test-path.md)                             | Resolve the default task test path at the call site                 | Accepted           | 2026-11-12 |
-| [0074](0074-d5-device-layer-names.md)                         | Name device crates for their layer roles                            | Accepted           | 2026-11-09 |
-| [0075](0075-d6-network-device-contracts.md)                   | Place Wi-Fi and Ethernet control contracts in the device layer      | Accepted           | 2026-10-17 |
-| [0076](0076-d7-facade-boundary.md)                            | Keep internal dependencies on individual Core crates                | Accepted           | 2026-10-27 |
-| [0077](0077-d8-no-prelude.md)                                 | Keep facade imports explicit                                        | Accepted           | 2026-10-27 |
-| [0078](0078-d9-file-system-conformance.md)                    | Keep file system conformance tests in testing support               | Accepted           | 2026-11-28 |
-| [0079](0079-deepest-mount-first.md)                           | Select shutdown mounts without a sort buffer                        | Accepted           | 2026-11-28 |
-| [0080](0080-portable-hash-driver.md)                          | Give the portable hash device one owner in Core                     | Accepted           | 2026-11-29 |
-| [0081](0081-synchronous-backend-probes.md)                    | Keep synchronous VFS backend operations out of async state machines | Accepted           | 2026-11-28 |
-| [0082](0082-montserrat-single-ui-font.md)                     | Use Montserrat as the single UI font                                | Accepted           | 2026-10-17 |
-| [0084](0084-seeded-administrator-without-password.md)         | Create the seeded administrator account without a password          | Accepted           | 2026-11-29 |
-| [0085](0085-reserve-a-hash-for-login-disabled-accounts.md)    | Reserve a hash for accounts with login disabled                     | Accepted           | 2026-11-30 |
-| [0200](0200-native-application-portability.md)                | Build portable native applications outside the firmware             | Accepted           | 2026-10-16 |
-| [0201](0201-opaque-native-handles.md)                         | Pass typed opaque handles in the native interface                   | Accepted           | 2026-11-12 |
-| [0202](0202-startup-capabilities.md)                          | Pass launch capabilities in a size-prefixed startup block           | Accepted           | 2026-11-12 |
-| [0203](0203-suspend-blocking-native-calls.md)                 | Suspend blocking native calls on stackful coroutines                | Accepted           | 2026-11-12 |
-| [0204](0204-generate-the-application-abi.md)                  | Generate the native interface from XilaApi                          | Accepted           | 2026-11-19 |
-| [0205](0205-load-static-position-independent-images.md)       | Load static position-independent images into executable memory      | Accepted           | 2026-11-19 |
-| [0206](0206-reject-static-image-initializers.md)              | Reject lifecycle functions in the first loader                      | Superseded by 0221 | 2026-11-19 |
-| [0207](0207-keep-c-support-internal.md)                       | Remove the legacy public C interface and keep internal C support    | Accepted           | 2026-11-19 |
-| [0208](0208-build-target-specific-posix-kits.md)              | Build target-specific SDK archives with picolibc and a POSIX layer  | Accepted           | 2026-11-20 |
-| [0209](0209-keep-c-state-per-coroutine.md)                    | Keep C library thread state in the coroutine                        | Accepted           | 2026-11-20 |
-| [0210](0210-build-rust-executables-without-std.md)            | Start native Rust support with no_std                               | Accepted           | 2026-11-19 |
-| [0211](0211-use-corosensei-for-stack-switches.md)             | Use corosensei for stack switching                                  | Accepted           | 2026-11-21 |
-| [0212](0212-own-native-resources-outside-call-frames.md)      | Keep native process resources outside suspended call frames         | Accepted           | 2026-11-21 |
-| [0213](0213-run-firmware-linked-native-programs.md)           | Run firmware-linked entries through the native process runtime      | Accepted           | 2026-11-26 |
-| [0214](0214-localize-linked-c-archives.md)                    | Localize linked C archives and serialize each program               | Accepted           | 2026-11-26 |
-| [0215](0215-track-the-current-coroutine-per-core.md)          | Track the current coroutine separately on each processor core       | Accepted           | 2026-11-26 |
-| [0216](0216-map-split-bus-xtensa-images.md)                   | Map Xtensa executable and data addresses separately                 | Accepted           | 2026-11-26 |
-| [0217](0217-select-memory-for-coroutine-stacks.md)            | Allow allocation of coroutine stacks in always-accessible memory    | Accepted           | 2026-11-26 |
-| [0218](0218-confine-native-directory-capabilities.md)         | Confine native lookups to the open directory capability             | Accepted           | 2026-11-28 |
-| [0219](0219-link-packaged-sdk-examples.md)                    | Build linked examples from the SDK archive                          | Accepted           | 2026-11-28 |
-| [0220](0220-tag-native-handle-links.md)                       | Store native handle kinds in link pointer bits                      | Accepted           | 2026-11-28 |
-| [0221](0221-run-declared-lifecycle-arrays.md)                 | Run lifecycle arrays when the native entry declares support         | Accepted           | 2026-11-28 |
-| [0222](0222-check-risc-v-image-extensions.md)                 | Check RISC-V image extensions against the firmware target           | Superseded by 0335 | 2026-11-28 |
-| [0223](0223-register-loaded-symbols-with-gdb.md)              | Register relocated image symbols through the GDB JIT interface      | Accepted           | 2026-11-28 |
-| [0224](0224-deny-network-access-unless-a-launch-grants-it.md) | Deny network access unless a launch grants it                       | Accepted           | 2026-11-22 |
-| [0225](0225-give-each-native-process-its-own-heap.md)         | Give each native process its own heap                               | Accepted           | 2026-11-19 |
-| [0300](0300-use-littlefs-as-block-storage-backend.md)         | Use LittleFS as the block storage backend                           | Accepted           | 2024-09-26 |
-| [0301](0301-use-external-localization-library.md)             | Use an external localization library                                | Accepted           | 2026-07-09 |
-| [0302](0302-mold-for-linux-host-linking.md)                   | Use mold for Linux host linking                                     | Accepted           | 2026-10-02 |
-| [0303](0303-compile-translations-into-the-build.md)           | Compile translations into the build                                 | Accepted           | 2026-10-14 |
-| [0304](0304-caller-owned-audio-queues.md)                     | Use caller-owned bounded audio queues                               | Accepted           | 2026-10-17 |
-| [0305](0305-mise-tasks-for-builds-and-checks.md)              | Run builds and checks through mise tasks                            | Accepted           | 2026-10-23 |
-| [0306](0306-separate-primary-and-extended-checks.md)          | Separate primary and extended checks                                | Accepted           | 2026-10-23 |
-| [0308](0308-stable-translation-identifiers.md)                | Use stable translation identifiers                                  | Accepted           | 2026-10-24 |
-| [0309](0309-bounded-http-response-framing.md)                 | Decode HTTP response bodies with bounded storage                    | Accepted           | 2026-10-25 |
-| [0310](0310-explicit-firmware-update-transactions.md)         | Separate firmware verification from activation                      | Accepted           | 2026-10-26 |
-| [0311](0311-vendor-littlefs-with-core-configuration.md)       | Vendor LittleFS with a default Core configuration                   | Accepted           | 2026-10-27 |
-| [0312](0312-reuse-embedded-peripheral-traits.md)              | Reuse embedded peripheral traits                                    | Accepted           | 2026-11-04 |
-| [0313](0313-backend-owned-inference-state.md)                 | Keep inference state in the backend                                 | Accepted           | 2026-11-09 |
-| [0314](0314-bound-and-redact-debug-inspection.md)             | Bound and redact debug inspection                                   | Accepted           | 2026-11-09 |
-| [0315](0315-derive-bootsplash-pose-from-time.md)              | Derive the boot splash pose from elapsed time                       | Accepted           | 2026-11-10 |
-| [0316](0316-bounded-runtime-model-loading.md)                 | Bound runtime model loading                                         | Accepted           | 2026-11-11 |
-| [0317](0317-volatile-device-file-system.md)                   | Keep device nodes in a volatile file system                         | Accepted           | 2026-11-17 |
-| [0319](0319-measure-allocations-per-test-thread.md)           | Measure test allocations per thread                                 | Accepted           | 2026-11-19 |
-| [0320](0320-delete-bootsplash-under-graphics-lock.md)         | Delete the boot splash under the graphics lock                      | Accepted           | 2026-11-19 |
-| [0321](0321-isolate-low-level-test-support.md)                | Separate test support from the full runtime                         | Accepted           | 2026-11-19 |
-| [0322](0322-derive-core-compatibility-from-version.md)        | Derive Core compatibility from the Xila version                     | Accepted           | 2026-11-21 |
-| [0323](0323-bound-package-download-retries.md)                | Bound package download retries on hosted runners                    | Accepted           | 2026-11-21 |
-| [0324](0324-convert-civil-time-with-posix-rules.md)           | Convert civil time with compact time zone rules                     | Accepted           | 2026-11-25 |
-| [0327](0327-serialize-account-changes.md)                     | Serialize persistent account changes                                | Accepted           | 2026-11-27 |
-| [0328](0328-reload-littlefs-after-rename-failure.md)          | Reload LittleFS after a failed rename                               | Accepted           | 2026-11-27 |
-| [0329](0329-restrict-littlefs-string-stub-to-bare-metal.md)   | Restrict the LittleFS string stub to bare metal                     | Accepted           | 2026-11-28 |
-| [0330](0330-inherit-core-workspace-lints.md)                  | Inherit Core's workspace lint levels                                | Accepted           | 2026-11-28 |
-| [0331](0331-reject-full-httparse-replacement.md)              | Reject the full httparse parser replacement                         | Rejected           | 2026-11-29 |
-| [0332](0332-firmware-update-trust-boundary.md)                | Keep trust material out of the firmware update API                  | Accepted           | 2026-10-26 |
-| [0333](0333-version-bumps-in-release-pull-requests.md)        | Bump the Xila version only in release pull requests                 | Accepted           | 2026-11-22 |
-| [0334](0334-no-crates-io-before-the-first-release.md)         | Keep Core crates off crates.io before the first release             | Accepted           | 2026-11-22 |
-| [0335](0335-require-risc-v-architecture-attributes.md)        | Require RISC-V architecture attributes                              | Accepted           | 2026-11-29 |
-| [0336](0336-require-xtensa-configuration-notes.md)            | Require Xtensa configuration notes                                  | Accepted           | 2026-11-30 |
+| Number                                                        | Title                                                               | Status                     | Date       |
+| ------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------- | ---------- |
+| [0001](0001-portable-file-system-trait.md)                    | Separate file operations from the host implementation               | Accepted                   | 2023-11-20 |
+| [0002](0002-host-thread-per-task.md)                          | Map early Rust tasks to host threads                                | Superseded by 0012         | 2023-12-27 |
+| [0003](0003-independent-screen-contract.md)                   | Keep screen device contracts independent of LVGL                    | Accepted                   | 2024-06-06 |
+| [0004](0004-task-identity.md)                                 | Associate running tasks with user and group identities              | Accepted                   | 2024-06-16 |
+| [0005](0005-borrowed-paths.md)                                | Use borrowed paths for file system operations                       | Accepted                   | 2024-06-26 |
+| [0006](0006-virtual-file-system.md)                           | Separate file paths from file system implementations                | Accepted                   | 2024-06-26 |
+| [0007](0007-manager-singletons.md)                            | Keep subsystem managers in process-wide singletons                  | Superseded by 0017         | 2024-07-06 |
+| [0008](0008-raw-lvgl-bindings.md)                             | Use the LVGL C interface through generated Rust bindings            | Superseded by 0041         | 2024-09-23 |
+| [0009](0009-file-system-policy.md)                            | Keep task and user policy above file system backends                | Accepted                   | 2024-11-28 |
+| [0010](0010-task-signals.md)                                  | Accumulate cooperative task signals                                 | Accepted                   | 2025-02-10 |
+| [0011](0011-no-standard-library.md)                           | Keep Core usable without the Rust standard library                  | Accepted                   | 2025-02-12 |
+| [0012](0012-cooperative-task-runtime.md)                      | Run Core tasks on a cooperative async executor                      | Accepted                   | 2025-06-26 |
+| [0013](0013-hashing-device.md)                                | Expose hashing as a character device                                | Accepted                   | 2025-11-30 |
+| [0014](0014-portable-network-stack.md)                        | Use smoltcp for the network subsystem                               | Accepted                   | 2026-01-25 |
+| [0015](0015-window-wakeup.md)                                 | Wake window consumers when events arrive                            | Accepted                   | 2026-05-13 |
+| [0016](0016-window-class.md)                                  | Give windows an LVGL class and an explicit owner                    | Accepted                   | 2026-05-27 |
+| [0017](0017-explicit-managers.md)                             | Pass runtime managers explicitly                                    | Accepted                   | 2026-10-09 |
+| [0018](0018-core-layout.md)                                   | Classify Core crates by runtime ownership                           | Accepted                   | 2026-10-17 |
+| [0019](0019-polling-input-output.md)                          | Use one polling contract for device input and output                | Accepted                   | 2026-10-19 |
+| [0020](0020-application-identity.md)                          | Authorize shared state through application identities               | Superseded by 0032         | 2026-10-20 |
+| [0021](0021-runtime-hierarchy.md)                             | Separate executable payloads from mutable data                      | Accepted                   | 2026-10-20 |
+| [0022](0022-symbolic-links.md)                                | Resolve symbolic links in the VFS namespace                         | Accepted                   | 2026-10-20 |
+| [0023](0023-shutdown-control-device.md)                       | Expose system shutdown as a device command                          | Rejected                   | 2026-10-22 |
+| [0024](0024-font-linking.md)                                  | Link only the selected font variants                                | Accepted                   | 2026-10-24 |
+| [0025](0025-descriptor-authority.md)                          | Bind descriptor metadata changes to the opening task                | Accepted                   | 2026-10-25 |
+| [0026](0026-mount-namespace.md)                               | Protect mount points from namespace changes                         | Accepted                   | 2026-10-25 |
+| [0027](0027-permission-classes.md)                            | Select one permission class for each access check                   | Accepted                   | 2026-10-25 |
+| [0028](0028-wifi-control.md)                                  | Use bounded asynchronous Wi-Fi controls                             | Accepted                   | 2026-10-25 |
+| [0029](0029-clock-domains.md)                                 | Separate monotonic time from adjustable UTC                         | Accepted                   | 2026-10-26 |
+| [0030](0030-file-picker.md)                                   | Provide a reusable file picker with bounded directory pages         | Superseded by 0083         | 2026-10-26 |
+| [0031](0031-virtual-cargo-workspace.md)                       | Keep the public xila facade in a dedicated crate                    | Accepted                   | 2026-10-27 |
+| [0032](0032-posix-applications.md)                            | Use user and group permissions for application state                | Accepted                   | 2026-11-02 |
+| [0033](0033-portable-device-mocks.md)                         | Keep reusable simulated devices in Core drivers                     | Accepted                   | 2026-11-03 |
+| [0034](0034-device-layers.md)                                 | Separate device contracts from hardware traits and adapters         | Accepted                   | 2026-11-09 |
+| [0035](0035-partition-tables.md)                              | Delegate partition table handling to mbrman                         | Accepted                   | 2026-11-11 |
+| [0036](0036-system-lifecycle.md)                              | Separate shutdown from hardware power control                       | Accepted                   | 2026-11-13 |
+| [0037](0037-task-storage.md)                                  | Reuse bounded executor task storage                                 | Accepted                   | 2026-11-12 |
+| [0038](0038-bounded-window-events.md)                         | Bound window events and preserve complete input gestures            | Accepted                   | 2026-11-13 |
+| [0039](0039-lvgl-heap.md)                                     | Use the system heap for LVGL by default                             | Accepted                   | 2026-11-13 |
+| [0040](0040-owner-tagged-graphics-handles.md)                 | Encode the client owner in graphics handles                         | Superseded by 0042         | 2026-11-13 |
+| [0041](0041-safe-lvgl-bindings.md)                            | Adopt typed sessions for access to LVGL                             | Accepted                   | 2026-11-13 |
+| [0042](0042-lvgl-object-identity.md)                          | Use process-scoped LVGL handles                                     | Accepted                   | 2026-11-15 |
+| [0043](0043-shared-sticky-directories.md)                     | Allow shared writes with sticky directory protection                | Accepted                   | 2026-11-17 |
+| [0044](0044-volatile-device-mount.md)                         | Mount device nodes on a memory file system                          | Accepted                   | 2026-11-17 |
+| [0045](0045-memory-capabilities.md)                           | Select memory regions by capability                                 | Accepted                   | 2026-11-18 |
+| [0046](0046-portable-atomics.md)                              | Use portable atomics in runtime code                                | Accepted                   | 2026-11-18 |
+| [0047](0047-in-place-resize.md)                               | Resize heap blocks in place when possible                           | Accepted                   | 2026-11-19 |
+| [0048](0048-native-trust.md)                                  | Treat native code as trusted in Core                                | Accepted                   | 2026-10-25 |
+| [0049](0049-recorded-home.md)                                 | Store each account's home independently of its name                 | Accepted                   | 2026-11-19 |
+| [0050](0050-task-metrics.md)                                  | Make task activity metrics optional and portable                    | Accepted                   | 2026-11-19 |
+| [0051](0051-browser-yield.md)                                 | Yield to browser tasks when a managed task yields                   | Accepted                   | 2026-11-20 |
+| [0052](0052-shared-graphics-executor.md)                      | Use one generated graphics executor                                 | Accepted                   | 2026-11-20 |
+| [0053](0053-unified-input-output-errors.md)                   | Use one input and output error catalog                              | Accepted                   | 2026-11-20 |
+| [0054](0054-browser-time.md)                                  | Use a monotonic microsecond clock for browser timers                | Accepted                   | 2026-11-22 |
+| [0055](0055-device-mount-identity.md)                         | Track open device references by mount identity                      | Accepted                   | 2026-11-22 |
+| [0056](0056-directory-confinement.md)                         | Enforce directory confinement during path resolution                | Accepted                   | 2026-11-22 |
+| [0057](0057-granted-task-identity.md)                         | Retain granted identity provenance through task descendants         | Accepted                   | 2026-11-22 |
+| [0058](0058-log-levels.md)                                    | Use explicit log levels and an ordered filter                       | Accepted                   | 2026-11-23 |
+| [0059](0059-light-rendering.md)                               | Offer a light rendering mode for slow displays                      | Accepted                   | 2026-11-24 |
+| [0060](0060-data-only-device-payloads.md)                     | Require plain data for device control payloads                      | Accepted                   | 2026-11-25 |
+| [0061](0061-network-time.md)                                  | Run network clock synchronization in the network subsystem          | Accepted                   | 2026-11-25 |
+| [0062](0062-creation-attributes.md)                           | Pass final metadata to the backend when creating an entry           | Accepted                   | 2026-11-26 |
+| [0063](0063-hardware-real-time-clock.md)                      | Keep the hardware real-time clock separate from the timer source    | Accepted                   | 2026-11-25 |
+| [0064](0064-local-time-configuration.md)                      | Keep time zone policy separate from UTC clocks                      | Accepted                   | 2026-11-26 |
+| [0065](0065-bluetooth-service.md)                             | Expose an optional bounded Bluetooth Low Energy service             | Accepted                   | 2026-11-27 |
+| [0066](0066-executor-placement.md)                            | Make cross-executor task placement explicit                         | Accepted                   | 2026-11-27 |
+| [0067](0067-graphics-session.md)                              | Require an LVGL session for access to window state                  | Accepted                   | 2026-11-27 |
+| [0068](0068-retained-crash-report.md)                         | Capture crash reports without allocating                            | Accepted                   | 2026-11-27 |
+| [0069](0069-compact-file-system-registries.md)                | Use sorted vectors for small file system registries                 | Accepted                   | 2026-11-28 |
+| [0070](0070-d1-explicit-exports.md)                           | Expose domain modules and explicit crate-root types                 | Accepted                   | 2026-11-28 |
+| [0071](0071-d2-prefixed-library-names.md)                     | Prefix Core library names with xila                                 | Accepted                   | 2026-11-28 |
+| [0072](0072-d3-canonical-error-types.md)                      | Use the shared error paths and standard conversions                 | Accepted                   | 2026-11-28 |
+| [0073](0073-d4-task-test-path.md)                             | Resolve the default task test path at the call site                 | Accepted                   | 2026-11-12 |
+| [0074](0074-d5-device-layer-names.md)                         | Name device crates for their layer roles                            | Accepted                   | 2026-11-09 |
+| [0075](0075-d6-network-device-contracts.md)                   | Place Wi-Fi and Ethernet control contracts in the device layer      | Accepted                   | 2026-10-17 |
+| [0076](0076-d7-facade-boundary.md)                            | Keep internal dependencies on individual Core crates                | Accepted                   | 2026-10-27 |
+| [0077](0077-d8-no-prelude.md)                                 | Keep facade imports explicit                                        | Accepted                   | 2026-10-27 |
+| [0078](0078-d9-file-system-conformance.md)                    | Keep file system conformance tests in testing support               | Accepted                   | 2026-11-28 |
+| [0079](0079-deepest-mount-first.md)                           | Select shutdown mounts without a sort buffer                        | Accepted                   | 2026-11-28 |
+| [0080](0080-portable-hash-driver.md)                          | Give the portable hash device one owner in Core                     | Accepted                   | 2026-11-29 |
+| [0081](0081-synchronous-backend-probes.md)                    | Keep synchronous VFS backend operations out of async state machines | Accepted                   | 2026-11-28 |
+| [0082](0082-montserrat-single-ui-font.md)                     | Use Montserrat as the single UI font                                | Accepted                   | 2026-10-17 |
+| [0083](0083-shared-file-browser.md)                           | Share one bounded file browser component                            | Accepted. Supersedes 0030. | 2026-11-30 |
+| [0084](0084-seeded-administrator-without-password.md)         | Create the seeded administrator account without a password          | Accepted                   | 2026-11-29 |
+| [0085](0085-reserve-a-hash-for-login-disabled-accounts.md)    | Reserve a hash for accounts with login disabled                     | Accepted                   | 2026-11-30 |
+| [0200](0200-native-application-portability.md)                | Build portable native applications outside the firmware             | Accepted                   | 2026-10-16 |
+| [0201](0201-opaque-native-handles.md)                         | Pass typed opaque handles in the native interface                   | Accepted                   | 2026-11-12 |
+| [0202](0202-startup-capabilities.md)                          | Pass launch capabilities in a size-prefixed startup block           | Accepted                   | 2026-11-12 |
+| [0203](0203-suspend-blocking-native-calls.md)                 | Suspend blocking native calls on stackful coroutines                | Accepted                   | 2026-11-12 |
+| [0204](0204-generate-the-application-abi.md)                  | Generate the native interface from XilaApi                          | Accepted                   | 2026-11-19 |
+| [0205](0205-load-static-position-independent-images.md)       | Load static position-independent images into executable memory      | Accepted                   | 2026-11-19 |
+| [0206](0206-reject-static-image-initializers.md)              | Reject lifecycle functions in the first loader                      | Superseded by 0221         | 2026-11-19 |
+| [0207](0207-keep-c-support-internal.md)                       | Remove the legacy public C interface and keep internal C support    | Accepted                   | 2026-11-19 |
+| [0208](0208-build-target-specific-posix-kits.md)              | Build target-specific SDK archives with picolibc and a POSIX layer  | Accepted                   | 2026-11-20 |
+| [0209](0209-keep-c-state-per-coroutine.md)                    | Keep C library thread state in the coroutine                        | Accepted                   | 2026-11-20 |
+| [0210](0210-build-rust-executables-without-std.md)            | Start native Rust support with no_std                               | Accepted                   | 2026-11-19 |
+| [0211](0211-use-corosensei-for-stack-switches.md)             | Use corosensei for stack switching                                  | Accepted                   | 2026-11-21 |
+| [0212](0212-own-native-resources-outside-call-frames.md)      | Keep native process resources outside suspended call frames         | Accepted                   | 2026-11-21 |
+| [0213](0213-run-firmware-linked-native-programs.md)           | Run firmware-linked entries through the native process runtime      | Accepted                   | 2026-11-26 |
+| [0214](0214-localize-linked-c-archives.md)                    | Localize linked C archives and serialize each program               | Accepted                   | 2026-11-26 |
+| [0215](0215-track-the-current-coroutine-per-core.md)          | Track the current coroutine separately on each processor core       | Accepted                   | 2026-11-26 |
+| [0216](0216-map-split-bus-xtensa-images.md)                   | Map Xtensa executable and data addresses separately                 | Accepted                   | 2026-11-26 |
+| [0217](0217-select-memory-for-coroutine-stacks.md)            | Allow allocation of coroutine stacks in always-accessible memory    | Accepted                   | 2026-11-26 |
+| [0218](0218-confine-native-directory-capabilities.md)         | Confine native lookups to the open directory capability             | Accepted                   | 2026-11-28 |
+| [0219](0219-link-packaged-sdk-examples.md)                    | Build linked examples from the SDK archive                          | Accepted                   | 2026-11-28 |
+| [0220](0220-tag-native-handle-links.md)                       | Store native handle kinds in link pointer bits                      | Accepted                   | 2026-11-28 |
+| [0221](0221-run-declared-lifecycle-arrays.md)                 | Run lifecycle arrays when the native entry declares support         | Accepted                   | 2026-11-28 |
+| [0222](0222-check-risc-v-image-extensions.md)                 | Check RISC-V image extensions against the firmware target           | Superseded by 0335         | 2026-11-28 |
+| [0223](0223-register-loaded-symbols-with-gdb.md)              | Register relocated image symbols through the GDB JIT interface      | Accepted                   | 2026-11-28 |
+| [0224](0224-deny-network-access-unless-a-launch-grants-it.md) | Deny network access unless a launch grants it                       | Accepted                   | 2026-11-22 |
+| [0225](0225-give-each-native-process-its-own-heap.md)         | Give each native process its own heap                               | Accepted                   | 2026-11-19 |
+| [0300](0300-use-littlefs-as-block-storage-backend.md)         | Use LittleFS as the block storage backend                           | Accepted                   | 2024-09-26 |
+| [0301](0301-use-external-localization-library.md)             | Use an external localization library                                | Accepted                   | 2026-07-09 |
+| [0302](0302-mold-for-linux-host-linking.md)                   | Use mold for Linux host linking                                     | Accepted                   | 2026-10-02 |
+| [0303](0303-compile-translations-into-the-build.md)           | Compile translations into the build                                 | Accepted                   | 2026-10-14 |
+| [0304](0304-caller-owned-audio-queues.md)                     | Use caller-owned bounded audio queues                               | Accepted                   | 2026-10-17 |
+| [0305](0305-mise-tasks-for-builds-and-checks.md)              | Run builds and checks through mise tasks                            | Accepted                   | 2026-10-23 |
+| [0306](0306-separate-primary-and-extended-checks.md)          | Separate primary and extended checks                                | Accepted                   | 2026-10-23 |
+| [0308](0308-stable-translation-identifiers.md)                | Use stable translation identifiers                                  | Accepted                   | 2026-10-24 |
+| [0309](0309-bounded-http-response-framing.md)                 | Decode HTTP response bodies with bounded storage                    | Accepted                   | 2026-10-25 |
+| [0310](0310-explicit-firmware-update-transactions.md)         | Separate firmware verification from activation                      | Accepted                   | 2026-10-26 |
+| [0311](0311-vendor-littlefs-with-core-configuration.md)       | Vendor LittleFS with a default Core configuration                   | Accepted                   | 2026-10-27 |
+| [0312](0312-reuse-embedded-peripheral-traits.md)              | Reuse embedded peripheral traits                                    | Accepted                   | 2026-11-04 |
+| [0313](0313-backend-owned-inference-state.md)                 | Keep inference state in the backend                                 | Accepted                   | 2026-11-09 |
+| [0314](0314-bound-and-redact-debug-inspection.md)             | Bound and redact debug inspection                                   | Accepted                   | 2026-11-09 |
+| [0315](0315-derive-bootsplash-pose-from-time.md)              | Derive the boot splash pose from elapsed time                       | Accepted                   | 2026-11-10 |
+| [0316](0316-bounded-runtime-model-loading.md)                 | Bound runtime model loading                                         | Accepted                   | 2026-11-11 |
+| [0317](0317-volatile-device-file-system.md)                   | Keep device nodes in a volatile file system                         | Accepted                   | 2026-11-17 |
+| [0319](0319-measure-allocations-per-test-thread.md)           | Measure test allocations per thread                                 | Accepted                   | 2026-11-19 |
+| [0320](0320-delete-bootsplash-under-graphics-lock.md)         | Delete the boot splash under the graphics lock                      | Accepted                   | 2026-11-19 |
+| [0321](0321-isolate-low-level-test-support.md)                | Separate test support from the full runtime                         | Accepted                   | 2026-11-19 |
+| [0322](0322-derive-core-compatibility-from-version.md)        | Derive Core compatibility from the Xila version                     | Accepted                   | 2026-11-21 |
+| [0323](0323-bound-package-download-retries.md)                | Bound package download retries on hosted runners                    | Accepted                   | 2026-11-21 |
+| [0324](0324-convert-civil-time-with-posix-rules.md)           | Convert civil time with compact time zone rules                     | Accepted                   | 2026-11-25 |
+| [0327](0327-serialize-account-changes.md)                     | Serialize persistent account changes                                | Accepted                   | 2026-11-27 |
+| [0328](0328-reload-littlefs-after-rename-failure.md)          | Reload LittleFS after a failed rename                               | Accepted                   | 2026-11-27 |
+| [0329](0329-restrict-littlefs-string-stub-to-bare-metal.md)   | Restrict the LittleFS string stub to bare metal                     | Accepted                   | 2026-11-28 |
+| [0330](0330-inherit-core-workspace-lints.md)                  | Inherit Core's workspace lint levels                                | Accepted                   | 2026-11-28 |
+| [0331](0331-reject-full-httparse-replacement.md)              | Reject the full httparse parser replacement                         | Rejected                   | 2026-11-29 |
+| [0332](0332-firmware-update-trust-boundary.md)                | Keep trust material out of the firmware update API                  | Accepted                   | 2026-10-26 |
+| [0333](0333-version-bumps-in-release-pull-requests.md)        | Bump the Xila version only in release pull requests                 | Accepted                   | 2026-11-22 |
+| [0334](0334-no-crates-io-before-the-first-release.md)         | Keep Core crates off crates.io before the first release             | Accepted                   | 2026-11-22 |
+| [0335](0335-require-risc-v-architecture-attributes.md)        | Require RISC-V architecture attributes                              | Accepted                   | 2026-11-29 |
+| [0336](0336-require-xtensa-configuration-notes.md)            | Require Xtensa configuration notes                                  | Accepted                   | 2026-11-30 |

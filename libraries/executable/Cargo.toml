@@ -50,7 +50,16 @@ linked-stack-high-water-mark = [
   "abi_application/linked-stack-high-water-mark",
   "stackful/stack-high-water-mark",
 ]
-graphics = ["dep:graphics", "abi_application?/graphics"]
+graphics = [
+  "dep:graphics",
+  "abi_application?/graphics",
+  "graphics/file_browser",
+]
+file_browser = [
+  "graphics",
+  "graphics/file_browser",
+  "abi_application?/graphics",
+]
 network = ["dep:network", "abi_application?/network"]
 
 [lib]

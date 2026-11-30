@@ -15,14 +15,14 @@
     "device_failure": "Błąd urządzenia",
     "unsupported": "Nieobsługiwane"
   },
-  "file_picker": {
-    "parent": "Folder nadrzędny",
-    "previous": "Poprzednia",
-    "next": "Następna",
+  "file_browser": {
     "cancel": "Anuluj",
     "error": "Nie można wybrać ścieżki",
     "open": "Otwórz",
     "save": "Zapisz",
-    "select_directory": "Wybierz folder"
+    "select_directory": "Wybierz folder",
+    "file_name": "Nazwa pliku",
+    "folder_name": "Nazwa nowego folderu",
+    "empty": "Pusty folder"
   }
 }
