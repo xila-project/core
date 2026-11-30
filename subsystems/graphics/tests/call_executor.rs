@@ -634,9 +634,43 @@ fn pointer_arguments_follow_the_transport(manager: &'static Manager) {
     let mut bytes = [0; 128];
     bytes[120..].fill(b'a');
     bytes[32..38].copy_from_slice(b"hello\0");
+    bytes[48..50].copy_from_slice(b"*\0");
     let mut memory = LinearMemory::new(&mut bytes, 32);
     let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
     let area = word(&mut state, &mut memory, Function::TextareaCreate, &[window]);
+    call(
+        &mut state,
+        &mut memory,
+        Function::TextareaSetPasswordMode,
+        &[area, 1],
+        RESULT,
+    )
+    .unwrap();
+    call(
+        &mut state,
+        &mut memory,
+        Function::TextareaGetPasswordMode,
+        &[area],
+        RESULT,
+    )
+    .unwrap();
+    assert_eq!(i32_result(&memory), 1);
+    call(
+        &mut state,
+        &mut memory,
+        Function::TextareaSetPasswordShowTime,
+        &[area, 750],
+        RESULT,
+    )
+    .unwrap();
+    call(
+        &mut state,
+        &mut memory,
+        Function::TextareaSetPasswordBullet,
+        &[area, 48],
+        RESULT,
+    )
+    .unwrap();
     call(
         &mut state,
         &mut memory,
