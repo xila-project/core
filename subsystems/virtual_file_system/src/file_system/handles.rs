@@ -600,11 +600,31 @@ impl VirtualFileSystem {
     /// its backend mounted until the close has completed.
     ///
     /// `device_inode` is the inode a device opening took its reference on.
-    pub async fn close(
+    pub fn close<'a>(
+        &'a self,
+        item: &'a ItemStatic,
+        device_inode: Option<Inode>,
+        context: &'a mut Context,
+    ) -> impl Future<Output = Result<()>> + 'a {
+        self.close_with_reference(item, device_inode, context, true)
+    }
+
+    /// Close the context while its owner still holds the backend reference.
+    pub(crate) fn close_retaining<'a>(
+        &'a self,
+        item: &'a ItemStatic,
+        device_inode: Option<Inode>,
+        context: &'a mut Context,
+    ) -> impl Future<Output = Result<()>> + 'a {
+        self.close_with_reference(item, device_inode, context, false)
+    }
+
+    async fn close_with_reference(
         &self,
         item: &ItemStatic,
         device_inode: Option<Inode>,
         context: &mut Context,
+        release: bool,
     ) -> Result<()> {
         let (released, result) = match Owed::of(item, device_inode)? {
             None => (true, Self::close_context(item, context)),
@@ -612,19 +632,28 @@ impl VirtualFileSystem {
                 let mut file_systems = self.file_systems.write().await;
                 self.settle_file_systems(&mut file_systems);
                 let result = Self::close_context(item, context);
-                (release_file_system(&mut file_systems, address), result)
+                (
+                    !release || release_file_system(&mut file_systems, address),
+                    result,
+                )
             }
             Some(Owed::BlockDevice(inode)) => {
                 let mut devices = self.block_device.write().await;
                 self.settle_block_devices(&mut devices);
                 let result = Self::close_context(item, context);
-                (release_block_device(&mut devices, inode), result)
+                (
+                    !release || release_block_device(&mut devices, inode),
+                    result,
+                )
             }
             Some(Owed::CharacterDevice(inode)) => {
                 let mut devices = self.character_device.write().await;
                 self.settle_character_devices(&mut devices);
                 let result = Self::close_context(item, context);
-                (release_character_device(&mut devices, inode), result)
+                (
+                    !release || release_character_device(&mut devices, inode),
+                    result,
+                )
             }
         };
         if !released {
@@ -644,8 +673,23 @@ impl VirtualFileSystem {
         device_inode: Option<Inode>,
         context: &mut Context,
     ) -> Result<()> {
+        self.drop_handle(item, device_inode, context, false)
+    }
+
+    pub(crate) fn drop_handle(
+        &self,
+        item: &ItemStatic,
+        device_inode: Option<Inode>,
+        context: &mut Context,
+        closed: bool,
+    ) -> Result<()> {
         let entry = Owed::of(item, device_inode)?;
-        let result = Self::close_context(item, context);
+        let result = if closed {
+            Ok(())
+        } else {
+            Self::close_context(item, context)
+        };
+        // The destructor must not use the backend after returning its reference.
         if let Some(entry) = entry {
             let released = match entry {
                 Owed::FileSystem(address) => self.file_systems.try_write().map(|mut locked| {

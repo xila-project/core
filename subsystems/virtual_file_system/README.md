@@ -25,9 +25,11 @@ devices with storage separate from the system volume and other devices.
 Root and members of the administrator group can format a registered device.
 The caller obtains confirmation before invoking the operation. The VFS
 refuses the root volume, an unrelated mount at the requested directory,
-nested mounts, and open handles. It holds the namespace and block device
-locks while it detaches the old file system, formats the device, and mounts
-the new file system. A failed format leaves the old file system detached.
+nested mounts, and live handles to the device or its mount. A handle closed
+in place stays live until the caller drops it. The VFS also refuses to format
+while a handle to a detached mount is live. It holds the namespace and block
+device locks while it detaches the old file system, formats the device, and
+mounts the new file system. A failed format leaves the old file system detached.
 
 ## Metadata mutation
 

@@ -70,9 +70,9 @@ impl VirtualFileSystem {
     ///
     /// The caller must run as root or belong to the administrator group and
     /// must obtain confirmation before calling this destructive operation.
-    /// Open device handles, the root volume, unrelated mounts, and busy
-    /// file systems prevent formatting. A format error leaves the volume
-    /// unmounted if the previous mount was already detached.
+    /// The root volume, unrelated mounts, and live handles to the device,
+    /// its file system or a detached mount prevent formatting. A format error
+    /// leaves the volume unmounted if the previous mount was already detached.
     pub async fn format_block_device(
         &self,
         task: TaskIdentifier,
@@ -127,11 +127,14 @@ impl VirtualFileSystem {
 
         let mount_point: &Path = target.mount_point.as_ref();
         let mut existing = None;
-        for (index, mount) in file_systems
-            .iter()
-            .enumerate()
-            .filter(|(_, mount)| mount.is_mounted)
-        {
+        for (index, mount) in file_systems.iter().enumerate() {
+            if !mount.is_mounted {
+                // Detached backends cannot report their backing device.
+                if mount.reference_count > 1 {
+                    return Err(ErrorKind::ResourceBusy);
+                }
+                continue;
+            }
             let same_path = mount.mount_point.as_str() == mount_point.as_str();
             let same_device = mount.file_system.uses_block_device(target.device)?;
             if same_path || same_device {
@@ -191,7 +194,7 @@ impl VirtualFileSystem {
         file_systems.retain(|mount| {
             if mount.format_created && !mount.is_mounted && mount.reference_count == 1 {
                 // The mount was allocated by Box::leak below. The namespace
-                // lock excludes new handles and all previous handles are closed.
+                // lock excludes new handles and all previous handles are gone.
                 let _ = unsafe { Box::from_raw(core::ptr::from_ref(mount.file_system).cast_mut()) };
                 return false;
             }

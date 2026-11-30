@@ -1,7 +1,6 @@
 use ::file_system::{
     AccessFlags, AttributeFlags, AttributeOperations, Attributes, StateFlags, Statistics,
 };
-use core::mem::forget;
 use file_system::{Context, DirectoryOperations, Entry, Flags, Path, Size};
 use task::TaskIdentifier;
 
@@ -11,7 +10,7 @@ use crate::{
 use io_error::{Kind, Result};
 
 pub struct SynchronousDirectory<'a> {
-    closed: bool,
+    pub(crate) closed: bool,
     virtual_file_system: &'a VirtualFileSystem,
     pub(crate) directory: &'static dyn file_system::FileSystemOperations,
     pub(crate) flags: Flags,
@@ -122,7 +121,7 @@ impl<'a> SynchronousDirectory<'a> {
         if self.closed {
             return Ok(());
         }
-        let result = suspend_on(virtual_file_system.close(
+        let result = suspend_on(virtual_file_system.close_retaining(
             &ItemStatic::Directory(self.directory),
             None,
             &mut self.context,
@@ -135,7 +134,7 @@ impl<'a> SynchronousDirectory<'a> {
 
     /// Close using the retained VFS without consuming the listing, so that its owner can
     /// keep it where a cancellation can still reach it until the close is done. Closing
-    /// again, or dropping, does nothing more once this has returned.
+    /// again does nothing. The backend reference is released when the listing is dropped.
     pub fn close_in_place(&mut self) -> Result<()> {
         self.close_internal(self.virtual_file_system)
     }
@@ -147,26 +146,20 @@ impl<'a> SynchronousDirectory<'a> {
     }
 
     pub fn close(mut self, virtual_file_system: &VirtualFileSystem) -> Result<()> {
-        let result = self.close_internal(virtual_file_system);
-        forget(self);
-
-        result
+        self.close_internal(virtual_file_system)
     }
 }
 
 impl Drop for SynchronousDirectory<'_> {
     /// Closes a listing that was not closed, without waiting, as a file's drop does.
     fn drop(&mut self) {
-        if self.closed {
-            return;
-        }
-        self.closed = true;
         let _ = self
             .virtual_file_system
-            .close_without_waiting(
+            .drop_handle(
                 &ItemStatic::Directory(self.directory),
                 None,
                 &mut self.context,
+                self.closed,
             )
             .map_err(|e| {
                 log::error!("Error closing directory: {}", e);

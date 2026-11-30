@@ -342,3 +342,82 @@ async fn format_keeps_an_unrelated_file_system_at_the_mount_point() {
         .await
         .unwrap();
 }
+
+#[task::test]
+async fn format_retains_backend_while_closed_file_object_exists() {
+    use std::sync::atomic::Ordering;
+
+    fn format(
+        device: &'static dyn DirectBlockDevice,
+    ) -> io_error::Result<Box<dyn FileSystemOperations>> {
+        let backend = Box::new(little_fs::FileSystem::new_format(
+            device,
+            little_fs::Options::new(256),
+        )?);
+        let _ = allocation::WATCHED_BACKEND.compare_exchange(
+            0,
+            core::ptr::from_ref(backend.as_ref()) as usize,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
+        Ok(backend)
+    }
+
+    let (task, virtual_file_system, device) = fixture().await;
+    let mut target = format_target(device);
+    target.kind = "tracked";
+    target.format = format;
+    virtual_file_system
+        .register_format_target(target)
+        .await
+        .unwrap();
+    virtual_file_system
+        .format_block_device(task, DEVICE_PATH, "tracked")
+        .await
+        .unwrap();
+
+    let mut file = File::open(
+        virtual_file_system,
+        task,
+        "/media/sd_card/file",
+        Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None),
+    )
+    .await
+    .unwrap()
+    .into_synchronous_file();
+    file.close_in_place().unwrap();
+    let address = allocation::WATCHED_BACKEND.load(Ordering::Relaxed);
+    assert_ne!(address, 0);
+    assert_ne!(address, usize::MAX);
+    let outcome = virtual_file_system
+        .format_block_device(task, DEVICE_PATH, "tracked")
+        .await;
+    assert_eq!(
+        allocation::WATCHED_BACKEND.load(Ordering::Relaxed),
+        address,
+        "the allocator freed the backend while the closed file object still held its reference"
+    );
+    assert_eq!(outcome, Err(Kind::ResourceBusy));
+    assert_eq!(
+        virtual_file_system.unmount(MOUNT_PATH, false).await,
+        Err(Kind::ResourceBusy)
+    );
+    virtual_file_system.unmount(MOUNT_PATH, true).await.unwrap();
+    assert_eq!(
+        virtual_file_system
+            .format_block_device(task, DEVICE_PATH, "tracked")
+            .await,
+        Err(Kind::ResourceBusy),
+    );
+    assert_eq!(allocation::WATCHED_BACKEND.load(Ordering::Relaxed), address);
+
+    drop(file);
+    virtual_file_system
+        .format_block_device(task, DEVICE_PATH, "tracked")
+        .await
+        .unwrap();
+    assert_eq!(
+        allocation::WATCHED_BACKEND.load(Ordering::Relaxed),
+        usize::MAX
+    );
+}

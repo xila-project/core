@@ -23,6 +23,13 @@ The operation uses normal busy checks. It does not force an unmount.
 Firmware must register only discrete devices with no overlapping storage
 because pointer identity cannot detect overlaps between device wrappers.
 
+The VFS keeps the existing mount reference until the file or directory object
+is dropped. Closing in place closes its context and keeps the reference.
+Formatting returns `ResourceBusy` while an object still holds a reference to
+the target mount. It also refuses while any detached mount has a live reference
+because a detached backend cannot identify its backing device. This uses the
+existing reference count and adds no allocation or field per handle.
+
 ## Consequences
 
 The format function runs synchronously while the two locks are held.
