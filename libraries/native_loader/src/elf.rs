@@ -62,6 +62,8 @@ pub(crate) trait Abi: 'static {
     /// only the tests use it, for fixtures without a `.riscv.attributes` section.
     #[cfg(any(target_arch = "riscv32", test))]
     const RISCV_FEATURES: Option<&'static str> = None;
+    #[cfg(any(target_arch = "xtensa", test))]
+    const XTENSA_CONFIGURATION: Option<[u8; 2]> = None;
     const HEADER: usize = if Self::WORD == 8 { 64 } else { 52 };
     const PROGRAM_HEADER: usize = if Self::WORD == 8 { 56 } else { 32 };
 
@@ -242,6 +244,13 @@ impl Abi for Native {
     };
     #[cfg(target_arch = "riscv32")]
     const RISCV_FEATURES: Option<&'static str> = Some(env!("NATIVE_LOADER_RISCV_FEATURES"));
+    #[cfg(target_arch = "xtensa")]
+    const XTENSA_CONFIGURATION: Option<[u8; 2]> = Some(
+        *env!("NATIVE_LOADER_XTENSA_CONFIGURATION")
+            .as_bytes()
+            .first_chunk::<2>()
+            .unwrap(),
+    );
     const RISCV_COMPRESSED: bool = cfg!(any(target_feature = "c", target_feature = "zca"));
     const THUMB_ONLY: bool = cfg!(all(target_arch = "arm", target_os = "none"));
 
@@ -254,8 +263,7 @@ impl Abi for Native {
                 RISCV_FLOAT_ABI,
                 RISCV_EMBEDDED,
             ),
-            // Xtensa flags describe the core configuration, which the linker
-            // already checked against the toolchain.
+            // Xtensa records the call ABI and literal mode in .xtensa.info.
             Arch::Xtensa => true,
             _ => flags == 0,
         }
@@ -439,6 +447,10 @@ impl<'a, A: Abi> Elf<'a, A> {
         }
         let sections = sections::<A>(bytes, header, sizes)?;
         elf.check_attributes(sections)?;
+        #[cfg(any(target_arch = "xtensa", test))]
+        if let Some(configuration) = A::XTENSA_CONFIGURATION {
+            crate::xtensa::check(bytes, sections, u16_at(header, sizes + 10), configuration)?;
+        }
         elf.read_dynamic(dynamic, sections)?;
         Ok(elf)
     }

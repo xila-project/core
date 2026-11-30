@@ -52,16 +52,107 @@ impl Abi for Arm32 {
     }
 }
 
-struct Xtensa32;
-impl Abi for Xtensa32 {
+struct Xtensa32Target<const CHECK_CONFIGURATION: bool>;
+type Xtensa32 = Xtensa32Target<false>;
+type Xtensa32Configured = Xtensa32Target<true>;
+
+impl<const CHECK_CONFIGURATION: bool> Abi for Xtensa32Target<CHECK_CONFIGURATION> {
     const WORD: usize = 4;
     const MACHINE: u16 = 94;
     const RELATIVE: u32 = 5;
     const ARCH: Arch = Arch::Xtensa;
     const THUMB_ONLY: bool = false;
+    const XTENSA_CONFIGURATION: Option<[u8; 2]> = if CHECK_CONFIGURATION {
+        Some(*b"00")
+    } else {
+        None
+    };
     fn flags_supported(_flags: u32) -> bool {
         true
     }
+}
+
+const XTENSA_NOTE: &[u8] =
+    b"\x0c\0\0\0\x20\0\0\0\x01\0\0\0Xtensa_Info\0USE_ABSOLUTE_LITERALS=0\nABI=0\n\0\0";
+
+fn xtensa_configuration_image() -> [u8; FILE + 240] {
+    const NAMES: &[u8] = b"\0.shstrtab\0.xtensa.info\0";
+    let mut file = [0; FILE + 240];
+    file[..FILE].copy_from_slice(&fixture::<Xtensa32Configured>(true));
+    put::<Xtensa32>(&mut file, 32, FILE);
+    write(&mut file, 46, &[40, 0, 3, 0, 1, 0]);
+    for (index, section) in [
+        [1, 3, 0, 0, FILE + 160, NAMES.len()],
+        [11, 7, 0, 0, FILE + 184, XTENSA_NOTE.len()],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (field, value) in section.into_iter().enumerate() {
+            put::<Xtensa32>(&mut file, FILE + (index + 1) * 40 + field * 4, value);
+        }
+    }
+    write(&mut file, FILE + 160, NAMES);
+    write(&mut file, FILE + 184, XTENSA_NOTE);
+    file
+}
+
+#[test]
+fn checks_xtensa_call_abi_and_literal_mode() {
+    use Error::IncompatibleXtensaConfiguration as Incompatible;
+
+    let file = xtensa_configuration_image();
+    Elf::<Xtensa32Configured>::parse(&file).unwrap();
+    for (at, value) in [(46, b'1'), (52, b'1'), (52, b'2')] {
+        let mut file = file;
+        file[FILE + 184 + at] = value;
+        assert_eq!(
+            Elf::<Xtensa32Configured>::parse(&file).err(),
+            Some(Incompatible)
+        );
+    }
+}
+
+#[test]
+fn rejects_missing_or_invalid_xtensa_configuration() {
+    use Error::{InvalidXtensaInfo as Invalid, MissingXtensaInfo as Missing};
+
+    let error = |file: &[u8]| Elf::<Xtensa32Configured>::parse(file).err();
+    assert_eq!(error(&fixture::<Xtensa32Configured>(true)), Some(Missing));
+
+    let mut file = xtensa_configuration_image();
+    file[FILE + 160 + 11] = b'x';
+    assert_eq!(error(&file), Some(Missing));
+
+    for (offset, value) in [
+        (50, 9),                 // Invalid section name table index.
+        (FILE + 84, 1),          // Wrong section type.
+        (FILE + 96, usize::MAX), // Note outside the file.
+        (FILE + 100, 55),        // Truncated note.
+        (FILE + 184, 11),        // Wrong owner size.
+        (FILE + 188, 28),        // Wrong descriptor size.
+        (FILE + 192, 2),         // Wrong note type.
+    ] {
+        let mut file = xtensa_configuration_image();
+        if offset == 50 {
+            write(&mut file, offset, &(value as u16).to_le_bytes());
+        } else {
+            put::<Xtensa32>(&mut file, offset, value);
+        }
+        assert_eq!(error(&file), Some(Invalid));
+    }
+
+    let file = xtensa_configuration_image();
+    for at in [12, 48, 54] {
+        let mut file = file;
+        file[FILE + 184 + at] = b'x'; // Wrong owner, missing ABI key or invalid padding.
+        assert_eq!(error(&file), Some(Invalid));
+    }
+
+    let mut file = xtensa_configuration_image();
+    file.copy_within(FILE + 80..FILE + 120, FILE + 120);
+    write(&mut file, 48, &4u16.to_le_bytes());
+    assert_eq!(error(&file), Some(Invalid));
 }
 
 /// Byte offsets of the fields the tests patch, for one ELF class.

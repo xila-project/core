@@ -1,4 +1,6 @@
-//! Detects the RISC-V floating-point ABI, which `rustc` does not expose to `cfg` on stable.
+//! Sets ELF architecture checks for the firmware target.
+//!
+//! Stable Rust does not expose the RISC-V floating-point ABI to `cfg`.
 //!
 //! `cfg!(target_feature = "f")` and `"d"` are false for `riscv32imafc` because the
 //! floating-point features are unstable, so the loader would reject correct hard-float
@@ -28,10 +30,14 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=riscv_extensions.txt");
     println!("cargo:rerun-if-changed=riscv_targets.txt");
+    println!("cargo:rerun-if-changed=xtensa_targets.txt");
     // The target name, for the const assertions that pin the detection per target.
     let target = env::var("TARGET").unwrap();
     println!("cargo:rustc-env=NATIVE_LOADER_TARGET={target}");
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    if arch == "xtensa" {
+        set_xtensa_configuration(&target);
+    }
     if !arch.starts_with("riscv") {
         return;
     }
@@ -132,4 +138,32 @@ fn target_extensions(target: &str, abi: &str) -> String {
         );
     }
     features.into_iter().collect::<Vec<_>>().join(",")
+}
+
+fn set_xtensa_configuration(target: &str) {
+    let (abi, literals) = include_str!("xtensa_targets.txt")
+        .lines()
+        .find_map(|line| {
+            let mut fields = line.split('#').next()?.split_ascii_whitespace();
+            if fields.next()? != target {
+                return None;
+            }
+            Some((fields.next().unwrap(), fields.next().unwrap()))
+        })
+        .unwrap_or_else(|| panic!("xtensa_targets.txt declares no configuration for {target}"));
+    let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    let expected_abi = if features.split(',').any(|feature| feature == "windowed") {
+        "0"
+    } else {
+        "1"
+    };
+    assert_eq!(
+        abi, expected_abi,
+        "the Xtensa call ABI differs for {target}"
+    );
+    assert_eq!(
+        literals, "0",
+        "the Xtensa loader requires PC-relative literals"
+    );
+    println!("cargo:rustc-env=NATIVE_LOADER_XTENSA_CONFIGURATION={abi}{literals}");
 }
