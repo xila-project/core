@@ -267,9 +267,10 @@ impl Model {
             }
         })
     }
-    /// Read the current page again from its first entry.
-    /// The first page reads again from the start, so a new entry that sorts before its first
-    /// entry stays visible.
+    /// Read the current page again.
+    /// The first page reads from the start of the directory, so a new entry that sorts first
+    /// stays visible. Other pages read from their first entry, so a new entry before that entry
+    /// does not appear on that page.
     pub(crate) fn reload(&mut self, browser: &impl Browser) -> Result<()> {
         let first_page = self.page.offset == 0;
         self.load(browser, |entries| match entries.first() {
