@@ -139,7 +139,7 @@ impl Kind {
     /// LVGL widgets with internal parts find them by child index (the roller
     /// takes child 0 as its label) or treat each child as one of their parts
     /// (the tileview reads each child as a tile). An extra child makes LVGL read
-    /// the wrong object, so only plain containers take children. Tabviews
+    /// the wrong object, so only the kinds listed here take children. Tabviews
     /// and tileviews get their pages through their own calls. The arc has no
     /// internal parts and accepts children, for example labels in a ring.
     const fn holds_children(self) -> bool {

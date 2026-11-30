@@ -298,9 +298,14 @@ fn only_containers_take_children(manager: &'static Manager) {
         }
         assert_eq!(state.handle_count(), count);
     }
+    // The file picker needs a virtual file system, which this test has not.
     for parent in containers {
-        for function in [Function::LabelCreate, Function::RollerCreate] {
-            create(&mut state, &mut memory, function, parent).unwrap();
+        for function in children
+            .into_iter()
+            .filter(|function| *function != Function::FilePickerCreate)
+        {
+            create(&mut state, &mut memory, function, parent)
+                .unwrap_or_else(|error| panic!("{function:?} under handle {parent}: {error:?}"));
         }
     }
     drop(state);
