@@ -58,14 +58,16 @@ pub enum FileBrowserStatus {
 mod part {
     pub(super) const ROOT: u32 = 0;
     pub(super) const UP: u32 = 1;
-    pub(super) const PATH: u32 = 2;
-    pub(super) const NEW_FOLDER: u32 = 3;
-    pub(super) const SORT: u32 = 4;
-    pub(super) const LIST: u32 = 5;
-    pub(super) const NAME: u32 = 6;
-    pub(super) const CANCEL: u32 = 7;
-    pub(super) const CONFIRM: u32 = 8;
-    pub(super) const KEYBOARD: u32 = 9;
+    pub(super) const HOME: u32 = 2;
+    pub(super) const REFRESH: u32 = 3;
+    pub(super) const PATH: u32 = 4;
+    pub(super) const NEW_FOLDER: u32 = 5;
+    pub(super) const SORT: u32 = 6;
+    pub(super) const LIST: u32 = 7;
+    pub(super) const NAME: u32 = 8;
+    pub(super) const CANCEL: u32 = 9;
+    pub(super) const CONFIRM: u32 = 10;
+    pub(super) const KEYBOARD: u32 = 11;
     /// Row `index` of the pool is `ROW + index`.
     pub(super) const ROW: u32 = 0x100;
 }
@@ -321,6 +323,8 @@ struct Parts {
     root: Handle<Obj>,
     toolbar: Handle<Obj>,
     up: Handle<Button>,
+    home: Option<Handle<Button>>,
+    refresh: Handle<Button>,
     path: Handle<TextArea>,
     new_folder: Handle<Button>,
     sort: Handle<Button>,
@@ -359,6 +363,8 @@ struct State {
     /// Page index of the selected file.
     selected: Option<usize>,
     input: Input,
+    /// Directory that the Home control opens. The Home control exists only when it is set.
+    home: Option<String>,
 }
 
 #[repr(C)]
@@ -515,13 +521,23 @@ fn text_field(lv: &mut Lvgl, parent: Handle<Obj>, identifier: u32) -> Result<Han
     Ok(field)
 }
 
-fn build(lv: &mut Lvgl, root: Handle<Obj>, private_keyboard: bool) -> Result<Parts> {
+fn build(
+    lv: &mut Lvgl,
+    root: Handle<Obj>,
+    private_keyboard: bool,
+    has_home: bool,
+) -> Result<Parts> {
     let ghost = lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_GHOST;
     let toolbar = container(lv, root, FlexFlow::ROW)?;
     toolbar
         .get_mut(lv)?
         .set_flex_align(FlexAlign::START, FlexAlign::CENTER, FlexAlign::CENTER);
     let (up, _) = button(lv, toolbar, symbol::UP, part::UP, ghost)?;
+    let home = has_home
+        .then(|| button(lv, toolbar, symbol::HOME, part::HOME, ghost))
+        .transpose()?
+        .map(|(button, _)| button);
+    let (refresh, _) = button(lv, toolbar, symbol::REFRESH, part::REFRESH, ghost)?;
     let path = text_field(lv, toolbar, part::PATH)?;
     let (new_folder, _) = button(lv, toolbar, symbol::PLUS, part::NEW_FOLDER, ghost)?;
     let (sort, _) = button(lv, toolbar, symbol::LIST, part::SORT, ghost)?;
@@ -603,6 +619,8 @@ fn build(lv: &mut Lvgl, root: Handle<Obj>, private_keyboard: bool) -> Result<Par
         root,
         toolbar,
         up,
+        home,
+        refresh,
         path,
         new_folder,
         sort,
@@ -761,7 +779,16 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
         bar.get_mut(lv)?
             .set_style_pad_column(metrics.gap, lvgl_rust::Selector::DEFAULT);
     }
-    for control in [state.parts.up, state.parts.new_folder, state.parts.sort] {
+    for control in [
+        Some(state.parts.up),
+        state.parts.home,
+        Some(state.parts.refresh),
+        Some(state.parts.new_folder),
+        Some(state.parts.sort),
+    ]
+    .into_iter()
+    .flatten()
+    {
         size_control(lv, control, &metrics, true)?;
     }
     size_field(lv, state.parts.path, &metrics)?;
@@ -864,6 +891,10 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
     let mut controls: Vec<&Obj> = Vec::with_capacity(pool + 8);
     let parts = &state.parts;
     controls.push(parts.up.get(lv)?);
+    if let Some(home) = parts.home {
+        controls.push(home.get(lv)?);
+    }
+    controls.push(parts.refresh.get(lv)?);
     if metrics.compact
         && let Some(name) = parts.name
     {
@@ -1367,6 +1398,44 @@ fn activate_row(lv: &Lvgl, state: &mut State, index: usize, pointer: bool) {
     }
 }
 
+fn go_home(lv: &Lvgl, state: &mut State) {
+    let Some(home) = state.home.clone() else {
+        return;
+    };
+    open(lv, state, &home);
+}
+
+fn refresh(lv: &Lvgl, state: &mut State) {
+    let selected_name = state
+        .selected
+        .and_then(|index| state.model.page.entries.get(index))
+        .map(|entry| entry.name.clone());
+    let result = state.model.reload(state.vfs);
+    if result.is_ok() {
+        // Keep the visible rows when the page still has enough entries below them.
+        state.first = state.first.min(
+            state
+                .model
+                .page
+                .entries
+                .len()
+                .saturating_sub(state.parts.rows.len()),
+        );
+        state.selected = selected_name.and_then(|name| {
+            state
+                .model
+                .page
+                .entries
+                .iter()
+                .position(|entry| entry.name == name)
+        });
+        let _ = show_page(lv, state, state.selected);
+    }
+    if result.is_err() {
+        show_result(lv, state, result);
+    }
+}
+
 fn go_up(lv: &Lvgl, state: &mut State) {
     let parent = String::from(model::parent(&state.model.directory));
     open(lv, state, &parent);
@@ -1422,6 +1491,8 @@ fn on_key(lv: &Lvgl, state: &mut State, identifier: u32, key: u32) {
 fn on_click(lv: &Lvgl, state: &mut State, identifier: u32) {
     match identifier {
         part::UP => go_up(lv, state),
+        part::HOME => go_home(lv, state),
+        part::REFRESH => refresh(lv, state),
         part::NEW_FOLDER => start_new_folder(lv, state),
         part::SORT => {
             let sort = match state.model.sort {
@@ -1555,6 +1626,11 @@ fn dispatch(event: &Event<'_>, identifier: u32) {
 impl FileBrowser {
     /// Create a browser under `parent`; deleting its LVGL parent also drops all Rust state.
     ///
+    /// `home` is the directory that the Home control opens. Without it, the toolbar has no Home
+    /// control. A `home` that is not an absolute path, is longer than 1023 bytes or contains a NUL
+    /// byte gives `InvalidParameter`. The browser checks that the directory exists only when the
+    /// user selects Home.
+    ///
     /// # Safety
     /// `parent` must be a live LVGL object and `lv` the access of the graphics lock holder.
     pub unsafe fn new(
@@ -1564,8 +1640,13 @@ impl FileBrowser {
         caller: TaskIdentifier,
         mode: FileBrowserMode,
         initial: &str,
+        home: Option<&str>,
     ) -> Result<NonNull<Self>> {
         let initial = model::normalize(initial).map_err(|_| Error::InvalidParameter)?;
+        let home = home
+            .map(model::normalize)
+            .transpose()
+            .map_err(|_| Error::InvalidParameter)?;
         // SAFETY: the caller holds the graphics lock and LVGL input devices are live.
         let modal = unsafe { ModalFocus::capture()? };
         // SAFETY: `parent` is live and the graphics lock is held (caller contract).
@@ -1579,7 +1660,7 @@ impl FileBrowser {
             let private_keyboard =
                 // SAFETY: the browser has just been created on a live display.
                 !unsafe { crate::on_screen_keyboard::enabled_for(browser.as_ptr().cast()) };
-            let parts = build(lv, root, private_keyboard)?;
+            let parts = build(lv, root, private_keyboard, home.is_some())?;
             // Keys sent to the root, such as Escape, act as on any part.
             root.get(lv)?
                 .on_with(EventCode::KEY, part::ROOT, dispatch)?;
@@ -1595,6 +1676,7 @@ impl FileBrowser {
                 first: 0,
                 selected: None,
                 input: Input::Path,
+                home,
             });
             // SAFETY: the browser is busy: no handler reads the state while it is written.
             unsafe {

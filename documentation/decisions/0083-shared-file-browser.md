@@ -22,7 +22,7 @@ Use one `graphics::FileBrowser` component for open file, save file, choose folde
 
 ## Impact on the design priorities
 
-RAM uses bounded row and page storage for every directory size. Flash removes the duplicate native file manager view. CPU time increases when a page is read: each page reads the full directory once. Security and stability keep the caller task for every file system operation. Maintainability improves because picker and explorer behavior share one component. Measured on 2026-11-30: an open browser uses 24,602 B for 10 entries, 24,284 B for 128 entries and 24,284 B for 500 entries. One event handler for each part, which filters the event codes, uses 1,111 B less than one handler for each event code. The WT32-SC01 Plus image is 7,264 bytes smaller.
+RAM uses bounded row and page storage for every directory size. Flash removes the duplicate native file manager view. CPU time increases when a page is read: each page reads the full directory once. Security and stability keep the caller task for every file system operation. Maintainability improves because picker and explorer behavior share one component. Measured on 2026-11-30: an open browser without a home directory uses 25,494 B for 10 entries, 25,176 B for 128 entries and 25,176 B for 500 entries. The Refresh control adds one toolbar button. The Home control exists only when the caller supplies a home directory, and adds 873 B: the File Manager browser uses 26,367 B for 10 entries and 26,049 B for 128 and 500 entries. One event handler for each part, which filters the event codes, uses 1,111 B less than one handler for each event code. The WT32-SC01 Plus image is 7,264 bytes smaller.
 
 ## Alternatives that were rejected
 
