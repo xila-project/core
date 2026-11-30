@@ -28,7 +28,7 @@ Using the RTC as a scheduler clock would let a wall-clock adjustment affect task
 
 ## Consequences
 
-A privileged writer can update the stored time. Firmware can run without a valid RTC value.
+A privileged writer can update the stored time. Firmware can run without a valid RTC value. The device payload is 16 bytes with no padding on 32-bit and 64-bit targets (i64 seconds, u32 nanoseconds, validity byte, reserved; [pull request 887](https://github.com/xila-project/core/pull/887), 2026-11-25).
 
 ## References
 

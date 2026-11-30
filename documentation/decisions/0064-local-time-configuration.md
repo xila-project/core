@@ -17,7 +17,7 @@ Keep the persisted rule and local conversion in `local_time`. Publish the rule a
 ## Impact on the design priorities
 
 - RAM: not measured.
-- Flash memory: not measured.
+- Flash memory: on the WT32-SC01 Plus firmware (base 3,769,452 bytes), the time zone work adds +18,900 bytes with the TZ string field only and up to +37,592 bytes with all zone names; the Nano 33 BLE, which does not enable the time zone, is 464 bytes smaller. On `thumbv7em-none-eabihf` the linked IANA tables cost 1,588 bytes for Europe (58 names) to 11,652 bytes for all regions (451 names) ([pull request 888](https://github.com/xila-project/core/pull/888), 2026-11-26).
 - CPU time: not measured.
 - Security and stability: not measured.
 - Maintainability: not measured.

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-12
-- Source: Recorded ([Pull request 616](https://github.com/xila-project/core/pull/616))
+- Source: Recorded (re-affirmed 2026-11-12 in [Pull request 616](https://github.com/xila-project/core/pull/616), which kept the macros unchanged; the default has been present since the 2026-10-17 layout refactor)
 - Crates: `task`, `xila`
 - Review trigger: The same test defaults cause repeated overrides in Core or its consumers.
 
@@ -28,9 +28,10 @@ Automatically discovering the dependency would add a build dependency. Making `x
 
 ## Consequences
 
-The approved structure audit retains the behavior shown in the task macros. Callers can bind `task` directly in scope.
+The approved structure audit retains the behavior shown in the task macros. The macro emits the literal path `task`; the caller must have a crate or module named `task` in scope. Callers can bind `task` directly in scope.
 
 ## References
 
+- [Pull request 457](https://github.com/xila-project/core/pull/457)
 - [`subsystems/task/task_macros/src/lib.rs`](../../subsystems/task/task_macros/src/lib.rs)
 - [0076. Keep internal dependencies on individual Core crates](0076-d7-facade-boundary.md)

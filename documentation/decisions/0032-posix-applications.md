@@ -30,7 +30,7 @@ An application-specific path bypass ties the kernel to a catalog. It also makes 
 
 ## Consequences
 
-Tasks with the same user identity share its access. A system service must provision any shared writable state with the correct owner, group and mode.
+Tasks with the same user identity share its access. POSIX permissions do not isolate two applications that run under the same user ([pull request 561](https://github.com/xila-project/core/pull/561), merged 2026-11-02). A system service must provision any shared writable state with the correct owner, group and mode.
 
 ## References
 

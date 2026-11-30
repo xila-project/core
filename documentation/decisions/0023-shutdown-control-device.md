@@ -28,7 +28,7 @@ The final design keeps the request in the lifecycle subsystem. It uses the power
 
 ## Consequences
 
-The proposal did not merge. The system lifecycle record describes the implemented request and hardware boundaries.
+The proposal did not merge. The system lifecycle record describes the implemented request and hardware boundaries. The unmerged proposal itself warned that the virtual file system shutdown did not yet flush or unmount storage, so its stopped phase could not be treated as permission to cut hardware power.
 
 ## References
 

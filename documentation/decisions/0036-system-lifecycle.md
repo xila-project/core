@@ -12,7 +12,7 @@ Changing power state before tasks and storage stop can leave incomplete writes o
 
 ## Decision
 
-Coordinate shutdown, restart and sleep in `lifecycle`. Admit the request through write access to `/devices/power`. Invoke the device after task quiescence, storage synchronization and driver stop.
+Coordinate shutdown, restart and sleep in `lifecycle`. Admit the request through write access to `/devices/power`; exactly one request wins through an atomic compare-and-exchange. Invoke the device after task quiescence, storage synchronization and driver stop.
 
 ## Impact on the design priorities
 
@@ -32,5 +32,6 @@ An unresponsive task can prevent normal shutdown. A failed stage stops the norma
 
 ## References
 
+- [Issue 503](https://github.com/xila-project/core/issues/503)
 - [`subsystems/lifecycle/README.md`](../../subsystems/lifecycle/README.md)
 - [`devices/README.md`](../../devices/README.md)

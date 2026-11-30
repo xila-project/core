@@ -8,7 +8,7 @@
 
 ## Context
 
-Creating device entries on persistent storage writes flash during boot. A read-only root also cannot create the required device paths.
+Creating device entries on persistent storage writes flash during boot. A read-only root also cannot create the required device paths. Linux solves the same problem with a RAM file system mounted on `/dev`.
 
 ## Decision
 
@@ -17,7 +17,7 @@ Mount a memory file system at `/devices`. Store device nodes and their parent di
 ## Impact on the design priorities
 
 - RAM: not measured.
-- Flash memory: not measured.
+- Flash memory: a Linux test uses a counting block device and boots three times over the same LittleFS file system with `/devices` mounted in memory. The second and third boots record zero writes ([pull request 640](https://github.com/xila-project/core/pull/640), 2026-11-17).
 - CPU time: not measured.
 - Security and stability: not measured.
 - Maintainability: not measured.

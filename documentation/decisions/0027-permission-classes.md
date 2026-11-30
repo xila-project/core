@@ -16,7 +16,7 @@ Use owner permissions when the caller owns the file. Otherwise use group permiss
 
 ## Impact on the design priorities
 
-- RAM: not measured.
+- RAM: [pull request 523](https://github.com/xila-project/core/pull/523) adds no handle layout change and no hot-path allocation (stated in the pull request body, 2026-10-25).
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: not measured.
@@ -24,7 +24,7 @@ Use owner permissions when the caller owns the file. Otherwise use group permiss
 
 ## Alternatives that were rejected
 
-Combining permissions across classes lets a broader class override an explicit denial.
+Combining permissions across classes lets a broader class override an explicit denial. [Pull request 523](https://github.com/xila-project/core/pull/523) also records the defect that motivated this: an owner or group denial could fall through to a more permissive class, and path-based ownership changes let owners assign arbitrary identifiers.
 
 ## Consequences
 

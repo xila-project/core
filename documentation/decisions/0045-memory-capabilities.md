@@ -16,7 +16,7 @@ Request hardware capabilities instead of a physical region. Use static region de
 
 ## Impact on the design priorities
 
-- RAM: A Cortex-M and RISC-V probe measured 36 bytes for one region and 64 bytes for two regions before capability-aware resize.
+- RAM: A Cortex-M and RISC-V probe measured 36 bytes for one region and 64 bytes for two regions, and 76 bytes for two regions with the default Debug counters; the `esp_alloc` 0.11.0 linked-list baseline measured 100 bytes on RISC-V ([pull request 657](https://github.com/xila-project/core/pull/657), 2026-11-18).
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: not measured.
@@ -24,7 +24,7 @@ Request hardware capabilities instead of a physical region. Use static region de
 
 ## Alternatives that were rejected
 
-Silently rounding a layout would give the allocator a different size on release. A per-allocation header would cost RAM on every block.
+Silently rounding a layout would give the allocator a different size on release. A per-allocation header would cost RAM on every block. Guessing a block's direct memory access capability from its address was removed; reallocation now takes the allocation's capability flags so a block cannot land in a region it cannot use ([pull request 733](https://github.com/xila-project/core/pull/733), 2026-11-19).
 
 ## Consequences
 

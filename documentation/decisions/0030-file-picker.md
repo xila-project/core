@@ -28,7 +28,7 @@ Reading all entries into widgets would make memory use grow with directory size.
 
 ## Consequences
 
-The picker displays up to 16 entries per page. A save selection returns a path without creating or truncating a file.
+The picker displays up to 16 entries per page. Entry paths are bounded to 1,023 UTF-8 bytes so the interface cannot truncate them ([pull request 539](https://github.com/xila-project/core/pull/539), 2026-10-26). A save selection returns a path without creating or truncating a file.
 
 ## References
 

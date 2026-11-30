@@ -8,7 +8,7 @@
 
 ## Context
 
-Most path operations can work with a string that the caller already owns.
+Most path operations can work with a string that the caller already owns. The source commit records the reason: a reference path avoids copying the path string, which is more memory efficient (commit `ffb6a6f2`, 2024-06-27). [Pull request 37](https://github.com/xila-project/core/pull/37) (2024-10-08) later applied the same reference API to the file system trait.
 
 ## Decision
 
@@ -32,5 +32,6 @@ The caller must keep borrowed path data valid for the operation.
 
 ## References
 
+- [Pull request 10](https://github.com/xila-project/core/pull/10)
 - [Pull request 37](https://github.com/xila-project/core/pull/37)
 - [`libraries/file_system/src/lib.rs`](../../libraries/file_system/src/lib.rs)

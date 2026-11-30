@@ -16,9 +16,9 @@ Try an in-place resize before moving a block. Preserve required memory capabilit
 
 ## Impact on the design priorities
 
-- RAM: In-place growth avoids allocating a second block. The memory subsystem README gives block alignment and probe results for the current allocator.
-- Flash memory: not measured.
-- CPU time: not measured.
+- RAM: In-place growth avoids allocating a second block. In a freestanding probe (Rust 1.97.0, opt-level=z, fat LTO), a two-region manager without Debug uses 48 bytes instead of 64 bytes of manager state on a 32-bit target ([pull request 709](https://github.com/xila-project/core/pull/709), 2026-11-19).
+- Flash memory: the same probe measures `.text` 2,044 to 2,284 bytes for a two-region manager without Debug on `thumbv7em-none-eabihf`; the rejected `rlsf` allocator measured 444 to 1,432 bytes of control block per region against 20 bytes here.
+- CPU time: not measured on hardware; 46 host tests including Miri pass.
 - Security and stability: not measured.
 - Maintainability: not measured.
 
@@ -32,5 +32,8 @@ Growth can finish without a copy when an adjacent free span can satisfy it. A mo
 
 ## References
 
+- [Issue 662](https://github.com/xila-project/core/issues/662)
+- [Issue 715](https://github.com/xila-project/core/issues/715)
+- [Issue 716](https://github.com/xila-project/core/issues/716)
 - [Pull request 733](https://github.com/xila-project/core/pull/733)
 - [`subsystems/memory/README.md`](../../subsystems/memory/README.md)

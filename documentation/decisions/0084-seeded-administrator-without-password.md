@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-29
-- Source: Recorded ([Core #967](https://github.com/xila-project/core/issues/967))
+- Source: Recorded ([Core #967](https://github.com/xila-project/core/issues/967), fixed in [Core #972](https://github.com/xila-project/core/pull/972), merged 2026-11-29)
 - Crates: `xila-authentication`, `xila-testing`
 - Review trigger: Xila gets a remote login service, or a first boot setup that asks for the password before the account exists.
 
@@ -48,3 +48,4 @@ The record format does not change, so its version stays 1.
 - [Accounts without a password](../../libraries/authentication/src/lib.rs)
 - [Seed installation](../../libraries/authentication/src/seed.rs)
 - [Seeded administrator account issue](https://github.com/xila-project/core/issues/967)
+- [Fix pull request](https://github.com/xila-project/core/pull/972)

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2024-11-28
-- Source: Recorded ([Commit `0b3eb16e`](https://github.com/xila-project/core/commit/0b3eb16eac6234a2bf93e260b27e0cfdc5f16b41))
+- Source: Recorded ([Commit `0b3eb16e`](https://github.com/xila-project/core/commit/0b3eb16eac6234a2bf93e260b27e0cfdc5f16b41), [Pull request 47](https://github.com/xila-project/core/pull/47))
 - Crates: `file_system`, `virtual_file_system`
 - Review trigger: A backend must enforce permissions outside the Core runtime.
 
@@ -28,10 +28,11 @@ Putting task and user lookup in each backend would duplicate authorization polic
 
 ## Consequences
 
-Direct backend access requires trusted code. Backends can also serve image or test tools without a task manager.
+Direct backend access requires trusted code. Backends can also serve image or test tools without a task manager. [Pull request 931](https://github.com/xila-project/core/pull/931) (2026-11-28) removed the remaining crate-level dependency of `file_system` on `task`, so the boundary also holds at the dependency level.
 
 ## References
 
+- [Pull request 47](https://github.com/xila-project/core/pull/47)
 - [Pull request 931](https://github.com/xila-project/core/pull/931)
 - [`subsystems/virtual_file_system/README.md`](../../subsystems/virtual_file_system/README.md)
 - [`libraries/file_system/src/lib.rs`](../../libraries/file_system/src/lib.rs)

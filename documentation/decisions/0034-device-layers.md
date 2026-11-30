@@ -12,7 +12,7 @@ The same device class may have several hardware implementations. Its control com
 
 ## Decision
 
-Store stable device kinds, commands and payload layouts in `devices/`. Keep hardware-facing traits in libraries and generic VFS adapters in `drivers/`. Keep adapters with an owning subsystem when it manages the device lifecycle.
+Store stable device kinds, commands and payload layouts in `devices/`. Keep hardware-facing traits in libraries and generic VFS adapters in `drivers/`. Keep adapters with an owning subsystem when it manages the device lifecycle. The `devices/` crate depends only on `file_system` and `shared` ([pull request 586](https://github.com/xila-project/core/pull/586), which registered 16 production kind bytes with a uniqueness test).
 
 ## Impact on the design priorities
 

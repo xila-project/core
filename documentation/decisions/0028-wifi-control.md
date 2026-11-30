@@ -8,7 +8,7 @@
 
 ## Context
 
-Applications need a hardware-independent interface for scanning and joining a wireless network. Radio work can take much longer than a control call.
+Applications need a hardware-independent interface for scanning and joining a wireless network. Radio work can take much longer than a control call. [Issue 405](https://github.com/xila-project/core/issues/405) (2026-10-17) records the design principles: device control commands are synchronous while the Espressif Wi-Fi APIs are asynchronous, so scan and connect are short commands plus an asynchronous driver worker; credentials and known networks stay in user space and passwords are never logged.
 
 ## Decision
 
@@ -16,7 +16,7 @@ Use fixed-size payloads for wireless network identifiers, credentials and state.
 
 ## Impact on the design priorities
 
-- RAM: not measured.
+- RAM: the published scan result array holds at most 16 access points and uses 672 bytes, with one pending operation ([pull request 529](https://github.com/xila-project/core/pull/529), 2026-10-25).
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: not measured.
@@ -28,7 +28,7 @@ Waiting inside the control call would hold the caller while the radio runs. Unbo
 
 ## Consequences
 
-The caller observes progress and reads results separately. A new publication can invalidate an enumeration in progress.
+The caller observes progress and reads results separately. A new publication can invalidate an enumeration in progress. The `GET_KIND` control command moved from command n/1 to n/21 because n/1 collided with `GET_STATE`; clients must be rebuilt ([pull request 529](https://github.com/xila-project/core/pull/529)).
 
 ## References
 

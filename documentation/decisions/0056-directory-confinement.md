@@ -16,7 +16,7 @@ Resolve relative to a granted directory. Revalidate the root without following r
 
 ## Impact on the design priorities
 
-- RAM: not measured.
+- RAM: in a Rust 1.97.0 `thumbv7em-none-eabihf` layout probe, the ABI directory value is 12 bytes (24 bytes with the registry link) after the change, 20 and 32 bytes before; a distinct registered directory capability on LittleFS retains 196 bytes of fixed state plus two path buffers and eight retained allocations ([pull request 908](https://github.com/xila-project/core/pull/908), 2026-11-28).
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: not measured.

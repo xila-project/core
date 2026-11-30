@@ -8,7 +8,7 @@
 
 ## Context
 
-The user interface needs one typeface on every surface: LVGL widgets, the browser shell and the repository artwork. The brand repository defines the Xila visual identity.
+The user interface needs one typeface on every surface: LVGL widgets, the browser shell and the repository artwork. The brand repository defines the Xila visual identity; identity version 1.1.0 replaced the provisional DejaVu lockups, and Core pins the brand revision `a7f0b4441c2328935d92970a585cdfe999f0537e` ([Core #420](https://github.com/xila-project/core/pull/420), 2026-10-17). No bitmap weights or font data were added to MCU runtime tables.
 
 ## Decision
 
@@ -34,6 +34,7 @@ Font work keeps the brand subsets and the Unscii terminal font unless a task exp
 
 - [Core #420](https://github.com/xila-project/core/pull/420)
 - [brand #1: unify Xila typography around Montserrat](https://github.com/xila-project/brand/pull/1)
+- [Brand commit `a7f0b444`](https://github.com/xila-project/brand/commit/a7f0b4441c2328935d92970a585cdfe999f0537e)
 - [Visual identity in AGENTS.md](../../AGENTS.md)
 - [`subsystems/graphics/fonts/README.md`](../../subsystems/graphics/fonts/README.md)
 - [0024. Link only the selected font variants](0024-font-linking.md)

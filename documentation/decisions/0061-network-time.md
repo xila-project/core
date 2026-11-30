@@ -16,7 +16,7 @@ Use `sntpc` for Simple Network Time Protocol (SNTP). Keep scheduling, configurat
 
 ## Impact on the design priorities
 
-- RAM: not measured.
+- RAM: `Configuration` occupies 32 bytes on a 32-bit target. Server names are stored separately on the heap ([pull request 877](https://github.com/xila-project/core/pull/877), 2026-11-25).
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: not measured.
@@ -28,7 +28,7 @@ Implementing the protocol again would duplicate parsing and validation. A separa
 
 ## Consequences
 
-The service adjusts UTC. Monotonic deadlines remain independent of network clock corrections.
+The service adjusts UTC. Monotonic deadlines remain independent of network clock corrections. The default `pool.ntp.org` is a documented placeholder; a vendor pool zone must be requested before release ([issue 882](https://github.com/xila-project/core/issues/882)).
 
 ## References
 

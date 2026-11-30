@@ -8,7 +8,7 @@
 
 ## Context
 
-Core needs one embedded network stack that can also run against host and simulated interfaces.
+Core needs one embedded network stack that can also run against host and simulated interfaces. [Pull request 154](https://github.com/xila-project/core/pull/154) (2026-01-25) replaced the previous `embassy-net` dependency with `smoltcp`; [issue 105](https://github.com/xila-project/core/issues/105) records the resolution in 2026-10: the network subsystem provides working smoltcp-based TCP, UDP and DNS paths.
 
 ## Decision
 
@@ -32,6 +32,7 @@ Core owns the runtime network manager. Device and socket code use the same proto
 
 ## References
 
+- [Issue 105](https://github.com/xila-project/core/issues/105)
 - [Issue 136](https://github.com/xila-project/core/issues/136)
 - [`subsystems/network/src/lib.rs`](../../subsystems/network/src/lib.rs)
 - [`subsystems/network/src/manager/stack.rs`](../../subsystems/network/src/manager/stack.rs)

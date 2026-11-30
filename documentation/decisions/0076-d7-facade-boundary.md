@@ -32,6 +32,7 @@ The facade can preserve a public path when a library name changes. Internal call
 
 ## References
 
+- [Issue 547](https://github.com/xila-project/core/issues/547)
 - [`core/src/lib.rs`](../../core/src/lib.rs)
 - [Pull request 939](https://github.com/xila-project/core/pull/939)
 - [0071. Prefix Core library names with xila](0071-d2-prefixed-library-names.md)

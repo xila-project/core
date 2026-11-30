@@ -8,7 +8,7 @@
 
 ## Context
 
-A clock correction can change the measured length of an operation if the operation uses civil time.
+A clock correction can change the measured length of an operation if the operation uses civil time. [Issue 464](https://github.com/xila-project/core/issues/464) (2026-10-19) records the defect: uptime, the LVGL tick, network timeouts, UI refresh cadence and WASI deadlines all read the adjustable wall clock. UTC corrections must not affect deadlines, the LVGL tick or uptime.
 
 ## Decision
 
@@ -33,4 +33,5 @@ A timer and its deadline must use the same clock. The system can synchronize UTC
 ## References
 
 - [Issue 463](https://github.com/xila-project/core/issues/463)
+- [Issue 464](https://github.com/xila-project/core/issues/464)
 - [`subsystems/time/src/manager.rs`](../../subsystems/time/src/manager.rs)

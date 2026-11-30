@@ -28,7 +28,7 @@ A large map per client used more RAM for guest-visible objects.
 
 ## Consequences
 
-The owner field reduced the generation range for stale-handle detection. The later design keeps the full generation and tracks client membership separately.
+The owner field reduced the generation range for stale-handle detection from the full 16 bits: stale-handle detection dropped from 65,536 slot reuses to 4,096, and the per-client table cost about 4 bytes per object in host memory ([pull request 627](https://github.com/xila-project/core/pull/627), 2026-11-15). The later design keeps the full generation and tracks client membership separately.
 
 ## References
 

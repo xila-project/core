@@ -8,7 +8,7 @@
 
 ## Context
 
-A simulated device can exercise the same contract in tests and in an assembled runtime. A test-only crate is the wrong owner for a reusable implementation.
+A simulated device can exercise the same contract in tests and in an assembled runtime. A test-only crate is the wrong owner for a reusable implementation: [pull request 569](https://github.com/xila-project/core/pull/569) (2026-11-03) records that Platforms also used the Wi-Fi mock at runtime in the native example demo mode, not only in tests, so the mock moved from `xila-testing` to `drivers/core`, which already held `NullDevice`.
 
 ## Decision
 

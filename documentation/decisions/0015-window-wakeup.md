@@ -8,7 +8,7 @@
 
 ## Context
 
-A window consumer that sleeps between polls adds delay before it handles input. A fixed sleep also wakes the task when no input arrives.
+A window consumer that sleeps between polls adds delay before it handles input. A fixed sleep also wakes the task when no input arrives. [Pull request 227](https://github.com/xila-project/core/pull/227) (2026-05-13) replaced the fixed `task::sleep` delay in event loops with an `AtomicWaker` and a `yield_now` that resolves when the next event is available. [Issue 358](https://github.com/xila-project/core/issues/358) (2026-10-16) records a 33 ms LVGL input and refresh cadence as the remaining latency concern on the WebAssembly graphics path.
 
 ## Decision
 
@@ -32,5 +32,6 @@ Window producers must publish the event before they wake the consumer.
 
 ## References
 
+- [Issue 358](https://github.com/xila-project/core/issues/358)
 - [`subsystems/graphics/README.md`](../../subsystems/graphics/README.md)
 - [`subsystems/graphics/src/window.rs`](../../subsystems/graphics/src/window.rs)

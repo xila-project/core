@@ -16,7 +16,7 @@ Keep the opening manager, task and registration generation with each descriptor 
 
 ## Impact on the design priorities
 
-- RAM: On x86-64, the synchronous file object grew from 80 to 104 bytes. The existing-file open still made 11 Rust allocation requests.
+- RAM: On x86-64 with a 256-byte LittleFS cache fixture, the synchronous file object grew from 80 to 104 bytes ([pull request 527](https://github.com/xila-project/core/pull/527), 2026-10-25). The existing-file open still made 11 Rust allocation requests; descriptor chmod made 0 and path chown 4.
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: not measured.
@@ -32,5 +32,6 @@ The opening task's exit invalidates its authority. A synchronous operation retur
 
 ## References
 
+- [Issue 521](https://github.com/xila-project/core/issues/521)
 - [`subsystems/virtual_file_system/README.md`](../../subsystems/virtual_file_system/README.md)
 - [Pull request 523](https://github.com/xila-project/core/pull/523)

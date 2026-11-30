@@ -8,7 +8,7 @@
 
 ## Context
 
-Xila needed shared application data across user sessions. One user's private data still needed its own directory.
+Xila needed shared application data across user sessions. One user's private data still needed its own directory. [Issue 255](https://github.com/xila-project/core/issues/255) (2026-10-12) and [pull request 477](https://github.com/xila-project/core/pull/477) (2026-10-20) record the hierarchy that motivated this: shared application data under `/data/applications`, read-only shared configuration under `/configuration/applications`, and private per-user data under `/users/<uid>/applications/<id>` with mode 0700.
 
 ## Decision
 
@@ -28,8 +28,9 @@ User permissions alone cannot identify which application a task runs.
 
 ## Consequences
 
-This added application identity to executable dispatch and the VFS. The later permission decision removed both uses of the identifier.
+This added application identity to executable dispatch and the VFS. [Pull request 561](https://github.com/xila-project/core/pull/561) (merged 2026-11-02) removed the application identifier from task metadata, executable dispatch and the VFS, and replaced it with POSIX permissions. That pull request records the caveat: POSIX permissions isolate users and groups, not applications that share one user identifier.
 
 ## References
 
+- [Issue 255](https://github.com/xila-project/core/issues/255)
 - [Pull request 561](https://github.com/xila-project/core/pull/561)

@@ -2,13 +2,13 @@
 
 - Status: Accepted
 - Date: 2026-11-28
-- Source: Recorded ([Pull request 941](https://github.com/xila-project/core/pull/941))
+- Source: Recorded (maintainer decision of 2026-11-28, structure audit item D2; [Pull request 941](https://github.com/xila-project/core/pull/941) begins the export migration)
 - Crates: all
 - Review trigger: A required tool or package cannot link a prefixed library name.
 
 ## Context
 
-Short names such as `log` and `time` can collide with external library names. A consistent prefix also identifies Core dependencies in compiler output.
+Short names such as `log` and `time` can collide with external library names. A consistent prefix also identifies Core dependencies in compiler output. Core package names already use the `xila-` prefix; library target names still use the short form, and the rename applies after the export migration.
 
 ## Decision
 
@@ -32,6 +32,8 @@ The approved structure audit records this choice. The cited pull request begins 
 
 ## References
 
+- [Issue 547](https://github.com/xila-project/core/issues/547)
 - [Pull request 549](https://github.com/xila-project/core/pull/549)
+- [Issue 25](https://github.com/xila-project/workspace/issues/25)
 - [`Cargo.toml`](../../Cargo.toml)
 - [`core/src/lib.rs`](../../core/src/lib.rs)

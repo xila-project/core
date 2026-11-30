@@ -24,7 +24,7 @@ Reject namespace mutations that invalidate an active mount. Keep the mount direc
 
 ## Alternatives that were rejected
 
-Deleting source directories on unmount mixes storage changes with a runtime namespace change.
+Deleting source directories on unmount mixes storage changes with a runtime namespace change. Namespace comparison uses path components, not string prefixes, so a mount at `/data` is not invalidated by a rename of `/data2` ([pull request 523](https://github.com/xila-project/core/pull/523), 2026-10-25).
 
 ## Consequences
 

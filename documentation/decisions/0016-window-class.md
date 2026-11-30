@@ -8,7 +8,7 @@
 
 ## Context
 
-LVGL manages an object tree and can delete the child objects when it deletes a parent. Xila needs a window abstraction that follows that lifecycle.
+LVGL manages an object tree and can delete the child objects when it deletes a parent. Xila needs a window abstraction that follows that lifecycle. [Pull request 229](https://github.com/xila-project/core/pull/229) (2026-05-27) made `OwnedWindow` the single window owner type across the executables.
 
 ## Decision
 

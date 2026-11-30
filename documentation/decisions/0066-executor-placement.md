@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-27
-- Source: Recorded ([Pull request 898](https://github.com/xila-project/core/pull/898))
+- Source: Recorded (maintainer decision of 2026-11-27; [Pull request 898](https://github.com/xila-project/core/pull/898))
 - Crates: `task`
 - Review trigger: A configured executor cannot meet its load or memory budget with fixed task affinity.
 
@@ -17,7 +17,7 @@ Keep local spawning on the caller's executor. Provide a separate operation for e
 ## Impact on the design priorities
 
 - RAM: not measured.
-- Flash memory: not measured.
+- Flash memory: on the default Arduino Nano 33 BLE image (458,752-byte slot), this change adds 672 bytes of flash, the first measured overflow of the slot ([issue 922](https://github.com/xila-project/core/issues/922), 2026-11-28).
 - CPU time: not measured.
 - Security and stability: not measured.
 - Maintainability: not measured.
@@ -34,4 +34,5 @@ A task stays with its selected executor. Platforms can provide static slots for 
 
 - [Pull request 616](https://github.com/xila-project/core/pull/616)
 - [Issue 856](https://github.com/xila-project/core/issues/856)
+- [Issue 922](https://github.com/xila-project/core/issues/922)
 - [`subsystems/task/README.md`](../../subsystems/task/README.md)

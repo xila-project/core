@@ -17,7 +17,7 @@ Generate the font variants in the build directory. Archive each font under a sep
 ## Impact on the design priorities
 
 - RAM: not measured.
-- Flash memory: not measured.
+- Flash memory: link evidence in [pull request 508](https://github.com/xila-project/core/pull/508) (2026-10-24, host build of a real Rust executable) measures 62,234 bitmap bytes linked for English with English fallback and 222,238 bitmap bytes when French coverage is selected, out of 24 archive objects with 6 fonts linked.
 - CPU time: not measured.
 - Security and stability: not measured.
 - Maintainability: not measured.

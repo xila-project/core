@@ -16,8 +16,8 @@ Pass final attributes in the file system creation call. Let LittleFS commit the 
 
 ## Impact on the design priorities
 
-- RAM: not measured.
-- Flash memory: Code size was not measured. The LittleFS change reduces file creation from three flash commits to two.
+- RAM: the open file context stays 160 bytes on 32-bit targets (200 bytes on 64-bit hosts), asserted at compile time ([pull request 878](https://github.com/xila-project/core/pull/878), 2026-11-26).
+- Flash memory: Code size was not measured. The LittleFS change reduces file creation from three flash commits to two; twenty writes on one handle then close cost exactly one commit instead of about twenty.
 - CPU time: not measured.
 - Security and stability: not measured.
 - Maintainability: not measured.

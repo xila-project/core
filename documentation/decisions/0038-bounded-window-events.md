@@ -16,7 +16,7 @@ Keep a bounded window event queue. Reserve space for release events and a close 
 
 ## Impact on the design priorities
 
-- RAM: The window queue has a fixed number of slots. Reserving one slot for close requests did not increase the queue capacity.
+- RAM: the queue is a fixed ring of 16 slots stored inline in the window: 520 bytes on x86_64 after the change, 352 bytes growable before; on 32-bit targets 456 bytes are expected instead of 296 ([pull request 622](https://github.com/xila-project/core/pull/622), 2026-11-13). Reserving one slot for close requests did not increase the capacity ([pull request 907](https://github.com/xila-project/core/pull/907), 2026-11-28).
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: not measured.

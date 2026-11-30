@@ -12,7 +12,7 @@ A symbolic link stores a path to another entry. Applications need the same link 
 
 ## Decision
 
-Resolve symbolic links in the VFS. Keep the choice to follow the final link explicit. Limit link traversal.
+Resolve symbolic links in the VFS. Keep the choice to follow the final link explicit. The resolver follows at most 40 symbolic links in one path resolution (the `MAX_SYMLINKS` bound recorded in [pull request 815](https://github.com/xila-project/core/pull/815), 2026-11-22).
 
 ## Impact on the design priorities
 
@@ -28,7 +28,7 @@ Leaving all traversal to each backend would prevent links across mounts and give
 
 ## Consequences
 
-A caller can operate on the link itself. Directory capabilities require an additional rule to restrict traversal.
+A caller can operate on the link itself. Directory capabilities require an additional rule to restrict traversal: a WASI preopen root is resolved once, and later revalidation does not follow links, so a replaced link returns a path-escape error ([pull request 815](https://github.com/xila-project/core/pull/815)).
 
 ## References
 
