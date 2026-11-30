@@ -8,10 +8,10 @@ const MAX_IMAGE_SIZE: usize = 1 << 20;
 
 // The native ELF loader on untrusted bytes: header, program headers, section
 // headers, dynamic table, relocations, ABI notes, the Xtensa configuration
-// note and lifecycle arrays, for the
-// native class and the 32-bit device classes (Arm, RISC-V, Xtensa). Every
-// class parses the same bytes, since the class field rejects most of them
-// early; the Xtensa class also relocates with a split address space.
+// note and lifecycle arrays, for the native class and the 32-bit device
+// classes (Arm, RISC-V, Xtensa). Every class parses the same bytes, since the
+// class field rejects most of them early. Both Xtensa classes also relocate
+// with a split address space, as on ESP32-S3.
 fuzz_target!(|data: &[u8]| {
     for class in [
         Class::Native,

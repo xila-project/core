@@ -28,7 +28,7 @@ Property tests in the unit test suites on stable Rust: rejected because they hav
 
 ## Consequences
 
-The harnesses build only on the pinned nightly compiler, so a nightly change can break the fuzz job without breaking the firmware. A harness that needs a private function adds it to the `fuzzing` module of the crate. The seed corpus in `fuzz/seeds/` comes from the unit-test inputs and `mise run fuzz:seeds`.
+The harnesses build only on the pinned nightly compiler, so a nightly change can break the fuzz job without breaking the firmware. A harness that needs a private function adds it to the `fuzzing` module of the crate. The seed corpus in `fuzz/seeds/` comes from the unit-test inputs and `mise run fuzz:seeds`, except four hand-written `vfs_path` seeds.
 
 ## References
 

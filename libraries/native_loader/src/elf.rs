@@ -59,7 +59,8 @@ pub(crate) trait Abi: 'static {
     const RISCV_COMPRESSED: bool = false;
     /// The extensions of the firmware, as a comma-separated list. An image must
     /// declare a `Tag_RISCV_arch` that this list covers. `None` skips the check;
-    /// only the tests use it, for fixtures without a `.riscv.attributes` section.
+    /// only the tests and the fuzz harness use it, for inputs without a
+    /// `.riscv.attributes` section.
     #[cfg(any(target_arch = "riscv32", test, feature = "fuzzing"))]
     const RISCV_FEATURES: Option<&'static str> = None;
     #[cfg(any(target_arch = "xtensa", test, feature = "fuzzing"))]

@@ -245,6 +245,41 @@ fn with_riscv_attributes(mut elf: Vec<u8>, architecture: &[u8]) -> Vec<u8> {
     elf
 }
 
+/// A 32-bit image with a section header table that holds a `.shstrtab` and a
+/// `.xtensa.info` note with the windowed call ABI and PC-relative literals, as
+/// the unit tests build it. Devices require this note in Xtensa images.
+fn with_xtensa_configuration(mut elf: Vec<u8>) -> Vec<u8> {
+    const NAMES: &[u8] = b"\0.shstrtab\0.xtensa.info\0";
+    const NOTE: &[u8] =
+        b"\x0c\0\0\0\x20\0\0\0\x01\0\0\0Xtensa_Info\0USE_ABSOLUTE_LITERALS=0\nABI=0\n\0\0";
+    let names = ELF_FILE + 160;
+    let note = ELF_FILE + 184;
+    elf.resize(ELF_FILE + 240, 0);
+    let put = |elf: &mut Vec<u8>, at: usize, value: u32| {
+        elf[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    put(&mut elf, 32, ELF_FILE as u32);
+    elf[46..52].copy_from_slice(&[40, 0, 3, 0, 1, 0]);
+    for (index, section) in [
+        [1, 3, 0, 0, names, NAMES.len()],
+        [11, 7, 0, 0, note, NOTE.len()],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (field, value) in section.into_iter().enumerate() {
+            put(
+                &mut elf,
+                ELF_FILE + (index + 1) * 40 + field * 4,
+                value as u32,
+            );
+        }
+    }
+    elf[names..names + NAMES.len()].copy_from_slice(NAMES);
+    elf[note..note + NOTE.len()].copy_from_slice(NOTE);
+    elf
+}
+
 fn native_loader(root: &Path) {
     for class in ELF_CLASSES {
         for rela in [true, false] {
@@ -258,6 +293,15 @@ fn native_loader(root: &Path) {
                     "native_loader",
                     &format!("{name}-attributes"),
                     &attributes,
+                );
+            }
+            if class.name == "xtensa" {
+                let configured = with_xtensa_configuration(image.clone());
+                write(
+                    root,
+                    "native_loader",
+                    &format!("{name}-configuration"),
+                    &configured,
                 );
             }
             write(root, "native_loader", &name, &image);
