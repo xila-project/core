@@ -1,7 +1,7 @@
 # 0336. Require Xtensa configuration notes
 
 - Status: Accepted
-- Date: 2026-11-28
+- Date: 2026-11-30
 - Source: Recorded ([Core #928](https://github.com/xila-project/core/issues/928))
 - Crates: xila-native-loader
 - Review trigger: An Xtensa target uses another note format or needs absolute literals.
