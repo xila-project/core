@@ -80,6 +80,9 @@ pub(super) struct InternalFileSystem {
     pub(super) mount_point: PathOwned,
     pub(super) access_time_policy: AccessTimePolicy,
     pub(super) file_system: &'static dyn FileSystemOperations,
+    /// The format operation owns this allocated backend and can reclaim it when idle.
+    #[cfg(feature = "storage-format")]
+    pub(super) format_created: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1965,6 +1968,8 @@ mod tests {
         let file_systems = ["/", "/host", "/host/grant/submount"]
             .into_iter()
             .map(|path| InternalFileSystem {
+                #[cfg(feature = "storage-format")]
+                format_created: false,
                 reference_count: 1,
                 is_mounted: true,
                 mount_point: PathOwned::try_from(path).unwrap(),
@@ -1997,6 +2002,8 @@ mod tests {
     fn test_get_file_system_from_path() {
         let file_systems: FileSystemsArray = vec![
             InternalFileSystem {
+                #[cfg(feature = "storage-format")]
+                format_created: false,
                 reference_count: 1,
                 is_mounted: true,
                 mount_point: PathOwned::new("/".to_string()).unwrap(),
@@ -2004,6 +2011,8 @@ mod tests {
                 file_system: Box::leak(Box::new(DummyFileSystem)),
             },
             InternalFileSystem {
+                #[cfg(feature = "storage-format")]
+                format_created: false,
                 reference_count: 1,
                 is_mounted: true,
                 mount_point: PathOwned::new("/Foo".to_string()).unwrap(),
@@ -2011,6 +2020,8 @@ mod tests {
                 file_system: Box::leak(Box::new(DummyFileSystem)),
             },
             InternalFileSystem {
+                #[cfg(feature = "storage-format")]
+                format_created: false,
                 reference_count: 1,
                 is_mounted: true,
                 mount_point: PathOwned::new("/Foo/Bar".to_string()).unwrap(),
@@ -2052,6 +2063,8 @@ mod tests {
         let replacement = Box::leak(Box::new(DummyFileSystem));
         let file_systems: FileSystemsArray = vec![
             InternalFileSystem {
+                #[cfg(feature = "storage-format")]
+                format_created: false,
                 reference_count: 1,
                 is_mounted: true,
                 mount_point: PathOwned::new("/".to_string()).unwrap(),
@@ -2059,6 +2072,8 @@ mod tests {
                 file_system: Box::leak(Box::new(DummyFileSystem)),
             },
             InternalFileSystem {
+                #[cfg(feature = "storage-format")]
+                format_created: false,
                 reference_count: 2,
                 is_mounted: false,
                 mount_point: PathOwned::new("/Foo".to_string()).unwrap(),
@@ -2066,6 +2081,8 @@ mod tests {
                 file_system: old,
             },
             InternalFileSystem {
+                #[cfg(feature = "storage-format")]
+                format_created: false,
                 reference_count: 1,
                 is_mounted: true,
                 mount_point: PathOwned::new("/Foo".to_string()).unwrap(),

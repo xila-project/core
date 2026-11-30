@@ -37,6 +37,10 @@ mod mutation_times;
 #[path = "support/power_loss.rs"]
 mod power_loss;
 
+#[cfg(all(target_os = "linux", feature = "storage-format"))]
+#[path = "support/storage_format.rs"]
+mod storage_format;
+
 async fn initialize() -> (TaskIdentifier, &'static VirtualFileSystem) {
     let time_manager = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
@@ -47,6 +51,14 @@ async fn initialize() -> (TaskIdentifier, &'static VirtualFileSystem) {
 async fn initialize_with_time(
     time_manager: &'static time::Manager<'static>,
 ) -> (TaskIdentifier, &'static VirtualFileSystem) {
+    let device = MemoryDevice::<512>::new_static(1024 * 512);
+    initialize_with_device(time_manager, device).await
+}
+
+async fn initialize_with_device(
+    time_manager: &'static time::Manager<'static>,
+    device: &'static MemoryDevice<512>,
+) -> (TaskIdentifier, &'static VirtualFileSystem) {
     let task_instance = Box::leak(Box::new(task::Manager::new()));
     let users_manager = Box::leak(Box::new(users::Manager::new()));
 
@@ -55,8 +67,6 @@ async fn initialize_with_time(
     }
 
     let task = task_instance.get_current_task_identifier().await;
-
-    let device = MemoryDevice::<512>::new_static(1024 * 512);
 
     let options = little_fs::Options::new(256);
 

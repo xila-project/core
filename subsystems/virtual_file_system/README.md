@@ -15,6 +15,20 @@ registration generation: task exit or numeric ID reuse invalidates it. Moving a
 handle between native components retains that opening context; native callers
 that need another task's context should open a handle for that task.
 
+## Storage formatting
+
+The optional `storage-format` feature, also available through the `xila`
+crate, allows firmware to register a block device and its file system format
+function. The mount directory must exist before formatting. Register only
+devices with storage separate from the system volume and other devices.
+
+Root and members of the administrator group can format a registered device.
+The caller obtains confirmation before invoking the operation. The VFS
+refuses the root volume, an unrelated mount at the requested directory,
+nested mounts, and open handles. It holds the namespace and block device
+locks while it detaches the old file system, formats the device, and mounts
+the new file system. A failed format leaves the old file system detached.
+
 ## Metadata mutation
 
 Path and descriptor mutations share the owner/root authorization policy.

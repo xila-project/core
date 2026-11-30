@@ -410,6 +410,8 @@ impl VirtualFileSystem {
                 reference_count: 1,
                 is_mounted: true,
                 mount_point: path.to_owned(),
+                #[cfg(feature = "storage-format")]
+                format_created: false,
                 access_time_policy: options.access_time_policy,
                 file_system,
             });

@@ -22,6 +22,7 @@ critical-section = { workspace = true, features = ["std"] }
 drivers_core = { workspace = true }
 
 [features]
+storage-format = []
 test_harness = []
 std = []
 default = []

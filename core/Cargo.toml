@@ -46,6 +46,14 @@ local_time = { workspace = true, optional = true }
 [features]
 default = ["network"]
 crash = ["dep:crash", "task/crash", "executable/crash"]
+# The storage format operation of the virtual file system:
+# `virtual_file_system::VirtualFileSystem::format_block_device`, which formats
+# a registered block device and mounts a file system on it. Off on boards with
+# little flash.
+storage-format = [
+  "virtual_file_system/storage-format",
+  "little_fs/storage-format",
+]
 
 executable_building = ["executable/building"]
 native-dev = ["executable/native-dev"]

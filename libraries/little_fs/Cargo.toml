@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [features]
+storage-format = ["file_system/storage-format"]
 std = ["file_system/std"]
 default = []
 

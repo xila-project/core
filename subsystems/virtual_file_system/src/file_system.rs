@@ -1,10 +1,15 @@
 mod attributes;
 mod directories;
+#[cfg(feature = "storage-format")]
+mod format;
 mod handles;
 mod links;
 mod mounts;
 mod namespace;
 mod utilities;
+
+#[cfg(feature = "storage-format")]
+pub use format::{FormatFunction, FormatOutcome, FormatTarget};
 
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
@@ -113,6 +118,11 @@ pub struct VirtualFileSystem {
     /// [`Self::close_without_waiting`]). Given back by whoever takes that lock next to
     /// look at the counts. The mutex is never held across a wait.
     owed: BlockingMutex<CriticalSectionRawMutex, RefCell<alloc::vec::Vec<Owed>>>,
+    /// Formattable block devices registered with
+    /// [`Self::register_format_target`]. Empty unless the `storage-format`
+    /// feature is enabled.
+    #[cfg(feature = "storage-format")]
+    format_targets: RwLock<CriticalSectionRawMutex, alloc::vec::Vec<format::FormatTarget>>,
 }
 
 struct DirectoryPathPin {
@@ -163,6 +173,8 @@ impl VirtualFileSystem {
             reference_count: 1,
             is_mounted: true,
             mount_point: Path::ROOT.to_owned(),
+            #[cfg(feature = "storage-format")]
+            format_created: false,
             access_time_policy: options.access_time_policy,
             file_system: Box::leak(Box::new(root_file_system)),
         }];
@@ -178,6 +190,8 @@ impl VirtualFileSystem {
             pipes: RwLock::new(InodeMap::new()),
             writes_frozen: portable_atomic::AtomicBool::new(false),
             owed: BlockingMutex::new(RefCell::new(alloc::vec::Vec::new())),
+            #[cfg(feature = "storage-format")]
+            format_targets: RwLock::new(alloc::vec::Vec::new()),
         }
     }
 

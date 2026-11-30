@@ -596,38 +596,41 @@ impl VirtualFileSystem {
         Ok(())
     }
 
-    /// Release the reference `item` took when it was opened, then close it.
+    /// Close the context before releasing its reference. The reference keeps
+    /// its backend mounted until the close has completed.
     ///
-    /// `device_inode` is the inode a device opening took its reference on; it
-    /// is required for devices, because two mounted devices may share a pointer.
+    /// `device_inode` is the inode a device opening took its reference on.
     pub async fn close(
         &self,
         item: &ItemStatic,
         device_inode: Option<Inode>,
         context: &mut Context,
     ) -> Result<()> {
-        let released = match Owed::of(item, device_inode)? {
-            None => true,
+        let (released, result) = match Owed::of(item, device_inode)? {
+            None => (true, Self::close_context(item, context)),
             Some(Owed::FileSystem(address)) => {
                 let mut file_systems = self.file_systems.write().await;
                 self.settle_file_systems(&mut file_systems);
-                release_file_system(&mut file_systems, address)
+                let result = Self::close_context(item, context);
+                (release_file_system(&mut file_systems, address), result)
             }
             Some(Owed::BlockDevice(inode)) => {
                 let mut devices = self.block_device.write().await;
                 self.settle_block_devices(&mut devices);
-                release_block_device(&mut devices, inode)
+                let result = Self::close_context(item, context);
+                (release_block_device(&mut devices, inode), result)
             }
             Some(Owed::CharacterDevice(inode)) => {
                 let mut devices = self.character_device.write().await;
                 self.settle_character_devices(&mut devices);
-                release_character_device(&mut devices, inode)
+                let result = Self::close_context(item, context);
+                (release_character_device(&mut devices, inode), result)
             }
         };
         if !released {
             return Err(io_error::Kind::BadDescriptor);
         }
-        Self::close_context(item, context)
+        result
     }
 
     /// Close like [`Self::close`], but without ever waiting, for a destructor: closing in a
@@ -641,7 +644,9 @@ impl VirtualFileSystem {
         device_inode: Option<Inode>,
         context: &mut Context,
     ) -> Result<()> {
-        if let Some(entry) = Owed::of(item, device_inode)? {
+        let entry = Owed::of(item, device_inode)?;
+        let result = Self::close_context(item, context);
+        if let Some(entry) = entry {
             let released = match entry {
                 Owed::FileSystem(address) => self.file_systems.try_write().map(|mut locked| {
                     self.settle_file_systems(&mut locked);
@@ -676,7 +681,7 @@ impl VirtualFileSystem {
                 }
             }
         }
-        Self::close_context(item, context)
+        result
     }
 
     /// Close the item's own context: the part of a close that never waits.
