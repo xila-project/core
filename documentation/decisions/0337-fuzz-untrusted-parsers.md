@@ -1,7 +1,7 @@
 # 0337. Fuzz the parsers that read untrusted data in a separate workspace
 
 - Status: Accepted
-- Date: 2026-11-29
+- Date: 2026-11-30
 - Source: Recorded ([Core #904](https://github.com/xila-project/core/issues/904))
 - Crates: `fuzz/` and the crates that it tests
 - Review trigger: A new parser reads data from the network, a storage device, a debug client or a Wasm guest.
