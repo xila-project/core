@@ -49,7 +49,7 @@ miniserde = { workspace = true }
 portable-atomic = { workspace = true }
 sntpc = { version = "0.11", default-features = false, features = ["log"] }
 
-aes-gcm = { version = "0.10", default-features = false, features = [
+aes-gcm = { version = "0.11", default-features = false, features = [
   "aes",
 ], optional = true }
 ed25519-dalek = { version = "3", default-features = false, optional = true }
