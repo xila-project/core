@@ -123,4 +123,42 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
         largest - smallest < 4096,
         "held memory grows with the directory size: {held:?}"
     );
+
+    let before = MemoryManager::thread_allocations();
+    for _ in 0..50 {
+        let window = manager
+            .with_lvgl_sync(|access| manager.create_window(access))
+            .unwrap();
+        let browser = manager
+            .with_lvgl_sync(|access| unsafe {
+                FileBrowser::new(
+                    access,
+                    window.as_object(),
+                    vfs,
+                    caller,
+                    FileBrowserMode::OpenFile,
+                    "/directory_10",
+                )
+            })
+            .unwrap();
+        manager
+            .with_lvgl_sync(|access| Ok(lvgl_rust::Lvgl::timer_handler(access)))
+            .unwrap();
+        manager
+            .with_lvgl_sync(|access| {
+                window.delete(access);
+                Ok(())
+            })
+            .unwrap();
+        let _ = browser;
+    }
+    manager
+        .with_lvgl_sync(|access| Ok(lvgl_rust::Lvgl::timer_handler(access)))
+        .unwrap();
+    assert_eq!(
+        MemoryManager::thread_allocations()
+            .since(before)
+            .net_bytes(),
+        0
+    );
 }
