@@ -350,7 +350,17 @@ pub(super) fn dispatch_tileview_get_tile_active(
 ) -> Result<()> {
     let [view_handle, ..] = call.arguments;
     let view = state.object(view_handle, Some(Kind::Tileview))?;
+    // SAFETY: `view` is a live tileview from the state, and the caller holds
+    // the graphics lock. The call only returns the stored address.
     let active = unsafe { lvgl::lv_tileview_get_tile_active(view) };
+    // LVGL keeps the address of the active tile after the tile is deleted.
+    // Compare it with the live children before anything reads through it.
+    // SAFETY: `view` is a live tileview and the caller holds the graphics
+    // lock. Both calls read only the child array of `view` and never
+    // dereference `active`.
+    let live = (0..unsafe { lvgl::lv_obj_get_child_count(view) })
+        .any(|index| unsafe { lvgl::lv_obj_get_child(view, index as i32) } == active);
+    let active = if live { active } else { core::ptr::null_mut() };
     let handle = state.handle_for(active);
     if !active.is_null() && handle == 0 {
         return Err(Error::InvalidHandle);
@@ -407,7 +417,7 @@ pub(super) fn dispatch_badge_create(
     if variant > lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_DESTRUCTIVE {
         return Err(Error::InvalidValue);
     }
-    let parent = state.object(parent_handle, None)?;
+    let parent = state.parent(parent_handle)?;
     let text = read_c_string(memory, text_pointer)?;
     text.to_str().map_err(|_| Error::InvalidValue)?;
     let text_bytes = text.to_bytes_with_nul().len();
@@ -430,7 +440,7 @@ pub(super) fn dispatch_card_create(
     call: &Call,
 ) -> Result<()> {
     let [parent_handle, ..] = call.arguments;
-    let parent = state.object(parent_handle, None)?;
+    let parent = state.parent(parent_handle)?;
     state.ensure_capacity()?;
     let card = unsafe { lvgl::lv_obj_create(parent) };
     let handle = state.insert(card, Kind::Card, Some(parent_handle))?;
@@ -774,7 +784,7 @@ pub(super) fn create(
 ) -> Result<()> {
     state.ensure_capacity()?;
     let parent_handle = call.arguments[0];
-    let parent = state.object(parent_handle, None)?;
+    let parent = state.parent(parent_handle)?;
     let object = unsafe { constructor(parent) };
     let handle = state.insert(object, kind, Some(parent_handle))?;
     memory.put_word(call.result, handle);
@@ -805,7 +815,7 @@ pub(super) fn manual(
         }
         Function::FilePickerCreate => {
             state.ensure_capacity()?;
-            let parent = state.object(a, None)?;
+            let parent = state.parent(a)?;
             let mode = match b {
                 0 => crate::file_picker::FilePickerMode::OpenFile,
                 1 => crate::file_picker::FilePickerMode::SaveFile,
@@ -1270,7 +1280,7 @@ pub(super) fn manual(
         }
         Function::IndexedCanvasCreate => {
             state.ensure_capacity()?;
-            let parent = state.object(a, None)?;
+            let parent = state.parent(a)?;
             let width = u16::try_from(b).map_err(|_| Error::InvalidValue)?;
             let height = u16::try_from(c).map_err(|_| Error::InvalidValue)?;
             state.validate_canvas_pixels(width as usize, height as usize)?;

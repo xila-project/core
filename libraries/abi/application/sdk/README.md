@@ -364,6 +364,15 @@ disagree and no call is written by hand. `xila_graphics_object_create(parent, &o
 in C and `object_create(parent)` in Rust both produce the new object, which is a
 32-bit handle held in a pointer-sized value, never an address.
 
+The parent of a new object must be a window, a plain object (a tab page is
+one), a card, a tile, a button, a list or an arc. Many other widgets keep
+internal parts: the roller and the dropdown find their label by child index,
+the textarea keeps its label by pointer, and the tileview and the calendar
+treat every child as one of their parts. A create call with a parent of
+another kind returns `XILA_STATUS_INVALID_ARGUMENT`. Tab pages, tiles and list
+rows come from their own calls (`xila_graphics_tabview_add_tab`,
+`xila_graphics_tileview_add_tile`, `xila_graphics_list_add_text`).
+
 ```c
 #include <xila/graphics.h>
 
