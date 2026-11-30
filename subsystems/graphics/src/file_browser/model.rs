@@ -196,7 +196,6 @@ pub(crate) struct Model {
     pub page: Page,
     pub selected: Option<String>,
     pub sort: Sort,
-    home: Option<String>,
 }
 impl Model {
     pub(crate) fn new(caller: TaskIdentifier, mode: FileBrowserMode) -> Self {
@@ -212,17 +211,8 @@ impl Model {
             },
             selected: None,
             sort: Sort::Name,
-            home: None,
         }
     }
-    pub(crate) fn set_home_directory(&mut self, path: &str) {
-        self.home = Some(String::from(path));
-    }
-
-    pub(crate) fn home(&self) -> Option<&str> {
-        self.home.as_deref()
-    }
-
     /// Show the first page of `path`.
     pub(crate) fn navigate(&mut self, browser: &impl Browser, path: &str) -> Result<()> {
         if self.status != FileBrowserStatus::Pending {

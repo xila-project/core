@@ -363,6 +363,8 @@ struct State {
     /// Page index of the selected file.
     selected: Option<usize>,
     input: Input,
+    /// Directory that the Home control opens. The Home control exists only when it is set.
+    home: Option<String>,
 }
 
 #[repr(C)]
@@ -778,11 +780,15 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
             .set_style_pad_column(metrics.gap, lvgl_rust::Selector::DEFAULT);
     }
     for control in [
-        state.parts.up,
-        state.parts.refresh,
-        state.parts.new_folder,
-        state.parts.sort,
-    ] {
+        Some(state.parts.up),
+        state.parts.home,
+        Some(state.parts.refresh),
+        Some(state.parts.new_folder),
+        Some(state.parts.sort),
+    ]
+    .into_iter()
+    .flatten()
+    {
         size_control(lv, control, &metrics, true)?;
     }
     size_field(lv, state.parts.path, &metrics)?;
@@ -1393,7 +1399,7 @@ fn activate_row(lv: &Lvgl, state: &mut State, index: usize, pointer: bool) {
 }
 
 fn go_home(lv: &Lvgl, state: &mut State) {
-    let Some(home) = state.model.home().map(String::from) else {
+    let Some(home) = state.home.clone() else {
         return;
     };
     open(lv, state, &home);
@@ -1406,7 +1412,15 @@ fn refresh(lv: &Lvgl, state: &mut State) {
         .map(|entry| entry.name.clone());
     let result = state.model.reload(state.vfs);
     if result.is_ok() {
-        state.first = 0;
+        // Keep the visible rows when the page still has enough entries below them.
+        state.first = state.first.min(
+            state
+                .model
+                .page
+                .entries
+                .len()
+                .saturating_sub(state.parts.rows.len()),
+        );
         state.selected = selected_name.and_then(|name| {
             state
                 .model
@@ -1612,6 +1626,10 @@ fn dispatch(event: &Event<'_>, identifier: u32) {
 impl FileBrowser {
     /// Create a browser under `parent`; deleting its LVGL parent also drops all Rust state.
     ///
+    /// `home` is the directory that the Home control opens. Without it, the toolbar has no Home
+    /// control. A `home` that is not an absolute path gives `InvalidParameter`. The browser checks
+    /// that the directory exists only when the user selects Home.
+    ///
     /// # Safety
     /// `parent` must be a live LVGL object and `lv` the access of the graphics lock holder.
     pub unsafe fn new(
@@ -1647,7 +1665,7 @@ impl FileBrowser {
                 .on_with(EventCode::KEY, part::ROOT, dispatch)?;
             let parent = root.get(lv)?.parent().ok_or(Error::InvalidReference)?;
             add_parent_handler(parent, root)?;
-            let mut state = Box::new(State {
+            let state = Box::new(State {
                 modal,
                 vfs,
                 model: Model::new(caller, mode),
@@ -1657,11 +1675,8 @@ impl FileBrowser {
                 first: 0,
                 selected: None,
                 input: Input::Path,
+                home,
             });
-            if let Some(home) = home.as_deref() {
-                // The home path is validated before the browser is created.
-                state.model.set_home_directory(home);
-            }
             // SAFETY: the browser is busy: no handler reads the state while it is written.
             unsafe {
                 (*browser.as_ptr()).state = Some(state);
@@ -1733,11 +1748,7 @@ impl FileBrowser {
                 state.modal = unsafe { ModalFocus::capture()? };
             }
             let caller = state.model.caller;
-            let home = state.model.home().map(String::from);
             state.model = Model::new(caller, mode);
-            if let Some(home) = home.as_deref() {
-                state.model.set_home_directory(home);
-            }
             state.input = Input::Path;
             state.first = 0;
             state.selected = None;
