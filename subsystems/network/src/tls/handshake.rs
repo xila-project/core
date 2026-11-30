@@ -191,4 +191,65 @@ mod tests {
             .unwrap();
         assert!(handshake.inspect_fragment(&[25, 0, 0, 0], false).is_err());
     }
+
+    #[test]
+    fn checks_multiple_handshake_messages_in_one_fragment() {
+        let messages = [
+            8, 0, 0, 2, 0, 0, // EncryptedExtensions
+            11, 0, 0, 10, 0, 0, 0, 6, 0, 0, 1, 42, 0, 0, // Certificate
+            25, 0, 0, 0, // CompressedCertificate
+        ];
+        assert_eq!(
+            Handshake::new().inspect_fragment(&messages[..messages.len() - 4], false),
+            Ok(())
+        );
+        assert_eq!(
+            Handshake::new().inspect_fragment(&messages, false),
+            Err(InvalidMessage::UnexpectedMessage("handshake message").into())
+        );
+    }
+
+    #[test]
+    fn rejects_a_certificate_list_shorter_than_its_message() {
+        let mut handshake = Handshake::new();
+        let certificate = [11, 0, 0, 12, 0, 0, 0, 7, 0, 0, 3, 1, 2, 3, 0, 0];
+        assert_eq!(
+            handshake.inspect_fragment(&certificate, false),
+            Err(InvalidMessage::UnexpectedMessage("certificate list length").into())
+        );
+    }
+
+    #[test]
+    fn bounds_certificate_entry_extensions() {
+        for (extension_bytes, expected) in [
+            (2048_u16, Ok(())),
+            (2049, Err(InvalidMessage::CertificatePayloadTooLarge.into())),
+        ] {
+            let list_length = 6 + extension_bytes;
+            let [message_high, message_low] = (4 + list_length).to_be_bytes();
+            let [list_high, list_low] = list_length.to_be_bytes();
+            let [extension_high, extension_low] = extension_bytes.to_be_bytes();
+            let mut certificate = alloc::vec![
+                11,
+                0,
+                message_high,
+                message_low,
+                0,
+                0,
+                list_high,
+                list_low,
+                0,
+                0,
+                1,
+                42,
+                extension_high,
+                extension_low,
+            ];
+            certificate.resize(certificate.len() + usize::from(extension_bytes), 0);
+            assert_eq!(
+                Handshake::new().inspect_fragment(&certificate, false),
+                expected
+            );
+        }
+    }
 }

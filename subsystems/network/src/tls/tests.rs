@@ -82,6 +82,7 @@ mod native {
     };
     use sha2::{Digest, Sha256};
     use std::{
+        cell::RefCell,
         io::{Read as _, Write as _},
         net::{TcpListener, TcpStream},
         thread,
@@ -247,6 +248,90 @@ mod native {
         async fn flush(&mut self) -> Result<()> {
             self.0.flush().map_err(|_| Kind::InputOutput)
         }
+    }
+
+    struct MemorySocket<'a>(&'a RefCell<ServerConnection>);
+
+    impl embedded_io::ErrorType for MemorySocket<'_> {
+        type Error = Kind;
+    }
+
+    impl embedded_io_async::Read for MemorySocket<'_> {
+        async fn read(&mut self, mut bytes: &mut [u8]) -> Result<usize> {
+            self.0
+                .borrow_mut()
+                .write_tls(&mut bytes)
+                .map_err(|_| Kind::InputOutput)
+        }
+    }
+
+    impl embedded_io_async::Write for MemorySocket<'_> {
+        async fn write(&mut self, mut bytes: &[u8]) -> Result<usize> {
+            let mut server = self.0.borrow_mut();
+            let count = server.read_tls(&mut bytes).unwrap();
+            server.process_new_packets().unwrap();
+            Ok(count)
+        }
+
+        async fn flush(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn write_resumes_after_draining_buffered_tls_records() {
+        task::block_on(async {
+            let fixture = Fixture::new(
+                KeyPair::generate().unwrap(),
+                KeyPair::generate().unwrap(),
+                false,
+                false,
+            );
+            let mut roots = rustls::RootCertStore::empty();
+            roots.add(fixture.authority).unwrap();
+            let configuration = rustls::ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+            let server = RefCell::new(ServerConnection::new(fixture.connection).unwrap());
+            let mut session = transport::Session::new(
+                MemorySocket(&server),
+                configuration,
+                ServerName::try_from("localhost").unwrap(),
+            )
+            .unwrap();
+
+            assert_eq!(session.write(b"ready").await, Ok(5));
+            let mut request = [0; 5];
+            {
+                let mut server = server.borrow_mut();
+                server.reader().read_exact(&mut request).unwrap();
+                assert_eq!(&request, b"ready");
+                // Queue separate TLS records for the same transport read.
+                server.writer().write_all(b"first").unwrap();
+                server.writer().write_all(b"second").unwrap();
+            }
+
+            let mut received = [0; 6];
+            assert_eq!(session.read(&mut received[..1]).await, Ok(1));
+            assert_eq!(&received[..1], b"f");
+            assert_eq!(session.write(b"reply").await, Err(Kind::WouldBlock));
+            assert_eq!(session.read(&mut received).await, Ok(4));
+            assert_eq!(&received[..4], b"irst");
+            assert_eq!(session.read(&mut received).await, Ok(6));
+            assert_eq!(&received, b"second");
+
+            assert_eq!(session.write(b"reply").await, Ok(5));
+            server
+                .borrow_mut()
+                .reader()
+                .read_exact(&mut request)
+                .unwrap();
+            assert_eq!(&request, b"reply");
+        });
     }
 
     const ROOT_TASK: task::TaskIdentifier = task::Manager::ROOT_TASK_IDENTIFIER;

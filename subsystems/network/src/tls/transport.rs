@@ -195,21 +195,21 @@ impl<T: Transport> Session<T> {
             .connection
             .process_tls_records(&mut self.incoming[..self.filled]);
         let mut discard = status.discard;
-        let action = match status.state.map_err(tls_error)? {
+        let action = (|| match status.state.map_err(tls_error)? {
             ConnectionState::EncodeTlsData(mut data) => {
                 self.pending += data
                     .encode(&mut self.outgoing[self.pending..])
                     .map_err(|_| Kind::ProtocolError)?;
-                Action::Continue
+                Ok(Action::Continue)
             }
             ConnectionState::TransmitTlsData(data) => {
                 // The offset in transmit retains partial progress across polls.
                 data.done();
-                Action::Transmit
+                Ok(Action::Transmit)
             }
-            ConnectionState::BlockedHandshake => Action::Receive,
+            ConnectionState::BlockedHandshake => Ok(Action::Receive),
             ConnectionState::ReadTraffic(_) if matches!(operation, Operation::Handshake) => {
-                Action::Finished(0)
+                Ok(Action::Finished(0))
             }
             ConnectionState::ReadTraffic(mut data) => {
                 if !self.plaintext.is_empty() {
@@ -236,34 +236,35 @@ impl<T: Transport> Session<T> {
                     self.plaintext.extend_from_slice(remainder);
                 }
                 if count == 0 {
-                    Action::Continue
+                    Ok(Action::Continue)
                 } else {
-                    Action::Finished(count)
+                    Ok(Action::Finished(count))
                 }
             }
             ConnectionState::WriteTraffic(mut data) => match operation {
-                Operation::Handshake => Action::Finished(0),
-                Operation::Read(_) => Action::Receive,
+                Operation::Handshake => Ok(Action::Finished(0)),
+                Operation::Read(_) => Ok(Action::Receive),
                 Operation::Write(source) => {
                     self.pending = data
                         .encrypt(source, &mut self.outgoing)
                         .map_err(|_| Kind::ProtocolError)?;
-                    Action::Written(source.len())
+                    Ok(Action::Written(source.len()))
                 }
             },
             ConnectionState::PeerClosed | ConnectionState::Closed => {
                 self.peer_closed = true;
                 match operation {
-                    Operation::Read(_) => Action::Finished(0),
-                    _ => return Err(Kind::ConnectionAborted),
+                    Operation::Read(_) => Ok(Action::Finished(0)),
+                    _ => Err(Kind::ConnectionAborted),
                 }
             }
-            _ => return Err(Kind::ProtocolError),
-        };
+            _ => Err(Kind::ProtocolError),
+        })();
+        // Rustls can consume input even when the operation returns an error.
         self.incoming.copy_within(discard..self.filled, 0);
         self.filled -= discard;
         self.inspected -= discard;
-        Ok(action)
+        action
     }
 }
 
