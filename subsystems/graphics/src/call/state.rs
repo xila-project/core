@@ -140,11 +140,18 @@ impl Kind {
     /// takes child 0 as its label) or treat each child as one of their parts
     /// (the tileview reads each child as a tile). An extra child makes LVGL read
     /// the wrong object, so only plain containers take children. Tabviews
-    /// and tileviews get their pages through their own calls.
+    /// and tileviews get their pages through their own calls. The arc has no
+    /// internal parts and accepts children, for example labels in a ring.
     const fn holds_children(self) -> bool {
         matches!(
             self,
-            Self::Window | Self::Object | Self::Card | Self::Tile | Self::Button | Self::List
+            Self::Window
+                | Self::Object
+                | Self::Card
+                | Self::Tile
+                | Self::Button
+                | Self::List
+                | Self::Arc
         )
     }
 }

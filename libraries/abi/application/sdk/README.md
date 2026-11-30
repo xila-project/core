@@ -353,6 +353,13 @@ disagree and no call is written by hand. `xila_graphics_object_create(parent, &o
 in C and `object_create(parent)` in Rust both produce the new object, which is a
 32-bit handle held in a pointer-sized value, never an address.
 
+The parent of a new object must be a window, a plain object (a tab page is
+one), a card, a tile, a button, a list or an arc. Other widgets keep internal
+parts that LVGL finds by child index, so a create call with one of them as
+parent fails with the invalid handle error. Tab pages, tiles and list rows come
+from their own calls (`xila_graphics_tabview_add_tab`,
+`xila_graphics_tileview_add_tile`, `xila_graphics_list_add_text`).
+
 ```c
 #include <xila/graphics.h>
 

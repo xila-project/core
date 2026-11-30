@@ -163,7 +163,7 @@ fn executor_runs_calls_for_independent_processes() {
 
 /// Widgets that keep internal parts find them by child index or treat every
 /// child as one of their parts. A guest child under such a widget makes LVGL
-/// read a wrong object, so only plain containers take children.
+/// read a wrong object, so only plain containers and the arc take children.
 fn only_containers_take_children(manager: &'static Manager) {
     let mut bytes = [0; 64];
     let mut memory = LinearMemory::new(&mut bytes, 32);
@@ -266,6 +266,7 @@ fn only_containers_take_children(manager: &'static Manager) {
         find(Function::ObjectCreate),
         find(Function::CardCreate),
         find(Function::ButtonCreate),
+        find(Function::ArcCreate),
         list,
         tab,
         tile,

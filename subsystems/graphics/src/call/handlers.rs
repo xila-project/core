@@ -350,9 +350,13 @@ pub(super) fn dispatch_tileview_get_tile_active(
 ) -> Result<()> {
     let [view_handle, ..] = call.arguments;
     let view = state.object(view_handle, Some(Kind::Tileview))?;
+    // SAFETY: `view` is a live tileview from the state, and the caller holds
+    // the graphics lock. The call only returns the stored address.
     let active = unsafe { lvgl::lv_tileview_get_tile_active(view) };
     // LVGL keeps the address of the active tile after the tile is deleted.
     // Compare it with the live children before anything reads through it.
+    // SAFETY: `view` is live and the index is below its child count, so both
+    // calls read only the child array of the tileview, never `active`.
     let live = (0..unsafe { lvgl::lv_obj_get_child_count(view) })
         .any(|index| unsafe { lvgl::lv_obj_get_child(view, index as i32) } == active);
     let active = if live { active } else { core::ptr::null_mut() };
