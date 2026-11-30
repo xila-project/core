@@ -102,6 +102,7 @@ struct Side {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Window,
+    #[cfg(feature = "file_browser")]
     FileBrowser,
     Object,
     Label,

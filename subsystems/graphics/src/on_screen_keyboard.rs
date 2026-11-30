@@ -205,6 +205,7 @@ impl OnScreenKeyboard {
 }
 
 /// Whether this display has a system keyboard observer.
+#[cfg(feature = "file_browser")]
 pub(crate) unsafe fn enabled_for(object: *mut lv_obj_t) -> bool {
     unsafe {
         let display = lv_obj_get_display(object);

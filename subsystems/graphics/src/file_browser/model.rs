@@ -38,7 +38,7 @@ pub(crate) trait Browser {
     fn kind(&self, task: TaskIdentifier, path: &str) -> Result<Kind>;
     fn file_access(&self, task: TaskIdentifier, path: &str, write: bool) -> Result<()>;
     fn create_access(&self, task: TaskIdentifier, path: &str) -> Result<()>;
-    fn page(&self, task: TaskIdentifier, path: &str, offset: usize) -> Result<Page>;
+    fn page(&self, task: TaskIdentifier, path: &str, offset: usize, sort: Sort) -> Result<Page>;
 }
 impl Browser for VirtualFileSystem {
     fn create_directory(&self, task: TaskIdentifier, path: &str) -> Result<()> {
@@ -65,36 +65,97 @@ impl Browser for VirtualFileSystem {
     fn kind(&self, task: TaskIdentifier, path: &str) -> Result<Kind> {
         Ok(task::block_on(self.get_statistics_for_task(task, &Path::from_str(path)))?.kind)
     }
-    fn page(&self, task: TaskIdentifier, path: &str, offset: usize) -> Result<Page> {
-        let mut directory = SynchronousDirectory::open(self, task, Path::from_str(path))?;
+    fn page(&self, task: TaskIdentifier, path: &str, offset: usize, sort: Sort) -> Result<Page> {
+        fn before(left: &Entry, right: &Entry, sort: Sort) -> bool {
+            let ordering = match sort {
+                Sort::Name => left.name.cmp(&right.name),
+                Sort::Size => left.size.cmp(&right.size),
+                Sort::Modification => left.modification.cmp(&right.modification),
+            };
+            ordering.is_lt() || (ordering.is_eq() && left.name < right.name)
+        }
+
         let mut entries = Vec::with_capacity(PAGE_SIZE);
-        let mut skipped = 0;
-        while let Some(entry) = directory.read()? {
-            if entry.name == "." || entry.name == ".." {
-                continue;
+        let mut boundary = None;
+        let mut skipped = offset;
+        while skipped > 0 {
+            let mut directory = SynchronousDirectory::open(self, task, Path::from_str(path))?;
+            let mut next = None;
+            while let Some(entry) = directory.read()? {
+                if entry.name == "."
+                    || entry.name == ".."
+                    || entry.name.len() > MAX_PATH
+                    || entry.name.contains('/')
+                    || entry.name.as_bytes().contains(&0)
+                {
+                    continue;
+                }
+                if boundary
+                    .as_ref()
+                    .is_some_and(|boundary| !before(boundary, &entry, sort))
+                {
+                    continue;
+                }
+                if next
+                    .as_ref()
+                    .is_none_or(|current| before(&entry, current, sort))
+                {
+                    next = Some(entry);
+                }
             }
-            if entry.name.len() > MAX_PATH
-                || entry.name.contains('/')
-                || entry.name.as_bytes().contains(&0)
-            {
-                continue;
+            let Some(entry) = next else { break };
+            boundary = Some(entry.clone());
+            skipped -= 1;
+        }
+        while entries.len() < PAGE_SIZE {
+            let mut directory = SynchronousDirectory::open(self, task, Path::from_str(path))?;
+            let mut next = None;
+            while let Some(entry) = directory.read()? {
+                if entry.name == "."
+                    || entry.name == ".."
+                    || entry.name.len() > MAX_PATH
+                    || entry.name.contains('/')
+                    || entry.name.as_bytes().contains(&0)
+                {
+                    continue;
+                }
+                if boundary
+                    .as_ref()
+                    .is_some_and(|boundary| !before(boundary, &entry, sort))
+                {
+                    continue;
+                }
+                if next
+                    .as_ref()
+                    .is_none_or(|current| before(&entry, current, sort))
+                {
+                    next = Some(entry);
+                }
             }
-            if skipped < offset {
-                skipped += 1;
-                continue;
-            }
-            if entries.len() == PAGE_SIZE {
-                return Ok(Page {
-                    entries,
-                    more: true,
-                });
-            }
+            let Some(entry) = next else { break };
+            boundary = Some(entry.clone());
             entries.push(entry);
         }
-        Ok(Page {
-            entries,
-            more: false,
-        })
+        let more = if let Some(boundary) = boundary {
+            let mut directory = SynchronousDirectory::open(self, task, Path::from_str(path))?;
+            let mut found = false;
+            while let Some(entry) = directory.read()? {
+                if entry.name != "."
+                    && entry.name != ".."
+                    && entry.name.len() <= MAX_PATH
+                    && !entry.name.contains('/')
+                    && !entry.name.as_bytes().contains(&0)
+                    && before(&boundary, &entry, sort)
+                {
+                    found = true;
+                    break;
+                }
+            }
+            found
+        } else {
+            false
+        };
+        Ok(Page { more, entries })
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,11 +201,10 @@ impl Model {
             return Err(io_error::Kind::InvalidArgument);
         }
         let path = normalize(path)?;
-        let page = browser.page(self.caller, &path, offset)?;
+        let page = browser.page(self.caller, &path, offset, self.sort)?;
         self.directory = path;
         self.offset = offset;
         self.page = page;
-        self.sort_page();
         Ok(())
     }
     /// Shared activation for pointer confirmation and either keyboard.
@@ -170,7 +230,7 @@ impl Model {
         let path = normalize(path)?;
         match (self.mode, browser.kind(self.caller, &path)) {
             (FileBrowserMode::Directory | FileBrowserMode::Browse, Ok(Kind::Directory)) => {
-                let _ = browser.page(self.caller, &path, 0)?;
+                let _ = browser.page(self.caller, &path, 0, self.sort)?;
             }
             (
                 FileBrowserMode::OpenFile | FileBrowserMode::SaveFile | FileBrowserMode::Browse,
@@ -192,14 +252,6 @@ impl Model {
         self.status = FileBrowserStatus::Selected;
         Ok(())
     }
-    fn sort_page(&mut self) {
-        match self.sort {
-            Sort::Name => self.page.entries.sort_by(|a, b| a.name.cmp(&b.name)),
-            Sort::Size => self.page.entries.sort_by_key(|a| a.size),
-            Sort::Modification => self.page.entries.sort_by_key(|a| a.modification),
-        }
-    }
-
     pub(crate) fn set_sort(&mut self, browser: &impl Browser, sort: Sort) -> Result<()> {
         if self.status != FileBrowserStatus::Pending {
             return Err(io_error::Kind::InvalidArgument);
@@ -212,7 +264,11 @@ impl Model {
         if self.status != FileBrowserStatus::Pending {
             return Err(io_error::Kind::InvalidArgument);
         }
-        if name.is_empty() || name.contains('/') || name.as_bytes().contains(&0) {
+        if name.is_empty()
+            || name.contains('/')
+            || name.as_bytes().contains(&0)
+            || name.chars().any(char::is_control)
+        {
             return Err(io_error::Kind::InvalidPath);
         }
         let path = normalize(&join(&self.directory, name))?;
@@ -272,7 +328,7 @@ mod behavior_tests {
                 _ => Err(io_error::Kind::PermissionDenied),
             }
         }
-        fn page(&self, task: TaskIdentifier, path: &str, offset: usize) -> Result<Page> {
+        fn page(&self, task: TaskIdentifier, path: &str, offset: usize, _: Sort) -> Result<Page> {
             self.calls.borrow_mut().push(task);
             if path != "/" {
                 return Err(io_error::Kind::PermissionDenied);
@@ -359,7 +415,7 @@ mod activation_tests {
         fn create_access(&self, _: TaskIdentifier, _: &str) -> Result<()> {
             Ok(())
         }
-        fn page(&self, _: TaskIdentifier, _: &str, _: usize) -> Result<Page> {
+        fn page(&self, _: TaskIdentifier, _: &str, _: usize, _: Sort) -> Result<Page> {
             Ok(Page {
                 entries: Vec::new(),
                 more: false,
@@ -414,9 +470,8 @@ mod boundary_tests {
             Ok(())
         }
 
-        fn page(&self, _: TaskIdentifier, _: &str, offset: usize) -> Result<Page> {
-            let end = core::cmp::min(offset + PAGE_SIZE, 500);
-            let entries = (offset..end)
+        fn page(&self, _: TaskIdentifier, _: &str, offset: usize, sort: Sort) -> Result<Page> {
+            let mut all: Vec<_> = (0..500)
                 .map(|index| {
                     Entry::new(
                         index as _,
@@ -427,9 +482,19 @@ mod boundary_tests {
                     )
                 })
                 .collect();
+            all.sort_by(|left, right| {
+                let ordering = match sort {
+                    Sort::Name => left.name.cmp(&right.name),
+                    Sort::Size => left.size.cmp(&right.size),
+                    Sort::Modification => left.modification.cmp(&right.modification),
+                };
+                ordering.then_with(|| left.name.cmp(&right.name))
+            });
+            let end = core::cmp::min(offset + PAGE_SIZE, all.len());
+            let entries = all[offset..end].to_vec();
             Ok(Page {
                 entries,
-                more: end < 500,
+                more: end < all.len(),
             })
         }
     }
@@ -443,7 +508,7 @@ mod boundary_tests {
         model.navigate(&browser, "/", 112).unwrap();
         assert_eq!(model.page.entries.len(), PAGE_SIZE);
         model.navigate(&browser, "/", 128).unwrap();
-        assert_eq!(model.page.entries[0].name, "entry357");
+        assert_eq!(model.page.entries[0].name, "entry129");
         model.navigate(&browser, "/", 496).unwrap();
         assert_eq!(model.page.entries.len(), 4);
         assert!(!model.page.more);
@@ -456,16 +521,16 @@ mod boundary_tests {
         };
         let mut model = Model::new(TaskIdentifier::new(1), FileBrowserMode::Browse);
         model.navigate(&browser, "/", 0).unwrap();
-        assert_eq!(model.page.entries[0].name, "entry485");
+        assert_eq!(model.page.entries[0].name, "entry001");
         model.set_sort(&browser, Sort::Size).unwrap();
-        assert_eq!(model.page.entries[0].size, 485);
+        assert_eq!(model.page.entries[0].size, 1);
         model.set_sort(&browser, Sort::Modification).unwrap();
         assert_eq!(
             model.page.entries[0].modification,
             file_system::Time::new(0)
         );
         model.set_sort(&browser, Sort::Name).unwrap();
-        assert_eq!(model.page.entries[0].name, "entry485");
+        assert_eq!(model.page.entries[0].name, "entry001");
     }
 
     #[test]

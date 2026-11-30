@@ -22,7 +22,7 @@ use embassy_sync::once_lock::OnceLock;
 use embedded_i18n::t;
 use layout::Metrics;
 use lvgl_rust::{
-    Component, Event, Font, Handle, HandleCell, Lvgl, Obj, WidgetExt,
+    Component, Event, EventSub, Font, Handle, HandleCell, Lvgl, Obj, WidgetExt,
     enums::{Dir, EventCode, FlexAlign, FlexFlow, LabelLongMode, ScrollbarMode},
     functions::pct,
     widgets::{Button, Keyboard, Label, TextArea},
@@ -74,6 +74,7 @@ struct ModalFocus {
     count: usize,
 }
 impl ModalFocus {
+    // SAFETY: the graphics lock is held by every caller and LVGL returns live input objects.
     unsafe fn capture() -> Result<Self> {
         unsafe {
             let mut modal = Self {
@@ -103,6 +104,7 @@ impl ModalFocus {
             Ok(modal)
         }
     }
+    // SAFETY: the captured input devices and group remain live until release.
     unsafe fn activate(&self) {
         for (input, _) in &self.inputs[..self.count] {
             unsafe {
@@ -147,6 +149,7 @@ impl ModalFocus {
         unsafe { lvgl::lv_group_get_focused(self.group) }
     }
     fn release(&mut self) {
+        // SAFETY: the graphics lock is held and the saved input pointers were captured by LVGL.
         unsafe {
             if self.group.is_null() {
                 return;
@@ -358,16 +361,20 @@ pub struct FileBrowser {
     object: lvgl::lv_obj_t,
     state: Option<Box<State>>,
     root: HandleCell<Obj>,
+    parent_handler: Option<EventSub>,
     /// Set while the browser changes its parts: the events that these changes send are ignored.
     busy: Cell<bool>,
 }
 struct Class(lvgl::lv_obj_class_t);
+// SAFETY: LVGL reads this immutable class descriptor under the graphics lock.
 unsafe impl Send for Class {}
+// SAFETY: LVGL reads this immutable class descriptor under the graphics lock.
 unsafe impl Sync for Class {}
 static CLASS: OnceLock<Class> = OnceLock::new();
 pub fn get_file_browser_class() -> &'static lvgl::lv_obj_class_t {
     &CLASS
         .get_or_init(|| {
+            // SAFETY: the class is initialized once before any browser object is created.
             let mut class = lvgl::lv_obj_class_t {
                 base_class: unsafe { &lvgl::lv_obj_class },
                 constructor_cb: Some(construct),
@@ -392,16 +399,21 @@ pub(crate) fn is_file_browser_class(class: *const lvgl::lv_obj_class_t) -> bool 
 }
 
 unsafe extern "C" fn construct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl::lv_obj_t) {
+    // SAFETY: LVGL passes the allocated object storage for this class.
     unsafe {
         let browser = object.cast::<FileBrowser>();
         ptr::write(&raw mut (*browser).state, None);
         ptr::write(&raw mut (*browser).root, HandleCell::new());
+        ptr::write(&raw mut (*browser).parent_handler, None);
         ptr::write(&raw mut (*browser).busy, Cell::new(false));
     }
 }
 unsafe extern "C" fn destruct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl::lv_obj_t) {
+    // SAFETY: LVGL calls the destructor for a live object of this class.
     unsafe {
-        let state = (*(object as *mut FileBrowser)).state.take();
+        let browser = &mut *(object as *mut FileBrowser);
+        let _parent_handler = browser.parent_handler.take();
+        let state = browser.state.take();
         drop(state);
     }
 }
@@ -474,7 +486,9 @@ fn button(
     let mut parent = parent.get_mut(lv)?;
     let button = Button::create(&mut parent)?;
     raw::set_variant(button, variant);
-    button.on_with(EventCode::ALL, identifier, dispatch)?;
+    button.on_with(EventCode::CLICKED, identifier, dispatch)?;
+    button.on_with(EventCode::KEY, identifier, dispatch)?;
+    button.on_with(EventCode::FOCUSED, identifier, dispatch)?;
     let button = button.handle()?;
     let mut edit = button.get_mut(lv)?;
     let label = Label::create(&mut edit)?;
@@ -489,7 +503,9 @@ fn text_field(lv: &mut Lvgl, parent: Handle<Obj>, identifier: u32) -> Result<Han
     let field = TextArea::create(&mut parent)?;
     field.set_max_length(MAX_PATH as u32);
     field.set_scrollbar_mode(ScrollbarMode::OFF);
-    field.on_with(EventCode::ALL, identifier, dispatch)?;
+    field.on_with(EventCode::KEY, identifier, dispatch)?;
+    field.on_with(EventCode::READY, identifier, dispatch)?;
+    field.on_with(EventCode::CANCEL, identifier, dispatch)?;
     let field = field.handle()?;
     let mut edit = field.get_mut(lv)?;
     edit.set_one_line(true);
@@ -514,7 +530,7 @@ fn build(lv: &mut Lvgl, root: Handle<Obj>, private_keyboard: bool) -> Result<Par
         message.set_long_mode(LabelLongMode::DOTS);
         raw::set_text_role(
             message,
-            lvgl::lv_theme_shadcn_text_t_LV_THEME_SHADCN_TEXT_MUTED,
+            lvgl::lv_theme_shadcn_text_t_LV_THEME_SHADCN_TEXT_DEFAULT,
         );
         message.handle()?
     };
@@ -529,7 +545,8 @@ fn build(lv: &mut Lvgl, root: Handle<Obj>, private_keyboard: bool) -> Result<Par
         let view = list.get(lv)?;
         view.set_scroll_dir(Dir::VER);
         view.set_scrollbar_mode(ScrollbarMode::AUTO);
-        view.on_with(EventCode::ALL, part::LIST, dispatch)?;
+        view.on_with(EventCode::SCROLL, part::LIST, dispatch)?;
+        view.on_with(EventCode::SCROLL_END, part::LIST, dispatch)?;
         let mut edit = list.get_mut(lv)?;
         edit.set_width(pct(100));
         edit.set_flex_grow(1);
@@ -568,7 +585,8 @@ fn build(lv: &mut Lvgl, root: Handle<Obj>, private_keyboard: bool) -> Result<Par
     let keyboard = if private_keyboard {
         let mut root = root.get_mut(lv)?;
         let keyboard = Keyboard::create(&mut root)?;
-        keyboard.on_with(EventCode::ALL, part::KEYBOARD, dispatch)?;
+        keyboard.on_with(EventCode::READY, part::KEYBOARD, dispatch)?;
+        keyboard.on_with(EventCode::CANCEL, part::KEYBOARD, dispatch)?;
         let keyboard = keyboard.handle()?;
         let mut edit = keyboard.get_mut(lv)?;
         edit.set_size(pct(100), pct(45));
@@ -613,7 +631,9 @@ fn add_row(lv: &mut Lvgl, parts: &Parts, index: usize) -> Result<Row> {
     );
     raw::remove_flags(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLL_ON_FOCUS);
     button.set_scroll_dir(Dir::NONE);
-    button.on_with(EventCode::ALL, part::ROW + index as u32, dispatch)?;
+    button.on_with(EventCode::CLICKED, part::ROW + index as u32, dispatch)?;
+    button.on_with(EventCode::KEY, part::ROW + index as u32, dispatch)?;
+    button.on_with(EventCode::FOCUSED, part::ROW + index as u32, dispatch)?;
     let button = button.handle()?;
     let mut edit = button.get_mut(lv)?;
     // The rows sit between the spacers: index 0 is the top spacer.
@@ -1435,11 +1455,10 @@ fn dispatch(event: &Event<'_>, identifier: u32) {
         }
     };
     // SAFETY: `browser` is the live root of this part; LVGL objects stay in place.
-    let this = unsafe { browser.as_ref() };
-    if this.busy.get() {
+    if unsafe { (*browser.as_ptr()).busy.get() } {
         return;
     }
-    this.busy.set(true);
+    unsafe { (*browser.as_ptr()).busy.set(true) };
     // SAFETY: the busy flag keeps nested events of this browser from creating a second reference.
     if let Some(state) = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
         && state.model.status == FileBrowserStatus::Pending
@@ -1467,10 +1486,10 @@ fn dispatch(event: &Event<'_>, identifier: u32) {
         }
         if state.model.status != FileBrowserStatus::Pending {
             // SAFETY: as above; `finish` only reads the state and hides the root.
-            unsafe { (*browser.as_ptr()).finish(lv) };
+            unsafe { FileBrowser::finish(browser, lv) };
         }
     }
-    this.busy.set(false);
+    unsafe { (*browser.as_ptr()).busy.set(false) };
 }
 
 impl FileBrowser {
@@ -1487,6 +1506,7 @@ impl FileBrowser {
         initial: &str,
     ) -> Result<NonNull<Self>> {
         let initial = model::normalize(initial).map_err(|_| Error::InvalidParameter)?;
+        // SAFETY: the caller holds the graphics lock and LVGL input devices are live.
         let modal = unsafe { ModalFocus::capture()? };
         // SAFETY: `parent` is live and the graphics lock is held (caller contract).
         let browser = unsafe { Self::create_root(parent)? };
@@ -1497,15 +1517,14 @@ impl FileBrowser {
             let root = unsafe { Obj::from_raw(lv, browser.cast()) }.handle()?;
             this.root.set(Some(root));
             let private_keyboard =
+                // SAFETY: the browser has just been created on a live display.
                 !unsafe { crate::on_screen_keyboard::enabled_for(browser.as_ptr().cast()) };
             let parts = build(lv, root, private_keyboard)?;
             // Keys sent to the root, such as Escape, act as on any part.
             root.get(lv)?
                 .on_with(EventCode::KEY, part::ROOT, dispatch)?;
-            root.get(lv)?
-                .parent()
-                .ok_or(Error::InvalidReference)?
-                .on_with(EventCode::SIZE_CHANGED, root, parent_resized)?;
+            let parent = root.get(lv)?.parent().ok_or(Error::InvalidReference)?;
+            let handler = parent.on_removable(EventCode::SIZE_CHANGED, root, parent_resized)?;
             let state = Box::new(State {
                 modal,
                 vfs,
@@ -1518,7 +1537,10 @@ impl FileBrowser {
                 input: Input::Path,
             });
             // SAFETY: the browser is busy: no handler reads the state while it is written.
-            unsafe { (*browser.as_ptr()).state = Some(state) };
+            unsafe {
+                (*browser.as_ptr()).parent_handler = Some(handler);
+                (*browser.as_ptr()).state = Some(state);
+            }
             Ok::<_, Error>(())
         })();
         this.busy.set(false);
@@ -1542,6 +1564,7 @@ impl FileBrowser {
     /// # Safety
     /// `parent` must be a live LVGL object and the graphics lock must be held.
     unsafe fn create_root(parent: *mut lvgl::lv_obj_t) -> Result<NonNull<Self>> {
+        // SAFETY: the caller guarantees a live parent and holds the graphics lock.
         unsafe {
             let object = lvgl::lv_obj_class_create_obj(get_file_browser_class(), parent);
             let browser = NonNull::new(object.cast::<Self>()).ok_or(Error::FailedToCreateObject)?;
@@ -1581,6 +1604,7 @@ impl FileBrowser {
         let result = (|| {
             let state = self.state.as_deref_mut().ok_or(Error::InvalidReference)?;
             if state.modal.group.is_null() {
+                // SAFETY: reset runs under the graphics lock and the input devices are live.
                 state.modal = unsafe { ModalFocus::capture()? };
             }
             let caller = state.model.caller;
@@ -1598,6 +1622,7 @@ impl FileBrowser {
             {
                 raw::set_text(field, c"");
             }
+            // SAFETY: the captured input devices and group remain live until release.
             unsafe { state.modal.activate() };
             hide_keyboard(lv, state);
             let root = state.parts.root;
@@ -1686,8 +1711,10 @@ impl FileBrowser {
     }
 
     /// Release the focus group and hide the browser after a selection or a cancellation.
-    fn finish(&mut self, lv: &Lvgl) {
-        if let Some(state) = self.state.as_deref_mut() {
+    unsafe fn finish(browser: NonNull<FileBrowser>, lv: &Lvgl) {
+        // SAFETY: the caller owns the live browser root and no reference to it remains in use.
+        let this = unsafe { browser.as_ptr().as_mut().unwrap_unchecked() };
+        if let Some(state) = this.state.as_deref_mut() {
             state.modal.release();
             hide_keyboard(lv, state);
             if let Ok(root) = state.parts.root.get(lv) {

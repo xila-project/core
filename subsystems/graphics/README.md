@@ -221,7 +221,7 @@ revision with Core's configuration; Xila helpers retain their `0xf000+` IDs.
 - [0015. Wake window consumers when events arrive](../../documentation/decisions/0015-window-wakeup.md)
 - [0016. Give windows an LVGL class and an explicit owner](../../documentation/decisions/0016-window-class.md)
 - [0024. Link only the selected font variants](../../documentation/decisions/0024-font-linking.md)
-- [0030. Provide a reusable file picker with bounded directory pages](../../documentation/decisions/0030-file-picker.md)
+- [0083. Share one bounded file browser component](../../documentation/decisions/0083-shared-file-browser.md)
 - [0038. Bound window events and preserve complete input gestures](../../documentation/decisions/0038-bounded-window-events.md)
 - [0039. Use the system heap for LVGL by default](../../documentation/decisions/0039-lvgl-heap.md)
 - [0040. Encode the client owner in graphics handles](../../documentation/decisions/0040-owner-tagged-graphics-handles.md)
