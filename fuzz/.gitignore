@@ -1,0 +1,12 @@
+# cargo-fuzz build output, corpora and crash files are never committed.
+/target
+/corpus
+/artifacts
+/coverage
+fuzz-*.log
+# libFuzzer writes these in the working directory without an artifact prefix.
+/crash-*
+/leak-*
+/oom-*
+/slow-unit-*
+/timeout-*

@@ -66,6 +66,86 @@ async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'s
 }
 
 #[task::test]
+async fn a_seeded_service_account_keeps_its_identifier_but_cannot_log_in() {
+    let context = fixture().await;
+    authentication::group::create_group(&context, "clock", Some(GroupIdentifier::new(1001)))
+        .await
+        .unwrap();
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/clock",
+        br#"{"version":1,"identifier":1001,"name":"clock","primary_group":1001,"home":"/users/clock","hash":"!","salt":""}"#,
+    )
+    .await
+    .unwrap();
+
+    let mut users_manager = users::Manager::new();
+    for _ in 0..2 {
+        let boot = Context {
+            users_manager: &users_manager,
+            ..context
+        };
+        initialize_seeded(&boot).await.unwrap();
+        let identifier = UserIdentifier::new(1001);
+        assert_eq!(
+            users_manager.get_user_identifier("clock").await.unwrap(),
+            identifier
+        );
+        assert!(users_manager.is_login_disabled(identifier).await.unwrap());
+        for password in ["", "!", "another password"] {
+            let result = authentication::user::authenticate_user(&boot, "clock", password).await;
+            assert!(matches!(result, Err(Error::LoginDisabled)));
+            let result =
+                authentication::user::set_first_password(&boot, "clock", password, "new password")
+                    .await;
+            assert!(matches!(result, Err(Error::LoginDisabled)));
+        }
+        let result =
+            authentication::user::change_user_password(&boot, "clock", "replacement").await;
+        assert!(matches!(result, Err(Error::LoginDisabled)));
+        assert!(matches!(
+            authentication::user::authenticate_user(&boot, "administrator", "").await,
+            Err(Error::PasswordNotSet)
+        ));
+        users_manager = users::Manager::new();
+    }
+}
+
+#[task::test]
+async fn hashes_near_the_disabled_marker_remain_login_enabled() {
+    for hash in ["!!", " "] {
+        let context = fixture().await;
+        authentication::group::create_group(&context, "clock", Some(GroupIdentifier::new(1001)))
+            .await
+            .unwrap();
+        let record = format!(
+            r#"{{"version":1,"identifier":1001,"name":"clock","primary_group":1001,"home":"/users/clock","hash":"{hash}","salt":""}}"#
+        );
+        File::write_to_path(
+            context.virtual_file_system,
+            context.task,
+            "/system/accounts/users/clock",
+            record.as_bytes(),
+        )
+        .await
+        .unwrap();
+        let users_manager = users::Manager::new();
+        let boot = Context {
+            users_manager: &users_manager,
+            ..context
+        };
+        initialize_seeded(&boot).await.unwrap();
+        let identifier = UserIdentifier::new(1001);
+        assert_eq!(users_manager.is_login_disabled(identifier).await, Ok(false));
+        assert!(matches!(
+            authentication::user::authenticate_user(&boot, "clock", "password").await,
+            Err(Error::InvalidPassword)
+        ));
+    }
+}
+
+#[task::test]
 async fn first_install_and_restarts_preserve_existing_credentials() {
     for interrupted_after_group in [false, true] {
         let context = fixture().await;
@@ -137,18 +217,17 @@ async fn first_install_and_restarts_preserve_existing_credentials() {
                 .await
                 .is_ok()
         );
-        assert!(
-            authentication::user::authenticate_user(&reboot, "administrator", &empty)
-                .await
-                .is_err()
-        );
-        assert!(
+        assert!(matches!(
+            authentication::user::authenticate_user(&reboot, "administrator", &empty).await,
+            Err(Error::InvalidPassword)
+        ));
+        assert!(matches!(
             reboot
                 .virtual_file_system
                 .get_statistics(&"/system/accounts/.seed-pending")
-                .await
-                .is_err()
-        );
+                .await,
+            Err(io_error::Kind::NotFound)
+        ));
         // A legacy/existing installation has no pending marker and still reloads its users.
         let users = users::Manager::new();
         let existing = Context {
@@ -175,7 +254,10 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
     )
     .await
     .unwrap();
-    assert!(initialize_seeded(&context).await.is_err());
+    assert!(matches!(
+        initialize_seeded(&context).await,
+        Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
+    ));
     File::write_to_path(
         context.virtual_file_system,
         context.task,
@@ -196,12 +278,52 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
         users_manager: &users,
         ..context
     };
-    assert!(initialize_seeded(&boot).await.is_err());
+    assert!(matches!(
+        initialize_seeded(&boot).await,
+        Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
+    ));
     let mut data = vec![];
     let group = authentication::group::read_group_file(&boot, &mut data, "administrator")
         .await
         .unwrap();
     assert_eq!(group.get_identifier(), GroupIdentifier::new(1001));
+}
+
+#[task::test]
+async fn a_user_that_takes_the_seed_identifier_keeps_seed_pending() {
+    let context = fixture().await;
+    let conflicting_user = authentication::user::User::new(
+        1000,
+        "existing".into(),
+        0,
+        "/users/existing".into(),
+        String::new(),
+        String::new(),
+    );
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/existing",
+        miniserde::json::to_string(&conflicting_user).as_bytes(),
+    )
+    .await
+    .unwrap();
+    let users = users::Manager::new();
+    let boot = Context {
+        users_manager: &users,
+        ..context
+    };
+
+    assert!(matches!(
+        initialize_seeded(&boot).await,
+        Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
+    ));
+    assert!(
+        boot.virtual_file_system
+            .get_statistics(&"/system/accounts/.seed-pending")
+            .await
+            .is_ok()
+    );
 }
 
 async fn read_record(context: &Context<'_>) -> String {

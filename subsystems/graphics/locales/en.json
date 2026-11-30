@@ -15,14 +15,14 @@
     "device_failure": "Device failure",
     "unsupported": "Unsupported"
   },
-  "file_picker": {
-    "parent": "Parent",
-    "previous": "Previous",
-    "next": "Next",
+  "file_browser": {
     "cancel": "Cancel",
     "error": "Unable to select path",
     "open": "Open",
     "save": "Save",
-    "select_directory": "Select folder"
+    "select_directory": "Select folder",
+    "file_name": "File name",
+    "folder_name": "New folder name",
+    "empty": "Empty folder"
   }
 }

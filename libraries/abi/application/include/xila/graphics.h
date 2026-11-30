@@ -274,6 +274,10 @@ enum XilaGraphicsFunctionCall
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_MAX_LENGTH = 1019,
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_GET_TEXT = 1035,
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_GET_TEXT_LENGTH = 1036,
+  XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_GET_PASSWORD_MODE = 1009,
+  XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_PASSWORD_MODE = 1022,
+  XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_PASSWORD_SHOW_TIME = 1023,
+  XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_PASSWORD_BULLET = 1021,
   XILA_GRAPHICS_FUNCTION_CALL_KEYBOARD_CREATE = 61443,
   XILA_GRAPHICS_FUNCTION_CALL_KEYBOARD_SET_TEXTAREA = 61444,
   XILA_GRAPHICS_FUNCTION_CALL_OBJECT_REMOVE_FLAG = 518,
@@ -736,6 +740,17 @@ int32_t xila_graphics_textarea_get_text(struct XilaGraphicsObject *textarea,
 
 int32_t xila_graphics_textarea_get_text_length(struct XilaGraphicsObject *textarea,
                                                int32_t *__result_pointer);
+
+int32_t xila_graphics_textarea_get_password_mode(const struct XilaGraphicsObject *obj,
+                                                 bool *__result_pointer);
+
+int32_t xila_graphics_textarea_set_password_mode(struct XilaGraphicsObject *obj, bool en);
+
+int32_t xila_graphics_textarea_set_password_show_time(struct XilaGraphicsObject *obj,
+                                                      uint32_t time);
+
+int32_t xila_graphics_textarea_set_password_bullet(struct XilaGraphicsObject *obj,
+                                                   const char *bullet);
 
 int32_t xila_graphics_keyboard_create(struct XilaGraphicsObject *parent,
                                       struct XilaGraphicsObject **__result_pointer);

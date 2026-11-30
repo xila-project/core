@@ -8,8 +8,8 @@ use super::{
     Call, Function, Word,
     error::{Error, Result},
     marshal::{
-        ButtonMap, MAX_STRING_BYTES, MAX_WIDGET_OPTIONS_BYTES, read_c_string, read_utf8_c_string,
-        read_widget_options,
+        ButtonMap, MAX_STRING_BYTES, MAX_WIDGET_OPTIONS_BYTES, read_c_string, read_text,
+        read_utf8_c_string, read_widget_options,
     },
     state::{Kind, State},
     transport::Transport,
@@ -350,7 +350,17 @@ pub(super) fn dispatch_tileview_get_tile_active(
 ) -> Result<()> {
     let [view_handle, ..] = call.arguments;
     let view = state.object(view_handle, Some(Kind::Tileview))?;
+    // SAFETY: `view` is a live tileview from the state, and the caller holds
+    // the graphics lock. The call only returns the stored address.
     let active = unsafe { lvgl::lv_tileview_get_tile_active(view) };
+    // LVGL keeps the address of the active tile after the tile is deleted.
+    // Compare it with the live children before anything reads through it.
+    // SAFETY: `view` is a live tileview and the caller holds the graphics
+    // lock. Both calls read only the child array of `view` and never
+    // dereference `active`.
+    let live = (0..unsafe { lvgl::lv_obj_get_child_count(view) })
+        .any(|index| unsafe { lvgl::lv_obj_get_child(view, index as i32) } == active);
+    let active = if live { active } else { core::ptr::null_mut() };
     let handle = state.handle_for(active);
     if !active.is_null() && handle == 0 {
         return Err(Error::InvalidHandle);
@@ -407,7 +417,7 @@ pub(super) fn dispatch_badge_create(
     if variant > lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_DESTRUCTIVE {
         return Err(Error::InvalidValue);
     }
-    let parent = state.object(parent_handle, None)?;
+    let parent = state.parent(parent_handle)?;
     let text = read_c_string(memory, text_pointer)?;
     text.to_str().map_err(|_| Error::InvalidValue)?;
     let text_bytes = text.to_bytes_with_nul().len();
@@ -430,7 +440,7 @@ pub(super) fn dispatch_card_create(
     call: &Call,
 ) -> Result<()> {
     let [parent_handle, ..] = call.arguments;
-    let parent = state.object(parent_handle, None)?;
+    let parent = state.parent(parent_handle)?;
     state.ensure_capacity()?;
     let card = unsafe { lvgl::lv_obj_create(parent) };
     let handle = state.insert(card, Kind::Card, Some(parent_handle))?;
@@ -601,8 +611,8 @@ pub(super) fn object_set_u32_limit(
     Ok(())
 }
 
-/// A string of at most `limit` bytes, NUL included. LVGL copies it, so it
-/// never retains the caller's memory.
+/// A UTF-8 string of at most `limit` bytes, NUL included. LVGL copies it, so
+/// it never retains the caller's memory.
 pub(super) fn object_set_text(
     state: &mut State,
     memory: &dyn Transport,
@@ -612,7 +622,10 @@ pub(super) fn object_set_text(
     native: fn(Object, *const core::ffi::c_char),
 ) -> Result<()> {
     let object = state.object(call.arguments[0], kind)?;
-    native(object, memory.c_string(call.arguments[1], limit)?.as_ptr());
+    native(
+        object,
+        read_text(memory, call.arguments[1], limit)?.as_ptr(),
+    );
     Ok(())
 }
 
@@ -774,7 +787,7 @@ pub(super) fn create(
 ) -> Result<()> {
     state.ensure_capacity()?;
     let parent_handle = call.arguments[0];
-    let parent = state.object(parent_handle, None)?;
+    let parent = state.parent(parent_handle)?;
     let object = unsafe { constructor(parent) };
     let handle = state.insert(object, kind, Some(parent_handle))?;
     memory.put_word(call.result, handle);
@@ -803,57 +816,62 @@ pub(super) fn manual(
             let handle = state.insert(window.as_ptr().cast(), Kind::Window, None)?;
             memory.put_word(call.result, handle);
         }
+        #[cfg(feature = "file_browser")]
         Function::FilePickerCreate => {
             state.ensure_capacity()?;
-            let parent = state.object(a, None)?;
+            let parent = state.parent(a)?;
             let mode = match b {
-                0 => crate::file_picker::FilePickerMode::OpenFile,
-                1 => crate::file_picker::FilePickerMode::SaveFile,
-                2 => crate::file_picker::FilePickerMode::Directory,
+                0 => crate::file_browser::FileBrowserMode::OpenFile,
+                1 => crate::file_browser::FileBrowserMode::SaveFile,
+                2 => crate::file_browser::FileBrowserMode::Directory,
                 _ => return Err(Error::InvalidValue),
             };
             let initial = read_utf8_c_string(memory, c)?;
             let (vfs, task) = state.file_system.ok_or(Error::Unavailable)?;
-            let picker =
-                unsafe { crate::file_picker::FilePicker::new(parent, vfs, task, mode, initial) }
-                    .map_err(|error| match error {
-                        crate::Error::InvalidParameter => Error::InvalidValue,
-                        _ => Error::NativeFailure,
-                    })?;
-            let handle = state.insert(picker.as_ptr().cast(), Kind::FilePicker, Some(a))?;
+            let picker = unsafe {
+                crate::file_browser::FileBrowser::new(lvgl, parent, vfs, task, mode, initial)
+            }
+            .map_err(|error| match error {
+                crate::Error::InvalidParameter => Error::InvalidValue,
+                _ => Error::NativeFailure,
+            })?;
+            let handle = state.insert(picker.as_ptr().cast(), Kind::FileBrowser, Some(a))?;
             memory.put_word(call.result, handle);
         }
+        #[cfg(feature = "file_browser")]
         Function::FilePickerReset => {
             let picker = state
-                .object(a, Some(Kind::FilePicker))?
-                .cast::<crate::file_picker::FilePicker>();
+                .object(a, Some(Kind::FileBrowser))?
+                .cast::<crate::file_browser::FileBrowser>();
             let mode = match b {
-                0 => crate::file_picker::FilePickerMode::OpenFile,
-                1 => crate::file_picker::FilePickerMode::SaveFile,
-                2 => crate::file_picker::FilePickerMode::Directory,
+                0 => crate::file_browser::FileBrowserMode::OpenFile,
+                1 => crate::file_browser::FileBrowserMode::SaveFile,
+                2 => crate::file_browser::FileBrowserMode::Directory,
                 _ => return Err(Error::InvalidValue),
             };
             let initial = read_utf8_c_string(memory, c)?;
-            unsafe { (*picker).reset(mode, initial) }.map_err(|error| match error {
+            unsafe { (*picker).reset(lvgl, mode, initial) }.map_err(|error| match error {
                 crate::Error::InvalidParameter => Error::InvalidValue,
                 _ => Error::NativeFailure,
             })?;
         }
+        #[cfg(feature = "file_browser")]
         Function::FilePickerGetStatus => {
             let picker = state
-                .object(a, Some(Kind::FilePicker))?
-                .cast::<crate::file_picker::FilePicker>();
+                .object(a, Some(Kind::FileBrowser))?
+                .cast::<crate::file_browser::FileBrowser>();
             let status = match unsafe { (*picker).status() } {
-                crate::file_picker::FilePickerStatus::Pending => 0u32,
-                crate::file_picker::FilePickerStatus::Selected => 1,
-                crate::file_picker::FilePickerStatus::Cancelled => 2,
+                crate::file_browser::FileBrowserStatus::Pending => 0u32,
+                crate::file_browser::FileBrowserStatus::Selected => 1,
+                crate::file_browser::FileBrowserStatus::Cancelled => 2,
             };
             memory.put::<u32>(call.result, status);
         }
+        #[cfg(feature = "file_browser")]
         Function::FilePickerGetPath => {
             let picker = state
-                .object(a, Some(Kind::FilePicker))?
-                .cast::<crate::file_picker::FilePicker>();
+                .object(a, Some(Kind::FileBrowser))?
+                .cast::<crate::file_browser::FileBrowser>();
             let path = unsafe { (*picker).selected_path() };
             let length = if let Some(path) = path {
                 if path.len() as Word >= c {
@@ -1270,7 +1288,7 @@ pub(super) fn manual(
         }
         Function::IndexedCanvasCreate => {
             state.ensure_capacity()?;
-            let parent = state.object(a, None)?;
+            let parent = state.parent(a)?;
             let width = u16::try_from(b).map_err(|_| Error::InvalidValue)?;
             let height = u16::try_from(c).map_err(|_| Error::InvalidValue)?;
             state.validate_canvas_pixels(width as usize, height as usize)?;
