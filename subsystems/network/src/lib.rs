@@ -9,6 +9,9 @@ extern crate std;
 mod device;
 mod error;
 mod fundamentals;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 mod manager;
 pub mod sntp;
 mod socket;

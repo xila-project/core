@@ -3,65 +3,94 @@ use crate::elf::{
     Abi, Arch, MAX_ALIGNMENT, MAX_PROGRAM_HEADERS, Native, arm_flags_supported,
     riscv_flags_supported,
 };
+use crate::stand_in::{Arm32, Riscv32, Riscv32Attributes, Xtensa32, Xtensa32Configured};
 
 const FILE: usize = 0x200;
 const DYNAMIC: usize = 0x120;
 const RELOC: usize = 0x190;
 const SLOT: usize = 0x1b0;
 
-/// The 32-bit parser runs on the host through these two stand-in targets.
-struct Riscv32;
-impl Abi for Riscv32 {
-    const WORD: usize = 4;
-    const MACHINE: u16 = 243;
-    const RELATIVE: u32 = 3;
-    const ARCH: Arch = Arch::Riscv32;
-    const RISCV_COMPRESSED: bool = true;
-    const THUMB_ONLY: bool = false;
-    fn flags_supported(flags: u32) -> bool {
-        riscv_flags_supported(flags, true, 0, false)
+const XTENSA_NOTE: &[u8] =
+    b"\x0c\0\0\0\x20\0\0\0\x01\0\0\0Xtensa_Info\0USE_ABSOLUTE_LITERALS=0\nABI=0\n\0\0";
+
+fn xtensa_configuration_image() -> [u8; FILE + 240] {
+    const NAMES: &[u8] = b"\0.shstrtab\0.xtensa.info\0";
+    let mut file = [0; FILE + 240];
+    file[..FILE].copy_from_slice(&fixture::<Xtensa32Configured>(true));
+    put::<Xtensa32>(&mut file, 32, FILE);
+    write(&mut file, 46, &[40, 0, 3, 0, 1, 0]);
+    for (index, section) in [
+        [1, 3, 0, 0, FILE + 160, NAMES.len()],
+        [11, 7, 0, 0, FILE + 184, XTENSA_NOTE.len()],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (field, value) in section.into_iter().enumerate() {
+            put::<Xtensa32>(&mut file, FILE + (index + 1) * 40 + field * 4, value);
+        }
+    }
+    write(&mut file, FILE + 160, NAMES);
+    write(&mut file, FILE + 184, XTENSA_NOTE);
+    file
+}
+
+#[test]
+fn checks_xtensa_call_abi_and_literal_mode() {
+    use Error::IncompatibleXtensaConfiguration as Incompatible;
+
+    let file = xtensa_configuration_image();
+    Elf::<Xtensa32Configured>::parse(&file).unwrap();
+    for (at, value) in [(46, b'1'), (52, b'1'), (52, b'2')] {
+        let mut file = file;
+        file[FILE + 184 + at] = value;
+        assert_eq!(
+            Elf::<Xtensa32Configured>::parse(&file).err(),
+            Some(Incompatible)
+        );
     }
 }
 
-/// The same target with an extension list. The loader requires a `.riscv.attributes`
-/// section for it. The other fixtures have no such section, so they use [`Riscv32`],
-/// which skips the architecture check.
-struct Riscv32Attributes;
-impl Abi for Riscv32Attributes {
-    const WORD: usize = 4;
-    const MACHINE: u16 = 243;
-    const RELATIVE: u32 = 3;
-    const ARCH: Arch = Arch::Riscv32;
-    const RISCV_FEATURES: Option<&'static str> = Some("i,m,c,zca,zicsr,zifencei,zmmul");
-    const RISCV_COMPRESSED: bool = true;
-    const THUMB_ONLY: bool = false;
-    fn flags_supported(flags: u32) -> bool {
-        riscv_flags_supported(flags, true, 0, false)
-    }
-}
+#[test]
+fn rejects_missing_or_invalid_xtensa_configuration() {
+    use Error::{InvalidXtensaInfo as Invalid, MissingXtensaInfo as Missing};
 
-struct Arm32;
-impl Abi for Arm32 {
-    const WORD: usize = 4;
-    const MACHINE: u16 = 40;
-    const RELATIVE: u32 = 23;
-    const ARCH: Arch = Arch::Arm;
-    const THUMB_ONLY: bool = true;
-    fn flags_supported(flags: u32) -> bool {
-        arm_flags_supported(flags, true)
-    }
-}
+    let error = |file: &[u8]| Elf::<Xtensa32Configured>::parse(file).err();
+    assert_eq!(error(&fixture::<Xtensa32Configured>(true)), Some(Missing));
 
-struct Xtensa32;
-impl Abi for Xtensa32 {
-    const WORD: usize = 4;
-    const MACHINE: u16 = 94;
-    const RELATIVE: u32 = 5;
-    const ARCH: Arch = Arch::Xtensa;
-    const THUMB_ONLY: bool = false;
-    fn flags_supported(_flags: u32) -> bool {
-        true
+    let mut file = xtensa_configuration_image();
+    file[FILE + 160 + 11] = b'x';
+    assert_eq!(error(&file), Some(Missing));
+
+    for (offset, value) in [
+        (50, 9),                 // Invalid section name table index.
+        (FILE + 84, 1),          // Wrong section type.
+        (FILE + 96, usize::MAX), // Note outside the file.
+        (FILE + 100, 55),        // Truncated note.
+        (FILE + 184, 11),        // Wrong owner size.
+        (FILE + 188, 28),        // Wrong descriptor size.
+        (FILE + 192, 2),         // Wrong note type.
+    ] {
+        let mut file = xtensa_configuration_image();
+        if offset == 50 {
+            write(&mut file, offset, &(value as u16).to_le_bytes());
+        } else {
+            put::<Xtensa32>(&mut file, offset, value);
+        }
+        assert_eq!(error(&file), Some(Invalid));
     }
+
+    let file = xtensa_configuration_image();
+    for at in [12, 48, 54] {
+        let mut file = file;
+        file[FILE + 184 + at] = b'x'; // Wrong owner, missing ABI key or invalid padding.
+        assert_eq!(error(&file), Some(Invalid));
+    }
+
+    let mut file = xtensa_configuration_image();
+    file.copy_within(FILE + 80..FILE + 120, FILE + 120);
+    write(&mut file, 48, &4u16.to_le_bytes());
+    assert_eq!(error(&file), Some(Invalid));
 }
 
 /// Byte offsets of the fields the tests patch, for one ELF class.

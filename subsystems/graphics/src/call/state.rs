@@ -102,7 +102,8 @@ struct Side {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Window,
-    FilePicker,
+    #[cfg(feature = "file_browser")]
+    FileBrowser,
     Object,
     Label,
     ButtonMatrix,
@@ -131,6 +132,29 @@ pub(crate) enum Kind {
     Button,
     Badge,
     Card,
+}
+
+impl Kind {
+    /// Whether a caller can create a child under an object of this kind.
+    ///
+    /// LVGL widgets with internal parts find them by child index (the roller
+    /// takes child 0 as its label) or treat each child as one of their parts
+    /// (the tileview reads each child as a tile). An extra child makes LVGL read
+    /// the wrong object, so only the kinds listed here take children. Tabviews
+    /// and tileviews get their pages through their own calls. The arc has no
+    /// internal parts and accepts children, for example labels in a ring.
+    const fn holds_children(self) -> bool {
+        matches!(
+            self,
+            Self::Window
+                | Self::Object
+                | Self::Card
+                | Self::Tile
+                | Self::Button
+                | Self::List
+                | Self::Arc
+        )
+    }
 }
 
 struct ChartSeries {
@@ -426,8 +450,9 @@ impl State {
         if core::ptr::eq(class, crate::window::get_window_class()) {
             return Ok(Kind::Window);
         }
-        if core::ptr::eq(class, crate::file_picker::get_file_picker_class()) {
-            return Ok(Kind::FilePicker);
+        #[cfg(feature = "file_browser")]
+        if core::ptr::eq(class, crate::file_browser::get_file_browser_class()) {
+            return Ok(Kind::FileBrowser);
         }
         macro_rules! classes {
             ($($kind:ident => $class:ident),* $(,)?) => { $(
@@ -464,6 +489,15 @@ impl State {
     pub(crate) fn object_with_kind(&self, handle: Word) -> Result<(*mut lvgl::lv_obj_t, Kind)> {
         let (raw, pointer) = self.resolve_raw(handle)?;
         Ok((pointer, self.kind_of(raw, pointer)?))
+    }
+
+    /// Resolve `handle` as the parent of a new object: it must be a container.
+    pub(crate) fn parent(&self, handle: Word) -> Result<*mut lvgl::lv_obj_t> {
+        let (pointer, kind) = self.object_with_kind(handle)?;
+        if !kind.holds_children() {
+            return Err(Error::InvalidHandle);
+        }
+        Ok(pointer)
     }
 
     pub(crate) fn is_child_of(&self, child: Word, parent: Word, kind: Kind) -> Result<bool> {

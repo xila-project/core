@@ -5,11 +5,18 @@
 extern crate alloc;
 
 mod elf;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 #[cfg(feature = "gdb-jit")]
 mod gdb_jit;
 mod lifecycle;
-#[cfg(any(target_arch = "riscv32", test))]
+#[cfg(any(target_arch = "riscv32", test, feature = "fuzzing"))]
 mod riscv;
+#[cfg(any(test, feature = "fuzzing"))]
+mod stand_in;
+#[cfg(any(target_arch = "xtensa", test, feature = "fuzzing"))]
+mod xtensa;
 
 use core::{alloc::Layout, ptr::NonNull};
 use elf::{Elf, Native};
@@ -63,6 +70,12 @@ pub enum Error {
     ImageTooLarge,
     AllocationFailed,
     FinalizationFailed,
+    /// An Xtensa image has no named `.xtensa.info` section.
+    MissingXtensaInfo,
+    /// The Xtensa configuration section or note has an invalid format.
+    InvalidXtensaInfo,
+    /// The Xtensa call ABI or literal mode differs from the firmware.
+    IncompatibleXtensaConfiguration,
 }
 
 /// A loadable region, relative to the beginning of the allocated image.

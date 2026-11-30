@@ -33,6 +33,30 @@ extensions of a listed Rust target differ from `riscv_targets.txt`. The SDK
 tool applies the same rules to linked images and, in `link-archive`, to each
 input object.
 
+### Xtensa configuration
+
+An Xtensa image must keep its `.xtensa.info` section. The loader reads the
+`Xtensa_Info` note before it allocates the image. It requires the firmware's
+call ABI and literal mode. The ESP32, ESP32-S2 and ESP32-S3 firmware targets
+use windowed calls (`ABI=0`) and PC-relative literals
+(`USE_ABSOLUTE_LITERALS=0`). The assembler emits `ABI=1` for `call0`.
+
+A missing section gives `Error::MissingXtensaInfo`. An invalid note gives
+`Error::InvalidXtensaInfo`. A different call ABI or literal mode gives
+`Error::IncompatibleXtensaConfiguration`. The loader and SDK read
+`xtensa_targets.txt` for the expected values.
+
+The section and ELF header flags carry no CPU model or instruction
+requirements. The loader cannot check use of the floating-point unit or
+other optional instructions. The SDK uses the compiler and runtime
+libraries for the selected processor. Build every input for that processor,
+including any prebuilt library or assembly code. An image from a different
+Xtensa processor can pass the note check and still fail at run time.
+
+The bare-metal Rust compiler used for the ESP32 and ESP32-S3 emits windowed
+code but omits `.xtensa.info` from its objects. A standalone link of those
+objects also omits the note. The SDK does not build Xtensa Rust applications.
+
 ### Constructors and destructors
 
 The loader accepts preinitialization, initialization and finalization arrays

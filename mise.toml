@@ -4,6 +4,7 @@ rust_version = "1.97.0"
 espup_version = "0.19.0"
 esp_gcc_version = "16.1.0_20260609"
 nightly_version = "nightly-2026-10-12"
+cargo_fuzz_version = "0.13.2"
 node_version = "24.22.0"
 taplo_version = "0.10.0"
 uv_version = "0.12.19"
@@ -204,3 +205,69 @@ cargo test --locked -p xila-executable --features gdb-jit,native-linked,graphics
 # The loader's own unit tests, including the 32-bit symbol file checks.
 cargo test --locked -p xila-native-loader --features gdb-jit
 """
+
+[tasks."fuzz:run"]
+description = "Run the fuzz targets in fuzz/ for FUZZ_SECONDS seconds each (default 120) with FUZZ_JOBS parallel workers (default 1); FUZZ_TARGET runs one target"
+# libFuzzer and AddressSanitizer need the nightly compiler. Only this task and
+# the fuzz/ workspace use it: the crates keep Rust 1.97 as their MSRV.
+tools.rust = { version = "{{ vars.nightly_version }}", profile = "minimal" }
+tools."cargo:cargo-fuzz" = "{{ vars.cargo_fuzz_version }}"
+# The graphics_call target generates the LVGL fonts with Node.js.
+tools.node = "{{ vars.node_version }}"
+run = """
+set -eu
+cd fuzz
+seconds=${FUZZ_SECONDS:-120}
+jobs=${FUZZ_JOBS:-1}
+corpus=${FUZZ_CORPUS:-corpus}
+# The cc crate already adds AddressSanitizer to C code such as LittleFS.
+# These flags add the coverage counters that guide libFuzzer. They need clang:
+# GCC does not support them.
+export CC=clang
+c_flags=${CFLAGS:-}
+for target_file in fuzz_targets/*.rs; do
+  target=$(basename "$target_file" .rs)
+  if [ -n "${FUZZ_TARGET:-}" ] && [ "$FUZZ_TARGET" != "$target" ]; then
+    continue
+  fi
+  # graphics_call builds LVGL, so it has its own feature. Its C code has no
+  # coverage counters: they keep unused LVGL functions that need string
+  # functions that Core does not provide.
+  features=""
+  export CFLAGS="$c_flags -fsanitize-coverage=inline-8bit-counters,pc-table,trace-cmp"
+  if [ "$target" = graphics_call ]; then
+    features="--features graphics"
+    export CFLAGS="$c_flags"
+  fi
+  mkdir -p "$corpus/$target"
+  if [ -d "seeds/$target" ]; then
+    cp seeds/"$target"/* "$corpus/$target/"
+  fi
+  # With more than one job, libFuzzer runs worker processes that write
+  # fuzz-<job>.log, and fails when one of them fails.
+  parallel=""
+  if [ "$jobs" -gt 1 ]; then
+    parallel="-jobs=$jobs -workers=$jobs"
+  fi
+  echo "== fuzzing $target for ${seconds}s"
+  status=0
+  # shellcheck disable=SC2086
+  cargo fuzz run $features "$target" "$corpus/$target" -- \
+    -max_total_time="$seconds" -timeout=25 -rss_limit_mb=2560 -max_len=65536 \
+    -print_final_stats=1 $parallel || status=$?
+  for log in fuzz-*.log; do
+    if [ -f "$log" ]; then
+      tail -n 40 "$log"
+      mv "$log" "$corpus/$target-$log"
+    fi
+  done
+  if [ "$status" -ne 0 ]; then
+    exit "$status"
+  fi
+done
+"""
+
+[tasks."fuzz:seeds"]
+description = "Write the seed corpus of every fuzz target to fuzz/seeds/ from the unit-test inputs"
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
+run = "cd fuzz && cargo run --release --example make_seeds -- seeds"

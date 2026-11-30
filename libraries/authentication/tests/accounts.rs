@@ -433,8 +433,12 @@ async fn an_interrupted_rename_loads_under_the_new_name() {
         users_manager.get_user_home(alice).await.unwrap(),
         "/users/alice"
     );
+    let boot = Context {
+        users_manager,
+        ..context
+    };
     assert_eq!(
-        authentication::user::authenticate_user(&context, "alicia", &password)
+        authentication::user::authenticate_user(&boot, "alicia", &password)
             .await
             .unwrap(),
         alice

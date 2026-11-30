@@ -135,8 +135,17 @@ impl GridTracks {
     }
 }
 
+/// Reads a NUL-terminated string of at most `limit` bytes, NUL included, for
+/// LVGL. LVGL walks text as UTF-8 and steps over the NUL that follows a
+/// truncated sequence, so text that is not valid UTF-8 is `InvalidValue`.
+pub(crate) fn read_text(memory: &dyn Transport, address: Word, limit: usize) -> Result<&CStr> {
+    let text = memory.c_string(address, limit)?;
+    core::str::from_utf8(text.to_bytes()).map_err(|_| Error::InvalidValue)?;
+    Ok(text)
+}
+
 pub(crate) fn read_c_string(memory: &dyn Transport, address: Word) -> Result<&CStr> {
-    memory.c_string(address, MAX_STRING_BYTES)
+    read_text(memory, address, MAX_STRING_BYTES)
 }
 
 /// Reads a bounded, NUL-terminated UTF-8 string for LVGL text APIs.
@@ -149,7 +158,7 @@ pub(crate) fn read_utf8_c_string(memory: &dyn Transport, address: Word) -> Resul
 /// Reads newline-separated widget options. LVGL's dynamic setters copy this
 /// string, so the returned borrow is only valid for the current call.
 pub(crate) fn read_widget_options(memory: &dyn Transport, address: Word) -> Result<&CStr> {
-    let options = memory.c_string(address, MAX_WIDGET_OPTIONS_BYTES)?;
+    let options = read_text(memory, address, MAX_WIDGET_OPTIONS_BYTES)?;
     let mut count = 0;
     for entry in options.to_bytes().split(|byte| *byte == b'\n') {
         count += 1;
@@ -376,6 +385,21 @@ mod tests {
         assert_eq!(
             read_c_string(&LinearMemory::new(&mut no_nul, 32), 1),
             Err(Error::InvalidMemory)
+        );
+    }
+
+    #[test]
+    fn text_for_lvgl_must_be_utf8() {
+        // A truncated sequence before the NUL makes LVGL step over the NUL.
+        let mut bytes = [0, b'a', 0xe2, 0, b'o', b'k', 0, 0xc3, 0xa9, 0];
+        let memory = LinearMemory::new(&mut bytes, 32);
+        assert_eq!(read_c_string(&memory, 1), Err(Error::InvalidValue));
+        assert_eq!(read_text(&memory, 1, 16), Err(Error::InvalidValue));
+        assert_eq!(read_widget_options(&memory, 1), Err(Error::InvalidValue));
+        assert_eq!(read_c_string(&memory, 4).unwrap().to_bytes(), b"ok");
+        assert_eq!(
+            read_c_string(&memory, 7).unwrap().to_bytes(),
+            "é".as_bytes()
         );
     }
 

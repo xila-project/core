@@ -49,7 +49,7 @@
 //! section 7.4.
 
 mod client;
-mod configuration;
+pub(crate) mod configuration;
 mod service;
 
 pub use service::Service;

@@ -36,7 +36,10 @@ task = { workspace = true }
 
 [dev-dependencies]
 # Tests render in XRGB8888; production builds still select a format explicitly.
-graphics = { workspace = true, features = ["rendering_xrgb8888"] }
+graphics = { workspace = true, features = [
+  "rendering_xrgb8888",
+  "file_browser",
+] }
 testing_support = { workspace = true }
 little_fs = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
@@ -55,6 +58,7 @@ sha2 = "0.11"
 [features]
 default = []
 headless_screen = []
+file_browser = []
 rendering_rgb565 = ["lvgl_rust_sys/color_depth_16"]
 rendering_xrgb8888 = ["lvgl_rust_sys/color_depth_32"]
 

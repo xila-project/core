@@ -14,7 +14,7 @@ name = "abi_application"
 [features]
 default = []
 network = ["dep:network", "dep:smoltcp", "dep:embassy-futures"]
-graphics = ["dep:graphics"]
+graphics = ["dep:graphics", "graphics/file_browser"]
 linked-stack-high-water-mark = ["stackful/stack-high-water-mark"]
 
 [dependencies]

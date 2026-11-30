@@ -54,6 +54,16 @@ A RISC-V image must keep its `.riscv.attributes` section. The loader reads
 lacks. `build.py verify` applies the same check to each example image. The extensions of
 each target are in `libraries/native_loader/riscv_targets.txt` and `riscv_extensions.txt`.
 
+The ESP32-S3 SDK selects the ESP32-S3 compiler and runtime libraries. It
+sets the windowed call ABI and PC-relative literal mode from
+`libraries/native_loader/xtensa_targets.txt`. The linker treats ABI warnings
+as errors. Keep `.xtensa.info` in the linked image. The loader and
+`build.py verify` both require it. The note gives the call ABI and literal
+mode. Build any external object, archive or assembly source for the ESP32-S3,
+because the note gives no CPU model or optional instruction requirements.
+The Xtensa Rust compiler omits this note, so the loader rejects Rust guest
+images. The `xila-sys/link` feature has no Xtensa target configuration.
+
 ## Layout
 
 ```text
@@ -190,7 +200,8 @@ result with `llvm-ar rcs`. `--entry` must be a C identifier
 (`^[A-Za-z_][A-Za-z0-9_]*$`). On a RISC-V target, `link-archive` first reads the
 architecture attribute of each input and rejects an input that has none, has another
 base, or needs an extension that the firmware target lacks (for example `f` on
-`riscv32imac-unknown-none-elf`).
+`riscv32imac-unknown-none-elf`). On Xtensa, it requires a compatible
+`.xtensa.info` note in each input object and archive member.
 
 Every libc, POSIX, crt0 and application global or static of the program becomes local,
 so `main`, `malloc`, `printf`, `exit`, `stdout`, `xila_process`, `xila_sdk_api`, ...
@@ -352,6 +363,15 @@ generates the Wasm guest bindings and Core's executor, so the three cannot
 disagree and no call is written by hand. `xila_graphics_object_create(parent, &object)`
 in C and `object_create(parent)` in Rust both produce the new object, which is a
 32-bit handle held in a pointer-sized value, never an address.
+
+The parent of a new object must be a window, a plain object (a tab page is
+one), a card, a tile, a button, a list or an arc. Many other widgets keep
+internal parts: the roller and the dropdown find their label by child index,
+the textarea keeps its label by pointer, and the tileview and the calendar
+treat every child as one of their parts. A create call with a parent of
+another kind returns `XILA_STATUS_INVALID_ARGUMENT`. Tab pages, tiles and list
+rows come from their own calls (`xila_graphics_tabview_add_tab`,
+`xila_graphics_tileview_add_tile`, `xila_graphics_list_add_text`).
 
 ```c
 #include <xila/graphics.h>

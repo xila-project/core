@@ -144,13 +144,16 @@ impl<const BLOCK_SIZE: u32> DirectBaseOperations for MemoryDevice<BLOCK_SIZE> {
         crate::ready(|| {
             let inner = self.0.try_write().map_err(|_| io_error::Kind::WouldBlock)?;
 
-            let absolute_position = absolute_position as usize;
+            // A position past the end reads nothing, as on a partition device.
+            let Some(source) = usize::try_from(absolute_position)
+                .ok()
+                .and_then(|position| inner.get(position..))
+            else {
+                return Ok(0);
+            };
 
-            let read_size = buffer
-                .len()
-                .min(inner.len().saturating_sub(absolute_position));
-            buffer[..read_size]
-                .copy_from_slice(&inner[absolute_position..absolute_position + read_size]);
+            let read_size = buffer.len().min(source.len());
+            buffer[..read_size].copy_from_slice(&source[..read_size]);
             Ok(read_size as _)
         })
     }
@@ -164,13 +167,16 @@ impl<const BLOCK_SIZE: u32> DirectBaseOperations for MemoryDevice<BLOCK_SIZE> {
         crate::ready(|| {
             let mut inner = self.0.try_write().map_err(|_| io_error::Kind::WouldBlock)?;
 
-            let absolute_position = absolute_position as usize;
+            // A position past the end writes nothing, as on a partition device.
+            let Some(destination) = usize::try_from(absolute_position)
+                .ok()
+                .and_then(|position| inner.get_mut(position..))
+            else {
+                return Ok(0);
+            };
 
-            let write_size = buffer
-                .len()
-                .min(inner.len().saturating_sub(absolute_position));
-            inner[absolute_position..absolute_position + write_size]
-                .copy_from_slice(&buffer[..write_size]);
+            let write_size = buffer.len().min(destination.len());
+            destination[..write_size].copy_from_slice(&buffer[..write_size]);
 
             Ok(write_size as _)
         })
@@ -217,4 +223,16 @@ mod tests {
     use crate::implement_block_device_tests;
 
     implement_block_device_tests!(MemoryDevice::<512>::new(4096));
+
+    #[test]
+    fn positions_past_the_end_read_and_write_nothing() {
+        let device = MemoryDevice::<512>::new(4096);
+        let mut buffer = [0xAA; 512];
+        for position in [4096, 4097, 1 << 20, 1 << 33, Size::MAX] {
+            assert_eq!(device.read_sync(&mut buffer, position), Ok(0));
+            assert_eq!(device.write_sync(&buffer, position), Ok(0));
+        }
+        assert_eq!(device.read_sync(&mut buffer, 4000), Ok(96));
+        assert_eq!(device.write_sync(&buffer, 4000), Ok(96));
+    }
 }

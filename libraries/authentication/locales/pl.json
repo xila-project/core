@@ -34,6 +34,7 @@
     "invalid_user_record": "Nieprawidłowy rekord użytkownika",
     "unsupported_user_record_version": "Nieobsługiwana wersja rekordu użytkownika",
     "user_home_already_used": "Katalog domowy jest już używany",
+    "login_disabled": "Logowanie na to konto jest wyłączone.",
     "password_not_set": "Konto nie ma hasła. Ustaw nowe hasło.",
     "empty_password": "Hasło nie może być puste",
     "password_already_set": "Konto ma już hasło"
