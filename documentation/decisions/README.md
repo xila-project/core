@@ -89,7 +89,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0081](0081-synchronous-backend-probes.md)                    | Keep synchronous VFS backend operations out of async state machines | Accepted           | 2026-11-28 |
 | [0082](0082-montserrat-single-ui-font.md)                     | Use Montserrat as the single UI font                                | Accepted           | 2026-10-17 |
 | [0084](0084-seeded-administrator-without-password.md)         | Create the seeded administrator account without a password          | Accepted           | 2026-11-29 |
-| [0085](0085-reserve-a-hash-for-login-disabled-accounts.md)    | Reserve a hash for accounts with login disabled                     | Accepted           | 2026-11-29 |
+| [0085](0085-reserve-a-hash-for-login-disabled-accounts.md)    | Reserve a hash for accounts with login disabled                     | Accepted           | 2026-11-30 |
 | [0200](0200-native-application-portability.md)                | Build portable native applications outside the firmware             | Accepted           | 2026-10-16 |
 | [0201](0201-opaque-native-handles.md)                         | Pass typed opaque handles in the native interface                   | Accepted           | 2026-11-12 |
 | [0202](0202-startup-capabilities.md)                          | Pass launch capabilities in a size-prefixed startup block           | Accepted           | 2026-11-12 |

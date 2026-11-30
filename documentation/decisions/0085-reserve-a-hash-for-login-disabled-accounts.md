@@ -1,7 +1,7 @@
 # 0085. Reserve a hash for accounts with login disabled
 
 - Status: Accepted
-- Date: 2026-11-29
+- Date: 2026-11-30
 - Source: Recorded ([Core #995](https://github.com/xila-project/core/issues/995), [Core #996](https://github.com/xila-project/core/issues/996))
 - Crates: `xila-authentication`, `xila-users`
 - Review trigger: A new password hash format or a need to enable and disable login at runtime.
