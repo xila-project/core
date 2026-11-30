@@ -16,7 +16,7 @@ Use `sntpc` for Simple Network Time Protocol (SNTP). Keep scheduling, configurat
 
 ## Impact on the design priorities
 
-- RAM: on a 32-bit target the service state is 32 bytes and the crate-internal set of types totals 286 bytes ([pull request 877](https://github.com/xila-project/core/pull/877), 2026-11-25).
+- RAM: `Configuration` occupies 32 bytes on a 32-bit target. Server names are stored separately on the heap ([pull request 877](https://github.com/xila-project/core/pull/877), 2026-11-25).
 - Flash memory: not measured.
 - CPU time: not measured.
 - Security and stability: not measured.

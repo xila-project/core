@@ -17,7 +17,7 @@ Mount a memory file system at `/devices`. Store device nodes and their parent di
 ## Impact on the design priorities
 
 - RAM: not measured.
-- Flash memory: on an Arduino Nano 33 BLE with LittleFS in internal flash, device nodes on flash accounted for most of the about 184 flash writes and 5 page erases per normal boot measured on 2026-11-17; with `/devices` in RAM, the second and third boots over the same LittleFS device perform zero writes ([pull request 640](https://github.com/xila-project/core/pull/640) tests, 2026-11-17).
+- Flash memory: a Linux test uses a counting block device and boots three times over the same LittleFS file system with `/devices` mounted in memory. The second and third boots record zero writes ([pull request 640](https://github.com/xila-project/core/pull/640), 2026-11-17).
 - CPU time: not measured.
 - Security and stability: not measured.
 - Maintainability: not measured.

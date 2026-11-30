@@ -28,7 +28,7 @@ A common wildcard prelude would hide the source of names and increase name colli
 
 ## Consequences
 
-The approved structure audit keeps explicit imports. The workspace lint table warns on wildcard imports, which keeps facade callers explicit ([pull request 930](https://github.com/xila-project/core/pull/930), [pull request 941](https://github.com/xila-project/core/pull/941), 2026-11-28). A future proposal for a small set of file system traits needs evidence of repeated imports.
+The approved structure audit keeps explicit imports. The workspace lint table sets `clippy::wildcard_imports` to `allow` ([pull request 930](https://github.com/xila-project/core/pull/930)). The export migration enables the warning in five crates through crate-level attributes ([pull request 941](https://github.com/xila-project/core/pull/941)). A future proposal for a small set of file system traits needs evidence of repeated imports.
 
 ## References
 
