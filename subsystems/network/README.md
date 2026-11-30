@@ -32,7 +32,10 @@ The service uses TLS 1.3 with AES-128-GCM, SHA-256 and P-256 key exchange. It
 checks certificate time, identity, key usage, chain signatures and the
 server's handshake signature. It supports DNS names and IP addresses.
 ECDSA P-256 and P-384 and RSA 2048 to 4096 bit certificates are supported.
-A certificate authentication failure returns `PermissionDenied`. An
+A server can send up to eight certificates, with 12 KiB of total DER and
+2 KiB of total TLS certificate extensions. Exceeding these limits returns
+`ProtocolError`. A certificate authentication failure returns
+`PermissionDenied`. An
 unavailable or rejected clock returns `InvalidState`. The service disables
 certificate compression, session resumption and early data. It does not
 check revocation or negotiate a reduced receive record size.

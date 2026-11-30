@@ -29,8 +29,13 @@ name, certificate usage, signatures and name constraints. WebPKI enforces
 `keyCertSign` on intermediates when it builds the certificate path. These
 checks apply when the certificate contains a Key Usage extension. Rustls
 still depends on WebPKI 0.103. That version does not enforce these checks.
-The file system
-stores compact trust anchors and the service verifies the detached signature
+Keep the exact alpha pin in this draft. Before a production release ships
+verified HTTPS, use a stable WebPKI release with both checks or backport
+[rustls/webpki#510](https://github.com/rustls/webpki/pull/510) and
+[rustls/webpki#511](https://github.com/rustls/webpki/pull/511) to a stable
+release. Track this requirement in [Core #1011](https://github.com/xila-project/core/issues/1011).
+
+The file system stores compact trust anchors. The service verifies the detached signature
 on each file it reads. A platform supplies the publisher key outside the
 store.
 
@@ -49,8 +54,8 @@ the clock reaches that second. The build date supplies a lower bound.
   Core retains at most eight certificates and 12 KiB of DER data during
   path validation. It holds one anchor file at a time, up to 4,096 bytes.
   Rustls can also allocate a plaintext record, and the adapter can keep its
-  unread remainder. See the decoder limits below for allocations before path
-  validation.
+  unread remainder. The record adapter limits the certificate list before
+  Rustls decodes it.
 - Flash memory: Firmware that disables TLS has no TLS code or anchor data.
   The experimental Xtensa build exceeds the WT32-SC01 Plus factory partition.
 - Processor time: Not measured. The adapter uses software cryptography.
@@ -67,27 +72,19 @@ the clock reaches that second. The build date supplies a lower bound.
 
 The Rustls 0.23.46 unbuffered API calls the certificate verifier after it
 decodes and owns the peer chain. It exposes no limit on entry count or
-certificate bytes before that step. Core disables certificate compression.
-Rustls coalesces fragments in the caller's 16,645-byte receive buffer. After
-the four-byte handshake header, one-byte context length and three-byte list
-length, at most 16,637 bytes can describe certificate entries. Each entry
-needs at least five bytes for its DER and extension lengths. Even empty DER
-entries can therefore consume up to 3,327 entry descriptors.
+certificate bytes before that step. The previous decoder could allocate
+up to 171,502 bytes for the list and certificate data on i686, based on
+the receive buffer size, 24-byte list entries and 12-byte DER descriptors.
 
-On i686 with Rust 1.97.0, a Rustls entry descriptor is 24 bytes and a DER
-descriptor is 12 bytes. The entry vector can reach capacity 4,096. If the
-allocator moves it at the last growth, the old 2,048 entries and the new
-capacity can occupy 147,456 bytes together. Stapled status data can add up
-to 16,637 bytes during decoding. Rustls can temporarily hold three copies
-of the leaf status response while extracting it, plus the entry vector.
-Converting entries to an owned chain can also allocate 3,327 DER
-descriptors and up to two copies of the 16,637-byte payload for DER and
-status data while it drops the entries. These stages bound the allocations
-for the decoded certificate list and its data to 171,502 bytes before the
-verifier callback on this target. This excludes allocator overhead, the
-caller buffers and other handshake state. A peer can cause these
-allocations before authentication, so a small heap can run out of memory
-before the Core limits take effect.
+The AES-GCM adapter checks decrypted TLS 1.3 handshake fragments before
+Rustls coalesces or decodes them. The check uses fixed state across records.
+It accepts at most eight certificates, 12 KiB of total DER, and 2 KiB of
+total per-certificate extensions, including any stapled status response.
+The record reader permits only ServerHello and HelloRetryRequest in
+cleartext handshake records. This also covers the path where Rustls
+decodes a handshake message before checking its place in the handshake.
+Core disables certificate compression and refuses compressed certificates.
+Track upstream limits in [Core #1012](https://github.com/xila-project/core/issues/1012).
 
 ## Measurements
 
@@ -105,7 +102,7 @@ outside these counts.
 The RSA test reached 57,196 bytes of client heap during reads. Those x86-64
 results predate the Key Usage changes.
 
-The same fixtures ran on 32-bit Linux (`i686-unknown-linux-gnu`), with
+The fixtures below ran with the record guard on 32-bit Linux (`i686-unknown-linux-gnu`), with
 Rust 1.97.0 and WebPKI 0.104.0-alpha.9. The measurement build bypassed a
 LittleFS size assertion because i686 aligns the file structure differently
 from the supported 32-bit embedded targets. It did not change the
@@ -113,11 +110,14 @@ structure. The same heap exclusions apply.
 
 | 32-bit server fixture | Heap retained after request | Handshake heap peak | Additional response heap peak |
 |---|---:|---:|---:|
-| ECDSA P-256, 512-byte record limit | 22,460 B | 24,200 B | 963 B |
-| RSA, full-size response record | 22,857 B | 36,034 B | 32,717 B |
+| ECDSA P-256, 512-byte record limit | 22,494 B | 24,268 B | 963 B |
+| ECDSA P-256, chain within 48 bytes of the 12 KiB limit | 33,971 B | 47,222 B | 963 B |
+| RSA, full-size response record with no record size limit | 22,889 B | 36,066 B | 32,717 B |
 
-The RSA fixture reached 55,574 bytes of client heap during reads, or
-63,766 bytes with both 4,096-byte TCP buffers added. Each peer chain can
+The RSA fixture reached 55,606 bytes of client heap during reads, or
+63,798 bytes with both 4,096-byte TCP buffers added. The fixtures that
+exceed the byte or entry limit each peaked at 23,177 bytes before the
+guard rejected the chain. Each peer chain can
 require up to eight anchor lookups. The service reads one file at a time
 and skips repeated issuer names.
 

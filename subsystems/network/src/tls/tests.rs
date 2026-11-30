@@ -70,6 +70,7 @@ fn tls_rejects_clock_rollback_above_the_build_date() {
 
 #[cfg(not(any(target_os = "none", target_family = "wasm")))]
 mod native {
+    use super::super::handshake::{MAXIMUM_CERTIFICATE_BYTES, MAXIMUM_CERTIFICATES};
     use super::*;
     use alloc::{format, vec};
     use ed25519_dalek::{Signer, SigningKey};
@@ -87,6 +88,12 @@ mod native {
     };
     use virtual_file_system::File;
 
+    enum Chain {
+        Standard,
+        Padded(usize),
+        TooManyCertificates,
+    }
+
     struct Fixture {
         authority: CertificateDer<'static>,
         connection: Arc<ServerConfig>,
@@ -101,6 +108,7 @@ mod native {
                 expired,
                 vec![],
                 KeyUsagePurpose::KeyCertSign,
+                Chain::Standard,
             )
         }
 
@@ -111,6 +119,7 @@ mod native {
             expired: bool,
             leaf_usage: Vec<KeyUsagePurpose>,
             intermediate_usage: KeyUsagePurpose,
+            chain: Chain,
         ) -> Self {
             let mut root = CertificateParams::default();
             root.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -135,7 +144,32 @@ mod native {
             if expired {
                 leaf.not_after = rcgen::date_time_ymd(2020, 1, 1);
             }
+            if let Chain::Padded(target_bytes) = chain {
+                let unpadded = leaf.signed_by(&leaf_key, &issuer).unwrap();
+                // Leave room for the extension's ASN.1 headers and enclosing lengths.
+                let padding =
+                    target_bytes - unpadded.der().len() - intermediate_certificate.der().len() - 24;
+                leaf.custom_extensions
+                    .push(rcgen::CustomExtension::from_oid_content(
+                        &[1, 2, 3, 4, 5],
+                        vec![0; padding],
+                    ));
+            }
             let leaf = leaf.signed_by(&leaf_key, &issuer).unwrap();
+            let mut certificates = vec![leaf.der().clone(), intermediate_certificate.der().clone()];
+            if let Chain::Padded(target_bytes) = chain {
+                let total: usize = certificates
+                    .iter()
+                    .map(|certificate| certificate.len())
+                    .sum();
+                assert!(total.abs_diff(target_bytes) <= 16, "{total}");
+            }
+            if let Chain::TooManyCertificates = chain {
+                certificates.resize(
+                    MAXIMUM_CERTIFICATES + 1,
+                    intermediate_certificate.der().clone(),
+                );
+            }
             let mut connection = ServerConfig::builder_with_provider(Arc::new(
                 rustls::crypto::ring::default_provider(),
             ))
@@ -143,7 +177,7 @@ mod native {
             .unwrap()
             .with_no_client_auth()
             .with_single_cert(
-                vec![leaf.der().clone(), intermediate_certificate.der().clone()],
+                certificates,
                 PrivatePkcs8KeyDer::from(leaf_key.serialize_der()).into(),
             )
             .unwrap();
@@ -451,6 +485,7 @@ mod native {
                 false,
                 leaf_usage,
                 intermediate_usage,
+                Chain::Standard,
             );
             let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
             write_bucket(file_system, &anchor, &signing_key, true).await;
@@ -458,6 +493,28 @@ mod native {
                 exchange(service, &fixture, "localhost").await,
                 Err(Kind::PermissionDenied)
             );
+        }
+
+        for (chain, expected) in [
+            (Chain::Padded(MAXIMUM_CERTIFICATE_BYTES - 32), Ok(())),
+            (
+                Chain::Padded(MAXIMUM_CERTIFICATE_BYTES + 32),
+                Err(Kind::ProtocolError),
+            ),
+            (Chain::TooManyCertificates, Err(Kind::ProtocolError)),
+        ] {
+            let fixture = Fixture::with_key_usage(
+                KeyPair::generate().unwrap(),
+                KeyPair::generate().unwrap(),
+                true,
+                false,
+                vec![],
+                KeyUsagePurpose::KeyCertSign,
+                chain,
+            );
+            let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
+            write_bucket(file_system, &anchor, &signing_key, true).await;
+            assert_eq!(exchange(service, &fixture, "localhost").await, expected);
         }
 
         use rsa::pkcs8::EncodePrivateKey;

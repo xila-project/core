@@ -23,6 +23,7 @@ use crate::{DnsQueryKind, Manager, TcpSocket};
 mod anchors;
 mod certificate;
 mod crypto;
+mod handshake;
 mod signatures;
 mod transport;
 

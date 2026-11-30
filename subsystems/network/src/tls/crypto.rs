@@ -10,7 +10,7 @@ use p256::{
     elliptic_curve::{sec1::ToEncodedPoint, zeroize::Zeroizing},
 };
 use rustls::{
-    CipherSuite, Error, NamedGroup, SupportedCipherSuite, Tls13CipherSuite,
+    CipherSuite, ContentType, Error, NamedGroup, SupportedCipherSuite, Tls13CipherSuite,
     crypto::{
         ActiveKeyExchange, CipherSuiteCommon, CryptoProvider, GetRandomFailed, KeyProvider,
         SecureRandom, SharedSecret, SupportedKxGroup,
@@ -27,7 +27,7 @@ use rustls::{
 };
 use sha2::{Digest, Sha256};
 
-use super::signatures;
+use super::{handshake::Handshake, signatures};
 
 static RANDOM_DEVICE: OnceLock<&'static dyn DirectCharacterDevice> = OnceLock::new();
 
@@ -223,10 +223,11 @@ impl Tls13AeadAlgorithm for Aes128 {
     }
 
     fn decrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageDecrypter> {
-        Box::new(Aes128Record(
-            Aes128Gcm::new_from_slice(key.as_ref()).expect("AES-128 uses a 16-byte key"),
+        Box::new(Aes128Decrypter {
+            cipher: Aes128Gcm::new_from_slice(key.as_ref()).expect("AES-128 uses a 16-byte key"),
             iv,
-        ))
+            handshake: Handshake::new(),
+        })
     }
 
     fn key_len(&self) -> usize {
@@ -273,17 +274,26 @@ impl MessageEncrypter for Aes128Record {
     }
 }
 
-impl MessageDecrypter for Aes128Record {
+struct Aes128Decrypter {
+    cipher: Aes128Gcm,
+    iv: Iv,
+    handshake: Handshake,
+}
+
+impl MessageDecrypter for Aes128Decrypter {
     fn decrypt<'a>(
         &mut self,
         mut message: InboundOpaqueMessage<'a>,
         sequence: u64,
     ) -> core::result::Result<InboundPlainMessage<'a>, Error> {
+        if message.typ != ContentType::ApplicationData {
+            return Err(Error::DecryptError);
+        }
         let length = message.payload.len();
         let plaintext_length = length.checked_sub(TAG_LENGTH).ok_or(Error::DecryptError)?;
         let (plaintext, tag) = message.payload.split_at_mut(plaintext_length);
-        let nonce = Nonce::new(&self.1, sequence);
-        self.0
+        let nonce = Nonce::new(&self.iv, sequence);
+        self.cipher
             .decrypt_in_place_detached(
                 (&nonce.0).into(),
                 &make_tls13_aad(length),
@@ -292,6 +302,10 @@ impl MessageDecrypter for Aes128Record {
             )
             .map_err(|_| Error::DecryptError)?;
         message.payload.truncate(plaintext_length);
-        message.into_tls13_unpadded_message()
+        let plaintext = message.into_tls13_unpadded_message()?;
+        if plaintext.typ == ContentType::Handshake {
+            self.handshake.inspect_fragment(plaintext.payload, false)?;
+        }
+        Ok(plaintext)
     }
 }

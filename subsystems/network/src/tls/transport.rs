@@ -7,7 +7,9 @@ use rustls::{
     unbuffered::ConnectionState,
 };
 
-use super::{MAXIMUM_PLAINTEXT_WRITE, RECEIVE_CAPACITY, TRANSMIT_CAPACITY, buffer};
+use super::{
+    MAXIMUM_PLAINTEXT_WRITE, RECEIVE_CAPACITY, TRANSMIT_CAPACITY, buffer, handshake::Handshake,
+};
 
 pub(super) trait Transport: Read<Error = Kind> + Write<Error = Kind> {}
 
@@ -32,6 +34,8 @@ pub(super) struct Session<T> {
     connection: UnbufferedClientConnection,
     incoming: Vec<u8>,
     filled: usize,
+    inspected: usize,
+    plaintext_handshake: Handshake,
     outgoing: Vec<u8>,
     written: usize,
     pending: usize,
@@ -53,6 +57,8 @@ impl<T: Transport> Session<T> {
             connection,
             incoming: buffer(RECEIVE_CAPACITY)?,
             filled: 0,
+            inspected: 0,
+            plaintext_handshake: Handshake::new(),
             outgoing: buffer(TRANSMIT_CAPACITY)?,
             written: 0,
             pending: 0,
@@ -176,6 +182,11 @@ impl<T: Transport> Session<T> {
             return Err(Kind::ConnectionReset);
         }
         self.filled += count;
+        // Inspect raw records before Rustls decrypts or coalesces them in place.
+        self.inspected += self
+            .plaintext_handshake
+            .inspect_records(&self.incoming[self.inspected..self.filled])
+            .map_err(tls_error)?;
         Ok(())
     }
 
@@ -251,6 +262,7 @@ impl<T: Transport> Session<T> {
         };
         self.incoming.copy_within(discard..self.filled, 0);
         self.filled -= discard;
+        self.inspected -= discard;
         Ok(action)
     }
 }

@@ -13,10 +13,11 @@ use sha2::{Digest, Sha256};
 use virtual_file_system::VirtualFileSystem;
 use webpki::{EndEntityCert, ExtendedKeyUsage, PathBuilder};
 
-use super::{anchors, signatures};
-
-const MAXIMUM_CERTIFICATE_BYTES: usize = 12 * 1024;
-const MAXIMUM_CERTIFICATES: usize = 8;
+use super::{
+    anchors,
+    handshake::{MAXIMUM_CERTIFICATE_BYTES, MAXIMUM_CERTIFICATES},
+    signatures,
+};
 
 struct Peer {
     end_entity: CertificateDer<'static>,
