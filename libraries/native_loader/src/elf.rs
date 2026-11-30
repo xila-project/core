@@ -62,7 +62,7 @@ pub(crate) trait Abi: 'static {
     /// only the tests use it, for fixtures without a `.riscv.attributes` section.
     #[cfg(any(target_arch = "riscv32", test, feature = "fuzzing"))]
     const RISCV_FEATURES: Option<&'static str> = None;
-    #[cfg(any(target_arch = "xtensa", test))]
+    #[cfg(any(target_arch = "xtensa", test, feature = "fuzzing"))]
     const XTENSA_CONFIGURATION: Option<[u8; 2]> = None;
     const HEADER: usize = if Self::WORD == 8 { 64 } else { 52 };
     const PROGRAM_HEADER: usize = if Self::WORD == 8 { 56 } else { 32 };
@@ -447,7 +447,7 @@ impl<'a, A: Abi> Elf<'a, A> {
         }
         let sections = sections::<A>(bytes, header, sizes)?;
         elf.check_attributes(sections)?;
-        #[cfg(any(target_arch = "xtensa", test))]
+        #[cfg(any(target_arch = "xtensa", test, feature = "fuzzing"))]
         if let Some(configuration) = A::XTENSA_CONFIGURATION {
             crate::xtensa::check(bytes, sections, u16_at(header, sizes + 10), configuration)?;
         }

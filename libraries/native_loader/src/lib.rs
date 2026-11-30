@@ -15,7 +15,7 @@ mod lifecycle;
 mod riscv;
 #[cfg(any(test, feature = "fuzzing"))]
 mod stand_in;
-#[cfg(any(target_arch = "xtensa", test))]
+#[cfg(any(target_arch = "xtensa", test, feature = "fuzzing"))]
 mod xtensa;
 
 use core::{alloc::Layout, ptr::NonNull};
