@@ -94,6 +94,7 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
                     caller,
                     FileBrowserMode::OpenFile,
                     &directory,
+                    None,
                 )
             })
             .unwrap();
@@ -139,6 +140,7 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
                     caller,
                     FileBrowserMode::OpenFile,
                     "/directory_10",
+                    None,
                 )
             })
             .unwrap();

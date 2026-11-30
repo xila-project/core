@@ -514,6 +514,7 @@ mod component_tests {
                     caller,
                     FileBrowserMode::OpenFile,
                     "/files",
+                    None,
                 )
             })
             .unwrap();

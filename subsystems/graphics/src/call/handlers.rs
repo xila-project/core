@@ -829,7 +829,7 @@ pub(super) fn manual(
             let initial = read_utf8_c_string(memory, c)?;
             let (vfs, task) = state.file_system.ok_or(Error::Unavailable)?;
             let picker = unsafe {
-                crate::file_browser::FileBrowser::new(lvgl, parent, vfs, task, mode, initial)
+                crate::file_browser::FileBrowser::new(lvgl, parent, vfs, task, mode, initial, None)
             }
             .map_err(|error| match error {
                 crate::Error::InvalidParameter => Error::InvalidValue,
