@@ -48,6 +48,11 @@
 //! (`documentation/decisions/0084-seeded-administrator-without-password.md`)
 //! gives the reasons.
 //!
+//! A record with the reserved hash [`user::LOGIN_DISABLED_HASH`] identifies a
+//! service account. It can own files and run tasks started by the system.
+//! Authentication and password changes return [`Error::LoginDisabled`].
+//! The users manager records this state for callers that grant identities.
+//!
 //! ## Account record versions
 //!
 //! Records carry a `version` field ([`user::USER_RECORD_VERSION`]). Version 1 adds
@@ -117,8 +122,7 @@ pub struct Context<'a> {
 ///
 /// # Returns
 ///
-/// Returns `Ok(())` if all users and groups were loaded successfully,
-/// or an `Error` if any operation failed.
+/// Returns `Ok(())` when the scan finishes, including when it skips records.
 ///
 /// # Errors
 ///
@@ -126,8 +130,9 @@ pub struct Context<'a> {
 /// - Failed to read users or groups directory
 /// - Failed to add users or groups to the Users manager
 ///
-/// Records that cannot be read or parsed are skipped with a warning
-/// instead of failing the whole load.
+/// The scan skips records that it cannot read or parse and logs a warning.
+/// For a duplicate user identifier, it keeps the registered account, logs
+/// an error with the identifier, and continues the scan.
 ///
 /// # Examples
 ///
@@ -197,15 +202,32 @@ async fn load_account_records(context: &Context<'_>) -> Result<()> {
                 }
             };
 
-            users_manager
-                .add_user(
-                    user.get_identifier(),
+            let identifier = user.get_identifier();
+            match users_manager
+                .add_user_with_login_state(
+                    identifier,
                     user.get_name(),
                     user.get_primary_group(),
                     user.get_home(),
+                    user.is_login_disabled(),
                 )
                 .await
-                .map_err(Error::FailedToAddUser)?;
+            {
+                Ok(()) => {}
+                Err(users::Error::DuplicateUserIdentifier) => {
+                    log::error!(
+                        "Skipped an account record with duplicate user identifier {}",
+                        identifier.as_u16()
+                    );
+                }
+                Err(users::Error::DuplicateUserName) => {
+                    log::error!(
+                        "Skipped an account record with duplicate user name for identifier {}",
+                        identifier.as_u16()
+                    );
+                }
+                Err(error) => return Err(Error::FailedToAddUser(error)),
+            }
         }
     }
 

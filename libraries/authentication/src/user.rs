@@ -34,6 +34,9 @@ use crate::{
 /// predate it and are read as version 0, whose home is `/users/<identifier>`.
 pub const USER_RECORD_VERSION: u8 = 1;
 
+/// Reserved account hash for an identity that cannot log in.
+pub const LOGIN_DISABLED_HASH: &str = "!";
+
 /// Temporary file used to replace an account record atomically.
 ///
 /// Password changes and renames hold ACCOUNT_MUTATIONS until the replacement
@@ -59,8 +62,7 @@ pub struct User {
     primary_group: GroupIdentifierInner,
     /// Home directory recorded when the account was created
     home: String,
-    /// SHA-512 hash of the user's password combined with salt, or empty
-    /// when the account has no password ([`User::has_no_password`])
+    /// Salted password hash, an empty string, or [`LOGIN_DISABLED_HASH`].
     hash: String,
     /// Random salt used for password hashing
     salt: String,
@@ -171,6 +173,11 @@ impl User {
         self.hash.is_empty()
     }
 
+    /// Return whether the account record disables login.
+    pub fn is_login_disabled(&self) -> bool {
+        self.hash == LOGIN_DISABLED_HASH
+    }
+
     /// Updates the user's password hash.
     pub fn set_hash(&mut self, hash: String) {
         self.hash = hash;
@@ -248,6 +255,27 @@ pub fn get_user_file_path(user_name: &str) -> Result<PathOwned> {
         .ok_or(Error::FailedToGetUserFilePath)
 }
 
+// Only a registered record can grant access to its identifier.
+async fn check_login(context: &Context<'_>, user: &User) -> Result<()> {
+    let identifier = user.get_identifier();
+    // The built-in root identity has no account record.
+    if identifier == UserIdentifier::ROOT
+        || context
+            .users_manager
+            .get_user_identifier(user.get_name())
+            .await
+            != Ok(identifier)
+    {
+        return Err(Error::FailedToGetUserIdentifier(
+            users::Error::InvalidUserIdentifier,
+        ));
+    }
+    if user.is_login_disabled() {
+        return Err(Error::LoginDisabled);
+    }
+    Ok(())
+}
+
 /// Authenticates a user with their username and password.
 ///
 /// This function reads the user's file from the filesystem, compares the
@@ -261,6 +289,8 @@ pub fn get_user_file_path(user_name: &str) -> Result<PathOwned> {
 /// - `FailedToReadUserFile` - I/O error reading user file
 /// - `FailedToParseUserFile` - Invalid JSON format in user file
 /// - `InvalidPassword` - Password doesn't match stored hash
+/// - `FailedToGetUserIdentifier` - The record does not match a registered account
+/// - `LoginDisabled` - The account does not permit logins
 /// - `PasswordNotSet` - The account has no password, or an empty one. No
 ///   session may start: the caller asks for a new password and calls
 ///   [`set_first_password`]
@@ -278,19 +308,22 @@ pub async fn authenticate_user(
         .await
         .map_err(Error::FailedToOpenUserFile)?;
 
-    let mut buffer = Vec::new();
+    let user = {
+        let mut buffer = Vec::new();
 
-    user_file
-        .read_to_end(&mut buffer, READ_CHUNK_SIZE)
-        .await
-        .map_err(Error::FailedToReadUserFile)?;
+        user_file
+            .read_to_end(&mut buffer, READ_CHUNK_SIZE)
+            .await
+            .map_err(Error::FailedToReadUserFile)?;
 
-    user_file
-        .close(virtual_file_system)
-        .await
-        .map_err(Error::FailedToCloseFile)?;
+        user_file
+            .close(virtual_file_system)
+            .await
+            .map_err(Error::FailedToCloseFile)?;
 
-    let user = parse_user_record(&buffer, user_name)?;
+        parse_user_record(&buffer, user_name)?
+    };
+    check_login(context, &user).await?;
 
     // A seeded account has no password: no input can match it.
     if user.has_no_password() {
@@ -327,6 +360,8 @@ pub async fn authenticate_user(
 /// # Errors
 ///
 /// - `EmptyPassword` - `new_password` is empty
+/// - `FailedToGetUserIdentifier` - The record does not match a registered account
+/// - `LoginDisabled` - The account does not permit logins
 /// - `PasswordAlreadySet` - The account has a password: use
 ///   [`authenticate_user`] and [`change_user_password`] instead
 /// - File system errors (reading, writing user file)
@@ -346,11 +381,14 @@ pub async fn set_first_password(
     let task = context.task;
 
     let user_file_path = get_user_file_path(user_name)?;
-    let mut buffer = Vec::new();
-    File::read_from_path(virtual_file_system, task, &user_file_path, &mut buffer)
-        .await
-        .map_err(Error::FailedToReadUserFile)?;
-    let mut user = parse_user_record(&buffer, user_name)?;
+    let mut user = {
+        let mut buffer = Vec::new();
+        File::read_from_path(virtual_file_system, task, &user_file_path, &mut buffer)
+            .await
+            .map_err(Error::FailedToReadUserFile)?;
+        parse_user_record(&buffer, user_name)?
+    };
+    check_login(context, &user).await?;
 
     // Checked while ACCOUNT_MUTATIONS is held, so two first logins cannot
     // both set a password.
@@ -534,6 +572,8 @@ pub(crate) async fn provision_user_home(context: &Context<'_>, user: &User) -> R
 ///
 /// # Errors
 ///
+/// - `FailedToGetUserIdentifier` - The record does not match a registered account
+/// - `LoginDisabled` - The account does not permit password changes
 /// - `EmptyPassword` - `new_password` is empty
 /// - File system errors (opening, reading, writing user file)
 /// - Salt generation failures
@@ -550,19 +590,22 @@ pub async fn change_user_password(
     let virtual_file_system = context.virtual_file_system;
     let task = context.task;
 
+    let user_file_path = get_user_file_path(user_name)?;
+
+    let mut user = {
+        let mut buffer = Vec::new();
+
+        File::read_from_path(virtual_file_system, task, &user_file_path, &mut buffer)
+            .await
+            .map_err(Error::FailedToReadUserFile)?;
+
+        parse_user_record(&buffer, user_name)?
+    };
+    check_login(context, &user).await?;
+
     let salt = generate_salt(virtual_file_system, task).await?;
 
     let hash = hash_password(virtual_file_system, task, new_password, &salt).await?;
-
-    let user_file_path = get_user_file_path(user_name)?;
-
-    let mut buffer = Vec::new();
-
-    File::read_from_path(virtual_file_system, task, &user_file_path, &mut buffer)
-        .await
-        .map_err(Error::FailedToReadUserFile)?;
-
-    let mut user = parse_user_record(&buffer, user_name)?;
 
     user.set_hash(hash);
     user.set_salt(salt);
@@ -804,6 +847,17 @@ mod tests {
         );
         for name in ["", ".", "..", "../groups/administrator", "a/b", "a\0"] {
             assert!(get_user_file_path(name).is_err(), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn login_disabled_hash_requires_an_exact_match() {
+        for (hash, disabled) in [("!", true), ("!!", false), (" ", false)] {
+            let user = parse(&format!(
+                r#"{{"version":1,"identifier":42,"name":"bob","primary_group":1000,"home":"/users/bob","hash":"{hash}","salt":""}}"#
+            ))
+            .unwrap();
+            assert_eq!(user.is_login_disabled(), disabled, "{hash:?}");
         }
     }
 }
