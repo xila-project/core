@@ -3,74 +3,12 @@ use crate::elf::{
     Abi, Arch, MAX_ALIGNMENT, MAX_PROGRAM_HEADERS, Native, arm_flags_supported,
     riscv_flags_supported,
 };
+use crate::stand_in::{Arm32, Riscv32, Riscv32Attributes, Xtensa32, Xtensa32Configured};
 
 const FILE: usize = 0x200;
 const DYNAMIC: usize = 0x120;
 const RELOC: usize = 0x190;
 const SLOT: usize = 0x1b0;
-
-/// The 32-bit parser runs on the host through these two stand-in targets.
-struct Riscv32;
-impl Abi for Riscv32 {
-    const WORD: usize = 4;
-    const MACHINE: u16 = 243;
-    const RELATIVE: u32 = 3;
-    const ARCH: Arch = Arch::Riscv32;
-    const RISCV_COMPRESSED: bool = true;
-    const THUMB_ONLY: bool = false;
-    fn flags_supported(flags: u32) -> bool {
-        riscv_flags_supported(flags, true, 0, false)
-    }
-}
-
-/// The same target with an extension list. The loader requires a `.riscv.attributes`
-/// section for it. The other fixtures have no such section, so they use [`Riscv32`],
-/// which skips the architecture check.
-struct Riscv32Attributes;
-impl Abi for Riscv32Attributes {
-    const WORD: usize = 4;
-    const MACHINE: u16 = 243;
-    const RELATIVE: u32 = 3;
-    const ARCH: Arch = Arch::Riscv32;
-    const RISCV_FEATURES: Option<&'static str> = Some("i,m,c,zca,zicsr,zifencei,zmmul");
-    const RISCV_COMPRESSED: bool = true;
-    const THUMB_ONLY: bool = false;
-    fn flags_supported(flags: u32) -> bool {
-        riscv_flags_supported(flags, true, 0, false)
-    }
-}
-
-struct Arm32;
-impl Abi for Arm32 {
-    const WORD: usize = 4;
-    const MACHINE: u16 = 40;
-    const RELATIVE: u32 = 23;
-    const ARCH: Arch = Arch::Arm;
-    const THUMB_ONLY: bool = true;
-    fn flags_supported(flags: u32) -> bool {
-        arm_flags_supported(flags, true)
-    }
-}
-
-struct Xtensa32Target<const CHECK_CONFIGURATION: bool>;
-type Xtensa32 = Xtensa32Target<false>;
-type Xtensa32Configured = Xtensa32Target<true>;
-
-impl<const CHECK_CONFIGURATION: bool> Abi for Xtensa32Target<CHECK_CONFIGURATION> {
-    const WORD: usize = 4;
-    const MACHINE: u16 = 94;
-    const RELATIVE: u32 = 5;
-    const ARCH: Arch = Arch::Xtensa;
-    const THUMB_ONLY: bool = false;
-    const XTENSA_CONFIGURATION: Option<[u8; 2]> = if CHECK_CONFIGURATION {
-        Some(*b"00")
-    } else {
-        None
-    };
-    fn flags_supported(_flags: u32) -> bool {
-        true
-    }
-}
 
 const XTENSA_NOTE: &[u8] =
     b"\x0c\0\0\0\x20\0\0\0\x01\0\0\0Xtensa_Info\0USE_ABSOLUTE_LITERALS=0\nABI=0\n\0\0";

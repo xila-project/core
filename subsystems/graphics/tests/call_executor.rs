@@ -160,6 +160,8 @@ fn executor_runs_calls_for_independent_processes() {
     deleted_active_tile_is_not_read(manager);
     system_keyboard_enable_is_idempotent(manager);
     file_picker_rejects_the_browse_mode(manager);
+    formatted_text_is_a_terminated_string(manager);
+    guest_text_must_be_utf8(manager);
 }
 
 /// Mode 3 is the browse mode of the native file manager: guests can only open the picker modes.
@@ -179,6 +181,31 @@ fn file_picker_rejects_the_browse_mode(manager: &'static Manager) {
         ),
         Err(Error::InvalidValue)
     );
+}
+
+/// LVGL formats spinbox digits into an uninitialized stack array and reads it
+/// back as a string. The formatting stubs must write a terminated string,
+/// or LVGL reads stack bytes into the label text and past its heap buffer.
+fn formatted_text_is_a_terminated_string(manager: &'static Manager) {
+    let screen = manager
+        .with_lvgl_sync(|access| manager.get_current_screen(access))
+        .unwrap();
+    let text = manager
+        .lock_function_sync(|| unsafe {
+            let spinbox = lvgl::lv_spinbox_create(screen);
+            let text = CStr::from_ptr(lvgl::lv_textarea_get_text(spinbox)).to_owned();
+            lvgl::lv_obj_delete(spinbox);
+            Ok(text)
+        })
+        .unwrap();
+    // Checked first: this is the text that the original overread built.
+    assert_eq!(text.as_c_str(), c"+00000");
+
+    let mut buffer = [0x55 as core::ffi::c_char; 16];
+    let written =
+        unsafe { lvgl::lv_snprintf(buffer.as_mut_ptr(), buffer.len(), c"%d".as_ptr(), 5) };
+    assert_eq!(written, 0);
+    assert_eq!(buffer[0], 0);
 }
 
 /// Widgets that keep internal parts find them by child index or treat every
@@ -379,6 +406,35 @@ fn deleted_active_tile_is_not_read(manager: &'static Manager) {
         ),
         0
     );
+}
+
+/// LVGL walks text as UTF-8 and steps over the NUL that follows a truncated
+/// sequence, so every call that passes guest text to LVGL rejects the bytes
+/// `e2 00` instead of letting LVGL read past the copied buffer.
+fn guest_text_must_be_utf8(manager: &'static Manager) {
+    const TEXT: Word = 32;
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    memory
+        .bytes_mut(TEXT, 2)
+        .unwrap()
+        .copy_from_slice(&[0xe2, 0x00]);
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let textarea = word(&mut state, &mut memory, Function::TextareaCreate, &[window]);
+    let tabview = word(&mut state, &mut memory, Function::TabviewCreate, &[window]);
+    let dropdown = word(&mut state, &mut memory, Function::DropdownCreate, &[window]);
+    for (function, object) in [
+        (Function::TextareaSetText, textarea),
+        (Function::TabviewAddTab, tabview),
+        (Function::DropdownSetOptions, dropdown),
+    ] {
+        assert_eq!(
+            call(&mut state, &mut memory, function, &[object, TEXT], RESULT),
+            Err(Error::InvalidValue),
+            "{function:?} accepted text that is not valid UTF-8"
+        );
+    }
 }
 
 fn window_title_uses_a_live_descendant_label(manager: &'static Manager) {

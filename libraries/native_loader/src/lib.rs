@@ -5,12 +5,17 @@
 extern crate alloc;
 
 mod elf;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 #[cfg(feature = "gdb-jit")]
 mod gdb_jit;
 mod lifecycle;
-#[cfg(any(target_arch = "riscv32", test))]
+#[cfg(any(target_arch = "riscv32", test, feature = "fuzzing"))]
 mod riscv;
-#[cfg(any(target_arch = "xtensa", test))]
+#[cfg(any(test, feature = "fuzzing"))]
+mod stand_in;
+#[cfg(any(target_arch = "xtensa", test, feature = "fuzzing"))]
 mod xtensa;
 
 use core::{alloc::Layout, ptr::NonNull};

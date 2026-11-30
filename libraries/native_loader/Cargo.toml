@@ -12,6 +12,8 @@ name = "native_loader"
 
 [features]
 gdb-jit = ["dep:critical-section"]
+# Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
+fuzzing = []
 
 [dependencies]
 critical-section = { workspace = true, optional = true }
