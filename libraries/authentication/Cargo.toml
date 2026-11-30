@@ -13,6 +13,10 @@ readme = "README.md"
 [lints]
 workspace = true
 
+[features]
+# Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
+fuzzing = []
+
 [dependencies]
 io_error.workspace = true
 # Core Xila modules

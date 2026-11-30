@@ -1,0 +1,1 @@
+{"servers": ["pool.ntp.org", "time.example.com", "192.0.2.1"], "resync_interval_seconds": 3600}

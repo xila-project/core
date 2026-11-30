@@ -1,6 +1,6 @@
 # 0030. Provide a reusable file picker with bounded directory pages
 
-- Status: Accepted
+- Status: Superseded by 0083
 - Date: 2026-10-26
 - Source: Recorded ([Pull request 539](https://github.com/xila-project/core/pull/539))
 - Crates: `graphics`
@@ -33,4 +33,3 @@ The picker displays up to 16 entries per page. Entry paths are bounded to 1,023 
 ## References
 
 - [Issue 435](https://github.com/xila-project/core/issues/435)
-- [`subsystems/graphics/src/file_picker.rs`](../../subsystems/graphics/src/file_picker.rs)

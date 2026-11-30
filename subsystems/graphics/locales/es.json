@@ -15,14 +15,14 @@
     "device_failure": "Error del dispositivo",
     "unsupported": "No compatible"
   },
-  "file_picker": {
-    "parent": "Carpeta superior",
-    "previous": "Anterior",
-    "next": "Siguiente",
+  "file_browser": {
     "cancel": "Cancelar",
     "error": "No se puede seleccionar la ruta",
     "open": "Abrir",
     "save": "Guardar",
-    "select_directory": "Seleccionar carpeta"
+    "select_directory": "Seleccionar carpeta",
+    "file_name": "Nombre del archivo",
+    "folder_name": "Nombre de la nueva carpeta",
+    "empty": "Carpeta vacía"
   }
 }

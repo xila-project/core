@@ -265,7 +265,7 @@ def flags_problem(elf, float_abi, compressed, embedded):
     elif elf.arch in ("x86_64", "aarch64"):
         if flags != 0:
             return f"e_flags {flags:#x}: must be zero"
-    # Xtensa flags describe the core configuration, which the linker checks.
+    # The SDK verifies the Xtensa configuration in .xtensa.info.
     return None
 
 

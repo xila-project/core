@@ -163,6 +163,8 @@ Do not call raw `lv_init`, `lv_deinit`, or change object IDs.
 
 **State.** Each process owns a `State`: the sorted array of its live handles (the ID LVGL keeps in each object's own `id` field) and a sorted side table for what LVGL borrows from the host (button maps, grid descriptors, canvas buffers). A handle from another process, or of a deleted object, fails as `InvalidHandle`. Dropping the `State` deletes what the process still owns while holding the graphics lock. If the lock is busy, the next session deletes the objects and releases the side table. The free observer releases side data when LVGL deletes an object, such as the children of a deleted parent.
 
+**Parents.** The parent of a new object must be of one of these kinds: a window, a plain object (a tab page is one), a card, a tile, a button, a list or an arc (it has no internal parts). Other parents fail as `InvalidHandle`. Many LVGL widgets keep internal parts and find them by child index or read every child as a part: the roller takes child 0 as its label, and the tileview reads each child as a tile. An extra child makes LVGL read the wrong object, for example when it deletes the widget (xila-project/core#993). Tabviews, tileviews and lists add their pages and rows through their own calls.
+
 **The call table is generated.** `build.rs` runs `graphics_bindgen::executor` over the catalog and the ABI declaration in `graphics_bindgen::abi`, the same declaration that generates the guest bindings. The catalog is parsed from the bindings `lvgl_rust_sys` already generated for the build target (its `BINDINGS` build metadata), so building graphics runs no second LVGL bindgen pass and builds no host copy of LVGL. The output is the `Function` enum, a packed table of IDs, argument counts and result kinds, and one `match` on the call. Constructors and scalar setters and getters expand into calls of a few shared helpers; custom adapters call a named handler; everything else falls through to the handwritten match in `call/handlers.rs`. To add a call, declare it in `abi.rs` and write a handler only if no generated shape fits.
 
 ### Wasm host integration
@@ -219,7 +221,7 @@ revision with Core's configuration; Xila helpers retain their `0xf000+` IDs.
 - [0015. Wake window consumers when events arrive](../../documentation/decisions/0015-window-wakeup.md)
 - [0016. Give windows an LVGL class and an explicit owner](../../documentation/decisions/0016-window-class.md)
 - [0024. Link only the selected font variants](../../documentation/decisions/0024-font-linking.md)
-- [0030. Provide a reusable file picker with bounded directory pages](../../documentation/decisions/0030-file-picker.md)
+- [0083. Share one bounded file browser component](../../documentation/decisions/0083-shared-file-browser.md)
 - [0038. Bound window events and preserve complete input gestures](../../documentation/decisions/0038-bounded-window-events.md)
 - [0039. Use the system heap for LVGL by default](../../documentation/decisions/0039-lvgl-heap.md)
 - [0040. Encode the client owner in graphics handles](../../documentation/decisions/0040-owner-tagged-graphics-handles.md)

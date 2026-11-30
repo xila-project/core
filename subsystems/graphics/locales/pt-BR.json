@@ -15,14 +15,14 @@
     "device_failure": "Falha do dispositivo",
     "unsupported": "Não suportado"
   },
-  "file_picker": {
-    "parent": "Pasta superior",
-    "previous": "Anterior",
-    "next": "Próxima",
+  "file_browser": {
     "cancel": "Cancelar",
     "error": "Não foi possível selecionar o caminho",
     "open": "Abrir",
     "save": "Salvar",
-    "select_directory": "Selecionar pasta"
+    "select_directory": "Selecionar pasta",
+    "file_name": "Nome do arquivo",
+    "folder_name": "Nome da nova pasta",
+    "empty": "Pasta vazia"
   }
 }

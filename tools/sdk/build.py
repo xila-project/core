@@ -18,7 +18,8 @@ undefined symbols are resolved to the absolute 0 first, so they read as null ins
 binding to a host symbol (glibc's `stderr` in a Linux test binary); any other undefined
 symbol is an error unless the firmware provides it (`--allow-undefined`). On RISC-V
 targets, `link-archive` also rejects an input whose architecture attribute names an
-extension that the firmware lacks, or that has no such attribute.
+extension that the firmware lacks, or that has no such attribute. On Xtensa, it
+requires the target's call ABI and literal mode in each input's .xtensa.info.
 """
 
 import argparse
@@ -53,6 +54,34 @@ RUST_CRATE_FILES = (
 OUTPUT = ROOT / "target/sdk"
 
 HOST_TARGET = "x86_64-unknown-linux-gnu"
+LOADER_POLICY_DIRECTORY = ROOT / "libraries/native_loader"
+
+
+def loader_policy_lines(name):
+    """Read the fields of each non-empty line of a loader build policy file."""
+    for line in (LOADER_POLICY_DIRECTORY / name).read_text().splitlines():
+        if words := line.split("#", 1)[0].split():
+            yield words
+
+
+XTENSA_CONFIGURATIONS = {
+    sdk: (abi, literals)
+    for _, abi, literals, *targets in loader_policy_lines("xtensa_targets.txt")
+    for sdk in targets
+}
+
+
+def xtensa_abi_option(target):
+    abi, _ = XTENSA_CONFIGURATIONS[target]
+    name = {"0": "windowed", "1": "call0"}[abi]
+    return f"-mabi={name}"
+
+
+def xtensa_compiler_flags(target):
+    _, literals = XTENSA_CONFIGURATIONS[target]
+    literal_option = {"0": "--no-absolute-literals", "1": "--absolute-literals"}[literals]
+    return [xtensa_abi_option(target), f"-Wa,{literal_option}"]
+
 
 # Per-target compiler and linker configuration for the loader's static PIE contract.
 TARGETS = {
@@ -141,7 +170,7 @@ TARGETS = {
         # -mlongcalls keeps calls in range when a localized archive is linked into a
         # multi-megabyte firmware image. Static PIEs link with `-pie --no-dynamic-linker`
         # directly via GNU ld because Xtensa GCC ignores `-static-pie` (core#701).
-        "flags": ["-mlongcalls"],
+        "flags": ["-mlongcalls", *xtensa_compiler_flags("xtensa-esp32s3-elf")],
         "meson_cpu_family": "xtensa",
         "meson_cpu": "esp32s3",
         "processor": "xtensa",
@@ -150,7 +179,8 @@ TARGETS = {
         "float_abi": None,
         "split_rodata": True,
         "rust_example": False,
-        "builtins": ["xtensa-esp32s3-elf-gcc", "-print-libgcc-file-name"],
+        "builtins": ["xtensa-esp32s3-elf-gcc", xtensa_abi_option("xtensa-esp32s3-elf"),
+                     "-print-libgcc-file-name"],
     },
 }
 
@@ -739,6 +769,9 @@ def link_archive(args):
     if TARGETS.get(sdk_target, {}).get("machine") == "riscv32":
         for path in inputs:
             verify_riscv_architecture(path, sdk_target)
+    if sdk_target in XTENSA_CONFIGURATIONS:
+        for path in inputs:
+            verify_xtensa_configuration(path, sdk_target)
     builtins = sdk_builtins(sdk, args.builtins)
     allow_undefined = FIRMWARE_DEFINED | set(args.allow_undefined)
     output = Path(args.output)
@@ -877,6 +910,8 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
         "@XILA_SDK_TARGET@": target,
         "@XILA_COMPILER@": compiler_bin,
         "@XILA_LINKER@": linker_bin,
+        "@XILA_LINKER_FLAGS@": (xtensa_abi_option(target).replace("-mabi=", "--abi-")
+                                + " --fatal-warnings") if target in XTENSA_CONFIGURATIONS else "",
         "@XILA_TARGET_FLAG@": target_flag,
         "@XILA_INCLUDE_DIR_QUERY@": include_dir_query,
         "@XILA_INCLUDE_SUBDIR@": include_subdir,
@@ -1018,21 +1053,9 @@ def check_target(data, target):
     return check(data, config["machine"], float_abi=config["float_abi"])
 
 
-RISCV_POLICY_DIRECTORY = ROOT / "libraries/native_loader"
-
-
-def riscv_policy_lines(name):
-    """The words of each non-empty line of a data file of the native loader. The loader
-    build script reads the same files: see the header of each file for its format."""
-    for line in (RISCV_POLICY_DIRECTORY / name).read_text().splitlines():
-        words = line.split("#", 1)[0].split()
-        if words:
-            yield words
-
-
 def riscv_declared_extensions(target):
     """The base extensions of `target` from riscv_targets.txt, before the rules."""
-    for name, *extensions in riscv_policy_lines("riscv_targets.txt"):
+    for name, *extensions in loader_policy_lines("riscv_targets.txt"):
         if name == target:
             return set(extensions)
     sys.exit(f"error: riscv_targets.txt declares no extensions for {target}")
@@ -1041,7 +1064,7 @@ def riscv_declared_extensions(target):
 def riscv_apply_rules(extensions):
     """`extensions` and every extension that the rules of riscv_extensions.txt add."""
     supported = set(extensions)
-    for extension, *requirements in riscv_policy_lines("riscv_extensions.txt"):
+    for extension, *requirements in loader_policy_lines("riscv_extensions.txt"):
         if supported.issuperset(requirements):
             supported.add(extension)
     return supported
@@ -1081,6 +1104,38 @@ def verify_riscv_architecture(image, target):
                 sys.exit(f"{name}: RISC-V firmware lacks {', '.join(sorted(unsupported))}")
 
 
+def verify_xtensa_configuration(path, target):
+    """Require one compatible .xtensa.info note in the file or each archive member."""
+    readelf = find_target_tool(target, "readelf")
+    output = subprocess.check_output([readelf, "--wide", "--notes", path], text=True,
+                                     env={**os.environ, "LC_ALL": "C"})
+    # GNU readelf puts a File line before every archive member, even without notes.
+    members = re.split(r"^File: ", output, flags=re.M)
+    abi, literals = XTENSA_CONFIGURATIONS[target]
+    for member in members[1:] or members:
+        name = member.splitlines()[0] if len(members) > 1 else path
+        sections = re.split(r"^Displaying notes found in: ", member, flags=re.M)[1:]
+        notes = [section for section in sections if section.startswith(".xtensa.info\n")]
+        if not notes:
+            sys.exit(f"{name}: missing .xtensa.info")
+        if len(notes) != 1:
+            sys.exit(f"{name}: more than one .xtensa.info section")
+        lines = notes[0].strip().splitlines()
+        match = re.fullmatch(
+            r"\s*Xtensa_Info\s+0x00000020\s+NT_VERSION \(version\)"
+            r"\s+description data: ((?:[0-9a-f]{2} ){31}[0-9a-f]{2})\s*",
+            lines[2] if len(lines) == 3 else "",
+        )
+        if not match:
+            sys.exit(f"{name}: invalid .xtensa.info note")
+        fields = re.fullmatch(rb"USE_ABSOLUTE_LITERALS=([0-9])\nABI=([0-9])\n\0\0",
+                              bytes.fromhex(match[1]))
+        if not fields:
+            sys.exit(f"{name}: invalid .xtensa.info descriptor")
+        if fields.groups() != (literals.encode(), abi.encode()):
+            sys.exit(f"{name}: incompatible Xtensa call ABI or literal mode")
+
+
 def verify_image(image, target):
     problems = check_target(image.read_bytes(), target)
     for problem in problems:
@@ -1089,6 +1144,8 @@ def verify_image(image, target):
         sys.exit(1)
     if TARGETS[target]["machine"] == "riscv32":
         verify_riscv_architecture(image, target)
+    if target in XTENSA_CONFIGURATIONS:
+        verify_xtensa_configuration(image, target)
     print(f"{image}: ELF checks passed")
 
 

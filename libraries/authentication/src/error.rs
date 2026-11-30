@@ -96,6 +96,8 @@ pub enum Error {
     EmptyPassword,
     /// The account already has a password
     PasswordAlreadySet,
+    /// The account does not permit login or password changes
+    LoginDisabled,
 }
 
 impl Display for Error {
@@ -316,6 +318,9 @@ impl Display for Error {
             }
             Self::EmptyPassword => {
                 write!(formatter, "{}", t!("errors.empty_password"))
+            }
+            Self::LoginDisabled => {
+                write!(formatter, "{}", t!("errors.login_disabled"))
             }
             Self::PasswordAlreadySet => {
                 write!(formatter, "{}", t!("errors.password_already_set"))

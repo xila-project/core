@@ -15,14 +15,14 @@
     "device_failure": "Gerätefehler",
     "unsupported": "Nicht unterstützt"
   },
-  "file_picker": {
-    "parent": "Übergeordnet",
-    "previous": "Zurück",
-    "next": "Weiter",
+  "file_browser": {
     "cancel": "Abbrechen",
     "error": "Pfad kann nicht ausgewählt werden",
     "open": "Öffnen",
     "save": "Speichern",
-    "select_directory": "Ordner auswählen"
+    "select_directory": "Ordner auswählen",
+    "file_name": "Dateiname",
+    "folder_name": "Name des neuen Ordners",
+    "empty": "Leerer Ordner"
   }
 }

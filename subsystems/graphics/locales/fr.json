@@ -15,14 +15,14 @@
     "device_failure": "Erreur du périphérique",
     "unsupported": "Non pris en charge"
   },
-  "file_picker": {
-    "parent": "Dossier parent",
-    "previous": "Précédent",
-    "next": "Suivant",
+  "file_browser": {
     "cancel": "Annuler",
     "error": "Impossible de sélectionner le chemin",
     "open": "Ouvrir",
     "save": "Enregistrer",
-    "select_directory": "Choisir un dossier"
+    "select_directory": "Choisir un dossier",
+    "file_name": "Nom du fichier",
+    "folder_name": "Nom du nouveau dossier",
+    "empty": "Dossier vide"
   }
 }
