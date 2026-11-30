@@ -1627,8 +1627,9 @@ impl FileBrowser {
     /// Create a browser under `parent`; deleting its LVGL parent also drops all Rust state.
     ///
     /// `home` is the directory that the Home control opens. Without it, the toolbar has no Home
-    /// control. A `home` that is not an absolute path gives `InvalidParameter`. The browser checks
-    /// that the directory exists only when the user selects Home.
+    /// control. A `home` that is not an absolute path, is longer than 1023 bytes or contains a NUL
+    /// byte gives `InvalidParameter`. The browser checks that the directory exists only when the
+    /// user selects Home.
     ///
     /// # Safety
     /// `parent` must be a live LVGL object and `lv` the access of the graphics lock holder.
