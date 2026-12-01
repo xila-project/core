@@ -1,6 +1,6 @@
 # 0083. Share one bounded file browser component
 
-- Status: Accepted. Supersedes 0030.
+- Status: Superseded by [0339](0339-file-browser-list-and-grid.md).
 - Date: 2026-11-30
 - Source: [Pull request 969](https://github.com/xila-project/core/pull/969). The date must be the UTC merge date.
 - Crates: xila-graphics, executable/graphics and abi_application/graphics enable `file_browser`.

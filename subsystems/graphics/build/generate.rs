@@ -134,6 +134,7 @@ pub fn sources_with_locale_catalogs(
                     "-r".into(),
                     ICON_RANGES
                         .iter()
+                        .chain((cfg!(feature = "file_browser_grid")).then_some(&61449))
                         .map(u32::to_string)
                         .collect::<Vec<_>>()
                         .join(",")

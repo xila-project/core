@@ -73,6 +73,7 @@ bootsplash = ["dep:bootsplash"]
 time_zone = ["dep:time_zone", "dep:local_time"]
 graphics = ["dep:graphics", "executable/graphics"]
 file_browser = ["graphics", "graphics/file_browser", "executable/file_browser"]
+file_browser_grid = ["file_browser", "graphics/file_browser_grid"]
 graphics_rendering_rgb565 = ["graphics", "graphics/rendering_rgb565"]
 graphics_rendering_xrgb8888 = ["graphics", "graphics/rendering_xrgb8888"]
 # Portable task and executor CPU activity counters (`task::metrics`).

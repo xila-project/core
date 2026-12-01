@@ -1,8 +1,7 @@
 //! Size arithmetic of the file browser view, separate from LVGL so that host tests can check it.
 //!
-//! The list is a virtual list: the page has `count` entries of `row_height` pixels, but only a pool
-//! of row objects exists. Two spacers above and below the pool give the list the height of the
-//! whole page, so the scroll position maps to the first entry that the pool shows.
+//! Each page has rows of one or more entries. Two spacers above and below the pool give the
+//! view the height of the whole page, so the scroll position maps to the first entry in the pool.
 
 use super::model::PAGE_SIZE;
 
@@ -21,12 +20,14 @@ pub(crate) struct Metrics {
     pub padding: i32,
     /// Space between the controls of a bar.
     pub gap: i32,
-    /// Height of one list row, separator included.
+    /// Height of one view row.
     pub row_height: i32,
     /// Horizontal padding of a row.
     pub row_padding: i32,
     /// Width and height of an icon button.
     pub control: i32,
+    #[cfg(feature = "file_browser_grid")]
+    columns: usize,
 }
 
 impl Metrics {
@@ -37,6 +38,8 @@ impl Metrics {
         if compact {
             Self {
                 compact,
+                #[cfg(feature = "file_browser_grid")]
+                columns: 1,
                 padding: 2,
                 gap: 2,
                 // One text line, 3 pixels above and below, and the separator.
@@ -47,6 +50,8 @@ impl Metrics {
         } else {
             Self {
                 compact,
+                #[cfg(feature = "file_browser_grid")]
+                columns: 1,
                 padding: 6,
                 gap: 4,
                 row_height: line_height + 2 * 8 + 1,
@@ -56,23 +61,60 @@ impl Metrics {
         }
     }
 
-    /// Row objects for a list of `list_height` pixels: the rows that can be visible at the same
-    /// time, plus one for the row that enters while the list scrolls.
+    /// Fit equal-width tiles into the view. Keep at least four rows per full page.
+    #[cfg(feature = "file_browser_grid")]
+    pub(crate) fn grid(&mut self, width: i32, icon_height: i32, name_height: i32) -> i32 {
+        let minimum_width = if self.compact { 60 } else { 100 };
+        self.columns = (width / minimum_width).clamp(1, 4) as usize;
+        self.row_height = icon_height + name_height + 2 * self.row_padding;
+        width / self.columns as i32
+    }
+
+    fn columns(&self) -> usize {
+        #[cfg(feature = "file_browser_grid")]
+        return self.columns;
+        #[cfg(not(feature = "file_browser_grid"))]
+        1
+    }
+
+    /// Pool items for the visible rows, plus one row for scrolling.
     pub(crate) fn pool(&self, list_height: i32) -> usize {
         let row_height = self.row_height.max(1);
         let visible = (list_height.max(0) + row_height - 1) / row_height;
-        (visible as usize + 1).clamp(MINIMUM_POOL, PAGE_SIZE)
+        ((visible as usize + 1).max(MINIMUM_POOL) * self.columns()).min(PAGE_SIZE)
     }
 
-    /// The page index of the entry that the first pool row shows at scroll position `scroll`.
+    /// Page index of the first pool item at scroll position `scroll`.
     pub(crate) fn first(&self, scroll: i32, count: usize, pool: usize) -> usize {
         let first = (scroll.max(0) / self.row_height.max(1)) as usize;
-        first.min(count.saturating_sub(pool))
+        let columns = self.columns();
+        let last = count
+            .div_ceil(columns)
+            .saturating_sub(pool.div_ceil(columns));
+        first.min(last) * columns
     }
 
-    /// The scroll position that shows `entry` completely, moves as little as possible from
-    /// `scroll`, and keeps one pool row above and below `entry` when the page has more entries
-    /// there. The keypad and the encoder can then always move the focus to the next row.
+    /// Top of the row that holds this page index.
+    pub(crate) fn position(&self, entry: usize) -> i32 {
+        (entry / self.columns()) as i32 * self.row_height
+    }
+
+    /// Height of the rows, including a partial last row.
+    pub(crate) fn height(&self, count: usize) -> i32 {
+        count.div_ceil(self.columns()) as i32 * self.row_height
+    }
+
+    /// Move the page by whole rows to keep the entries in the same columns.
+    pub(crate) fn page_step(&self, count: usize, pool: usize) -> usize {
+        let columns = self.columns();
+        (count.saturating_sub(pool) / columns).max(1) * columns
+    }
+
+    pub(crate) fn shift(&self, entries: isize) -> i32 {
+        (entries / self.columns() as isize) as i32 * self.row_height
+    }
+
+    /// Keep the focused entry completely visible and a neighbour in the pool when there is one.
     pub(crate) fn scroll_to(
         &self,
         entry: usize,
@@ -81,6 +123,10 @@ impl Metrics {
         count: usize,
         pool: usize,
     ) -> i32 {
+        let columns = self.columns();
+        let entry = entry / columns;
+        let count = count.div_ceil(columns);
+        let pool = pool.div_ceil(columns);
         let row_height = self.row_height.max(1);
         let top = entry as i32 * row_height;
         let bottom = top + row_height;
@@ -99,10 +145,9 @@ impl Metrics {
 
     /// Heights of the spacers above and below the pool.
     pub(crate) fn spacers(&self, first: usize, count: usize, pool: usize) -> (i32, i32) {
-        let below = count.saturating_sub(first + pool);
         (
-            first as i32 * self.row_height,
-            below as i32 * self.row_height,
+            self.position(first),
+            self.height(count.saturating_sub(first + pool)),
         )
     }
 }
@@ -177,6 +222,23 @@ mod tests {
                 "entry {entry} has no row below"
             );
         }
+    }
+
+    #[cfg(feature = "file_browser_grid")]
+    #[test]
+    fn grid_pool_and_page_shifts_use_whole_rows() {
+        let mut metrics = Metrics::new(340, 240, LINE, SMALL_LINE);
+        assert_eq!(metrics.grid(330, 32, LINE), 110);
+        let row = metrics.row_height;
+        let pool = metrics.pool(row * 2 + 1);
+        assert_eq!(pool, 12);
+        assert_eq!(metrics.first(row / 2, 16, pool), 0);
+        assert_eq!(metrics.first(row * 2, 16, pool), 6);
+        assert_eq!(metrics.spacers(3, 16, pool), (row, row));
+        assert_eq!(metrics.height(16), 6 * row);
+        assert_eq!(metrics.page_step(16, pool), 3);
+        assert_eq!(metrics.shift(-3), -row);
+        assert_eq!(metrics.pool(10_000), PAGE_SIZE);
     }
 
     #[test]

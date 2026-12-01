@@ -62,8 +62,8 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
         .await
         .unwrap();
 
-    let mut held = Vec::new();
-    for count in [10, 128, 500] {
+    let counts = [10, 128, 500];
+    for count in counts {
         let directory = format!("/directory_{count}");
         vfs.create_directory(caller, &directory.as_str())
             .await
@@ -81,49 +81,96 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
             .await
             .unwrap();
         }
-        let window = manager
-            .with_lvgl_sync(|access| manager.create_window(access))
-            .unwrap();
-        let before = MemoryManager::thread_allocations();
-        let browser = manager
-            .with_lvgl_sync(|access| unsafe {
-                FileBrowser::new(
-                    access,
-                    window.as_object(),
-                    vfs,
-                    caller,
-                    FileBrowserMode::OpenFile,
-                    &directory,
-                    None,
-                )
-            })
-            .unwrap();
-        manager
-            .with_lvgl_sync(|access| Ok(lvgl_rust::Lvgl::timer_handler(access)))
-            .unwrap();
-        let bytes = MemoryManager::thread_allocations()
-            .since(before)
-            .net_bytes();
-        let rows = manager
-            .with_lvgl_sync(|_| Ok(unsafe { browser.as_ref() }.row_count()))
-            .unwrap();
-        println!("file browser: {count} entries, {rows} rows, {bytes} bytes held");
-        held.push(bytes);
-        manager
-            .with_lvgl_sync(|access| {
-                window.delete(access);
-                Ok(())
-            })
-            .unwrap();
     }
-    // Only the page (at most 16 entries) depends on the directory: the three sizes hold about the
-    // same memory.
-    let smallest = held.iter().min().copied().unwrap_or_default();
-    let largest = held.iter().max().copied().unwrap_or_default();
-    assert!(
-        largest - smallest < 4096,
-        "held memory grows with the directory size: {held:?}"
-    );
+
+    let open = |access: &mut lvgl_rust::Lvgl, parent, directory: &str| {
+        // SAFETY: the manager holds the graphics lock and the caller supplies a live window.
+        unsafe {
+            FileBrowser::new(
+                access,
+                parent,
+                vfs,
+                caller,
+                FileBrowserMode::OpenFile,
+                directory,
+                None,
+            )
+        }
+    };
+    let views = [
+        "list",
+        #[cfg(feature = "file_browser_grid")]
+        "grid",
+    ];
+    for view in views {
+        #[cfg(feature = "file_browser_grid")]
+        if view == "grid" {
+            manager
+                .with_lvgl_sync(|access| {
+                    use graphics::lvgl;
+                    let window = manager.create_window(access)?;
+                    let browser = open(access, window.as_object(), "/directory_10")?;
+                    // SAFETY: the manager holds the graphics lock and the browser is live.
+                    unsafe {
+                        let toolbar = lvgl::lv_obj_get_child(browser.as_ptr().cast(), 0);
+                        let toggle = lvgl::lv_obj_get_child(toolbar, -1);
+                        lvgl::lv_obj_send_event(
+                            toggle,
+                            lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                            core::ptr::null_mut(),
+                        );
+                    }
+                    access.timer_handler();
+                    window.delete(access);
+                    Ok(())
+                })
+                .unwrap();
+        }
+
+        let mut held = [0; 3];
+        let mut pools = [0; 3];
+        for (index, count) in counts.into_iter().enumerate() {
+            let directory = format!("/directory_{count}");
+            let window = manager
+                .with_lvgl_sync(|access| manager.create_window(access))
+                .unwrap();
+            let before = MemoryManager::thread_allocations();
+            let browser = manager
+                .with_lvgl_sync(|access| open(access, window.as_object(), &directory))
+                .unwrap();
+            manager
+                .with_lvgl_sync(|access| Ok(access.timer_handler()))
+                .unwrap();
+            let bytes = MemoryManager::thread_allocations()
+                .since(before)
+                .net_bytes();
+            let items = manager
+                .with_lvgl_sync(|_| Ok(unsafe { browser.as_ref() }.row_count()))
+                .unwrap();
+            println!(
+                "File browser in {view} view: {count} entries, {items} pool items, {bytes} bytes held"
+            );
+            held[index] = bytes;
+            pools[index] = items;
+            manager
+                .with_lvgl_sync(|access| {
+                    window.delete(access);
+                    Ok(())
+                })
+                .unwrap();
+        }
+
+        assert_eq!(
+            pools, [pools[0]; 3],
+            "{view} pool depends on the directory size"
+        );
+        let smallest = held.iter().min().unwrap();
+        let largest = held.iter().max().unwrap();
+        assert!(
+            largest - smallest < 4096,
+            "{view} memory grows with the directory size: {held:?}"
+        );
+    }
 
     // Create and delete the browser under one live window: the browser must remove its handler
     // from the window, or each cycle leaves about 40 bytes there.

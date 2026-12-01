@@ -2,6 +2,18 @@
 
 Xila's graphics subsystem: it owns LVGL, the displays and input devices, the window manager and the theme.
 
+## File browser
+
+The `file_browser` Cargo feature provides the shared list for open file, save
+file, choose folder and browse modes. Enable `file_browser_grid` to add the
+grid and its toolbar button. The button shows the view it opens. The browser
+remembers the last view until the system restarts.
+
+Each tile shows a file or folder icon above its name. The grid shares the
+list's sort order, selection, 16-entry directory pages and keypad or encoder
+focus order. Both views support compact displays. The `xila` crate also exposes
+`file_browser_grid` so a platform can enable it.
+
 ## Pointer wheel
 
 Enable the `pointer_wheel` Cargo feature on platforms with a mouse wheel.
@@ -257,3 +269,4 @@ revision with Core's configuration; Xila helpers retain their `0xf000+` IDs.
 - [0067. Require an LVGL session for access to window state](../../documentation/decisions/0067-graphics-session.md)
 - [0082. Use Montserrat as the single UI font](../../documentation/decisions/0082-montserrat-single-ui-font.md)
 - [0314. Bound and redact debug inspection](../../documentation/decisions/0314-bound-and-redact-debug-inspection.md)
+- [0339. Add a bounded grid view to the shared file browser](../../documentation/decisions/0339-file-browser-list-and-grid.md)

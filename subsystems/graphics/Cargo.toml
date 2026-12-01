@@ -60,6 +60,7 @@ default = []
 headless_screen = []
 pointer_wheel = []
 file_browser = []
+file_browser_grid = ["file_browser"]
 rendering_rgb565 = ["lvgl_rust_sys/color_depth_16"]
 rendering_xrgb8888 = ["lvgl_rust_sys/color_depth_32"]
 
