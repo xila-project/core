@@ -9,7 +9,10 @@ use file_system::{
     CharacterDevice, DirectBaseOperations, DirectCharacterDevice, MountOperations, Size,
 };
 use std::sync::Mutex;
-use users::{GroupIdentifier, UserIdentifier};
+use users::{
+    GroupIdentifier, UserIdentifier,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 use virtual_file_system::{File, ItemStatic};
 testing_support::instantiate_global_allocator!();
 
@@ -146,28 +149,37 @@ async fn hashes_near_the_disabled_marker_remain_login_enabled() {
 }
 
 #[task::test]
-async fn first_install_creates_only_the_administrator_group() {
+async fn first_install_creates_only_the_sudo_group() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
     assert!(!authentication::has_accounts(&context).await.unwrap());
-    assert!(
+    assert_eq!(
         context
             .users_manager
-            .get_group_identifier("administrator")
-            .await
-            .is_ok()
+            .get_group_identifier(SUDO_GROUP_NAME)
+            .await,
+        Ok(SUDO_GROUP_IDENTIFIER)
     );
-    assert!(
-        context
-            .virtual_file_system
-            .get_statistics(&"/users/administrator")
-            .await
-            .is_err()
-    );
+    let directory = virtual_file_system::Directory::open(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/groups",
+    )
+    .await
+    .unwrap();
+    let groups: Vec<_> = directory
+        .filter(|entry| entry.kind == file_system::Kind::File)
+        .map(|entry| entry.name)
+        .collect();
+    assert_eq!(groups, [SUDO_GROUP_NAME]);
+    let group = authentication::group::read_group_file(&context, &mut Vec::new(), SUDO_GROUP_NAME)
+        .await
+        .unwrap();
+    assert!(group.get_users().is_empty());
 }
 
 #[task::test]
-async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
+async fn invalid_pending_state_and_conflicting_groups_are_preserved() {
     let context = fixture().await;
     File::write_to_path(
         context.virtual_file_system,
@@ -189,10 +201,12 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
     )
     .await
     .unwrap();
-    authentication::group::create_group(
-        &context,
-        "administrator",
-        Some(GroupIdentifier::new(1001)),
+    let group = authentication::group::Group::new(1001, SUDO_GROUP_NAME.into(), Vec::new());
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/groups/sudo",
+        miniserde::json::to_string(&group).as_bytes(),
     )
     .await
     .unwrap();
@@ -206,7 +220,7 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
         Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
     ));
     let mut data = vec![];
-    let group = authentication::group::read_group_file(&boot, &mut data, "administrator")
+    let group = authentication::group::read_group_file(&boot, &mut data, SUDO_GROUP_NAME)
         .await
         .unwrap();
     assert_eq!(group.get_identifier(), GroupIdentifier::new(1001));
@@ -259,7 +273,7 @@ async fn random_password(context: &Context<'_>) -> String {
 }
 
 #[task::test]
-async fn first_account_is_created_in_the_administrator_group() {
+async fn first_account_has_a_private_group_and_persistent_sudo_membership() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
     let password = random_password(&context).await;
@@ -267,14 +281,25 @@ async fn first_account_is_created_in_the_administrator_group() {
         .await
         .unwrap();
     assert_eq!(identifier, UserIdentifier::new(1));
-    assert_eq!(
-        context
-            .users_manager
-            .get_user_primary_group(identifier)
-            .await
-            .unwrap(),
-        GroupIdentifier::new(1000)
-    );
+    let private_group = GroupIdentifier::new(identifier.as_u16());
+    let reloaded = users::Manager::new();
+    authentication::load_all_users_and_groups(&Context {
+        users_manager: &reloaded,
+        ..context
+    })
+    .await
+    .unwrap();
+    for manager in [context.users_manager, &reloaded] {
+        assert_eq!(
+            manager.get_user_primary_group(identifier).await,
+            Ok(private_group)
+        );
+        assert_eq!(
+            manager.get_group_name(private_group).await.as_deref(),
+            Ok("chosen")
+        );
+        assert!(manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER).await);
+    }
     assert!(
         authentication::user::authenticate_user(&context, "chosen", &password)
             .await
@@ -286,8 +311,9 @@ async fn first_account_is_created_in_the_administrator_group() {
 async fn first_account_refuses_empty_password_and_existing_accounts() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
+    let empty = String::new();
     assert!(matches!(
-        authentication::user::create_first_user(&context, "chosen", "").await,
+        authentication::user::create_first_user(&context, "chosen", &empty).await,
         Err(Error::EmptyPassword)
     ));
     let password = random_password(&context).await;
@@ -304,11 +330,11 @@ async fn first_account_refuses_empty_password_and_existing_accounts() {
 async fn a_first_password_is_refused_for_an_account_with_a_password() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
-    let group = GroupIdentifier::new(1000);
+
     let secret = random_password(&context).await;
     let replacement = random_password(&context).await;
     let empty = String::new();
-    authentication::user::create_user(&context, "alice", &secret, group, None)
+    authentication::user::create_user(&context, "alice", &secret, None)
         .await
         .unwrap();
     for current in [&secret, &empty] {
@@ -324,7 +350,7 @@ async fn a_first_password_is_refused_for_an_account_with_a_password() {
             .is_ok()
     );
     assert!(matches!(
-        authentication::user::create_user(&context, "bob", &empty, group, None).await,
+        authentication::user::create_user(&context, "bob", &empty, None).await,
         Err(Error::EmptyPassword)
     ));
     assert!(

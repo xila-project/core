@@ -5,7 +5,10 @@ use alloc::{
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
 
-use crate::{Error, GroupIdentifier, ROOT_HOME, Result, UserIdentifier};
+use crate::{
+    Error, GroupIdentifier, ROOT_HOME, Result, UserIdentifier,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 
 struct InternalUser {
     name: String,
@@ -64,7 +67,7 @@ impl Manager {
         Self(RwLock::new(InternalManager { users, groups }))
     }
 
-    /// Return the smallest group identifier, from 1 upward, that no group uses.
+    /// Return the smallest available group identifier, skipping the reserved sudo identifier.
     ///
     /// # Errors
     ///
@@ -75,7 +78,7 @@ impl Manager {
 
         let mut identifier = GroupIdentifier::MINIMUM;
 
-        while inner.groups.contains_key(&identifier) {
+        while identifier == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&identifier) {
             identifier += 1;
 
             // The maximum identifier is reserved: it is the POSIX "no identifier" value.
@@ -94,11 +97,27 @@ impl Manager {
     /// Return [`Error::TooManyUsers`] if the search reaches the identifier 65535. The search never
     /// returns 65535.
     pub async fn get_new_user_identifier(&self) -> Result<UserIdentifier> {
+        self.find_user_identifier(false).await
+    }
+
+    /// Return the smallest available user identifier that can also identify a private group.
+    ///
+    /// Return [`Error::TooManyUsers`] if no identifier is available.
+    pub async fn get_new_private_user_identifier(&self) -> Result<UserIdentifier> {
+        self.find_user_identifier(true).await
+    }
+
+    async fn find_user_identifier(&self, private_group: bool) -> Result<UserIdentifier> {
         let inner = self.0.read().await;
 
         let mut identifier = UserIdentifier::MINIMUM;
 
-        while inner.users.contains_key(&identifier) {
+        while inner.users.contains_key(&identifier)
+            || (private_group && {
+                let group = GroupIdentifier::new(identifier.as_u16());
+                group == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&group)
+            })
+        {
             identifier += 1;
 
             // The maximum identifier is reserved: it is the POSIX "no identifier" value.
@@ -145,6 +164,23 @@ impl Manager {
         home: &str,
         login_disabled: bool,
     ) -> Result<()> {
+        self.register_user(identifier, name, primary_group, home, login_disabled, false)
+            .await
+    }
+
+    /// Register an account and, if requested, add it to the fixed sudo group.
+    ///
+    /// Return [`Error::InvalidGroupIdentifier`] if a required group is absent.
+    /// See [`Self::add_user`] for the other registration errors.
+    pub async fn register_user(
+        &self,
+        identifier: UserIdentifier,
+        name: &str,
+        primary_group: GroupIdentifier,
+        home: &str,
+        login_disabled: bool,
+        sudo: bool,
+    ) -> Result<()> {
         let mut inner = self.0.write().await;
 
         // - Check if user identifier is unique
@@ -161,13 +197,21 @@ impl Manager {
         //   Saved groups are loaded before users, so primary membership may
         //   already exist. Duplicate user identifiers and names were checked above.
         let inner = &mut *inner;
+        let has_sudo_group = inner
+            .groups
+            .get(&SUDO_GROUP_IDENTIFIER)
+            .is_some_and(|group| group.name == SUDO_GROUP_NAME);
+        if (sudo && !has_sudo_group) || (primary_group == SUDO_GROUP_IDENTIFIER && has_sudo_group) {
+            return Err(Error::InvalidGroupIdentifier);
+        }
         let group = inner
             .groups
             .get_mut(&primary_group)
             .ok_or(Error::InvalidGroupIdentifier)?;
-
-        // - Add the user to the users map and to the primary group
         group.users.insert(identifier);
+        if sudo && let Some(group) = inner.groups.get_mut(&SUDO_GROUP_IDENTIFIER) {
+            group.users.insert(identifier);
+        }
         inner.users.insert(
             identifier,
             InternalUser {
@@ -299,6 +343,25 @@ impl Manager {
             .ok_or(Error::InvalidGroupIdentifier)?
             .users
             .insert(user_identifier);
+        Ok(())
+    }
+
+    /// Remove an empty group.
+    ///
+    /// Return [`Error::InvalidGroupIdentifier`] if the group is reserved, absent, or has members.
+    pub async fn remove_group(&self, identifier: GroupIdentifier) -> Result<()> {
+        if matches!(identifier, GroupIdentifier::ROOT | SUDO_GROUP_IDENTIFIER) {
+            return Err(Error::InvalidGroupIdentifier);
+        }
+        let mut inner = self.0.write().await;
+        let group = inner
+            .groups
+            .get(&identifier)
+            .ok_or(Error::InvalidGroupIdentifier)?;
+        if !group.users.is_empty() {
+            return Err(Error::InvalidGroupIdentifier);
+        }
+        inner.groups.remove(&identifier);
         Ok(())
     }
 

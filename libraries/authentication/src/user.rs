@@ -18,7 +18,10 @@ use alloc::{
 };
 use file_system::{AccessFlags, Path, PathOwned};
 use miniserde::{Deserialize, Serialize};
-use users::{GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner};
+use users::{
+    GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 use virtual_file_system::{Directory, File};
 
 use crate::{
@@ -60,6 +63,8 @@ pub struct User {
     name: String,
     /// Identifier of the user's primary group
     primary_group: GroupIdentifierInner,
+    /// Whether this account record grants supplementary sudo membership.
+    sudo: bool,
     /// Home directory recorded when the account was created
     home: String,
     /// Salted password hash, an empty string, or [`LOGIN_DISABLED_HASH`].
@@ -76,6 +81,7 @@ struct UserRecord {
     name: String,
     primary_group: GroupIdentifierInner,
     home: Option<String>,
+    sudo: Option<bool>,
     hash: String,
     salt: String,
 }
@@ -97,6 +103,7 @@ impl UserRecord {
             identifier: self.identifier,
             name: self.name,
             primary_group: self.primary_group,
+            sudo: self.sudo.unwrap_or(false),
             home,
             hash: self.hash,
             salt: self.salt,
@@ -128,6 +135,7 @@ impl User {
             identifier,
             name,
             primary_group,
+            sudo: false,
             home,
             hash,
             salt,
@@ -154,6 +162,20 @@ impl User {
         &self.home
     }
 
+    /// Register the information from this account record, including supplementary membership.
+    pub(crate) async fn register(&self, manager: &users::Manager) -> users::Result<()> {
+        manager
+            .register_user(
+                self.get_identifier(),
+                self.get_name(),
+                self.get_primary_group(),
+                self.get_home(),
+                self.is_login_disabled(),
+                self.sudo,
+            )
+            .await
+    }
+
     /// Returns the user's password hash as a string slice.
     pub fn get_hash(&self) -> &str {
         &self.hash
@@ -166,8 +188,8 @@ impl User {
 
     /// Returns `true` when the record has no password: its hash is empty.
     ///
-    /// The seed creates the administrator account so. No password matches an
-    /// empty hash, so [`authenticate_user`] refuses the account until
+    /// Older seeds created an account with an empty hash. No password matches
+    /// an empty hash, so [`authenticate_user`] refuses the account until
     /// [`set_first_password`] gives it one.
     pub fn has_no_password(&self) -> bool {
         self.hash.is_empty()
@@ -417,9 +439,10 @@ pub async fn set_first_password(
 
 /// Creates a new user account with the specified parameters.
 ///
+/// The primary group has the same name and identifier as the account.
 /// This operation provisions the home at `/users/<user_name>` before it saves
-/// the account record. If saving or registering the account fails, this
-/// operation attempts to remove the home directory it created.
+/// the account record. If creation fails, it attempts to remove the private
+/// group and any new home directory.
 ///
 /// # Errors
 ///
@@ -430,6 +453,7 @@ pub async fn set_first_password(
 ///   by the new account
 /// - `FailedToCreateUser(DuplicateUserName)` - An account record with that
 ///   name already exists, even one this firmware could not load
+/// - `FailedToAddGroup` - The private group name or identifier is in use or reserved
 /// - User identifier generation or assignment failures
 /// - File system operations (directory creation, file writing)
 /// - Random salt generation failures
@@ -437,14 +461,13 @@ pub async fn create_user(
     context: &Context<'_>,
     user_name: &str,
     password: &str,
-    primary_group: GroupIdentifier,
     user_identifier: Option<UserIdentifier>,
 ) -> Result<UserIdentifier> {
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    create_user_locked(context, user_name, password, primary_group, user_identifier).await
+    create_user_locked(context, user_name, password, user_identifier, false).await
 }
 
-/// Creates the first account in the administrator group.
+/// Creates the first account with a private primary group and adds it to `sudo`.
 ///
 /// This operation checks and creates the account while holding the account
 /// mutation lock, so concurrent first-login requests cannot create two
@@ -462,22 +485,25 @@ pub async fn create_first_user(
     if crate::has_accounts(context).await? {
         return Err(Error::AccountAlreadyExists);
     }
-    create_user_locked(
-        context,
-        user_name,
-        password,
-        GroupIdentifier::new(1000),
-        None,
-    )
-    .await
+    if context
+        .users_manager
+        .get_group_identifier(SUDO_GROUP_NAME)
+        .await
+        != Ok(SUDO_GROUP_IDENTIFIER)
+    {
+        return Err(Error::FailedToCreateUser(
+            users::Error::InvalidGroupIdentifier,
+        ));
+    }
+    create_user_locked(context, user_name, password, None, true).await
 }
 
 async fn create_user_locked(
     context: &Context<'_>,
     user_name: &str,
     password: &str,
-    primary_group: GroupIdentifier,
     user_identifier: Option<UserIdentifier>,
+    sudo: bool,
 ) -> Result<UserIdentifier> {
     let virtual_file_system = context.virtual_file_system;
     let users_manager = context.users_manager;
@@ -491,7 +517,7 @@ async fn create_user_locked(
         user_identifier
     } else {
         users_manager
-            .get_new_user_identifier()
+            .get_new_private_user_identifier()
             .await
             .map_err(Error::FailedToGetNewUserIdentifier)?
     };
@@ -524,13 +550,13 @@ async fn create_user_locked(
     if users_manager.get_user_identifier(user_name).await.is_ok() {
         return Err(Error::FailedToCreateUser(users::Error::DuplicateUserName));
     }
-    if !users_manager
-        .exists_group(primary_group)
-        .await
-        .map_err(Error::FailedToCreateUser)?
-    {
-        return Err(Error::FailedToCreateUser(
-            users::Error::InvalidGroupIdentifier,
+    let primary_group = GroupIdentifier::new(user_identifier.as_u16());
+    if user_name == SUDO_GROUP_NAME {
+        return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName));
+    }
+    if primary_group == SUDO_GROUP_IDENTIFIER {
+        return Err(Error::FailedToAddGroup(
+            users::Error::DuplicateGroupIdentifier,
         ));
     }
 
@@ -541,8 +567,7 @@ async fn create_user_locked(
 
     let hash = hash_password(virtual_file_system, task, password, &salt).await?;
 
-    // - Write user file.
-    let user = User::new(
+    let mut user = User::new(
         user_identifier.as_u16(),
         user_name.to_string(),
         primary_group.as_u16(),
@@ -550,25 +575,39 @@ async fn create_user_locked(
         hash,
         salt,
     );
+    user.sudo = sudo;
 
     match Directory::create(virtual_file_system, task, USERS_FOLDER_PATH).await {
         Ok(_) | Err(io_error::Kind::AlreadyExists) => {}
         Err(error) => Err(Error::FailedToCreateUsersDirectory(error))?,
     }
 
-    let created_home = provision_user_home(context, &user).await?;
+    let (_, group_file_path) =
+        crate::group::create_group_locked(context, user_name, Some(primary_group)).await?;
+    let result = save_new_user(context, &user, &user_file_path).await;
+    if result.is_err() {
+        match users_manager.remove_group(primary_group).await {
+            Ok(()) => remove_created_entry(context, &group_file_path).await,
+            Err(error) => log::warning!(
+                "Failed to remove a private group after account creation failed: {error}"
+            ),
+        }
+    }
+    result.map(|()| user_identifier)
+}
+
+async fn save_new_user(context: &Context<'_>, user: &User, user_file_path: &Path) -> Result<()> {
+    let created_home = provision_user_home(context, user).await?;
     let record = {
         let user_json = miniserde::json::to_string(&user);
-        create_record(context, &user_file_path, user_json.as_bytes()).await
+        create_record(context, user_file_path, user_json.as_bytes()).await
     };
 
     let result = match record {
         Ok(()) => {
-            let registration = users_manager
-                .add_user(user_identifier, user_name, primary_group, user.get_home())
-                .await;
+            let registration = user.register(context.users_manager).await;
             if registration.is_err() {
-                remove_created_entry(context, &user_file_path).await;
+                remove_created_entry(context, user_file_path).await;
             }
             registration.map_err(Error::FailedToCreateUser)
         }
@@ -580,7 +619,7 @@ async fn create_user_locked(
     if result.is_err() && created_home {
         remove_created_entry(context, Path::from_str(user.get_home())).await;
     }
-    result.map(|()| user_identifier)
+    result
 }
 
 pub(crate) async fn provision_user_home(context: &Context<'_>, user: &User) -> Result<bool> {

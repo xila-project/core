@@ -145,15 +145,30 @@ async fn reload(context: &Context<'_>) -> &'static users::Manager {
 #[task::test]
 async fn creating_a_user_provisions_the_recorded_home() {
     let context = fixture().await;
-    let group = GroupIdentifier::new(1000);
     let password = random_password(&context).await;
-    let alice = authentication::user::create_user(&context, "alice", &password, group, None)
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
         .await
         .unwrap();
 
     assert_eq!(
         context.users_manager.get_user_home(alice).await.unwrap(),
         "/users/alice"
+    );
+    let group = GroupIdentifier::new(alice.as_u16());
+    assert_eq!(
+        context.users_manager.get_user_primary_group(alice).await,
+        Ok(group)
+    );
+    assert_eq!(
+        context.users_manager.get_group_name(group).await.as_deref(),
+        Ok("alice")
+    );
+    assert!(context.users_manager.is_in_group(alice, group).await);
+    assert!(
+        !context
+            .users_manager
+            .is_in_group(alice, users::names::SUDO_GROUP_IDENTIFIER)
+            .await
     );
     let record = read(&context, "/system/accounts/users/alice").await;
     assert!(record.contains(r#""version":1"#), "{record}");
@@ -178,9 +193,34 @@ async fn creating_a_user_provisions_the_recorded_home() {
 }
 
 #[task::test]
+async fn private_group_collisions_are_refused() {
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    assert!(matches!(
+        authentication::user::create_user(&context, "people", &password, None).await,
+        Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName))
+    ));
+    assert!(matches!(
+        authentication::user::create_user(
+            &context,
+            "alice",
+            &password,
+            Some(UserIdentifier::new(1000))
+        )
+        .await,
+        Err(Error::FailedToAddGroup(
+            users::Error::DuplicateGroupIdentifier
+        ))
+    ));
+    assert!(!authentication::has_accounts(&context).await.unwrap());
+    assert!(!exists(&context, "/users/people").await);
+    assert!(!exists(&context, "/users/alice").await);
+}
+
+#[task::test]
 async fn invalid_user_names_are_rejected() {
     let context = fixture().await;
-    let group = GroupIdentifier::new(1000);
+
     let password = random_password(&context).await;
     for name in [
         "",
@@ -197,7 +237,7 @@ async fn invalid_user_names_are_rejected() {
     ] {
         assert!(
             matches!(
-                authentication::user::create_user(&context, name, &password, group, None).await,
+                authentication::user::create_user(&context, name, &password, None).await,
                 Err(Error::InvalidUserName)
             ),
             "{name:?}"
@@ -206,7 +246,7 @@ async fn invalid_user_names_are_rejected() {
     assert!(!exists(&context, "/system/accounts/users/a").await);
     assert!(!exists(&context, "/system/accounts/users/root").await);
 
-    authentication::user::create_user(&context, "alice", &password, group, None)
+    authentication::user::create_user(&context, "alice", &password, None)
         .await
         .unwrap();
     for name in ["", "..", "a/b", "1000"] {
@@ -338,12 +378,12 @@ async fn unsupported_records_are_not_loaded() {
 #[task::test]
 async fn renaming_keeps_the_recorded_home() {
     let context = fixture().await;
-    let group = GroupIdentifier::new(1000);
+
     let password = random_password(&context).await;
-    let alice = authentication::user::create_user(&context, "alice", &password, group, None)
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
         .await
         .unwrap();
-    let bob = authentication::user::create_user(&context, "bob", &password, group, None)
+    let bob = authentication::user::create_user(&context, "bob", &password, None)
         .await
         .unwrap();
     let vfs = context.virtual_file_system;
@@ -393,7 +433,7 @@ async fn renaming_keeps_the_recorded_home() {
     // The renamed account still owns /users/alice, so the old name cannot be
     // given to a new account.
     assert!(matches!(
-        authentication::user::create_user(&context, "alice", &password, group, None).await,
+        authentication::user::create_user(&context, "alice", &password, None).await,
         Err(Error::UserHomeAlreadyUsed)
     ));
 
@@ -412,9 +452,9 @@ async fn renaming_keeps_the_recorded_home() {
 #[task::test]
 async fn an_interrupted_rename_loads_under_the_new_name() {
     let context = fixture().await;
-    let group = GroupIdentifier::new(1000);
+
     let password = random_password(&context).await;
-    let alice = authentication::user::create_user(&context, "alice", &password, group, None)
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
         .await
         .unwrap();
     // Power loss after the record file was moved but before it was rewritten.
@@ -448,8 +488,8 @@ async fn an_interrupted_rename_loads_under_the_new_name() {
 #[task::test]
 async fn creating_an_account_preserves_an_existing_home() {
     let context = fixture().await;
-    let group = GroupIdentifier::new(1000);
     let identifier = UserIdentifier::new(1500);
+    let group = GroupIdentifier::new(identifier.as_u16());
     let password = random_password(&context).await;
     let vfs = context.virtual_file_system;
     vfs.create_directory(context.task, &"/users/carol")
@@ -463,7 +503,7 @@ async fn creating_an_account_preserves_an_existing_home() {
         .unwrap();
 
     assert_eq!(
-        authentication::user::create_user(&context, "carol", &password, group, Some(identifier))
+        authentication::user::create_user(&context, "carol", &password, Some(identifier))
             .await
             .unwrap(),
         identifier
@@ -479,7 +519,7 @@ async fn creating_an_account_preserves_an_existing_home() {
 #[task::test]
 async fn a_missing_home_parent_prevents_account_creation() {
     let context = fixture().await;
-    let group = GroupIdentifier::new(1000);
+
     let identifier = UserIdentifier::new(1500);
     let password = random_password(&context).await;
     let vfs = context.virtual_file_system;
@@ -487,8 +527,7 @@ async fn a_missing_home_parent_prevents_account_creation() {
     vfs.remove(context.task, "/users").await.unwrap();
 
     assert!(matches!(
-        authentication::user::create_user(&context, "carol", &password, group, Some(identifier))
-            .await,
+        authentication::user::create_user(&context, "carol", &password, Some(identifier)).await,
         Err(Error::FailedToProvisionUserHome(io_error::Kind::NotFound))
     ));
     assert!(!context.users_manager.exists_user(identifier).await.unwrap());
@@ -517,7 +556,6 @@ async fn a_home_owned_by_someone_else_is_not_reused() {
             &context,
             "carol",
             &password,
-            GroupIdentifier::new(1000),
             Some(UserIdentifier::new(1500))
         )
         .await,
@@ -535,9 +573,9 @@ async fn a_home_owned_by_someone_else_is_not_reused() {
 #[task::test]
 async fn a_failed_rewrite_still_commits_the_rename() {
     let context = fixture().await;
-    let group = GroupIdentifier::new(1000);
+
     let password = random_password(&context).await;
-    let alice = authentication::user::create_user(&context, "alice", &password, group, None)
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
         .await
         .unwrap();
     // A directory in place of the temporary record makes the rewrite fail.
@@ -560,7 +598,7 @@ async fn a_failed_rewrite_still_commits_the_rename() {
         "alicia"
     );
     assert!(matches!(
-        authentication::user::create_user(&context, "alicia", &password, group, None).await,
+        authentication::user::create_user(&context, "alicia", &password, None).await,
         Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
     ));
     assert_eq!(
@@ -589,14 +627,7 @@ async fn an_existing_record_is_never_overwritten() {
     .unwrap();
 
     assert!(matches!(
-        authentication::user::create_user(
-            &context,
-            "dave",
-            &password,
-            GroupIdentifier::new(1000),
-            None
-        )
-        .await,
+        authentication::user::create_user(&context, "dave", &password, None).await,
         Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
     ));
     assert_eq!(read(&context, "/system/accounts/users/dave").await, record);
@@ -616,14 +647,7 @@ async fn a_home_that_is_not_a_directory_is_not_used() {
         .unwrap();
 
     assert!(matches!(
-        authentication::user::create_user(
-            &context,
-            "erin",
-            &password,
-            GroupIdentifier::new(1000),
-            Some(identifier)
-        )
-        .await,
+        authentication::user::create_user(&context, "erin", &password, Some(identifier)).await,
         Err(Error::UserHomeAlreadyUsed)
     ));
     assert!(!context.users_manager.exists_user(identifier).await.unwrap());
@@ -641,14 +665,7 @@ async fn a_symbolic_link_is_not_used_as_a_home() {
         .unwrap();
 
     assert!(matches!(
-        authentication::user::create_user(
-            &context,
-            "carol",
-            &password,
-            GroupIdentifier::new(1000),
-            Some(identifier)
-        )
-        .await,
+        authentication::user::create_user(&context, "carol", &password, Some(identifier)).await,
         Err(Error::UserHomeAlreadyUsed)
     ));
     assert!(!context.users_manager.exists_user(identifier).await.unwrap());
@@ -668,7 +685,7 @@ async fn a_failed_record_save_leaves_the_home_available_for_retry() {
     for existing_home in [false, true] {
         let random = Box::leak(Box::<PausingRandomDevice>::default());
         let context = fixture_with_random(random).await;
-        let group = GroupIdentifier::new(1000);
+
         let password = random_password(&context).await;
         let vfs = context.virtual_file_system;
         let record = "/system/accounts/users/carol";
@@ -687,7 +704,6 @@ async fn a_failed_record_save_leaves_the_home_available_for_retry() {
             &context,
             "carol",
             &password,
-            group,
             Some(first_identifier)
         ));
         assert_pending(create.as_mut()).await;
@@ -717,15 +733,9 @@ async fn a_failed_record_save_leaves_the_home_available_for_retry() {
             UserIdentifier::new(1501)
         };
         assert_eq!(
-            authentication::user::create_user(
-                &context,
-                "carol",
-                &password,
-                group,
-                Some(retry_identifier)
-            )
-            .await
-            .unwrap(),
+            authentication::user::create_user(&context, "carol", &password, Some(retry_identifier))
+                .await
+                .unwrap(),
             retry_identifier
         );
         assert_eq!(
@@ -760,13 +770,11 @@ async fn an_explicit_version_zero_is_read_like_a_missing_version() {
 async fn renaming_waits_for_a_creation_with_the_same_destination() {
     let random = Box::leak(Box::<PausingRandomDevice>::default());
     let context = fixture_with_random(random).await;
-    let group = GroupIdentifier::new(1000);
     let original_password = random_password(&context).await;
     let new_password = random_password(&context).await;
-    let original =
-        authentication::user::create_user(&context, "alice", &original_password, group, None)
-            .await
-            .unwrap();
+    let original = authentication::user::create_user(&context, "alice", &original_password, None)
+        .await
+        .unwrap();
 
     // Pause creation after the destination check, while it prepares the record.
     *random.0.lock().unwrap() = true;
@@ -774,7 +782,6 @@ async fn renaming_waits_for_a_creation_with_the_same_destination() {
         &context,
         "alicia",
         &new_password,
-        group,
         None
     ));
     assert_pending(create.as_mut()).await;
@@ -819,14 +826,13 @@ async fn renaming_waits_for_a_creation_with_the_same_destination() {
 async fn password_changes_take_turns_using_the_temporary_record() {
     let random = Box::leak(Box::<PausingRandomDevice>::default());
     let context = fixture_with_random(random).await;
-    let group = GroupIdentifier::new(1000);
+
     let original_password = random_password(&context).await;
     let first_password = random_password(&context).await;
     let second_password = random_password(&context).await;
-    let user =
-        authentication::user::create_user(&context, "alice", &original_password, group, None)
-            .await
-            .unwrap();
+    let user = authentication::user::create_user(&context, "alice", &original_password, None)
+        .await
+        .unwrap();
     let temporary = format!("/system/accounts/.user-{}.tmp", user.as_u16());
 
     *random.0.lock().unwrap() = true;

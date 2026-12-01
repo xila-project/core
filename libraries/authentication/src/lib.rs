@@ -238,16 +238,7 @@ async fn load_account_records(context: &Context<'_>) -> Result<()> {
             };
 
             let identifier = user.get_identifier();
-            match users_manager
-                .add_user_with_login_state(
-                    identifier,
-                    user.get_name(),
-                    user.get_primary_group(),
-                    user.get_home(),
-                    user.is_login_disabled(),
-                )
-                .await
-            {
+            match user.register(users_manager).await {
                 Ok(()) => {}
                 Err(users::Error::DuplicateUserIdentifier) => {
                     log::error!(

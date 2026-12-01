@@ -24,7 +24,7 @@ use executable::{ExecutableContext, Standard};
 #[cfg(feature = "environment")]
 use file_system::{AccessFlags, CreateFlags, Flags, MemoryDevice, Path};
 #[cfg(feature = "environment")]
-use users::GroupIdentifier;
+use users::names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME};
 #[cfg(feature = "environment")]
 use virtual_file_system::{VirtualFileSystem, hierarchy::create_default_hierarchy, mount_static};
 
@@ -52,7 +52,8 @@ static RANDOM: RandomDevice = RandomDevice;
 #[cfg(feature = "environment")]
 /// Set up an in-memory Xila environment and return the standard streams of
 /// the current task: a formatted LittleFS on a memory device, the default
-/// hierarchy, test devices, and an `administrator` user and group. The
+/// hierarchy, test devices, and an `administrator` user with a private group and
+/// supplementary `sudo` membership. The
 /// `administrator` password is [`administrator_password`].
 ///
 /// With `graphics_enabled`, graphics runs on a `HeadlessScreenDevice`
@@ -169,22 +170,23 @@ pub async fn initialize(graphics_enabled: bool, network_enabled: bool) -> Standa
     }
     let executable_context: &'static ExecutableContext = Box::leak(Box::new(context));
 
-    let group = GroupIdentifier::new(1000);
     let authentication_context = authentication::Context {
         virtual_file_system,
         task_manager,
         users_manager: users,
         task,
     };
-    authentication::group::create_group(&authentication_context, "administrator", Some(group))
-        .await
-        .unwrap();
-    authentication::user::create_user(
+    authentication::group::create_group(
+        &authentication_context,
+        SUDO_GROUP_NAME,
+        Some(SUDO_GROUP_IDENTIFIER),
+    )
+    .await
+    .unwrap();
+    authentication::user::create_first_user(
         &authentication_context,
         "administrator",
         administrator_password(),
-        group,
-        None,
     )
     .await
     .unwrap();

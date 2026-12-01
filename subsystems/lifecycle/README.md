@@ -17,9 +17,8 @@ particular filesystem. Battery and supply status is a separate concern
 `PowerOff`, `Restart` or `Sleep` on behalf of `task`:
 
 - **Privilege**: the task's user must be allowed to open `/devices/power` for
-  writing. The VFS permissions on that node are the policy; hosted platforms
-  make it root and administrator only (`0660`, group `administrator`).
-  Rejected callers get `PermissionDenied`.
+  writing. The platform sets the user and group permissions on that device.
+  Callers without write access get `PermissionDenied`.
 - **Capabilities**: actions the power device does not perform fail with
   `Unsupported` before the request is accepted.
 - **One winner**: a second request gets `Busy`.

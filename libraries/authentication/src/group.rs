@@ -18,7 +18,10 @@ use alloc::{
 };
 use file_system::{AccessFlags, Path, PathOwned};
 use miniserde::{Deserialize, Serialize};
-use users::{GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner};
+use users::{
+    GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 use virtual_file_system::{Directory, File};
 
 use crate::{
@@ -213,6 +216,16 @@ pub async fn create_group(
     group_identifier: Option<GroupIdentifier>,
 ) -> Result<GroupIdentifier> {
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
+    create_group_locked(context, group_name, group_identifier)
+        .await
+        .map(|(identifier, _)| identifier)
+}
+
+pub(crate) async fn create_group_locked(
+    context: &Context<'_>,
+    group_name: &str,
+    group_identifier: Option<GroupIdentifier>,
+) -> Result<(GroupIdentifier, PathOwned)> {
     let virtual_file_system = context.virtual_file_system;
     let users_manager = context.users_manager;
 
@@ -225,6 +238,12 @@ pub async fn create_group(
             .await
             .map_err(Error::FailedToGetNewGroupIdentifier)?
     };
+
+    if (group_name == SUDO_GROUP_NAME) != (group_identifier == SUDO_GROUP_IDENTIFIER) {
+        return Err(Error::FailedToAddGroup(
+            users::Error::InvalidGroupIdentifier,
+        ));
+    }
 
     if users_manager
         .exists_group(group_identifier)
@@ -264,5 +283,5 @@ pub async fn create_group(
         return Err(Error::FailedToAddGroup(error));
     }
 
-    Ok(group_identifier)
+    Ok((group_identifier, group_file_path))
 }

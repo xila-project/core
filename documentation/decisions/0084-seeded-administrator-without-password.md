@@ -1,6 +1,6 @@
 # 0084. Create the seeded administrator account without a password
 
-- Status: Superseded by [0339](0339-create-first-account-at-login.md)
+- Status: Superseded by [0340](0340-create-first-account-at-login.md)
 - Date: 2026-11-29
 - Source: Recorded ([Core #967](https://github.com/xila-project/core/issues/967), fixed in [Core #972](https://github.com/xila-project/core/pull/972), merged 2026-11-29)
 - Crates: `xila-authentication`, `xila-testing`

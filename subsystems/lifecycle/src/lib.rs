@@ -307,7 +307,7 @@ pub static SYSTEM: Controller = Controller::new();
 ///
 /// The caller must be allowed to open the power device (`/devices/power`)
 /// for writing: the platform's VFS permissions on that node are the privilege
-/// policy (root and the administrator group on hosted platforms). The action
+/// policy set by the platform. The action
 /// must be supported by the device. Accepting a request does not complete it:
 /// the platform supervisor observes [`SYSTEM`] and runs the pipeline.
 pub async fn request(

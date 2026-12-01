@@ -55,8 +55,7 @@ started before it).
 - Every task inherits the environment of its parent, so a native executable
   and a WebAssembly guest (through WASI `environ_get`) see `TZ` from their
   start.
-- `local_time::set` checks that the calling user is root or a member of the
-  administrator group, writes the file as root, then calls
+- `local_time::set` requires root. It writes the file as root and then calls
   `task::Manager::set_system_environment_variable`. That call gives `TZ` the new
   value in the root task and in every task whose `TZ` is still the previous
   system value, under one lock. A task that set a `TZ` of its own (for example
@@ -98,8 +97,8 @@ cargo test -p xila-task --lib system_environment
 
 The tests cover the start-up with no file, with an IANA name, with a custom TZ
 string, with corrupt files and with a file that others can write; the
-inheritance of `TZ` by a new task; `set` as root, as a member of the
-administrator group and as another user; a task with its own `TZ`; a failed
+inheritance of `TZ` by a new task; `set` as root and as a member of `sudo`;
+a task with its own `TZ`; a failed
 write; and two concurrent `set` calls, after which the file and `TZ` agree.
 
 ## Design decisions
