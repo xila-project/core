@@ -6,7 +6,10 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special};
 use io_error::Result;
 use task::{Manager, TaskIdentifier};
-use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
+use users::{
+    GroupIdentifier, UserIdentifier,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 use virtual_file_system::{Directory, File, VirtualFileSystem};
 
 use crate::{CRASH_LOOP_LIMIT, NATIVE_RECORD_CAPACITY, Record, RecordKind};
@@ -126,7 +129,7 @@ pub async fn read(
     Ok(bytes)
 }
 
-/// Clear stored kernel reports. The caller must be root or an administrator.
+/// Clear stored kernel reports. The caller must be root.
 pub async fn clear(file_system: &VirtualFileSystem, task: TaskIdentifier) -> Result<()> {
     let _lock = STORE.lock().await;
     let user = file_system
@@ -134,15 +137,8 @@ pub async fn clear(file_system: &VirtualFileSystem, task: TaskIdentifier) -> Res
         .get_user(task)
         .await
         .map_err(|_| io_error::Kind::PermissionDenied)?;
-    let users = file_system.users_manager();
     if user != UserIdentifier::ROOT {
-        let group = users
-            .get_group_identifier(ADMINISTRATOR_GROUP_NAME)
-            .await
-            .map_err(|_| io_error::Kind::PermissionDenied)?;
-        if !users.is_in_group(user, group).await {
-            return Err(io_error::Kind::PermissionDenied);
-        }
+        return Err(io_error::Kind::PermissionDenied);
     }
     let reports = list(file_system, ROOT).await?;
     if let Some(last) = reports.last() {
@@ -182,8 +178,10 @@ pub async fn import(
     let _lock = STORE.lock().await;
     let group = file_system
         .users_manager()
-        .get_group_identifier(ADMINISTRATOR_GROUP_NAME)
+        .get_group_identifier(SUDO_GROUP_NAME)
         .await
+        .ok()
+        .filter(|group| *group == SUDO_GROUP_IDENTIFIER)
         .unwrap_or(GroupIdentifier::ROOT);
     let directory_path = Path::SYSTEM_CRASHES;
     match file_system

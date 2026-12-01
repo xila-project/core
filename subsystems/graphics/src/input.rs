@@ -8,6 +8,8 @@ mod input;
 mod key;
 mod state;
 mod r#type;
+#[cfg(feature = "pointer_wheel")]
+mod wheel;
 
 pub use data::InputData;
 pub(crate) use injection::InputQueue;

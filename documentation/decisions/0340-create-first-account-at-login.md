@@ -1,0 +1,88 @@
+# 0340. Create the first account at login
+
+- Status: Accepted
+- Date: 2026-12-01
+- Source: [Core #1023](https://github.com/xila-project/core/issues/1023)
+- Supersedes: [0084. Create the seeded administrator account without a password](0084-seeded-administrator-without-password.md)
+- Crates: `xila-authentication`, `xila-users`, `xila-local-time`, `xila-virtual-file-system`, `xila-crash`, `xila-testing`
+- Review trigger: Account management needs to change supplementary group membership.
+
+## Context
+
+Decision 0084 seeded an `administrator` account with no password. A new
+device must let the person at the login choose the first account name.
+Core must boot and run tasks without an account or a Shell.
+
+## Decision
+
+Follow the Linux account model. Each new account gets a private primary group
+with the same name and numeric identifier. That group owns the account's new
+files. An existing group with the same name or requested identifier prevents
+creation unless the group belongs to an interrupted creation of the same
+account. Automatic allocation selects an identifier available for both the
+account and the group.
+
+The seed creates only the `sudo` group, with identifier 27 as on Debian.
+The group grants supplementary membership for elevation through `sudo`.
+It cannot serve as a primary group. Core requires root to format storage,
+change the system time zone or clear kernel crash reports. Members of `sudo`
+can read kernel crash reports.
+
+`authentication::user::create_first_user` checks for a registered persistent
+account or an existing account record while it holds the account mutation lock. It refuses an empty password and
+requires the seeded group. It creates the private group, provisions the home,
+and saves the new account with a `sudo` grant. The account record stores the grant
+so it is applied only when its account loads successfully. A record without the
+field defaults to no grant. A second call returns `Error::AccountAlreadyExists`.
+
+`authentication::has_accounts` stops at the first well-formed record.
+It skips malformed and unsupported records. Storage errors stop the check
+and prevent first-account setup. Login-disabled accounts still count.
+Only a login needs an account.
+
+Seeded boot registers groups before it loads account records. If the seed
+marker is present, boot creates a missing `sudo` group before it registers
+provisioned accounts. An account with a supplementary `sudo` grant can log in
+on that boot.
+
+Account and group creation write and flush a temporary file outside both
+record directories. An exclusive rename publishes the completed record while
+the account mutation lock remains held.
+
+A private group carries a marker in its record. If the group survives an
+interruption, a retry with the same name can reuse it when the group has no
+members and its identifier has no account. A retry preserves an existing home
+that belongs to the account identifier. Root can replace an empty directory
+that lacks ownership attributes when it recovers a home.
+
+## Impact on the design priorities
+
+- RAM: the account record parser reads one optional Boolean. The users manager
+  stores the extra membership in the existing group member set and tracks
+  whether it has registered a persistent account with one Boolean. The
+  `xila-authentication` release archive contains 16 bytes of `.bss` in both builds.
+- Flash memory: the Rust 1.97.0 release build of `xila-authentication` for
+  `riscv32imac-unknown-none-elf` adds 622 bytes of `.text` and 164 bytes of
+  `.rodata`, 786 bytes total, against Core `main` at `a12fc689`. The archive
+  has 13,730 bytes of `.text` and 2,537 bytes of `.rodata`. The `xila-users`
+  archive grows by 4 bytes of `.text`.
+  These values are sums of the corresponding `llvm-size -A` archive sections.
+- CPU time: first-account setup hashes one password. The seed stores a group
+  record without reading the random device or provisioning a home.
+- Security and stability: the account mutation lock prevents simultaneous
+  first-account creation. A LittleFS test cuts power at each device write
+  during first-account creation, remounts the disk, and verifies that the
+  original name can complete its first login.
+- Maintainability: both account creation functions use the same path.
+  The optional grant keeps account record version 1 readable.
+
+## Consequences
+
+- Applications must support first login, the `sudo` group and the root
+  checks before a device update ships. See [Applications #301](https://github.com/xila-project/applications/issues/301).
+- Platforms must update device mounts that still assign group identifier 1000.
+- Reflash or migrate images that used the earlier seeded layout.
+  `set_first_password` and `PasswordNotSet` still support an account
+  record without a password.
+- A device can provision an account in its image before first boot.
+  See [Tools #29](https://github.com/xila-project/tools/issues/29).

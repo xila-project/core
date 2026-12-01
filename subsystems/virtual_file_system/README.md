@@ -22,7 +22,7 @@ crate, allows firmware to register a block device and its file system format
 function. The mount directory must exist before formatting. Register only
 devices with storage separate from the system volume and other devices.
 
-Root and members of the administrator group can format a registered device.
+Only root can format a registered device.
 The caller obtains confirmation before invoking the operation. The VFS
 refuses the root volume, an unrelated mount at the requested directory,
 nested mounts, and live handles to the device or its mount. A handle closed

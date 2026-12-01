@@ -47,5 +47,8 @@ wifi_mock = [
   "dep:task",
 ]
 
+[dev-dependencies]
+portable-atomic = { workspace = true }
+
 [lib]
 name = "drivers_core"

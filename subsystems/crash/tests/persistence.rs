@@ -10,18 +10,20 @@ use crash::{
 use file_system::{MemoryDevice, Path};
 use io_error::Kind;
 use task::test;
-use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
+use users::{
+    GroupIdentifier, UserIdentifier,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 use virtual_file_system::VirtualFileSystem;
 
 #[test]
 async fn imports_rotates_and_protects_reports() {
     let task_manager = task::test_manager();
     let root = task_manager.get_current_task_identifier().await;
-    let users = Box::leak(Box::new(users::Manager::new()));
-    let administrators = GroupIdentifier::new(1);
+    let users: &'static users::Manager = Box::leak(Box::new(users::Manager::new()));
     let user = UserIdentifier::new(1);
     users
-        .add_group(administrators, ADMINISTRATOR_GROUP_NAME, &[])
+        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[])
         .await
         .unwrap();
     users
@@ -79,13 +81,27 @@ async fn imports_rotates_and_protects_reports() {
         .unwrap();
     assert_eq!(statistics.permissions.as_u16(), 0o640);
     assert_eq!(statistics.user, UserIdentifier::ROOT);
-    assert_eq!(statistics.group, administrators);
+    assert_eq!(statistics.group, SUDO_GROUP_IDENTIFIER);
 
     let (reader, _) = task_manager
         .spawn(root, "Reader", None, move |reader| async move {
             task_manager.set_user(reader, user).await.unwrap();
             assert_eq!(list(vfs, reader).await, Err(Kind::PermissionDenied));
             assert_eq!(read(vfs, reader, newest).await, Err(Kind::PermissionDenied));
+            assert_eq!(clear(vfs, reader).await, Err(Kind::PermissionDenied));
+        })
+        .await
+        .unwrap();
+    reader.join().await;
+    users
+        .add_to_group(user, SUDO_GROUP_IDENTIFIER)
+        .await
+        .unwrap();
+    let (reader, _) = task_manager
+        .spawn(root, "Reader", None, move |reader| async move {
+            task_manager.set_user(reader, user).await.unwrap();
+            assert!(list(vfs, reader).await.unwrap().contains(&newest));
+            assert!(read(vfs, reader, newest).await.is_ok());
             assert_eq!(clear(vfs, reader).await, Err(Kind::PermissionDenied));
         })
         .await

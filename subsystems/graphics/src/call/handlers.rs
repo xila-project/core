@@ -1337,8 +1337,10 @@ pub(super) fn manual(
             } else {
                 state.object(b, Some(Kind::Textarea))?
             };
+            // SAFETY: the session holds the lock and both handles resolved to
+            // live objects of this process.
             unsafe {
-                lvgl::lv_keyboard_set_textarea(keyboard, textarea);
+                super::keyboard::set_textarea(keyboard, textarea);
             }
         }
         Function::Percentage => {

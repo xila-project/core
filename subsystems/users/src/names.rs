@@ -3,10 +3,11 @@
 /// Longest accepted user name, in bytes (the same limit as Linux `useradd`).
 pub const MAXIMUM_USER_NAME_LENGTH: usize = 32;
 
-/// Name of the group whose members administer the device, for example by
-/// running a command as another user. Seeded images create it with the
-/// `administrator` account as its member.
-pub const ADMINISTRATOR_GROUP_NAME: &str = "administrator";
+/// Name of the group whose members may use `sudo` for system changes.
+pub const SUDO_GROUP_NAME: &str = "sudo";
+
+/// Identifier of the group whose members may use `sudo` for system changes.
+pub const SUDO_GROUP_IDENTIFIER: crate::GroupIdentifier = crate::GroupIdentifier::new(27);
 
 /// Whether `name` may be given to a new or renamed account.
 ///

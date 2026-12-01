@@ -5,7 +5,7 @@ use file_system::{
 };
 use io_error::{Kind as ErrorKind, Result};
 use task::TaskIdentifier;
-use users::{UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
+use users::UserIdentifier;
 
 /// A format function that returns the new file system for the VFS to mount.
 pub type FormatFunction =
@@ -68,8 +68,8 @@ impl VirtualFileSystem {
 
     /// Format the registered device and mount the new file system.
     ///
-    /// The caller must run as root or belong to the administrator group and
-    /// must obtain confirmation before calling this destructive operation.
+    /// The caller must run as root and obtain confirmation before this
+    /// destructive operation.
     /// The root volume, unrelated mounts, and live handles to the device,
     /// its file system or a detached mount prevent formatting. A format error
     /// leaves the volume unmounted if the previous mount was already detached.
@@ -83,7 +83,7 @@ impl VirtualFileSystem {
         if !device_path.is_valid() || !device_path.is_absolute() || device_path.is_root() {
             return Err(ErrorKind::InvalidPath);
         }
-        self.check_administrator(task).await?;
+        self.check_root(task).await?;
 
         let targets = self.format_targets.read().await;
         let target = targets
@@ -218,22 +218,14 @@ impl VirtualFileSystem {
         })
     }
 
-    /// Whether the task's user is root or a member of the administrator group.
-    async fn check_administrator(&self, task: TaskIdentifier) -> Result<()> {
+    /// Require the task to run as root.
+    async fn check_root(&self, task: TaskIdentifier) -> Result<()> {
         let user = self
             .task_manager
             .get_user(task)
             .await
             .map_err(|_| ErrorKind::PermissionDenied)?;
         if user == UserIdentifier::ROOT {
-            return Ok(());
-        }
-        let group = self
-            .users_manager
-            .get_group_identifier(ADMINISTRATOR_GROUP_NAME)
-            .await
-            .map_err(|_| ErrorKind::PermissionDenied)?;
-        if self.users_manager.is_in_group(user, group).await {
             Ok(())
         } else {
             Err(ErrorKind::PermissionDenied)

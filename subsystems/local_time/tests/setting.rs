@@ -11,7 +11,10 @@ use alloc::string::String;
 use file_system::{AccessFlags, CreateFlags, Flags, MemoryDevice, Permissions};
 use local_time::{CONFIGURATION_PATH, ENVIRONMENT_VARIABLE, Setting};
 use task::{TaskIdentifier, test};
-use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
+use users::{
+    GroupIdentifier, UserIdentifier,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 use virtual_file_system::{File, VirtualFileSystem};
 
 const PARIS: &str = "CET-1CEST,M3.5.0,M10.5.0/3";
@@ -182,13 +185,10 @@ async fn start_up_ignores_a_file_that_others_can_write() {
 async fn set_writes_the_file_and_updates_the_tasks_that_follow_it() {
     let (task, vfs) = boot().await;
     let manager = vfs.task_manager();
-    let users = vfs.users_manager();
     local_time::initialize(manager, vfs, task).await;
 
     let paris = Setting::new(Some("Europe/Paris"), PARIS).unwrap();
-    local_time::set(manager, users, vfs, task, &paris)
-        .await
-        .unwrap();
+    local_time::set(manager, vfs, task, &paris).await.unwrap();
     assert_eq!(local_time::read(vfs, task).await.unwrap(), paris);
     assert_eq!(variable(manager, task).await.as_deref(), Some(PARIS));
     // The file belongs to root and everyone can read it.
@@ -219,7 +219,6 @@ async fn set_writes_the_file_and_updates_the_tasks_that_follow_it() {
     manager
         .spawn(task, "Follower", Some(spawner), async move |follower| {
             let manager = task::test_manager();
-            let users = vfs.users_manager();
             let spawner = manager.get_spawner(follower).await.unwrap();
             manager
                 .spawn(follower, "Own", Some(spawner), async move |own| {
@@ -229,9 +228,7 @@ async fn set_writes_the_file_and_updates_the_tasks_that_follow_it() {
                         .await
                         .unwrap();
                     let custom = Setting::new(None, "<+0545>-5:45").unwrap();
-                    local_time::set(manager, users, vfs, own, &custom)
-                        .await
-                        .unwrap();
+                    local_time::set(manager, vfs, own, &custom).await.unwrap();
                     assert_eq!(variable(manager, own).await.as_deref(), Some("JST-9"));
                 })
                 .await
@@ -255,50 +252,28 @@ async fn set_writes_the_file_and_updates_the_tasks_that_follow_it() {
 }
 
 #[test]
-async fn set_needs_root_or_an_administrator() {
+async fn set_requires_root() {
     let (task, vfs) = boot().await;
     let manager = vfs.task_manager();
     let users = vfs.users_manager();
     local_time::initialize(manager, vfs, task).await;
 
-    let group = GroupIdentifier::new(1001);
-    users.add_group(group, "users", &[]).await.unwrap();
     let user = UserIdentifier::new(1001);
+    let group = GroupIdentifier::new(user.as_u16());
+    users.add_group(group, "user", &[]).await.unwrap();
     users
         .add_user(user, "user", group, "/users/user")
         .await
         .unwrap();
-    let administrators = GroupIdentifier::new(1002);
     users
-        .add_group(administrators, ADMINISTRATOR_GROUP_NAME, &[])
-        .await
-        .unwrap();
-    let administrator = UserIdentifier::new(1002);
-    users
-        .add_user(
-            administrator,
-            "administrator",
-            group,
-            "/users/administrator",
-        )
-        .await
-        .unwrap();
-    users
-        .add_to_group(administrator, administrators)
+        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[user])
         .await
         .unwrap();
 
     as_user(task, user, async move |child| {
         let setting = Setting::new(None, "JST-9").unwrap();
         assert_eq!(
-            local_time::set(
-                vfs.task_manager(),
-                vfs.users_manager(),
-                vfs,
-                child,
-                &setting
-            )
-            .await,
+            local_time::set(vfs.task_manager(), vfs, child, &setting).await,
             Err(io_error::Kind::PermissionDenied)
         );
         // Everyone can read the setting.
@@ -307,19 +282,8 @@ async fn set_needs_root_or_an_administrator() {
     .await;
     assert_eq!(variable(manager, task).await.as_deref(), Some("UTC0"));
 
-    as_user(task, administrator, async move |child| {
-        let setting = Setting::new(Some("Asia/Tokyo"), "JST-9").unwrap();
-        local_time::set(
-            vfs.task_manager(),
-            vfs.users_manager(),
-            vfs,
-            child,
-            &setting,
-        )
-        .await
-        .unwrap();
-    })
-    .await;
+    let setting = Setting::new(Some("Asia/Tokyo"), "JST-9").unwrap();
+    local_time::set(manager, vfs, task, &setting).await.unwrap();
     assert_eq!(variable(manager, task).await.as_deref(), Some("JST-9"));
     let statistics = vfs
         .get_statistics(&file_system::Path::from_str(CONFIGURATION_PATH))
@@ -332,11 +296,8 @@ async fn set_needs_root_or_an_administrator() {
 async fn a_failed_write_keeps_the_old_setting() {
     let (task, vfs) = boot().await;
     let manager = vfs.task_manager();
-    let users = vfs.users_manager();
     let paris = Setting::new(Some("Europe/Paris"), PARIS).unwrap();
-    local_time::set(manager, users, vfs, task, &paris)
-        .await
-        .unwrap();
+    local_time::set(manager, vfs, task, &paris).await.unwrap();
     // A directory in place of the temporary file makes the write fail.
     vfs.create_directory(task, &"/configuration/system/.time_zone.json-new")
         .await
@@ -351,11 +312,7 @@ async fn a_failed_write_keeps_the_old_setting() {
     .unwrap();
     placeholder.close(vfs).await.ok();
     let tokyo = Setting::new(Some("Asia/Tokyo"), "JST-9").unwrap();
-    assert!(
-        local_time::set(manager, users, vfs, task, &tokyo)
-            .await
-            .is_err()
-    );
+    assert!(local_time::set(manager, vfs, task, &tokyo).await.is_err());
     assert_eq!(local_time::read(vfs, task).await.unwrap(), paris);
     assert_eq!(variable(manager, task).await.as_deref(), Some(PARIS));
 }
@@ -364,14 +321,13 @@ async fn a_failed_write_keeps_the_old_setting() {
 async fn concurrent_sets_leave_the_file_and_tz_in_agreement() {
     let (task, vfs) = boot().await;
     let manager = vfs.task_manager();
-    let users = vfs.users_manager();
     local_time::initialize(manager, vfs, task).await;
     let paris = Setting::new(Some("Europe/Paris"), PARIS).unwrap();
     let tokyo = Setting::new(Some("Asia/Tokyo"), "JST-9").unwrap();
     for _ in 0..8 {
         let (first, second) = embassy_futures::join::join(
-            local_time::set(manager, users, vfs, task, &paris),
-            local_time::set(manager, users, vfs, task, &tokyo),
+            local_time::set(manager, vfs, task, &paris),
+            local_time::set(manager, vfs, task, &tokyo),
         )
         .await;
         first.unwrap();
@@ -389,13 +345,10 @@ async fn concurrent_sets_leave_the_file_and_tz_in_agreement() {
 async fn the_setting_in_use_is_kept_in_ram() {
     let (task, vfs) = boot().await;
     let manager = vfs.task_manager();
-    let users = vfs.users_manager();
     write_configuration(vfs, task, br#"{"name":"Asia/Tokyo","time_zone":"JST-9"}"#).await;
     local_time::initialize(manager, vfs, task).await;
     assert_eq!(local_time::stored().name(), Some("Asia/Tokyo"));
     let paris = Setting::new(Some("Europe/Paris"), PARIS).unwrap();
-    local_time::set(manager, users, vfs, task, &paris)
-        .await
-        .unwrap();
+    local_time::set(manager, vfs, task, &paris).await.unwrap();
     assert_eq!(local_time::stored(), paris);
 }

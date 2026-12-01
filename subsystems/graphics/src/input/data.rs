@@ -10,9 +10,12 @@ use super::{Key, State};
 pub struct InputData {
     /// Set after consuming an event only if another queued event is ready to read.
     pub r#continue: bool,
-    pub point: Point,
     pub state: State,
+    pub point: Point,
     pub key: Key,
+    /// Vertical wheel steps for this read. Positive values scroll toward the top.
+    /// Report zero on reads without wheel movement.
+    pub wheel_delta: i16,
 }
 
 impl Default for InputData {
@@ -22,6 +25,7 @@ impl Default for InputData {
             state: State::default(),
             key: Key::Character(0),
             r#continue: false,
+            wheel_delta: 0,
         }
     }
 }
@@ -33,6 +37,7 @@ impl InputData {
             state,
             key,
             r#continue,
+            wheel_delta: 0,
         }
     }
 
@@ -42,6 +47,7 @@ impl InputData {
             state: State::Released,
             key: Key::Character(0),
             r#continue: false,
+            wheel_delta: 0,
         }
     }
 

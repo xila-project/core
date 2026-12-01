@@ -4,10 +4,28 @@ Authentication loads user and group records and checks account passwords.
 It reads the records from `/system/accounts/users/` and
 `/system/accounts/groups/`.
 
+## Account groups
+
+A new account has a private primary group with the same name and identifier.
+The group owns the account's new files. When no identifier is supplied,
+authentication selects an identifier available for both the account and its group.
+An existing group with the account name or requested identifier prevents creation.
+
+Account and group records become visible after their contents are flushed.
+If an interruption leaves a private group without its account, a retry with
+the same name can reuse the group and its identifier. It can also reuse the
+home that belongs to that identifier.
+
+The seed creates the `sudo` group (identifier 27). It creates no account.
+`create_first_user` requires this group and grants the first account
+supplementary membership. The account record stores this grant in the optional
+`sudo` field. Records without this field do not grant membership through the
+account record.
+
 ## Accounts without a password
 
-An empty `hash` permits first-password setup. The seeded `administrator`
-uses this state. Login returns `PasswordNotSet` until the user sets a
+An empty `hash` permits first-password setup. A record from an older seeded
+image can use this state. Login returns `PasswordNotSet` until the user sets a
 password. A record from an older image with a hash of the empty password
 also permits first-password setup after the user enters an empty password.
 
@@ -33,4 +51,5 @@ The built-in root identity does not accept credentials from an account file.
 ## Design decisions
 
 - [0084. Create the seeded administrator account without a password](../../documentation/decisions/0084-seeded-administrator-without-password.md)
+- [0340. Create the first account at login](../../documentation/decisions/0340-create-first-account-at-login.md)
 - [0085. Reserve a hash for accounts with login disabled](../../documentation/decisions/0085-reserve-a-hash-for-login-disabled-accounts.md)

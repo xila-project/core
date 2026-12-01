@@ -39,11 +39,11 @@
 //!
 //! An empty password never opens a session. [`user::authenticate_user`]
 //! returns [`Error::PasswordNotSet`] for an account whose record has an empty
-//! `hash` (the seed creates the `administrator` account so) and for an account
+//! `hash` (legacy seeded images can contain an `administrator` account) and for an account
 //! whose password is empty (records saved before empty passwords were
 //! refused). The login asks for a new password and calls
 //! [`user::set_first_password`], which works only for such an account.
-//! [`user::create_user`] and [`user::change_user_password`] refuse an empty
+//! [`user::create_user`] and [`user::create_first_user`] refuse an empty
 //! password with [`Error::EmptyPassword`]. Decision record 0084
 //! (`documentation/decisions/0084-seeded-administrator-without-password.md`)
 //! gives the reasons.
@@ -82,7 +82,7 @@ mod hash;
 pub mod seed;
 pub mod user;
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 pub use error::{Error, Result};
 use file_system::{AccessFlags, CreateFlags, Entry, Flags, Kind, Path, Permissions};
@@ -149,92 +149,135 @@ pub struct Context<'a> {
 /// ```
 pub async fn load_all_users_and_groups(context: &Context<'_>) -> Result<()> {
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    load_account_records(context).await
+    let mut buffer = Vec::new();
+    load_groups(context, &mut buffer).await?;
+    load_users(context, &mut buffer).await
+}
+
+/// Returns whether the file system contains at least one account record.
+///
+/// Stop at the first well-formed record, including a login-disabled account.
+/// Malformed and unsupported records are skipped. Storage errors are returned.
+pub async fn has_accounts(context: &Context<'_>) -> Result<bool> {
+    use virtual_file_system::Directory;
+
+    let mut directory =
+        match Directory::open(context.virtual_file_system, context.task, USERS_FOLDER_PATH).await {
+            Ok(directory) => directory,
+            Err(io_error::Kind::NotFound) => return Ok(false),
+            Err(error) => return Err(Error::FailedToReadUsersDirectory(error)),
+        };
+
+    let mut buffer = Vec::new();
+    let result = loop {
+        let entry = match directory.read().await {
+            Ok(Some(entry)) => entry,
+            Ok(None) => break Ok(false),
+            Err(error) => break Err(Error::FailedToReadUsersDirectory(error)),
+        };
+        if !is_record(&entry) {
+            continue;
+        }
+        match user::read_user_file(context, &mut buffer, &entry.name).await {
+            Ok(_) => break Ok(true),
+            Err(
+                Error::FailedToGetUserFilePath
+                | Error::InvalidUserHome
+                | Error::InvalidUserRecord
+                | Error::FailedToParseUserFile(_)
+                | Error::UnsupportedUserRecordVersion,
+            ) => {}
+            Err(error) => break Err(error),
+        }
+    };
+    directory
+        .close(context.virtual_file_system)
+        .await
+        .map_err(Error::FailedToCloseFile)?;
+    result
 }
 
 // The caller must hold ACCOUNT_MUTATIONS.
-async fn load_account_records(context: &Context<'_>) -> Result<()> {
-    use group::read_group_file;
-    use user::read_user_file;
+async fn load_groups(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> {
     use virtual_file_system::Directory;
-    // Open Xila users folder.
-    let virtual_file_system = context.virtual_file_system;
     let users_manager = context.users_manager;
 
-    let mut buffer: Vec<u8> = vec![];
-
-    {
-        let task = context.task;
-
-        let groups_directory = Directory::open(virtual_file_system, task, GROUP_FOLDER_PATH)
+    let groups_directory =
+        Directory::open(context.virtual_file_system, context.task, GROUP_FOLDER_PATH)
             .await
             .map_err(Error::FailedToReadGroupDirectory)?;
 
-        // Read all groups.
-        for group_entry in groups_directory.filter(is_record) {
-            let group = match read_group_file(context, &mut buffer, &group_entry.name).await {
-                Ok(group) => group,
-                Err(error) => {
-                    log::warning!("Skipped a group record that cannot be loaded: {error}");
-                    continue;
-                }
-            };
+    // Read all groups.
+    for group_entry in groups_directory.filter(is_record) {
+        let group = match group::read_group_file(context, buffer, &group_entry.name).await {
+            Ok(group) => group,
+            Err(error) => {
+                log::warning!("Skipped a group record that cannot be loaded: {error}");
+                continue;
+            }
+        };
 
-            users_manager
-                .add_group(group.get_identifier(), group.get_name(), group.get_users())
-                .await
-                .map_err(Error::FailedToAddGroup)?;
-        }
+        users_manager
+            .add_group(group.get_identifier(), group.get_name(), group.get_users())
+            .await
+            .map_err(Error::FailedToAddGroup)?;
     }
 
-    {
-        let task = context.task;
+    Ok(())
+}
 
-        let users_directory = Directory::open(virtual_file_system, task, USERS_FOLDER_PATH)
+// The caller must hold ACCOUNT_MUTATIONS and load the groups first.
+async fn load_users(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> {
+    use virtual_file_system::Directory;
+    let users_manager = context.users_manager;
+
+    let users_directory =
+        Directory::open(context.virtual_file_system, context.task, USERS_FOLDER_PATH)
             .await
             .map_err(Error::FailedToReadUsersDirectory)?;
 
-        // Read all users.
-        for user_entry in users_directory.filter(is_record) {
-            let user = match read_user_file(context, &mut buffer, &user_entry.name).await {
-                Ok(user) => user,
-                Err(error) => {
-                    // The name is not logged: it is personal data.
-                    log::warning!("Skipped an account record that cannot be loaded: {error}");
-                    continue;
-                }
-            };
-
-            let identifier = user.get_identifier();
-            match users_manager
-                .add_user_with_login_state(
-                    identifier,
-                    user.get_name(),
-                    user.get_primary_group(),
-                    user.get_home(),
-                    user.is_login_disabled(),
-                )
-                .await
-            {
-                Ok(()) => {}
-                Err(users::Error::DuplicateUserIdentifier) => {
-                    log::error!(
-                        "Skipped an account record with duplicate user identifier {}",
-                        identifier.as_u16()
-                    );
-                }
-                Err(users::Error::DuplicateUserName) => {
-                    log::error!(
-                        "Skipped an account record with duplicate user name for identifier {}",
-                        identifier.as_u16()
-                    );
-                }
-                Err(error) => return Err(Error::FailedToAddUser(error)),
+    // Read all users.
+    for user_entry in users_directory.filter(is_record) {
+        let user = match user::read_user_file(context, buffer, &user_entry.name).await {
+            Ok(user) => user,
+            Err(error) => {
+                // The name is not logged: it is personal data.
+                log::warning!("Skipped an account record that cannot be loaded: {error}");
+                continue;
             }
+        };
+
+        let identifier = user.get_identifier();
+        match user.register(users_manager).await {
+            Ok(()) => {}
+            Err(users::Error::DuplicateUserIdentifier) => {
+                log::error!(
+                    "Skipped an account record with duplicate user identifier {}",
+                    identifier.as_u16()
+                );
+            }
+            Err(users::Error::DuplicateUserName) => {
+                log::error!(
+                    "Skipped an account record with duplicate user name for identifier {}",
+                    identifier.as_u16()
+                );
+            }
+            Err(users::Error::InvalidGroupIdentifier) => {
+                log::warning!("Skipped an account record with an invalid group");
+            }
+            Err(error) => return Err(Error::FailedToAddUser(error)),
         }
     }
 
     Ok(())
+}
+
+fn is_record_name(name: &str) -> bool {
+    !name.is_empty()
+        && !matches!(name, "." | "..")
+        && !name
+            .chars()
+            .any(|character| character == '/' || character.is_control())
 }
 
 /// Whether a directory entry can be an account or group record: a regular
@@ -244,30 +287,46 @@ fn is_record(entry: &Entry) -> bool {
     entry.kind == Kind::File && !matches!(entry.name.as_str(), "." | "..")
 }
 
-/// Create a new record without replacing an existing entry.
+/// Publish a complete record without replacing an existing entry.
 async fn create_record(
     context: &Context<'_>,
     path: &Path,
     contents: &[u8],
 ) -> core::result::Result<(), io_error::Kind> {
+    // All account mutations hold the same lock. Discard any temporary record
+    // left by a cut, including a file without attributes.
+    const TEMPORARY: &str = "/system/accounts/.record-create.tmp";
     let virtual_file_system = context.virtual_file_system;
-    let mut file = File::open(
+    let task = context.task;
+    match virtual_file_system.remove(task, &TEMPORARY).await {
+        Ok(()) | Err(io_error::Kind::NotFound) => {}
+        Err(error) => return Err(error),
+    }
+    let mut file = File::open_with_permissions(
         virtual_file_system,
-        context.task,
-        path,
+        task,
+        TEMPORARY,
         Flags::new(
             AccessFlags::Write,
             Some(CreateFlags::CREATE_EXCLUSIVE),
             None,
         ),
+        Permissions::USER_READ_WRITE,
     )
     .await?;
 
     let write = write_record(&mut file, contents).await;
     let close = file.close(virtual_file_system).await;
-    let result = write.and(close);
+    let result = match write.and(close) {
+        Ok(()) => {
+            virtual_file_system
+                .rename_exclusive(task, &TEMPORARY, &path)
+                .await
+        }
+        Err(error) => Err(error),
+    };
     if result.is_err() {
-        remove_created_entry(context, path).await;
+        remove_created_entry(context, Path::from_str(TEMPORARY)).await;
     }
     result
 }

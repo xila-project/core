@@ -1,4 +1,4 @@
-//! File browser toolbar controls and view navigation.
+//! File browser toolbar controls, view navigation and wheel input.
 //!
 //! A separate test binary, because one process holds only one graphics manager.
 #![cfg(target_os = "linux")]
@@ -60,10 +60,10 @@ mod component_tests {
     }
 
     /// An input device that gives queued events to LVGL.
-    struct Input(Mutex<VecDeque<InputData>>);
-    impl MountOperations for Input {}
-    impl DirectCharacterDevice for Input {}
-    impl DirectBaseOperations for Input {
+    struct QueuedInput(Mutex<VecDeque<InputData>>);
+    impl MountOperations for QueuedInput {}
+    impl DirectCharacterDevice for QueuedInput {}
+    impl DirectBaseOperations for QueuedInput {
         fn read(
             &self,
             _: &mut Context<'_>,
@@ -83,17 +83,19 @@ mod component_tests {
             Poll::Ready(Err(io_error::Kind::Unsupported))
         }
     }
-    static KEYPAD: Input = Input(Mutex::new(VecDeque::new()));
-    static POINTER: Input = Input(Mutex::new(VecDeque::new()));
+    static KEYPAD: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
+    static POINTER: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
 
+    /// Press and release `key`, then let LVGL read every input device.
     fn press(manager: &'static Manager, key: Key) {
         KEYPAD.0.lock().unwrap().extend(
             [State::Pressed, State::Released]
                 .map(|state| InputData::new(Point::default(), state, key, false)),
         );
-        read_input(manager);
+        read_inputs(manager);
     }
 
+    /// Press and release the pointer at `point`, then let LVGL read every input device.
     fn tap(manager: &'static Manager, point: Point) {
         for state in [State::Pressed, State::Released] {
             POINTER.0.lock().unwrap().push_back(InputData::new(
@@ -102,11 +104,11 @@ mod component_tests {
                 Key::Character(0),
                 false,
             ));
-            read_input(manager);
+            read_inputs(manager);
         }
     }
 
-    fn read_input(manager: &'static Manager) {
+    fn read_inputs(manager: &'static Manager) {
         manager
             .with_lvgl_sync(|_| {
                 // SAFETY: the graphics lock is held; reading a device sends its events.
@@ -178,6 +180,31 @@ mod component_tests {
             .unwrap()
     }
 
+    fn first_row_point(
+        manager: &'static Manager,
+        browser: core::ptr::NonNull<FileBrowser>,
+    ) -> Point {
+        use graphics::lvgl;
+        manager
+            .with_lvgl_sync(|access| {
+                // SAFETY: the graphics lock protects the live browser and its list.
+                let root = unsafe { browser.as_ref().root() }.get(access)?.as_ptr();
+                let mut bounds = lvgl::lv_area_t::default();
+                unsafe {
+                    lvgl::lv_obj_update_layout(root);
+                    let list = lvgl::lv_obj_get_child(root, 2);
+                    // The top spacer comes before the first row.
+                    let first = lvgl::lv_obj_get_child(list, 1);
+                    lvgl::lv_obj_get_coords(first, &mut bounds);
+                }
+                Ok(Point::new(
+                    i16::try_from((bounds.x1 + bounds.x2) / 2).unwrap(),
+                    i16::try_from((bounds.y1 + bounds.y2) / 2).unwrap(),
+                ))
+            })
+            .unwrap()
+    }
+
     /// Return a point in the last entry of the first page. Leave two pixels of scroll range so
     /// the test can reach the last list row without loading the next page.
     fn last_entry_point(
@@ -241,6 +268,28 @@ mod component_tests {
         let (status, selected, _) = browser_state(manager, browser);
         assert_eq!(status, FileBrowserStatus::Selected);
         assert_eq!(selected.as_deref(), Some("/files/file14"));
+    }
+
+    fn turn_wheel_during_press(manager: &'static Manager, point: Point, wheel_delta: i16) {
+        let pressed = InputData::new(point, State::Pressed, Key::Character(0), false);
+        POINTER.0.lock().unwrap().extend([
+            pressed,
+            InputData {
+                wheel_delta,
+                ..pressed
+            },
+        ]);
+        read_inputs(manager);
+    }
+
+    fn release_pointer(manager: &'static Manager, point: Point) {
+        POINTER.0.lock().unwrap().push_back(InputData::new(
+            point,
+            State::Released,
+            Key::Character(0),
+            false,
+        ));
+        read_inputs(manager);
     }
 
     /// Number of toolbar controls, and a click on toolbar control `index`.
@@ -337,6 +386,175 @@ mod component_tests {
     }
 
     #[task::test]
+    async fn toolbar_and_wheel_controls() {
+        const HOME: i32 = 1;
+        const REFRESH: i32 = 2;
+        let time = Box::leak(Box::new(
+            time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
+        let manager: &'static Manager = Box::leak(Box::new(
+            graphics::initialize_with_input_devices(
+                time,
+                &Screen,
+                &[(&KEYPAD, InputKind::Keypad), (&POINTER, InputKind::Pointer)],
+                1024,
+                false,
+            )
+            .await,
+        ));
+        let task_manager = task::test_manager();
+        let caller = task_manager.get_current_task_identifier().await;
+        let users = Box::leak(Box::new(users::Manager::new()));
+        let device = file_system::MemoryDevice::<512>::new_static(1024 * 512);
+        let options = little_fs::Options::new(256);
+        little_fs::FileSystem::format(device, options).unwrap();
+        let file_system = little_fs::FileSystem::new(device, options).unwrap();
+        let vfs: &'static virtual_file_system::VirtualFileSystem = Box::leak(Box::new(
+            virtual_file_system::initialize(task_manager, users, time, file_system).unwrap(),
+        ));
+        vfs.set_permissions(
+            caller,
+            "/",
+            file_system::Permissions::from_octal(0o755).unwrap(),
+        )
+        .await
+        .unwrap();
+        let create = async |path: &str| {
+            virtual_file_system::File::open(
+                vfs,
+                caller,
+                path,
+                Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None),
+            )
+            .await
+            .unwrap()
+            .close(vfs)
+            .await
+            .unwrap();
+        };
+        vfs.create_directory(caller, &"/files").await.unwrap();
+        vfs.create_directory(caller, &"/home").await.unwrap();
+        for index in 0..40 {
+            create(format!("/files/file{index:02}").as_str()).await;
+        }
+        create("/plain").await;
+        let window = manager
+            .with_lvgl_sync(|access| manager.create_window(access))
+            .unwrap();
+        let open = |directory: &str, home: Option<&str>| {
+            manager
+                .with_lvgl_sync(|access| unsafe {
+                    FileBrowser::new(
+                        access,
+                        window.as_object(),
+                        vfs,
+                        caller,
+                        FileBrowserMode::Browse,
+                        directory,
+                        home,
+                    )
+                })
+                .unwrap()
+        };
+
+        // Up, Home, Refresh, path, new folder, sort and the view toggle.
+        let toggle_count = u32::from(cfg!(feature = "file_browser_grid"));
+        let browser = open("/files", Some("/home"));
+        assert_eq!(toolbar(manager, browser, None), 6 + toggle_count);
+
+        // Refresh shows an entry created after the browser opened.
+        create("/files/a_new_file").await;
+        assert!(
+            !visible_rows(manager, browser)
+                .iter()
+                .any(|row| row.ends_with(" a_new_file"))
+        );
+        toolbar(manager, browser, Some(REFRESH));
+        assert!(
+            visible_rows(manager, browser)
+                .iter()
+                .any(|row| row.ends_with(" a_new_file"))
+        );
+
+        // Refresh keeps the visible rows of a scrolled page.
+        for _ in 0..30 {
+            press(manager, Key::Down);
+        }
+        let scrolled = visible_rows(manager, browser);
+        assert!(!scrolled.iter().any(|row| row.ends_with(" a_new_file")));
+        toolbar(manager, browser, Some(REFRESH));
+        assert_eq!(visible_rows(manager, browser), scrolled);
+        assert_eq!(browser_state(manager, browser).2.as_deref(), Some("/files"));
+
+        // Home opens the home directory.
+        toolbar(manager, browser, Some(HOME));
+        assert_eq!(browser_state(manager, browser).2.as_deref(), Some("/home"));
+
+        // A missing home and a home that is a file leave the browser where it is.
+        for home in ["/missing", "/plain"] {
+            let browser = open("/files", Some(home));
+            toolbar(manager, browser, Some(HOME));
+            assert_eq!(browser_state(manager, browser).2.as_deref(), Some("/files"));
+        }
+
+        // Without a home directory, the toolbar has no Home control.
+        assert_eq!(
+            toolbar(manager, open("/files", None), None),
+            5 + toggle_count
+        );
+
+        // A relative home is refused.
+        assert!(
+            manager
+                .with_lvgl_sync(|access| unsafe {
+                    FileBrowser::new(
+                        access,
+                        window.as_object(),
+                        vfs,
+                        caller,
+                        FileBrowserMode::Browse,
+                        "/files",
+                        Some("home"),
+                    )
+                })
+                .is_err()
+        );
+
+        vfs.create_directory(caller, &"/wheel").await.unwrap();
+        for index in 0..16 {
+            vfs.create_directory(caller, &format!("/wheel/folder{index:02}").as_str())
+                .await
+                .unwrap();
+        }
+
+        // At the top edge the wheel cannot move the list. The original row opens.
+        let browser = open("/wheel", None);
+        let point = first_row_point(manager, browser);
+        turn_wheel_during_press(manager, point, 1);
+        release_pointer(manager, point);
+        assert_eq!(
+            browser_state(manager, browser).2.as_deref(),
+            Some("/wheel/folder00")
+        );
+
+        // Scrolling can bind the pressed row to a different directory before release.
+        let browser = open("/wheel", None);
+        let original = visible_rows(manager, browser);
+        let point = first_row_point(manager, browser);
+        turn_wheel_during_press(manager, point, -1);
+        let scrolled = visible_rows(manager, browser);
+        release_pointer(manager, point);
+        let directory = browser_state(manager, browser).2;
+        if cfg!(feature = "pointer_wheel") {
+            assert_ne!(scrolled.first(), original.first());
+            assert_eq!(directory.as_deref(), Some("/wheel"));
+        } else {
+            assert_eq!(scrolled, original);
+            assert_eq!(directory.as_deref(), Some("/wheel/folder00"));
+        }
+    }
+
+    #[task::test]
     async fn toolbar_controls_and_view_navigation() {
         const HOME: i32 = 1;
         const REFRESH: i32 = 2;
@@ -408,7 +626,7 @@ mod component_tests {
                 .unwrap()
         };
 
-        // Up, Home, Refresh, path, new folder and sort.
+        // Up, Home, Refresh, path, new folder, sort and the view toggle.
         let browser = open(Some("/home"));
         let toggle_count = u32::from(cfg!(feature = "file_browser_grid"));
         assert_eq!(toolbar(manager, browser, None), 6 + toggle_count);

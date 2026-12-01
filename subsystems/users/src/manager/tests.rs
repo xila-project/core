@@ -1,7 +1,8 @@
+use alloc::string::ToString;
 extern crate std;
 
 use super::*;
-use crate::names::ADMINISTRATOR_GROUP_NAME;
+use crate::names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME};
 
 use task::test;
 
@@ -225,13 +226,13 @@ async fn is_in_group() {
 #[test]
 async fn get_group_identifier() {
     let manager = Manager::new();
-    let group_id = GroupIdentifier::new(1000);
+    let group_id = SUDO_GROUP_IDENTIFIER;
     manager
-        .add_group(group_id, ADMINISTRATOR_GROUP_NAME, &[])
+        .add_group(group_id, SUDO_GROUP_NAME, &[])
         .await
         .unwrap();
     assert_eq!(
-        manager.get_group_identifier(ADMINISTRATOR_GROUP_NAME).await,
+        manager.get_group_identifier(SUDO_GROUP_NAME).await,
         Ok(group_id)
     );
     assert_eq!(
@@ -241,6 +242,30 @@ async fn get_group_identifier() {
     assert_eq!(
         manager.get_group_identifier("missing").await,
         Err(Error::InvalidGroupIdentifier)
+    );
+}
+
+#[test]
+async fn private_group_allocation_skips_existing_and_reserved_identifiers() {
+    let manager = Manager::new();
+    for identifier in 1..SUDO_GROUP_IDENTIFIER.as_u16() {
+        manager
+            .add_group(
+                GroupIdentifier::new(identifier),
+                &identifier.to_string(),
+                &[],
+            )
+            .await
+            .unwrap();
+    }
+    let available = SUDO_GROUP_IDENTIFIER.as_u16() + 1;
+    assert_eq!(
+        manager.get_new_private_user_identifier().await,
+        Ok(UserIdentifier::new(available))
+    );
+    assert_eq!(
+        manager.get_new_group_identifier().await,
+        Ok(GroupIdentifier::new(available))
     );
 }
 

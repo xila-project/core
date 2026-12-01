@@ -18,6 +18,7 @@ use alloc::{
 };
 use device::hash::{HashAlgorithm, SET_ALGORITHM};
 use file_system::AccessFlags;
+use shared::slice::wipe_bytes;
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 
@@ -121,6 +122,10 @@ pub(crate) async fn hash_password(
         .iter()
         .map(|byte| format!("{:02x}", byte))
         .collect::<String>();
+
+    // The buffer held the password digest: overwrite it in place before
+    // returning, so the compiler cannot remove the clearing.
+    wipe_bytes(&mut hash_buffer);
 
     Ok(hash)
 }
