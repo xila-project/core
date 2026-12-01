@@ -49,6 +49,7 @@ static LVGL: Mutex<()> = Mutex::new(());
 
 static KEYPAD: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
 static POINTER: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
+static WHEEL: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
 static BACKLOG: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
 
 #[test]
@@ -125,6 +126,91 @@ fn pointer_press_and_release_in_one_read_register_a_click() {
     }
     assert_eq!(clicks.get(), 1);
     assert!(POINTER.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn wheel_delta_converts_to_lvgl_steps() {
+    assert_eq!(size_of::<InputData>(), 10);
+    for wheel_delta in [i16::MIN, -1, 0, 1, i16::MAX] {
+        let data = InputData {
+            wheel_delta,
+            ..InputData::default()
+        };
+        let data: lvgl::lv_indev_data_t = data.into();
+        assert_eq!(data.enc_diff, wheel_delta);
+    }
+}
+
+#[test]
+fn pointer_wheel_scrolls_once_per_event() {
+    let _lvgl = testing_support::lock_lvgl();
+    let _lvgl = LVGL.lock().unwrap_or_else(|error| error.into_inner());
+    let (start, down, idle, up) = unsafe {
+        lvgl::lv_init();
+        let display = lvgl::lv_display_create(128, 128);
+        let screen = lvgl::lv_display_get_screen_active(display);
+        let scrollable = lvgl::lv_obj_create(screen);
+        lvgl::lv_obj_set_size(scrollable, 100, 100);
+        // Use enough scroll distance for LVGL's momentum decay to move the object.
+        lvgl::lv_obj_set_style_rotary_sensitivity(scrollable, 8 * 256, 0);
+        let content = lvgl::lv_obj_create(scrollable);
+        lvgl::lv_obj_set_size(content, 50, 200);
+        lvgl::lv_obj_remove_flag(content, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE);
+        lvgl::lv_obj_update_layout(screen);
+
+        let input = Input::new(&WHEEL, InputKind::Pointer).unwrap();
+        let indev = lvgl::lv_indev_get_next(ptr::null_mut());
+        let released = InputData::new(
+            Point::new(20, 20),
+            State::Released,
+            Key::Character(0),
+            false,
+        );
+        // LVGL sends wheel steps to the last pressed object.
+        WHEEL.0.lock().unwrap().extend([
+            InputData {
+                state: State::Pressed,
+                ..released
+            },
+            released,
+        ]);
+        lvgl::lv_indev_read(indev);
+        let start = lvgl::lv_obj_get_scroll_y(scrollable);
+
+        WHEEL.0.lock().unwrap().push_back(InputData {
+            wheel_delta: -1,
+            ..released
+        });
+        lvgl::lv_indev_read(indev);
+        for _ in 0..8 {
+            lvgl::lv_tick_inc(20);
+            lvgl::lv_anim_refr_now();
+        }
+        let down = lvgl::lv_obj_get_scroll_y(scrollable);
+
+        lvgl::lv_indev_read(indev);
+        lvgl::lv_tick_inc(20);
+        lvgl::lv_anim_refr_now();
+        let idle = lvgl::lv_obj_get_scroll_y(scrollable);
+
+        WHEEL.0.lock().unwrap().push_back(InputData {
+            wheel_delta: 1,
+            ..released
+        });
+        lvgl::lv_indev_read(indev);
+        lvgl::lv_tick_inc(20);
+        lvgl::lv_anim_refr_now();
+        let up = lvgl::lv_obj_get_scroll_y(scrollable);
+
+        drop(input);
+        lvgl::lv_display_delete(display);
+        lvgl::lv_deinit();
+        (start, down, idle, up)
+    };
+    assert!(down > start);
+    assert_eq!(idle, down);
+    assert!(up < down);
+    assert!(WHEEL.0.lock().unwrap().is_empty());
 }
 
 #[test]
