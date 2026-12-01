@@ -1140,44 +1140,45 @@ fn relayout(lv: &mut Lvgl, root: Handle<Obj>) {
 /// Switch views with exclusive access. Keep the page, selection and toolbar focus.
 #[cfg(feature = "file_browser_grid")]
 fn toggle_view(lv: &mut Lvgl, root: Handle<Obj>) {
-    let Some(mut browser) = root.get(lv).ok().and_then(raw::browser) else {
+    let Some(browser) = root.get(lv).ok().and_then(raw::browser) else {
         return;
     };
+    let browser = browser.as_ptr();
     // SAFETY: the live root owns the state and the graphics lock is held.
-    let browser = unsafe { browser.as_mut() };
-    let Some(state) = browser.state.as_deref_mut() else {
-        return;
-    };
-    if state.model.status != FileBrowserStatus::Pending {
+    // Nested events can inspect the root but return before borrowing its state.
+    if unsafe { (*browser).busy.replace(true) } {
         return;
     }
-    browser.busy.set(true);
-    state.grid = !state.grid;
-    if layout_pool(lv, state).is_ok() {
-        LAST_GRID_VIEW.store(state.grid, Ordering::Relaxed);
-    } else {
+    if let Some(state) = unsafe { (*browser).state.as_deref_mut() }
+        && state.model.status == FileBrowserStatus::Pending
+    {
         state.grid = !state.grid;
-        let _ = layout_pool(lv, state);
+        if layout_pool(lv, state).is_ok() {
+            LAST_GRID_VIEW.store(state.grid, Ordering::Relaxed);
+        } else {
+            state.grid = !state.grid;
+            let _ = layout_pool(lv, state);
+        }
+        if let Ok(view) = state.parts.list.get(lv) {
+            let height = view.get_content_height();
+            let count = state.model.page.entries.len();
+            let pool = state.parts.rows.len();
+            let scroll = state.metrics.scroll_to(
+                state.selected.unwrap_or(state.first),
+                state.metrics.position(state.first),
+                height,
+                count,
+                pool,
+            );
+            state.first = state.metrics.first(scroll, count, pool);
+            bind(lv, state);
+            raw::scroll_to(view, scroll);
+        }
+        if let Ok(toggle) = state.parts.toggle.0.get(lv) {
+            raw::focus(toggle);
+        }
     }
-    if let Ok(view) = state.parts.list.get(lv) {
-        let height = view.get_content_height();
-        let count = state.model.page.entries.len();
-        let pool = state.parts.rows.len();
-        let scroll = state.metrics.scroll_to(
-            state.selected.unwrap_or(state.first),
-            state.metrics.position(state.first),
-            height,
-            count,
-            pool,
-        );
-        state.first = state.metrics.first(scroll, count, pool);
-        bind(lv, state);
-        raw::scroll_to(view, scroll);
-    }
-    if let Ok(toggle) = state.parts.toggle.0.get(lv) {
-        raw::focus(toggle);
-    }
-    browser.busy.set(false);
+    unsafe { (*browser).busy.set(false) };
 }
 
 /// Leave a scroll range when the grid fits but the directory has another page.
@@ -1803,7 +1804,11 @@ fn dispatch(event: &Event<'_>, identifier: u32) {
         match code {
             EventCode::SCROLL if identifier == part::LIST => on_scroll(lv, state),
             EventCode::SCROLL_END if identifier == part::LIST => on_scroll_end(lv, state),
-            EventCode::FOCUSED if row.is_some() => focus_row(lv, state, row.unwrap_or_default()),
+            // The pointer focuses an item on press. Keep it bound to the
+            // same entry until LVGL sends the click on release.
+            EventCode::FOCUSED if row.is_some() && !raw::pointer_active() => {
+                focus_row(lv, state, row.unwrap_or_default());
+            }
             EventCode::KEY => {
                 if let Some(key) = event.key() {
                     on_key(lv, state, identifier, key);

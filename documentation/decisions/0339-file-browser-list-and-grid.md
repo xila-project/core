@@ -32,8 +32,10 @@ directory scan uses the caller's permissions and sorts by the current
 sort key, then by name. Scrolling and focus navigation move between
 overlapping pages. Grid page shifts normally use whole rows to keep
 overlapping entries in the same columns. The keypad and encoder visit
-entries in row order. Switching views keeps the page and selection.
-Refresh, Home and the file operations follow the existing model.
+entries in row order. Pointer focus keeps the pressed entry bound until
+release. Pointer scrolling can still load another page. Switching views
+keeps the page and selection. Refresh, Home and the file operations
+follow the existing model.
 
 ## Measurements
 

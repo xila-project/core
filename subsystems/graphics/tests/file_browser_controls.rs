@@ -59,11 +59,11 @@ mod component_tests {
         }
     }
 
-    /// A keypad that gives the queued key events to LVGL.
-    struct Keypad(Mutex<VecDeque<InputData>>);
-    impl MountOperations for Keypad {}
-    impl DirectCharacterDevice for Keypad {}
-    impl DirectBaseOperations for Keypad {
+    /// An input device that gives queued events to LVGL.
+    struct Input(Mutex<VecDeque<InputData>>);
+    impl MountOperations for Input {}
+    impl DirectCharacterDevice for Input {}
+    impl DirectBaseOperations for Input {
         fn read(
             &self,
             _: &mut Context<'_>,
@@ -83,14 +83,30 @@ mod component_tests {
             Poll::Ready(Err(io_error::Kind::Unsupported))
         }
     }
-    static KEYPAD: Keypad = Keypad(Mutex::new(VecDeque::new()));
+    static KEYPAD: Input = Input(Mutex::new(VecDeque::new()));
+    static POINTER: Input = Input(Mutex::new(VecDeque::new()));
 
-    /// Press and release `key`, then let LVGL read every input device.
     fn press(manager: &'static Manager, key: Key) {
         KEYPAD.0.lock().unwrap().extend(
             [State::Pressed, State::Released]
                 .map(|state| InputData::new(Point::default(), state, key, false)),
         );
+        read_input(manager);
+    }
+
+    fn tap(manager: &'static Manager, point: Point) {
+        for state in [State::Pressed, State::Released] {
+            POINTER.0.lock().unwrap().push_back(InputData::new(
+                point,
+                state,
+                Key::Character(0),
+                false,
+            ));
+            read_input(manager);
+        }
+    }
+
+    fn read_input(manager: &'static Manager) {
         manager
             .with_lvgl_sync(|_| {
                 // SAFETY: the graphics lock is held; reading a device sends its events.
@@ -160,6 +176,53 @@ mod component_tests {
                 })
             })
             .unwrap()
+    }
+
+    /// Tap the last entry of the first page. Leave two pixels of scroll range
+    /// so the test can reach the last list row without loading the next page.
+    fn select_last_entry(manager: &'static Manager, browser: core::ptr::NonNull<FileBrowser>) {
+        use graphics::lvgl;
+        let point = manager
+            .with_lvgl_sync(|access| {
+                let root = unsafe { browser.as_ref().root() }.get(access)?.as_ptr();
+                // SAFETY: the manager holds the graphics lock and the browser is live.
+                unsafe {
+                    let list = lvgl::lv_obj_get_child(root, 2);
+                    lvgl::lv_obj_update_layout(list);
+                    let grid = lvgl::lv_obj_get_style_flex_flow(list, 0)
+                        == lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW_WRAP;
+                    if !grid {
+                        let bottom = lvgl::lv_obj_get_scroll_bottom(list);
+                        assert!(bottom > 2);
+                        lvgl::lv_obj_scroll_to_y(list, bottom - 2, false);
+                        lvgl::lv_obj_update_layout(list);
+                    }
+                    let row = lvgl::lv_obj_get_child(list, -2);
+                    let label = lvgl::lv_obj_get_child(row, i32::from(grid));
+                    let name = std::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label));
+                    assert!(name.to_bytes().ends_with(b"file14"), "{name:?}");
+                    let mut row_bounds = lvgl::lv_area_t::default();
+                    let mut list_bounds = lvgl::lv_area_t::default();
+                    lvgl::lv_obj_get_coords(row, &mut row_bounds);
+                    lvgl::lv_obj_get_coords(list, &mut list_bounds);
+                    let x = (row_bounds.x1 + row_bounds.x2) / 2;
+                    let top = row_bounds.y1.max(list_bounds.y1);
+                    let bottom = row_bounds.y2.min(list_bounds.y2);
+                    assert!(top < bottom);
+                    Ok(Point::new(x as i16, ((top + bottom) / 2) as i16))
+                }
+            })
+            .unwrap();
+        // An open-file picker selects on the first tap and confirms on the second.
+        tap(manager, point);
+        assert_eq!(
+            browser_state(manager, browser).0,
+            FileBrowserStatus::Pending
+        );
+        tap(manager, point);
+        let (status, selected, _) = browser_state(manager, browser);
+        assert_eq!(status, FileBrowserStatus::Selected);
+        assert_eq!(selected.as_deref(), Some("/files/file14"));
     }
 
     /// Number of toolbar controls, and a click on toolbar control `index`.
@@ -256,7 +319,7 @@ mod component_tests {
     }
 
     #[task::test]
-    async fn home_and_refresh_controls() {
+    async fn toolbar_controls_and_view_navigation() {
         const HOME: i32 = 1;
         const REFRESH: i32 = 2;
         let time = Box::leak(Box::new(
@@ -266,7 +329,7 @@ mod component_tests {
             graphics::initialize_with_input_devices(
                 time,
                 &Screen,
-                &[(&KEYPAD, InputKind::Keypad)],
+                &[(&KEYPAD, InputKind::Keypad), (&POINTER, InputKind::Pointer)],
                 1024,
                 false,
             )
@@ -386,6 +449,45 @@ mod component_tests {
                 })
                 .is_err()
         );
+        manager
+            .with_lvgl_sync(|_| {
+                // SAFETY: the manager holds the graphics lock and the window is live.
+                unsafe { graphics::lvgl::lv_obj_set_size(window.as_object(), 320, 230) };
+                Ok(())
+            })
+            .unwrap();
+        let open_picker = || {
+            manager
+                .with_lvgl_sync(|access| unsafe {
+                    FileBrowser::new(
+                        access,
+                        window.as_object(),
+                        vfs,
+                        caller,
+                        FileBrowserMode::OpenFile,
+                        "/files",
+                        None,
+                    )
+                })
+                .unwrap()
+        };
+        select_last_entry(manager, open_picker());
+        #[cfg(feature = "file_browser_grid")]
+        {
+            let browser = open_picker();
+            toolbar(manager, browser, Some(-1));
+            select_last_entry(manager, browser);
+            // Return to the list for the following checks.
+            toolbar(manager, open_picker(), Some(-1));
+        }
+        manager
+            .with_lvgl_sync(|_| {
+                // SAFETY: the manager holds the graphics lock and the window is live.
+                unsafe { graphics::lvgl::lv_obj_set_size(window.as_object(), 320, 240) };
+                Ok(())
+            })
+            .unwrap();
+
         #[cfg(feature = "file_browser_grid")]
         {
             let browser = open(Some("/home"));
