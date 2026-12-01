@@ -165,7 +165,7 @@ fn pointer_wheel_scrolls_the_hovered_list_and_clamps_at_its_edges() {
     }
 
     let delta = Cell::new(0);
-    let (reads, bottom) = unsafe {
+    let (reads, bottom, empty_hit_delta) = unsafe {
         lvgl::lv_init();
         let display = lvgl::lv_display_create(128, 128);
         let screen = lvgl::lv_display_get_screen_active(display);
@@ -201,10 +201,26 @@ fn pointer_wheel_scrolls_the_hovered_list_and_clamps_at_its_edges() {
             (lvgl::lv_obj_get_scroll_y(list), delta.replace(0))
         });
 
+        for root in [
+            lvgl::lv_display_get_layer_sys(display),
+            lvgl::lv_display_get_layer_top(display),
+            screen,
+            lvgl::lv_display_get_layer_bottom(display),
+        ] {
+            lvgl::lv_obj_remove_flag(root, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE);
+        }
+        WHEEL.0.lock().unwrap().push_back(InputData {
+            point: Point::new(120, 120),
+            wheel_delta: -3,
+            ..InputData::default()
+        });
+        lvgl::lv_indev_read(indev);
+        let empty_hit_delta = delta.get();
+
         drop(input);
         lvgl::lv_display_delete(display);
         lvgl::lv_deinit();
-        (reads, bottom)
+        (reads, bottom, empty_hit_delta)
     };
     assert!(bottom > 42);
     if cfg!(feature = "pointer_wheel") {
@@ -219,14 +235,16 @@ fn pointer_wheel_scrolls_the_hovered_list_and_clamps_at_its_edges() {
                 (0, i32::from(i16::MAX)),
             ],
         );
+        assert_eq!(empty_hit_delta, -3);
     } else {
         assert_eq!(reads, [(0, 0); 6]);
+        assert_eq!(empty_hit_delta, 0);
     }
     assert!(WHEEL.0.lock().unwrap().is_empty());
 }
 
 #[test]
-fn pointer_wheel_during_a_press_preserves_the_click() {
+fn pointer_wheel_during_a_press_cancels_the_click_if_it_scrolls() {
     let _lvgl = testing_support::lock_lvgl();
     let _lvgl = LVGL.lock().unwrap_or_else(|error| error.into_inner());
     unsafe extern "C" fn count_click(event: *mut lvgl::lv_event_t) {
@@ -235,7 +253,7 @@ fn pointer_wheel_during_a_press_preserves_the_click() {
     }
 
     let clicks = Cell::new(0);
-    let scroll = unsafe {
+    let (at_limit, after_scroll) = unsafe {
         lvgl::lv_init();
         let display = lvgl::lv_display_create(128, 128);
         let screen = lvgl::lv_display_get_screen_active(display);
@@ -257,35 +275,34 @@ fn pointer_wheel_during_a_press_preserves_the_click() {
             point: Point::new(x, y),
             ..InputData::default()
         };
-        WHEEL.0.lock().unwrap().extend([
-            InputData {
+        let results = [1, -1].map(|wheel_delta| {
+            let pressed = InputData {
                 state: State::Pressed,
                 ..pointer
-            },
-            InputData {
-                state: State::Pressed,
-                wheel_delta: -1,
-                ..pointer
-            },
-            pointer,
-        ]);
-        lvgl::lv_indev_read(indev);
-        let scroll = lvgl::lv_obj_get_scroll_y(list);
+            };
+            WHEEL.0.lock().unwrap().extend([
+                pressed,
+                InputData {
+                    wheel_delta,
+                    ..pressed
+                },
+                pointer,
+            ]);
+            lvgl::lv_indev_read(indev);
+            (clicks.replace(0), lvgl::lv_obj_get_scroll_y(list))
+        });
 
         drop(input);
         lvgl::lv_display_delete(display);
         lvgl::lv_deinit();
-        scroll
+        (results[0], results[1])
     };
-    assert_eq!(clicks.get(), 1);
-    assert_eq!(
-        scroll,
-        if cfg!(feature = "pointer_wheel") {
-            42
-        } else {
-            0
-        }
-    );
+    assert_eq!(at_limit, (1, 0));
+    if cfg!(feature = "pointer_wheel") {
+        assert_eq!(after_scroll, (0, 42));
+    } else {
+        assert_eq!(after_scroll, (1, 0));
+    }
     assert!(WHEEL.0.lock().unwrap().is_empty());
 }
 

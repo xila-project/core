@@ -20,9 +20,14 @@ notch, based on the desktop convention of three lines and the Core default
 font size of 14 pixels. Multiply in 32 bits and limit the distance to the
 remaining scroll range. Apply the scroll without animation or extra storage.
 
-Keep the wheel separate from LVGL's pointer press processing. If the wheel
-has no scroll target, send the original signed step count as
-`LV_EVENT_ROTARY` on the display so the shell can use it for navigation.
+If a wheel step scrolls during a press, tell LVGL to wait for the release.
+LVGL sends a press-lost event. The release ends the press without a click.
+A virtual list can bind the pressed row to a different entry during a
+scroll. If the wheel cannot move the content, keep the press.
+
+When hit testing finds no widget or no ancestor can scroll in the requested
+direction, send the original signed step count as `LV_EVENT_ROTARY` on the
+display so the shell can use it for navigation.
 
 Gate the behavior with `pointer_wheel`. The two-byte field uses existing
 padding. The `InputData` payload stays 10 bytes on Cortex-M in both builds.

@@ -7,7 +7,9 @@ Xila's graphics subsystem: it owns LVGL, the displays and input devices, the win
 Enable the `pointer_wheel` Cargo feature on platforms with a mouse wheel.
 Each notch moves the first scrollable widget under the pointer, or its
 nearest ancestor that can scroll in that direction, by up to 42 pixels.
-Core uses the current pointer position and leaves the button state to LVGL.
+Core uses the current pointer position. If the wheel scrolls during a press,
+LVGL cancels the press so the release cannot activate a row that changed
+during the scroll. If the wheel cannot scroll, the press can still click.
 
 Drivers report vertical steps in `InputData::wheel_delta`. Use a positive
 value for wheel up and a negative value for wheel down. Normalize pixel
@@ -16,7 +18,7 @@ Report the current position and actual button state with the step count.
 Consume each count once, return zero on idle reads and keep queued button
 transitions in order.
 
-When no widget under the pointer can scroll in the requested direction,
+When hit testing finds no widget or no widget can scroll in that direction,
 the display emits `LV_EVENT_ROTARY`. A display callback can read the signed
 step count with `lv_event_get_rotary_diff`. The shell can use these steps
 for navigation.

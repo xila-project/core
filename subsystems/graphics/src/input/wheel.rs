@@ -2,7 +2,7 @@ use core::ptr;
 
 use crate::lvgl;
 
-use super::InputData;
+use super::{InputData, State};
 
 // Three lines at the Core default font size of 14 pixels.
 const PIXELS_PER_WHEEL_STEP: i32 = 42;
@@ -43,10 +43,6 @@ pub(super) unsafe fn scroll(input_device: *mut lvgl::lv_indev_t, data: &InputDat
                 break;
             }
         }
-        if target.is_null() {
-            return;
-        }
-
         let mut steps = i32::from(data.wheel_delta);
         let distance = steps * PIXELS_PER_WHEEL_STEP;
         let direction = if distance > 0 {
@@ -66,6 +62,13 @@ pub(super) unsafe fn scroll(input_device: *mut lvgl::lv_indev_t, data: &InputDat
                 };
                 if remaining > 0 {
                     let distance = distance.clamp(-remaining, remaining);
+                    if data.state == State::Pressed
+                        || lvgl::lv_indev_get_state(input_device)
+                            == lvgl::lv_indev_state_t_LV_INDEV_STATE_PRESSED
+                    {
+                        // A scroll can bind the pressed row to a different entry.
+                        lvgl::lv_indev_wait_release(input_device);
+                    }
                     lvgl::lv_obj_scroll_by(target, 0, distance, false);
                     return;
                 }
