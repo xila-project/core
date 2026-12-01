@@ -38,6 +38,6 @@
     "password_not_set": "このアカウントにはパスワードがありません。新しいパスワードを設定してください。",
     "empty_password": "パスワードを空にすることはできません",
     "password_already_set": "このアカウントには既にパスワードがあります",
-    "account_already_exists": "An account already exists"
+    "account_already_exists": "アカウントが既に存在します"
   }
 }

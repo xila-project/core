@@ -6,7 +6,8 @@ use core::{
     task::{Context as PollContext, Poll},
 };
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, MountOperations, Size,
+    CharacterDevice, DirectBaseOperations, DirectBlockDevice, DirectCharacterDevice, MemoryDevice,
+    MountOperations, Size,
 };
 use std::sync::Mutex;
 use users::{
@@ -21,23 +22,46 @@ async fn fixture() -> Context<'static> {
 }
 
 async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'static> {
+    let file_system = little_fs::FileSystem::new_format(
+        MemoryDevice::<512>::new_static(512 * 1024),
+        little_fs::Options::new(256),
+    )
+    .unwrap();
+    let context = mount(file_system, random, true).await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        authentication::seed::SEED_PENDING_PATH,
+        authentication::seed::SEED_PENDING_CONTENT,
+    )
+    .await
+    .unwrap();
+    context
+}
+
+async fn mount(
+    file_system: little_fs::FileSystem,
+    random: &'static dyn CharacterDevice,
+    create_hierarchy: bool,
+) -> Context<'static> {
     let task_manager = task::test_manager();
     let users_manager = Box::leak(Box::new(users::Manager::new()));
     let time = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
     ));
-    let fs = little_fs::FileSystem::new_format(
-        file_system::MemoryDevice::<512>::new_static(512 * 1024),
-        little_fs::Options::new(256),
-    )
-    .unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time, fs).unwrap(),
+        virtual_file_system::initialize(task_manager, users_manager, time, file_system).unwrap(),
     ));
     let task = task_manager.get_current_task_identifier().await;
-    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
-        .await
-        .unwrap();
+    if create_hierarchy {
+        virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
+            .await
+            .unwrap();
+    } else {
+        for path in ["/devices/random/source", "/devices/compute/hasher"] {
+            vfs.remove(task, &path).await.unwrap();
+        }
+    }
     vfs.mount_static(
         task,
         &"/devices/random/source",
@@ -49,14 +73,6 @@ async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'s
         task,
         &"/devices/compute/hasher",
         ItemStatic::CharacterDevice(&drivers_core::HashDevice),
-    )
-    .await
-    .unwrap();
-    File::write_to_path(
-        vfs,
-        task,
-        "/system/accounts/.seed-pending",
-        b"xila-seed-v1\n",
     )
     .await
     .unwrap();
@@ -107,10 +123,12 @@ async fn a_seeded_service_account_keeps_its_identifier_but_cannot_log_in() {
         let result =
             authentication::user::change_user_password(&boot, "clock", "replacement").await;
         assert!(matches!(result, Err(Error::LoginDisabled)));
-        assert!(
-            !authentication::has_accounts(&boot).await.unwrap()
-                || users_manager.get_user_identifier("clock").await.is_ok()
-        );
+        assert!(authentication::has_accounts(&boot).await.unwrap());
+        let password = random_password(&boot).await;
+        assert!(matches!(
+            authentication::user::create_first_user(&boot, "chosen", &password).await,
+            Err(Error::AccountAlreadyExists)
+        ));
         users_manager = users::Manager::new();
     }
 }
@@ -423,5 +441,177 @@ async fn two_first_logins_create_only_one_account() {
     assert_pending(second.as_mut()).await;
     assert_eq!(first.await.unwrap(), UserIdentifier::new(1));
     assert!(matches!(second.await, Err(Error::AccountAlreadyExists)));
+    assert!(authentication::has_accounts(&context).await.unwrap());
+}
+
+/// Rewritable storage that stops accepting writes at the selected cut.
+struct CutDevice {
+    memory: MemoryDevice<512>,
+    state: Mutex<CutState>,
+}
+
+struct CutState {
+    writes: usize,
+    limit: usize,
+}
+
+impl CutDevice {
+    const CAPACITY: usize = 64 * 1024;
+
+    fn new() -> &'static Self {
+        Box::leak(Box::new(Self {
+            memory: MemoryDevice::new(Self::CAPACITY),
+            state: Mutex::new(CutState {
+                writes: 0,
+                limit: usize::MAX,
+            }),
+        }))
+    }
+
+    fn set_limit(&self, limit: usize) {
+        *self.state.lock().unwrap() = CutState { writes: 0, limit };
+    }
+}
+
+impl DirectBaseOperations for CutDevice {
+    fn read(
+        &self,
+        context: &mut PollContext<'_>,
+        bytes: &mut [u8],
+        position: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        self.memory.read(context, bytes, position)
+    }
+
+    fn write(
+        &self,
+        context: &mut PollContext<'_>,
+        bytes: &[u8],
+        position: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        let mut state = self.state.lock().unwrap();
+        if state.writes >= state.limit {
+            return Poll::Ready(Err(io_error::Kind::InputOutput));
+        }
+        state.writes += 1;
+        self.memory.write(context, bytes, position)
+    }
+
+    fn control(
+        &self,
+        context: &mut PollContext<'_>,
+        command: file_system::ControlCommandIdentifier,
+        input: &shared::AnyByLayout,
+        output: &mut shared::AnyByLayout,
+    ) -> Poll<io_error::Result<()>> {
+        self.memory.control(context, command, input, output)
+    }
+}
+
+impl MountOperations for CutDevice {}
+impl DirectBlockDevice for CutDevice {}
+
+async fn seeded_disk() -> (&'static CutDevice, Context<'static>) {
+    let device = CutDevice::new();
+    let file_system =
+        little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
+    let context = mount(file_system, &testing_support::RandomDevice, true).await;
+    authentication::group::create_group(&context, SUDO_GROUP_NAME, Some(SUDO_GROUP_IDENTIFIER))
+        .await
+        .unwrap();
+    (device, context)
+}
+
+async fn remount_seeded_disk(device: &'static CutDevice) -> Context<'static> {
+    let disk = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
+    let boot = mount(disk, &testing_support::RandomDevice, false).await;
+    initialize_seeded(&boot).await.unwrap();
+    boot
+}
+
+#[task::test]
+async fn first_login_recovers_after_each_account_creation_write() {
+    let (device, seed) = seeded_disk().await;
+    let password = random_password(&seed).await;
+    let mut image = vec![0; CutDevice::CAPACITY];
+    assert_eq!(
+        device.memory.read_sync(&mut image, 0),
+        Ok(CutDevice::CAPACITY)
+    );
+
+    let context = remount_seeded_disk(device).await;
+    device.set_limit(usize::MAX);
+    authentication::user::create_first_user(&context, "chosen", &password)
+        .await
+        .unwrap();
+    let writes = device.state.lock().unwrap().writes;
+
+    let mut recovered_group = false;
+    let mut recovered_home = false;
+    let mut published_account = false;
+    for cut in 0..=writes {
+        assert_eq!(device.memory.write_sync(&image, 0), Ok(CutDevice::CAPACITY));
+        let context = remount_seeded_disk(device).await;
+        device.set_limit(cut);
+        let _ = authentication::user::create_first_user(&context, "chosen", &password).await;
+
+        // Remount without flushing or unmounting the interrupted file system.
+        device.set_limit(usize::MAX);
+        let boot = remount_seeded_disk(device).await;
+        if authentication::has_accounts(&boot).await.unwrap() {
+            published_account = true;
+        } else {
+            let group = boot.users_manager.get_group_identifier("chosen").await;
+            let home = boot
+                .virtual_file_system
+                .get_statistics(&"/users/chosen")
+                .await;
+            let identifier = authentication::user::create_first_user(&boot, "chosen", &password)
+                .await
+                .unwrap_or_else(|error| panic!("retry after write {cut}/{writes}: {error:?}"));
+            if let Ok(group) = group {
+                assert_eq!(identifier.as_u16(), group.as_u16());
+                recovered_group = true;
+            }
+            if home == Err(io_error::Kind::MissingAttribute) {
+                recovered_home = true;
+            }
+        }
+        let account = authentication::user::authenticate_user(&boot, "chosen", &password)
+            .await
+            .unwrap_or_else(|error| panic!("login after write {cut}/{writes}: {error:?}"));
+        assert!(
+            boot.users_manager
+                .is_in_group(account, SUDO_GROUP_IDENTIFIER)
+                .await
+        );
+        assert!(matches!(
+            authentication::user::create_first_user(&boot, "other", &password).await,
+            Err(Error::AccountAlreadyExists)
+        ));
+    }
+    assert!(recovered_group);
+    assert!(recovered_home);
+    assert!(published_account);
+    eprintln!("Verified {} LittleFS power-cut points", writes + 1);
+}
+
+#[task::test]
+async fn incomplete_account_records_do_not_block_first_login() {
+    let context = fixture().await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/incomplete",
+        b"{",
+    )
+    .await
+    .unwrap();
+    initialize_seeded(&context).await.unwrap();
+    assert!(!authentication::has_accounts(&context).await.unwrap());
+    let password = random_password(&context).await;
+    authentication::user::create_first_user(&context, "chosen", &password)
+        .await
+        .unwrap();
     assert!(authentication::has_accounts(&context).await.unwrap());
 }

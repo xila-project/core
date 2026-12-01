@@ -11,6 +11,11 @@ The group owns the account's new files. When no identifier is supplied,
 authentication selects an identifier available for both the account and its group.
 An existing group with the account name or requested identifier prevents creation.
 
+Account and group records become visible after their contents are flushed.
+If an interruption leaves a private group without its account, a retry with
+the same name can reuse the group and its identifier. It can also reuse the
+home that belongs to that identifier.
+
 The seed creates the `sudo` group (identifier 27). It creates no account.
 `create_first_user` requires this group and grants the first account
 supplementary membership. The account record stores this grant in the optional

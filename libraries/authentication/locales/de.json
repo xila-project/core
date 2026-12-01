@@ -38,6 +38,6 @@
     "password_not_set": "Das Konto hat kein Passwort. Legen Sie ein neues Passwort fest.",
     "empty_password": "Das Passwort darf nicht leer sein",
     "password_already_set": "Das Konto hat bereits ein Passwort",
-    "account_already_exists": "An account already exists"
+    "account_already_exists": "Ein Konto ist bereits vorhanden"
   }
 }

@@ -18,7 +18,8 @@ Core must boot and run tasks without an account or a Shell.
 Follow the Linux account model. Each new account gets a private primary group
 with the same name and numeric identifier. That group owns the account's new
 files. An existing group with the same name or requested identifier prevents
-creation. Automatic allocation selects an identifier available for both the
+creation unless the group belongs to an interrupted creation of the same
+account. Automatic allocation selects an identifier available for both the
 account and the group.
 
 The seed creates only the `sudo` group, with identifier 27 as on Debian.
@@ -34,8 +35,19 @@ and saves the new account with a `sudo` grant. The account record stores the gra
 so it is applied only when its account loads successfully. A record without the
 field defaults to no grant. A second call returns `Error::AccountAlreadyExists`.
 
-`authentication::has_accounts` stops at the first regular account file.
-It does not load or parse account records. Only a login needs an account.
+`authentication::has_accounts` stops at the first readable record that can load
+as an account. It skips records that boot cannot load. Login-disabled accounts
+still count. Only a login needs an account.
+
+Account and group creation write and flush a temporary file outside both
+record directories. An exclusive rename publishes the completed record while
+the account mutation lock remains held.
+
+A private group carries a marker in its record. If the group survives an
+interruption, a retry with the same name can reuse it when the group has no
+members and its identifier has no account. A retry preserves an existing home
+that belongs to the account identifier. Root can replace an empty directory
+that lacks ownership attributes when it recovers a home.
 
 ## Impact on the design priorities
 
@@ -43,17 +55,16 @@ It does not load or parse account records. Only a login needs an account.
   stores the extra membership in the existing group member set. The
   `xila-authentication` release archive contains 16 bytes of `.bss` in both builds.
 - Flash memory: the Rust 1.97.0 release build of `xila-authentication` for
-  `riscv32imac-unknown-none-elf` adds 278 bytes of `.text` and 113 bytes of
-  `.rodata`, 391 bytes total, against Core `origin/main` at `e1611c3e6`.
-  The archive has 13,414 bytes of `.text` and 2,514 bytes of `.rodata`.
+  `riscv32imac-unknown-none-elf` adds 282 bytes of `.text` and 164 bytes of
+  `.rodata`, 446 bytes total, against Core `origin/main` at `e1611c3e6`.
+  The archive has 13,418 bytes of `.text` and 2,565 bytes of `.rodata`.
   These values are sums of the corresponding `llvm-size -A` archive sections.
 - CPU time: first-account setup hashes one password. The seed stores a group
   record without reading the random device or provisioning a home.
 - Security and stability: the account mutation lock prevents simultaneous
-  first-account creation. An error after private group creation triggers
-  rollback. A power loss between the group and account writes can leave a
-  private group record. A retry with that name then requires removal of the
-  unused group record.
+  first-account creation. A LittleFS test cuts power at each device write
+  during first-account creation, remounts the disk, and verifies that the
+  original name can complete its first login.
 - Maintainability: both account creation functions use the same path.
   The optional grant keeps account record version 1 readable.
 

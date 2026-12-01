@@ -176,6 +176,26 @@ impl User {
             .await
     }
 
+    pub(crate) async fn can_load(&self, manager: &users::Manager) -> bool {
+        let group = self.get_primary_group();
+        if self.get_identifier() == UserIdentifier::ROOT
+            || manager.get_user_identifier(self.get_name()).await == Ok(UserIdentifier::ROOT)
+            || !manager.exists_group(group).await.unwrap_or(false)
+        {
+            return false;
+        }
+        if self.sudo || group == SUDO_GROUP_IDENTIFIER {
+            let has_sudo =
+                manager.get_group_identifier(SUDO_GROUP_NAME).await == Ok(SUDO_GROUP_IDENTIFIER);
+            return if self.sudo {
+                has_sudo && group != SUDO_GROUP_IDENTIFIER
+            } else {
+                !has_sudo
+            };
+        }
+        true
+    }
+
     /// Returns the user's password hash as a string slice.
     pub fn get_hash(&self) -> &str {
         &self.hash
@@ -512,16 +532,6 @@ async fn create_user_locked(
     if password.is_empty() {
         return Err(Error::EmptyPassword);
     }
-    // - New user identifier if not provided.
-    let user_identifier = if let Some(user_identifier) = user_identifier {
-        user_identifier
-    } else {
-        users_manager
-            .get_new_private_user_identifier()
-            .await
-            .map_err(Error::FailedToGetNewUserIdentifier)?
-    };
-
     // - Never hand an existing home to a different account.
     if users_manager.is_user_home(&home).await {
         return Err(Error::UserHomeAlreadyUsed);
@@ -538,6 +548,20 @@ async fn create_user_locked(
         Err(error) => return Err(Error::FailedToReadUserFile(error)),
     }
 
+    if user_name == SUDO_GROUP_NAME {
+        return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName));
+    }
+    let recovered_group =
+        crate::group::recover_private_group(context, user_name, user_identifier).await?;
+    let user_identifier = match (recovered_group, user_identifier) {
+        (Some(group), _) => UserIdentifier::new(group.as_u16()),
+        (None, Some(identifier)) => identifier,
+        (None, None) => users_manager
+            .get_new_private_user_identifier()
+            .await
+            .map_err(Error::FailedToGetNewUserIdentifier)?,
+    };
+
     if users_manager
         .exists_user(user_identifier)
         .await
@@ -551,9 +575,6 @@ async fn create_user_locked(
         return Err(Error::FailedToCreateUser(users::Error::DuplicateUserName));
     }
     let primary_group = GroupIdentifier::new(user_identifier.as_u16());
-    if user_name == SUDO_GROUP_NAME {
-        return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName));
-    }
     if primary_group == SUDO_GROUP_IDENTIFIER {
         return Err(Error::FailedToAddGroup(
             users::Error::DuplicateGroupIdentifier,
@@ -582,12 +603,20 @@ async fn create_user_locked(
         Err(error) => Err(Error::FailedToCreateUsersDirectory(error))?,
     }
 
-    let (_, group_file_path) =
-        crate::group::create_group_locked(context, user_name, Some(primary_group)).await?;
-    let result = save_new_user(context, &user, &user_file_path).await;
-    if result.is_err() {
+    let created_group_file = if recovered_group.is_none() {
+        let (_, path) =
+            crate::group::create_group_locked(context, user_name, Some(primary_group), true)
+                .await?;
+        Some(path)
+    } else {
+        None
+    };
+    let result = save_new_user(context, &user, &user_file_path, recovered_group.is_some()).await;
+    if result.is_err()
+        && let Some(path) = created_group_file
+    {
         match users_manager.remove_group(primary_group).await {
-            Ok(()) => remove_created_entry(context, &group_file_path).await,
+            Ok(()) => remove_created_entry(context, &path).await,
             Err(error) => log::warning!(
                 "Failed to remove a private group after account creation failed: {error}"
             ),
@@ -596,8 +625,13 @@ async fn create_user_locked(
     result.map(|()| user_identifier)
 }
 
-async fn save_new_user(context: &Context<'_>, user: &User, user_file_path: &Path) -> Result<()> {
-    let created_home = provision_user_home(context, user).await?;
+async fn save_new_user(
+    context: &Context<'_>,
+    user: &User,
+    user_file_path: &Path,
+    recover_home: bool,
+) -> Result<()> {
+    let created_home = provision_user_home(context, user, recover_home).await?;
     let record = {
         let user_json = miniserde::json::to_string(&user);
         create_record(context, user_file_path, user_json.as_bytes()).await
@@ -622,22 +656,26 @@ async fn save_new_user(context: &Context<'_>, user: &User, user_file_path: &Path
     result
 }
 
-pub(crate) async fn provision_user_home(context: &Context<'_>, user: &User) -> Result<bool> {
-    context
-        .virtual_file_system
-        .provision_user_home(
-            context.task,
-            Path::from_str(user.get_home()),
-            user.get_identifier(),
-            user.get_primary_group(),
-        )
-        .await
-        .map_err(|error| match error {
-            io_error::Kind::NotADirectory | io_error::Kind::PermissionDenied => {
-                Error::UserHomeAlreadyUsed
-            }
-            error => Error::FailedToProvisionUserHome(error),
-        })
+async fn provision_user_home(context: &Context<'_>, user: &User, recover: bool) -> Result<bool> {
+    let file_system = context.virtual_file_system;
+    let home = Path::from_str(user.get_home());
+    let identifier = user.get_identifier();
+    let group = user.get_primary_group();
+    let result = if recover {
+        file_system
+            .recover_user_home(context.task, home, identifier, group)
+            .await
+    } else {
+        file_system
+            .provision_user_home(context.task, home, identifier, group)
+            .await
+    };
+    result.map_err(|error| match error {
+        io_error::Kind::NotADirectory | io_error::Kind::PermissionDenied => {
+            Error::UserHomeAlreadyUsed
+        }
+        error => Error::FailedToProvisionUserHome(error),
+    })
 }
 
 /// Changes a user's password by generating a new salt and hash.

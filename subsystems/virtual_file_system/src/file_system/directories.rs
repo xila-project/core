@@ -119,6 +119,7 @@ impl<'a> DirectoryCapability<'a> {
                 destination,
                 Some(LookupRoot::Pinned(self)),
                 Some(LookupRoot::Pinned(to)),
+                false,
             )
             .await
     }

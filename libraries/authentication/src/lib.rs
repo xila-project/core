@@ -154,8 +154,8 @@ pub async fn load_all_users_and_groups(context: &Context<'_>) -> Result<()> {
 
 /// Returns whether the file system contains at least one account record.
 ///
-/// The query reads directory entries only. It does not load or parse account
-/// records, so a login can use it without allocating for every account.
+/// Stop at the first readable record that can load as an account. Use the same
+/// loaded groups as the account loader. Login-disabled accounts also count.
 pub async fn has_accounts(context: &Context<'_>) -> Result<bool> {
     use virtual_file_system::Directory;
 
@@ -166,22 +166,25 @@ pub async fn has_accounts(context: &Context<'_>) -> Result<bool> {
             Err(error) => return Err(Error::FailedToReadUsersDirectory(error)),
         };
 
+    let mut buffer = Vec::new();
     let result = loop {
-        let entry = directory
-            .read()
-            .await
-            .map_err(Error::FailedToReadUsersDirectory)?;
-        match entry {
-            Some(entry) if is_record(&entry) => break true,
-            Some(_) => continue,
-            None => break false,
+        let entry = match directory.read().await {
+            Ok(Some(entry)) => entry,
+            Ok(None) => break Ok(false),
+            Err(error) => break Err(Error::FailedToReadUsersDirectory(error)),
+        };
+        if is_record(&entry)
+            && let Ok(user) = user::read_user_file(context, &mut buffer, &entry.name).await
+            && user.can_load(context.users_manager).await
+        {
+            break Ok(true);
         }
     };
     directory
         .close(context.virtual_file_system)
         .await
         .map_err(Error::FailedToCloseFile)?;
-    Ok(result)
+    result
 }
 
 // The caller must hold ACCOUNT_MUTATIONS.
@@ -252,6 +255,9 @@ async fn load_account_records(context: &Context<'_>) -> Result<()> {
                         identifier.as_u16()
                     );
                 }
+                Err(users::Error::InvalidGroupIdentifier) => {
+                    log::warning!("Skipped an account record with an invalid group");
+                }
                 Err(error) => return Err(Error::FailedToAddUser(error)),
             }
         }
@@ -267,30 +273,46 @@ fn is_record(entry: &Entry) -> bool {
     entry.kind == Kind::File && !matches!(entry.name.as_str(), "." | "..")
 }
 
-/// Create a new record without replacing an existing entry.
+/// Publish a complete record without replacing an existing entry.
 async fn create_record(
     context: &Context<'_>,
     path: &Path,
     contents: &[u8],
 ) -> core::result::Result<(), io_error::Kind> {
+    // All account mutations hold the same lock. Discard any temporary record
+    // left by a cut, including a file without attributes.
+    const TEMPORARY: &str = "/system/accounts/.record-create.tmp";
     let virtual_file_system = context.virtual_file_system;
-    let mut file = File::open(
+    let task = context.task;
+    match virtual_file_system.remove(task, &TEMPORARY).await {
+        Ok(()) | Err(io_error::Kind::NotFound) => {}
+        Err(error) => return Err(error),
+    }
+    let mut file = File::open_with_permissions(
         virtual_file_system,
-        context.task,
-        path,
+        task,
+        TEMPORARY,
         Flags::new(
             AccessFlags::Write,
             Some(CreateFlags::CREATE_EXCLUSIVE),
             None,
         ),
+        Permissions::USER_READ_WRITE,
     )
     .await?;
 
     let write = write_record(&mut file, contents).await;
     let close = file.close(virtual_file_system).await;
-    let result = write.and(close);
+    let result = match write.and(close) {
+        Ok(()) => {
+            virtual_file_system
+                .rename_exclusive(task, &TEMPORARY, &path)
+                .await
+        }
+        Err(error) => Err(error),
+    };
     if result.is_err() {
-        remove_created_entry(context, path).await;
+        remove_created_entry(context, Path::from_str(TEMPORARY)).await;
     }
     result
 }
