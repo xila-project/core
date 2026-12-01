@@ -25,6 +25,7 @@ mod error;
 mod event_code;
 mod events;
 mod handlers;
+mod keyboard;
 mod marshal;
 mod state;
 pub(crate) mod transport;

@@ -49,6 +49,7 @@ static LVGL: Mutex<()> = Mutex::new(());
 
 static KEYPAD: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
 static POINTER: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
+static WHEEL: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
 static BACKLOG: QueuedInput = QueuedInput(Mutex::new(VecDeque::new()));
 
 #[test]
@@ -125,6 +126,184 @@ fn pointer_press_and_release_in_one_read_register_a_click() {
     }
     assert_eq!(clicks.get(), 1);
     assert!(POINTER.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn wheel_payload_keeps_its_layout_and_leaves_lvgl_rotation_clear() {
+    assert_eq!(size_of::<InputData>(), 10);
+    for wheel_delta in [i16::MIN, -1, 0, 1, i16::MAX] {
+        let data = InputData {
+            wheel_delta,
+            ..InputData::default()
+        };
+        let data: lvgl::lv_indev_data_t = data.into();
+        assert_eq!(data.enc_diff, 0);
+    }
+}
+
+unsafe fn create_list(screen: *mut lvgl::lv_obj_t) -> (*mut lvgl::lv_obj_t, *mut lvgl::lv_obj_t) {
+    // SAFETY: the test holds the graphics lock and owns the screen.
+    unsafe {
+        let list = lvgl::lv_list_create(screen);
+        lvgl::lv_obj_set_size(list, 96, 96);
+        let first = lvgl::lv_list_add_button(list, ptr::null(), c"Item".as_ptr());
+        for _ in 0..15 {
+            lvgl::lv_list_add_button(list, ptr::null(), c"Item".as_ptr());
+        }
+        lvgl::lv_obj_update_layout(screen);
+        (list, first)
+    }
+}
+
+#[test]
+fn pointer_wheel_scrolls_the_hovered_list_and_clamps_at_its_edges() {
+    let _lvgl = testing_support::lock_lvgl();
+    let _lvgl = LVGL.lock().unwrap_or_else(|error| error.into_inner());
+    unsafe extern "C" fn record_wheel(event: *mut lvgl::lv_event_t) {
+        let delta = unsafe { &*lvgl::lv_event_get_user_data(event).cast::<Cell<i32>>() };
+        delta.set(unsafe { lvgl::lv_event_get_rotary_diff(event) });
+    }
+
+    let delta = Cell::new(0);
+    let (reads, bottom, empty_hit_delta) = unsafe {
+        lvgl::lv_init();
+        let display = lvgl::lv_display_create(128, 128);
+        let screen = lvgl::lv_display_get_screen_active(display);
+        let (list, _) = create_list(screen);
+        let bottom = lvgl::lv_obj_get_scroll_bottom(list);
+
+        let input = Input::new(&WHEEL, InputKind::Pointer).unwrap();
+        let indev = lvgl::lv_indev_get_next(ptr::null_mut());
+        lvgl::lv_display_add_event_cb(
+            display,
+            Some(record_wheel),
+            lvgl::lv_event_code_t_LV_EVENT_ROTARY,
+            ptr::from_ref(&delta).cast_mut().cast(),
+        );
+
+        let reads = [
+            Some(-1),
+            None,
+            Some(i16::MIN),
+            Some(i16::MIN),
+            Some(i16::MAX),
+            Some(i16::MAX),
+        ]
+        .map(|step| {
+            if let Some(wheel_delta) = step {
+                WHEEL.0.lock().unwrap().push_back(InputData {
+                    point: Point::new(20, 20),
+                    wheel_delta,
+                    ..InputData::default()
+                });
+            }
+            lvgl::lv_indev_read(indev);
+            (lvgl::lv_obj_get_scroll_y(list), delta.replace(0))
+        });
+
+        for root in [
+            lvgl::lv_display_get_layer_sys(display),
+            lvgl::lv_display_get_layer_top(display),
+            screen,
+            lvgl::lv_display_get_layer_bottom(display),
+        ] {
+            lvgl::lv_obj_remove_flag(root, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE);
+        }
+        WHEEL.0.lock().unwrap().push_back(InputData {
+            point: Point::new(120, 120),
+            wheel_delta: -3,
+            ..InputData::default()
+        });
+        lvgl::lv_indev_read(indev);
+        let empty_hit_delta = delta.get();
+
+        drop(input);
+        lvgl::lv_display_delete(display);
+        lvgl::lv_deinit();
+        (reads, bottom, empty_hit_delta)
+    };
+    assert!(bottom > 42);
+    if cfg!(feature = "pointer_wheel") {
+        assert_eq!(
+            reads,
+            [
+                (42, 0),
+                (42, 0),
+                (bottom, 0),
+                (bottom, i32::from(i16::MIN)),
+                (0, 0),
+                (0, i32::from(i16::MAX)),
+            ],
+        );
+        assert_eq!(empty_hit_delta, -3);
+    } else {
+        assert_eq!(reads, [(0, 0); 6]);
+        assert_eq!(empty_hit_delta, 0);
+    }
+    assert!(WHEEL.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn pointer_wheel_during_a_press_cancels_the_click_if_it_scrolls() {
+    let _lvgl = testing_support::lock_lvgl();
+    let _lvgl = LVGL.lock().unwrap_or_else(|error| error.into_inner());
+    unsafe extern "C" fn count_click(event: *mut lvgl::lv_event_t) {
+        let count = unsafe { &*lvgl::lv_event_get_user_data(event).cast::<Cell<u32>>() };
+        count.set(count.get() + 1);
+    }
+
+    let clicks = Cell::new(0);
+    let (at_limit, after_scroll) = unsafe {
+        lvgl::lv_init();
+        let display = lvgl::lv_display_create(128, 128);
+        let screen = lvgl::lv_display_get_screen_active(display);
+        let (list, first) = create_list(screen);
+        lvgl::lv_obj_add_event_cb(
+            first,
+            Some(count_click),
+            lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+            ptr::from_ref(&clicks).cast_mut().cast(),
+        );
+
+        let input = Input::new(&WHEEL, InputKind::Pointer).unwrap();
+        let indev = lvgl::lv_indev_get_next(ptr::null_mut());
+        let mut bounds = lvgl::lv_area_t::default();
+        lvgl::lv_obj_get_coords(first, &mut bounds);
+        let x = i16::try_from((bounds.x1 + bounds.x2) / 2).unwrap();
+        let y = i16::try_from((bounds.y1 + bounds.y2) / 2).unwrap();
+        let pointer = InputData {
+            point: Point::new(x, y),
+            ..InputData::default()
+        };
+        let results = [1, -1].map(|wheel_delta| {
+            let pressed = InputData {
+                state: State::Pressed,
+                ..pointer
+            };
+            WHEEL.0.lock().unwrap().extend([
+                pressed,
+                InputData {
+                    wheel_delta,
+                    ..pressed
+                },
+                pointer,
+            ]);
+            lvgl::lv_indev_read(indev);
+            (clicks.replace(0), lvgl::lv_obj_get_scroll_y(list))
+        });
+
+        drop(input);
+        lvgl::lv_display_delete(display);
+        lvgl::lv_deinit();
+        (results[0], results[1])
+    };
+    assert_eq!(at_limit, (1, 0));
+    if cfg!(feature = "pointer_wheel") {
+        assert_eq!(after_scroll, (0, 42));
+    } else {
+        assert_eq!(after_scroll, (1, 0));
+    }
+    assert!(WHEEL.0.lock().unwrap().is_empty());
 }
 
 #[test]
