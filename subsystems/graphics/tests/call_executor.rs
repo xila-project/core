@@ -158,6 +158,8 @@ fn executor_runs_calls_for_independent_processes() {
     a_process_that_exits_leaves_nothing(manager);
     only_containers_take_children(manager);
     deleted_active_tile_is_not_read(manager);
+    keyboard_detaches_from_deleted_textarea(manager);
+    keyboard_updates_textarea_delete_callbacks(manager);
     system_keyboard_enable_is_idempotent(manager);
     file_picker_rejects_the_browse_mode(manager);
     formatted_text_is_a_terminated_string(manager);
@@ -406,6 +408,108 @@ fn deleted_active_tile_is_not_read(manager: &'static Manager) {
         ),
         0
     );
+}
+
+fn keyboard_detaches_from_deleted_textarea(manager: &'static Manager) {
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut state = State::new(Some(manager));
+    let mut run = |function, arguments: &[Word]| word(&mut state, &mut memory, function, arguments);
+    let window = run(Function::WindowCreate, &[]);
+    let keyboard = run(Function::KeyboardCreate, &[window]);
+    let first = run(Function::TextareaCreate, &[window]);
+    let second = run(Function::TextareaCreate, &[window]);
+    run(Function::KeyboardSetTextarea, &[keyboard, first]);
+    run(Function::ObjectDelete, &[first]);
+    run(Function::KeyboardSetTextarea, &[keyboard, second]);
+
+    let parent = run(Function::ObjectCreate, &[window]);
+    let nested = run(Function::TextareaCreate, &[parent]);
+    run(Function::KeyboardSetTextarea, &[keyboard, nested]);
+    let window_pointer = manager
+        .with_lvgl_sync(|access| manager.get_window_identifier(access, 0))
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let press_key = |expected| {
+        manager
+            .lock_function_sync(|| {
+                unsafe {
+                    let keyboard = lvgl::lv_obj_get_child(window_pointer, 0);
+                    // Select the letter q and send the event that activates it.
+                    lvgl::lv_buttonmatrix_set_selected_button(keyboard, 1);
+                    assert_eq!(
+                        CStr::from_ptr(lvgl::lv_keyboard_get_button_text(keyboard, 1)),
+                        c"q"
+                    );
+                    lvgl::lv_obj_send_event(
+                        keyboard,
+                        lvgl::lv_event_code_t_LV_EVENT_VALUE_CHANGED,
+                        core::ptr::null_mut(),
+                    );
+                    assert_eq!(lvgl::lv_keyboard_get_textarea(keyboard), expected);
+                }
+                Ok(())
+            })
+            .unwrap();
+    };
+
+    let nested_pointer = manager
+        .lock_function_sync(|| {
+            Ok(unsafe { lvgl::lv_obj_get_child(lvgl::lv_obj_get_child(window_pointer, 2), 0) })
+        })
+        .unwrap();
+    press_key(nested_pointer);
+    assert_eq!(run(Function::TextareaGetTextLength, &[nested]), 1);
+    run(Function::ObjectDelete, &[parent]);
+    press_key(core::ptr::null_mut());
+}
+
+fn keyboard_updates_textarea_delete_callbacks(manager: &'static Manager) {
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut state = State::new(Some(manager));
+    let mut run = |function, arguments: &[Word]| word(&mut state, &mut memory, function, arguments);
+    let window = run(Function::WindowCreate, &[]);
+    let textarea = run(Function::TextareaCreate, &[window]);
+    let first = run(Function::KeyboardCreate, &[window]);
+    let second = run(Function::KeyboardCreate, &[window]);
+    let third = run(Function::KeyboardCreate, &[window]);
+    let window_pointer = manager
+        .with_lvgl_sync(|access| manager.get_window_identifier(access, 0))
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let callback_count = || {
+        manager
+            .lock_function_sync(|| {
+                Ok(unsafe {
+                    lvgl::lv_obj_get_event_count(lvgl::lv_obj_get_child(window_pointer, 0))
+                })
+            })
+            .unwrap()
+    };
+
+    let initial_count = callback_count();
+    run(Function::KeyboardSetTextarea, &[first, textarea]);
+    run(Function::KeyboardSetTextarea, &[first, textarea]);
+    assert_eq!(callback_count(), initial_count + 1);
+    run(Function::KeyboardSetTextarea, &[first, 0]);
+    run(Function::KeyboardSetTextarea, &[second, textarea]);
+    assert_eq!(callback_count(), initial_count + 1);
+
+    run(Function::KeyboardSetTextarea, &[third, textarea]);
+    run(Function::KeyboardSetTextarea, &[first, textarea]);
+    run(Function::ObjectDelete, &[first]);
+    assert_eq!(callback_count(), initial_count + 2);
+    run(Function::ObjectDelete, &[textarea]);
+    manager
+        .lock_function_sync(|| {
+            for index in 0..2 {
+                unsafe {
+                    let keyboard = lvgl::lv_obj_get_child(window_pointer, index);
+                    assert!(lvgl::lv_keyboard_get_textarea(keyboard).is_null());
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
 }
 
 /// LVGL walks text as UTF-8 and steps over the NUL that follows a truncated
