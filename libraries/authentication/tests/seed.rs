@@ -245,9 +245,6 @@ async fn an_existing_account_does_not_block_group_seeding() {
     );
 }
 
-/// SHA-512 of the empty password followed by `salt`, as the hash device
-/// computes it, in lowercase hexadecimal.
-
 async fn random_password(context: &Context<'_>) -> String {
     let mut bytes = [0; 16];
     File::read_slice_from_path(
