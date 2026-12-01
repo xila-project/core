@@ -2,7 +2,10 @@ use super::*;
 use alloc::{borrow::ToOwned, vec::Vec};
 use file_system::{DirectBlockDevice, FileSystemOperations, Permissions};
 use io_error::Kind;
-use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
+use users::{
+    GroupIdentifier, UserIdentifier,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 use virtual_file_system::{FormatTarget, VirtualFileSystem};
 
 const DEVICE_PATH: &str = "/devices/storage/sd_card";
@@ -153,17 +156,18 @@ async fn format_erases_the_file_system_mounted_at_the_mount_point() {
 }
 
 #[task::test]
-async fn format_requires_root_or_the_administrator_group() {
+async fn format_requires_root() {
     let (task, virtual_file_system, _device) = fixture().await;
     let users_manager = virtual_file_system.users_manager();
     let user = UserIdentifier::new(1001);
-    let group = GroupIdentifier::new(1000);
+    let group = GroupIdentifier::new(user.as_u16());
+    users_manager.add_group(group, "alice", &[]).await.unwrap();
     users_manager
-        .add_user(user, "alice", GroupIdentifier::ROOT, "/users/alice")
+        .add_user(user, "alice", group, "/users/alice")
         .await
         .unwrap();
     users_manager
-        .add_group(group, ADMINISTRATOR_GROUP_NAME, &[])
+        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[user])
         .await
         .unwrap();
 
@@ -179,7 +183,11 @@ async fn format_requires_root_or_the_administrator_group() {
         Err(Kind::PermissionDenied)
     );
 
-    users_manager.add_to_group(user, group).await.unwrap();
+    virtual_file_system
+        .task_manager()
+        .set_user(task, UserIdentifier::ROOT)
+        .await
+        .unwrap();
     virtual_file_system
         .format_block_device(task, &Path::from_str(DEVICE_PATH), KIND)
         .await

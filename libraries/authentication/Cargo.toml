@@ -33,6 +33,7 @@ miniserde = { workspace = true }
 embedded-i18n = { workspace = true }
 
 [dev-dependencies]
+shared = { workspace = true }
 drivers_core = { workspace = true, features = ["hash"] }
 testing_support = { workspace = true }
 little_fs = { workspace = true }

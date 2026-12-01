@@ -113,15 +113,9 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
         .await
         .unwrap();
     let password = random_password(&context).await;
-    let alice = authentication::user::create_user(
-        &context,
-        "alice",
-        &password,
-        GroupIdentifier::new(1000),
-        None,
-    )
-    .await
-    .unwrap();
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
+        .await
+        .unwrap();
 
     // The directory iterator reports the directory itself and its parent.
     let users = entries(&context, "/system/accounts/users").await;
@@ -227,15 +221,9 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     )
     .await
     .unwrap();
-    let carol = authentication::user::create_user(
-        &context,
-        "carol",
-        &password,
-        GroupIdentifier::new(1000),
-        None,
-    )
-    .await
-    .unwrap();
+    let carol = authentication::user::create_user(&context, "carol", &password, None)
+        .await
+        .unwrap();
     clear_messages();
     let users_manager = load(&context).await;
     let boot = Context {
@@ -349,15 +337,9 @@ async fn root_record_cannot_authenticate_or_change_password() {
         .await
         .unwrap();
     let password = random_password(&context).await;
-    authentication::user::create_user(
-        &context,
-        "alice",
-        &password,
-        GroupIdentifier::new(1000),
-        None,
-    )
-    .await
-    .unwrap();
+    authentication::user::create_user(&context, "alice", &password, None)
+        .await
+        .unwrap();
     let mut buffer = Vec::new();
     let alice_record = authentication::user::read_user_file(&context, &mut buffer, "alice")
         .await

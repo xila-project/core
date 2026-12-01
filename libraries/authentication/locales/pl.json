@@ -37,6 +37,7 @@
     "login_disabled": "Logowanie na to konto jest wyłączone.",
     "password_not_set": "Konto nie ma hasła. Ustaw nowe hasło.",
     "empty_password": "Hasło nie może być puste",
-    "password_already_set": "Konto ma już hasło"
+    "password_already_set": "Konto ma już hasło",
+    "account_already_exists": "Konto już istnieje"
   }
 }

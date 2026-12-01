@@ -6,10 +6,14 @@ use core::{
     task::{Context as PollContext, Poll},
 };
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, MountOperations, Size,
+    CharacterDevice, DirectBaseOperations, DirectBlockDevice, DirectCharacterDevice, MemoryDevice,
+    MountOperations, Size,
 };
 use std::sync::Mutex;
-use users::{GroupIdentifier, UserIdentifier};
+use users::{
+    GroupIdentifier, UserIdentifier,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 use virtual_file_system::{File, ItemStatic};
 testing_support::instantiate_global_allocator!();
 
@@ -18,23 +22,46 @@ async fn fixture() -> Context<'static> {
 }
 
 async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'static> {
+    let file_system = little_fs::FileSystem::new_format(
+        MemoryDevice::<512>::new_static(512 * 1024),
+        little_fs::Options::new(256),
+    )
+    .unwrap();
+    let context = mount(file_system, random, true).await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        authentication::seed::SEED_PENDING_PATH,
+        authentication::seed::SEED_PENDING_CONTENT,
+    )
+    .await
+    .unwrap();
+    context
+}
+
+async fn mount(
+    file_system: little_fs::FileSystem,
+    random: &'static dyn CharacterDevice,
+    create_hierarchy: bool,
+) -> Context<'static> {
     let task_manager = task::test_manager();
     let users_manager = Box::leak(Box::new(users::Manager::new()));
     let time = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
     ));
-    let fs = little_fs::FileSystem::new_format(
-        file_system::MemoryDevice::<512>::new_static(512 * 1024),
-        little_fs::Options::new(256),
-    )
-    .unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time, fs).unwrap(),
+        virtual_file_system::initialize(task_manager, users_manager, time, file_system).unwrap(),
     ));
     let task = task_manager.get_current_task_identifier().await;
-    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
-        .await
-        .unwrap();
+    if create_hierarchy {
+        virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
+            .await
+            .unwrap();
+    } else {
+        for path in ["/devices/random/source", "/devices/compute/hasher"] {
+            vfs.remove(task, &path).await.unwrap();
+        }
+    }
     vfs.mount_static(
         task,
         &"/devices/random/source",
@@ -46,14 +73,6 @@ async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'s
         task,
         &"/devices/compute/hasher",
         ItemStatic::CharacterDevice(&drivers_core::HashDevice),
-    )
-    .await
-    .unwrap();
-    File::write_to_path(
-        vfs,
-        task,
-        "/system/accounts/.seed-pending",
-        b"xila-seed-v1\n",
     )
     .await
     .unwrap();
@@ -104,9 +123,11 @@ async fn a_seeded_service_account_keeps_its_identifier_but_cannot_log_in() {
         let result =
             authentication::user::change_user_password(&boot, "clock", "replacement").await;
         assert!(matches!(result, Err(Error::LoginDisabled)));
+        assert!(authentication::has_accounts(&boot).await.unwrap());
+        let password = random_password(&boot).await;
         assert!(matches!(
-            authentication::user::authenticate_user(&boot, "administrator", "").await,
-            Err(Error::PasswordNotSet)
+            authentication::user::create_first_user(&boot, "chosen", &password).await,
+            Err(Error::AccountAlreadyExists)
         ));
         users_manager = users::Manager::new();
     }
@@ -146,105 +167,37 @@ async fn hashes_near_the_disabled_marker_remain_login_enabled() {
 }
 
 #[task::test]
-async fn first_install_and_restarts_preserve_existing_credentials() {
-    for interrupted_after_group in [false, true] {
-        let context = fixture().await;
-        if interrupted_after_group {
-            authentication::group::create_group(
-                &context,
-                "administrator",
-                Some(GroupIdentifier::new(1000)),
-            )
-            .await
-            .unwrap();
-            // The retry represents a new boot with an empty in-memory user registry.
-        }
-        let users = users::Manager::new();
-        let boot = Context {
-            users_manager: &users,
-            ..context
-        };
-        initialize_seeded(&boot).await.unwrap();
-        let empty = String::new();
-        let keep = random_password(&boot).await;
-        // The seeded account has no password: no input opens a session.
-        for password in [&empty, &keep] {
-            assert!(matches!(
-                authentication::user::authenticate_user(&boot, "administrator", password).await,
-                Err(Error::PasswordNotSet)
-            ));
-        }
-        assert_eq!(
-            users
-                .get_user_home(UserIdentifier::new(1000))
-                .await
-                .unwrap(),
-            "/users/administrator"
-        );
-        let statistics = boot
-            .virtual_file_system
-            .get_statistics(&"/users/administrator")
-            .await
-            .unwrap();
-        assert_eq!(statistics.kind, file_system::Kind::Directory);
-        assert_eq!(statistics.user, UserIdentifier::new(1000));
-        assert_eq!(statistics.group, GroupIdentifier::new(1000));
-        assert_eq!(statistics.permissions, file_system::Permissions::USER_FULL);
-
-        assert_eq!(
-            authentication::user::set_first_password(&boot, "administrator", &empty, &keep)
-                .await
-                .unwrap(),
-            UserIdentifier::new(1000)
-        );
-        // Simulate loss of power after accounts were saved but before clearing pending state.
-        File::write_to_path(
-            boot.virtual_file_system,
-            boot.task,
-            "/system/accounts/.seed-pending",
-            b"xila-seed-v1\n",
-        )
+async fn first_install_creates_only_the_sudo_group() {
+    let context = fixture().await;
+    initialize_seeded(&context).await.unwrap();
+    assert!(!authentication::has_accounts(&context).await.unwrap());
+    assert_eq!(
+        context
+            .users_manager
+            .get_group_identifier(SUDO_GROUP_NAME)
+            .await,
+        Ok(SUDO_GROUP_IDENTIFIER)
+    );
+    let directory = virtual_file_system::Directory::open(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/groups",
+    )
+    .await
+    .unwrap();
+    let groups: Vec<_> = directory
+        .filter(|entry| entry.kind == file_system::Kind::File)
+        .map(|entry| entry.name)
+        .collect();
+    assert_eq!(groups, [SUDO_GROUP_NAME]);
+    let group = authentication::group::read_group_file(&context, &mut Vec::new(), SUDO_GROUP_NAME)
         .await
         .unwrap();
-        let users = users::Manager::new();
-        let reboot = Context {
-            users_manager: &users,
-            ..boot
-        };
-        initialize_seeded(&reboot).await.unwrap();
-        assert!(
-            authentication::user::authenticate_user(&reboot, "administrator", &keep)
-                .await
-                .is_ok()
-        );
-        assert!(matches!(
-            authentication::user::authenticate_user(&reboot, "administrator", &empty).await,
-            Err(Error::InvalidPassword)
-        ));
-        assert!(matches!(
-            reboot
-                .virtual_file_system
-                .get_statistics(&"/system/accounts/.seed-pending")
-                .await,
-            Err(io_error::Kind::NotFound)
-        ));
-        // A legacy/existing installation has no pending marker and still reloads its users.
-        let users = users::Manager::new();
-        let existing = Context {
-            users_manager: &users,
-            ..reboot
-        };
-        initialize_seeded(&existing).await.unwrap();
-        assert!(
-            authentication::user::authenticate_user(&existing, "administrator", &keep)
-                .await
-                .is_ok()
-        );
-    }
+    assert!(group.get_users().is_empty());
 }
 
 #[task::test]
-async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
+async fn invalid_pending_state_and_conflicting_groups_are_preserved() {
     let context = fixture().await;
     File::write_to_path(
         context.virtual_file_system,
@@ -266,10 +219,12 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
     )
     .await
     .unwrap();
-    authentication::group::create_group(
-        &context,
-        "administrator",
-        Some(GroupIdentifier::new(1001)),
+    let group = authentication::group::Group::new(1001, SUDO_GROUP_NAME.into(), Vec::new());
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/groups/sudo",
+        miniserde::json::to_string(&group).as_bytes(),
     )
     .await
     .unwrap();
@@ -283,16 +238,16 @@ async fn invalid_pending_state_and_conflicting_accounts_are_preserved() {
         Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
     ));
     let mut data = vec![];
-    let group = authentication::group::read_group_file(&boot, &mut data, "administrator")
+    let group = authentication::group::read_group_file(&boot, &mut data, SUDO_GROUP_NAME)
         .await
         .unwrap();
     assert_eq!(group.get_identifier(), GroupIdentifier::new(1001));
 }
 
 #[task::test]
-async fn a_user_that_takes_the_seed_identifier_keeps_seed_pending() {
+async fn an_existing_account_does_not_block_group_seeding() {
     let context = fixture().await;
-    let conflicting_user = authentication::user::User::new(
+    let existing = authentication::user::User::new(
         1000,
         "existing".into(),
         0,
@@ -304,7 +259,7 @@ async fn a_user_that_takes_the_seed_identifier_keeps_seed_pending() {
         context.virtual_file_system,
         context.task,
         "/system/accounts/users/existing",
-        miniserde::json::to_string(&conflicting_user).as_bytes(),
+        miniserde::json::to_string(&existing).as_bytes(),
     )
     .await
     .unwrap();
@@ -313,52 +268,13 @@ async fn a_user_that_takes_the_seed_identifier_keeps_seed_pending() {
         users_manager: &users,
         ..context
     };
-
-    assert!(matches!(
-        initialize_seeded(&boot).await,
-        Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
-    ));
+    initialize_seeded(&boot).await.unwrap();
     assert!(
         boot.virtual_file_system
             .get_statistics(&"/system/accounts/.seed-pending")
             .await
-            .is_ok()
+            .is_err()
     );
-}
-
-async fn read_record(context: &Context<'_>) -> String {
-    let mut buffer = vec![];
-    File::read_from_path(
-        context.virtual_file_system,
-        context.task,
-        "/system/accounts/users/administrator",
-        &mut buffer,
-    )
-    .await
-    .unwrap();
-    String::from_utf8(buffer).unwrap()
-}
-
-/// SHA-512 of the empty password followed by `salt`, as the hash device
-/// computes it, in lowercase hexadecimal.
-async fn empty_password_hash(context: &Context<'_>, salt: &str) -> String {
-    use device::hash::{HashAlgorithm, SET_ALGORITHM};
-    let mut file = File::open(
-        context.virtual_file_system,
-        context.task,
-        "/devices/compute/hasher",
-        file_system::AccessFlags::READ_WRITE.into(),
-    )
-    .await
-    .unwrap();
-    file.control(SET_ALGORITHM, &(HashAlgorithm::Sha512 as u8))
-        .await
-        .unwrap();
-    file.write(salt.as_bytes()).await.unwrap();
-    let mut hash = [0; 64];
-    file.read(&mut hash).await.unwrap();
-    file.close(context.virtual_file_system).await.unwrap();
-    hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 async fn random_password(context: &Context<'_>) -> String {
@@ -375,117 +291,180 @@ async fn random_password(context: &Context<'_>) -> String {
 }
 
 #[task::test]
-async fn the_seeded_record_has_no_password_until_the_first_login_sets_one() {
+async fn registered_account_blocks_first_setup_without_its_record() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
-    let record = read_record(&context).await;
-    assert!(record.contains(r#""hash":"""#), "{record}");
-    assert!(record.contains(r#""salt":"""#), "{record}");
-    assert!(record.contains(r#""version":1"#), "{record}");
-    let empty = String::new();
-    let typed = random_password(&context).await;
-    let chosen = random_password(&context).await;
-
-    assert!(matches!(
-        authentication::user::set_first_password(&context, "administrator", &typed, &empty).await,
-        Err(Error::EmptyPassword)
-    ));
-    // A refused change keeps the account without a password.
-    assert!(matches!(
-        authentication::user::authenticate_user(&context, "administrator", &empty).await,
-        Err(Error::PasswordNotSet)
-    ));
-    assert!(matches!(
-        authentication::user::change_user_password(&context, "administrator", &empty).await,
-        Err(Error::EmptyPassword)
-    ));
-
-    // Any typed password leads to the first password of a seeded record.
-    authentication::user::set_first_password(&context, "administrator", &typed, &chosen)
+    let password = random_password(&context).await;
+    authentication::user::create_user(&context, "saved", &password, None)
         .await
         .unwrap();
+    context
+        .virtual_file_system
+        .remove(context.task, "/system/accounts/users/saved")
+        .await
+        .unwrap();
+
+    assert!(!authentication::has_accounts(&context).await.unwrap());
+    assert!(matches!(
+        authentication::user::create_first_user(&context, "other", &password).await,
+        Err(Error::AccountAlreadyExists)
+    ));
+}
+
+#[task::test]
+async fn an_unreadable_account_record_is_a_storage_error() {
+    let context = fixture().await;
+    initialize_seeded(&context).await.unwrap();
+    let password = random_password(&context).await;
+    authentication::user::create_user(&context, "saved", &password, None)
+        .await
+        .unwrap();
+    let reader = UserIdentifier::new(1001);
+    context
+        .users_manager
+        .add_user(reader, "reader", GroupIdentifier::ROOT, "/users/reader")
+        .await
+        .unwrap();
+    context
+        .task_manager
+        .set_user(context.task, reader)
+        .await
+        .unwrap();
+
+    let result = authentication::has_accounts(&context).await;
+    context
+        .task_manager
+        .set_user(context.task, UserIdentifier::ROOT)
+        .await
+        .unwrap();
+    assert!(matches!(
+        result,
+        Err(Error::FailedToReadUserFile(
+            io_error::Kind::PermissionDenied
+        ))
+    ));
+}
+
+#[task::test]
+async fn first_seeded_boot_registers_a_provisioned_sudo_account() {
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    let identifier = authentication::user::create_user(&context, "chosen", &password, None)
+        .await
+        .unwrap();
+    let path = "/system/accounts/users/chosen";
+    let mut buffer = Vec::new();
+    File::read_from_path(context.virtual_file_system, context.task, path, &mut buffer)
+        .await
+        .unwrap();
+    let record = String::from_utf8(buffer)
+        .unwrap()
+        .replace(r#""sudo":false"#, r#""sudo":true"#);
+    assert!(record.contains(r#""sudo":true"#));
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        path,
+        record.as_bytes(),
+    )
+    .await
+    .unwrap();
+    let users_manager = users::Manager::new();
+    let boot = Context {
+        users_manager: &users_manager,
+        ..context
+    };
+    initialize_seeded(&boot).await.unwrap();
+
+    assert!(authentication::has_accounts(&boot).await.unwrap());
     assert_eq!(
-        authentication::user::authenticate_user(&context, "administrator", &chosen)
-            .await
-            .unwrap(),
-        UserIdentifier::new(1000)
+        users_manager.get_user_identifier("chosen").await,
+        Ok(identifier)
     );
-    for password in [&empty, &typed] {
-        assert!(matches!(
-            authentication::user::authenticate_user(&context, "administrator", password).await,
-            Err(Error::InvalidPassword)
-        ));
-    }
-    // Once set, the password changes only through authentication.
-    for current in [&empty, &chosen] {
-        assert!(matches!(
-            authentication::user::set_first_password(&context, "administrator", current, &typed)
-                .await,
-            Err(Error::PasswordAlreadySet)
-        ));
+    assert!(
+        users_manager
+            .is_in_group(identifier, SUDO_GROUP_IDENTIFIER)
+            .await
+    );
+    assert!(matches!(
+        authentication::user::authenticate_user(&boot, "chosen", &password).await,
+        Ok(authenticated) if authenticated == identifier
+    ));
+}
+
+#[task::test]
+async fn first_account_has_a_private_group_and_persistent_sudo_membership() {
+    let context = fixture().await;
+    initialize_seeded(&context).await.unwrap();
+    context
+        .users_manager
+        .add_user(
+            UserIdentifier::new(1001),
+            "service",
+            GroupIdentifier::ROOT,
+            "/users/service",
+        )
+        .await
+        .unwrap();
+    let password = random_password(&context).await;
+    let identifier = authentication::user::create_first_user(&context, "chosen", &password)
+        .await
+        .unwrap();
+    assert_eq!(identifier, UserIdentifier::new(1));
+    let private_group = GroupIdentifier::new(identifier.as_u16());
+    let reloaded = users::Manager::new();
+    authentication::load_all_users_and_groups(&Context {
+        users_manager: &reloaded,
+        ..context
+    })
+    .await
+    .unwrap();
+    for manager in [context.users_manager, &reloaded] {
+        assert_eq!(
+            manager.get_user_primary_group(identifier).await,
+            Ok(private_group)
+        );
+        assert_eq!(
+            manager.get_group_name(private_group).await.as_deref(),
+            Ok("chosen")
+        );
+        assert!(manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER).await);
     }
     assert!(
-        authentication::user::authenticate_user(&context, "administrator", &chosen)
+        authentication::user::authenticate_user(&context, "chosen", &password)
             .await
             .is_ok()
     );
 }
 
 #[task::test]
-async fn a_record_saved_with_an_empty_password_must_set_a_password() {
+async fn first_account_refuses_empty_password_and_existing_accounts() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
-    // The record of an earlier seed: a hash of the empty password.
-    let salt = random_password(&context).await;
-    let hash = empty_password_hash(&context, &salt).await;
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        "/system/accounts/users/administrator",
-        format!(
-            r#"{{"version":1,"identifier":1000,"name":"administrator","primary_group":1000,"home":"/users/administrator","hash":"{hash}","salt":"{salt}"}}"#
-        )
-        .as_bytes(),
-    )
-    .await
-    .unwrap();
     let empty = String::new();
-    let guess = random_password(&context).await;
-    let chosen = random_password(&context).await;
-
     assert!(matches!(
-        authentication::user::authenticate_user(&context, "administrator", &empty).await,
-        Err(Error::PasswordNotSet)
+        authentication::user::create_first_user(&context, "chosen", &empty).await,
+        Err(Error::EmptyPassword)
     ));
-    assert!(matches!(
-        authentication::user::authenticate_user(&context, "administrator", &guess).await,
-        Err(Error::InvalidPassword)
-    ));
-    // Only the empty password, the one the login typed, proves the state.
-    assert!(matches!(
-        authentication::user::set_first_password(&context, "administrator", &guess, &chosen).await,
-        Err(Error::PasswordAlreadySet)
-    ));
-    authentication::user::set_first_password(&context, "administrator", &empty, &chosen)
+    let password = random_password(&context).await;
+    authentication::user::create_first_user(&context, "chosen", &password)
         .await
         .unwrap();
-    assert!(
-        authentication::user::authenticate_user(&context, "administrator", &chosen)
-            .await
-            .is_ok()
-    );
-    assert!(!read_record(&context).await.contains(&hash));
+    assert!(matches!(
+        authentication::user::create_first_user(&context, "other", &password).await,
+        Err(Error::AccountAlreadyExists)
+    ));
 }
 
 #[task::test]
 async fn a_first_password_is_refused_for_an_account_with_a_password() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
-    let group = GroupIdentifier::new(1000);
+
     let secret = random_password(&context).await;
     let replacement = random_password(&context).await;
     let empty = String::new();
-    authentication::user::create_user(&context, "alice", &secret, group, None)
+    authentication::user::create_user(&context, "alice", &secret, None)
         .await
         .unwrap();
     for current in [&secret, &empty] {
@@ -501,7 +480,7 @@ async fn a_first_password_is_refused_for_an_account_with_a_password() {
             .is_ok()
     );
     assert!(matches!(
-        authentication::user::create_user(&context, "bob", &empty, group, None).await,
+        authentication::user::create_user(&context, "bob", &empty, None).await,
         Err(Error::EmptyPassword)
     ));
     assert!(
@@ -553,50 +532,198 @@ async fn assert_pending<F: Future>(mut operation: Pin<&mut F>) {
 }
 
 #[task::test]
-async fn two_first_logins_cannot_both_set_a_password() {
+async fn two_first_logins_create_only_one_account() {
     let random = Box::leak(Box::<PausingRandomDevice>::default());
     let context = fixture_with_random(random).await;
     initialize_seeded(&context).await.unwrap();
-    let typed = random_password(&context).await;
     let first_password = random_password(&context).await;
     let second_password = random_password(&context).await;
-    let temporary = "/system/accounts/.user-1000.tmp";
-
-    // The first login stops in its salt generation, with the account lock held.
     *random.0.lock().unwrap() = true;
-    let mut first = pin!(authentication::user::set_first_password(
+    let mut first = pin!(authentication::user::create_first_user(
         &context,
-        "administrator",
-        &typed,
+        "first",
         &first_password
     ));
     assert_pending(first.as_mut()).await;
-    assert!(!*random.0.lock().unwrap());
-
-    let mut second = pin!(authentication::user::set_first_password(
+    let mut second = pin!(authentication::user::create_first_user(
         &context,
-        "administrator",
-        &typed,
+        "second",
         &second_password
     ));
     assert_pending(second.as_mut()).await;
+    assert_eq!(first.await.unwrap(), UserIdentifier::new(1));
+    assert!(matches!(second.await, Err(Error::AccountAlreadyExists)));
+    assert!(authentication::has_accounts(&context).await.unwrap());
+}
 
-    assert_eq!(first.await.unwrap(), UserIdentifier::new(1000));
-    assert!(matches!(second.await, Err(Error::PasswordAlreadySet)));
-    assert!(
-        context
-            .virtual_file_system
-            .get_statistics(&temporary)
-            .await
-            .is_err()
+/// Rewritable storage that stops accepting writes at the selected cut.
+struct CutDevice {
+    memory: MemoryDevice<512>,
+    state: Mutex<CutState>,
+}
+
+struct CutState {
+    writes: usize,
+    limit: usize,
+}
+
+impl CutDevice {
+    const CAPACITY: usize = 64 * 1024;
+
+    fn new() -> &'static Self {
+        Box::leak(Box::new(Self {
+            memory: MemoryDevice::new(Self::CAPACITY),
+            state: Mutex::new(CutState {
+                writes: 0,
+                limit: usize::MAX,
+            }),
+        }))
+    }
+
+    fn set_limit(&self, limit: usize) {
+        *self.state.lock().unwrap() = CutState { writes: 0, limit };
+    }
+}
+
+impl DirectBaseOperations for CutDevice {
+    fn read(
+        &self,
+        context: &mut PollContext<'_>,
+        bytes: &mut [u8],
+        position: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        self.memory.read(context, bytes, position)
+    }
+
+    fn write(
+        &self,
+        context: &mut PollContext<'_>,
+        bytes: &[u8],
+        position: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        let mut state = self.state.lock().unwrap();
+        if state.writes >= state.limit {
+            return Poll::Ready(Err(io_error::Kind::InputOutput));
+        }
+        state.writes += 1;
+        self.memory.write(context, bytes, position)
+    }
+
+    fn control(
+        &self,
+        context: &mut PollContext<'_>,
+        command: file_system::ControlCommandIdentifier,
+        input: &shared::AnyByLayout,
+        output: &mut shared::AnyByLayout,
+    ) -> Poll<io_error::Result<()>> {
+        self.memory.control(context, command, input, output)
+    }
+}
+
+impl MountOperations for CutDevice {}
+impl DirectBlockDevice for CutDevice {}
+
+async fn seeded_disk() -> (&'static CutDevice, Context<'static>) {
+    let device = CutDevice::new();
+    let file_system =
+        little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
+    let context = mount(file_system, &testing_support::RandomDevice, true).await;
+    authentication::group::create_group(&context, SUDO_GROUP_NAME, Some(SUDO_GROUP_IDENTIFIER))
+        .await
+        .unwrap();
+    (device, context)
+}
+
+async fn remount_seeded_disk(device: &'static CutDevice) -> Context<'static> {
+    let disk = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
+    let boot = mount(disk, &testing_support::RandomDevice, false).await;
+    initialize_seeded(&boot).await.unwrap();
+    boot
+}
+
+#[task::test]
+async fn first_login_recovers_after_each_account_creation_write() {
+    let (device, seed) = seeded_disk().await;
+    let password = random_password(&seed).await;
+    let mut image = vec![0; CutDevice::CAPACITY];
+    assert_eq!(
+        device.memory.read_sync(&mut image, 0),
+        Ok(CutDevice::CAPACITY)
     );
-    assert!(
-        authentication::user::authenticate_user(&context, "administrator", &first_password)
+
+    let context = remount_seeded_disk(device).await;
+    device.set_limit(usize::MAX);
+    authentication::user::create_first_user(&context, "chosen", &password)
+        .await
+        .unwrap();
+    let writes = device.state.lock().unwrap().writes;
+
+    let mut recovered_group = false;
+    let mut recovered_home = false;
+    let mut published_account = false;
+    for cut in 0..=writes {
+        assert_eq!(device.memory.write_sync(&image, 0), Ok(CutDevice::CAPACITY));
+        let context = remount_seeded_disk(device).await;
+        device.set_limit(cut);
+        let _ = authentication::user::create_first_user(&context, "chosen", &password).await;
+
+        // Remount without flushing or unmounting the interrupted file system.
+        device.set_limit(usize::MAX);
+        let boot = remount_seeded_disk(device).await;
+        if authentication::has_accounts(&boot).await.unwrap() {
+            published_account = true;
+        } else {
+            let group = boot.users_manager.get_group_identifier("chosen").await;
+            let home = boot
+                .virtual_file_system
+                .get_statistics(&"/users/chosen")
+                .await;
+            let identifier = authentication::user::create_first_user(&boot, "chosen", &password)
+                .await
+                .unwrap_or_else(|error| panic!("retry after write {cut}/{writes}: {error:?}"));
+            if let Ok(group) = group {
+                assert_eq!(identifier.as_u16(), group.as_u16());
+                recovered_group = true;
+            }
+            if home == Err(io_error::Kind::MissingAttribute) {
+                recovered_home = true;
+            }
+        }
+        let account = authentication::user::authenticate_user(&boot, "chosen", &password)
             .await
-            .is_ok()
-    );
-    assert!(matches!(
-        authentication::user::authenticate_user(&context, "administrator", &second_password).await,
-        Err(Error::InvalidPassword)
-    ));
+            .unwrap_or_else(|error| panic!("login after write {cut}/{writes}: {error:?}"));
+        assert!(
+            boot.users_manager
+                .is_in_group(account, SUDO_GROUP_IDENTIFIER)
+                .await
+        );
+        assert!(matches!(
+            authentication::user::create_first_user(&boot, "other", &password).await,
+            Err(Error::AccountAlreadyExists)
+        ));
+    }
+    assert!(recovered_group);
+    assert!(recovered_home);
+    assert!(published_account);
+    eprintln!("Verified {} LittleFS power-cut points", writes + 1);
+}
+
+#[task::test]
+async fn incomplete_account_records_do_not_block_first_login() {
+    let context = fixture().await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/incomplete",
+        b"{",
+    )
+    .await
+    .unwrap();
+    initialize_seeded(&context).await.unwrap();
+    assert!(!authentication::has_accounts(&context).await.unwrap());
+    let password = random_password(&context).await;
+    authentication::user::create_first_user(&context, "chosen", &password)
+        .await
+        .unwrap();
+    assert!(authentication::has_accounts(&context).await.unwrap());
 }

@@ -146,6 +146,33 @@ impl VirtualFileSystem {
         user: UserIdentifier,
         group: GroupIdentifier,
     ) -> Result<bool> {
+        self.provision_user_home_with_recovery(task, path, user, group, false)
+            .await
+    }
+
+    /// Provision a home for an account whose private group survived an interruption.
+    ///
+    /// Root can replace an empty directory that has no stored attributes.
+    /// Existing homes with ownership attributes follow the usual ownership check.
+    pub async fn recover_user_home(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        user: UserIdentifier,
+        group: GroupIdentifier,
+    ) -> Result<bool> {
+        self.provision_user_home_with_recovery(task, path, user, group, true)
+            .await
+    }
+
+    async fn provision_user_home_with_recovery(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        user: UserIdentifier,
+        group: GroupIdentifier,
+        recover: bool,
+    ) -> Result<bool> {
         if !users::is_valid_user_home(path.as_str()) {
             return Err(io_error::Kind::InvalidPath);
         }
@@ -154,7 +181,7 @@ impl VirtualFileSystem {
             path,
             None,
             Permissions::USER_FULL,
-            Some((user, group)),
+            Some((user, group, recover)),
         )
         .await
     }
@@ -165,17 +192,17 @@ impl VirtualFileSystem {
         path: &Path,
         root: Option<LookupRoot<'_>>,
         permissions: Permissions,
-        home_owner: Option<(UserIdentifier, GroupIdentifier)>,
+        home_owner: Option<(UserIdentifier, GroupIdentifier, bool)>,
     ) -> Result<bool> {
         let file_systems = self.file_systems.write().await; // Serialize path resolution with creation.
         let user = self.task_manager.get_user(task).await?;
-        let (owner, group) = if let Some(ownership) = home_owner
+        let (owner, group) = if let Some((owner, group, _)) = home_owner
             && user == UserIdentifier::ROOT
         {
-            ownership
+            (owner, group)
         } else {
             let ownership = (user, self.users_manager.get_user_primary_group(user).await?);
-            if home_owner.is_some_and(|requested| requested != ownership) {
+            if home_owner.is_some_and(|(owner, group, _)| (owner, group) != ownership) {
                 return Err(io_error::Kind::PermissionDenied);
             }
             ownership
@@ -247,9 +274,16 @@ impl VirtualFileSystem {
 
         let time = self.get_time()?;
         if replace_attribute_less {
-            // A home can hold user data even when its ownership is unavailable.
-            if home_owner.is_some() {
-                return Err(io_error::Kind::MissingAttribute);
+            // Allow recovery only for a directory. Removal fails if it contains data.
+            if let Some((_, _, recover)) = home_owner {
+                if !recover || user != UserIdentifier::ROOT {
+                    return Err(io_error::Kind::MissingAttribute);
+                }
+                attributes = Attributes::new().set_mask(AttributeFlags::Kind);
+                Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
+                if attributes.get_kind() != Some(&Kind::Directory) {
+                    return Err(io_error::Kind::NotADirectory);
+                }
             }
             if self.protects_pinned_path(&file_systems[resolved.mount_index], &resolved.path) {
                 return Err(io_error::Kind::ResourceBusy);
@@ -306,7 +340,27 @@ impl VirtualFileSystem {
         old_path: &impl AsRef<Path>,
         new_path: &impl AsRef<Path>,
     ) -> Result<()> {
-        self.rename_with_root(task, old_path.as_ref(), new_path.as_ref(), None, None)
+        self.rename_with_root(
+            task,
+            old_path.as_ref(),
+            new_path.as_ref(),
+            None,
+            None,
+            false,
+        )
+        .await
+    }
+
+    /// Rename an entry without replacing an existing destination.
+    ///
+    /// The destination check and rename share the namespace write lock.
+    pub async fn rename_exclusive(
+        &self,
+        task: TaskIdentifier,
+        old_path: &impl AsRef<Path>,
+        new_path: &impl AsRef<Path>,
+    ) -> Result<()> {
+        self.rename_with_root(task, old_path.as_ref(), new_path.as_ref(), None, None, true)
             .await
     }
 
@@ -325,6 +379,7 @@ impl VirtualFileSystem {
             new_path.as_ref(),
             Some(LookupRoot::Path(old_root)),
             Some(LookupRoot::Path(new_root)),
+            false,
         )
         .await
     }
@@ -336,6 +391,7 @@ impl VirtualFileSystem {
         new_path: &Path,
         old_root: Option<LookupRoot<'_>>,
         new_root: Option<LookupRoot<'_>>,
+        exclusive: bool,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize source/destination resolution with rename.
         let user = self.task_manager.get_user(task).await?;
@@ -393,6 +449,17 @@ impl VirtualFileSystem {
         match self.check_target_sticky_permissions(&file_systems, &mut new_resolved, user) {
             Ok(()) | Err(io_error::Kind::NotFound) => {}
             Err(error) => return Err(error),
+        }
+
+        if exclusive {
+            let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
+            match Self::target_attributes(&file_systems, &mut new_resolved, &mut attributes) {
+                Err(io_error::Kind::NotFound) => {}
+                Ok(()) | Err(io_error::Kind::MissingAttribute) => {
+                    return Err(io_error::Kind::AlreadyExists);
+                }
+                Err(error) => return Err(error),
+            }
         }
 
         let mount = &file_systems[old_resolved.mount_index];

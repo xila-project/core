@@ -94,6 +94,8 @@ pub enum Error {
     PasswordNotSet,
     /// An empty password is not accepted
     EmptyPassword,
+    /// An account already exists, so the first account cannot be created
+    AccountAlreadyExists,
     /// The account already has a password
     PasswordAlreadySet,
     /// The account does not permit login or password changes
@@ -318,6 +320,9 @@ impl Display for Error {
             }
             Self::EmptyPassword => {
                 write!(formatter, "{}", t!("errors.empty_password"))
+            }
+            Self::AccountAlreadyExists => {
+                write!(formatter, "{}", t!("errors.account_already_exists"))
             }
             Self::LoginDisabled => {
                 write!(formatter, "{}", t!("errors.login_disabled"))

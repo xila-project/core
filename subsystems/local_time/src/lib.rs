@@ -73,7 +73,7 @@ use file_system::{
     AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special, Statistics,
 };
 use task::TaskIdentifier;
-use users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME};
+use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, VirtualFileSystem};
 
 pub use time_zone::{self, ParseError, TimeZone};
@@ -347,14 +347,12 @@ static SET_LOCK: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 
 /// Store a new setting and publish it.
 ///
-/// The user of `task` must be root or a member of the administrator group;
-/// otherwise the call fails with `PermissionDenied`. The file is written with
-/// the identity of the root task, so it stays owned by root. The new TZ string
+/// The user of `task` must be root. The call returns `PermissionDenied` for
+/// other users. The root task writes the file. The new TZ string
 /// is published only once the file is in place. See the crate documentation
 /// for which tasks see the change.
 pub async fn set(
     task_manager: &task::Manager,
-    users_manager: &users::Manager,
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
     setting: &Setting,
@@ -363,7 +361,7 @@ pub async fn set(
         .get_user(task)
         .await
         .map_err(io_error::Kind::from)?;
-    if !is_administrator(users_manager, user).await {
+    if user != UserIdentifier::ROOT {
         return Err(io_error::Kind::PermissionDenied);
     }
 
@@ -379,21 +377,6 @@ pub async fn set(
         .await;
     store(setting);
     Ok(())
-}
-
-/// Whether a user may change the system time zone: root, or a member of the
-/// administrator group.
-pub async fn is_administrator(users_manager: &users::Manager, user: UserIdentifier) -> bool {
-    if user == UserIdentifier::ROOT {
-        return true;
-    }
-    match users_manager
-        .get_group_identifier(ADMINISTRATOR_GROUP_NAME)
-        .await
-    {
-        Ok(group) => users_manager.is_in_group(user, group).await,
-        Err(_) => false,
-    }
 }
 
 /// Replace the configuration file atomically: write a temporary file, then
