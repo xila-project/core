@@ -152,3 +152,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0336](0336-require-xtensa-configuration-notes.md)            | Require Xtensa configuration notes                                  | Accepted                   | 2026-11-30 |
 | [0337](0337-fuzz-untrusted-parsers.md)                        | Fuzz the parsers that read untrusted data in a separate workspace   | Accepted                   | 2026-11-30 |
 | [0338](0338-verified-tls-service.md)                          | Verify TLS in the network service                                   | Proposed                   | 2026-11-29 |
+| [0341](0341-scroll-under-the-pointer.md)                     | Scroll under the pointer                                           | Proposed                   | 2026-12-01 |
