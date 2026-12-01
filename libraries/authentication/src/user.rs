@@ -176,26 +176,6 @@ impl User {
             .await
     }
 
-    pub(crate) async fn can_load(&self, manager: &users::Manager) -> bool {
-        let group = self.get_primary_group();
-        if self.get_identifier() == UserIdentifier::ROOT
-            || manager.get_user_identifier(self.get_name()).await == Ok(UserIdentifier::ROOT)
-            || !manager.exists_group(group).await.unwrap_or(false)
-        {
-            return false;
-        }
-        if self.sudo || group == SUDO_GROUP_IDENTIFIER {
-            let has_sudo =
-                manager.get_group_identifier(SUDO_GROUP_NAME).await == Ok(SUDO_GROUP_IDENTIFIER);
-            return if self.sudo {
-                has_sudo && group != SUDO_GROUP_IDENTIFIER
-            } else {
-                !has_sudo
-            };
-        }
-        true
-    }
-
     /// Returns the user's password hash as a string slice.
     pub fn get_hash(&self) -> &str {
         &self.hash
@@ -283,12 +263,7 @@ pub(crate) fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<User> 
 ///
 /// Returns [`Error::FailedToGetUserFilePath`] for an unusable name.
 pub fn get_user_file_path(user_name: &str) -> Result<PathOwned> {
-    if user_name.is_empty()
-        || matches!(user_name, "." | "..")
-        || user_name
-            .chars()
-            .any(|character| character == '/' || character.is_control())
-    {
+    if !crate::is_record_name(user_name) {
         return Err(Error::FailedToGetUserFilePath);
     }
     Path::new(USERS_FOLDER_PATH)
@@ -502,7 +477,8 @@ pub async fn create_first_user(
         return Err(Error::EmptyPassword);
     }
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    if crate::has_accounts(context).await? {
+    if context.users_manager.has_persistent_accounts().await || crate::has_accounts(context).await?
+    {
         return Err(Error::AccountAlreadyExists);
     }
     if context

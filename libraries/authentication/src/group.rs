@@ -114,6 +114,9 @@ impl Group {
 /// Returns `Ok(Path_owned_type)` with the complete path to the group file,
 /// or `Err(Error::Failed_to_get_group_file_path)` if path construction fails.
 pub fn get_group_file_path(group_name: &str) -> Result<PathOwned> {
+    if !crate::is_record_name(group_name) {
+        return Err(Error::FailedToGetGroupFilePath);
+    }
     Path::new(GROUP_FOLDER_PATH)
         .to_owned()
         .append(group_name)
@@ -176,7 +179,11 @@ pub(crate) fn parse_group_record(buffer: &[u8]) -> Result<Group> {
     let text = core::str::from_utf8(buffer)
         .map_err(|_| Error::FailedToParseGroupFile(miniserde::Error))?;
 
-    miniserde::json::from_str(text).map_err(Error::FailedToParseGroupFile)
+    let group: Group = miniserde::json::from_str(text).map_err(Error::FailedToParseGroupFile)?;
+    if !crate::is_record_name(group.get_name()) {
+        return Err(Error::FailedToParseGroupFile(miniserde::Error));
+    }
+    Ok(group)
 }
 
 /// Creates a new group with the specified parameters.
@@ -222,6 +229,7 @@ pub(crate) async fn create_group_locked(
     group_identifier: Option<GroupIdentifier>,
     private: bool,
 ) -> Result<(GroupIdentifier, PathOwned)> {
+    let group_file_path = get_group_file_path(group_name)?;
     let virtual_file_system = context.virtual_file_system;
     let users_manager = context.users_manager;
 
@@ -263,8 +271,6 @@ pub(crate) async fn create_group_locked(
         Ok(_) | Err(io_error::Kind::AlreadyExists) => {}
         Err(error) => Err(Error::FailedToCreateGroupsDirectory(error))?,
     };
-
-    let group_file_path = get_group_file_path(group_name)?;
 
     let group_json = miniserde::json::to_string(&group);
 

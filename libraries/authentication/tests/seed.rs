@@ -291,9 +291,121 @@ async fn random_password(context: &Context<'_>) -> String {
 }
 
 #[task::test]
+async fn registered_account_blocks_first_setup_without_its_record() {
+    let context = fixture().await;
+    initialize_seeded(&context).await.unwrap();
+    let password = random_password(&context).await;
+    authentication::user::create_user(&context, "saved", &password, None)
+        .await
+        .unwrap();
+    context
+        .virtual_file_system
+        .remove(context.task, "/system/accounts/users/saved")
+        .await
+        .unwrap();
+
+    assert!(!authentication::has_accounts(&context).await.unwrap());
+    assert!(matches!(
+        authentication::user::create_first_user(&context, "other", &password).await,
+        Err(Error::AccountAlreadyExists)
+    ));
+}
+
+#[task::test]
+async fn an_unreadable_account_record_is_a_storage_error() {
+    let context = fixture().await;
+    initialize_seeded(&context).await.unwrap();
+    let password = random_password(&context).await;
+    authentication::user::create_user(&context, "saved", &password, None)
+        .await
+        .unwrap();
+    let reader = UserIdentifier::new(1001);
+    context
+        .users_manager
+        .add_user(reader, "reader", GroupIdentifier::ROOT, "/users/reader")
+        .await
+        .unwrap();
+    context
+        .task_manager
+        .set_user(context.task, reader)
+        .await
+        .unwrap();
+
+    let result = authentication::has_accounts(&context).await;
+    context
+        .task_manager
+        .set_user(context.task, UserIdentifier::ROOT)
+        .await
+        .unwrap();
+    assert!(matches!(
+        result,
+        Err(Error::FailedToReadUserFile(
+            io_error::Kind::PermissionDenied
+        ))
+    ));
+}
+
+#[task::test]
+async fn first_seeded_boot_registers_a_provisioned_sudo_account() {
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    let identifier = authentication::user::create_user(&context, "chosen", &password, None)
+        .await
+        .unwrap();
+    let path = "/system/accounts/users/chosen";
+    let mut buffer = Vec::new();
+    File::read_from_path(context.virtual_file_system, context.task, path, &mut buffer)
+        .await
+        .unwrap();
+    let record = String::from_utf8(buffer)
+        .unwrap()
+        .replace(r#""sudo":false"#, r#""sudo":true"#);
+    assert!(record.contains(r#""sudo":true"#));
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        path,
+        record.as_bytes(),
+    )
+    .await
+    .unwrap();
+    let users_manager = users::Manager::new();
+    let boot = Context {
+        users_manager: &users_manager,
+        ..context
+    };
+    initialize_seeded(&boot).await.unwrap();
+
+    assert!(authentication::has_accounts(&boot).await.unwrap());
+    assert_eq!(
+        users_manager.get_user_identifier("chosen").await,
+        Ok(identifier)
+    );
+    assert!(
+        users_manager
+            .is_in_group(identifier, SUDO_GROUP_IDENTIFIER)
+            .await
+    );
+    assert!(matches!(
+        authentication::user::authenticate_user(&boot, "chosen", &password).await,
+        Ok(authenticated) if authenticated == identifier
+    ));
+}
+
+#[task::test]
 async fn first_account_has_a_private_group_and_persistent_sudo_membership() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
+    context
+        .users_manager
+        .add_user(
+            UserIdentifier::new(1001),
+            "service",
+            GroupIdentifier::ROOT,
+            "/users/service",
+        )
+        .await
+        .unwrap();
     let password = random_password(&context).await;
     let identifier = authentication::user::create_first_user(&context, "chosen", &password)
         .await

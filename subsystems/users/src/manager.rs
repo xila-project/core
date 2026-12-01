@@ -26,6 +26,7 @@ struct InternalGroup {
 struct InternalManager {
     users: BTreeMap<UserIdentifier, InternalUser>,
     groups: BTreeMap<GroupIdentifier, InternalGroup>,
+    has_persistent_accounts: bool,
 }
 
 /// In-memory database of users and groups.
@@ -64,7 +65,11 @@ impl Manager {
             },
         );
 
-        Self(RwLock::new(InternalManager { users, groups }))
+        Self(RwLock::new(InternalManager {
+            users,
+            groups,
+            has_persistent_accounts: false,
+        }))
     }
 
     /// Return the smallest available group identifier, skipping the reserved sudo identifier.
@@ -164,11 +169,11 @@ impl Manager {
         home: &str,
         login_disabled: bool,
     ) -> Result<()> {
-        self.register_user(identifier, name, primary_group, home, login_disabled, false)
+        self.add_user_inner(identifier, name, primary_group, home, login_disabled, None)
             .await
     }
 
-    /// Register an account and, if requested, add it to the fixed sudo group.
+    /// Register a persistent account and, if requested, add it to the fixed sudo group.
     ///
     /// Return [`Error::InvalidGroupIdentifier`] if a required group is absent.
     /// See [`Self::add_user`] for the other registration errors.
@@ -181,6 +186,32 @@ impl Manager {
         login_disabled: bool,
         sudo: bool,
     ) -> Result<()> {
+        self.add_user_inner(
+            identifier,
+            name,
+            primary_group,
+            home,
+            login_disabled,
+            Some(sudo),
+        )
+        .await
+    }
+
+    /// Return whether a persistent account has been registered in this manager.
+    pub async fn has_persistent_accounts(&self) -> bool {
+        self.0.read().await.has_persistent_accounts
+    }
+
+    async fn add_user_inner(
+        &self,
+        identifier: UserIdentifier,
+        name: &str,
+        primary_group: GroupIdentifier,
+        home: &str,
+        login_disabled: bool,
+        persistent_sudo: Option<bool>,
+    ) -> Result<()> {
+        let sudo = persistent_sudo.unwrap_or(false);
         let mut inner = self.0.write().await;
 
         // - Check if user identifier is unique
@@ -221,6 +252,8 @@ impl Manager {
                 home: home.to_string(),
             },
         );
+
+        inner.has_persistent_accounts |= persistent_sudo.is_some();
 
         Ok(())
     }

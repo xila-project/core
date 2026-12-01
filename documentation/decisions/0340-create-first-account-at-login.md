@@ -28,16 +28,22 @@ It cannot serve as a primary group. Core requires root to format storage,
 change the system time zone or clear kernel crash reports. Members of `sudo`
 can read kernel crash reports.
 
-`authentication::user::create_first_user` checks for existing account records
-while it holds the account mutation lock. It refuses an empty password and
+`authentication::user::create_first_user` checks for a registered persistent
+account or an existing account record while it holds the account mutation lock. It refuses an empty password and
 requires the seeded group. It creates the private group, provisions the home,
 and saves the new account with a `sudo` grant. The account record stores the grant
 so it is applied only when its account loads successfully. A record without the
 field defaults to no grant. A second call returns `Error::AccountAlreadyExists`.
 
-`authentication::has_accounts` stops at the first readable record that can load
-as an account. It skips records that boot cannot load. Login-disabled accounts
-still count. Only a login needs an account.
+`authentication::has_accounts` stops at the first well-formed record.
+It skips malformed and unsupported records. Storage errors stop the check
+and prevent first-account setup. Login-disabled accounts still count.
+Only a login needs an account.
+
+Seeded boot registers groups before it loads account records. If the seed
+marker is present, boot creates a missing `sudo` group before it registers
+provisioned accounts. An account with a supplementary `sudo` grant can log in
+on that boot.
 
 Account and group creation write and flush a temporary file outside both
 record directories. An exclusive rename publishes the completed record while
@@ -52,12 +58,13 @@ that lacks ownership attributes when it recovers a home.
 ## Impact on the design priorities
 
 - RAM: the account record parser reads one optional Boolean. The users manager
-  stores the extra membership in the existing group member set. The
+  stores the extra membership in the existing group member set and tracks
+  whether it has registered a persistent account with one Boolean. The
   `xila-authentication` release archive contains 16 bytes of `.bss` in both builds.
 - Flash memory: the Rust 1.97.0 release build of `xila-authentication` for
-  `riscv32imac-unknown-none-elf` adds 282 bytes of `.text` and 164 bytes of
-  `.rodata`, 446 bytes total, against Core `origin/main` at `e1611c3e6`.
-  The archive has 13,418 bytes of `.text` and 2,565 bytes of `.rodata`.
+  `riscv32imac-unknown-none-elf` adds 1,554 bytes of `.text` and 180 bytes of
+  `.rodata`, 1,734 bytes total, against Core `origin/main` at `e1611c3e6`.
+  The archive has 14,690 bytes of `.text` and 2,581 bytes of `.rodata`.
   These values are sums of the corresponding `llvm-size -A` archive sections.
 - CPU time: first-account setup hashes one password. The seed stores a group
   record without reading the random device or provisioning a home.

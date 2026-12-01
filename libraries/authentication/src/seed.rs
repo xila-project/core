@@ -1,5 +1,5 @@
 //! First-install account setup for explicitly marked reference images.
-use crate::{ACCOUNT_MUTATIONS, Context, Error, Result, load_account_records};
+use crate::{ACCOUNT_MUTATIONS, Context, Error, Result, load_groups, load_users};
 /// Marker for an explicitly provisioned reference image. Not application metadata.
 pub const SEED_PENDING_PATH: &str = "/system/accounts/.seed-pending";
 /// Exact bytes that authorize seed installation, including the final newline.
@@ -43,16 +43,25 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
         Err(io_error::Kind::NotFound) => false,
         Err(error) => return Err(Error::FailedToReadUserFile(error)),
     };
-    load_account_records(context).await?;
-    if !pending {
-        return Ok(());
-    }
-
-    let group_id = SUDO_GROUP_IDENTIFIER;
     let mut buffer = Vec::new();
+    load_groups(context, &mut buffer).await?;
+    if pending {
+        seed_sudo_group(context, &mut buffer).await?;
+    }
+    load_users(context, &mut buffer).await?;
+    if pending {
+        vfs.remove(task, &SEED_PENDING_PATH)
+            .await
+            .map_err(Error::FailedToWriteUserFile)?;
+    }
+    Ok(())
+}
+
+async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> {
+    let group_id = SUDO_GROUP_IDENTIFIER;
     let group_path = crate::group::get_group_file_path(SUDO_GROUP_NAME)?;
     if exists(context, group_path.as_str()).await? {
-        let group = crate::group::read_group_file(context, &mut buffer, SUDO_GROUP_NAME).await?;
+        let group = crate::group::read_group_file(context, buffer, SUDO_GROUP_NAME).await?;
         if group.get_identifier() != group_id || group.get_name() != SUDO_GROUP_NAME {
             return Err(invalid());
         }
@@ -80,9 +89,6 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
             .await
             .map_err(Error::FailedToAddGroup)?;
     }
-    vfs.remove(task, &SEED_PENDING_PATH)
-        .await
-        .map_err(Error::FailedToWriteUserFile)?;
     Ok(())
 }
 

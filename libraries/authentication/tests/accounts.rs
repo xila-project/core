@@ -902,3 +902,39 @@ async fn an_existing_group_record_is_never_overwritten() {
             .unwrap()
     );
 }
+
+#[task::test]
+async fn group_names_must_be_single_path_components() {
+    let context = fixture().await;
+    for name in [
+        "",
+        ".",
+        "..",
+        "../outside",
+        "child/group",
+        "/outside",
+        "group\0name",
+    ] {
+        assert!(
+            matches!(
+                authentication::group::create_group(&context, name, None).await,
+                Err(Error::FailedToGetGroupFilePath)
+            ),
+            "accepted group name {name:?}"
+        );
+    }
+
+    let group = authentication::group::Group::new(500, "../outside".into(), Vec::new());
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/groups/invalid",
+        miniserde::json::to_string(&group).as_bytes(),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        authentication::group::read_group_file(&context, &mut Vec::new(), "invalid").await,
+        Err(Error::FailedToParseGroupFile(_))
+    ));
+}
