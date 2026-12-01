@@ -1,9 +1,9 @@
 //! Shared file browser: the open file, save file and choose folder pickers, and the file explorer.
 //!
 //! One model (`model::Model`) holds the directory cursor, the loaded page, the sort order and
-//! the result. One view shows the page as a virtual list (see the private `layout` module): a
-//! pool of rows for the visible height plus one, so RAM does not grow with the directory size.
-//! The list loads the next or the previous page when it scrolls to an end of the page, or when
+//! the result. A virtual list or optional grid shows the page with a pool sized for the visible
+//! rows plus one, so RAM does not grow with the directory size. The view loads the next or the
+//! previous page when it scrolls to an end of the page, or when
 //! the focus moves past one.
 //!
 //! The parts are built through the `lvgl_rust` safe layer and kept as typed handles: a deleted
@@ -37,6 +37,13 @@ use model::{Browser, MAX_PATH, Model, PAGE_SIZE, Sort};
 use task::TaskIdentifier;
 use virtual_file_system::VirtualFileSystem;
 
+#[cfg(feature = "file_browser_grid")]
+use portable_atomic::{AtomicBool, Ordering};
+#[cfg(feature = "file_browser_grid")]
+static LAST_GRID_VIEW: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "file_browser_grid")]
+const GRID_SYMBOL: &CStr = c"\xef\x80\x89";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum FileBrowserMode {
@@ -68,6 +75,8 @@ mod part {
     pub(super) const CANCEL: u32 = 9;
     pub(super) const CONFIRM: u32 = 10;
     pub(super) const KEYBOARD: u32 = 11;
+    #[cfg(feature = "file_browser_grid")]
+    pub(super) const TOGGLE_VIEW: u32 = 12;
     /// Row `index` of the pool is `ROW + index`.
     pub(super) const ROW: u32 = 0x100;
 }
@@ -312,7 +321,7 @@ mod raw {
     }
 }
 
-/// One row of the pool: the icon and name label, and the size or date label.
+/// One pool item. In the grid, the detail label holds the icon above the name.
 struct Row {
     button: Handle<Button>,
     name: Handle<Label>,
@@ -328,6 +337,8 @@ struct Parts {
     path: Handle<TextArea>,
     new_folder: Handle<Button>,
     sort: Handle<Button>,
+    #[cfg(feature = "file_browser_grid")]
+    toggle: (Handle<Button>, Handle<Label>),
     message: Handle<Label>,
     list: Handle<Obj>,
     top: Handle<Obj>,
@@ -357,6 +368,8 @@ struct State {
     model: Model,
     parts: Parts,
     metrics: Metrics,
+    #[cfg(feature = "file_browser_grid")]
+    grid: bool,
     size: (i32, i32),
     /// Page index of the entry in the first pool row.
     first: usize,
@@ -436,13 +449,12 @@ fn font(font: &'static lvgl::lv_font_t) -> &'static Font {
     unsafe { Font::from_raw(font) }
 }
 
-fn icon(kind: file_system::Kind) -> &'static str {
-    let symbol = if kind == file_system::Kind::Directory {
+fn icon(kind: file_system::Kind) -> &'static CStr {
+    if kind == file_system::Kind::Directory {
         symbol::DIRECTORY
     } else {
         symbol::FILE
-    };
-    symbol.to_str().unwrap_or_default()
+    }
 }
 
 /// A file size with a decimal prefix (`shared::unit`), for example `1.24 kB`.
@@ -541,6 +553,8 @@ fn build(
     let path = text_field(lv, toolbar, part::PATH)?;
     let (new_folder, _) = button(lv, toolbar, symbol::PLUS, part::NEW_FOLDER, ghost)?;
     let (sort, _) = button(lv, toolbar, symbol::LIST, part::SORT, ghost)?;
+    #[cfg(feature = "file_browser_grid")]
+    let toggle = button(lv, toolbar, GRID_SYMBOL, part::TOGGLE_VIEW, ghost)?;
 
     let message = {
         let mut root = root.get_mut(lv)?;
@@ -624,6 +638,8 @@ fn build(
         path,
         new_folder,
         sort,
+        #[cfg(feature = "file_browser_grid")]
+        toggle,
         message,
         list,
         top,
@@ -779,17 +795,34 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
         bar.get_mut(lv)?
             .set_style_pad_column(metrics.gap, lvgl_rust::Selector::DEFAULT);
     }
+    #[cfg(feature = "file_browser_grid")]
+    let toolbar_metrics = {
+        let mut toolbar = metrics;
+        if metrics.compact {
+            let buttons = 5 + i32::from(state.parts.home.is_some());
+            let line = layout_font(&metrics).1;
+            // Keep space for the text field when the toggle takes the last icon slot.
+            let field = 2 * (line + metrics.row_padding);
+            let controls = width - 2 * metrics.padding - buttons * metrics.gap - field;
+            toolbar.control = (controls / buttons).clamp(line, metrics.control);
+        }
+        toolbar
+    };
+    #[cfg(not(feature = "file_browser_grid"))]
+    let toolbar_metrics = metrics;
     for control in [
         Some(state.parts.up),
         state.parts.home,
         Some(state.parts.refresh),
         Some(state.parts.new_folder),
         Some(state.parts.sort),
+        #[cfg(feature = "file_browser_grid")]
+        Some(state.parts.toggle.0),
     ]
     .into_iter()
     .flatten()
     {
-        size_control(lv, control, &metrics, true)?;
+        size_control(lv, control, &toolbar_metrics, true)?;
     }
     size_field(lv, state.parts.path, &metrics)?;
     {
@@ -861,9 +894,47 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
         size_control(lv, control, &metrics, metrics.compact)?;
     }
 
-    // The row pool: the rows that the list height shows, plus one.
-    root.get_mut(lv)?.update_layout();
+    layout_pool(lv, state)?;
+    state.first = state.metrics.first(
+        state.metrics.position(state.first),
+        state.model.page.entries.len(),
+        state.parts.rows.len(),
+    );
+    show_page(lv, state, Some(0))
+}
+
+/// Size the visible pool and put its controls in screen order.
+fn layout_pool(lv: &mut Lvgl, state: &mut State) -> Result<()> {
+    state.parts.root.get_mut(lv)?.update_layout();
     let list_height = state.parts.list.get(lv)?.get_content_height();
+    #[cfg(feature = "file_browser_grid")]
+    let tile_width = {
+        let list = state.parts.list.get(lv)?;
+        let width = list.get_content_width();
+        let (width, flow, symbol) = if state.grid {
+            let width = state.metrics.grid(
+                width,
+                grid_icon_font(&state.metrics).line_height,
+                layout_font(&state.metrics).1,
+            );
+            (width, FlexFlow::ROW_WRAP, symbol::BARS)
+        } else {
+            let (width, height) = state.size;
+            state.metrics = Metrics::new(
+                width,
+                height,
+                fonts::get_font_medium().line_height,
+                fonts::get_font_small().line_height,
+            );
+            (pct(100), FlexFlow::COLUMN, GRID_SYMBOL)
+        };
+        state.parts.toggle.1.get(lv)?.set_text(Some(symbol));
+        let mut edit = state.parts.list.get_mut(lv)?;
+        edit.set_flex_flow(flow);
+        edit.set_style_pad_column(0, lvgl_rust::Selector::DEFAULT);
+        width
+    };
+    let metrics = state.metrics;
     let pool = metrics.pool(list_height);
     while state.parts.rows.len() > pool {
         if let Some(row) = state.parts.rows.pop() {
@@ -876,6 +947,8 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
     }
     let (row_font, row_line_height) = layout_font(&metrics);
     for row in &state.parts.rows {
+        #[cfg(feature = "file_browser_grid")]
+        layout_item(lv, row, &metrics, state.grid, tile_width)?;
         let mut edit = row.button.get_mut(lv)?;
         edit.set_height(metrics.row_height);
         edit.set_style_pad_hor(metrics.row_padding, lvgl_rust::Selector::DEFAULT);
@@ -884,7 +957,11 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
         let mut edit = row.name.get_mut(lv)?;
         edit.set_style_text_font(row_font, lvgl_rust::Selector::DEFAULT);
         edit.set_height(row_line_height);
-        row.detail.get_mut(lv)?.set_hidden(metrics.compact);
+        #[cfg(feature = "file_browser_grid")]
+        let hide_detail = metrics.compact && !state.grid;
+        #[cfg(not(feature = "file_browser_grid"))]
+        let hide_detail = metrics.compact;
+        row.detail.get_mut(lv)?.set_hidden(hide_detail);
     }
 
     // The focus order follows the screen order.
@@ -903,6 +980,8 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
     controls.push(parts.path.get(lv)?);
     controls.push(parts.new_folder.get(lv)?);
     controls.push(parts.sort.get(lv)?);
+    #[cfg(feature = "file_browser_grid")]
+    controls.push(parts.toggle.0.get(lv)?);
     for row in &parts.rows {
         controls.push(row.button.get(lv)?);
     }
@@ -917,11 +996,57 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
         controls.push(keyboard.get(lv)?);
     }
     state.modal.set(&controls);
-    drop(controls);
-    state.first = state
-        .first
-        .min(state.model.page.entries.len().saturating_sub(pool));
-    show_page(lv, state, Some(0))
+    Ok(())
+}
+
+#[cfg(feature = "file_browser_grid")]
+fn grid_icon_font(metrics: &Metrics) -> &'static lvgl::lv_font_t {
+    if metrics.compact {
+        fonts::get_font_medium()
+    } else {
+        fonts::get_font_extra_large()
+    }
+}
+
+#[cfg(feature = "file_browser_grid")]
+fn layout_item(lv: &mut Lvgl, row: &Row, metrics: &Metrics, grid: bool, width: i32) -> Result<()> {
+    use lvgl_rust::{
+        Selector,
+        enums::{BorderSide, TextAlign},
+    };
+    let mut button = row.button.get_mut(lv)?;
+    button.set_width(width);
+    if grid {
+        button.set_flex_flow(FlexFlow::COLUMN);
+        button.set_flex_align(FlexAlign::CENTER, FlexAlign::CENTER, FlexAlign::CENTER);
+        button.set_style_border_side(BorderSide::NONE, Selector::DEFAULT);
+        button.set_style_pad_row(0, Selector::DEFAULT);
+        let mut icon = row.detail.get_mut(lv)?;
+        icon.move_to_index(0)?;
+        icon.set_style_text_font(font(grid_icon_font(metrics)), Selector::DEFAULT);
+        let mut name = row.name.get_mut(lv)?;
+        name.set_flex_grow(0);
+        name.set_width(pct(100));
+        name.set_style_text_align(TextAlign::CENTER, Selector::DEFAULT);
+    } else {
+        button.set_flex_flow(FlexFlow::ROW);
+        button.set_flex_align(FlexAlign::START, FlexAlign::CENTER, FlexAlign::CENTER);
+        button.set_style_border_side(BorderSide::BOTTOM, Selector::DEFAULT);
+        let mut icon = row.detail.get_mut(lv)?;
+        icon.move_to_index(1)?;
+        icon.remove_local_style_prop(
+            lvgl::_lv_style_id_t_LV_STYLE_TEXT_FONT as _,
+            Selector::DEFAULT,
+        )?;
+        let mut name = row.name.get_mut(lv)?;
+        name.set_flex_grow(1);
+        name.set_width(lvgl::LV_SIZE_CONTENT);
+        name.remove_local_style_prop(
+            lvgl::_lv_style_id_t_LV_STYLE_TEXT_ALIGN as _,
+            Selector::DEFAULT,
+        )?;
+    }
+    Ok(())
 }
 
 /// The user data of the parent handler: the raw root handle, which identifies this browser.
@@ -1012,11 +1137,74 @@ fn relayout(lv: &mut Lvgl, root: Handle<Obj>) {
     this.busy.set(false);
 }
 
+/// Switch views with exclusive access. Keep the page, selection and toolbar focus.
+#[cfg(feature = "file_browser_grid")]
+fn toggle_view(lv: &mut Lvgl, root: Handle<Obj>) {
+    let Some(mut browser) = root.get(lv).ok().and_then(raw::browser) else {
+        return;
+    };
+    // SAFETY: the live root owns the state and the graphics lock is held.
+    let browser = unsafe { browser.as_mut() };
+    let Some(state) = browser.state.as_deref_mut() else {
+        return;
+    };
+    if state.model.status != FileBrowserStatus::Pending {
+        return;
+    }
+    browser.busy.set(true);
+    state.grid = !state.grid;
+    if layout_pool(lv, state).is_ok() {
+        LAST_GRID_VIEW.store(state.grid, Ordering::Relaxed);
+    } else {
+        state.grid = !state.grid;
+        let _ = layout_pool(lv, state);
+    }
+    if let Ok(view) = state.parts.list.get(lv) {
+        let height = view.get_content_height();
+        let count = state.model.page.entries.len();
+        let pool = state.parts.rows.len();
+        let scroll = state.metrics.scroll_to(
+            state.selected.unwrap_or(state.first),
+            state.metrics.position(state.first),
+            height,
+            count,
+            pool,
+        );
+        state.first = state.metrics.first(scroll, count, pool);
+        bind(lv, state);
+        raw::scroll_to(view, scroll);
+    }
+    if let Ok(toggle) = state.parts.toggle.0.get(lv) {
+        raw::focus(toggle);
+    }
+    browser.busy.set(false);
+}
+
+/// Leave a scroll range when the grid fits but the directory has another page.
+#[cfg(feature = "file_browser_grid")]
+fn paging_space(lv: &Lvgl, state: &State) -> i32 {
+    if !state.grid || (!state.model.page.more && state.model.page.offset == 0) {
+        return 0;
+    }
+    let Ok(list) = state.parts.list.get(lv) else {
+        return 0;
+    };
+    let height = list.get_content_height();
+    let total = state.metrics.height(state.model.page.entries.len());
+    if total <= height {
+        height - total + state.metrics.row_height
+    } else {
+        0
+    }
+}
+
 /// Bind the pool rows to the entries from `state.first`, and size the spacers.
 fn bind(lv: &Lvgl, state: &State) {
     let pool = state.parts.rows.len();
     let count = state.model.page.entries.len();
     let (above, below) = state.metrics.spacers(state.first, count, pool);
+    #[cfg(feature = "file_browser_grid")]
+    let below = below + paging_space(lv, state);
     if let Ok(top) = state.parts.top.get(lv) {
         raw::set_height(top, above);
     }
@@ -1035,8 +1223,22 @@ fn bind(lv: &Lvgl, state: &State) {
         };
         raw::set_hidden(button, false);
         raw::set_checked(button, state.selected == Some(entry_index));
+        #[cfg(feature = "file_browser_grid")]
+        if state.grid {
+            if let Ok(name) = row.name.get(lv) {
+                name.set_text(Some(&c_string(&entry.name)));
+            }
+            if let Ok(detail) = row.detail.get(lv) {
+                detail.set_text(Some(icon(entry.kind)));
+            }
+            continue;
+        }
         if let Ok(name) = row.name.get(lv) {
-            let text = c_string(&format!("{}  {}", icon(entry.kind), entry.name));
+            let text = c_string(&format!(
+                "{}  {}",
+                icon(entry.kind).to_str().unwrap_or_default(),
+                entry.name,
+            ));
             name.set_text(Some(&text));
         }
         if !state.metrics.compact
@@ -1091,7 +1293,7 @@ fn show_page(lv: &Lvgl, state: &mut State, focus: Option<usize>) -> Result<()> {
     }
     bind(lv, state);
     let list = state.parts.list.get(lv)?;
-    raw::scroll_to(list, state.first as i32 * state.metrics.row_height);
+    raw::scroll_to(list, state.metrics.position(state.first));
     show_result(lv, state, Ok(()));
     if let Some(entry) = focus
         && entry < state.model.page.entries.len()
@@ -1147,15 +1349,13 @@ fn slide(lv: &Lvgl, state: &mut State, forward: bool) -> Option<isize> {
         if !state.model.page.more || count == 0 {
             return None;
         }
-        // The new page starts with the last `pool` entries of this page.
-        let step = count.saturating_sub(pool).max(1);
+        let step = state.metrics.page_step(count, pool);
         state.model.page_after(state.vfs, step - 1)
     } else {
         if offset == 0 {
             return None;
         }
-        // The new page ends with the first entries of this page.
-        let step = offset.min(PAGE_SIZE.saturating_sub(pool).max(1));
+        let step = offset.min(state.metrics.page_step(PAGE_SIZE, pool));
         state
             .model
             .page_before(state.vfs, (PAGE_SIZE - step).min(count))
@@ -1195,7 +1395,9 @@ fn on_scroll_end(lv: &Lvgl, state: &mut State) {
     };
     let scroll = list.get_scroll_y();
     let height = list.get_content_height();
-    let total = state.model.page.entries.len() as i32 * state.metrics.row_height;
+    let total = state.metrics.height(state.model.page.entries.len());
+    #[cfg(feature = "file_browser_grid")]
+    let total = total + paging_space(lv, state);
     let forward = if scroll + height >= total - 1 && state.model.page.more {
         true
     } else if scroll <= 0 && state.model.page.offset > 0 {
@@ -1206,7 +1408,7 @@ fn on_scroll_end(lv: &Lvgl, state: &mut State) {
     let Some(shift) = slide(lv, state, forward) else {
         return;
     };
-    let scroll = (scroll + shift as i32 * state.metrics.row_height).max(0);
+    let scroll = (scroll + state.metrics.shift(shift)).max(0);
     let count = state.model.page.entries.len();
     state.first = state.metrics.first(scroll, count, state.parts.rows.len());
     bind(lv, state);
@@ -1238,7 +1440,7 @@ fn focus_row(lv: &Lvgl, state: &mut State, index: usize) {
     };
     if let Some(shift) = shift {
         entry = entry.saturating_add_signed(shift);
-        scroll += shift as i32 * state.metrics.row_height;
+        scroll += state.metrics.shift(shift);
     }
     let count = state.model.page.entries.len();
     let pool = state.parts.rows.len();
@@ -1413,13 +1615,10 @@ fn refresh(lv: &Lvgl, state: &mut State) {
     let result = state.model.reload(state.vfs);
     if result.is_ok() {
         // Keep the visible rows when the page still has enough entries below them.
-        state.first = state.first.min(
-            state
-                .model
-                .page
-                .entries
-                .len()
-                .saturating_sub(state.parts.rows.len()),
+        state.first = state.metrics.first(
+            state.metrics.position(state.first),
+            state.model.page.entries.len(),
+            state.parts.rows.len(),
         );
         state.selected = selected_name.and_then(|name| {
             state
@@ -1493,6 +1692,10 @@ fn on_click(lv: &Lvgl, state: &mut State, identifier: u32) {
         part::UP => go_up(lv, state),
         part::HOME => go_home(lv, state),
         part::REFRESH => refresh(lv, state),
+        #[cfg(feature = "file_browser_grid")]
+        part::TOGGLE_VIEW => {
+            let _ = lv.post(toggle_view, state.parts.root);
+        }
         part::NEW_FOLDER => start_new_folder(lv, state),
         part::SORT => {
             let sort = match state.model.sort {
@@ -1672,6 +1875,8 @@ impl FileBrowser {
                 model: Model::new(caller, mode),
                 parts,
                 metrics: Metrics::new(0, 0, 0, 0),
+                #[cfg(feature = "file_browser_grid")]
+                grid: false,
                 size: (0, 0),
                 first: 0,
                 selected: None,
@@ -1751,6 +1956,10 @@ impl FileBrowser {
             let caller = state.model.caller;
             state.model = Model::new(caller, mode);
             state.input = Input::Path;
+            #[cfg(feature = "file_browser_grid")]
+            {
+                state.grid = LAST_GRID_VIEW.load(Ordering::Relaxed);
+            }
             state.first = 0;
             state.selected = None;
             let directory = match state.vfs.kind(caller, &initial) {
@@ -1798,7 +2007,7 @@ impl FileBrowser {
         Some(self.state.as_ref()?.model.directory.as_str())
     }
 
-    /// The number of row objects: the rows that the list shows at the same time, plus one.
+    /// The number of pool items, including the extra row used while scrolling.
     pub fn row_count(&self) -> usize {
         self.state
             .as_ref()

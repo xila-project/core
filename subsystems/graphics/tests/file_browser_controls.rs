@@ -1,4 +1,4 @@
-//! Toolbar controls of the file browser: Home and Refresh.
+//! File browser toolbar controls and view navigation.
 //!
 //! A separate test binary, because one process holds only one graphics manager.
 #![cfg(target_os = "linux")]
@@ -123,24 +123,24 @@ mod component_tests {
             .unwrap()
     }
 
-    /// Text of the visible rows (icon and name), in display order.
+    /// Text of the visible entries, in display order.
     fn visible_rows(
         manager: &'static Manager,
         browser: core::ptr::NonNull<FileBrowser>,
     ) -> Vec<String> {
         use graphics::lvgl;
         // SAFETY: called with the graphics lock held, on live objects of the browser.
-        unsafe fn first_label(object: *mut lvgl::lv_obj_t) -> Option<String> {
+        unsafe fn entry_label(object: *mut lvgl::lv_obj_t, child: i32) -> Option<String> {
             unsafe {
                 if lvgl::lv_obj_has_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) {
                     return None;
                 }
-                if lvgl::lv_obj_check_type(object, &raw const lvgl::lv_label_class) {
-                    let text = std::ffi::CStr::from_ptr(lvgl::lv_label_get_text(object));
-                    return Some(text.to_string_lossy().into_owned());
+                let label = lvgl::lv_obj_get_child(object, child);
+                if label.is_null() {
+                    return None;
                 }
-                (0..lvgl::lv_obj_get_child_count(object))
-                    .find_map(|index| first_label(lvgl::lv_obj_get_child(object, index as i32)))
+                let text = std::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label));
+                Some(text.to_string_lossy().into_owned())
             }
         }
         manager
@@ -150,8 +150,12 @@ mod component_tests {
                 // SAFETY: as above; child 2 of the root is the list.
                 Ok(unsafe {
                     let list = lvgl::lv_obj_get_child(root, 2);
+                    let grid = lvgl::lv_obj_get_style_flex_flow(list, 0)
+                        == lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW_WRAP;
                     (0..lvgl::lv_obj_get_child_count(list))
-                        .filter_map(|index| first_label(lvgl::lv_obj_get_child(list, index as i32)))
+                        .filter_map(|index| {
+                            entry_label(lvgl::lv_obj_get_child(list, index as i32), i32::from(grid))
+                        })
                         .collect()
                 })
             })
@@ -183,6 +187,72 @@ mod component_tests {
                 })
             })
             .unwrap()
+    }
+
+    #[cfg(feature = "file_browser_grid")]
+    fn verify_grid(
+        manager: &'static Manager,
+        browser: core::ptr::NonNull<FileBrowser>,
+        width: i32,
+        height: i32,
+    ) {
+        use graphics::lvgl;
+        manager
+            .with_lvgl_sync(|access| {
+                let root = unsafe { browser.as_ref().root() }.get(access)?.as_ptr();
+                // SAFETY: the manager holds the graphics lock and the browser is live.
+                unsafe {
+                    lvgl::lv_obj_update_layout(root);
+                    assert_eq!(lvgl::lv_obj_get_width(root), width);
+                    assert_eq!(lvgl::lv_obj_get_height(root), height);
+                    let toolbar = lvgl::lv_obj_get_child(root, 0);
+                    let toggle = lvgl::lv_obj_get_child(toolbar, -1);
+                    assert!(lvgl::lv_obj_get_x2(toggle) <= lvgl::lv_obj_get_x2(toolbar));
+                    let list = lvgl::lv_obj_get_child(root, 2);
+                    let first = lvgl::lv_obj_get_child(list, 1);
+                    let second = lvgl::lv_obj_get_child(list, 2);
+                    assert_eq!(lvgl::lv_obj_get_y(first), lvgl::lv_obj_get_y(second));
+                    assert!(lvgl::lv_obj_get_x(first) < lvgl::lv_obj_get_x(second));
+                    let icon = lvgl::lv_obj_get_child(first, 0);
+                    let name = lvgl::lv_obj_get_child(first, 1);
+                    assert!(lvgl::lv_obj_get_y(icon) < lvgl::lv_obj_get_y(name));
+                    let item_height = lvgl::lv_obj_get_height(first);
+                    let columns =
+                        lvgl::lv_obj_get_content_width(list) / lvgl::lv_obj_get_width(first);
+                    let visible =
+                        (lvgl::lv_obj_get_content_height(list) + item_height - 1) / item_height;
+                    assert_eq!(
+                        browser.as_ref().row_count(),
+                        (columns * (visible + 1).max(3)).min(16) as usize
+                    );
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[cfg(feature = "file_browser_grid")]
+    fn scroll_to_page_edge(
+        manager: &'static Manager,
+        browser: core::ptr::NonNull<FileBrowser>,
+        forward: bool,
+    ) {
+        use graphics::lvgl;
+        manager
+            .with_lvgl_sync(|access| {
+                let root = unsafe { browser.as_ref().root() }.get(access)?.as_ptr();
+                // SAFETY: the manager holds the graphics lock and the browser is live.
+                unsafe {
+                    let list = lvgl::lv_obj_get_child(root, 2);
+                    lvgl::lv_obj_update_layout(list);
+                    let maximum =
+                        lvgl::lv_obj_get_scroll_y(list) + lvgl::lv_obj_get_scroll_bottom(list);
+                    assert!(maximum > 0);
+                    lvgl::lv_obj_scroll_to_y(list, if forward { maximum } else { 0 }, false);
+                }
+                Ok(())
+            })
+            .unwrap();
     }
 
     #[task::test]
@@ -259,7 +329,8 @@ mod component_tests {
 
         // Up, Home, Refresh, path, new folder and sort.
         let browser = open(Some("/home"));
-        assert_eq!(toolbar(manager, browser, None), 6);
+        let toggle_count = u32::from(cfg!(feature = "file_browser_grid"));
+        assert_eq!(toolbar(manager, browser, None), 6 + toggle_count);
 
         // Refresh shows an entry created after the browser opened.
         create("/files/a_new_file").await;
@@ -297,7 +368,7 @@ mod component_tests {
         }
 
         // Without a home directory, the toolbar has no Home control.
-        assert_eq!(toolbar(manager, open(None), None), 5);
+        assert_eq!(toolbar(manager, open(None), None), 5 + toggle_count);
 
         // A relative home is refused.
         assert!(
@@ -315,5 +386,73 @@ mod component_tests {
                 })
                 .is_err()
         );
+        #[cfg(feature = "file_browser_grid")]
+        {
+            let browser = open(Some("/home"));
+            // Toggle via the real control and check that all entries share the same sort order.
+            assert!(visible_rows(manager, browser)[0].ends_with(" a_new_file"));
+            toolbar(manager, browser, Some(-1));
+            assert_eq!(visible_rows(manager, browser)[0], "a_new_file");
+            verify_grid(manager, browser, 320, 240);
+
+            // Pointer scrolling advances to the next page and back without changing directories.
+            scroll_to_page_edge(manager, browser, true);
+            assert!(
+                !visible_rows(manager, browser)
+                    .iter()
+                    .any(|name| name == "a_new_file")
+            );
+            scroll_to_page_edge(manager, browser, false);
+            // The page change keeps the overlapping items in place. Scroll up to its start.
+            scroll_to_page_edge(manager, browser, false);
+            assert_eq!(visible_rows(manager, browser)[0], "a_new_file");
+
+            // The keypad reaches entries beyond the first page in row order.
+            for _ in 0..28 {
+                press(manager, Key::Down);
+            }
+            assert!(
+                visible_rows(manager, browser)
+                    .iter()
+                    .any(|name| name == "file29")
+            );
+            assert_eq!(browser_state(manager, browser).2.as_deref(), Some("/files"));
+
+            // Every mode opens in the last chosen view and can toggle at compact sizes.
+            use graphics::lvgl;
+            manager
+                .with_lvgl_sync(|_| {
+                    // SAFETY: the manager holds the graphics lock and the window is live.
+                    unsafe { lvgl::lv_obj_set_size(window.as_object(), 128, 120) };
+                    Ok(())
+                })
+                .unwrap();
+            for mode in [
+                FileBrowserMode::OpenFile,
+                FileBrowserMode::SaveFile,
+                FileBrowserMode::Directory,
+                FileBrowserMode::Browse,
+            ] {
+                let browser = manager
+                    .with_lvgl_sync(|access| unsafe {
+                        FileBrowser::new(
+                            access,
+                            window.as_object(),
+                            vfs,
+                            caller,
+                            mode,
+                            "/files",
+                            Some("/home"),
+                        )
+                    })
+                    .unwrap();
+                assert_eq!(visible_rows(manager, browser)[0], "a_new_file");
+                verify_grid(manager, browser, 128, 120);
+                toolbar(manager, browser, Some(-1));
+                assert!(visible_rows(manager, browser)[0].ends_with(" a_new_file"));
+                toolbar(manager, browser, Some(-1));
+                assert_eq!(visible_rows(manager, browser)[0], "a_new_file");
+            }
+        }
     }
 }
