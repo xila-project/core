@@ -62,9 +62,10 @@ that lacks ownership attributes when it recovers a home.
   whether it has registered a persistent account with one Boolean. The
   `xila-authentication` release archive contains 16 bytes of `.bss` in both builds.
 - Flash memory: the Rust 1.97.0 release build of `xila-authentication` for
-  `riscv32imac-unknown-none-elf` adds 1,554 bytes of `.text` and 180 bytes of
-  `.rodata`, 1,734 bytes total, against Core `origin/main` at `e1611c3e6`.
-  The archive has 14,690 bytes of `.text` and 2,581 bytes of `.rodata`.
+  `riscv32imac-unknown-none-elf` adds 622 bytes of `.text` and 164 bytes of
+  `.rodata`, 786 bytes total, against Core `main` at `a12fc689`. The archive
+  has 13,730 bytes of `.text` and 2,537 bytes of `.rodata`. The `xila-users`
+  archive grows by 4 bytes of `.text`.
   These values are sums of the corresponding `llvm-size -A` archive sections.
 - CPU time: first-account setup hashes one password. The seed stores a group
   record without reading the random device or provisioning a home.
