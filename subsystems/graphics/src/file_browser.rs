@@ -1443,19 +1443,25 @@ fn focus_row(lv: &Lvgl, state: &mut State, index: usize) {
         entry = entry.saturating_add_signed(shift);
         scroll += state.metrics.shift(shift);
     }
+    focus_entry(lv, state, entry, scroll);
+}
+
+/// Focus an entry after a page shift and keep it visible.
+fn focus_entry(lv: &Lvgl, state: &mut State, entry: usize, scroll: i32) {
     let count = state.model.page.entries.len();
     let pool = state.parts.rows.len();
     let Ok(list) = state.parts.list.get(lv) else {
         return;
     };
+    if entry >= count {
+        return;
+    }
     let height = list.get_content_height();
     let scroll = state.metrics.scroll_to(entry, scroll, height, count, pool);
     state.first = state.metrics.first(scroll, count, pool);
     bind(lv, state);
     raw::scroll_to(list, scroll);
-    let target = entry - state.first;
-    if target != index
-        && let Some(row) = state.parts.rows.get(target)
+    if let Some(row) = state.parts.rows.get(entry - state.first)
         && let Ok(button) = row.button.get(lv)
     {
         raw::focus(button);
@@ -1463,6 +1469,37 @@ fn focus_row(lv: &Lvgl, state: &mut State, index: usize) {
 }
 
 fn move_focus(lv: &Lvgl, state: &mut State, next: bool) {
+    // A pointer press can focus the last bound row while the pointer guard keeps that row from
+    // paging. Handle the first keypad or encoder step explicitly before LVGL moves focus to the
+    // toolbar.
+    let focused = state.modal.focused();
+    if let Some(index) = row_of(lv, state, focused) {
+        let entry = state.first + index;
+        let at_boundary = if next {
+            entry + 1 == state.model.page.entries.len() && state.model.page.more
+        } else {
+            entry == 0 && state.model.page.offset > 0
+        };
+        if at_boundary {
+            let Ok(list) = state.parts.list.get(lv) else {
+                return;
+            };
+            let scroll = list.get_scroll_y();
+            let Some(shift) = slide(lv, state, next) else {
+                return;
+            };
+            let target = if next {
+                (entry as isize + shift).checked_add(1)
+            } else {
+                (entry as isize + shift).checked_sub(1)
+            }
+            .and_then(|entry| usize::try_from(entry).ok());
+            if let Some(target) = target {
+                focus_entry(lv, state, target, scroll + state.metrics.shift(shift));
+            }
+            return;
+        }
+    }
     let focused = state.modal.step(next);
     if let Some(index) = row_of(lv, state, focused) {
         focus_row(lv, state, index);
@@ -1951,9 +1988,14 @@ impl FileBrowser {
     ) -> Result<()> {
         let initial = model::normalize(initial).map_err(|_| Error::InvalidParameter)?;
         let browser = NonNull::from(&mut *self);
-        self.busy.set(true);
+        // Keep the receiver borrow out of LVGL calls. Those calls can synchronously dispatch an
+        // event through the browser user data.
+        if unsafe { (*browser.as_ptr()).busy.replace(true) } {
+            return Ok(());
+        }
         let result = (|| {
-            let state = self.state.as_deref_mut().ok_or(Error::InvalidReference)?;
+            let state = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
+                .ok_or(Error::InvalidReference)?;
             if state.modal.group.is_null() {
                 // SAFETY: reset runs under the graphics lock and the input devices are live.
                 state.modal = unsafe { ModalFocus::capture()? };
@@ -1986,14 +2028,15 @@ impl FileBrowser {
             // SAFETY: the root is live under the graphics lock.
             unsafe { lvgl::lv_obj_move_foreground(browser.as_ptr().cast()) };
             apply_layout(lv, browser)?;
-            let state = self.state.as_deref_mut().ok_or(Error::InvalidReference)?;
+            let state = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
+                .ok_or(Error::InvalidReference)?;
             if let Ok(path) = state.parts.path.get(lv) {
                 raw::set_text(path, &c_string(&initial));
             }
             show_result(lv, state, navigation);
             Ok(())
         })();
-        self.busy.set(false);
+        unsafe { (*browser.as_ptr()).busy.set(false) };
         result
     }
 
@@ -2024,9 +2067,13 @@ impl FileBrowser {
     /// # Safety
     /// `lv` must be the access of the graphics lock holder and this must be a live LVGL browser.
     pub unsafe fn set_sort(&mut self, lv: &mut Lvgl, sort: Sort) -> Result<()> {
-        self.busy.set(true);
+        let browser = NonNull::from(&mut *self);
+        if unsafe { (*browser.as_ptr()).busy.replace(true) } {
+            return Ok(());
+        }
         let result = (|| {
-            let state = self.state.as_deref_mut().ok_or(Error::InvalidReference)?;
+            let state = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
+                .ok_or(Error::InvalidReference)?;
             let result = state.model.set_sort(state.vfs, sort);
             state.first = 0;
             state.selected = None;
@@ -2036,7 +2083,7 @@ impl FileBrowser {
             }
             Ok(())
         })();
-        self.busy.set(false);
+        unsafe { (*browser.as_ptr()).busy.set(false) };
         result
     }
 
@@ -2045,9 +2092,13 @@ impl FileBrowser {
     /// # Safety
     /// `lv` must be the access of the graphics lock holder and this must be a live LVGL browser.
     pub unsafe fn new_folder(&mut self, lv: &mut Lvgl, name: &str) -> Result<()> {
-        self.busy.set(true);
+        let browser = NonNull::from(&mut *self);
+        if unsafe { (*browser.as_ptr()).busy.replace(true) } {
+            return Ok(());
+        }
         let result = (|| {
-            let state = self.state.as_deref_mut().ok_or(Error::InvalidReference)?;
+            let state = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
+                .ok_or(Error::InvalidReference)?;
             let result = state.model.new_folder(state.vfs, name);
             state.first = 0;
             state.selected = None;
@@ -2057,7 +2108,7 @@ impl FileBrowser {
             }
             Ok(())
         })();
-        self.busy.set(false);
+        unsafe { (*browser.as_ptr()).busy.set(false) };
         result
     }
 

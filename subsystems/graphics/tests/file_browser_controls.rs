@@ -178,11 +178,14 @@ mod component_tests {
             .unwrap()
     }
 
-    /// Tap the last entry of the first page. Leave two pixels of scroll range
-    /// so the test can reach the last list row without loading the next page.
-    fn select_last_entry(manager: &'static Manager, browser: core::ptr::NonNull<FileBrowser>) {
+    /// Return a point in the last entry of the first page. Leave two pixels of scroll range so
+    /// the test can reach the last list row without loading the next page.
+    fn last_entry_point(
+        manager: &'static Manager,
+        browser: core::ptr::NonNull<FileBrowser>,
+    ) -> Point {
         use graphics::lvgl;
-        let point = manager
+        manager
             .with_lvgl_sync(|access| {
                 let root = unsafe { browser.as_ref().root() }.get(access)?.as_ptr();
                 // SAFETY: the manager holds the graphics lock and the browser is live.
@@ -197,10 +200,20 @@ mod component_tests {
                         lvgl::lv_obj_scroll_to_y(list, bottom - 2, false);
                         lvgl::lv_obj_update_layout(list);
                     }
-                    let row = lvgl::lv_obj_get_child(list, -2);
-                    let label = lvgl::lv_obj_get_child(row, i32::from(grid));
-                    let name = std::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label));
-                    assert!(name.to_bytes().ends_with(b"file14"), "{name:?}");
+                    let row = (0..lvgl::lv_obj_get_child_count(list))
+                        .map(|index| lvgl::lv_obj_get_child(list, index as i32))
+                        .find(|row| {
+                            if lvgl::lv_obj_has_flag(*row, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) {
+                                return false;
+                            }
+                            let label = lvgl::lv_obj_get_child(*row, i32::from(grid));
+                            if label.is_null() {
+                                return false;
+                            }
+                            let name = std::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label));
+                            name.to_bytes().ends_with(b"file14")
+                        })
+                        .expect("file14 must stay bound after paging");
                     let mut row_bounds = lvgl::lv_area_t::default();
                     let mut list_bounds = lvgl::lv_area_t::default();
                     lvgl::lv_obj_get_coords(row, &mut row_bounds);
@@ -212,7 +225,12 @@ mod component_tests {
                     Ok(Point::new(x as i16, ((top + bottom) / 2) as i16))
                 }
             })
-            .unwrap();
+            .unwrap()
+    }
+
+    /// Tap the last entry of the first page.
+    fn select_last_entry(manager: &'static Manager, browser: core::ptr::NonNull<FileBrowser>) {
+        let point = last_entry_point(manager, browser);
         // An open-file picker selects on the first tap and confirms on the second.
         tap(manager, point);
         assert_eq!(
@@ -471,12 +489,28 @@ mod component_tests {
                 })
                 .unwrap()
         };
+        // A pointer press on the last bound entry must not send the first keypad step to the
+        // toolbar. The step must load the overlapping next page and focus its next entry.
+        let browser = open_picker();
+        tap(manager, last_entry_point(manager, browser));
+        press(manager, Key::Down);
+        assert!(
+            visible_rows(manager, browser)
+                .iter()
+                .any(|name| name.ends_with("file15"))
+        );
         select_last_entry(manager, open_picker());
         #[cfg(feature = "file_browser_grid")]
         {
             let browser = open_picker();
             toolbar(manager, browser, Some(-1));
-            select_last_entry(manager, browser);
+            tap(manager, last_entry_point(manager, browser));
+            press(manager, Key::Down);
+            assert!(
+                visible_rows(manager, browser)
+                    .iter()
+                    .any(|name| name == "file15")
+            );
             // Return to the list for the following checks.
             toolbar(manager, open_picker(), Some(-1));
         }
