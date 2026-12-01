@@ -6,8 +6,8 @@ It reads the records from `/system/accounts/users/` and
 
 ## Accounts without a password
 
-An empty `hash` permits first-password setup. The seeded `administrator`
-uses this state. Login returns `PasswordNotSet` until the user sets a
+An empty `hash` permits first-password setup. A record from an older seeded
+image can use this state. Login returns `PasswordNotSet` until the user sets a
 password. A record from an older image with a hash of the empty password
 also permits first-password setup after the user enters an empty password.
 
@@ -33,4 +33,5 @@ The built-in root identity does not accept credentials from an account file.
 ## Design decisions
 
 - [0084. Create the seeded administrator account without a password](../../documentation/decisions/0084-seeded-administrator-without-password.md)
+- [0339. Create the first account at login](../../documentation/decisions/0339-create-first-account-at-login.md)
 - [0085. Reserve a hash for accounts with login disabled](../../documentation/decisions/0085-reserve-a-hash-for-login-disabled-accounts.md)

@@ -37,6 +37,7 @@
     "login_disabled": "L'accesso è disabilitato per questo account.",
     "password_not_set": "L'account non ha una password. Imposta una nuova password.",
     "empty_password": "La password non può essere vuota",
-    "password_already_set": "L'account ha già una password"
+    "password_already_set": "L'account ha già una password",
+    "account_already_exists": "An account already exists"
   }
 }

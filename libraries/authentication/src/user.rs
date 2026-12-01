@@ -440,6 +440,45 @@ pub async fn create_user(
     primary_group: GroupIdentifier,
     user_identifier: Option<UserIdentifier>,
 ) -> Result<UserIdentifier> {
+    let _mutation = ACCOUNT_MUTATIONS.lock().await;
+    create_user_locked(context, user_name, password, primary_group, user_identifier).await
+}
+
+/// Creates the first account in the administrator group.
+///
+/// This operation checks and creates the account while holding the account
+/// mutation lock, so concurrent first-login requests cannot create two
+/// accounts.
+pub async fn create_first_user(
+    context: &Context<'_>,
+    user_name: &str,
+    password: &str,
+) -> Result<UserIdentifier> {
+    new_user_home(user_name)?;
+    if password.is_empty() {
+        return Err(Error::EmptyPassword);
+    }
+    let _mutation = ACCOUNT_MUTATIONS.lock().await;
+    if crate::has_accounts(context).await? {
+        return Err(Error::AccountAlreadyExists);
+    }
+    create_user_locked(
+        context,
+        user_name,
+        password,
+        GroupIdentifier::new(1000),
+        None,
+    )
+    .await
+}
+
+async fn create_user_locked(
+    context: &Context<'_>,
+    user_name: &str,
+    password: &str,
+    primary_group: GroupIdentifier,
+    user_identifier: Option<UserIdentifier>,
+) -> Result<UserIdentifier> {
     let virtual_file_system = context.virtual_file_system;
     let users_manager = context.users_manager;
 
@@ -447,8 +486,6 @@ pub async fn create_user(
     if password.is_empty() {
         return Err(Error::EmptyPassword);
     }
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-
     // - New user identifier if not provided.
     let user_identifier = if let Some(user_identifier) = user_identifier {
         user_identifier

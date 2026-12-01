@@ -37,6 +37,7 @@
     "login_disabled": "El inicio de sesión está deshabilitado para esta cuenta.",
     "password_not_set": "La cuenta no tiene contraseña. Defina una contraseña nueva.",
     "empty_password": "La contraseña no puede estar vacía",
-    "password_already_set": "La cuenta ya tiene una contraseña"
+    "password_already_set": "La cuenta ya tiene una contraseña",
+    "account_already_exists": "An account already exists"
   }
 }

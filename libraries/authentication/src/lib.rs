@@ -39,11 +39,11 @@
 //!
 //! An empty password never opens a session. [`user::authenticate_user`]
 //! returns [`Error::PasswordNotSet`] for an account whose record has an empty
-//! `hash` (the seed creates the `administrator` account so) and for an account
+//! `hash` (legacy seeded images can contain an `administrator` account) and for an account
 //! whose password is empty (records saved before empty passwords were
 //! refused). The login asks for a new password and calls
 //! [`user::set_first_password`], which works only for such an account.
-//! [`user::create_user`] and [`user::change_user_password`] refuse an empty
+//! [`user::create_user`] and [`user::create_first_user`] refuse an empty
 //! password with [`Error::EmptyPassword`]. Decision record 0084
 //! (`documentation/decisions/0084-seeded-administrator-without-password.md`)
 //! gives the reasons.
@@ -150,6 +150,38 @@ pub struct Context<'a> {
 pub async fn load_all_users_and_groups(context: &Context<'_>) -> Result<()> {
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     load_account_records(context).await
+}
+
+/// Returns whether the file system contains at least one account record.
+///
+/// The query reads directory entries only. It does not load or parse account
+/// records, so a login can use it without allocating for every account.
+pub async fn has_accounts(context: &Context<'_>) -> Result<bool> {
+    use virtual_file_system::Directory;
+
+    let mut directory =
+        match Directory::open(context.virtual_file_system, context.task, USERS_FOLDER_PATH).await {
+            Ok(directory) => directory,
+            Err(io_error::Kind::NotFound) => return Ok(false),
+            Err(error) => return Err(Error::FailedToReadUsersDirectory(error)),
+        };
+
+    let result = loop {
+        let entry = directory
+            .read()
+            .await
+            .map_err(Error::FailedToReadUsersDirectory)?;
+        match entry {
+            Some(entry) if is_record(&entry) => break true,
+            Some(_) => continue,
+            None => break false,
+        }
+    };
+    directory
+        .close(context.virtual_file_system)
+        .await
+        .map_err(Error::FailedToCloseFile)?;
+    Ok(result)
 }
 
 // The caller must hold ACCOUNT_MUTATIONS.
