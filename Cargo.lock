@@ -239,6 +239,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
  "hybrid-array",
+ "zeroize",
 ]
 
 [[package]]
@@ -689,6 +690,7 @@ dependencies = [
  "block-buffer 0.12.1",
  "const-oid 0.10.2",
  "crypto-common 0.2.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -3057,6 +3059,7 @@ dependencies = [
  "xila-time",
  "xila-users",
  "xila-virtual-file-system",
+ "zeroize",
 ]
 
 [[package]]
@@ -3151,6 +3154,7 @@ dependencies = [
  "embassy-sync",
  "embedded-io",
  "heapless",
+ "portable-atomic",
  "portable-atomic-util",
  "sha2 0.11.1",
  "xila-device",
