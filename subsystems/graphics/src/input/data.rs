@@ -125,7 +125,6 @@ impl From<InputData> for lvgl::lv_indev_data_t {
 
         input_device_data.state = (*state).into();
         input_device_data.key = value.key.into();
-        input_device_data.enc_diff = value.wheel_delta;
         input_device_data.continue_reading = value.get_continue();
 
         input_device_data

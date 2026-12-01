@@ -43,6 +43,11 @@ pub(super) unsafe extern "C" fn binding_callback_function(
                     .read_sync(data.as_mut(), 0)
                     .expect("Error reading from input device");
             }
+            #[cfg(feature = "pointer_wheel")]
+            if user_data.kind == InputKind::Pointer && data.wheel_delta != 0 {
+                // LVGL runs this callback under the graphics lock for this device.
+                unsafe { super::wheel::scroll(input_device, &data) };
+            }
             Some(data.into())
         })
         .unwrap_or_default();
