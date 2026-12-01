@@ -12,3 +12,7 @@ serde_json = "1"
 sha2 = "0.11"
 
 [workspace]
+
+# build/generate.rs checks this feature of xila-graphics; the font pipeline test builds it with the feature off.
+[features]
+file_browser_grid = []
