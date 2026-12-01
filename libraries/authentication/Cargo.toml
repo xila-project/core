@@ -26,6 +26,7 @@ task = { workspace = true }
 file_system = { workspace = true }
 device = { workspace = true }
 log = { workspace = true }
+shared = { workspace = true }
 
 embassy-sync = { workspace = true }
 miniserde = { workspace = true }
