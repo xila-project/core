@@ -6,52 +6,16 @@ use file_system::{
 };
 use io_error::{Kind, Result};
 use sha2::{Digest, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, digest::DynDigest};
-use shared::AnyByLayout;
+use shared::{AnyByLayout, slice::wipe_bytes};
 
-/// A [`DynDigest`] whose state can be overwritten in place.
+/// The per-open state of the hash device.
 ///
 /// Hashing a password leaves the absorbed bytes in the hasher state, so every
 /// copy of that state (the per-open context, the temporary clone used to
 /// finalize a read) must be wiped before it is released.
-trait WipingDigest: DynDigest {
-    /// Overwrite the absorbed input in place and restart from the initial state.
-    fn wipe(&mut self);
-
-    /// Clone the hasher into a new boxed [`WipingDigest`].
-    fn box_clone_wiping(&self) -> Box<dyn WipingDigest>;
-}
-
-macro_rules! wiping_digest {
-    ($($hasher:ty),+ $(,)?) => {
-        $(
-            impl WipingDigest for $hasher {
-                fn wipe(&mut self) {
-                    // Assigning a fresh hasher drops the old state, and the
-                    // `zeroize` feature of `sha2` overwrites that state on drop,
-                    // so the compiler cannot remove the clearing.
-                    *self = Self::default();
-                }
-
-                fn box_clone_wiping(&self) -> Box<dyn WipingDigest> {
-                    Box::new(self.clone())
-                }
-            }
-        )+
-    };
-}
-
-wiping_digest!(Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256);
-
+#[derive(Clone)]
 struct HashDeviceContext {
-    hasher: Box<dyn WipingDigest>,
-}
-
-impl Clone for HashDeviceContext {
-    fn clone(&self) -> Self {
-        Self {
-            hasher: self.hasher.box_clone_wiping(),
-        }
-    }
+    hasher: Box<dyn DynDigest>,
 }
 
 unsafe impl Send for HashDeviceContext {}
@@ -59,7 +23,7 @@ unsafe impl Sync for HashDeviceContext {}
 
 impl HashDeviceContext {
     fn new(algorithm: HashAlgorithm) -> Result<Self> {
-        let hasher: Box<dyn WipingDigest> = match algorithm {
+        let hasher: Box<dyn DynDigest> = match algorithm {
             HashAlgorithm::Sha224 => Box::new(Sha224::new()),
             HashAlgorithm::Sha256 => Box::new(Sha256::new()),
             HashAlgorithm::Sha384 => Box::new(Sha384::new()),
@@ -70,6 +34,33 @@ impl HashDeviceContext {
         };
 
         Ok(Self { hasher })
+    }
+
+    /// Overwrite the hasher state in place with zeroes, so the compiler cannot
+    /// remove the clearing. One function clears every algorithm.
+    ///
+    /// The sha2 hashers are plain data: integer state words and byte buffers,
+    /// no pointers. Their only `Drop` implementations (on the block buffer and
+    /// on the variable-output cores) have empty bodies while the `zeroize`
+    /// feature is off, so overwriting the bytes in place cannot break drop
+    /// glue: the value stays valid and dropping it runs no code. If a state
+    /// type ever gains real drop glue, take it out with `core::mem::replace`
+    /// and a fresh state first, and clear the taken-out value instead.
+    /// `size_of_val` reads the concrete hasher's size from the trait object's
+    /// vtable and the pointer cast keeps only the address, so the slice below
+    /// covers exactly the live hasher state.
+    fn wipe(hasher: &mut dyn DynDigest) {
+        #[cfg(test)]
+        tests::WIPE_COUNT.fetch_add(1, portable_atomic::Ordering::Relaxed);
+
+        let size = core::mem::size_of_val(hasher);
+        // SAFETY: the slice covers exactly the live hasher state, which is
+        // plain data (see above), so writing zeroes over its bytes in place is
+        // sound.
+        let bytes = unsafe {
+            core::slice::from_raw_parts_mut((hasher as *mut dyn DynDigest) as *mut u8, size)
+        };
+        wipe_bytes(bytes);
     }
 }
 
@@ -83,7 +74,8 @@ impl BaseOperations for HashDevice {
 
     fn close(&self, context: &mut Context) -> Result<()> {
         if let Some(mut hash_context) = context.take_private_data_of_type::<HashDeviceContext>() {
-            hash_context.hasher.wipe();
+            // Clear the state that absorbed the input before releasing it.
+            HashDeviceContext::wipe(&mut *hash_context.hasher);
         }
         Ok(())
     }
@@ -102,12 +94,12 @@ impl BaseOperations for HashDevice {
 
             let length = hash_context.hasher.output_size();
             let output = buffer.get_mut(..length).ok_or(Kind::InvalidArgument)?;
-            let mut hasher = hash_context.hasher.box_clone_wiping();
+            let mut hasher = hash_context.hasher.clone();
             hasher
                 .finalize_into_reset(output)
                 .map_err(|_| Kind::InvalidArgument)?;
             // The clone held the absorbed input: clear it before releasing it.
-            hasher.wipe();
+            HashDeviceContext::wipe(&mut *hasher);
             Ok(length)
         })
     }
@@ -144,16 +136,18 @@ impl BaseOperations for HashDevice {
 
             match command {
                 hash::RESET::IDENTIFIER => {
-                    // Wiping replaces the state with a fresh hasher, so the
-                    // absorbed input is overwritten and the device is reset.
-                    hash_context.hasher.wipe();
+                    // Clear the absorbed input in place, then restart from a
+                    // fresh state.
+                    HashDeviceContext::wipe(&mut *hash_context.hasher);
+                    hash_context.hasher.reset();
                     Ok(())
                 }
                 hash::SET_ALGORITHM::IDENTIFIER => {
                     let algorithm = HashAlgorithm::try_from(*SET_ALGORITHM::cast_input(input)?)?;
 
-                    // Replacing the context drops the previous hasher, which
-                    // overwrites its state on drop.
+                    // Clear the previous state in place before replacing the
+                    // context: dropping a hasher does not overwrite it.
+                    HashDeviceContext::wipe(&mut *hash_context.hasher);
                     *hash_context = HashDeviceContext::new(algorithm)?;
                     Ok(())
                 }
@@ -177,134 +171,75 @@ impl CharacterDevice for HashDevice {}
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
     use super::*;
     use core::task::{Poll, Waker};
     use file_system::{BaseOperations, ControlCommand};
     use portable_atomic::{AtomicUsize, Ordering};
-    use portable_atomic_util::Arc;
-    use sha2::digest::InvalidBufferSize;
     use shared::AnyByLayout;
+    use std::sync::Mutex;
 
-    /// Test-only counters shared between a [`ProbeHasher`] and its clones.
-    struct ProbeCounters {
-        wipes: AtomicUsize,
-        drops: AtomicUsize,
+    /// Counts [`HashDeviceContext::wipe`] calls in unit tests.
+    pub(super) static WIPE_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+    /// Serializes the tests, so that [`WIPE_COUNT`] is only read while the
+    /// test holds the lock.
+    static COUNT_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Locks the wipe counter and resets it, so a test can count the wipes its
+    /// own device operations cause.
+    fn reset_wipe_count() -> std::sync::MutexGuard<'static, ()> {
+        let guard = COUNT_LOCK.lock().unwrap();
+        WIPE_COUNT.store(0, Ordering::Relaxed);
+        guard
     }
 
-    /// Test-only hasher wrapper whose wipe and drop are observable, without
-    /// printing any secret.
-    struct ProbeHasher {
-        inner: Sha256,
-        counters: Arc<ProbeCounters>,
-        /// Non-zero while this instance's absorbed input has not been cleared.
-        absorbed: Arc<AtomicUsize>,
+    /// The raw bytes of a hasher state, to check the wipe without printing any
+    /// secret.
+    fn hasher_state_bytes(hasher: &dyn DynDigest) -> &[u8] {
+        let size = core::mem::size_of_val(hasher);
+        // SAFETY: the slice covers exactly the hasher state, which is plain
+        // data, and the test only reads it.
+        unsafe { core::slice::from_raw_parts((hasher as *const dyn DynDigest) as *const u8, size) }
     }
 
-    impl ProbeHasher {
-        fn new(counters: Arc<ProbeCounters>) -> Self {
-            Self {
-                inner: Sha256::new(),
-                counters,
-                absorbed: Arc::new(AtomicUsize::new(0)),
-            }
-        }
+    #[test]
+    fn wipe_clears_every_byte_of_the_hasher_state() {
+        let _guard = reset_wipe_count();
+        let mut hasher: Box<dyn DynDigest> = Box::new(Sha256::new());
+        DynDigest::update(&mut *hasher, b"password");
+        assert!(hasher_state_bytes(&*hasher).iter().any(|byte| *byte != 0));
 
-        fn clone_probe(&self) -> Self {
-            Self {
-                inner: self.inner.clone(),
-                counters: self.counters.clone(),
-                absorbed: Arc::new(AtomicUsize::new(self.absorbed.load(Ordering::SeqCst))),
-            }
-        }
-    }
+        HashDeviceContext::wipe(&mut *hasher);
 
-    impl Drop for ProbeHasher {
-        fn drop(&mut self) {
-            self.counters.drops.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-
-    impl DynDigest for ProbeHasher {
-        fn update(&mut self, data: &[u8]) {
-            if !data.is_empty() {
-                self.absorbed.store(data.len(), Ordering::SeqCst);
-            }
-            DynDigest::update(&mut self.inner, data);
-        }
-
-        fn finalize_into(self, buffer: &mut [u8]) -> core::result::Result<(), InvalidBufferSize> {
-            // Finalize a copy so the consumed hasher keeps its semantics.
-            let mut hasher = self.inner.clone();
-            DynDigest::finalize_into_reset(&mut hasher, buffer)
-        }
-
-        fn finalize_into_reset(
-            &mut self,
-            buffer: &mut [u8],
-        ) -> core::result::Result<(), InvalidBufferSize> {
-            DynDigest::finalize_into_reset(&mut self.inner, buffer)
-        }
-
-        fn reset(&mut self) {
-            DynDigest::reset(&mut self.inner);
-        }
-
-        fn output_size(&self) -> usize {
-            DynDigest::output_size(&self.inner)
-        }
-
-        fn box_clone(&self) -> Box<dyn DynDigest> {
-            Box::new(self.clone_probe())
-        }
-    }
-
-    impl WipingDigest for ProbeHasher {
-        fn wipe(&mut self) {
-            self.counters.wipes.fetch_add(1, Ordering::SeqCst);
-            self.absorbed.store(0, Ordering::SeqCst);
-            self.inner = Sha256::new();
-        }
-
-        fn box_clone_wiping(&self) -> Box<dyn WipingDigest> {
-            Box::new(self.clone_probe())
-        }
-    }
-
-    fn probe_context() -> (Context, Arc<ProbeCounters>, Arc<AtomicUsize>) {
-        let counters = Arc::new(ProbeCounters {
-            wipes: AtomicUsize::new(0),
-            drops: AtomicUsize::new(0),
-        });
-        let probe = ProbeHasher::new(counters.clone());
-        let absorbed = probe.absorbed.clone();
-        let context = Context::new(Some(HashDeviceContext {
-            hasher: Box::new(probe),
-        }));
-        (context, counters, absorbed)
+        assert!(hasher_state_bytes(&*hasher).iter().all(|byte| *byte == 0));
+        assert_eq!(WIPE_COUNT.load(Ordering::Relaxed), 1);
     }
 
     #[test]
     fn close_clears_the_hasher_state() {
+        let _guard = reset_wipe_count();
         let device = HashDevice;
-        let (mut context, counters, absorbed) = probe_context();
+        let mut context = Context::new_empty();
+        device.open(&mut context).unwrap();
         let mut cx = core::task::Context::from_waker(Waker::noop());
 
         assert_eq!(
             device.write(&mut context, &mut cx, b"password", 0),
             Poll::Ready(Ok(8))
         );
-        assert_eq!(absorbed.load(Ordering::SeqCst), 8);
 
         assert_eq!(device.close(&mut context), Ok(()));
-        assert_eq!(counters.wipes.load(Ordering::SeqCst), 1);
-        assert_eq!(absorbed.load(Ordering::SeqCst), 0);
-        assert_eq!(counters.drops.load(Ordering::SeqCst), 1);
+        assert_eq!(WIPE_COUNT.load(Ordering::Relaxed), 1);
     }
 
     #[test]
     fn reset_clears_the_hasher_state() {
+        let _guard = reset_wipe_count();
         let device = HashDevice;
-        let (mut context, counters, absorbed) = probe_context();
+        let mut context = Context::new_empty();
+        device.open(&mut context).unwrap();
         let mut cx = core::task::Context::from_waker(Waker::noop());
 
         assert_eq!(
@@ -321,8 +256,7 @@ mod tests {
             ),
             Poll::Ready(Ok(()))
         );
-        assert_eq!(counters.wipes.load(Ordering::SeqCst), 1);
-        assert_eq!(absorbed.load(Ordering::SeqCst), 0);
+        assert_eq!(WIPE_COUNT.load(Ordering::Relaxed), 1);
 
         // The reset context still hashes from scratch.
         let mut buffer = [0; 32];
@@ -335,8 +269,10 @@ mod tests {
 
     #[test]
     fn read_clears_its_temporary_clone_but_not_the_context() {
+        let _guard = reset_wipe_count();
         let device = HashDevice;
-        let (mut context, counters, absorbed) = probe_context();
+        let mut context = Context::new_empty();
+        device.open(&mut context).unwrap();
         let mut cx = core::task::Context::from_waker(Waker::noop());
 
         assert_eq!(
@@ -350,19 +286,19 @@ mod tests {
         );
         assert_eq!(&buffer[..], Sha256::digest(b"password").as_slice());
         // Only the clone used for the read was wiped.
-        assert_eq!(counters.wipes.load(Ordering::SeqCst), 1);
-        assert_eq!(absorbed.load(Ordering::SeqCst), 8);
+        assert_eq!(WIPE_COUNT.load(Ordering::Relaxed), 1);
 
         assert_eq!(
             device.read(&mut context, &mut cx, &mut buffer, 0),
             Poll::Ready(Ok(32))
         );
         assert_eq!(&buffer[..], Sha256::digest(b"password").as_slice());
-        assert_eq!(counters.wipes.load(Ordering::SeqCst), 2);
+        assert_eq!(WIPE_COUNT.load(Ordering::Relaxed), 2);
     }
 
     #[test]
     fn reset_preserves_the_algorithm_and_only_affects_one_context() {
+        let _guard = reset_wipe_count();
         let device = HashDevice;
         let mut context = Context::new_empty();
         let mut separate = Context::new_empty();
@@ -458,6 +394,7 @@ mod tests {
 
     #[test]
     fn every_algorithm_matches_the_reference_digest() {
+        let _guard = reset_wipe_count();
         for input in [&b""[..], &b"data"[..]] {
             assert_eq!(
                 device_digest(HashAlgorithm::Sha224, input),
@@ -488,6 +425,7 @@ mod tests {
 
     #[test]
     fn set_algorithm_rejects_an_invalid_payload_byte() {
+        let _guard = reset_wipe_count();
         let device = HashDevice;
         let mut context = Context::new_empty();
         device.open(&mut context).unwrap();

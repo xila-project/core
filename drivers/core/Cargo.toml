@@ -12,7 +12,7 @@ portable-atomic-util = { workspace = true, optional = true }
 embassy-sync = { workspace = true, optional = true }
 io_error.workspace = true
 file_system = { workspace = true }
-sha2 = { version = "0.11", optional = true, features = ["zeroize"] }
+sha2 = { version = "0.11", optional = true }
 # `bluetooth_mock`
 bt-hci = { workspace = true, optional = true }
 bt-hci-transport = { version = "0.1", optional = true }
@@ -49,7 +49,6 @@ wifi_mock = [
 
 [dev-dependencies]
 portable-atomic = { workspace = true }
-portable-atomic-util = { workspace = true }
 
 [lib]
 name = "drivers_core"
