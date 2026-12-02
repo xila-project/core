@@ -17,8 +17,8 @@
 //! read, not from `embassy_time::Instant`'s origin: compare metrics
 //! timestamps only with each other.
 //!
-//! Without the feature, [`Manager::get_metrics`](crate::Manager::get_metrics)
-//! returns `None` and [`ExecutorActivity::measure_idle`] only runs its
+//! Without the feature, [`Manager::sample_metrics`](crate::Manager::sample_metrics)
+//! returns [`MetricsError::Unavailable`] and [`ExecutorActivity::measure_idle`] only runs its
 //! closure. [`ExecutorActivity::begin_idle`] returns a zero-sized guard
 //! with no run-time effect.
 //!
@@ -41,7 +41,7 @@
 //! # Computing loads
 //!
 //! Every reported counter and executor timestamp never decreases. Consumers
-//! sample [`Manager::get_metrics`](crate::Manager::get_metrics) periodically
+//! sample [`Manager::sample_metrics`](crate::Manager::sample_metrics) periodically
 //! and divide differences between two snapshots, computed with
 //! `saturating_sub`:
 //!
@@ -55,7 +55,7 @@
 //!   foreign work on that core as load. Both include the poll or wait in
 //!   progress, so they are continuous. They are close to, but not strictly
 //!   within, `[0, 1]`: clamp them (see [Precision](#precision)).
-//! - A task's share is `Δbusy / Δ`[`MetricsSnapshot::timestamp_nanoseconds`].
+//! - A task's share is `Δbusy / Δ`[`MetricsSample::timestamp_nanoseconds`].
 //!   Task busy time is added when a poll ends, so a long poll counts entirely
 //!   in the window where it ends, and the shares of one executor's tasks can
 //!   then sum above 1. Normalise per executor, grouping tasks by
@@ -124,12 +124,10 @@
 //! task's last poll. The polling executor writes the task counters after
 //! the reset.
 //!
-//! Readers use a sequence lock built from 32-bit atomic
-//! loads and stores, so it works without compare-and-swap or 64-bit atomics,
-//! and they spin while a write is in progress, outside any critical section.
-//! Never read the counters from code that preempts a writer on the same core:
-//! an interrupt handler, or a task of an interrupt executor that preempts an
-//! instrumented thread executor. Such a reader would spin forever.
+//! Readers use a sequence lock built from 32-bit atomic loads and stores, so
+//! it works without compare-and-swap or 64-bit atomics. Readers retry outside
+//! critical sections and return [`MetricsError::Busy`] if the retry limit
+//! expires. Sample from task or thread context.
 //!
 //! Writers read the clock inside their write section, which keeps a reader
 //! from extrapolating a finished period on a single core and on x86. On
@@ -142,18 +140,15 @@
 //! short critical section.
 
 use crate::{SpawnerIdentifier, TaskIdentifier};
-use alloc::{string::String, vec::Vec};
 use core::marker::PhantomData;
 
 /// Cumulative counters of one registered task.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TaskMetrics {
     /// Identifier of the task.
     pub identifier: TaskIdentifier,
     /// Distinguishes registrations that reuse the same identifier.
     pub generation: u64,
-    /// Name of the task.
-    pub name: String,
     /// Spawner registration running the task; `usize::MAX` for adopted tasks.
     pub spawner: SpawnerIdentifier,
     /// Executor running the task, as in [`ExecutorMetrics::executor`];
@@ -191,18 +186,67 @@ pub struct ExecutorMetrics {
     pub timestamp_nanoseconds: u64,
 }
 
-/// Sample of all task and executor counters. Each task's and each executor's
-/// counters are read consistently; the set is not one atomic instant.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MetricsSnapshot {
-    /// Monotonic clock value read after every counter of the snapshot, on the
-    /// same clock as the counters. Use it for task shares; executors carry
-    /// their own [`ExecutorMetrics::timestamp_nanoseconds`].
+impl Default for TaskMetrics {
+    fn default() -> Self {
+        Self {
+            identifier: TaskIdentifier::new(0),
+            generation: 0,
+            spawner: usize::MAX,
+            executor: None,
+            polls: 0,
+            busy_nanoseconds: 0,
+            longest_poll_nanoseconds: 0,
+        }
+    }
+}
+
+/// Caller-provided storage for one executor sample.
+#[derive(Clone, Copy, Default)]
+pub struct ExecutorMetricsSlot(pub(crate) ExecutorMetricsSlotState);
+
+#[derive(Clone, Copy, Default)]
+pub(crate) enum ExecutorMetricsSlotState {
+    #[default]
+    Empty,
+    #[cfg(feature = "metrics")]
+    Pending(SpawnerIdentifier, &'static ExecutorCounters),
+    #[cfg(feature = "metrics")]
+    Sampled(ExecutorMetrics),
+}
+
+impl ExecutorMetricsSlot {
+    /// Return the counters stored in this slot after a successful sample.
+    pub fn metrics(&self) -> Option<&ExecutorMetrics> {
+        match &self.0 {
+            #[cfg(feature = "metrics")]
+            ExecutorMetricsSlotState::Sampled(metrics) => Some(metrics),
+            _ => None,
+        }
+    }
+}
+
+/// Totals and timestamp for a sample. The task and executor sets are read
+/// separately, and the counters do not describe one atomic instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MetricsSample {
+    /// Monotonic clock value read after the last counter, on the same clock
+    /// as the counters. Use it for task shares; executors carry their own
+    /// [`ExecutorMetrics::timestamp_nanoseconds`].
     pub timestamp_nanoseconds: u64,
-    /// Counters of all registered tasks.
-    pub tasks: Vec<TaskMetrics>,
-    /// Counters of all executors.
-    pub executors: Vec<ExecutorMetrics>,
+    /// Number of registered tasks, including tasks that did not fit.
+    pub task_count: usize,
+    /// Number of distinct executors with a spawner registration, including
+    /// executors that did not fit.
+    pub executor_count: usize,
+}
+
+/// Failure to sample activity counters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetricsError {
+    /// The `metrics` feature is disabled.
+    Unavailable,
+    /// A concurrent writer prevented a consistent read. Try a later sample.
+    Busy,
 }
 
 /// True when the `metrics` feature instruments task polls.
@@ -397,7 +441,7 @@ mod enabled {
             at
         }
 
-        /// Writer-side load; readers use [`Self::read`].
+        /// Writer-side load; readers use [`Self::try_read_at`].
         #[inline(always)]
         pub(crate) fn get(&self, index: usize) -> u32 {
             self.words[index].load(Ordering::Relaxed)
@@ -424,15 +468,11 @@ mod enabled {
             self.set64(index, self.get64(index).wrapping_add(value));
         }
 
-        pub(crate) fn read(&self) -> [u32; N] {
-            self.read_at(|| ()).0
-        }
-
         /// Read all words consistently, and `clock` after loading them and
         /// before confirming that no write started meanwhile. Pairs with
-        /// [`Self::write_at`].
-        pub(crate) fn read_at<T>(&self, mut clock: impl FnMut() -> T) -> ([u32; N], T) {
-            loop {
+        /// [`Self::write_at`]. Limit retries so a sampler cannot spin indefinitely.
+        fn try_read_at<T>(&self, mut clock: impl FnMut() -> T) -> Option<([u32; N], T)> {
+            for _ in 0..8 {
                 let before = self.sequence.load(Ordering::Acquire);
                 if before & 1 == 0 {
                     let values =
@@ -441,7 +481,7 @@ mod enabled {
                     let at = clock();
                     fence(Ordering::SeqCst);
                     if self.sequence.load(Ordering::Relaxed) == before {
-                        return (values, at);
+                        return Some((values, at));
                     }
                 }
                 #[cfg(not(all(test, xila_task_loom)))]
@@ -449,6 +489,7 @@ mod enabled {
                 #[cfg(all(test, xila_task_loom))]
                 loom::thread::yield_now();
             }
+            None
         }
     }
 
@@ -495,13 +536,13 @@ mod enabled {
             });
         }
 
-        pub(crate) fn sample(&self) -> TaskSample {
-            let words = self.0.read();
-            TaskSample {
+        pub(crate) fn sample(&self) -> Option<TaskSample> {
+            let (words, ()) = self.0.try_read_at(|| ())?;
+            Some(TaskSample {
                 polls: get64(&words, TASK_POLLS),
                 busy: get64(&words, TASK_BUSY),
                 longest_poll: get64(&words, TASK_LONGEST),
-            }
+            })
         }
     }
 
@@ -637,12 +678,12 @@ mod enabled {
         }
 
         /// Counters now, including the period in progress.
-        pub(crate) fn sample(&self, spawner: usize) -> ExecutorMetrics {
+        pub(crate) fn sample(&self, spawner: usize) -> Option<ExecutorMetrics> {
             self.sample_at(spawner, now)
         }
 
-        fn sample_at(&self, spawner: usize, clock: impl FnMut() -> u64) -> ExecutorMetrics {
-            let (words, at) = self.words.read_at(clock);
+        fn sample_at(&self, spawner: usize, clock: impl FnMut() -> u64) -> Option<ExecutorMetrics> {
+            let (words, at) = self.words.try_read_at(clock)?;
             let mut busy = get64(&words, EXECUTOR_BUSY);
             let mut idle = get64(&words, EXECUTOR_IDLE);
             let current = at.saturating_sub(get64(&words, EXECUTOR_SINCE));
@@ -663,7 +704,7 @@ mod enabled {
                 high_water.set(reported);
                 reported
             });
-            ExecutorMetrics {
+            Some(ExecutorMetrics {
                 spawner,
                 executor: self.executor,
                 polls: get64(&words, EXECUTOR_POLLS),
@@ -672,7 +713,7 @@ mod enabled {
                     .then(|| ticks_to_nanoseconds(reported.idle)),
                 started_nanoseconds: ticks_to_nanoseconds(self.started),
                 timestamp_nanoseconds: ticks_to_nanoseconds(reported.at),
-            }
+            })
         }
     }
 
@@ -700,6 +741,7 @@ mod enabled {
         }
 
         /// Start an idle interval. Drop the guard before polling this executor.
+        /// If a wait unwinds and drops the guard, the guard ends the interval.
         ///
         /// Snapshots include the interval while it is in progress. A leaked
         /// guard leaves the interval open and snapshots keep adding idle time
@@ -720,6 +762,7 @@ mod enabled {
         }
 
         /// Run the executor's wait for work, counting its duration as idle.
+        /// The guard ends the interval when the wait returns or unwinds.
         /// Call it between polls of the executor, never from a task.
         #[inline]
         pub fn measure_idle<R>(&self, wait: impl FnOnce() -> R) -> R {
@@ -739,7 +782,7 @@ mod enabled {
             counters.record_poll(10);
             counters.record_poll(0);
             assert_eq!(
-                counters.sample(),
+                counters.sample().unwrap(),
                 TaskSample {
                     polls: 3,
                     busy: 13,
@@ -747,7 +790,7 @@ mod enabled {
                 }
             );
             counters.reset();
-            assert_eq!(counters.sample(), TaskSample::default());
+            assert_eq!(counters.sample().unwrap(), TaskSample::default());
         }
 
         #[test]
@@ -756,7 +799,7 @@ mod enabled {
             counters.record_poll(u64::from(u32::MAX));
             counters.record_poll(2);
             counters.record_poll(u64::MAX / 4);
-            let sample = counters.sample();
+            let sample = counters.sample().unwrap();
             assert_eq!(sample.busy, u64::from(u32::MAX) + 2 + u64::MAX / 4);
             // The longest poll is 64 bits wide: nanosecond clocks pass
             // 32 bits after about 4.3 seconds.
@@ -764,9 +807,20 @@ mod enabled {
         }
 
         #[test]
+        fn sampler_returns_when_preempting_a_counter_write() {
+            let task = TaskCounters::new();
+            task.0.write(|_| assert!(task.sample().is_none()));
+
+            let executor = ExecutorCounters::new(1, 0);
+            executor.words.write(|_| {
+                assert!(executor.sample_at(0, || unreachable!()).is_none());
+            });
+        }
+
+        #[test]
         fn executor_busy_and_idle_with_a_test_clock() {
             let counters = ExecutorCounters::new(1, 100);
-            let at = |ticks| counters.sample_at(7, || ticks);
+            let at = |ticks| counters.sample_at(7, || ticks).unwrap();
             assert_eq!(at(100).busy_nanoseconds, 0);
             assert_eq!(at(100).idle_nanoseconds, None);
 
@@ -803,13 +857,19 @@ mod enabled {
         #[test]
         fn creating_the_hook_reports_idle_from_zero() {
             let counters = ExecutorCounters::new(1, 0);
-            assert_eq!(counters.sample_at(0, || 10).idle_nanoseconds, None);
+            assert_eq!(counters.sample_at(0, || 10).unwrap().idle_nanoseconds, None);
             counters.measure_idle();
-            assert_eq!(counters.sample_at(0, || 20).idle_nanoseconds, Some(0));
+            assert_eq!(
+                counters.sample_at(0, || 20).unwrap().idle_nanoseconds,
+                Some(0)
+            );
             counters.begin(STATE_BUSY, || 30);
             counters.end(|| 40);
             // Polls keep the flag.
-            assert_eq!(counters.sample_at(0, || 50).idle_nanoseconds, Some(0));
+            assert_eq!(
+                counters.sample_at(0, || 50).unwrap().idle_nanoseconds,
+                Some(0)
+            );
         }
 
         #[test]
@@ -830,19 +890,21 @@ mod enabled {
             let counters = ExecutorCounters::new(1, 0);
             counters.begin(STATE_IDLE, || 100);
             let mut reads = 0;
-            let sample = counters.sample_at(0, || {
-                reads += 1;
-                if reads == 1 {
-                    counters.end(|| 150);
-                }
-                200
-            });
+            let sample = counters
+                .sample_at(0, || {
+                    reads += 1;
+                    if reads == 1 {
+                        counters.end(|| 150);
+                    }
+                    200
+                })
+                .unwrap();
             assert_eq!(reads, 2, "the read must retry");
             assert_eq!(sample.idle_nanoseconds, Some(ticks_to_nanoseconds(50)));
             // Without the retry the reader would extrapolate the finished
             // idle period to 100 ticks.
             assert_eq!(
-                counters.sample_at(0, || 300).idle_nanoseconds,
+                counters.sample_at(0, || 300).unwrap().idle_nanoseconds,
                 Some(ticks_to_nanoseconds(50))
             );
         }
@@ -856,14 +918,14 @@ mod enabled {
             counters.measure_idle();
             counters.begin(STATE_BUSY, || 100);
             // The reader extrapolates the poll to 150 ticks.
-            let early = counters.sample_at(0, || 150);
+            let early = counters.sample_at(0, || 150).unwrap();
             assert_eq!(early.busy_nanoseconds, ticks_to_nanoseconds(50));
             // The writer's clock read ends the poll at 140.
             counters.end(|| 140);
             counters.begin(STATE_IDLE, || 140);
             // An unclamped sample would report 40 busy ticks and an earlier
             // timestamp.
-            let late = counters.sample_at(0, || 145);
+            let late = counters.sample_at(0, || 145).unwrap();
             assert_eq!(late.busy_nanoseconds, early.busy_nanoseconds);
             assert_eq!(late.timestamp_nanoseconds, early.timestamp_nanoseconds);
             assert_eq!(late.idle_nanoseconds, Some(ticks_to_nanoseconds(5)));
@@ -871,7 +933,7 @@ mod enabled {
             // reported unchanged.
             counters.end(|| 160);
             counters.begin(STATE_BUSY, || 160);
-            let after = counters.sample_at(0, || 175);
+            let after = counters.sample_at(0, || 175).unwrap();
             assert_eq!(after.busy_nanoseconds, ticks_to_nanoseconds(55));
             assert_eq!(after.idle_nanoseconds, Some(ticks_to_nanoseconds(20)));
             assert_eq!(after.timestamp_nanoseconds, ticks_to_nanoseconds(175));
@@ -895,7 +957,7 @@ mod enabled {
             let spawner = executor.spawner();
             let activity = ExecutorActivity::new(spawner);
             let counters = ExecutorCounters::get(spawner.executor_id());
-            let sample = || counters.sample(0);
+            let sample = || counters.sample(0).unwrap();
             let wait = || std::thread::sleep(core::time::Duration::from_millis(1));
 
             assert_eq!(sample().idle_nanoseconds, Some(0));
@@ -983,13 +1045,15 @@ mod enabled {
             });
             let mut previous = 0;
             while !DONE.load(Ordering::Acquire) {
-                let sample = COUNTERS.sample();
+                let Some(sample) = COUNTERS.sample() else {
+                    continue;
+                };
                 assert_eq!(sample.busy, sample.polls * STEP);
                 assert!(sample.polls >= previous);
                 previous = sample.polls;
             }
             writer.join().unwrap();
-            assert_eq!(COUNTERS.sample().polls, 200_000);
+            assert_eq!(COUNTERS.sample().unwrap().polls, 200_000);
         }
 
         /// Time a reader may extrapolate past the writer's final value: none
@@ -1012,6 +1076,7 @@ mod enabled {
             const ITERATIONS: usize = 1_000_000;
             static COUNTERS: ExecutorCounters = ExecutorCounters::new(42, 0);
             static DONE: AtomicBool = AtomicBool::new(false);
+            let mut previous = COUNTERS.sample(0).unwrap();
             let writer = std::thread::spawn(|| {
                 for _ in 0..ITERATIONS {
                     COUNTERS.begin_poll();
@@ -1021,10 +1086,11 @@ mod enabled {
                 }
                 DONE.store(true, Ordering::Release);
             });
-            let mut previous = COUNTERS.sample(0);
             let mut decreases = 0_u64;
             while !DONE.load(Ordering::Acquire) {
-                let sample = COUNTERS.sample(0);
+                let Some(sample) = COUNTERS.sample(0) else {
+                    continue;
+                };
                 if sample.busy_nanoseconds < previous.busy_nanoseconds
                     || sample.idle_nanoseconds.unwrap_or(0) < previous.idle_nanoseconds.unwrap_or(0)
                     || sample.timestamp_nanoseconds < previous.timestamp_nanoseconds
@@ -1040,7 +1106,7 @@ mod enabled {
             }
             writer.join().unwrap();
             assert_eq!(decreases, 0, "samples decreased {decreases} times");
-            assert_eq!(COUNTERS.sample(0).polls, ITERATIONS as u64);
+            assert_eq!(COUNTERS.sample(0).unwrap().polls, ITERATIONS as u64);
         }
     }
 
