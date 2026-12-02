@@ -1,6 +1,9 @@
 [vars]
 # Version pins only: these declarations never install or activate a tool.
 rust_version = "1.97.0"
+size_probe_clang_version = "22.1.8"
+size_probe_clang_sha256 = "df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384"
+size_probe_python_version = "3.13.18"
 espup_version = "0.19.0"
 esp_gcc_version = "16.1.0_20260609"
 nightly_version = "nightly-2026-10-12"
@@ -22,6 +25,26 @@ meson_version = "1.9.1"
 ninja_version = "1.13.0"
 # Must match the `wasm-bindgen` crate version in Cargo.lock (checked by `tools/ci/test_workflows.py`).
 wasm_bindgen_version = "0.2.129"
+
+[task_templates."size:tools"]
+tools.python = "{{ vars.size_probe_python_version }}"
+tools.node = "{{ vars.node_version }}"
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
+  "llvm-tools-preview",
+], targets = [
+  "thumbv7em-none-eabihf",
+] }
+env = { BINDGEN_EXTRA_CLANG_ARGS_thumbv7em_none_eabihf = "-ffreestanding", EMBEDDED_I18N_LOCALE = "en" }
+
+[tasks."size:probe"]
+description = "Check Core flash and static RAM against the Cortex-M baseline"
+extends = "size:tools"
+run = "python3 tools/size_probe/measure.py"
+
+[tasks."size:update-baseline"]
+description = "Record new reference sizes for the Cortex-M probe"
+extends = "size:tools"
+run = "python3 tools/size_probe/measure.py --update-baseline"
 
 [tasks."deps:npm"]
 description = "Install locked npm dependencies"

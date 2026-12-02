@@ -61,6 +61,7 @@ EXPECTED_PACKAGE_NAMES = {
     "subsystems/users/Cargo.toml": "xila-users",
     "subsystems/lifecycle/Cargo.toml": "xila-lifecycle",
     "subsystems/virtual_file_system/Cargo.toml": "xila-virtual-file-system",
+    "tools/size_probe/Cargo.toml": "xila-core-size-probe",
     "tools/verification_probe/Cargo.toml": "verification_probe",
 }
 

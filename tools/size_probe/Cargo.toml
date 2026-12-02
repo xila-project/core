@@ -1,0 +1,32 @@
+[package]
+name = "xila-core-size-probe"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+
+[workspace]
+
+[dependencies]
+critical-section = { version = "1.2", features = ["restore-state-bool"] }
+embassy-time-driver = "0.2"
+xila = { path = "../../core" }
+
+[features]
+graphics = ["xila/graphics", "xila/graphics_rendering_rgb565"]
+
+[profile.release-embedded]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = true
+strip = false
+
+[profile.release-embedded.package.lvgl-rust-sys]
+opt-level = 2
+
+[patch.crates-io]
+# Use the same vendored LittleFS binding as the Core workspace.
+littlefs2-sys = { path = "../../libraries/littlefs2_sys" }

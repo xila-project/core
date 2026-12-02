@@ -1,0 +1,255 @@
+"""Build the Core size probe and compare ELF section sizes with its baseline."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+from shlex import join
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+
+
+ROOT = Path(__file__).resolve().parents[2]
+MANIFEST = ROOT / "tools/size_probe/Cargo.toml"
+BASELINE = MANIFEST.with_name("baseline.json")
+TARGET = "thumbv7em-none-eabihf"
+PROFILE = "release-embedded"
+FEATURE_SETS = {"default": [], "graphics": ["--features", "graphics"]}
+SECTIONS = (".text", ".rodata", ".data", ".bss")
+FLASH_LIMIT = 1024
+BASELINE_INSTRUCTIONS = (
+    "If the growth is intentional, run `mise run size:update-baseline`, commit "
+    "`tools/size_probe/baseline.json`, and add `Size baseline update: <reason>` "
+    "to the pull request body."
+)
+
+
+def check_baseline_update(base: str, body: str) -> None:
+    result = subprocess.run(
+        ["git", "diff", "--quiet", "--no-ext-diff", base, "HEAD", "--", BASELINE.relative_to(ROOT)],
+        cwd=ROOT,
+    )
+    if result.returncode not in (0, 1):
+        result.check_returncode()
+    marker = "Size baseline update: "
+    if result.returncode == 1 and not any(
+        line.startswith(marker) and line[len(marker):].strip() not in ("", "<reason>")
+        for line in body.splitlines()
+    ):
+        raise SystemExit(
+            "The size baseline changed. Add `Size baseline update: <reason>` "
+            "to the pull request body."
+        )
+
+
+def install_clang(target_directory: Path) -> Path:
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        raise SystemExit("The pinned size probe compiler requires x86-64 Linux.")
+
+    pins = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["vars"]
+    version = pins["size_probe_clang_version"]
+    digest = pins["size_probe_clang_sha256"]
+    name = f"LLVM-{version}-Linux-X64"
+    installation = target_directory / f"{name}-{digest}"
+    compiler = installation / "bin/clang"
+    if compiler.is_file():
+        return compiler
+
+    target_directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target_directory) as work:
+        staging = Path(work)
+        archive = staging / f"{name}.tar.xz"
+        url = f"https://github.com/llvm/llvm-project/releases/download/llvmorg-{version}/{archive.name}"
+        print(f"Downloading {archive.name}.", flush=True)
+        subprocess.run(
+            ["curl", "--fail", "--location", "--silent", "--show-error", "--retry", "3",
+             "--connect-timeout", "15", "--max-time", "600", "--output", archive, url],
+            check=True,
+        )
+        with archive.open("rb") as source:
+            actual_digest = hashlib.file_digest(source, "sha256").hexdigest()
+        if actual_digest != digest:
+            raise SystemExit(f"Compiler archive checksum is {actual_digest}. Expected {digest}.")
+        with tarfile.open(archive, "r:xz") as source:
+            # Keep Clang, libclang and the Clang resource headers.
+            files = (
+                entry for entry in source
+                if re.fullmatch(
+                    r"[^/]+/(bin/clang(?:-[0-9]+)?|lib/libclang\.so(?:\.[^/]+)?|"
+                    r"lib/clang/[^/]+/include/.+)",
+                    entry.name,
+                )
+            )
+            source.extractall(staging, members=files, filter="data")
+        try:
+            (staging / name).rename(installation)
+        except OSError:
+            if not compiler.is_file():
+                raise
+    return compiler
+
+
+def llvm_size(version: str) -> Path:
+    sysroot = subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip()
+    host = next(line[6:] for line in version.splitlines() if line.startswith("host: "))
+    tool = Path(sysroot) / "lib" / "rustlib" / host / "bin" / "llvm-size"
+    if not tool.is_file():
+        raise SystemExit(f"Cannot find {tool}. Run the probe through mise.")
+    return tool
+
+
+def section_sizes(tool: Path, binary: Path) -> dict[str, int]:
+    output = subprocess.check_output([tool, "-A", binary], text=True)
+    sizes = dict.fromkeys(SECTIONS, 0)
+    for line in output.splitlines():
+        fields = line.split()
+        if fields and fields[0] in sizes:
+            sizes[fields[0]] += int(fields[1])
+    if sizes[".text"] == 0:
+        raise SystemExit(f"Missing executable code in {binary}.")
+    return sizes
+
+
+def measure(compiler: Path, tool: Path, target_directory: Path) -> dict[str, dict[str, int]]:
+    binary = target_directory / TARGET / PROFILE / "xila-core-size-probe"
+    cargo = "cargo"
+    environment = os.environ.copy()
+    environment["CC_thumbv7em_none_eabihf"] = str(compiler)
+    environment["CLANG_PATH"] = str(compiler)
+    environment["LIBCLANG_PATH"] = str(compiler.parent.parent / "lib/libclang.so")
+    environment["PATH"] = f"{compiler.parent}{os.pathsep}{environment['PATH']}"
+    if environment.get("XILA_MBX") == "1":
+        cargo = "mbx"
+        environment["MBX_CARGO_SHIM_MODE"] = "1"
+    cargo_home = Path(environment.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+    # Panic locations and C file names can appear in the measured sections.
+    flags = [
+        "-C", "link-arg=--entry=probe",
+        f"--remap-path-prefix={ROOT}=/xila-core",
+        f"--remap-path-prefix={cargo_home}=/cargo",
+    ]
+    environment["CC_SHELL_ESCAPED_FLAGS"] = "1"
+    environment["CFLAGS_thumbv7em_none_eabihf"] = join([
+        f"-ffile-prefix-map={ROOT}=/xila-core",
+        f"-ffile-prefix-map={cargo_home}=/cargo",
+    ])
+    result = {}
+    for name, features in FEATURE_SETS.items():
+        print(f"Linking {name} for {TARGET}.", flush=True)
+        subprocess.run(
+            [
+                cargo,
+                "build",
+                "--locked",
+                "--manifest-path", MANIFEST,
+                "--target-dir", target_directory,
+                "--target", TARGET,
+                "--profile", PROFILE,
+                "--config", f"target.{TARGET}.rustflags={json.dumps(flags)}",
+                *features,
+            ],
+            cwd=ROOT,
+            env=environment,
+            check=True,
+        )
+        result[name] = section_sizes(tool, binary)
+    return result
+
+
+def read_baseline() -> dict[str, dict[str, int]]:
+    baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    profiles = baseline["profiles"]
+    if (
+        baseline["target"] != TARGET
+        or baseline["profile"] != PROFILE
+        or profiles.keys() != FEATURE_SETS.keys()
+        or any(
+            sizes.keys() != set(SECTIONS)
+            or any(type(size) is not int or size < 0 for size in sizes.values())
+            or sizes[".text"] == 0
+            for sizes in profiles.values()
+        )
+    ):
+        raise SystemExit("Invalid size baseline. Check the target, profile and section sizes.")
+    return profiles
+
+
+def totals(sections: dict[str, int]) -> tuple[int, int]:
+    text, read_only, data, zeroed = (sections[section] for section in SECTIONS)
+    return text + read_only + data, data + zeroed
+
+
+def table(current: dict, baseline: dict) -> tuple[str, bool]:
+    rows = [
+        "| Feature set | Region | Baseline (bytes) | Current (bytes) | Difference (bytes) |",
+        "| --- | --- | ---: | ---: | ---: |",
+    ]
+    failed = False
+    for name, sizes in current.items():
+        previous = baseline[name]
+        old_flash, old_ram = totals(previous)
+        flash, ram = totals(sizes)
+        failed |= flash - old_flash > FLASH_LIMIT or ram > old_ram
+        for region, old, new in [
+            *((section, previous[section], sizes[section]) for section in SECTIONS),
+            ("Flash", old_flash, flash),
+            ("Static RAM", old_ram, ram),
+        ]:
+            rows.append(f"| {name} | {region} | {old} | {new} | {new - old:+} |")
+    return "\n".join(rows), failed
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--update-baseline", action="store_true")
+    arguments = parser.parse_args()
+    if not arguments.update_baseline and (base := os.environ.get("SIZE_PROBE_BASE_SHA")):
+        check_baseline_update(base, os.environ.get("SIZE_PROBE_PULL_REQUEST_BODY", ""))
+    baseline = None if arguments.update_baseline else read_baseline()
+    target_directory = ROOT / Path(os.environ.get("CARGO_TARGET_DIR", "target/size-probe"))
+    target_directory = target_directory.resolve()
+    compiler = install_clang(target_directory)
+    rust_version = subprocess.check_output(["rustc", "-vV"], text=True).strip()
+    clang_version = subprocess.check_output([compiler, "--version"], text=True).strip()
+    versions = f"{rust_version}\n{clang_version}"
+    print(versions, flush=True)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with Path(summary).open("a", encoding="utf-8") as file:
+            file.write(f"## Core size probe\n\n```text\n{versions}\n```\n\n")
+    current = measure(compiler, llvm_size(rust_version), target_directory)
+    content = {"target": TARGET, "profile": PROFILE, "profiles": current}
+    if baseline is None:
+        BASELINE.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
+        print(f"Updated {BASELINE.relative_to(ROOT)}.")
+        return 0
+
+    report, failed = table(current, baseline)
+    print(report)
+    if summary:
+        with Path(summary).open("a", encoding="utf-8") as file:
+            file.write(f"{report}\n\n")
+            file.write(
+                "## Baseline JSON\n\n"
+                "To record the sizes measured by this job as the new baseline, copy "
+                "this JSON into `tools/size_probe/baseline.json`:\n\n"
+                f"```json\n{json.dumps(content, indent=2)}\n```\n"
+            )
+    if failed:
+        print(
+            f"Size gate failed. The limit is {FLASH_LIMIT} bytes of flash growth and "
+            f"no static RAM growth per feature set. {BASELINE_INSTRUCTIONS}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,171 @@
+#![no_std]
+#![no_main]
+
+use core::arch::asm;
+use core::future::Future;
+use core::hint::{black_box, spin_loop};
+use core::mem::MaybeUninit;
+use core::pin::pin;
+use core::task::{Context, Poll, Waker};
+use xila::file_system::DirectBlockDevice;
+use xila::{
+    authentication, executable, little_fs, memory, network, task, time, users, virtual_file_system,
+};
+
+static HEAP: memory::RegionManager<1> = memory::RegionManager::new(
+    [memory::RegionDescriptor::new(memory::CapabilityFlags::all())],
+    None,
+);
+memory::instantiate_global_allocator!(&HEAP);
+
+struct ProbeClock;
+
+embassy_time_driver::time_driver_impl!(static CLOCK: ProbeClock = ProbeClock);
+
+impl embassy_time_driver::Driver for ProbeClock {
+    fn now(&self) -> u64 {
+        black_box(0)
+    }
+
+    fn schedule_wake(&self, deadline: u64, waker: &Waker) {
+        black_box((deadline, waker));
+    }
+}
+
+struct InterruptMask;
+critical_section::set_impl!(InterruptMask);
+
+unsafe impl critical_section::Impl for InterruptMask {
+    unsafe fn acquire() -> bool {
+        let mask: u32;
+        unsafe { asm!("mrs {}, PRIMASK", "cpsid i", out(reg) mask, options(nostack)) };
+        mask == 0
+    }
+
+    unsafe fn release(was_enabled: bool) {
+        if was_enabled {
+            unsafe { asm!("cpsie i", options(nostack)) };
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+fn __pender(context: *mut ()) {
+    black_box(context);
+}
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+    loop {
+        spin_loop();
+    }
+}
+
+fn drive<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let mut context = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+    }
+}
+
+struct Inputs {
+    heap: &'static mut [MaybeUninit<u8>],
+    block_device: &'static dyn DirectBlockDevice,
+    time_manager: &'static time::Manager<'static>,
+    users_manager: &'static users::Manager,
+    task: task::TaskIdentifier,
+    executable: &'static executable::ExecutableContext,
+    standard: executable::Standard<'static>,
+    path: &'static str,
+    user_name: &'static str,
+    password: &'static str,
+    network: &'static network::Manager,
+    address: network::IpAddress,
+    port: network::Port,
+    #[cfg(feature = "graphics")]
+    screen: &'static dyn xila::file_system::DirectCharacterDevice,
+}
+
+#[cfg(feature = "graphics")]
+struct GraphicsCall<'a> {
+    state: &'a mut xila::graphics::call::State,
+    transport: &'a mut dyn xila::graphics::call::Transport,
+    request: &'a xila::graphics::call::Call,
+}
+
+// The linker retains this entry point. Its inputs stand in for board devices
+// and values supplied at run time, so LTO cannot specialize them as constants.
+#[unsafe(no_mangle)]
+fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCall<'_>) {
+    static TASK_MANAGER: task::Manager = task::Manager::new();
+    let task_manager = &TASK_MANAGER;
+    assert!(HEAP.init_region_from_slice(0, inputs.heap));
+    let _ = black_box(drive(task_manager.spawn(
+        inputs.task,
+        "size probe",
+        None,
+        |task| async move { black_box(task) },
+    )));
+
+    if let Ok(storage) =
+        little_fs::FileSystem::new(inputs.block_device, little_fs::Options::new(256))
+    {
+        let file_system = virtual_file_system::initialize(
+            task_manager,
+            inputs.users_manager,
+            inputs.time_manager,
+            storage,
+        )
+        .unwrap();
+        let context = authentication::Context {
+            virtual_file_system: &file_system,
+            task_manager,
+            users_manager: inputs.users_manager,
+            task: inputs.task,
+        };
+        let _ = black_box(drive(authentication::user::authenticate_user(
+            &context,
+            inputs.user_name,
+            inputs.password,
+        )));
+    }
+
+    let _ = black_box(drive(executable::execute(
+        inputs.executable,
+        inputs.path,
+        Default::default(),
+        inputs.standard,
+        None,
+    )));
+
+    let (device, controller) = network::create_loopback_device();
+    let _ = black_box(drive(inputs.network.mount_interface(
+        inputs.task,
+        "loopback",
+        device,
+        controller,
+        None,
+    )));
+    if let Ok(mut socket) = drive(inputs.network.new_tcp_socket(256, 256, None)) {
+        let _ = black_box(drive(socket.connect(inputs.address, inputs.port)));
+    }
+
+    #[cfg(feature = "graphics")]
+    {
+        black_box(drive(xila::graphics::initialize_with_input_devices(
+            inputs.time_manager,
+            inputs.screen,
+            &[],
+            128,
+            false,
+        )));
+        let _ = black_box(xila::graphics::call::execute(
+            graphics_call.state,
+            graphics_call.transport,
+            graphics_call.request,
+        ));
+    }
+}

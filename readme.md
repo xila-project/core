@@ -84,6 +84,12 @@ mise run format:toml -- --check
 MISE_ENV=ci mise run ci:quality-js
 ```
 
+Run `mise run size:probe` to check the Cortex-M flash and static RAM budgets.
+If a deliberate change requires a new baseline, run
+`mise run size:update-baseline` and add a `Size baseline update: <reason>`
+line to the pull request body. See the [Core size probe](tools/size_probe/README.md) for requirements
+and coverage.
+
 Native and browser assemblies, drivers, seed images, audio playback examples and
 hardware-specific setup now live in [Platforms](https://github.com/xila-project/platforms).
 Official guest and native applications live in [Applications](https://github.com/xila-project/applications).

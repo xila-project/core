@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   merge_group:
@@ -206,6 +207,7 @@ jobs:
       - name: "Setup | Checkout sources"
         uses: actions/checkout@v7
         with:
+          fetch-depth: 2
           persist-credentials: false
       - name: "Setup | Checkout pinned applications"
         uses: actions/checkout@v7
@@ -230,6 +232,16 @@ jobs:
         run: mise run ci:bare-metal-no-cas
       - name: "Test | Bare-metal native loader"
         run: mise run ci:native-loader-targets
+      - name: "Setup | Cache size probe compiler"
+        uses: actions/cache@v6
+        with:
+          path: target/size-probe/LLVM-*
+          key: size-probe-compiler-${{ runner.arch }}-${{ hashFiles('mise.toml', 'tools/size_probe/measure.py') }}
+      - name: "Test | Core flash and static RAM"
+        env:
+          SIZE_PROBE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SIZE_PROBE_PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
+        run: mise run size:probe
 
   xtensa:
     name: Xtensa
