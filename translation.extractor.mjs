@@ -154,13 +154,16 @@ export default function extractRustTranslations(code, fileName) {
     const args = splitArgs(tokens, i + 2);
     if (!args) continue;
     let context = "";
-    if (args[0]?.[0]?.value === "context" && args[0]?.[1]?.value === "="
-        && args[0]?.[2]?.type === "string") {
-      context = args.shift()[2].value;
-    }
+    const contextValue = arg => {
+      if (arg?.[0]?.value !== "context") return null;
+      if ((arg[1]?.value === "=" || arg[1]?.value === "=>") && arg[2]?.type === "string") return arg[2].value;
+      if (arg[1]?.value === "=" && arg[2]?.value === ">" && arg[3]?.type === "string") return arg[3].value;
+      return null;
+    };
+    if (contextValue(args[0]) !== null) context = contextValue(args.shift());
     if (macro === "t") {
-      const option = args.find(arg => arg[0]?.value === "context" && arg[1]?.value === "=" && arg[2]?.type === "string");
-      if (option) context = option[2].value;
+      const option = args.find(arg => contextValue(arg) !== null);
+      if (option) context = contextValue(option);
     }
     const literal = args[WRITE.has(macro) ? 1 : 0];
     if (literal?.length !== 1 || literal[0].type !== "string") continue;

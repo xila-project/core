@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import extract from "./tolgee.extractor.mjs";
+import extract from "./translation.extractor.mjs";
 
 const clock = "executables/clock/src/interface.rs";
 const shell = "executables/shell/command_line/src/commands/dns.rs";
@@ -16,6 +16,16 @@ test("extracts semantic keys and preserves per-crate namespaces", () => {
 });
 
 
+
+test("supports arrow context arguments", () => {
+  const result = extract('translate!(context => "menu", "file.open");', clock);
+  assert.deepEqual(result.keys.map(x => x.keyName), ["menu.file.open"]);
+});
+
+test("extracts select named arguments", () => {
+  const result = extract('t!("tabs", select = selected);', clock);
+  assert.deepEqual(result.keys.map(x => x.keyName), ["tabs"]);
+});
 
 test("handles context arguments and qualified macro paths", () => {
   const source = [

@@ -14,8 +14,7 @@ written in Rust. Xila brings together WebAssembly (Wasm) applications, an LVGL
 graphical interface, task management, networking, and storage for
 resource-constrained devices.
 
-[![codecov](https://codecov.io/github/Xila-Project/Core/graph/badge.svg?token=01M6GQFBEC)](https://codecov.io/github/Xila-Project/Core) [![vulnerabilities](https://vulnerabilities.xila.dev/badges/b619696bc915703800b1166ef3496abc.svg)](https://vulnerabilities.xila.dev/public/77c21accb207ba9e806b97b994d63a3f)
-[![Translation status](https://translate.anneraud.fr/widget/xila-core/svg-badge.svg)](https://translate.anneraud.fr/engage/xila-core/)
+[![codecov](https://codecov.io/github/Xila-Project/Core/graph/badge.svg?token=01M6GQFBEC)](https://codecov.io/github/Xila-Project/Core)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
 ## What you can explore
@@ -84,12 +83,6 @@ mise run format:toml -- --check
 MISE_ENV=ci mise run ci:quality-js
 ```
 
-Run `mise run size:probe` to check the Cortex-M flash and static RAM budgets.
-If a deliberate change requires a new baseline, run
-`mise run size:update-baseline` and add a `Size baseline update: <reason>`
-line to the pull request body. See the [Core size probe](tools/size_probe/README.md) for requirements
-and coverage.
-
 Native and browser assemblies, drivers, seed images, audio playback examples and
 hardware-specific setup now live in [Platforms](https://github.com/xila-project/platforms).
 Official guest and native applications live in [Applications](https://github.com/xila-project/applications).
@@ -118,33 +111,10 @@ ESP-IDF, flashing and serial permissions need separate setup: follow the esp-rs
 [RISC-V](https://docs.esp-rs.org/book/installation/riscv.html) guides. Host/WASM
 checks do not prove ESP32, nRF, STM32 or other hardware correctness.
 
-Targets with atomic load/store but no compare-and-swap (ESP32-C2, ESP32-C3 and
-ESP32-S2) are supported via [`portable-atomic`](https://docs.rs/portable-atomic)
-for device atomics and [`portable-atomic-util`](https://docs.rs/portable-atomic-util)
-for `Arc`/`Weak`. Core's crates never select a `portable-atomic` backend: the
-firmware enables `portable-atomic`'s `unsafe-assume-single-core` or
-`critical-section` feature (esp-hal already enables `unsafe-assume-single-core`
-for these chips), or builds with `--cfg portable_atomic_unsafe_assume_single_core`.
-Without one, the build stops with `"dependents require atomic CAS but not
-available on this target by default"`. `MISE_ENV=ci mise run ci:bare-metal-no-cas`
-checks `riscv32imc-unknown-none-elf` with the single-core backend.
-
-### Host coverage
-
-Pull requests, pushes to `main`, and scheduled extended checks upload host
-coverage to Codecov. The report shows which compiled lines the host tests
-exercise.
-
-For a function or other item that requires an embedded target, put a target
-condition on the item, for example `#[cfg(target_os = "none")]` for bare metal.
-Add a comment above the condition that names the target requirement. Compiling
-the item only for its target keeps it out of the host report. Keep shared code
-in the report and keep exclusions at item scope.
-
 ## Localization
 
 Xila embeds each language at compile time and tracks per-crate translations with
-[Tolgee](https://translate.anneraud.fr/engage/xila-core/). English (`en`)
+catalog files in each crate. English (`en`)
 is the fallback, with French (`fr`), Spanish (`es`), German (`de`), Brazilian Portuguese (`pt-BR`), Italian (`it`) and Polish (`pl`) catalogs. Build
 the host, Wasm applications, fonts and seed image with the **same**
 `EMBEDDED_I18N_LOCALE` value.
@@ -179,10 +149,9 @@ are maintained in [Platforms](https://github.com/xila-project/platforms/tree/mai
 | Directory                      | Contents                                                                     |
 | ------------------------------ | ---------------------------------------------------------------------------- |
 | [`core/`](core/)               | Public `xila` façade and re-exports.                                         |
-| [`devices/`](devices/)         | VFS device class contracts (`File::control` commands and ABI payloads).      |
 | [`subsystems/`](subsystems/)   | Runtime-owned services: tasks, VFS, networking, graphics, memory, and time.   |
 | [`libraries/`](libraries/)     | Reusable contracts, algorithms, adapters, and concrete implementations.      |
-| [`drivers/`](drivers/)         | Generic portable VFS device implementations and adapters.                    |
+| [`drivers/core/`](drivers/core/) | Generic portable device implementations.                                   |
 | [Applications](https://github.com/xila-project/applications) | Wasm host runtime, guest API, and ABI tests. |
 | [`tools/`](tools/)             | Core verification and localization tools.                                    |
 
@@ -198,7 +167,7 @@ Start with the [contributor guide](https://www.xila.dev/how-to/contribute-core)
 and [AGENTS.md](AGENTS.md) for development conventions. Browse
 [open issues](https://github.com/xila-project/core/issues) for planned work,
 report bugs with reproduction steps, or help improve
-[translations](https://translate.anneraud.fr/engage/xila-core/).
+catalog translations.
 
 Join the [Xila Matrix room](https://matrix.to/#/#xila:anneraud.fr) to discuss
 ideas or ask for help.

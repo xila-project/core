@@ -7,5 +7,11 @@
     "Invalid length": "errors.invalid_length",
     "Invalid pointer": "errors.invalid_pointer"
   },
-  "review": "Catalog has no matching Rust translation macros in current code search; retain until manually audited."
+  "allow_unused": [
+    "errors.buffer_too_small",
+    "errors.failed_to_convert_length",
+    "errors.invalid_utf_8_string",
+    "errors.invalid_length",
+    "errors.invalid_pointer"
+  ]
 }

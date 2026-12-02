@@ -223,7 +223,7 @@ class WorkflowPolicy(unittest.TestCase):
             for name in tasks:
                 self.assertRegex(name, r"^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$", name)
                 self.assertNotIn("alias", tasks[name])
-        for name in ["format:rust", "format:toml", "format:json", "format:all", "translate:sync", "dev:before-commit"]:
+        for name in ["format:rust", "format:toml", "format:json", "format:all", "dev:before-commit"]:
             self.assertIn(name, development)
             self.assertNotIn(name, shared)
             self.assertNotIn(name, ci)
