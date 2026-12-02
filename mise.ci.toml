@@ -180,6 +180,7 @@ done
 # These harnesses have separate workspaces.
 cargo fmt --manifest-path fuzz/Cargo.toml -- --check
 cargo fmt --manifest-path tests/concurrency/Cargo.toml -- --check
+cargo fmt --manifest-path tools/size_probe/Cargo.toml -- --check
 """
 
 [tasks."ci:format-toml"]

@@ -230,6 +230,8 @@ jobs:
         run: mise run ci:bare-metal-no-cas
       - name: "Test | Bare-metal native loader"
         run: mise run ci:native-loader-targets
+      - name: "Test | Core flash and static RAM"
+        run: mise run size:probe
 
   xtensa:
     name: Xtensa
