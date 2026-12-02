@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import extract from "./tolgee.extractor.mjs";
+import extract from "./translation.extractor.mjs";
 
 const clock = "executables/clock/src/interface.rs";
 const shell = "executables/shell/command_line/src/commands/dns.rs";

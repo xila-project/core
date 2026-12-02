@@ -1,107 +1,13 @@
-# Localization conventions
+# Localization catalogs
 
-Xila uses [embedded-i18n](https://github.com/AlixANNERAUD/embedded-i18n) 0.1.3
-with compile-time JSON translations. Each crate owns its own Tolgee namespace
-and eight JSON_C catalogs in its local 'locales/' directory. These files use\n**nested JSON objects** to avoid repeating dotted key prefixes; the semantic\nidentifiers used by Rust macros and Tolgee remain unchanged.
+Each crate owns a nested JSON catalog in its `locales/` directory. Catalog keys use stable dotted identifiers with lowercase snake_case segments. Keep each crate namespace separate.
 
-## Naming
+Rust translation macros use a static key as their first string argument. The repository extractor in `translation.extractor.mjs` scans Rust tokens and handles `t!`, `translate!`, `translate_args!`, `translate_write!`, `translate_plural!`, `translate_plural_write!`, `translate_select!`, and `translate_select_write!`. It ignores comments, strings, dynamic keys, and unrelated macros.
 
-Use lowercase snake_case segments separated by dots: 'feature.component.purpose'.
-Use stable meaning-based names, **never English UI text as a key**. Do not repeat
-the crate/namespace prefix inside each key. The same English label may require
-different IDs when one occurrence represents a state and another represents an
-action (for example, 'open' as a verb versus an adjective).
+Add a key in the English catalog and use the same key in the Rust macro. Add the key to every locale catalog in the same pull request. Keep nested object order stable. Preserve placeholders and use only the CLDR plural categories for the locale. Do not translate machine-readable values.
 
-- Copy changes do not automatically change the ID.
-- A meaning or placeholder-contract change requires a new ID and translation
-  review. Keep placeholder order, meaning and units clear to translators.
-- For CLDR plurals, keep forms as 'key.one', 'key.few', 'key.many',
-  'key.other', etc. Locale-specific categories (notably Polish) must survive
-  both extraction and synchronization.
-- Do not localize protocol commands, machine-readable identifiers, file
-  formats, environment-variable names or wire-level errors.
-- C-string keys using 't!(c"...")' must continue returning a
-  statically allocated CStr; avoid converting them to runtime strings.
-- Context-dependent strings should not share translation keys by default.
+Run `mise run localization:lint` and `node --test translation.extractor.test.mjs tools/localization/catalog.test.mjs`. Run `mise run localization:check` for strict host and guest compilation checks. CI also runs `node tools/localization/check.mjs`.
 
-Use per-crate 'en.json' as source-of-truth for English values, but retain
-all other language values exactly. The other catalogs may contain additional
-CLDR plural categories. Use Tolgee's description field for ambiguity,
-placeholders, domain-specific terms, or the intended UI location; that
-metadata does not belong in the embedded runtime catalogs.
+The checker fails for invalid JSON, non-string values, non-semantic keys, duplicate paths, missing source keys, unused keys, missing or extra nonplural locale keys, placeholder changes, and invalid plural category names. The `strict = true` setting in crate metadata keeps source and nonplural translation checks strict. Locale-specific plural forms can be absent when the locale does not use that category. An explicit `allow_unused` list in a mapping file is required for intentional unused keys.
 
-## Catalog structure and Tolgee
-
-Group translations by their dotted semantic identifiers:
-
-```json
-{
-  "alarm": {
-    "controls": {
-      "delete": "Delete"
-    }
-  },
-  "stopwatch": {
-    "laps": {
-      "recorded": {
-        "one": "1 lap recorded",
-        "other": "{count} laps recorded"
-      }
-    }
-  }
-}
-```
-
-A key such as `alarm.controls.delete` is **still** accessed with
-`t!("alarm.controls.delete")`. Both embedded-i18n and Tolgee flatten
-nested groups to dotted IDs; nesting changes source representation, not runtime
-lookups, translation keys or firmware tables. CLDR plural suffixes are leaves.
-
-The Tolgee CLI retains `format: "JSON_C"` for the existing C-style message
-format, but **must** export nested keys: `pull.delimiter: "."` in
-`tolgee.config.ts`. The old empty delimiter would export flat JSON and
-undo the layout during `tolgee pull`. The configured `push.files` can
-import nested JSON as the same dotted keys; `push.removeOtherKeys` stays
-`false`.
-
-Tolgee documents a potential ambiguity when a key is both a string and a
-parent (for example `menu` and `menu.title`), or when mixed flat/nested
-JSON declares the same key twice. The shared `flattenCatalog` and static
-checks reject those cases, rather than silently losing translations.
-Do not use `pull --empty-dir` during migration; inspect the diff and run
-`node tools/localization/check.mjs` after a pull and before a push.
-
-Reference: https://docs.tolgee.io/platform/formats/structured_json
-and https://docs.tolgee.io/tolgee-cli/project-configuration.
-
-## Migration
-
-The machine-readable old-to-new manifests are under 'mappings/' and are
-namespaced. 'split_review' records keys duplicated to distinguish different
-UI contexts. The original translation text is intentionally preserved.
-'legacy.*' entries are existing untranslated/unused catalog entries retained
-for manual review. The empty bootsplash namespace has no mappings.
-
-This migration intentionally makes a **breaking change to Tolgee keys**;
-there is no special remote key-rename or translation-history migration.
-Do not run an automatic remove-unused sweep without separately reviewing
-its impact. For routine updates follow the nested JSON_C push/pull configuration,
-validate the resulting catalogs, and inspect `tolgee compare` first.
-
-## Checks
-
-    node --test tolgee.extractor.test.mjs tools/localization/catalog.test.mjs
-    node tools/localization/check.mjs
-    node tools/localization/check.mjs --baseline <PRE_MIGRATION_SHA>
-    mise run localization:check
-
-The optional baseline mode compares **every translation value** in each
-pre-migration catalog to its new mapped destination and checks duplicated
-contexts. It needs the original Git commit locally available.
-
-The static checker enforces key syntax, namespace references, catalog presence,
-and collisions. It reports unused keys without failing: pre-existing unused
-entries require contextual review rather than automatic deletion. The
-embedded-i18n strict builds validate locale-specific plurals, format arguments
-and fallback conditions. All firmware-size claims require real target builds;
-these changes do not add runtime translation tables or additional locale data.
+Descriptions and translator context are not stored in these catalogs. Add context to the pull request description when a key is ambiguous. Historical server descriptions are not available in this repository.

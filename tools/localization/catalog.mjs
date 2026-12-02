@@ -1,5 +1,5 @@
 /**
- * Normalize a Tolgee/embedded-i18n catalog to dotted semantic keys.
+ * Normalize a repository localization/embedded-i18n catalog to dotted semantic keys.
  *
  * Accepts flat keys, nested JSON groups, and a mixture of both. Refuse
  * duplicate flattened keys instead of silently dropping a translation

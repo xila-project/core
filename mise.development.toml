@@ -71,26 +71,6 @@ run = "npm exec prettier -- --write \"**/*.json\""
 description = "Format Rust, TOML, and JSON"
 depends = ["format:rust", "format:toml", "format:json"]
 
-[tasks."translate:compare"]
-extends = "dev:node"
-description = "Compare translation catalogs"
-run = "npm exec tolgee compare"
-
-[tasks."translate:sync"]
-extends = "dev:node"
-description = "Synchronize translation catalogs"
-run = "npm exec tolgee sync -- --remove-unused"
-
-[tasks."translate:pull"]
-extends = "dev:node"
-description = "Pull translation catalogs"
-run = "npm exec tolgee pull"
-
-[tasks."translate:push"]
-extends = "dev:node"
-description = "Push translation catalogs"
-run = "npm exec tolgee push"
-
 [tasks."lint:all"]
 extends = "dev:rust-lint"
 description = "Run workspace Clippy with all features"

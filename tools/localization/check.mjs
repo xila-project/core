@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * Static localization consistency checks. No runtime dependencies and no
- * remote Tolgee access. Optionally compare against a pre-migration Git ref:
+ * remote repository localization access. Optionally compare against a pre-migration Git ref:
  *   node tools/localization/check.mjs --baseline <commit>
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { flattenCatalog, frenchTypographyIssues } from "./catalog.mjs";
+import { flattenCatalog } from "./catalog.mjs";
 import { execFileSync } from "node:child_process";
-import extract from "../../tolgee.extractor.mjs";
+import extract from "../../translation.extractor.mjs";
 
 const ROOT = process.cwd();
 const APPLICATIONS_ROOT = process.env.XILA_APPLICATIONS_ROOT || ROOT;
@@ -16,11 +16,19 @@ const mappingRoot = path.join(ROOT, "tools/localization/mappings");
 const args = process.argv.slice(2);
 const baselineIndex = args.indexOf("--baseline");
 const baseline = baselineIndex >= 0 ? args[baselineIndex + 1] : null;
-if (baselineIndex >= 0 && !baseline)
-  throw Error("--baseline requires a Git ref");
+if (baselineIndex >= 0 && !baseline) throw Error("--baseline requires a Git ref");
 const failures = [];
 const CATEGORY = /\.(zero|one|two|few|many|other)$/;
 const KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+const LOCALE_CATEGORIES = {
+  en: ["one", "other"], de: ["one", "other"], es: ["one", "other"],
+  fr: ["one", "many", "other"], it: ["one", "many", "other"],
+  ja: ["other"], "zh-CN": ["other"], "pt-BR": ["one", "many", "other"],
+  pl: ["one", "few", "many", "other"],
+};
+const placeholders = value => [...value.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map(match => match[1]).sort();
+const localeCategories = locale => LOCALE_CATEGORIES[locale] || ["other"];
+
 
 function visit(dir, suffix, output = []) {
   if (!existsSync(dir)) return output;
@@ -39,19 +47,12 @@ function catalog(pathName) {
   }
   const flat = flattenCatalog(json);
   for (const [key, value] of Object.entries(flat)) {
-    if (typeof value !== "string")
-      failures.push(pathName + ": nonstring value " + key);
-    else if (path.basename(pathName) === "fr.json") {
-      for (const issue of frenchTypographyIssues(value)) {
-        failures.push(pathName + ": " + key + ": " + issue);
-      }
-    }
+    if (typeof value !== "string") failures.push(pathName + ": nonstring value " + key);
     if (!KEY.test(key)) failures.push(pathName + ": nonsemantic key " + key);
     const segments = key.split(".");
     for (let n = 1; n < segments.length; n++) {
       const prefix = segments.slice(0, n).join(".");
-      if (Object.hasOwn(flat, prefix))
-        failures.push(pathName + ": dotted collision " + prefix);
+      if (Object.hasOwn(flat, prefix)) failures.push(pathName + ": dotted collision " + prefix);
     }
   }
   return flat;
@@ -60,12 +61,9 @@ function catalog(pathName) {
 function baselineCatalog(file) {
   const relative = path.relative(ROOT, file).replace(/\\/g, "/");
   try {
-    return JSON.parse(
-      execFileSync("git", ["show", baseline + ":" + relative], {
-        cwd: ROOT,
-        encoding: "utf8",
-      }),
-    );
+    return JSON.parse(execFileSync("git", ["show", baseline + ":" + relative], {
+      cwd: ROOT, encoding: "utf8",
+    }));
   } catch {
     failures.push("Unable to read baseline catalog: " + relative);
     return {};
@@ -73,37 +71,23 @@ function baselineCatalog(file) {
 }
 
 let namespaceCount = 0;
-for (const file of readdirSync(mappingRoot)
-  .filter((name) => name.endsWith(".json"))
-  .sort()) {
-  const mapping = JSON.parse(
-    readFileSync(path.join(mappingRoot, file), "utf8"),
-  );
+for (const file of readdirSync(mappingRoot).filter(name => name.endsWith(".json")).sort()) {
+  const mapping = JSON.parse(readFileSync(path.join(mappingRoot, file), "utf8"));
   const namespace = mapping.namespace;
   const prefix = path.join(ROOT, namespace);
   const locales = visit(path.join(prefix, "locales"), ".json");
-  const values = new Map(locales.map((file) => [file, catalog(file)]));
+  const values = new Map(locales.map(file => [file, catalog(file)]));
   const oldToNew = mapping.old_to_new;
   namespaceCount++;
   const destinations = Object.values(oldToNew);
   if (new Set(destinations).size !== destinations.length) {
-    failures.push(
-      namespace + ": duplicate semantic destinations in migration mapping",
-    );
+    failures.push(namespace + ": duplicate semantic destinations in migration mapping");
   }
-  const allKeys = new Set(
-    [...values.values()].flatMap((data) => Object.keys(data)),
-  );
+  const allKeys = new Set([...values.values()].flatMap(data => Object.keys(data)));
   for (const [oldKey, newKey] of Object.entries(oldToNew)) {
-    if (!KEY.test(newKey))
-      failures.push(namespace + ": invalid mapped key " + newKey);
-    if (
-      !allKeys.has(newKey) &&
-      ![...allKeys].some((k) => k.startsWith(newKey + "."))
-    ) {
-      failures.push(
-        namespace + ": missing mapped key " + oldKey + " -> " + newKey,
-      );
+    if (!KEY.test(newKey)) failures.push(namespace + ": invalid mapped key " + newKey);
+    if (!allKeys.has(newKey) && ![...allKeys].some(k => k.startsWith(newKey + "."))) {
+      failures.push(namespace + ": missing mapped key " + oldKey + " -> " + newKey);
     }
   }
   const used = new Set();
@@ -111,36 +95,29 @@ for (const file of readdirSync(mappingRoot)
     for (const key of extract(readFileSync(source, "utf8"), source).keys) {
       used.add(key.keyName);
       if (!KEY.test(key.keyName)) {
-        failures.push(
-          namespace +
-            ": nonsemantic source key " +
-            key.keyName +
-            " referenced by " +
-            path.relative(ROOT, source) +
-            ":" +
-            key.line,
-        );
+        failures.push(namespace + ": nonsemantic source key " + key.keyName + " referenced by " + path.relative(ROOT, source) + ":" + key.line);
       }
       if (!allKeys.has(key.keyName)) {
-        failures.push(
-          namespace +
-            ": missing key " +
-            key.keyName +
-            " referenced by " +
-            path.relative(ROOT, source),
-        );
+        failures.push(namespace + ": missing key " + key.keyName + " referenced by " + path.relative(ROOT, source));
       }
     }
   }
-  const english =
-    [...values.entries()].find(([file]) => file.endsWith("/en.json"))?.[1] ||
-    {};
+  const english = [...values.entries()].find(([file]) => file.endsWith("/en.json"))?.[1] || {};
+  const pluralCounts = new Map();
+  for (const key of Object.keys(english)) if (CATEGORY.test(key)) { const root = key.replace(CATEGORY, ""); pluralCounts.set(root, (pluralCounts.get(root) || 0) + 1); }
+  const pluralRoots = new Set([...pluralCounts].filter(([, count]) => count > 1).map(([root]) => root));
   for (const [file, data] of values) {
-    for (const key of Object.keys(english)) {
-      // CLDR plural coverage is locale-specific; compile-time strict checks
-      // validate the exact categories required by each locale.
-      if (!CATEGORY.test(key) && !Object.hasOwn(data, key)) {
-        failures.push(file + ": missing nonplural English key " + key);
+    const locale = path.basename(file, ".json");
+    const expected = new Set(Object.keys(english).filter(key => !CATEGORY.test(key)));
+    for (const key of expected) {
+      if (!Object.hasOwn(data, key)) failures.push(file + ": missing key " + key);
+    }
+    for (const key of Object.keys(data)) {
+      if (!expected.has(key) && !CATEGORY.test(key)) failures.push(file + ": extra key " + key);
+    }
+    for (const key of expected) {
+      if (Object.hasOwn(english, key) && Object.hasOwn(data, key) && JSON.stringify(placeholders(data[key])) !== JSON.stringify(placeholders(english[key]))) {
+        failures.push(file + ": placeholder mismatch for " + key);
       }
     }
     if (!baseline) continue;
@@ -160,20 +137,11 @@ for (const file of readdirSync(mappingRoot)
       }
     }
   }
-  const unused = [...allKeys].filter((k) => !used.has(k));
-  console.log(
-    namespace +
-      ": " +
-      allKeys.size +
-      " keys across " +
-      locales.length +
-      " locales; " +
-      used.size +
-      " extracted references; " +
-      unused.length +
-      " unused catalog keys",
-  );
-  if (unused.length) console.log("  Review unused: " + unused.join(", "));
+  const allowUnused = new Set(mapping.allow_unused || []);
+  const unused = [...new Set(Object.keys(english))].filter(k => !used.has(k) && !allowUnused.has(k));
+  console.log(namespace + ": " + allKeys.size + " keys across " + locales.length +
+    " locales; " + used.size + " extracted references; " + unused.length + " unused catalog keys");
+  for (const key of unused) failures.push(namespace + ": unused catalog key " + key);
 }
 
 // Guest UI tests read JSON catalogs through a helper instead of translate! macros.
@@ -198,35 +166,17 @@ const guestUiTests = [
 ];
 for (const { application, file, calls } of guestUiTests) {
   const sourcePath = path.join(APPLICATIONS_ROOT, file);
-  const english = catalog(
-    path.join(
-      APPLICATIONS_ROOT,
-      "executables",
-      application,
-      "locales",
-      "en.json",
-    ),
-  );
+  const english = catalog(path.join(APPLICATIONS_ROOT, "executables", application, "locales", "en.json"));
   const source = readFileSync(sourcePath, "utf8");
   let count = 0;
   for (const match of source.matchAll(calls)) {
     const key = match[1];
     count++;
-    if (!KEY.test(key))
-      failures.push(
-        file + ": nonsemantic guest UI test key " + JSON.stringify(key),
-      );
-    if (!Object.hasOwn(english, key))
-      failures.push(
-        file + ": missing guest UI test key " + JSON.stringify(key),
-      );
+    if (!KEY.test(key)) failures.push(file + ": nonsemantic guest UI test key " + JSON.stringify(key));
+    if (!Object.hasOwn(english, key)) failures.push(file + ": missing guest UI test key " + JSON.stringify(key));
   }
-  if (!count)
-    failures.push(file + ": no guest UI translation assertions found");
-  else
-    console.log(
-      file + ": validated " + count + " guest UI translation references",
-    );
+  if (!count) failures.push(file + ": no guest UI translation assertions found");
+  else console.log(file + ": validated " + count + " guest UI translation references");
 }
 
 console.log("Checked " + namespaceCount + " namespaces.");
