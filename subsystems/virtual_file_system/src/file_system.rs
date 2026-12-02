@@ -10,6 +10,7 @@ mod utilities;
 
 #[cfg(feature = "storage-format")]
 pub use format::{FormatFunction, FormatOutcome, FormatTarget};
+pub use namespace::RemovalMode;
 
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;

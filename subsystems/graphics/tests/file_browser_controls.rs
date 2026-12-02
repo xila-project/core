@@ -385,10 +385,12 @@ mod component_tests {
             .unwrap();
     }
 
+    /// Both scenarios share one graphics manager: it installs process-wide
+    /// LVGL state, so a second initialization in the same test process fails.
+    /// Test runners that put several tests in one process (for example the
+    /// coverage run) would otherwise make the two scenarios race.
     #[task::test]
-    async fn toolbar_and_wheel_controls() {
-        const HOME: i32 = 1;
-        const REFRESH: i32 = 2;
+    async fn toolbar_wheel_and_view_controls() {
         let time = Box::leak(Box::new(
             time::Manager::new(&testing_support::TimeDevice).unwrap(),
         ));
@@ -402,6 +404,16 @@ mod component_tests {
             )
             .await,
         ));
+        toolbar_and_wheel_controls(time, manager).await;
+        toolbar_controls_and_view_navigation(time, manager).await;
+    }
+
+    async fn toolbar_and_wheel_controls(
+        time: &'static time::Manager<'static>,
+        manager: &'static Manager,
+    ) {
+        const HOME: i32 = 1;
+        const REFRESH: i32 = 2;
         let task_manager = task::test_manager();
         let caller = task_manager.get_current_task_identifier().await;
         let users = Box::leak(Box::new(users::Manager::new()));
@@ -554,23 +566,12 @@ mod component_tests {
         }
     }
 
-    #[task::test]
-    async fn toolbar_controls_and_view_navigation() {
+    async fn toolbar_controls_and_view_navigation(
+        time: &'static time::Manager<'static>,
+        manager: &'static Manager,
+    ) {
         const HOME: i32 = 1;
         const REFRESH: i32 = 2;
-        let time = Box::leak(Box::new(
-            time::Manager::new(&testing_support::TimeDevice).unwrap(),
-        ));
-        let manager: &'static Manager = Box::leak(Box::new(
-            graphics::initialize_with_input_devices(
-                time,
-                &Screen,
-                &[(&KEYPAD, InputKind::Keypad), (&POINTER, InputKind::Pointer)],
-                1024,
-                false,
-            )
-            .await,
-        ));
         let task_manager = task::test_manager();
         let caller = task_manager.get_current_task_identifier().await;
         let users = Box::leak(Box::new(users::Manager::new()));

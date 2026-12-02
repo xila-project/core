@@ -1,0 +1,54 @@
+# The statuses are informational until xila-project/core#1051 makes them blocking.
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: "0.1%"
+        informational: true
+        only_pulls: true
+    patch:
+      default:
+        target: "90%"
+        informational: true
+
+component_management:
+  default_rules:
+    statuses:
+      - type: patch
+        target: "95%"
+        informational: true
+  individual_components:
+    - component_id: users_and_authentication
+      name: Users and authentication
+      paths:
+        - "subsystems/users/**"
+        - "libraries/authentication/**"
+    - component_id: dns_and_sntp
+      name: DNS and SNTP
+      paths:
+        - "subsystems/network/src/fundamentals/dns.rs"
+        - "subsystems/network/src/sntp.rs"
+        - "subsystems/network/src/sntp/**"
+    - component_id: http
+      name: HTTP
+      paths:
+        - "libraries/http/**"
+    - component_id: file_system_paths
+      name: File system paths
+      paths:
+        - "libraries/file_system/src/fundamentals/path.rs"
+        - "libraries/file_system/src/fundamentals/path/**"
+        - "subsystems/virtual_file_system/src/file_system/utilities.rs"
+    - component_id: time_zone
+      name: Time zone
+      paths:
+        - "libraries/time_zone/**"
+    - component_id: virtual_file_system
+      name: Virtual file system
+      paths:
+        - "subsystems/virtual_file_system/**"
+
+comment:
+  layout: "header, diff, files, components"
+  require_changes: false

@@ -123,6 +123,18 @@ Without one, the build stops with `"dependents require atomic CAS but not
 available on this target by default"`. `MISE_ENV=ci mise run ci:bare-metal-no-cas`
 checks `riscv32imc-unknown-none-elf` with the single-core backend.
 
+### Host coverage
+
+Pull requests, pushes to `main`, and scheduled extended checks upload host
+coverage to Codecov. The report shows which compiled lines the host tests
+exercise.
+
+For a function or other item that requires an embedded target, put a target
+condition on the item, for example `#[cfg(target_os = "none")]` for bare metal.
+Add a comment above the condition that names the target requirement. Compiling
+the item only for its target keeps it out of the host report. Keep shared code
+in the report and keep exclusions at item scope.
+
 ## Localization
 
 Xila embeds each language at compile time and tracks per-crate translations with

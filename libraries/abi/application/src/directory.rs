@@ -5,7 +5,7 @@ use crate::{
 use core::{ffi::c_char, slice, str};
 use file_system::Path;
 use portable_atomic_util::Arc;
-use virtual_file_system::{DirectoryCapability, VirtualFileSystem};
+use virtual_file_system::{DirectoryCapability, RemovalMode, VirtualFileSystem};
 
 pub const XILA_RIGHT_READ: u32 = 1;
 pub const XILA_RIGHT_WRITE: u32 = 2;
@@ -221,10 +221,13 @@ pub unsafe extern "C" fn xila_directory_create(
     result.map_or_else(|error| error, |()| Status::Ok)
 }
 
-/// Allow removing directories as well as files. Removal never follows the final link.
+/// Allow removing directories as well as other entries.
 pub const XILA_REMOVE_DIRECTORY: u32 = 1;
+/// Allow removing only directories.
+pub const XILA_REMOVE_DIRECTORY_ONLY: u32 = 2;
 
-/// Remove a relative entry; XILA_REMOVE_DIRECTORY permits directory removal.
+/// Remove a relative entry without following the final symbolic link.
+/// With no flag, removal accepts only non-directory entries.
 /// # Safety
 /// Directory must be live; path readable for length. Calls must be serialized.
 pub unsafe extern "C" fn xila_directory_remove(
@@ -233,20 +236,22 @@ pub unsafe extern "C" fn xila_directory_remove(
     length: usize,
     flags: u32,
 ) -> Status {
-    if directory.is_null() || flags & !XILA_REMOVE_DIRECTORY != 0 {
+    if directory.is_null() {
         return Status::InvalidArgument;
     }
+    let mode = match flags {
+        0 => RemovalMode::NonDirectory,
+        XILA_REMOVE_DIRECTORY => RemovalMode::Any,
+        XILA_REMOVE_DIRECTORY_ONLY => RemovalMode::Directory,
+        _ => return Status::InvalidArgument,
+    };
     // SAFETY: checked non-null above; the caller guarantees the object is live.
     let directory = unsafe { &*directory };
     let result = (|| {
         // SAFETY: The caller supplies readable path bytes for length.
         let path = unsafe { directory.relative_path(path, length, XILA_RIGHT_WRITE, true)? };
-        crate::suspend_on_cancellable(directory.root.remove(
-            directory.task,
-            path,
-            flags & XILA_REMOVE_DIRECTORY != 0,
-        ))
-        .map_err(Status::from)
+        crate::suspend_on_cancellable(directory.root.remove(directory.task, path, mode))
+            .map_err(Status::from)
     })();
     result.map_or_else(|error| error, |()| Status::Ok)
 }

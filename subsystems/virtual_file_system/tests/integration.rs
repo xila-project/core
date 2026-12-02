@@ -12,7 +12,7 @@ use file_system::{
 };
 #[cfg(target_os = "linux")]
 use task::test;
-use virtual_file_system::{File, VirtualFileSystem};
+use virtual_file_system::{File, RemovalMode, VirtualFileSystem};
 
 #[path = "support/allocation.rs"]
 mod allocation;
@@ -112,6 +112,48 @@ async fn test_file() {
     core::mem::drop(file);
 
     virtual_file_system.remove(task, file_path).await.unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn typed_removal_on_littlefs_and_memory_file_system() {
+    use file_system::{Attributes, FileSystemOperations, Kind};
+
+    let (task, vfs) = initialize().await;
+    File::write_to_path(vfs, task, "/file", b"").await.unwrap();
+    // The memory file system stores file entries without file contents.
+    let memory = memory_file_system::FileSystem::new();
+    memory
+        .create_file(Path::new("/file"), &Attributes::new().set_kind(Kind::File))
+        .unwrap();
+    vfs.mount_file_system(memory, &"/memory", task)
+        .await
+        .unwrap();
+
+    for root in [Path::new("/"), Path::new("/memory")] {
+        let directory = Path::new("directory");
+        let file = Path::new("file");
+        vfs.create_directory_beneath(task, &directory, root)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            vfs.remove_beneath_with_mode(task, file, root, RemovalMode::Directory)
+                .await,
+            Err(io_error::Kind::NotADirectory)
+        );
+        assert_eq!(
+            vfs.remove_beneath_with_mode(task, directory, root, RemovalMode::NonDirectory)
+                .await,
+            Err(io_error::Kind::IsADirectory)
+        );
+        vfs.remove_beneath_with_mode(task, file, root, RemovalMode::NonDirectory)
+            .await
+            .unwrap();
+        vfs.remove_beneath_with_mode(task, directory, root, RemovalMode::Directory)
+            .await
+            .unwrap();
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -3298,6 +3340,7 @@ mod symlink_confinement_regression_tests {
         next_inode: Inode,
         nodes: BTreeMap<Inode, SimulatedNode>,
         hook: Option<ScheduledHook>,
+        after_removal_kind_read: Option<Box<dyn FnOnce() + Send>>,
     }
 
     #[derive(Clone, Copy)]
@@ -3344,6 +3387,7 @@ mod symlink_confinement_regression_tests {
                     next_inode: 2,
                     nodes,
                     hook: None,
+                    after_removal_kind_read: None,
                 }))),
                 confined_namespace,
             }
@@ -4172,6 +4216,16 @@ mod symlink_confinement_regression_tests {
                 && hook.after_attribute_check
             {
                 Self::apply_action(&mut state, hook.action);
+            }
+            if attributes
+                .get_mask()
+                .contains(AttributeFlags::Kind | AttributeFlags::Inode)
+            {
+                let callback = state.after_removal_kind_read.take();
+                drop(state);
+                if let Some(callback) = callback {
+                    callback();
+                }
             }
             Ok(())
         }
@@ -5154,6 +5208,34 @@ mod symlink_confinement_regression_tests {
                 .await
                 .unwrap_err(),
             io_error::Kind::SymlinkLoop
+        );
+    }
+
+    #[task::test]
+    async fn typed_removal_holds_namespace_lock_through_kind_check() {
+        let (task, vfs) = initialize().await;
+        let simulated = SimulatedDirectoryEntryFileSystem::new();
+        simulated.populate_directory(1, "directory").unwrap();
+        vfs.mount_file_system(simulated, &"/host", task)
+            .await
+            .unwrap();
+        let capability = vfs.pin_directory(task, Path::new("/host")).await.unwrap();
+
+        simulated.state().after_removal_kind_read = Some(Box::new(move || {
+            // Poll the competing operation at the kind check. It must wait
+            // for the removal to finish before it can enter the namespace.
+            let mut rename = pin!(vfs.rename(task, &"/host/directory", &"/host/renamed"));
+            let mut context = TaskContext::from_waker(Waker::noop());
+            assert!(rename.as_mut().poll(&mut context).is_pending());
+        }));
+        capability
+            .remove(task, Path::new("directory"), RemovalMode::Directory)
+            .await
+            .unwrap();
+        assert!(simulated.state().after_removal_kind_read.is_none());
+        assert_eq!(
+            vfs.rename(task, &"/host/directory", &"/host/renamed").await,
+            Err(io_error::Kind::NotFound)
         );
     }
 
