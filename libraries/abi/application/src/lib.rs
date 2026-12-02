@@ -101,9 +101,9 @@ pub use threads::{
 };
 
 pub use directory::{
-    Directory, XILA_DIRECTORY_NO_FOLLOW, XILA_REMOVE_DIRECTORY, XILA_RIGHT_READ, XILA_RIGHT_WRITE,
-    xila_directory_close, xila_directory_create, xila_directory_open, xila_directory_remove,
-    xila_directory_rename,
+    Directory, XILA_DIRECTORY_NO_FOLLOW, XILA_REMOVE_DIRECTORY, XILA_REMOVE_DIRECTORY_ONLY,
+    XILA_RIGHT_READ, XILA_RIGHT_WRITE, xila_directory_close, xila_directory_create,
+    xila_directory_open, xila_directory_remove, xila_directory_rename,
 };
 pub use file::{
     File, XILA_CONTROL_BYTES_AVAILABLE, XILA_CONTROL_GET_FILE_FLAGS, XILA_CONTROL_SET_FILE_FLAGS,

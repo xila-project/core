@@ -6,9 +6,18 @@ use io_error::Result;
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 
+/// Entry kinds accepted by a removal operation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RemovalMode {
+    Any,
+    NonDirectory,
+    Directory,
+}
+
 impl VirtualFileSystem {
     pub async fn remove(&self, task: TaskIdentifier, path: impl AsRef<Path>) -> Result<()> {
-        self.remove_with_root(task, path.as_ref(), None, true).await
+        self.remove_with_root(task, path.as_ref(), None, RemovalMode::Any)
+            .await
     }
 
     /// Resolve relative paths beneath the supplied root directory.
@@ -18,7 +27,20 @@ impl VirtualFileSystem {
         path: impl AsRef<Path>,
         root: &Path,
     ) -> Result<()> {
-        self.remove_with_root(task, path.as_ref(), Some(LookupRoot::Path(root)), true)
+        self.remove_beneath_with_mode(task, path, root, RemovalMode::Any)
+            .await
+    }
+
+    /// Remove an entry of the specified kind beneath the supplied root.
+    /// The namespace write lock protects the kind check and the removal.
+    pub async fn remove_beneath_with_mode(
+        &self,
+        task: TaskIdentifier,
+        path: impl AsRef<Path>,
+        root: &Path,
+        mode: RemovalMode,
+    ) -> Result<()> {
+        self.remove_with_root(task, path.as_ref(), Some(LookupRoot::Path(root)), mode)
             .await
     }
 
@@ -27,7 +49,7 @@ impl VirtualFileSystem {
         task: TaskIdentifier,
         path: &Path,
         root: Option<LookupRoot<'_>>,
-        allow_directory: bool,
+        mode: RemovalMode,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize path resolution with removal.
         let user = self.task_manager.get_user(task).await?;
@@ -69,8 +91,14 @@ impl VirtualFileSystem {
                 Err(error) => return Err(error),
             };
 
-        if !allow_directory && kind == Kind::Directory {
-            return Err(io_error::Kind::IsADirectory);
+        match (mode, kind) {
+            (RemovalMode::NonDirectory, Kind::Directory) => {
+                return Err(io_error::Kind::IsADirectory);
+            }
+            (RemovalMode::Directory, kind) if kind != Kind::Directory => {
+                return Err(io_error::Kind::NotADirectory);
+            }
+            _ => {}
         }
         if self.protects_pinned_path(&file_systems[resolved.mount_index], &resolved.path) {
             return Err(io_error::Kind::ResourceBusy);

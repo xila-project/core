@@ -87,7 +87,8 @@ int application_c_file_system(const XilaApi *api, const XilaDirectory *directory
     CHECK(api->directory_rename(directory, "entries/alpha", 13, directory, "entries/gamma", 13) == XILA_STATUS_OK);
     CHECK(api->directory_remove(directory, "entries/alpha", 13, 0) == XILA_STATUS_NOT_FOUND);
     CHECK(api->directory_rename(directory, "entries/alpha", 13, directory, "entries/delta", 13) == XILA_STATUS_NOT_FOUND);
-    CHECK(api->directory_remove(directory, "entries/beta", 12, XILA_REMOVE_DIRECTORY) == XILA_STATUS_OK);
+    CHECK(api->directory_remove(directory, "entries/gamma", 13, XILA_REMOVE_DIRECTORY_ONLY) == XILA_STATUS_NOT_A_DIRECTORY);
+    CHECK(api->directory_remove(directory, "entries/beta", 12, XILA_REMOVE_DIRECTORY_ONLY) == XILA_STATUS_OK);
     CHECK(api->directory_remove(directory, "entries/gamma", 13, 0) == XILA_STATUS_OK);
     api->directory_close(read_only);
     api->directory_close(write_only);

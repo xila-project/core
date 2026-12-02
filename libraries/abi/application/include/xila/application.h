@@ -26,9 +26,14 @@
 #define XILA_DIRECTORY_NO_FOLLOW 4
 
 /**
- * Allow removing directories as well as files. Removal never follows the final link.
+ * Allow removing directories as well as other entries.
  */
 #define XILA_REMOVE_DIRECTORY 1
+
+/**
+ * Allow removing only directories.
+ */
+#define XILA_REMOVE_DIRECTORY_ONLY 2
 
 #define XILA_OPEN_READ 1
 

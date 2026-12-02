@@ -385,8 +385,10 @@ pub struct Directory {
     _opaque: [u8; 0],
     _marker: core::marker::PhantomData<(*mut u8, core::marker::PhantomPinned)>,
 }
-/// Allow removing directories as well as files. Removal never follows the final link.
+/// Allow removing directories as well as other entries.
 pub const XILA_REMOVE_DIRECTORY: u32 = 1;
+/// Allow removing only directories.
+pub const XILA_REMOVE_DIRECTORY_ONLY: u32 = 2;
 pub const XILA_OPEN_READ: u32 = 1;
 pub const XILA_OPEN_WRITE: u32 = 2;
 pub const XILA_OPEN_CREATE: u32 = 4;
