@@ -423,7 +423,7 @@ description = "Check browser task metrics and test browser timers and yield in h
 tools."github:wasm-bindgen/wasm-bindgen" = "{{ vars.wasm_bindgen_version }}"
 depends = ["ci:packages-linker"]
 env.CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER = "wasm-bindgen-test-runner"
-# Same command as `test:browser-task`: a nested `mise run` would drop this task's tools.
+# Run the metrics check before the `test:browser-task` tests. A nested `mise run` would drop this task's tools.
 run = """
 set -eu
 if [ -z "${CHROMEDRIVER:-}" ] && [ -n "${CHROMEWEBDRIVER:-}" ]; then

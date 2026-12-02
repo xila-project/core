@@ -1,88 +1,90 @@
-// Metrics module - read-only activity snapshots for monitoring applications
-
 use super::Manager;
-#[cfg(feature = "metrics")]
-use super::SpawnerIdentifier;
-use crate::metrics::MetricsSnapshot;
+use crate::metrics::{ExecutorMetricsSlot, MetricsError, MetricsSample, TaskMetrics};
 
 impl Manager {
-    /// Sample the cumulative poll counters of every registered task and every
-    /// executor with a spawner registration. Returns `None` without the
-    /// `metrics` feature.
+    /// Read cumulative counters into caller-provided storage without allocation.
     ///
-    /// Counters only grow (task counters restart with each registration, see
-    /// [`crate::metrics::TaskMetrics::generation`]), so callers compute rates
-    /// from the differences between two snapshots, with `saturating_sub`; see
-    /// [`crate::metrics`] for how to compute executor and task loads. Each
-    /// executor is read with its own timestamp, at the same instant as its
-    /// counters, so `Δbusy + Δidle` stays within `Δtimestamp` up to rounding
-    /// and cross-core extrapolation, described in [`crate::metrics`]: clamp
-    /// loads to `[0, 1]`. The snapshot timestamp is read last, after every
-    /// counter.
+    /// The returned counts include all registered tasks and distinct executors
+    /// with a spawner registration. Each slice receives the lesser of its
+    /// length and its corresponding count. Tasks are ordered by task identifier.
+    /// Executors are ordered by their lowest spawner registration. Entries
+    /// after the written prefix are unchanged. Pass an empty slice to count
+    /// records without reading their counters.
     ///
-    /// Readers spin while an executor writes its counters, outside any
-    /// critical section. Never call this from a task of an interrupt executor
-    /// that can preempt an instrumented executor on the same core.
-    pub async fn get_metrics(&self) -> Option<MetricsSnapshot> {
+    /// See [`crate::metrics`] for how to compute loads from successive samples.
+    /// Call from a task or thread context. Platform critical sections can
+    /// require coordination with another core.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MetricsError::Unavailable`] without the `metrics` feature,
+    /// without reading the clock, locks or slices. Returns
+    /// [`MetricsError::Busy`] if a writer prevents a consistent read. A busy
+    /// result can leave partial output. Use the records only on success.
+    #[cfg_attr(not(feature = "metrics"), inline(always))]
+    pub fn sample_metrics(
+        &self,
+        executors: &mut [ExecutorMetricsSlot],
+        tasks: &mut [TaskMetrics],
+    ) -> Result<MetricsSample, MetricsError> {
         #[cfg(feature = "metrics")]
         {
-            use crate::metrics::{ExecutorCounters, TaskMetrics, ticks_to_nanoseconds};
-            use alloc::vec::Vec;
+            use crate::metrics::{ExecutorMetricsSlotState, now, ticks_to_nanoseconds};
 
-            let inner = self.0.read().await;
-            let tasks = inner
-                .tasks
-                .iter()
-                .map(|(identifier, metadata)| {
-                    let sample = metadata
-                        .instrumentation
-                        .map(|instrumentation| instrumentation.task.sample())
-                        .unwrap_or_default();
-                    TaskMetrics {
-                        identifier: *identifier,
-                        generation: metadata.generation,
-                        name: metadata.name.clone(),
-                        spawner: metadata.spawner_identifier,
-                        executor: metadata
-                            .instrumentation
-                            .map(|instrumentation| instrumentation.executor.executor()),
-                        polls: sample.polls,
-                        busy_nanoseconds: ticks_to_nanoseconds(sample.busy),
-                        longest_poll_nanoseconds: ticks_to_nanoseconds(sample.longest_poll),
-                    }
-                })
-                .collect();
+            let inner = self.0.try_read().map_err(|_| MetricsError::Busy)?;
+            let task_count = inner.tasks.len();
+            for (record, (identifier, metadata)) in tasks.iter_mut().zip(inner.tasks.iter()) {
+                let (sample, executor) = match metadata.instrumentation {
+                    Some(instrumentation) => (
+                        instrumentation.task.sample().ok_or(MetricsError::Busy)?,
+                        Some(instrumentation.executor.executor()),
+                    ),
+                    None => (Default::default(), None),
+                };
+                *record = TaskMetrics {
+                    identifier: *identifier,
+                    generation: metadata.generation,
+                    spawner: metadata.spawner_identifier,
+                    executor,
+                    polls: sample.polls,
+                    busy_nanoseconds: ticks_to_nanoseconds(sample.busy),
+                    longest_poll_nanoseconds: ticks_to_nanoseconds(sample.longest_poll),
+                };
+            }
             drop(inner);
-            // Copy the counters out of the critical section and sample them
-            // after releasing it: readers spin while a writer is active, and
-            // that writer may need the critical section on another core.
-            let counters = self.1.lock(|spawners| {
-                let spawners = spawners.borrow();
-                let mut counters: Vec<(SpawnerIdentifier, &'static ExecutorCounters)> =
-                    Vec::with_capacity(spawners.len());
-                // Registrations iterate in increasing identifier order, so
-                // each executor is reported under its lowest registration.
-                for (identifier, state) in spawners.iter() {
-                    if !counters
-                        .iter()
-                        .any(|(_, known)| core::ptr::eq(*known, state.counters))
-                    {
-                        counters.push((*identifier, state.counters));
+
+            // Stage only the references that fit. Read the counters outside
+            // the critical section because a writer can need it on another core.
+            let executor_count = self.1.lock(|spawners| {
+                let mut count = 0;
+                for (&identifier, state) in spawners.borrow().iter() {
+                    if state.primary {
+                        if let Some(slot) = executors.get_mut(count) {
+                            slot.0 = ExecutorMetricsSlotState::Pending(identifier, state.counters);
+                        }
+                        count += 1;
                     }
                 }
-                counters
+                count
             });
-            let executors = counters
-                .into_iter()
-                .map(|(identifier, counters)| counters.sample(identifier))
-                .collect();
-            Some(MetricsSnapshot {
-                timestamp_nanoseconds: ticks_to_nanoseconds(crate::metrics::now()),
-                tasks,
-                executors,
+            for slot in executors.iter_mut().take(executor_count) {
+                if let ExecutorMetricsSlotState::Pending(identifier, counters) = slot.0 {
+                    slot.0 = ExecutorMetricsSlotState::Sampled(
+                        counters.sample(identifier).ok_or(MetricsError::Busy)?,
+                    );
+                }
+            }
+
+            Ok(MetricsSample {
+                timestamp_nanoseconds: ticks_to_nanoseconds(now()),
+                task_count,
+                executor_count,
             })
         }
         #[cfg(not(feature = "metrics"))]
-        None
+        {
+            let _ = (executors, tasks);
+            Err(MetricsError::Unavailable)
+        }
     }
 }

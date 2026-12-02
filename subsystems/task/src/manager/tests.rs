@@ -1,5 +1,8 @@
 mod allocation;
 
+#[cfg(feature = "metrics")]
+use crate::metrics::{ExecutorMetrics, ExecutorMetricsSlot, MetricsError, TaskMetrics};
+
 // Tests module - contains all Manager tests
 extern crate std;
 
@@ -1539,7 +1542,125 @@ async fn static_slots_back_every_task_storage_header() {
 #[test(task_path = crate)]
 async fn metrics_are_unavailable_without_the_feature() {
     const { assert!(!crate::metrics::ENABLED) };
-    assert!(initialize().get_metrics().await.is_none());
+    let manager = initialize();
+    let _writer = manager.0.write().await;
+    assert_eq!(
+        manager.sample_metrics(&mut [], &mut []),
+        Err(crate::metrics::MetricsError::Unavailable)
+    );
+}
+
+#[cfg(feature = "metrics")]
+struct TestMetrics {
+    timestamp_nanoseconds: u64,
+    tasks: Vec<TaskMetrics>,
+    executors: Vec<ExecutorMetrics>,
+}
+
+#[cfg(feature = "metrics")]
+fn sample_metrics(manager: &Manager) -> TestMetrics {
+    let mut tasks = [TaskMetrics::default(); 4];
+    let mut executors = [ExecutorMetricsSlot::default(); 2];
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let sample = loop {
+        match manager.sample_metrics(&mut executors, &mut tasks) {
+            Ok(sample) => break sample,
+            Err(MetricsError::Busy) if std::time::Instant::now() < deadline => {
+                std::thread::yield_now();
+            }
+            Err(error) => panic!("sampling failed: {error:?}"),
+        }
+    };
+    TestMetrics {
+        timestamp_nanoseconds: sample.timestamp_nanoseconds,
+        tasks: tasks[..sample.task_count].into(),
+        executors: executors[..sample.executor_count]
+            .iter()
+            .map(|slot| *slot.metrics().unwrap())
+            .collect(),
+    }
+}
+
+#[cfg(feature = "metrics")]
+#[test(task_path = crate)]
+async fn metrics_sample_only_the_prefix_without_allocating() {
+    let manager = initialize();
+    let root = manager.get_current_task_identifier().await;
+    let (worker, _) = manager
+        .spawn(
+            root,
+            "a task with a heap-allocated name",
+            None,
+            async |_| {},
+        )
+        .await
+        .unwrap();
+
+    let mut tasks = [TaskMetrics::default(); 1];
+    let mut executors = [ExecutorMetricsSlot::default(); 2];
+    allocation::start();
+    let sample = manager.sample_metrics(&mut executors, &mut tasks);
+    let count_only = manager.sample_metrics(&mut [], &mut []);
+    let accounting = allocation::finish();
+
+    let sample = sample.unwrap();
+    let count_only = count_only.unwrap();
+    assert_eq!(accounting, (0, 0));
+    assert_eq!(sample.task_count, 2);
+    assert_eq!(sample.executor_count, 1);
+    assert_eq!(count_only.task_count, 2);
+    assert_eq!(count_only.executor_count, 1);
+    assert_eq!(tasks[0].identifier, root);
+    assert!(executors[0].metrics().is_some());
+    assert!(executors[1].metrics().is_none());
+    assert!(count_only.timestamp_nanoseconds >= sample.timestamp_nanoseconds);
+
+    let writer = manager.0.write().await;
+    assert_eq!(
+        manager.sample_metrics(&mut executors, &mut tasks),
+        Err(MetricsError::Busy)
+    );
+    drop(writer);
+    worker.join().await;
+}
+
+#[cfg(feature = "metrics")]
+#[std::prelude::v1::test]
+fn executor_samples_follow_the_lowest_live_registration() {
+    use embassy_executor::raw::Executor;
+
+    static MANAGER: Manager = Manager::new();
+    let executor =
+        alloc::boxed::Box::leak(alloc::boxed::Box::new(Executor::new(core::ptr::null_mut())));
+    let other =
+        alloc::boxed::Box::leak(alloc::boxed::Box::new(Executor::new(core::ptr::null_mut())));
+    let mut slots = [ExecutorMetricsSlot::default(); 1];
+    let first = MANAGER.register_spawner(executor.spawner()).unwrap();
+    let second = MANAGER.register_spawner(other.spawner()).unwrap();
+    let duplicate = MANAGER.register_spawner(executor.spawner()).unwrap();
+
+    let sample = |slots: &mut [ExecutorMetricsSlot]| {
+        assert_eq!(
+            MANAGER
+                .sample_metrics(slots, &mut [])
+                .unwrap()
+                .executor_count,
+            2
+        );
+        *slots[0].metrics().unwrap()
+    };
+    assert_eq!(sample(&mut slots).spawner, first);
+    MANAGER.unregister_spawner(first).unwrap();
+    assert_eq!(sample(&mut slots).spawner, second);
+    let mut full = [ExecutorMetricsSlot::default(); 2];
+    sample(&mut full);
+    assert_eq!(full[1].metrics().unwrap().spawner, duplicate);
+
+    let reused = MANAGER.register_spawner(executor.spawner()).unwrap();
+    assert_eq!(reused, first);
+    assert_eq!(sample(&mut slots).spawner, reused);
+    MANAGER.unregister_spawner(duplicate).unwrap();
+    assert_eq!(sample(&mut slots).spawner, reused);
 }
 
 #[cfg(all(feature = "metrics", panic = "unwind", not(target_arch = "wasm32")))]
@@ -1569,7 +1690,7 @@ fn panicking_poll_stops_executor_busy_time() {
     .unwrap_err();
     assert_eq!(panic.downcast_ref::<u32>(), Some(&42));
 
-    let sample = || crate::block_on(manager.get_metrics()).unwrap().executors[0];
+    let sample = || sample_metrics(manager).executors[0];
     let first = sample();
     let mut later = sample();
     while later.timestamp_nanoseconds == first.timestamp_nanoseconds {
@@ -1593,7 +1714,7 @@ fn spin(duration: Duration) {
 async fn metrics_count_task_polls_and_executor_load() {
     let manager = initialize();
     let root = manager.get_current_task_identifier().await;
-    let first = manager.get_metrics().await.unwrap();
+    let first = sample_metrics(manager);
     let release: &'static embassy_sync::signal::Signal<
         embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
         (),
@@ -1614,13 +1735,12 @@ async fn metrics_count_task_polls_and_executor_load() {
     }
     // A sleeping executor accumulates idle time through the test executor's hook.
     crate::sleep(Duration::from_millis(5)).await;
-    let second = manager.get_metrics().await.unwrap();
+    let second = sample_metrics(manager);
     let task = second
         .tasks
         .iter()
         .find(|task| task.identifier == worker_identifier)
         .unwrap();
-    assert_eq!(task.name, "metrics worker");
     assert!(task.polls >= 4, "{task:?}");
     // Measured durations may fall one clock tick short of the real ones.
     assert!(task.busy_nanoseconds >= 5_900_000, "{task:?}");
@@ -1657,7 +1777,7 @@ async fn metrics_count_task_polls_and_executor_load() {
 
     release.signal(());
     worker.join().await;
-    let third = manager.get_metrics().await.unwrap();
+    let third = sample_metrics(manager);
     assert!(
         !third
             .tasks
@@ -1687,7 +1807,7 @@ async fn reused_slots_restart_task_counters() {
             })
             .await
             .unwrap();
-        let snapshot = manager.get_metrics().await.unwrap();
+        let snapshot = sample_metrics(manager);
         let task = snapshot
             .tasks
             .iter()
@@ -1716,7 +1836,7 @@ async fn executors_on_other_threads_are_reported_separately() {
         .await
         .unwrap();
     handle.join().await;
-    let snapshot = manager.get_metrics().await.unwrap();
+    let snapshot = sample_metrics(manager);
     assert!(
         !snapshot
             .tasks
@@ -1758,14 +1878,14 @@ async fn executors_sampled_while_another_thread_writes_never_decrease() {
         })
         .await
         .unwrap();
-    let executor_of = |snapshot: &crate::metrics::MetricsSnapshot| {
+    let executor_of = |snapshot: &TestMetrics| {
         *snapshot
             .executors
             .iter()
             .find(|executor| executor.spawner == remote)
             .unwrap()
     };
-    let mut previous = executor_of(&manager.get_metrics().await.unwrap());
+    let mut previous = executor_of(&sample_metrics(manager));
     // Keep sampling until the remote executor alternated polls and waits
     // many times, even when both threads share one processor.
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
@@ -1773,7 +1893,7 @@ async fn executors_sampled_while_another_thread_writes_never_decrease() {
     while samples < 2_000 || previous.polls < 50 {
         assert!(std::time::Instant::now() < deadline, "{previous:?}");
         samples += 1;
-        let current = executor_of(&manager.get_metrics().await.unwrap());
+        let current = executor_of(&sample_metrics(manager));
         assert_eq!(current.executor, previous.executor);
         assert!(current.timestamp_nanoseconds >= previous.timestamp_nanoseconds);
         assert!(current.polls >= previous.polls);
