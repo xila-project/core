@@ -3,13 +3,13 @@
   "profile": "release-embedded",
   "profiles": {
     "default": {
-      ".text": 182420,
+      ".text": 182492,
       ".rodata": 5412,
       ".data": 152,
       ".bss": 20
     },
     "graphics": {
-      ".text": 675028,
+      ".text": 675396,
       ".rodata": 101568,
       ".data": 240,
       ".bss": 1012

@@ -21,9 +21,19 @@ link-time optimization and keeps board dependencies out of Core CI.
 Compare `.text + .rodata + .data` and `.data + .bss` against a baseline for
 each feature set. Permit up to 1,024 bytes of flash growth and zero bytes of
 static RAM growth. When a pull request changes the baseline, require a
-`Size baseline update: <reason>` line in its body. Use the same checksummed
-Clang and libclang release locally and in CI to keep the C section sizes
-reproducible.
+`Size baseline update: <reason>` line in its body, and record the baseline
+from the Bare metal job summary on the GitHub hosted runner. Use the same
+checksummed Clang and libclang release locally and in CI.
+
+Static RAM (`.data` + `.bss`) is exact across build environments. `.text`
+can differ by a few hundred bytes between machines even with the pinned
+compiler: measured on 2026-12-02 on three environments (the author machine,
+a GitHub hosted runner and another local machine), the default `.text`
+ranged from 182,284 to 182,492 bytes and the graphics `.text` from 674,972
+to 675,396 bytes, while `.rodata`, `.data` and `.bss` stayed identical. This
+variance is why flash has a 1,024-byte tolerance. The cause is not
+identified yet; see
+[Core #1065](https://github.com/xila-project/core/issues/1065).
 
 ## Consequences
 

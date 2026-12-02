@@ -25,11 +25,29 @@ The report counts `.text + .rodata + .data` as flash and `.data + .bss` as
 static RAM. These totals exclude other allocated sections such as
 `.ARM.exidx`, `.init_array` and `.got`, as well as linker padding.
 Each feature set can grow by up to 1,024 bytes of flash and zero
-bytes of static RAM against the checked-in baseline. For an intentional
-change, run `mise run size:update-baseline` and commit the new
-`tools/size_probe/baseline.json`. Add a line `Size baseline update: <reason>`
-to the pull request body. Write the actual reason after the marker. CI
-requires this line when the baseline differs from the pull request base.
+bytes of static RAM against the checked-in baseline.
+
+The committed `tools/size_probe/baseline.json` records the sizes that the
+Bare metal job measures on the GitHub hosted runner. The job summary prints
+the exact JSON to copy into the file. Keep `mise run size:update-baseline`
+for local use. For an intentional change, take the new baseline from the CI
+job summary, commit `tools/size_probe/baseline.json`, and add a line
+`Size baseline update: <reason>` to the pull request body. Write the actual
+reason after the marker. CI requires this line when the baseline differs
+from the pull request base. A reviewer must also read the diff of
+`.github/workflows/ci.yml` and `tools/size_probe/measure.py` in any pull
+request that changes `baseline.json`, because a pull request can edit the
+guard itself.
+
+Static RAM (`.data` + `.bss`) is exact across build environments. `.text`
+can differ by a few hundred bytes between machines even with the pinned
+compiler. Measured on 2026-12-02 on three environments (the author machine,
+a GitHub hosted runner and another local machine), the default `.text`
+ranged from 182,284 to 182,492 bytes and the graphics `.text` from 674,972
+to 675,396 bytes, while `.rodata`, `.data` and `.bss` stayed identical. This
+variance is why flash has a 1,024-byte tolerance. The cause is not
+identified yet; see
+[Core #1065](https://github.com/xila-project/core/issues/1065).
 
 The binary is for link measurements only. The report excludes heap use at
 run time, stack depth, board drivers and board linker layouts. Use the

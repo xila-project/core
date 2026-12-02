@@ -224,8 +224,8 @@ def main() -> int:
         with Path(summary).open("a", encoding="utf-8") as file:
             file.write(f"## Core size probe\n\n```text\n{versions}\n```\n\n")
     current = measure(compiler, llvm_size(rust_version), target_directory)
+    content = {"target": TARGET, "profile": PROFILE, "profiles": current}
     if baseline is None:
-        content = {"target": TARGET, "profile": PROFILE, "profiles": current}
         BASELINE.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
         print(f"Updated {BASELINE.relative_to(ROOT)}.")
         return 0
@@ -234,7 +234,13 @@ def main() -> int:
     print(report)
     if summary:
         with Path(summary).open("a", encoding="utf-8") as file:
-            file.write(f"{report}\n")
+            file.write(f"{report}\n\n")
+            file.write(
+                "## Baseline JSON\n\n"
+                "To record the sizes measured by this job as the new baseline, copy "
+                "this JSON into `tools/size_probe/baseline.json`:\n\n"
+                f"```json\n{json.dumps(content, indent=2)}\n```\n"
+            )
     if failed:
         print(
             f"Size gate failed. The limit is {FLASH_LIMIT} bytes of flash growth and "
