@@ -1,3 +1,4 @@
+# The statuses are informational until xila-project/core#1051 makes them blocking.
 coverage:
   status:
     project:
