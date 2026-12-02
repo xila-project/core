@@ -6,6 +6,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { CATEGORY, localeCategories, pluralPlaceholdersMatch, pluralRoot, placeholders } from "./plural.mjs";
 import { flattenCatalog } from "./catalog.mjs";
 import { execFileSync } from "node:child_process";
 import extract from "../../translation.extractor.mjs";
@@ -18,16 +19,7 @@ const baselineIndex = args.indexOf("--baseline");
 const baseline = baselineIndex >= 0 ? args[baselineIndex + 1] : null;
 if (baselineIndex >= 0 && !baseline) throw Error("--baseline requires a Git ref");
 const failures = [];
-const CATEGORY = /\.(zero|one|two|few|many|other)$/;
 const KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
-const LOCALE_CATEGORIES = {
-  en: ["one", "other"], de: ["one", "other"], es: ["one", "other"],
-  fr: ["one", "many", "other"], it: ["one", "many", "other"],
-  ja: ["other"], "zh-CN": ["other"], "pt-BR": ["one", "many", "other"],
-  pl: ["one", "few", "many", "other"],
-};
-const placeholders = value => [...value.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map(match => match[1]).sort();
-const localeCategories = locale => LOCALE_CATEGORIES[locale] || ["other"];
 
 
 function visit(dir, suffix, output = []) {
@@ -104,33 +96,65 @@ for (const file of readdirSync(mappingRoot).filter(name => name.endsWith(".json"
   }
   const english = [...values.entries()].find(([file]) => file.endsWith("/en.json"))?.[1] || {};
   const pluralCounts = new Map();
-  for (const key of Object.keys(english)) if (CATEGORY.test(key)) { const root = key.replace(CATEGORY, ""); pluralCounts.set(root, (pluralCounts.get(root) || 0) + 1); }
+  for (const key of Object.keys(english)) {
+    const root = pluralRoot(key);
+    if (root) pluralCounts.set(root, (pluralCounts.get(root) || 0) + 1);
+  }
   const pluralRoots = new Set([...pluralCounts].filter(([, count]) => count > 1).map(([root]) => root));
+  const pluralForms = (data, root) => Object.keys(data)
+    .filter(key => key.startsWith(root + "."))
+    .map(key => key.slice(root.length + 1))
+    .filter(category => CATEGORY.test("." + category));
+  const englishPluralCategories = new Map([...pluralRoots].map(root => [root, new Set(pluralForms(english, root))]));
   for (const [file, data] of values) {
     const locale = path.basename(file, ".json");
-    const expected = new Set(Object.keys(english).filter(key => !CATEGORY.test(key)));
+    const expected = new Set(Object.keys(english).filter(key => {
+      const root = pluralRoot(key);
+      return !root || !pluralRoots.has(root);
+    }));
     for (const key of expected) {
       if (!Object.hasOwn(data, key)) failures.push(file + ": missing key " + key);
     }
     for (const key of Object.keys(data)) {
-      if (!expected.has(key) && !CATEGORY.test(key)) failures.push(file + ": extra key " + key);
+      const root = pluralRoot(key);
+      if ((!root || !pluralRoots.has(root)) && !expected.has(key)) {
+        failures.push(file + ": extra key " + key);
+      }
     }
     for (const key of expected) {
       if (Object.hasOwn(english, key) && Object.hasOwn(data, key) && JSON.stringify(placeholders(data[key])) !== JSON.stringify(placeholders(english[key]))) {
         failures.push(file + ": placeholder mismatch for " + key);
       }
     }
+    for (const root of pluralRoots) {
+      const actual = new Set(pluralForms(data, root));
+      const expectedCategories = new Set(localeCategories(locale));
+      if (locale === "en" && JSON.stringify([...actual].sort()) !== JSON.stringify([...englishPluralCategories.get(root)].sort())) {
+        failures.push(file + ": plural categories for " + root + " do not match the source locale");
+      } else if (locale !== "en" && (!expectedCategories.size || [...expectedCategories].some(category => !actual.has(category)) || [...actual].some(category => !expectedCategories.has(category)))) {
+        failures.push(file + ": plural categories for " + root + " must be " + [...expectedCategories].join(", "));
+      }
+      const sourceOther = english[root + ".other"];
+      if (sourceOther !== undefined) {
+        for (const category of actual) {
+          if (!pluralPlaceholdersMatch(sourceOther, data[root + "." + category])) {
+            failures.push(file + ": placeholder mismatch for " + root + "." + category);
+          }
+        }
+      }
+    }
     if (!baseline) continue;
     const before = baselineCatalog(file);
     for (const [oldKey, oldValue] of Object.entries(before)) {
-      const plural = oldKey.match(CATEGORY);
-      const root = plural ? oldKey.slice(0, -plural[0].length) : oldKey;
-      const newKey = oldToNew[root] + (plural ? plural[0] : "");
+      const candidateRoot = pluralRoot(oldKey);
+      const plural = candidateRoot && pluralRoots.has(candidateRoot) ? oldKey.slice(candidateRoot.length) : "";
+      const root = plural ? candidateRoot : oldKey;
+      const newKey = oldToNew[root] + plural;
       if (!oldToNew[root] || data[newKey] !== oldValue) {
         failures.push(file + ": translation changed or missing: " + oldKey);
       }
       for (const extra of mapping.split_review?.[root] || []) {
-        const destination = extra + (plural ? plural[0] : "");
+        const destination = extra + plural;
         if (data[destination] !== oldValue) {
           failures.push(file + ": split translation mismatch: " + destination);
         }
