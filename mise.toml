@@ -100,7 +100,12 @@ cargo test --locked -p xila-task --target wasm32-unknown-unknown \
 [tasks."test:concurrency"]
 description = "Explore the task subsystem's synchronization protocols on the host"
 tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
-run = "cargo test --locked --release --manifest-path tests/concurrency/Cargo.toml"
+run = """
+set -eu
+# Scope the model configuration to xila-task. Embassy's dependencies also use cfg(loom).
+CARGO_ENCODED_RUSTFLAGS="$(printf '%s\\037%s' --cfg xila_task_loom)" cargo test --locked --release -p xila-task --lib --features metrics metrics::enabled::models::
+cargo test --locked --release --manifest-path tests/concurrency/Cargo.toml
+"""
 
 [tasks."test:workspace"]
 description = "Test the Cargo workspace"

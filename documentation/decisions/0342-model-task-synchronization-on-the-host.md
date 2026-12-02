@@ -12,25 +12,25 @@ The task subsystem has threaded stress tests. These tests run the schedules that
 
 ## Decision
 
-Use Loom on Rust 1.97 in a separate host test workspace. Run `mise run test:concurrency` locally and in primary CI. Use small models to enumerate schedules for each protocol.
+Use Loom on Rust 1.97. Run `mise run test:concurrency` locally and in primary CI. Use small models to enumerate schedules for each protocol.
 
-- The metrics models follow the load, store and fence order in [`metrics.rs`](../../subsystems/task/src/metrics.rs). They check for torn 64-bit counters, progress with a runnable writer and monotonic high-water results when raw samples decrease. They use supplied clock values to represent the clock inputs.
-- The manager models represent a reusable spawner identifier and a single task slot. They check that reservations prevent removal, competing spawns reset a reclaimed slot once, and the next executor sees the reset before it polls the task.
-- Loom observes its own synchronization types. Its 32-bit atomic operations replace `portable_atomic` in the models. A model mutex represents the exclusion and visibility guarantees of `embassy_sync`; a separate atomic operation represents task-slot claim and run-queue publication. The board-specific critical section, executor and atomic implementations remain outside the models.
+- The sequence lock tests run the production `Words` implementation in [`metrics.rs`](../../subsystems/task/src/metrics.rs). They check for torn 64-bit counters and progress with a runnable writer. They supply clock values to the timed reads and writes.
+- A separate host workspace models the high-water clamp, a reusable spawner identifier and a single task slot. The tests check that clamped samples never decrease, reservations prevent removal, and competing spawns reset a reclaimed slot once. They also check that the reset is visible to the next executor before it polls the task.
+- The `xila_task_loom` test configuration replaces the portable atomics and fences in `Words` with Loom primitives. Its retry loop yields to the model scheduler. This configuration has a separate name because the generic `loom` setting also changes an Embassy dependency. The host workspace uses a model mutex for Embassy critical sections and models the task-slot claim and run-queue publication. The board-specific critical section, executor and atomic implementations remain outside the models.
 - The graphics session and virtual file system locks use Embassy synchronization. Their atomic pointers and flags store independent values. The test scope covers the custom task protocols.
 
 ## Impact on the design priorities
 
 - RAM and CPU time: no runtime changes.
-- Flash memory: release builds of `xila-task` on `thumbv7em-none-eabihf` produced byte-identical archives before and after the change. The sum of `.text` and `.text.*` sections was 17,088 bytes with metrics disabled and 21,400 bytes with metrics enabled in both builds. The baseline was `a656fccacf0b5054a644420a04f3063882970717`.
+- Flash memory: release builds of `xila-task` on `thumbv7em-none-eabihf` produced byte-identical `.text` and `.text.*` section contents before and after the change. The totals were 17,088 bytes with metrics disabled and 21,400 bytes with metrics enabled. The full archives differ. The baseline was `a656fccacf0b5054a644420a04f3063882970717`.
 - Security and stability: CI explores the modeled interleavings and memory orderings. Loom models `SeqCst` fences and omits some behaviors of the full C11 memory model, such as some load-buffering executions.
-- Maintainability: update the host models when a production protocol changes. The test workspace has its own lockfile.
+- Maintainability: the sequence lock tests exercise changes to the production code. Update the external models when the management or clamping protocols change. The host test workspace has its own lockfile.
 
 ## Alternatives that were rejected
 
 Shuttle samples schedules efficiently with randomized exploration. Its atomic model treats relaxed operations as sequentially consistent. This misses weak-memory observations that matter to the sequence lock.
 
-Building the production crate with replaced atomics and locks would require conditional implementations and configuration for dependency boundaries. The separate workspace avoids changes to the production build and lets CI test a small state space.
+Replacing the Embassy implementations would require changes across dependency boundaries. The host workspace models their synchronization contracts with a small state space.
 
 ## References
 
