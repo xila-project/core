@@ -131,6 +131,47 @@ jobs:
           path: target/font-pipeline-evidence/
           if-no-files-found: warn
 
+  coverage:
+    name: Host coverage
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MISE_ENV: ci
+      CARGO_LLVM_COV_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target
+      XILA_MBX: "1"
+      XILA_APPLICATIONS_MANIFEST: ${{ github.workspace }}/.application-src/Cargo.toml
+      XILA_FONT_CATALOG_ROOTS: ${{ github.workspace }}/.application-src
+    steps:
+      - name: "Setup | Checkout Core"
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: "Setup | Checkout pinned applications"
+        uses: actions/checkout@v7
+        with:
+          repository: xila-project/applications
+          ref: 3f6c71017a543cfefc19bd54d2d8fdd59ebc8098
+          path: .application-src
+          persist-credentials: false
+      - name: "Setup | Rust toolchain and build cache"
+        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        with:
+          cache-mode: objects
+          cache-generation: v1-extended-coverage
+      - name: "Setup | Locked Node dependencies"
+        run: mise run deps:npm
+      - name: "Test | Host coverage"
+        run: mise run ci:coverage
+      - name: "Report | Upload coverage"
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: Xila-Project/Core
+          files: lcov.info
+          fail_ci_if_error: true
+
   bare-metal:
     name: Bare metal
     runs-on: ubuntu-latest

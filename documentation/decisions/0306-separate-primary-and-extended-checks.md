@@ -17,6 +17,13 @@ stable required branch-protection status (Core #480; split in Core #510, merged
 
 Run routine checks in the primary workflow and collect their results in the required status. Run extended checks on a schedule or by manual request.
 
+Run host coverage in a parallel primary job on pull requests and pushes to
+`main` ([Core #1036](https://github.com/xila-project/core/issues/1036)).
+Use the same coverage task and object cache as the extended job. Reports from
+`main` supply the project coverage baseline. The host job keeps its existing
+feature-specific tests. Codecov reports coverage thresholds separately from the
+required workflow status.
+
 ## Impact on the design priorities
 
 RAM, flash memory and runtime processor time were not measured. Routine changes
