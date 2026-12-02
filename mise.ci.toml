@@ -177,8 +177,9 @@ cargo fmt --all -- --check
 for crate in xila-sys hello; do
   cargo fmt --manifest-path "libraries/abi/application/sdk/rust/$crate/Cargo.toml" -- --check
 done
-# The fuzz harnesses are a separate workspace.
+# These harnesses have separate workspaces.
 cargo fmt --manifest-path fuzz/Cargo.toml -- --check
+cargo fmt --manifest-path tests/concurrency/Cargo.toml -- --check
 """
 
 [tasks."ci:format-toml"]

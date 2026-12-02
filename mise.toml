@@ -97,6 +97,11 @@ cargo test --locked -p xila-task --target wasm32-unknown-unknown \
   --test browser_timers
 """
 
+[tasks."test:concurrency"]
+description = "Explore the task subsystem's synchronization protocols on the host"
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
+run = "cargo test --locked --release --manifest-path tests/concurrency/Cargo.toml"
+
 [tasks."test:workspace"]
 description = "Test the Cargo workspace"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
