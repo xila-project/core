@@ -86,8 +86,8 @@ MISE_ENV=ci mise run ci:quality-js
 
 Run `mise run size:probe` to check the Cortex-M flash and static RAM budgets.
 If a deliberate change requires a new baseline, run
-`mise run size:update-baseline` and explain the update in the pull request
-body. See the [Core size probe](tools/size_probe/README.md) for requirements
+`mise run size:update-baseline` and add a `Size baseline update: <reason>`
+line to the pull request body. See the [Core size probe](tools/size_probe/README.md) for requirements
 and coverage.
 
 Native and browser assemblies, drivers, seed images, audio playback examples and

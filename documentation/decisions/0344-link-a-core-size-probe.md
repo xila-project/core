@@ -20,8 +20,10 @@ link-time optimization and keeps board dependencies out of Core CI.
 
 Compare `.text + .rodata + .data` and `.data + .bss` against a baseline for
 each feature set. Permit up to 1,024 bytes of flash growth and zero bytes of
-static RAM growth. Require an explanation in the pull request body when the
-baseline changes.
+static RAM growth. When a pull request changes the baseline, require a
+`Size baseline update: <reason>` line in its body. Use the same checksummed
+Clang and libclang release locally and in CI to keep the C section sizes
+reproducible.
 
 ## Consequences
 
