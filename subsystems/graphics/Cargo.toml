@@ -39,6 +39,7 @@ task = { workspace = true }
 graphics = { workspace = true, features = [
   "rendering_xrgb8888",
   "file_browser",
+  "modal_dialog",
 ] }
 testing_support = { workspace = true }
 little_fs = { workspace = true }
@@ -60,6 +61,7 @@ default = []
 headless_screen = []
 pointer_wheel = []
 file_browser = []
+modal_dialog = []
 file_browser_grid = ["file_browser"]
 rendering_rgb565 = ["lvgl_rust_sys/color_depth_16"]
 rendering_xrgb8888 = ["lvgl_rust_sys/color_depth_32"]

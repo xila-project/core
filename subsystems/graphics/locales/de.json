@@ -1,4 +1,12 @@
 {
+  "dialog": {
+    "button": {
+      "ok": "OK",
+      "cancel": "Abbrechen",
+      "yes": "Ja",
+      "no": "Nein"
+    }
+  },
   "errors": {
     "already_in_use": "Bereits in Verwendung",
     "already_initialized": "Bereits initialisiert",

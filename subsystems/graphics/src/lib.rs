@@ -21,6 +21,8 @@ pub mod inspection;
 pub mod invalidation;
 pub mod logo;
 pub mod lvgl;
+#[cfg(feature = "modal_dialog")]
+pub mod modal_dialog;
 pub mod screenshot;
 pub mod symbol;
 pub mod theme;
@@ -31,8 +33,11 @@ mod error;
 mod event;
 mod event_queue;
 mod icon_text;
+mod input_group;
 mod macros;
 mod manager;
+#[cfg(any(feature = "file_browser", feature = "modal_dialog"))]
+mod modal_focus;
 mod on_screen_keyboard;
 mod stubs;
 mod window;
@@ -51,6 +56,7 @@ pub use event_queue::WINDOW_EVENT_QUEUE_CAPACITY;
 pub use file_browser::{
     FileBrowser, FileBrowserMode, FileBrowserSort, FileBrowserStatus, get_file_browser_class,
 };
+pub use input_group::InputGroup;
 pub use manager::{
     GraphicsGuard, Manager, UI_TREE_MAX_DEPTH, UI_TREE_MAX_ELEMENTS, ffi_manager, initialize,
     initialize_with_input_devices, set_ffi_manager, try_ffi_manager,

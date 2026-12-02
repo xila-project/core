@@ -23,7 +23,7 @@ use crate::input::InputQueue;
 use crate::input::{Input, InputKind, Key, State};
 use crate::on_screen_keyboard::OnScreenKeyboard;
 use crate::window::Window;
-use crate::{Display, OwnedWindow};
+use crate::{Display, InputGroup, OwnedWindow};
 use crate::{Error, Result};
 use crate::{color::Color, theme};
 
@@ -513,10 +513,10 @@ impl Drop for Manager {
         let inner = self.inner.get_mut();
         inner._inputs.clear();
         inner.displays.clear();
-        let _ = guard
-            .access
-            .session()
-            .and_then(|session| Lvgl::deinit(session).map_err(Error::from));
+        let _ = guard.access.session().and_then(|mut session| {
+            crate::input_group::delete_all(&mut session);
+            Lvgl::deinit(session).map_err(Error::from)
+        });
     }
 }
 
@@ -615,21 +615,28 @@ impl Manager {
         TICK_TIME_MANAGER.store(time_manager as *const _ as *mut _, Ordering::Release);
         session.set_tick_cb(binding_tick_callback_function);
         crate::window::get_window_class();
-        // SAFETY: the session holds the lock. The default group must exist
-        // before input registration so keypads can join it.
-        unsafe {
-            let group = lvgl::lv_group_create();
-            lvgl::lv_group_set_default(group);
-        }
+        let group = InputGroup::create(&mut session)?;
+        // SAFETY: the session holds the lock and the group is live.
+        unsafe { lvgl::lv_group_set_default(group.as_ptr()) };
 
-        let (display, inputs) = Self::create_display(
+        let display = Self::create_display(
             screen_device,
             input_devices,
             buffer_size,
             double_buffered,
             injected_inputs.clone(),
-        )?;
-        theme::initialize(&display)?;
+        )
+        .and_then(|(display, inputs)| {
+            theme::initialize(&display)?;
+            Ok((display, inputs))
+        });
+        let (display, inputs) = match display {
+            Ok(devices) => devices,
+            Err(error) => {
+                group.delete(&mut session);
+                return Err(error);
+            }
+        };
 
         Ok(Self {
             inner: RwLock::new(Inner {

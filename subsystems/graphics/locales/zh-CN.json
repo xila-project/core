@@ -1,4 +1,12 @@
 {
+  "dialog": {
+    "button": {
+      "ok": "确定",
+      "cancel": "取消",
+      "yes": "是",
+      "no": "否"
+    }
+  },
   "errors": {
     "already_in_use": "已被使用",
     "already_initialized": "已初始化",
