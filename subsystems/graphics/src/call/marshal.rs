@@ -179,7 +179,7 @@ pub(crate) struct ButtonMap {
 }
 
 impl ButtonMap {
-    pub(crate) fn decode(memory: &dyn Transport, table: Word) -> Result<Self> {
+    pub(crate) fn decode(memory: &dyn Transport, table: Word, byte_limit: usize) -> Result<Self> {
         // (address, length including NUL) of each string.
         let mut ranges = [(0, 0); MAX_MAP_ENTRIES];
         let mut total = 1; // Native sentinel, even when the caller uses a null pointer.
@@ -214,7 +214,14 @@ impl ButtonMap {
         // All guest input is validated before allocating retained native storage.
         let pointer_bytes = (count + 1) * core::mem::size_of::<usize>();
         let words = (pointer_bytes + total).div_ceil(core::mem::size_of::<usize>());
-        let mut storage = alloc::vec![0usize; words];
+        if words * core::mem::size_of::<usize>() > byte_limit {
+            return Err(Error::ResourceLimit);
+        }
+        let mut storage = Vec::new();
+        storage
+            .try_reserve_exact(words)
+            .map_err(|_| Error::ResourceLimit)?;
+        storage.resize(words, 0usize);
         let base = storage.as_mut_ptr().cast::<u8>();
         let pointers = base.cast::<*const c_char>();
         let mut start = pointer_bytes;
@@ -233,6 +240,10 @@ impl ButtonMap {
             pointers.add(count).write(base.add(start).cast());
         }
         Ok(Self { storage })
+    }
+
+    pub(crate) fn retained_bytes(&self) -> usize {
+        self.storage.capacity() * core::mem::size_of::<usize>()
     }
 
     pub(crate) fn as_ptr(&self) -> *const *const c_char {
@@ -426,7 +437,7 @@ mod tests {
             bytes[300..309].copy_from_slice(b"1\0\n\0two\0\0");
             let mut memory = LinearMemory::new(&mut bytes, 32);
             table(&mut memory, &[300, 302, 304, 0]);
-            let map = ButtonMap::decode(&memory, 1).unwrap();
+            let map = ButtonMap::decode(&memory, 1, usize::MAX).unwrap();
             bytes.fill(0xff);
             map
         };
@@ -448,7 +459,7 @@ mod tests {
         let mut memory = LinearMemory::new(&mut bytes, 32);
         for pointers in [&[280, 282][..], &[280, 0][..], &[0][..], &[282][..]] {
             table(&mut memory, pointers);
-            let map = ButtonMap::decode(&memory, 1).unwrap();
+            let map = ButtonMap::decode(&memory, 1, usize::MAX).unwrap();
             let last = if pointers.len() == 1 { 0 } else { 1 };
             assert_eq!(
                 unsafe { CStr::from_ptr(*map.as_ptr().add(last)) }.to_bytes(),
@@ -462,28 +473,28 @@ mod tests {
         let mut bytes = [0; 12];
         let mut memory = LinearMemory::new(&mut bytes, 32);
         assert!(matches!(
-            ButtonMap::decode(&memory, 0),
+            ButtonMap::decode(&memory, 0, usize::MAX),
             Err(Error::InvalidMemory)
         ));
         assert!(matches!(
-            ButtonMap::decode(&memory, Word::MAX),
+            ButtonMap::decode(&memory, Word::MAX, usize::MAX),
             Err(Error::InvalidMemory)
         ));
         table(&mut memory, &[100]);
         assert!(matches!(
-            ButtonMap::decode(&memory, 1),
+            ButtonMap::decode(&memory, 1, usize::MAX),
             Err(Error::InvalidMemory)
         ));
         let mut bytes = [b'a'; 80];
         let mut memory = LinearMemory::new(&mut bytes, 32);
         table(&mut memory, &[79]);
         assert!(matches!(
-            ButtonMap::decode(&memory, 1),
+            ButtonMap::decode(&memory, 1, usize::MAX),
             Err(Error::InvalidMemory)
         ));
         let mut bytes = [0; 2];
         assert!(matches!(
-            ButtonMap::decode(&LinearMemory::new(&mut bytes, 32), 1),
+            ButtonMap::decode(&LinearMemory::new(&mut bytes, 32), 1, usize::MAX),
             Err(Error::InvalidMemory)
         ));
     }
@@ -496,11 +507,11 @@ mod tests {
         let mut pointers = vec![1800; 63];
         pointers.push(0);
         table(&mut memory, &pointers);
-        assert!(ButtonMap::decode(&memory, 1).is_ok());
+        assert!(ButtonMap::decode(&memory, 1, usize::MAX).is_ok());
         pointers[63] = 1800;
         table(&mut memory, &pointers);
         assert!(matches!(
-            ButtonMap::decode(&memory, 1),
+            ButtonMap::decode(&memory, 1, usize::MAX),
             Err(Error::ResourceLimit)
         ));
 
@@ -511,11 +522,11 @@ mod tests {
         let mut pointers: Vec<_> = vec![1024; 7];
         pointers.extend([2048, 0]);
         table(&mut memory, &pointers);
-        assert!(ButtonMap::decode(&memory, 1).is_ok()); // 7*1024 + 1023 + terminator = 8192.
+        assert!(ButtonMap::decode(&memory, 1, usize::MAX).is_ok()); // 7*1024 + 1023 + terminator = 8192.
         pointers[7] = 1024;
         table(&mut memory, &pointers);
         assert!(matches!(
-            ButtonMap::decode(&memory, 1),
+            ButtonMap::decode(&memory, 1, usize::MAX),
             Err(Error::ResourceLimit)
         ));
     }
