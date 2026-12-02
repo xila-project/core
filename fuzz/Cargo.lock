@@ -1859,6 +1859,7 @@ dependencies = [
  "xila-file-system",
  "xila-io-error",
  "xila-log",
+ "xila-shared",
  "xila-task",
  "xila-users",
  "xila-virtual-file-system",
