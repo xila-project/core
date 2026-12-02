@@ -6,12 +6,25 @@ use embassy_executor::{SendSpawner, Spawner};
 pub type SpawnerIdentifier = usize;
 
 pub(super) struct SpawnerState {
-    pub executor: usize,
+    #[cfg(not(feature = "metrics"))]
+    executor: usize,
     /// Embassy's thread-safe enqueue handle, used only by `spawn_send`.
     pub send: SendSpawner,
     pub tasks: usize,
     #[cfg(feature = "metrics")]
     pub counters: &'static crate::metrics::ExecutorCounters,
+    /// This registration has the lowest identifier for its executor.
+    #[cfg(feature = "metrics")]
+    pub primary: bool,
+}
+
+impl SpawnerState {
+    fn executor(&self) -> usize {
+        #[cfg(feature = "metrics")]
+        return self.counters.executor();
+        #[cfg(not(feature = "metrics"))]
+        self.executor
+    }
 }
 
 pub(super) struct SpawnerReservation {
@@ -19,6 +32,17 @@ pub(super) struct SpawnerReservation {
     pub send: SendSpawner,
     #[cfg(feature = "metrics")]
     pub counters: &'static crate::metrics::ExecutorCounters,
+}
+
+#[cfg(feature = "metrics")]
+fn primary_registration<'map>(
+    spawners: &'map mut alloc::collections::BTreeMap<SpawnerIdentifier, SpawnerState>,
+    counters: &'static crate::metrics::ExecutorCounters,
+) -> Option<(SpawnerIdentifier, &'map mut SpawnerState)> {
+    spawners
+        .iter_mut()
+        .find(|(_, state)| core::ptr::eq(state.counters, counters))
+        .map(|(&identifier, state)| (identifier, state))
 }
 
 // Spawner is deliberately !Send. Never store it in the shared manager.
@@ -46,14 +70,26 @@ impl Manager {
             let mut spawners = spawners.borrow_mut();
             let identifier = Self::find_first_available_identifier(&spawners, 0..usize::MAX)
                 .ok_or(Error::TooManySpawners)?;
+            #[cfg(feature = "metrics")]
+            let primary = match primary_registration(&mut spawners, counters) {
+                Some((previous, state)) if previous > identifier => {
+                    state.primary = false;
+                    true
+                }
+                Some(_) => false,
+                None => true,
+            };
             spawners.insert(
                 identifier,
                 SpawnerState {
+                    #[cfg(not(feature = "metrics"))]
                     executor: spawner.executor_id(),
                     send: spawner.make_send(),
                     tasks: 0,
                     #[cfg(feature = "metrics")]
                     counters,
+                    #[cfg(feature = "metrics")]
+                    primary,
                 },
             );
             Ok(identifier)
@@ -76,7 +112,15 @@ impl Manager {
             if state.tasks != 0 {
                 return Err(Error::AlreadySet);
             }
+            #[cfg(feature = "metrics")]
+            let primary_counters = state.primary.then_some(state.counters);
             spawners.remove(&identifier);
+            #[cfg(feature = "metrics")]
+            if let Some(counters) = primary_counters
+                && let Some((_, next)) = primary_registration(&mut spawners, counters)
+            {
+                next.primary = true;
+            }
             Ok(())
         })
     }
@@ -110,7 +154,7 @@ impl Manager {
     ) -> Result<SpawnerReservation> {
         self.1.lock(|spawners| {
             let mut spawners = spawners.borrow_mut();
-            let eligible = |state: &SpawnerState| executor.is_none_or(|e| state.executor == e);
+            let eligible = |state: &SpawnerState| executor.is_none_or(|e| state.executor() == e);
             let (identifier, state) = match requested {
                 Some(identifier) => spawners
                     .get_mut(&identifier)
