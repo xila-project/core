@@ -64,6 +64,9 @@ profiling = ["dep:libc"]
 # Portable per-task and per-executor CPU activity counters (`task::metrics`).
 metrics = []
 
+[target.'cfg(xila_task_loom)'.dev-dependencies]
+loom = "0.7.3"
+
 [dev-dependencies]
 critical-section = { workspace = true, features = ["std"] }
 

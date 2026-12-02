@@ -320,6 +320,9 @@ mod enabled {
     use core::cell::{Cell, RefCell};
     use embassy_executor::Spawner;
     use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+    #[cfg(all(test, xila_task_loom))]
+    use loom::sync::atomic::{AtomicU32, Ordering, fence};
+    #[cfg(not(all(test, xila_task_loom)))]
     use portable_atomic::{AtomicU32, Ordering, fence};
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -388,6 +391,7 @@ mod enabled {
     }
 
     impl<const N: usize> Words<N> {
+        #[cfg(not(all(test, xila_task_loom)))]
         pub(crate) const fn new() -> Self {
             Self {
                 sequence: AtomicU32::new(0),
@@ -480,7 +484,10 @@ mod enabled {
                         return Some((values, at));
                     }
                 }
+                #[cfg(not(all(test, xila_task_loom)))]
                 core::hint::spin_loop();
+                #[cfg(all(test, xila_task_loom))]
+                loom::thread::yield_now();
             }
             None
         }
@@ -508,6 +515,7 @@ mod enabled {
     }
 
     impl TaskCounters {
+        #[cfg(not(all(test, xila_task_loom)))]
         pub(crate) const fn new() -> Self {
             Self(Words::new())
         }
@@ -581,6 +589,7 @@ mod enabled {
         Mutex::new(RefCell::new(Vec::new()));
 
     impl ExecutorCounters {
+        #[cfg(not(all(test, xila_task_loom)))]
         pub(crate) const fn new(executor: usize, started: u64) -> Self {
             Self {
                 executor,
@@ -762,7 +771,7 @@ mod enabled {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(xila_task_loom)))]
     mod tests {
         use super::*;
 
@@ -1100,6 +1109,42 @@ mod enabled {
             assert_eq!(COUNTERS.sample(0).unwrap().polls, ITERATIONS as u64);
         }
     }
+
+    #[cfg(all(test, xila_task_loom))]
+    impl<const N: usize> Words<N> {
+        fn new() -> Self {
+            Self {
+                sequence: AtomicU32::new(0),
+                words: core::array::from_fn(|_| AtomicU32::new(0)),
+            }
+        }
+    }
+
+    #[cfg(all(test, xila_task_loom))]
+    impl TaskCounters {
+        pub(crate) fn new() -> Self {
+            Self(Words::new())
+        }
+    }
+
+    #[cfg(all(test, xila_task_loom))]
+    impl ExecutorCounters {
+        fn new(executor: usize, started: u64) -> Self {
+            Self {
+                executor,
+                started,
+                words: Words::new(),
+                high_water: Mutex::new(Cell::new(HighWater {
+                    busy: 0,
+                    idle: 0,
+                    at: started,
+                })),
+            }
+        }
+    }
+
+    #[cfg(all(test, xila_task_loom))]
+    mod models;
 }
 
 #[cfg(all(test, not(feature = "metrics")))]
