@@ -443,8 +443,11 @@ Metadata and listing require READ; namespace changes and resize require WRITE.
 File metadata works on any open file, like POSIX `fstat`; resize requires a writable open.
 `XILA_STATISTICS_NO_FOLLOW` inspects a final symlink; empty metadata/listing paths
 refer to the supplied directory. Symlink creation is deliberately not exposed.
-`XILA_REMOVE_DIRECTORY` permits directories in addition to files; without it,
-directory removal returns IsADirectory. Removal does not follow the final link.
+With no flag, removal returns `IsADirectory` for directories.
+`XILA_REMOVE_DIRECTORY` accepts both directories and other entries.
+`XILA_REMOVE_DIRECTORY_ONLY` returns `NotADirectory` for other entries.
+Removal checks the kind while holding the namespace write lock and does not
+follow the final link.
 Rename requires the same VFS and task for both capabilities and follows backend
 replacement semantics. Rename operates on the final entries without following
 their symbolic links.

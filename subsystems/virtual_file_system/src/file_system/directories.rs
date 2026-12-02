@@ -1,3 +1,4 @@
+use super::RemovalMode;
 use super::utilities::{FileSystemsArray, InternalFileSystem, LookupRoot, ResolvedTarget};
 use super::{AccessTimePolicy, DirectoryCapability, DirectoryPathPin, VirtualFileSystem};
 use crate::{Directory, File};
@@ -94,14 +95,9 @@ impl<'a> DirectoryCapability<'a> {
             .map(|_| ())
     }
 
-    pub async fn remove(
-        &self,
-        task: TaskIdentifier,
-        path: &Path,
-        allow_directory: bool,
-    ) -> Result<()> {
+    pub async fn remove(&self, task: TaskIdentifier, path: &Path, mode: RemovalMode) -> Result<()> {
         self.virtual_file_system
-            .remove_with_root(task, path, Some(LookupRoot::Pinned(self)), allow_directory)
+            .remove_with_root(task, path, Some(LookupRoot::Pinned(self)), mode)
             .await
     }
 

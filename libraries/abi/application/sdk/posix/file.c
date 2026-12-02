@@ -364,19 +364,7 @@ int unlinkat(int dirfd, const char *path, int flags) {
     struct xila_path resolved;
     if (xila_path_resolve(dirfd, path, buffer, &resolved) != 0)
         return -1;
-    uint32_t native = 0;
-    if (flags & AT_REMOVEDIR) {
-        /* XILA_REMOVE_DIRECTORY also removes files: check the kind first. */
-        XilaStatistics statistics = {.size = sizeof(statistics)};
-        XilaStatus status = xila_directory_get_statistics(
-            resolved.directory, resolved.relative, resolved.length, XILA_STATISTICS_NO_FOLLOW,
-            &statistics);
-        if (status != XILA_STATUS_OK)
-            return xila_fail(status);
-        if (statistics.kind != XILA_KIND_DIRECTORY)
-            return xila_fail_errno(ENOTDIR);
-        native = XILA_REMOVE_DIRECTORY;
-    }
+    uint32_t native = (flags & AT_REMOVEDIR) ? XILA_REMOVE_DIRECTORY_ONLY : 0;
     XilaStatus status =
         xila_directory_remove(resolved.directory, resolved.relative, resolved.length, native);
     return status == XILA_STATUS_OK ? 0 : xila_fail(status);

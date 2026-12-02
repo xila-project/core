@@ -20,8 +20,8 @@ mod synchronous_file;
 pub use directory::Directory;
 pub use file::{File, FileControlIterator};
 pub use file_system::{
-    AccessTimePolicy, DirectoryCapability, MountOptions, VirtualFileSystem, initialize,
-    initialize_with_options,
+    AccessTimePolicy, DirectoryCapability, MountOptions, RemovalMode, VirtualFileSystem,
+    initialize, initialize_with_options,
 };
 #[cfg(feature = "storage-format")]
 pub use file_system::{FormatFunction, FormatOutcome, FormatTarget};
