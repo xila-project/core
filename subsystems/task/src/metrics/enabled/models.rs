@@ -38,19 +38,25 @@ fn check_sequence_lock(timed: bool) {
         });
 
         let sample = if timed {
-            let (words, at) = counters.read_at(|| SAMPLE_TIME);
-            assert_eq!(at, SAMPLE_TIME);
-            values(words)
+            counters.try_read_at(|| SAMPLE_TIME).map(|(words, at)| {
+                assert_eq!(at, SAMPLE_TIME);
+                values(words)
+            })
         } else {
-            values(counters.read())
+            counters.try_read_at(|| ()).map(|(words, ())| values(words))
         };
-        assert!(
-            sample == [0; 3] || sample == PUBLISHED,
-            "torn sample {sample:x?}"
-        );
+        if let Some(sample) = sample {
+            assert!(
+                sample == [0; 3] || sample == PUBLISHED,
+                "torn sample {sample:x?}"
+            );
+        }
 
         writer.join().unwrap();
-        assert_eq!(values(counters.read()), PUBLISHED);
+        assert_eq!(
+            counters.try_read_at(|| ()).map(|(words, ())| values(words)),
+            Some(PUBLISHED),
+        );
     });
 }
 
@@ -65,25 +71,28 @@ fn task_sequence_lock_preserves_every_word() {
 }
 
 #[test]
-fn reader_retries_an_in_progress_write() {
+fn reader_returns_busy_and_can_sample_after_the_writer_finishes() {
     model(|| {
         let counters = Arc::new(Words::<WORDS>::new());
         let (started, writing) = mpsc::channel();
+        let (resume, reader_finished) = mpsc::channel();
         let writer_counters = counters.clone();
         let writer = thread::spawn(move || {
             writer_counters.write_at(
                 || {
                     started.send(()).unwrap();
+                    reader_finished.recv().unwrap();
                     PUBLISHED[2]
                 },
                 update,
             );
         });
-        // The odd sequence is visible. The reader must wait for the writer
-        // or see the complete update if the writer already finished.
+        // The writer holds the sequence odd until the reader returns.
         writing.recv().unwrap();
-        let (words, at) = counters.read_at(|| SAMPLE_TIME);
-        assert_eq!((values(words), at), (PUBLISHED, SAMPLE_TIME));
+        assert_eq!(counters.try_read_at(|| SAMPLE_TIME), None);
+        resume.send(()).unwrap();
         writer.join().unwrap();
+        let (words, at) = counters.try_read_at(|| SAMPLE_TIME).unwrap();
+        assert_eq!((values(words), at), (PUBLISHED, SAMPLE_TIME));
     });
 }

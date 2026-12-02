@@ -155,4 +155,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0339](0339-file-browser-list-and-grid.md)                  | Add a bounded grid view to the shared file browser                 | Proposed                   | 2026-12-01 |
 | [0340](0340-create-first-account-at-login.md)                 | Create the first account at login                                  | Accepted                   | 2026-12-01 |
 | [0341](0341-scroll-under-the-pointer.md)                     | Scroll under the pointer                                           | Proposed                   | 2026-12-01 |
-| [0342](0342-model-task-synchronization-on-the-host.md)        | Model task synchronization on the host                             | Accepted                   | 2026-12-02 |
+| [0342](0342-model-task-synchronization-on-the-host.md)        | Model task synchronization on the host                              | Accepted                   | 2026-12-02 |

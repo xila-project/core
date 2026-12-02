@@ -14,7 +14,7 @@ The task subsystem has threaded stress tests. These tests run the schedules that
 
 Use Loom on Rust 1.97. Run `mise run test:concurrency` locally and in primary CI. Use small models to enumerate schedules for each protocol.
 
-- The sequence lock tests run the production `Words` implementation in [`metrics.rs`](../../subsystems/task/src/metrics.rs). They check for torn 64-bit counters and progress with a runnable writer. They supply clock values to the timed reads and writes.
+- The sequence lock tests run the production `Words` implementation in [`metrics.rs`](../../subsystems/task/src/metrics.rs). They check that each sample contains complete 64-bit counters from one write. They also check that the reader stops retrying while a write is in progress and can sample after the writer finishes. They supply clock values to the timed reads and writes.
 - A separate host workspace models the high-water clamp, a reusable spawner identifier and a single task slot. The tests check that clamped samples never decrease, reservations prevent removal, and competing spawns reset a reclaimed slot once. They also check that the reset is visible to the next executor before it polls the task.
 - The `xila_task_loom` test configuration replaces the portable atomics and fences in `Words` with Loom primitives. Its retry loop yields to the model scheduler. This configuration has a separate name because the generic `loom` setting also changes an Embassy dependency. The host workspace uses a model mutex for Embassy critical sections and models the task-slot claim and run-queue publication. The board-specific critical section, executor and atomic implementations remain outside the models.
 - The graphics session and virtual file system locks use Embassy synchronization. Their atomic pointers and flags store independent values. The test scope covers the custom task protocols.
@@ -22,7 +22,7 @@ Use Loom on Rust 1.97. Run `mise run test:concurrency` locally and in primary CI
 ## Impact on the design priorities
 
 - RAM and CPU time: no runtime changes.
-- Flash memory: release builds of `xila-task` on `thumbv7em-none-eabihf` produced byte-identical `.text` and `.text.*` section contents before and after the change. The totals were 17,088 bytes with metrics disabled and 21,400 bytes with metrics enabled. The full archives differ. The baseline was `a656fccacf0b5054a644420a04f3063882970717`.
+- Flash memory: release builds of `xila-task` on `thumbv7em-none-eabihf` produced byte-identical `.text` and `.text.*` section contents before and after the change. The totals were 17,088 bytes with metrics disabled and 25,456 bytes with metrics enabled. The full archives differ. The baseline was `27c409d009fca6664e9a202830e1f56f0579dbcc`.
 - Security and stability: CI explores the modeled interleavings and memory orderings. Loom models `SeqCst` fences and omits some behaviors of the full C11 memory model, such as some load-buffering executions.
 - Maintainability: the sequence lock tests exercise changes to the production code. Update the external models when the management or clamping protocols change. The host test workspace has its own lockfile.
 
