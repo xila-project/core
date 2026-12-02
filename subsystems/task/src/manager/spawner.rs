@@ -14,6 +14,13 @@ pub(super) struct SpawnerState {
     pub counters: &'static crate::metrics::ExecutorCounters,
 }
 
+pub(super) struct SpawnerReservation {
+    pub identifier: SpawnerIdentifier,
+    pub send: SendSpawner,
+    #[cfg(feature = "metrics")]
+    pub counters: &'static crate::metrics::ExecutorCounters,
+}
+
 // Spawner is deliberately !Send. Never store it in the shared manager.
 #[cfg(any(
     target_os = "linux",
@@ -27,6 +34,7 @@ std::thread_local! {
 
 impl Manager {
     /// Register an Embassy spawner with the manager and return its identifier.
+    /// With metrics enabled, keep its executor alive for the life of the program.
     ///
     /// # Errors
     ///
@@ -99,7 +107,7 @@ impl Manager {
         &self,
         executor: Option<usize>,
         requested: Option<SpawnerIdentifier>,
-    ) -> Result<(SpawnerIdentifier, SendSpawner)> {
+    ) -> Result<SpawnerReservation> {
         self.1.lock(|spawners| {
             let mut spawners = spawners.borrow_mut();
             let eligible = |state: &SpawnerState| executor.is_none_or(|e| state.executor == e);
@@ -117,18 +125,13 @@ impl Manager {
                     .ok_or(Error::NoSpawnerAvailable)?,
             };
             state.tasks += 1;
-            Ok((identifier, state.send))
+            Ok(SpawnerReservation {
+                identifier,
+                send: state.send,
+                #[cfg(feature = "metrics")]
+                counters: state.counters,
+            })
         })
-    }
-
-    /// Executor counters of a registration reserved by `reserve_spawner`.
-    #[cfg(feature = "metrics")]
-    pub(super) fn spawner_counters(
-        &self,
-        identifier: SpawnerIdentifier,
-    ) -> &'static crate::metrics::ExecutorCounters {
-        self.1
-            .lock(|spawners| spawners.borrow()[&identifier].counters)
     }
 
     /// Undo a reservation whose task was never enqueued.

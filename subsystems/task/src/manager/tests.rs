@@ -1542,6 +1542,43 @@ async fn metrics_are_unavailable_without_the_feature() {
     assert!(initialize().get_metrics().await.is_none());
 }
 
+#[cfg(all(feature = "metrics", panic = "unwind", not(target_arch = "wasm32")))]
+#[std::prelude::v1::test]
+fn panicking_poll_stops_executor_busy_time() {
+    use alloc::boxed::Box;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let manager: &'static Manager = Box::leak(Box::new(Manager::new()));
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let executor = Box::leak(Box::new(embassy_executor::Executor::new()));
+        executor.run_until(
+            |spawner| {
+                manager.register_spawner(spawner).unwrap();
+                crate::block_on(manager.spawn_on(
+                    spawner,
+                    Manager::ROOT_TASK_IDENTIFIER,
+                    "panicking task",
+                    None,
+                    |_| async { std::panic::panic_any(42_u32) },
+                ))
+                .unwrap();
+            },
+            || true,
+        );
+    }))
+    .unwrap_err();
+    assert_eq!(panic.downcast_ref::<u32>(), Some(&42));
+
+    let sample = || crate::block_on(manager.get_metrics()).unwrap().executors[0];
+    let first = sample();
+    let mut later = sample();
+    while later.timestamp_nanoseconds == first.timestamp_nanoseconds {
+        later = sample();
+    }
+    assert_eq!(later.busy_nanoseconds, first.busy_nanoseconds);
+    assert_eq!(later.polls, 1);
+}
+
 /// Busy-wait so the poll takes measurable time on the test clock.
 #[cfg(feature = "metrics")]
 fn spin(duration: Duration) {
