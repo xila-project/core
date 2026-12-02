@@ -164,6 +164,134 @@ fn executor_runs_calls_for_independent_processes() {
     file_picker_rejects_the_browse_mode(manager);
     formatted_text_is_a_terminated_string(manager);
     guest_text_must_be_utf8(manager);
+    button_maps_charge_replacement_and_refund_on_delete(manager);
+    line_points_validate_both_coordinates_before_replacement(manager);
+}
+
+fn button_maps_charge_replacement_and_refund_on_delete(manager: &'static Manager) {
+    const TABLE: Word = 16;
+    const TEXT: Word = 128;
+    const EMPTY_MAP: Word = 64;
+    let mut bytes = [0; 1152];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    memory.bytes_mut(TEXT, 1022).unwrap().fill(b'a');
+    for offset in 0..8 {
+        memory
+            .bytes_mut(TABLE + offset * 4, 4)
+            .unwrap()
+            .copy_from_slice(&(TEXT as u32).to_le_bytes());
+    }
+
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let first = word(
+        &mut state,
+        &mut memory,
+        Function::ButtonmatrixCreate,
+        &[window],
+    );
+    let second = word(
+        &mut state,
+        &mut memory,
+        Function::ButtonmatrixCreate,
+        &[window],
+    );
+    let set = |state: &mut State, memory: &mut LinearMemory<'_>, matrix, table| {
+        call(
+            state,
+            memory,
+            Function::ButtonmatrixSetMap,
+            &[matrix, table],
+            RESULT,
+        )
+    };
+
+    set(&mut state, &mut memory, first, TABLE).unwrap();
+    // Two maps fit by text length alone. Their native pointer arrays exceed the limit.
+    assert_eq!(
+        set(&mut state, &mut memory, second, TABLE),
+        Err(Error::ResourceLimit)
+    );
+    assert_eq!(
+        set(&mut state, &mut memory, first, TABLE),
+        Err(Error::ResourceLimit)
+    );
+    set(&mut state, &mut memory, first, EMPTY_MAP).unwrap();
+    set(&mut state, &mut memory, second, TABLE).unwrap();
+    assert_eq!(
+        set(&mut state, &mut memory, first, TABLE),
+        Err(Error::ResourceLimit)
+    );
+    word(&mut state, &mut memory, Function::ObjectDelete, &[second]);
+    set(&mut state, &mut memory, first, TABLE).unwrap();
+}
+
+fn line_points_validate_both_coordinates_before_replacement(manager: &'static Manager) {
+    const POINTS: Word = 16;
+    let max = lvgl::LV_COORD_MAX as i32;
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let line = word(&mut state, &mut memory, Function::LineCreate, &[window]);
+    let set = |state: &mut State, memory: &mut LinearMemory<'_>, coordinates: [i32; 4]| {
+        for (index, coordinate) in coordinates.into_iter().enumerate() {
+            memory
+                .bytes_mut(POINTS + index * 4, 4)
+                .unwrap()
+                .copy_from_slice(&coordinate.to_le_bytes());
+        }
+        call(
+            state,
+            memory,
+            Function::LineSetPoints,
+            &[line, POINTS, 2],
+            RESULT,
+        )
+    };
+
+    set(&mut state, &mut memory, [-max, 12, max, 12]).unwrap();
+    for invalid in [max + 1, -max - 1, i32::MIN, i32::MAX, unsafe {
+        lvgl::lv_pct(50)
+    }] {
+        assert_eq!(
+            set(&mut state, &mut memory, [0, 0, invalid, 12]),
+            Err(Error::InvalidValue)
+        );
+        assert_eq!(
+            set(&mut state, &mut memory, [0, 0, 12, invalid]),
+            Err(Error::InvalidValue)
+        );
+    }
+
+    let window = manager
+        .with_lvgl_sync(|access| manager.get_window_identifier(access, 0))
+        .unwrap() as *mut lvgl::lv_obj_t;
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: this test owns the window and holds the graphics lock.
+            unsafe {
+                let line = lvgl::lv_obj_get_child(window, 0);
+                let points = lvgl::lv_line_get_points(line);
+                assert_eq!((*points).x, -max);
+                assert_eq!((*points.add(1)).x, max);
+                // Give the line a small explicit size and apply an offset and vertical inversion.
+                lvgl::lv_obj_set_size(line, 32, 32);
+                lvgl::lv_obj_set_pos(line, 4, 6);
+                lvgl::lv_line_set_y_invert(line, true);
+                lvgl::lv_obj_set_style_line_width(line, 1, 0);
+                let format = lvgl::lv_color_format_t_LV_COLOR_FORMAT_XRGB8888;
+                let buffer = lvgl::lv_snapshot_create_draw_buf(window, format);
+                assert!(!buffer.is_null());
+                assert_eq!(
+                    lvgl::lv_snapshot_take_to_draw_buf(window, format, buffer),
+                    lvgl::lv_result_t_LV_RESULT_OK,
+                );
+                lvgl::lv_draw_buf_destroy(buffer);
+            }
+            Ok(())
+        })
+        .unwrap();
 }
 
 /// Mode 3 is the browse mode of the native file manager: guests can only open the picker modes.

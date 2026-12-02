@@ -8,8 +8,8 @@ use super::{
     Call, Function, Word,
     error::{Error, Result},
     marshal::{
-        ButtonMap, MAX_STRING_BYTES, MAX_WIDGET_OPTIONS_BYTES, read_c_string, read_text,
-        read_utf8_c_string, read_widget_options,
+        MAX_STRING_BYTES, MAX_WIDGET_OPTIONS_BYTES, read_c_string, read_text, read_utf8_c_string,
+        read_widget_options,
     },
     state::{Kind, State},
     transport::Transport,
@@ -215,14 +215,32 @@ pub(super) fn dispatch_line_set_points(
     let byte_count = count.checked_mul(8).ok_or(Error::InvalidMemory)?;
     // Packed records: x (i32), y (i32).
     let records = memory.bytes(pointer, byte_count)?;
-    let mut points = Vec::with_capacity(count);
-    for &[x0, x1, x2, x3, y0, y1, y2, y3] in records.as_chunks::<8>().0 {
-        points.push(lvgl::lv_point_precise_t {
-            x: i32::from_le_bytes([x0, x1, x2, x3]),
-            y: i32::from_le_bytes([y0, y1, y2, y3]),
-        });
+    let coordinates = records
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(
+            |&[x0, x1, x2, x3, y0, y1, y2, y3]| lvgl::lv_point_precise_t {
+                x: i32::from_le_bytes([x0, x1, x2, x3]),
+                y: i32::from_le_bytes([y0, y1, y2, y3]),
+            },
+        );
+    let pixels = lvgl::LV_COORD_MIN..=lvgl::LV_COORD_MAX as i32;
+    // The integer renderer multiplies encoded percentages by the object size.
+    // Accept only signed pixel coordinates so this multiplication cannot overflow.
+    // See xila-project/core#1049 for the separate software draw limits.
+    if coordinates
+        .clone()
+        .any(|point| !pixels.contains(&point.x) || !pixels.contains(&point.y))
+    {
+        return Err(Error::InvalidValue);
     }
     let line = state.object(handle, Some(Kind::Line))?;
+    let mut points = Vec::new();
+    points
+        .try_reserve_exact(count)
+        .map_err(|_| Error::ResourceLimit)?;
+    points.extend(coordinates);
     let (points_pointer, old_points) = state.replace_line_points(handle, points)?;
     unsafe { lvgl::lv_line_set_points(line, points_pointer, count as u32) };
     drop(old_points);
@@ -1347,9 +1365,7 @@ pub(super) fn manual(
             memory.put::<i32>(call.result, unsafe { lvgl::lv_pct(a as i32) });
         }
         Function::ButtonmatrixSetMap => {
-            state.object(a, Some(Kind::ButtonMatrix))?;
-            let map = ButtonMap::decode(memory, b)?;
-            state.set_map(a, map);
+            state.set_map(a, memory, b)?;
         }
         Function::ObjectSetFlexFlow => {
             let pointer = state.object(a, None)?;

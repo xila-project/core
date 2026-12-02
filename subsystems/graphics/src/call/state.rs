@@ -8,7 +8,7 @@
 //! buffers) live in a side map keyed by handle and are freed with the object.
 
 use super::{
-    Word,
+    Transport, Word,
     canvas::{IndexedCanvas, MAX_CANVAS_PIXELS},
     error::{Error, Result},
     marshal::{
@@ -23,6 +23,9 @@ use core::{
 };
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use lvgl_rust::{self as safe, WidgetExt};
+
+// Temporary per-process limit until the resource policy is set in xila-project/core#1045.
+const MAX_BUTTON_MAP_BYTES_PER_PROCESS: usize = 16 * 1024;
 
 pub(crate) const MAX_GRID_TRACKS_PER_VM: usize = 512;
 
@@ -70,6 +73,7 @@ fn freed(event: safe::Freed) {
             // The OBJ_ID hook runs at the END of the destructor, after LVGL has
             // finished reading maps, grid tracks and widget buffers.
             if let Some(entry) = side.entries.remove(&raw) {
+                side.button_map_bytes -= entry.button_map_bytes();
                 side.widget_options_bytes -= usize::from(entry.option_bytes);
                 if let Some(resource) = entry.resource {
                     match &resource {
@@ -96,6 +100,7 @@ struct Side {
     entries: Entries,
     grid_tracks: usize,
     widget_options_bytes: usize,
+    button_map_bytes: usize,
     canvas_pixels: usize,
 }
 
@@ -164,7 +169,7 @@ struct ChartSeries {
 
 enum Resource {
     Window(NonNull<Window>),
-    Map(#[allow(dead_code)] ButtonMap),
+    Map(ButtonMap),
     Grid(GridTracks),
     Canvas(IndexedCanvas),
     Calendar(#[allow(dead_code)] Vec<lvgl::lv_calendar_date_t>),
@@ -223,6 +228,13 @@ struct Entry {
 }
 
 impl Entry {
+    fn button_map_bytes(&self) -> usize {
+        match self.inner_resource() {
+            Some(Resource::Map(map)) => map.retained_bytes(),
+            _ => 0,
+        }
+    }
+
     fn window(&self) -> Option<NonNull<Window>> {
         match self.inner_resource()? {
             Resource::Window(window) => Some(*window),
@@ -632,13 +644,33 @@ impl State {
         Ok(handle as Word)
     }
 
-    pub(crate) fn set_map(&mut self, handle: Word, map: ButtonMap) {
-        let (raw, pointer) = self.resolve_raw(handle).expect("validated matrix");
+    pub(crate) fn set_map(
+        &mut self,
+        handle: Word,
+        memory: &dyn Transport,
+        table: Word,
+    ) -> Result<()> {
+        let (raw, pointer) = self.resolve_raw(handle)?;
+        if self.kind_of(raw, pointer)? != Kind::ButtonMatrix {
+            return Err(Error::InvalidHandle);
+        }
+        // LVGL can still read the old map while it installs the replacement.
+        let remaining = MAX_BUTTON_MAP_BYTES_PER_PROCESS - self.side().button_map_bytes;
+        let map = ButtonMap::decode(memory, table, remaining)?;
+        let bytes = map.retained_bytes();
+        let side = self.side_mut();
+        if side.entries.position(raw).is_err() {
+            side.entries
+                .0
+                .try_reserve(1)
+                .map_err(|_| Error::ResourceLimit)?;
+        }
         unsafe { lvgl::lv_buttonmatrix_set_map(pointer, map.as_ptr()) };
-        self.side_mut()
-            .entries
-            .or_default(raw)
-            .set_inner_resource(Resource::Map(map));
+        let side = self.side_mut();
+        let entry = side.entries.or_default(raw);
+        side.button_map_bytes = side.button_map_bytes - entry.button_map_bytes() + bytes;
+        entry.set_inner_resource(Resource::Map(map));
+        Ok(())
     }
 
     pub(crate) fn set_grid_tracks(&mut self, handle: Word, tracks: GridTracks) -> Result<()> {
@@ -1074,7 +1106,7 @@ const _: () = {
     // A row of the side table: four fit in its first allocation, where a tree
     // node for the same entries would hold eleven slots, 316 bytes.
     assert!(core::mem::size_of::<(u32, Entry)>() == 28);
-    assert!(core::mem::size_of::<Side>() == 36);
+    assert!(core::mem::size_of::<Side>() == 40);
     assert!(core::mem::size_of::<Sides>() == 12);
     assert!(core::mem::size_of::<State>() == 16);
     assert!(core::mem::size_of::<ChartSeries>() == 36);
@@ -1117,7 +1149,7 @@ mod tests {
         #[cfg(target_pointer_width = "64")]
         {
             assert_eq!(size_of::<Entry>(), 40);
-            assert_eq!(size_of::<Side>(), 72);
+            assert_eq!(size_of::<Side>(), 80);
             assert_eq!(size_of::<Sides>(), 24);
             assert_eq!(size_of::<State>(), 32);
         }
