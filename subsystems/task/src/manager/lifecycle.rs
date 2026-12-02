@@ -1,4 +1,4 @@
-use super::{Inner, Manager, SpawnerIdentifier};
+use super::{Inner, Manager, SpawnerIdentifier, spawner::SpawnerReservation};
 use crate::{Error, JoinHandle, Result, TaskIdentifier, deadline_after_nanoseconds};
 use alloc::boxed::Box;
 use core::{
@@ -57,14 +57,31 @@ impl Future for TaskFuture {
             // Both times are read inside the executor's write sections, so
             // readers rarely extrapolate a finished poll; they clamp the rest.
             let instrumentation = self.instrumentation;
-            let start = instrumentation.executor.begin_poll();
-            let result = self.future.as_mut().poll(cx);
-            let end = instrumentation.executor.end_period();
-            instrumentation.task.record_poll(end.saturating_sub(start));
-            result
+            let _period = PollPeriod {
+                instrumentation,
+                start: instrumentation.executor.begin_poll(),
+            };
+            self.future.as_mut().poll(cx)
         }
         #[cfg(not(feature = "metrics"))]
         self.future.as_mut().poll(cx)
+    }
+}
+
+#[cfg(feature = "metrics")]
+struct PollPeriod {
+    instrumentation: crate::metrics::TaskInstrumentation,
+    start: u64,
+}
+
+#[cfg(feature = "metrics")]
+impl Drop for PollPeriod {
+    #[inline]
+    fn drop(&mut self) {
+        let end = self.instrumentation.executor.end_period();
+        self.instrumentation
+            .task
+            .record_poll(end.saturating_sub(self.start));
     }
 }
 
@@ -105,10 +122,15 @@ impl Manager {
         ReturnType: 'static,
     {
         let mut inner = self.0.write().await;
-        let (selected, _) = self.reserve_spawner(Some(local.executor_id()), spawner)?;
-        self.enqueue(&mut inner, selected, parent_task, name, function, |token| {
-            local.spawn(token)
-        })
+        let reservation = self.reserve_spawner(Some(local.executor_id()), spawner)?;
+        self.enqueue(
+            &mut inner,
+            reservation,
+            parent_task,
+            name,
+            function,
+            |token| local.spawn(token),
+        )
     }
 
     /// Spawn a Send future on a specific registered executor.
@@ -187,18 +209,24 @@ impl Manager {
         sendable(&self);
         sendable(&function);
         let mut inner = self.0.write().await;
-        let (selected, remote) = self.reserve_spawner(None, spawner)?;
-        self.enqueue(&mut inner, selected, parent_task, name, function, |token| {
-            remote.spawn(token)
-        })
+        let reservation = self.reserve_spawner(None, spawner)?;
+        let remote = reservation.send;
+        self.enqueue(
+            &mut inner,
+            reservation,
+            parent_task,
+            name,
+            function,
+            |token| remote.spawn(token),
+        )
     }
 
-    /// Register, store and enqueue a task reserved on `selected`. No await
+    /// Register, store and enqueue a task reserved on a spawner. No await
     /// occurs between reservation and enqueueing; any failure rolls back.
     fn enqueue<FunctionType, FutureType, ReturnType>(
         &'static self,
         inner: &mut Inner,
-        selected: usize,
+        reservation: SpawnerReservation,
         parent_task: TaskIdentifier,
         name: &str,
         function: FunctionType,
@@ -209,13 +237,12 @@ impl Manager {
         FutureType: Future<Output = ReturnType> + 'static,
         ReturnType: 'static,
     {
+        let selected = reservation.identifier;
         let result = (|| {
             let identifier = Self::register_inner(inner, parent_task, name)?;
             #[cfg(all(feature = "profiling", target_os = "linux"))]
             let profiling_name = inner.tasks[&identifier].name.clone();
             let (parent, child) = JoinHandle::new();
-            #[cfg(feature = "metrics")]
-            let executor = self.spawner_counters(selected);
             let mut future = Some(move || -> Pin<Box<dyn Future<Output = ()>>> {
                 Box::pin(async move {
                     #[cfg(all(feature = "profiling", target_os = "linux"))]
@@ -246,7 +273,7 @@ impl Manager {
                         #[cfg(feature = "metrics")]
                         let instrumentation = crate::metrics::TaskInstrumentation {
                             task: inner.counters[index],
-                            executor,
+                            executor: reservation.counters,
                         };
                         // The claim orders this reset after the previous
                         // task's last poll, so the slot has one writer.

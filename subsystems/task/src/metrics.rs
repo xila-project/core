@@ -5,8 +5,13 @@
 //! Embassy's clock, which each platform already provides for `sleep`,
 //! everywhere else. The clock is read twice per poll; nothing is allocated on
 //! the poll path. Per-task counters live beside the task storage slots and
-//! per-executor counters are created once per executor, so spawning allocates
-//! nothing more either.
+//! grow with the slot table. Reusing an existing slot does not allocate
+//! counters.
+//!
+//! Use `'static` executors with metrics. The counter table uses executor
+//! addresses as keys and keeps the counters for the life of the program.
+//! A new executor at a freed address inherits the old counters, including
+//! whether the executor reports idle time.
 //!
 //! On Linux, macOS and Windows the metrics clock counts from its own first
 //! read, not from `embassy_time::Instant`'s origin: compare metrics
@@ -14,8 +19,8 @@
 //!
 //! Without the feature, [`Manager::get_metrics`](crate::Manager::get_metrics)
 //! returns `None` and [`ExecutorActivity::measure_idle`] only runs its
-//! closure, so platforms and applications can use the API unconditionally at
-//! no cost.
+//! closure. [`ExecutorActivity::begin_idle`] returns a zero-sized guard
+//! with no run-time effect.
 //!
 //! # What is measured
 //!
@@ -24,10 +29,14 @@
 //! as busy. Durations are rounded to the clock's resolution
 //! (`TICK_HERTZ`). With a coarse clock, such as a 32,768 Hz real-time
 //! counter, each poll is measured as a whole number of ticks; as polls start
-//! at uncorrelated phases, totals over many polls remain unbiased.
+//! at uncorrelated phases, totals over many polls remain unbiased. Without
+//! cross-origin isolation, browsers coarsen `performance.now()` to about
+//! 100 microseconds, so most short polls measure zero.
 //!
 //! Interrupt handlers that run during a task poll count as that task's busy
-//! time; those that run while the executor waits count as idle time.
+//! time. Interrupt handlers that run while the executor waits count as idle
+//! time. If a task drives another executor during a poll, the nested polls
+//! count as busy time for both executors.
 //!
 //! # Computing loads
 //!
@@ -84,6 +93,11 @@
 //! }
 //! ```
 //!
+//! If a wait spans callbacks, as it does in a browser executor, keep the
+//! guard from [`ExecutorActivity::begin_idle`] between callbacks. Drop it
+//! before polling the executor again. Snapshots include the idle interval
+//! while the guard is alive.
+//!
 //! Once an executor's hook exists, its [`ExecutorMetrics::idle_nanoseconds`]
 //! is `Some`, starting at 0; without the hook, it is `None`. The hook is
 //! `!Send`, like the [`Spawner`](embassy_executor::Spawner) it is created
@@ -94,11 +108,23 @@
 //! assert_send::<task::metrics::ExecutorActivity>();
 //! ```
 //!
+//! The idle guard also stays on the executor's thread:
+//!
+//! ```compile_fail,E0277
+//! fn assert_send<T: Send>() {}
+//! assert_send::<task::metrics::IdleGuard>();
+//! ```
+//!
 //! # Concurrency
 //!
 //! Each executor's counters have a single writer, the executor's own thread:
 //! task polls and [`ExecutorActivity::measure_idle`], whose handle cannot
-//! leave its thread. Readers use a sequence lock built from 32-bit atomic
+//! leave its thread. For task counters, the spawning thread calls `reset()`
+//! after it claims a slot. The claim orders the reset after the previous
+//! task's last poll. The polling executor writes the task counters after
+//! the reset.
+//!
+//! Readers use a sequence lock built from 32-bit atomic
 //! loads and stores, so it works without compare-and-swap or 64-bit atomics,
 //! and they spin while a write is in progress, outside any critical section.
 //! Never read the counters from code that preempts a writer on the same core:
@@ -117,6 +143,7 @@
 
 use crate::{SpawnerIdentifier, TaskIdentifier};
 use alloc::{string::String, vec::Vec};
+use core::marker::PhantomData;
 
 /// Cumulative counters of one registered task.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,9 +161,9 @@ pub struct TaskMetrics {
     pub executor: Option<usize>,
     /// Number of completed and started polls of the task.
     pub polls: u64,
-    /// Wall-clock time spent in completed polls.
+    /// Wall-clock time spent in polls that returned or unwound.
     pub busy_nanoseconds: u64,
-    /// Duration of the longest completed poll, in nanoseconds.
+    /// Duration of the longest poll that returned or unwound, in nanoseconds.
     pub longest_poll_nanoseconds: u64,
 }
 
@@ -181,6 +208,22 @@ pub struct MetricsSnapshot {
 /// True when the `metrics` feature instruments task polls.
 pub const ENABLED: bool = cfg!(feature = "metrics");
 
+/// Measures an idle interval until dropped. Keep it on the executor thread.
+#[must_use = "keep the guard until the idle interval ends"]
+pub struct IdleGuard {
+    #[cfg(feature = "metrics")]
+    counters: &'static ExecutorCounters,
+    not_send: PhantomData<*mut ()>,
+}
+
+impl Drop for IdleGuard {
+    #[inline]
+    fn drop(&mut self) {
+        #[cfg(feature = "metrics")]
+        self.counters.end_period();
+    }
+}
+
 #[cfg(feature = "metrics")]
 pub use enabled::{ExecutorActivity, TICK_HERTZ, ticks_to_nanoseconds};
 
@@ -192,7 +235,7 @@ pub use disabled::ExecutorActivity;
 
 #[cfg(not(feature = "metrics"))]
 mod disabled {
-    use core::marker::PhantomData;
+    use super::{IdleGuard, PhantomData};
     use embassy_executor::Spawner;
 
     /// Executor idle hook; does nothing without the `metrics` feature.
@@ -209,9 +252,18 @@ mod disabled {
             }
         }
 
+        /// Return a zero-sized guard. The guard records nothing.
+        #[inline(always)]
+        pub fn begin_idle(&self) -> IdleGuard {
+            IdleGuard {
+                not_send: PhantomData,
+            }
+        }
+
         /// Call `wait` and return its result. The call records nothing.
         #[inline(always)]
         pub fn measure_idle<R>(&self, wait: impl FnOnce() -> R) -> R {
+            let _guard = self.begin_idle();
             wait()
         }
     }
@@ -219,12 +271,9 @@ mod disabled {
 
 #[cfg(feature = "metrics")]
 mod enabled {
-    use super::ExecutorMetrics;
+    use super::{ExecutorMetrics, IdleGuard, PhantomData};
     use alloc::{boxed::Box, vec::Vec};
-    use core::{
-        cell::{Cell, RefCell},
-        marker::PhantomData,
-    };
+    use core::cell::{Cell, RefCell};
     use embassy_executor::Spawner;
     use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
     use portable_atomic::{AtomicU32, Ordering, fence};
@@ -528,6 +577,11 @@ mod enabled {
         /// Start a task poll; returns its start time in ticks.
         #[inline(always)]
         pub(crate) fn begin_poll(&self) -> u64 {
+            debug_assert_ne!(
+                self.words.get(EXECUTOR_STATE) & STATE_MASK,
+                STATE_IDLE,
+                "executor polled while an idle guard is active"
+            );
             self.begin(STATE_BUSY, now)
         }
 
@@ -636,19 +690,32 @@ mod enabled {
             }
         }
 
+        /// Start an idle interval. Drop the guard before polling this executor.
+        ///
+        /// Snapshots include the interval while it is in progress. A leaked
+        /// guard leaves the interval open and snapshots keep adding idle time
+        /// until another period starts. Nested guards and polling before drop
+        /// cause a panic in debug builds and can corrupt the measurements.
+        #[inline]
+        pub fn begin_idle(&self) -> IdleGuard {
+            debug_assert_eq!(
+                self.counters.words.get(EXECUTOR_STATE) & STATE_MASK,
+                0,
+                "idle interval started during a poll or another idle interval"
+            );
+            self.counters.begin(STATE_IDLE, now);
+            IdleGuard {
+                counters: self.counters,
+                not_send: PhantomData,
+            }
+        }
+
         /// Run the executor's wait for work, counting its duration as idle.
         /// Call it between polls of the executor, never from a task.
         #[inline]
         pub fn measure_idle<R>(&self, wait: impl FnOnce() -> R) -> R {
-            debug_assert_eq!(
-                self.counters.words.get(EXECUTOR_STATE) & STATE_MASK,
-                0,
-                "measure_idle called during a poll"
-            );
-            self.counters.begin(STATE_IDLE, now);
-            let result = wait();
-            self.counters.end_period();
-            result
+            let _guard = self.begin_idle();
+            wait()
         }
     }
 
@@ -812,18 +879,46 @@ mod enabled {
         }
 
         #[test]
-        fn measured_idle_runs_the_wait() {
+        fn idle_guard_measures_active_intervals_once() {
             let executor = alloc::boxed::Box::leak(alloc::boxed::Box::new(
                 embassy_executor::raw::Executor::new(core::ptr::null_mut()),
             ));
             let spawner = executor.spawner();
             let activity = ExecutorActivity::new(spawner);
             let counters = ExecutorCounters::get(spawner.executor_id());
-            assert!(counters.sample(0).idle_nanoseconds.is_some());
-            assert_eq!(activity.measure_idle(|| 42), 42);
-            let sample = counters.sample(0);
-            assert!(sample.idle_nanoseconds.is_some());
-            assert_eq!(sample.executor, spawner.executor_id());
+            let sample = || counters.sample(0);
+            let wait = || std::thread::sleep(core::time::Duration::from_millis(1));
+
+            assert_eq!(sample().idle_nanoseconds, Some(0));
+            let guard = activity.begin_idle();
+            wait();
+            let during = sample().idle_nanoseconds.unwrap();
+            assert!(during > 0);
+            drop(guard);
+
+            let first = sample();
+            assert!(first.idle_nanoseconds.unwrap() >= during);
+            wait();
+            let before_wait = sample();
+            assert_eq!(before_wait.idle_nanoseconds, first.idle_nanoseconds);
+
+            assert_eq!(
+                activity.measure_idle(|| {
+                    wait();
+                    assert!(sample().idle_nanoseconds > before_wait.idle_nanoseconds);
+                    42
+                }),
+                42
+            );
+            let after_wait = sample();
+            let measured =
+                after_wait.idle_nanoseconds.unwrap() - before_wait.idle_nanoseconds.unwrap();
+            assert!(measured > 0);
+            assert!(
+                measured <= after_wait.timestamp_nanoseconds - before_wait.timestamp_nanoseconds
+            );
+            wait();
+            assert_eq!(sample().idle_nanoseconds, after_wait.idle_nanoseconds);
         }
 
         #[test]
@@ -952,9 +1047,10 @@ mod tests {
         let executor = alloc::boxed::Box::leak(alloc::boxed::Box::new(
             embassy_executor::raw::Executor::new(core::ptr::null_mut()),
         ));
-        assert_eq!(
-            ExecutorActivity::new(executor.spawner()).measure_idle(|| 42),
-            42
-        );
+        assert_eq!(core::mem::size_of::<IdleGuard>(), 0);
+        let activity = ExecutorActivity::new(executor.spawner());
+        let guard = activity.begin_idle();
+        assert_eq!(activity.measure_idle(|| 42), 42);
+        drop(guard);
     }
 }

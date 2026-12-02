@@ -95,15 +95,26 @@ a thread is descheduled or blocked during a poll counts as busy. On hosts the
 metrics clock counts from its own first read, not from `embassy_time::Instant`'s
 origin, so compare metrics timestamps only with each other.
 
-Task counters live in a parallel array beside the retained storage slots and
-are reset when a slot is claimed, so spawning and polling allocate nothing.
-Executor counters are allocated once per executor and kept. Writers are
-always the executor that owns the counters; readers use a sequence lock built
-from 32-bit atomic loads and stores only, so it works without compare-and-swap
-or 64-bit atomics (Cortex-M, ESP32 and ESP32-C3). Readers spin while a write
-is in progress, outside any critical section: never read the metrics from an
-interrupt handler or from an interrupt executor that preempts an instrumented
-executor on the same core.
+Without cross-origin isolation, browsers coarsen `performance.now()` to
+about 100 microseconds, so most short polls measure zero. Interrupt handlers
+that run during a poll count as busy time. If a task drives another executor
+during a poll, the nested polls count as busy time for both executors.
+
+Growing the slot table allocates task counters beside the new slots. Polling
+and reusing an existing slot need no additional allocation for metrics. Use
+`'static` executors with metrics. The counter table uses executor addresses as
+keys and keeps the counters for the life of the program. A new executor at a
+freed address inherits the old counters, including whether the executor
+reports idle time.
+
+The executor writes its counters and the task counters during a poll. The
+spawning thread calls `reset()` after it claims a slot. The claim orders the
+reset after the previous task's last poll. Readers use a sequence lock built
+from 32-bit atomic loads and stores, which works on targets without
+compare-and-swap or 64-bit atomics (Cortex-M, ESP32 and ESP32-C3). Readers spin
+outside any critical section while a write is in progress. Never read the
+metrics from an interrupt handler or an interrupt executor that preempts
+an instrumented executor on the same core.
 
 Writers read the clock inside the write section, which keeps readers from
 extrapolating a finished period on one core and on x86. On weakly ordered
@@ -128,6 +139,13 @@ loop {
     activity.measure_idle(|| cortex_m::asm::wfe());
 }
 ```
+
+When a wait spans callbacks, call `begin_idle()` after the executor polls.
+Keep the returned guard on the executor's thread and drop it before the next
+poll. Snapshots include idle time while the guard is active. Each executor
+can have only one active guard. A leaked guard leaves the idle interval open
+until another measurement period starts. Debug builds detect nested guards
+and managed task polls that start during an idle interval.
 
 For a monitoring application such as Activity, compute every difference with
 `saturating_sub`:
