@@ -15,7 +15,7 @@
 mod layout;
 mod model;
 
-use crate::{Error, Result, fonts, lvgl, symbol};
+use crate::{Error, Result, fonts, lvgl, modal_focus::ModalFocus, symbol};
 use alloc::{boxed::Box, ffi::CString, format, string::String, vec, vec::Vec};
 use core::{
     cell::Cell,
@@ -79,127 +79,6 @@ mod part {
     pub(super) const TOGGLE_VIEW: u32 = 12;
     /// Row `index` of the pool is `ROW + index`.
     pub(super) const ROW: u32 = 0x100;
-}
-
-const MAX_INPUTS: usize = 8;
-
-/// A private focus group for the keypad and encoder devices while the browser is open.
-struct ModalFocus {
-    group: *mut lvgl::lv_group_t,
-    inputs: [(*mut lvgl::lv_indev_t, *mut lvgl::lv_group_t); MAX_INPUTS],
-    count: usize,
-}
-impl ModalFocus {
-    // SAFETY: the graphics lock is held by every caller and LVGL returns live input objects.
-    unsafe fn capture() -> Result<Self> {
-        unsafe {
-            let mut modal = Self {
-                group: ptr::null_mut(),
-                inputs: [(ptr::null_mut(), ptr::null_mut()); MAX_INPUTS],
-                count: 0,
-            };
-            let mut input = lvgl::lv_indev_get_next(ptr::null_mut());
-            while !input.is_null() {
-                if matches!(
-                    lvgl::lv_indev_get_type(input),
-                    lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD
-                        | lvgl::lv_indev_type_t_LV_INDEV_TYPE_ENCODER
-                ) {
-                    if modal.count == MAX_INPUTS {
-                        return Err(Error::NotAvailable);
-                    }
-                    modal.inputs[modal.count] = (input, lvgl::lv_indev_get_group(input));
-                    modal.count += 1;
-                }
-                input = lvgl::lv_indev_get_next(input);
-            }
-            modal.group = lvgl::lv_group_create();
-            if modal.group.is_null() {
-                return Err(Error::OutOfMemory);
-            }
-            Ok(modal)
-        }
-    }
-    // SAFETY: the captured input devices and group remain live until release.
-    unsafe fn activate(&self) {
-        for (input, _) in &self.inputs[..self.count] {
-            unsafe {
-                lvgl::lv_indev_set_group(*input, self.group);
-            }
-        }
-    }
-    /// Put `controls` in the group, in this focus order.
-    fn set(&self, controls: &[&Obj]) {
-        if self.group.is_null() {
-            return;
-        }
-        // SAFETY: the group belongs to this browser and the views prove that the graphics lock is
-        // held. Adding the first object focuses it; the browser ignores that event while busy.
-        unsafe {
-            lvgl::lv_group_remove_all_objs(self.group);
-            for control in controls {
-                lvgl::lv_group_add_obj(self.group, control.as_ptr());
-            }
-        }
-    }
-    /// Move the focus to the next or the previous control and return the focused object.
-    fn step(&self, next: bool) -> *mut lvgl::lv_obj_t {
-        if self.group.is_null() {
-            return ptr::null_mut();
-        }
-        // SAFETY: as in `set`; the caller holds a view of a browser part, so the lock is held.
-        unsafe {
-            if next {
-                lvgl::lv_group_focus_next(self.group);
-            } else {
-                lvgl::lv_group_focus_prev(self.group);
-            }
-            lvgl::lv_group_get_focused(self.group)
-        }
-    }
-    fn focused(&self) -> *mut lvgl::lv_obj_t {
-        if self.group.is_null() {
-            return ptr::null_mut();
-        }
-        // SAFETY: as in `set`.
-        unsafe { lvgl::lv_group_get_focused(self.group) }
-    }
-    fn release(&mut self) {
-        // SAFETY: the graphics lock is held and the saved input pointers were captured by LVGL.
-        unsafe {
-            if self.group.is_null() {
-                return;
-            }
-            for (saved_input, saved_group) in &self.inputs[..self.count] {
-                let mut input = lvgl::lv_indev_get_next(ptr::null_mut());
-                while !input.is_null() {
-                    if input == *saved_input && lvgl::lv_indev_get_group(input) == self.group {
-                        let mut group = if saved_group.is_null() {
-                            ptr::null_mut()
-                        } else {
-                            lvgl::lv_group_get_default()
-                        };
-                        for index in 0..lvgl::lv_group_get_count() {
-                            if lvgl::lv_group_by_index(index) == *saved_group {
-                                group = *saved_group;
-                                break;
-                            }
-                        }
-                        lvgl::lv_indev_set_group(input, group);
-                        break;
-                    }
-                    input = lvgl::lv_indev_get_next(input);
-                }
-            }
-            lvgl::lv_group_delete(self.group);
-            self.group = ptr::null_mut();
-        }
-    }
-}
-impl Drop for ModalFocus {
-    fn drop(&mut self) {
-        self.release();
-    }
 }
 
 /// LVGL calls that the safe layer does not offer, or offers only with the exclusive access that
@@ -1996,7 +1875,7 @@ impl FileBrowser {
         let result = (|| {
             let state = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
                 .ok_or(Error::InvalidReference)?;
-            if state.modal.group.is_null() {
+            if state.modal.group().is_null() {
                 // SAFETY: reset runs under the graphics lock and the input devices are live.
                 state.modal = unsafe { ModalFocus::capture()? };
             }
@@ -2019,7 +1898,7 @@ impl FileBrowser {
             {
                 raw::set_text(field, c"");
             }
-            // SAFETY: the captured input devices and group remain live until release.
+            // SAFETY: the graphics lock is held during reset.
             unsafe { state.modal.activate() };
             hide_keyboard(lv, state);
             let root = state.parts.root;

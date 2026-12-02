@@ -718,7 +718,31 @@ mod component_tests {
                 .iter()
                 .any(|name| name.ends_with("file15"))
         );
-        select_last_entry(manager, open_picker());
+        let keypad_group = || {
+            use graphics::lvgl;
+            manager
+                .with_lvgl_sync(|_| {
+                    // SAFETY: the session protects the live input list.
+                    unsafe {
+                        let mut device = lvgl::lv_indev_get_next(core::ptr::null_mut());
+                        while !device.is_null() {
+                            if lvgl::lv_indev_get_type(device)
+                                == lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD
+                            {
+                                return Ok(lvgl::lv_indev_get_group(device));
+                            }
+                            device = lvgl::lv_indev_get_next(device);
+                        }
+                    }
+                    panic!("keypad must exist");
+                })
+                .unwrap()
+        };
+        let previous_group = keypad_group();
+        let selection = open_picker();
+        assert_ne!(keypad_group(), previous_group);
+        select_last_entry(manager, selection);
+        assert_eq!(keypad_group(), previous_group);
         #[cfg(feature = "file_browser_grid")]
         {
             let browser = open_picker();

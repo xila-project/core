@@ -14,6 +14,26 @@ list's sort order, selection, 16-entry directory pages and keypad or encoder
 focus order. Both views support compact displays. The `xila` crate also exposes
 `file_browser_grid` so a platform can enable it.
 
+## Modal dialog
+
+Enable `modal_dialog` in `xila-graphics` or `xila` for short
+confirmations. Use `modal_dialog::Dialog::create` in a graphics session.
+Pass a title, message and one to three button labels. The last button is
+the main action. Set `DialogOptions::destructive` when that action can
+remove data. `DefaultButton` supplies translated labels for common actions.
+
+Use `get_status` in a graphics session or `wait` outside the graphics
+lock. The result is a zero-based button index or cancellation. The close
+button, Escape, Backspace and parent deletion cancel a pending dialog.
+Use `reset` to reuse the dialog. Use `delete` to release it before the
+parent closes. The parent owns the dialog even after the caller drops
+its reference.
+
+Use `InputGroup::create` and `InputGroup::delete` to manage keypad and
+encoder focus groups. The dialog and file browser restore a device's
+previous group while that group is live. A deleted or unmanaged group
+gives the default group. Devices with no prior group stay unassigned.
+
 ## Pointer wheel
 
 Enable the `pointer_wheel` Cargo feature on platforms with a mouse wheel.

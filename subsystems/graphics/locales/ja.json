@@ -1,4 +1,12 @@
 {
+  "dialog": {
+    "button": {
+      "ok": "OK",
+      "cancel": "キャンセル",
+      "yes": "はい",
+      "no": "いいえ"
+    }
+  },
   "errors": {
     "already_in_use": "既に使用中です",
     "already_initialized": "既に初期化されています",
