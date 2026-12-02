@@ -323,6 +323,7 @@ fn status_and_kind_match_frozen_wire_table() {
         (Status::Ok, 0),
         (Status::End, 0x0701),
         (Status::BufferTooSmall, 0x0702),
+        (Status::InvalidMemory, 0x0703),
     ] {
         assert_eq!(status.io_kind(), None);
         assert_eq!(status as u32, id);

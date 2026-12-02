@@ -89,6 +89,7 @@ static const struct xila_status_map status_map[] = {
 
     {XILA_STATUS_END, ENOENT},
     {XILA_STATUS_BUFFER_TOO_SMALL, ERANGE},
+    {XILA_STATUS_INVALID_MEMORY, EFAULT},
 };
 
 int xila_errno_from_status(XilaStatus status) {

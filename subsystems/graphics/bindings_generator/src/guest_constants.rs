@@ -15,6 +15,9 @@ pub fn generate(source: &str) -> syn::Result<TokenStream> {
                 if let Some(name) = name.strip_prefix("lv_state_t_LV_STATE_") {
                     let name = format_ident!("STATE_{name}");
                     states.push(quote! { pub const #name: State = #value; });
+                } else if let Some(name) = name.strip_prefix("lv_key_t_LV_KEY_") {
+                    let name = format_ident!("KEY_{name}");
+                    states.push(quote! { pub const #name: u32 = #value; });
                 }
             }
             Item::Type(item) => {
@@ -37,4 +40,34 @@ pub fn generate(source: &str) -> syn::Result<TokenStream> {
         #(#types)*
         #(#states)*
     })
+}
+
+/// Check the numeric values before generating either side of the interface.
+pub(crate) fn validate(source: &str) -> Result<(), crate::GeneratorError> {
+    use quote::ToTokens;
+    use std::collections::BTreeMap;
+
+    let file =
+        syn::parse_file(source).map_err(|error| crate::GeneratorError::new(error.to_string()))?;
+    let values: BTreeMap<_, _> = file
+        .items
+        .into_iter()
+        .filter_map(|item| {
+            let Item::Const(item) = item else { return None };
+            Some((
+                item.ident.to_string(),
+                item.expr.to_token_stream().to_string().replace(' ', ""),
+            ))
+        })
+        .collect();
+    for row in include_str!("lvgl-values-v1.tsv").lines() {
+        let (name, value) = row.split_once('\t').expect("frozen LVGL value");
+        if values.get(name).map(String::as_str) != Some(value) {
+            return Err(crate::GeneratorError::new(format!(
+                "changed frozen LVGL value {name}: expected {value}, found {:?}",
+                values.get(name)
+            )));
+        }
+    }
+    Ok(())
 }

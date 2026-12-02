@@ -258,6 +258,7 @@ enum XilaStatus
   XILA_STATUS_RESOLVER_FAILURE = 1285,
   XILA_STATUS_END = 1793,
   XILA_STATUS_BUFFER_TOO_SMALL = 1794,
+  XILA_STATUS_INVALID_MEMORY = 1795,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -756,12 +757,12 @@ typedef struct XilaApi {
   /**
    * Run one graphics call by its ID from `xila/graphics.h`. `arguments` holds
    * `argument_count` words (at most seven; null at zero) and `result` receives the
-   * call's word or 32-bit result. The SDK's generated functions pack the words.
+   * call's 32-bit result. The SDK's generated functions pack the words.
    */
   XilaStatus (*graphics_call)(const struct XilaProcess *process,
                               uint32_t function,
                               const size_t *arguments,
-                              size_t argument_count,
+                              uint32_t argument_count,
                               void *result);
   /**
    * Read a child's process identifier, the value its `process_id` reports.

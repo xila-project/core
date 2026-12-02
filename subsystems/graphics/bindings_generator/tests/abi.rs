@@ -9,14 +9,14 @@ use std::collections::BTreeSet;
 #[test]
 fn declarations_are_unique_and_fit_the_call_frame() {
     let mut names = BTreeSet::new();
-    for (name, arguments, result, _) in SUPPORTED.iter().chain(EXTRA) {
+    for (name, arguments, result, _, _, _) in SUPPORTED.iter().chain(EXTRA) {
         assert!(names.insert(*name), "{name} is declared twice");
         assert!(
             arguments.len() <= MAX_ARGUMENTS,
             "{name} has too many arguments"
         );
         assert!(
-            ["None", "Word", "U32", "I32"].contains(result),
+            ["None", "Handle", "U32", "I32"].contains(result),
             "{name} has an unknown result kind {result}"
         );
     }
@@ -36,13 +36,13 @@ fn every_declaration_matches_the_discovered_c_signature_and_keeps_its_catalog_id
             .unwrap()
             .id
     };
-    assert_eq!(id("object_create"), 248);
-    assert_eq!(id("file_picker_create"), 0xf02d);
-    assert_eq!(id("window_pop_pointer_event"), 0xf002);
-    assert_eq!(id("textarea_get_password_mode"), 1009);
-    assert_eq!(id("textarea_set_password_bullet"), 1021);
-    assert_eq!(id("textarea_set_password_mode"), 1022);
-    assert_eq!(id("textarea_set_password_show_time"), 1023);
+    assert_eq!(id("object_create"), Some(248));
+    assert_eq!(id("file_picker_create"), Some(0xf02d));
+    assert_eq!(id("window_pop_event"), Some(0xf033));
+    assert_eq!(id("textarea_get_password_mode"), Some(1009));
+    assert_eq!(id("textarea_set_password_bullet"), Some(1021));
+    assert_eq!(id("textarea_set_password_mode"), Some(1022));
+    assert_eq!(id("textarea_set_password_show_time"), Some(1023));
 }
 
 #[test]

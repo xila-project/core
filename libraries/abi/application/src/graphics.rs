@@ -23,7 +23,7 @@
 use crate::{Process, Status, process::this, suspend_dynamic};
 use alloc::boxed::Box;
 use core::{ffi::CStr, ffi::c_void, pin::pin, slice};
-use graphics::call::{Call, Error, State, Transport, Word, execute_locked};
+use graphics::call::{Call, Error, State, Transport, Word, execute_locked, prepare};
 
 /// Most words a call takes: the executor's call frame.
 const MAX_ARGUMENTS: usize = 7;
@@ -90,10 +90,12 @@ impl Transport for HostMemory {
 
 fn status(error: Error) -> Status {
     match error {
-        Error::InvalidArgumentsCount
-        | Error::InvalidMemory
-        | Error::InvalidHandle
-        | Error::InvalidValue => Status::InvalidArgument,
+        Error::InvalidArgumentsCount | Error::InvalidHandle | Error::InvalidValue => {
+            Status::InvalidArgument
+        }
+        Error::InvalidMemory => Status::InvalidMemory,
+        Error::BufferTooSmall => Status::BufferTooSmall,
+        Error::End => Status::End,
         Error::Unavailable => Status::Unavailable,
         Error::Unsupported => Status::Unsupported,
         Error::ResourceLimit => Status::OutOfMemory,
@@ -103,8 +105,7 @@ fn status(error: Error) -> Status {
 
 /// Run one graphics call: `function` is a call ID from the SDK's
 /// `xila/graphics.h`, `arguments` points to `argument_count` words (at most
-/// seven; null at zero) and `result` receives the call's result, a word or a
-/// 32-bit value, where the call has one. The call waits for the graphics lock
+/// seven; null at zero) and `result` receives the call's 32-bit result, where the call has one. The call waits for the graphics lock
 /// by suspending the process, not by blocking the executor. Unsupported when
 /// the runtime has no graphics support, Unavailable without a display.
 /// # Safety
@@ -114,30 +115,38 @@ pub unsafe extern "C" fn xila_graphics_call(
     process: *const Process,
     function: u32,
     arguments: *const usize,
-    argument_count: usize,
+    argument_count: u32,
     result: *mut c_void,
 ) -> Status {
     let process = match this(process) {
         Ok(process) => process,
         Err(error) => return error,
     };
-    if argument_count > MAX_ARGUMENTS || (argument_count != 0 && arguments.is_null()) {
+    if graphics::call::Function::from_id(function).is_none() {
+        return Status::Unsupported;
+    }
+    let count = argument_count as usize;
+    if count > MAX_ARGUMENTS || (count != 0 && arguments.is_null()) {
         return Status::InvalidArgument;
+    }
+    let mut words = [0; MAX_ARGUMENTS];
+    if count != 0 {
+        // SAFETY: the caller passes `count` readable words.
+        words[..count].copy_from_slice(unsafe { slice::from_raw_parts(arguments, count) });
+    }
+    let call = Call {
+        function,
+        arguments: words,
+        count: argument_count,
+        result: result as Word,
+    };
+    match prepare(&mut HostMemory, &call) {
+        Ok(Some(_)) => (),
+        Ok(None) => return Status::Ok,
+        Err(error) => return status(error),
     }
     let Some(manager) = process.host.graphics_manager() else {
         return Status::Unavailable;
-    };
-    let mut words = [0; MAX_ARGUMENTS];
-    if argument_count != 0 {
-        // SAFETY: the caller passes `argument_count` readable words.
-        words[..argument_count]
-            .copy_from_slice(unsafe { slice::from_raw_parts(arguments, argument_count) });
-    }
-    let call = Call {
-        function: i32::try_from(function).unwrap_or(-1),
-        arguments: words,
-        count: argument_count as i32,
-        result: result as Word,
     };
 
     let mut outcome = Err(Error::Unavailable);

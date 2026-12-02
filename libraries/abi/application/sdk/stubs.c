@@ -860,7 +860,7 @@ XilaStatus xila_pipe_create(XilaProcess const * process, uint32_t flags, XilaFil
     return xila_sdk_api->pipe_create(process, flags, reader, writer);
 }
 
-static XilaStatus unavailable_graphics_call(XilaProcess const * process, uint32_t function, size_t const * arguments, size_t argument_count, void * result) {
+static XilaStatus unavailable_graphics_call(XilaProcess const * process, uint32_t function, size_t const * arguments, uint32_t argument_count, void * result) {
     (void)process;
     (void)function;
     (void)arguments;
@@ -869,7 +869,7 @@ static XilaStatus unavailable_graphics_call(XilaProcess const * process, uint32_
     return XILA_STATUS_UNAVAILABLE;
 }
 
-XilaStatus xila_graphics_call(XilaProcess const * process, uint32_t function, size_t const * arguments, size_t argument_count, void * result) {
+XilaStatus xila_graphics_call(XilaProcess const * process, uint32_t function, size_t const * arguments, uint32_t argument_count, void * result) {
     return xila_sdk_api->graphics_call(process, function, arguments, argument_count, result);
 }
 

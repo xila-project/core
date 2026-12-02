@@ -20,18 +20,18 @@ pub fn generate_code(signatures: Vec<Signature>) -> TokenStream {
 pub fn generate_calls(calls: &[&Call]) -> TokenStream {
     let variants = &calls
         .iter()
-        .map(|call| {
+        .filter_map(|call| {
             let identifier = get_variant_identifier(&call.signature.ident);
-            let value = Literal::usize_unsuffixed(call.id as usize);
+            let value = Literal::usize_unsuffixed(call.id? as usize);
 
-            quote! { #identifier = #value }
+            Some(quote! { #identifier = #value })
         })
         .collect::<Vec<_>>();
 
     quote! {
         #[derive(Debug, Copy, Clone, PartialEq, Eq)]
         #[allow(dead_code)]
-        #[repr(u16)]
+        #[repr(u32)]
         pub enum FunctionCall {
             #(
                 #variants,

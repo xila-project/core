@@ -25,9 +25,41 @@ pub type Error = i32;
 
 pub type Result<T> = core::result::Result<T, Error>;
 
+pub const ABI_MAJOR: u16 = 1;
+pub const ABI_MINOR: u16 = 0;
+pub const FEATURE_GRAPHICS: u64 = 1;
+pub const FEATURE_FILE_BROWSER: u64 = 2;
+
+pub const EVENT_RECORD_VERSION: u32 = 1;
+pub const EVENT_HAS_TARGET: u8 = 1;
+pub const EVENT_HAS_KEY: u8 = 2;
+pub const EVENT_HAS_POINTER: u8 = 4;
+pub const KEY_CHARACTER_BASE: u32 = 0x100;
+
+/// Build features and version of the graphics interface.
 #[repr(C)]
-pub struct Object {
-    _private: [u8; 0],
+#[derive(Clone, Copy, Default)]
+pub struct AbiInformation {
+    pub size: u32,
+    pub major: u16,
+    pub minor: u16,
+    pub features: u64,
+}
+
+/// Event record version 1. A clear presence flag means its fields are zero.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct EventRecord {
+    pub size: u16,
+    pub version: u8,
+    pub flags: u8,
+    pub kind: u32,
+    pub target: u32,
+    pub key: u32,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
 }
 
 #[repr(C)]
@@ -370,9 +402,9 @@ pub enum ButtonmatrixCtrl {
     Checked = 0x0100,
     ClickTrig = 0x0200,
     Popover = 0x0400,
-    Reserved1 = 0x0800,
-    Reserved2 = 0x1000,
-    Reserved3 = 0x2000,
+    Recolor = 0x0800,
+    Reserved1 = 0x1000,
+    Reserved2 = 0x2000,
     Custom1 = 0x4000,
     Custom2 = 0x8000,
 }
@@ -443,8 +475,9 @@ pub enum ObjectFlag {
     Floating = 1 << 18,
     SendDrawTaskEvents = 1 << 19,
     OverflowVisible = 1 << 20,
-    FlexInNewTrack = 1 << 21,
-    Layout1 = 1 << 23,
+    EventTrickle = 1 << 21,
+    StateTrickle = 1 << 22,
+    FlexInNewTrack = 1 << 23,
     Layout2 = 1 << 24,
     Widget1 = 1 << 25,
     Widget2 = 1 << 26,
@@ -453,6 +486,8 @@ pub enum ObjectFlag {
     User3 = 1 << 29,
     User4 = 1 << 30,
 }
+
+pub const OBJECT_FLAG_LAYOUT_1: u32 = 1 << 23;
 
 pub const PART_MAIN: u32 = 0x000000;
 pub const PART_SCROLLBAR: u32 = 0x010000;

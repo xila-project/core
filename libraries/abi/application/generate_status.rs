@@ -14,7 +14,9 @@ pub fn generate(output: &Path) {
     for &kind in Kind::ALL {
         writeln!(source, "    {} = {:#06x},", status_name(kind), kind.id()).unwrap();
     }
-    source.push_str("    End = 0x0701,\n    BufferTooSmall = 0x0702,\n}\n");
+    source.push_str(
+        "    End = 0x0701,\n    BufferTooSmall = 0x0702,\n    InvalidMemory = 0x0703,\n}\n",
+    );
 
     source.push_str(
         "impl Status {\n\
@@ -22,7 +24,7 @@ pub fn generate(output: &Path) {
          pub const fn io_kind(self) -> Option<io_error::Kind> {\n\
          use io_error::Kind;\n\
          match self {\n\
-         Self::Ok | Self::End | Self::BufferTooSmall => None,\n",
+         Self::Ok | Self::End | Self::BufferTooSmall | Self::InvalidMemory => None,\n",
     );
     for &kind in Kind::ALL {
         writeln!(

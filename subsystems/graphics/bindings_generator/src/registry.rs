@@ -325,13 +325,20 @@ impl<'a> GraphicsRegistry<'a> {
                     "unknown_or_not_supported",
                 ),
             };
+            let (result_kind, feature_group) = crate::abi::declaration(&call.name)
+                .map_or(("null".to_string(), "null".to_string()), |entry| {
+                    (format!("\"{}\"", entry.2), format!("\"{}\"", entry.5))
+                });
             use core::fmt::Write;
             let _ = write!(
                 json,
-                "{{\"name\":\"{}\",\"id\":{},\"argument_count\":{},\"return\":\"{}\",\"signature\":\"{}\",\"discovered\":true,\"guest_wrapper\":{},\"host_adapter\":{},\"custom_handler\":{},\"ownership\":\"{}\",\"unsupported_reason\":{}}}",
+                "{{\"name\":\"{}\",\"id\":{},\"argument_count\":{},\"result_kind\":{},\"feature_group\":{},\"return\":\"{}\",\"signature\":\"{}\",\"discovered\":true,\"guest_wrapper\":{},\"host_adapter\":{},\"custom_handler\":{},\"ownership\":\"{}\",\"unsupported_reason\":{}}}",
                 escape(&call.name),
-                call.id,
+                call.id
+                    .map_or_else(|| "null".to_string(), |id| id.to_string()),
                 call.argument_count,
+                result_kind,
+                feature_group,
                 escape(&return_type),
                 escape(&signature),
                 guest,

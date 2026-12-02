@@ -11,6 +11,8 @@ pub enum Error {
     ResourceLimit = 6,
     InvalidValue = 7,
     NativeFailure = 8,
+    BufferTooSmall = 9,
+    End = 10,
 }
 
 pub type Result<T> = core::result::Result<T, Error>;

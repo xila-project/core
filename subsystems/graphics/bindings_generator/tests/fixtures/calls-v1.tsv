@@ -1,0 +1,147 @@
+1	arc_create	graphics	Handle	*mut lv_obj_t
+28	button_create	graphics	Handle	*mut lv_obj_t
+31	buttonmatrix_create	graphics	Handle	*mut lv_obj_t
+34	buttonmatrix_get_selected_button	graphics	U32	*const lv_obj_t
+40	buttonmatrix_set_map	graphics	None	*mut lv_obj_t,*const *const core::ffi::c_char
+45	calendar_create	graphics	Handle	*mut lv_obj_t
+55	calendar_set_month_shown	graphics	None	*mut lv_obj_t,u32,u32
+63	chart_create	graphics	Handle	*mut lv_obj_t
+83	chart_set_axis_range	graphics	None	*mut lv_obj_t,lv_chart_axis_t,i32,i32
+88	chart_set_point_count	graphics	None	*mut lv_obj_t,u32
+96	chart_set_type	graphics	None	*mut lv_obj_t,lv_chart_type_t
+100	checkbox_create	graphics	Handle	*mut lv_obj_t
+102	checkbox_set_text	graphics	None	*mut lv_obj_t,*const core::ffi::c_char
+138	dropdown_close	graphics	None	*mut lv_obj_t
+139	dropdown_create	graphics	Handle	*mut lv_obj_t
+142	dropdown_get_option_count	graphics	U32	*const lv_obj_t
+145	dropdown_get_selected	graphics	U32	*const lv_obj_t
+151	dropdown_open	graphics	None	*mut lv_obj_t
+153	dropdown_set_options	graphics	None	*mut lv_obj_t,*const core::ffi::c_char
+155	dropdown_set_selected	graphics	None	*mut lv_obj_t,u32
+156	dropdown_set_selected_highlight	graphics	None	*mut lv_obj_t,bool
+160	label_create	graphics	Handle	*mut lv_obj_t
+175	label_set_text	graphics	None	*mut lv_obj_t,*const core::ffi::c_char
+180	led_create	graphics	Handle	*mut lv_obj_t
+183	led_off	graphics	None	*mut lv_obj_t
+184	led_on	graphics	None	*mut lv_obj_t
+185	led_set_brightness	graphics	None	*mut lv_obj_t,u8
+187	led_toggle	graphics	None	*mut lv_obj_t
+188	line_create	graphics	Handle	*mut lv_obj_t
+194	line_set_points	graphics	None	*mut lv_obj_t,*const lv_point_precise_t,u32
+196	line_set_y_invert	graphics	None	*mut lv_obj_t,bool
+232	object_add_flag	graphics	None	*mut lv_obj_t,lv_obj_flag_t
+234	object_add_state	graphics	None	*mut lv_obj_t,lv_state_t
+236	object_align	graphics	None	*mut lv_obj_t,lv_align_t,i32,i32
+248	object_create	graphics	Handle	*mut lv_obj_t
+266	object_get_height	graphics	I32	*const lv_obj_t
+288	object_get_state	graphics	U32	*const lv_obj_t
+442	object_get_width	graphics	I32	*const lv_obj_t
+443	object_get_x	graphics	I32	*const lv_obj_t
+446	object_get_y	graphics	I32	*const lv_obj_t
+518	object_remove_flag	graphics	None	*mut lv_obj_t,lv_obj_flag_t
+520	object_remove_state	graphics	None	*mut lv_obj_t,lv_state_t
+553	object_set_flex_align	graphics	None	*mut lv_obj_t,lv_flex_align_t,lv_flex_align_t,lv_flex_align_t
+554	object_set_flex_flow	graphics	None	*mut lv_obj_t,lv_flex_flow_t
+555	object_set_flex_grow	graphics	None	*mut lv_obj_t,u8
+561	object_set_grid_align	graphics	None	*mut lv_obj_t,lv_grid_align_t,lv_grid_align_t
+562	object_set_grid_cell	graphics	None	*mut lv_obj_t,lv_grid_align_t,i32,i32,lv_grid_align_t,i32,i32
+563	object_set_grid_dsc_array	graphics	None	*mut lv_obj_t,*const i32,*const i32
+564	object_set_height	graphics	None	*mut lv_obj_t,i32
+568	object_set_layout	graphics	None	*mut lv_obj_t,u32
+572	object_set_pos	graphics	None	*mut lv_obj_t,i32,i32
+591	object_set_size	graphics	None	*mut lv_obj_t,i32,i32
+736	object_set_width	graphics	None	*mut lv_obj_t,i32
+753	object_update_layout	graphics	None	*const lv_obj_t
+763	roller_create	graphics	Handle	*mut lv_obj_t
+764	roller_get_option_count	graphics	U32	*const lv_obj_t
+767	roller_get_selected	graphics	U32	*const lv_obj_t
+769	roller_set_options	graphics	None	*mut lv_obj_t,*const core::ffi::c_char,lv_roller_mode_t
+770	roller_set_selected	graphics	None	*mut lv_obj_t,u32,lv_anim_enable_t
+772	roller_set_visible_row_count	graphics	None	*mut lv_obj_t,u32
+776	slider_create	graphics	Handle	*mut lv_obj_t
+792	spinbox_create	graphics	Handle	*mut lv_obj_t
+793	spinbox_decrement	graphics	None	*mut lv_obj_t
+801	spinbox_get_value	graphics	I32	*mut lv_obj_t
+802	spinbox_increment	graphics	None	*mut lv_obj_t
+806	spinbox_set_digit_format	graphics	None	*mut lv_obj_t,u32,u32
+810	spinbox_set_range	graphics	None	*mut lv_obj_t,i32,i32
+811	spinbox_set_rollover	graphics	None	*mut lv_obj_t,bool
+812	spinbox_set_step	graphics	None	*mut lv_obj_t,u32
+813	spinbox_set_value	graphics	None	*mut lv_obj_t,i32
+979	tabview_add_tab	graphics	Handle	*mut lv_obj_t,*const core::ffi::c_char
+980	tabview_create	graphics	Handle	*mut lv_obj_t
+982	tabview_get_tab_active	graphics	U32	*mut lv_obj_t
+994	textarea_create	graphics	Handle	*mut lv_obj_t
+1009	textarea_get_password_mode	graphics	U32	*const lv_obj_t
+1019	textarea_set_max_length	graphics	None	*mut lv_obj_t,u32
+1020	textarea_set_one_line	graphics	None	*mut lv_obj_t,bool
+1021	textarea_set_password_bullet	graphics	None	*mut lv_obj_t,*const core::ffi::c_char
+1022	textarea_set_password_mode	graphics	None	*mut lv_obj_t,bool
+1023	textarea_set_password_show_time	graphics	None	*mut lv_obj_t,u32
+1025	textarea_set_text	graphics	None	*mut lv_obj_t,*const core::ffi::c_char
+1028	tileview_add_tile	graphics	Handle	*mut lv_obj_t,u8,u8,lv_dir_t
+1029	tileview_create	graphics	Handle	*mut lv_obj_t
+1030	tileview_get_tile_active	graphics	Handle	*mut lv_obj_t
+1031	tileview_set_tile	graphics	None	*mut lv_obj_t,*mut lv_obj_t,lv_anim_enable_t
+1033	object_delete	graphics	None	u32
+1034	percentage	graphics	I32	i32
+1035	textarea_get_text	graphics	None	*mut lv_obj_t,*mut i8,u32,*mut u32
+1036	textarea_get_text_length	reserved	None	-
+1037	window_create	graphics	Handle	-
+1038	window_get_event_code	reserved	None	-
+1039	window_get_event_target	reserved	None	-
+1040	window_next_event	reserved	None	-
+1041	window_pop_event	reserved	None	-
+1042	window_set_icon	graphics	None	*mut lv_obj_t,*const core::ffi::c_char,lv_color_t
+61440	indexed_canvas_create	graphics	Handle	*mut lv_obj_t,u16,u16
+61441	indexed_canvas_set_pixels	graphics	None	*mut lv_obj_t,*const u8,u32,*const u32,u32
+61442	window_pop_pointer_event	reserved	None	-
+61443	keyboard_create	graphics	Handle	*mut lv_obj_t
+61444	keyboard_set_textarea	graphics	None	*mut lv_obj_t,*mut lv_obj_t
+61445	object_set_padding	graphics	None	*mut lv_obj_t,i32
+61446	grid_fr	graphics	I32	u8
+61447	object_set_background	graphics	None	*mut lv_obj_t,u32,u8,u32
+61448	object_set_text_color	graphics	None	*mut lv_obj_t,u32,u32
+61449	object_set_border	graphics	None	*mut lv_obj_t,u32,i32,u32,u32
+61450	object_set_radius	graphics	None	*mut lv_obj_t,i32,u32
+61451	object_set_text_align	graphics	None	*mut lv_obj_t,u32,u32
+61452	object_set_font	graphics	None	*mut lv_obj_t,u32,u32
+61453	object_set_surface	graphics	None	*mut lv_obj_t,u32
+61454	object_set_min_max_size	graphics	None	*mut lv_obj_t,i32,i32,i32,i32,u32
+61455	bar_create	graphics	Handle	*mut lv_obj_t
+61456	switch_create	graphics	Handle	*mut lv_obj_t
+61457	spinner_create	graphics	Handle	*mut lv_obj_t
+61458	range_set_range	graphics	None	*mut lv_obj_t,i32,i32
+61459	range_set_value	graphics	None	*mut lv_obj_t,i32,bool
+61460	range_get_value	graphics	I32	*const lv_obj_t
+61461	range_get_start_value	graphics	I32	*const lv_obj_t
+61462	range_set_mode	graphics	None	*mut lv_obj_t,u32
+61463	range_set_orientation	graphics	None	*mut lv_obj_t,u32
+61464	spinner_set_animation	graphics	None	*mut lv_obj_t,u32,u32
+61465	spinner_get_animation_duration	graphics	U32	*const lv_obj_t
+61466	spinner_get_arc_sweep	graphics	U32	*const lv_obj_t
+61467	dropdown_get_selected_string	graphics	None	*mut lv_obj_t,*mut i8,u32,*mut u32
+61468	roller_get_selected_string	graphics	None	*mut lv_obj_t,*mut i8,u32,*mut u32
+61469	dropdown_get_highlight	graphics	U32	*mut lv_obj_t
+61470	dropdown_is_open_state	graphics	U32	*mut lv_obj_t
+61471	calendar_set_today	graphics	None	*mut lv_obj_t,u32,u32,u32
+61472	calendar_set_highlights	graphics	None	*mut lv_obj_t,*const u8,u32
+61473	calendar_get_shown_date	graphics	None	*mut lv_obj_t,*mut u8
+61474	chart_add_series_slot	graphics	U32	*mut lv_obj_t,u32
+61475	chart_set_values	graphics	None	*mut lv_obj_t,u32,*const i32,u32
+61476	chart_get_value	graphics	I32	*mut lv_obj_t,u32,u32
+61477	list_create	graphics	Handle	*mut lv_obj_t
+61478	list_add_text	graphics	Handle	*mut lv_obj_t,*const core::ffi::c_char
+61479	list_add_text_button	graphics	Handle	*mut lv_obj_t,*const core::ffi::c_char
+61480	list_set_button_text	graphics	None	*mut lv_obj_t,*mut lv_obj_t,*const core::ffi::c_char
+61481	object_set_theme_variant	graphics	None	*mut lv_obj_t,u32
+61482	object_set_theme_error	graphics	None	*mut lv_obj_t,bool
+61483	badge_create	graphics	Handle	*mut lv_obj_t,*const core::ffi::c_char,u32
+61484	card_create	graphics	Handle	*mut lv_obj_t
+61485	file_picker_create	file_browser	Handle	*mut lv_obj_t,u32,*const core::ffi::c_char
+61486	file_picker_get_status	file_browser	U32	*mut lv_obj_t
+61487	file_picker_get_path	file_browser	None	*mut lv_obj_t,*mut i8,u32,*mut u32
+61488	file_picker_reset	file_browser	None	*mut lv_obj_t,u32,*const core::ffi::c_char
+61489	window_set_caption	graphics	None	*mut lv_obj_t,*const core::ffi::c_char,*mut lv_obj_t
+61490	abi_information	graphics	None	*mut u8,u32,*mut u32
+61491	window_pop_event	graphics	None	*mut lv_obj_t,u32,*mut u8,u32,*mut u32

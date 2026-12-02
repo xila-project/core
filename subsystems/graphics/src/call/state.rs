@@ -536,30 +536,8 @@ impl State {
     }
 
     pub(crate) fn event_handle_for(&self, root: *mut lvgl::lv_obj_t, event: &Event) -> Word {
-        // Native children without handles can also appear in queued events.
-        // Resolve the address against the live tree under the graphics lock.
-        struct Search<'a> {
-            event: &'a Event,
-            found: *mut lvgl::lv_obj_t,
-        }
-        unsafe extern "C" fn visit(
-            obj: *mut lvgl::lv_obj_t,
-            data: *mut core::ffi::c_void,
-        ) -> lvgl::lv_obj_tree_walk_res_t {
-            let search = unsafe { &mut *data.cast::<Search<'_>>() };
-            if search.event.is_target(obj) {
-                search.found = obj;
-                lvgl::lv_obj_tree_walk_res_t_LV_OBJ_TREE_WALK_END
-            } else {
-                lvgl::lv_obj_tree_walk_res_t_LV_OBJ_TREE_WALK_NEXT
-            }
-        }
-        let mut search = Search {
-            event,
-            found: core::ptr::null_mut(),
-        };
-        unsafe { lvgl::lv_obj_tree_walk(root, Some(visit), (&raw mut search).cast()) };
-        self.handle_for(search.found)
+        // The live tree check excludes an object that moved out of this window.
+        unsafe { event.find_target_in(root) }.map_or(0, |target| self.handle_for(target.as_ptr()))
     }
 
     pub(crate) fn handle_for(&self, pointer: *mut lvgl::lv_obj_t) -> Word {
