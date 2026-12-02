@@ -25,18 +25,20 @@ static void *worker(void *argument) {
 }
 
 int main(void) {
-    XilaGraphicsObject *window = NULL, *button = NULL;
+    XilaGraphicsObjectHandle window = 0, button = 0;
     if (xila_graphics_window_create(&window) != 0) return 1;
     if (xila_graphics_button_create(window, &button) != 0) return 2;
     pthread_t thread;
     if (pthread_create(&thread, NULL, worker, NULL) != 0) return 3;
     if (mkdir("/exit-ready", 0755) != 0) return 4;
     for (;;) {
-        uint32_t code = 0;
-        uintptr_t target = 0;
-        int32_t x, y, dx, dy;
-        /* Poll; while the test holds the lock, main is suspended inside this call. */
-        if (xila_graphics_window_pop_pointer_event(window, &code, &target, &x, &y, &dx, &dy) != 0)
+        XilaGraphicsEventRecord event = {0};
+        uint32_t required = 0;
+        /* While the host holds the lock, main is suspended inside this call. */
+        int32_t status = xila_graphics_window_pop_event(
+            window, XilaGraphicsEVENT_RECORD_VERSION, (uint8_t *)&event, sizeof(event), &required
+        );
+        if (status != XILA_STATUS_OK && status != XILA_STATUS_END)
             return 5;
         xila_time_sleep(1000000);
     }

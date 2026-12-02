@@ -105,7 +105,7 @@ fn call(
         &Call {
             function: function.id(),
             arguments: words,
-            count: arguments.len() as i32,
+            count: arguments.len() as u32,
             result,
         },
     )
@@ -586,7 +586,7 @@ fn keyboard_detaches_from_deleted_textarea(manager: &'static Manager) {
         })
         .unwrap();
     press_key(nested_pointer);
-    assert_eq!(run(Function::TextareaGetTextLength, &[nested]), 1);
+    assert_eq!(run(Function::TextareaGetText, &[nested, 32, 2, RESULT]), 2);
     run(Function::ObjectDelete, &[parent]);
     press_key(core::ptr::null_mut());
 }
@@ -752,12 +752,12 @@ fn system_keyboard_enable_is_idempotent(manager: &Manager) {
 }
 
 fn call_table_keeps_catalog_ids() {
-    // Legacy IDs follow the alphabetical catalog; extensions append from 0xf000.
+    // Published identifiers remain stable across minor versions.
     assert_eq!(Function::ButtonCreate.id(), 28);
     assert_eq!(Function::LabelCreate.id(), 160);
     assert_eq!(Function::ObjectCreate.id(), 248);
     assert_eq!(Function::FilePickerCreate.id(), 0xf02d);
-    assert_eq!(Function::WindowPopPointerEvent.id(), 0xf002);
+    assert_eq!(Function::WindowPopEvent.id(), 0xf033);
     assert_eq!(Function::BarCreate.id(), 0xf00f);
     for function in [
         Function::WindowCreate,
@@ -767,7 +767,7 @@ fn call_table_keeps_catalog_ids() {
     ] {
         assert_eq!(Function::from_id(function.id()), Some(function));
     }
-    assert_eq!(Function::from_id(-1), None);
+    assert_eq!(Function::from_id(u32::MAX), None);
     assert_eq!(Function::from_id(0xf0ff), None);
     assert_eq!(graphics::call::MAX_ARGUMENTS, 7);
     // The contract's close request lives beside LVGL's own events.
@@ -783,13 +783,25 @@ fn every_declared_call_reaches_a_handler(manager: &'static Manager) {
     let mut state = State::new(Some(manager));
     let mut declared = 0;
     for id in 0..=u16::MAX {
-        let Some(function) = Function::from_id(i32::from(id)) else {
+        let Some(function) = Function::from_id(u32::from(id)) else {
             continue;
         };
         declared += 1;
         // The argument count is the first one the call table accepts.
+        let mut arguments = [0; 7];
+        if function == Function::WindowPopEvent {
+            arguments[1] = 1;
+        }
         let result = (0..=graphics::call::MAX_ARGUMENTS)
-            .map(|count| call(&mut state, &mut memory, function, &[0; 7][..count], RESULT))
+            .map(|count| {
+                call(
+                    &mut state,
+                    &mut memory,
+                    function,
+                    &arguments[..count],
+                    RESULT,
+                )
+            })
             .find(|result| *result != Err(Error::InvalidArgumentsCount))
             .expect("every call has an argument count");
         assert_ne!(
@@ -1189,45 +1201,38 @@ fn pointer_arguments_follow_the_transport(manager: &'static Manager) {
         RESULT,
     )
     .unwrap();
-    call(
-        &mut state,
-        &mut memory,
-        Function::TextareaGetTextLength,
-        &[area],
-        RESULT,
-    )
-    .unwrap();
-    assert_eq!(i32_result(&memory), 5);
-    call(
-        &mut state,
-        &mut memory,
-        Function::TextareaGetText,
-        &[area, 64, 6],
-        RESULT,
-    )
-    .unwrap();
-    assert_eq!(memory.bytes(64, 6).unwrap(), b"hello\0");
-    assert_eq!(
-        call(
+    for capacity in 0..=8 {
+        memory.bytes_mut(64, 8).unwrap().fill(0xa5);
+        let status = call(
             &mut state,
             &mut memory,
             Function::TextareaGetText,
-            &[area, 64, 5],
-            RESULT
-        ),
-        Err(Error::InvalidValue),
-        "the buffer must hold the NUL"
-    );
-    assert_eq!(
-        call(
-            &mut state,
-            &mut memory,
-            Function::TextareaGetText,
-            &[area, 126, 6],
-            RESULT
-        ),
-        Err(Error::InvalidMemory)
-    );
+            &[area, 64, capacity, RESULT],
+            0,
+        );
+        assert_eq!(u32_at(&memory, RESULT), 6);
+        if capacity < 6 {
+            assert_eq!(status, Err(Error::BufferTooSmall));
+            assert_eq!(memory.bytes(64, 8).unwrap(), &[0xa5; 8]);
+        } else {
+            assert_eq!(status, Ok(()));
+            assert_eq!(memory.bytes(64, 8).unwrap(), b"hello\0\xa5\xa5");
+        }
+    }
+    for (buffer, capacity, required) in [(122, 7, RESULT), (64, 16, 75), (64, 3, 127)] {
+        let before = memory.bytes(1, 127).unwrap().to_vec();
+        assert_eq!(
+            call(
+                &mut state,
+                &mut memory,
+                Function::TextareaGetText,
+                &[area, buffer, capacity, required],
+                0
+            ),
+            Err(Error::InvalidMemory)
+        );
+        assert_eq!(memory.bytes(1, 127).unwrap(), before);
+    }
     assert_eq!(
         call(
             &mut state,
@@ -1243,7 +1248,7 @@ fn pointer_arguments_follow_the_transport(manager: &'static Manager) {
     let mut host = HostMemory;
     let text = c"hosted";
     let mut output = [0u8; 16];
-    let mut result = 0i32;
+    let mut result = 0u32;
     // Results go to host memory too: the executor never assumes where they live.
     call(
         &mut state,
@@ -1257,11 +1262,16 @@ fn pointer_arguments_follow_the_transport(manager: &'static Manager) {
         &mut state,
         &mut host,
         Function::TextareaGetText,
-        &[area, output.as_mut_ptr() as usize as Word, 16],
-        (&raw mut result) as usize as Word,
+        &[
+            area,
+            output.as_mut_ptr() as Word,
+            16,
+            (&raw mut result) as Word,
+        ],
+        0,
     )
     .unwrap();
-    assert_eq!(result, 6);
+    assert_eq!(result, 7);
     assert_eq!(&output[..7], b"hosted\0");
 }
 
@@ -1278,19 +1288,14 @@ fn events_come_from_the_process_window(manager: &'static Manager) {
         .lock_function_sync(|| Ok(unsafe { lvgl::lv_obj_get_child(window_pointer, 0) }))
         .unwrap();
     // Drain construction events, then click the button.
-    loop {
-        call(
-            &mut state,
-            &mut memory,
-            Function::WindowPopEvent,
-            &[window, 16, 24],
-            RESULT,
-        )
-        .unwrap();
-        if u32_at(&memory, 16) == 0 {
-            break;
-        }
-    }
+    while call(
+        &mut state,
+        &mut memory,
+        Function::WindowPopEvent,
+        &[window, 1, 16, 40, RESULT],
+        0,
+    ) == Ok(())
+    {}
     manager
         .lock_function_sync(|| {
             unsafe {
@@ -1303,39 +1308,64 @@ fn events_come_from_the_process_window(manager: &'static Manager) {
             Ok(())
         })
         .unwrap();
-    call(
-        &mut state,
-        &mut memory,
-        Function::WindowPopPointerEvent,
-        &[window, 16, 24, 32, 36, 40, 44],
-        RESULT,
-    )
-    .unwrap();
-    assert_eq!(u32_at(&memory, 16), EventCode::Clicked as u32);
-    // The target is the caller's handle for the button, not an address.
-    assert_eq!(u32_at(&memory, 24) as Word, button);
-    // The queue is drained: no event, no target.
+    memory.bytes_mut(16, 40).unwrap().fill(0xa5);
+    for (version, capacity, required, expected) in [
+        (2, 32, RESULT, Error::Unsupported),
+        (1, 32, 46, Error::InvalidMemory),
+        (1, 50, RESULT, Error::InvalidMemory),
+        (1, 32, 63, Error::InvalidMemory),
+        (1, 31, RESULT, Error::BufferTooSmall),
+        (1, 0, RESULT, Error::BufferTooSmall),
+    ] {
+        let previous_count = u32_at(&memory, RESULT);
+        assert_eq!(
+            call(
+                &mut state,
+                &mut memory,
+                Function::WindowPopEvent,
+                &[window, version, 16, capacity, required],
+                0
+            ),
+            Err(expected),
+        );
+        assert_eq!(memory.bytes(16, 40).unwrap(), &[0xa5; 40]);
+        assert_eq!(
+            u32_at(&memory, RESULT),
+            if expected == Error::BufferTooSmall {
+                32
+            } else {
+                previous_count
+            }
+        );
+    }
     call(
         &mut state,
         &mut memory,
         Function::WindowPopEvent,
-        &[window, 16, 24],
-        RESULT,
+        &[window, 1, 16, 40, RESULT],
+        0,
     )
     .unwrap();
-    assert_eq!(u32_at(&memory, 16), 0);
-    assert_eq!(u32_at(&memory, 24), 0);
-    // Unwritable output pointers fail before an event is consumed.
-    assert_eq!(
-        call(
-            &mut state,
-            &mut memory,
-            Function::WindowPopEvent,
-            &[window, 16, 62],
-            RESULT
-        ),
-        Err(Error::InvalidMemory)
-    );
+    assert_eq!(memory.bytes(16, 4).unwrap(), &[32, 0, 1, 1]);
+    assert_eq!(u32_at(&memory, 20), EventCode::Clicked as u32);
+    assert_eq!(u32_at(&memory, 24) as Word, button);
+    assert_eq!(memory.bytes(28, 20).unwrap(), &[0; 20]);
+    assert_eq!(memory.bytes(48, 8).unwrap(), &[0xa5; 8]);
+
+    let before = memory.bytes(1, 63).unwrap().to_vec();
+    for capacity in [0, 32, 40] {
+        assert_eq!(
+            call(
+                &mut state,
+                &mut memory,
+                Function::WindowPopEvent,
+                &[window, 1, 16, capacity, RESULT],
+                0
+            ),
+            Err(Error::End)
+        );
+        assert_eq!(memory.bytes(1, 63).unwrap(), before);
+    }
 }
 
 fn a_process_that_exits_leaves_nothing(manager: &'static Manager) {

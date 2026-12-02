@@ -77,14 +77,14 @@ fn setup() -> &'static Setup {
         let mut state = State::new(Some(manager));
         let mut calls = Vec::new();
         for id in 0..=u16::MAX {
-            let Some(function) = Function::from_id(i32::from(id)) else {
+            let Some(function) = Function::from_id(u32::from(id)) else {
                 continue;
             };
             if let Some(count) = (0..=MAX_ARGUMENTS).find(|&count| {
                 let call = Call {
                     function: function.id(),
                     arguments: [0; MAX_ARGUMENTS],
-                    count: count as i32,
+                    count: count as u32,
                     result: 0,
                 };
                 execute(&mut state, &mut memory, &call) != Err(Error::InvalidArgumentsCount)
@@ -157,7 +157,7 @@ fuzz_target!(|data: &[u8]| {
         let call = Call {
             function: function.id(),
             arguments,
-            count: count as i32,
+            count: count as u32,
             result: RESULT,
         };
         bytes_clear_result(&mut memory);

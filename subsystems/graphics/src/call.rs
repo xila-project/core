@@ -38,22 +38,13 @@ pub use transport::{LinearMemory, Transport, Word};
 use state::Kind;
 pub(crate) use state::drain_retired_states;
 
-/// How a call reports its result: nothing, a pointer-sized handle, or a
-/// 32-bit value, written at the call's `result` address.
-pub(crate) enum ResultKind {
-    None,
-    Word,
-    U32,
-    I32,
-}
-
 /// One call. `arguments` beyond the function's count are ignored but must be
 /// present; `count` must equal the function's argument count.
 #[derive(Debug, Clone, Copy)]
 pub struct Call {
-    pub function: i32,
+    pub function: u32,
     pub arguments: [Word; MAX_ARGUMENTS],
-    pub count: i32,
+    pub count: u32,
     pub result: Word,
 }
 
@@ -66,7 +57,10 @@ include!(concat!(env!("OUT_DIR"), "/call_table.rs"));
 /// The result address is validated before anything runs, so a call never has
 /// effects it cannot report.
 pub fn execute(state: &mut State, transport: &mut dyn Transport, call: &Call) -> Result<()> {
-    let (function, manager) = begin(state, transport, call)?;
+    let Some(function) = prepare(transport, call)? else {
+        return Ok(());
+    };
+    let manager = state.manager.ok_or(Error::Unavailable)?;
     execute_in_session(
         &mut manager.synchronous_lock(),
         state,
@@ -83,7 +77,10 @@ pub fn execute_locked(
     transport: &mut dyn Transport,
     call: &Call,
 ) -> Result<()> {
-    let (function, _) = begin(state, transport, call)?;
+    let Some(function) = prepare(transport, call)? else {
+        return Ok(());
+    };
+    state.manager.ok_or(Error::Unavailable)?;
     execute_in_session(guard, state, transport, call, function)
 }
 
@@ -96,28 +93,168 @@ fn execute_in_session(
 ) -> Result<()> {
     guard
         .with_lvgl(|access| {
-            state.initialize(access)?;
+            if function == Function::WindowCreate {
+                state.initialize(access)?;
+            }
             run(state, transport, call, function, access)
         })
         .map_err(|_| Error::NativeFailure)?
 }
 
-/// Check the call and find the manager it runs on.
-fn begin(
-    state: &State,
-    transport: &mut dyn Transport,
-    call: &Call,
-) -> Result<(Function, &'static crate::Manager)> {
-    let (function, argument_count, result_kind) =
-        lookup(call.function).ok_or(Error::Unsupported)?;
-    if argument_count != call.count {
+/// Validate the call before looking up a display or waiting for the lock.
+/// The ABI information call completes here and returns `None`.
+pub fn prepare(transport: &mut dyn Transport, call: &Call) -> Result<Option<Function>> {
+    let (function, _index, metadata) = lookup(call.function).ok_or(Error::Unsupported)?;
+    if u32::from(metadata & 0x0f) != call.count {
         return Err(Error::InvalidArgumentsCount);
     }
-    let manager = state.manager.ok_or(Error::Unavailable)?;
-    match result_kind {
-        ResultKind::None => (),
-        ResultKind::Word => transport.validate(call.result, transport.word_size())?,
-        ResultKind::U32 | ResultKind::I32 => transport.validate(call.result, size_of::<u32>())?,
+    #[cfg(target_pointer_width = "64")]
+    {
+        let mut scalars = SCALARS[_index];
+        let bits = transport.word_bits();
+        for word in call.arguments {
+            match scalars & 3 {
+                1 => {
+                    u32::try_from(word).map_err(|_| Error::InvalidValue)?;
+                }
+                2 => {
+                    handlers::signed_word(word, bits)?;
+                }
+                _ => (),
+            }
+            scalars >>= 2;
+        }
     }
-    Ok((function, manager))
+    if metadata & 0x10 != 0 {
+        transport.check_output(call.result, 4)?;
+    }
+    if function == Function::AbiInformation {
+        let [buffer, capacity, required, ..] = call.arguments;
+        let output = transport::SizedOutput::new(transport, buffer, capacity, required)?;
+        const FEATURES: u64 = 1 | ((cfg!(feature = "file_browser") as u64) << 1);
+        let bytes = output.bytes(transport, 16)?;
+        bytes[..8].copy_from_slice(&[16, 0, 0, 0, 1, 0, 0, 0]);
+        bytes[8..].copy_from_slice(&FEATURES.to_le_bytes());
+        output.complete(transport, 16);
+        return Ok(None);
+    }
+    Ok(Some(function))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn abi_information_uses_full_capacity_and_fixed_result_widths() {
+        for bits in [32, usize::BITS] {
+            for capacity in 0..=24 {
+                let mut bytes = [0xa5; 40];
+                let mut memory = LinearMemory::new(&mut bytes, bits);
+                let mut call = Call {
+                    function: Function::AbiInformation.id(),
+                    arguments: [16, capacity, 4, 0, 0, 0, 0],
+                    count: 3,
+                    result: 0,
+                };
+                let expected = if capacity < 16 {
+                    Err(Error::BufferTooSmall)
+                } else {
+                    Ok(None)
+                };
+                assert_eq!(prepare(&mut memory, &call), expected);
+                assert_eq!(
+                    memory.bytes(4, 8).unwrap(),
+                    &[16, 0, 0, 0, 0xa5, 0xa5, 0xa5, 0xa5]
+                );
+                if capacity < 16 {
+                    assert_eq!(memory.bytes(16, 24).unwrap(), &[0xa5; 24]);
+                } else {
+                    assert_eq!(
+                        memory.bytes(16, 16).unwrap(),
+                        &[
+                            16,
+                            0,
+                            0,
+                            0,
+                            1,
+                            0,
+                            0,
+                            0,
+                            1 | (u8::from(cfg!(feature = "file_browser")) << 1),
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0
+                        ]
+                    );
+                    assert_eq!(memory.bytes(32, 8).unwrap(), &[0xa5; 8]);
+                }
+                call.arguments[1] = 25;
+                call.arguments[2] = 8;
+                assert_eq!(prepare(&mut memory, &call), Err(Error::InvalidMemory));
+                assert_eq!(memory.bytes(8, 4).unwrap(), &[0xa5; 4]);
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_identifiers_leave_output_unchanged() {
+        let mut bytes = [0xa5; 32];
+        let mut memory = LinearMemory::new(&mut bytes, 32);
+        for id in (0x1_0000..=0x1_0100).chain([1041, 1036, 0xf002, u32::MAX]) {
+            let call = Call {
+                function: id,
+                arguments: [0; 7],
+                count: 7,
+                result: 4,
+            };
+            assert_eq!(prepare(&mut memory, &call), Err(Error::Unsupported));
+        }
+        #[cfg(not(feature = "file_browser"))]
+        {
+            let call = Call {
+                function: Function::FilePickerCreate.id(),
+                arguments: [0; 7],
+                count: 3,
+                result: 4,
+            };
+            assert_eq!(prepare(&mut memory, &call), Err(Error::Unsupported));
+        }
+        assert_eq!(memory.bytes(1, 31).unwrap(), &[0xa5; 31]);
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn wider_words_cannot_truncate_scalars() {
+        let mut bytes = [0xa5; 32];
+        let mut memory = LinearMemory::new(&mut bytes, 64);
+        for value in [1 << 32, (1 << 32) + 1, usize::MAX] {
+            let call = Call {
+                function: Function::AbiInformation.id(),
+                arguments: [0, value, 4, 0, 0, 0, 0],
+                count: 3,
+                result: 0,
+            };
+            assert_eq!(prepare(&mut memory, &call), Err(Error::InvalidValue));
+            let call = Call {
+                function: Function::ObjectGetWidth.id(),
+                arguments: [value, 0, 0, 0, 0, 0, 0],
+                count: 1,
+                result: 4,
+            };
+            assert_eq!(prepare(&mut memory, &call), Err(Error::InvalidValue));
+        }
+        let call = Call {
+            function: Function::Percentage.id(),
+            arguments: [u32::MAX as usize, 0, 0, 0, 0, 0, 0],
+            count: 1,
+            result: 4,
+        };
+        assert_eq!(prepare(&mut memory, &call), Err(Error::InvalidValue));
+        assert_eq!(memory.bytes(1, 31).unwrap(), &[0xa5; 31]);
+    }
 }

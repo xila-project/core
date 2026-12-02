@@ -12,7 +12,7 @@ use super::{
         read_widget_options,
     },
     state::{Kind, State},
-    transport::Transport,
+    transport::{SizedOutput, Transport, disjoint},
 };
 use crate::{Window, color::Color, lvgl};
 use alloc::vec::Vec;
@@ -124,7 +124,7 @@ pub(super) fn dispatch_calendar_get_shown_date(
     call: &Call,
 ) -> Result<()> {
     let [handle, output, ..] = call.arguments;
-    memory.validate(output, 4)?;
+    memory.check_output(output, 4)?;
     let calendar = state.object(handle, Some(Kind::Calendar))?;
     let date = unsafe { lvgl::lv_calendar_get_showed_date(calendar) };
     if date.is_null() {
@@ -261,8 +261,8 @@ fn list_add(
         return Err(Error::ResourceLimit);
     }
     let text = read_c_string(memory, text_pointer)?;
-    text.to_str().map_err(|_| Error::InvalidValue)?;
     let text_bytes = text.to_bytes_with_nul().len();
+    disjoint(call.result, 4, text_pointer, text_bytes)?;
     state.validate_new_widget_options_size(text_bytes)?;
     state.ensure_capacity()?;
     let (pointer, kind) = unsafe {
@@ -277,7 +277,7 @@ fn list_add(
     };
     let handle = state.insert(pointer, kind, Some(list_handle))?;
     state.commit_widget_options_size(handle, text_bytes)?;
-    memory.put_word(call.result, handle);
+    memory.put::<u32>(call.result, handle as u32);
     Ok(())
 }
 
@@ -309,8 +309,8 @@ pub(super) fn dispatch_list_set_button_text(
         return Err(Error::InvalidHandle);
     }
     let text = read_c_string(memory, text_pointer)?;
-    text.to_str().map_err(|_| Error::InvalidValue)?;
     let text_bytes = text.to_bytes_with_nul().len();
+    disjoint(call.result, 4, text_pointer, text_bytes)?;
     state.validate_widget_options_size(button_handle, text_bytes)?;
     unsafe { lvgl::lv_list_set_button_text(list, button, text.as_ptr()) };
     state.commit_widget_options_size(button_handle, text_bytes)
@@ -339,7 +339,7 @@ pub(super) fn dispatch_tileview_add_tile(
     let pointer = unsafe { lvgl::lv_tileview_add_tile(view, column, row, directions) };
     let handle = state.insert(pointer, Kind::Tile, Some(view_handle))?;
     state.set_tile_position(handle, (column, row))?;
-    memory.put_word(call.result, handle);
+    memory.put::<u32>(call.result, handle as u32);
     Ok(())
 }
 
@@ -383,7 +383,7 @@ pub(super) fn dispatch_tileview_get_tile_active(
     if !active.is_null() && handle == 0 {
         return Err(Error::InvalidHandle);
     }
-    memory.put_word(call.result, handle);
+    memory.put::<u32>(call.result, handle as u32);
     Ok(())
 }
 
@@ -437,8 +437,8 @@ pub(super) fn dispatch_badge_create(
     }
     let parent = state.parent(parent_handle)?;
     let text = read_c_string(memory, text_pointer)?;
-    text.to_str().map_err(|_| Error::InvalidValue)?;
     let text_bytes = text.to_bytes_with_nul().len();
+    disjoint(call.result, 4, text_pointer, text_bytes)?;
     state.validate_new_widget_options_size(text_bytes)?;
     state.ensure_capacity()?;
     let badge = unsafe { lvgl::lv_label_create(parent) };
@@ -448,7 +448,7 @@ pub(super) fn dispatch_badge_create(
         lvgl::lv_theme_shadcn_set_variant(badge, variant);
     }
     state.commit_widget_options_size(handle, text_bytes)?;
-    memory.put_word(call.result, handle);
+    memory.put::<u32>(call.result, handle as u32);
     Ok(())
 }
 
@@ -463,22 +463,12 @@ pub(super) fn dispatch_card_create(
     let card = unsafe { lvgl::lv_obj_create(parent) };
     let handle = state.insert(card, Kind::Card, Some(parent_handle))?;
     unsafe { crate::theme::set_surface(card, crate::theme::Surface::Card) };
-    memory.put_word(call.result, handle);
+    memory.put::<u32>(call.result, handle as u32);
     Ok(())
 }
 
-fn copy_selected_option(
-    memory: &mut dyn Transport,
-    options: *const core::ffi::c_char,
-    selected: u32,
-    output: Word,
-    capacity: Word,
-    result: Word,
-) -> Result<i32> {
-    if options.is_null() {
-        return Err(Error::NativeFailure);
-    }
-    let options = unsafe { CStr::from_ptr(options) }.to_bytes();
+fn selected_option(options: &CStr, selected: u32) -> Result<&[u8]> {
+    let options = options.to_bytes();
     if options.len() >= MAX_WIDGET_OPTIONS_BYTES {
         return Err(Error::ResourceLimit);
     }
@@ -486,26 +476,10 @@ fn copy_selected_option(
         .split(|byte| *byte == b'\n')
         .nth(selected as usize)
         .ok_or(Error::InvalidValue)?;
-    let required = option.len() + 1;
-    if required > MAX_STRING_BYTES {
+    if option.len() >= MAX_STRING_BYTES {
         return Err(Error::ResourceLimit);
     }
-    if capacity < required {
-        return Err(Error::InvalidValue);
-    }
-    let output_end = output
-        .checked_add(required as Word)
-        .ok_or(Error::InvalidMemory)?;
-    let result_end = result
-        .checked_add(core::mem::size_of::<i32>() as Word)
-        .ok_or(Error::InvalidMemory)?;
-    if output < result_end && result < output_end {
-        return Err(Error::InvalidMemory);
-    }
-    let destination = memory.bytes_mut(output, required)?;
-    destination[..option.len()].copy_from_slice(option);
-    destination[option.len()] = 0;
-    i32::try_from(option.len()).map_err(|_| Error::ResourceLimit)
+    Ok(option)
 }
 
 type Object = *mut lvgl::lv_obj_t;
@@ -808,7 +782,7 @@ pub(super) fn create(
     let parent = state.parent(parent_handle)?;
     let object = unsafe { constructor(parent) };
     let handle = state.insert(object, kind, Some(parent_handle))?;
-    memory.put_word(call.result, handle);
+    memory.put::<u32>(call.result, handle as u32);
     Ok(())
 }
 
@@ -832,7 +806,7 @@ pub(super) fn manual(
                 .map_err(|_| Error::NativeFailure)?;
             let window = window.into_raw();
             let handle = state.insert(window.as_ptr().cast(), Kind::Window, None)?;
-            memory.put_word(call.result, handle);
+            memory.put::<u32>(call.result, handle as u32);
         }
         #[cfg(feature = "file_browser")]
         Function::FilePickerCreate => {
@@ -845,6 +819,7 @@ pub(super) fn manual(
                 _ => return Err(Error::InvalidValue),
             };
             let initial = read_utf8_c_string(memory, c)?;
+            disjoint(call.result, 4, c, initial.len() + 1)?;
             let (vfs, task) = state.file_system.ok_or(Error::Unavailable)?;
             let picker = unsafe {
                 crate::file_browser::FileBrowser::new(lvgl, parent, vfs, task, mode, initial, None)
@@ -854,7 +829,7 @@ pub(super) fn manual(
                 _ => Error::NativeFailure,
             })?;
             let handle = state.insert(picker.as_ptr().cast(), Kind::FileBrowser, Some(a))?;
-            memory.put_word(call.result, handle);
+            memory.put::<u32>(call.result, handle as u32);
         }
         #[cfg(feature = "file_browser")]
         Function::FilePickerReset => {
@@ -887,24 +862,12 @@ pub(super) fn manual(
         }
         #[cfg(feature = "file_browser")]
         Function::FilePickerGetPath => {
+            let output = SizedOutput::new(memory, b, c, call.arguments[3])?;
             let picker = state
                 .object(a, Some(Kind::FileBrowser))?
                 .cast::<crate::file_browser::FileBrowser>();
-            let path = unsafe { (*picker).selected_path() };
-            let length = if let Some(path) = path {
-                if path.len() as Word >= c {
-                    return Err(Error::InvalidValue);
-                }
-                // Validate only the range written. Retain the selection on every
-                // error so a caller can retry with a valid/larger buffer.
-                let bytes = memory.bytes_mut(b, path.len() + 1)?;
-                bytes[..path.len()].copy_from_slice(path.as_bytes());
-                bytes[path.len()] = 0;
-                path.len() as i32
-            } else {
-                -1
-            };
-            memory.put::<i32>(call.result, length);
+            let path = unsafe { (*picker).selected_path() }.ok_or(Error::End)?;
+            output.string(memory, path.as_bytes())?;
         }
         Function::ObjectSetPadding => {
             let object = state.object(a, None)?;
@@ -1153,13 +1116,12 @@ pub(super) fn manual(
                     )
                 }
             };
-            let capacity = u32::try_from(c).map_err(|_| Error::InvalidValue)?;
-            if capacity as usize > MAX_STRING_BYTES {
-                return Err(Error::ResourceLimit);
+            let output = SizedOutput::new(memory, b, c, call.arguments[3])?;
+            if options.is_null() {
+                return Err(Error::NativeFailure);
             }
-            let length =
-                copy_selected_option(memory, options, selected, b, capacity as Word, call.result)?;
-            memory.put::<i32>(call.result, length);
+            let options = unsafe { CStr::from_ptr(options) };
+            output.string(memory, selected_option(options, selected)?)?;
         }
         Function::ObjectSetFlexAlign => {
             let object = state.object(a, None)?;
@@ -1228,10 +1190,11 @@ pub(super) fn manual(
             state.ensure_capacity()?;
             let parent = state.object(a, Some(Kind::TabView))?;
             let text = read_c_string(memory, b)?;
+            disjoint(call.result, 4, b, text.to_bytes_with_nul().len())?;
             // LVGL copies the tab caption; it never retains guest memory.
             let tab = unsafe { lvgl::lv_tabview_add_tab(parent, text.as_ptr()) };
             let handle = state.insert(tab, Kind::Object, Some(a))?;
-            memory.put_word(call.result, handle);
+            memory.put::<u32>(call.result, handle as u32);
         }
         Function::ObjectDelete => {
             unsafe { lvgl::lv_obj_delete(state.object(a, None)?) };
@@ -1270,39 +1233,22 @@ pub(super) fn manual(
                 Window::set_icon(window, text, Color::from_lvgl_color(color));
             }
         }
-        Function::WindowPopEvent | Function::WindowPopPointerEvent => {
+        Function::WindowPopEvent => {
+            if b != 1 {
+                return Err(Error::Unsupported);
+            }
+            let output = SizedOutput::new(memory, c, call.arguments[3], call.arguments[4])?;
             let pointer = state.object(a, Some(Kind::Window))?;
-            memory.validate(b, size_of::<u32>())?;
-            memory.validate(c, memory.word_size())?;
-            if function == Function::WindowPopPointerEvent {
-                for &address in &call.arguments[3..7] {
-                    memory.validate(address, size_of::<i32>())?;
-                }
+            let window = unsafe { Window::from_raw(pointer) }.ok_or(Error::InvalidHandle)?;
+            const SIZE: u32 = 32;
+            if output.is_short(SIZE) && unsafe { Window::peek_event(window) }.is_none() {
+                return Err(Error::End);
             }
-            // SAFETY: the session holds the lock and the handle resolved a live window.
-            let event = unsafe {
-                let window = Window::from_raw(pointer).ok_or(Error::InvalidHandle)?;
-                Window::pop_event(window)
-            };
-            if function == Function::WindowPopPointerEvent {
-                let point = event.as_ref().and_then(|event| event.pointer).unwrap_or([
-                    i32::MIN,
-                    i32::MIN,
-                    0,
-                    0,
-                ]);
-                for (&offset, value) in call.arguments[3..7].iter().zip(point) {
-                    memory.put::<i32>(offset, value);
-                }
-            }
-            let (code, target) = event.map_or((0, 0), |event| {
-                (
-                    super::events::event_code(event.code),
-                    state.event_handle_for(pointer, &event),
-                )
-            });
-            memory.put::<u32>(b, code);
-            memory.put_word(c, target);
+            let bytes = output.bytes(memory, SIZE)?;
+            let event = unsafe { Window::pop_event(window) }.ok_or(Error::End)?;
+            let target = state.event_handle_for(pointer, &event) as u32;
+            super::events::encode(bytes, &event, target);
+            output.complete(memory, SIZE);
         }
         Function::IndexedCanvasCreate => {
             state.ensure_capacity()?;
@@ -1319,7 +1265,7 @@ pub(super) fn manual(
                 }
                 return Err(error);
             }
-            memory.put_word(call.result, handle);
+            memory.put::<u32>(call.result, handle as u32);
         }
         Function::IndexedCanvasSetPixels => {
             let object = state.object(a, Some(Kind::IndexedCanvas))?;
@@ -1334,19 +1280,11 @@ pub(super) fn manual(
                 lvgl::lv_obj_invalidate(object);
             }
         }
-        Function::TextareaGetText | Function::TextareaGetTextLength => {
+        Function::TextareaGetText => {
+            let output = SizedOutput::new(memory, b, c, call.arguments[3])?;
             let object = state.object(a, Some(Kind::Textarea))?;
-            let text = unsafe { core::ffi::CStr::from_ptr(lvgl::lv_textarea_get_text(object)) };
-            let bytes = text.to_bytes_with_nul();
-            let length = i32::try_from(bytes.len() - 1).map_err(|_| Error::ResourceLimit)?;
-            if function == Function::TextareaGetText {
-                if c < bytes.len() as Word {
-                    return Err(Error::InvalidValue);
-                }
-                let output = memory.bytes_mut(b, c)?;
-                output[..bytes.len()].copy_from_slice(bytes);
-            }
-            memory.put::<i32>(call.result, length);
+            let text = unsafe { CStr::from_ptr(lvgl::lv_textarea_get_text(object)) };
+            output.string(memory, text.to_bytes())?;
         }
         Function::KeyboardSetTextarea => {
             let keyboard = state.object(a, Some(Kind::Keyboard))?;

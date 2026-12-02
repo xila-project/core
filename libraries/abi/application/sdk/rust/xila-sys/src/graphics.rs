@@ -20,6 +20,24 @@ pub use generated::*;
 
 use crate::{Status, runtime};
 
+/// Check the ABI major version, minimum minor version and requested features.
+pub fn check_abi(minimum_minor: u16, required_features: u64) -> Result<()> {
+    let mut information = AbiInformation::default();
+    let mut required = 0;
+    let size = core::mem::size_of::<AbiInformation>() as u32;
+    // SAFETY: both outputs are live, disjoint, and sized for the call.
+    unsafe { abi_information((&raw mut information).cast(), size, &mut required) }?;
+    if required != size
+        || information.size != size
+        || information.major != ABI_MAJOR
+        || information.minor < minimum_minor
+        || information.features & required_features != required_features
+    {
+        return Err(Status::Unsupported.0 as i32);
+    }
+    Ok(())
+}
+
 /// Run one call through the host's graphics slot.
 ///
 /// # Safety
@@ -32,14 +50,14 @@ unsafe fn call<T>(function: FunctionCall, arguments: &[usize]) -> Result<T> {
     let graphics_call = unsafe { (*startup.api).graphics_call };
     // SAFETY: results are integers and pointers, for which zero is a value.
     let mut result: T = unsafe { core::mem::zeroed() };
-    // SAFETY: the host reads the words and writes at most a word at `result`,
-    // which is a `T` of that size for calls that have a result.
+    // SAFETY: the host reads the words and writes at most four bytes at `result`,
+    // which is a `T` of four bytes for calls that have a result.
     let status = unsafe {
         graphics_call(
             startup.process,
             function as u32,
             arguments.as_ptr(),
-            arguments.len(),
+            arguments.len() as u32,
             (&raw mut result).cast(),
         )
     };
@@ -73,17 +91,32 @@ mod tests {
         _process: *const crate::Process,
         function: u32,
         arguments: *const usize,
-        count: usize,
+        count: u32,
         result: *mut c_void,
     ) -> Status {
         FUNCTION.store(function, Ordering::Relaxed);
-        COUNT.store(count, Ordering::Relaxed);
-        for (index, word) in WORDS.iter().enumerate().take(count) {
+        COUNT.store(count as usize, Ordering::Relaxed);
+        for (index, word) in WORDS.iter().enumerate().take(count as usize) {
             word.store(unsafe { *arguments.add(index) }, Ordering::Relaxed);
         }
         match function {
+            f if f == FunctionCall::AbiInformation as u32 => {
+                let information = AbiInformation {
+                    size: size_of::<AbiInformation>() as u32,
+                    major: ABI_MAJOR,
+                    minor: 1,
+                    features: FEATURE_GRAPHICS,
+                };
+                unsafe {
+                    let output = *arguments as *mut AbiInformation;
+                    let required = *arguments.add(2) as *mut u32;
+                    output.write(information);
+                    required.write(information.size);
+                }
+                Status::Ok
+            }
             f if f == FunctionCall::LabelCreate as u32 => {
-                unsafe { result.cast::<usize>().write(0x1234) };
+                unsafe { result.cast::<u32>().write(0x1234) };
                 Status::Ok
             }
             f if f == FunctionCall::ObjectGetWidth as u32 => {
@@ -96,9 +129,19 @@ mod tests {
     }
 
     unsafe fn entry(_: *const XilaStartup) -> i32 {
+        // A client from minor zero can still use a host with a later minor.
+        assert_eq!(check_abi(0, FEATURE_GRAPHICS), Ok(()));
+        assert_eq!(
+            check_abi(2, FEATURE_GRAPHICS),
+            Err(Status::Unsupported.0 as i32)
+        );
+        assert_eq!(
+            check_abi(0, FEATURE_FILE_BROWSER),
+            Err(Status::Unsupported.0 as i32)
+        );
         // A result comes back as the type the call declares.
-        let label = unsafe { label_create(0x10 as *mut Object) }.unwrap();
-        assert_eq!(label as usize, 0x1234);
+        let label = unsafe { label_create(0x10) }.unwrap();
+        assert_eq!(label, 0x1234);
         assert_eq!(
             FUNCTION.load(Ordering::Relaxed),
             FunctionCall::LabelCreate as u32

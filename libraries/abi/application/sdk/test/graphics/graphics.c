@@ -40,8 +40,23 @@ _Static_assert(XilaGraphicsEVENT_CLOSE_REQUESTED == XILA_GRAPHICS_EVENT_CODE_LAS
 static char unterminated[4096];
 
 int main(int argc, char **argv) {
-    XilaGraphicsObject *window = NULL, *button = NULL, *label = NULL;
-    XilaGraphicsObject *checkbox = NULL, *slider = NULL;
+    XilaGraphicsObjectHandle window = 0, button = 0, label = 0;
+    XilaGraphicsObjectHandle checkbox = 0, slider = 0;
+    XilaGraphicsAbiInformation information = {0};
+    uint32_t required = 0;
+
+    _Static_assert(sizeof(information) == 16, "graphics ABI information size");
+    CHECK(xila_graphics_abi_information(NULL, 0, &required) == XILA_STATUS_BUFFER_TOO_SMALL);
+    CHECK(required == sizeof(information));
+    CHECK(xila_graphics_abi_information((uint8_t *)&information, sizeof(information),
+                                        &information.size) == XILA_STATUS_INVALID_MEMORY);
+    CHECK(information.size == 0);
+    CHECK(xila_graphics_call(xila_sdk_process, UINT32_MAX, NULL, 0,
+                             &required) == XILA_STATUS_UNSUPPORTED);
+    CHECK(required == sizeof(information));
+    CALL(xila_graphics_abi_information((uint8_t *)&information, sizeof(information), &required));
+    CHECK(information.size == required && information.major == XilaGraphicsABI_MAJOR);
+    CHECK((information.features & XilaGraphicsFEATURE_GRAPHICS) != 0);
 
     CALL(xila_graphics_window_create(&window));
     CALL(xila_graphics_button_create(window, &button));
@@ -70,7 +85,7 @@ int main(int argc, char **argv) {
     memset(unterminated, 'x', sizeof(unterminated));
     CHECK(xila_graphics_label_set_text(label, unterminated) == XILA_STATUS_INVALID_ARGUMENT);
     /* A handle that is not this process's object is refused, never dereferenced. */
-    CHECK(xila_graphics_object_get_width((XilaGraphicsObject *)(uintptr_t)0x7fff, &width) != 0);
+    CHECK(xila_graphics_object_get_width(0x7fff, &width) != 0);
     /* A call without a process capability fails before it reaches graphics. */
     CHECK(xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_WINDOW_CREATE, NULL, 0,
                              &width) == XILA_STATUS_INVALID_ARGUMENT);
@@ -86,16 +101,18 @@ int main(int argc, char **argv) {
     uint64_t start = 0, now = 0;
     CHECK(xila_time_monotonic(&start) == XILA_STATUS_OK);
     for (;;) {
-        uint32_t code = 0;
-        uintptr_t target = 0;
-        int32_t x = 0, y = 0, dx = 0, dy = 0;
-        CALL(xila_graphics_window_pop_pointer_event(window, &code, &target, &x, &y, &dx, &dy));
-        if (code == XILA_GRAPHICS_EVENT_CODE_CLICKED) {
-            /* The target is this process's handle for the button, not an address. */
-            CHECK(target == (uintptr_t)button);
+        XilaGraphicsEventRecord event = {0};
+        _Static_assert(sizeof(event) == 32, "graphics event record size");
+        int32_t status = xila_graphics_window_pop_event(
+            window, XilaGraphicsEVENT_RECORD_VERSION, (uint8_t *)&event, sizeof(event), &required
+        );
+        CHECK(status == XILA_STATUS_OK || status == XILA_STATUS_END);
+        if (status == XILA_STATUS_OK && event.kind == XILA_GRAPHICS_EVENT_CODE_CLICKED) {
+            CHECK(required == sizeof(event) && event.size == sizeof(event));
+            CHECK((event.flags & XilaGraphicsEVENT_HAS_TARGET) && event.target == button);
             break;
         }
-        if (code == 0) {
+        if (status == XILA_STATUS_END) {
             CHECK(xila_time_sleep(1000000) == XILA_STATUS_OK);
             CHECK(xila_time_monotonic(&now) == XILA_STATUS_OK);
             CHECK(now - start < 10ULL * 1000000000ULL);

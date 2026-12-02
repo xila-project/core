@@ -33,18 +33,18 @@ pub fn get() -> TokenStream {
             pub fn spinner_get_animation_duration(object: *const lv_obj_t) -> u32;
             pub fn spinner_get_arc_sweep(object: *const lv_obj_t) -> u32;
             /// Copies a selected option into a checked guest output span.
-            pub fn dropdown_get_selected_string(object: *mut lv_obj_t, output: *mut i8, capacity: u32) -> i32;
-            pub fn roller_get_selected_string(object: *mut lv_obj_t, output: *mut i8, capacity: u32) -> i32;
+            pub fn dropdown_get_selected_string(object: *mut lv_obj_t, output: *mut i8, capacity: u32, required: *mut u32);
+            pub fn roller_get_selected_string(object: *mut lv_obj_t, output: *mut i8, capacity: u32, required: *mut u32);
             /// Boolean results are widened to guest u32 values.
             pub fn dropdown_get_highlight(object: *mut lv_obj_t) -> u32;
             pub fn dropdown_is_open_state(object: *mut lv_obj_t) -> u32;
             /// Validated Calendar operations; date arrays and output records use packed guest ABI bytes.
             pub fn calendar_set_today(calendar: *mut lv_obj_t, year: u32, month: u32, day: u32);
-            pub fn calendar_set_highlights(calendar: *mut lv_obj_t, dates: *const u8, count: usize);
+            pub fn calendar_set_highlights(calendar: *mut lv_obj_t, dates: *const u8, count: u32);
             pub fn calendar_get_shown_date(calendar: *mut lv_obj_t, output: *mut u8);
             /// Chart series stay host-selected by slot; these helpers never expose LVGL series pointers.
             pub fn chart_add_series_slot(chart: *mut lv_obj_t, rgb: u32) -> u32;
-            pub fn chart_set_values(chart: *mut lv_obj_t, series_slot: u32, values: *const i32, count: usize);
+            pub fn chart_set_values(chart: *mut lv_obj_t, series_slot: u32, values: *const i32, count: u32);
             pub fn chart_get_value(chart: *mut lv_obj_t, series_slot: u32, index: u32) -> i32;
             /// List helpers use checked object handles and copied UTF-8 strings.
             pub fn list_create(parent: *mut lv_obj_t) -> *mut lv_obj_t;
@@ -60,12 +60,9 @@ pub fn get() -> TokenStream {
             pub fn indexed_canvas_create(parent: *mut lv_obj_t, width: u16, height: u16) -> *mut lv_obj_t;
 
             /// Copies all pixels and RGB888 palette entries; no guest pointers are retained.
-            pub fn indexed_canvas_set_pixels(canvas: *mut lv_obj_t, pixels: *const u8, length: usize, palette: *const u32, colors: usize);
+            pub fn indexed_canvas_set_pixels(canvas: *mut lv_obj_t, pixels: *const u8, length: u32, palette: *const u32, colors: u32);
 
-            /// Like window_pop_event, with event-time pointer coordinates and content size.
-            /// Non-pointer events write i32::MIN to x/y and zero to width/height.
-            pub fn window_pop_pointer_event(window: *mut lv_obj_t, code: *mut u32, target: *mut WasmPointer, x: *mut i32, y: *mut i32, width: *mut i32, height: *mut i32);
-            pub fn object_delete(__translator : &mut Translator, object: u16);
+            pub fn object_delete(__translator: &mut Translator, object: u32);
 
             /// Create a system LVGL picker. Modes: 0=open, 1=save, 2=directory.
             /// Initial path is copied; filesystem access uses the calling guest task.
@@ -77,9 +74,7 @@ pub fn get() -> TokenStream {
             pub fn file_picker_reset(picker: *mut lv_obj_t, mode: u32, initial: *const core::ffi::c_char);
             /// 0=pending, 1=selected, 2=cancelled. Result persists until reset/deletion.
             pub fn file_picker_get_status(picker: *mut lv_obj_t) -> u32;
-            /// Copy selected absolute VFS path including NUL. Returns byte count
-            /// excluding NUL, or -1 without a selection. Short buffers are errors.
-            pub fn file_picker_get_path(picker: *mut lv_obj_t, buffer: *mut i8, size: usize) -> i32;
+            pub fn file_picker_get_path(picker: *mut lv_obj_t, buffer: *mut i8, capacity: u32, required: *mut u32);
 
             /// Copy the application name. Use a descendant label for its window title.
             /// Pass a null label when the window has no title.
@@ -87,18 +82,8 @@ pub fn get() -> TokenStream {
 
             pub fn window_create() -> *mut lv_obj_t;
 
-            pub fn window_pop_event(
-                __translator: &mut Translator,
-                window: *mut lv_obj_t,
-                code: *mut u32,
-                target: *mut WasmPointer
-            );
-
-            pub fn window_get_event_code(window: *mut lv_obj_t) -> u32;
-
-            pub fn window_get_event_target(__translator: &mut Translator, window: *mut lv_obj_t) -> u16;
-
-            pub fn window_next_event(window: *mut lv_obj_t);
+            pub fn abi_information(buffer: *mut u8, capacity: u32, required: *mut u32);
+            pub fn window_pop_event(window: *mut lv_obj_t, version: u32, buffer: *mut u8, capacity: u32, required: *mut u32);
 
             pub fn window_set_icon(
                 window: *mut lv_obj_t,
@@ -108,9 +93,7 @@ pub fn get() -> TokenStream {
 
             pub fn percentage(value: i32) -> i32;
 
-            pub fn textarea_get_text(textarea: *mut lv_obj_t, buffer: *mut i8, buffer_size: usize) -> i32;
-
-            pub fn textarea_get_text_length(textarea: *mut lv_obj_t) -> i32;
+            pub fn textarea_get_text(textarea: *mut lv_obj_t, buffer: *mut i8, capacity: u32, required: *mut u32);
         }
     }
 }

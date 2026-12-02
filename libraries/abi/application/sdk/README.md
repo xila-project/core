@@ -352,17 +352,13 @@ diagnostic and exit status.
 
 ## Graphics
 
-Native programs draw with the same API as Wasm applications. `xila/graphics.h`
-declares one function per supported call, with the name, arguments and result of
-the Wasm guest API (`xila_graphics_label_create`, `xila_graphics_label_set_text`,
-`xila_graphics_window_pop_pointer_event`, ...), and `libxila.a` defines them.
-`xila_sys::graphics` is the Rust counterpart with the guest API's function names,
-types and `Result`; a Rust application written against the guest API builds
-natively with little change. Both are generated from the declaration that
-generates the Wasm guest bindings and Core's executor, so the three cannot
-disagree and no call is written by hand. `xila_graphics_object_create(parent, &object)`
-in C and `object_create(parent)` in Rust both produce the new object, which is a
-32-bit handle held in a pointer-sized value, never an address.
+Native programs draw through `xila/graphics.h` in C or
+`xila_sys::graphics` in Rust. Both use the public Core graphics catalog.
+An object handle is an opaque 32-bit integer. Zero denotes absence.
+Call `xila_graphics_abi_information` or Rust's `graphics::check_abi`
+before using graphics. Check the major version, minimum minor version
+and required build features. See the [graphics interface](../../../../subsystems/graphics/README.md#call-executor)
+for the record layout and feature bits.
 
 The parent of a new object must be a window, a plain object (a tab page is
 one), a card, a tile, a button, a list or an arc. Many other widgets keep
@@ -376,30 +372,25 @@ rows come from their own calls (`xila_graphics_tabview_add_tab`,
 ```c
 #include <xila/graphics.h>
 
-XilaGraphicsObject *window, *label;
+XilaGraphicsObjectHandle window, label;
 if (xila_graphics_window_create(&window) != 0 ||
     xila_graphics_label_create(window, &label) != 0)
     return 1;
 xila_graphics_label_set_text(label, "Hello");
 ```
 
-Every function returns 0, or the non-zero `XilaStatus` the host reported:
-`XILA_STATUS_INVALID_ARGUMENT` for a wrong handle, argument or value (including a
-string with no terminator within the host's limit), `XILA_STATUS_OUT_OF_MEMORY` when a
-buffer or a per-call limit is exceeded, `XILA_STATUS_UNAVAILABLE` when the system has
-no display, and `XILA_STATUS_UNSUPPORTED` when the firmware was built without
-graphics. These are `XilaStatus` values: a Wasm guest receives the executor's codes 1
-to 8 instead, so an error-code check is not portable between the two. A
-result that is a pointer-sized word (a handle, or the target of an event) is
-written as a whole `size_t`; the others are 32 bits. Strings are NUL-terminated
-and capped by the host: a longer one, or an unterminated one, is refused after
-the host has read at most that many bytes.
+Each C function returns zero on success or a signed 32-bit
+`XilaStatus`. Each Rust function returns a `Result`. Scalar output
+slots hold four bytes. `XILA_STATUS_INVALID_MEMORY` identifies an invalid
+or overlapping output range. `XILA_STATUS_BUFFER_TOO_SMALL` writes the
+required count in the separate `uint32_t` output. This count includes
+the terminating NUL for strings. Keep the memory live for the duration
+of the call, including any suspension.
 
-Events come from the window's queue: `xila_graphics_window_pop_event` and
-`xila_graphics_window_pop_pointer_event` report an event code
-(`XILA_GRAPHICS_EVENT_CODE_CLICKED`, ...) and the handle of its target, or code 0
-for no event. Poll them from your main loop and sleep (`xila_time_sleep`) when the
-queue is empty, so the other tasks run.
+Use `xila_graphics_window_pop_event` with `XilaGraphicsEventRecord` and
+`XilaGraphicsEVENT_RECORD_VERSION`. Check the presence flags before using
+the target, key or pointer fields. Sleep with `xila_time_sleep` when the
+call returns `XILA_STATUS_END`.
 
 How it works, and why raw `lv_*` functions are not exposed:
 

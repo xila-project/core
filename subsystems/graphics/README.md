@@ -205,17 +205,69 @@ Do not call raw `lv_init`, `lv_deinit`, or change object IDs.
 
 ### Call executor
 
-`graphics::call` is the one service behind every way a program reaches the UI. A caller names a call by its catalog ID (`call::Function`; IDs come from `bindings_generator`'s `CallCatalog`, extensions from `0xf000`) and passes up to seven words. `call::execute(&mut State, &mut dyn Transport, &Call)` checks the call, takes the graphics lock for that one call, runs it on LVGL and writes the result back. A caller on a cooperative executor waits for the lock itself, by suspending, and runs the call with `call::execute_locked(&mut guard, ...)`. `State::release_locked` takes the same guard and deletes the process's objects.
+The native and WebAssembly transports share the executor in `graphics::call`.
+A frame contains a `u32` call identifier, a `u32` argument count, up to seven
+transport words, and a result address. The
+[public catalog](bindings_generator/src/abi.rs) assigns the identifier,
+signature, result kind and feature group. The generator rejects a change to
+a frozen entry and keeps retired identifiers reserved. It also checks the
+frozen public LVGL constants at build time.
 
-| Piece | Owner |
+| Value | Width |
 | --- | --- |
-| Graphics lock | the executor: one call holds it, nothing is held between calls |
-| Object handles | `call::State`, one per process |
-| Event queue | the window's queue; `window_pop_event` and `window_pop_pointer_event` translate to the Xila event contract (`call::EventCode`) |
-| Extension calls | the executor (IDs from `0xf000`) |
-| Argument memory | the caller's `call::Transport` |
+| Unsigned scalar, count or opaque handle | `u32` |
+| Status or signed scalar result | `i32` |
+| Address | Transport word |
 
-**Transport.** Only pointer, string and buffer words differ between callers. A `Transport` borrows bytes at an address, mutably or not, and a NUL-terminated string. Wasm guests pass offsets into their linear memory: `LinearMemory` translates and bounds-checks them, with a 32-bit or 64-bit word as the guest has. Native code passes host pointers, since native code is trusted. Values behind an address are little-endian. A call word is a `usize`, so a call costs no double-word arithmetic on a 32-bit target (a 64-bit guest only runs on a 64-bit host).
+A handle of zero denotes absence. Wider transports zero-extend unsigned
+values and sign-extend signed values. The executor checks both encodings.
+Addresses are live pointers in native code and linear memory offsets in
+WebAssembly. Output fields use little-endian bytes.
+
+Call `abi_information` (identifier `0xf032`) before using graphics. The
+16-byte record contains `size: u32`, `major: u16`, `minor: u16`, and
+`features: u64`, in that order. Major version 1 starts at minor version 0.
+Feature bit 0 enables graphics. Feature bit 1 enables the file picker.
+The query reports build features before display lookup. Check the major
+version, minimum minor version and required feature bits before use.
+A runtime with no graphics transport returns `Unsupported`. An enabled
+transport can return `Unavailable` for operations that need a display.
+
+**Output buffers.** Before any write or graphics mutation, the executor
+checks the entire advertised capacity and every scalar output. Nonempty
+outputs must be disjoint from each other and from input bytes the call
+still needs. Invalid or overlapping spans return `InvalidMemory` and
+leave outputs unchanged. A zero capacity permits a null buffer.
+For a valid short buffer, `BufferTooSmall` writes only the required count
+to a separate `u32`. Success writes the value and count and leaves extra
+capacity unchanged. String counts include the terminating NUL. Retry
+reads the current value. Other failures leave outputs unchanged.
+
+**Events.** `window_pop_event` (identifier `0xf033`) takes the window,
+record version, output buffer, capacity and required count address.
+Version 1 uses this layout.
+
+| Byte offset | Type | Field |
+| --- | --- | --- |
+| 0 | `u16` | Record size, 32 |
+| 2 | `u8` | Record version, 1 |
+| 3 | `u8` | Presence flags. Bit 0 is target, bit 1 is key, bit 2 is pointer. |
+| 4 | `u32` | Event kind |
+| 8 | `u32` | Target handle |
+| 12 | `u32` | Key code |
+| 16, 20 | `i32` | Pointer x and y relative to target content |
+| 24, 28 | `i32` | Target content width and height |
+
+A clear presence bit means its fields are zero. A deleted, moved-out or
+foreign target is absent. Navigation keys keep their LVGL values.
+Character bytes use the range `0x100` through `0x1ff`. Pointer fields
+contain the values captured when the event occurred. A short or invalid
+buffer leaves the event queued. An empty queue returns `End` and leaves
+outputs unchanged.
+
+`execute` takes the graphics lock synchronously for one call. A cooperative
+caller waits for the lock and calls `execute_locked`. `State::release_locked`
+takes the same guard to delete the process's objects.
 
 **State.** Each process owns a `State`: the sorted array of its live handles (the ID LVGL keeps in each object's own `id` field) and a sorted side table for what LVGL borrows from the host (button maps, grid descriptors, canvas buffers). A handle from another process, or of a deleted object, fails as `InvalidHandle`. Dropping the `State` deletes what the process still owns while holding the graphics lock. If the lock is busy, the next session deletes the objects and releases the side table. The free observer releases side data when LVGL deletes an object, such as the children of a deleted parent.
 

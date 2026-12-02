@@ -5,11 +5,31 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define XilaGraphicsABI_MAJOR 1
+
+#define XilaGraphicsABI_MINOR 0
+
+#define XilaGraphicsFEATURE_GRAPHICS 1
+
+#define XilaGraphicsFEATURE_FILE_BROWSER 2
+
+#define XilaGraphicsEVENT_RECORD_VERSION 1
+
+#define XilaGraphicsEVENT_HAS_TARGET 1
+
+#define XilaGraphicsEVENT_HAS_KEY 2
+
+#define XilaGraphicsEVENT_HAS_POINTER 4
+
+#define XilaGraphicsKEY_CHARACTER_BASE 256
+
 #define XilaGraphicsFLEX_COLUMN (1 << 0)
 
 #define XilaGraphicsFLEX_WRAP (1 << 2)
 
 #define XilaGraphicsFLEX_REVERSE (1 << 3)
+
+#define XilaGraphicsOBJECT_FLAG_LAYOUT_1 (1 << 23)
 
 #define XilaGraphicsPART_MAIN 0
 
@@ -43,10 +63,34 @@
 
 #define XilaGraphicsCOORD_MIN -XilaGraphicsCOORD_MAX
 
+#define XilaGraphicsKEY_UP 17
+
+#define XilaGraphicsKEY_DOWN 18
+
+#define XilaGraphicsKEY_RIGHT 19
+
+#define XilaGraphicsKEY_LEFT 20
+
+#define XilaGraphicsKEY_ESC 27
+
+#define XilaGraphicsKEY_DEL 127
+
+#define XilaGraphicsKEY_BACKSPACE 8
+
+#define XilaGraphicsKEY_ENTER 10
+
+#define XilaGraphicsKEY_NEXT 9
+
+#define XilaGraphicsKEY_PREV 11
+
+#define XilaGraphicsKEY_HOME 2
+
+#define XilaGraphicsKEY_END 3
+
 /**
- * Xila window close request, separate from LVGL's standard events.
+ * Xila window close request. This is the third custom event.
  */
-#define XilaGraphicsEVENT_CLOSE_REQUESTED 70
+#define XilaGraphicsEVENT_CLOSE_REQUESTED 82
 
 typedef enum XilaGraphicsFlexFlow {
   XILA_GRAPHICS_FLEX_FLOW_ROW = 0,
@@ -126,8 +170,9 @@ typedef enum XilaGraphicsObjectFlag {
   XILA_GRAPHICS_OBJECT_FLAG_FLOATING = (1 << 18),
   XILA_GRAPHICS_OBJECT_FLAG_SEND_DRAW_TASK_EVENTS = (1 << 19),
   XILA_GRAPHICS_OBJECT_FLAG_OVERFLOW_VISIBLE = (1 << 20),
-  XILA_GRAPHICS_OBJECT_FLAG_FLEX_IN_NEW_TRACK = (1 << 21),
-  XILA_GRAPHICS_OBJECT_FLAG_LAYOUT1 = (1 << 23),
+  XILA_GRAPHICS_OBJECT_FLAG_EVENT_TRICKLE = (1 << 21),
+  XILA_GRAPHICS_OBJECT_FLAG_STATE_TRICKLE = (1 << 22),
+  XILA_GRAPHICS_OBJECT_FLAG_FLEX_IN_NEW_TRACK = (1 << 23),
   XILA_GRAPHICS_OBJECT_FLAG_LAYOUT2 = (1 << 24),
   XILA_GRAPHICS_OBJECT_FLAG_WIDGET1 = (1 << 25),
   XILA_GRAPHICS_OBJECT_FLAG_WIDGET2 = (1 << 26),
@@ -180,16 +225,17 @@ typedef enum XilaGraphicsDir {
 
 enum XilaGraphicsFunctionCall
 #if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
-  : uint16_t
+  : uint32_t
 #endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
  {
+  XILA_GRAPHICS_FUNCTION_CALL_ABI_INFORMATION = 61490,
   XILA_GRAPHICS_FUNCTION_CALL_WINDOW_CREATE = 1037,
   XILA_GRAPHICS_FUNCTION_CALL_FILE_PICKER_CREATE = 61485,
   XILA_GRAPHICS_FUNCTION_CALL_FILE_PICKER_RESET = 61488,
   XILA_GRAPHICS_FUNCTION_CALL_FILE_PICKER_GET_STATUS = 61486,
   XILA_GRAPHICS_FUNCTION_CALL_FILE_PICKER_GET_PATH = 61487,
   XILA_GRAPHICS_FUNCTION_CALL_WINDOW_SET_ICON = 1042,
-  XILA_GRAPHICS_FUNCTION_CALL_WINDOW_POP_EVENT = 1041,
+  XILA_GRAPHICS_FUNCTION_CALL_WINDOW_POP_EVENT = 61491,
   XILA_GRAPHICS_FUNCTION_CALL_PERCENTAGE = 1034,
   XILA_GRAPHICS_FUNCTION_CALL_OBJECT_CREATE = 248,
   XILA_GRAPHICS_FUNCTION_CALL_OBJECT_DELETE = 1033,
@@ -267,13 +313,11 @@ enum XilaGraphicsFunctionCall
   XILA_GRAPHICS_FUNCTION_CALL_OBJECT_SET_PADDING = 61445,
   XILA_GRAPHICS_FUNCTION_CALL_INDEXED_CANVAS_CREATE = 61440,
   XILA_GRAPHICS_FUNCTION_CALL_INDEXED_CANVAS_SET_PIXELS = 61441,
-  XILA_GRAPHICS_FUNCTION_CALL_WINDOW_POP_POINTER_EVENT = 61442,
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_CREATE = 994,
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_ONE_LINE = 1020,
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_TEXT = 1025,
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_MAX_LENGTH = 1019,
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_GET_TEXT = 1035,
-  XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_GET_TEXT_LENGTH = 1036,
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_GET_PASSWORD_MODE = 1009,
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_PASSWORD_MODE = 1022,
   XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_PASSWORD_SHOW_TIME = 1023,
@@ -330,86 +374,108 @@ enum XilaGraphicsFunctionCall
 #if __STDC_VERSION__ >= 202311L
 typedef enum XilaGraphicsFunctionCall XilaGraphicsFunctionCall;
 #else
-typedef uint16_t XilaGraphicsFunctionCall;
+typedef uint32_t XilaGraphicsFunctionCall;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
-typedef enum XilaGraphicsEventCode {
+enum XilaGraphicsEventCode
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
   XILA_GRAPHICS_EVENT_CODE_ALL = 0,
-  XILA_GRAPHICS_EVENT_CODE_PRESSED,
-  XILA_GRAPHICS_EVENT_CODE_PRESSING,
-  XILA_GRAPHICS_EVENT_CODE_PRESS_LOST,
-  XILA_GRAPHICS_EVENT_CODE_SHORT_CLICKED,
-  XILA_GRAPHICS_EVENT_CODE_SINGLE_CLICKED,
-  XILA_GRAPHICS_EVENT_CODE_DOUBLE_CLICKED,
-  XILA_GRAPHICS_EVENT_CODE_TRIPLE_CLICKED,
-  XILA_GRAPHICS_EVENT_CODE_LONG_PRESSED,
-  XILA_GRAPHICS_EVENT_CODE_LONG_PRESSED_REPEAT,
-  XILA_GRAPHICS_EVENT_CODE_CLICKED,
-  XILA_GRAPHICS_EVENT_CODE_RELEASED,
-  XILA_GRAPHICS_EVENT_CODE_SCROLL_BEGIN,
-  XILA_GRAPHICS_EVENT_CODE_SCROLL_THROW_BEGIN,
-  XILA_GRAPHICS_EVENT_CODE_SCROLL_END,
-  XILA_GRAPHICS_EVENT_CODE_SCROLL,
-  XILA_GRAPHICS_EVENT_CODE_GESTURE,
-  XILA_GRAPHICS_EVENT_CODE_KEY,
-  XILA_GRAPHICS_EVENT_CODE_ROTARY,
-  XILA_GRAPHICS_EVENT_CODE_FOCUSED,
-  XILA_GRAPHICS_EVENT_CODE_DEFOCUSED,
-  XILA_GRAPHICS_EVENT_CODE_LEAVE,
-  XILA_GRAPHICS_EVENT_CODE_HIT_TEST,
-  XILA_GRAPHICS_EVENT_CODE_INDEV_RESET,
-  XILA_GRAPHICS_EVENT_CODE_HOVER_OVER,
-  XILA_GRAPHICS_EVENT_CODE_HOVER_LEAVE,
-  XILA_GRAPHICS_EVENT_CODE_COVER_CHECK,
-  XILA_GRAPHICS_EVENT_CODE_REFRESH_EXT_DRAW_SIZE,
-  XILA_GRAPHICS_EVENT_CODE_DRAW_MAIN_BEGIN,
-  XILA_GRAPHICS_EVENT_CODE_DRAW_MAIN,
-  XILA_GRAPHICS_EVENT_CODE_DRAW_MAIN_END,
-  XILA_GRAPHICS_EVENT_CODE_DRAW_POST_BEGIN,
-  XILA_GRAPHICS_EVENT_CODE_DRAW_POST,
-  XILA_GRAPHICS_EVENT_CODE_DRAW_POST_END,
-  XILA_GRAPHICS_EVENT_CODE_DRAW_TASK_ADDED,
-  XILA_GRAPHICS_EVENT_CODE_VALUE_CHANGED,
-  XILA_GRAPHICS_EVENT_CODE_INSERT,
-  XILA_GRAPHICS_EVENT_CODE_REFRESH,
-  XILA_GRAPHICS_EVENT_CODE_READY,
-  XILA_GRAPHICS_EVENT_CODE_CANCEL,
-  XILA_GRAPHICS_EVENT_CODE_CREATE,
-  XILA_GRAPHICS_EVENT_CODE_DELETE,
-  XILA_GRAPHICS_EVENT_CODE_CHILD_CHANGED,
-  XILA_GRAPHICS_EVENT_CODE_CHILD_CREATED,
-  XILA_GRAPHICS_EVENT_CODE_CHILD_DELETED,
-  XILA_GRAPHICS_EVENT_CODE_SCREEN_UNLOAD_START,
-  XILA_GRAPHICS_EVENT_CODE_SCREEN_LOAD_START,
-  XILA_GRAPHICS_EVENT_CODE_SCREEN_LOADED,
-  XILA_GRAPHICS_EVENT_CODE_SCREEN_UNLOADED,
-  XILA_GRAPHICS_EVENT_CODE_SIZE_CHANGED,
-  XILA_GRAPHICS_EVENT_CODE_STYLE_CHANGED,
-  XILA_GRAPHICS_EVENT_CODE_LAYOUT_CHANGED,
-  XILA_GRAPHICS_EVENT_CODE_GET_SELF_SIZE,
-  XILA_GRAPHICS_EVENT_CODE_INVALIDATE_AREA,
-  XILA_GRAPHICS_EVENT_CODE_RESOLUTION_CHANGED,
-  XILA_GRAPHICS_EVENT_CODE_COLOR_FORMAT_CHANGED,
-  XILA_GRAPHICS_EVENT_CODE_REFRESH_REQUEST,
-  XILA_GRAPHICS_EVENT_CODE_REFRESH_START,
-  XILA_GRAPHICS_EVENT_CODE_REFRESH_READY,
-  XILA_GRAPHICS_EVENT_CODE_RENDER_START,
-  XILA_GRAPHICS_EVENT_CODE_RENDER_READY,
-  XILA_GRAPHICS_EVENT_CODE_FLUSH_START,
-  XILA_GRAPHICS_EVENT_CODE_FLUSH_FINISH,
-  XILA_GRAPHICS_EVENT_CODE_FLUSH_WAIT_START,
-  XILA_GRAPHICS_EVENT_CODE_FLUSH_WAIT_FINISH,
-  XILA_GRAPHICS_EVENT_CODE_VSYNC,
-  XILA_GRAPHICS_EVENT_CODE_VSYNC_REQUEST,
-  XILA_GRAPHICS_EVENT_CODE_LAST,
+  XILA_GRAPHICS_EVENT_CODE_PRESSED = 1,
+  XILA_GRAPHICS_EVENT_CODE_PRESSING = 2,
+  XILA_GRAPHICS_EVENT_CODE_PRESS_LOST = 3,
+  XILA_GRAPHICS_EVENT_CODE_SHORT_CLICKED = 4,
+  XILA_GRAPHICS_EVENT_CODE_SINGLE_CLICKED = 5,
+  XILA_GRAPHICS_EVENT_CODE_DOUBLE_CLICKED = 6,
+  XILA_GRAPHICS_EVENT_CODE_TRIPLE_CLICKED = 7,
+  XILA_GRAPHICS_EVENT_CODE_LONG_PRESSED = 8,
+  XILA_GRAPHICS_EVENT_CODE_LONG_PRESSED_REPEAT = 9,
+  XILA_GRAPHICS_EVENT_CODE_CLICKED = 10,
+  XILA_GRAPHICS_EVENT_CODE_RELEASED = 11,
+  XILA_GRAPHICS_EVENT_CODE_SCROLL_BEGIN = 12,
+  XILA_GRAPHICS_EVENT_CODE_SCROLL_THROW_BEGIN = 13,
+  XILA_GRAPHICS_EVENT_CODE_SCROLL_END = 14,
+  XILA_GRAPHICS_EVENT_CODE_SCROLL = 15,
+  XILA_GRAPHICS_EVENT_CODE_GESTURE = 16,
+  XILA_GRAPHICS_EVENT_CODE_GESTURE_UP = 17,
+  XILA_GRAPHICS_EVENT_CODE_GESTURE_DOWN = 18,
+  XILA_GRAPHICS_EVENT_CODE_GESTURE_LEFT = 19,
+  XILA_GRAPHICS_EVENT_CODE_GESTURE_RIGHT = 20,
+  XILA_GRAPHICS_EVENT_CODE_KEY = 21,
+  XILA_GRAPHICS_EVENT_CODE_ROTARY = 22,
+  XILA_GRAPHICS_EVENT_CODE_FOCUSED = 23,
+  XILA_GRAPHICS_EVENT_CODE_DEFOCUSED = 24,
+  XILA_GRAPHICS_EVENT_CODE_LEAVE = 25,
+  XILA_GRAPHICS_EVENT_CODE_HIT_TEST = 26,
+  XILA_GRAPHICS_EVENT_CODE_INDEV_RESET = 27,
+  XILA_GRAPHICS_EVENT_CODE_HOVER_OVER = 28,
+  XILA_GRAPHICS_EVENT_CODE_HOVER_LEAVE = 29,
+  XILA_GRAPHICS_EVENT_CODE_COVER_CHECK = 30,
+  XILA_GRAPHICS_EVENT_CODE_REFRESH_EXT_DRAW_SIZE = 31,
+  XILA_GRAPHICS_EVENT_CODE_DRAW_MAIN_BEGIN = 32,
+  XILA_GRAPHICS_EVENT_CODE_DRAW_MAIN = 33,
+  XILA_GRAPHICS_EVENT_CODE_DRAW_MAIN_END = 34,
+  XILA_GRAPHICS_EVENT_CODE_DRAW_POST_BEGIN = 35,
+  XILA_GRAPHICS_EVENT_CODE_DRAW_POST = 36,
+  XILA_GRAPHICS_EVENT_CODE_DRAW_POST_END = 37,
+  XILA_GRAPHICS_EVENT_CODE_DRAW_TASK_ADDED = 38,
+  XILA_GRAPHICS_EVENT_CODE_VALUE_CHANGED = 39,
+  XILA_GRAPHICS_EVENT_CODE_INSERT = 40,
+  XILA_GRAPHICS_EVENT_CODE_REFRESH = 41,
+  XILA_GRAPHICS_EVENT_CODE_READY = 42,
+  XILA_GRAPHICS_EVENT_CODE_CANCEL = 43,
+  XILA_GRAPHICS_EVENT_CODE_STATE_CHANGED = 44,
+  XILA_GRAPHICS_EVENT_CODE_CHECKED = 45,
+  XILA_GRAPHICS_EVENT_CODE_UNCHECKED = 46,
+  XILA_GRAPHICS_EVENT_CODE_CREATE = 47,
+  XILA_GRAPHICS_EVENT_CODE_DELETE = 48,
+  XILA_GRAPHICS_EVENT_CODE_CHILD_CHANGED = 49,
+  XILA_GRAPHICS_EVENT_CODE_CHILD_CREATED = 50,
+  XILA_GRAPHICS_EVENT_CODE_CHILD_DELETED = 51,
+  XILA_GRAPHICS_EVENT_CODE_SCREEN_UNLOAD_START = 52,
+  XILA_GRAPHICS_EVENT_CODE_SCREEN_LOAD_START = 53,
+  XILA_GRAPHICS_EVENT_CODE_SCREEN_LOADED = 54,
+  XILA_GRAPHICS_EVENT_CODE_SCREEN_UNLOADED = 55,
+  XILA_GRAPHICS_EVENT_CODE_SIZE_CHANGED = 56,
+  XILA_GRAPHICS_EVENT_CODE_STYLE_CHANGED = 57,
+  XILA_GRAPHICS_EVENT_CODE_LAYOUT_CHANGED = 58,
+  XILA_GRAPHICS_EVENT_CODE_GET_SELF_SIZE = 59,
+  XILA_GRAPHICS_EVENT_CODE_INVALIDATE_AREA = 60,
+  XILA_GRAPHICS_EVENT_CODE_RESOLUTION_CHANGED = 61,
+  XILA_GRAPHICS_EVENT_CODE_COLOR_FORMAT_CHANGED = 62,
+  XILA_GRAPHICS_EVENT_CODE_REFRESH_REQUEST = 63,
+  XILA_GRAPHICS_EVENT_CODE_REFRESH_START = 64,
+  XILA_GRAPHICS_EVENT_CODE_REFRESH_READY = 65,
+  XILA_GRAPHICS_EVENT_CODE_RENDER_START = 66,
+  XILA_GRAPHICS_EVENT_CODE_RENDER_READY = 67,
+  XILA_GRAPHICS_EVENT_CODE_FLUSH_START = 68,
+  XILA_GRAPHICS_EVENT_CODE_FLUSH_FINISH = 69,
+  XILA_GRAPHICS_EVENT_CODE_FLUSH_WAIT_START = 70,
+  XILA_GRAPHICS_EVENT_CODE_FLUSH_WAIT_FINISH = 71,
+  XILA_GRAPHICS_EVENT_CODE_SYNC_START = 72,
+  XILA_GRAPHICS_EVENT_CODE_SYNC_FINISH = 73,
+  XILA_GRAPHICS_EVENT_CODE_SYNC_WAIT_START = 74,
+  XILA_GRAPHICS_EVENT_CODE_SYNC_WAIT_FINISH = 75,
+  XILA_GRAPHICS_EVENT_CODE_UPDATE_LAYOUT_COMPLETED = 76,
+  XILA_GRAPHICS_EVENT_CODE_VSYNC = 77,
+  XILA_GRAPHICS_EVENT_CODE_VSYNC_REQUEST = 78,
+  XILA_GRAPHICS_EVENT_CODE_LAST = 79,
+  XILA_GRAPHICS_EVENT_CODE_LAST_CUSTOM = 32767,
   XILA_GRAPHICS_EVENT_CODE_PREPROCESS = 32768,
   XILA_GRAPHICS_EVENT_CODE_MARKED_DELETING = 65536,
-} XilaGraphicsEventCode;
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum XilaGraphicsEventCode XilaGraphicsEventCode;
+#else
+typedef uint32_t XilaGraphicsEventCode;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
 
-typedef struct XilaGraphicsObject {
-  uint8_t _private[0];
-} XilaGraphicsObject;
+typedef uint32_t XilaGraphicsObjectHandle;
 
 typedef struct XilaGraphicsColor {
   uint8_t blue;
@@ -425,6 +491,32 @@ typedef struct XilaGraphicsPointPrecise {
   XilaGraphicsValuePrecise x;
   XilaGraphicsValuePrecise y;
 } XilaGraphicsPointPrecise;
+
+/**
+ * Build features and version of the graphics interface.
+ */
+typedef struct XilaGraphicsAbiInformation {
+  uint32_t size;
+  uint16_t major;
+  uint16_t minor;
+  uint64_t features;
+} XilaGraphicsAbiInformation;
+
+/**
+ * Event record version 1. A clear presence flag means its fields are zero.
+ */
+typedef struct XilaGraphicsEventRecord {
+  uint16_t size;
+  uint8_t version;
+  uint8_t flags;
+  uint32_t kind;
+  uint32_t target;
+  uint32_t key;
+  int32_t x;
+  int32_t y;
+  int32_t width;
+  int32_t height;
+} XilaGraphicsEventRecord;
 
 #define XilaGraphicsSTATE_DEFAULT 0
 
@@ -460,86 +552,88 @@ typedef struct XilaGraphicsPointPrecise {
 extern "C" {
 #endif // __cplusplus
 
-int32_t xila_graphics_window_create(struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_abi_information(uint8_t *buffer, uint32_t capacity, uint32_t *required);
 
-int32_t xila_graphics_file_picker_create(struct XilaGraphicsObject *parent,
+int32_t xila_graphics_window_create(XilaGraphicsObjectHandle *__result_pointer);
+
+int32_t xila_graphics_file_picker_create(XilaGraphicsObjectHandle parent,
                                          uint32_t mode,
                                          const char *initial,
-                                         struct XilaGraphicsObject **__result_pointer);
+                                         XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_file_picker_reset(struct XilaGraphicsObject *picker,
+int32_t xila_graphics_file_picker_reset(XilaGraphicsObjectHandle picker,
                                         uint32_t mode,
                                         const char *initial);
 
-int32_t xila_graphics_file_picker_get_status(struct XilaGraphicsObject *picker,
+int32_t xila_graphics_file_picker_get_status(XilaGraphicsObjectHandle picker,
                                              uint32_t *__result_pointer);
 
-int32_t xila_graphics_file_picker_get_path(struct XilaGraphicsObject *picker,
+int32_t xila_graphics_file_picker_get_path(XilaGraphicsObjectHandle picker,
                                            int8_t *buffer,
-                                           size_t size,
-                                           int32_t *__result_pointer);
+                                           uint32_t capacity,
+                                           uint32_t *required);
 
-int32_t xila_graphics_window_set_icon(struct XilaGraphicsObject *window,
+int32_t xila_graphics_window_set_icon(XilaGraphicsObjectHandle window,
                                       const char *icon_string,
                                       struct XilaGraphicsColor icon_color);
 
-int32_t xila_graphics_window_pop_event(struct XilaGraphicsObject *window,
-                                       uint32_t *code,
-                                       void *target);
+int32_t xila_graphics_window_pop_event(XilaGraphicsObjectHandle window,
+                                       uint32_t version,
+                                       uint8_t *buffer,
+                                       uint32_t capacity,
+                                       uint32_t *required);
 
 int32_t xila_graphics_percentage(int32_t value, int32_t *__result_pointer);
 
-int32_t xila_graphics_object_create(struct XilaGraphicsObject *parent,
-                                    struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_object_create(XilaGraphicsObjectHandle parent,
+                                    XilaGraphicsObjectHandle *__result_pointer);
 
 int32_t xila_graphics_object_delete(uint32_t object);
 
-int32_t xila_graphics_object_set_flex_flow(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_object_set_flex_flow(XilaGraphicsObjectHandle obj,
                                            enum XilaGraphicsFlexFlow flow);
 
-int32_t xila_graphics_object_set_flex_grow(struct XilaGraphicsObject *obj, uint8_t grow);
+int32_t xila_graphics_object_set_flex_grow(XilaGraphicsObjectHandle obj, uint8_t grow);
 
-int32_t xila_graphics_object_set_height(struct XilaGraphicsObject *obj, int32_t h);
+int32_t xila_graphics_object_set_height(XilaGraphicsObjectHandle obj, int32_t h);
 
-int32_t xila_graphics_object_set_width(struct XilaGraphicsObject *obj, int32_t w);
+int32_t xila_graphics_object_set_width(XilaGraphicsObjectHandle obj, int32_t w);
 
-int32_t xila_graphics_object_set_size(struct XilaGraphicsObject *obj, int32_t w, int32_t h);
+int32_t xila_graphics_object_set_size(XilaGraphicsObjectHandle obj, int32_t w, int32_t h);
 
-int32_t xila_graphics_object_set_pos(struct XilaGraphicsObject *obj, int32_t x, int32_t y);
+int32_t xila_graphics_object_set_pos(XilaGraphicsObjectHandle obj, int32_t x, int32_t y);
 
-int32_t xila_graphics_object_get_x(const struct XilaGraphicsObject *obj, int32_t *__result_pointer);
+int32_t xila_graphics_object_get_x(XilaGraphicsObjectHandle obj, int32_t *__result_pointer);
 
-int32_t xila_graphics_object_get_y(const struct XilaGraphicsObject *obj, int32_t *__result_pointer);
+int32_t xila_graphics_object_get_y(XilaGraphicsObjectHandle obj, int32_t *__result_pointer);
 
-int32_t xila_graphics_object_get_width(const struct XilaGraphicsObject *obj,
-                                       int32_t *__result_pointer);
+int32_t xila_graphics_object_get_width(XilaGraphicsObjectHandle obj, int32_t *__result_pointer);
 
-int32_t xila_graphics_object_get_height(const struct XilaGraphicsObject *obj,
-                                        int32_t *__result_pointer);
+int32_t xila_graphics_object_get_height(XilaGraphicsObjectHandle obj, int32_t *__result_pointer);
 
-int32_t xila_graphics_object_align(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_object_align(XilaGraphicsObjectHandle obj,
                                    enum XilaGraphicsAlign align,
                                    int32_t x_ofs,
                                    int32_t y_ofs);
 
-int32_t xila_graphics_object_update_layout(const struct XilaGraphicsObject *obj);
+int32_t xila_graphics_object_update_layout(XilaGraphicsObjectHandle obj);
 
-int32_t xila_graphics_object_set_flex_align(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_object_set_flex_align(XilaGraphicsObjectHandle obj,
                                             enum XilaGraphicsFlexAlign main_place,
                                             enum XilaGraphicsFlexAlign cross_place,
                                             enum XilaGraphicsFlexAlign track_cross_place);
 
-int32_t xila_graphics_object_set_layout(struct XilaGraphicsObject *obj, uint32_t layout);
+int32_t xila_graphics_object_set_layout(XilaGraphicsObjectHandle obj, uint32_t layout);
 
-int32_t xila_graphics_object_set_grid_dsc_array(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_object_set_grid_dsc_array(XilaGraphicsObjectHandle obj,
                                                 const int32_t *col_dsc,
                                                 const int32_t *row_dsc);
 
-int32_t xila_graphics_object_set_grid_align(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_object_set_grid_align(XilaGraphicsObjectHandle obj,
                                             enum XilaGraphicsGridAlign column_align,
                                             enum XilaGraphicsGridAlign row_align);
 
-int32_t xila_graphics_object_set_grid_cell(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_object_set_grid_cell(XilaGraphicsObjectHandle obj,
                                            enum XilaGraphicsGridAlign column_align,
                                            int32_t col_pos,
                                            int32_t col_span,
@@ -549,372 +643,354 @@ int32_t xila_graphics_object_set_grid_cell(struct XilaGraphicsObject *obj,
 
 int32_t xila_graphics_grid_fr(uint8_t weight, int32_t *__result_pointer);
 
-int32_t xila_graphics_object_add_state(struct XilaGraphicsObject *obj, XilaGraphicsState state);
+int32_t xila_graphics_object_add_state(XilaGraphicsObjectHandle obj, XilaGraphicsState state);
 
-int32_t xila_graphics_object_get_state(const struct XilaGraphicsObject *obj,
-                                       XilaGraphicsState *__result_pointer);
+int32_t xila_graphics_object_get_state(XilaGraphicsObjectHandle obj, uint32_t *__result_pointer);
 
-int32_t xila_graphics_button_create(struct XilaGraphicsObject *parent,
-                                    struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_button_create(XilaGraphicsObjectHandle parent,
+                                    XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_checkbox_create(struct XilaGraphicsObject *parent,
-                                      struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_checkbox_create(XilaGraphicsObjectHandle parent,
+                                      XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_checkbox_set_text(struct XilaGraphicsObject *obj, const char *txt);
+int32_t xila_graphics_checkbox_set_text(XilaGraphicsObjectHandle obj, const char *txt);
 
-int32_t xila_graphics_tabview_create(struct XilaGraphicsObject *parent,
-                                     struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_tabview_create(XilaGraphicsObjectHandle parent,
+                                     XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_tabview_add_tab(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_tabview_add_tab(XilaGraphicsObjectHandle obj,
                                       const char *name,
-                                      struct XilaGraphicsObject **__result_pointer);
+                                      XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_tabview_get_tab_active(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_tabview_get_tab_active(XilaGraphicsObjectHandle obj,
                                              uint32_t *__result_pointer);
 
-int32_t xila_graphics_object_add_flag(struct XilaGraphicsObject *obj,
-                                      enum XilaGraphicsObjectFlag f);
+int32_t xila_graphics_object_add_flag(XilaGraphicsObjectHandle obj, enum XilaGraphicsObjectFlag f);
 
-int32_t xila_graphics_label_create(struct XilaGraphicsObject *parent,
-                                   struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_label_create(XilaGraphicsObjectHandle parent,
+                                   XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_label_set_text(struct XilaGraphicsObject *obj, const char *text);
+int32_t xila_graphics_label_set_text(XilaGraphicsObjectHandle obj, const char *text);
 
-int32_t xila_graphics_buttonmatrix_create(struct XilaGraphicsObject *parent,
-                                          struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_buttonmatrix_create(XilaGraphicsObjectHandle parent,
+                                          XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_buttonmatrix_set_map(struct XilaGraphicsObject *obj, const char *const *map);
+int32_t xila_graphics_buttonmatrix_set_map(XilaGraphicsObjectHandle obj, const char *const *map);
 
-int32_t xila_graphics_buttonmatrix_get_selected_button(const struct XilaGraphicsObject *obj,
+int32_t xila_graphics_buttonmatrix_get_selected_button(XilaGraphicsObjectHandle obj,
                                                        uint32_t *__result_pointer);
 
-int32_t xila_graphics_arc_create(struct XilaGraphicsObject *parent,
-                                 struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_arc_create(XilaGraphicsObjectHandle parent,
+                                 XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_slider_create(struct XilaGraphicsObject *parent,
-                                    struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_slider_create(XilaGraphicsObjectHandle parent,
+                                    XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_object_remove_state(struct XilaGraphicsObject *obj, XilaGraphicsState state);
+int32_t xila_graphics_object_remove_state(XilaGraphicsObjectHandle obj, XilaGraphicsState state);
 
-int32_t xila_graphics_dropdown_create(struct XilaGraphicsObject *parent,
-                                      struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_dropdown_create(XilaGraphicsObjectHandle parent,
+                                      XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_dropdown_set_options(struct XilaGraphicsObject *obj, const char *options);
+int32_t xila_graphics_dropdown_set_options(XilaGraphicsObjectHandle obj, const char *options);
 
-int32_t xila_graphics_dropdown_set_selected(struct XilaGraphicsObject *obj, uint32_t sel_opt);
+int32_t xila_graphics_dropdown_set_selected(XilaGraphicsObjectHandle obj, uint32_t sel_opt);
 
-int32_t xila_graphics_dropdown_get_selected(const struct XilaGraphicsObject *obj,
+int32_t xila_graphics_dropdown_get_selected(XilaGraphicsObjectHandle obj,
                                             uint32_t *__result_pointer);
 
-int32_t xila_graphics_dropdown_get_option_count(const struct XilaGraphicsObject *obj,
+int32_t xila_graphics_dropdown_get_option_count(XilaGraphicsObjectHandle obj,
                                                 uint32_t *__result_pointer);
 
-int32_t xila_graphics_dropdown_set_selected_highlight(struct XilaGraphicsObject *obj, bool en);
+int32_t xila_graphics_dropdown_set_selected_highlight(XilaGraphicsObjectHandle obj, bool en);
 
-int32_t xila_graphics_dropdown_open(struct XilaGraphicsObject *dropdown_obj);
+int32_t xila_graphics_dropdown_open(XilaGraphicsObjectHandle dropdown_obj);
 
-int32_t xila_graphics_dropdown_close(struct XilaGraphicsObject *obj);
+int32_t xila_graphics_dropdown_close(XilaGraphicsObjectHandle obj);
 
-int32_t xila_graphics_roller_create(struct XilaGraphicsObject *parent,
-                                    struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_roller_create(XilaGraphicsObjectHandle parent,
+                                    XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_roller_set_options(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_roller_set_options(XilaGraphicsObjectHandle obj,
                                          const char *options,
                                          enum XilaGraphicsRollerMode mode);
 
-int32_t xila_graphics_roller_set_selected(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_roller_set_selected(XilaGraphicsObjectHandle obj,
                                           uint32_t sel_opt,
                                           enum XilaGraphicsAnimEnable anim);
 
-int32_t xila_graphics_roller_get_selected(const struct XilaGraphicsObject *obj,
-                                          uint32_t *__result_pointer);
+int32_t xila_graphics_roller_get_selected(XilaGraphicsObjectHandle obj, uint32_t *__result_pointer);
 
-int32_t xila_graphics_roller_get_option_count(const struct XilaGraphicsObject *obj,
+int32_t xila_graphics_roller_get_option_count(XilaGraphicsObjectHandle obj,
                                               uint32_t *__result_pointer);
 
-int32_t xila_graphics_roller_set_visible_row_count(struct XilaGraphicsObject *obj,
-                                                   uint32_t row_cnt);
+int32_t xila_graphics_roller_set_visible_row_count(XilaGraphicsObjectHandle obj, uint32_t row_cnt);
 
-int32_t xila_graphics_calendar_create(struct XilaGraphicsObject *parent,
-                                      struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_calendar_create(XilaGraphicsObjectHandle parent,
+                                      XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_calendar_set_month_shown(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_calendar_set_month_shown(XilaGraphicsObjectHandle obj,
                                                uint32_t year,
                                                uint32_t month);
 
-int32_t xila_graphics_spinbox_create(struct XilaGraphicsObject *parent,
-                                     struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_spinbox_create(XilaGraphicsObjectHandle parent,
+                                     XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_spinbox_set_range(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_spinbox_set_range(XilaGraphicsObjectHandle obj,
                                         int32_t min_value,
                                         int32_t max_value);
 
-int32_t xila_graphics_spinbox_set_value(struct XilaGraphicsObject *obj, int32_t v);
+int32_t xila_graphics_spinbox_set_value(XilaGraphicsObjectHandle obj, int32_t v);
 
-int32_t xila_graphics_spinbox_get_value(struct XilaGraphicsObject *obj, int32_t *__result_pointer);
+int32_t xila_graphics_spinbox_get_value(XilaGraphicsObjectHandle obj, int32_t *__result_pointer);
 
-int32_t xila_graphics_spinbox_set_step(struct XilaGraphicsObject *obj, uint32_t step);
+int32_t xila_graphics_spinbox_set_step(XilaGraphicsObjectHandle obj, uint32_t step);
 
-int32_t xila_graphics_spinbox_set_digit_format(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_spinbox_set_digit_format(XilaGraphicsObjectHandle obj,
                                                uint32_t digit_count,
                                                uint32_t sep_pos);
 
-int32_t xila_graphics_spinbox_set_rollover(struct XilaGraphicsObject *obj, bool rollover);
+int32_t xila_graphics_spinbox_set_rollover(XilaGraphicsObjectHandle obj, bool rollover);
 
-int32_t xila_graphics_spinbox_increment(struct XilaGraphicsObject *obj);
+int32_t xila_graphics_spinbox_increment(XilaGraphicsObjectHandle obj);
 
-int32_t xila_graphics_spinbox_decrement(struct XilaGraphicsObject *obj);
+int32_t xila_graphics_spinbox_decrement(XilaGraphicsObjectHandle obj);
 
-int32_t xila_graphics_chart_create(struct XilaGraphicsObject *parent,
-                                   struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_chart_create(XilaGraphicsObjectHandle parent,
+                                   XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_chart_set_type(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_chart_set_type(XilaGraphicsObjectHandle obj,
                                      enum XilaGraphicsChartType type_);
 
-int32_t xila_graphics_chart_set_point_count(struct XilaGraphicsObject *obj, uint32_t cnt);
+int32_t xila_graphics_chart_set_point_count(XilaGraphicsObjectHandle obj, uint32_t cnt);
 
-int32_t xila_graphics_chart_set_axis_range(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_chart_set_axis_range(XilaGraphicsObjectHandle obj,
                                            enum XilaGraphicsChartAxis axis,
                                            int32_t min,
                                            int32_t max);
 
-int32_t xila_graphics_line_create(struct XilaGraphicsObject *parent,
-                                  struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_line_create(XilaGraphicsObjectHandle parent,
+                                  XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_line_set_points(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_line_set_points(XilaGraphicsObjectHandle obj,
                                       const struct XilaGraphicsPointPrecise *points,
                                       uint32_t point_num);
 
-int32_t xila_graphics_line_set_y_invert(struct XilaGraphicsObject *obj, bool en);
+int32_t xila_graphics_line_set_y_invert(XilaGraphicsObjectHandle obj, bool en);
 
-int32_t xila_graphics_tileview_create(struct XilaGraphicsObject *parent,
-                                      struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_tileview_create(XilaGraphicsObjectHandle parent,
+                                      XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_tileview_add_tile(struct XilaGraphicsObject *tv,
+int32_t xila_graphics_tileview_add_tile(XilaGraphicsObjectHandle tv,
                                         uint8_t col_id,
                                         uint8_t row_id,
                                         enum XilaGraphicsDir dir,
-                                        struct XilaGraphicsObject **__result_pointer);
+                                        XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_tileview_set_tile(struct XilaGraphicsObject *obj,
-                                        struct XilaGraphicsObject *tile_obj,
+int32_t xila_graphics_tileview_set_tile(XilaGraphicsObjectHandle obj,
+                                        XilaGraphicsObjectHandle tile_obj,
                                         enum XilaGraphicsAnimEnable anim_en);
 
-int32_t xila_graphics_tileview_get_tile_active(struct XilaGraphicsObject *obj,
-                                               struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_tileview_get_tile_active(XilaGraphicsObjectHandle obj,
+                                               XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_object_set_padding(struct XilaGraphicsObject *object, int32_t padding);
+int32_t xila_graphics_object_set_padding(XilaGraphicsObjectHandle object, int32_t padding);
 
-int32_t xila_graphics_indexed_canvas_create(struct XilaGraphicsObject *parent,
+int32_t xila_graphics_indexed_canvas_create(XilaGraphicsObjectHandle parent,
                                             uint16_t width,
                                             uint16_t height,
-                                            struct XilaGraphicsObject **__result_pointer);
+                                            XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_indexed_canvas_set_pixels(struct XilaGraphicsObject *canvas,
+int32_t xila_graphics_indexed_canvas_set_pixels(XilaGraphicsObjectHandle canvas,
                                                 const uint8_t *pixels,
-                                                size_t length,
+                                                uint32_t length,
                                                 const uint32_t *palette,
-                                                size_t colors);
+                                                uint32_t colors);
 
-int32_t xila_graphics_window_pop_pointer_event(struct XilaGraphicsObject *window,
-                                               uint32_t *code,
-                                               void *target,
-                                               int32_t *x,
-                                               int32_t *y,
-                                               int32_t *width,
-                                               int32_t *height);
+int32_t xila_graphics_textarea_create(XilaGraphicsObjectHandle parent,
+                                      XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_textarea_create(struct XilaGraphicsObject *parent,
-                                      struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_textarea_set_one_line(XilaGraphicsObjectHandle obj, bool en);
 
-int32_t xila_graphics_textarea_set_one_line(struct XilaGraphicsObject *obj, bool en);
+int32_t xila_graphics_textarea_set_text(XilaGraphicsObjectHandle obj, const char *txt);
 
-int32_t xila_graphics_textarea_set_text(struct XilaGraphicsObject *obj, const char *txt);
+int32_t xila_graphics_textarea_set_max_length(XilaGraphicsObjectHandle obj, uint32_t num);
 
-int32_t xila_graphics_textarea_set_max_length(struct XilaGraphicsObject *obj, uint32_t num);
-
-int32_t xila_graphics_textarea_get_text(struct XilaGraphicsObject *textarea,
+int32_t xila_graphics_textarea_get_text(XilaGraphicsObjectHandle textarea,
                                         int8_t *buffer,
-                                        size_t buffer_size,
-                                        int32_t *__result_pointer);
+                                        uint32_t capacity,
+                                        uint32_t *required);
 
-int32_t xila_graphics_textarea_get_text_length(struct XilaGraphicsObject *textarea,
-                                               int32_t *__result_pointer);
+int32_t xila_graphics_textarea_get_password_mode(XilaGraphicsObjectHandle obj,
+                                                 uint32_t *__result_pointer);
 
-int32_t xila_graphics_textarea_get_password_mode(const struct XilaGraphicsObject *obj,
-                                                 bool *__result_pointer);
+int32_t xila_graphics_textarea_set_password_mode(XilaGraphicsObjectHandle obj, bool en);
 
-int32_t xila_graphics_textarea_set_password_mode(struct XilaGraphicsObject *obj, bool en);
+int32_t xila_graphics_textarea_set_password_show_time(XilaGraphicsObjectHandle obj, uint32_t time);
 
-int32_t xila_graphics_textarea_set_password_show_time(struct XilaGraphicsObject *obj,
-                                                      uint32_t time);
-
-int32_t xila_graphics_textarea_set_password_bullet(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_textarea_set_password_bullet(XilaGraphicsObjectHandle obj,
                                                    const char *bullet);
 
-int32_t xila_graphics_keyboard_create(struct XilaGraphicsObject *parent,
-                                      struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_keyboard_create(XilaGraphicsObjectHandle parent,
+                                      XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_keyboard_set_textarea(struct XilaGraphicsObject *keyboard,
-                                            struct XilaGraphicsObject *textarea);
+int32_t xila_graphics_keyboard_set_textarea(XilaGraphicsObjectHandle keyboard,
+                                            XilaGraphicsObjectHandle textarea);
 
-int32_t xila_graphics_object_remove_flag(struct XilaGraphicsObject *obj,
+int32_t xila_graphics_object_remove_flag(XilaGraphicsObjectHandle obj,
                                          enum XilaGraphicsObjectFlag f);
 
-int32_t xila_graphics_object_set_background(struct XilaGraphicsObject *object,
+int32_t xila_graphics_object_set_background(XilaGraphicsObjectHandle object,
                                             uint32_t rgb,
                                             uint8_t opacity,
                                             uint32_t selector);
 
-int32_t xila_graphics_object_set_text_color(struct XilaGraphicsObject *object,
+int32_t xila_graphics_object_set_text_color(XilaGraphicsObjectHandle object,
                                             uint32_t rgb,
                                             uint32_t selector);
 
-int32_t xila_graphics_object_set_border(struct XilaGraphicsObject *object,
+int32_t xila_graphics_object_set_border(XilaGraphicsObjectHandle object,
                                         uint32_t rgb,
                                         int32_t width,
                                         uint32_t side,
                                         uint32_t selector);
 
-int32_t xila_graphics_object_set_radius(struct XilaGraphicsObject *object,
+int32_t xila_graphics_object_set_radius(XilaGraphicsObjectHandle object,
                                         int32_t radius,
                                         uint32_t selector);
 
-int32_t xila_graphics_object_set_text_align(struct XilaGraphicsObject *object,
+int32_t xila_graphics_object_set_text_align(XilaGraphicsObjectHandle object,
                                             uint32_t align,
                                             uint32_t selector);
 
-int32_t xila_graphics_object_set_font(struct XilaGraphicsObject *object,
+int32_t xila_graphics_object_set_font(XilaGraphicsObjectHandle object,
                                       uint32_t font,
                                       uint32_t selector);
 
-int32_t xila_graphics_object_set_surface(struct XilaGraphicsObject *object, uint32_t surface);
+int32_t xila_graphics_object_set_surface(XilaGraphicsObjectHandle object, uint32_t surface);
 
-int32_t xila_graphics_object_set_min_max_size(struct XilaGraphicsObject *object,
+int32_t xila_graphics_object_set_min_max_size(XilaGraphicsObjectHandle object,
                                               int32_t min_width,
                                               int32_t max_width,
                                               int32_t min_height,
                                               int32_t max_height,
                                               uint32_t selector);
 
-int32_t xila_graphics_bar_create(struct XilaGraphicsObject *parent,
-                                 struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_bar_create(XilaGraphicsObjectHandle parent,
+                                 XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_switch_create(struct XilaGraphicsObject *parent,
-                                    struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_switch_create(XilaGraphicsObjectHandle parent,
+                                    XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_spinner_create(struct XilaGraphicsObject *parent,
-                                     struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_spinner_create(XilaGraphicsObjectHandle parent,
+                                     XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_led_create(struct XilaGraphicsObject *parent,
-                                 struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_led_create(XilaGraphicsObjectHandle parent,
+                                 XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_led_set_brightness(struct XilaGraphicsObject *obj, uint8_t bright);
+int32_t xila_graphics_led_set_brightness(XilaGraphicsObjectHandle obj, uint8_t bright);
 
-int32_t xila_graphics_led_on(struct XilaGraphicsObject *led);
+int32_t xila_graphics_led_on(XilaGraphicsObjectHandle led);
 
-int32_t xila_graphics_led_off(struct XilaGraphicsObject *led);
+int32_t xila_graphics_led_off(XilaGraphicsObjectHandle led);
 
-int32_t xila_graphics_led_toggle(struct XilaGraphicsObject *obj);
+int32_t xila_graphics_led_toggle(XilaGraphicsObjectHandle obj);
 
-int32_t xila_graphics_range_set_range(struct XilaGraphicsObject *object, int32_t min, int32_t max);
+int32_t xila_graphics_range_set_range(XilaGraphicsObjectHandle object, int32_t min, int32_t max);
 
-int32_t xila_graphics_range_set_value(struct XilaGraphicsObject *object,
+int32_t xila_graphics_range_set_value(XilaGraphicsObjectHandle object,
                                       int32_t value,
                                       bool animated);
 
-int32_t xila_graphics_range_get_value(const struct XilaGraphicsObject *object,
-                                      int32_t *__result_pointer);
+int32_t xila_graphics_range_get_value(XilaGraphicsObjectHandle object, int32_t *__result_pointer);
 
-int32_t xila_graphics_range_get_start_value(const struct XilaGraphicsObject *object,
+int32_t xila_graphics_range_get_start_value(XilaGraphicsObjectHandle object,
                                             int32_t *__result_pointer);
 
-int32_t xila_graphics_range_set_mode(struct XilaGraphicsObject *object, uint32_t mode);
+int32_t xila_graphics_range_set_mode(XilaGraphicsObjectHandle object, uint32_t mode);
 
-int32_t xila_graphics_range_set_orientation(struct XilaGraphicsObject *object,
-                                            uint32_t orientation);
+int32_t xila_graphics_range_set_orientation(XilaGraphicsObjectHandle object, uint32_t orientation);
 
-int32_t xila_graphics_spinner_set_animation(struct XilaGraphicsObject *object,
+int32_t xila_graphics_spinner_set_animation(XilaGraphicsObjectHandle object,
                                             uint32_t duration_ms,
                                             uint32_t sweep_degrees);
 
-int32_t xila_graphics_spinner_get_animation_duration(const struct XilaGraphicsObject *object,
+int32_t xila_graphics_spinner_get_animation_duration(XilaGraphicsObjectHandle object,
                                                      uint32_t *__result_pointer);
 
-int32_t xila_graphics_spinner_get_arc_sweep(const struct XilaGraphicsObject *object,
+int32_t xila_graphics_spinner_get_arc_sweep(XilaGraphicsObjectHandle object,
                                             uint32_t *__result_pointer);
 
-int32_t xila_graphics_dropdown_get_selected_string(struct XilaGraphicsObject *object,
+int32_t xila_graphics_dropdown_get_selected_string(XilaGraphicsObjectHandle object,
                                                    int8_t *output,
                                                    uint32_t capacity,
-                                                   int32_t *__result_pointer);
+                                                   uint32_t *required);
 
-int32_t xila_graphics_roller_get_selected_string(struct XilaGraphicsObject *object,
+int32_t xila_graphics_roller_get_selected_string(XilaGraphicsObjectHandle object,
                                                  int8_t *output,
                                                  uint32_t capacity,
-                                                 int32_t *__result_pointer);
+                                                 uint32_t *required);
 
-int32_t xila_graphics_dropdown_get_highlight(struct XilaGraphicsObject *object,
+int32_t xila_graphics_dropdown_get_highlight(XilaGraphicsObjectHandle object,
                                              uint32_t *__result_pointer);
 
-int32_t xila_graphics_dropdown_is_open_state(struct XilaGraphicsObject *object,
+int32_t xila_graphics_dropdown_is_open_state(XilaGraphicsObjectHandle object,
                                              uint32_t *__result_pointer);
 
-int32_t xila_graphics_calendar_set_today(struct XilaGraphicsObject *calendar,
+int32_t xila_graphics_calendar_set_today(XilaGraphicsObjectHandle calendar,
                                          uint32_t year,
                                          uint32_t month,
                                          uint32_t day);
 
-int32_t xila_graphics_calendar_set_highlights(struct XilaGraphicsObject *calendar,
+int32_t xila_graphics_calendar_set_highlights(XilaGraphicsObjectHandle calendar,
                                               const uint8_t *dates,
-                                              size_t count);
+                                              uint32_t count);
 
-int32_t xila_graphics_calendar_get_shown_date(struct XilaGraphicsObject *calendar, uint8_t *output);
+int32_t xila_graphics_calendar_get_shown_date(XilaGraphicsObjectHandle calendar, uint8_t *output);
 
-int32_t xila_graphics_chart_add_series_slot(struct XilaGraphicsObject *chart,
+int32_t xila_graphics_chart_add_series_slot(XilaGraphicsObjectHandle chart,
                                             uint32_t rgb,
                                             uint32_t *__result_pointer);
 
-int32_t xila_graphics_chart_set_values(struct XilaGraphicsObject *chart,
+int32_t xila_graphics_chart_set_values(XilaGraphicsObjectHandle chart,
                                        uint32_t series_slot,
                                        const int32_t *values,
-                                       size_t count);
+                                       uint32_t count);
 
-int32_t xila_graphics_chart_get_value(struct XilaGraphicsObject *chart,
+int32_t xila_graphics_chart_get_value(XilaGraphicsObjectHandle chart,
                                       uint32_t series_slot,
                                       uint32_t index,
                                       int32_t *__result_pointer);
 
-int32_t xila_graphics_list_add_text_button(struct XilaGraphicsObject *list,
+int32_t xila_graphics_list_add_text_button(XilaGraphicsObjectHandle list,
                                            const char *text,
-                                           struct XilaGraphicsObject **__result_pointer);
+                                           XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_list_create(struct XilaGraphicsObject *parent,
-                                  struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_list_create(XilaGraphicsObjectHandle parent,
+                                  XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_list_add_text(struct XilaGraphicsObject *list,
+int32_t xila_graphics_list_add_text(XilaGraphicsObjectHandle list,
                                     const char *text,
-                                    struct XilaGraphicsObject **__result_pointer);
+                                    XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_list_set_button_text(struct XilaGraphicsObject *list,
-                                           struct XilaGraphicsObject *button,
+int32_t xila_graphics_list_set_button_text(XilaGraphicsObjectHandle list,
+                                           XilaGraphicsObjectHandle button,
                                            const char *text);
 
-int32_t xila_graphics_object_set_theme_variant(struct XilaGraphicsObject *object, uint32_t variant);
+int32_t xila_graphics_object_set_theme_variant(XilaGraphicsObjectHandle object, uint32_t variant);
 
-int32_t xila_graphics_object_set_theme_error(struct XilaGraphicsObject *object, bool error);
+int32_t xila_graphics_object_set_theme_error(XilaGraphicsObjectHandle object, bool error);
 
-int32_t xila_graphics_badge_create(struct XilaGraphicsObject *parent,
+int32_t xila_graphics_badge_create(XilaGraphicsObjectHandle parent,
                                    const char *text,
                                    uint32_t variant,
-                                   struct XilaGraphicsObject **__result_pointer);
+                                   XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_card_create(struct XilaGraphicsObject *parent,
-                                  struct XilaGraphicsObject **__result_pointer);
+int32_t xila_graphics_card_create(XilaGraphicsObjectHandle parent,
+                                  XilaGraphicsObjectHandle *__result_pointer);
 
-int32_t xila_graphics_window_set_caption(struct XilaGraphicsObject *window,
+int32_t xila_graphics_window_set_caption(XilaGraphicsObjectHandle window,
                                          const char *name,
-                                         struct XilaGraphicsObject *label);
+                                         XilaGraphicsObjectHandle label);
 
 #ifdef __cplusplus
 }  // extern "C"

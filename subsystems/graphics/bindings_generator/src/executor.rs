@@ -35,19 +35,29 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
     let mut variants = Vec::new();
     let mut rows = Vec::new();
     for call in registry.calls() {
-        let (_, arguments, result, _) = crate::abi::declaration(&call.name).ok_or_else(|| {
-            GeneratorError::new(format!(
-                "registry call {} has no ABI declaration",
-                call.name
-            ))
-        })?;
+        let (_, arguments, result, _, id, group) =
+            crate::abi::declaration(&call.name).ok_or_else(|| {
+                GeneratorError::new(format!(
+                    "registry call {} has no ABI declaration",
+                    call.name
+                ))
+            })?;
         let variant = get_variant_identifier(&call.signature.ident);
-        let id = i32::from(call.id);
+        let id = *id;
+        let compact_id = u16::try_from(id).map_err(|_| {
+            GeneratorError::new(format!("identifier {id} exceeds the dispatch table"))
+        })?;
+        let mut scalars = 0u16;
+        for (index, argument) in arguments.iter().enumerate() {
+            if *argument == "i32" {
+                scalars |= 2 << (index * 2);
+            } else if !argument.starts_with('*') || argument.ends_with("lv_obj_t") {
+                scalars |= 1 << (index * 2);
+            }
+        }
         let kind: u8 = match *result {
             "None" => 0,
-            "Word" => 1,
-            "U32" => 2,
-            "I32" => 3,
+            "Handle" | "U32" | "I32" => 0x10,
             other => {
                 return Err(GeneratorError::new(format!(
                     "{}: unknown result kind {other}",
@@ -56,11 +66,25 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
             }
         };
         variants.push(quote!(#variant = #id));
-        rows.push((call.id, (kind << 4) | arguments.len() as u8));
+        let metadata = kind | arguments.len() as u8;
+        let metadata = match *group {
+            "graphics" => quote!(#metadata),
+            "file_browser" => {
+                let disabled = metadata | 0x80;
+                quote!(if cfg!(feature = "file_browser") { #metadata } else { #disabled })
+            }
+            other => {
+                return Err(GeneratorError::new(format!(
+                    "unknown feature group {other}"
+                )));
+            }
+        };
+        rows.push((compact_id, metadata, scalars));
     }
-    rows.sort_by_key(|(id, _)| *id);
-    let ids = rows.iter().map(|(id, _)| *id);
-    let meta = rows.iter().map(|(_, meta)| *meta);
+    rows.sort_by_key(|(id, _, _)| *id);
+    let ids = rows.iter().map(|(id, _, _)| *id);
+    let meta = rows.iter().map(|(_, meta, _)| meta);
+    let scalars = rows.iter().map(|(_, _, scalars)| scalars);
     let count = rows.len();
     let mut arms = Vec::new();
     for call in registry.calls() {
@@ -248,7 +272,7 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
 
         /// Every call the executor implements, with its catalog ID.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        #[repr(i32)]
+        #[repr(u32)]
         pub enum Function { #(#variants,)* }
 
         /// Call IDs in ascending order, and each call's argument count and
@@ -256,28 +280,28 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
         static IDS: [u16; #count] = [#(#ids),*];
         static META: [u8; #count] = [#(#meta),*];
 
+        #[cfg(target_pointer_width = "64")]
+        static SCALARS: [u16; #count] = [#(#scalars),*];
+
         impl Function {
-            pub const fn id(self) -> i32 { self as i32 }
+            pub const fn id(self) -> u32 { self as u32 }
 
             /// The call with this ID, if any.
-            pub fn from_id(id: i32) -> Option<Self> {
+            pub fn from_id(id: u32) -> Option<Self> {
                 Some(lookup(id)?.0)
             }
         }
 
-        /// The call with this ID, its argument count and its result kind.
-        pub(crate) fn lookup(id: i32) -> Option<(Function, i32, ResultKind)> {
+        /// Find an enabled call and its packed metadata.
+        pub(crate) fn lookup(id: u32) -> Option<(Function, usize, u8)> {
             let index = IDS.binary_search(&u16::try_from(id).ok()?).ok()?;
-            let result = match META[index] >> 4 {
-                0 => ResultKind::None,
-                1 => ResultKind::Word,
-                2 => ResultKind::U32,
-                _ => ResultKind::I32,
-            };
-            // SAFETY: `IDS` lists exactly the discriminants of `Function`, in
-            // this table's generation, and `id` was found in it.
-            let function = unsafe { core::mem::transmute::<i32, Function>(id) };
-            Some((function, i32::from(META[index] & 0xf), result))
+            let metadata = META[index];
+            if metadata & 0x80 != 0 {
+                return None;
+            }
+            // SAFETY: the lookup found one of Function's discriminants.
+            let function = unsafe { core::mem::transmute::<u32, Function>(id) };
+            Some((function, index, metadata))
         }
 
         pub(crate) fn run(

@@ -348,12 +348,12 @@ pub struct XilaApi {
     ) -> Status,
     /// Run one graphics call by its ID from `xila/graphics.h`. `arguments` holds
     /// `argument_count` words (at most seven; null at zero) and `result` receives the
-    /// call's word or 32-bit result. The SDK's generated functions pack the words.
+    /// call's 32-bit result. The SDK's generated functions pack the words.
     pub graphics_call: unsafe extern "C" fn(
         process: *const Process,
         function: u32,
         arguments: *const usize,
-        argument_count: usize,
+        argument_count: u32,
         result: *mut c_void,
     ) -> Status,
     /// Read a child's process identifier, the value its `process_id` reports.

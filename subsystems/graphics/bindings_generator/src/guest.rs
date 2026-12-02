@@ -17,7 +17,7 @@ use crate::{
 use proc_macro2::TokenStream;
 use quote::{ToTokens, format_ident, quote};
 use std::fmt::Write;
-use syn::{FnArg, Ident, ReturnType, Signature, Type};
+use syn::{FnArg, Ident, Type};
 
 /// Guest-visible types, as Rust source. Every transport's bindings include it.
 pub const TYPES_SOURCE: &str = include_str!("guest_types.rs");
@@ -82,7 +82,6 @@ fn convert_type(mut ty: Type) -> Type {
                     "lv_obj_flag_t" => "ObjectFlag".to_string(),
                     "lv_obj_point_transform_flag_t" => "ObjectPointTransformFlag".to_string(),
                     "lv_result_t" => "LvglResult".to_string(),
-                    "WasmPointer" => "c_void".to_string(),
                     name => match name.strip_prefix("lv_") {
                         Some(name) => {
                             snake_to_upper_camel_case(name.strip_suffix("_t").unwrap_or(name))
@@ -97,20 +96,6 @@ fn convert_type(mut ty: Type) -> Type {
         other => panic!("Unsupported argument type : {other:?}"),
     }
     ty
-}
-
-/// Handles are one word on the wire: `object_delete` takes 32 bits where the
-/// catalog's C signature has 16.
-fn widen_object_delete_handle(signature: &mut Signature) {
-    for input in &mut signature.inputs {
-        let FnArg::Typed(typed) = input else { continue };
-        if !matches!(&*typed.pat, syn::Pat::Ident(pattern) if pattern.ident.to_string().starts_with("__"))
-            && let Type::Path(path) = &*typed.ty
-            && path.path.is_ident("u16")
-        {
-            *typed.ty = syn::parse_quote!(u32);
-        }
-    }
 }
 
 fn word(ty: &Type) -> Word {
@@ -130,10 +115,7 @@ pub fn calls(registry: &GraphicsRegistry<'_>) -> Vec<GuestCall> {
         .calls()
         .iter()
         .map(|call| {
-            let mut signature = call.signature.clone();
-            if call.name == "object_delete" {
-                widen_object_delete_handle(&mut signature);
-            }
+            let signature = &call.signature;
             let inputs = signature
                 .inputs
                 .iter()
@@ -148,13 +130,20 @@ pub fn calls(registry: &GraphicsRegistry<'_>) -> Vec<GuestCall> {
                     Input {
                         name: pattern.ident.clone(),
                         word: word(&typed.ty),
-                        ty: convert_type((*typed.ty).clone()),
+                        ty: if matches!(&*typed.ty, Type::Ptr(pointer) if pointer.elem.to_token_stream().to_string() == "lv_obj_t") {
+                            syn::parse_quote!(ObjectHandle)
+                        } else {
+                            convert_type((*typed.ty).clone())
+                        },
                     }
                 })
                 .collect();
-            let output = match &signature.output {
-                ReturnType::Type(_, ty) => Some(convert_type((**ty).clone())),
-                ReturnType::Default => None,
+            let output = match crate::abi::declaration(&call.name).expect("public call").2 {
+                "Handle" => Some(syn::parse_quote!(ObjectHandle)),
+                "U32" => Some(syn::parse_quote!(u32)),
+                "I32" => Some(syn::parse_quote!(i32)),
+                "None" => None,
+                kind => unreachable!("unknown result kind {kind}"),
             };
             GuestCall {
                 function: get_function_identifier("", &signature.ident),

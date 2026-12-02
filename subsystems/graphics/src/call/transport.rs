@@ -71,8 +71,12 @@ impl dyn Transport + '_ {
         (self.word_bits() / 8) as usize
     }
 
-    pub(crate) fn validate(&self, address: Word, length: usize) -> Result<()> {
-        self.bytes(address, length).map(|_| ())
+    pub(crate) fn check_output(&mut self, address: Word, length: usize) -> Result<()> {
+        if length == 0 {
+            return Ok(());
+        }
+        offset(address, length)?;
+        self.bytes_mut(address, length).map(|_| ())
     }
 
     pub(crate) fn read<T: Scalar>(&self, address: Word) -> Result<T> {
@@ -100,6 +104,7 @@ impl dyn Transport + '_ {
         Ok(Word::from_le_bytes(word))
     }
 
+    #[cfg(test)]
     pub(crate) fn put_word(&mut self, address: Word, value: Word) {
         let size = self.word_size();
         let written = self.bytes_mut(address, size);
@@ -121,6 +126,77 @@ impl dyn Transport + '_ {
     /// The `index`th scalar of a table.
     pub(crate) fn read_at<T: Scalar>(&self, address: Word, index: usize) -> Result<T> {
         self.read(offset(address, index * T::SIZE)?)
+    }
+}
+
+/// Require disjoint half-open ranges. An empty range cannot overlap.
+pub(super) fn disjoint(
+    first: Word,
+    first_length: usize,
+    second: Word,
+    second_length: usize,
+) -> Result<()> {
+    if first_length != 0
+        && second_length != 0
+        && first < offset(second, second_length)?
+        && second < offset(first, first_length)?
+    {
+        return Err(Error::InvalidMemory);
+    }
+    Ok(())
+}
+
+/// A checked output span and its separate byte count.
+pub(super) struct SizedOutput {
+    buffer: Word,
+    capacity: usize,
+    required: Word,
+}
+
+impl SizedOutput {
+    pub(super) fn new(
+        memory: &mut dyn Transport,
+        buffer: Word,
+        capacity: Word,
+        required: Word,
+    ) -> Result<Self> {
+        memory.check_output(buffer, capacity)?;
+        memory.check_output(required, 4)?;
+        disjoint(buffer, capacity, required, 4)?;
+        Ok(Self {
+            buffer,
+            capacity,
+            required,
+        })
+    }
+
+    pub(super) fn bytes<'a>(
+        &self,
+        memory: &'a mut dyn Transport,
+        size: u32,
+    ) -> Result<&'a mut [u8]> {
+        if self.capacity < size as usize {
+            self.complete(memory, size);
+            return Err(Error::BufferTooSmall);
+        }
+        memory.bytes_mut(self.buffer, size as usize)
+    }
+
+    pub(super) fn is_short(&self, size: u32) -> bool {
+        self.capacity < size as usize
+    }
+
+    pub(super) fn complete(&self, memory: &mut dyn Transport, size: u32) {
+        memory.put(self.required, size);
+    }
+
+    pub(super) fn string(&self, memory: &mut dyn Transport, text: &[u8]) -> Result<()> {
+        let size = u32::try_from(text.len() + 1).map_err(|_| Error::ResourceLimit)?;
+        let bytes = self.bytes(memory, size)?;
+        bytes[..text.len()].copy_from_slice(text);
+        bytes[text.len()] = 0;
+        self.complete(memory, size);
+        Ok(())
     }
 }
 
@@ -287,5 +363,24 @@ mod tests {
         // Runs off memory before the limit: invalid, not too long.
         assert_eq!(memory.c_string(5, 8), Err(Error::InvalidMemory));
         assert_eq!(memory.c_string(5, 2), Err(Error::ResourceLimit));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn output_overlap_matches_half_open_ranges() {
+    for first in 0..12 {
+        for second in 0..12 {
+            for first_length in 0..12 {
+                for second_length in 0..12 {
+                    let overlaps = (first..first + first_length)
+                        .any(|byte| (second..second + second_length).contains(&byte));
+                    assert_eq!(
+                        disjoint(first, first_length, second, second_length).is_err(),
+                        overlaps
+                    );
+                }
+            }
+        }
     }
 }

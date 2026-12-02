@@ -18,7 +18,7 @@ fn format(source: &str) -> String {
 fn rust_module(calls: &[guest::GuestCall], enumeration: &str, constants: &str) -> String {
     let functions = guest::rust_functions(calls);
     let source = format!(
-        "use super::call;\nuse core::ffi::c_void;\n{}\n{EVENT_CODE_SOURCE}\n{enumeration}\n{constants}\n{functions}",
+        "use super::call;\n{}\n{EVENT_CODE_SOURCE}\n{enumeration}\n{constants}\n{functions}",
         guest::TYPES_SOURCE
     );
     format!(
@@ -56,7 +56,9 @@ fn header(calls: &[guest::GuestCall], enumeration: &str, constants: &str) -> Str
             prefix: Some(guest::C_PREFIX.into()),
             // Only the generated definitions refer to the call IDs, and the event
             // constant is a literal, so nothing else refers to the event codes.
-            include: vec!["FunctionCall".into(), "EventCode".into()],
+            include: ["FunctionCall", "EventCode", "AbiInformation", "EventRecord"]
+                .map(str::to_string)
+                .to_vec(),
             ..Default::default()
         },
         enumeration: cbindgen::EnumConfig {
