@@ -162,6 +162,7 @@ members = [
 # crate raises the level with an attribute in its root, for example
 # `#![warn(unreachable_pub)]`. The table moves to `warn` when all crates are done.
 [workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(xila_task_loom)'] }
 unreachable_pub = "allow"
 
 [workspace.lints.clippy]

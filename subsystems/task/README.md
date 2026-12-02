@@ -84,11 +84,16 @@ and Windows (lock-free, nanosecond resolution), and Embassy's elsewhere, the
 one each platform already provides for `sleep`, so it works under `no_std` on
 every target. Each task records its poll count, busy time and longest poll;
 each executor (a core or an operating system thread) records its busy time,
-plus its idle time when the platform reports it. `Manager::get_metrics`
-returns a `MetricsSnapshot` of these monotonically increasing counters with
-timestamps on the same clock; applications compute CPU shares from the
-differences between two snapshots. Without the feature it returns `None`, and
-the platform hook only runs its closure.
+plus its idle time when the platform reports it. Pass mutable slices of
+`ExecutorMetricsSlot` and `TaskMetrics` to `Manager::sample_metrics`. The
+sampler fills the available space and returns the total counts and a monotonic
+timestamp. A count larger than the corresponding slice length means that
+records were omitted. Call `ExecutorMetricsSlot::metrics` on each filled
+executor slot to read its counters. Applications compute CPU shares from
+differences between samples. If a reader encounters contention, it can return
+`MetricsError::Busy`. Discard the partial sample and try again later. Without
+the feature, the sampler returns `MetricsError::Unavailable` and the platform
+hook only runs its closure.
 
 Busy time is wall-clock time inside polls, not processor time: on hosts, time
 a thread is descheduled or blocked during a poll counts as busy. On hosts the
@@ -111,10 +116,9 @@ The executor writes its counters and the task counters during a poll. The
 spawning thread calls `reset()` after it claims a slot. The claim orders the
 reset after the previous task's last poll. Readers use a sequence lock built
 from 32-bit atomic loads and stores, which works on targets without
-compare-and-swap or 64-bit atomics (Cortex-M, ESP32 and ESP32-C3). Readers spin
-outside any critical section while a write is in progress. Never read the
-metrics from an interrupt handler or an interrupt executor that preempts
-an instrumented executor on the same core.
+compare-and-swap or 64-bit atomics (Cortex-M, ESP32 and ESP32-C3). Readers retry
+outside critical sections up to a fixed limit. Sample from task or thread
+context.
 
 Writers read the clock inside the write section, which keeps readers from
 extrapolating a finished period on one core and on x86. On weakly ordered

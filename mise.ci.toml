@@ -177,8 +177,9 @@ cargo fmt --all -- --check
 for crate in xila-sys hello; do
   cargo fmt --manifest-path "libraries/abi/application/sdk/rust/$crate/Cargo.toml" -- --check
 done
-# The fuzz harnesses are a separate workspace.
+# These harnesses have separate workspaces.
 cargo fmt --manifest-path fuzz/Cargo.toml -- --check
+cargo fmt --manifest-path tests/concurrency/Cargo.toml -- --check
 """
 
 [tasks."ci:format-toml"]
@@ -423,7 +424,7 @@ description = "Check browser task metrics and test browser timers and yield in h
 tools."github:wasm-bindgen/wasm-bindgen" = "{{ vars.wasm_bindgen_version }}"
 depends = ["ci:packages-linker"]
 env.CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER = "wasm-bindgen-test-runner"
-# Same command as `test:browser-task`: a nested `mise run` would drop this task's tools.
+# Run the metrics check before the `test:browser-task` tests. A nested `mise run` would drop this task's tools.
 run = """
 set -eu
 if [ -z "${CHROMEDRIVER:-}" ] && [ -n "${CHROMEWEBDRIVER:-}" ]; then
