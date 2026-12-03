@@ -53,6 +53,7 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
     feature = "can",
     feature = "gpio",
     feature = "human-interface",
+    feature = "one_wire",
     feature = "pwm",
     feature = "uart",
 ))]
@@ -69,6 +70,7 @@ pub(crate) fn device_path(directory: &Path, name: &str) -> Result<file_system::P
     feature = "can",
     feature = "gpio",
     feature = "human-interface",
+    feature = "one_wire",
     feature = "pwm",
     feature = "real-time-clock",
     feature = "uart",

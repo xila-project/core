@@ -10,6 +10,7 @@ pub mod human_interface;
 pub mod i2c;
 pub mod kind;
 pub mod neural_network;
+pub mod one_wire;
 pub mod power;
 pub mod pwm;
 pub mod real_time_clock;
