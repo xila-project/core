@@ -39,6 +39,7 @@ impl Path {
     pub const TIME_DEVICES: &'static Path = Self::from_str("/devices/time");
     /// Peripheral device nodes: `/devices/<class>/<name>`, e.g. `/devices/uart/uart0`.
     pub const UART_DEVICES: &'static Path = Self::from_str("/devices/uart");
+    pub const CAN_DEVICES: &'static Path = Self::from_str("/devices/can");
     pub const I2C_DEVICES: &'static Path = Self::from_str("/devices/i2c");
     pub const SPI_DEVICES: &'static Path = Self::from_str("/devices/spi");
     pub const ADC_DEVICES: &'static Path = Self::from_str("/devices/adc");

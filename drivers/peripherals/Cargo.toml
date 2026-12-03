@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 embassy-sync = { workspace = true }
 io_error.workspace = true
+nb = { workspace = true, optional = true }
 device = { workspace = true }
 embedded-io = { workspace = true, optional = true }
 embedded-hal = { workspace = true, optional = true }
@@ -50,6 +51,8 @@ gpio = ["dep:embedded-hal", "dep:peripherals", "peripherals/gpio"]
 human-interface = ["dep:peripherals", "peripherals/human-interface"]
 # ADC device node over `peripherals::adc` (adapter, control commands, mount helper).
 adc = ["dep:peripherals", "peripherals/adc"]
+# CAN device node over peripherals::can.
+can = ["dep:nb", "dep:peripherals", "peripherals/can"]
 # SPI device node over `peripherals::spi` (adapter, control commands, mount helper).
 spi = ["dep:embedded-hal", "dep:peripherals", "peripherals/spi"]
 # PWM device node over `peripherals::pwm` (adapter, control commands, mount helper).

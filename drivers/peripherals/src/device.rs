@@ -6,8 +6,8 @@ use portable_atomic::{AtomicBool, Ordering};
 use alloc::boxed::Box;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{
-    BaseOperations, CharacterDevice, Context, ControlCommandIdentifier, MountOperations, Size,
-    ready,
+    BaseOperations, CharacterDevice, Context, ControlCommandIdentifier, MountOperations,
+    ReadyEvents, Size, ready,
 };
 use io_error::{Kind, Result};
 use shared::AnyByLayout;
@@ -23,6 +23,9 @@ use shared::AnyByLayout;
 /// `control` forwards command identifiers that the class defined itself. The
 /// base never interprets them.
 pub trait PeripheralHandle: Send {
+    /// Set to true when `readiness` provides a precise probe.
+    const HAS_READINESS: bool = false;
+
     /// Read available bytes into `buffer`. `Ok(0)` means end of stream.
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize>;
 
@@ -32,6 +35,12 @@ pub trait PeripheralHandle: Send {
     /// Push queued output without waiting for the device to drain, if supported.
     fn flush(&mut self) -> Result<()> {
         Ok(())
+    }
+
+    /// Probe readiness without consuming data. The handle must notify the VFS
+    /// after changes that can make events ready.
+    fn readiness(&self, _interests: ReadyEvents) -> ReadyEvents {
+        ReadyEvents::empty()
     }
 
     /// Class-defined control. The default rejects every command.
@@ -59,6 +68,7 @@ struct Opening;
 /// Reads and writes ignore the absolute position because the device is a stream.
 pub struct PeripheralDevice<H> {
     opened: AtomicBool,
+    readiness_retry: AtomicBool,
     handle: Mutex<CriticalSectionRawMutex, H>,
 }
 
@@ -66,6 +76,7 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
     pub const fn new(handle: H) -> Self {
         Self {
             opened: AtomicBool::new(false),
+            readiness_retry: AtomicBool::new(false),
             handle: Mutex::new(handle),
         }
     }
@@ -73,7 +84,12 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
     /// Runs `operation` on the handle once, without waiting for the lock.
     fn with_handle<R>(&self, operation: impl FnOnce(&mut H) -> Result<R>) -> Result<R> {
         let mut handle = self.handle.try_lock().map_err(|_| Kind::WouldBlock)?;
-        operation(&mut handle)
+        let result = operation(&mut handle);
+        drop(handle);
+        if H::HAS_READINESS && self.readiness_retry.swap(false, Ordering::AcqRel) {
+            file_system::readiness::notify_readiness();
+        }
+        result
     }
 }
 
@@ -135,7 +151,25 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
 
 impl<H: PeripheralHandle> MountOperations for PeripheralDevice<H> {}
 
-impl<H: PeripheralHandle> CharacterDevice for PeripheralDevice<H> {}
+impl<H: PeripheralHandle> CharacterDevice for PeripheralDevice<H> {
+    fn readiness(&self, interests: ReadyEvents) -> Result<Option<ReadyEvents>> {
+        if !H::HAS_READINESS {
+            return Ok(None);
+        }
+        let probe = |handle: &mut H| Ok(Some(handle.readiness(interests)));
+        match self.with_handle(probe) {
+            Err(Kind::WouldBlock) => {
+                self.readiness_retry.store(true, Ordering::Release);
+                // Probe again in case the handle was released before the request.
+                match self.with_handle(probe) {
+                    Err(Kind::WouldBlock) => Ok(Some(ReadyEvents::empty())),
+                    result => result,
+                }
+            }
+            result => result,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -180,6 +214,44 @@ mod tests {
 
         device.close(&mut owner).unwrap();
         device.open(&mut Context::new_empty()).unwrap();
+    }
+
+    #[test]
+    fn readiness_requests_retry_when_the_handle_is_busy() {
+        struct ReadySink;
+
+        impl PeripheralHandle for ReadySink {
+            const HAS_READINESS: bool = true;
+
+            fn read(&mut self, _: &mut [u8]) -> Result<usize> {
+                Err(Kind::Unsupported)
+            }
+
+            fn write(&mut self, buffer: &[u8]) -> Result<usize> {
+                Ok(buffer.len())
+            }
+
+            fn readiness(&self, interests: ReadyEvents) -> ReadyEvents {
+                ReadyEvents::WRITE & interests
+            }
+        }
+
+        let device = PeripheralDevice::new(ReadySink);
+        device
+            .with_handle(|_| {
+                assert_eq!(
+                    device.readiness(ReadyEvents::WRITE),
+                    Ok(Some(ReadyEvents::empty()))
+                );
+                assert!(device.readiness_retry.load(Ordering::Acquire));
+                Ok(())
+            })
+            .unwrap();
+        assert!(!device.readiness_retry.load(Ordering::Acquire));
+        assert_eq!(
+            device.readiness(ReadyEvents::WRITE),
+            Ok(Some(ReadyEvents::WRITE))
+        );
     }
 
     #[test]

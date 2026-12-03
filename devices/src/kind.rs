@@ -17,6 +17,7 @@
 //! | `b'T'`    | `0x54` | Terminal / character| `file_system::character_device`          |
 //! | `b'L'`    | `0x4C` | Bluetooth LE        | `device::bluetooth` / `bluetooth`       |
 //! | `b'a'`    | `0x61` | ADC                 | `device::adc` / `drivers_peripherals::adc`|
+//! | `b'c'`    | `0x63` | CAN                 | `device::can` / `drivers_peripherals::can` |
 //! | `b'g'`    | `0x67` | GPIO                | `device::gpio` / `drivers_peripherals::gpio` |
 //! | `b'h'`    | `0x68` | Human interface emulation | `device::human_interface` / `drivers_peripherals::human_interface` |
 //! | `b'i'`    | `0x69` | I2C                 | `device::i2c` / `drivers_peripherals::i2c`|
@@ -67,6 +68,9 @@ pub const TERMINAL: u8 = b'T';
 /// Analog-to-digital converter (`b'a'`).
 pub const ADC: u8 = b'a';
 
+/// Controller Area Network (`b'c'`).
+pub const CAN: u8 = b'c';
+
 /// General-purpose input/output line (`b'g'`).
 pub const GPIO: u8 = b'g';
 
@@ -108,6 +112,7 @@ pub const ALL: &[u8] = &[
     POWER,
     TERMINAL,
     ADC,
+    CAN,
     GPIO,
     HUMAN_INTERFACE,
     I2C,
