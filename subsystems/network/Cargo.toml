@@ -56,7 +56,7 @@ ed25519-dalek = { version = "3", default-features = false, optional = true }
 embedded-io = { workspace = true, optional = true }
 embedded-io-async = { workspace = true, optional = true }
 hmac = { version = "0.12", default-features = false, optional = true }
-p256 = { version = "0.13", default-features = false, features = [
+p256 = { version = "0.14", default-features = false, features = [
   "ecdh",
   "ecdsa",
 ], optional = true }
