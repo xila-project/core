@@ -1621,6 +1621,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
+name = "one-wire-bus"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "536d82ff9a7a6e1262070bf97ff3a0554bbf3c935a530c91496a90c3130a7711"
+dependencies = [
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
 name = "oorandom"
 version = "11.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3486,6 +3495,7 @@ dependencies = [
  "embedded-io-async",
  "heapless",
  "nb 1.1.0",
+ "one-wire-bus",
  "portable-atomic",
 ]
 

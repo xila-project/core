@@ -22,6 +22,7 @@
 //! | `b'h'`    | `0x68` | Human interface emulation | `device::human_interface` / `drivers_peripherals::human_interface` |
 //! | `b'i'`    | `0x69` | I2C                 | `device::i2c` / `drivers_peripherals::i2c`|
 //! | `b'n'`    | `0x6E` | Network interface   | `network`                                |
+//! | `b'o'`    | `0x6F` | 1-Wire               | `device::one_wire` / `drivers_peripherals::one_wire` |
 //! | `b'p'`    | `0x70` | PWM                 | `device::pwm` / `drivers_peripherals::pwm`|
 //! | `b'r'`    | `0x72` | Real-time clock     | `device::real_time_clock` / `drivers_peripherals::real_time_clock` |
 //! | `b's'`    | `0x73` | SPI                 | `device::spi` / `drivers_peripherals::spi`|
@@ -84,6 +85,9 @@ pub const I2C: u8 = b'i';
 /// Network interface configuration and routing (`b'n'`).
 pub const NETWORK: u8 = b'n';
 
+/// 1-Wire bus (`b'o'`).
+pub const ONE_WIRE: u8 = b'o';
+
 /// Pulse-width modulation channel (`b'p'`).
 pub const PWM: u8 = b'p';
 
@@ -117,6 +121,7 @@ pub const ALL: &[u8] = &[
     HUMAN_INTERFACE,
     I2C,
     NETWORK,
+    ONE_WIRE,
     PWM,
     REAL_TIME_CLOCK,
     SPI,

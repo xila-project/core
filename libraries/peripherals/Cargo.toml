@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+critical-section = { workspace = true, optional = true }
 embassy-sync = { workspace = true, optional = true }
 embedded-can = { workspace = true, optional = true }
 heapless = { version = "0.9", optional = true }
@@ -16,6 +17,7 @@ embedded-hal = { workspace = true, optional = true }
 embedded-hal-async = { workspace = true, optional = true }
 embedded-io = { workspace = true, optional = true }
 embedded-io-async = { workspace = true, optional = true }
+one-wire-bus = { version = "1.0", default-features = false, optional = true }
 portable-atomic = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -32,6 +34,12 @@ gpio = ["dep:embedded-hal"]
 human-interface = []
 i2c = ["dep:embedded-hal", "dep:embedded-hal-async"]
 spi = ["dep:embedded-hal", "dep:embedded-hal-async"]
+one_wire = [
+  "dep:critical-section",
+  "dep:embedded-hal",
+  "dep:embedded-io",
+  "dep:one-wire-bus",
+]
 power = []
 pwm = ["dep:embedded-hal"]
 # Real-time clock (wall-clock UTC across resets) lower-half contract.
@@ -44,6 +52,7 @@ mock = [
   "gpio",
   "human-interface",
   "i2c",
+  "one_wire",
   "power",
   "pwm",
   "real-time-clock",

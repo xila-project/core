@@ -15,6 +15,9 @@ pub mod human_interface;
 #[cfg(feature = "i2c")]
 pub mod i2c;
 
+#[cfg(feature = "one_wire")]
+pub mod one_wire;
+
 #[cfg(feature = "power")]
 pub mod power;
 

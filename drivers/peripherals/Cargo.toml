@@ -44,6 +44,8 @@ vfs = ["dep:task", "dep:virtual_file_system"]
 uart = ["dep:peripherals", "dep:embedded-io", "peripherals/uart"]
 # I2C device nodes over `peripherals::i2c`.
 i2c = ["dep:embedded-hal", "dep:peripherals", "peripherals/i2c"]
+# 1-Wire bus device node over `peripherals::one_wire`.
+one_wire = ["dep:peripherals", "peripherals/one_wire"]
 # GPIO line nodes over `peripherals::gpio` (adapter, control commands, mount helper).
 gpio = ["dep:embedded-hal", "dep:peripherals", "peripherals/gpio"]
 # Human interface emulation node over `peripherals::human_interface` (adapter, control

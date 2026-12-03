@@ -26,6 +26,9 @@ pub trait PeripheralHandle: Send {
     /// Set to true when `readiness` provides a precise probe.
     const HAS_READINESS: bool = false;
 
+    /// Clears session state when a new exclusive opening starts.
+    fn start_session(&mut self) {}
+
     /// Read available bytes into `buffer`. `Ok(0)` means end of stream.
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize>;
 
@@ -98,6 +101,13 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
         self.opened
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Kind::ResourceBusy)?;
+        if let Err(error) = self.with_handle(|handle| {
+            handle.start_session();
+            Ok(())
+        }) {
+            self.opened.store(false, Ordering::Release);
+            return Err(error);
+        }
         context.set_private_data(Box::new(Opening));
         Ok(())
     }

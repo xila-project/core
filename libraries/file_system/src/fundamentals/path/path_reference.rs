@@ -44,6 +44,7 @@ impl Path {
     pub const SPI_DEVICES: &'static Path = Self::from_str("/devices/spi");
     pub const ADC_DEVICES: &'static Path = Self::from_str("/devices/adc");
     pub const GPIO_DEVICES: &'static Path = Self::from_str("/devices/gpio");
+    pub const ONE_WIRE_DEVICES: &'static Path = Self::from_str("/devices/one_wire");
     pub const PWM_DEVICES: &'static Path = Self::from_str("/devices/pwm");
     pub const HUMAN_INTERFACE_DEVICES: &'static Path = Self::from_str("/devices/human_interface");
     /// Real-time clock node holding wall-clock time (UTC) across resets.

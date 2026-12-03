@@ -29,6 +29,8 @@ pub mod human_interface;
 pub mod i2c;
 #[cfg(feature = "vfs")]
 mod mount;
+#[cfg(feature = "one_wire")]
+pub mod one_wire;
 #[cfg(feature = "power")]
 pub mod power;
 #[cfg(feature = "pwm")]
