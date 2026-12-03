@@ -65,6 +65,8 @@ drivers_peripherals = { package = "xila-drivers-peripherals", path = "drivers/pe
 # - Executables
 
 # - External crates
+embedded-can = { version = "0.4", default-features = false }
+nb = "1"
 embedded-hal = { version = "1", default-features = false }
 embedded-hal-async = { version = "1", default-features = false }
 miniserde = { version = "0.1", default-features = false }

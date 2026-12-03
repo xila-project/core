@@ -9,6 +9,9 @@ workspace = true
 
 [dependencies]
 embassy-sync = { workspace = true, optional = true }
+embedded-can = { workspace = true, optional = true }
+heapless = { version = "0.9", optional = true }
+nb = { workspace = true, optional = true }
 embedded-hal = { workspace = true, optional = true }
 embedded-hal-async = { workspace = true, optional = true }
 embedded-io = { workspace = true, optional = true }
@@ -22,6 +25,7 @@ critical-section = { workspace = true, features = ["std"] }
 default = []
 # Xila-owned one-shot ADC contract.
 adc = []
+can = ["dep:embedded-can", "dep:nb"]
 gpio = ["dep:embedded-hal"]
 # Human interface emulation controller (keyboard, media remote, mouse toward the connected
 # computer), backed by USB or Bluetooth Low Energy on the target.
@@ -35,6 +39,8 @@ real-time-clock = []
 uart = ["dep:embedded-io", "dep:embedded-io-async"]
 mock = [
   "adc",
+  "can",
+  "dep:heapless",
   "gpio",
   "human-interface",
   "i2c",

@@ -3,6 +3,7 @@
 pub mod adc;
 pub mod audio;
 pub mod bluetooth;
+pub mod can;
 pub mod gpio;
 pub mod hash;
 pub mod human_interface;
