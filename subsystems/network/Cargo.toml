@@ -60,7 +60,7 @@ p256 = { version = "0.13", default-features = false, features = [
   "ecdh",
   "ecdsa",
 ], optional = true }
-p384 = { version = "0.13", default-features = false, features = [
+p384 = { version = "0.14", default-features = false, features = [
   "ecdsa",
 ], optional = true }
 rsa = { version = "0.9", default-features = false, features = [
