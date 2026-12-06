@@ -22,6 +22,15 @@ supplementary membership. The account record stores this grant in the optional
 `sudo` field. Records without this field do not grant membership through the
 account record.
 
+## Recovery
+
+The `recovery` Cargo feature adds `authentication::recovery`: a factory reset,
+the removal of every account record, and a boot-time console prompt that runs
+them without a password. Physical access gives this power. Nothing protects
+the user files unless the storage is encrypted, and Xila does not encrypt it.
+Decision record 0346 describes the security model. Boards choose the feature
+and the trigger.
+
 ## Accounts without a password
 
 An empty `hash` permits first-password setup. A record from an older seeded

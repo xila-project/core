@@ -16,6 +16,9 @@ workspace = true
 [features]
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
 fuzzing = []
+# Factory reset and the boot-time recovery prompt for a lost password
+# (`authentication::recovery`, decision record 0346). Boards choose the trigger.
+recovery = ["dep:embassy-futures"]
 
 [dependencies]
 io_error.workspace = true
@@ -29,6 +32,7 @@ log = { workspace = true }
 shared = { workspace = true }
 
 embassy-sync = { workspace = true }
+embassy-futures = { workspace = true, optional = true }
 miniserde = { workspace = true }
 embedded-i18n = { workspace = true }
 
@@ -39,6 +43,10 @@ testing_support = { workspace = true }
 little_fs = { workspace = true }
 time = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
+
+[[test]]
+name = "recovery"
+required-features = ["recovery"]
 
 [lib]
 name = "authentication"

@@ -54,6 +54,10 @@ storage-format = [
   "virtual_file_system/storage-format",
   "little_fs/storage-format",
 ]
+# Factory reset and the boot-time recovery prompt for a lost password:
+# `authentication::recovery` (decision record 0346). The board crate chooses
+# it and the trigger. Off on boards with little flash.
+recovery = ["authentication/recovery"]
 
 executable_building = ["executable/building"]
 native-dev = ["executable/native-dev"]
