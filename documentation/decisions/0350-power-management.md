@@ -57,12 +57,14 @@ The specification is [`documentation/power-management.md`](../power-management.m
 
 ## Impact on the design priorities
 
-- RAM: not measured. Estimate: about 24 bytes of static data for the policy
-  and one byte for each lock guard. The Espressif sleep entry code runs from
+- RAM: the policy uses 24 bytes of static data, measured on
+  `thumbv7em-none-eabihf` ([pull request 1111](https://github.com/xila-project/core/pull/1111),
+  2026-12-06), and one byte for each lock guard. The rest is not measured. The Espressif sleep entry code runs from
   RAM. Estimate: 2-4 KiB of internal RAM, to be measured before a board
   enables the feature.
-- Flash memory: not measured. Estimate: 300-600 bytes for the policy and 4-8
-  KiB for the Espressif sleep code. With the feature off, the lock is a
+- Flash memory: the policy adds 754 bytes of `.text` to the `xila-task`
+  release archive on `thumbv7em-none-eabihf`, before linking (same source).
+  The rest is not measured. Estimate: 4-8 KiB for the Espressif sleep code. With the feature off, the lock is a
   zero-sized type and no code is added.
 - CPU time: not measured. The idle path gains a few atomic loads before each
   halt. Light sleep adds entry and exit time, bounded by the minimum

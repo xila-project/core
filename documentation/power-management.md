@@ -465,14 +465,17 @@ and the device commands answer `Unsupported`.
 
 ## RAM and flash estimates
 
-These are estimates from the size of similar code. They are not measured.
+These are estimates from the size of similar code. They are not measured,
+except the first row: the `xila-task` release archive for
+`thumbv7em-none-eabihf`, before linking, on 2026-12-06
+([pull request 1111](https://github.com/xila-project/core/pull/1111)).
 Measure them with the Core size probe (decision 0344) and the board image
 budgets ([Platforms issue 321](https://github.com/xila-project/platforms/issues/321))
 in the pull request of each step.
 
 | Part | Static RAM | Flash |
 |---|---|---|
-| Policy, sleep locks, statistics (`task::power`) | About 24 bytes | 300-600 bytes |
+| Policy, sleep locks, statistics (`task::power`) | 24 bytes, measured | 754 bytes, measured |
 | One sleep lock guard in a driver | 1 byte | About 30 bytes for each acquire and release |
 | Power device commands | 8 bytes for the wake selection | 300-500 bytes |
 | Device power trait and open-count calls | 1 byte for each device node | 100-200 bytes, plus the code of each driver |
