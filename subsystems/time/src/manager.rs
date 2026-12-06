@@ -1,5 +1,6 @@
 use crate::{
     Error, RealtimeSample, RealtimeSource, RealtimeStatus, Result, Synchronization, Timestamp,
+    realtime::{Correction, add_correction, correction_for},
 };
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
@@ -49,14 +50,30 @@ impl MonotonicClock for EmbassyClock {
 static EMBASSY_CLOCK: EmbassyClock = EmbassyClock;
 
 fn duration_from_ticks(ticks: u64) -> Duration {
-    // Split before scaling: Instant::as_nanos() can overflow a u64 even though
-    // the timestamp still fits in a core Duration.
-    Duration::new(
-        ticks / embassy_time::TICK_HZ,
-        ((ticks % embassy_time::TICK_HZ) as u128 * 1_000_000_000 / embassy_time::TICK_HZ as u128)
-            as u32,
-    )
+    duration_from_ticks_at(ticks, embassy_time::TICK_HZ)
 }
+
+/// Convert `ticks` at `tick_hz` ticks per second. The function is `inline(always)`
+/// so that the tick rate is a constant in the firmware.
+///
+/// Split before scaling: `Instant::as_nanos()` can overflow a `u64` even though
+/// the timestamp still fits in a core `Duration`. The scaling of the remainder
+/// uses 64-bit arithmetic: the remainder is below `tick_hz`, so the product is
+/// below `tick_hz * 1e9`, which fits in a `u64` for each rate up to 18 GHz. A rate
+/// that divides one second exactly, such as 1 MHz, needs a multiplication only.
+#[inline(always)]
+const fn duration_from_ticks_at(ticks: u64, tick_hz: u64) -> Duration {
+    assert!(tick_hz > 0 && tick_hz <= u64::MAX / NANOSECONDS_PER_SECOND);
+    let remainder = ticks % tick_hz;
+    let nanoseconds = if NANOSECONDS_PER_SECOND.is_multiple_of(tick_hz) {
+        remainder * (NANOSECONDS_PER_SECOND / tick_hz)
+    } else {
+        remainder * NANOSECONDS_PER_SECOND / tick_hz
+    };
+    Duration::new(ticks / tick_hz, nanoseconds as u32)
+}
+
+const NANOSECONDS_PER_SECOND: u64 = 1_000_000_000;
 
 /// System-owned UTC clock anchored to monotonic time, independent of shell lifetime.
 ///
@@ -74,8 +91,9 @@ fn duration_from_ticks(ticks: u64) -> Duration {
 /// and is not maintained as a bound as time elapses. No timezone or DST is applied.
 ///
 /// State updates and reads are serialized with a short critical section, without
-/// allocation or I/O while locked. Custom monotonic sources must be nonblocking
-/// and safe to call in that critical section.
+/// allocation, I/O, monotonic clock read or arithmetic while locked: the
+/// section copies or replaces the correction (an `i64` and a `u32`) and
+/// the synchronization record. Custom monotonic sources must be nonblocking.
 ///
 /// Every successful `set_realtime` and every `invalidate` also bumps
 /// [`Manager::change_generation`] and signals [`Manager::wait_for_change`] after
@@ -126,6 +144,7 @@ impl<'a> Manager<'a> {
             monotonic_clock,
             start_time: monotonic_clock.now(),
             realtime: Mutex::new(RefCell::new(RealtimeStatus {
+                correction_seconds: 0,
                 correction_nanoseconds: 0,
                 synchronization: None,
             })),
@@ -160,50 +179,74 @@ impl<'a> Manager<'a> {
     /// Signed Unix UTC, or Unsynchronized until an epoch has been supplied.
     /// May jump in either direction; never use for elapsed time. Overflow is an
     /// error rather than a wrapped timestamp; a later set can recover the clock.
+    ///
+    /// Use [`Manager::realtime_seconds`] when whole seconds are enough: the
+    /// result of this function is a 128-bit value.
     pub fn realtime_now(&self) -> Result<Timestamp> {
-        self.realtime.lock(|state| {
+        let (seconds, nanoseconds) = self.realtime_parts()?;
+        Ok(Timestamp::from_parts(seconds, nanoseconds))
+    }
+
+    /// Whole Unix seconds of UTC, rounded toward the past, or Unsynchronized
+    /// until an epoch has been supplied. The result is negative before 1970.
+    ///
+    /// The computation is the same as [`Manager::realtime_now`] without the
+    /// nanoseconds in the result. Consumers that store whole seconds, such as
+    /// file system timestamps, should call this function.
+    pub fn realtime_seconds(&self) -> Result<i64> {
+        self.realtime_parts().map(|(seconds, _)| seconds)
+    }
+
+    /// Whole Unix seconds of UTC, rounded toward the past, and the nanoseconds
+    /// of that second, in 64-bit and 32-bit parts.
+    ///
+    /// The monotonic clock is read before the critical section. The critical
+    /// section copies the correction (12 bytes) and does no arithmetic. A
+    /// concurrent [`Manager::set_realtime`] can therefore make this read use a
+    /// monotonic reading from just before the step with the new correction. The
+    /// result is then the new UTC at that earlier instant, so it can be earlier
+    /// than the stepped value by at most the duration of the read.
+    pub fn realtime_parts(&self) -> Result<(i64, u32)> {
+        let monotonic = self.monotonic_now();
+        let correction = self.realtime.lock(|state| {
             let state = state.borrow();
-            if state.synchronization.is_none() {
-                return Err(Error::Unsynchronized);
-            }
-            (self.monotonic_now().as_nanos() as i128)
-                .checked_add(state.correction_nanoseconds)
-                .map(Timestamp::from_nanos)
-                .ok_or(Error::Overflow)
-        })
+            state.synchronization.is_some().then_some(Correction {
+                seconds: state.correction_seconds,
+                nanoseconds: state.correction_nanoseconds,
+            })
+        });
+        add_correction(monotonic, correction.ok_or(Error::Unsynchronized)?)
     }
 
     /// Replace UTC and its provenance atomically at the current monotonic instant.
     /// Invalid samples or correction overflow leave all prior state untouched.
     /// This runtime-owned API does not grant guest users permission to change time.
+    ///
+    /// The correction keeps whole seconds in an `i64`. A timestamp whose whole
+    /// seconds do not fit in an `i64` fails with [`Error::Overflow`].
     pub fn set_realtime(&self, sample: RealtimeSample) -> Result<()> {
         if sample.resolution.is_zero() {
             return Err(Error::InvalidResolution);
         }
-        let result = self.realtime.lock(|state| {
-            let now = self.monotonic_now();
-            let correction = sample
-                .timestamp
-                .as_nanos()
-                .checked_sub(now.as_nanos() as i128)
-                .ok_or(Error::Overflow)?;
-            *state.borrow_mut() = RealtimeStatus {
-                correction_nanoseconds: correction,
-                synchronization: Some(Synchronization {
-                    source: sample.source,
-                    at_monotonic: now,
-                    resolution: sample.resolution,
-                    accuracy: sample.accuracy,
-                }),
-            };
-            Ok(())
-        });
+        // Read the clock and compute the correction before the critical
+        // section. The critical section only replaces the state.
+        let now = self.monotonic_now();
+        let correction = correction_for(sample.timestamp, now)?;
+        let status = RealtimeStatus {
+            correction_seconds: correction.seconds,
+            correction_nanoseconds: correction.nanoseconds,
+            synchronization: Some(Synchronization {
+                source: sample.source,
+                at_monotonic: now,
+                resolution: sample.resolution,
+                accuracy: sample.accuracy,
+            }),
+        };
+        self.realtime.lock(|state| *state.borrow_mut() = status);
         // Notify after the clock lock is released: waiters must never run
         // inside the critical section.
-        if result.is_ok() {
-            self.notify_change();
-        }
-        result
+        self.notify_change();
+        Ok(())
     }
 
     /// Sample a trusted source explicitly; failed reads leave existing UTC intact.
@@ -254,6 +297,7 @@ impl<'a> Manager<'a> {
     pub fn invalidate(&self) {
         self.realtime.lock(|state| {
             *state.borrow_mut() = RealtimeStatus {
+                correction_seconds: 0,
                 correction_nanoseconds: 0,
                 synchronization: None,
             };
@@ -292,5 +336,31 @@ mod tests {
             duration_from_ticks(embassy_time::TICK_HZ),
             Duration::from_secs(1)
         );
+    }
+
+    #[test]
+    fn tick_conversion_matches_the_wide_reference_at_each_tick_rate() {
+        // 32768 Hz is a low-frequency crystal, 5_242_880_000 Hz is the highest
+        // rate of Embassy, and 1_000_000 Hz divides one second exactly.
+        for tick_hz in [1, 1_000, 32_768, 1_000_000, 16_000_000, 5_242_880_000u64] {
+            for ticks in [
+                0,
+                1,
+                tick_hz - 1,
+                tick_hz,
+                tick_hz + 1,
+                123_456_789_012,
+                u64::MAX / 3,
+                u64::MAX,
+            ] {
+                let expected_nanoseconds =
+                    (u128::from(ticks % tick_hz) * 1_000_000_000 / u128::from(tick_hz)) as u32;
+                assert_eq!(
+                    duration_from_ticks_at(ticks, tick_hz),
+                    Duration::new(ticks / tick_hz, expected_nanoseconds),
+                    "{ticks} ticks at {tick_hz} Hz"
+                );
+            }
+        }
     }
 }

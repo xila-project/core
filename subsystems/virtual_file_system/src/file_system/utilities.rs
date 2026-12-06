@@ -1769,12 +1769,14 @@ impl VirtualFileSystem {
     }
 
     /// UTC representable by the filesystem's unsigned seconds format.
+    ///
+    /// The file system keeps whole seconds only, so this reads the seconds
+    /// without computing the nanoseconds or any 128-bit value. UTC before 1970
+    /// fails with an overflow error.
     pub(super) fn get_time(&self) -> Result<Time> {
-        Ok(self
-            .time_manager
-            .realtime_now()?
-            .try_into_duration()?
-            .into())
+        let seconds = self.time_manager.realtime_seconds()?;
+        let seconds = u64::try_from(seconds).map_err(|_| time::Error::Overflow)?;
+        Ok(Time::new(seconds))
     }
 
     pub(super) async fn get_time_user_group(

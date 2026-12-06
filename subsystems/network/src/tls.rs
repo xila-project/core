@@ -101,9 +101,8 @@ impl TimeProvider for Clock<'_> {
             if status.synchronization?.source != time::ClockSource::Network {
                 return None;
             }
-            let nanoseconds = (self.manager.monotonic_now().as_nanos() as i128)
-                .checked_add(status.correction_nanoseconds)?;
-            let seconds = u64::try_from(nanoseconds.div_euclid(1_000_000_000)).ok()?;
+            let (seconds, _) = status.parts_at(self.manager.monotonic_now()).ok()?;
+            let seconds = u64::try_from(seconds).ok()?;
             if seconds < self.minimum_unix_time || seconds < highest.get() {
                 return None;
             }

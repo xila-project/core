@@ -48,16 +48,7 @@ impl core::fmt::Display for SynchronizeError {
 
 /// Converts a controller time to a kernel timestamp.
 fn timestamp_from_time(time: Time) -> Timestamp {
-    Timestamp::from_nanos(i128::from(time.seconds) * 1_000_000_000 + i128::from(time.nanoseconds))
-}
-
-/// Converts a kernel timestamp to a controller time, or `None` when it does not
-/// fit signed Unix seconds.
-fn time_from_timestamp(timestamp: Timestamp) -> Option<Time> {
-    let seconds = timestamp.try_as_seconds().ok()?;
-    let nanoseconds = timestamp.as_nanos() - i128::from(seconds) * 1_000_000_000;
-    // `try_as_seconds` rounds toward the past, so this is in `0..1_000_000_000`.
-    Some(Time::new(seconds, nanoseconds as u32))
+    Timestamp::from_parts(time.seconds, time.nanoseconds)
 }
 
 /// Start-up read, "hardware clock to system" (like Linux `hctosys`).
@@ -101,8 +92,8 @@ fn writable_time(manager: &Manager<'_>) -> Option<Time> {
         ClockSource::Network | ClockSource::Manual => {}
         ClockSource::Rtc | ClockSource::BuildDate | ClockSource::Host => return None,
     }
-    let now = (manager.monotonic_now().as_nanos() as i128) + status.correction_nanoseconds;
-    time_from_timestamp(Timestamp::from_nanos(now))
+    let (seconds, nanoseconds) = status.parts_at(manager.monotonic_now()).ok()?;
+    Some(Time::new(seconds, nanoseconds))
 }
 
 /// One write-back evaluation: writes the current UTC to the RTC when its source
@@ -168,6 +159,13 @@ pub async fn write_back_to_real_time_clock_with_interval(
     reason = "host-only unit test uses core atomics for the fake monotonic clock"
 )]
 mod tests {
+    /// Converts a kernel timestamp to a controller time, or `None` when it
+    /// does not fit signed Unix seconds.
+    fn time_from_timestamp(timestamp: Timestamp) -> Option<Time> {
+        let (seconds, nanoseconds) = timestamp.try_as_parts().ok()?;
+        Some(Time::new(seconds, nanoseconds))
+    }
+
     use super::*;
     use crate::MonotonicClock;
     use alloc::boxed::Box;
