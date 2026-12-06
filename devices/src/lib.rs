@@ -17,4 +17,5 @@ pub mod real_time_clock;
 pub mod screen;
 pub mod spi;
 pub mod uart;
+pub mod watchdog;
 pub mod wifi;

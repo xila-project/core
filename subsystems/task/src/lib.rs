@@ -31,6 +31,8 @@ pub mod test_executor;
 pub mod active_task;
 
 pub mod metrics;
+/// Executor supervision with a hardware watchdog.
+pub mod watchdog;
 
 mod environment_variable;
 mod error;

@@ -3545,6 +3545,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "xila-io-error",
+ "xila-peripherals",
  "xila-task-macros",
  "xila-users",
 ]
