@@ -557,7 +557,7 @@ set -eu
 for target in thumbv7em-none-eabihf riscv32imafc-unknown-none-elf; do
   cargo check --locked -p xila --target "$target"
   cargo check --locked -p xila --no-default-features --target "$target"
-  cargo check --locked -p xila --features task_metrics --target "$target"
+  cargo check --locked -p xila --features task_metrics,power_management --target "$target"
   cargo check --locked -p xila-time-zone --features iana-all,iana-legacy-aliases --target "$target"
 done
 # Graphics is C-backed and its FFI differs by target: `c_char` is unsigned on ARM and RISC-V.
@@ -652,7 +652,7 @@ run = """
 set -eu
 cargo check --locked -p xila --target riscv32imc-unknown-none-elf
 cargo check --locked -p xila --no-default-features --target riscv32imc-unknown-none-elf
-cargo check --locked -p xila --features task_metrics --target riscv32imc-unknown-none-elf
+cargo check --locked -p xila --features task_metrics,power_management --target riscv32imc-unknown-none-elf
 cargo check --locked -p xila-drivers-peripherals --all-features --target riscv32imc-unknown-none-elf
 cargo check --locked -p xila-peripherals --all-features --target riscv32imc-unknown-none-elf
 cargo check --locked -p xila-audio --target riscv32imc-unknown-none-elf
@@ -663,15 +663,15 @@ tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal", targets
 
 [tasks."ci:profiling-task-tests"]
 extends = "ci:rust-lint"
-description = "Lint and test the task subsystem's profiling and metrics features"
+description = "Lint and test the task subsystem's profiling, metrics and power management features"
 shell = "bash -c"
 depends = ["ci:packages-host"]
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
-cargo clippy --locked -p xila-task --lib --tests --features test_harness,metrics,profiling -- -D warnings
+cargo clippy --locked -p xila-task --lib --tests --features test_harness,metrics,profiling,power_management -- -D warnings
 cargo nextest run --locked -p xila-task --lib --features test_harness,profiling
-cargo nextest run --locked -p xila-task --lib --features test_harness,metrics,profiling
+cargo nextest run --locked -p xila-task --lib --features test_harness,metrics,profiling,power_management
 """
 
 [tasks."test:native-loader"]
