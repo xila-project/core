@@ -86,3 +86,4 @@ through an executable or device.
 - [0023. Expose system shutdown as a device command](../../documentation/decisions/0023-shutdown-control-device.md)
 - [0036. Separate shutdown from hardware power control](../../documentation/decisions/0036-system-lifecycle.md)
 - [0079. Select shutdown mounts without a sort buffer](../../documentation/decisions/0079-deepest-mount-first.md)
+- [0350. Select sleep states in the executor idle path with sleep locks](../../documentation/decisions/0350-power-management.md) (proposed): `Sleep` is a deep sleep; see [`documentation/power-management.md`](../../documentation/power-management.md)
