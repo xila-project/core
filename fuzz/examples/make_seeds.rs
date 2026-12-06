@@ -41,6 +41,7 @@ fn main() {
     configuration(root);
     accounts(root);
     debug_protocol(root);
+    transfer_protocol(root);
     path(root);
     mbr(root);
     little_fs(root);
@@ -377,6 +378,44 @@ fn accounts(root: &Path) {
             br#"{"identifier":1000,"name":"administrators","users":[0,1000,1001]}"#,
         ],
     );
+}
+
+fn transfer_protocol(root: &Path) {
+    use transfer_protocol::{EntryKind, FailureCode, MAXIMUM_LINE, Message, encode_frame};
+    let messages = [
+        Message::Hello { version: 1 },
+        Message::List { path: "/" },
+        Message::WriteBegin {
+            path: "/users/alice/file",
+            size: 3,
+        },
+        Message::WriteData { data: b"abc" },
+        Message::Run {
+            path: "/applications/executables/hexdump",
+            arguments: "-C\0/file",
+        },
+        Message::Failure {
+            code: FailureCode::NotFound,
+            text: "not found",
+        },
+        Message::Entry {
+            kind: EntryKind::File,
+            size: 3,
+            name: "file",
+        },
+    ];
+    for (index, message) in messages.iter().enumerate() {
+        let mut line = [0; MAXIMUM_LINE];
+        let length = encode_frame(message, &mut line).expect("a seed message encodes");
+        let mut seed = b"[INFO] log line\r\n".to_vec();
+        seed.extend_from_slice(&line[..length]);
+        write(
+            root,
+            "transfer_protocol",
+            &format!("seed-{index:03}"),
+            &seed,
+        );
+    }
 }
 
 fn debug_protocol(root: &Path) {

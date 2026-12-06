@@ -1,0 +1,221 @@
+use crate::{
+    EntryKind, Error, Event, FailureCode, LineDecoder, MAXIMUM_ARGUMENTS, MAXIMUM_DATA,
+    MAXIMUM_LINE, MAXIMUM_PATH, MAXIMUM_PAYLOAD, Message, base64, crc32, decode_frame,
+    encode_frame,
+};
+
+fn feed<'d>(decoder: &'d mut LineDecoder, bytes: &[u8]) -> Option<Event<'d>> {
+    let (last, head) = bytes.split_last().unwrap();
+    for &byte in head {
+        assert!(decoder.push(byte).is_none(), "an event before the line end");
+    }
+    decoder.push(*last)
+}
+
+fn round_trip(message: Message<'_>) {
+    let mut line = [0; MAXIMUM_LINE];
+    let length = encode_frame(&message, &mut line).unwrap();
+    assert!(
+        line[..length]
+            .iter()
+            .all(|byte| byte.is_ascii_graphic() || *byte == b'\n')
+    );
+    let mut decoder = LineDecoder::new();
+    let event = feed(&mut decoder, &line[..length]).unwrap();
+    assert_eq!(
+        event,
+        Event::Line {
+            text: b"",
+            frame: Some(Ok(message))
+        }
+    );
+}
+
+#[test]
+fn crc32_matches_the_reference_check_value() {
+    assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+    assert_eq!(crc32(b""), 0);
+}
+
+#[test]
+fn base64_matches_the_reference_vectors() {
+    let vectors: [(&[u8], &[u8]); 7] = [
+        (b"", b""),
+        (b"f", b"Zg=="),
+        (b"fo", b"Zm8="),
+        (b"foo", b"Zm9v"),
+        (b"foob", b"Zm9vYg=="),
+        (b"fooba", b"Zm9vYmE="),
+        (b"foobar", b"Zm9vYmFy"),
+    ];
+    for (plain, encoded) in vectors {
+        let mut output = [0; 16];
+        let length = base64::encode(plain, &mut output).unwrap();
+        assert_eq!(&output[..length], encoded);
+        let mut decoded = [0; 16];
+        let length = base64::decode(encoded, &mut decoded).unwrap();
+        assert_eq!(&decoded[..length], plain);
+    }
+}
+
+#[test]
+fn base64_rejects_non_canonical_and_malformed_text() {
+    let mut output = [0; 16];
+    for text in [&b"Zg="[..], b"Zh==", b"Z===", b"Zg==Zg==", b"Zm9*", b"===="] {
+        assert_eq!(
+            base64::decode(text, &mut output),
+            Err(Error::InvalidEncoding),
+            "{text:?}"
+        );
+    }
+    assert_eq!(
+        base64::decode(b"Zm9v", &mut output[..2]),
+        Err(Error::TooLarge)
+    );
+}
+
+#[test]
+fn every_message_survives_a_round_trip() {
+    let data = [0xA5; MAXIMUM_DATA];
+    let path = core::str::from_utf8(&[b'a'; MAXIMUM_PATH]).unwrap();
+    let arguments = core::str::from_utf8(&[b'b'; MAXIMUM_ARGUMENTS]).unwrap();
+    for message in [
+        Message::Hello { version: 1 },
+        Message::Statistics { path: "/" },
+        Message::List { path: "/users" },
+        Message::Read { path: "/a" },
+        Message::WriteBegin {
+            path,
+            size: u64::MAX,
+        },
+        Message::WriteData { data: &data },
+        Message::WriteData { data: &[] },
+        Message::WriteEnd { digest: [7; 32] },
+        Message::Remove { path: "/a" },
+        Message::Run { path, arguments },
+        Message::End,
+        Message::Welcome {
+            version: 1,
+            privileged: true,
+            maximum_data: MAXIMUM_DATA as u16,
+        },
+        Message::Done,
+        Message::Failure {
+            code: FailureCode::DigestMismatch,
+            text: "digest",
+        },
+        Message::FileStatistics {
+            kind: EntryKind::Directory,
+            size: 0,
+        },
+        Message::Entry {
+            kind: EntryKind::SymbolicLink,
+            size: 12,
+            name: "name",
+        },
+        Message::Data { data: &data },
+        Message::DataEnd { digest: [9; 32] },
+        Message::Exited { status: -1 },
+    ] {
+        round_trip(message);
+    }
+}
+
+#[test]
+fn the_largest_frame_fits_the_line_limit() {
+    let path = core::str::from_utf8(&[b'a'; MAXIMUM_PATH]).unwrap();
+    let arguments = core::str::from_utf8(&[b'b'; MAXIMUM_ARGUMENTS]).unwrap();
+    let mut line = [0; MAXIMUM_LINE];
+    let length = encode_frame(&Message::Run { path, arguments }, &mut line).unwrap();
+    assert_eq!(length, MAXIMUM_LINE);
+}
+
+#[test]
+fn fields_over_their_limit_are_rejected() {
+    let mut line = [0; MAXIMUM_LINE];
+    let data = [0; MAXIMUM_DATA + 1];
+    assert_eq!(
+        encode_frame(&Message::WriteData { data: &data }, &mut line),
+        Err(Error::TooLarge)
+    );
+    // A declared length over the limit, with the bytes present.
+    let mut body = [0u8; 3 + MAXIMUM_DATA + 1];
+    body[0] = 0x06;
+    body[1..3].copy_from_slice(&((MAXIMUM_DATA + 1) as u16).to_le_bytes());
+    assert_eq!(Message::decode(&body), Err(Error::TooLarge));
+}
+
+#[test]
+fn trailing_bytes_and_unknown_kinds_are_rejected() {
+    assert_eq!(Message::decode(&[0x0A, 0]), Err(Error::InvalidMessage));
+    assert_eq!(Message::decode(&[0x7F]), Err(Error::InvalidMessage));
+    assert_eq!(Message::decode(&[]), Err(Error::InvalidMessage));
+    assert_eq!(
+        Message::decode(&[0x81, 1, 2, 0, 2]),
+        Err(Error::InvalidMessage)
+    );
+}
+
+#[test]
+fn a_changed_byte_fails_the_checksum() {
+    let mut line = [0; MAXIMUM_LINE];
+    let length = encode_frame(&Message::Read { path: "/file" }, &mut line).unwrap();
+    let text = &mut line[3..length - 1];
+    text[4] = if text[4] == b'A' { b'B' } else { b'A' };
+    let mut payload = [0; MAXIMUM_PAYLOAD];
+    assert_eq!(
+        decode_frame(text, &mut payload),
+        Err(Error::InvalidChecksum)
+    );
+}
+
+#[test]
+fn text_lines_echo_and_carriage_returns_are_separated_from_frames() {
+    let mut decoder = LineDecoder::new();
+    assert_eq!(
+        feed(&mut decoder, b"[INFO] booting\r\n"),
+        Some(Event::Line {
+            text: b"[INFO] booting",
+            frame: None
+        })
+    );
+
+    let mut line = [0; MAXIMUM_LINE];
+    let length = encode_frame(&Message::Done, &mut line).unwrap();
+    let mut input = [0; MAXIMUM_LINE + 16];
+    input[..4].copy_from_slice(b"log ");
+    input[4..4 + length - 1].copy_from_slice(&line[..length - 1]);
+    input[4 + length - 1..4 + length + 1].copy_from_slice(b"\r\n");
+    assert_eq!(
+        feed(&mut decoder, &input[..4 + length + 1]),
+        Some(Event::Line {
+            text: b"log ",
+            frame: Some(Ok(Message::Done))
+        })
+    );
+    assert_eq!(
+        feed(&mut decoder, b"~XT!!!!\n"),
+        Some(Event::Line {
+            text: b"",
+            frame: Some(Err(Error::InvalidEncoding))
+        })
+    );
+}
+
+#[test]
+fn long_lines_overflow_and_the_decoder_recovers() {
+    let mut decoder = LineDecoder::new();
+    for _ in 0..MAXIMUM_LINE + 10 {
+        assert!(decoder.push(b'x').is_none());
+    }
+    assert_eq!(decoder.push(b'\n'), Some(Event::Overflow));
+    assert_eq!(decoder.partial_line(), b"");
+    assert_eq!(
+        feed(&mut decoder, b"ok\n"),
+        Some(Event::Line {
+            text: b"ok",
+            frame: None
+        })
+    );
+    assert_eq!(decoder.push(crate::INTERRUPT), Some(Event::Interrupt));
+}

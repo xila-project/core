@@ -1,0 +1,383 @@
+//! Messages and their binary layout.
+//!
+//! Integers are little-endian. A text or byte field is a two-byte length
+//! followed by its bytes. Text fields are UTF-8.
+
+use crate::{Error, MAXIMUM_ARGUMENTS, MAXIMUM_DATA, MAXIMUM_PATH, MAXIMUM_TEXT};
+
+/// Kind of a file system entry, as Core's `file_system::Kind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum EntryKind {
+    File = 0,
+    Directory = 1,
+    CharacterDevice = 2,
+    BlockDevice = 3,
+    Pipe = 4,
+    Socket = 5,
+    SymbolicLink = 6,
+}
+
+impl EntryKind {
+    fn from_byte(byte: u8) -> Result<Self, Error> {
+        Ok(match byte {
+            0 => Self::File,
+            1 => Self::Directory,
+            2 => Self::CharacterDevice,
+            3 => Self::BlockDevice,
+            4 => Self::Pipe,
+            5 => Self::Socket,
+            6 => Self::SymbolicLink,
+            _ => return Err(Error::InvalidMessage),
+        })
+    }
+}
+
+/// Reason of a [`Message::Failure`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FailureCode {
+    /// The responder does not know the request, or it came out of order.
+    InvalidRequest = 0,
+    /// The path does not exist.
+    NotFound = 1,
+    /// The session user may not do this operation.
+    PermissionDenied = 2,
+    /// The SHA-256 digest of the written bytes is not the expected one.
+    DigestMismatch = 3,
+    /// The written bytes are not the announced size.
+    SizeMismatch = 4,
+    /// A file system or execution error. The text gives the details.
+    Failed = 5,
+}
+
+impl FailureCode {
+    fn from_byte(byte: u8) -> Result<Self, Error> {
+        Ok(match byte {
+            0 => Self::InvalidRequest,
+            1 => Self::NotFound,
+            2 => Self::PermissionDenied,
+            3 => Self::DigestMismatch,
+            4 => Self::SizeMismatch,
+            5 => Self::Failed,
+            _ => return Err(Error::InvalidMessage),
+        })
+    }
+}
+
+/// One protocol message. Requests go from the host to the board; responses
+/// go back. The host sends one request and waits for its responses before it
+/// sends the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Message<'a> {
+    /// Start a session. Answer: [`Message::Welcome`].
+    Hello { version: u8 },
+    /// Describe a path. Answer: [`Message::FileStatistics`].
+    Statistics { path: &'a str },
+    /// List a directory. Answer: one [`Message::Entry`] for each entry, then [`Message::Done`].
+    List { path: &'a str },
+    /// Read a file. Answer: [`Message::Data`] frames, then [`Message::DataEnd`].
+    Read { path: &'a str },
+    /// Start to write a file of `size` bytes. Answer: [`Message::Done`].
+    WriteBegin { path: &'a str, size: u64 },
+    /// Next bytes of the file. Answer: [`Message::Done`].
+    WriteData { data: &'a [u8] },
+    /// End the write and check the SHA-256 digest of the file. Answer: [`Message::Done`].
+    WriteEnd { digest: [u8; 32] },
+    /// Remove a file or an empty directory. Answer: [`Message::Done`].
+    Remove { path: &'a str },
+    /// Run an executable on the console. `arguments` separates the arguments
+    /// with NUL bytes. Answer: [`Message::Done`] when it starts, its console
+    /// output, then [`Message::Exited`].
+    Run { path: &'a str, arguments: &'a str },
+    /// End the session. Answer: [`Message::Done`].
+    End,
+
+    /// Answer to [`Message::Hello`]. `privileged` tells whether the session
+    /// user may write, remove and run.
+    Welcome {
+        version: u8,
+        privileged: bool,
+        maximum_data: u16,
+    },
+    /// The request succeeded.
+    Done,
+    /// The request failed.
+    Failure { code: FailureCode, text: &'a str },
+    /// Answer to [`Message::Statistics`].
+    FileStatistics { kind: EntryKind, size: u64 },
+    /// One directory entry.
+    Entry {
+        kind: EntryKind,
+        size: u64,
+        name: &'a str,
+    },
+    /// Next bytes of a file that the host reads.
+    Data { data: &'a [u8] },
+    /// End of a file that the host reads, with its SHA-256 digest.
+    DataEnd { digest: [u8; 32] },
+    /// The executable started by [`Message::Run`] ended.
+    Exited { status: i32 },
+}
+
+mod kind {
+    pub const HELLO: u8 = 0x01;
+    pub const STATISTICS: u8 = 0x02;
+    pub const LIST: u8 = 0x03;
+    pub const READ: u8 = 0x04;
+    pub const WRITE_BEGIN: u8 = 0x05;
+    pub const WRITE_DATA: u8 = 0x06;
+    pub const WRITE_END: u8 = 0x07;
+    pub const REMOVE: u8 = 0x08;
+    pub const RUN: u8 = 0x09;
+    pub const END: u8 = 0x0A;
+    pub const WELCOME: u8 = 0x81;
+    pub const DONE: u8 = 0x82;
+    pub const FAILURE: u8 = 0x83;
+    pub const FILE_STATISTICS: u8 = 0x84;
+    pub const ENTRY: u8 = 0x85;
+    pub const DATA: u8 = 0x86;
+    pub const DATA_END: u8 = 0x87;
+    pub const EXITED: u8 = 0x88;
+}
+
+struct Writer<'b> {
+    buffer: &'b mut [u8],
+    position: usize,
+}
+
+impl Writer<'_> {
+    fn bytes(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let end = self.position + bytes.len();
+        self.buffer
+            .get_mut(self.position..end)
+            .ok_or(Error::TooLarge)?
+            .copy_from_slice(bytes);
+        self.position = end;
+        Ok(())
+    }
+
+    fn field(&mut self, bytes: &[u8], limit: usize) -> Result<(), Error> {
+        if bytes.len() > limit {
+            return Err(Error::TooLarge);
+        }
+        self.bytes(&(bytes.len() as u16).to_le_bytes())?;
+        self.bytes(bytes)
+    }
+}
+
+struct Reader<'a> {
+    buffer: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn bytes(&mut self, length: usize) -> Result<&'a [u8], Error> {
+        if self.buffer.len() < length {
+            return Err(Error::InvalidMessage);
+        }
+        let (head, tail) = self.buffer.split_at(length);
+        self.buffer = tail;
+        Ok(head)
+    }
+
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
+        let mut array = [0; N];
+        array.copy_from_slice(self.bytes(N)?);
+        Ok(array)
+    }
+
+    fn byte(&mut self) -> Result<u8, Error> {
+        Ok(self.bytes(1)?[0])
+    }
+
+    fn field(&mut self, limit: usize) -> Result<&'a [u8], Error> {
+        let length = usize::from(u16::from_le_bytes(self.array()?));
+        if length > limit {
+            return Err(Error::TooLarge);
+        }
+        self.bytes(length)
+    }
+
+    fn text(&mut self, limit: usize) -> Result<&'a str, Error> {
+        core::str::from_utf8(self.field(limit)?).map_err(|_| Error::InvalidMessage)
+    }
+
+    fn boolean(&mut self) -> Result<bool, Error> {
+        match self.byte()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(Error::InvalidMessage),
+        }
+    }
+}
+
+impl<'a> Message<'a> {
+    /// Whether the host sends this message.
+    pub fn is_request(&self) -> bool {
+        matches!(
+            self,
+            Self::Hello { .. }
+                | Self::Statistics { .. }
+                | Self::List { .. }
+                | Self::Read { .. }
+                | Self::WriteBegin { .. }
+                | Self::WriteData { .. }
+                | Self::WriteEnd { .. }
+                | Self::Remove { .. }
+                | Self::Run { .. }
+                | Self::End
+        )
+    }
+
+    /// Write the kind byte and the body into `buffer`. Returns their length.
+    pub fn encode(&self, buffer: &mut [u8]) -> Result<usize, Error> {
+        let mut writer = Writer {
+            buffer,
+            position: 0,
+        };
+        match *self {
+            Self::Hello { version } => writer.bytes(&[kind::HELLO, version])?,
+            Self::Statistics { path } => {
+                writer.bytes(&[kind::STATISTICS])?;
+                writer.field(path.as_bytes(), MAXIMUM_PATH)?;
+            }
+            Self::List { path } => {
+                writer.bytes(&[kind::LIST])?;
+                writer.field(path.as_bytes(), MAXIMUM_PATH)?;
+            }
+            Self::Read { path } => {
+                writer.bytes(&[kind::READ])?;
+                writer.field(path.as_bytes(), MAXIMUM_PATH)?;
+            }
+            Self::WriteBegin { path, size } => {
+                writer.bytes(&[kind::WRITE_BEGIN])?;
+                writer.field(path.as_bytes(), MAXIMUM_PATH)?;
+                writer.bytes(&size.to_le_bytes())?;
+            }
+            Self::WriteData { data } => {
+                writer.bytes(&[kind::WRITE_DATA])?;
+                writer.field(data, MAXIMUM_DATA)?;
+            }
+            Self::WriteEnd { digest } => {
+                writer.bytes(&[kind::WRITE_END])?;
+                writer.bytes(&digest)?;
+            }
+            Self::Remove { path } => {
+                writer.bytes(&[kind::REMOVE])?;
+                writer.field(path.as_bytes(), MAXIMUM_PATH)?;
+            }
+            Self::Run { path, arguments } => {
+                writer.bytes(&[kind::RUN])?;
+                writer.field(path.as_bytes(), MAXIMUM_PATH)?;
+                writer.field(arguments.as_bytes(), MAXIMUM_ARGUMENTS)?;
+            }
+            Self::End => writer.bytes(&[kind::END])?,
+            Self::Welcome {
+                version,
+                privileged,
+                maximum_data,
+            } => {
+                writer.bytes(&[kind::WELCOME, version, u8::from(privileged)])?;
+                writer.bytes(&maximum_data.to_le_bytes())?;
+            }
+            Self::Done => writer.bytes(&[kind::DONE])?,
+            Self::Failure { code, text } => {
+                writer.bytes(&[kind::FAILURE, code as u8])?;
+                writer.field(text.as_bytes(), MAXIMUM_TEXT)?;
+            }
+            Self::FileStatistics { kind, size } => {
+                writer.bytes(&[kind::FILE_STATISTICS, kind as u8])?;
+                writer.bytes(&size.to_le_bytes())?;
+            }
+            Self::Entry { kind, size, name } => {
+                writer.bytes(&[kind::ENTRY, kind as u8])?;
+                writer.bytes(&size.to_le_bytes())?;
+                writer.field(name.as_bytes(), MAXIMUM_TEXT)?;
+            }
+            Self::Data { data } => {
+                writer.bytes(&[kind::DATA])?;
+                writer.field(data, MAXIMUM_DATA)?;
+            }
+            Self::DataEnd { digest } => {
+                writer.bytes(&[kind::DATA_END])?;
+                writer.bytes(&digest)?;
+            }
+            Self::Exited { status } => {
+                writer.bytes(&[kind::EXITED])?;
+                writer.bytes(&status.to_le_bytes())?;
+            }
+        }
+        Ok(writer.position)
+    }
+
+    /// Read a message from its kind byte and body. Every byte must belong to
+    /// a field.
+    pub fn decode(buffer: &'a [u8]) -> Result<Self, Error> {
+        let mut reader = Reader { buffer };
+        let message = match reader.byte()? {
+            kind::HELLO => Self::Hello {
+                version: reader.byte()?,
+            },
+            kind::STATISTICS => Self::Statistics {
+                path: reader.text(MAXIMUM_PATH)?,
+            },
+            kind::LIST => Self::List {
+                path: reader.text(MAXIMUM_PATH)?,
+            },
+            kind::READ => Self::Read {
+                path: reader.text(MAXIMUM_PATH)?,
+            },
+            kind::WRITE_BEGIN => Self::WriteBegin {
+                path: reader.text(MAXIMUM_PATH)?,
+                size: u64::from_le_bytes(reader.array()?),
+            },
+            kind::WRITE_DATA => Self::WriteData {
+                data: reader.field(MAXIMUM_DATA)?,
+            },
+            kind::WRITE_END => Self::WriteEnd {
+                digest: reader.array()?,
+            },
+            kind::REMOVE => Self::Remove {
+                path: reader.text(MAXIMUM_PATH)?,
+            },
+            kind::RUN => Self::Run {
+                path: reader.text(MAXIMUM_PATH)?,
+                arguments: reader.text(MAXIMUM_ARGUMENTS)?,
+            },
+            kind::END => Self::End,
+            kind::WELCOME => Self::Welcome {
+                version: reader.byte()?,
+                privileged: reader.boolean()?,
+                maximum_data: u16::from_le_bytes(reader.array()?),
+            },
+            kind::DONE => Self::Done,
+            kind::FAILURE => Self::Failure {
+                code: FailureCode::from_byte(reader.byte()?)?,
+                text: reader.text(MAXIMUM_TEXT)?,
+            },
+            kind::FILE_STATISTICS => Self::FileStatistics {
+                kind: EntryKind::from_byte(reader.byte()?)?,
+                size: u64::from_le_bytes(reader.array()?),
+            },
+            kind::ENTRY => Self::Entry {
+                kind: EntryKind::from_byte(reader.byte()?)?,
+                size: u64::from_le_bytes(reader.array()?),
+                name: reader.text(MAXIMUM_TEXT)?,
+            },
+            kind::DATA => Self::Data {
+                data: reader.field(MAXIMUM_DATA)?,
+            },
+            kind::DATA_END => Self::DataEnd {
+                digest: reader.array()?,
+            },
+            kind::EXITED => Self::Exited {
+                status: i32::from_le_bytes(reader.array()?),
+            },
+            _ => return Err(Error::InvalidMessage),
+        };
+        if !reader.buffer.is_empty() {
+            return Err(Error::InvalidMessage);
+        }
+        Ok(message)
+    }
+}

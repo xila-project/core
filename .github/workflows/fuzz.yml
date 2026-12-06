@@ -48,6 +48,7 @@ jobs:
           - path
           - sntp_configuration
           - time_zone
+          - transfer_protocol
           - vfs_path
     env:
       MISE_ENV: ci

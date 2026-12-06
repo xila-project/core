@@ -146,6 +146,7 @@ members = [
   "subsystems/network",
   "subsystems/bluetooth",
   "libraries/debug_protocol",
+  "libraries/transfer_protocol",
   "subsystems/task/task_macros",
   "subsystems/log",
   "subsystems/crash",

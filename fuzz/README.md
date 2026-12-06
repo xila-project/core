@@ -56,6 +56,7 @@ seeds into the corpus before each run. No target uses the network.
 | `mbr` | master boot record reader and partition devices | Storage |
 | `crash_record` | XCR1 crash record reader, writer round trip and reset reason completion | Retained memory, storage |
 | `debug_protocol` | debug protocol request and screenshot metadata decoding and validation | Debug client |
+| `transfer_protocol` | device transfer line splitting, frame decoding and message round trips | Serial console |
 | `graphics_call` | graphics call executor with a Wasm linear memory transport | Wasm guest |
 
 ## Limitations
