@@ -158,3 +158,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0342](0342-model-task-synchronization-on-the-host.md)        | Model task synchronization on the host                              | Accepted                   | 2026-12-02 |
 | [0343](0343-shared-modal-dialog.md)                          | Provide a shared modal dialog                                       | Accepted                   | 2026-12-02 |
 | [0344](0344-link-a-core-size-probe.md)                       | Link a Cortex-M probe to check Core size                            | Accepted                   | 2026-12-02 |
+| [0350](0350-power-management.md)                              | Select sleep states in the executor idle path with sleep locks      | Proposed                   | 2026-12-06 |
