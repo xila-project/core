@@ -16,6 +16,9 @@ workspace = true
 [features]
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
 fuzzing = []
+# Account and group management for administration interfaces: the
+# `management` module. Xila boots, logs in and runs applications without it.
+user_management = ["users/user_management"]
 
 [dependencies]
 io_error.workspace = true

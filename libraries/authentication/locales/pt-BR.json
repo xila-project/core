@@ -38,6 +38,13 @@
     "password_not_set": "A conta não tem senha. Defina uma nova senha.",
     "empty_password": "A senha não pode ficar vazia",
     "password_already_set": "A conta já tem uma senha",
-    "account_already_exists": "Já existe uma conta"
+    "account_already_exists": "Já existe uma conta",
+    "permission_denied": "Somente root pode gerenciar contas e grupos",
+    "unknown_account": "Nenhuma conta tem este nome",
+    "unknown_group": "Nenhum grupo tem este nome",
+    "last_sudo_member": "O último membro do sudo que pode entrar não pode ser removido nem desativado",
+    "primary_group": "O grupo é o grupo principal de uma conta",
+    "reserved_group": "Este grupo é reservado e não pode ser excluído",
+    "failed_to_remove_user_home": "Falha ao remover o diretório pessoal: {arg0}"
   }
 }

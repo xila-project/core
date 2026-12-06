@@ -38,6 +38,13 @@
     "password_not_set": "The account has no password. Set a new password.",
     "empty_password": "The password must not be empty",
     "password_already_set": "The account already has a password",
-    "account_already_exists": "An account already exists"
+    "account_already_exists": "An account already exists",
+    "permission_denied": "Only root can manage accounts and groups",
+    "unknown_account": "No account has this name",
+    "unknown_group": "No group has this name",
+    "last_sudo_member": "The last sudo member that can log in cannot be removed or disabled",
+    "primary_group": "The group is the primary group of an account",
+    "reserved_group": "This group is reserved and cannot be deleted",
+    "failed_to_remove_user_home": "Failed to remove the home directory: {arg0}"
   }
 }

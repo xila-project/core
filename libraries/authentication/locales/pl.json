@@ -38,6 +38,13 @@
     "password_not_set": "Konto nie ma hasła. Ustaw nowe hasło.",
     "empty_password": "Hasło nie może być puste",
     "password_already_set": "Konto ma już hasło",
-    "account_already_exists": "Konto już istnieje"
+    "account_already_exists": "Konto już istnieje",
+    "permission_denied": "Tylko root może zarządzać kontami i grupami",
+    "unknown_account": "Żadne konto nie ma tej nazwy",
+    "unknown_group": "Żadna grupa nie ma tej nazwy",
+    "last_sudo_member": "Ostatniego członka sudo, który może się zalogować, nie można usunąć ani wyłączyć",
+    "primary_group": "Grupa jest grupą podstawową konta",
+    "reserved_group": "Ta grupa jest zarezerwowana i nie można jej usunąć",
+    "failed_to_remove_user_home": "Nie udało się usunąć katalogu domowego: {arg0}"
   }
 }
