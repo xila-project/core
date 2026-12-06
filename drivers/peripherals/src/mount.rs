@@ -58,8 +58,8 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
         // SAFETY: The virtual file system keeps no reference to the device when the mount
         // fails. It registers the device only after its checks pass and removes the
         // registration when the creation of the node fails. `PeripheralDevice` uses the default
-        // mount operation, which cannot fail after the registration. Dropping the box drops
-        // the handle, so a controller releases its hardware.
+        // mount operation, which cannot fail after the registration (core#1087). Dropping the
+        // box drops the handle, so a controller releases its hardware.
         drop(unsafe { Box::from_raw(device) });
     }
     result
