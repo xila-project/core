@@ -8,12 +8,12 @@ use crate::{Error, GroupIdentifier, Result, UserIdentifier};
 impl Manager {
     /// Return the identifiers of all users in ascending order, including root.
     pub async fn get_users(&self) -> Vec<UserIdentifier> {
-        self.0.read().await.users.keys().copied().collect()
+        self.read(|inner| inner.users.keys().copied().collect())
     }
 
     /// Return the identifiers of all groups in ascending order, including root.
     pub async fn get_groups(&self) -> Vec<GroupIdentifier> {
-        self.0.read().await.groups.keys().copied().collect()
+        self.read(|inner| inner.groups.keys().copied().collect())
     }
 
     /// Remove a user and its membership in every group.
@@ -25,14 +25,18 @@ impl Manager {
         if identifier == UserIdentifier::ROOT {
             return Err(Error::InvalidUserIdentifier);
         }
-        let mut inner = self.0.write().await;
-        inner
-            .users
-            .remove(&identifier)
-            .ok_or(Error::InvalidUserIdentifier)?;
-        for group in inner.groups.values_mut() {
-            group.users.remove(&identifier);
-        }
+        // The removed record leaves the critical section before its memory is released.
+        let removed = self.write(|inner| {
+            let user = inner
+                .users
+                .remove(&identifier)
+                .ok_or(Error::InvalidUserIdentifier)?;
+            for group in inner.groups.values_mut() {
+                group.users.remove(&identifier);
+            }
+            Ok(user)
+        })?;
+        drop(removed);
         Ok(())
     }
 
@@ -46,15 +50,15 @@ impl Manager {
         user_identifier: UserIdentifier,
         group_identifier: GroupIdentifier,
     ) -> Result<()> {
-        self.0
-            .write()
-            .await
-            .groups
-            .get_mut(&group_identifier)
-            .ok_or(Error::InvalidGroupIdentifier)?
-            .users
-            .remove(&user_identifier);
-        Ok(())
+        self.write(|inner| {
+            inner
+                .groups
+                .get_mut(&group_identifier)
+                .ok_or(Error::InvalidGroupIdentifier)?
+                .users
+                .remove(&user_identifier);
+            Ok(())
+        })
     }
 
     /// Record whether the account accepts logins.
@@ -67,14 +71,14 @@ impl Manager {
         identifier: UserIdentifier,
         disabled: bool,
     ) -> Result<()> {
-        self.0
-            .write()
-            .await
-            .users
-            .get_mut(&identifier)
-            .ok_or(Error::InvalidUserIdentifier)?
-            .login_disabled = disabled;
-        Ok(())
+        self.write(|inner| {
+            inner
+                .users
+                .get_mut(&identifier)
+                .ok_or(Error::InvalidUserIdentifier)?
+                .login_disabled = disabled;
+            Ok(())
+        })
     }
 }
 
@@ -117,7 +121,7 @@ mod tests {
 
         manager.remove_from_group(user, other).await.unwrap();
         manager.remove_from_group(user, other).await.unwrap();
-        assert!(!manager.is_in_group(user, other).await);
+        assert!(!manager.is_in_group(user, other));
         assert_eq!(
             manager
                 .remove_from_group(user, GroupIdentifier::new(9))

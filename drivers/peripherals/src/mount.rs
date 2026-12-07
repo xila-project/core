@@ -31,6 +31,10 @@ pub async fn mount_peripheral<H: PeripheralHandle + 'static>(
 /// Mounts `handle` as a character device at `path` with explicit `permissions`,
 /// for device classes whose writes are reserved to the mounting user (for
 /// example the real-time clock with [`Permissions::PRIVILEGED_DEVICE`]).
+///
+/// The virtual file system owns the handle only after a successful mount. When the
+/// mount fails, for example with `AlreadyExists` on an occupied path, the function
+/// drops the handle before it returns the error.
 pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
@@ -38,14 +42,27 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
     handle: H,
     permissions: Permissions,
 ) -> Result<()> {
-    virtual_file_system
+    let device = Box::into_raw(Box::new(PeripheralDevice::new(handle)));
+    // SAFETY: `device` comes from `Box::into_raw` above and stays allocated until the
+    // `Box::from_raw` call below. The mount hands the reference to the virtual file system
+    // only when it succeeds.
+    let result = virtual_file_system
         .mount_static_with_permissions(
             task,
             path,
-            ItemStatic::CharacterDevice(Box::leak(Box::new(PeripheralDevice::new(handle)))),
+            ItemStatic::CharacterDevice(unsafe { &*device }),
             permissions,
         )
-        .await
+        .await;
+    if result.is_err() {
+        // SAFETY: The virtual file system keeps no reference to the device when the mount
+        // fails. It registers the device only after its checks pass and removes the
+        // registration when the creation of the node fails. `PeripheralDevice` uses the default
+        // mount operation, which cannot fail after the registration (core#1087). Dropping the
+        // box drops the handle, so a controller releases its hardware.
+        drop(unsafe { Box::from_raw(device) });
+    }
+    result
 }
 
 #[cfg(any(

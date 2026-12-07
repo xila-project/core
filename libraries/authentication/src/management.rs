@@ -158,9 +158,7 @@ async fn is_last_sudo_member(context: &Context<'_>, identifier: UserIdentifier) 
     let can_log_in = async |member: UserIdentifier| {
         member != UserIdentifier::ROOT && manager.is_login_disabled(member).await == Ok(false)
     };
-    if !manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER).await
-        || !can_log_in(identifier).await
-    {
+    if !manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER) || !can_log_in(identifier).await {
         return false;
     }
     for member in manager
@@ -205,7 +203,6 @@ pub async fn list_accounts(context: &Context<'_>) -> Result<Vec<Account>> {
         }
         let primary_group = manager
             .get_user_primary_group(identifier)
-            .await
             .map_err(Error::FailedToGetUserIdentifier)?;
         let mut supplementary_groups: Vec<GroupIdentifier> = manager
             .get_user_groups(identifier)
@@ -240,7 +237,7 @@ pub async fn list_groups(context: &Context<'_>) -> Vec<GroupInformation> {
         };
         let mut supplementary = Vec::with_capacity(members.len());
         for member in members.drain(..) {
-            if manager.get_user_primary_group(member).await != Ok(identifier) {
+            if manager.get_user_primary_group(member) != Ok(identifier) {
                 supplementary.push(member);
             }
         }
@@ -618,7 +615,7 @@ pub async fn delete_group(context: &Context<'_>, name: &str) -> Result<()> {
     }
     let manager = context.users_manager;
     for user in manager.get_users().await {
-        if manager.get_user_primary_group(user).await == Ok(identifier) {
+        if manager.get_user_primary_group(user) == Ok(identifier) {
             return Err(Error::PrimaryGroup);
         }
     }

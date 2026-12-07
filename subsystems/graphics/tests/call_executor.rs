@@ -166,6 +166,7 @@ fn executor_runs_calls_for_independent_processes() {
     guest_text_must_be_utf8(manager);
     button_maps_charge_replacement_and_refund_on_delete(manager);
     line_points_validate_both_coordinates_before_replacement(manager);
+    percentages_use_one_encoding_in_every_word_width(manager);
 }
 
 fn button_maps_charge_replacement_and_refund_on_delete(manager: &'static Manager) {
@@ -292,6 +293,79 @@ fn line_points_validate_both_coordinates_before_replacement(manager: &'static Ma
             Ok(())
         })
         .unwrap();
+}
+
+/// The percentage call gives the same result for the same signed value in every word width.
+fn percentages_use_one_encoding_in_every_word_width(manager: &'static Manager) {
+    let maximum = 268_435_455;
+    let valid = [0, 1, 50, 100, 1000, maximum, -1, -100, -1000, -maximum];
+    let invalid = [maximum + 1, -maximum - 1, i32::MAX, i32::MIN];
+    let mut state = State::new(Some(manager));
+    let mut bytes = [0; 16];
+    for bits in [32, usize::BITS] {
+        let mut memory = LinearMemory::new(&mut bytes, bits);
+        // A 32-bit caller passes the word zero-extended, a 64-bit caller sign-extended.
+        let encode = |value: i32| -> Word {
+            if bits == 32 {
+                value as u32 as Word
+            } else {
+                value as isize as Word
+            }
+        };
+        for value in valid {
+            memory.bytes_mut(RESULT, 4).unwrap().fill(0);
+            call(
+                &mut state,
+                &mut memory,
+                Function::Percentage,
+                &[encode(value)],
+                RESULT,
+            )
+            .unwrap();
+            assert_eq!(i32_result(&memory), unsafe { lvgl::lv_pct(value) });
+        }
+        for value in invalid {
+            memory.bytes_mut(RESULT, 4).unwrap().fill(0xa5);
+            assert_eq!(
+                call(
+                    &mut state,
+                    &mut memory,
+                    Function::Percentage,
+                    &[encode(value)],
+                    RESULT,
+                ),
+                Err(Error::InvalidValue)
+            );
+            assert_eq!(memory.bytes(RESULT, 4).unwrap(), &[0xa5; 4]);
+        }
+    }
+    // A 64-bit caller cannot pass another encoding of a valid value.
+    #[cfg(target_pointer_width = "64")]
+    {
+        let mut memory = LinearMemory::new(&mut bytes, 64);
+        for value in valid {
+            let unextended = value as u32 as Word;
+            let high = (1 << 32) | (value as u32 as Word);
+            for argument in [unextended, high] {
+                if argument == value as isize as Word {
+                    continue;
+                }
+                memory.bytes_mut(RESULT, 4).unwrap().fill(0xa5);
+                assert_eq!(
+                    call(
+                        &mut state,
+                        &mut memory,
+                        Function::Percentage,
+                        &[argument],
+                        RESULT,
+                    ),
+                    Err(Error::InvalidValue),
+                    "{argument:#x}"
+                );
+                assert_eq!(memory.bytes(RESULT, 4).unwrap(), &[0xa5; 4]);
+            }
+        }
+    }
 }
 
 /// Mode 3 is the browse mode of the native file manager: guests can only open the picker modes.

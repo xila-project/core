@@ -221,17 +221,8 @@ async fn account_listing_skips_invalid_records() {
 async fn created_accounts_keep_their_sudo_membership_after_a_reload() {
     let (context, alice, bob, password) = fixture().await;
     let boot = reload(&context).await;
-    assert!(
-        boot.users_manager
-            .is_in_group(alice, SUDO_GROUP_IDENTIFIER)
-            .await
-    );
-    assert!(
-        !boot
-            .users_manager
-            .is_in_group(bob, SUDO_GROUP_IDENTIFIER)
-            .await
-    );
+    assert!(boot.users_manager.is_in_group(alice, SUDO_GROUP_IDENTIFIER));
+    assert!(!boot.users_manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
     assert_eq!(
         authenticate_user(&boot, "bob", &password).await.unwrap(),
         bob
@@ -279,7 +270,7 @@ async fn deleting_an_account_keeps_its_home_by_default() {
             .await
             .unwrap()
     );
-    assert!(!manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER).await);
+    assert!(!manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
     let boot = reload(&context).await;
     assert!(!boot.users_manager.exists_user(bob).await.unwrap());
     assert!(
@@ -385,12 +376,7 @@ async fn the_last_sudo_member_that_can_log_in_is_kept() {
         .get_user_identifier("alice")
         .await
         .unwrap();
-    assert!(
-        !boot
-            .users_manager
-            .is_in_group(alice, SUDO_GROUP_IDENTIFIER)
-            .await
-    );
+    assert!(!boot.users_manager.is_in_group(alice, SUDO_GROUP_IDENTIFIER));
 }
 
 #[task::test]
@@ -475,7 +461,7 @@ async fn groups_are_created_and_deleted() {
     delete_group(&context, "audio").await.unwrap();
     assert!(!exists(&context, "/system/accounts/groups/audio").await);
     assert!(!context.users_manager.exists_group(audio).await.unwrap());
-    assert!(!context.users_manager.is_in_group(bob, audio).await);
+    assert!(!context.users_manager.is_in_group(bob, audio));
 
     for (name, expected) in [
         ("audio", "unknown"),
@@ -514,11 +500,7 @@ async fn group_members_are_added_and_removed() {
         boot.users_manager.get_group_users(audio).await.unwrap(),
         [bob]
     );
-    assert!(
-        boot.users_manager
-            .is_in_group(bob, SUDO_GROUP_IDENTIFIER)
-            .await
-    );
+    assert!(boot.users_manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
 
     remove_group_member(&context, "audio", "bob").await.unwrap();
     remove_group_member(&context, "audio", "bob").await.unwrap();
@@ -530,18 +512,9 @@ async fn group_members_are_added_and_removed() {
         Err(Error::PrimaryGroup)
     ));
     let boot = reload(&context).await;
-    assert!(!boot.users_manager.is_in_group(bob, audio).await);
-    assert!(
-        !boot
-            .users_manager
-            .is_in_group(bob, SUDO_GROUP_IDENTIFIER)
-            .await
-    );
-    assert!(
-        boot.users_manager
-            .is_in_group(alice, SUDO_GROUP_IDENTIFIER)
-            .await
-    );
+    assert!(!boot.users_manager.is_in_group(bob, audio));
+    assert!(!boot.users_manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
+    assert!(boot.users_manager.is_in_group(alice, SUDO_GROUP_IDENTIFIER));
 }
 
 #[task::test]
@@ -713,7 +686,7 @@ async fn account_deletion_recovers_after_each_write() {
         let _ = delete_account(&context, "bob", true).await;
         let manager = context.users_manager;
         assert_eq!(
-            manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER).await,
+            manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER),
             manager.exists_user(bob).await.unwrap(),
             "in-memory membership after write {cut}/{writes}"
         );
@@ -743,7 +716,7 @@ async fn account_deletion_recovers_after_each_write() {
                 .unwrap()
                 .is_empty()
         );
-        assert!(!manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER).await);
+        assert!(!manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
         assert!(authenticate_user(&boot, "alice", &password).await.is_ok());
     }
     assert!(orphan_group);
