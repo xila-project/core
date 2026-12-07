@@ -17,7 +17,7 @@ workspace = true
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
 fuzzing = []
 # Factory reset and the boot-time recovery prompt for a lost password
-# (`authentication::recovery`, decision record 0346). Boards choose the trigger.
+# (`authentication::recovery`, decision record 0348). Boards choose the trigger.
 recovery = ["dep:embassy-futures"]
 
 [dependencies]

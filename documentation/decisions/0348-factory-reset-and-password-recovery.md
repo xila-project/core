@@ -1,9 +1,9 @@
-# 0346. Factory reset and recovery of a lost password
+# 0348. Factory reset and recovery of a lost password
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Source: [Core #1099](https://github.com/xila-project/core/issues/1099)
-- Crates: `xila-authentication`, `xila`
+- Crates: `xila-authentication`, `xila-virtual-file-system`, `xila`
 - Review trigger: Xila encrypts the user storage ([Core #1097](https://github.com/xila-project/core/issues/1097)), or account management ([Core #1024](https://github.com/xila-project/core/issues/1024)) adds an operation that removes accounts.
 
 ## Context
@@ -31,14 +31,33 @@ holds the account mutation lock.
 - `reset_accounts` removes every account record. It keeps the group records
   and the homes. A new first account with the same name gets its private
   group, its identifier and its files back.
-- `factory_reset` erases the personal data. It removes the account records,
-  writes the seed marker, removes the group records (the `sudo` group
-  included), removes every home except the root home, empties the root home
-  and removes the Wi-Fi configuration (`/configuration/system/wifi`). The
-  next boot creates the `sudo` group again, as at the first installation.
-  The order keeps the device usable after an interruption, and a second run
-  finishes an interrupted reset. Installed packages, package repositories,
-  shortcuts, the time zone and the other system settings stay.
+- `factory_reset` erases the personal data. It does these steps in this
+  order:
+  1. Empty the root home and remove every other home.
+  2. Empty the directories of personal data: `/data/shared`,
+     `/data/applications`, `/data/system/logs` and
+     `/configuration/applications`.
+  3. Remove the Wi-Fi configuration (`/configuration/system/wifi`) and its
+     unpublished copy (`/configuration/system/.wifi-new`).
+  4. Remove the temporary account records in `/system/accounts`. They can hold
+     password hashes.
+  5. Write the seed marker with an atomic replacement.
+  6. Remove the account records.
+  7. Remove the group records, the `sudo` group first.
+
+  The next boot creates the `sudo` group again, as at the first installation.
+  Installed packages, package repositories, shortcuts, the time zone and the
+  other system settings stay. `/temporary` stays, because the boot clears it.
+  A second run finishes an interrupted reset.
+
+  The records go last for a reason. A new account takes a free identifier. If
+  the records went first, a power cut could leave the old files without their
+  records. The next first account would then get the old identifier and own
+  those files.
+
+  The reset does not enter a mounted file system. The mounted file system, its
+  mount point and the parent directories of the mount point stay.
+  `VirtualFileSystem::is_mount_point` gives this information.
 - `wait_for_request` reads the console for the line `recovery` during a boot
   window. `run_prompt` shows a minimal menu on the console: remove the
   accounts, factory reset, or continue the boot. Each operation asks for the
@@ -66,16 +85,22 @@ text and the `embassy-futures` dependency are absent.
 
 Physical access to the device gives the power to remove the accounts, as on
 phones and routers. The trigger needs the console or a button at reset, which
-a remote attacker does not have. The prompt cannot read or copy files, so it
-gives no more than the person can already get by reading the flash memory or
-the microSD card.
+a remote attacker does not have. The prompt cannot read or copy files.
 
-Nothing protects the user files from a person with physical access. Xila does
-not encrypt storage ([Core #1097](https://github.com/xila-project/core/issues/1097)).
+On a device without flash encryption, the prompt gives no more than the person
+can already get by reading the flash memory or the microSD card. On a device
+with flash encryption, this is not true. Reading the flash memory gives only
+encrypted data, but `reset_accounts` lets the person create an account that
+reads the old files. Such a device must leave the feature off, unless the
+owner accepts this.
+
+Without flash encryption, nothing protects the user files from a person with
+physical access. Xila does not encrypt storage ([Core #1097](https://github.com/xila-project/core/issues/1097)).
 `reset_accounts` keeps the files on purpose, so a person who recovers the
 device can read them. LittleFS removes a file by updating its metadata. The
 data blocks of a factory reset stay on the flash memory until the file system
-reuses them, so the reset is not a secure erase.
+reuses them, so the reset is not a secure erase. The reset also keeps the
+files on removable media and other mounted file systems.
 
 A board whose console is exposed to untrusted people (for example a kiosk)
 leaves the feature off, or chooses only the button trigger.
@@ -89,14 +114,17 @@ leaves the feature off, or chooses only the button trigger.
 - Flash memory: Rust 1.100.0 release archive of `xila-authentication` for
   `riscv32imac-unknown-none-elf`, sums of the `llvm-size -A` sections, against
   Core `main` at `223edeeb`. Without the feature: 13,730 bytes of `.text` and
-  2,537 bytes of `.rodata`, unchanged. With `recovery`: 15,122 bytes of
-  `.text` and 2,622 bytes of `.rodata`, 1,477 bytes more. The linked firmware
-  cost depends on the board and is measured in the Platforms pull request.
+  2,537 bytes of `.rodata`, unchanged. With `recovery`: 15,176 bytes of
+  `.text` and 2,622 bytes of `.rodata`, 1,531 bytes more. The archive does not
+  include the small `is_mount_point` method of the virtual file system. The
+  linked firmware cost depends on the board and is measured in the Platforms
+  pull request.
 - CPU time: the serial trigger delays every boot by its window. Boards choose
   the window, or the button trigger, which costs one pin read.
-- Security and stability: see the security model. An interrupted factory reset
-  leaves no account and the seed marker, so the next boot still reaches the
-  first-account screen.
+- Security and stability: see the security model. After an interrupted factory
+  reset, the next boot reaches the login or the first-account screen. No
+  account is absent while its files stay. A test cuts the power at every
+  LittleFS write of a reset.
 - Maintainability: one implementation of the menu and the operations for every
   board. Only the trigger is board code.
 
@@ -117,8 +145,11 @@ leaves the feature off, or chooses only the button trigger.
 - Applications adds `reset --factory` and the Settings entry behind a feature
   that enables `xila/recovery`.
 - Platforms wires the serial trigger and the button trigger in the board crates.
-- The Wi-Fi configuration path is owned by the Espressif driver. A new place
-  that stores secrets must be added to `factory_reset`.
+- The Wi-Fi configuration paths are owned by the Espressif driver. A new place
+  that stores secrets or personal data must be added to `factory_reset`.
+- The device transfer of [Core #1106](https://github.com/xila-project/core/pull/1106)
+  uses the marker `/configuration/system/device_transfer_enabled`. When it
+  lands, `factory_reset` must also remove this marker.
 - Reuse the account management operations of
   [Core #1024](https://github.com/xila-project/core/issues/1024) when they land.
 
@@ -140,7 +171,7 @@ Run by the maintainer. Agents never flash boards.
 5. Button trigger: hold the board button, reset, release. Expect the menu.
    Reset without the button. Expect no menu and no boot delay.
 6. Cut the power during step 4 (unplug while the reset runs). Expect the next
-   boot to reach the first-account screen. Run step 4 again and expect it to
-   complete.
+   boot to reach the login or the first-account screen. Run step 4 again and
+   expect it to complete.
 7. As root in the command-line shell, run `reset --factory`, answer `yes`.
    Expect a restart to the first-account screen.

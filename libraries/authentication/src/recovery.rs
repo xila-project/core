@@ -1,7 +1,7 @@
 //! Factory reset and recovery of a lost password (Cargo feature `recovery`).
 //!
-//! Decision record 0346
-//! (`documentation/decisions/0346-factory-reset-and-password-recovery.md`)
+//! Decision record 0348
+//! (`documentation/decisions/0348-factory-reset-and-password-recovery.md`)
 //! describes the security model. In short: physical access to the device gives
 //! the power to remove the accounts. Nothing protects the user files from a
 //! person with physical access unless the storage is encrypted, and Xila does
@@ -11,10 +11,12 @@
 //!   the homes. The next boot shows the first-account screen. A new account
 //!   with the same name reuses its private group and its home, so the files
 //!   stay accessible to it.
-//! - [`factory_reset`] erases the personal data: the account records, the
-//!   group records, the homes and the Wi-Fi configuration. It writes the seed
-//!   marker, so the next boot creates the `sudo` group again, as at the first
-//!   installation. Installed packages and the other system settings stay.
+//! - [`factory_reset`] erases the personal data: the homes, the shared and
+//!   application data, the application configuration, the system logs, the
+//!   Wi-Fi configuration, the group records and the account records. It writes
+//!   the seed marker, so the next boot creates the `sudo` group again, as at
+//!   the first installation. Installed packages and the other system settings
+//!   stay. Mounted file systems stay.
 //! - [`wait_for_request`] and [`run_prompt`] give the boot-time recovery prompt
 //!   on a console, for boards that select the serial trigger.
 //!
@@ -27,22 +29,37 @@
 //! the flash memory until the file system reuses them.
 
 use crate::{
-    ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, USERS_FOLDER_PATH,
+    ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, USERS_FOLDER_PATH, atomic_write,
     seed::{SEED_PENDING_CONTENT, SEED_PENDING_PATH},
 };
 use alloc::{string::String, vec::Vec};
 use core::time::Duration;
 use embassy_futures::select::{Either, select};
-use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path};
+use file_system::{AccessFlags, Kind, Path};
 use io_error::Kind as ErrorKind;
-use users::UserIdentifier;
+use users::{UserIdentifier, names::SUDO_GROUP_NAME};
 use virtual_file_system::{Directory, File};
 
 /// Directory that holds the home of every account.
 const HOMES_PATH: &str = "/users";
 
+/// Directory that holds the account records and their temporary files.
+const ACCOUNTS_PATH: &str = "/system/accounts";
+
+/// Directories outside the homes that hold personal data. A factory reset
+/// empties them.
+const PERSONAL_DATA_PATHS: [&Path; 4] = [
+    Path::SHARED_DATA,
+    Path::APPLICATION_DATA,
+    Path::SYSTEM_LOGS,
+    Path::APPLICATION_CONFIGURATION,
+];
+
 /// Wi-Fi configuration of the Espressif driver. It holds network passwords.
 pub const WIFI_CONFIGURATION_PATH: &str = "/configuration/system/wifi";
+
+/// New Wi-Fi configuration that the Espressif driver did not publish yet.
+const WIFI_TEMPORARY_PATH: &str = "/configuration/system/.wifi-new";
 
 /// Line that requests the recovery prompt on the console during the boot
 /// window of [`wait_for_request`].
@@ -75,7 +92,62 @@ pub enum Choice {
 pub async fn reset_accounts(context: &Context<'_>) -> Result<usize> {
     require_root(context).await?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    remove_records(context, USERS_FOLDER_PATH, None)
+    remove_account_records(context).await
+}
+
+/// Erase the personal data and prepare a first installation.
+///
+/// The personal data goes first. The seed marker, the account records and the
+/// group records go last. Thus, after an interruption, a new account cannot
+/// get the identifier of a removed account while the files of that account
+/// stay. Run it again to finish an interrupted reset.
+///
+/// The home of the root account (`/users/root`) is emptied, not removed. The
+/// data directories are emptied, not removed. A mounted file system stays,
+/// with its mount point and the parent directories of the mount point.
+/// `/temporary` stays, because the boot clears it.
+///
+/// # Errors
+///
+/// - The errors of [`reset_accounts`].
+/// - [`Error::FailedToReadGroupDirectory`] or [`Error::FailedToWriteGroupFile`]
+///   when a group record cannot be removed.
+/// - [`Error::FailedToWriteUserFile`] when personal data cannot be removed or
+///   the seed marker cannot be written. A busy entry, for example an open file,
+///   stops the reset.
+pub async fn factory_reset(context: &Context<'_>) -> Result<()> {
+    require_root(context).await?;
+    let _mutation = ACCOUNT_MUTATIONS.lock().await;
+    erase_personal_data(context)
+        .await
+        .map_err(Removal::into_error)?;
+    // An atomic replacement: a partial marker would stop the next boot.
+    atomic_write(
+        context,
+        "/system/accounts/.seed-marker.tmp",
+        SEED_PENDING_PATH,
+        SEED_PENDING_CONTENT,
+    )
+    .await?;
+    remove_account_records(context).await?;
+    // The `sudo` record goes first. A remaining one could give its privileges
+    // to a new account that gets the identifier of a former member.
+    let group_error = |error| match error {
+        Removal::Read(error) => Error::FailedToReadGroupDirectory(error),
+        Removal::Remove(error) => Error::FailedToWriteGroupFile(error),
+    };
+    remove_file(context, &join(GROUP_FOLDER_PATH, SUDO_GROUP_NAME))
+        .await
+        .map_err(group_error)?;
+    empty_directory(context, GROUP_FOLDER_PATH, &mut Vec::new())
+        .await
+        .map_err(group_error)?;
+    Ok(())
+}
+
+// The caller must hold ACCOUNT_MUTATIONS.
+async fn remove_account_records(context: &Context<'_>) -> Result<usize> {
+    empty_directory(context, USERS_FOLDER_PATH, &mut Vec::new())
         .await
         .map_err(|error| match error {
             Removal::Read(error) => Error::FailedToReadUsersDirectory(error),
@@ -83,61 +155,33 @@ pub async fn reset_accounts(context: &Context<'_>) -> Result<usize> {
         })
 }
 
-/// Erase the personal data and prepare a first installation.
-///
-/// The steps run in an order that keeps the device usable after an
-/// interruption: the account records go first, then the seed marker is
-/// written, then the group records, the homes and the Wi-Fi configuration
-/// go. Run it again to finish an interrupted reset.
-///
-/// The home of the root account (`/users/root`) is emptied, not removed.
-///
-/// # Errors
-///
-/// - The errors of [`reset_accounts`].
-/// - [`Error::FailedToWriteGroupFile`] when a group record cannot be removed.
-/// - [`Error::FailedToWriteUserFile`] when the seed marker cannot be written,
-///   or a home or the Wi-Fi configuration cannot be removed. A busy entry, for
-///   example an open file or a mount point, stops the reset.
-pub async fn factory_reset(context: &Context<'_>) -> Result<()> {
-    require_root(context).await?;
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    remove_records(context, USERS_FOLDER_PATH, None)
-        .await
-        .map_err(|error| match error {
-            Removal::Read(error) => Error::FailedToReadUsersDirectory(error),
-            Removal::Remove(error) => Error::FailedToWriteUserFile(error),
-        })?;
-    write_seed_marker(context)
-        .await
-        .map_err(Error::FailedToWriteUserFile)?;
-    remove_records(context, GROUP_FOLDER_PATH, None)
-        .await
-        .map_err(|error| match error {
-            Removal::Read(error) => Error::FailedToReadGroupDirectory(error),
-            Removal::Remove(error) => Error::FailedToWriteGroupFile(error),
-        })?;
-    let root_home = users::ROOT_HOME
-        .strip_prefix("/users/")
-        .unwrap_or(users::ROOT_HOME);
-    remove_records(context, HOMES_PATH, Some(root_home))
-        .await
-        .map_err(Removal::into_error)?;
-    remove_tree(context, users::ROOT_HOME, true)
-        .await
-        .map_err(Removal::into_error)?;
-    match remove_tree(context, WIFI_CONFIGURATION_PATH, false).await {
-        Ok(()) | Err(Removal::Read(ErrorKind::NotFound) | Removal::Remove(ErrorKind::NotFound)) => {
-            Ok(())
-        }
-        Err(error) => Err(error.into_error()),
+/// Remove the personal data that is not an account or group record.
+async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), Removal> {
+    // The root home stays, so it is emptied first, then kept.
+    empty_directory(context, users::ROOT_HOME, &mut Vec::new()).await?;
+    let mut kept = alloc::vec![String::from(users::ROOT_HOME)];
+    empty_directory(context, HOMES_PATH, &mut kept).await?;
+    for path in PERSONAL_DATA_PATHS {
+        empty_directory(context, path.as_str(), &mut Vec::new()).await?;
     }
+    remove_file(context, WIFI_CONFIGURATION_PATH).await?;
+    remove_file(context, WIFI_TEMPORARY_PATH).await?;
+    // Interrupted record writes leave temporary files with password hashes.
+    // The directories of `/system/accounts` stay.
+    let mut kept = alloc::vec![
+        String::from(USERS_FOLDER_PATH),
+        String::from(GROUP_FOLDER_PATH),
+        String::from(SEED_PENDING_PATH),
+    ];
+    empty_directory(context, ACCOUNTS_PATH, &mut kept).await?;
+    Ok(())
 }
 
 /// Wait up to `window` for [`REQUEST_LINE`] on the console `input`.
 ///
 /// Returns `true` when the line arrived in time. A console that cannot be
-/// opened or read returns `false`, so the boot continues.
+/// opened or read, or that reaches the end of its input, returns `false`, so
+/// the boot continues.
 pub async fn wait_for_request(context: &Context<'_>, input: &str, window: Duration) -> bool {
     let Ok(mut file) = File::open(
         context.virtual_file_system,
@@ -155,8 +199,8 @@ pub async fn wait_for_request(context: &Context<'_>, input: &str, window: Durati
             loop {
                 match read_line(&mut file, &mut line).await {
                     Ok(true) if line.as_str() == REQUEST_LINE => return true,
-                    Ok(_) => line.clear(),
-                    Err(_) => return false,
+                    Ok(true) => {}
+                    Ok(false) | Err(_) => return false,
                 }
             }
         };
@@ -173,7 +217,9 @@ pub async fn wait_for_request(context: &Context<'_>, input: &str, window: Durati
 ///
 /// The prompt offers [`reset_accounts`], [`factory_reset`] and a normal boot.
 /// Each operation asks for the word `yes` before it starts. The prompt stays
-/// open until the person continues the boot or an operation completes.
+/// open until the person continues the boot, an operation completes or the
+/// console reaches the end of its input. The end of input continues the boot.
+/// A line without an end of line is not a choice or a confirmation.
 ///
 /// # Errors
 ///
@@ -221,14 +267,17 @@ async fn prompt(
         write(
             output,
             "  1  Remove all accounts. Keep the user files.\n\
-             \x20 2  Factory reset: erase all accounts, homes and Wi-Fi settings.\n\
+             \x20 2  Factory reset: erase all accounts, user data and Wi-Fi settings.\n\
              \x20 3  Continue the boot.\n\
              Choice: ",
         )
         .await?;
-        read_line(input, &mut line)
+        if !read_line(input, &mut line)
             .await
-            .map_err(Error::FailedToReadUserFile)?;
+            .map_err(Error::FailedToReadUserFile)?
+        {
+            return Ok(Choice::Continue);
+        }
         let choice = match line.as_str() {
             "1" => Choice::AccountsReset,
             "2" => Choice::FactoryReset,
@@ -236,9 +285,12 @@ async fn prompt(
             _ => continue,
         };
         write(output, "Type yes to confirm: ").await?;
-        read_line(input, &mut line)
+        if !read_line(input, &mut line)
             .await
-            .map_err(Error::FailedToReadUserFile)?;
+            .map_err(Error::FailedToReadUserFile)?
+        {
+            return Ok(Choice::Continue);
+        }
         if line.as_str() != "yes" {
             write(output, "Cancelled.\n").await?;
             continue;
@@ -327,6 +379,8 @@ async fn read_line(input: &mut File<'_>, line: &mut Line) -> io_error::Result<bo
             }
             _ => line.overflow = true,
         }
+        // Input that is always ready must not stop the boot window.
+        embassy_futures::yield_now().await;
     }
 }
 
@@ -342,24 +396,6 @@ async fn require_root(context: &Context<'_>) -> Result<()> {
     Ok(())
 }
 
-async fn write_seed_marker(context: &Context<'_>) -> io_error::Result<()> {
-    let virtual_file_system = context.virtual_file_system;
-    let mut marker = File::open(
-        virtual_file_system,
-        context.task,
-        SEED_PENDING_PATH,
-        Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None),
-    )
-    .await?;
-    let written = marker.write(SEED_PENDING_CONTENT).await;
-    let closed = marker.close(virtual_file_system).await;
-    match written {
-        Ok(length) if length == SEED_PENDING_CONTENT.len() => closed,
-        Ok(_) => Err(ErrorKind::WriteZero),
-        Err(error) => Err(error),
-    }
-}
-
 enum Removal {
     Read(ErrorKind),
     Remove(ErrorKind),
@@ -373,86 +409,104 @@ impl Removal {
     }
 }
 
-/// Remove every entry of `directory` except `keep`. Returns the number of
-/// removed entries. Directories are removed with their contents.
-async fn remove_records(
-    context: &Context<'_>,
-    directory: &str,
-    keep: Option<&str>,
-) -> core::result::Result<usize, Removal> {
-    let mut removed = 0;
-    loop {
-        let Some((name, kind)) = first_entry(context, directory, keep).await? else {
-            return Ok(removed);
-        };
-        let path = join(directory, &name);
-        if kind == Kind::Directory {
-            remove_tree(context, &path, false).await?;
-        } else {
-            context
-                .virtual_file_system
-                .remove(context.task, Path::from_str(&path))
-                .await
-                .map_err(Removal::Remove)?;
-        }
-        removed += 1;
+/// Remove one file. An absent file is not an error.
+async fn remove_file(context: &Context<'_>, path: &str) -> core::result::Result<(), Removal> {
+    match context
+        .virtual_file_system
+        .remove(context.task, Path::from_str(path))
+        .await
+    {
+        Ok(()) | Err(ErrorKind::NotFound) => Ok(()),
+        Err(error) => Err(Removal::Remove(error)),
     }
 }
 
-/// Remove `root` and everything below it. With `keep_root`, empty it instead.
-/// Symbolic links are removed, never followed. The walk keeps one path per
-/// directory level, so its memory use follows the depth, not the entry count.
-async fn remove_tree(
+/// Remove everything below `root` and keep `root`. Returns the number of
+/// removed entries.
+///
+/// The paths in `kept` stay with their content. A mounted file system is not
+/// entered. The walk adds to `kept` each mount point and each directory that
+/// still holds a kept entry. Symbolic links are removed, never followed. The
+/// walk keeps one path per directory level, so its memory use follows the
+/// depth, not the entry count.
+async fn empty_directory(
     context: &Context<'_>,
     root: &str,
-    keep_root: bool,
-) -> core::result::Result<(), Removal> {
+    kept: &mut Vec<String>,
+) -> core::result::Result<usize, Removal> {
     let virtual_file_system = context.virtual_file_system;
-    let statistics = virtual_file_system
-        .get_statistics(&Path::from_str(root))
+    match virtual_file_system
+        .get_link_statistics(&Path::from_str(root))
         .await
-        .map_err(Removal::Read)?;
-    if statistics.kind != Kind::Directory {
-        return virtual_file_system
-            .remove(context.task, Path::from_str(root))
-            .await
-            .map_err(Removal::Remove);
+    {
+        Ok(statistics) if statistics.kind == Kind::Directory => {}
+        Ok(_) | Err(ErrorKind::NotFound) => return Ok(0),
+        Err(error) => return Err(Removal::Read(error)),
     }
+    if is_mounted(context, root).await {
+        return Ok(0);
+    }
+    let mut removed = 0;
     let mut stack: Vec<String> = alloc::vec![String::from(root)];
     while let Some(directory) = stack.last() {
-        match first_entry(context, directory, None).await? {
+        let path = match first_entry(context, directory, kept).await? {
             Some((name, Kind::Directory)) => {
                 let path = join(directory, &name);
-                stack.push(path);
+                if is_mounted(context, &path).await {
+                    kept.push(path);
+                } else {
+                    stack.push(path);
+                }
+                continue;
             }
-            Some((name, _)) => {
-                let path = join(directory, &name);
-                virtual_file_system
-                    .remove(context.task, Path::from_str(&path))
-                    .await
-                    .map_err(Removal::Remove)?;
-            }
+            Some((name, _)) => join(directory, &name),
             None => {
                 let Some(directory) = stack.pop() else {
                     break;
                 };
-                if !stack.is_empty() || !keep_root {
-                    virtual_file_system
-                        .remove(context.task, Path::from_str(&directory))
-                        .await
-                        .map_err(Removal::Remove)?;
+                if stack.is_empty() {
+                    break;
                 }
+                if kept
+                    .iter()
+                    .any(|path| name_below(path, &directory).is_some())
+                {
+                    kept.push(directory);
+                    continue;
+                }
+                directory
             }
-        }
+        };
+        virtual_file_system
+            .remove(context.task, Path::from_str(&path))
+            .await
+            .map_err(Removal::Remove)?;
+        removed += 1;
     }
-    Ok(())
+    Ok(removed)
 }
 
-/// The first entry of `directory` other than `.`, `..` and `keep`.
+async fn is_mounted(context: &Context<'_>, path: &str) -> bool {
+    let mounted = context
+        .virtual_file_system
+        .is_mount_point(Path::from_str(path))
+        .await;
+    if mounted {
+        log::warning!("Kept a mounted file system");
+    }
+    mounted
+}
+
+/// The part of `path` below `directory`.
+fn name_below<'a>(path: &'a str, directory: &str) -> Option<&'a str> {
+    path.strip_prefix(directory)?.strip_prefix('/')
+}
+
+/// The first entry of `directory` other than `.`, `..` and the kept paths.
 async fn first_entry(
     context: &Context<'_>,
     directory: &str,
-    keep: Option<&str>,
+    kept: &[String],
 ) -> core::result::Result<Option<(String, Kind)>, Removal> {
     let virtual_file_system = context.virtual_file_system;
     let mut handle = match Directory::open(virtual_file_system, context.task, directory).await {
@@ -463,7 +517,12 @@ async fn first_entry(
     let found = loop {
         match handle.read().await {
             Ok(Some(entry)) => {
-                if matches!(entry.name.as_str(), "." | "..") || Some(entry.name.as_str()) == keep {
+                let name = entry.name.as_str();
+                if matches!(name, "." | "..")
+                    || kept
+                        .iter()
+                        .any(|path| name_below(path, directory) == Some(name))
+                {
                     continue;
                 }
                 break Ok(Some((entry.name, entry.kind)));

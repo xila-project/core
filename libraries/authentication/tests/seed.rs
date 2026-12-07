@@ -6,8 +6,8 @@ use core::{
     task::{Context as PollContext, Poll},
 };
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectBlockDevice, DirectCharacterDevice, MemoryDevice,
-    MountOperations, Size,
+    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, MemoryDevice, MountOperations,
+    Size,
 };
 use std::sync::Mutex;
 use users::{
@@ -16,6 +16,10 @@ use users::{
 };
 use virtual_file_system::{File, ItemStatic};
 testing_support::instantiate_global_allocator!();
+
+#[path = "support/cut_device.rs"]
+mod cut_device;
+use cut_device::CutDevice;
 
 async fn fixture() -> Context<'static> {
     fixture_with_random(&testing_support::RandomDevice).await
@@ -557,72 +561,6 @@ async fn two_first_logins_create_only_one_account() {
 }
 
 /// Rewritable storage that stops accepting writes at the selected cut.
-struct CutDevice {
-    memory: MemoryDevice<512>,
-    state: Mutex<CutState>,
-}
-
-struct CutState {
-    writes: usize,
-    limit: usize,
-}
-
-impl CutDevice {
-    const CAPACITY: usize = 64 * 1024;
-
-    fn new() -> &'static Self {
-        Box::leak(Box::new(Self {
-            memory: MemoryDevice::new(Self::CAPACITY),
-            state: Mutex::new(CutState {
-                writes: 0,
-                limit: usize::MAX,
-            }),
-        }))
-    }
-
-    fn set_limit(&self, limit: usize) {
-        *self.state.lock().unwrap() = CutState { writes: 0, limit };
-    }
-}
-
-impl DirectBaseOperations for CutDevice {
-    fn read(
-        &self,
-        context: &mut PollContext<'_>,
-        bytes: &mut [u8],
-        position: Size,
-    ) -> Poll<io_error::Result<usize>> {
-        self.memory.read(context, bytes, position)
-    }
-
-    fn write(
-        &self,
-        context: &mut PollContext<'_>,
-        bytes: &[u8],
-        position: Size,
-    ) -> Poll<io_error::Result<usize>> {
-        let mut state = self.state.lock().unwrap();
-        if state.writes >= state.limit {
-            return Poll::Ready(Err(io_error::Kind::InputOutput));
-        }
-        state.writes += 1;
-        self.memory.write(context, bytes, position)
-    }
-
-    fn control(
-        &self,
-        context: &mut PollContext<'_>,
-        command: file_system::ControlCommandIdentifier,
-        input: &shared::AnyByLayout,
-        output: &mut shared::AnyByLayout,
-    ) -> Poll<io_error::Result<()>> {
-        self.memory.control(context, command, input, output)
-    }
-}
-
-impl MountOperations for CutDevice {}
-impl DirectBlockDevice for CutDevice {}
-
 async fn seeded_disk() -> (&'static CutDevice, Context<'static>) {
     let device = CutDevice::new();
     let file_system =
