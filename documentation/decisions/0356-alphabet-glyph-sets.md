@@ -69,7 +69,7 @@ feature rows is against English before this change.
 
 - RAM: no change. `.data` and `.bss` stay at 240 and 1,012 bytes.
 - Flash memory: English loses the 14,089 bytes of the built-in Montserrat 14
-  and gains 15 punctuation glyphs in six fonts. French uses 32 letters
+  and adds 12 characters to the shared punctuation set. French uses 32 letters
   instead of the Latin-1 Supplement and Latin Extended-A and B blocks. The
   six Latin features cost 32,984 bytes of `.rodata` over English, and
   Cyrillic another 38,908 bytes.
@@ -102,8 +102,10 @@ feature rows is against English before this change.
 A replacement `lv_conf.h` (Platforms, Applications) must set
 `LV_USE_CUSTOM_FONT_DEFAULT 1`, declare `font_montserrat_14` and turn off
 `LV_FONT_MONTSERRAT_14`, or it keeps the 14 KB duplicate. A foreign name
-with a letter outside the glyph set shows placeholders. Unscii has no
-U+201A and U+201E, so terminal text shows placeholders for them.
+with a letter outside the glyph set shows placeholders. Unscii also lacks
+low quotation marks and some Cyrillic glyphs. The
+[graphics README](../../subsystems/graphics/README.md#glyph-sets) lists the
+missing glyphs.
 
 ## References
 

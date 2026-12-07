@@ -158,9 +158,6 @@ mod tests {
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml"),
             None,
         );
-        if !graphics_font_pipeline_test::fonts::uses_catalog_subset(locale, &fallback) {
-            return;
-        }
         let mut roots = vec![std::path::PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../.."
@@ -179,7 +176,6 @@ mod tests {
         if graphics_font_pipeline_test::fonts::uses_chinese(locale, &fallback) {
             assert!(symbols.cjk.contains('清') && symbols.cjk.contains('：'));
         }
-        assert!(symbols.cjk.contains('月') && symbols.cjk.contains('午'));
         for font in [
             graphics::fonts::get_font_small(),
             graphics::fonts::get_font_medium(),
@@ -203,6 +199,10 @@ mod tests {
                 );
             }
         }
+        if !graphics_font_pipeline_test::fonts::uses_catalog_subset(locale, &fallback) {
+            return;
+        }
+        assert!(symbols.cjk.contains('月') && symbols.cjk.contains('午'));
         for font in [
             graphics::fonts::get_font_monospace_small(),
             graphics::fonts::get_font_monospace_medium(),

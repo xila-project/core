@@ -86,15 +86,19 @@ each feature as `graphics_<feature>`.
 | `glyphs_italian` | `À È É Ì Í Î Ò Ó Ù Ú` and lower case |
 | `glyphs_portuguese` | `À Á Â Ã Ç É Ê Í Ó Ô Õ Ú ª º` and lower case |
 | `glyphs_polish` | `Ą Ć Ę Ł Ń Ó Ś Ź Ż` and lower case |
-| `glyphs_cyrillic` | U+0400 to U+045F, `Ґ ґ`, `№` |
+| `glyphs_cyrillic` | U+0400 to U+045F, `Ґ ґ`, `№`, U+02BC (Ukrainian apostrophe) |
 
-With every feature off, an English build has 110 text glyphs in each font.
+With every feature off, an English build requests 110 text glyphs.
+Unscii lacks U+201A and U+201E (low quotation marks). It also lacks these
+glyphs from `glyphs_cyrillic`:
+
+- U+02BC (Ukrainian apostrophe) and U+2116 (numero sign).
+- U+0402-U+0404, U+040A-U+040F, U+0452-U+0454, U+0459-U+045F and U+0490-U+0491.
 Chinese and Japanese builds take only the characters of their catalogs
 from Source Han Sans; see [`fonts/README.md`](fonts/README.md).
 
 LVGL draws a missing glyph as a placeholder rectangle
-(`LV_USE_FONT_PLACEHOLDER`). Text that uses a letter outside the glyph set
-stays readable and never stops the system.
+(`LV_USE_FONT_PLACEHOLDER`).
 
 The fonts have fixed symbol names, such as `font_montserrat_14`.
 `include/lv_conf.h` sets that font as `LV_FONT_DEFAULT` and turns off the

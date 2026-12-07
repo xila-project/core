@@ -19,8 +19,8 @@ The upstream build uses `unscii-16.hex` for this variant. Only the separate
 `unscii-16-full` variant merges the Fixedsys Excelsior and GNU Unifont fill.
 Core uses the plain variant for every terminal font and checks its digest before
 generation. The removed fill includes U+01A4, U+01B4 and U+01F1-U+01F3, which
-no glyph set selects. Unscii has no U+201A and U+201E (low-9 quotation marks);
-terminal text shows the placeholder for them.
+no glyph set selects. The [glyph sets](../README.md#glyph-sets) section
+lists the requested glyphs that Unscii lacks.
 
 ## Simplified Chinese
 

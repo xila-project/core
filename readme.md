@@ -96,8 +96,10 @@ export XILA_APPLICATIONS_ROOT=/absolute/path/to/applications
 export XILA_FONT_CATALOG_ROOTS=/absolute/path/to/applications
 ```
 
-The manifest selects the external workspace for integration tests; the other
-variables supply guest catalogs to localization checks and CJK font generation.
+The manifest selects the external workspace for integration tests.
+`XILA_APPLICATIONS_ROOT` supplies guest catalogs to localization checks.
+`XILA_FONT_CATALOG_ROOTS` supplies guest catalogs to font generation for any
+locale. It accepts a list of roots separated by the platform path separator.
 Cargo's Core source patch in the root manifest keeps development dependencies on
 Platforms and Applications on the same local Core crate identities.
 

@@ -46,6 +46,9 @@ fn push_partitioned(symbols: &mut CatalogSymbols, characters: BTreeSet<char>) {
 /// Combine catalogs from the Core checkout and explicitly supplied workspaces.
 pub fn collect_multiple(roots: &[&Path], locales: &[&str]) -> io::Result<CatalogSymbols> {
     let expanded = expand_locales(locales);
+    let watch_crates_without_catalogs = expanded
+        .iter()
+        .any(|locale| super::fonts::uses_catalog_subset(locale, ""));
 
     let mut characters = BTreeSet::new();
     let mut symbols = CatalogSymbols::default();
@@ -61,7 +64,13 @@ pub fn collect_multiple(roots: &[&Path], locales: &[&str]) -> io::Result<Catalog
     }) {
         match fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_dir() => {
-                visit(&path, &expanded, &mut characters, &mut symbols.directories)?;
+                visit(
+                    &path,
+                    &expanded,
+                    watch_crates_without_catalogs,
+                    &mut characters,
+                    &mut symbols.directories,
+                )?;
             }
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -100,15 +109,16 @@ pub fn extend_with_date_time(symbols: &mut CatalogSymbols, locales: &[&str]) {
 fn visit(
     path: &Path,
     locales: &BTreeSet<String>,
+    watch_crates_without_catalogs: bool,
     characters: &mut BTreeSet<char>,
     directories: &mut Vec<PathBuf>,
 ) -> io::Result<()> {
-    // A crate without catalogs must be watched so its first locales directory
-    // invalidates the previous subset without requiring a manifest edit.
-    if path
-        .join("Cargo.toml")
-        .try_exists()
-        .map_err(|error| path_error(path, error))?
+    // The first catalog in a crate can add CJK glyphs outside the alphabets.
+    if watch_crates_without_catalogs
+        && path
+            .join("Cargo.toml")
+            .try_exists()
+            .map_err(|error| path_error(path, error))?
         && !path
             .join("locales")
             .try_exists()
@@ -130,7 +140,13 @@ fn visit(
         }
         let child = entry.path();
         if entry.file_name() != "locales" {
-            visit(&child, locales, characters, directories)?;
+            visit(
+                &child,
+                locales,
+                watch_crates_without_catalogs,
+                characters,
+                directories,
+            )?;
             continue;
         }
         directories.push(child.clone());
@@ -302,6 +318,16 @@ mod tests {
             "[package]\nname = \"new_app\"\n",
         );
         fs::create_dir(root.0.join("executables/new_app/src")).unwrap();
+        for locale in ["zh-CN", "ja"] {
+            let symbols = collect(&root.0, &["en", locale]).unwrap();
+            assert_eq!(
+                symbols.directories,
+                vec![root.0.join("executables/new_app")]
+            );
+        }
+        let symbols = collect(&root.0, &["fr", "en"]).unwrap();
+        assert!(symbols.directories.is_empty());
+
         let symbols = collect(&root.0, &["zh-CN"]).unwrap();
         assert!(
             symbols

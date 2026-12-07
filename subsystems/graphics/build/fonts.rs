@@ -77,7 +77,7 @@ pub const ALPHABETS: &[Alphabet] = &[
         // Russian, Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian.
         feature: "glyphs_cyrillic",
         languages: &["ru", "uk", "be", "bg", "sr", "mk"],
-        characters: "№",
+        characters: "ʼ№",
         ranges: &[0x400..0x460, 0x490..0x492],
     },
 ];

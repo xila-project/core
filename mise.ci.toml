@@ -266,10 +266,8 @@ for locale in "${locales[@]}"; do
   echo "::group::Localization ($locale)"
   export EMBEDDED_I18N_LOCALE="$locale"
   mise run localization:check
-  if [[ "$locale" == zh-CN ]]; then
-    cargo nextest run --manifest-path subsystems/graphics/tests/font_link/Cargo.toml
-    cargo test --manifest-path subsystems/graphics/tests/font_link/Cargo.toml --doc
-  fi
+  cargo nextest run --manifest-path subsystems/graphics/tests/font_link/Cargo.toml
+  cargo test --manifest-path subsystems/graphics/tests/font_link/Cargo.toml --doc
   echo "::endgroup::"
 done
 """
