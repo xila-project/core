@@ -129,6 +129,9 @@ impl Appearance {
         })
     }
 
+    /// Load the appearance of the user of `task`. A missing file gives the
+    /// default appearance. A corrupt record gives the default theme at the
+    /// current screen brightness; the file stays on disk until the next save.
     pub async fn load(
         manager: &graphics::Manager,
         vfs: &VirtualFileSystem,
@@ -225,7 +228,8 @@ fn checksum(bytes: &[u8]) -> u32 {
 
 /// Restore the current user's appearance at login, before opening application
 /// windows. This acquires the LVGL lock; callers must not already hold it.
-/// Invalid preferences leave the existing theme intact.
+/// Unreadable preferences leave the existing theme intact. A corrupt record
+/// applies the default theme at the current screen brightness.
 pub async fn restore_appearance(
     manager: &graphics::Manager,
     vfs: &VirtualFileSystem,
