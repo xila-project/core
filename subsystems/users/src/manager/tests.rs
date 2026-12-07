@@ -220,7 +220,7 @@ async fn is_in_group() {
 
     manager.add_group(group_id, group_name, &[]).await.unwrap();
     manager.add_to_group(identifier, group_id).await.unwrap();
-    assert!(manager.is_in_group(identifier, group_id).await);
+    assert!(manager.is_in_group(identifier, group_id));
 }
 
 #[test]
@@ -415,7 +415,7 @@ async fn add_user_with_a_missing_primary_group_does_not_register_the_user() {
             .await,
         Ok(())
     );
-    assert!(manager.is_in_group(user, missing_group).await);
+    assert!(manager.is_in_group(user, missing_group));
 }
 
 #[test]
@@ -460,8 +460,7 @@ async fn identifier_allocation_never_returns_the_maximum_identifier() {
         Ok(UserIdentifier::MINIMUM)
     );
 
-    {
-        let mut inner = manager.0.write().await;
+    manager.write(|inner| {
         for identifier in UserIdentifier::MINIMUM.as_u16()..UserIdentifier::MAXIMUM.as_u16() {
             inner.users.insert(
                 UserIdentifier::new(identifier),
@@ -478,11 +477,11 @@ async fn identifier_allocation_never_returns_the_maximum_identifier() {
                 GroupIdentifier::new(identifier),
                 InternalGroup {
                     name: String::new(),
-                    users: table::Set::new(),
+                    users: Set::new(),
                 },
             );
         }
-    }
+    });
 
     assert_eq!(
         manager.get_new_user_identifier().await,
@@ -492,6 +491,95 @@ async fn identifier_allocation_never_returns_the_maximum_identifier() {
         manager.get_new_group_identifier().await,
         Err(Error::TooManyGroups)
     );
+}
+
+#[test]
+async fn membership_lookup_reports_only_recorded_members() {
+    let manager = Manager::new();
+    let staff = GroupIdentifier::new(2000);
+    let guests = GroupIdentifier::new(2001);
+    let member = UserIdentifier::new(1000);
+    let primary_member = UserIdentifier::new(1001);
+    let stranger = UserIdentifier::new(1002);
+    manager.add_group(staff, "staff", &[]).await.unwrap();
+    manager.add_group(guests, "guests", &[]).await.unwrap();
+    manager
+        .add_user(member, "member", guests, "/users/member")
+        .await
+        .unwrap();
+    manager
+        .add_user(primary_member, "primary", staff, "/users/primary")
+        .await
+        .unwrap();
+    manager
+        .add_user(stranger, "stranger", guests, "/users/stranger")
+        .await
+        .unwrap();
+
+    // A user is a member of its primary group and of no other group.
+    assert!(manager.is_in_group(primary_member, staff));
+    assert!(!manager.is_in_group(primary_member, guests));
+    assert!(!manager.is_in_group(member, staff));
+
+    // A later addition counts from the next lookup.
+    manager.add_to_group(member, staff).await.unwrap();
+    assert!(manager.is_in_group(member, staff));
+    assert!(manager.is_in_group(member, guests));
+    assert!(!manager.is_in_group(stranger, staff));
+
+    // The root user has no recorded membership, not even in the root group, and
+    // an absent group has no members.
+    assert!(!manager.is_in_group(UserIdentifier::ROOT, GroupIdentifier::ROOT));
+    assert!(!manager.is_in_group(UserIdentifier::ROOT, staff));
+    assert!(!manager.is_in_group(member, GroupIdentifier::new(4242)));
+
+    assert_eq!(manager.get_user_primary_group(member), Ok(guests));
+    assert_eq!(manager.get_user_primary_group(primary_member), Ok(staff));
+    assert_eq!(
+        manager.get_user_primary_group(UserIdentifier::new(4242)),
+        Err(Error::InvalidUserIdentifier)
+    );
+}
+
+/// A lookup that runs while another thread changes the registry still gives the
+/// recorded answer. A lookup that reports "not a member" when the lock is busy
+/// would select the wrong permission class in the virtual file system.
+#[core::prelude::v1::test]
+fn membership_lookup_is_exact_while_another_thread_changes_the_registry() {
+    let manager = Manager::new();
+    let staff = GroupIdentifier::new(2000);
+    let member = UserIdentifier::new(1000);
+    let stranger = UserIdentifier::new(1001);
+    task::block_on(async {
+        manager.add_group(staff, "staff", &[member]).await.unwrap();
+        manager
+            .add_user(member, "member", staff, "/users/member")
+            .await
+            .unwrap();
+    });
+
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            for round in 0..2_000_u16 {
+                let group = GroupIdentifier::new(3000 + round % 8);
+                task::block_on(async {
+                    manager.add_group(group, "temporary", &[]).await.unwrap();
+                    manager
+                        .rename_user(member, if round % 2 == 0 { "first" } else { "second" })
+                        .await
+                        .unwrap();
+                    manager.remove_group(group).await.unwrap();
+                });
+            }
+        });
+        let mut lookups = 0_u32;
+        while !writer.is_finished() || lookups < 1_000 {
+            assert!(manager.is_in_group(member, staff));
+            assert!(!manager.is_in_group(stranger, staff));
+            assert_eq!(manager.get_user_primary_group(member), Ok(staff));
+            lookups += 1;
+        }
+    });
 }
 
 #[test]
@@ -521,8 +609,8 @@ async fn group_members_are_sorted_and_unique() {
         manager.get_group_users(group).await.unwrap(),
         [1000, 1001, 1002, 1003].map(UserIdentifier::new)
     );
-    assert!(manager.is_in_group(UserIdentifier::new(1001), group).await);
-    assert!(!manager.is_in_group(UserIdentifier::new(1004), group).await);
+    assert!(manager.is_in_group(UserIdentifier::new(1001), group));
+    assert!(!manager.is_in_group(UserIdentifier::new(1004), group));
 }
 
 #[test]

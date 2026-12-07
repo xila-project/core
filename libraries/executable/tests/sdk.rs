@@ -722,6 +722,33 @@ async fn runs_sdk_c_program_through_the_posix_layer() {
     assert_eq!(status, 0, "{}", String::from_utf8_lossy(&stderr));
     assert_eq!(stdout, b"probe: ok\n");
 
+    // Paths and metadata: a symbolic link whose target has another parent than the link.
+    vfs.create_directory(parent, &"/paths").await.unwrap();
+    vfs.create_directory(parent, &"/paths/real").await.unwrap();
+    vfs.create_directory(parent, &"/paths/real/sub")
+        .await
+        .unwrap();
+    File::open(vfs, parent, "/paths/real/marker", create)
+        .await
+        .unwrap()
+        .close(vfs)
+        .await
+        .unwrap();
+    vfs.create_symlink(
+        parent,
+        file_system::Path::new("real/sub"),
+        file_system::Path::new("/paths/link"),
+    )
+    .await
+    .unwrap();
+    let (status, stdout, stderr) = launch(context, parent, "/probe", "paths", &["paths"]).await;
+    assert_eq!(status, 0, "{}", String::from_utf8_lossy(&stderr));
+    assert_eq!(stdout, b"paths: ok\n");
+    let (status, stdout, stderr) =
+        launch(context, parent, "/probe", "statistics", &["statistics"]).await;
+    assert_eq!(status, 0, "{}", String::from_utf8_lossy(&stderr));
+    assert!(stdout.ends_with(b"statistics: ok\n"), "{stdout:?}");
+
     let (status, stdout, stderr) =
         launch(context, parent, "/probe", "descriptors", &["descriptors"]).await;
     assert_eq!(status, 0, "SDK descriptor probe failed: {stderr:?}");

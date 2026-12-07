@@ -1,4 +1,4 @@
-use super::{Inner, Manager, SpawnerIdentifier, spawner::SpawnerReservation};
+use super::{Inner, Manager, Metadata, SpawnerIdentifier, spawner::SpawnerReservation};
 use crate::{Error, JoinHandle, Result, TaskIdentifier, deadline_after_nanoseconds};
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -238,10 +238,12 @@ impl Manager {
         let mut function = Some(function);
         let (parent, child) = JoinHandle::new();
         let mut child = Some(child);
+        let mut removed = None;
         let result = self.with(|inner| {
             let reservation = self.reserve_spawner(executor, spawner)?;
             let selected = reservation.identifier;
             let mut build = |identifier: TaskIdentifier| -> Pin<Box<dyn Future<Output = ()>>> {
+                // enqueue_inner calls this closure once, after it claims a slot.
                 let function = function.take().unwrap();
                 let child = child.take().unwrap();
                 #[cfg(all(feature = "profiling", target_os = "linux"))]
@@ -270,6 +272,7 @@ impl Manager {
                 task_name,
                 name,
                 &mut build,
+                &mut removed,
             );
             match result {
                 Ok((token, identifier)) => Ok((token, reservation, identifier)),
@@ -281,6 +284,7 @@ impl Manager {
         });
         // On failure, `function` is still here and drops after the critical section.
         drop(function);
+        drop(removed);
         result.map(|(token, reservation, identifier)| {
             // Wake the executor outside the critical section.
             start(token, &reservation);
@@ -298,8 +302,9 @@ impl Manager {
         task_name: String,
         #[cfg_attr(not(feature = "crash"), allow(unused_variables))] name: &str,
         build: &mut dyn FnMut(TaskIdentifier) -> Pin<Box<dyn Future<Output = ()>>>,
+        removed: &mut Option<Metadata>,
     ) -> Result<(SpawnToken<TaskFuture>, TaskIdentifier)> {
-        let identifier = Self::register_inner(inner, parent_task, task_name)?;
+        let (identifier, task_index) = Self::register_inner(inner, parent_task, task_name)?;
         // TaskStorage is retained forever: stale wakers and queued exited
         // tasks can still touch its header. Only the boxed future is freed
         // by Embassy's drop_in_place on Poll::Ready. Claiming fails while
@@ -331,7 +336,9 @@ impl Manager {
                     // Use the full public waker data identity instead; TaskStorage
                     // is repr(C), with its header at offset zero.
                     let internal = core::ptr::from_ref(*slot) as usize;
-                    let metadata = Self::get_task_mutable(inner, identifier)?;
+                    // The task table has stayed locked and no entry has moved
+                    // since registration returned this index.
+                    let metadata = &mut inner.tasks[task_index];
                     metadata.internal_identifier = internal;
                     metadata.spawner_identifier = reservation.identifier;
                     #[cfg(feature = "metrics")]
@@ -342,9 +349,7 @@ impl Manager {
                 }
             }
             if inner.slots.len() >= inner.maximum_tasks {
-                if let Ok(index) = inner.position(identifier) {
-                    inner.tasks.remove(index);
-                }
+                *removed = Some(inner.tasks.remove(task_index));
                 return Err(Error::TooManyTasks);
             }
             // Two slots per allocation, capped exactly at the configured limit.
@@ -439,8 +444,8 @@ impl Manager {
             if inner.root_established {
                 return Err(Error::ThreadNotRegistered);
             }
-            let root = Self::register_inner(inner, Self::ROOT_TASK_IDENTIFIER, name)?;
-            Self::get_task_mutable(inner, root)?.internal_identifier = internal;
+            let (root, index) = Self::register_inner(inner, Self::ROOT_TASK_IDENTIFIER, name)?;
+            inner.tasks[index].internal_identifier = internal;
             Ok(root)
         })
     }

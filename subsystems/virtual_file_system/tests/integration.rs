@@ -34,6 +34,10 @@ mod metadata_authorization;
 mod mutation_times;
 
 #[cfg(target_os = "linux")]
+#[path = "support/permission_classes.rs"]
+mod permission_classes;
+
+#[cfg(target_os = "linux")]
 #[path = "support/power_loss.rs"]
 mod power_loss;
 

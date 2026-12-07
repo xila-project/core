@@ -38,6 +38,17 @@
     "password_not_set": "このアカウントにはパスワードがありません。新しいパスワードを設定してください。",
     "empty_password": "パスワードを空にすることはできません",
     "password_already_set": "このアカウントには既にパスワードがあります",
-    "account_already_exists": "アカウントが既に存在します"
+    "account_already_exists": "アカウントが既に存在します",
+    "permission_denied": "アカウントとグループを管理できるのは root だけです",
+    "unknown_account": "この名前のアカウントはありません",
+    "unknown_group": "この名前のグループはありません",
+    "last_sudo_member": "ログインできる最後の sudo メンバーは削除または無効化できません",
+    "primary_group": "このグループはアカウントのプライマリグループです",
+    "reserved_group": "このグループは予約されているため削除できません",
+    "failed_to_remove_user": "ユーザーを削除できませんでした: {arg0}",
+    "failed_to_remove_group": "グループを削除できませんでした: {arg0}",
+    "failed_to_remove_group_member": "グループからメンバーを削除できませんでした: {arg0}",
+    "invalid_group_name": "グループ名が無効です",
+    "failed_to_remove_user_home": "ホームディレクトリを削除できませんでした: {arg0}"
   }
 }

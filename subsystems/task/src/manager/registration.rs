@@ -9,17 +9,18 @@ impl Manager {
     #[cfg(test)]
     pub(crate) fn register(&self, parent: TaskIdentifier, name: &str) -> Result<TaskIdentifier> {
         let name = String::from(name);
-        self.with(|inner| Self::register_inner(inner, parent, name))
+        self.with(|inner| {
+            Self::register_inner(inner, parent, name).map(|(identifier, _)| identifier)
+        })
     }
 
-    /// Add a task to the table. The caller allocates `name` before it takes
-    /// the lock, so that the critical section only copies the inherited
-    /// environment.
+    /// Add a task to the table and return its identifier and insertion index.
+    /// The caller allocates `name` before it takes the lock.
     pub(super) fn register_inner(
         inner: &mut Inner,
         parent: TaskIdentifier,
         name: String,
-    ) -> Result<TaskIdentifier> {
+    ) -> Result<(TaskIdentifier, usize)> {
         if inner.tasks.len() >= inner.maximum_tasks {
             return Err(Error::TooManyTasks);
         }
@@ -91,7 +92,7 @@ impl Manager {
         inner.tasks.insert(index, metadata);
 
         inner.root_established = true;
-        Ok(identifier)
+        Ok((identifier, index))
     }
 
     /// Unregister task.

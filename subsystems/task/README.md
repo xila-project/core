@@ -84,12 +84,13 @@ while it holds one of them, so the property, signal, environment and spawn
 functions are synchronous. Only `spawn` (to find the local spawner) and the
 lookup of the current task (to read the waker) are `async`. The critical
 section is the one that the platform supplies to `critical-section`, so it
-also excludes the other cores of a multi-core board. It lasts one table
-operation: the spawn path allocates the task name and the result signal before
-it, boxes the task future inside it, and enqueues the token onto the executor
-after releasing it. Code inside the critical section never calls back into the
-manager, and the caller's closure is dropped after it on a failed spawn. See
-[Core #1082](https://github.com/xila-project/core/issues/1082).
+also excludes the other cores of a multi-core board. The spawn path allocates
+the task name and result signal before it enters the critical section. Inside
+it, the manager clones the inherited environment, claims a slot and boxes the
+task future. The executor receives the token after the critical section. On
+failure, the caller drops unused captures and any metadata removed on rollback
+after the critical section. See
+[decision 0354](../../documentation/decisions/0354-synchronous-task-and-account-tables.md).
 
 The task table and the spawner table are vectors sorted by identifier, found by
 binary search, as decision 0069 does for the file system registries. A task

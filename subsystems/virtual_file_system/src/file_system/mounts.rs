@@ -63,6 +63,15 @@ impl VirtualFileSystem {
         }
     }
 
+    /// Whether a file system is mounted at `path`, an absolute path without
+    /// symbolic links. Recursive removals use it to stay on one file system.
+    pub async fn is_mount_point(&self, path: &Path) -> bool {
+        self.file_systems.read().await.iter().any(|file_system| {
+            let mount_point: &Path = file_system.mount_point.as_ref();
+            file_system.is_mounted && mount_point == path
+        })
+    }
+
     /// Mount a file system at a given mount point.
     pub async fn mount_file_system(
         &'static self,
@@ -294,8 +303,7 @@ impl VirtualFileSystem {
             Permission::Write,
             user,
             task,
-        )
-        .await?;
+        )?;
 
         // The inode and kind are known before the entry is created, so the
         // backend can persist the full attribute set with the new entry in

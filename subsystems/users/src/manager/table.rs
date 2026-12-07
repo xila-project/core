@@ -56,6 +56,11 @@ impl<K: Ord + Copy, V> Table<K, V> {
         self.0.iter().map(|(key, value)| (key, value))
     }
 
+    #[cfg(feature = "user_management")]
+    pub(super) fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        self.0.iter_mut().map(|(_, value)| value)
+    }
+
     /// Iterate over the values in ascending key order.
     pub(super) fn values(&self) -> impl Iterator<Item = &V> {
         self.0.iter().map(|(_, value)| value)
@@ -89,6 +94,13 @@ impl<K: Ord + Copy> Set<K> {
     pub(super) fn insert(&mut self, key: K) {
         if let Err(index) = self.0.binary_search(&key) {
             self.0.insert(index, key);
+        }
+    }
+
+    #[cfg(feature = "user_management")]
+    pub(super) fn remove(&mut self, key: &K) {
+        if let Ok(index) = self.0.binary_search(key) {
+            self.0.remove(index);
         }
     }
 

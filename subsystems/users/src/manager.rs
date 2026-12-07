@@ -3,7 +3,8 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
+use core::cell::RefCell;
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 use crate::{
     Error, GroupIdentifier, ROOT_HOME, Result, UserIdentifier,
@@ -36,9 +37,15 @@ struct InternalManager {
 /// In-memory database of users and groups.
 ///
 /// The manager keeps all data in RAM. It does not save or load data. A new manager contains the
-/// user `root` and the group `root`, both with identifier 0. All methods that take `&self` use an
-/// asynchronous read-write lock, so they wait if another task holds the lock for writing.
-pub struct Manager(RwLock<CriticalSectionRawMutex, InternalManager>);
+/// user `root` and the group `root`, both with identifier 0.
+///
+/// A blocking mutex guards the data: each method runs its lookup or its change in one critical
+/// section and never waits. This lets the virtual file system check group membership from plain
+/// functions (see decision record 0352). The methods that are still `async` do not suspend.
+///
+/// Keep the work inside the critical section small: no input or output, no logging, and no
+/// allocation or release of memory that can be done before or after it.
+pub struct Manager(Mutex<CriticalSectionRawMutex, RefCell<InternalManager>>);
 
 impl Default for Manager {
     fn default() -> Self {
@@ -69,11 +76,21 @@ impl Manager {
             },
         );
 
-        Self(RwLock::new(InternalManager {
+        Self(Mutex::new(RefCell::new(InternalManager {
             users,
             groups,
             has_persistent_accounts: false,
-        }))
+        })))
+    }
+
+    /// Run `operation` on the data in one critical section.
+    fn read<R>(&self, operation: impl FnOnce(&InternalManager) -> R) -> R {
+        self.0.lock(|inner| operation(&inner.borrow()))
+    }
+
+    /// Run `operation` on the mutable data in one critical section.
+    fn write<R>(&self, operation: impl FnOnce(&mut InternalManager) -> R) -> R {
+        self.0.lock(|inner| operation(&mut inner.borrow_mut()))
     }
 
     /// Return the smallest available group identifier, skipping the reserved sudo identifier.
@@ -83,20 +100,20 @@ impl Manager {
     /// Return [`Error::TooManyGroups`] if the search reaches the identifier 65535. The search never
     /// returns 65535.
     pub async fn get_new_group_identifier(&self) -> Result<GroupIdentifier> {
-        let inner = self.0.read().await;
+        self.read(|inner| {
+            let mut identifier = GroupIdentifier::MINIMUM;
 
-        let mut identifier = GroupIdentifier::MINIMUM;
+            while identifier == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&identifier) {
+                identifier += 1;
 
-        while identifier == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&identifier) {
-            identifier += 1;
-
-            // The maximum identifier is reserved: it is the POSIX "no identifier" value.
-            if identifier == GroupIdentifier::MAXIMUM {
-                return Err(Error::TooManyGroups);
+                // The maximum identifier is reserved: it is the POSIX "no identifier" value.
+                if identifier == GroupIdentifier::MAXIMUM {
+                    return Err(Error::TooManyGroups);
+                }
             }
-        }
 
-        Ok(identifier)
+            Ok(identifier)
+        })
     }
 
     /// Return the smallest user identifier, from 1 upward, that no user uses.
@@ -106,36 +123,36 @@ impl Manager {
     /// Return [`Error::TooManyUsers`] if the search reaches the identifier 65535. The search never
     /// returns 65535.
     pub async fn get_new_user_identifier(&self) -> Result<UserIdentifier> {
-        self.find_user_identifier(false).await
+        self.find_user_identifier(false)
     }
 
     /// Return the smallest available user identifier that can also identify a private group.
     ///
     /// Return [`Error::TooManyUsers`] if no identifier is available.
     pub async fn get_new_private_user_identifier(&self) -> Result<UserIdentifier> {
-        self.find_user_identifier(true).await
+        self.find_user_identifier(true)
     }
 
-    async fn find_user_identifier(&self, private_group: bool) -> Result<UserIdentifier> {
-        let inner = self.0.read().await;
+    fn find_user_identifier(&self, private_group: bool) -> Result<UserIdentifier> {
+        self.read(|inner| {
+            let mut identifier = UserIdentifier::MINIMUM;
 
-        let mut identifier = UserIdentifier::MINIMUM;
+            while inner.users.contains_key(&identifier)
+                || (private_group && {
+                    let group = GroupIdentifier::new(identifier.as_u16());
+                    group == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&group)
+                })
+            {
+                identifier += 1;
 
-        while inner.users.contains_key(&identifier)
-            || (private_group && {
-                let group = GroupIdentifier::new(identifier.as_u16());
-                group == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&group)
-            })
-        {
-            identifier += 1;
-
-            // The maximum identifier is reserved: it is the POSIX "no identifier" value.
-            if identifier == UserIdentifier::MAXIMUM {
-                return Err(Error::TooManyUsers);
+                // The maximum identifier is reserved: it is the POSIX "no identifier" value.
+                if identifier == UserIdentifier::MAXIMUM {
+                    return Err(Error::TooManyUsers);
+                }
             }
-        }
 
-        Ok(identifier)
+            Ok(identifier)
+        })
     }
 
     /// Register an account with the home recorded for it.
@@ -174,7 +191,6 @@ impl Manager {
         login_disabled: bool,
     ) -> Result<()> {
         self.add_user_inner(identifier, name, primary_group, home, login_disabled, None)
-            .await
     }
 
     /// Register a persistent account and, if requested, add it to the fixed sudo group.
@@ -198,15 +214,14 @@ impl Manager {
             login_disabled,
             Some(sudo),
         )
-        .await
     }
 
     /// Return whether a persistent account has been registered in this manager.
     pub async fn has_persistent_accounts(&self) -> bool {
-        self.0.read().await.has_persistent_accounts
+        self.read(|inner| inner.has_persistent_accounts)
     }
 
-    async fn add_user_inner(
+    fn add_user_inner(
         &self,
         identifier: UserIdentifier,
         name: &str,
@@ -216,49 +231,52 @@ impl Manager {
         persistent_sudo: Option<bool>,
     ) -> Result<()> {
         let sudo = persistent_sudo.unwrap_or(false);
-        let mut inner = self.0.write().await;
+        // Allocate the record before the critical section. A failed registration leaves
+        // it here, so it is also released after the critical section.
+        let mut user = Some(InternalUser {
+            name: name.to_string(),
+            primary_group,
+            login_disabled,
+            home: home.to_string(),
+        });
+        let replaced = self.write(|inner| {
+            // - Check if user identifier is unique
+            if inner.users.contains_key(&identifier) {
+                return Err(Error::DuplicateUserIdentifier);
+            }
 
-        // - Check if user identifier is unique
-        if inner.users.contains_key(&identifier) {
-            return Err(Error::DuplicateUserIdentifier);
-        }
+            // - Check if user name is unique
+            if inner.users.values().any(|user| user.name == name) {
+                return Err(Error::DuplicateUserName);
+            }
 
-        // - Check if user name is unique
-        if inner.users.values().any(|user| user.name == name) {
-            return Err(Error::DuplicateUserName);
-        }
-
-        // - Check that the primary group exists before any state changes.
-        //   Saved groups are loaded before users, so primary membership may
-        //   already exist. Duplicate user identifiers and names were checked above.
-        let inner = &mut *inner;
-        let has_sudo_group = inner
-            .groups
-            .get(&SUDO_GROUP_IDENTIFIER)
-            .is_some_and(|group| group.name == SUDO_GROUP_NAME);
-        if (sudo && !has_sudo_group) || (primary_group == SUDO_GROUP_IDENTIFIER && has_sudo_group) {
-            return Err(Error::InvalidGroupIdentifier);
-        }
-        let group = inner
-            .groups
-            .get_mut(&primary_group)
-            .ok_or(Error::InvalidGroupIdentifier)?;
-        group.users.insert(identifier);
-        if sudo && let Some(group) = inner.groups.get_mut(&SUDO_GROUP_IDENTIFIER) {
+            // - Check that the primary group exists before any state changes.
+            //   Saved groups are loaded before users, so primary membership may
+            //   already exist. Duplicate user identifiers and names were checked above.
+            let has_sudo_group = inner
+                .groups
+                .get(&SUDO_GROUP_IDENTIFIER)
+                .is_some_and(|group| group.name == SUDO_GROUP_NAME);
+            if (sudo && !has_sudo_group)
+                || (primary_group == SUDO_GROUP_IDENTIFIER && has_sudo_group)
+            {
+                return Err(Error::InvalidGroupIdentifier);
+            }
+            let group = inner
+                .groups
+                .get_mut(&primary_group)
+                .ok_or(Error::InvalidGroupIdentifier)?;
             group.users.insert(identifier);
-        }
-        inner.users.insert(
-            identifier,
-            InternalUser {
-                name: name.to_string(),
-                primary_group,
-                login_disabled,
-                home: home.to_string(),
-            },
-        );
+            if sudo && let Some(group) = inner.groups.get_mut(&SUDO_GROUP_IDENTIFIER) {
+                group.users.insert(identifier);
+            }
+            inner.has_persistent_accounts |= persistent_sudo.is_some();
 
-        inner.has_persistent_accounts |= persistent_sudo.is_some();
-
+            Ok(user
+                .take()
+                .and_then(|user| inner.users.insert(identifier, user)))
+        })?;
+        drop(replaced);
         Ok(())
     }
 
@@ -276,27 +294,27 @@ impl Manager {
         name: &str,
         users: &[UserIdentifier],
     ) -> Result<()> {
-        let mut inner = self.0.write().await;
-
-        // - Check if group identifier is unique
-        if inner.groups.contains_key(&identifier) {
-            return Err(Error::DuplicateGroupIdentifier);
-        }
-
-        // - Check if group name is unique
-        if inner.groups.values().any(|group| group.name == name) {
-            return Err(Error::DuplicateGroupName);
-        }
-
-        let group = InternalGroup {
+        // Allocate the record before the critical section, as for a user.
+        let mut group = Some(InternalGroup {
             name: name.to_string(),
             users: Set::from_slice(users),
-        };
+        });
+        let replaced = self.write(|inner| {
+            // - Check if group identifier is unique
+            if inner.groups.contains_key(&identifier) {
+                return Err(Error::DuplicateGroupIdentifier);
+            }
 
-        if inner.groups.insert(identifier, group).is_some() {
-            return Err(Error::DuplicateGroupIdentifier); // Shouldn't happen
-        }
+            // - Check if group name is unique
+            if inner.groups.values().any(|group| group.name == name) {
+                return Err(Error::DuplicateGroupName);
+            }
 
+            Ok(group
+                .take()
+                .and_then(|group| inner.groups.insert(identifier, group)))
+        })?;
+        drop(replaced);
         Ok(())
     }
 
@@ -307,20 +325,19 @@ impl Manager {
 
     /// Return `true` if the user is a member of the group. Return `false` if the group does not
     /// exist.
-    pub async fn is_in_group(
+    ///
+    /// The function never waits, so permission checks can call it from plain functions.
+    pub fn is_in_group(
         &self,
         user_identifier: UserIdentifier,
         group_identifier: GroupIdentifier,
     ) -> bool {
-        let inner = self.0.read().await;
-
-        if let Some(group) = inner.groups.get(&group_identifier)
-            && group.users.contains(&user_identifier)
-        {
-            return true;
-        }
-
-        false
+        self.read(|inner| {
+            inner
+                .groups
+                .get(&group_identifier)
+                .is_some_and(|group| group.users.contains(&user_identifier))
+        })
     }
 
     /// Return the identifiers of all groups that contain the user.
@@ -331,29 +348,25 @@ impl Manager {
         &self,
         identifier: UserIdentifier,
     ) -> Result<BTreeSet<GroupIdentifier>> {
-        let inner = self.0.read().await;
-
-        let mut user_groups: BTreeSet<GroupIdentifier> = BTreeSet::new();
-
-        user_groups.extend(
-            inner
-                .groups
-                .iter()
-                .filter(|(_, group)| group.users.contains(&identifier))
-                .map(|(identifier, _)| *identifier),
-        );
-
-        Ok(user_groups)
+        Ok(self.read(|inner| {
+            let mut groups = BTreeSet::new();
+            for (group_identifier, group) in inner.groups.iter() {
+                if group.users.contains(&identifier) {
+                    groups.insert(*group_identifier);
+                }
+            }
+            groups
+        }))
     }
 
     /// Return `true` if a group has this identifier.
     pub async fn exists_group(&self, identifier: GroupIdentifier) -> Result<bool> {
-        Ok(self.0.read().await.groups.contains_key(&identifier))
+        Ok(self.read(|inner| inner.groups.contains_key(&identifier)))
     }
 
     /// Return `true` if a user has this identifier.
     pub async fn exists_user(&self, identifier: UserIdentifier) -> Result<bool> {
-        Ok(self.0.read().await.users.contains_key(&identifier))
+        Ok(self.read(|inner| inner.users.contains_key(&identifier)))
     }
 
     /// Add a user to a group.
@@ -369,18 +382,16 @@ impl Manager {
         user_identifier: UserIdentifier,
         group_identifier: GroupIdentifier,
     ) -> Result<()> {
-        if !self.exists_group(group_identifier).await? {
-            return Err(Error::InvalidGroupIdentifier);
-        }
-        let mut inner = self.0.write().await;
-        // A user that is already a member stays a member: the call succeeds.
-        inner
-            .groups
-            .get_mut(&group_identifier)
-            .ok_or(Error::InvalidGroupIdentifier)?
-            .users
-            .insert(user_identifier);
-        Ok(())
+        self.write(|inner| {
+            // A user that is already a member stays a member: the call succeeds.
+            inner
+                .groups
+                .get_mut(&group_identifier)
+                .ok_or(Error::InvalidGroupIdentifier)?
+                .users
+                .insert(user_identifier);
+            Ok(())
+        })
     }
 
     /// Remove an empty group.
@@ -390,15 +401,18 @@ impl Manager {
         if matches!(identifier, GroupIdentifier::ROOT | SUDO_GROUP_IDENTIFIER) {
             return Err(Error::InvalidGroupIdentifier);
         }
-        let mut inner = self.0.write().await;
-        let group = inner
-            .groups
-            .get(&identifier)
-            .ok_or(Error::InvalidGroupIdentifier)?;
-        if !group.users.is_empty() {
-            return Err(Error::InvalidGroupIdentifier);
-        }
-        inner.groups.remove(&identifier);
+        // The removed record leaves the critical section before its memory is released.
+        let removed = self.write(|inner| {
+            let group = inner
+                .groups
+                .get(&identifier)
+                .ok_or(Error::InvalidGroupIdentifier)?;
+            if !group.users.is_empty() {
+                return Err(Error::InvalidGroupIdentifier);
+            }
+            Ok(inner.groups.remove(&identifier))
+        })?;
+        drop(removed);
         Ok(())
     }
 
@@ -408,15 +422,14 @@ impl Manager {
     ///
     /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist.
     pub async fn get_group_name(&self, identifier: GroupIdentifier) -> Result<String> {
-        Ok(self
-            .0
-            .read()
-            .await
-            .groups
-            .get(&identifier)
-            .ok_or(Error::InvalidGroupIdentifier)?
-            .name
-            .clone())
+        self.read(|inner| {
+            Ok(inner
+                .groups
+                .get(&identifier)
+                .ok_or(Error::InvalidGroupIdentifier)?
+                .name
+                .clone())
+        })
     }
 
     /// Return the identifier of the user with this name.
@@ -425,15 +438,14 @@ impl Manager {
     ///
     /// Return [`Error::InvalidUserIdentifier`] if no user has this name.
     pub async fn get_user_identifier(&self, name: &str) -> Result<UserIdentifier> {
-        Ok(*self
-            .0
-            .read()
-            .await
-            .users
-            .iter()
-            .find(|(_, user)| user.name == name)
-            .ok_or(Error::InvalidUserIdentifier)?
-            .0)
+        self.read(|inner| {
+            Ok(*inner
+                .users
+                .iter()
+                .find(|(_, user)| user.name == name)
+                .ok_or(Error::InvalidUserIdentifier)?
+                .0)
+        })
     }
 
     /// Return the identifier of the group with this name.
@@ -442,15 +454,14 @@ impl Manager {
     ///
     /// Return [`Error::InvalidGroupIdentifier`] if no group has this name.
     pub async fn get_group_identifier(&self, name: &str) -> Result<GroupIdentifier> {
-        Ok(*self
-            .0
-            .read()
-            .await
-            .groups
-            .iter()
-            .find(|(_, group)| group.name == name)
-            .ok_or(Error::InvalidGroupIdentifier)?
-            .0)
+        self.read(|inner| {
+            Ok(*inner
+                .groups
+                .iter()
+                .find(|(_, group)| group.name == name)
+                .ok_or(Error::InvalidGroupIdentifier)?
+                .0)
+        })
     }
 
     /// Return the members of a group in ascending order of identifier.
@@ -462,16 +473,15 @@ impl Manager {
         &self,
         identifier: GroupIdentifier,
     ) -> Result<Vec<UserIdentifier>> {
-        Ok(self
-            .0
-            .read()
-            .await
-            .groups
-            .get(&identifier)
-            .ok_or(Error::InvalidGroupIdentifier)?
-            .users
-            .clone()
-            .into_vec())
+        self.read(|inner| {
+            Ok(inner
+                .groups
+                .get(&identifier)
+                .ok_or(Error::InvalidGroupIdentifier)?
+                .users
+                .clone()
+                .into_vec())
+        })
     }
 
     /// Return the name of a user.
@@ -480,91 +490,90 @@ impl Manager {
     ///
     /// Return [`Error::InvalidUserIdentifier`] if the user does not exist.
     pub async fn get_user_name(&self, identifier: UserIdentifier) -> Result<String> {
-        Ok(self
-            .0
-            .read()
-            .await
-            .users
-            .get(&identifier)
-            .ok_or(Error::InvalidUserIdentifier)?
-            .name
-            .clone())
+        self.read(|inner| {
+            Ok(inner
+                .users
+                .get(&identifier)
+                .ok_or(Error::InvalidUserIdentifier)?
+                .name
+                .clone())
+        })
     }
 
     /// Return whether the account is disabled for logins and elevation.
     ///
     /// Return [`Error::InvalidUserIdentifier`] if the user does not exist.
     pub async fn is_login_disabled(&self, identifier: UserIdentifier) -> Result<bool> {
-        Ok(self
-            .0
-            .read()
-            .await
-            .users
-            .get(&identifier)
-            .ok_or(Error::InvalidUserIdentifier)?
-            .login_disabled)
+        self.read(|inner| {
+            Ok(inner
+                .users
+                .get(&identifier)
+                .ok_or(Error::InvalidUserIdentifier)?
+                .login_disabled)
+        })
     }
 
     /// Return the primary group of a user.
     ///
+    /// The function never waits, so permission checks can call it from plain functions.
+    ///
     /// # Errors
     ///
     /// Return [`Error::InvalidUserIdentifier`] if the user does not exist.
-    pub async fn get_user_primary_group(
-        &self,
-        identifier: UserIdentifier,
-    ) -> Result<GroupIdentifier> {
-        Ok(self
-            .0
-            .read()
-            .await
-            .users
-            .get(&identifier)
-            .ok_or(Error::InvalidUserIdentifier)?
-            .primary_group)
+    pub fn get_user_primary_group(&self, identifier: UserIdentifier) -> Result<GroupIdentifier> {
+        self.read(|inner| {
+            Ok(inner
+                .users
+                .get(&identifier)
+                .ok_or(Error::InvalidUserIdentifier)?
+                .primary_group)
+        })
     }
 
     /// The home recorded in the user's account.
     pub async fn get_user_home(&self, identifier: UserIdentifier) -> Result<String> {
-        Ok(self
-            .0
-            .read()
-            .await
-            .users
-            .get(&identifier)
-            .ok_or(Error::InvalidUserIdentifier)?
-            .home
-            .clone())
+        self.read(|inner| {
+            Ok(inner
+                .users
+                .get(&identifier)
+                .ok_or(Error::InvalidUserIdentifier)?
+                .home
+                .clone())
+        })
     }
 
     /// Whether a registered account already records `home` as its home.
     pub async fn is_user_home(&self, home: &str) -> bool {
-        self.0
-            .read()
-            .await
-            .users
-            .values()
-            .any(|user| user.home == home)
+        self.read(|inner| inner.users.values().any(|user| user.home == home))
     }
 
     /// Change a user's name. The recorded home is kept unchanged.
     pub async fn rename_user(&self, identifier: UserIdentifier, name: &str) -> Result<()> {
-        let mut inner = self.0.write().await;
-        if inner
-            .users
-            .iter()
-            .any(|(other, user)| *other != identifier && user.name == name)
-        {
-            return Err(Error::DuplicateUserName);
-        }
-        inner
-            .users
-            .get_mut(&identifier)
-            .ok_or(Error::InvalidUserIdentifier)?
-            .name = name.to_string();
-        Ok(())
+        // Allocate the new name before the critical section. The swap leaves the old
+        // name here, so its memory is released after the critical section.
+        let mut new_name = name.to_string();
+        self.write(|inner| {
+            if inner
+                .users
+                .iter()
+                .any(|(other, user)| *other != identifier && user.name == name)
+            {
+                return Err(Error::DuplicateUserName);
+            }
+            core::mem::swap(
+                &mut inner
+                    .users
+                    .get_mut(&identifier)
+                    .ok_or(Error::InvalidUserIdentifier)?
+                    .name,
+                &mut new_name,
+            );
+            Ok(())
+        })
     }
 }
 
+#[cfg(feature = "user_management")]
+mod management;
 #[cfg(test)]
 mod tests;

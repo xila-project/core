@@ -166,13 +166,10 @@ impl VirtualFileSystem {
     ) -> Result<PathOwned> {
         let file_systems = self.file_systems.read().await;
         let user = self.task_manager.get_user(task)?;
-        let mut resolved = self
-            .resolve_path(&file_systems, path.as_ref(), true, false, user, task)
-            .await?;
-        self.check_capability_root(&file_systems, &mut resolved, user, Permission::Execute)
-            .await?;
-        self.validate_confined_root(&file_systems, &resolved.path, user, task)
-            .await?;
+        let mut resolved =
+            self.resolve_path(&file_systems, path.as_ref(), true, false, user, task)?;
+        self.check_capability_root(&file_systems, &mut resolved, user, Permission::Execute)?;
+        self.validate_confined_root(&file_systems, &resolved.path, user, task)?;
         Ok(resolved.path.as_ref().to_owned())
     }
 
@@ -194,16 +191,21 @@ impl VirtualFileSystem {
     ) -> Result<DirectoryCapability<'a>> {
         let mut file_systems = self.file_systems.write().await;
         let user = self.task_manager.get_user(task)?;
-        let mut resolved = self
-            .resolve_path_with_root(&file_systems, path, follow_final, false, user, task, root)
-            .await?;
+        let mut resolved = self.resolve_path_with_root(
+            &file_systems,
+            path,
+            follow_final,
+            false,
+            user,
+            task,
+            root,
+        )?;
         self.check_capability_root(
             &file_systems,
             &mut resolved,
             user,
             Permission::Read | Permission::Execute,
-        )
-        .await?;
+        )?;
         let path = Arc::new(resolved.path.as_ref().to_owned());
         let context = Self::open_resolved_directory_context(&file_systems, &mut resolved)?;
         let mount = &mut file_systems[resolved.mount_index];
@@ -240,7 +242,7 @@ impl VirtualFileSystem {
         })
     }
 
-    async fn check_capability_root(
+    fn check_capability_root(
         &self,
         file_systems: &FileSystemsArray,
         resolved: &mut ResolvedTarget<'_>,
@@ -266,7 +268,6 @@ impl VirtualFileSystem {
             _ => return Err(io_error::Kind::NotADirectory),
         }
         self.check_attributes_permissions(&attributes, permission, user)
-            .await
     }
 
     pub async fn open_directory<'a>(
@@ -328,9 +329,15 @@ impl VirtualFileSystem {
         let mut file_systems = self.file_systems.write().await;
 
         let user = self.task_manager.get_user(task)?;
-        let mut resolved = self
-            .resolve_path_with_root(&file_systems, path, follow_final, false, user, task, root)
-            .await?;
+        let mut resolved = self.resolve_path_with_root(
+            &file_systems,
+            path,
+            follow_final,
+            false,
+            user,
+            task,
+            root,
+        )?;
 
         let mut attributes = Attributes::new().set_mask(
             AttributeFlags::Kind
@@ -358,11 +365,9 @@ impl VirtualFileSystem {
                 Permission::Execute,
                 user,
                 task,
-            )
-            .await?;
+            )?;
         }
-        self.check_attributes_permissions(&attributes, Permission::Read, user)
-            .await?;
+        self.check_attributes_permissions(&attributes, Permission::Read, user)?;
 
         if file_systems[resolved.mount_index].access_time_policy == AccessTimePolicy::Always {
             // An unsynchronized or unrepresentable UTC must not prevent reading

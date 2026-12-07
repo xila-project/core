@@ -1,4 +1,4 @@
-use rsa::{RsaPublicKey, pkcs1::DecodeRsaPublicKey, traits::PublicKeyParts};
+use rsa::{PublicKey, pkcs1::DecodeRsaPublicKey, traits::PublicKeyParts};
 use rustls::{
     SignatureScheme,
     crypto::WebPkiSupportedAlgorithms,
@@ -63,8 +63,8 @@ macro_rules! rsa {
                 if public_key.len() > 550 || signature.len() > 512 {
                     return Err(InvalidSignature);
                 }
-                let key = RsaPublicKey::from_pkcs1_der(public_key).map_err(|_| InvalidSignature)?;
-                if !(2048..=4096).contains(&key.n().bits()) || key.e().bits() > 32 {
+                let key = PublicKey::from_pkcs1_der(public_key).map_err(|_| InvalidSignature)?;
+                if !(2048..=4096).contains(&key.n().bit_width()) || key.e().bit_width() > 32 {
                     return Err(InvalidSignature);
                 }
                 let signature = Signature::try_from(signature).map_err(|_| InvalidSignature)?;

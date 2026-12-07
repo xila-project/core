@@ -69,9 +69,8 @@ impl VirtualFileSystem {
         // Serialize staging and publication against other VFS namespace
         // mutations, so temporary entries are never opened through the VFS.
         let file_systems = self.file_systems.write().await;
-        let mut resolved_link = self
-            .resolve_path_with_root(&file_systems, link, false, true, user, task, root)
-            .await?;
+        let mut resolved_link =
+            self.resolve_path_with_root(&file_systems, link, false, true, user, task, root)?;
         if resolved_link.path.is_root() || resolved_link.relative_path(&file_systems)?.is_root() {
             return Err(io_error::Kind::InvalidPath);
         }
@@ -84,8 +83,7 @@ impl VirtualFileSystem {
             Permission::Write | Permission::Execute,
             user,
             task,
-        )
-        .await?;
+        )?;
 
         let target_file_system = file_systems[resolved_link.mount_index].file_system;
         if target_file_system
@@ -343,9 +341,8 @@ impl VirtualFileSystem {
 
         let user = self.task_manager.get_user(task)?;
         let file_systems = self.file_systems.read().await;
-        let mut resolved_link = self
-            .resolve_path_with_root(&file_systems, link, false, false, user, task, root)
-            .await?;
+        let mut resolved_link =
+            self.resolve_path_with_root(&file_systems, link, false, false, user, task, root)?;
         if resolved_link.path.is_root() || resolved_link.relative_path(&file_systems)?.is_root() {
             return Err(io_error::Kind::InvalidArgument);
         }
@@ -355,8 +352,7 @@ impl VirtualFileSystem {
             Permission::Execute,
             user,
             task,
-        )
-        .await?;
+        )?;
         let mut attributes =
             Attributes::new().set_mask(AttributeFlags::Kind | AttributeFlags::Size);
         Self::target_attributes(&file_systems, &mut resolved_link, &mut attributes)?;
@@ -468,20 +464,24 @@ impl VirtualFileSystem {
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize source/destination resolution with the link.
         let user = self.task_manager.get_user(task)?;
-        let mut existing_resolved = self
-            .resolve_path_with_root(
-                &file_systems,
-                existing,
-                follow_existing,
-                false,
-                user,
-                task,
-                existing_root,
-            )
-            .await?;
-        let mut new_resolved = self
-            .resolve_path_with_root(&file_systems, new_path, false, true, user, task, new_root)
-            .await?;
+        let mut existing_resolved = self.resolve_path_with_root(
+            &file_systems,
+            existing,
+            follow_existing,
+            false,
+            user,
+            task,
+            existing_root,
+        )?;
+        let mut new_resolved = self.resolve_path_with_root(
+            &file_systems,
+            new_path,
+            false,
+            true,
+            user,
+            task,
+            new_root,
+        )?;
         if Self::protects_mount(&file_systems, &new_resolved.path, true) {
             return Err(io_error::Kind::ResourceBusy);
         }
@@ -507,8 +507,7 @@ impl VirtualFileSystem {
             Permission::Write | Permission::Execute,
             user,
             task,
-        )
-        .await?;
+        )?;
 
         let target_file_system = file_systems[new_resolved.mount_index].file_system;
         if let (Some(existing_parent), Some(new_parent)) = (

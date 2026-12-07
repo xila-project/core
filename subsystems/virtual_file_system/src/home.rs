@@ -58,7 +58,7 @@ impl VirtualFileSystem {
             return Err(io_error::Kind::PermissionDenied);
         }
         let home = self.ensure_user_home(task, user).await?;
-        let group = self.users_manager().get_user_primary_group(user).await?;
+        let group = self.users_manager().get_user_primary_group(user)?;
         let application = self
             .get_user_application_directory(user, application_id)
             .await?;
@@ -110,7 +110,7 @@ impl VirtualFileSystem {
         user: UserIdentifier,
     ) -> Result<PathOwned> {
         let path = self.get_user_home(user).await?;
-        let group = self.users_manager().get_user_primary_group(user).await?;
+        let group = self.users_manager().get_user_primary_group(user)?;
         self.provision_user_home(task, &path, user, group).await?;
         Ok(path)
     }

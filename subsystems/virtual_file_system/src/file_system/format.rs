@@ -83,7 +83,7 @@ impl VirtualFileSystem {
         if !device_path.is_valid() || !device_path.is_absolute() || device_path.is_root() {
             return Err(ErrorKind::InvalidPath);
         }
-        self.check_root(task).await?;
+        self.check_root(task)?;
 
         let targets = self.format_targets.read().await;
         let target = targets
@@ -101,16 +101,14 @@ impl VirtualFileSystem {
 
         let root = task::Manager::ROOT_TASK_IDENTIFIER;
         let (inode, device_mount) = {
-            let mut resolved = self
-                .resolve_path(
-                    &file_systems,
-                    device_path,
-                    false,
-                    false,
-                    UserIdentifier::ROOT,
-                    root,
-                )
-                .await?;
+            let mut resolved = self.resolve_path(
+                &file_systems,
+                device_path,
+                false,
+                false,
+                UserIdentifier::ROOT,
+                root,
+            )?;
             let mut attributes =
                 Attributes::new().set_mask(AttributeFlags::Kind | AttributeFlags::Inode);
             Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
@@ -150,16 +148,14 @@ impl VirtualFileSystem {
             }
         }
         if existing.is_none() {
-            let mut resolved = self
-                .resolve_path(
-                    &file_systems,
-                    mount_point,
-                    false,
-                    false,
-                    UserIdentifier::ROOT,
-                    root,
-                )
-                .await?;
+            let mut resolved = self.resolve_path(
+                &file_systems,
+                mount_point,
+                false,
+                false,
+                UserIdentifier::ROOT,
+                root,
+            )?;
             let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
             Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
             if resolved.path.as_ref() != mount_point
@@ -219,11 +215,10 @@ impl VirtualFileSystem {
     }
 
     /// Require the task to run as root.
-    async fn check_root(&self, task: TaskIdentifier) -> Result<()> {
+    fn check_root(&self, task: TaskIdentifier) -> Result<()> {
         let user = self
             .task_manager
             .get_user(task)
-            .await
             .map_err(|_| ErrorKind::PermissionDenied)?;
         if user == UserIdentifier::ROOT {
             Ok(())

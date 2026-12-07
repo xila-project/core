@@ -17,12 +17,14 @@ pub mod fonts;
 #[cfg(feature = "headless_screen")]
 pub mod headless_screen;
 pub mod input;
+#[cfg(feature = "user_interface_inspection")]
 pub mod inspection;
 pub mod invalidation;
 pub mod logo;
 pub mod lvgl;
 #[cfg(feature = "modal_dialog")]
 pub mod modal_dialog;
+#[cfg(feature = "user_interface_inspection")]
 pub mod screenshot;
 pub mod symbol;
 pub mod theme;
@@ -42,6 +44,11 @@ mod on_screen_keyboard;
 mod stubs;
 mod window;
 
+// The screen capture and the headless screen accept the same largest area. The
+// limit is here because each of them builds without the other.
+#[cfg(any(feature = "headless_screen", feature = "user_interface_inspection"))]
+const MAXIMUM_SCREEN_PIXELS: usize = 2_073_600;
+
 // The raw LVGL helpers use this type through the crate root.
 use device::screen::Point;
 
@@ -58,7 +65,9 @@ pub use file_browser::{
 };
 pub use input_group::InputGroup;
 pub use manager::{
-    GraphicsGuard, Manager, UI_TREE_MAX_DEPTH, UI_TREE_MAX_ELEMENTS, ffi_manager, initialize,
-    initialize_with_input_devices, set_ffi_manager, try_ffi_manager,
+    GraphicsGuard, Manager, ffi_manager, initialize, initialize_with_input_devices,
+    set_ffi_manager, try_ffi_manager,
 };
+#[cfg(feature = "user_interface_inspection")]
+pub use manager::{UI_TREE_MAX_DEPTH, UI_TREE_MAX_ELEMENTS};
 pub use window::{OwnedWindow, Window};
