@@ -3003,6 +3003,7 @@ dependencies = [
 name = "xila-authentication"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "embassy-sync",
  "embedded-i18n",
  "miniserde",
