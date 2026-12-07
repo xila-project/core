@@ -33,6 +33,9 @@ Use `InputGroup::create` and `InputGroup::delete` to manage keypad and
 encoder focus groups. The dialog and file browser restore a device's
 previous group while that group is live. A deleted or unmanaged group
 gives the default group. Devices with no prior group stay unassigned.
+Deleting the file browser releases its focus group before LVGL deletes
+its children. A dialog that had saved this group restores the default
+group when the dialog closes.
 
 ## Pointer wheel
 
@@ -287,6 +290,8 @@ takes the same guard to delete the process's objects.
 **State.** Each process owns a `State`: the sorted array of its live handles (the ID LVGL keeps in each object's own `id` field) and a sorted side table for what LVGL borrows from the host (button maps, grid descriptors, canvas buffers). A handle from another process, or of a deleted object, fails as `InvalidHandle`. Dropping the `State` deletes what the process still owns while holding the graphics lock. If the lock is busy, the next session deletes the objects and releases the side table. The free observer releases side data when LVGL deletes an object, such as the children of a deleted parent.
 
 **Retained maps and line points.** Button maps have a 16 KiB limit per process. The charge includes the native pointers, text, alignment padding and both allocations during replacement. Deleting a widget releases its map charge. Line points use signed pixel coordinates from `-LV_COORD_MAX` to `LV_COORD_MAX`. Encoded percentages and other values outside this range return `InvalidValue`.
+
+**Percentages.** The `percentage` call accepts signed 32-bit values from `-268435455` to `268435455`. A 64-bit caller must sign-extend the value. The call returns `InvalidValue` for other encodings or values outside this range.
 
 **Parents.** The parent of a new object must be of one of these kinds: a window, a plain object (a tab page is one), a card, a tile, a button, a list or an arc (it has no internal parts). Other parents fail as `InvalidHandle`. Many LVGL widgets keep internal parts and find them by child index or read every child as a part: the roller takes child 0 as its label, and the tileview reads each child as a tile. An extra child makes LVGL read the wrong object, for example when it deletes the widget (xila-project/core#993). Tabviews, tileviews and lists add their pages and rows through their own calls.
 

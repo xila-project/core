@@ -67,9 +67,15 @@ impl VirtualFileSystem {
     ) -> Result<Statistics> {
         let file_systems = self.file_systems.read().await;
         let user = self.task_manager.get_user(task).await?;
-        let mut resolved = self
-            .resolve_path_with_root(&file_systems, path, follow_final, false, user, task, root)
-            .await?;
+        let mut resolved = self.resolve_path_with_root(
+            &file_systems,
+            path,
+            follow_final,
+            false,
+            user,
+            task,
+            root,
+        )?;
 
         let mut attributes = Attributes::new().set_mask(AttributeFlags::all());
         Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
@@ -199,17 +205,15 @@ impl VirtualFileSystem {
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await;
         let user = self.task_manager.get_user(task).await?;
-        let mut resolved = self
-            .resolve_path_with_root(
-                &file_systems,
-                path,
-                follow_final,
-                false,
-                user,
-                task,
-                Some(LookupRoot::Path(root)),
-            )
-            .await?;
+        let mut resolved = self.resolve_path_with_root(
+            &file_systems,
+            path,
+            follow_final,
+            false,
+            user,
+            task,
+            Some(LookupRoot::Path(root)),
+        )?;
         let mut attributes = Attributes::new();
         if let Some(time) = access {
             attributes = attributes.set_access(time);
@@ -247,9 +251,8 @@ impl VirtualFileSystem {
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize metadata authority with mutation.
         let current_user = self.task_manager.get_user(task).await?;
-        let mut resolved = self
-            .resolve_path(&file_systems, path, true, false, current_user, task)
-            .await?;
+        let mut resolved =
+            self.resolve_path(&file_systems, path, true, false, current_user, task)?;
 
         let mut attributes = Attributes::new();
         if let Some(user) = user {
@@ -286,9 +289,8 @@ impl VirtualFileSystem {
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Get the file systems
         let current_user = self.task_manager.get_user(task).await?;
-        let mut resolved = self
-            .resolve_path(&file_systems, path, true, false, current_user, task)
-            .await?;
+        let mut resolved =
+            self.resolve_path(&file_systems, path, true, false, current_user, task)?;
 
         let attributes = Attributes::new().set_permissions(permissions);
         let mut owner = Attributes::new().set_mask(AttributeFlags::User);
