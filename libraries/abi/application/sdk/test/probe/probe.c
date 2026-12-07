@@ -7,6 +7,9 @@
  *   flush-then-exit  fflush(NULL), more writes, an atexit handler, then exit: all of it
  *   environment      POSIX access and raw ABI interoperation
  *   root             open of the root and "." , readdir inodes, errno values
+ *   paths            dot-dot after a symbolic link, dot-dot at the root, trailing slashes,
+ *                    chdir (the host creates the /paths tree)
+ *   statistics       EOVERFLOW when a native metadata value does not fit `struct stat`
  *   spawn            posix_spawn, posix_spawnp, file actions, waitpid and wait on children
  *   spawn-child      the program that the spawn scenario starts (not run on its own)
  */
@@ -14,6 +17,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <stdint.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
@@ -129,6 +133,273 @@ static int root(void) {
     CHECK("getentropy 257", getentropy(random, sizeof(random)) == -1 && errno == EINVAL);
 
     puts("probe: ok");
+    return 0;
+}
+
+/* ---- paths ------------------------------------------------------------------------
+   The host creates:  /paths/real/marker (file), /paths/real/sub (directory) and
+   /paths/link, a symbolic link to "real/sub". The parent of the link target is
+   /paths/real, the parent of the link itself is /paths: only a resolver that keeps
+   the components until the links are substituted tells them apart (POSIX.1-2024
+   XBD 4.16, Pathname Resolution). */
+static int is_regular(const char *path) {
+    struct stat information;
+    return stat(path, &information) == 0 && S_ISREG(information.st_mode);
+}
+
+static int is_directory(const char *path) {
+    struct stat information;
+    return stat(path, &information) == 0 && S_ISDIR(information.st_mode);
+}
+
+static int fails_with(const char *path, int error) {
+    struct stat information;
+    return stat(path, &information) == -1 && errno == error;
+}
+
+static unsigned long long first_inode(const char *path) {
+    DIR *directory = opendir(path);
+    if (directory == NULL)
+        return 0;
+    struct dirent *entry = readdir(directory);
+    unsigned long long inode = entry != NULL ? (unsigned long long)entry->d_ino : 0;
+    closedir(directory);
+    return inode;
+}
+
+static int paths(void) {
+    struct stat information;
+    /* Dot-dot after a symbolic link names the parent of the link target. */
+    CHECK("dot-dot after a link", is_regular("/paths/link/../marker"));
+    CHECK("dot-dot after a link is not lexical", fails_with("/paths/marker", ENOENT));
+    CHECK("dot-dot twice after a link", is_directory("/paths/link/../sub/../sub"));
+    CHECK("dot-dot after a real directory", is_regular("/paths/real/sub/../marker"));
+
+    /* The parent of the root is the root, and the components after it still count. */
+    CHECK("dot-dot at the root", is_regular("/../paths/real/marker"));
+    CHECK("dot-dot twice at the root", is_directory("/../../paths"));
+    CHECK("dot and dot-dot at the root", is_regular("/./../paths/./real/marker"));
+    CHECK("only dot-dot", is_directory("/.."));
+
+    /* A trailing slash resolves like a final dot: it requires a directory and follows a
+       final link. */
+    CHECK("file with a trailing slash", fails_with("/paths/real/marker/", ENOTDIR));
+    CHECK("file with a trailing dot", fails_with("/paths/real/marker/.", ENOTDIR));
+    CHECK("open file with a trailing slash",
+          open("/paths/real/marker/", O_RDONLY) == -1 && errno == ENOTDIR);
+    CHECK("open cannot create a file with a trailing slash",
+          open("/paths/real/absent/", O_WRONLY | O_CREAT, 0600) == -1 &&
+              fails_with("/paths/real/absent", ENOENT));
+    CHECK("directory with a trailing slash", is_directory("/paths/real/"));
+    CHECK("link with a trailing slash", is_directory("/paths/link/"));
+    CHECK("lstat of a link", lstat("/paths/link", &information) == 0 && S_ISLNK(information.st_mode));
+    CHECK("lstat of a link with a trailing slash",
+          lstat("/paths/link/", &information) == 0 && S_ISDIR(information.st_mode));
+    int fd = open("/paths/link/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    CHECK("open link with a trailing slash", fd >= 0 && close(fd) == 0);
+    CHECK("open link without a trailing slash",
+          open("/paths/link", O_RDONLY | O_DIRECTORY | O_NOFOLLOW) == -1 && errno == ELOOP);
+
+    /* The inode seed of a directory stream does not depend on the spelling. */
+    unsigned long long seed = first_inode("/paths/real");
+    CHECK("stream inode", seed != 0);
+    CHECK("stream inode spelling", first_inode("/paths/./real/") == seed &&
+                                       first_inode("/paths/real/sub/..") == seed &&
+                                       first_inode("/../paths//real") == seed);
+
+    /* The current directory: a change through a link keeps the link target's parent. */
+    char buffer[64];
+    CHECK("chdir link", chdir("/paths/link") == 0);
+    CHECK("chdir link parent", chdir("..") == 0 && is_regular("marker"));
+    CHECK("chdir /paths", chdir("/paths") == 0 && getcwd(buffer, sizeof(buffer)) != NULL &&
+                              strcmp(buffer, "/paths") == 0);
+    CHECK("chdir through a link", chdir("link/..") == 0 && is_regular("marker"));
+    CHECK("relative dot-dot after a link", chdir("/paths/link") == 0 && is_regular("../marker"));
+    CHECK("chdir folds real directories",
+          chdir("/paths/real/sub/../..") == 0 && getcwd(buffer, sizeof(buffer)) != NULL &&
+              strcmp(buffer, "/paths") == 0);
+    CHECK("chdir back to the root",
+          chdir("/paths/..") == 0 && getcwd(buffer, sizeof(buffer)) != NULL &&
+              strcmp(buffer, "/") == 0);
+    CHECK("named component before a root escape", fails_with("/paths/../../paths", EACCES));
+    CHECK("missing component before dot-dot", fails_with("/paths/absent/../real", ENOENT));
+    CHECK("file component before dot-dot", fails_with("/paths/real/marker/..", ENOTDIR));
+    CHECK("chdir above the root", chdir("..") == 0 && is_directory("paths"));
+    CHECK("relative path above the root", is_directory("../../paths/real"));
+    CHECK("chdir to a file", chdir("/paths/real/marker") == -1 && errno == ENOTDIR);
+    CHECK("chdir to a file with a slash", chdir("/paths/real/marker/") == -1 && errno == ENOTDIR);
+    CHECK("chdir to nothing", chdir("/paths/absent") == -1 && errno == ENOENT);
+    CHECK("chdir to an empty path", chdir("") == -1 && errno == ENOENT);
+    CHECK("current directory is kept", getcwd(buffer, sizeof(buffer)) != NULL &&
+                                           strcmp(buffer, "/") == 0);
+
+    /* A path that is too long for the layer fails instead of being cut. */
+    char long_path[300];
+    memset(long_path, 'a', sizeof(long_path) - 1);
+    long_path[0] = '/';
+    long_path[sizeof(long_path) - 1] = '\0';
+    CHECK("long path", fails_with(long_path, ENAMETOOLONG));
+
+    /* A descriptor-relative lookup keeps its components too. */
+    int inside = open("/paths/real/sub", O_RDONLY | O_DIRECTORY);
+    CHECK("open sub", inside >= 0);
+    CHECK("openat leaves the descriptor", openat(inside, "../marker", O_RDONLY) == -1 &&
+                                              errno == EACCES);
+    CHECK("close sub", close(inside) == 0);
+    int real = open("/paths/real", O_RDONLY | O_DIRECTORY);
+    CHECK("open real", real >= 0);
+    CHECK("openat trailing slash on a file below",
+          openat(real, "marker/", O_RDONLY) == -1 && errno == ENOTDIR);
+    CHECK("openat directory with a trailing slash",
+          fstatat(real, "sub/", &information, 0) == 0 && S_ISDIR(information.st_mode));
+    CHECK("close real", close(real) == 0);
+
+    puts("paths: ok");
+    return 0;
+}
+
+/* ---- statistics -------------------------------------------------------------------
+   Inject native values at the limits of the target's struct stat fields. */
+static void (*rewrite_statistics)(XilaStatistics *);
+
+XilaStatus __real_xila_directory_get_statistics(XilaDirectory const *, char const *, size_t,
+                                                uint32_t, XilaStatistics *);
+XilaStatus __real_xila_file_get_statistics(XilaFile *, XilaStatistics *);
+
+XilaStatus __wrap_xila_directory_get_statistics(XilaDirectory const *directory, char const *path,
+                                                size_t length, uint32_t flags,
+                                                XilaStatistics *output) {
+    XilaStatus status = __real_xila_directory_get_statistics(directory, path, length, flags, output);
+    if (status == XILA_STATUS_OK && rewrite_statistics != NULL)
+        rewrite_statistics(output);
+    return status;
+}
+
+XilaStatus __wrap_xila_file_get_statistics(XilaFile *file, XilaStatistics *output) {
+    XilaStatus status = __real_xila_file_get_statistics(file, output);
+    if (status == XILA_STATUS_OK && rewrite_statistics != NULL)
+        rewrite_statistics(output);
+    return status;
+}
+
+/* The largest value of an integer type that has `size` bytes and the given signedness. */
+static uint64_t largest(size_t size, int is_signed) {
+    size_t bits = size * 8 - (is_signed ? 1 : 0);
+    return bits >= 64 ? UINT64_MAX : ((uint64_t)1 << bits) - 1;
+}
+
+#define IS_SIGNED(type) ((type)-1 < (type)1)
+#define LARGEST(type) largest(sizeof(type), IS_SIGNED(type))
+
+static uint64_t candidate;
+static int64_t candidate_nanoseconds;
+static int field;
+enum { SIZE, LINKS, INODE, USER, GROUP, ACCESS, MODIFICATION, CHANGE };
+
+static void rewrite(XilaStatistics *output) {
+    switch (field) {
+    case SIZE:
+        output->file_size = candidate;
+        break;
+    case LINKS:
+        output->link_count = candidate;
+        break;
+    case INODE:
+        output->inode = candidate;
+        break;
+    case USER:
+        output->owner_user = (uint32_t)candidate;
+        break;
+    case GROUP:
+        output->owner_group = (uint32_t)candidate;
+        break;
+    case ACCESS:
+        output->access_nanoseconds = candidate_nanoseconds;
+        break;
+    case MODIFICATION:
+        output->modification_nanoseconds = candidate_nanoseconds;
+        break;
+    default:
+        output->status_change_nanoseconds = candidate_nanoseconds;
+        break;
+    }
+}
+
+/* `stat`, `lstat`, `fstatat` and `fstat` agree: the member at the limit of its type is
+   accepted, the next value is refused with EOVERFLOW and leaves the caller's structure
+   alone. `native_maximum` is the largest value that the native field can carry: a type
+   that is at least as wide has no next value to refuse. */
+static int limit(const char *name, int member, uint64_t maximum, uint64_t native_maximum) {
+    struct stat information;
+    int fd = open("/paths/real/marker", O_RDONLY);
+    if (fd < 0)
+        return 1;
+    rewrite_statistics = rewrite;
+    field = member;
+    candidate = maximum < native_maximum ? maximum : native_maximum;
+    if (member >= ACCESS)
+        candidate_nanoseconds = (int64_t)candidate * 1000000000LL;
+    int fits = stat("/paths/real/marker", &information) == 0 &&
+               lstat("/paths/real/marker", &information) == 0 &&
+               fstatat(AT_FDCWD, "/paths/real/marker", &information, 0) == 0 &&
+               fstat(fd, &information) == 0;
+    int refused = 1;
+    if (maximum < native_maximum) {
+        memset(&information, 0x5a, sizeof(information));
+        unsigned char untouched[sizeof(information)];
+        memcpy(untouched, &information, sizeof(untouched));
+        candidate = maximum + 1;
+        if (member >= ACCESS)
+            candidate_nanoseconds = (int64_t)candidate * 1000000000LL;
+        refused = stat("/paths/real/marker", &information) == -1 && errno == EOVERFLOW &&
+                  lstat("/paths/real/marker", &information) == -1 && errno == EOVERFLOW &&
+                  fstatat(AT_FDCWD, "/paths/real/marker", &information, 0) == -1 &&
+                  errno == EOVERFLOW && fstat(fd, &information) == -1 && errno == EOVERFLOW &&
+                  memcmp(&information, untouched, sizeof(information)) == 0;
+    }
+    rewrite_statistics = NULL;
+    close(fd);
+    if (!fits || !refused)
+        fprintf(stderr, "probe: %s limit failed: fits %d refused %d\n", name, fits, refused);
+    return fits && refused ? 0 : 1;
+}
+
+/* The native time is a signed count of nanoseconds: the largest count of whole seconds. */
+#define NATIVE_SECONDS ((uint64_t)(INT64_MAX / 1000000000LL))
+
+static int statistics(void) {
+    struct stat information;
+    CHECK("untouched statistics", stat("/paths/real/marker", &information) == 0);
+    if (limit("size", SIZE, LARGEST(off_t), UINT64_MAX) ||
+        limit("links", LINKS, LARGEST(nlink_t), UINT64_MAX) ||
+        limit("inode", INODE, LARGEST(ino_t), UINT64_MAX) ||
+        limit("user", USER, LARGEST(uid_t), UINT32_MAX) ||
+        limit("group", GROUP, LARGEST(gid_t), UINT32_MAX) ||
+        limit("access time", ACCESS, LARGEST(time_t), NATIVE_SECONDS) ||
+        limit("modification time", MODIFICATION, LARGEST(time_t), NATIVE_SECONDS) ||
+        limit("status change time", CHANGE, LARGEST(time_t), NATIVE_SECONDS))
+        return 1;
+    rewrite_statistics = rewrite;
+    field = ACCESS;
+    if (IS_SIGNED(time_t) && sizeof(time_t) < 8) {
+        int64_t lowest = -(int64_t)largest(sizeof(time_t), 1) - 1;
+        candidate_nanoseconds = lowest * 1000000000LL;
+        CHECK("lowest time", stat("/paths/real/marker", &information) == 0 &&
+                                 information.st_atim.tv_sec == lowest);
+        --candidate_nanoseconds;
+        CHECK("time below the lowest", stat("/paths/real/marker", &information) == -1 &&
+                                           errno == EOVERFLOW);
+    } else if (IS_SIGNED(time_t)) {
+        candidate_nanoseconds = INT64_MIN;
+        CHECK("lowest native timestamp", stat("/paths/real/marker", &information) == 0 &&
+                                             information.st_atim.tv_sec == -9223372037LL &&
+                                             information.st_atim.tv_nsec == 145224192L);
+    }
+    rewrite_statistics = NULL;
+    printf("statistics: off_t %zu nlink_t %zu ino_t %zu uid_t %zu gid_t %zu time_t %zu\n",
+           sizeof(off_t), sizeof(nlink_t), sizeof(ino_t), sizeof(uid_t), sizeof(gid_t),
+           sizeof(time_t));
+    puts("statistics: ok");
     return 0;
 }
 
@@ -839,6 +1110,10 @@ int main(int argc, char **argv) {
         return flush_then_exit();
     if (strcmp(mode, "root") == 0)
         return root();
+    if (strcmp(mode, "paths") == 0)
+        return paths();
+    if (strcmp(mode, "statistics") == 0)
+        return statistics();
     if (strcmp(mode, "environment") == 0)
         return environment(argv[0]);
     if (strcmp(mode, "descriptors") == 0)
