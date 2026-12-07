@@ -63,6 +63,10 @@ impl Input {
             injected,
             events_read: Cell::new(0),
             kind,
+            #[cfg(feature = "screen_idle")]
+            last_point: Cell::new(None),
+            #[cfg(feature = "screen_idle")]
+            swallowing: Cell::new(false),
         });
 
         // SAFETY: LVGL is initialized and the caller holds the graphics lock.

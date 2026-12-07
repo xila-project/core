@@ -364,12 +364,43 @@ impl Manager {
     /// [`Manager::get_brightness`]. Level [`BRIGHTNESS_OFF`](device::screen::BRIGHTNESS_OFF)
     /// turns the backlight off.
     pub async fn set_brightness(&self, level: u8) -> Result<()> {
+        // Serialize brightness writes with the graphics loop's idle transitions.
+        #[cfg(feature = "screen_idle")]
+        let inner = self.inner.write().await;
+        #[cfg(not(feature = "screen_idle"))]
         let inner = self.inner.read().await;
+        #[cfg(feature = "screen_idle")]
+        if crate::screen_idle::STATE.defer_level(level) {
+            return Ok(());
+        }
         inner
             .displays
             .first()
             .ok_or(Error::NotAvailable)?
             .set_brightness(level)
+    }
+
+    /// Set the idle times after which the backlight dims and turns off. A
+    /// timeout of zero seconds never dims or never turns the backlight off. The change
+    /// wakes a blank screen and restarts the countdown. Screens without
+    /// brightness control ignore the timeouts.
+    #[cfg(feature = "screen_idle")]
+    pub fn set_screen_idle(
+        &self,
+        _guard: &mut GraphicsGuard<'_>,
+        settings: crate::appearance::ScreenIdle,
+    ) {
+        crate::screen_idle::STATE.configure(
+            tick_milliseconds(),
+            settings.dim_seconds,
+            settings.off_seconds,
+        );
+    }
+
+    /// The backlight state of the main screen.
+    #[cfg(feature = "screen_idle")]
+    pub fn get_screen_state(&self) -> crate::ScreenState {
+        crate::screen_idle::STATE.state()
     }
 
     /// Queue a pointer move for the graphics-owned LVGL pointer input.
@@ -587,6 +618,12 @@ pub(crate) fn try_lock_graphics() -> Option<GraphicsGuard<'static>> {
     })
 }
 
+/// Milliseconds on the graphics tick, wrapping every 49 days.
+#[cfg(feature = "screen_idle")]
+pub(crate) fn tick_milliseconds() -> u32 {
+    binding_tick_callback_function()
+}
+
 extern "C" fn binding_tick_callback_function() -> u32 {
     let manager = TICK_TIME_MANAGER.load(Ordering::Acquire);
     assert!(!manager.is_null(), "Graphics time manager not initialized");
@@ -686,6 +723,10 @@ impl Manager {
                 if let Some(keyboard) = &inner.on_screen_keyboard {
                     // SAFETY: the graphics lock protects the live display and keyboard.
                     unsafe { keyboard.update(inner.displays[0].get_lvgl_display()) };
+                }
+                #[cfg(feature = "screen_idle")]
+                if crate::screen_idle::STATE.needs_tick() {
+                    crate::screen_idle::STATE.tick(tick_milliseconds(), &inner.displays[0]);
                 }
 
                 if call_count >= 30 {

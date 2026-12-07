@@ -39,6 +39,8 @@ mod manager;
 #[cfg(any(feature = "file_browser", feature = "modal_dialog"))]
 mod modal_focus;
 mod on_screen_keyboard;
+#[cfg(feature = "screen_idle")]
+mod screen_idle;
 mod stubs;
 mod window;
 
@@ -61,4 +63,6 @@ pub use manager::{
     GraphicsGuard, Manager, UI_TREE_MAX_DEPTH, UI_TREE_MAX_ELEMENTS, ffi_manager, initialize,
     initialize_with_input_devices, set_ffi_manager, try_ffi_manager,
 };
+#[cfg(feature = "screen_idle")]
+pub use screen_idle::ScreenState;
 pub use window::{OwnedWindow, Window};
