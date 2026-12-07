@@ -1591,6 +1591,34 @@ fn window_destructor_wakes_registered_waiter(manager: &'static Manager) {
     ) == Ok(())
     {}
 
+    let window_pointer = manager
+        .with_lvgl_sync(|access| manager.get_window_identifier(access, 0))
+        .unwrap() as *mut lvgl::lv_obj_t;
+
+    unsafe extern "C" fn stop_delete_event(event: *mut lvgl::lv_event_t) {
+        // SAFETY: LVGL supplies the active event.
+        unsafe { lvgl::lv_event_stop_processing(event) };
+    }
+
+    // Stop the delete event before the window can queue it and wake the waiter.
+    // LVGL still destroys the object.
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: the manager holds the lock and the window is live.
+            let handler = unsafe {
+                lvgl::lv_obj_add_event_cb(
+                    window_pointer,
+                    Some(stop_delete_event),
+                    lvgl::lv_event_code_t_LV_EVENT_DELETE
+                        | lvgl::lv_event_code_t_LV_EVENT_PREPROCESS,
+                    core::ptr::null_mut(),
+                )
+            };
+            assert!(!handler.is_null());
+            Ok(())
+        })
+        .unwrap();
+
     let flag = Arc::new(FlagWaker(AtomicBool::new(false)));
     let waker = core::task::Waker::from(flag.clone());
     let wait_call = Call {
