@@ -62,7 +62,14 @@ pub(crate) fn validate(source: &str) -> Result<(), crate::GeneratorError> {
         .collect();
     for row in include_str!("lvgl-values-v1.tsv").lines() {
         let (name, value) = row.split_once('\t').expect("frozen LVGL value");
-        if values.get(name).map(String::as_str) != Some(value) {
+        let actual = values.get(name).map(String::as_str);
+        // Keep the frozen guest values. LVGL omits the native declarations
+        // when the corresponding widget is disabled in the C header.
+        let disabled = (name.starts_with("lv_menu_")
+            && values.get("LV_USE_MENU").map(String::as_str) == Some("0"))
+            || (name.starts_with("lv_table_")
+                && values.get("LV_USE_TABLE").map(String::as_str) == Some("0"));
+        if actual != Some(value) && !(actual.is_none() && disabled) {
             return Err(crate::GeneratorError::new(format!(
                 "changed frozen LVGL value {name}: expected {value}, found {:?}",
                 values.get(name)
