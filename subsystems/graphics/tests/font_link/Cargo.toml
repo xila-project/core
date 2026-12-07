@@ -11,4 +11,14 @@ graphics = { package = "xila-graphics", path = "../..", default-features = false
 [dev-dependencies]
 graphics-font-pipeline-test = { package = "xila-graphics-font-pipeline-test", path = "../font_pipeline" }
 
+[features]
+# Forward the glyph set features so the tests know the selected alphabets.
+glyphs_french = ["graphics/glyphs_french"]
+glyphs_german = ["graphics/glyphs_german"]
+glyphs_spanish = ["graphics/glyphs_spanish"]
+glyphs_italian = ["graphics/glyphs_italian"]
+glyphs_portuguese = ["graphics/glyphs_portuguese"]
+glyphs_polish = ["graphics/glyphs_polish"]
+glyphs_cyrillic = ["graphics/glyphs_cyrillic"]
+
 [workspace]

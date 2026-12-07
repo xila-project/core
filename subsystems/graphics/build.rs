@@ -55,11 +55,17 @@ fn main() {
         &root.join("Cargo.toml"),
         env::var("EMBEDDED_I18N_LOCALE").ok(),
     );
-    let active =
-        fonts::effective_ranges(&locale, &fallback).unwrap_or_else(|error| panic!("{error}"));
-    let japanese = fonts::catalog_font(&locale, &fallback) == Some("SourceHanSansJP-Regular.otf");
+    let alphabets = fonts::feature_alphabets(
+        fonts::ALPHABETS
+            .iter()
+            .map(|alphabet| alphabet.feature)
+            .filter(|feature| {
+                env::var_os(format!("CARGO_FEATURE_{}", feature.to_ascii_uppercase())).is_some()
+            }),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     let catalog_font = fonts::catalog_font(&locale, &fallback).map(|name| {
-        if japanese {
+        if name == "SourceHanSansJP-Regular.otf" {
             env::var_os("XILA_JAPANESE_FONT_PATH")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from(name))
@@ -67,29 +73,29 @@ fn main() {
             PathBuf::from(name)
         }
     });
-    let symbols = catalog_font.as_ref().map(|_| {
-        println!(
-            "cargo:rerun-if-changed={}",
-            root.join("../../Cargo.toml").display()
-        );
-        let core_root = root.join("../..");
-        let mut roots = vec![core_root];
-        if let Some(extra) = env::var_os("XILA_FONT_CATALOG_ROOTS") {
-            roots.extend(env::split_paths(&extra));
-        }
-        let roots: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
-        let mut symbols = catalogs::collect_multiple(&roots, &[&locale, &fallback])
-            .expect("CJK catalog font symbols");
-        catalogs::extend_with_date_time(&mut symbols, &[&locale, &fallback]);
-        for directory in &symbols.directories {
-            println!("cargo:rerun-if-changed={}", directory.display());
-        }
-        symbols
-    });
-    let mut variants = fonts::supported_variants();
-    if !variants.contains(&active) {
-        variants.push(active.clone());
+    // The characters of the selected catalogs always get a glyph, also when
+    // a catalog uses a sign outside the alphabets.
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.join("../../Cargo.toml").display()
+    );
+    let mut catalog_roots = vec![root.join("../..")];
+    if let Some(extra) = env::var_os("XILA_FONT_CATALOG_ROOTS") {
+        catalog_roots.extend(env::split_paths(&extra));
     }
+    let catalog_roots: Vec<&Path> = catalog_roots.iter().map(PathBuf::as_path).collect();
+    let mut symbols = catalogs::collect_multiple(&catalog_roots, &[&locale, &fallback])
+        .unwrap_or_else(|error| panic!("Could not read the translation catalogs: {error}"));
+    catalogs::extend_with_date_time(&mut symbols, &[&locale, &fallback]);
+    for directory in &symbols.directories {
+        println!("cargo:rerun-if-changed={}", directory.display());
+    }
+    let active = fonts::with_characters(
+        &fonts::effective_ranges(&locale, &fallback, &alphabets)
+            .unwrap_or_else(|error| panic!("{error}")),
+        &symbols.other,
+    );
+    symbols.other.clear();
     let configured_converter = env::var_os("XILA_LV_FONT_CONV_DIR").map(PathBuf::from);
     let converter_dir = generate::converter_directory(&root, configured_converter.as_deref());
     let converter = converter_dir.join("lv_font_conv.js");
@@ -118,44 +124,43 @@ fn main() {
     let mut sources = Vec::new();
     let mut generated = 0;
     let mut reused = 0;
-    for ranges in &variants {
-        let plan = if ranges == &active && symbols.is_some() {
-            generate::sources_with_locale_catalogs(
-                &root,
-                &out.join("generated_fonts"),
-                ranges,
-                &identity,
-                symbols.as_ref(),
-                catalog_font.as_deref().expect("active catalog font"),
-            )
+    let output = out.join("generated_fonts");
+    let plan = match &catalog_font {
+        Some(catalog_font) => generate::sources_with_locale_catalogs(
+            &root,
+            &output,
+            &active,
+            &identity,
+            Some(&symbols),
+            catalog_font,
+        ),
+        None => generate::sources(&root, &output, &active, &identity),
+    }
+    .expect("font source plan");
+    for source in plan {
+        if generate::generate(&source, &node, &converter)
+            .unwrap_or_else(|error| panic!("Could not generate {}: {error}", source.name))
+        {
+            generated += 1;
         } else {
-            generate::sources(&root, &out.join("generated_fonts"), ranges, &identity)
+            reused += 1;
         }
-        .expect("font source plan");
-        for source in plan {
-            if generate::generate(&source, &node, &converter)
-                .unwrap_or_else(|error| panic!("Could not generate {}: {error}", source.name))
-            {
-                generated += 1;
-            } else {
-                reused += 1;
-            }
-            for path in &source.inputs {
-                println!("cargo:rerun-if-changed={}", path.display());
-            }
-            println!("cargo:rerun-if-changed={}", source.path.display());
-            println!(
-                "cargo:rerun-if-changed={}",
-                source.path.with_extension("c.json").display()
-            );
-            sources.push(source.path);
+        for path in &source.inputs {
+            println!("cargo:rerun-if-changed={}", path.display());
         }
+        println!("cargo:rerun-if-changed={}", source.path.display());
+        println!(
+            "cargo:rerun-if-changed={}",
+            source.path.with_extension("c.json").display()
+        );
+        sources.push(source.path);
     }
     println!("cargo:warning=Font sources: generated {generated}, reused {reused}");
-    // Only src/fonts.rs chooses which of these symbols Rust references.
+    // Plain output, kept in the build script log for size reviews.
     println!(
-        "cargo:rustc-env=XILA_FONT_VARIANT={}",
-        generate::variant_id(&active)
+        "Font glyph set {}: {}",
+        generate::variant_id(&active),
+        embedded_i18n::format_ranges(&active)
     );
     compile_font_archive(&out, &sources);
 }
