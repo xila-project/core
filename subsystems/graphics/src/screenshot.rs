@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use crate::{Error, Result, lvgl};
 
 /// Maximum active-screen area accepted by [`crate::Manager::capture_screen`].
-pub const SCREEN_SNAPSHOT_MAX_PIXELS: usize = 2_073_600;
+pub const SCREEN_SNAPSHOT_MAX_PIXELS: usize = crate::MAXIMUM_SCREEN_PIXELS;
 
 /// An owned RGBA8888 copy of the active screen.
 #[derive(Clone, Debug, PartialEq, Eq)]

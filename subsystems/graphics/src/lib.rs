@@ -44,6 +44,11 @@ mod on_screen_keyboard;
 mod stubs;
 mod window;
 
+// The screen capture and the headless screen accept the same largest area. The
+// limit is here because each of them builds without the other.
+#[cfg(any(feature = "headless_screen", feature = "user_interface_inspection"))]
+const MAXIMUM_SCREEN_PIXELS: usize = 2_073_600;
+
 // The raw LVGL helpers use this type through the crate root.
 use device::screen::Point;
 
