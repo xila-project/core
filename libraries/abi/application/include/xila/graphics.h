@@ -7,7 +7,7 @@
 
 #define XilaGraphicsABI_MAJOR 1
 
-#define XilaGraphicsABI_MINOR 0
+#define XilaGraphicsABI_MINOR 1
 
 #define XilaGraphicsFEATURE_GRAPHICS 1
 
@@ -236,6 +236,7 @@ enum XilaGraphicsFunctionCall
   XILA_GRAPHICS_FUNCTION_CALL_FILE_PICKER_GET_PATH = 61487,
   XILA_GRAPHICS_FUNCTION_CALL_WINDOW_SET_ICON = 1042,
   XILA_GRAPHICS_FUNCTION_CALL_WINDOW_POP_EVENT = 61491,
+  XILA_GRAPHICS_FUNCTION_CALL_WINDOW_WAIT_EVENT = 61492,
   XILA_GRAPHICS_FUNCTION_CALL_PERCENTAGE = 1034,
   XILA_GRAPHICS_FUNCTION_CALL_OBJECT_CREATE = 248,
   XILA_GRAPHICS_FUNCTION_CALL_OBJECT_DELETE = 1033,
@@ -582,6 +583,8 @@ int32_t xila_graphics_window_pop_event(XilaGraphicsObjectHandle window,
                                        uint8_t *buffer,
                                        uint32_t capacity,
                                        uint32_t *required);
+
+int32_t xila_graphics_window_wait_event(XilaGraphicsObjectHandle window, uint32_t timeout);
 
 int32_t xila_graphics_percentage(int32_t value, int32_t *__result_pointer);
 

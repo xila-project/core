@@ -1250,6 +1250,15 @@ pub(super) fn manual(
             super::events::encode(bytes, &event, target);
             output.complete(memory, SIZE);
         }
+        Function::WindowWaitEvent => {
+            // The executor only checks the queue. A transport that can suspend
+            // its caller waits with `register_event_waker` instead.
+            let pointer = state.object(a, Some(Kind::Window))?;
+            let window = unsafe { Window::from_raw(pointer) }.ok_or(Error::InvalidHandle)?;
+            if unsafe { Window::peek_event(window) }.is_none() {
+                return Err(Error::End);
+            }
+        }
         Function::IndexedCanvasCreate => {
             state.ensure_capacity()?;
             let parent = state.parent(a)?;

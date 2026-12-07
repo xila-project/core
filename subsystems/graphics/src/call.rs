@@ -84,6 +84,46 @@ pub fn execute_locked(
     execute_in_session(guard, state, transport, call, function)
 }
 
+/// The `window_wait_event` timeout that waits without a time limit.
+pub const WAIT_WITHOUT_TIME_LIMIT: u32 = u32::MAX;
+
+/// Run one step of a `window_wait_event` call that the caller suspends.
+///
+/// Return `Ok(true)` when the window has a queued event. Otherwise register
+/// `waker`, which the window wakes when it queues its next event, and return
+/// `Ok(false)`. The caller then suspends until the next wake-up or the end of
+/// the call's timeout (its second argument, in milliseconds), and calls this
+/// function again. Check the call with [`prepare`] first.
+///
+/// The check and the registration happen in one session. A producer queues
+/// its event and wakes the window in a session too, so no wake-up is lost.
+pub fn register_event_waker(
+    guard: &mut crate::GraphicsGuard<'_>,
+    state: &State,
+    call: &Call,
+    waker: &core::task::Waker,
+) -> Result<bool> {
+    if call.function != Function::WindowWaitEvent.id() {
+        return Err(Error::Unsupported);
+    }
+    state.manager.ok_or(Error::Unavailable)?;
+    guard
+        .with_lvgl(|_| {
+            let pointer = state.object(call.arguments[0], Some(Kind::Window))?;
+            // SAFETY: the session holds the lock and the handle resolved a
+            // live window of this process.
+            unsafe {
+                let window = crate::Window::from_raw(pointer).ok_or(Error::InvalidHandle)?;
+                if crate::Window::peek_event(window).is_some() {
+                    return Ok(true);
+                }
+                crate::Window::register_waker(window, waker);
+            }
+            Ok(false)
+        })
+        .map_err(|_| Error::NativeFailure)?
+}
+
 fn execute_in_session(
     guard: &mut crate::GraphicsGuard<'_>,
     state: &mut State,
@@ -133,7 +173,7 @@ pub fn prepare(transport: &mut dyn Transport, call: &Call) -> Result<Option<Func
         let output = transport::SizedOutput::new(transport, buffer, capacity, required)?;
         const FEATURES: u64 = 1 | ((cfg!(feature = "file_browser") as u64) << 1);
         let bytes = output.bytes(transport, 16)?;
-        bytes[..8].copy_from_slice(&[16, 0, 0, 0, 1, 0, 0, 0]);
+        bytes[..8].copy_from_slice(&[16, 0, 0, 0, 1, 0, 1, 0]);
         bytes[8..].copy_from_slice(&FEATURES.to_le_bytes());
         output.complete(transport, 16);
         return Ok(None);
@@ -179,7 +219,7 @@ mod tests {
                             0,
                             1,
                             0,
-                            0,
+                            1,
                             0,
                             1 | (u8::from(cfg!(feature = "file_browser")) << 1),
                             0,

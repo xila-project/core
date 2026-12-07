@@ -44,7 +44,11 @@ mod task;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod time_driver;
 
-use core::{future::poll_fn, task::Poll, time::Duration};
+use core::{
+    future::{Future, poll_fn},
+    task::Poll,
+    time::Duration,
+};
 use embassy_time::{Instant, Timer};
 
 pub use environment_variable::EnvironmentVariable;
@@ -144,6 +148,28 @@ pub async fn yield_throttled() {
 
     #[cfg(not(target_arch = "wasm32"))]
     yield_now().await;
+}
+
+/// Wait until something wakes the current task, or until `deadline` passes.
+///
+/// Register the task's waker with each source before the call, and check each
+/// source again after it: the return does not say what woke the task, and a
+/// wake-up can be spurious. `None` waits without a time limit.
+pub async fn wait_for_wake(deadline: Option<Instant>) {
+    let mut timer = deadline.map(Timer::at);
+    let mut polled = false;
+    poll_fn(|context| {
+        if core::mem::replace(&mut polled, true) {
+            return Poll::Ready(());
+        }
+        if let Some(timer) = timer.as_mut()
+            && Future::poll(core::pin::Pin::new(timer), context).is_ready()
+        {
+            return Poll::Ready(());
+        }
+        Poll::Pending
+    })
+    .await
 }
 
 /// Suspend the current task until the provided function is called with a context.

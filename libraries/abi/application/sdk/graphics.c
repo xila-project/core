@@ -51,6 +51,11 @@ int32_t xila_graphics_window_pop_event(XilaGraphicsObjectHandle window, uint32_t
     return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_WINDOW_POP_EVENT, arguments, 5, NULL);
 }
 
+int32_t xila_graphics_window_wait_event(XilaGraphicsObjectHandle window, uint32_t timeout) {
+    size_t arguments[] = {(size_t)window, (size_t)timeout};
+    return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_WINDOW_WAIT_EVENT, arguments, 2, NULL);
+}
+
 int32_t xila_graphics_percentage(int32_t value, int32_t *__result_pointer) {
     size_t arguments[] = {(size_t)value};
     return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_PERCENTAGE, arguments, 1, __result_pointer);

@@ -265,6 +265,14 @@ contain the values captured when the event occurred. A short or invalid
 buffer leaves the event queued. An empty queue returns `End` and leaves
 outputs unchanged.
 
+`window_wait_event` (identifier `0xf034`, added in minor version 1) takes
+the window handle and a timeout in milliseconds. A timeout of zero checks
+the queue once and returns `Ok` or `End` without waiting. `u32::MAX`
+waits without a time limit. Suspending transports use
+`graphics::call::register_event_waker` inside a session to check the
+queue and register the task waker atomically, then wait on
+`task::wait_for_wake`.
+
 `execute` takes the graphics lock synchronously for one call. A cooperative
 caller waits for the lock and calls `execute_locked`. `State::release_locked`
 takes the same guard to delete the process's objects.
