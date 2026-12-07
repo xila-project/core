@@ -1,4 +1,4 @@
-# 0346. Dim and turn off the screen backlight when idle
+# 0353. Dim and turn off the screen backlight when idle
 
 - Status: Accepted
 - Date: 2026-12-06

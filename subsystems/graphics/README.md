@@ -51,7 +51,7 @@ rules:
   This feature adds no task, timer or wake-up.
 - After `dim_seconds` the backlight goes to a quarter of the chosen level, not
   below `MINIMUM_BRIGHTNESS`. After `off_seconds` it goes off. A value of
-  `off_seconds` below `dim_seconds` turns it off without dimming.
+  `off_seconds` below or equal to `dim_seconds` turns it off without dimming.
 - A press, a key, a pointer move or a wheel step counts as input. The first
   input while the screen is dimmed restores the level and reaches the
   interface. The first input while the backlight is off restores the level and
