@@ -35,8 +35,11 @@ holds the account mutation lock.
   order:
   1. Empty the root home and remove every other home.
   2. Empty the directories of personal data: `/data/shared`,
-     `/data/applications`, `/data/system/logs` and
-     `/configuration/applications`.
+     `/data/applications`, `/data/system/logs`, `/system/crashes` and
+     `/configuration/applications`. A crash report holds stack memory, log
+     lines and the panic message. These can contain user names, network names
+     or password bytes. The reset does not erase a report that is still held in
+     RAM. The device writes that report after the reset.
   3. Remove the Wi-Fi configuration (`/configuration/system/wifi`) and its
      unpublished copy (`/configuration/system/.wifi-new`).
   4. Remove the temporary account records in `/system/accounts`. They can hold
@@ -71,7 +74,9 @@ The callers:
 - The command-line shell offers `reset --factory` to root, and Settings offers
   the same action. Both ask for confirmation, call `factory_reset`, then
   restart the device. The users manager still holds the removed accounts in
-  memory until the restart.
+  memory until the restart. Such a caller must not mount a file system during
+  the reset, or must run the reset at boot. The reset checks for a mount point
+  before it enters a directory, so a later mount is not protected.
 
 ### How the feature is selected
 
@@ -100,7 +105,9 @@ physical access. Xila does not encrypt storage ([Core #1097](https://github.com/
 device can read them. LittleFS removes a file by updating its metadata. The
 data blocks of a factory reset stay on the flash memory until the file system
 reuses them, so the reset is not a secure erase. The reset also keeps the
-files on removable media and other mounted file systems.
+files on removable media and other mounted file systems. A new first account
+can get the identifier of a removed account and own those files
+([Core #1099](https://github.com/xila-project/core/issues/1099)).
 
 A board whose console is exposed to untrusted people (for example a kiosk)
 leaves the feature off, or chooses only the button trigger.
@@ -111,14 +118,18 @@ leaves the feature off, or chooses only the button trigger.
   buffer. The tree removal keeps one path per directory level, so its memory
   follows the depth, not the number of entries. The serial trigger keeps the
   console open only during the boot window.
-- Flash memory: Rust 1.100.0 release archive of `xila-authentication` for
-  `riscv32imac-unknown-none-elf`, sums of the `llvm-size -A` sections, against
-  Core `main` at `223edeeb`. Without the feature: 13,730 bytes of `.text` and
-  2,537 bytes of `.rodata`, unchanged. With `recovery`: 15,176 bytes of
-  `.text` and 2,622 bytes of `.rodata`, 1,531 bytes more. The archive does not
-  include the small `is_mount_point` method of the virtual file system. The
-  linked firmware cost depends on the board and is measured in the Platforms
-  pull request.
+- Flash memory: measured on 2026-12-07 with the Core size probe (decision
+  0344), linked for `thumbv7em-none-eabihf` with Rust 1.100.0, with and without
+  calls to `wait_for_request` and `run_prompt`. Without the feature, the
+  sections are the same as on Core `main` at `223edeeb`: 182,748 bytes of
+  `.text` and 5,336 bytes of `.rodata`. With the calls, `.text` is 200,156
+  bytes (17,408 more) and `.rodata` is 9,368 bytes (4,032 more). `.bss` grows
+  by 16 bytes, the account mutation lock that account changes already use. These
+  numbers are an upper bound. The probe changes no account and removes no file,
+  so they include Core code that a firmware already links. The cost in a board
+  image is measured in the Platforms pull request. The size of the
+  `xila-authentication` archive does not show this cost, because the calling
+  crate compiles the async functions.
 - CPU time: the serial trigger delays every boot by its window. Boards choose
   the window, or the button trigger, which costs one pin read.
 - Security and stability: see the security model. After an interrupted factory

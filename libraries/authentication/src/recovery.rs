@@ -13,7 +13,8 @@
 //!   stay accessible to it.
 //! - [`factory_reset`] erases the personal data: the homes, the shared and
 //!   application data, the application configuration, the system logs, the
-//!   Wi-Fi configuration, the group records and the account records. It writes
+//!   crash reports, the Wi-Fi configuration, the group records and the account
+//!   records. It writes
 //!   the seed marker, so the next boot creates the `sudo` group again, as at
 //!   the first installation. Installed packages and the other system settings
 //!   stay. Mounted file systems stay.
@@ -48,10 +49,12 @@ const ACCOUNTS_PATH: &str = "/system/accounts";
 
 /// Directories outside the homes that hold personal data. A factory reset
 /// empties them.
-const PERSONAL_DATA_PATHS: [&Path; 4] = [
+const PERSONAL_DATA_PATHS: [&Path; 5] = [
     Path::SHARED_DATA,
     Path::APPLICATION_DATA,
     Path::SYSTEM_LOGS,
+    // A crash report holds stack memory, log lines and the panic message.
+    Path::SYSTEM_CRASHES,
     Path::APPLICATION_CONFIGURATION,
 ];
 
@@ -267,7 +270,7 @@ async fn prompt(
         write(
             output,
             "  1  Remove all accounts. Keep the user files.\n\
-             \x20 2  Factory reset: erase all accounts, user data and Wi-Fi settings.\n\
+             \x20 2  Factory reset: erase accounts, user data and Wi-Fi. Keep mounted media.\n\
              \x20 3  Continue the boot.\n\
              Choice: ",
         )

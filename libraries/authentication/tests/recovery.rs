@@ -22,10 +22,12 @@ mod cut_device;
 use cut_device::CutDevice;
 
 /// Personal data that a factory reset removes, with the files of the accounts.
-const PERSONAL_FILES: [&str; 8] = [
+const PERSONAL_FILES: [&str; 10] = [
     "/data/shared/photo",
     "/data/applications/state",
     "/data/system/logs/boot",
+    "/system/crashes/1-kernel.xcr",
+    "/system/crashes/.sequence",
     "/configuration/applications/token",
     recovery::WIFI_CONFIGURATION_PATH,
     "/configuration/system/.wifi-new",
@@ -278,7 +280,12 @@ async fn a_factory_reset_erases_personal_data_and_reseeds() {
     authentication::group::create_group(&context, "people", Some(GroupIdentifier::new(2000)))
         .await
         .unwrap();
-    for path in ["/data/shared/album", "/data/applications/dev.xila.clock"] {
+    // The first crash report creates its directory.
+    for path in [
+        "/data/shared/album",
+        "/data/applications/dev.xila.clock",
+        "/system/crashes",
+    ] {
         context
             .virtual_file_system
             .create_directory(context.task, &path)
@@ -321,6 +328,7 @@ async fn a_factory_reset_erases_personal_data_and_reseeds() {
         "/data/shared",
         "/data/applications",
         "/data/system/logs",
+        "/system/crashes",
         "/configuration/applications",
     ] {
         assert!(exists(&context, path).await, "{path}");
@@ -550,6 +558,22 @@ async fn the_confirmation_continues_at_the_end_of_input() {
 #[task::test]
 async fn a_confirmation_needs_an_end_of_line() {
     prompt_until_end_of_input(b"2\nyes").await;
+}
+
+#[task::test]
+async fn an_overflowing_confirmation_cancels() {
+    let context = fixture().await;
+    create_first_account_with_files(&context).await;
+    let output = mount_console(&context, b"2\nyes                                \n3\n").await;
+
+    let choice = recovery::run_prompt(&context, "/devices/test_input", "/devices/test_output")
+        .await
+        .unwrap();
+
+    assert_eq!(choice, Choice::Continue);
+    let text = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
+    assert!(text.contains("Cancelled."), "{text}");
+    assert!(authentication::has_accounts(&context).await.unwrap());
 }
 
 #[task::test]
