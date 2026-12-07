@@ -1,4 +1,5 @@
-//! Build-only font generation; Rust consumers select symbols in src/fonts.rs.
+//! Build-only font generation for the glyph set of the build; src/fonts.rs
+//! and the LVGL configuration reference the fixed symbol names.
 
 use super::cache;
 use super::catalogs::CatalogSymbols;
@@ -34,16 +35,45 @@ const ICON_RANGES: &[u32] = &[
     62099, 62212, 62189, 62810, 63231, 63426, 63650,
 ];
 
+/// Directory name of a glyph set in the generated font cache. A digest keeps
+/// the name short: alphabet sets have one range for each letter.
 pub fn variant_id(ranges: &[Range<u32>]) -> String {
-    // Encode canonical half-open pairs directly: stable, collision-free C names.
-    format!(
-        "r{}",
-        ranges
-            .iter()
-            .map(|r| format!("{:x}_{:x}", r.start, r.end))
-            .collect::<Vec<_>>()
-            .join("_")
-    )
+    let ranges = format_ranges(ranges);
+    let digest = cache::digest(&[ranges.as_bytes()]);
+    format!("r{}", &digest[..16])
+}
+
+const BASIC_LATIN: Range<u32> = 0x20..0x7f;
+
+/// Converter arguments for a glyph set. `lv_font_conv` rejects a range when
+/// the font has no glyph in it, but accepts a symbol list with some missing
+/// glyphs. Unscii, for example, has no U+201A or U+0490. So only printable
+/// ASCII, which every font has, is a range; the other code points are one
+/// symbol list, and LVGL draws a placeholder for the glyphs a font lacks.
+pub fn glyph_arguments(ranges: &[Range<u32>]) -> Vec<OsString> {
+    let mut ascii = Vec::new();
+    let mut symbols = String::new();
+    for range in ranges {
+        let start = range.start.max(BASIC_LATIN.start);
+        let end = range.end.min(BASIC_LATIN.end);
+        if start < end {
+            ascii.push(start..end);
+        }
+        symbols.extend(
+            range
+                .clone()
+                .filter(|code_point| !BASIC_LATIN.contains(code_point))
+                .filter_map(char::from_u32),
+        );
+    }
+    let mut arguments = Vec::new();
+    if !ascii.is_empty() {
+        arguments.extend(["-r".into(), format_ranges(&ascii).into()]);
+    }
+    if !symbols.is_empty() {
+        arguments.extend(["--symbols".into(), symbols.into()]);
+    }
+    arguments
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -81,7 +111,9 @@ pub fn sources_with_locale_catalogs(
     FONTS
         .iter()
         .map(|(size, file, family, icons)| {
-            let name = format!("font_{family}_{size}_{variant}");
+            // One glyph set per build, so the symbol names are fixed. The
+            // LVGL configuration names the medium font as its default font.
+            let name = format!("font_{family}_{size}");
             let font = root.join("fonts").join(file);
             let mut inputs = vec![font.clone()];
             let mut arguments = [
@@ -98,11 +130,8 @@ pub fn sources_with_locale_catalogs(
             ]
             .map(OsString::from)
             .to_vec();
-            arguments.extend([
-                font.into_os_string(),
-                "-r".into(),
-                format_ranges(&generated_ranges).into(),
-            ]);
+            arguments.push(font.into_os_string());
+            arguments.extend(glyph_arguments(&generated_ranges));
             if let Some(symbols) = symbols {
                 if !symbols.other.is_empty() {
                     arguments.extend(["--symbols".into(), symbols.other.clone().into()]);

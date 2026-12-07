@@ -281,6 +281,7 @@ pub fn get_file_browser_class() -> &'static lvgl::lv_obj_class_t {
                 base_class: unsafe { &lvgl::lv_obj_class },
                 constructor_cb: Some(construct),
                 destructor_cb: Some(destruct),
+                event_cb: Some(browser_event),
                 width_def: unsafe { lvgl::lv_pct(100) },
                 height_def: unsafe { lvgl::lv_pct(100) },
                 name: c"file_browser".as_ptr(),
@@ -319,6 +320,30 @@ unsafe extern "C" fn destruct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl:
         }
         let state = browser.state.take();
         drop(state);
+    }
+}
+
+unsafe extern "C" fn browser_event(
+    class: *const lvgl::lv_obj_class_t,
+    event: *mut lvgl::lv_event_t,
+) {
+    // SAFETY: LVGL calls the class handler with a live event and object under the graphics lock.
+    unsafe {
+        if lvgl::lv_obj_event_base(class, event) != lvgl::lv_result_t_LV_RESULT_OK
+            || lvgl::lv_event_get_code(event) != lvgl::lv_event_code_t_LV_EVENT_DELETE
+        {
+            return;
+        }
+        let browser = lvgl::lv_event_get_current_target(event).cast::<FileBrowser>();
+        if lvgl::lv_event_get_target(event) != browser.cast() {
+            return;
+        }
+        // Release the group before deleting children. A child dialog can then recognize that
+        // its saved group is gone and restore the default group.
+        (*browser).busy.set(true);
+        if let Some(state) = (*browser).state.as_deref_mut() {
+            state.modal.release();
+        }
     }
 }
 

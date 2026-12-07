@@ -156,19 +156,18 @@ async fn creating_a_user_provisions_the_recorded_home() {
     );
     let group = GroupIdentifier::new(alice.as_u16());
     assert_eq!(
-        context.users_manager.get_user_primary_group(alice).await,
+        context.users_manager.get_user_primary_group(alice),
         Ok(group)
     );
     assert_eq!(
         context.users_manager.get_group_name(group).await.as_deref(),
         Ok("alice")
     );
-    assert!(context.users_manager.is_in_group(alice, group).await);
+    assert!(context.users_manager.is_in_group(alice, group));
     assert!(
         !context
             .users_manager
             .is_in_group(alice, users::names::SUDO_GROUP_IDENTIFIER)
-            .await
     );
     let record = read(&context, "/system/accounts/users/alice").await;
     assert!(record.contains(r#""version":1"#), "{record}");

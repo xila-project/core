@@ -1,6 +1,6 @@
 # 0024. Link only the selected font variants
 
-- Status: Accepted
+- Status: Superseded by [0356](0356-alphabet-glyph-sets.md).
 - Date: 2026-10-24
 - Source: Recorded ([Pull request 508](https://github.com/xila-project/core/pull/508))
 - Crates: `graphics`

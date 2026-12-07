@@ -89,6 +89,18 @@ impl Group {
         &self.name
     }
 
+    /// Return whether account creation created this group.
+    #[cfg(feature = "user_management")]
+    pub(crate) fn is_private(&self) -> bool {
+        self.private == Some(true)
+    }
+
+    /// Return the member list stored in the record.
+    #[cfg(feature = "user_management")]
+    pub(crate) fn get_users_mut(&mut self) -> &mut Vec<UserIdentifierInner> {
+        &mut self.users
+    }
+
     /// Returns the list of users that belong to this group.
     ///
     /// This function uses unsafe transmutation to avoid copying the vector,
