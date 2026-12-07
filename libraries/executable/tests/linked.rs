@@ -483,7 +483,7 @@ async fn linked_program_rejects_a_home_it_cannot_access() {
     vfs.set_permissions(parent, path, Permissions::USER_FULL)
         .await
         .unwrap();
-    context.task_manager.set_user(parent, user).await.unwrap();
+    context.task_manager.set_user(parent, user).unwrap();
 
     assert_linked_start_failure(standard).await;
 }
@@ -498,7 +498,7 @@ async fn linked_program_rejects_an_invalid_recorded_home() {
         .add_user(user, "reader", users::GroupIdentifier::ROOT, "/invalid")
         .await
         .unwrap();
-    context.task_manager.set_user(parent, user).await.unwrap();
+    context.task_manager.set_user(parent, user).unwrap();
 
     assert_linked_start_failure(standard).await;
 }
@@ -509,13 +509,11 @@ async fn c_abi_entry_runs_as_a_full_process() {
     let (tasks, vfs) = (context.task_manager, context.virtual_file_system);
     tasks
         .set_environment_variable(parent, "FROM_HOST", "host")
-        .await
         .unwrap();
     tasks
         .set_environment_variable(parent, "TZ", "Europe/Paris")
-        .await
         .unwrap();
-    let before = tasks.get_task_count().await;
+    let before = tasks.get_task_count();
 
     for (label, mode, status) in [
         ("zero", "ok", 0),
@@ -550,7 +548,7 @@ async fn c_abi_entry_runs_as_a_full_process() {
         assert_eq!(out.contains("before exit"), mode == "exit");
         assert!(!out.contains("after exit"));
     }
-    assert_eq!(tasks.get_task_count().await, before);
+    assert_eq!(tasks.get_task_count(), before);
     // The program wrote its note in the home directory it was granted.
     assert_eq!(read_all(vfs, parent, "/note.txt").await, "from home");
 }

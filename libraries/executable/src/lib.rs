@@ -300,7 +300,7 @@ async fn execute_inner(
     // The program runs as the requested identity, so check its execute permission.
     let user = match identity {
         Some(identity) => identity.user,
-        None => task_instance.get_user(task).await?,
+        None => task_instance.get_user(task)?,
     };
 
     let (file_name, mut file, statistics) = match source {
@@ -411,20 +411,18 @@ async fn execute_inner(
                 && context
                     .task_manager
                     .grant_identity(task, identity.user, identity.group)
-                    .await
                     .is_err()
             {
                 return -1;
             }
             if let Some(new_user) = new_user {
-                context.task_manager.set_user(task, new_user).await.unwrap();
+                context.task_manager.set_user(task, new_user).unwrap();
             }
             if let Some(environment) = launch.environment {
                 // The task was registered a moment ago, so replacement cannot fail.
                 let _ = context
                     .task_manager
-                    .replace_environment_variables(task, environment)
-                    .await;
+                    .replace_environment_variables(task, environment);
             }
 
             match main(context, standard, inputs).await {

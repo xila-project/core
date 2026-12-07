@@ -603,7 +603,7 @@ async fn process_identity_and_environment_without_a_coroutine() {
     let host: &'static NoSpawnHost = Box::leak(Box::new(NoSpawnHost(tasks)));
     EXPECTED.set((
         identifier(task),
-        identifier(tasks.get_parent(task).await.unwrap()),
+        identifier(tasks.get_parent(task).unwrap()),
     ));
     let mut heap = Heap::new();
     let mut state = HostState::new(Vec::new(), None, None, None);
@@ -617,13 +617,7 @@ async fn process_identity_and_environment_without_a_coroutine() {
     };
     assert_eq!(status, 0, "line of the failed check");
     // A task that left no variables behind.
-    assert!(
-        tasks
-            .get_environment_variables(task)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(tasks.get_environment_variables(task).unwrap().is_empty());
 }
 
 /// An empty environment and the process capability itself take no allocation:

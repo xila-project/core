@@ -400,9 +400,8 @@ async fn native_process_spawns_waits_and_exits_through_the_host() {
     // The parent's task is the program's parent: its environment is copied at launch.
     tasks
         .set_environment_variable(parent, "FROM_HOST", "host")
-        .await
         .unwrap();
-    let tasks_before = tasks.get_task_count().await;
+    let tasks_before = tasks.get_task_count();
 
     let standard = Standard::new(
         context,
@@ -431,7 +430,7 @@ async fn native_process_spawns_waits_and_exits_through_the_host() {
 
     // Every image mapping and task is gone, and the exiting child's output was written.
     assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
-    assert_eq!(tasks.get_task_count().await, tasks_before);
+    assert_eq!(tasks.get_task_count(), tasks_before);
     assert_eq!(SINK.lock().unwrap().as_slice(), b"bye");
     // Each process, including the one that exited from a nested frame, closed its
     // duplicates of the sink: only this handle keeps the device busy.
@@ -442,7 +441,6 @@ async fn native_process_spawns_waits_and_exits_through_the_host() {
     assert_eq!(
         tasks
             .get_environment_variable(parent, "FROM_HOST")
-            .await
             .unwrap()
             .get_value(),
         "host"

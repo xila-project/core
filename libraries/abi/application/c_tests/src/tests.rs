@@ -474,7 +474,6 @@ async fn real_vfs_and_c_client() {
                 .mount_interface(task, "loopback0", device, controller, None)
                 .await
         })
-        .await
         .unwrap()
         .0
         .join()
@@ -850,7 +849,7 @@ async fn stackful_file_read_yields_to_executor_peer() {
     let tasks = task::test_manager();
     let users = Box::leak(Box::new(users::Manager::new()));
     let task = tasks.get_current_task_identifier().await;
-    let spawner = tasks.get_spawner(task).await.unwrap();
+    let spawner = tasks.get_spawner(task).unwrap();
     let device = file_system::MemoryDevice::<512>::new_static(1024 * 512);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
     let vfs = Box::leak(Box::new(
@@ -1042,7 +1041,7 @@ async fn fallback_poll_yields_to_input_producer() {
 
     let tasks = task::test_manager();
     let parent = tasks.get_current_task_identifier().await;
-    let spawner = tasks.get_spawner(parent).await.unwrap();
+    let spawner = tasks.get_spawner(parent).unwrap();
     let users = Box::leak(Box::new(users::Manager::new()));
     let time = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
@@ -1235,7 +1234,7 @@ async fn stackful_sleep_and_random_yield_to_executor_peer() {
     install_entropy().await;
     let tasks = task::test_manager();
     let task = tasks.get_current_task_identifier().await;
-    let spawner = tasks.get_spawner(task).await.unwrap();
+    let spawner = tasks.get_spawner(task).unwrap();
     let finished: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
     let peer_turns: &'static AtomicUsize = Box::leak(Box::new(AtomicUsize::new(0)));
 
@@ -1293,7 +1292,7 @@ async fn stackful_sleep_forever_does_not_return() {
     static RETURNED: AtomicBool = AtomicBool::new(false);
     let tasks = task::test_manager();
     let task = tasks.get_current_task_identifier().await;
-    let spawner = tasks.get_spawner(task).await.unwrap();
+    let spawner = tasks.get_spawner(task).unwrap();
     // The task races the coroutine against a timer and then drops it, so
     // the test ends with no task left behind.
     let (watcher, _) = tasks

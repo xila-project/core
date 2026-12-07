@@ -122,7 +122,7 @@ impl VirtualFileSystem {
         task: TaskIdentifier,
         path: &Path,
     ) -> Result<()> {
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let file_systems = self.file_systems.read().await;
         let mut resolved = self
             .resolve_path(&file_systems, path, true, true, user, task)
@@ -250,11 +250,11 @@ impl VirtualFileSystem {
         create_permissions: Permissions,
         include_statistics: bool,
     ) -> Result<(File<'a>, Option<Statistics>)> {
-        let authority = self.task_manager.authority(task).await?;
+        let authority = self.task_manager.authority(task)?;
 
         let mut file_systems = self.file_systems.write().await;
 
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let group = self.users_manager.get_user_primary_group(user).await?;
         let time = self.get_time();
         let (mode, open, _) = flags.split();

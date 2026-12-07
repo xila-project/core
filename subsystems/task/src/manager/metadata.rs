@@ -7,6 +7,8 @@ use users::{GroupIdentifier, UserIdentifier};
 
 /// Internal representation of a task.
 pub(crate) struct Metadata {
+    /// Identifier of the task, the sort key of the task table.
+    pub(crate) identifier: TaskIdentifier,
     pub(crate) generation: u64,
     /// Internal identifier of the task.
     pub(crate) internal_identifier: usize,
@@ -45,10 +47,7 @@ pub struct TaskAuthority<'a> {
 
 impl TaskAuthority<'_> {
     fn validate(&self, inner: &Inner) -> Result<UserIdentifier> {
-        let metadata = inner
-            .tasks
-            .get(&self.task)
-            .ok_or(Error::InvalidTaskIdentifier)?;
+        let metadata = Manager::get_task(inner, self.task)?;
         if metadata.generation != self.generation {
             return Err(Error::InvalidTaskIdentifier);
         }
@@ -56,16 +55,8 @@ impl TaskAuthority<'_> {
     }
 
     /// Read current credentials; exit or ID reuse revokes the authority.
-    pub async fn user(&self) -> Result<UserIdentifier> {
-        self.validate(&*self.manager.0.read().await)
-    }
-
-    /// Single-attempt lookup for synchronous adapters. `None` means contention.
-    pub fn try_user(&self) -> Result<Option<UserIdentifier>> {
-        match self.manager.0.try_read() {
-            Ok(inner) => self.validate(&inner).map(Some),
-            Err(_) => Ok(None),
-        }
+    pub fn user(&self) -> Result<UserIdentifier> {
+        self.manager.with(|inner| self.validate(inner))
     }
 }
 
@@ -75,13 +66,13 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::InvalidTaskIdentifier`] if no task has this identifier.
-    pub async fn authority(&self, task: TaskIdentifier) -> Result<TaskAuthority<'_>> {
-        let inner = self.0.read().await;
-        let metadata = inner.tasks.get(&task).ok_or(Error::InvalidTaskIdentifier)?;
+    pub fn authority(&self, task: TaskIdentifier) -> Result<TaskAuthority<'_>> {
+        let generation =
+            self.with(|inner| Self::get_task(inner, task).map(|task| task.generation))?;
         Ok(TaskAuthority {
             manager: self,
             task,
-            generation: metadata.generation,
+            generation,
         })
     }
 }

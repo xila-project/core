@@ -1,5 +1,5 @@
 use alloc::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     string::{String, ToString},
     vec::Vec,
 };
@@ -9,6 +9,10 @@ use crate::{
     Error, GroupIdentifier, ROOT_HOME, Result, UserIdentifier,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
 };
+
+mod table;
+
+use table::{Set, Table};
 
 struct InternalUser {
     name: String,
@@ -20,12 +24,12 @@ struct InternalUser {
 
 struct InternalGroup {
     name: String,
-    users: BTreeSet<UserIdentifier>,
+    users: Set<UserIdentifier>,
 }
 
 struct InternalManager {
-    users: BTreeMap<UserIdentifier, InternalUser>,
-    groups: BTreeMap<GroupIdentifier, InternalGroup>,
+    users: Table<UserIdentifier, InternalUser>,
+    groups: Table<GroupIdentifier, InternalGroup>,
     has_persistent_accounts: bool,
 }
 
@@ -45,16 +49,16 @@ impl Default for Manager {
 impl Manager {
     /// Create a manager that contains only the root user and the root group.
     pub fn new() -> Self {
-        let mut groups = BTreeMap::new();
+        let mut groups = Table::new();
         groups.insert(
             GroupIdentifier::ROOT,
             InternalGroup {
                 name: "root".to_string(),
-                users: BTreeSet::new(),
+                users: Set::new(),
             },
         );
 
-        let mut users = BTreeMap::new();
+        let mut users = Table::new();
         users.insert(
             UserIdentifier::ROOT,
             InternalUser {
@@ -286,7 +290,7 @@ impl Manager {
 
         let group = InternalGroup {
             name: name.to_string(),
-            users: BTreeSet::from_iter(users.iter().cloned()),
+            users: Set::from_slice(users),
         };
 
         if inner.groups.insert(identifier, group).is_some() {
@@ -467,8 +471,7 @@ impl Manager {
             .ok_or(Error::InvalidGroupIdentifier)?
             .users
             .clone()
-            .into_iter()
-            .collect())
+            .into_vec())
     }
 
     /// Return the name of a user.

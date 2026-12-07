@@ -165,7 +165,7 @@ impl VirtualFileSystem {
         path: impl AsRef<Path>,
     ) -> Result<PathOwned> {
         let file_systems = self.file_systems.read().await;
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let mut resolved = self
             .resolve_path(&file_systems, path.as_ref(), true, false, user, task)
             .await?;
@@ -193,7 +193,7 @@ impl VirtualFileSystem {
         follow_final: bool,
     ) -> Result<DirectoryCapability<'a>> {
         let mut file_systems = self.file_systems.write().await;
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let mut resolved = self
             .resolve_path_with_root(&file_systems, path, follow_final, false, user, task, root)
             .await?;
@@ -327,7 +327,7 @@ impl VirtualFileSystem {
     ) -> Result<Directory<'a>> {
         let mut file_systems = self.file_systems.write().await;
 
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let mut resolved = self
             .resolve_path_with_root(&file_systems, path, follow_final, false, user, task, root)
             .await?;

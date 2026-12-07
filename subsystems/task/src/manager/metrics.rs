@@ -31,33 +31,42 @@ impl Manager {
         {
             use crate::metrics::{ExecutorMetricsSlotState, now, ticks_to_nanoseconds};
 
-            let inner = self.0.try_read().map_err(|_| MetricsError::Busy)?;
-            let task_count = inner.tasks.len();
-            for (record, (identifier, metadata)) in tasks.iter_mut().zip(inner.tasks.iter()) {
-                let (sample, executor) = match metadata.instrumentation {
-                    Some(instrumentation) => (
-                        instrumentation.task.sample().ok_or(MetricsError::Busy)?,
-                        Some(instrumentation.executor.executor()),
-                    ),
-                    None => (Default::default(), None),
-                };
-                *record = TaskMetrics {
-                    identifier: *identifier,
-                    generation: metadata.generation,
-                    spawner: metadata.spawner_identifier,
-                    executor,
-                    polls: sample.polls,
-                    busy_nanoseconds: ticks_to_nanoseconds(sample.busy),
-                    longest_poll_nanoseconds: ticks_to_nanoseconds(sample.longest_poll),
-                };
+            // A caller that already holds the table, from inside the
+            // critical section, gets `Busy` instead of a panic. Store raw
+            // ticks here and convert to nanoseconds after leaving the lock.
+            let task_count = self.0.lock(|inner| {
+                let inner = inner.try_borrow().map_err(|_| MetricsError::Busy)?;
+                for (record, metadata) in tasks.iter_mut().zip(inner.tasks.iter()) {
+                    let (sample, executor) = match metadata.instrumentation {
+                        Some(instrumentation) => (
+                            instrumentation.task.sample().ok_or(MetricsError::Busy)?,
+                            Some(instrumentation.executor.executor()),
+                        ),
+                        None => (Default::default(), None),
+                    };
+                    *record = TaskMetrics {
+                        identifier: metadata.identifier,
+                        generation: metadata.generation,
+                        spawner: metadata.spawner_identifier,
+                        executor,
+                        polls: sample.polls,
+                        busy_nanoseconds: sample.busy,
+                        longest_poll_nanoseconds: sample.longest_poll,
+                    };
+                }
+                Ok(inner.tasks.len())
+            })?;
+            for record in tasks.iter_mut().take(task_count) {
+                record.busy_nanoseconds = ticks_to_nanoseconds(record.busy_nanoseconds);
+                record.longest_poll_nanoseconds =
+                    ticks_to_nanoseconds(record.longest_poll_nanoseconds);
             }
-            drop(inner);
 
             // Stage only the references that fit. Read the counters outside
             // the critical section because a writer can need it on another core.
             let executor_count = self.1.lock(|spawners| {
                 let mut count = 0;
-                for (&identifier, state) in spawners.borrow().iter() {
+                for &(identifier, ref state) in spawners.borrow().iter() {
                     if state.primary {
                         if let Some(slot) = executors.get_mut(count) {
                             slot.0 = ExecutorMetricsSlotState::Pending(identifier, state.counters);

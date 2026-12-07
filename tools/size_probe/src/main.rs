@@ -82,6 +82,9 @@ struct Inputs {
     path: &'static str,
     user_name: &'static str,
     password: &'static str,
+    group: users::GroupIdentifier,
+    group_name: &'static str,
+    group_users: &'static [users::UserIdentifier],
     network: &'static network::Manager,
     address: network::IpAddress,
     port: network::Port,
@@ -108,6 +111,12 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
         "size probe",
         None,
         |task| async move { black_box(task) },
+    )));
+
+    let _ = black_box(drive(inputs.users_manager.add_group(
+        inputs.group,
+        inputs.group_name,
+        inputs.group_users,
     )));
 
     if let Ok(storage) =

@@ -53,7 +53,7 @@ impl VirtualFileSystem {
         if !is_valid_application_identifier(application_id) {
             return Err(io_error::Kind::InvalidPath);
         }
-        let current_user = self.task_manager().get_user(task).await?;
+        let current_user = self.task_manager().get_user(task)?;
         if current_user != user && current_user != UserIdentifier::ROOT {
             return Err(io_error::Kind::PermissionDenied);
         }

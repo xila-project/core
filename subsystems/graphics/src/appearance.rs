@@ -130,7 +130,7 @@ impl Appearance {
     }
 
     pub async fn load(vfs: &VirtualFileSystem, task: TaskIdentifier) -> io_error::Result<Self> {
-        let user = vfs.task_manager().get_user(task).await?;
+        let user = vfs.task_manager().get_user(task)?;
         let path = vfs
             .get_user_home(user)
             .await?
@@ -160,7 +160,7 @@ impl Appearance {
     /// Persist this user's choices. Callers must serialize saves for that user;
     /// Settings does so with the LVGL lock held during event dispatch.
     pub async fn save(self, vfs: &VirtualFileSystem, task: TaskIdentifier) -> io_error::Result<()> {
-        let user = vfs.task_manager().get_user(task).await?;
+        let user = vfs.task_manager().get_user(task)?;
         let home = vfs.ensure_user_home(task, user).await?;
         let path = home
             .clone()
@@ -215,7 +215,7 @@ pub async fn restore_appearance(
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,
 ) {
-    if let Ok(user) = vfs.task_manager().get_user(task).await
+    if let Ok(user) = vfs.task_manager().get_user(task)
         && let Err(error) = vfs.ensure_user_home(task, user).await
     {
         log::warning!("Could not prepare user home: {}", error);
