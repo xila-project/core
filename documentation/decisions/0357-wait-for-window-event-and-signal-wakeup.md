@@ -36,10 +36,11 @@ Add `window_wait_event(window, timeout)` as call `0xf034` in graphics interface 
 
 ## Consequences
 
-Native and WebAssembly callers that wait on `window_wait_event` still check termination and close conditions after each wakeup because `task::wait_for_wake` does not report which source fired. Native SDK bindings and C headers declare `ABI_MINOR = 1`.
+WebAssembly callers that wait on `window_wait_event` still check termination and close conditions after each wakeup because `task::wait_for_wake` does not report which source fired. A native guest waiting without a time limit wakes only on an event, a close request, or a window deletion, because the native application ABI has no signal delivery API yet ([Core #1137](https://github.com/xila-project/core/issues/1137)). Native SDK bindings and C headers declare `ABI_MINOR = 1`.
 
 ## References
 
 - [0015. Wake window consumers when events arrive](0015-window-wakeup.md)
 - [0345. Freeze the graphics call interface](0345-stable-graphics-interface.md)
 - [Applications #358](https://github.com/xila-project/applications/issues/358)
+- [Core #1137](https://github.com/xila-project/core/issues/1137)

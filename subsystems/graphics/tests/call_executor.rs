@@ -156,6 +156,7 @@ fn executor_runs_calls_for_independent_processes() {
     pointer_arguments_follow_the_transport(manager);
     events_come_from_the_process_window(manager);
     window_wait_event_wakes_on_new_events(manager);
+    window_destructor_wakes_registered_waiter(manager);
     a_process_that_exits_leaves_nothing(manager);
     only_containers_take_children(manager);
     deleted_active_tile_is_not_read(manager);
@@ -1484,6 +1485,73 @@ fn window_wait_event_wakes_on_new_events(manager: &'static Manager) {
         ),
         Ok(())
     );
+}
+
+#[allow(
+    clippy::disallowed_types,
+    reason = "host-only test uses std::task::Wake with Arc"
+)]
+fn window_destructor_wakes_registered_waiter(manager: &'static Manager) {
+    use portable_atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::task::Wake;
+
+    struct FlagWaker(AtomicBool);
+    impl Wake for FlagWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+
+    while call(
+        &mut state,
+        &mut memory,
+        Function::WindowPopEvent,
+        &[window, 1, 16, 40, RESULT],
+        0,
+    ) == Ok(())
+    {}
+
+    let flag = Arc::new(FlagWaker(AtomicBool::new(false)));
+    let waker = core::task::Waker::from(flag.clone());
+    let wait_call = Call {
+        function: Function::WindowWaitEvent.id(),
+        arguments: [
+            window,
+            graphics::call::WAIT_WITHOUT_TIME_LIMIT as Word,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        count: 2,
+        result: 0,
+    };
+
+    {
+        let mut guard = manager.synchronous_lock();
+        assert_eq!(
+            graphics::call::register_event_waker(&mut guard, &state, &wait_call, &waker),
+            Ok(false)
+        );
+    }
+    assert!(!flag.0.load(Ordering::Acquire));
+
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectDelete,
+        &[window],
+        RESULT,
+    )
+    .unwrap();
+    assert!(flag.0.load(Ordering::Acquire));
 }
 
 fn a_process_that_exits_leaves_nothing(manager: &'static Manager) {
