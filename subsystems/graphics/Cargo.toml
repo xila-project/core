@@ -40,6 +40,8 @@ graphics = { workspace = true, features = [
   "rendering_xrgb8888",
   "file_browser",
   "modal_dialog",
+  "input_injection",
+  "user_interface_inspection",
 ] }
 testing_support = { workspace = true }
 little_fs = { workspace = true }
@@ -60,6 +62,12 @@ sha2 = "0.11"
 default = []
 headless_screen = []
 pointer_wheel = []
+# Input injection for debug clients and tests: the injected event queue, the
+# virtual pointer and keypad devices, and the `inject_*` functions of `Manager`.
+input_injection = []
+# Read-only inspection for debug clients: UI tree snapshots and screen captures.
+# `Manager::click_ui` also needs `input_injection`.
+user_interface_inspection = []
 file_browser = []
 modal_dialog = []
 file_browser_grid = ["file_browser"]
