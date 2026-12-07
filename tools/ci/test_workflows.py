@@ -53,20 +53,34 @@ class WorkflowPolicy(unittest.TestCase):
         script = ci_config()["tasks"]["ci:localization"]["run"]
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            mise = root / "mise"
-            mise.write_text('#!/bin/sh\nprintf "%s|%s|%s\\n" "$EMBEDDED_I18N_LOCALE" "$CARGO_TARGET_DIR" "$*" >> "$CALLS"\n')
-            mise.chmod(0o755)
+            command = (
+                '#!/bin/sh\n'
+                'printf "%s|%s|%s %s\\n" "$EMBEDDED_I18N_LOCALE" "$CARGO_TARGET_DIR" '
+                '"${0##*/}" "$*" >> "$CALLS"\n'
+            )
+            for name in ("mise", "cargo"):
+                executable = root / name
+                executable.write_text(command)
+                executable.chmod(0o755)
             calls = root / "calls"
+            locales = ["en", "fr", "pl", "zh-CN"]
+            target = str(root / "target/localization")
             env = os.environ | {
                 "PATH": f"{directory}:{os.environ['PATH']}",
-                "CALLS": str(calls), "CI_LOCALES": "en fr pl",
-                "CARGO_TARGET_ROOT": str(root / "target/localization"),
+                "CALLS": str(calls), "CI_LOCALES": " ".join(locales),
+                "CARGO_TARGET_ROOT": target,
             }
             subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)
-            records = [line.split('|') for line in calls.read_text().splitlines()]
-            self.assertEqual([row[0] for row in records], ["en", "fr", "pl"])
-            self.assertEqual({row[1] for row in records}, {str(root / "target/localization")})
-            self.assertEqual({row[2] for row in records}, {"run localization:check"})
+            manifest = "subsystems/graphics/tests/font_link/Cargo.toml"
+            commands = [
+                "mise run localization:check",
+                f"cargo nextest run --manifest-path {manifest}",
+                f"cargo test --manifest-path {manifest} --doc",
+            ]
+            self.assertEqual(
+                calls.read_text().splitlines(),
+                [f"{locale}|{target}|{command}" for locale in locales for command in commands],
+            )
 
     def test_font_regressions_have_pinned_rust_and_node_tools(self):
         for environment in ["ci", "development"]:

@@ -73,6 +73,16 @@ modal_dialog = []
 file_browser_grid = ["file_browser"]
 rendering_rgb565 = ["lvgl_rust_sys/color_depth_16"]
 rendering_xrgb8888 = ["lvgl_rust_sys/color_depth_32"]
+# Glyph sets: each feature adds the alphabet of a language to every font.
+# The selected locale and its fallbacks get their alphabet without a feature.
+# See build/fonts.rs and decision record 0356.
+glyphs_french = []
+glyphs_german = []
+glyphs_spanish = []
+glyphs_italian = []
+glyphs_portuguese = []
+glyphs_polish = []
+glyphs_cyrillic = []
 
 [lib]
 name = "graphics"

@@ -10,10 +10,13 @@ The services re-exported unconditionally are available with
 `--no-default-features`. Audio, bootsplash and graphics remain opt-in.
 `graphics` forwards to the executable's graphics support, and the
 `graphics_rendering_rgb565` and `graphics_rendering_xrgb8888` features select
-the corresponding pixel format. Enable `graphics_input_injection` to send
-synthetic pointer and keyboard events. Enable `graphics_user_interface_inspection`
-to capture screenshots and read the user interface tree. Semantic clicks
-require both features. The baseline still includes networking through
+the corresponding pixel format. The `graphics_glyphs_*` features add the
+alphabet of a language to the fonts for text outside the selected locale.
+See [Glyph sets](../subsystems/graphics/README.md#glyph-sets). Enable
+`graphics_input_injection` to send synthetic pointer and keyboard events.
+Enable `graphics_user_interface_inspection` to capture screenshots and read
+the user interface tree. Semantic clicks require both features. The baseline
+still includes networking through
 `executable`; disabling graphics does not make the full façade a minimal MCU
 runtime. Use the individual libraries for smaller configurations.
 
