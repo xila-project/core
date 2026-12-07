@@ -22,26 +22,27 @@
 //!
 //! # Supervision
 //!
-//! The board spawns [`supervise`] once with its watchdog controller and
+//! The board spawns `supervise` once with its watchdog controller and
 //! timeout. Every quarter of the timeout (the check interval), the supervisor
-//! reads the state of each executor. An executor is healthy when it waits for
-//! work, or when it completed a pass since the previous check. The supervisor
-//! feeds the watchdog only when every executor is healthy.
+//! reads the state of each executor. The supervisor withholds the feed when
+//! any executor stays in the same pass for three consecutive check intervals.
+//! It counts these intervals separately for each executor.
 //!
 //! A sleeping executor does not poll, but it is not inside a pass, so an idle
 //! board stays fed. The executor that runs the supervisor is covered too: if
 //! it stalls, the supervisor does not run and does not feed.
 //!
-//! With timeout `T` and check interval `I = T / 4`, a single poll that lasts
-//! less than `T - I` never causes a reset, and a poll that lasts more than
-//! `T + I` always does. Choose `T` above the longest blocking poll of the
+//! At the nominal check cadence, polls shorter than three quarters of the
+//! timeout do not withhold feeds, even when they overlap on different
+//! executors. A sustained stall can take up to seven check intervals to
+//! cause a reset. Choose a timeout above the longest blocking poll of the
 //! firmware, such as a flash erase.
 //!
-//! At most [`MAXIMUM_EXECUTORS`] executors are supervised. The heartbeat of
+//! At most `MAXIMUM_EXECUTORS` executors are supervised. The heartbeat of
 //! any further executor only calls the poll.
 //!
 //! Applications cannot feed, stop or reconfigure the watchdog. They read
-//! [`status`] through `/devices/watchdog`.
+//! `status` through `/devices/watchdog`.
 
 #[cfg(not(feature = "watchdog"))]
 pub use disabled::ExecutorHeartbeat;
@@ -86,6 +87,15 @@ mod enabled {
                 state: AtomicU32::new(0),
             }
         }
+    }
+
+    /// Consecutive check intervals spent in the same pass before withholding a feed.
+    const STALLED_INTERVALS: u8 = 3;
+
+    #[derive(Default)]
+    pub(crate) struct Checks {
+        previous: [u32; MAXIMUM_EXECUTORS],
+        unchanged: [u8; MAXIMUM_EXECUTORS],
     }
 
     /// Executor registry and supervision state.
@@ -135,34 +145,38 @@ mod enabled {
             &self.slots[..self.count.load(Ordering::Acquire)]
         }
 
-        /// Whether every executor is healthy. `previous` holds the states of
-        /// the previous check and receives the current ones.
-        pub(crate) fn check(&self, previous: &mut [u32; MAXIMUM_EXECUTORS]) -> bool {
+        /// Whether every executor is healthy. Inspect every slot even when
+        /// one executor stalls, so the other counts still track progress.
+        pub(crate) fn check(&self, checks: &mut Checks) -> bool {
             let mut healthy = true;
-            for (slot, previous) in self.registered().iter().zip(previous.iter_mut()) {
+            for (index, slot) in self.registered().iter().enumerate() {
                 let state = slot.state.load(Ordering::Acquire);
-                if state & BUSY != 0 && state == *previous {
-                    healthy = false;
+                let unchanged = &mut checks.unchanged[index];
+                if state & BUSY != 0 && state == checks.previous[index] {
+                    *unchanged = unchanged.saturating_add(1);
+                } else {
+                    *unchanged = 0;
                 }
-                *previous = state;
+                healthy &= *unchanged < STALLED_INTERVALS;
+                checks.previous[index] = state;
             }
             healthy
         }
 
         pub(crate) async fn supervise<C: WatchdogController>(
             &self,
-            controller: C,
+            mut controller: C,
             timeout: Duration,
         ) -> Result<Infallible, Error> {
             let milliseconds = u32::try_from(timeout.as_millis())
                 .ok()
                 .filter(|&milliseconds| milliseconds >= 4)
                 .ok_or(Error::InvalidTimeout)?;
+            controller.start(timeout)?;
             let mut running = Running {
                 controller,
                 watchdog: self,
             };
-            running.controller.start(timeout)?;
             let can_stop = if running.controller.can_stop() {
                 CAN_STOP
             } else {
@@ -172,10 +186,10 @@ mod enabled {
             self.timeout.store(milliseconds, Ordering::Release);
 
             let interval = timeout / 4;
-            let mut previous = [0; MAXIMUM_EXECUTORS];
+            let mut checks = Checks::default();
             loop {
                 crate::sleep(interval).await;
-                if self.check(&mut previous) {
+                if self.check(&mut checks) {
                     running.controller.feed();
                     let feeds = self.feeds.load(Ordering::Relaxed).wrapping_add(1);
                     self.feeds.store(feeds, Ordering::Relaxed);
@@ -198,6 +212,28 @@ mod enabled {
                 executors: self.registered().len(),
             }
         }
+    }
+
+    #[cfg(all(test, not(xila_task_loom)))]
+    #[test]
+    fn overlapping_short_polls_keep_the_watchdog_fed() {
+        let watchdog = Watchdog::new();
+        let first = watchdog.register(1).unwrap();
+        let second = watchdog.register(2).unwrap();
+        let mut checks = Checks::default();
+
+        // In check intervals, the first pass runs from 0 to 2.9 and the
+        // second pass runs from 1.9 to 4.8. Checks begin at 0.1.
+        first.state.store(BUSY, Ordering::Release);
+        assert!(watchdog.check(&mut checks)); // 0.1
+        assert!(watchdog.check(&mut checks)); // 1.1
+        second.state.store(BUSY, Ordering::Release);
+        assert!(watchdog.check(&mut checks)); // 2.1
+        first.state.store(2, Ordering::Release);
+        assert!(watchdog.check(&mut checks)); // 3.1
+        assert!(watchdog.check(&mut checks)); // 4.1
+        second.state.store(2, Ordering::Release);
+        assert!(watchdog.check(&mut checks)); // 5.1
     }
 
     /// Controller of a running supervisor. Dropping it stops the watchdog
@@ -334,12 +370,12 @@ mod tests {
 
 #[cfg(all(test, feature = "watchdog", not(xila_task_loom)))]
 mod tests {
-    use super::{ExecutorHeartbeat, MAXIMUM_EXECUTORS, Watchdog};
+    use super::{ExecutorHeartbeat, MAXIMUM_EXECUTORS, Watchdog, enabled::Checks};
     use alloc::boxed::Box;
     use core::time::Duration;
     use embassy_executor::raw::Executor;
     use embassy_futures::select::{Either, select};
-    use peripherals::watchdog::{Error, MockWatchdog};
+    use peripherals::watchdog::{Error, MockWatchdog, WatchdogController};
     use portable_atomic::{AtomicBool, Ordering};
 
     fn leak<T>(value: T) -> &'static T {
@@ -384,15 +420,17 @@ mod tests {
         let _again = ExecutorHeartbeat::register_in(watchdog, first.spawner());
         assert_eq!(watchdog.status().executors, 1);
 
-        let mut previous = [0; MAXIMUM_EXECUTORS];
-        // Inside a pass, the first check sees a new state, the second sees a stall.
+        let mut checks = Checks::default();
+        // The first check sees a new pass. Three unchanged intervals mark a stall.
         heartbeat.poll(|| {
-            assert!(watchdog.check(&mut previous));
-            assert!(!watchdog.check(&mut previous));
+            assert!(watchdog.check(&mut checks));
+            assert!(watchdog.check(&mut checks));
+            assert!(watchdog.check(&mut checks));
+            assert!(!watchdog.check(&mut checks));
         });
         // A completed pass, then an idle executor, are healthy.
-        assert!(watchdog.check(&mut previous));
-        assert!(watchdog.check(&mut previous));
+        assert!(watchdog.check(&mut checks));
+        assert!(watchdog.check(&mut checks));
     }
 
     #[test]
@@ -404,10 +442,10 @@ mod tests {
         let extra = ExecutorHeartbeat::register_in(watchdog, executor().spawner());
         assert_eq!(watchdog.status().executors, MAXIMUM_EXECUTORS);
 
-        let mut previous = [0; MAXIMUM_EXECUTORS];
+        let mut checks = Checks::default();
         extra.poll(|| {
-            assert!(watchdog.check(&mut previous));
-            assert!(watchdog.check(&mut previous));
+            assert!(watchdog.check(&mut checks));
+            assert!(watchdog.check(&mut checks));
         });
     }
 
@@ -418,6 +456,34 @@ mod tests {
         let result = crate::block_on(watchdog.supervise(hardware, Duration::from_millis(3)));
         assert_eq!(result.unwrap_err(), Error::InvalidTimeout);
         assert_eq!(hardware.timeout(), None);
+    }
+
+    #[test]
+    fn supervisor_does_not_stop_a_watchdog_when_start_fails() {
+        struct RunningWatchdog(bool);
+
+        impl WatchdogController for RunningWatchdog {
+            fn start(&mut self, _: Duration) -> Result<(), Error> {
+                Err(Error::Unsupported)
+            }
+
+            fn feed(&mut self) {}
+
+            fn stop(&mut self) -> Result<(), Error> {
+                self.0 = false;
+                Ok(())
+            }
+
+            fn can_stop(&self) -> bool {
+                true
+            }
+        }
+
+        let watchdog = Watchdog::new();
+        let mut hardware = RunningWatchdog(true);
+        let result = crate::block_on(watchdog.supervise(&mut hardware, Duration::from_millis(40)));
+        assert_eq!(result.unwrap_err(), Error::Unsupported);
+        assert!(hardware.0);
     }
 
     #[test]
@@ -463,7 +529,7 @@ mod tests {
         let test = async move {
             wait_until(|| stalled.load(Ordering::Acquire)).await;
             assert_eq!(hardware.timeout(), Some(Duration::from_millis(40)));
-            // Within two check intervals, the stall is seen and the feeds stop.
+            // A sustained stall stops the feeds.
             wait_until(|| watchdog.status().starved).await;
             let feeds = hardware.feeds();
             crate::sleep(Duration::from_millis(50)).await;

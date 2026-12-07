@@ -192,10 +192,10 @@ loop {
 
 The board spawns `task::watchdog::supervise(controller, timeout)` once, with
 its `peripherals::watchdog::WatchdogController`. Every quarter of the timeout,
-the supervisor feeds the hardware only when each executor waits for work or
-completed a pass since the previous check. A single poll shorter than three
-quarters of the timeout never causes a reset; a poll longer than the timeout
-plus one quarter always does. At most four executors are supervised.
+the supervisor checks the executors. It withholds the feed when any executor
+stays in the same pass for three consecutive check intervals. It counts
+these intervals separately for each executor. At most four executors are
+supervised.
 `task::watchdog::status` reports the timeout, the feeds and whether the last
 check found a stalled executor; `drivers_peripherals::watchdog` exposes it
 read-only as `/devices/watchdog`.
