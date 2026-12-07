@@ -45,6 +45,10 @@
     "last_sudo_member": "不能移除或禁用最后一个可以登录的 sudo 成员",
     "primary_group": "该组是某个账户的主组",
     "reserved_group": "该组为保留组，不能删除",
+    "failed_to_remove_user": "无法删除用户：{arg0}",
+    "failed_to_remove_group": "无法删除组：{arg0}",
+    "failed_to_remove_group_member": "无法移除组成员：{arg0}",
+    "invalid_group_name": "组名无效",
     "failed_to_remove_user_home": "无法删除主目录：{arg0}"
   }
 }

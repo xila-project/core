@@ -22,7 +22,7 @@ use users::{
     GroupIdentifier, UserIdentifier,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
 };
-use virtual_file_system::Directory;
+use virtual_file_system::RemovalMode;
 
 use crate::{
     ACCOUNT_MUTATIONS, Context, Error, Result, atomic_write,
@@ -33,6 +33,9 @@ use crate::{
 
 /// Temporary file used to replace a group record atomically.
 const TEMPORARY_GROUP_RECORD_PATH: &str = "/system/accounts/.group-replace.tmp";
+
+/// Maximum directory visits per home removal attempt.
+const MAXIMUM_HOME_REMOVAL_STEPS: usize = 4096;
 
 /// Information about an account for an administration interface.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,11 +179,11 @@ async fn is_last_sudo_member(context: &Context<'_>, identifier: UserIdentifier) 
 ///
 /// Root is not listed: it has no account record. Listing requires root
 /// because it reads the account records, like `passwd --status --all`.
+/// Accounts with unreadable or invalid records are skipped.
 ///
 /// # Errors
 ///
 /// - `PermissionDenied` - The caller is not root
-/// - File system and parsing errors of an account record
 pub async fn list_accounts(context: &Context<'_>) -> Result<Vec<Account>> {
     require_root(context).await?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
@@ -194,7 +197,12 @@ pub async fn list_accounts(context: &Context<'_>) -> Result<Vec<Account>> {
         if identifier == UserIdentifier::ROOT {
             continue;
         }
-        let user = read_user_file(context, &mut buffer, &name).await?;
+        let Ok(user) = read_user_file(context, &mut buffer, &name).await else {
+            continue;
+        };
+        if user.get_identifier() != identifier {
+            continue;
+        }
         let primary_group = manager
             .get_user_primary_group(identifier)
             .await
@@ -278,13 +286,26 @@ pub async fn create_account(
 /// # Errors
 ///
 /// - `PermissionDenied` - The caller is not root
+/// - `UnknownAccount` - No registered account has this name
 pub async fn rename_account(
     context: &Context<'_>,
     current_name: &str,
     new_name: &str,
 ) -> Result<()> {
     require_root(context).await?;
-    crate::user::change_user_name(context, current_name, new_name).await
+    let _mutation = ACCOUNT_MUTATIONS.lock().await;
+    if !matches!(
+        context.users_manager.get_user_identifier(current_name).await,
+        Ok(identifier) if identifier != UserIdentifier::ROOT
+    ) {
+        return Err(Error::UnknownAccount);
+    }
+    crate::user::change_user_name_locked(context, current_name, new_name)
+        .await
+        .map_err(|error| match error {
+            Error::FailedToReadUserFile(io_error::Kind::NotFound) => Error::UnknownAccount,
+            error => error,
+        })
 }
 
 /// Delete an account, like `userdel`, or `userdel --remove` when `remove_home` is set.
@@ -297,10 +318,11 @@ pub async fn rename_account(
 /// identifier as owner, and running tasks keep their identity.
 ///
 /// With `remove_home`, the home is removed first, while the account still
-/// exists, so that an interrupted removal can be retried. If a power cut
-/// happens after the account record is removed, the private group stays.
-/// [`delete_group`] removes it, and [`create_account`] with the same name
-/// reuses it.
+/// exists, so that an interrupted removal can be retried. If the removal
+/// reaches its work limit, it returns `FailedToRemoveUserHome(ResourceBusy)`.
+/// If a power cut happens after the account record is removed, the private
+/// group stays. [`delete_group`] removes it, and [`create_account`] with the
+/// same name reuses it.
 ///
 /// # Errors
 ///
@@ -349,10 +371,14 @@ pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool
         if remove_member(&mut group, identifier) {
             write_group(context, &group).await?;
         }
-        manager
-            .remove_from_group(identifier, group_identifier)
-            .await
-            .map_err(Error::FailedToAddGroup)?;
+        // The account record may still grant sudo. Removing the user
+        // clears that membership after the record is gone.
+        if group_identifier != SUDO_GROUP_IDENTIFIER || !user.has_sudo_grant() {
+            manager
+                .remove_from_group(identifier, group_identifier)
+                .await
+                .map_err(Error::FailedToRemoveGroupMember)?;
+        }
     }
 
     virtual_file_system
@@ -362,7 +388,7 @@ pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool
     manager
         .remove_user(identifier)
         .await
-        .map_err(Error::FailedToAddUser)?;
+        .map_err(Error::FailedToRemoveUser)?;
 
     remove_private_group(context, primary_group, identifier).await
 }
@@ -409,10 +435,10 @@ async fn remove_private_group(
     manager
         .remove_group(primary_group)
         .await
-        .map_err(Error::FailedToAddGroup)
+        .map_err(Error::FailedToRemoveGroup)
 }
 
-/// Remove a home directory and its contents without following symbolic links.
+/// Remove a home directory and keep all descendant lookups beneath it.
 async fn remove_home_directory(
     context: &Context<'_>,
     home: &str,
@@ -421,17 +447,22 @@ async fn remove_home_directory(
     let virtual_file_system = context.virtual_file_system;
     let task = context.task;
     let home = Path::from_str(home);
-    match virtual_file_system.get_link_statistics(&home).await {
+    match virtual_file_system
+        .get_link_statistics_for_task(task, &home)
+        .await
+    {
         Ok(statistics) if statistics.kind == Kind::Directory && statistics.user == identifier => {}
         Ok(_) => return Err(Error::UserHomeAlreadyUsed),
         Err(io_error::Kind::NotFound) => return Ok(()),
         Err(error) => return Err(Error::FailedToRemoveUserHome(error)),
     }
 
-    // Depth-first removal with an explicit stack: one directory is open at a time.
-    let mut stack: Vec<PathOwned> = Vec::from([home.to_owned()]);
-    while let Some(directory) = stack.last().cloned() {
-        let mut handle = Directory::open(virtual_file_system, task, &directory)
+    // Reopen after each removal because directory positions can change.
+    // Keep only the current relative path and one open directory.
+    let mut directory = Path::from_str(".").to_owned();
+    for _ in 0..MAXIMUM_HOME_REMOVAL_STEPS {
+        let mut handle = virtual_file_system
+            .open_directory_beneath_with_lookup(task, &directory, home, false)
             .await
             .map_err(Error::FailedToRemoveUserHome)?;
         let entry = loop {
@@ -445,29 +476,38 @@ async fn remove_home_directory(
         let entry = entry.map_err(Error::FailedToRemoveUserHome)?;
         close.map_err(Error::FailedToRemoveUserHome)?;
         match entry {
+            None if directory.as_str() == "." => {
+                let name = home
+                    .strip_prefix(Path::USERS)
+                    .ok_or(Error::InvalidUserHome)?;
+                return virtual_file_system
+                    .remove_beneath_with_mode(task, name, Path::USERS, RemovalMode::Directory)
+                    .await
+                    .map_err(Error::FailedToRemoveUserHome);
+            }
             None => {
                 virtual_file_system
-                    .remove(task, &directory)
+                    .remove_beneath_with_mode(task, &directory, home, RemovalMode::Directory)
                     .await
                     .map_err(Error::FailedToRemoveUserHome)?;
-                stack.pop();
+                directory.revert_parent_directory();
             }
             Some(entry) => {
-                let child = directory
+                let parent_length = directory.get_length();
+                directory = directory
                     .append(&entry.name)
                     .ok_or(Error::FailedToRemoveUserHome(io_error::Kind::InvalidPath))?;
-                if entry.kind == Kind::Directory {
-                    stack.push(child);
-                } else {
+                if entry.kind != Kind::Directory {
                     virtual_file_system
-                        .remove(task, &child)
+                        .remove_beneath_with_mode(task, &directory, home, RemovalMode::NonDirectory)
                         .await
                         .map_err(Error::FailedToRemoveUserHome)?;
+                    directory.truncate(parent_length);
                 }
             }
         }
     }
-    Ok(())
+    Err(Error::FailedToRemoveUserHome(io_error::Kind::ResourceBusy))
 }
 
 /// Set the password of another account without its current password, like
@@ -544,7 +584,7 @@ pub async fn disable_login(context: &Context<'_>, name: &str) -> Result<()> {
 /// # Errors
 ///
 /// - `PermissionDenied` - The caller is not root
-/// - `InvalidUserName` - The name does not satisfy [`users::names::is_valid_user_name`]
+/// - `InvalidGroupName` - The name does not satisfy [`users::names::is_valid_user_name`]
 pub async fn create_group(
     context: &Context<'_>,
     name: &str,
@@ -552,7 +592,7 @@ pub async fn create_group(
 ) -> Result<GroupIdentifier> {
     require_root(context).await?;
     if !users::names::is_valid_user_name(name) {
-        return Err(Error::InvalidUserName);
+        return Err(Error::InvalidGroupName);
     }
     crate::group::create_group(context, name, identifier).await
 }
@@ -595,12 +635,12 @@ pub async fn delete_group(context: &Context<'_>, name: &str) -> Result<()> {
         manager
             .remove_from_group(member, identifier)
             .await
-            .map_err(Error::FailedToAddGroup)?;
+            .map_err(Error::FailedToRemoveGroupMember)?;
     }
     manager
         .remove_group(identifier)
         .await
-        .map_err(Error::FailedToAddGroup)
+        .map_err(Error::FailedToRemoveGroup)
 }
 
 /// Add an account to a group, like `gpasswd --add`.
@@ -685,5 +725,5 @@ pub async fn remove_group_member(
         .users_manager
         .remove_from_group(identifier, group_identifier)
         .await
-        .map_err(Error::FailedToAddGroup)
+        .map_err(Error::FailedToRemoveGroupMember)
 }

@@ -118,6 +118,18 @@ pub enum Error {
     /// The group is reserved and cannot be deleted
     #[cfg(feature = "user_management")]
     ReservedGroup,
+    /// Failed to remove a user from the users manager
+    #[cfg(feature = "user_management")]
+    FailedToRemoveUser(users::Error),
+    /// Failed to remove a group from the users manager
+    #[cfg(feature = "user_management")]
+    FailedToRemoveGroup(users::Error),
+    /// Failed to remove a member from a group in the users manager
+    #[cfg(feature = "user_management")]
+    FailedToRemoveGroupMember(users::Error),
+    /// The group name is not accepted
+    #[cfg(feature = "user_management")]
+    InvalidGroupName,
     /// Failed to remove a home directory
     #[cfg(feature = "user_management")]
     FailedToRemoveUserHome(io_error::Kind),
@@ -374,6 +386,34 @@ impl Display for Error {
             #[cfg(feature = "user_management")]
             Self::ReservedGroup => {
                 write!(formatter, "{}", t!("errors.reserved_group"))
+            }
+            #[cfg(feature = "user_management")]
+            Self::FailedToRemoveUser(error) => {
+                write!(
+                    formatter,
+                    "{}",
+                    t!("errors.failed_to_remove_user", arg0 = error)
+                )
+            }
+            #[cfg(feature = "user_management")]
+            Self::FailedToRemoveGroup(error) => {
+                write!(
+                    formatter,
+                    "{}",
+                    t!("errors.failed_to_remove_group", arg0 = error)
+                )
+            }
+            #[cfg(feature = "user_management")]
+            Self::FailedToRemoveGroupMember(error) => {
+                write!(
+                    formatter,
+                    "{}",
+                    t!("errors.failed_to_remove_group_member", arg0 = error)
+                )
+            }
+            #[cfg(feature = "user_management")]
+            Self::InvalidGroupName => {
+                write!(formatter, "{}", t!("errors.invalid_group_name"))
             }
             #[cfg(feature = "user_management")]
             Self::FailedToRemoveUserHome(error) => {

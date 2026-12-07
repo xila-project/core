@@ -45,6 +45,10 @@
     "last_sudo_member": "The last sudo member that can log in cannot be removed or disabled",
     "primary_group": "The group is the primary group of an account",
     "reserved_group": "This group is reserved and cannot be deleted",
+    "failed_to_remove_user": "Failed to remove user: {arg0}",
+    "failed_to_remove_group": "Failed to remove group: {arg0}",
+    "failed_to_remove_group_member": "Failed to remove group member: {arg0}",
+    "invalid_group_name": "Invalid group name",
     "failed_to_remove_user_home": "Failed to remove the home directory: {arg0}"
   }
 }

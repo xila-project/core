@@ -752,6 +752,16 @@ pub async fn change_user_name(
     current_name: &str,
     new_name: &str,
 ) -> Result<()> {
+    let _mutation = ACCOUNT_MUTATIONS.lock().await;
+    change_user_name_locked(context, current_name, new_name).await
+}
+
+/// Rename a user while the caller holds the account mutation lock.
+pub(crate) async fn change_user_name_locked(
+    context: &Context<'_>,
+    current_name: &str,
+    new_name: &str,
+) -> Result<()> {
     if !users::names::is_valid_user_name(new_name) {
         return Err(Error::InvalidUserName);
     }
@@ -759,7 +769,6 @@ pub async fn change_user_name(
         return Ok(());
     }
 
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let virtual_file_system = context.virtual_file_system;
     let task = context.task;
     let users_manager = context.users_manager;
@@ -783,7 +792,10 @@ pub async fn change_user_name(
     if users_manager.get_user_identifier(new_name).await.is_ok() {
         return Err(Error::FailedToRenameUser(users::Error::DuplicateUserName));
     }
-    match virtual_file_system.get_statistics(&new_path).await {
+    match virtual_file_system
+        .get_statistics_for_task(task, &new_path)
+        .await
+    {
         Ok(_) => {
             return Err(Error::FailedToRenameUser(users::Error::DuplicateUserName));
         }

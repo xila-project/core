@@ -30,9 +30,9 @@ The library checks the caller. Every operation that changes an account or a
 group requires that the task in the context runs as root, as on Linux.
 A `sudo` member gets root through `sudo`. `list_accounts` also requires
 root because it reads the account records to report the password state, like
-`passwd --status --all`. `list_groups` reads only memory and is available to
-every caller. An account still changes its own password with
-`user::change_user_password` without root.
+`passwd --status --all`. The list skips unreadable or invalid records.
+`list_groups` reads only memory and is available to every caller. An account
+still changes its own password with `user::change_user_password` without root.
 
 | Operation | Linux equivalent |
 |---|---|
@@ -59,7 +59,12 @@ the account record, then the private group. It keeps a primary group that
 account creation did not create, and a private group with other members.
 With home removal, the home is removed first, while the account exists, so a
 retry completes an interrupted removal. A home that is not a directory owned
-by the account is never removed.
+by the account is never removed. The walk confines descendant lookups to
+the home. Each open and removal leaves the final symbolic link unresolved.
+If the walk needs more than 4,096 directory visits, the operation returns
+`ResourceBusy` with the account still registered. A retry continues with
+the remaining entries. The in-memory `sudo` grant from the account record
+stays in effect until deletion removes that record.
 
 The operations refuse:
 
@@ -79,7 +84,7 @@ removed first, because a power cut can leave it without attributes.
 
 - RAM: no static data. The `.bss` of the archive stays at 16 bytes. The operations allocate the lists that they return
   and one account or group record at a time. Home removal keeps one open
-  directory and a stack of paths as deep as the home.
+  directory and one relative path.
 - Flash memory: Rust 1.97.0 release builds for `riscv32imac-unknown-none-elf`
   against Core `main` at `223edeeb`. The values are sums of the archive
   sections reported by `llvm-size -A`.
@@ -121,9 +126,10 @@ removed first, because a power cut can leave it without attributes.
 - [Applications #296](https://github.com/xila-project/applications/issues/296)
   builds the command line and the Settings Users tab on this module.
   It runs the operations through `sudo`.
-- Files outside a removed home keep the identifier of a deleted account or
-  group as owner. A new account with the same identifier gets them, as on
-  Linux.
+- A retained home and files outside a removed home keep their numeric
+  user and group owners. A new account with a reused identifier can gain
+  access to them. [Core #1113](https://github.com/xila-project/core/issues/1113)
+  tracks ownership of retained homes.
 - Running tasks of a deleted account keep their identity until they end.
 - A power cut after the account record is removed leaves the private group.
   `delete_group` removes it, and `create_account` with the same name reuses it.

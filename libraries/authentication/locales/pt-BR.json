@@ -45,6 +45,10 @@
     "last_sudo_member": "O último membro do sudo que pode entrar não pode ser removido nem desativado",
     "primary_group": "O grupo é o grupo principal de uma conta",
     "reserved_group": "Este grupo é reservado e não pode ser excluído",
+    "failed_to_remove_user": "Não foi possível remover o usuário: {arg0}",
+    "failed_to_remove_group": "Não foi possível remover o grupo: {arg0}",
+    "failed_to_remove_group_member": "Não foi possível remover o membro do grupo: {arg0}",
+    "invalid_group_name": "Nome de grupo inválido",
     "failed_to_remove_user_home": "Falha ao remover o diretório pessoal: {arg0}"
   }
 }

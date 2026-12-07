@@ -10,7 +10,8 @@ use authentication::{
 };
 use core::task::{Context as PollContext, Poll};
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectBlockDevice, MemoryDevice, MountOperations, Size,
+    CharacterDevice, DirectBaseOperations, DirectBlockDevice, MemoryDevice, MountOperations, Path,
+    Size,
 };
 use std::sync::Mutex;
 use users::{
@@ -20,7 +21,18 @@ use users::{
 use virtual_file_system::{Directory, File, ItemStatic};
 testing_support::instantiate_global_allocator!();
 
-const PASSWORD: &str = "correct horse";
+async fn random_password(context: &Context<'_>) -> String {
+    let mut bytes = [0; 16];
+    File::read_slice_from_path(
+        context.virtual_file_system,
+        context.task,
+        "/devices/random/source",
+        &mut bytes,
+    )
+    .await
+    .unwrap();
+    format!("{:032x}", u128::from_ne_bytes(bytes))
+}
 
 async fn mount(
     file_system: little_fs::FileSystem,
@@ -68,29 +80,29 @@ async fn mount(
 }
 
 /// A disk with the `sudo` group, an `alice` account in `sudo` and a `bob` account.
-async fn fixture() -> (Context<'static>, UserIdentifier, UserIdentifier) {
+async fn fixture() -> (Context<'static>, UserIdentifier, UserIdentifier, String) {
     let file_system = little_fs::FileSystem::new_format(
         MemoryDevice::<512>::new_static(512 * 1024),
         little_fs::Options::new(256),
     )
     .unwrap();
     let context = mount(file_system, &testing_support::RandomDevice, true).await;
-    populate(&context).await
+    let password = random_password(&context).await;
+    let (alice, bob) = populate(&context, &password).await;
+    (context, alice, bob, password)
 }
 
-async fn populate(
-    context: &Context<'static>,
-) -> (Context<'static>, UserIdentifier, UserIdentifier) {
+async fn populate(context: &Context<'static>, password: &str) -> (UserIdentifier, UserIdentifier) {
     authentication::group::create_group(context, SUDO_GROUP_NAME, Some(SUDO_GROUP_IDENTIFIER))
         .await
         .unwrap();
-    let alice = create_account(context, "alice", PASSWORD, None, true)
+    let alice = create_account(context, "alice", password, None, true)
         .await
         .unwrap();
-    let bob = create_account(context, "bob", PASSWORD, None, false)
+    let bob = create_account(context, "bob", password, None, false)
         .await
         .unwrap();
-    (copy(context), alice, bob)
+    (alice, bob)
 }
 
 fn copy(context: &Context<'static>) -> Context<'static> {
@@ -141,7 +153,7 @@ async fn group(context: &Context<'_>, name: &str) -> GroupIdentifier {
 
 #[task::test]
 async fn accounts_and_groups_are_listed() {
-    let (context, alice, bob) = fixture().await;
+    let (context, alice, bob, _) = fixture().await;
     let audio = create_group(&context, "audio", None).await.unwrap();
     add_group_member(&context, "audio", "bob").await.unwrap();
     disable_login(&context, "bob").await.unwrap();
@@ -189,8 +201,25 @@ async fn accounts_and_groups_are_listed() {
 }
 
 #[task::test]
+async fn account_listing_skips_invalid_records() {
+    let (context, alice, _, _) = fixture().await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/bob",
+        b"",
+    )
+    .await
+    .unwrap();
+
+    let accounts = list_accounts(&context).await.unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].identifier, alice);
+}
+
+#[task::test]
 async fn created_accounts_keep_their_sudo_membership_after_a_reload() {
-    let (context, alice, bob) = fixture().await;
+    let (context, alice, bob, password) = fixture().await;
     let boot = reload(&context).await;
     assert!(
         boot.users_manager
@@ -204,7 +233,7 @@ async fn created_accounts_keep_their_sudo_membership_after_a_reload() {
             .await
     );
     assert_eq!(
-        authenticate_user(&boot, "bob", PASSWORD).await.unwrap(),
+        authenticate_user(&boot, "bob", &password).await.unwrap(),
         bob
     );
 }
@@ -217,8 +246,9 @@ async fn sudo_membership_requires_the_sudo_group() {
     )
     .unwrap();
     let context = mount(file_system, &testing_support::RandomDevice, true).await;
+    let password = random_password(&context).await;
     assert!(matches!(
-        create_account(&context, "alice", PASSWORD, None, true).await,
+        create_account(&context, "alice", &password, None, true).await,
         Err(Error::UnknownGroup)
     ));
     assert!(!exists(&context, "/system/accounts/users/alice").await);
@@ -226,7 +256,7 @@ async fn sudo_membership_requires_the_sudo_group() {
 
 #[task::test]
 async fn deleting_an_account_keeps_its_home_by_default() {
-    let (context, _, bob) = fixture().await;
+    let (context, _, bob, _) = fixture().await;
     create_group(&context, "audio", None).await.unwrap();
     add_group_member(&context, "audio", "bob").await.unwrap();
     add_group_member(&context, "sudo", "bob").await.unwrap();
@@ -267,7 +297,7 @@ async fn deleting_an_account_keeps_its_home_by_default() {
 
 #[task::test]
 async fn deleting_an_account_can_remove_its_home() {
-    let (context, _, _) = fixture().await;
+    let (context, _, _, _) = fixture().await;
     let vfs = context.virtual_file_system;
     let task = context.task;
     for path in ["/users/bob/documents", "/users/bob/documents/notes"] {
@@ -281,14 +311,26 @@ async fn deleting_an_account_can_remove_its_home() {
         File::write_to_path(vfs, task, path, b"data").await.unwrap();
     }
 
+    let target = "/users/alice/example.txt";
+    File::write_to_path(vfs, task, target, b"saved")
+        .await
+        .unwrap();
+    vfs.create_symlink(
+        task,
+        Path::from_str("/users/alice"),
+        Path::from_str("/users/bob/documents/link"),
+    )
+    .await
+    .unwrap();
+
     delete_account(&context, "bob", true).await.unwrap();
     assert!(!exists(&context, "/users/bob").await);
-    assert!(exists(&context, "/users/alice").await);
+    assert_eq!(read(&context, target).await, "saved");
 }
 
 #[task::test]
 async fn a_home_owned_by_another_account_is_not_removed() {
-    let (context, _, _) = fixture().await;
+    let (context, _, _, _) = fixture().await;
     let alice_home = context
         .virtual_file_system
         .get_statistics(&"/users/alice")
@@ -309,13 +351,13 @@ async fn a_home_owned_by_another_account_is_not_removed() {
 
 #[task::test]
 async fn the_last_sudo_member_that_can_log_in_is_kept() {
-    let (context, _, _) = fixture().await;
+    let (context, _, _, password) = fixture().await;
     for result in [
         delete_account(&context, "alice", false).await,
         disable_login(&context, "alice").await,
         remove_group_member(&context, SUDO_GROUP_NAME, "alice").await,
     ] {
-        assert!(matches!(result, Err(Error::LastSudoMember)), "{result:?}");
+        assert!(matches!(result, Err(Error::LastSudoMember)));
     }
 
     // A sudo member with login disabled does not count.
@@ -329,7 +371,7 @@ async fn the_last_sudo_member_that_can_log_in_is_kept() {
     ));
 
     // A second sudo member that can log in permits the change.
-    set_password(&context, "bob", PASSWORD).await.unwrap();
+    set_password(&context, "bob", &password).await.unwrap();
     remove_group_member(&context, SUDO_GROUP_NAME, "alice")
         .await
         .unwrap();
@@ -353,10 +395,10 @@ async fn the_last_sudo_member_that_can_log_in_is_kept() {
 
 #[task::test]
 async fn renaming_an_account() {
-    let (context, alice, _) = fixture().await;
+    let (context, alice, _, password) = fixture().await;
     rename_account(&context, "alice", "alicia").await.unwrap();
     assert_eq!(
-        authenticate_user(&context, "alicia", PASSWORD)
+        authenticate_user(&context, "alicia", &password)
             .await
             .unwrap(),
         alice
@@ -369,55 +411,60 @@ async fn renaming_an_account() {
 
 #[task::test]
 async fn root_sets_a_password_without_the_old_one() {
-    let (context, _, bob) = fixture().await;
-    set_password(&context, "bob", "new password").await.unwrap();
+    let (context, _, bob, password) = fixture().await;
+    let replacement = random_password(&context).await;
+    set_password(&context, "bob", &replacement).await.unwrap();
     assert!(matches!(
-        authenticate_user(&context, "bob", PASSWORD).await,
+        authenticate_user(&context, "bob", &password).await,
         Err(Error::InvalidPassword)
     ));
     assert_eq!(
-        authenticate_user(&context, "bob", "new password")
+        authenticate_user(&context, "bob", &replacement)
             .await
             .unwrap(),
         bob
     );
+    let empty = String::new();
     assert!(matches!(
-        set_password(&context, "bob", "").await,
+        set_password(&context, "bob", &empty).await,
         Err(Error::EmptyPassword)
     ));
 }
 
 #[task::test]
 async fn login_can_be_disabled_and_enabled() {
-    let (context, _, bob) = fixture().await;
+    let (context, _, bob, password) = fixture().await;
     disable_login(&context, "bob").await.unwrap();
     disable_login(&context, "bob").await.unwrap();
     assert!(context.users_manager.is_login_disabled(bob).await.unwrap());
     assert!(matches!(
-        authenticate_user(&context, "bob", PASSWORD).await,
+        authenticate_user(&context, "bob", &password).await,
         Err(Error::LoginDisabled)
     ));
     let boot = reload(&context).await;
     assert!(boot.users_manager.is_login_disabled(bob).await.unwrap());
 
-    set_password(&context, "bob", "enabled").await.unwrap();
+    let replacement = random_password(&context).await;
+    set_password(&context, "bob", &replacement).await.unwrap();
     assert!(!context.users_manager.is_login_disabled(bob).await.unwrap());
     assert_eq!(
-        authenticate_user(&context, "bob", "enabled").await.unwrap(),
+        authenticate_user(&context, "bob", &replacement)
+            .await
+            .unwrap(),
         bob
     );
 }
 
 #[task::test]
 async fn groups_are_created_and_deleted() {
-    let (context, _, bob) = fixture().await;
+    let (context, _, bob, _) = fixture().await;
     let audio = create_group(&context, "audio", Some(GroupIdentifier::new(2000)))
         .await
         .unwrap();
     assert_eq!(audio, GroupIdentifier::new(2000));
     assert!(matches!(
         create_group(&context, "../audio", None).await,
-        Err(Error::InvalidUserName)
+        Err(Error::InvalidGroupName)
     ));
     assert!(matches!(
         create_group(&context, "audio", None).await,
@@ -441,14 +488,14 @@ async fn groups_are_created_and_deleted() {
             (Err(Error::UnknownGroup), "unknown")
             | (Err(Error::ReservedGroup), "reserved")
             | (Err(Error::PrimaryGroup), "primary") => {}
-            (result, _) => panic!("{name}: {result:?}"),
+            _ => panic!("Unexpected group removal result for {name}"),
         }
     }
 }
 
 #[task::test]
 async fn group_members_are_added_and_removed() {
-    let (context, alice, bob) = fixture().await;
+    let (context, alice, bob, _) = fixture().await;
     let audio = create_group(&context, "audio", None).await.unwrap();
     add_group_member(&context, "audio", "bob").await.unwrap();
     add_group_member(&context, "audio", "bob").await.unwrap();
@@ -499,30 +546,32 @@ async fn group_members_are_added_and_removed() {
 
 #[task::test]
 async fn unknown_accounts_and_groups_are_refused() {
-    let (context, _, _) = fixture().await;
+    let (context, _, _, password) = fixture().await;
     for result in [
         delete_account(&context, "carol", false).await,
         delete_account(&context, "../groups/bob", false).await,
         delete_account(&context, "root", false).await,
+        rename_account(&context, "carol", "caroline").await,
+        rename_account(&context, "carol", "carol").await,
         disable_login(&context, "carol").await,
-        set_password(&context, "carol", PASSWORD).await,
+        set_password(&context, "carol", &password).await,
         add_group_member(&context, "bob", "carol").await,
         remove_group_member(&context, "bob", "carol").await,
     ] {
-        assert!(matches!(result, Err(Error::UnknownAccount)), "{result:?}");
+        assert!(matches!(result, Err(Error::UnknownAccount)));
     }
     for result in [
         add_group_member(&context, "missing", "bob").await,
         remove_group_member(&context, "missing", "bob").await,
         delete_group(&context, "missing").await,
     ] {
-        assert!(matches!(result, Err(Error::UnknownGroup)), "{result:?}");
+        assert!(matches!(result, Err(Error::UnknownGroup)));
     }
 }
 
 #[task::test]
 async fn only_root_manages_accounts_and_groups() {
-    let (context, alice, _) = fixture().await;
+    let (context, alice, _, password) = fixture().await;
     context
         .task_manager
         .set_user(context.task, alice)
@@ -530,12 +579,12 @@ async fn only_root_manages_accounts_and_groups() {
         .unwrap();
     let results = [
         list_accounts(&context).await.map(|_| ()),
-        create_account(&context, "carol", PASSWORD, None, false)
+        create_account(&context, "carol", &password, None, false)
             .await
             .map(|_| ()),
         delete_account(&context, "bob", false).await,
         rename_account(&context, "bob", "robert").await,
-        set_password(&context, "bob", PASSWORD).await,
+        set_password(&context, "bob", &password).await,
         disable_login(&context, "bob").await,
         create_group(&context, "audio", None).await.map(|_| ()),
         delete_group(&context, "bob").await,
@@ -548,7 +597,7 @@ async fn only_root_manages_accounts_and_groups() {
         .await
         .unwrap();
     for result in results {
-        assert!(matches!(result, Err(Error::PermissionDenied)), "{result:?}");
+        assert!(matches!(result, Err(Error::PermissionDenied)));
     }
     // Listing groups reads only memory and is available to every account.
     assert_eq!(list_groups(&context).await.len(), 4);
@@ -630,7 +679,8 @@ async fn account_deletion_recovers_after_each_write() {
     let file_system =
         little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
     let context = mount(file_system, &testing_support::RandomDevice, true).await;
-    let (context, _, bob) = populate(&context).await;
+    let password = random_password(&context).await;
+    let (_, bob) = populate(&context, &password).await;
     create_group(&context, "audio", None).await.unwrap();
     add_group_member(&context, "audio", "bob").await.unwrap();
     add_group_member(&context, SUDO_GROUP_NAME, "bob")
@@ -661,6 +711,12 @@ async fn account_deletion_recovers_after_each_write() {
         let context = remount(device).await;
         device.set_limit(cut);
         let _ = delete_account(&context, "bob", true).await;
+        let manager = context.users_manager;
+        assert_eq!(
+            manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER).await,
+            manager.exists_user(bob).await.unwrap(),
+            "in-memory membership after write {cut}/{writes}"
+        );
 
         // Remount without flushing or unmounting the interrupted file system.
         device.set_limit(usize::MAX);
@@ -688,7 +744,7 @@ async fn account_deletion_recovers_after_each_write() {
                 .is_empty()
         );
         assert!(!manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER).await);
-        assert!(authenticate_user(&boot, "alice", PASSWORD).await.is_ok());
+        assert!(authenticate_user(&boot, "alice", &password).await.is_ok());
     }
     assert!(orphan_group);
     eprintln!("Verified {} LittleFS power-cut points", writes + 1);

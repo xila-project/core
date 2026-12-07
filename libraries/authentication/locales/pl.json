@@ -45,6 +45,10 @@
     "last_sudo_member": "Ostatniego członka sudo, który może się zalogować, nie można usunąć ani wyłączyć",
     "primary_group": "Grupa jest grupą podstawową konta",
     "reserved_group": "Ta grupa jest zarezerwowana i nie można jej usunąć",
+    "failed_to_remove_user": "Nie udało się usunąć użytkownika: {arg0}",
+    "failed_to_remove_group": "Nie udało się usunąć grupy: {arg0}",
+    "failed_to_remove_group_member": "Nie udało się usunąć członka grupy: {arg0}",
+    "invalid_group_name": "Nieprawidłowa nazwa grupy",
     "failed_to_remove_user_home": "Nie udało się usunąć katalogu domowego: {arg0}"
   }
 }
