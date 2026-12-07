@@ -15,7 +15,7 @@
       ".bss": 1012
     },
     "multicast_dns": {
-      ".text": 197556,
+      ".text": 198916,
       ".rodata": 5844,
       ".data": 152,
       ".bss": 24

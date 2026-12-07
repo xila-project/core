@@ -70,7 +70,9 @@ For the crate choice and memory limits, see
 
 Enable the `multicast_dns` Cargo feature so the board answers multicast DNS queries for `<host name>.local` (A and AAAA records). The feature defaults to off and adds no code or static RAM when disabled.
 
-`multicast_dns::Service` reads `/configuration/system/multicast_dns.json` at start-up, only when root owns the file and no non-root user can write it:
+The board must call `multicast_dns::Service::start` to start the responder. The service uses only the first available network interface.
+
+The service reads `/configuration/system/multicast_dns.json` at startup. Root must own the file and be the only user who can write it.
 
 ```json
 {
@@ -79,7 +81,8 @@ Enable the `multicast_dns` Cargo feature so the board answers multicast DNS quer
 }
 ```
 
-Both keys are optional. When `enabled` is `false`, `Service::start` opens no socket and spawns no task. `host_name` is one label of up to 63 ASCII letters, digits or hyphens, with a letter or digit at each end. When absent, the label defaults to `xila-` and six lowercase hexadecimal digits of the interface hardware address (or three random bytes if none exists). After a name conflict, the responder appends `-` and four hexadecimal digits.
+Both keys are optional. If the file is absent, the service uses the defaults. An invalid or unreadable file disables the responder, as does `"enabled": false`.
 
-For the choice of an own responder over `edge-mdns` and the measured memory cost, see
-[0346](../../documentation/decisions/0346-write-a-minimal-multicast-dns-responder.md).
+`host_name` is one label of up to 63 ASCII letters, digits or hyphens, with a letter or digit at each end. When absent, the label defaults to `xila-` and the last six lowercase hexadecimal digits of the interface hardware address. The service uses three random bytes if the interface has no hardware address. It appends `-` and four hexadecimal digits if it detects a name conflict during probing.
+
+See the implementation decision and size measurements. [Decision 0349](../../documentation/decisions/0349-write-a-minimal-multicast-dns-responder.md)

@@ -235,6 +235,25 @@ impl UdpSocket {
 /// Interface access for the multicast DNS responder.
 #[cfg(feature = "multicast_dns")]
 impl UdpSocket {
+    /// Poll the socket with the current prefixes of its interface. A down or
+    /// disabled interface has no usable prefixes.
+    pub(crate) fn poll_with_interface<R>(
+        &self,
+        context: &mut Context<'_>,
+        f: impl FnOnce(&mut udp::Socket<'_>, &[smoltcp::wire::IpCidr], &mut Context<'_>) -> Poll<R>,
+    ) -> Poll<R> {
+        self.context
+            .stack
+            .poll_with_mutable(context, |stack, context| {
+                let subnets = if stack.is_available() {
+                    stack.interface.ip_addrs()
+                } else {
+                    &[]
+                };
+                f(stack.sockets.get_mut(self.context.handle), subnets, context)
+            })
+    }
+
     /// Join a multicast group on the interface of this socket. The interface
     /// reports the membership to the network at its next poll.
     pub(crate) async fn join_multicast_group(&self, group: core::net::IpAddr) -> Result<()> {
@@ -250,11 +269,11 @@ impl UdpSocket {
         self.context
             .stack
             .with(|stack| {
-                let mut addresses = crate::multicast_dns::message::Addresses::new();
-                for cidr in stack.interface.ip_addrs() {
-                    addresses.push(cidr.address().into());
+                if stack.is_available() {
+                    stack.interface.ip_addrs().into()
+                } else {
+                    crate::multicast_dns::message::Addresses::new()
                 }
-                addresses
             })
             .await
     }

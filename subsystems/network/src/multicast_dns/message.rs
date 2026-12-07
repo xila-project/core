@@ -11,6 +11,9 @@
 //! position after the header.
 
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use smoltcp::wire::IpCidr;
+
+use super::configuration::MAXIMUM_HOST_NAME_LENGTH;
 
 /// The size of a message header.
 const HEADER_SIZE: usize = 12;
@@ -49,7 +52,14 @@ const TOP_LABEL: &[u8] = b"local";
 /// header, the name (at most 64 bytes of host label and 7 bytes of `.local`),
 /// a question, and per address a record of 16 (IPv4) or 28 (IPv6) bytes with
 /// the name as a pointer.
-pub(crate) const MAXIMUM_MESSAGE_SIZE: usize = 512;
+pub(crate) const MAXIMUM_MESSAGE_SIZE: usize = HEADER_SIZE
+    + 1
+    + MAXIMUM_HOST_NAME_LENGTH
+    + 1
+    + TOP_LABEL.len()
+    + 1
+    + 4
+    + MAXIMUM_ADDRESSES * (2 + 10 + 16);
 
 /// The largest number of addresses that the responder advertises.
 pub(crate) const MAXIMUM_ADDRESSES: usize = smoltcp::config::IFACE_MAX_ADDR_COUNT;
@@ -85,11 +95,7 @@ impl Addresses {
         self.entries.iter().flatten().copied()
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.entries.iter().all(Option::is_none)
-    }
-
-    fn contains(&self, address: IpAddr) -> bool {
+    pub(crate) fn contains(&self, address: IpAddr) -> bool {
         self.entries.contains(&Some(address))
     }
 
@@ -105,6 +111,16 @@ impl Addresses {
             IpAddr::V6(address) => Some(address),
             IpAddr::V4(_) => None,
         })
+    }
+}
+
+impl From<&[IpCidr]> for Addresses {
+    fn from(subnets: &[IpCidr]) -> Self {
+        let mut addresses = Self::new();
+        for subnet in subnets {
+            addresses.push(subnet.address().into());
+        }
+        addresses
     }
 }
 
@@ -130,6 +146,8 @@ pub(crate) struct Question {
     pub wants_ipv6: bool,
     /// The querier asked for a unicast answer (the top bit of the class).
     pub unicast: bool,
+    /// The authority section proposes a record that answers the question.
+    pub probe: bool,
     /// The type of the first question about the name, repeated in the question
     /// section of an answer to a legacy query.
     pub first_type: u16,
@@ -341,17 +359,22 @@ fn read_inner(
         }
     }
 
-    // The authority section of a query holds the records that a probing host
-    // proposes. Responses can also carry address records in the additional section.
-    if is_response || probing {
-        for _ in 0..authority_count {
-            let record = read_record(packet, name, position)?;
-            position = record.end;
-            if !is_response
-                && record.matches_name
-                && let Some(address) = record_address(record.record_type, record.data)
-                && !addresses.contains(address)
-            {
+    let mut probe = false;
+    for _ in 0..authority_count {
+        let record = read_record(packet, name, position)?;
+        position = record.end;
+        if is_response {
+            if is_conflicting_record(&record, addresses) {
+                return Some(Event::Conflict);
+            }
+        } else if record.matches_name
+            && record.class & !TOP_BIT == CLASS_INTERNET
+            && ((wants_ipv4 && record.record_type == TYPE_A)
+                || (wants_ipv6 && record.record_type == TYPE_AAAA))
+            && let Some(address) = record_address(record.record_type, record.data)
+        {
+            probe = true;
+            if probing && !addresses.contains(address) {
                 return Some(Event::Conflict);
             }
         }
@@ -383,6 +406,7 @@ fn read_inner(
         wants_ipv4,
         wants_ipv6,
         unicast,
+        probe,
         first_type,
         known_ipv4: covers(IpAddr::is_ipv4),
         known_ipv6: covers(IpAddr::is_ipv6),
@@ -794,6 +818,7 @@ mod tests {
                 wants_ipv4: true,
                 wants_ipv6: true,
                 unicast: true,
+                probe: true,
                 first_type: TYPE_ANY,
                 known_ipv4: false,
                 known_ipv6: false,
@@ -889,7 +914,7 @@ mod tests {
         addresses.push(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
         addresses.push(IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251)));
         addresses.push(IpAddr::V6(Ipv6Addr::UNSPECIFIED));
-        assert!(addresses.is_empty());
+        assert_eq!(addresses.iter().next(), None);
     }
 
     #[test]

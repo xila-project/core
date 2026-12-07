@@ -95,12 +95,17 @@ pub(crate) fn parse(text: &str) -> Result<Configuration, ConfigurationError> {
     })
 }
 
-/// Load the configuration, falling back to the defaults when the file is
-/// absent, unreadable or invalid (a warning says so once, at startup).
+/// Use the defaults when the file is absent. Disable the responder when the
+/// file cannot be read or parsed.
 pub(crate) async fn load(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Configuration {
+    const DISABLED: Configuration = Configuration {
+        enabled: false,
+        host_name: None,
+    };
+
     match crate::configuration_file::read_text(
         virtual_file_system,
         task,
@@ -112,15 +117,15 @@ pub(crate) async fn load(
         Ok(None) => Configuration::default(),
         Ok(Some(text)) => parse(&text).unwrap_or_else(|error| {
             log::warning!(
-                "multicast DNS: {CONFIGURATION_PATH} rejected ({error:?}); using the defaults"
+                "multicast DNS: {CONFIGURATION_PATH} rejected ({error:?}); disabling the responder"
             );
-            Configuration::default()
+            DISABLED
         }),
         Err(error) => {
             log::warning!(
-                "multicast DNS: cannot read {CONFIGURATION_PATH} ({error}); using the defaults"
+                "multicast DNS: cannot read {CONFIGURATION_PATH} ({error}); disabling the responder"
             );
-            Configuration::default()
+            DISABLED
         }
     }
 }

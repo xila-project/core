@@ -7,16 +7,18 @@
 
 use alloc::{boxed::Box, format, string::String};
 use core::{
-    future::poll_fn,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    future::{Future, poll_fn},
+    net::{Ipv4Addr, Ipv6Addr},
+    pin::Pin,
     task::Poll,
     time::Duration,
 };
 
 use embassy_futures::select::{Either, select};
+use embassy_time::{Instant, Timer};
 use smoltcp::{
     socket::udp,
-    wire::{IpAddress, IpEndpoint},
+    wire::{IpAddress, IpCidr, IpEndpoint},
 };
 use task::{Manager as TaskManager, TaskIdentifier};
 
@@ -44,9 +46,12 @@ const HOP_LIMIT: u8 = 255;
 const RECEIVE_PAYLOAD_SIZE: usize = 768;
 const RECEIVE_PACKET_COUNT: usize = 3;
 
-/// The transmit buffer: two messages of up to 512 bytes in total.
-const TRANSMIT_PAYLOAD_SIZE: usize = MAXIMUM_MESSAGE_SIZE;
+/// Room for one message to each multicast group.
 const TRANSMIT_PACKET_COUNT: usize = 2;
+const TRANSMIT_PAYLOAD_SIZE: usize = TRANSMIT_PACKET_COUNT * MAXIMUM_MESSAGE_SIZE;
+
+/// Discard queued datagrams if the stack cannot transmit them in this time.
+const TRANSMIT_TIMEOUT: embassy_time::Duration = embassy_time::Duration::from_secs(2);
 
 /// The number of probes, and the time between them (RFC 6762 section 8.1).
 const PROBE_COUNT: usize = 3;
@@ -66,6 +71,7 @@ const ADDRESS_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 /// A record is not sent to the group again within this time (RFC 6762
 /// section 6).
 const MINIMUM_MULTICAST_INTERVAL: Duration = Duration::from_secs(1);
+const MINIMUM_PROBE_RESPONSE_INTERVAL: Duration = Duration::from_millis(250);
 
 /// The time between two checks for an interface address at startup.
 const NETWORK_POLL_INTERVAL: Duration = Duration::from_secs(10);
@@ -169,16 +175,30 @@ struct Responder {
     socket: UdpSocket,
     label: String,
     addresses: Addresses,
-    /// The monotonic time of the last message sent to the group.
+    /// The monotonic time of the last multicast answer or announcement.
     last_multicast: Option<Duration>,
+    transmit_deadline: Option<Instant>,
     /// The message that is being built, allocated once.
     scratch: Box<[u8]>,
 }
 
 /// What ended a session.
+#[derive(Debug, PartialEq, Eq)]
 enum SessionEnd {
-    /// Another host uses the name.
-    Conflict,
+    /// Probe with the same name after a link change or a conflict with a claimed name.
+    Restart,
+    /// Another host claims the name while this host probes for it.
+    NameConflict,
+}
+
+impl SessionEnd {
+    fn conflict(probing: bool) -> Self {
+        if probing {
+            Self::NameConflict
+        } else {
+            Self::Restart
+        }
+    }
 }
 
 async fn run(
@@ -186,7 +206,7 @@ async fn run(
     time: &'static time::Manager<'static>,
     configured: Option<String>,
 ) {
-    let mut socket = loop {
+    let socket = loop {
         while !network.has_ip_address(None).await {
             task::sleep(NETWORK_POLL_INTERVAL).await;
         }
@@ -206,34 +226,38 @@ async fn run(
             network.random_u32().unwrap_or(0),
         ),
     };
+    let mut responder = Responder {
+        network,
+        time,
+        socket,
+        label: choose_label(&base, None),
+        addresses: Addresses::new(),
+        last_multicast: None,
+        transmit_deadline: None,
+        scratch: alloc::vec![0u8; MAXIMUM_MESSAGE_SIZE].into_boxed_slice(),
+    };
 
-    let mut conflicts: u32 = 0;
-    let mut suffix = None;
+    let mut conflicts = 0u32;
     loop {
-        let addresses = socket.interface_addresses().await;
-        if addresses.is_empty() {
+        responder.addresses = responder.socket.interface_addresses().await;
+        if !join_groups(&responder.socket, &responder.addresses).await {
             task::sleep(NETWORK_POLL_INTERVAL).await;
             continue;
         }
-        let mut responder = Responder {
-            network,
-            time,
-            socket,
-            label: choose_label(&base, suffix),
-            addresses,
-            last_multicast: None,
-            scratch: alloc::vec![0u8; MAXIMUM_MESSAGE_SIZE].into_boxed_slice(),
-        };
-        let SessionEnd::Conflict = responder.session().await;
-        log::warning!(
-            "multicast DNS: another host uses {}.local; choosing a new name",
-            responder.label
-        );
-        socket = responder.socket;
-        conflicts = conflicts.saturating_add(1);
-        suffix = Some(network.random_u32().unwrap_or(conflicts) as u16);
-        if conflicts >= CONFLICT_LIMIT {
-            task::sleep(CONFLICT_DELAY).await;
+        let reason = responder.session().await;
+        // A conflict or interface change invalidates queued messages.
+        responder.socket.with_mutable(reset_binding).await;
+        if reason == SessionEnd::NameConflict {
+            log::warning!(
+                "multicast DNS: another host uses {}.local; choosing a new name",
+                responder.label
+            );
+            conflicts = conflicts.saturating_add(1);
+            let suffix = network.random_u32().unwrap_or(conflicts) as u16;
+            responder.label = choose_label(&base, Some(suffix));
+            if conflicts >= CONFLICT_LIMIT {
+                task::sleep(CONFLICT_DELAY).await;
+            }
         }
     }
 }
@@ -248,175 +272,223 @@ async fn open_socket(network: &'static Manager) -> Result<UdpSocket> {
             None,
         )
         .await?;
-    let result = async {
-        socket.bind(Port::from_inner(PORT)).await?;
-        socket.set_hop_limit(Some(HOP_LIMIT)).await;
-        let ipv4 = socket.join_multicast_group(IpAddr::V4(IPV4_GROUP)).await;
-        if let Err(error) = &ipv4 {
-            log::warning!("multicast DNS: cannot join the IPv4 group ({error})");
-        }
-        let ipv6 = socket.join_multicast_group(IpAddr::V6(IPV6_GROUP)).await;
-        if let Err(error) = &ipv6 {
-            log::warning!("multicast DNS: cannot join the IPv6 group ({error})");
-        }
-        if ipv4.is_err() && ipv6.is_err() {
-            ipv4?;
-        }
-        Ok(())
+    if let Err(error) = socket.bind(Port::from_inner(PORT)).await {
+        socket.close().await;
+        return Err(error);
     }
-    .await;
-    match result {
-        Ok(()) => Ok(socket),
-        Err(error) => {
-            socket.close().await;
-            Err(error)
+    socket.set_hop_limit(Some(HOP_LIMIT)).await;
+    Ok(socket)
+}
+
+async fn join_groups(socket: &UdpSocket, addresses: &Addresses) -> bool {
+    let mut joined = false;
+    for (group, _) in groups(addresses) {
+        match socket.join_multicast_group(group.into()).await {
+            Ok(()) => joined = true,
+            Err(error) => {
+                log::warning!("multicast DNS: cannot join the group {group} ({error})");
+            }
         }
     }
+    joined
 }
 
 impl Responder {
-    /// Probe for the name, announce it and answer queries until another host
-    /// takes the name.
+    /// Probe for the name, announce it and answer queries until a conflict or
+    /// a change to the interface.
     async fn session(&mut self) -> SessionEnd {
         task::sleep(self.network.random_up_to(FIRST_PROBE_DELAY)).await;
+        // Drop datagrams from before the first probe as well as sends from the
+        // previous session.
+        self.socket.with_mutable(reset_binding).await;
+        self.transmit_deadline = None;
+
         for _ in 0..PROBE_COUNT {
-            self.send_probe().await;
-            if self.listen(PROBE_INTERVAL, true).await {
-                return SessionEnd::Conflict;
+            if !self.send_to_groups(false).await {
+                return SessionEnd::Restart;
+            }
+            if let Some(reason) = self.listen(PROBE_INTERVAL, true).await {
+                return reason;
             }
         }
         for _ in 0..ANNOUNCEMENT_COUNT {
-            self.send_announcement().await;
-            if self.listen(ANNOUNCEMENT_INTERVAL, false).await {
-                return SessionEnd::Conflict;
+            if !self.send_to_groups(true).await {
+                return SessionEnd::Restart;
+            }
+            if let Some(reason) = self.listen(ANNOUNCEMENT_INTERVAL, false).await {
+                return reason;
             }
         }
         log::information!("multicast DNS: {}.local", self.label);
         loop {
-            if self.listen(ADDRESS_CHECK_INTERVAL, false).await {
-                return SessionEnd::Conflict;
-            }
-            let addresses = self.socket.interface_addresses().await;
-            if addresses != self.addresses {
-                self.addresses = addresses;
-                if !self.addresses.is_empty() {
-                    self.send_announcement().await;
-                }
+            if let Some(reason) = self.listen(ADDRESS_CHECK_INTERVAL, false).await {
+                return reason;
             }
         }
     }
 
-    /// Receive messages for `duration`. Answer the questions about the name
-    /// unless the responder is `probing`. Return true at the first conflict.
-    async fn listen(&mut self, duration: Duration, probing: bool) -> bool {
+    /// Receive messages for `duration` or until the session ends.
+    async fn listen(&mut self, duration: Duration, probing: bool) -> Option<SessionEnd> {
         match select(self.receive(probing), task::sleep(duration)).await {
-            Either::First(()) => true,
-            Either::Second(()) => false,
+            Either::First(reason) => Some(reason),
+            Either::Second(()) => None,
         }
     }
 
-    /// Handle received messages. Return at the first conflict.
-    async fn receive(&mut self, probing: bool) {
+    /// Handle received messages. Monitor the transmit queue even with no
+    /// incoming traffic.
+    async fn receive(&mut self, probing: bool) -> SessionEnd {
         let name = Name::new(&self.label);
         let addresses = self.addresses;
         let time = self.time;
         let scratch = &mut self.scratch;
         let last_multicast = &mut self.last_multicast;
-        poll_fn(|cx| {
-            self.socket.poll_with_mutable(cx, |socket, cx| {
-                loop {
-                    let (event, source) = match socket.recv() {
-                        Ok((data, metadata)) => {
-                            (message::read(data, &name, &addresses, probing), metadata)
-                        }
-                        Err(udp::RecvError::Exhausted) => {
-                            socket.register_recv_waker(cx.waker());
-                            return Poll::Pending;
-                        }
-                        Err(udp::RecvError::Truncated) => continue,
-                    };
-                    match event {
-                        Event::Ignore => {}
-                        Event::Conflict => return Poll::Ready(()),
-                        Event::Question(question) if !probing => {
-                            let legacy = source.endpoint.port != PORT;
-                            let Some(length) = message::write_answer(
-                                scratch, &name, &addresses, &question, legacy,
-                            ) else {
-                                continue;
-                            };
-                            if length == 0 {
-                                continue;
-                            }
-                            let unicast = legacy || question.unicast;
-                            let now = time.monotonic_now();
-                            if !unicast
-                                && last_multicast.is_some_and(|last| {
-                                    now.saturating_sub(last) < MINIMUM_MULTICAST_INTERVAL
-                                })
-                            {
-                                continue;
-                            }
-                            let destination = if unicast {
-                                source.endpoint
-                            } else {
-                                group_endpoint(source.endpoint.addr)
-                            };
-                            if send(socket, &scratch[..length], destination, &addresses).is_ok()
-                                && !unicast
-                            {
-                                *last_multicast = Some(now);
-                            }
-                        }
-                        Event::Question(_) => {}
+        let transmit_deadline = &mut self.transmit_deadline;
+        poll_fn(|context| {
+            self.socket
+                .poll_with_interface(context, |socket, subnets, context| {
+                    expire_transmit_queue(socket, transmit_deadline, Instant::now());
+                    if Addresses::from(subnets) != addresses {
+                        return Poll::Ready(SessionEnd::Restart);
                     }
-                }
-            })
+                    loop {
+                        let (data, source) = match socket.recv() {
+                            Ok(received) => received,
+                            Err(udp::RecvError::Exhausted) => break,
+                            Err(udp::RecvError::Truncated) => continue,
+                        };
+                        let Some(route) = ReplyRoute::new(source, subnets, &addresses) else {
+                            continue;
+                        };
+                        let event = message::read(data, &name, &addresses, probing);
+                        let legacy = source.endpoint.port != PORT;
+                        match event {
+                            // Only port 5353 can carry a multicast DNS response.
+                            Event::Conflict if !legacy => {
+                                return Poll::Ready(SessionEnd::conflict(probing));
+                            }
+                            Event::Question(question)
+                                if !probing && (!legacy || route.unicast_source.is_some()) =>
+                            {
+                                let (destination, local_address) =
+                                    route.destination(legacy || question.unicast);
+                                let now = time.monotonic_now();
+                                let multicast = destination == route.group;
+                                if multicast
+                                    && !multicast_allowed(*last_multicast, now, question.probe)
+                                {
+                                    continue;
+                                }
+                                let Some(length) = message::write_answer(
+                                    scratch, &name, &addresses, &question, legacy,
+                                ) else {
+                                    continue;
+                                };
+                                if length != 0
+                                    && send(socket, &scratch[..length], destination, local_address)
+                                        .is_ok()
+                                    && multicast
+                                {
+                                    *last_multicast = Some(now);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(deadline) =
+                        expire_transmit_queue(socket, transmit_deadline, Instant::now())
+                    {
+                        // The deadline check above handles expiry. Poll the timer
+                        // to register a wake even if neighbour discovery makes no progress.
+                        let _ = Pin::new(&mut Timer::at(deadline)).poll(context);
+                        socket.register_send_waker(context.waker());
+                    }
+                    socket.register_recv_waker(context.waker());
+                    Poll::Pending
+                })
         })
         .await
     }
 
-    async fn send_probe(&mut self) {
+    /// Send a probe or announcement to the configured multicast groups.
+    /// Return false if the interface changed before the message was queued.
+    async fn send_to_groups(&mut self, announcement: bool) -> bool {
         let name = Name::new(&self.label);
-        if let Some(length) = message::write_probe(&mut self.scratch, &name, &self.addresses) {
-            self.send_to_groups(length).await;
-        }
-    }
-
-    async fn send_announcement(&mut self) {
-        let name = Name::new(&self.label);
-        if let Some(length) = message::write_announcement(&mut self.scratch, &name, &self.addresses)
-        {
-            self.send_to_groups(length).await;
-        }
-    }
-
-    /// Send the message in the scratch buffer to the IPv4 group, and to the
-    /// IPv6 group when the interface has an IPv6 address.
-    async fn send_to_groups(&mut self, length: usize) {
         let addresses = self.addresses;
+        let length = if announcement {
+            message::write_announcement(&mut self.scratch, &name, &addresses)
+        } else {
+            message::write_probe(&mut self.scratch, &name, &addresses)
+        }
+        .expect("the scratch buffer fits every message");
         let scratch = &self.scratch[..length];
         let time = self.time;
         let last_multicast = &mut self.last_multicast;
-        self.socket
-            .with_mutable(|socket| {
-                for group in [
-                    addresses.first_ipv4().map(|_| IpAddress::from(IPV4_GROUP)),
-                    addresses.first_ipv6().map(|_| IpAddress::from(IPV6_GROUP)),
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    if send(socket, scratch, group_endpoint(group), &addresses).is_ok() {
-                        *last_multicast = Some(time.monotonic_now());
+        poll_fn(|context| {
+            self.socket
+                .poll_with_interface(context, |socket, subnets, _| {
+                    if Addresses::from(subnets) != addresses {
+                        return Poll::Ready(false);
                     }
-                }
-            })
-            .await;
+                    for (group, source) in groups(&addresses) {
+                        if send(socket, scratch, IpEndpoint::new(group, PORT), source).is_ok()
+                            && announcement
+                        {
+                            *last_multicast = Some(time.monotonic_now());
+                        }
+                    }
+                    Poll::Ready(true)
+                })
+        })
+        .await
     }
 }
 
-/// The endpoint of the multicast group that has the address family of `peer`.
+fn reset_binding(socket: &mut udp::Socket<'_>) {
+    socket.close();
+    socket
+        .bind(PORT)
+        .expect("a closed socket can bind to the multicast DNS port");
+}
+
+/// Keep the same deadline until the queue drains. Closing and rebinding the
+/// socket drops a datagram even if smoltcp is still waiting for its neighbour.
+fn expire_transmit_queue(
+    socket: &mut udp::Socket<'_>,
+    deadline: &mut Option<Instant>,
+    now: Instant,
+) -> Option<Instant> {
+    if socket.send_queue() == 0 {
+        *deadline = None;
+    } else if now >= *deadline.get_or_insert(now + TRANSMIT_TIMEOUT) {
+        reset_binding(socket);
+        *deadline = None;
+    }
+    *deadline
+}
+
+fn multicast_allowed(last: Option<Duration>, now: Duration, probe: bool) -> bool {
+    let interval = if probe {
+        MINIMUM_PROBE_RESPONSE_INTERVAL
+    } else {
+        MINIMUM_MULTICAST_INTERVAL
+    };
+    last.is_none_or(|last| now.saturating_sub(last) >= interval)
+}
+
+fn groups(addresses: &Addresses) -> impl Iterator<Item = (IpAddress, IpAddress)> {
+    [
+        addresses
+            .first_ipv4()
+            .map(|address| (IPV4_GROUP.into(), address.into())),
+        addresses
+            .first_ipv6()
+            .map(|address| (IPV6_GROUP.into(), address.into())),
+    ]
+    .into_iter()
+    .flatten()
+}
+
 fn group_endpoint(peer: IpAddress) -> IpEndpoint {
     let group = match peer {
         IpAddress::Ipv4(_) => IpAddress::from(IPV4_GROUP),
@@ -425,21 +497,74 @@ fn group_endpoint(peer: IpAddress) -> IpEndpoint {
     IpEndpoint::new(group, PORT)
 }
 
-/// Queue a message. The source is an address of the interface that has the
-/// family of the destination. A full transmit buffer drops the message: a
-/// querier asks again, and the announcement is repeated.
+fn local_address(addresses: &Addresses, peer: IpAddress) -> Option<IpAddress> {
+    match peer {
+        IpAddress::Ipv4(_) => addresses.first_ipv4().map(IpAddress::Ipv4),
+        IpAddress::Ipv6(_) => addresses.first_ipv6().map(IpAddress::Ipv6),
+    }
+}
+
+/// The local addresses available to answer a packet. Unicast packets must
+/// come from a local subnet. A multicast query from another subnet can still
+/// receive a multicast answer.
+struct ReplyRoute {
+    peer: IpEndpoint,
+    group: IpEndpoint,
+    direct: bool,
+    multicast_source: IpAddress,
+    unicast_source: Option<IpAddress>,
+}
+
+impl ReplyRoute {
+    fn new(metadata: udp::UdpMetadata, subnets: &[IpCidr], addresses: &Addresses) -> Option<Self> {
+        let peer = metadata.endpoint;
+        let group = group_endpoint(peer.addr);
+        let destination = metadata.local_address?;
+        let multicast_source = local_address(addresses, peer.addr)?;
+        let unicast_source = subnets.iter().find_map(|subnet| {
+            if !subnet.contains_addr(&peer.addr)
+                || !subnet.address().is_unicast()
+                || !peer.addr.is_unicast()
+                || matches!((subnet, peer.addr), (IpCidr::Ipv4(subnet), IpAddress::Ipv4(peer))
+                    if subnet.broadcast() == Some(peer))
+            {
+                return None;
+            }
+            Some(subnet.address())
+        });
+        let direct = destination != group.addr;
+        if direct && (unicast_source.is_none() || !addresses.contains(destination.into())) {
+            return None;
+        }
+        Some(Self {
+            peer,
+            group,
+            direct,
+            multicast_source,
+            unicast_source,
+        })
+    }
+
+    fn destination(&self, unicast_requested: bool) -> (IpEndpoint, IpAddress) {
+        if (unicast_requested || self.direct)
+            && let Some(source) = self.unicast_source
+        {
+            (self.peer, source)
+        } else {
+            (self.group, self.multicast_source)
+        }
+    }
+}
+
+/// Queue a message with an explicit local source address.
 fn send(
     socket: &mut udp::Socket<'_>,
     data: &[u8],
     destination: IpEndpoint,
-    addresses: &Addresses,
+    source: IpAddress,
 ) -> core::result::Result<(), udp::SendError> {
-    let source = match destination.addr {
-        IpAddress::Ipv4(_) => addresses.first_ipv4().map(IpAddr::V4),
-        IpAddress::Ipv6(_) => addresses.first_ipv6().map(IpAddr::V6),
-    };
     let mut metadata = udp::UdpMetadata::from(destination);
-    metadata.local_address = source.map(IpAddress::from);
+    metadata.local_address = Some(source);
     socket.send_slice(data, metadata)
 }
 
@@ -520,39 +645,207 @@ mod tests {
         assert_eq!(&answer[record + 12..record + 16], [127, 0, 0, 1]);
     }
 
-    #[task::test]
-    async fn a_conflicting_announcement_ends_the_session() {
-        let _guard = TEST_MUTEX.lock().await;
-        let network = initialize().await;
-        let time = host_time_manager();
+    async fn test_responder(network: &'static Manager) -> Responder {
         let socket = open_socket(network).await.unwrap();
         let addresses = socket.interface_addresses().await;
-        let mut responder = Responder {
+        assert!(join_groups(&socket, &addresses).await);
+        Responder {
             network,
-            time,
+            time: host_time_manager(),
             socket,
             label: String::from("conflict-host"),
             addresses,
             last_multicast: None,
+            transmit_deadline: None,
             scratch: alloc::vec![0u8; MAXIMUM_MESSAGE_SIZE].into_boxed_slice(),
-        };
+        }
+    }
 
-        // Another host claims the name with another address.
+    #[task::test]
+    async fn a_conflict_with_a_claimed_name_restarts_probing_before_renaming() {
+        let _guard = TEST_MUTEX.lock().await;
+        let network = initialize().await;
+        let mut responder = test_responder(network).await;
+
         let mut other = Addresses::new();
-        other.push(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 99)));
+        other.push(Ipv4Addr::new(192, 0, 2, 99).into());
         let mut buffer = [0u8; MAXIMUM_MESSAGE_SIZE];
         let length =
             message::write_announcement(&mut buffer, &Name::new("conflict-host"), &other).unwrap();
         let mut other_socket = network.new_udp_socket(512, 512, 4, 4, None).await.unwrap();
+
         other_socket.bind_ephemeral().await.unwrap();
         other_socket
             .write_to(&buffer[..length], &group())
             .await
             .unwrap();
+        assert_eq!(
+            responder.listen(Duration::from_millis(100), false).await,
+            None
+        );
 
-        let SessionEnd::Conflict = responder.session().await;
+        other_socket.with_mutable(reset_binding).await;
+        other_socket
+            .write_to(&buffer[..length], &group())
+            .await
+            .unwrap();
+        assert_eq!(
+            responder.listen(Duration::from_secs(1), false).await,
+            Some(SessionEnd::Restart)
+        );
+        assert_eq!(responder.label, "conflict-host");
+
+        other_socket
+            .write_to(&buffer[..length], &group())
+            .await
+            .unwrap();
+        assert_eq!(
+            responder.listen(Duration::from_secs(1), true).await,
+            Some(SessionEnd::NameConflict)
+        );
         responder.socket.close().await;
         other_socket.close().await;
+    }
+
+    #[task::test]
+    async fn an_address_change_restarts_the_session_before_an_announcement() {
+        let _guard = TEST_MUTEX.lock().await;
+        let mut responder = test_responder(initialize().await).await;
+
+        // The socket has acquired addresses since the responder last read them.
+        responder.addresses = Addresses::new();
+        assert_eq!(
+            responder.listen(Duration::from_secs(1), false).await,
+            Some(SessionEnd::Restart)
+        );
+        assert!(!responder.send_to_groups(true).await);
+        assert!(responder.last_multicast.is_none());
+
+        responder.addresses = responder.socket.interface_addresses().await;
+        assert!(responder.send_to_groups(false).await);
+        assert!(
+            responder.last_multicast.is_none(),
+            "a probe is not an announcement"
+        );
+        responder.socket.close().await;
+    }
+
+    const INTERFACE_IPV4: IpAddress = IpAddress::v4(192, 0, 2, 1);
+    const ON_LINK_IPV4: IpAddress = IpAddress::v4(192, 0, 2, 2);
+
+    fn ipv4_subnets() -> [IpCidr; 1] {
+        [IpCidr::new(INTERFACE_IPV4, 24)]
+    }
+
+    fn incoming(peer: IpAddress, destination: IpAddress) -> udp::UdpMetadata {
+        udp::UdpMetadata {
+            local_address: Some(destination),
+            ..udp::UdpMetadata::from(IpEndpoint::new(peer, PORT))
+        }
+    }
+
+    #[test]
+    fn only_a_local_peer_can_receive_a_unicast_reply() {
+        let subnets = ipv4_subnets();
+        let addresses = Addresses::from(subnets.as_slice());
+        let group = IpAddress::from(IPV4_GROUP);
+        let off_link = IpAddress::v4(198, 51, 100, 2);
+
+        let on_link =
+            ReplyRoute::new(incoming(ON_LINK_IPV4, INTERFACE_IPV4), &subnets, &addresses).unwrap();
+        assert_eq!(
+            on_link.destination(false),
+            (IpEndpoint::new(ON_LINK_IPV4, PORT), INTERFACE_IPV4)
+        );
+
+        let multicast = ReplyRoute::new(incoming(off_link, group), &subnets, &addresses).unwrap();
+        assert_eq!(
+            multicast.destination(true),
+            (IpEndpoint::new(group, PORT), INTERFACE_IPV4)
+        );
+
+        assert!(
+            ReplyRoute::new(incoming(off_link, INTERFACE_IPV4), &subnets, &addresses).is_none()
+        );
+    }
+
+    #[test]
+    fn an_ipv4_only_interface_cannot_reply_over_ipv6() {
+        let subnets = ipv4_subnets();
+        let addresses = Addresses::from(subnets.as_slice());
+        let peer = IpAddress::v6(0xfe80, 0, 0, 0, 0, 0, 0, 2);
+        let packet = incoming(peer, IPV6_GROUP.into());
+
+        assert!(ReplyRoute::new(packet, &subnets, &addresses).is_none());
+        assert_eq!(groups(&addresses).count(), 1);
+    }
+
+    #[test]
+    fn a_local_reply_that_cannot_be_dispatched_expires() {
+        let subnets = ipv4_subnets();
+        let addresses = Addresses::from(subnets.as_slice());
+        let route = ReplyRoute::new(
+            incoming(ON_LINK_IPV4, IPV4_GROUP.into()),
+            &subnets,
+            &addresses,
+        )
+        .unwrap();
+        let (destination, source) = route.destination(true);
+
+        let mut receive_packets = [udp::PacketMetadata::EMPTY; 1];
+        let mut transmit_packets = [udp::PacketMetadata::EMPTY; TRANSMIT_PACKET_COUNT];
+        let mut receive_payload = [0; 1];
+        let mut transmit_payload = [0; TRANSMIT_PAYLOAD_SIZE];
+        let mut socket = udp::Socket::new(
+            udp::PacketBuffer::new(&mut receive_packets[..], &mut receive_payload[..]),
+            udp::PacketBuffer::new(&mut transmit_packets[..], &mut transmit_payload[..]),
+        );
+        socket.bind(PORT).unwrap();
+        socket.set_hop_limit(Some(HOP_LIMIT));
+        send(&mut socket, &[0; MAXIMUM_MESSAGE_SIZE], destination, source).unwrap();
+
+        // Simulate a datagram that remains queued while the neighbour is unresolved.
+        let now = Instant::from_secs(10);
+        let mut deadline = None;
+        assert_eq!(
+            expire_transmit_queue(&mut socket, &mut deadline, now),
+            Some(now + TRANSMIT_TIMEOUT)
+        );
+        assert!(
+            expire_transmit_queue(
+                &mut socket,
+                &mut deadline,
+                now + embassy_time::Duration::from_secs(1)
+            )
+            .is_some()
+        );
+        assert_eq!(socket.send_queue(), MAXIMUM_MESSAGE_SIZE);
+        assert_eq!(
+            expire_transmit_queue(&mut socket, &mut deadline, now + TRANSMIT_TIMEOUT),
+            None
+        );
+        assert_eq!(socket.send_queue(), 0);
+        assert_eq!(socket.endpoint().port, PORT);
+        assert_eq!(socket.hop_limit(), Some(HOP_LIMIT));
+
+        let (destination, source) = route.destination(false);
+        for _ in 0..TRANSMIT_PACKET_COUNT {
+            send(&mut socket, &[0; MAXIMUM_MESSAGE_SIZE], destination, source).unwrap();
+        }
+        assert_eq!(socket.send_queue(), TRANSMIT_PAYLOAD_SIZE);
+    }
+
+    #[test]
+    fn a_multicast_probe_answer_has_a_250_millisecond_interval() {
+        let last = Some(Duration::from_secs(1));
+        assert!(!multicast_allowed(last, Duration::from_millis(1_249), true));
+        assert!(multicast_allowed(last, Duration::from_millis(1_250), true));
+        assert!(!multicast_allowed(
+            last,
+            Duration::from_millis(1_250),
+            false
+        ));
+        assert!(multicast_allowed(last, Duration::from_secs(2), false));
     }
 
     #[test]
@@ -575,7 +868,7 @@ mod tests {
     }
 
     #[task::test]
-    async fn disabled_configuration_starts_no_task() {
+    async fn disabled_or_invalid_configuration_starts_no_task() {
         let _guard = TEST_MUTEX.lock().await;
         let network = initialize().await;
         let task_manager = crate::tests::task_manager();
@@ -593,21 +886,31 @@ mod tests {
             }
         }
         let path = file_system::Path::from_str(configuration::CONFIGURATION_PATH);
-        let mut file = virtual_file_system::File::open(
-            file_system,
-            task,
-            path,
-            file_system::Flags::new(
-                file_system::AccessFlags::Write,
-                Some(file_system::CreateFlags::CREATE_TRUNCATE),
-                None,
-            ),
-        )
-        .await
-        .unwrap();
-        file.write(br#"{"enabled":false}"#).await.unwrap();
-        file.close(file_system).await.unwrap();
+        for contents in [br#"{"enabled":false}"#.as_slice(), b"invalid JSON"] {
+            let mut file = virtual_file_system::File::open(
+                file_system,
+                task,
+                path,
+                file_system::Flags::new(
+                    file_system::AccessFlags::Write,
+                    Some(file_system::CreateFlags::CREATE_TRUNCATE),
+                    None,
+                ),
+            )
+            .await
+            .unwrap();
+            file.write(contents).await.unwrap();
+            file.close(file_system).await.unwrap();
 
+            let started = Service::new(task_manager, network, time, file_system)
+                .start(task)
+                .await
+                .unwrap();
+            file_system.remove(task, path).await.unwrap();
+            assert_eq!(started, None);
+        }
+
+        file_system.create_directory(task, &path).await.unwrap();
         let started = Service::new(task_manager, network, time, file_system)
             .start(task)
             .await
