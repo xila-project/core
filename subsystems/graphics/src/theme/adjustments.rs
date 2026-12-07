@@ -150,7 +150,7 @@ enum Kind {
     TextInput,
     /// Scrolls, and has no interaction styles of its own.
     Scrollable,
-    /// A list or a table: scrolls, and clips its children to its corners.
+    /// A list that scrolls and clips its children to its corners.
     Collection,
     /// The on-screen keyboard.
     Keyboard,
@@ -159,41 +159,35 @@ enum Kind {
 }
 
 fn kind_of(class: *const lvgl::lv_obj_class_t) -> Option<Kind> {
-    let classes: [(*const lvgl::lv_obj_class_t, Kind); 25] = {
-        [
-            (&raw const lvgl::lv_label_class, Kind::Untouched),
-            (&raw const lvgl::lv_obj_class, Kind::Container),
-            (&raw const lvgl::lv_button_class, Kind::Pressable),
-            (&raw const lvgl::lv_list_button_class, Kind::Pressable),
-            (&raw const lvgl::lv_menu_cont_class, Kind::Pressable),
-            (
-                &raw const lvgl::lv_msgbox_footer_button_class,
-                Kind::Pressable,
-            ),
-            (
-                &raw const lvgl::lv_msgbox_header_button_class,
-                Kind::Pressable,
-            ),
-            (&raw const lvgl::lv_textarea_class, Kind::TextInput),
-            (&raw const lvgl::lv_spinbox_class, Kind::TextInput),
-            (&raw const lvgl::lv_dropdown_class, Kind::Control),
-            (&raw const lvgl::lv_roller_class, Kind::Control),
-            (&raw const lvgl::lv_switch_class, Kind::Control),
-            (&raw const lvgl::lv_checkbox_class, Kind::Control),
-            (&raw const lvgl::lv_slider_class, Kind::Control),
-            (&raw const lvgl::lv_arc_class, Kind::Control),
-            (&raw const lvgl::lv_imagebutton_class, Kind::Control),
-            (&raw const lvgl::lv_list_class, Kind::Collection),
-            (&raw const lvgl::lv_table_class, Kind::Collection),
-            (&raw const lvgl::lv_tileview_class, Kind::Scrollable),
-            (&raw const lvgl::lv_tileview_tile_class, Kind::Scrollable),
-            (&raw const lvgl::lv_menu_page_class, Kind::Scrollable),
-            (&raw const lvgl::lv_dropdownlist_class, Kind::Scrollable),
-            (&raw const lvgl::lv_msgbox_content_class, Kind::Scrollable),
-            (&raw const lvgl::lv_keyboard_class, Kind::Keyboard),
-            (&raw const lvgl::lv_msgbox_backdrop_class, Kind::Backdrop),
-        ]
-    };
+    let classes = [
+        (&raw const lvgl::lv_label_class, Kind::Untouched),
+        (&raw const lvgl::lv_obj_class, Kind::Container),
+        (&raw const lvgl::lv_button_class, Kind::Pressable),
+        (&raw const lvgl::lv_list_button_class, Kind::Pressable),
+        (
+            &raw const lvgl::lv_msgbox_footer_button_class,
+            Kind::Pressable,
+        ),
+        (
+            &raw const lvgl::lv_msgbox_header_button_class,
+            Kind::Pressable,
+        ),
+        (&raw const lvgl::lv_textarea_class, Kind::TextInput),
+        (&raw const lvgl::lv_spinbox_class, Kind::TextInput),
+        (&raw const lvgl::lv_dropdown_class, Kind::Control),
+        (&raw const lvgl::lv_roller_class, Kind::Control),
+        (&raw const lvgl::lv_switch_class, Kind::Control),
+        (&raw const lvgl::lv_checkbox_class, Kind::Control),
+        (&raw const lvgl::lv_slider_class, Kind::Control),
+        (&raw const lvgl::lv_arc_class, Kind::Control),
+        (&raw const lvgl::lv_list_class, Kind::Collection),
+        (&raw const lvgl::lv_tileview_class, Kind::Scrollable),
+        (&raw const lvgl::lv_tileview_tile_class, Kind::Scrollable),
+        (&raw const lvgl::lv_dropdownlist_class, Kind::Scrollable),
+        (&raw const lvgl::lv_msgbox_content_class, Kind::Scrollable),
+        (&raw const lvgl::lv_keyboard_class, Kind::Keyboard),
+        (&raw const lvgl::lv_msgbox_backdrop_class, Kind::Backdrop),
+    ];
     classes
         .iter()
         .find(|(known, _)| ptr::eq(*known, class))

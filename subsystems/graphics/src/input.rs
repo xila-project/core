@@ -1,5 +1,6 @@
 mod binding;
 mod data;
+#[cfg(feature = "input_injection")]
 mod injection;
 
 #[allow(clippy::module_inception)]
@@ -12,6 +13,7 @@ mod r#type;
 mod wheel;
 
 pub use data::InputData;
+#[cfg(feature = "input_injection")]
 pub(crate) use injection::InputQueue;
 pub use input::Input;
 pub use key::Key;
