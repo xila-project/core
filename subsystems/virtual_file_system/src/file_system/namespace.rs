@@ -53,9 +53,8 @@ impl VirtualFileSystem {
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize path resolution with removal.
         let user = self.task_manager.get_user(task).await?;
-        let mut resolved = self
-            .resolve_path_with_root(&file_systems, path, false, false, user, task, root)
-            .await?;
+        let mut resolved =
+            self.resolve_path_with_root(&file_systems, path, false, false, user, task, root)?;
         // Protect the mount table conservatively if an open directory has moved.
         if root.is_some_and(|root| resolved.path.as_str() == root.path().as_str())
             || Self::protects_mount(&file_systems, &resolved.path, true)
@@ -69,8 +68,7 @@ impl VirtualFileSystem {
             Permission::Write | Permission::Execute,
             user,
             task,
-        )
-        .await?;
+        )?;
 
         self.check_target_sticky_permissions(&file_systems, &mut resolved, user)?;
 
@@ -229,15 +227,14 @@ impl VirtualFileSystem {
         {
             (owner, group)
         } else {
-            let ownership = (user, self.users_manager.get_user_primary_group(user).await?);
+            let ownership = (user, self.users_manager.get_user_primary_group(user)?);
             if home_owner.is_some_and(|(owner, group, _)| (owner, group) != ownership) {
                 return Err(io_error::Kind::PermissionDenied);
             }
             ownership
         };
-        let mut resolved = self
-            .resolve_path_with_root(&file_systems, path, false, true, user, task, root)
-            .await?;
+        let mut resolved =
+            self.resolve_path_with_root(&file_systems, path, false, true, user, task, root)?;
 
         // A mount point or confinement root always exists.
         if home_owner.is_none()
@@ -297,8 +294,7 @@ impl VirtualFileSystem {
             Permission::Write | Permission::Execute,
             user,
             task,
-        )
-        .await?;
+        )?;
 
         let time = self.get_time()?;
         if replace_attribute_less {
@@ -423,12 +419,24 @@ impl VirtualFileSystem {
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize source/destination resolution with rename.
         let user = self.task_manager.get_user(task).await?;
-        let mut old_resolved = self
-            .resolve_path_with_root(&file_systems, old_path, false, false, user, task, old_root)
-            .await?;
-        let mut new_resolved = self
-            .resolve_path_with_root(&file_systems, new_path, false, true, user, task, new_root)
-            .await?;
+        let mut old_resolved = self.resolve_path_with_root(
+            &file_systems,
+            old_path,
+            false,
+            false,
+            user,
+            task,
+            old_root,
+        )?;
+        let mut new_resolved = self.resolve_path_with_root(
+            &file_systems,
+            new_path,
+            false,
+            true,
+            user,
+            task,
+            new_root,
+        )?;
         // Protect the mount table conservatively if an open directory has moved.
         if old_root.is_some_and(|root| old_resolved.path.as_str() == root.path().as_str())
             || new_root.is_some_and(|root| new_resolved.path.as_str() == root.path().as_str())
@@ -461,16 +469,14 @@ impl VirtualFileSystem {
             Permission::Write | Permission::Execute,
             user,
             task,
-        )
-        .await?;
+        )?;
         self.check_target_parent_permissions(
             &file_systems,
             &mut new_resolved,
             Permission::Write | Permission::Execute,
             user,
             task,
-        )
-        .await?;
+        )?;
 
         self.check_target_sticky_permissions(&file_systems, &mut old_resolved, user)?;
 

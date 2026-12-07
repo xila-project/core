@@ -603,7 +603,7 @@ mod native {
         }
 
         use rsa::pkcs8::EncodePrivateKey;
-        let rsa = rsa::RsaPrivateKey::new(&mut rand_core_06::OsRng, 2048).unwrap();
+        let rsa = rsa::PrivateKey::new(&mut rand_core::UnwrapErr(getrandom::SysRng), 2048).unwrap();
         let der = rsa.to_pkcs8_der().unwrap();
         let key = KeyPair::try_from(&PrivatePkcs8KeyDer::from(der.as_bytes())).unwrap();
         let leaf_key = KeyPair::try_from(&PrivatePkcs8KeyDer::from(der.as_bytes())).unwrap();

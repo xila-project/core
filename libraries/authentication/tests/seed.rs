@@ -385,11 +385,7 @@ async fn first_seeded_boot_registers_a_provisioned_sudo_account() {
         users_manager.get_user_identifier("chosen").await,
         Ok(identifier)
     );
-    assert!(
-        users_manager
-            .is_in_group(identifier, SUDO_GROUP_IDENTIFIER)
-            .await
-    );
+    assert!(users_manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER));
     assert!(matches!(
         authentication::user::authenticate_user(&boot, "chosen", &password).await,
         Ok(authenticated) if authenticated == identifier
@@ -425,14 +421,14 @@ async fn first_account_has_a_private_group_and_persistent_sudo_membership() {
     .unwrap();
     for manager in [context.users_manager, &reloaded] {
         assert_eq!(
-            manager.get_user_primary_group(identifier).await,
+            manager.get_user_primary_group(identifier),
             Ok(private_group)
         );
         assert_eq!(
             manager.get_group_name(private_group).await.as_deref(),
             Ok("chosen")
         );
-        assert!(manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER).await);
+        assert!(manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER));
     }
     assert!(
         authentication::user::authenticate_user(&context, "chosen", &password)
@@ -633,7 +629,6 @@ async fn first_login_recovers_after_each_account_creation_write() {
         assert!(
             boot.users_manager
                 .is_in_group(account, SUDO_GROUP_IDENTIFIER)
-                .await
         );
         assert!(matches!(
             authentication::user::create_first_user(&boot, "other", &password).await,

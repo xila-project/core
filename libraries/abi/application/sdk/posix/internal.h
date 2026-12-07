@@ -93,18 +93,25 @@ XILA_SOCKET_LINKAGE void xila_socket_poll_entry(const struct xila_socket *socket
 XILA_SOCKET_LINKAGE int xila_socket_get_flags(const struct xila_socket *socket);
 XILA_SOCKET_LINKAGE void xila_socket_set_flags(struct xila_socket *socket, int flags);
 
-/* Path resolution: normalize `path` against the current directory (AT_FDCWD) or a
-   directory descriptor and produce the capability plus a relative path inside `buffer`. */
+/* Path resolution: join `path` to the current directory (AT_FDCWD) or a directory
+   descriptor and produce the capability plus a relative path inside `buffer`. The
+   components reach Core as written: see path.c. A trailing slash makes the lookup follow
+   a final symbolic link (POSIX.1-2024 XBD 4.16), so callers that reject or skip a final
+   link do so only when `trailing_slash` is clear. */
 struct xila_path {
     const XilaDirectory *directory;
     const char *relative;
     size_t length;
+    uint8_t trailing_slash;
 };
 int xila_path_resolve(int dirfd, const char *path, char *buffer, struct xila_path *output);
 const char *xila_cwd(void);
 int xila_cwd_set(const char *absolute);
-/* Normalize `path` onto the absolute `base`. Returns 0 or an errno value. */
-int xila_path_normalize(const char *base, const char *path, char *output, int allow_escape);
+/* Write the absolute path of `path` (relative to the current directory unless it starts
+   with a slash) into `output`, which has room for XILA_PATH_MAX bytes. Pass a statistics
+   buffer to check that dot-dot follows a directory before removing both components.
+   Pass NULL to fold the spelling for directory entry identifiers. Returns 0 or an errno value. */
+int xila_path_absolute(const char *path, char *output, XilaStatistics *statistics);
 
 /* Commit a validated POSIX environment mutation with the libc lock held.
    A null value removes the name. */
