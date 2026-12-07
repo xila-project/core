@@ -369,6 +369,8 @@ run = """
 set -eu
 cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std --doc
+# Exercise the optional grid view and pointer wheel separately.
+cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,headless_screen,file_browser_grid,pointer_wheel --test file_browser --test file_browser_controls --test file_browser_encoder
 cargo nextest run --locked -p xila-network --features transport_layer_security_recovery tls::tests
 cargo nextest run --locked -p xila-crash -p xila-task --features xila-crash/persistence,xila-task/crash
 cargo nextest run --locked -p xila-abi-application --no-default-features
@@ -465,12 +467,15 @@ run = "cargo-llvm-cov llvm-cov --locked --manifest-path \"${XILA_APPLICATIONS_RO
 
 [tasks."ci:abi-miri"]
 extends = "ci:miri"
-description = "Test ABI translation and the graphics call transport with host Miri"
+description = "Test ABI translation, the graphics call transport and the file browser re-entrancy model with host Miri"
 depends = ["ci:packages-linker"]
 run = """
 set -eu
 cargo miri test --locked --manifest-path \"${XILA_APPLICATIONS_ROOT:-.application-src}/executables/wasm/tests/translation/Cargo.toml\" --no-default-features --features ${CI_ABI_MEMORY:-memory_32}
 cargo miri test --locked --manifest-path subsystems/graphics/tests/call_transport/Cargo.toml
+# The model has no LVGL. Both borrow models must accept it.
+cargo miri test --locked --manifest-path subsystems/graphics/tests/file_browser_reentrancy/Cargo.toml
+MIRIFLAGS=-Zmiri-tree-borrows cargo miri test --locked --manifest-path subsystems/graphics/tests/file_browser_reentrancy/Cargo.toml
 """
 
 [tasks."ci:abi-miri-cross"]

@@ -866,6 +866,8 @@ pub(super) fn manual(
             let picker = state
                 .object(a, Some(Kind::FileBrowser))?
                 .cast::<crate::file_browser::FileBrowser>();
+            // SAFETY: the picker is live under the graphics lock. Writing the output does
+            // not call LVGL or change the picker.
             let path = unsafe { (*picker).selected_path() }.ok_or(Error::End)?;
             output.string(memory, path.as_bytes())?;
         }
