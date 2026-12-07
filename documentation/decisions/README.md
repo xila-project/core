@@ -158,4 +158,5 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0342](0342-model-task-synchronization-on-the-host.md)        | Model task synchronization on the host                              | Accepted                   | 2026-12-02 |
 | [0343](0343-shared-modal-dialog.md)                          | Provide a shared modal dialog                                       | Accepted                   | 2026-12-02 |
 | [0344](0344-link-a-core-size-probe.md)                       | Link a Cortex-M probe to check Core size                            | Accepted                   | 2026-12-02 |
+| [0352](0352-synchronous-path-resolution.md)                 | Resolve paths and check permissions in plain functions              | Accepted                   | 2026-12-07 |
 | [0357](0357-wait-for-window-event-and-signal-wakeup.md)        | Wait for window events and wake tasks on signals                    | Accepted                   | 2026-12-07 |

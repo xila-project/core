@@ -20,6 +20,10 @@ use core::{ffi::CStr, ptr::NonNull};
 
 const MAX_RANGE_VALUE: i32 = 1_000_000;
 
+/// The largest magnitude of a percentage. LVGL stores a percentage in half of the range below
+/// `LV_COORD_MAX` and clamps larger values, so two different arguments would give one result.
+const MAX_PERCENTAGE: i32 = (lvgl::LV_COORD_MAX as i32 - 1) / 2;
+
 // Checked narrowing: a no-op on 32-bit callers, a range check on 64-bit ones.
 fn checked_u32(value: Word) -> Result<u32> {
     u32::try_from(value).map_err(|_| Error::InvalidValue)
@@ -1309,7 +1313,11 @@ pub(super) fn manual(
             }
         }
         Function::Percentage => {
-            memory.put::<i32>(call.result, unsafe { lvgl::lv_pct(a as i32) });
+            let percentage = signed_word(a, memory.word_bits())?;
+            if !(-MAX_PERCENTAGE..=MAX_PERCENTAGE).contains(&percentage) {
+                return Err(Error::InvalidValue);
+            }
+            memory.put::<i32>(call.result, unsafe { lvgl::lv_pct(percentage) });
         }
         Function::ButtonmatrixSetMap => {
             state.set_map(a, memory, b)?;

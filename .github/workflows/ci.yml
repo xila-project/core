@@ -239,7 +239,10 @@ jobs:
           key: size-probe-compiler-${{ runner.arch }}-${{ hashFiles('mise.toml', 'tools/size_probe/measure.py') }}
       - name: "Test | Core flash and static RAM"
         env:
-          SIZE_PROBE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # A pull request checks out its merge commit with a depth of 2, so
+          # the first parent is the base it was merged with. The event's
+          # base commit can be newer and missing from the checkout.
+          SIZE_PROBE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
           SIZE_PROBE_PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
         run: mise run size:probe
 
