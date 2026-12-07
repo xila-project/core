@@ -63,6 +63,9 @@ test_harness = [
 profiling = ["dep:libc"]
 # Portable per-task and per-executor CPU activity counters (`task::metrics`).
 metrics = []
+# Sleep policy for the executor idle path and sleep locks (`task::power`).
+# Compiled in by the board crate; the policy starts disabled at each boot.
+power_management = []
 
 [target.'cfg(xila_task_loom)'.dev-dependencies]
 loom = "0.7.3"
