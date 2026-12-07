@@ -61,7 +61,7 @@ input payload layout.
 ## Debug input and inspection
 
 Enable `input_injection` in `xila-graphics` or `graphics_input_injection`
-in `xila` to send pointer and keyboard events. The first injection request
+in `xila` to send pointer and keyboard events. At startup, the graphics manager
 registers a virtual pointer and keypad and reserves a queue for 512 events.
 The manager keeps the devices and queue until it stops.
 

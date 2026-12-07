@@ -18,7 +18,8 @@ invoking workspace.
 
 Use the `input_injection` and `user_interface_inspection` Cargo features for remote input
 and read-only diagnostics. Both are off by default. With injection enabled,
-register the virtual pointer and keypad on the first injection request.
+allocate the queue and register the virtual pointer and keypad at startup.
+Modal dialogs assign input focus when they open, so the keypad must already exist.
 Require both features for a semantic click. A screenshot or tree request
 uses only `user_interface_inspection`.
 
@@ -30,10 +31,9 @@ the feature mask.
 ## Consequences
 
 With `input_injection` off, Core reserves no queue, creates no virtual
-devices and runs none of their read timers. With the feature on, the
-manager allocates the queue and devices at first use and retains them
-until teardown. The Cortex-M accounting in Core #1102 puts the previous
-startup allocations at about 3.9 KB, excluding allocator headers.
+devices and runs none of their read timers. The Cortex-M accounting in
+Core #1102 puts the startup allocations with injection enabled at about
+3.9 KB, excluding allocator headers.
 
 Consumers that send input or inspect the UI must enable the features
 they use when they update their Core revision. Consumers with their own

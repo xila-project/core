@@ -103,9 +103,8 @@ fn a_click_queued_before_the_first_frame_reaches_the_window() {
             Ok(())
         })
         .unwrap();
+    assert_eq!(input_count(manager), 2);
     task::block_on(manager.add_input_device(&Screen, graphics::input::InputKind::Pointer)).unwrap();
-
-    assert_eq!(input_count(manager), 1);
 
     let clicks = Box::leak(Box::new(Cell::new(0_u32)));
     let mut window = manager
@@ -123,12 +122,9 @@ fn a_click_queued_before_the_first_frame_reaches_the_window() {
         );
     }
     task::block_on(manager.inject_pointer_click(Point::new(160, 120))).unwrap();
-    assert_eq!(input_count(manager), 3);
     // One pass in which every timer is due.
     step(manager, 10);
     assert_eq!(clicks.get(), 1);
-    task::block_on(manager.inject_pointer_move(Point::new(160, 120))).unwrap();
-    assert_eq!(input_count(manager), 3);
 
     let codes: Vec<_> = manager
         .with_lvgl_sync(|access| {

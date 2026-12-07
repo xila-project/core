@@ -95,50 +95,16 @@ pub async fn initialize_with_input_devices(
 
 struct Inner {
     _inputs: Vec<Input>,
-    /// The queue behind the virtual input devices, once injection is enabled.
-    #[cfg(feature = "input_injection")]
-    injected_inputs: Option<portable_atomic_util::Arc<InputQueue>>,
     displays: Vec<Display>,
     // Drop displays first because LVGL callbacks borrow the keyboard state.
     on_screen_keyboard: Option<Box<OnScreenKeyboard>>,
 }
 
-#[cfg(feature = "input_injection")]
-impl Inner {
-    /// Initialize under the graphics lock. Publish the queue only after both
-    /// devices register successfully.
-    fn injected_inputs(&mut self) -> Result<&InputQueue> {
-        if self.injected_inputs.is_none() {
-            self._inputs
-                .try_reserve(2)
-                .map_err(|_| Error::OutOfMemory)?;
-            let queue = InputQueue::new()?;
-            let display = self
-                .displays
-                .first()
-                .ok_or(Error::NotAvailable)?
-                .get_lvgl_display();
-            // SAFETY: the manager owns the display and holds the graphics lock.
-            let (pointer, keypad) = unsafe {
-                (
-                    Input::new_virtual(queue.clone(), InputKind::Pointer, display)?,
-                    Input::new_virtual(queue.clone(), InputKind::Keypad, display)?,
-                )
-            };
-            self._inputs.push(pointer);
-            self._inputs.push(keypad);
-            self.injected_inputs = Some(queue);
-        }
-        Ok(self
-            .injected_inputs
-            .as_deref()
-            .expect("registered input queue"))
-    }
-}
-
 pub struct Manager {
     inner: RwLock<CriticalSectionRawMutex, Inner>,
     window_parent: AtomicPtr<lvgl::lv_obj_t>,
+    #[cfg(feature = "input_injection")]
+    injected_inputs: portable_atomic_util::Arc<InputQueue>,
 }
 
 /// Bounds for UI tree snapshots. These limits keep diagnostics safe on small targets.
@@ -229,7 +195,7 @@ impl Manager {
         }
         let mut guard = self.lock().await;
         guard.with_lvgl(|_| ()).map_err(|_| "not_available")?;
-        let mut inner = self.inner.write().await;
+        let inner = self.inner.read().await;
         let display = inner.displays.first().ok_or("not_available")?;
         // SAFETY: the graphics lock is held and the manager owns the display.
         let screen = unsafe { display.get_object() };
@@ -374,9 +340,7 @@ impl Manager {
         // SAFETY: the graphics lock is held and the manager owns the display.
         validate_pointer_point(point, unsafe { inner.displays[0].get_resolution() })
             .map_err(|_| "invalid_coordinates")?;
-        inner
-            .injected_inputs()
-            .map_err(|_| "not_available")?
+        self.injected_inputs
             .pointer_click(point)
             .map_err(|_| "busy")?;
         Ok((x, y))
@@ -421,17 +385,6 @@ impl Manager {
             .set_brightness(level)
     }
 
-    /// Run a queue operation under the graphics lock.
-    #[cfg(feature = "input_injection")]
-    async fn with_injected_inputs<T>(
-        &self,
-        function: impl FnOnce(&InputQueue) -> Result<T>,
-    ) -> Result<T> {
-        let _lock = self.lock().await;
-        let mut inner = self.inner.write().await;
-        function(inner.injected_inputs()?)
-    }
-
     /// Queue a pointer move for the graphics-owned LVGL pointer input.
     #[cfg(feature = "input_injection")]
     pub async fn inject_pointer_move(&self, point: Point) -> Result<()> {
@@ -453,46 +406,47 @@ impl Manager {
         function: impl FnOnce(&InputQueue) -> Result<()>,
     ) -> Result<()> {
         let _lock = self.lock().await;
-        let mut inner = self.inner.write().await;
+        let inner = self.inner.read().await;
         let display = inner.displays.first().ok_or(Error::NotAvailable)?;
         // SAFETY: the graphics lock is held and the manager owns the display.
         validate_pointer_point(point, unsafe { display.get_resolution() })?;
-        function(inner.injected_inputs()?)
+        function(&self.injected_inputs)
     }
 
     /// Queue a pointer button state at the most recently injected pointer point.
     #[cfg(feature = "input_injection")]
     pub async fn inject_pointer_button(&self, state: State) -> Result<()> {
-        self.with_injected_inputs(|queue| queue.pointer_button(state))
-            .await
+        let _lock = self.lock().await;
+        self.injected_inputs.pointer_button(state)
     }
 
     /// Queue one keyboard key transition for the graphics-owned LVGL keypad.
     #[cfg(feature = "input_injection")]
     pub async fn inject_key(&self, key: Key, state: State) -> Result<()> {
-        self.with_injected_inputs(|queue| queue.key(key, state))
-            .await
+        let _lock = self.lock().await;
+        self.injected_inputs.key(key, state)
     }
 
     /// Queue a complete key press and release, or leave the queue unchanged.
     #[cfg(feature = "input_injection")]
     pub async fn inject_key_press(&self, key: Key) -> Result<()> {
-        self.with_injected_inputs(|queue| queue.key_press(key))
-            .await
+        let _lock = self.lock().await;
+        self.injected_inputs.key_press(key)
     }
 
     /// Queue printable ASCII text as ordered key press and release events.
     #[cfg(feature = "input_injection")]
     pub async fn inject_text(&self, text: &str) -> Result<usize> {
-        self.with_injected_inputs(|queue| queue.text(text)).await
+        let _lock = self.lock().await;
+        self.injected_inputs.text(text)
     }
 
     /// Queue a bounded prefix of printable Unicode text, returning the accepted byte count.
     /// A queue-full error never enqueues a partial press/release pair.
     #[cfg(feature = "input_injection")]
     pub async fn inject_text_chunk(&self, text: &str) -> Result<usize> {
-        self.with_injected_inputs(|queue| queue.text_chunk(text))
-            .await
+        let _lock = self.lock().await;
+        self.injected_inputs.text_chunk(text)
     }
 
     pub fn lock_function_sync<T>(&self, function: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -680,6 +634,8 @@ impl Manager {
         buffer_size: usize,
         double_buffered: bool,
     ) -> Result<Self> {
+        #[cfg(feature = "input_injection")]
+        let injected_inputs = InputQueue::new()?;
         // Keep the lock until initialization and device registration complete.
         let mut guard = try_lock_graphics().ok_or(Error::AlreadyInitialized)?;
         let mut session = lvgl_rust::init(&mut guard.access).map_err(Error::from)?;
@@ -690,12 +646,18 @@ impl Manager {
         // SAFETY: the session holds the lock and the group is live.
         unsafe { lvgl::lv_group_set_default(group.as_ptr()) };
 
-        let display =
-            Self::create_display(screen_device, input_devices, buffer_size, double_buffered)
-                .and_then(|(display, inputs)| {
-                    theme::initialize(&display)?;
-                    Ok((display, inputs))
-                });
+        let display = Self::create_display(
+            screen_device,
+            input_devices,
+            buffer_size,
+            double_buffered,
+            #[cfg(feature = "input_injection")]
+            &injected_inputs,
+        )
+        .and_then(|(display, inputs)| {
+            theme::initialize(&display)?;
+            Ok((display, inputs))
+        });
         let (display, inputs) = match display {
             Ok(devices) => devices,
             Err(error) => {
@@ -707,12 +669,12 @@ impl Manager {
         Ok(Self {
             inner: RwLock::new(Inner {
                 _inputs: inputs,
-                #[cfg(feature = "input_injection")]
-                injected_inputs: None,
                 displays: vec![display],
                 on_screen_keyboard: None,
             }),
             window_parent: AtomicPtr::new(core::ptr::null_mut()),
+            #[cfg(feature = "input_injection")]
+            injected_inputs,
         })
     }
 
@@ -842,13 +804,25 @@ impl Manager {
         input_devices: &[(&'static dyn DirectCharacterDevice, InputKind)],
         buffer_size: usize,
         double_buffered: bool,
+        #[cfg(feature = "input_injection")] injected_inputs: &portable_atomic_util::Arc<InputQueue>,
     ) -> Result<(Display, Vec<Input>)> {
         // SAFETY: initialization holds the lock and the manager drops the
         // display under the lock before deinitializing LVGL.
         let display = unsafe { Display::new(screen_device, buffer_size, double_buffered)? };
-        // SAFETY: initialization holds the graphics lock, including on
-        // failure. The manager holds it when dropping the returned inputs.
-        let mut inputs = Vec::with_capacity(input_devices.len());
+        let virtual_device_count = if cfg!(feature = "input_injection") {
+            2
+        } else {
+            0
+        };
+        let mut inputs = Vec::with_capacity(input_devices.len() + virtual_device_count);
+        #[cfg(feature = "input_injection")]
+        for kind in [InputKind::Pointer, InputKind::Keypad] {
+            // SAFETY: initialization holds the graphics lock, and the inputs
+            // drop before the display on failure and at teardown.
+            inputs.push(unsafe {
+                Input::new_virtual(injected_inputs.clone(), kind, display.get_lvgl_display())?
+            });
+        }
         for (device, kind) in input_devices {
             // SAFETY: initialization holds the graphics lock and the manager
             // also holds it when dropping inputs.
