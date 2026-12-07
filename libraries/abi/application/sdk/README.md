@@ -591,6 +591,15 @@ Provided: `open`, `openat`, `creat`, `close`, `read`, `write`, `pread`, `pwrite`
 signals), `time`, `gettimeofday`, `getentropy`, `getrandom`, the `malloc` family, C
 `stdio`, `exit`, `_exit` and `abort`. Mode bits passed to `open` and `mkdir` are ignored.
 
+Absolute paths start at the process's home capability. Leading `..` components
+at that root stay at the root. The virtual file system resolves subsequent
+parent components after symbolic links. A lookup that would leave its
+capability fails with `EACCES`. After `chdir`, `getcwd` can include a
+symbolic link and the parent components that follow it.
+
+`stat`, `lstat`, `fstatat` and `fstat` fail with `EOVERFLOW` if a metadata
+value does not fit the target's `struct stat`. The output stays unchanged.
+
 The descriptor table allocates the lowest free fd for `dup`, `open` and
 `pipe`. `dup2` replaces a specific fd. File duplicates share their VFS cursor,
 including across `read`, `write` and `lseek`. Directory duplicates share
