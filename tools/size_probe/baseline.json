@@ -13,6 +13,12 @@
       ".rodata": 101568,
       ".data": 240,
       ".bss": 1012
+    },
+    "multicast_dns": {
+      ".text": 197556,
+      ".rodata": 5844,
+      ".data": 152,
+      ".bss": 24
     }
   }
 }

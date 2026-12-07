@@ -65,3 +65,21 @@ anchor does not fall back to recovery. Both TLS features default to off.
 
 For the crate choice and memory limits, see
 [0338](../../documentation/decisions/0338-verified-tls-service.md).
+
+## Multicast DNS
+
+Enable the `multicast_dns` Cargo feature so the board answers multicast DNS queries for `<host name>.local` (A and AAAA records). The feature defaults to off and adds no code or static RAM when disabled.
+
+`multicast_dns::Service` reads `/configuration/system/multicast_dns.json` at start-up, only when root owns the file and no non-root user can write it:
+
+```json
+{
+  "enabled": true,
+  "host_name": "kitchen-display"
+}
+```
+
+Both keys are optional. When `enabled` is `false`, `Service::start` opens no socket and spawns no task. `host_name` is one label of up to 63 ASCII letters, digits or hyphens, with a letter or digit at each end. When absent, the label defaults to `xila-` and six lowercase hexadecimal digits of the interface hardware address (or three random bytes if none exists). After a name conflict, the responder appends `-` and four hexadecimal digits.
+
+For the choice of an own responder over `edge-mdns` and the measured memory cost, see
+[0346](../../documentation/decisions/0346-write-a-minimal-multicast-dns-responder.md).

@@ -63,6 +63,7 @@ linked-stack-high-water-mark = ["executable/linked-stack-high-water-mark"]
 audio = ["dep:audio"]
 neural_network = ["dep:neural_network", "dep:drivers_neural_network"]
 network = ["dep:network", "executable/network"]
+multicast_dns = ["network", "network/multicast_dns"]
 transport_layer_security = ["network", "network/transport_layer_security"]
 transport_layer_security_recovery = [
   "transport_layer_security",

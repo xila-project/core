@@ -363,6 +363,17 @@ fn configuration(root: &Path) {
             br#"{"servers": "pool.ntp.org"}"#,
         ],
     );
+    write_all(
+        root,
+        "multicast_dns_configuration",
+        [
+            br#"{"$schema": "https://example.invalid/multicast_dns.schema.json"}"#.as_slice(),
+            br#"{"enabled": true, "host_name": "kitchen-2"}"#,
+            br#"{"enabled": false}"#,
+            br#"{"host_name": "-invalid"}"#,
+            br#"{"enabled": "yes"}"#,
+        ],
+    );
 }
 
 fn accounts(root: &Path) {
@@ -589,4 +600,22 @@ fn dns_response(root: &Path) {
         .concat(),
     ];
     write_all(root, "dns_response", seeds.iter().map(Vec::as_slice));
+    multicast_dns_message(root);
+}
+
+fn multicast_dns_message(root: &Path) {
+    let mut query = vec![0u8, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    query.extend_from_slice(b"\x0bxila-010203\x05local\x00\x00\x01\x00\x01");
+    let mut probe = vec![1u8, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0];
+    probe.extend_from_slice(b"\x0bxila-010203\x05local\x00\x00\xff\x80\x01");
+    probe.extend_from_slice(b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x78\x00\x04\xc0\x00\x02\x63");
+    let mut conflict = vec![0u8, 0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+    conflict.extend_from_slice(
+        b"\x0bxila-010203\x05local\x00\x00\x01\x80\x01\x00\x00\x00\x78\x00\x04\xc0\x00\x02\x63",
+    );
+    write_all(
+        root,
+        "multicast_dns_message",
+        [query.as_slice(), probe.as_slice(), conflict.as_slice()],
+    );
 }

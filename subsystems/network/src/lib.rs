@@ -6,6 +6,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod configuration_file;
 mod device;
 mod error;
 mod fundamentals;
@@ -13,6 +14,8 @@ mod fundamentals;
 #[doc(hidden)]
 pub mod fuzzing;
 mod manager;
+#[cfg(feature = "multicast_dns")]
+pub mod multicast_dns;
 pub mod sntp;
 mod socket;
 

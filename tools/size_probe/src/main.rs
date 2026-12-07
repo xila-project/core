@@ -1,6 +1,9 @@
 #![no_std]
 #![no_main]
 
+#[cfg(feature = "multicast_dns")]
+extern crate alloc;
+
 use core::arch::asm;
 use core::future::Future;
 use core::hint::{black_box, spin_loop};
@@ -131,6 +134,19 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
             inputs.user_name,
             inputs.password,
         )));
+
+        #[cfg(feature = "multicast_dns")]
+        {
+            let file_system: &'static virtual_file_system::VirtualFileSystem =
+                alloc::boxed::Box::leak(alloc::boxed::Box::new(file_system));
+            let service = network::multicast_dns::Service::new(
+                task_manager,
+                inputs.network,
+                inputs.time_manager,
+                file_system,
+            );
+            let _ = black_box(drive(service.start(inputs.task)));
+        }
     }
 
     let _ = black_box(drive(executable::execute(

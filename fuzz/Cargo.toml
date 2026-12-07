@@ -160,6 +160,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "multicast_dns_configuration"
+path = "fuzz_targets/multicast_dns_configuration.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "multicast_dns_message"
+path = "fuzz_targets/multicast_dns_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "dns_response"
 path = "fuzz_targets/dns_response.rs"
 test = false

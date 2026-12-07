@@ -106,6 +106,11 @@ impl Manager {
         self.virtual_file_system
     }
 
+    #[cfg(all(test, feature = "multicast_dns"))]
+    pub(crate) fn virtual_file_system(&self) -> &'static VirtualFileSystem {
+        self.virtual_file_system
+    }
+
     fn generate_seed(&self) -> Result<u64> {
         let mut buffer = [0u8; 8];
         self.random_device
@@ -131,6 +136,19 @@ impl Manager {
                 }
                 None
             }
+        }
+    }
+
+    /// A random duration from zero up to `span`, from the random device; zero
+    /// when the device fails.
+    pub(crate) fn random_up_to(&self, span: core::time::Duration) -> core::time::Duration {
+        match self.random_u32() {
+            Some(value) => {
+                let nanos = (u128::from(value) * span.as_nanos() / u128::from(u32::MAX))
+                    .min(u64::MAX as u128);
+                core::time::Duration::from_nanos(nanos as u64)
+            }
+            None => core::time::Duration::ZERO,
         }
     }
 

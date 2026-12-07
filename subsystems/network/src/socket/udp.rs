@@ -232,6 +232,45 @@ impl UdpSocket {
     }
 }
 
+/// Interface access for the multicast DNS responder.
+#[cfg(feature = "multicast_dns")]
+impl UdpSocket {
+    /// Join a multicast group on the interface of this socket. The interface
+    /// reports the membership to the network at its next poll.
+    pub(crate) async fn join_multicast_group(&self, group: core::net::IpAddr) -> Result<()> {
+        self.context
+            .stack
+            .with_mutable(|stack| stack.interface.join_multicast_group(group))
+            .await
+            .map_err(|_| Kind::NoBuffers)
+    }
+
+    /// The unicast addresses of the interface of this socket.
+    pub(crate) async fn interface_addresses(&self) -> crate::multicast_dns::message::Addresses {
+        self.context
+            .stack
+            .with(|stack| {
+                let mut addresses = crate::multicast_dns::message::Addresses::new();
+                for cidr in stack.interface.ip_addrs() {
+                    addresses.push(cidr.address().into());
+                }
+                addresses
+            })
+            .await
+    }
+
+    /// The hardware address of the interface of this socket, if it has one.
+    pub(crate) async fn interface_hardware_address(&self) -> Option<[u8; 6]> {
+        self.context
+            .stack
+            .with(|stack| match stack.interface.hardware_addr() {
+                smoltcp::wire::HardwareAddress::Ethernet(address) => Some(address.0),
+                _ => None,
+            })
+            .await
+    }
+}
+
 impl Drop for UdpSocket {
     fn drop(&mut self) {
         if self.context.closed {
