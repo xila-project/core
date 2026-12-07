@@ -7,6 +7,11 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Enumeration, removal, membership removal and login state changes in the
+# manager. `xila-authentication` enables it for its `user_management` feature.
+user_management = []
+
 [dependencies]
 embassy-sync = { workspace = true }
 io_error.workspace = true

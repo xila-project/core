@@ -79,6 +79,8 @@ mod error;
 pub mod fuzzing;
 pub mod group;
 mod hash;
+#[cfg(feature = "user_management")]
+pub mod management;
 #[cfg(feature = "recovery")]
 pub mod recovery;
 pub mod seed;

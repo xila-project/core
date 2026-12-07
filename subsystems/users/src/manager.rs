@@ -569,5 +569,7 @@ impl Manager {
     }
 }
 
+#[cfg(feature = "user_management")]
+mod management;
 #[cfg(test)]
 mod tests;
