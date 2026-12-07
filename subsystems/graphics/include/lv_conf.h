@@ -1287,13 +1287,13 @@
 #define LV_USE_3DTEXTURE 0
 
 /** Animated image */
-#define LV_USE_ANIMIMG 1
+#define LV_USE_ANIMIMG 0
 
 /** Arc */
 #define LV_USE_ARC 1
 
 /** Arc label */
-#define LV_USE_ARCLABEL 1
+#define LV_USE_ARCLABEL 0
 
 /** Bar */
 #define LV_USE_BAR 1
@@ -1453,7 +1453,7 @@
 #define LV_USE_IMAGE 1
 
 /** Image button */
-#define LV_USE_IMAGEBUTTON 1
+#define LV_USE_IMAGEBUTTON 0
 
 /** Chinese input method that converts Pinyin typed on a keyboard widget
  *  into Chinese characters.
@@ -1521,7 +1521,7 @@
 #endif /*LV_USE_THORVG*/
 
 /** Menu */
-#define LV_USE_MENU 1
+#define LV_USE_MENU 0
 
 /** Message box
  *
@@ -1584,7 +1584,7 @@
 #endif /*LV_USE_TEXTAREA*/
 
 /** Table */
-#define LV_USE_TABLE 1
+#define LV_USE_TABLE 0
 
 /** Tabview */
 #define LV_USE_TABVIEW 1

@@ -105,6 +105,17 @@ The fonts have fixed symbol names, such as `font_montserrat_14`.
 LVGL built-in Montserrat 14. A replacement `lv_conf.h` must do the same, or
 the firmware links a second Montserrat 14 of about 14 KB.
 
+## Debug input and inspection
+
+Enable `input_injection` in `xila-graphics` or `graphics_input_injection`
+in `xila` to send pointer and keyboard events. At startup, the graphics manager
+registers a virtual pointer and keypad and reserves a queue for 512 events.
+The manager keeps the devices and queue until it stops.
+
+Enable `user_interface_inspection` in `xila-graphics` or `graphics_user_interface_inspection` in
+`xila` to capture screenshots and read the UI tree. Semantic clicks require
+both features. Both features are off by default.
+
 ## LVGL's memory
 
 LVGL allocates a lot of small, long-lived blocks (objects, styles, event descriptors, text). Where they come from is selected by `XILA_LVGL_MEM_POOL` in [`include/lv_conf.h`](include/lv_conf.h):
@@ -233,6 +244,10 @@ An event's target may have been deleted, by safe code too, after the window queu
 ## LVGL bindings (lvgl-rust)
 
 Graphics builds LVGL 9.6 through `lvgl-rust-sys`, using `include/lv_conf.h`.
+Core's LVGL header disables animated images, arc labels, image buttons,
+menus and tables. No bundled application or guest call creates these widgets.
+A consumer that supplies its own header controls which native widgets it links.
+
 The existing `graphics::lvgl` module keeps the raw API and Xila helpers.
 Allocator hooks, locale fonts and the shadcn theme remain owned by Core.
 Use the `lvgl-rust` crate for the safe API.

@@ -22,6 +22,7 @@ pub const LV_OPA_COVER: u8 = 255;
 
 // `lvgl_rust_sys` omits this optional LVGL declaration. Keep the raw
 // function private to this module and expose it only to the graphics wrapper.
+#[cfg(feature = "user_interface_inspection")]
 unsafe extern "C" {
     #[link_name = "lv_snapshot_take"]
     fn lv_snapshot_take_raw(
@@ -30,6 +31,7 @@ unsafe extern "C" {
     ) -> *mut lv_draw_buf_t;
 }
 
+#[cfg(feature = "user_interface_inspection")]
 pub(crate) unsafe fn snapshot_take(
     object: *mut lv_obj_t,
     color_format: lv_color_format_t,
