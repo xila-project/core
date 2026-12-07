@@ -220,7 +220,7 @@ async fn is_in_group() {
 
     manager.add_group(group_id, group_name, &[]).await.unwrap();
     manager.add_to_group(identifier, group_id).await.unwrap();
-    assert!(manager.is_in_group(identifier, group_id).await);
+    assert!(manager.is_in_group(identifier, group_id));
 }
 
 #[test]
@@ -415,7 +415,7 @@ async fn add_user_with_a_missing_primary_group_does_not_register_the_user() {
             .await,
         Ok(())
     );
-    assert!(manager.is_in_group(user, missing_group).await);
+    assert!(manager.is_in_group(user, missing_group));
 }
 
 #[test]
@@ -460,8 +460,7 @@ async fn identifier_allocation_never_returns_the_maximum_identifier() {
         Ok(UserIdentifier::MINIMUM)
     );
 
-    {
-        let mut inner = manager.0.write().await;
+    manager.write(|inner| {
         for identifier in UserIdentifier::MINIMUM.as_u16()..UserIdentifier::MAXIMUM.as_u16() {
             inner.users.insert(
                 UserIdentifier::new(identifier),
@@ -482,7 +481,7 @@ async fn identifier_allocation_never_returns_the_maximum_identifier() {
                 },
             );
         }
-    }
+    });
 
     assert_eq!(
         manager.get_new_user_identifier().await,
@@ -518,39 +517,26 @@ async fn membership_lookup_reports_only_recorded_members() {
         .unwrap();
 
     // A user is a member of its primary group and of no other group.
-    assert!(manager.is_in_group(primary_member, staff).await);
-    assert!(!manager.is_in_group(primary_member, guests).await);
-    assert!(!manager.is_in_group(member, staff).await);
+    assert!(manager.is_in_group(primary_member, staff));
+    assert!(!manager.is_in_group(primary_member, guests));
+    assert!(!manager.is_in_group(member, staff));
 
     // A later addition counts from the next lookup.
     manager.add_to_group(member, staff).await.unwrap();
-    assert!(manager.is_in_group(member, staff).await);
-    assert!(manager.is_in_group(member, guests).await);
-    assert!(!manager.is_in_group(stranger, staff).await);
+    assert!(manager.is_in_group(member, staff));
+    assert!(manager.is_in_group(member, guests));
+    assert!(!manager.is_in_group(stranger, staff));
 
     // The root user has no recorded membership, not even in the root group, and
     // an absent group has no members.
-    assert!(
-        !manager
-            .is_in_group(UserIdentifier::ROOT, GroupIdentifier::ROOT)
-            .await
-    );
-    assert!(!manager.is_in_group(UserIdentifier::ROOT, staff).await);
-    assert!(
-        !manager
-            .is_in_group(member, GroupIdentifier::new(4242))
-            .await
-    );
+    assert!(!manager.is_in_group(UserIdentifier::ROOT, GroupIdentifier::ROOT));
+    assert!(!manager.is_in_group(UserIdentifier::ROOT, staff));
+    assert!(!manager.is_in_group(member, GroupIdentifier::new(4242)));
 
-    assert_eq!(manager.get_user_primary_group(member).await, Ok(guests));
+    assert_eq!(manager.get_user_primary_group(member), Ok(guests));
+    assert_eq!(manager.get_user_primary_group(primary_member), Ok(staff));
     assert_eq!(
-        manager.get_user_primary_group(primary_member).await,
-        Ok(staff)
-    );
-    assert_eq!(
-        manager
-            .get_user_primary_group(UserIdentifier::new(4242))
-            .await,
+        manager.get_user_primary_group(UserIdentifier::new(4242)),
         Err(Error::InvalidUserIdentifier)
     );
 }
@@ -588,11 +574,9 @@ fn membership_lookup_is_exact_while_another_thread_changes_the_registry() {
         });
         let mut lookups = 0_u32;
         while !writer.is_finished() || lookups < 1_000 {
-            task::block_on(async {
-                assert!(manager.is_in_group(member, staff).await);
-                assert!(!manager.is_in_group(stranger, staff).await);
-                assert_eq!(manager.get_user_primary_group(member).await, Ok(staff));
-            });
+            assert!(manager.is_in_group(member, staff));
+            assert!(!manager.is_in_group(stranger, staff));
+            assert_eq!(manager.get_user_primary_group(member), Ok(staff));
             lookups += 1;
         }
     });

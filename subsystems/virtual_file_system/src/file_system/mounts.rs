@@ -294,8 +294,7 @@ impl VirtualFileSystem {
             Permission::Write,
             user,
             task,
-        )
-        .await?;
+        )?;
 
         // The inode and kind are known before the entry is created, so the
         // backend can persist the full attribute set with the new entry in
