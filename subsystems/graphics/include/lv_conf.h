@@ -1061,7 +1061,7 @@
 #define LV_FONT_MONTSERRAT_12 0
 
 /** Montserrat 14 */
-#define LV_FONT_MONTSERRAT_14 1
+#define LV_FONT_MONTSERRAT_14 0
 
 /** Montserrat 16 */
 #define LV_FONT_MONTSERRAT_16 0
@@ -1162,7 +1162,14 @@
  *  If you do not, LV_FONT_DEFAULT falls back to a builtin font,
  *  which is no longer compiled in, causing a link error.
  */
-#define LV_USE_CUSTOM_FONT_DEFAULT 0
+#define LV_USE_CUSTOM_FONT_DEFAULT 1
+
+/* Core generates its fonts with the glyph set of the build
+ * (subsystems/graphics/build/fonts.rs) and names them without a variant
+ * suffix. The default font is the generated Montserrat 14, so LVGL does not
+ * link its built-in copy (Core #1100). */
+#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(font_montserrat_14)
+#define LV_FONT_DEFAULT &font_montserrat_14
 
 #if !LV_USE_CUSTOM_FONT_DEFAULT
 /** Font used by the themes and by widgets that do not set one explicitly.

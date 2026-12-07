@@ -29,7 +29,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0021](0021-runtime-hierarchy.md)                             | Separate executable payloads from mutable data                      | Accepted                   | 2026-10-20 |
 | [0022](0022-symbolic-links.md)                                | Resolve symbolic links in the VFS namespace                         | Accepted                   | 2026-10-20 |
 | [0023](0023-shutdown-control-device.md)                       | Expose system shutdown as a device command                          | Rejected                   | 2026-10-22 |
-| [0024](0024-font-linking.md)                                  | Link only the selected font variants                                | Accepted                   | 2026-10-24 |
+| [0024](0024-font-linking.md)                                  | Link only the selected font variants                                | Superseded by 0356         | 2026-10-24 |
 | [0025](0025-descriptor-authority.md)                          | Bind descriptor metadata changes to the opening task                | Accepted                   | 2026-10-25 |
 | [0026](0026-mount-namespace.md)                               | Protect mount points from namespace changes                         | Accepted                   | 2026-10-25 |
 | [0027](0027-permission-classes.md)                            | Select one permission class for each access check                   | Accepted                   | 2026-10-25 |
@@ -158,3 +158,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0342](0342-model-task-synchronization-on-the-host.md)        | Model task synchronization on the host                              | Accepted                   | 2026-12-02 |
 | [0343](0343-shared-modal-dialog.md)                          | Provide a shared modal dialog                                       | Accepted                   | 2026-12-02 |
 | [0344](0344-link-a-core-size-probe.md)                       | Link a Cortex-M probe to check Core size                            | Accepted                   | 2026-12-02 |
+| [0356](0356-alphabet-glyph-sets.md)                          | Build the fonts for the alphabets of the board                     | Accepted                   | 2026-12-07 |

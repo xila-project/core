@@ -13,6 +13,46 @@ mod tests {
         std::hint::black_box(fonts);
     }
 
+    fn fonts() -> [&'static graphics::lvgl::lv_font_t; 6] {
+        [
+            graphics::fonts::get_font_small(),
+            graphics::fonts::get_font_medium(),
+            graphics::fonts::get_font_large(),
+            graphics::fonts::get_font_extra_large(),
+            graphics::fonts::get_font_monospace_small(),
+            graphics::fonts::get_font_monospace_medium(),
+        ]
+    }
+
+    fn enabled_alphabets() -> Vec<&'static graphics_font_pipeline_test::fonts::Alphabet> {
+        graphics_font_pipeline_test::fonts::feature_alphabets(
+            [
+                ("glyphs_french", cfg!(feature = "glyphs_french")),
+                ("glyphs_german", cfg!(feature = "glyphs_german")),
+                ("glyphs_spanish", cfg!(feature = "glyphs_spanish")),
+                ("glyphs_italian", cfg!(feature = "glyphs_italian")),
+                ("glyphs_portuguese", cfg!(feature = "glyphs_portuguese")),
+                ("glyphs_polish", cfg!(feature = "glyphs_polish")),
+                ("glyphs_cyrillic", cfg!(feature = "glyphs_cyrillic")),
+            ]
+            .into_iter()
+            .filter_map(|(feature, enabled)| enabled.then_some(feature)),
+        )
+        .unwrap()
+    }
+
+    fn has_glyph(font: &graphics::lvgl::lv_font_t, letter: char) -> bool {
+        let mut descriptor = Default::default();
+        unsafe {
+            font.get_glyph_dsc.expect("font descriptor callback")(
+                font,
+                &mut descriptor,
+                u32::from(letter),
+                0,
+            )
+        }
+    }
+
     #[test]
     fn selected_coverage_is_present_without_unrequested_accents() {
         let locale = option_env!("EMBEDDED_I18N_LOCALE").unwrap_or("en");
@@ -20,60 +60,94 @@ mod tests {
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml"),
             None,
         );
+        let alphabets = enabled_alphabets();
         let ranges =
-            graphics_font_pipeline_test::fonts::effective_ranges(locale, &fallback).unwrap();
+            graphics_font_pipeline_test::fonts::effective_ranges(locale, &fallback, &alphabets)
+                .unwrap();
         let accented = ranges.iter().any(|range| range.contains(&u32::from('é')));
-        for font in [
-            graphics::fonts::get_font_small(),
-            graphics::fonts::get_font_medium(),
-            graphics::fonts::get_font_large(),
-            graphics::fonts::get_font_extra_large(),
-            graphics::fonts::get_font_monospace_small(),
-            graphics::fonts::get_font_monospace_medium(),
-        ] {
-            let has_glyph = |letter: char| {
-                let mut descriptor = Default::default();
-                unsafe {
-                    font.get_glyph_dsc.expect("font descriptor callback")(
-                        font,
-                        &mut descriptor,
-                        u32::from(letter),
-                        0,
-                    )
-                }
-            };
-            for letter in [' ', '~', 'A', '°', '•', '’'] {
+        let [
+            small,
+            medium,
+            large,
+            extra_large,
+            monospace_small,
+            monospace_medium,
+        ] = fonts();
+        for font in [small, medium, large, extra_large] {
+            // Shared punctuation, in every build.
+            for letter in " ~A\u{a0}«°»\u{2013}\u{2014}‘’‚“”„•…€".chars() {
                 assert!(
-                    has_glyph(letter),
+                    has_glyph(font, letter),
                     "missing {letter:?} at {}px",
                     font.line_height
                 );
             }
-            if accented {
-                // French typography: no-break space and guillemets.
-                for letter in ['\u{a0}', '«', '»'] {
-                    assert!(
-                        has_glyph(letter),
-                        "missing {letter:?} at {}px",
-                        font.line_height
-                    );
-                }
+        }
+        for font in [monospace_small, monospace_medium] {
+            // Unscii has no low-9 quotation marks; the other signs are present.
+            for letter in " ~A\u{a0}«°»\u{2013}\u{2014}‘’“”•…€".chars() {
+                assert!(
+                    has_glyph(font, letter),
+                    "missing {letter:?} at {}px",
+                    font.line_height
+                );
             }
+        }
+        for font in fonts() {
             assert_eq!(
-                has_glyph('é'),
+                has_glyph(font, 'é'),
                 accented,
                 "accented coverage at {}px",
                 font.line_height
             );
         }
-        for font in [
-            graphics::fonts::get_font_small(),
-            graphics::fonts::get_font_medium(),
-            graphics::fonts::get_font_large(),
-            graphics::fonts::get_font_extra_large(),
-        ] {
+        for font in [small, medium, large, extra_large] {
             let mut descriptor = Default::default();
             assert!(unsafe { font.get_glyph_dsc.unwrap()(font, &mut descriptor, 61441, 0) });
+            // Montserrat has every letter of every alphabet.
+            for alphabet in &alphabets {
+                for letter in alphabet.characters.chars().chain(
+                    alphabet
+                        .ranges
+                        .iter()
+                        .cloned()
+                        .flatten()
+                        .filter_map(char::from_u32),
+                ) {
+                    assert!(
+                        has_glyph(font, letter),
+                        "missing {letter:?} of {} at {}px",
+                        alphabet.feature,
+                        font.line_height
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn default_font_is_the_generated_medium_font() {
+        // LVGL must not link its built-in Montserrat 14 (Core #1100).
+        assert!(std::ptr::eq(
+            unsafe { graphics::lvgl::lv_font_get_default() },
+            graphics::fonts::get_font_medium(),
+        ));
+    }
+
+    #[test]
+    fn missing_glyphs_draw_a_visible_placeholder() {
+        // No build selects the Georgian alphabet.
+        for font in fonts() {
+            let mut descriptor = graphics::lvgl::lv_font_glyph_dsc_t::default();
+            let found =
+                unsafe { graphics::lvgl::lv_font_get_glyph_dsc(font, &mut descriptor, 0x10d0, 0) };
+            assert!(
+                !found,
+                "unexpected Georgian glyph at {}px",
+                font.line_height
+            );
+            assert_eq!(descriptor.is_placeholder(), 1);
+            assert!(descriptor.box_w > 0 && descriptor.box_h > 0 && descriptor.adv_w > 0);
         }
     }
 
