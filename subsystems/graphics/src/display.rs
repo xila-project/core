@@ -81,6 +81,10 @@ fn brightness_error(error: io_error::Kind) -> Error {
 /// screen does not flood the log at the frame rate.
 static FLUSH_ERROR_REPORTED: AtomicBool = AtomicBool::new(false);
 
+/// Whether an invalid `WAS_RESIZED` payload was logged: only the first one is,
+/// because the check runs at the frame rate.
+static INVALID_RESIZE_REPORTED: AtomicBool = AtomicBool::new(false);
+
 impl Drop for Display {
     fn drop(&mut self) {
         // SAFETY: construction requires this display to be dropped under the
@@ -199,9 +203,20 @@ impl Display {
             )
             .expect("Error checking if display was resized");
 
-        // The payload is a flag byte; an unknown byte is not a valid flag.
-        if !bool::try_from(was_resize).expect("Invalid WAS_RESIZED payload") {
-            return;
+        // The payload is a flag byte written by the driver. A driver fault
+        // must not stop the whole system, so an unknown byte counts as "not
+        // resized" and is logged once.
+        match bool::try_from(was_resize) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(_) => {
+                if !INVALID_RESIZE_REPORTED.swap(true, Ordering::Relaxed) {
+                    log::error!(
+                        "Invalid WAS_RESIZED payload {was_resize:#04x}, treated as not resized"
+                    );
+                }
+                return;
+            }
         }
 
         let mut resolution = Point::new(0, 0);
@@ -290,6 +305,7 @@ impl Display {
     }
 
     /// The caller holds the graphics lock.
+    #[cfg(feature = "user_interface_inspection")]
     pub(crate) unsafe fn capture_screen(&self) -> Result<crate::screenshot::ScreenSnapshot> {
         // SAFETY: the caller holds the lock.
         let resolution = unsafe { self.get_resolution() };

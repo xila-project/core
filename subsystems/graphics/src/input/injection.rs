@@ -352,7 +352,7 @@ mod tests {
             lvgl::lv_group_set_default(group);
 
             let queue = InputQueue::new().unwrap();
-            let input = Input::new_virtual(queue.clone(), InputKind::Keypad).unwrap();
+            let input = Input::new_virtual(queue.clone(), InputKind::Keypad, display).unwrap();
             let text = "hello world é中";
             assert_eq!(queue.text_chunk(text), Ok(text.len()));
             lvgl::lv_indev_read(lvgl::lv_indev_get_next(core::ptr::null_mut()));
@@ -399,7 +399,7 @@ mod tests {
             lvgl::lv_obj_update_layout(screen);
 
             let queue = InputQueue::new().unwrap();
-            let input = Input::new_virtual(queue.clone(), InputKind::Pointer).unwrap();
+            let input = Input::new_virtual(queue.clone(), InputKind::Pointer, display).unwrap();
             queue.pointer_click(Point::new(20, 20)).unwrap();
             lvgl::lv_indev_read(lvgl::lv_indev_get_next(ptr::null_mut()));
             assert_eq!(clicks.get(), 1);

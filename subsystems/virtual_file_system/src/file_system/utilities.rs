@@ -349,7 +349,7 @@ impl VirtualFileSystem {
     /// Resolve symlinks component by component. Canonical paths without links
     /// stay borrowed on path-based backends; scratch storage is created only
     /// after normalization or a link.
-    pub(super) async fn resolve_path<'a>(
+    pub(super) fn resolve_path<'a>(
         &self,
         file_systems: &FileSystemsArray,
         path: &'a Path,
@@ -367,21 +367,19 @@ impl VirtualFileSystem {
                 mount_index,
                 current_directory,
                 parent_directory,
-            } = self
-                .resolve_path_inner(
-                    file_systems,
-                    &normalized,
-                    ResolutionOptions {
-                        follow_final,
-                        allow_missing_final,
-                        user,
-                        task,
-                        root: None,
-                        pinned_mount: None,
-                    },
-                    None,
-                )
-                .await?;
+            } = self.resolve_path_inner(
+                file_systems,
+                &normalized,
+                ResolutionOptions {
+                    follow_final,
+                    allow_missing_final,
+                    user,
+                    task,
+                    root: None,
+                    pinned_mount: None,
+                },
+                None,
+            )?;
             let owned = PathOwned::try_from(resolved_path.as_str())
                 .map_err(|_| io_error::Kind::InvalidPath)?;
             ResolvedTarget {
@@ -403,8 +401,7 @@ impl VirtualFileSystem {
                     pinned_mount: None,
                 },
                 None,
-            )
-            .await?
+            )?
         };
         if require_directory {
             Self::verify_resolved_directory(file_systems, &mut resolved, allow_missing_final)?;
@@ -433,7 +430,7 @@ impl VirtualFileSystem {
 
     /// Revalidate a pre-resolved confinement root without following any
     /// symbolic links, verifying mount namespace guarantees along the path.
-    pub(super) async fn validate_confined_root(
+    pub(super) fn validate_confined_root(
         &self,
         file_systems: &FileSystemsArray,
         root: &Path,
@@ -501,8 +498,7 @@ impl VirtualFileSystem {
                 current_directory.as_mut(),
                 user,
                 task,
-            )
-            .await?;
+            )?;
 
             let candidate_path = Path::from_str(&text[..component_end]);
             let (candidate_file_system, candidate_relative, candidate_mount_index) =
@@ -589,7 +585,7 @@ impl VirtualFileSystem {
     /// the mount table guard. Absolute link targets never acquire ambient authority,
     /// and revalidating `root` never follows symbolic links.
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn resolve_path_with_root<'a>(
+    pub(super) fn resolve_path_with_root<'a>(
         &self,
         file_systems: &FileSystemsArray,
         path: &'a Path,
@@ -600,24 +596,21 @@ impl VirtualFileSystem {
         root: Option<LookupRoot<'_>>,
     ) -> Result<ResolvedTarget<'a>> {
         let Some(root) = root else {
-            return self
-                .resolve_path(
-                    file_systems,
-                    path,
-                    follow_final,
-                    allow_missing_final,
-                    user,
-                    task,
-                )
-                .await;
+            return self.resolve_path(
+                file_systems,
+                path,
+                follow_final,
+                allow_missing_final,
+                user,
+                task,
+            );
         };
         if path.is_absolute() {
             return Err(io_error::Kind::PathEscapesRoot);
         }
         let mut confined_root = match root {
             LookupRoot::Path(path) => {
-                self.validate_confined_root(file_systems, path, user, task)
-                    .await?
+                self.validate_confined_root(file_systems, path, user, task)?
             }
             LookupRoot::Pinned(directory) => {
                 if !core::ptr::eq(self, directory.virtual_file_system) {
@@ -653,8 +646,7 @@ impl VirtualFileSystem {
                 confined_root.directory.as_mut(),
                 user,
                 task,
-            )
-            .await?;
+            )?;
         }
 
         let require_directory = path.as_str().ends_with('/');
@@ -673,21 +665,19 @@ impl VirtualFileSystem {
         let pinned_mount = root
             .is_handle_relative()
             .then_some(confined_root.mount_index);
-        let target = self
-            .resolve_path_inner(
-                file_systems,
-                &joined,
-                ResolutionOptions {
-                    follow_final,
-                    allow_missing_final,
-                    user,
-                    task,
-                    root: Some(&root_path),
-                    pinned_mount,
-                },
-                Some(confined_root),
-            )
-            .await?;
+        let target = self.resolve_path_inner(
+            file_systems,
+            &joined,
+            ResolutionOptions {
+                follow_final,
+                allow_missing_final,
+                user,
+                task,
+                root: Some(&root_path),
+                pinned_mount,
+            },
+            Some(confined_root),
+        )?;
         let ResolvedTarget {
             path: target_path,
             mount_index,
@@ -712,7 +702,7 @@ impl VirtualFileSystem {
         Ok(owned_target)
     }
 
-    async fn check_directory_execute_permission(
+    fn check_directory_execute_permission(
         &self,
         file_systems: &FileSystemsArray,
         mount_index: usize,
@@ -731,9 +721,7 @@ impl VirtualFileSystem {
                 directory.context_mutable(),
                 &mut attributes,
             )?;
-            return self
-                .check_attributes_permissions(&attributes, Permission::Execute, user)
-                .await;
+            return self.check_attributes_permissions(&attributes, Permission::Execute, user);
         }
         let relative = path
             .strip_prefix_absolute(&internal_file_system.mount_point)
@@ -745,7 +733,6 @@ impl VirtualFileSystem {
             user,
             task,
         )
-        .await
     }
 
     fn get_lookup_mount<'mount, 'path>(
@@ -762,7 +749,7 @@ impl VirtualFileSystem {
         Ok(selected)
     }
 
-    async fn resolve_path_inner<'a>(
+    fn resolve_path_inner<'a>(
         &self,
         file_systems: &FileSystemsArray,
         path: &'a Path,
@@ -849,8 +836,7 @@ impl VirtualFileSystem {
                 current_directory.as_mut(),
                 options.user,
                 options.task,
-            )
-            .await?;
+            )?;
 
             let candidate_path = Path::from_str(&text[..component_end]);
             let (candidate_file_system, candidate_relative, candidate_mount_index) =
@@ -992,24 +978,22 @@ impl VirtualFileSystem {
                 }
                 pending.push_str(suffix);
 
-                return self
-                    .resolve_pending(
-                        file_systems,
-                        ResolutionState {
-                            resolved,
-                            candidate: String::new(),
-                            pending,
-                            links_followed: 1,
-                            target_buffer,
-                            mount_index,
-                            current_directory,
-                            parent_directory,
-                            root_mount_index,
-                            root_directory,
-                        },
-                        options,
-                    )
-                    .await;
+                return self.resolve_pending(
+                    file_systems,
+                    ResolutionState {
+                        resolved,
+                        candidate: String::new(),
+                        pending,
+                        links_followed: 1,
+                        target_buffer,
+                        mount_index,
+                        current_directory,
+                        parent_directory,
+                        root_mount_index,
+                        root_directory,
+                    },
+                    options,
+                );
             }
 
             if has_remaining && kind != Kind::Directory {
@@ -1069,7 +1053,6 @@ impl VirtualFileSystem {
             },
             options,
         )
-        .await
     }
 
     fn rewalk_handles_to_resolved(
@@ -1119,7 +1102,7 @@ impl VirtualFileSystem {
         Ok(())
     }
 
-    async fn resolve_pending<'a>(
+    fn resolve_pending<'a>(
         &self,
         file_systems: &FileSystemsArray,
         mut state: ResolutionState,
@@ -1146,8 +1129,7 @@ impl VirtualFileSystem {
                 state.current_directory.as_mut(),
                 options.user,
                 options.task,
-            )
-            .await?;
+            )?;
 
             if component_length == 2 && &state.pending[..2] == ".." {
                 if options
@@ -1452,7 +1434,7 @@ impl VirtualFileSystem {
         Ok(())
     }
 
-    pub(super) async fn check_attributes_permissions(
+    pub(super) fn check_attributes_permissions(
         &self,
         attributes: &Attributes,
         asked_permissions: Permission,
@@ -1477,9 +1459,7 @@ impl VirtualFileSystem {
             owner_user,
             owner_group,
             owner_permissions,
-        )
-        .await
-        {
+        ) {
             log::error!(
                 "Asked permissions {:?} not granted for user {:?} (owner: {:?}, group: {:?}, permissions: {:?})",
                 asked_permissions,
@@ -1494,7 +1474,7 @@ impl VirtualFileSystem {
         Ok(())
     }
 
-    pub(super) async fn check_target_parent_permissions(
+    pub(super) fn check_target_parent_permissions(
         &self,
         file_systems: &FileSystemsArray,
         target: &mut ResolvedTarget<'_>,
@@ -1512,9 +1492,7 @@ impl VirtualFileSystem {
                 parent.context_mutable(),
                 &mut attributes,
             )?;
-            return self
-                .check_attributes_permissions(&attributes, asked_permissions, user)
-                .await;
+            return self.check_attributes_permissions(&attributes, asked_permissions, user);
         }
         let parent_path = target.path.go_parent().ok_or(io_error::Kind::InvalidPath)?;
         let (parent_file_system, relative_path, _) =
@@ -1539,9 +1517,7 @@ impl VirtualFileSystem {
                 directory.context_mutable(),
                 &mut attributes,
             )?;
-            return self
-                .check_attributes_permissions(&attributes, asked_permissions, user)
-                .await;
+            return self.check_attributes_permissions(&attributes, asked_permissions, user);
         }
         self.check_permissions(
             parent_file_system.file_system,
@@ -1550,10 +1526,9 @@ impl VirtualFileSystem {
             user,
             task,
         )
-        .await
     }
 
-    pub(super) async fn check_target_permissions_with_parent(
+    pub(super) fn check_target_permissions_with_parent(
         &self,
         file_systems: &FileSystemsArray,
         target: &mut ResolvedTarget<'_>,
@@ -1569,14 +1544,12 @@ impl VirtualFileSystem {
                 parent_permission,
                 user,
                 task,
-            )
-            .await?;
+            )?;
         }
         let mut attributes = Attributes::default()
             .set_mask(AttributeFlags::User | AttributeFlags::Group | AttributeFlags::Permissions);
         Self::target_attributes(file_systems, target, &mut attributes)?;
         self.check_attributes_permissions(&attributes, current_permission, user)
-            .await
     }
 
     pub(super) fn check_target_sticky_permissions(
@@ -1633,7 +1606,7 @@ impl VirtualFileSystem {
         self.check_sticky_permissions(file_system, parent_path, relative_path, current_user)
     }
 
-    pub(super) async fn has_permissions(
+    pub(super) fn has_permissions(
         users_manager: &users::Manager,
         current_user: UserIdentifier,
         necessary_permissions: Permission,
@@ -1650,7 +1623,7 @@ impl VirtualFileSystem {
         if current_user == owner_user {
             return permissions.get_user().contains(necessary_permissions);
         }
-        if users_manager.is_in_group(current_user, owner_group).await {
+        if users_manager.is_in_group(current_user, owner_group) {
             return permissions.get_group().contains(necessary_permissions);
         }
         permissions.get_others().contains(necessary_permissions)
@@ -1785,7 +1758,7 @@ impl VirtualFileSystem {
 
         let user = self.task_manager.get_user(task).await?;
 
-        let group = self.users_manager.get_user_primary_group(user).await?;
+        let group = self.users_manager.get_user_primary_group(user)?;
 
         Ok((time, user, group))
     }
@@ -1798,7 +1771,7 @@ impl VirtualFileSystem {
         FileSystemOperations::get_attributes(file_system, path, attributes)
     }
 
-    pub(super) async fn check_permissions(
+    pub(super) fn check_permissions(
         &self,
         file_system: &dyn FileSystemOperations,
         path: &Path,
@@ -1829,9 +1802,7 @@ impl VirtualFileSystem {
             owner_user,
             owner_group,
             owner_permissions,
-        )
-        .await
-        {
+        ) {
             log::error!(
                 "Asked permissions {:?} not granted for user {:?} (owner: {:?}, group: {:?}, permissions: {:?})",
                 asked_permissions,

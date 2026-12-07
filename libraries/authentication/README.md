@@ -22,6 +22,15 @@ supplementary membership. The account record stores this grant in the optional
 `sudo` field. Records without this field do not grant membership through the
 account record.
 
+## Recovery
+
+The `recovery` Cargo feature adds `authentication::recovery`: a factory reset,
+the removal of every account record, and a boot-time console prompt that runs
+them without a password. Physical access gives this power. Nothing protects
+the user files unless the storage is encrypted, and Xila does not encrypt it.
+Decision record 0348 describes the security model. Boards choose the feature
+and the trigger.
+
 ## Accounts without a password
 
 An empty `hash` permits first-password setup. A record from an older seeded
@@ -48,8 +57,27 @@ identities.
 
 The built-in root identity does not accept credentials from an account file.
 
+## Account management
+
+The Cargo feature `user_management` adds the `management` module. It
+gives administration interfaces the operations of `useradd`, `usermod`,
+`userdel`, `passwd`, `groupadd`, `groupdel` and `gpasswd`: list, create,
+rename and delete accounts, set a password without the old one, disable a
+login, create and delete groups, and add and remove group members. It also
+enables `user_management` in `xila-users`. With the feature off, the crate
+contains no code or static data for these operations.
+
+Every operation that changes an account or a group, and `list_accounts`,
+requires that the calling task runs as root. A `sudo` member uses `sudo`.
+The operations refuse to delete, disable or remove from `sudo` the last
+`sudo` member that can log in, because Xila has no root login.
+`delete_account` keeps the home unless the caller requests its removal.
+`disable_login` discards the password; `set_password` enables the login
+again.
+
 ## Design decisions
 
 - [0084. Create the seeded administrator account without a password](../../documentation/decisions/0084-seeded-administrator-without-password.md)
 - [0340. Create the first account at login](../../documentation/decisions/0340-create-first-account-at-login.md)
 - [0085. Reserve a hash for accounts with login disabled](../../documentation/decisions/0085-reserve-a-hash-for-login-disabled-accounts.md)
+- [0346. Manage accounts and groups as root](../../documentation/decisions/0346-account-management-operations.md)

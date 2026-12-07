@@ -11,7 +11,10 @@ use device::i2c::{
     FrequencyOutput, GET_FREQUENCY, SELECT_ADDRESS, SET_FREQUENCY, SelectAddressInput,
     SetFrequencyInput, WRITE_READ, WriteReadInput, WriteReadOutput,
 };
-use drivers_peripherals::i2c::mount_i2c_device;
+use portable_atomic::{AtomicUsize, Ordering};
+
+use drivers_peripherals::PeripheralHandle;
+use drivers_peripherals::i2c::{I2cHandle, mount_i2c_device};
 use io_error::Kind;
 use peripherals::i2c::{
     BusConfig, Capabilities, I2cController, I2cSlave, MockI2cBus, MockI2cController,
@@ -274,6 +277,142 @@ async fn plain_io_before_address_selection_fails() {
     let mut file = open(vfs, task, "/devices/i2c/bus5").await.unwrap();
 
     assert_eq!(file.write(&[0]).await.err(), Some(Kind::DeviceUnavailable));
+
+    file.close(vfs).await.unwrap();
+}
+
+/// Controller that accepts only the listed frequencies, like a TWIM peripheral, and counts
+/// how often the bus is opened.
+struct DiscreteController {
+    inner: TestController,
+    accepted: &'static [u32],
+    opens: &'static AtomicUsize,
+}
+
+impl I2cController for DiscreteController {
+    type Bus<'a>
+        = MockI2cBus<'a, 'static, 2>
+    where
+        Self: 'a;
+
+    fn capabilities(&self) -> Capabilities {
+        self.inner.capabilities()
+    }
+
+    fn open(&self, config: BusConfig) -> Result<Self::Bus<'_>, peripherals::i2c::Error> {
+        self.opens.fetch_add(1, Ordering::SeqCst);
+        if !self.accepted.contains(&config.frequency_hz) {
+            return Err(peripherals::i2c::Error::Unsupported);
+        }
+        self.inner.open(config)
+    }
+}
+
+fn set_frequency(frequency_hz: u32) -> SetFrequencyInput {
+    SetFrequencyInput {
+        version: 1,
+        reserved: 0,
+        frequency_hz,
+    }
+}
+
+#[task::test]
+async fn discrete_frequency_is_checked_with_the_controller() {
+    static OPENS: AtomicUsize = AtomicUsize::new(0);
+    let (task, vfs) = initialize().await;
+    mount_i2c_device(
+        vfs,
+        task,
+        "bus6",
+        DiscreteController {
+            inner: controller(),
+            accepted: &[100_000, 400_000],
+            opens: &OPENS,
+        },
+        BusConfig::new(100_000),
+    )
+    .await
+    .unwrap();
+    let mut file = open(vfs, task, "/devices/i2c/bus6").await.unwrap();
+    file.control(SELECT_ADDRESS, &select(0, 0x50))
+        .await
+        .unwrap();
+
+    // 250 kHz is below the maximum but the controller rejects it.
+    assert_eq!(
+        file.control(SET_FREQUENCY, &set_frequency(250_000))
+            .await
+            .err(),
+        Some(Kind::Unsupported)
+    );
+    let frequency: FrequencyOutput = file.control(GET_FREQUENCY, &()).await.unwrap();
+    assert_eq!(frequency.frequency_hz, 100_000);
+
+    // The rejected request left the bus usable at the previous frequency.
+    assert_eq!(file.write(&[1]).await.unwrap(), 1);
+
+    // An accepted frequency replaces the stored one, and the probe released the bus.
+    file.control(SET_FREQUENCY, &set_frequency(400_000))
+        .await
+        .unwrap();
+    let frequency: FrequencyOutput = file.control(GET_FREQUENCY, &()).await.unwrap();
+    assert_eq!(frequency.frequency_hz, 400_000);
+    assert_eq!(file.write(&[1]).await.unwrap(), 1);
+
+    file.close(vfs).await.unwrap();
+}
+
+#[test]
+fn zero_length_transfer_does_not_reach_the_controller() {
+    static OPENS: AtomicUsize = AtomicUsize::new(0);
+    let mut handle = I2cHandle::new(
+        DiscreteController {
+            inner: controller(),
+            accepted: &[100_000],
+            opens: &OPENS,
+        },
+        BusConfig::new(100_000),
+    )
+    .unwrap();
+
+    // No address is selected: an empty transfer still succeeds, without a bus opening.
+    assert_eq!(handle.write(&[]), Ok(0));
+    assert_eq!(handle.read(&mut []), Ok(0));
+    assert_eq!(OPENS.load(Ordering::SeqCst), 0);
+
+    // A transfer with data opens the bus once.
+    assert_eq!(handle.write(&[0]), Err(Kind::DeviceUnavailable));
+    assert_eq!(OPENS.load(Ordering::SeqCst), 0);
+}
+
+#[task::test]
+async fn zero_length_file_transfer_returns_zero_for_a_selected_address() {
+    static OPENS: AtomicUsize = AtomicUsize::new(0);
+    let (task, vfs) = initialize().await;
+    mount_i2c_device(
+        vfs,
+        task,
+        "bus7",
+        DiscreteController {
+            inner: controller(),
+            accepted: &[100_000],
+            opens: &OPENS,
+        },
+        BusConfig::new(100_000),
+    )
+    .await
+    .unwrap();
+    let mut file = open(vfs, task, "/devices/i2c/bus7").await.unwrap();
+    file.control(SELECT_ADDRESS, &select(0, 0x20))
+        .await
+        .unwrap();
+
+    // Nothing answers at 0x20. A transfer with data fails, an empty one does not reach the bus.
+    assert_eq!(file.write(&[]).await.unwrap(), 0);
+    assert_eq!(file.read(&mut []).await.unwrap(), 0);
+    assert_eq!(OPENS.load(Ordering::SeqCst), 0);
+    assert_eq!(file.write(&[0]).await.err(), Some(Kind::NotFound));
+    assert_eq!(OPENS.load(Ordering::SeqCst), 1);
 
     file.close(vfs).await.unwrap();
 }
