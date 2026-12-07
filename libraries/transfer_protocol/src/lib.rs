@@ -2,14 +2,13 @@
 //!
 //! The protocol copies files to and from a running board and starts
 //! executables on it over a byte stream, normally the serial console. The
-//! design is in Core decision record 0346.
+//! design is in Core decision record 0347.
 //!
 //! - One frame is one text line: [`FRAME_PREFIX`], the Base64 encoding of the
 //!   payload, then a line feed. The payload is a message kind byte, the message
 //!   body and a little-endian CRC-32 of the kind and body.
-//! - Text before the prefix on a line and lines without the prefix are not
-//!   frames. [`LineDecoder`] reports them as text, so log output
-//!   and terminal echo on the same console do not break a session.
+//! - [`LineDecoder`] reports console text and starts a fresh frame at each
+//!   prefix, so text on the same line does not consume frame buffer space.
 //! - The crate does not allocate and has no dependency. Every buffer has a
 //!   fixed size: [`MAXIMUM_LINE`] bytes for a line, [`MAXIMUM_PAYLOAD`] bytes
 //!   for a decoded payload.
@@ -117,9 +116,8 @@ pub fn decode_frame<'a>(
 /// What [`LineDecoder::push`] found.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event<'a> {
-    /// A complete line. `text` is the line, or the part of it before the frame
-    /// prefix, without the line end. `frame` is the result of decoding the
-    /// rest of the line, or `None` when the line has no frame prefix.
+    /// Console text or a complete frame. Text ends at a line feed or a frame
+    /// prefix. When `frame` is present, `text` is empty.
     Line {
         text: &'a [u8],
         frame: Option<Result<Message<'a>, Error>>,
@@ -138,6 +136,8 @@ pub struct LineDecoder {
     line: [u8; MAXIMUM_LINE],
     length: usize,
     overflow: bool,
+    in_frame: bool,
+    prefix_length: usize,
     payload: [u8; MAXIMUM_PAYLOAD],
 }
 
@@ -153,59 +153,93 @@ impl LineDecoder {
             line: [0; MAXIMUM_LINE],
             length: 0,
             overflow: false,
+            in_frame: false,
+            prefix_length: 0,
             payload: [0; MAXIMUM_PAYLOAD],
         }
     }
 
-    /// Bytes of the current line that no line feed has ended yet.
+    /// Buffered bytes of the current line. Frame prefixes are excluded.
     pub fn partial_line(&self) -> &[u8] {
         &self.line[..self.length]
     }
 
-    /// Add one byte. Returns an event when the byte ends a line or is the
-    /// [`INTERRUPT`] byte.
+    /// Add one byte. Returns an event on a line feed, on the `INTERRUPT`
+    /// byte, or when a frame prefix ends buffered console text.
     pub fn push(&mut self, byte: u8) -> Option<Event<'_>> {
         if byte == INTERRUPT {
+            self.length = 0;
+            self.overflow = false;
+            self.in_frame = false;
+            self.prefix_length = 0;
             return Some(Event::Interrupt);
         }
-        if byte != b'\n' {
-            if self.length < self.line.len() {
-                self.line[self.length] = byte;
-                self.length += 1;
-            } else {
-                self.overflow = true;
+        if byte == FRAME_PREFIX[self.prefix_length] {
+            self.prefix_length += 1;
+            if self.prefix_length < FRAME_PREFIX.len() {
+                return None;
             }
+
+            // A prefix cannot occur inside Base64. Discard a previous frame
+            // candidate and give the new frame the entire buffer.
+            let text_length = if self.in_frame || self.overflow {
+                0
+            } else {
+                self.length
+            };
+            self.in_frame = true;
+            self.length = 0;
+            self.overflow = false;
+            self.prefix_length = 0;
+            return (text_length != 0).then(|| Event::Line {
+                text: &self.line[..text_length],
+                frame: None,
+            });
+        }
+
+        let prefix_length = core::mem::take(&mut self.prefix_length);
+        for &matched in &FRAME_PREFIX[..prefix_length] {
+            self.append(matched);
+        }
+        if byte == FRAME_PREFIX[0] {
+            self.prefix_length = 1;
             return None;
         }
-        let mut end = self.length;
-        let overflow = self.overflow;
-        self.length = 0;
-        self.overflow = false;
-        if overflow {
+        if byte != b'\n' {
+            self.append(byte);
+            return None;
+        }
+
+        let mut end = core::mem::take(&mut self.length);
+        let in_frame = core::mem::take(&mut self.in_frame);
+        if core::mem::take(&mut self.overflow) {
             return Some(Event::Overflow);
         }
         while end > 0 && self.line[end - 1] == b'\r' {
             end -= 1;
         }
         let line = &self.line[..end];
-        let Some(start) = find(line, FRAME_PREFIX) else {
-            return Some(Event::Line {
+        if in_frame {
+            Some(Event::Line {
+                text: b"",
+                frame: Some(decode_frame(line, &mut self.payload)),
+            })
+        } else {
+            Some(Event::Line {
                 text: line,
                 frame: None,
-            });
-        };
-        let frame = decode_frame(&line[start + FRAME_PREFIX.len()..], &mut self.payload);
-        Some(Event::Line {
-            text: &line[..start],
-            frame: Some(frame),
-        })
+            })
+        }
     }
-}
 
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
+    fn append(&mut self, byte: u8) {
+        if self.length < self.line.len() {
+            self.line[self.length] = byte;
+            self.length += 1;
+        } else {
+            self.overflow = true;
+        }
+    }
 }
 
 #[cfg(test)]

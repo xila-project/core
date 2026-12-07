@@ -180,17 +180,28 @@ fn text_lines_echo_and_carriage_returns_are_separated_from_frames() {
         })
     );
 
-    let mut line = [0; MAXIMUM_LINE];
-    let length = encode_frame(&Message::Done, &mut line).unwrap();
-    let mut input = [0; MAXIMUM_LINE + 16];
-    input[..4].copy_from_slice(b"log ");
-    input[4..4 + length - 1].copy_from_slice(&line[..length - 1]);
-    input[4 + length - 1..4 + length + 1].copy_from_slice(b"\r\n");
     assert_eq!(
-        feed(&mut decoder, &input[..4 + length + 1]),
+        feed(&mut decoder, b"log ~XT"),
         Some(Event::Line {
             text: b"log ",
-            frame: Some(Ok(Message::Done))
+            frame: None,
+        })
+    );
+
+    let mut line = [0; MAXIMUM_LINE];
+    let length = encode_frame(&Message::Done, &mut line).unwrap();
+    assert_eq!(
+        feed(&mut decoder, &line[crate::FRAME_PREFIX.len()..length]),
+        Some(Event::Line {
+            text: b"",
+            frame: Some(Ok(Message::Done)),
+        })
+    );
+    assert_eq!(
+        feed(&mut decoder, b"echo ~X~\r\n"),
+        Some(Event::Line {
+            text: b"echo ~X~",
+            frame: None,
         })
     );
     assert_eq!(
@@ -218,4 +229,59 @@ fn long_lines_overflow_and_the_decoder_recovers() {
         })
     );
     assert_eq!(decoder.push(crate::INTERRUPT), Some(Event::Interrupt));
+}
+
+#[test]
+fn full_frames_survive_console_prefixes_and_carriage_returns() {
+    let mut decoder = LineDecoder::new();
+    let data = [42; MAXIMUM_DATA];
+    let message = Message::Data { data: &data };
+    let mut line = [0; MAXIMUM_LINE];
+    let length = encode_frame(&message, &mut line).unwrap();
+    assert_eq!(length, MAXIMUM_LINE);
+
+    for text in [
+        b"$ ".as_slice(),
+        b"$",
+        b"log ~XT stray marker ",
+        &[b'x'; MAXIMUM_LINE + 1],
+    ] {
+        for &byte in text {
+            decoder.push(byte);
+        }
+        for &byte in &line[..length - 1] {
+            decoder.push(byte);
+        }
+        assert!(decoder.push(b'\r').is_none());
+        assert_eq!(
+            decoder.push(b'\n'),
+            Some(Event::Line {
+                text: b"",
+                frame: Some(Ok(message)),
+            })
+        );
+    }
+}
+
+#[test]
+fn interrupt_discards_text_partial_prefix_and_frame() {
+    let mut decoder = LineDecoder::new();
+    for partial in [
+        b"console ~X".as_slice(),
+        b"~XTAAAA",
+        &[b'x'; MAXIMUM_LINE + 1],
+    ] {
+        for &byte in partial {
+            decoder.push(byte);
+        }
+        assert_eq!(decoder.push(crate::INTERRUPT), Some(Event::Interrupt));
+        assert_eq!(decoder.partial_line(), b"");
+        assert_eq!(
+            feed(&mut decoder, b"T shell\n"),
+            Some(Event::Line {
+                text: b"T shell",
+                frame: None,
+            })
+        );
+    }
 }

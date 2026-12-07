@@ -1,4 +1,4 @@
-# 0346. Transfer files over the console
+# 0347. Transfer files over the console
 
 - Date: 2026-12-06
 - Status: Accepted
@@ -39,9 +39,9 @@ password exchange of its own.
 - Statistics, list and read use the file system permissions of the session
   user.
 - Write, remove and run require that the session user and the invoking task
-  user are root or members of the `sudo` group, the same rule as the `package`
-  executable. The responder does not change its identity: the virtual file
-  system still checks each operation against the session user.
+  user are root or members of the `sudo` group. The responder keeps its
+  identity, and the virtual file system checks each operation against the
+  session user.
 
 ### Gates
 
@@ -50,10 +50,10 @@ Two gates keep the responder out of release images:
 1. Build time: a board crate in Platforms mounts the `transfer` executable only
    with its `development_transfer` Cargo feature. The feature is off by default.
    Without it the firmware has no responder code.
-2. Run time: `transfer serve` refuses to start unless the marker file
-   `/configuration/system/device_transfer_enabled` exists, is owned by root and
-   is not writable by other users. Root creates it with `transfer enable` (for
-   example `sudo transfer enable`) and removes it with `transfer disable`. A
+2. Run time: `transfer serve` requires a regular file at
+   `/configuration/system/device_transfer_enabled`. The file must be owned by
+   root. The group and other users must have no write permission. Root creates
+   the file with `transfer enable` and removes it with `transfer disable`. A
    seeded image does not contain the marker, so the responder is off until an
    administrator enables it on the board.
 
@@ -70,9 +70,9 @@ byte fields have a two-byte length.
 
 - Frames use printable characters only, so a terminal line discipline, flow
   control or the shell does not change or act on them.
-- The decoder reports text before the prefix and lines without the prefix as
-  text. Log lines, the echo of the typed command and the output of a started
-  executable therefore pass through without breaking the session.
+- The decoder reports buffered console text when it sees a line feed or a
+  frame prefix. Each prefix starts a new frame and discards any previous
+  frame candidate on the same line. A prefix cannot occur inside Base64.
 - The responder ends the session on Control+C (`0x03`), which Base64 never
   contains, and after 60 seconds without a valid frame, so a console is never
   left captured.
@@ -92,10 +92,11 @@ The host sends one request and waits for its answer (stop and wait).
 | `Run` | `Done`, the console output of the executable, then `Exited` with its status |
 | `End` | `Done`, then the shell prompt returns |
 
-A write goes to `<path>.transfer`. The responder checks the size and the
-SHA-256 digest at `WriteEnd`, then replaces the target with a rename. A failed
-or interrupted write leaves the target unchanged and removes the temporary
-file.
+The responder creates `<path>.transfer` exclusively for each write. If the
+file already exists, the responder rejects the write. The responder checks
+the size and the SHA-256 digest at `WriteEnd`, then replaces the target
+with a rename. A failed or interrupted write leaves the target unchanged and
+removes the temporary file.
 
 A corrupted frame fails its checksum and is dropped. The host then times out
 and reports the error; it does not retransmit. Retransmission adds sequence
@@ -112,10 +113,12 @@ version changes when this is added.
 
 ## Impact on the design priorities
 
-- RAM: the board holds one line (696 bytes), one decoded payload (519 bytes),
-  one encoded response line (696 bytes) and one SHA-256 state, about 2 KiB,
-  on the stack of the responder task, plus its directory and file handles. No
-  buffer depends on the file size. Not measured on a 32-bit target yet.
+- RAM: the responder uses a line buffer (696 bytes), a decoded payload
+  (519 bytes), an encoded response line (696 bytes), a file data buffer
+  (512 bytes) and the temporary `encode_frame` payload (519 bytes). These
+  buffers total 2942 bytes. The responder also holds the SHA-256 state,
+  directory and file handles. Buffer sizes are independent of file size.
+  Peak RAM still needs a 32-bit target measurement.
 - Flash memory: the protocol crate has no dependency and no table: the CRC-32
   is computed bit by bit and the Base64 alphabet is 64 bytes. Boards without
   the Cargo feature add nothing.

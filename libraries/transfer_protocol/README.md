@@ -5,7 +5,7 @@ executable of Applications answers the protocol on the board console, and the
 `xila device` command of Tools sends it from the developer computer.
 
 The design, the limits and the security rules are in
-[decision record 0346](../../documentation/decisions/0346-transfer-files-over-the-console.md).
+[decision record 0347](../../documentation/decisions/0347-transfer-files-over-the-console.md).
 
 - `no_std`, no allocation, no dependency.
 - `encode_frame` writes one message as a text line of at most `MAXIMUM_LINE`

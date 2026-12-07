@@ -159,4 +159,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0343](0343-shared-modal-dialog.md)                          | Provide a shared modal dialog                                       | Accepted                   | 2026-12-02 |
 | [0344](0344-link-a-core-size-probe.md)                       | Link a Cortex-M probe to check Core size                            | Accepted                   | 2026-12-02 |
 | [0345](0345-stable-graphics-interface.md)                    | Freeze the graphics call interface                                  | Accepted                   | 2026-12-02 |
-| [0346](0346-transfer-files-over-the-console.md)               | Transfer files over the console                                     | Accepted                   | 2026-12-06 |
+| [0347](0347-transfer-files-over-the-console.md)               | Transfer files over the console                                     | Accepted                   | 2026-12-06 |
