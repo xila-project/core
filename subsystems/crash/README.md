@@ -1,13 +1,19 @@
 # Crash reports
 
-The `xila-crash` crate defines the `XCR1` crash record and keeps it across a reset.
+The `xila-crash` crate defines the `XCR1` crash record for boards that retain reports
+across a reset.
 It follows [decision 0068](../../documentation/decisions/0068-retained-crash-report.md)
 and [issue 900](https://github.com/xila-project/core/issues/900).
 
+**Status.** No board on Platforms `main` retains the `XCR1` record yet.
+ESP32-S3 retention is in [draft Platforms pull request 248](https://github.com/xila-project/platforms/pull/248)
+and still needs hardware validation. The Nano 33 BLE uses its own 256-byte
+message record and stores its crash count in `GPREGRET2`.
+
 ## Retention across a reset
 
-The board owns the retained memory. The crate never allocates it. A board places a
-record slot and a 16-byte boot guard in memory that a reset does not clear:
+A board that retains `XCR1` must provide a record slot and a 16-byte boot guard
+in memory that a reset does not clear. Use the section for the target.
 
 | Target | Memory | Section |
 | --- | --- | --- |
@@ -15,20 +21,19 @@ record slot and a 16-byte boot guard in memory that a reset does not clear:
 | ESP32-C6 and ESP32-P4 | Real-time clock fast memory | `.rtc_fast.persistent` |
 | nRF52840 | Top of SRAM, outside the bootloader area | `.crash_record` |
 
-The panic handler writes the record with `Writer`, or with `RawWriter` when another core
-can hold a reference to the slot. The writer clears the magic first and writes it last,
-after the checksum. A reset during the write leaves no valid record. A power loss
-leaves unspecified bytes, which fail the magic or the checksum check.
+Write the record in the panic handler with `Writer`, or with `RawWriter` when another
+core can hold a reference to the slot. The writer clears the magic first and writes
+it last, after the checksum. A reset during the write leaves no valid record. The
+magic and checksum checks reject invalid contents after a power loss.
 
-At boot, the board validates the slot with `Record::read` and fills the reset reason with
-`complete_reset_reason`. For a watchdog or brownout reset without a record, the board writes
-a record with `RecordKind::WatchdogReset` or `RecordKind::AbnormalHardwareReset`. The
-slot stays valid until the board calls `invalidate`. The board calls it after
-`persistence::import` stored the report in `/system/crashes/`. A reset between the two steps
-imports the report again instead of losing it.
+At boot, validate the slot with `Record::read` and fill the reset reason with
+`complete_reset_reason`. For a watchdog or brownout reset without a record, write
+a record with `RecordKind::WatchdogReset` or `RecordKind::AbnormalHardwareReset`.
+Call `invalidate` after `persistence::import` stores the report in `/system/crashes/`.
+A reset between these steps leaves the record available to import again.
 
-`BootGuard` counts consecutive crashes. After `CRASH_LOOP_LIMIT` crashes, the import skips
-the report and the board stops resetting.
+Use `BootGuard` to count consecutive crashes. After `CRASH_LOOP_LIMIT` crashes,
+the import skips the report. The board must then stop resetting.
 
 ## Cargo features
 
