@@ -38,6 +38,17 @@
     "password_not_set": "Das Konto hat kein Passwort. Legen Sie ein neues Passwort fest.",
     "empty_password": "Das Passwort darf nicht leer sein",
     "password_already_set": "Das Konto hat bereits ein Passwort",
-    "account_already_exists": "Ein Konto ist bereits vorhanden"
+    "account_already_exists": "Ein Konto ist bereits vorhanden",
+    "permission_denied": "Nur root kann Konten und Gruppen verwalten",
+    "unknown_account": "Kein Konto hat diesen Namen",
+    "unknown_group": "Keine Gruppe hat diesen Namen",
+    "last_sudo_member": "Das letzte sudo-Mitglied, das sich anmelden kann, kann nicht entfernt oder deaktiviert werden",
+    "primary_group": "Die Gruppe ist die primäre Gruppe eines Kontos",
+    "reserved_group": "Diese Gruppe ist reserviert und kann nicht gelöscht werden",
+    "failed_to_remove_user": "Benutzer konnte nicht entfernt werden: {arg0}",
+    "failed_to_remove_group": "Gruppe konnte nicht entfernt werden: {arg0}",
+    "failed_to_remove_group_member": "Gruppenmitglied konnte nicht entfernt werden: {arg0}",
+    "invalid_group_name": "Ungültiger Gruppenname",
+    "failed_to_remove_user_home": "Das Home-Verzeichnis konnte nicht entfernt werden: {arg0}"
   }
 }
