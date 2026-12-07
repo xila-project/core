@@ -124,9 +124,7 @@ impl VirtualFileSystem {
     ) -> Result<()> {
         let user = self.task_manager.get_user(task).await?;
         let file_systems = self.file_systems.read().await;
-        let mut resolved = self
-            .resolve_path(&file_systems, path, true, true, user, task)
-            .await?;
+        let mut resolved = self.resolve_path(&file_systems, path, true, true, user, task)?;
         if resolved.path.is_root() {
             return Err(io_error::Kind::InvalidPath);
         }
@@ -137,7 +135,6 @@ impl VirtualFileSystem {
             user,
             task,
         )
-        .await
     }
 
     pub async fn open<'a>(
@@ -255,7 +252,7 @@ impl VirtualFileSystem {
         let mut file_systems = self.file_systems.write().await;
 
         let user = self.task_manager.get_user(task).await?;
-        let group = self.users_manager.get_user_primary_group(user).await?;
+        let group = self.users_manager.get_user_primary_group(user)?;
         let time = self.get_time();
         let (mode, open, _) = flags.split();
 
@@ -266,17 +263,15 @@ impl VirtualFileSystem {
         }
         let exclusive_create =
             open.contains(CreateFlags::Create) && open.contains(CreateFlags::Exclusive);
-        let mut resolved = self
-            .resolve_path_with_root(
-                &file_systems,
-                requested_path,
-                follow_final && !exclusive_create,
-                open.contains(CreateFlags::Create),
-                user,
-                task,
-                root,
-            )
-            .await?;
+        let mut resolved = self.resolve_path_with_root(
+            &file_systems,
+            requested_path,
+            follow_final && !exclusive_create,
+            open.contains(CreateFlags::Create),
+            user,
+            task,
+            root,
+        )?;
 
         let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
         // An entry left without attributes by a power loss during creation is
@@ -322,8 +317,7 @@ impl VirtualFileSystem {
                 Permission::Execute,
                 user,
                 task,
-            )
-            .await?;
+            )?;
         } else if open.contains(CreateFlags::Create) {
             if requested_path.as_str().len() > 1 && requested_path.as_str().ends_with('/') {
                 return Err(io_error::Kind::NotADirectory);
@@ -335,8 +329,7 @@ impl VirtualFileSystem {
                 Permission::Write | Permission::Execute,
                 user,
                 task,
-            )
-            .await?;
+            )?;
             if replace_attribute_less {
                 if self.protects_pinned_path(&file_systems[resolved.mount_index], &resolved.path) {
                     return Err(io_error::Kind::ResourceBusy);

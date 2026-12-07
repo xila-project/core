@@ -49,25 +49,26 @@ miniserde = { workspace = true }
 portable-atomic = { workspace = true }
 sntpc = { version = "0.11", default-features = false, features = ["log"] }
 
-aes-gcm = { version = "0.10", default-features = false, features = [
+aes-gcm = { version = "0.11", default-features = false, features = [
   "aes",
 ], optional = true }
 ed25519-dalek = { version = "3", default-features = false, optional = true }
 embedded-io = { workspace = true, optional = true }
 embedded-io-async = { workspace = true, optional = true }
-hmac = { version = "0.12", default-features = false, optional = true }
-p256 = { version = "0.13", default-features = false, features = [
+hmac = { version = "0.13", default-features = false, optional = true }
+p256 = { version = "0.14", default-features = false, features = [
   "ecdh",
   "ecdsa",
 ], optional = true }
-p384 = { version = "0.13", default-features = false, features = [
+p384 = { version = "0.14", default-features = false, features = [
   "ecdsa",
 ], optional = true }
-rsa = { version = "0.9", default-features = false, features = [
-  "sha2",
+rsa = { version = "0.10", default-features = false, features = [
+  "encoding",
+  "pkcs1v15",
 ], optional = true }
 rustls = { version = "0.23.46", default-features = false, optional = true }
-sha2 = { version = "0.10", default-features = false, optional = true }
+sha2 = { version = "0.11", default-features = false, optional = true }
 webpki = { package = "rustls-webpki", version = "=0.104.0-alpha.9", default-features = false, optional = true }
 
 [features]
@@ -97,9 +98,8 @@ little_fs = { workspace = true }
 name = "network"
 
 [target.'cfg(not(any(target_os = "none", target_family = "wasm")))'.dev-dependencies]
-rand_core_06 = { package = "rand_core", version = "0.6", features = [
-  "getrandom",
-] }
+getrandom = { version = "0.4", features = ["sys_rng"] }
+rand_core = "0.10"
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 rustls = { version = "0.23.46", default-features = false, features = [
   "ring",

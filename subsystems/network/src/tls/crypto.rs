@@ -1,4 +1,4 @@
-use aes_gcm::{Aes128Gcm, KeyInit, aead::AeadInPlace};
+use aes_gcm::{Aes128Gcm, KeyInit, aead::AeadInOut};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec;
@@ -7,7 +7,10 @@ use file_system::DirectCharacterDevice;
 use io_error::{Kind, Result};
 use p256::{
     PublicKey, SecretKey,
-    elliptic_curve::{sec1::ToEncodedPoint, zeroize::Zeroizing},
+    elliptic_curve::{
+        sec1::{Sec1Point, ToSec1Point},
+        zeroize::Zeroizing,
+    },
 };
 use rustls::{
     CipherSuite, ContentType, Error, NamedGroup, SupportedCipherSuite, Tls13CipherSuite,
@@ -96,7 +99,7 @@ impl SupportedKxGroup for P256 {
         for _ in 0..8 {
             SystemRandom.fill(bytes.as_mut())?;
             if let Ok(secret) = SecretKey::from_slice(bytes.as_ref()) {
-                let public = secret.public_key().to_encoded_point(false);
+                let public = secret.public_key().to_sec1_point(false);
                 return Ok(Box::new(P256Exchange { secret, public }));
             }
         }
@@ -110,7 +113,7 @@ impl SupportedKxGroup for P256 {
 
 struct P256Exchange {
     secret: SecretKey,
-    public: p256::EncodedPoint,
+    public: Sec1Point<p256::NistP256>,
 }
 
 impl ActiveKeyExchange for P256Exchange {
@@ -259,7 +262,11 @@ impl MessageEncrypter for Aes128Record {
         let nonce = Nonce::new(&self.1, sequence);
         let tag = self
             .0
-            .encrypt_in_place_detached((&nonce.0).into(), &make_tls13_aad(length), payload.as_mut())
+            .encrypt_inout_detached(
+                (&nonce.0).into(),
+                &make_tls13_aad(length),
+                payload.as_mut().into(),
+            )
             .map_err(|_| Error::EncryptError)?;
         payload.extend_from_slice(&tag);
         Ok(OutboundOpaqueMessage::new(
@@ -294,10 +301,10 @@ impl MessageDecrypter for Aes128Decrypter {
         let (plaintext, tag) = message.payload.split_at_mut(plaintext_length);
         let nonce = Nonce::new(&self.iv, sequence);
         self.cipher
-            .decrypt_in_place_detached(
+            .decrypt_inout_detached(
                 (&nonce.0).into(),
                 &make_tls13_aad(length),
-                plaintext,
+                plaintext.into(),
                 (&*<&mut [u8; TAG_LENGTH]>::try_from(tag).expect("validated tag length")).into(),
             )
             .map_err(|_| Error::DecryptError)?;
