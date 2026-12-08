@@ -4,20 +4,22 @@
 - Date: 2026-12-08
 - Source: [Core #1164](https://github.com/xila-project/core/issues/1164)
 - Crates: `xila-authentication`
-- Review trigger: Board timing differs from the estimate, or a hardware digest
-  can reduce the execution time within the same memory budget.
+- Review trigger: A faster board can set its own round count, board timing
+  differs from the estimate, or hardware can reduce derivation time.
 
 ## Context
 
-A single SHA-512 digest permits fast offline guesses when someone reads an
-account record. Authentication needs a work factor on 256 KiB boards.
+A stolen account record lets an attacker guess passwords offline. A single
+SHA-512 digest makes each guess fast. Authentication needs a work factor
+that fits 256 KiB boards.
 
 ## Decision
 
 Use RustCrypto PBKDF2 with HMAC-SHA-256 and one 32-byte output block. Use the
 same SHA-256 crate as the hash device. The digest type can change when a
-hardware backend provides the required digest implementation. The synchronous derivation calls the digest directly and keeps
-its work buffers on the stack. Enable the SHA-2 crate's `zeroize` feature
+hardware backend provides the required digest implementation. The
+synchronous derivation calls the digest directly and keeps its work buffers
+on the stack. Enable the SHA-2 crate's `zeroize` feature
 to clear the digest state and block buffers when they are dropped.
 
 Store the algorithm and iteration count in the `hash` field before the digest.
@@ -28,9 +30,13 @@ parameters while reducing the size of a password record.
 
 Use 2,000 rounds. A release build with the Nano 33 BLE's compact SHA-256
 back end executed 10,855 Thumb instructions per round in an emulator.
-At 1.5 cycles per instruction and 64 MHz, 2,000 rounds take about 0.5 seconds.
+At 1.5 cycles per instruction and 64 MHz, 2,000 rounds take about 0.51 seconds.
 The maintainer must confirm the time on the Nano 33 BLE and WT32-SC01.
-Reject counts above 8,192 to bound time spent in one executor poll.
+This count is far below the [OWASP recommendation](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2)
+of 600,000 rounds for PBKDF2-HMAC-SHA-256. It limits login time on the
+64 MHz board and leaves offline guessing practical. Review the count when
+faster boards can set their own values. Accept counts from 2,000 to 8,192
+to bound the work factor and the time spent in one executor poll.
 
 ## Impact on the design priorities
 
@@ -49,7 +55,7 @@ fewer flash bytes on the WT32-SC01. The final WT32-SC01 build exceeds the
 original 1 KiB target by 144 bytes. The maintainer accepted this increase
 because static RAM stays constant and peak login memory decreases.
 
-The standalone Cortex-M size probe grows by 5,904 to 6,080 flash bytes
+The standalone Cortex-M size probe grows by 5,760 to 6,084 flash bytes
 across its three feature sets. It links the SHA-256 compression function,
 which occupies 7,100 bytes and was absent from the baseline probe. Static
 RAM stays constant in all three feature sets.
@@ -62,11 +68,10 @@ AMD Ryzen 9 3900X.
 
 ## Consequences
 
-Existing SHA-512 credentials require a password reset. The accounts keep
-their identifiers, names, homes and group memberships. Keeping the records
-registered prevents first-account setup on an installed device. A privileged
-password change writes the new verifier. Recovery can remove the account
-records when no usable account remains.
+Accounts with SHA-512 credentials from before this change cannot log in.
+Reinstall the storage image or recreate the accounts. Existing records stay
+registered with their identifiers, names, homes and groups. Their presence
+prevents first-account setup on an installed device.
 
 The hash device still serves file-based digest callers, as in
 [0013](0013-hashing-device.md). A device operation for each HMAC would add

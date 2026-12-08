@@ -36,18 +36,13 @@ async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'s
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
-    for (path, device) in [
-        (
-            "/devices/random/source",
-            ItemStatic::CharacterDevice(random),
-        ),
-        (
-            "/devices/compute/hasher",
-            ItemStatic::CharacterDevice(&drivers_core::HashDevice),
-        ),
-    ] {
-        vfs.mount_static(task, &path, device).await.unwrap();
-    }
+    vfs.mount_static(
+        task,
+        &"/devices/random/source",
+        ItemStatic::CharacterDevice(random),
+    )
+    .await
+    .unwrap();
     let context = Context {
         virtual_file_system: vfs,
         task_manager,
@@ -90,6 +85,26 @@ impl DirectBaseOperations for PausingRandomDevice {
 
 impl MountOperations for PausingRandomDevice {}
 impl DirectCharacterDevice for PausingRandomDevice {}
+
+struct FailingRandomDevice;
+
+impl DirectBaseOperations for FailingRandomDevice {
+    fn read(
+        &self,
+        _: &mut PollContext<'_>,
+        _: &mut [u8],
+        _: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        Poll::Ready(Err(io_error::Kind::InputOutput))
+    }
+
+    fn write(&self, _: &mut PollContext<'_>, _: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
+        Poll::Ready(Err(io_error::Kind::InputOutput))
+    }
+}
+
+impl MountOperations for FailingRandomDevice {}
+impl DirectCharacterDevice for FailingRandomDevice {}
 
 async fn assert_pending<F: Future>(mut operation: Pin<&mut F>) {
     poll_fn(|context| {
@@ -834,7 +849,65 @@ async fn renaming_waits_for_a_creation_with_the_same_destination() {
 }
 
 #[task::test]
-async fn legacy_passwords_require_a_reset() {
+async fn accounts_with_the_same_password_use_distinct_salts_and_verifiers() {
+    #[derive(miniserde::Deserialize)]
+    struct PasswordRecord {
+        salt: String,
+        hash: String,
+    }
+
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    let mut records = Vec::new();
+    for (name, path) in [
+        ("alice", "/system/accounts/users/alice"),
+        ("bob", "/system/accounts/users/bob"),
+    ] {
+        authentication::user::create_user(&context, name, &password, None)
+            .await
+            .unwrap();
+        records.push(
+            miniserde::json::from_str::<PasswordRecord>(&read(&context, path).await).unwrap(),
+        );
+    }
+    assert_eq!(records[0].salt.len(), 32);
+    assert_eq!(records[1].salt.len(), 32);
+    assert_ne!(records[0].salt, records[1].salt);
+    assert_ne!(records[0].hash, records[1].hash);
+}
+
+#[task::test]
+async fn a_failed_random_read_leaves_no_account() {
+    let context = fixture_with_random(&FailingRandomDevice).await;
+    assert!(matches!(
+        authentication::user::create_user(&context, "alice", "password", None).await,
+        Err(Error::FailedToReadRandomDevice(io_error::Kind::InputOutput))
+    ));
+    for path in [
+        "/system/accounts/users/alice",
+        "/system/accounts/groups/alice",
+        "/users/alice",
+    ] {
+        assert!(!exists(&context, path).await, "{path}");
+    }
+    assert!(
+        context
+            .users_manager
+            .get_user_identifier("alice")
+            .await
+            .is_err()
+    );
+    assert!(
+        context
+            .users_manager
+            .get_group_identifier("alice")
+            .await
+            .is_err()
+    );
+}
+
+#[task::test]
+async fn legacy_passwords_cannot_open_a_session() {
     let context = fixture().await;
     let identifier = authentication::user::create_user(&context, "alice", "password", None)
         .await
@@ -870,22 +943,13 @@ async fn legacy_passwords_require_a_reset() {
         Err(Error::InvalidPassword)
     ));
     assert!(matches!(
-        authentication::user::set_first_password(&boot, "alice", "", "replacement").await,
+        authentication::user::set_first_password(&boot, "alice", "replacement").await,
         Err(Error::PasswordAlreadySet)
     ));
     assert!(matches!(
         authentication::user::create_first_user(&boot, "bob", "password").await,
         Err(Error::AccountAlreadyExists)
     ));
-    authentication::user::change_user_password(&boot, "alice", "replacement")
-        .await
-        .unwrap();
-    assert_eq!(
-        authentication::user::authenticate_user(&boot, "alice", "replacement")
-            .await
-            .unwrap(),
-        identifier
-    );
 }
 
 #[task::test]

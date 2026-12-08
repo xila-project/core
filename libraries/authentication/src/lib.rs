@@ -41,7 +41,8 @@
 //! returns [`Error::PasswordNotSet`] for an account whose record has an empty
 //! `hash`. The login asks for a new password and calls
 //! [`user::set_first_password`], which works only for such an account.
-//! An account that stores a legacy SHA-512 hash requires a password reset.
+//! Accounts with legacy SHA-512 credentials cannot log in. Reinstall the
+//! storage image or recreate the accounts.
 //! [`user::create_user`] and [`user::create_first_user`] refuse an empty
 //! password with [`Error::EmptyPassword`]. Decision record 0084
 //! (`documentation/decisions/0084-seeded-administrator-without-password.md`)

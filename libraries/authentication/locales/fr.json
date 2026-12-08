@@ -13,7 +13,6 @@
     "failed_to_get_new_user_identifier": "Impossible d’obtenir un nouvel identifiant d’utilisateur : {arg0}",
     "failed_to_get_user_file_path": "Impossible d’obtenir le chemin du fichier utilisateur",
     "failed_to_get_user_identifier": "Impossible d’obtenir l’identifiant d’utilisateur : {arg0}",
-    "failed_to_hash_password": "Impossible de hacher le mot de passe : {arg0}",
     "failed_to_open_group_file": "Impossible d’ouvrir le fichier de groupe : {arg0}",
     "failed_to_open_random_device": "Impossible d’ouvrir le dispositif aléatoire : {arg0}",
     "failed_to_open_user_file": "Impossible d’ouvrir le fichier utilisateur : {arg0}",

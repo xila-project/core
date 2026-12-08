@@ -37,10 +37,8 @@ The `hash` field stores `pbkdf2-sha256$<iterations>$<digest>`. The digest
 uses lowercase hexadecimal. The `salt` field stores 16 random bytes as
 32 lowercase hexadecimal characters. PBKDF2 uses the ASCII salt as stored.
 
-After an upgrade, SHA-512 credentials require a password reset. The account
-record still reserves the name, identifier, and home. A privileged password
-change replaces the verifier. On a device with no usable account, use
-account recovery or reinstall the storage image.
+Accounts with SHA-512 credentials from before this change cannot log in.
+Reinstall the storage image or recreate the accounts.
 
 ## Accounts without a password
 

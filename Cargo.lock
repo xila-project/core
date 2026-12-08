@@ -3037,7 +3037,6 @@ dependencies = [
  "pbkdf2",
  "sha2",
  "subtle",
- "xila-drivers-core",
  "xila-file-system",
  "xila-io-error",
  "xila-little-fs",

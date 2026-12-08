@@ -369,7 +369,6 @@ pub async fn authenticate_user(
 ///
 /// An account has no password when its record has an empty `hash`.
 /// [`authenticate_user`] returns [`Error::PasswordNotSet`] for such an account.
-/// The third argument is retained for existing login callers.
 ///
 /// # Errors
 ///
@@ -384,7 +383,6 @@ pub async fn authenticate_user(
 pub async fn set_first_password(
     context: &Context<'_>,
     user_name: &str,
-    _current_password: &str,
     new_password: &str,
 ) -> Result<UserIdentifier> {
     if new_password.is_empty() {

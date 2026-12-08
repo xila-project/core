@@ -37,14 +37,13 @@ embassy-sync = { workspace = true }
 embassy-futures = { workspace = true, optional = true }
 miniserde = { workspace = true }
 embedded-i18n = { workspace = true }
-base16ct = { version = "1", default-features = false }
-pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
-sha2 = { version = "0.11", default-features = false, features = ["zeroize"] }
-subtle = { version = "2", default-features = false }
+base16ct.workspace = true
+pbkdf2 = { workspace = true, features = ["hmac"] }
+sha2 = { workspace = true, features = ["zeroize"] }
+subtle.workspace = true
 
 [dev-dependencies]
 shared = { workspace = true }
-drivers_core = { workspace = true, features = ["hash"] }
 testing_support = { workspace = true }
 little_fs = { workspace = true }
 time = { workspace = true }

@@ -13,7 +13,6 @@
     "failed_to_get_new_user_identifier": "获取新用户标识符失败：{arg0}",
     "failed_to_get_user_file_path": "获取用户文件路径失败",
     "failed_to_get_user_identifier": "获取用户标识符失败：{arg0}",
-    "failed_to_hash_password": "计算密码哈希失败：{arg0}",
     "failed_to_open_group_file": "打开用户组文件失败：{arg0}",
     "failed_to_open_random_device": "打开随机数设备失败：{arg0}",
     "failed_to_open_user_file": "打开用户文件失败：{arg0}",

@@ -13,7 +13,6 @@
     "failed_to_get_new_user_identifier": "Failed to get new user identifier: {arg0}",
     "failed_to_get_user_file_path": "Failed to get user file path",
     "failed_to_get_user_identifier": "Failed to get user identifier: {arg0}",
-    "failed_to_hash_password": "Failed to hash password: {arg0}",
     "failed_to_open_group_file": "Failed to open group file: {arg0}",
     "failed_to_open_random_device": "Failed to open random device: {arg0}",
     "failed_to_open_user_file": "Failed to open user file: {arg0}",

@@ -76,8 +76,6 @@ pub enum Error {
     FailedToGetUserIdentifier(users::Error),
     /// Failed to close a file
     FailedToCloseFile(io_error::Kind),
-    /// Failed to hash
-    FailedToHashPassword(io_error::Kind),
     /// The user name is not accepted for a new or renamed account
     InvalidUserName,
     /// An account record has no valid recorded home
@@ -313,13 +311,6 @@ impl Display for Error {
                     formatter,
                     "{}",
                     t!("errors.failed_to_close_file", arg0 = error)
-                )
-            }
-            Self::FailedToHashPassword(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_hash_password", arg0 = error)
                 )
             }
             Self::InvalidUserName => {
