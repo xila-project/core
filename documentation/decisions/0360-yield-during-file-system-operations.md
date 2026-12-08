@@ -128,10 +128,14 @@ Place one lock-safe cooperative yield budget inside `VirtualFileSystem`
 
 Setup: Core size probe ([0344](0344-link-a-core-size-probe.md)), target
 `thumbv7em-none-eabihf`, profile `release-embedded`, rustc 1.97.0 and Clang
-22.1.8, measured on 2026-12-08 against Core commit `03b58f4a`. Future and
-struct sizes come from `-Zprint-type-sizes` on `nightly-2026-10-12` for
-`thumbv7em-none-eabihf` (`--release`) on the same commit. No number comes from
-hardware.
+22.1.8. The first flash table records the initial implementation measured on
+2026-12-08 against Core commit `03b58f4a`. The pull request was later based on
+`b35b8dca`. The second flash table records the review fixes against the
+rebased implementation.
+
+Future and struct sizes use `-Zprint-type-sizes` on `nightly-2026-10-12` for
+`thumbv7em-none-eabihf` (`--release`). The table shows the final sizes after
+the review fixes. No number comes from hardware.
 
 | Probe variant | Flash baseline (`baseline.json`, bytes) | Flash before (`03b58f4a`, bytes) | Flash after (bytes) | Delta vs `03b58f4a` (bytes) | Static RAM before (bytes) | Static RAM after (bytes) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -157,7 +161,7 @@ hardware.
 | `VirtualFileSystem::create_directory_with_root` | 76 | 80 | +4 |
 | `VirtualFileSystem::get_statistics_for_task_with_follow_with_root` | 60 | 64 | +4 |
 | `VirtualFileSystem::open_directory_with_root` | 60 | 64 | +4 |
-| `Directory::read` | 8 | 12 | +4 |
+| `Directory::read` | 8 | 8 | 0 |
 
 The review fixes (skipped yields stay due, the suppression under the graphics
 lock, the uncharged first write of `File::write_to_path`) were measured on
@@ -172,8 +176,7 @@ lock, the uncharged first write of `File::write_to_path`) were measured on
 
 The suppression count is one byte of `.bss`. It is absorbed by alignment in
 `default` and costs 4 bytes in `graphics`. `tools/size_probe/baseline.json`
-records these sizes. All future sizes in the table above stay the same, except
-`Directory::read`, which is now a `poll_fn` future of 8 bytes instead of 12.
+records these sizes. `Directory::read` uses a `poll_fn` future of 8 bytes.
 `YieldThen` keeps 8 bytes: the budget reference replaces the flag and its
 padding beside the 4-byte lock future.
 
@@ -183,12 +186,11 @@ padding beside the 4-byte lock future.
   Removing the redundant `async fn` wrappers shrinks `File::read` and
   `File::write` by 40 bytes each, `File::flush` by 12 bytes, and
   `VirtualFileSystem::create_directory_with_permissions` by 56 bytes. Four
-  small namespace futures and `Directory::read` grow by 4 bytes each for the
-  yield flag.
-- **Flash memory:** against `03b58f4a`, `default` shrinks by 264 bytes,
-  `graphics` grows by 188 bytes (+384 bytes against the checked-in
-  `baseline.json` of 717,276 bytes, within the 1,024-byte gate), and
-  `multicast_dns` grows by 312 bytes (-10,656 bytes against `baseline.json`).
+  small namespace futures grow by 4 bytes each for the yield flag.
+- **Flash memory:** in the initial measurement against `03b58f4a`, `default`
+  shrank by 264 bytes, `graphics` grew by 188 bytes, and `multicast_dns` grew
+  by 312 bytes. The initial `graphics` result, 717,660 bytes, was
+  384 bytes above `tools/size_probe/baseline.json`, within the 1,024-byte gate.
 - **CPU time:** one relaxed byte load, addition, store and bitmask per storage
   or namespace operation, plus one executor reschedule every 8 work units or
   32 KiB. Negligible beside flash input and output times (milliseconds per erase
@@ -259,9 +261,15 @@ padding beside the 4-byte lock future.
   await that can return `Poll::Pending` can deadlock. The graphics lock
   suppresses the yields of file operations, so this decision adds no such
   await. Applications still hold the graphics guard across other awaits that
-  can suspend, such as network operations in Settings, while destructors wait
-  for the lock with `task::block_on`. Applications tracks that hazard in
-  [applications#389](https://github.com/xila-project/applications/issues/389).
+  can suspend, such as the asynchronous lock in Terminal's event handler.
+  Destructors can also wait for the graphics lock with `task::block_on`.
+
+  While the holder of the graphics guard is suspended, the global
+  `YieldSuppression` counter remains nonzero. All tasks skip cooperative
+  yields from file operations until the holder releases the guard. On the
+  same executor, a long copy can then complete in one pass, as it did before
+  Core #1156. [Applications #389](https://github.com/xila-project/applications/issues/389)
+  tracks the work to remove suspension points under the guard.
 - A single `File::read` or `File::write` call still transfers its entire buffer
   in one backend call so `O_APPEND` atomicity and regular-file transfer
   semantics do not change. Callers that transfer buffers much larger than
