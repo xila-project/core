@@ -1783,3 +1783,45 @@ async fn executors_sampled_while_another_thread_writes_never_decrease() {
     assert!(previous.busy_nanoseconds > 0, "{previous:?}");
     assert!(previous.idle_nanoseconds.unwrap_or(0) > 0, "{previous:?}");
 }
+
+#[test(task_path = crate)]
+async fn send_signal_wakes_task_waiting_without_deadline() {
+    use portable_atomic::{AtomicBool, Ordering};
+    let manager = initialize();
+    let root = manager.get_current_task_identifier().await;
+    let spawner = manager.get_spawner(root).unwrap();
+    let waiting: &'static AtomicBool =
+        alloc::boxed::Box::leak(alloc::boxed::Box::new(AtomicBool::new(false)));
+
+    let (handle, child) = manager
+        .spawn(
+            root,
+            "Signal waiter",
+            Some(spawner),
+            move |task| async move {
+                waiting.store(true, Ordering::Release);
+                loop {
+                    if get_instance().peek_signal(task).unwrap().is_some() {
+                        break;
+                    }
+                    crate::wait_for_wake(None).await;
+                }
+                assert_eq!(
+                    get_instance().pop_signal(task).unwrap(),
+                    Some(Signal::Termination)
+                );
+            },
+        )
+        .await
+        .unwrap();
+
+    while !waiting.load(Ordering::Acquire) {
+        crate::yield_now().await;
+    }
+    // Let the child reach `wait_for_wake(None)` before sending the signal.
+    Manager::sleep(Duration::from_millis(5)).await;
+    get_instance()
+        .send_signal(child, Signal::Termination)
+        .unwrap();
+    handle.join().await;
+}

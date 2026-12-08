@@ -31,6 +31,7 @@ pub const SUPPORTED: &[Declaration] = &[
     ("file_picker_get_path", &["*mut lv_obj_t", "*mut i8", "u32", "*mut u32"], "None", None, 61487, "file_browser"),
     ("window_set_icon", &["*mut lv_obj_t", "*const core::ffi::c_char", "lv_color_t"], "None", None, 1042, "graphics"),
     ("window_pop_event", &["*mut lv_obj_t", "u32", "*mut u8", "u32", "*mut u32"], "None", None, 61491, "graphics"),
+    ("window_wait_event", &["*mut lv_obj_t", "u32"], "None", None, 61492, "graphics"),
     ("percentage", &["i32"], "I32", Some("i32"), 1034, "graphics"),
     ("object_create", &["*mut lv_obj_t"], "Handle", Some("*mut lv_obj_t"), 248, "graphics"),
     ("object_delete", &["u32"], "None", None, 1033, "graphics"),

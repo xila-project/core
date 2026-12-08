@@ -20,7 +20,7 @@ pub enum FilePickerStatus {
 pub type Error = i32;
 pub type Result<T> = core::result::Result<T, Error>;
 pub const ABI_MAJOR: u16 = 1;
-pub const ABI_MINOR: u16 = 0;
+pub const ABI_MINOR: u16 = 1;
 pub const FEATURE_GRAPHICS: u64 = 1;
 pub const FEATURE_FILE_BROWSER: u64 = 2;
 pub const EVENT_RECORD_VERSION: u32 = 1;
@@ -797,6 +797,7 @@ pub enum FunctionCall {
     FilePickerGetPath = 61487,
     WindowSetIcon = 1042,
     WindowPopEvent = 61491,
+    WindowWaitEvent = 61492,
     Percentage = 1034,
     ObjectCreate = 248,
     ObjectDelete = 1033,
@@ -1063,6 +1064,11 @@ pub unsafe fn window_pop_event(
             ],
         )
     }
+}
+/// # Safety
+/// Pointers must be valid for the call, and the call must run in a native process.
+pub unsafe fn window_wait_event(window: ObjectHandle, timeout: u32) -> Result<()> {
+    unsafe { call(FunctionCall::WindowWaitEvent, &[window as usize, timeout as usize]) }
 }
 /// # Safety
 /// Pointers must be valid for the call, and the call must run in a native process.

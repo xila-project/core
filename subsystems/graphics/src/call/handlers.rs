@@ -870,6 +870,8 @@ pub(super) fn manual(
             let picker = state
                 .object(a, Some(Kind::FileBrowser))?
                 .cast::<crate::file_browser::FileBrowser>();
+            // SAFETY: the picker is live under the graphics lock. Writing the output does
+            // not call LVGL or change the picker.
             let path = unsafe { (*picker).selected_path() }.ok_or(Error::End)?;
             output.string(memory, path.as_bytes())?;
         }
@@ -1253,6 +1255,15 @@ pub(super) fn manual(
             let target = state.event_handle_for(pointer, &event) as u32;
             super::events::encode(bytes, &event, target);
             output.complete(memory, SIZE);
+        }
+        Function::WindowWaitEvent => {
+            // The executor only checks the queue. A transport that can suspend
+            // its caller waits with `register_event_waker` instead.
+            let pointer = state.object(a, Some(Kind::Window))?;
+            let window = unsafe { Window::from_raw(pointer) }.ok_or(Error::InvalidHandle)?;
+            if unsafe { Window::peek_event(window) }.is_none() {
+                return Err(Error::End);
+            }
         }
         Function::IndexedCanvasCreate => {
             state.ensure_capacity()?;

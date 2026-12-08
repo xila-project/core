@@ -12,15 +12,58 @@
 //! only: the calls that need more are in the private `raw` module, each with its safety reason.
 //!
 //! All VFS calls use the captured caller, never the graphics task.
+//!
+//! # Aliasing
+//!
+//! LVGL calls event handlers synchronously. A function of the browser that calls LVGL can
+//! therefore run `dispatch` again before the call returns. `dispatch` reaches the browser through
+//! the object pointer that LVGL keeps, not through the reference that the calling function used.
+//! Rust allows this only when no reference in the calling function can claim that other pointers
+//! do not read or write the same bytes. Three rules keep it so:
+//!
+//! 1. Every field of [`FileBrowser`] is interior mutable. LVGL writes `object`, `dispatch` reads
+//!    `busy` and the functions below replace `state`, all while a shared reference to the browser
+//!    exists. Functions that call LVGL do not take `&mut FileBrowser`.
+//! 2. The busy flag is a `Cell` outside the state. `dispatch` is the first code that reads it: it
+//!    sets the flag with a pointer to that field only, and returns at once when the flag was set.
+//!    A handler that returns on the flag has created no reference to the state or to the browser.
+//!    The code before the flag check reads LVGL objects only: the event code, the target and the
+//!    parents of the part.
+//! 3. The state is mutated only inside `Anchor::with`, and its closure calls no
+//!    LVGL function that can send events. A function that must call LVGL copies what the call
+//!    needs (handles, numbers, strings), ends the borrow, calls LVGL and borrows again to store
+//!    the result. The path accessors require callers to stop using the returned strings before
+//!    another LVGL call.
+//!
+//! The events that reach `dispatch` while a call runs are therefore safe even if the browser is
+//! not the object that LVGL sends them to. LVGL calls that can send events to the browser parts,
+//! and the functions that make them:
+//!
+//! | LVGL calls | Events that they can send | Call sites |
+//! | --- | --- | --- |
+//! | `lv_group_focus_obj`, `lv_group_focus_next`, `lv_group_focus_prev`, `lv_group_add_obj`, `lv_group_remove_all_objs`, `lv_group_delete`, `lv_indev_set_group` | `FOCUSED`, `DEFOCUSED` | `raw::focus`, `modal_focus::step_focus`, `modal_focus::set_controls`, `ModalFocus::activate`, `ModalFocus::release`, `ModalFocus::capture` |
+//! | `lv_obj_scroll_to_y`, `lv_obj_update_layout` | `SCROLL_BEGIN`, `SCROLL`, `SCROLL_END`, `SIZE_CHANGED`, `LAYOUT_CHANGED` | `raw::scroll_to`, `raw::set_text`, `layout_pool`, `apply_layout` |
+//! | Hidden, state, size, style, theme and flex setters | `STATE_CHANGED`, `STYLE_CHANGED`, `SIZE_CHANGED`, and `FOCUSED` when hiding moves the focus | `raw::set_hidden`, `raw::set_checked`, `raw::set_height`, `raw::set_variant`, `raw::set_text_role`, `container`, `button`, `text_field`, `build`, `add_row`, `size_control`, `size_field`, `apply_layout`, `layout_pool`, `layout_item`, `FileBrowser::create_root`, `FileBrowser::reset` |
+//! | `lv_textarea_set_text`, `lv_textarea_set_cursor_pos`, `lv_keyboard_set_textarea` | `VALUE_CHANGED` | `raw::set_text`, `raw::attach` |
+//! | Object creation and deletion, parent changes and child reordering | `CHILD_CREATED`, `CHILD_CHANGED`, `CHILD_DELETED`, `DELETE`, `DEFOCUSED` | `FileBrowser::create_root`, `FileBrowser::new` (failure), `build`, `container`, `button`, `text_field`, `add_row`, `apply_layout`, `layout_pool`, `FileBrowser::reset` |
+//! | Label text and text area placeholder setters | `SIZE_CHANGED`, `LAYOUT_CHANGED` | `button`, `build`, `apply_layout`, `layout_pool`, `Item::show`, `set_message`, `start_new_folder`, `stop_new_folder` |
+//!
+//! Every function in the third column follows rule 3. `dispatch` follows rule 2 for all of them.
+//! The model calls (`navigate`, `page_after` and the others) read the file system through the
+//! caller task and never call LVGL, so they run inside `Anchor::with`.
 mod layout;
 mod model;
 
-use crate::{Error, Result, fonts, lvgl, modal_focus::ModalFocus, symbol};
-use alloc::{boxed::Box, ffi::CString, format, string::String, vec, vec::Vec};
+use crate::{
+    Error, Result, fonts, lvgl,
+    modal_focus::{self, ModalFocus},
+    symbol,
+};
+use alloc::{borrow::Cow, boxed::Box, ffi::CString, format, string::String, vec, vec::Vec};
 use core::{
-    cell::Cell,
+    cell::{Cell, UnsafeCell},
     ffi::{CStr, c_void},
-    ptr,
+    mem, ptr,
     ptr::NonNull,
 };
 use embassy_sync::once_lock::OnceLock;
@@ -201,12 +244,18 @@ mod raw {
 }
 
 /// One pool item. In the grid, the detail label holds the icon above the name.
+#[derive(Clone, Copy)]
 struct Row {
     button: Handle<Button>,
     name: Handle<Label>,
     detail: Handle<Label>,
 }
 
+/// The handles of the parts that exist for the whole life of the browser.
+///
+/// The handles are plain values: a function copies them out of the state, ends its borrow of the
+/// state and then calls LVGL with the copy.
+#[derive(Clone, Copy)]
 struct Parts {
     root: Handle<Obj>,
     toolbar: Handle<Obj>,
@@ -231,7 +280,6 @@ struct Parts {
     confirm_label: Handle<Label>,
     /// The browser keyboard, when no system on-screen keyboard serves the display.
     keyboard: Option<Handle<Keyboard>>,
-    rows: Vec<Row>,
 }
 
 /// What the path field holds.
@@ -241,11 +289,14 @@ enum Input {
     NewFolder,
 }
 
+/// The data of one browser. [`Anchor::with`] limits mutable borrows to code that does not call LVGL.
 struct State {
     modal: ModalFocus,
     vfs: &'static VirtualFileSystem,
     model: Model,
     parts: Parts,
+    /// The row pool, in screen order.
+    rows: Vec<Row>,
     metrics: Metrics,
     #[cfg(feature = "file_browser_grid")]
     grid: bool,
@@ -259,12 +310,22 @@ struct State {
     home: Option<String>,
 }
 
+/// The LVGL object of a browser and the Rust data that hangs on it.
+///
+/// Every byte of this type is interior mutable (`UnsafeCell`, `Cell` or an atomic). LVGL writes
+/// `object` through its own pointers, a nested event handler reads `busy` through the object
+/// pointer and a method of the browser swaps `state`, all while a shared reference to the browser
+/// may exist. No reference to the whole browser can then claim that other pointers do not write
+/// it. `Anchor::with` controls mutable access to the state. See "Aliasing" in the module
+/// documentation.
 #[repr(C)]
 pub struct FileBrowser {
-    object: lvgl::lv_obj_t,
-    state: Option<Box<State>>,
+    object: UnsafeCell<lvgl::lv_obj_t>,
+    state: UnsafeCell<Option<Box<State>>>,
     root: HandleCell<Obj>,
-    /// Set while the browser changes its parts: the events that these changes send are ignored.
+    /// Set while the browser runs an event handler or changes its parts: the events that these
+    /// changes send are ignored. The handler reads it before it reads anything else, through a
+    /// pointer to this field only, and returns when it is set.
     busy: Cell<bool>,
 }
 struct Class(lvgl::lv_obj_class_t);
@@ -305,7 +366,7 @@ unsafe extern "C" fn construct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl
     // SAFETY: LVGL passes the allocated object storage for this class.
     unsafe {
         let browser = object.cast::<FileBrowser>();
-        ptr::write(&raw mut (*browser).state, None);
+        ptr::write(&raw mut (*browser).state, UnsafeCell::new(None));
         ptr::write(&raw mut (*browser).root, HandleCell::new());
         ptr::write(&raw mut (*browser).busy, Cell::new(false));
     }
@@ -314,12 +375,85 @@ unsafe extern "C" fn destruct(_: *const lvgl::lv_obj_class_t, object: *mut lvgl:
     // SAFETY: LVGL calls the destructor for a live object of this class, inside `lv_obj_delete`
     // under the graphics lock.
     unsafe {
-        let browser = &mut *(object as *mut FileBrowser);
-        if let Some(root) = browser.root.get() {
+        let anchor = Anchor(NonNull::new_unchecked(object.cast::<FileBrowser>()));
+        if let Some(root) = anchor.root() {
             remove_parent_handler(object, root);
         }
-        let state = browser.state.take();
+        // Dropping the state calls LVGL, which can send events to the parts that remain. The
+        // slot is empty and no reference to it exists then.
+        let state = anchor.take_state();
         drop(state);
+    }
+}
+
+/// A pointer to one live browser, the only way that the code below reaches it.
+///
+/// An anchor is a plain copy of a pointer: it creates no reference. It gives three operations:
+/// - [`Anchor::enter`] sets the busy flag, which only reads and writes one `Cell`;
+/// - [`Anchor::with`] lends the state to a closure that calls no LVGL function;
+/// - [`Anchor::root`] reads the root handle, an atomic.
+///
+/// Every function that calls LVGL holds an anchor, never a reference to the state. It copies out
+/// what the call needs, ends the borrow and calls LVGL. It borrows again to store the result.
+#[derive(Clone, Copy)]
+struct Anchor(NonNull<FileBrowser>);
+
+impl Anchor {
+    /// Run `access` on the state if construction has installed it and deletion has not taken it.
+    ///
+    /// The closure must not call an LVGL function that can send events, must not call
+    /// [`Anchor::with`] again and must return owned or `Copy` data. Reading a handle with
+    /// `Handle::get` is allowed: it consults the handle table only.
+    fn with<R>(self, access: impl FnOnce(&mut State) -> R) -> Option<R> {
+        // SAFETY: the slot is an `UnsafeCell` of a live browser. The only code that reads or
+        // writes it runs under the graphics lock and outside LVGL calls: this function, the
+        // accessors of `FileBrowser` and `destruct`. None of them runs while `access` runs,
+        // because `access` calls no LVGL function and no nested `with`. So this is the only
+        // reference to the slot and to the state for as long as it lives.
+        let slot = unsafe { &mut *UnsafeCell::raw_get(&raw const (*self.0.as_ptr()).state) };
+        slot.as_deref_mut().map(access)
+    }
+
+    /// Set the busy flag; `None` when it was already set. The flag is cleared when the guard
+    /// drops.
+    fn enter(self) -> Option<Busy> {
+        // SAFETY: `busy` is a `Cell` of a live browser. The reference exists for this call only
+        // and covers this field only.
+        let was_busy = unsafe { (*self.0.as_ptr()).busy.replace(true) };
+        // The guard exists only when this call set the flag: a guard that is dropped clears it.
+        if was_busy { None } else { Some(Busy(self)) }
+    }
+
+    fn root(self) -> Option<Handle<Obj>> {
+        // SAFETY: `root` is an atomic of a live browser; the reference covers this field only.
+        unsafe { (*self.0.as_ptr()).root.get() }
+    }
+
+    fn set_root(self, root: Handle<Obj>) {
+        // SAFETY: as in `root`.
+        unsafe { (*self.0.as_ptr()).root.set(Some(root)) }
+    }
+
+    /// Store the state of a browser that has none.
+    fn install(self, state: Box<State>) {
+        // SAFETY: as in `with`. The slot is empty, so nothing is dropped.
+        unsafe { *UnsafeCell::raw_get(&raw const (*self.0.as_ptr()).state) = Some(state) }
+    }
+
+    /// Remove the state from the browser and give it to the caller.
+    fn take_state(self) -> Option<Box<State>> {
+        // SAFETY: as in `with`; the reference lasts for this call only.
+        unsafe { (*UnsafeCell::raw_get(&raw const (*self.0.as_ptr()).state)).take() }
+    }
+}
+
+/// Clears the busy flag when it drops.
+struct Busy(Anchor);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        // SAFETY: as in `Anchor::enter`.
+        unsafe { (*self.0.0.as_ptr()).busy.set(false) }
     }
 }
 
@@ -328,7 +462,7 @@ unsafe extern "C" fn browser_event(
     event: *mut lvgl::lv_event_t,
 ) {
     // SAFETY: LVGL calls the class handler with a live event and object under the graphics lock.
-    unsafe {
+    let anchor = unsafe {
         if lvgl::lv_obj_event_base(class, event) != lvgl::lv_result_t_LV_RESULT_OK
             || lvgl::lv_event_get_code(event) != lvgl::lv_event_code_t_LV_EVENT_DELETE
         {
@@ -338,13 +472,13 @@ unsafe extern "C" fn browser_event(
         if lvgl::lv_event_get_target(event) != browser.cast() {
             return;
         }
-        // Release the group before deleting children. A child dialog can then recognize that
-        // its saved group is gone and restore the default group.
-        (*browser).busy.set(true);
-        if let Some(state) = (*browser).state.as_deref_mut() {
-            state.modal.release();
-        }
-    }
+        Anchor(NonNull::new_unchecked(browser))
+    };
+    // Release the group before LVGL deletes the children. A child dialog can then recognize that
+    // its saved group is gone and restore the default group. The busy flag stays set, so the
+    // browser ignores the events of the deletion.
+    mem::forget(anchor.enter());
+    release_modal(anchor);
 }
 
 /// A font of the graphics crate as a safe-layer font.
@@ -555,13 +689,12 @@ fn build(
         confirm,
         confirm_label,
         keyboard,
-        rows: Vec::new(),
     })
 }
 
 /// Add a pool row at the end of the list, above the bottom spacer.
-fn add_row(lv: &mut Lvgl, parts: &Parts, index: usize) -> Result<Row> {
-    let mut list = parts.list.get_mut(lv)?;
+fn add_row(lv: &mut Lvgl, list: Handle<Obj>, index: usize) -> Result<Row> {
+    let mut list = list.get_mut(lv)?;
     let button = Button::create(&mut list)?;
     raw::set_variant(
         button,
@@ -656,13 +789,11 @@ fn size_field(lv: &mut Lvgl, field: Handle<TextArea>, metrics: &Metrics) -> Resu
 /// Lay the browser out for its current size: compact or regular metrics, the place of the file
 /// name field, the bar of the mode and the row pool. Runs at creation, on `reset` and after a size
 /// change (posted by the handler, which needs exclusive access).
-fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
-    // SAFETY: the caller has exclusive access to LVGL and the browser is busy, so no handler
-    // creates another reference to the state.
-    let state =
-        unsafe { (*browser.as_ptr()).state.as_deref_mut() }.ok_or(Error::InvalidReference)?;
-    let mode = state.model.mode;
-    let root = state.parts.root;
+fn apply_layout(lv: &mut Lvgl, anchor: Anchor) -> Result<()> {
+    let (mode, mut parts) = anchor
+        .with(|state| (state.model.mode, state.parts))
+        .ok_or(Error::InvalidReference)?;
+    let root = parts.root;
     // Cover the whole parent, its padding included: the browser replaces the content of the
     // window while it is open, and small screens need every pixel.
     let (width, height, left, top) = {
@@ -688,14 +819,16 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
         fonts::get_font_medium().line_height,
         fonts::get_font_small().line_height,
     );
-    state.size = (width, height);
-    state.metrics = metrics;
+    anchor.with(|state| {
+        state.size = (width, height);
+        state.metrics = metrics;
+    });
     {
         let mut edit = root.get_mut(lv)?;
         edit.set_style_pad_all(metrics.padding, lvgl_rust::Selector::DEFAULT);
         edit.set_style_pad_row(metrics.padding, lvgl_rust::Selector::DEFAULT);
     }
-    for bar in [state.parts.toolbar, state.parts.bar] {
+    for bar in [parts.toolbar, parts.bar] {
         bar.get_mut(lv)?
             .set_style_pad_column(metrics.gap, lvgl_rust::Selector::DEFAULT);
     }
@@ -703,7 +836,7 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
     let toolbar_metrics = {
         let mut toolbar = metrics;
         if metrics.compact {
-            let buttons = 5 + i32::from(state.parts.home.is_some());
+            let buttons = 5 + i32::from(parts.home.is_some());
             let line = layout_font(&metrics).1;
             // Keep space for the text field when the toggle takes the last icon slot.
             let field = 2 * (line + metrics.row_padding);
@@ -715,58 +848,54 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
     #[cfg(not(feature = "file_browser_grid"))]
     let toolbar_metrics = metrics;
     for control in [
-        Some(state.parts.up),
-        state.parts.home,
-        Some(state.parts.refresh),
-        Some(state.parts.new_folder),
-        Some(state.parts.sort),
+        Some(parts.up),
+        parts.home,
+        Some(parts.refresh),
+        Some(parts.new_folder),
+        Some(parts.sort),
         #[cfg(feature = "file_browser_grid")]
-        Some(state.parts.toggle.0),
+        Some(parts.toggle.0),
     ]
     .into_iter()
     .flatten()
     {
         size_control(lv, control, &toolbar_metrics, true)?;
     }
-    size_field(lv, state.parts.path, &metrics)?;
+    size_field(lv, parts.path, &metrics)?;
     {
-        let mut edit = state.parts.message.get_mut(lv)?;
+        let mut edit = parts.message.get_mut(lv)?;
         edit.set_style_pad_hor(metrics.row_padding, lvgl_rust::Selector::DEFAULT);
         edit.set_style_text_font(layout_font(&metrics).0, lvgl_rust::Selector::DEFAULT);
     }
 
     // The file name field: in the bottom bar of the regular layout, in place of the path in the
     // compact one.
-    if mode == FileBrowserMode::SaveFile && state.parts.name.is_none() {
-        let name = text_field(lv, state.parts.bar, part::NAME)?;
+    if mode == FileBrowserMode::SaveFile && parts.name.is_none() {
+        let name = text_field(lv, parts.bar, part::NAME)?;
         name.get(lv)?
             .set_placeholder_text(Some(t!(c"file_browser.file_name")));
-        state.parts.name = Some(name);
+        parts.name = Some(name);
+        anchor.with(|state| state.parts.name = Some(name));
     }
-    if let Some(name) = state.parts.name {
+    if let Some(name) = parts.name {
         let save = mode == FileBrowserMode::SaveFile;
         let (parent, index) = if metrics.compact {
-            (state.parts.toolbar, 1)
+            (parts.toolbar, 1)
         } else {
-            (state.parts.bar, 0)
+            (parts.bar, 0)
         };
         let mut edit = name.get_mut(lv)?;
         edit.set_parent(parent)?;
         edit.move_to_index(index)?;
         edit.set_hidden(!save);
         size_field(lv, name, &metrics)?;
-        state
-            .parts
-            .path
-            .get_mut(lv)?
-            .set_hidden(save && metrics.compact);
+        parts.path.get_mut(lv)?.set_hidden(save && metrics.compact);
     } else {
-        state.parts.path.get_mut(lv)?.set_hidden(false);
+        parts.path.get_mut(lv)?.set_hidden(false);
     }
 
     // The bar of the mode.
-    state
-        .parts
+    parts
         .bar
         .get_mut(lv)?
         .set_hidden(mode == FileBrowserMode::Browse);
@@ -784,75 +913,94 @@ fn apply_layout(lv: &mut Lvgl, browser: NonNull<FileBrowser>) -> Result<()> {
     } else {
         t!(c"file_browser.cancel")
     };
-    state
-        .parts
-        .confirm_label
-        .get(lv)?
-        .set_text(Some(confirm_text));
-    state
-        .parts
-        .cancel_label
-        .get(lv)?
-        .set_text(Some(cancel_text));
-    for control in [state.parts.cancel, state.parts.confirm] {
+    parts.confirm_label.get(lv)?.set_text(Some(confirm_text));
+    parts.cancel_label.get(lv)?.set_text(Some(cancel_text));
+    for control in [parts.cancel, parts.confirm] {
         size_control(lv, control, &metrics, metrics.compact)?;
     }
 
-    layout_pool(lv, state)?;
-    state.first = state.metrics.first(
-        state.metrics.position(state.first),
-        state.model.page.entries.len(),
-        state.parts.rows.len(),
-    );
-    show_page(lv, state, Some(0))
+    layout_pool(lv, anchor)?;
+    anchor.with(|state| {
+        state.first = state.metrics.first(
+            state.metrics.position(state.first),
+            state.model.page.entries.len(),
+            state.rows.len(),
+        );
+    });
+    show_page(lv, anchor, Some(0))
 }
 
 /// Size the visible pool and put its controls in screen order.
-fn layout_pool(lv: &mut Lvgl, state: &mut State) -> Result<()> {
-    state.parts.root.get_mut(lv)?.update_layout();
-    let list_height = state.parts.list.get(lv)?.get_content_height();
+fn layout_pool(lv: &mut Lvgl, anchor: Anchor) -> Result<()> {
+    let parts = anchor
+        .with(|state| state.parts)
+        .ok_or(Error::InvalidReference)?;
+    parts.root.get_mut(lv)?.update_layout();
+    let list_height = parts.list.get(lv)?.get_content_height();
     #[cfg(feature = "file_browser_grid")]
-    let tile_width = {
-        let list = state.parts.list.get(lv)?;
-        let width = list.get_content_width();
-        let (width, flow, symbol) = if state.grid {
-            let width = state.metrics.grid(
-                width,
-                grid_icon_font(&state.metrics).line_height,
-                layout_font(&state.metrics).1,
-            );
-            (width, FlexFlow::ROW_WRAP, symbol::BARS)
-        } else {
-            let (width, height) = state.size;
-            state.metrics = Metrics::new(
-                width,
-                height,
-                fonts::get_font_medium().line_height,
-                fonts::get_font_small().line_height,
-            );
-            (pct(100), FlexFlow::COLUMN, GRID_SYMBOL)
-        };
-        state.parts.toggle.1.get(lv)?.set_text(Some(symbol));
-        let mut edit = state.parts.list.get_mut(lv)?;
+    let (grid, tile_width) = {
+        let width = parts.list.get(lv)?.get_content_width();
+        let (grid, width, flow, symbol) = anchor
+            .with(|state| {
+                if state.grid {
+                    let width = state.metrics.grid(
+                        width,
+                        grid_icon_font(&state.metrics).line_height,
+                        layout_font(&state.metrics).1,
+                    );
+                    (true, width, FlexFlow::ROW_WRAP, symbol::BARS)
+                } else {
+                    let (width, height) = state.size;
+                    state.metrics = Metrics::new(
+                        width,
+                        height,
+                        fonts::get_font_medium().line_height,
+                        fonts::get_font_small().line_height,
+                    );
+                    (false, pct(100), FlexFlow::COLUMN, GRID_SYMBOL)
+                }
+            })
+            .ok_or(Error::InvalidReference)?;
+        parts.toggle.1.get(lv)?.set_text(Some(symbol));
+        let mut edit = parts.list.get_mut(lv)?;
         edit.set_flex_flow(flow);
         edit.set_style_pad_column(0, lvgl_rust::Selector::DEFAULT);
-        width
+        (grid, width)
     };
-    let metrics = state.metrics;
+    let metrics = anchor
+        .with(|state| state.metrics)
+        .ok_or(Error::InvalidReference)?;
     let pool = metrics.pool(list_height);
-    while state.parts.rows.len() > pool {
-        if let Some(row) = state.parts.rows.pop() {
-            row.button.get_mut(lv)?.delete()?;
-        }
+    // Deleting a row can move the focus and send events: the row leaves the state first.
+    while let Some(row) = anchor
+        .with(|state| {
+            if state.rows.len() > pool {
+                state.rows.pop()
+            } else {
+                None
+            }
+        })
+        .flatten()
+    {
+        row.button.get_mut(lv)?.delete()?;
     }
-    while state.parts.rows.len() < pool {
-        let row = add_row(lv, &state.parts, state.parts.rows.len())?;
-        state.parts.rows.push(row);
+    while let Some(index) = anchor
+        .with(|state| state.rows.len())
+        .filter(|length| *length < pool)
+    {
+        let row = add_row(lv, parts.list, index)?;
+        anchor.with(|state| state.rows.push(row));
     }
     let (row_font, row_line_height) = layout_font(&metrics);
-    for row in &state.parts.rows {
+    for index in 0..pool {
+        let Some(row) = anchor
+            .with(|state| state.rows.get(index).copied())
+            .flatten()
+        else {
+            break;
+        };
         #[cfg(feature = "file_browser_grid")]
-        layout_item(lv, row, &metrics, state.grid, tile_width)?;
+        layout_item(lv, &row, &metrics, grid, tile_width)?;
         let mut edit = row.button.get_mut(lv)?;
         edit.set_height(metrics.row_height);
         edit.set_style_pad_hor(metrics.row_padding, lvgl_rust::Selector::DEFAULT);
@@ -862,7 +1010,7 @@ fn layout_pool(lv: &mut Lvgl, state: &mut State) -> Result<()> {
         edit.set_style_text_font(row_font, lvgl_rust::Selector::DEFAULT);
         edit.set_height(row_line_height);
         #[cfg(feature = "file_browser_grid")]
-        let hide_detail = metrics.compact && !state.grid;
+        let hide_detail = metrics.compact && !grid;
         #[cfg(not(feature = "file_browser_grid"))]
         let hide_detail = metrics.compact;
         row.detail.get_mut(lv)?.set_hidden(hide_detail);
@@ -870,7 +1018,6 @@ fn layout_pool(lv: &mut Lvgl, state: &mut State) -> Result<()> {
 
     // The focus order follows the screen order.
     let mut controls: Vec<&Obj> = Vec::with_capacity(pool + 8);
-    let parts = &state.parts;
     controls.push(parts.up.get(lv)?);
     if let Some(home) = parts.home {
         controls.push(home.get(lv)?);
@@ -886,8 +1033,13 @@ fn layout_pool(lv: &mut Lvgl, state: &mut State) -> Result<()> {
     controls.push(parts.sort.get(lv)?);
     #[cfg(feature = "file_browser_grid")]
     controls.push(parts.toggle.0.get(lv)?);
-    for row in &parts.rows {
-        controls.push(row.button.get(lv)?);
+    for index in 0..pool {
+        if let Some(row) = anchor
+            .with(|state| state.rows.get(index).copied())
+            .flatten()
+        {
+            controls.push(row.button.get(lv)?);
+        }
     }
     if !metrics.compact
         && let Some(name) = parts.name
@@ -899,7 +1051,8 @@ fn layout_pool(lv: &mut Lvgl, state: &mut State) -> Result<()> {
     if let Some(keyboard) = parts.keyboard {
         controls.push(keyboard.get(lv)?);
     }
-    state.modal.set(&controls);
+    // SAFETY: the browser owns the group and the caller holds the graphics lock.
+    unsafe { modal_focus::set_controls(modal_group(anchor), &controls) };
     Ok(())
 }
 
@@ -913,6 +1066,7 @@ fn grid_icon_font(metrics: &Metrics) -> &'static lvgl::lv_font_t {
 }
 
 #[cfg(feature = "file_browser_grid")]
+#[inline(always)]
 fn layout_item(lv: &mut Lvgl, row: &Row, metrics: &Metrics, grid: bool, width: i32) -> Result<()> {
     use lvgl_rust::{
         Selector,
@@ -1025,20 +1179,20 @@ fn relayout(lv: &mut Lvgl, root: Handle<Obj>) {
     let Some(browser) = root.get(lv).ok().and_then(raw::browser) else {
         return;
     };
-    // SAFETY: the root of a browser is a live `FileBrowser`.
-    let this = unsafe { browser.as_ref() };
-    let Some(state) = this.state.as_deref() else {
+    let anchor = Anchor(browser);
+    let Some(_busy) = anchor.enter() else {
+        return;
+    };
+    let Some(size) = anchor.with(|state| state.size) else {
         return;
     };
     let Some(parent) = root.get(lv).ok().and_then(Obj::parent) else {
         return;
     };
-    if (parent.get_width(), parent.get_height()) == state.size {
+    if (parent.get_width(), parent.get_height()) == size {
         return;
     }
-    this.busy.set(true);
-    let _ = apply_layout(lv, browser);
-    this.busy.set(false);
+    let _ = apply_layout(lv, anchor);
 }
 
 /// Switch views with exclusive access. Keep the page, selection and toolbar focus.
@@ -1047,122 +1201,209 @@ fn toggle_view(lv: &mut Lvgl, root: Handle<Obj>) {
     let Some(browser) = root.get(lv).ok().and_then(raw::browser) else {
         return;
     };
-    let browser = browser.as_ptr();
-    // SAFETY: the live root owns the state and the graphics lock is held.
-    // Nested events can inspect the root but return before borrowing its state.
-    if unsafe { (*browser).busy.replace(true) } {
+    let anchor = Anchor(browser);
+    // Nested events find the browser busy and return before they borrow its state.
+    let Some(_busy) = anchor.enter() else {
         return;
+    };
+    let Some(grid) = anchor
+        .with(|state| {
+            (state.model.status == FileBrowserStatus::Pending).then(|| {
+                state.grid = !state.grid;
+                state.grid
+            })
+        })
+        .flatten()
+    else {
+        return;
+    };
+    if layout_pool(lv, anchor).is_ok() {
+        LAST_GRID_VIEW.store(grid, Ordering::Relaxed);
+    } else {
+        anchor.with(|state| state.grid = !grid);
+        let _ = layout_pool(lv, anchor);
     }
-    if let Some(state) = unsafe { (*browser).state.as_deref_mut() }
-        && state.model.status == FileBrowserStatus::Pending
+    let Some((list, selected, first, metrics, count, pool)) = anchor.with(|state| {
+        (
+            state.parts.list,
+            state.selected,
+            state.first,
+            state.metrics,
+            state.model.page.entries.len(),
+            state.rows.len(),
+        )
+    }) else {
+        return;
+    };
+    if let Ok(view) = list.get(lv) {
+        let height = view.get_content_height();
+        let scroll = metrics.scroll_to(
+            selected.unwrap_or(first),
+            metrics.position(first),
+            height,
+            count,
+            pool,
+        );
+        anchor.with(|state| state.first = metrics.first(scroll, count, pool));
+        bind(lv, anchor);
+        raw::scroll_to(view, scroll);
+    }
+    if let Some(toggle) = anchor.with(|state| state.parts.toggle.0)
+        && let Ok(toggle) = toggle.get(lv)
     {
-        state.grid = !state.grid;
-        if layout_pool(lv, state).is_ok() {
-            LAST_GRID_VIEW.store(state.grid, Ordering::Relaxed);
-        } else {
-            state.grid = !state.grid;
-            let _ = layout_pool(lv, state);
-        }
-        if let Ok(view) = state.parts.list.get(lv) {
-            let height = view.get_content_height();
-            let count = state.model.page.entries.len();
-            let pool = state.parts.rows.len();
-            let scroll = state.metrics.scroll_to(
-                state.selected.unwrap_or(state.first),
-                state.metrics.position(state.first),
-                height,
-                count,
-                pool,
-            );
-            state.first = state.metrics.first(scroll, count, pool);
-            bind(lv, state);
-            raw::scroll_to(view, scroll);
-        }
-        if let Ok(toggle) = state.parts.toggle.0.get(lv) {
-            raw::focus(toggle);
-        }
+        raw::focus(toggle);
     }
-    unsafe { (*browser).busy.set(false) };
 }
 
 /// Leave a scroll range when the grid fits but the directory has another page.
 #[cfg(feature = "file_browser_grid")]
-fn paging_space(lv: &Lvgl, state: &State) -> i32 {
-    if !state.grid || (!state.model.page.more && state.model.page.offset == 0) {
+fn paging_space(lv: &Lvgl, anchor: Anchor) -> i32 {
+    let Some((list, wanted)) = anchor.with(|state| {
+        (
+            state.parts.list,
+            state.grid && (state.model.page.more || state.model.page.offset != 0),
+        )
+    }) else {
+        return 0;
+    };
+    if !wanted {
         return 0;
     }
-    let Ok(list) = state.parts.list.get(lv) else {
+    let Ok(list) = list.get(lv) else {
         return 0;
     };
     let height = list.get_content_height();
-    let total = state.metrics.height(state.model.page.entries.len());
-    if total <= height {
-        height - total + state.metrics.row_height
-    } else {
-        0
-    }
+    anchor
+        .with(|state| {
+            let total = state.metrics.height(state.model.page.entries.len());
+            if total <= height {
+                height - total + state.metrics.row_height
+            } else {
+                0
+            }
+        })
+        .unwrap_or(0)
 }
 
-/// Bind the pool rows to the entries from `state.first`, and size the spacers.
-fn bind(lv: &Lvgl, state: &State) {
-    let pool = state.parts.rows.len();
-    let count = state.model.page.entries.len();
-    let (above, below) = state.metrics.spacers(state.first, count, pool);
-    #[cfg(feature = "file_browser_grid")]
-    let below = below + paging_space(lv, state);
-    if let Ok(top) = state.parts.top.get(lv) {
-        raw::set_height(top, above);
-    }
-    if let Ok(bottom) = state.parts.bottom.get(lv) {
-        raw::set_height(bottom, below);
-    }
-    let by_date = state.model.sort == Sort::Modification;
-    for (index, row) in state.parts.rows.iter().enumerate() {
-        let Ok(button) = row.button.get(lv) else {
-            continue;
-        };
+/// The text of one bound pool item, built while the state is borrowed.
+struct Content {
+    checked: bool,
+    name: CString,
+    detail: Option<Cow<'static, CStr>>,
+}
+
+/// One pool item and what it shows: nothing when no entry is bound to it.
+struct Item {
+    row: Row,
+    content: Option<Content>,
+}
+
+impl Item {
+    /// Read pool item `index`. Copies the handles and builds the texts, so that the borrow of
+    /// the state ends before LVGL is called.
+    fn read(state: &State, index: usize) -> Option<Self> {
+        let row = *state.rows.get(index)?;
         let entry_index = state.first + index;
         let Some(entry) = state.model.page.entries.get(entry_index) else {
-            raw::set_hidden(button, true);
-            continue;
+            return Some(Self { row, content: None });
         };
-        raw::set_hidden(button, false);
-        raw::set_checked(button, state.selected == Some(entry_index));
+        let checked = state.selected == Some(entry_index);
         #[cfg(feature = "file_browser_grid")]
         if state.grid {
-            if let Ok(name) = row.name.get(lv) {
-                name.set_text(Some(&c_string(&entry.name)));
-            }
-            if let Ok(detail) = row.detail.get(lv) {
-                detail.set_text(Some(icon(entry.kind)));
-            }
-            continue;
+            return Some(Self {
+                row,
+                content: Some(Content {
+                    checked,
+                    name: c_string(&entry.name),
+                    detail: Some(Cow::Borrowed(icon(entry.kind))),
+                }),
+            });
         }
-        if let Ok(name) = row.name.get(lv) {
-            let text = c_string(&format!(
-                "{}  {}",
-                icon(entry.kind).to_str().unwrap_or_default(),
-                entry.name,
-            ));
-            name.set_text(Some(&text));
-        }
-        if !state.metrics.compact
-            && let Ok(detail) = row.detail.get(lv)
-        {
-            let text = if by_date {
+        let name = c_string(&format!(
+            "{}  {}",
+            icon(entry.kind).to_str().unwrap_or_default(),
+            entry.name,
+        ));
+        let detail = (!state.metrics.compact).then(|| {
+            let text = if state.model.sort == Sort::Modification {
                 date_text(entry.modification)
             } else if entry.kind == file_system::Kind::Directory {
                 String::new()
             } else {
                 size_text(entry.size)
             };
-            detail.set_text(Some(&c_string(&text)));
+            Cow::Owned(c_string(&text))
+        });
+        Some(Self {
+            row,
+            content: Some(Content {
+                checked,
+                name,
+                detail,
+            }),
+        })
+    }
+
+    /// Show the item. Calls LVGL.
+    fn show(&self, lv: &Lvgl) {
+        let Ok(button) = self.row.button.get(lv) else {
+            return;
+        };
+        let Some(content) = &self.content else {
+            raw::set_hidden(button, true);
+            return;
+        };
+        raw::set_hidden(button, false);
+        raw::set_checked(button, content.checked);
+        if let Ok(name) = self.row.name.get(lv) {
+            name.set_text(Some(&content.name));
+        }
+        if let Some(detail) = &content.detail
+            && let Ok(label) = self.row.detail.get(lv)
+        {
+            label.set_text(Some(detail));
         }
     }
 }
 
-fn set_message(lv: &Lvgl, state: &State, message: Option<&str>) {
-    let Ok(label) = state.parts.message.get(lv) else {
+/// Bind the pool rows to the entries from `first`, and size the spacers.
+fn bind(lv: &Lvgl, anchor: Anchor) {
+    #[cfg(feature = "file_browser_grid")]
+    let extra = paging_space(lv, anchor);
+    #[cfg(not(feature = "file_browser_grid"))]
+    let extra = 0;
+    let Some((top, bottom, above, below, pool)) = anchor.with(|state| {
+        let pool = state.rows.len();
+        let count = state.model.page.entries.len();
+        let (above, below) = state.metrics.spacers(state.first, count, pool);
+        (
+            state.parts.top,
+            state.parts.bottom,
+            above,
+            below + extra,
+            pool,
+        )
+    }) else {
+        return;
+    };
+    if let Ok(top) = top.get(lv) {
+        raw::set_height(top, above);
+    }
+    if let Ok(bottom) = bottom.get(lv) {
+        raw::set_height(bottom, below);
+    }
+    for index in 0..pool {
+        if let Some(item) = anchor.with(|state| Item::read(state, index)).flatten() {
+            item.show(lv);
+        }
+    }
+}
+
+fn set_message(lv: &Lvgl, anchor: Anchor, message: Option<&str>) {
+    let Some(label) = anchor.with(|state| state.parts.message) else {
+        return;
+    };
+    let Ok(label) = label.get(lv) else {
         return;
     };
     match message {
@@ -1175,221 +1416,313 @@ fn set_message(lv: &Lvgl, state: &State, message: Option<&str>) {
 }
 
 /// Show the result of a model operation: the error, the empty folder notice, or nothing.
-fn show_result(lv: &Lvgl, state: &State, result: io_error::Result<()>) {
+fn show_result(lv: &Lvgl, anchor: Anchor, result: io_error::Result<()>) {
     match result {
         Err(error) => set_message(
             lv,
-            state,
+            anchor,
             Some(&format!("{}: {}", t!("file_browser.error"), error)),
         ),
-        Ok(()) if state.model.page.entries.is_empty() && state.model.page.offset == 0 => {
-            set_message(lv, state, Some(t!("file_browser.empty")))
+        Ok(())
+            if anchor
+                .with(|state| state.model.page.entries.is_empty() && state.model.page.offset == 0)
+                .unwrap_or(false) =>
+        {
+            set_message(lv, anchor, Some(t!("file_browser.empty")))
         }
-        Ok(()) => set_message(lv, state, None),
+        Ok(()) => set_message(lv, anchor, None),
     }
 }
 
 /// Show the loaded page from its first entry, and focus the entry `focus` when it is given.
-fn show_page(lv: &Lvgl, state: &mut State, focus: Option<usize>) -> Result<()> {
-    if state.input == Input::Path
-        && let Ok(path) = state.parts.path.get(lv)
+fn show_page(lv: &Lvgl, anchor: Anchor, focus: Option<usize>) -> Result<()> {
+    if let Some((path, directory)) = anchor
+        .with(|state| {
+            (state.input == Input::Path)
+                .then(|| (state.parts.path, c_string(&state.model.directory)))
+        })
+        .flatten()
+        && let Ok(path) = path.get(lv)
     {
-        raw::set_text(path, &c_string(&state.model.directory));
+        raw::set_text(path, &directory);
     }
-    bind(lv, state);
-    let list = state.parts.list.get(lv)?;
-    raw::scroll_to(list, state.metrics.position(state.first));
-    show_result(lv, state, Ok(()));
+    bind(lv, anchor);
+    let (list, position) = anchor
+        .with(|state| (state.parts.list, state.metrics.position(state.first)))
+        .ok_or(Error::InvalidReference)?;
+    raw::scroll_to(list.get(lv)?, position);
+    show_result(lv, anchor, Ok(()));
     if let Some(entry) = focus
-        && entry < state.model.page.entries.len()
+        && let Some(button) = anchor
+            .with(|state| {
+                if entry < state.model.page.entries.len() {
+                    let index = entry.saturating_sub(state.first);
+                    state.rows.get(index).map(|row| row.button)
+                } else {
+                    None
+                }
+            })
+            .flatten()
+        && let Ok(button) = button.get(lv)
     {
-        let index = entry.saturating_sub(state.first);
-        if let Some(row) = state.parts.rows.get(index)
-            && let Ok(button) = row.button.get(lv)
-        {
-            raw::focus(button);
-        }
+        raw::focus(button);
     }
     Ok(())
 }
 
 /// Open `directory` at its first page.
-fn open(lv: &Lvgl, state: &mut State, directory: &str) {
-    let focus_list = is_row_focused(lv, state);
-    let result = state.model.navigate(state.vfs, directory);
+fn open(lv: &Lvgl, anchor: Anchor, directory: &str) {
+    let focus_list = is_row_focused(lv, anchor);
+    let Some(result) = anchor.with(|state| state.model.navigate(state.vfs, directory)) else {
+        return;
+    };
     if result.is_ok() {
-        state.first = 0;
-        state.selected = None;
-        let _ = show_page(lv, state, focus_list.then_some(0));
+        reset_position(anchor);
+        let _ = show_page(lv, anchor, focus_list.then_some(0));
     }
     if result.is_err() {
-        show_result(lv, state, result);
+        show_result(lv, anchor, result);
     }
 }
 
-fn is_row_focused(lv: &Lvgl, state: &State) -> bool {
-    let focused = state.modal.focused();
-    state.parts.rows.iter().any(|row| {
-        row.button
-            .get(lv)
-            .is_ok_and(|button| button.as_ptr() == focused)
-    })
+/// Select the first page position and clear the selection.
+fn reset_position(anchor: Anchor) {
+    anchor.with(|state| {
+        state.first = 0;
+        state.selected = None;
+    });
 }
 
-fn row_of(lv: &Lvgl, state: &State, object: *mut lvgl::lv_obj_t) -> Option<usize> {
-    state.parts.rows.iter().position(|row| {
-        row.button
-            .get(lv)
-            .is_ok_and(|button| button.as_ptr() == object)
-    })
+/// The focus group of the browser, or null once the browser has released it.
+fn modal_group(anchor: Anchor) -> *mut lvgl::lv_group_t {
+    anchor
+        .with(|state| state.modal.group())
+        .unwrap_or(ptr::null_mut())
+}
+
+/// The focused object of the browser group. Reads LVGL only.
+fn focused_object(anchor: Anchor) -> *mut lvgl::lv_obj_t {
+    // SAFETY: the browser owns the group and the caller holds the graphics lock.
+    unsafe { modal_focus::focused_control(modal_group(anchor)) }
+}
+
+fn is_row_focused(lv: &Lvgl, anchor: Anchor) -> bool {
+    row_of(lv, anchor, focused_object(anchor)).is_some()
+}
+
+/// The pool index of the row whose button is `object`.
+fn row_of(lv: &Lvgl, anchor: Anchor, object: *mut lvgl::lv_obj_t) -> Option<usize> {
+    anchor
+        .with(|state| {
+            state.rows.iter().position(|row| {
+                row.button
+                    .get(lv)
+                    .is_ok_and(|button| button.as_ptr() == object)
+            })
+        })
+        .flatten()
 }
 
 /// Load the page that continues the current one forward or backward, keeping the entries in view
 /// at the same place on the screen. Returns the shift of the page indexes.
-fn slide(lv: &Lvgl, state: &mut State, forward: bool) -> Option<isize> {
-    let pool = state.parts.rows.len();
-    let count = state.model.page.entries.len();
-    let offset = state.model.page.offset;
-    let result = if forward {
-        if !state.model.page.more || count == 0 {
-            return None;
+fn slide(lv: &Lvgl, anchor: Anchor, forward: bool) -> Option<isize> {
+    let outcome = anchor.with(|state| -> io_error::Result<Option<isize>> {
+        let pool = state.rows.len();
+        let count = state.model.page.entries.len();
+        let offset = state.model.page.offset;
+        if forward {
+            if !state.model.page.more || count == 0 {
+                return Ok(None);
+            }
+            let step = state.metrics.page_step(count, pool);
+            state.model.page_after(state.vfs, step - 1)?;
+        } else {
+            if offset == 0 {
+                return Ok(None);
+            }
+            let step = offset.min(state.metrics.page_step(PAGE_SIZE, pool));
+            state
+                .model
+                .page_before(state.vfs, (PAGE_SIZE - step).min(count))?;
         }
-        let step = state.metrics.page_step(count, pool);
-        state.model.page_after(state.vfs, step - 1)
-    } else {
-        if offset == 0 {
-            return None;
+        let shift = offset as isize - state.model.page.offset as isize;
+        state.selected = state
+            .selected
+            .and_then(|selected| selected.checked_add_signed(shift))
+            .filter(|selected| *selected < state.model.page.entries.len());
+        Ok(Some(shift))
+    })?;
+    match outcome {
+        Ok(shift) => shift,
+        Err(error) => {
+            show_result(lv, anchor, Err(error));
+            None
         }
-        let step = offset.min(state.metrics.page_step(PAGE_SIZE, pool));
-        state
-            .model
-            .page_before(state.vfs, (PAGE_SIZE - step).min(count))
-    };
-    if let Err(error) = result {
-        show_result(lv, state, Err(error));
-        return None;
     }
-    let shift = offset as isize - state.model.page.offset as isize;
-    state.selected = state
-        .selected
-        .and_then(|selected| selected.checked_add_signed(shift))
-        .filter(|selected| *selected < state.model.page.entries.len());
-    Some(shift)
 }
 
 /// Rebind the rows when the scroll position shows other entries.
-fn on_scroll(lv: &Lvgl, state: &mut State) {
-    let Ok(list) = state.parts.list.get(lv) else {
+fn on_scroll(lv: &Lvgl, anchor: Anchor) {
+    let Some(list) = anchor.with(|state| state.parts.list) else {
         return;
     };
-    let first = state.metrics.first(
-        list.get_scroll_y(),
-        state.model.page.entries.len(),
-        state.parts.rows.len(),
-    );
-    if first != state.first {
+    let Ok(list) = list.get(lv) else {
+        return;
+    };
+    let scroll = list.get_scroll_y();
+    let changed = anchor.with(|state| {
+        let first = state
+            .metrics
+            .first(scroll, state.model.page.entries.len(), state.rows.len());
+        let changed = first != state.first;
         state.first = first;
-        bind(lv, state);
+        changed
+    });
+    if changed == Some(true) {
+        bind(lv, anchor);
     }
 }
 
 /// Load the next or the previous page when a scroll ends at an end of the page.
-fn on_scroll_end(lv: &Lvgl, state: &mut State) {
-    let Ok(list) = state.parts.list.get(lv) else {
+fn on_scroll_end(lv: &Lvgl, anchor: Anchor) {
+    let Some(list) = anchor.with(|state| state.parts.list) else {
         return;
     };
-    let scroll = list.get_scroll_y();
-    let height = list.get_content_height();
-    let total = state.metrics.height(state.model.page.entries.len());
+    let Ok(view) = list.get(lv) else {
+        return;
+    };
+    let scroll = view.get_scroll_y();
+    let height = view.get_content_height();
     #[cfg(feature = "file_browser_grid")]
-    let total = total + paging_space(lv, state);
-    let forward = if scroll + height >= total - 1 && state.model.page.more {
-        true
-    } else if scroll <= 0 && state.model.page.offset > 0 {
-        false
-    } else {
+    let extra = paging_space(lv, anchor);
+    #[cfg(not(feature = "file_browser_grid"))]
+    let extra = 0;
+    let Some(forward) = anchor
+        .with(|state| {
+            let total = state.metrics.height(state.model.page.entries.len()) + extra;
+            if scroll + height >= total - 1 && state.model.page.more {
+                Some(true)
+            } else if scroll <= 0 && state.model.page.offset > 0 {
+                Some(false)
+            } else {
+                None
+            }
+        })
+        .flatten()
+    else {
         return;
     };
-    let Some(shift) = slide(lv, state, forward) else {
+    let Some(shift) = slide(lv, anchor, forward) else {
         return;
     };
-    let scroll = (scroll + state.metrics.shift(shift)).max(0);
-    let count = state.model.page.entries.len();
-    state.first = state.metrics.first(scroll, count, state.parts.rows.len());
-    bind(lv, state);
-    if let Ok(list) = state.parts.list.get(lv) {
-        raw::scroll_to(list, scroll);
+    let Some(scroll) = anchor.with(|state| {
+        let scroll = (scroll + state.metrics.shift(shift)).max(0);
+        let count = state.model.page.entries.len();
+        state.first = state.metrics.first(scroll, count, state.rows.len());
+        scroll
+    }) else {
+        return;
+    };
+    bind(lv, anchor);
+    if let Ok(view) = list.get(lv) {
+        raw::scroll_to(view, scroll);
     }
 }
 
 /// Keep the focused row in view with a neighbour row on each side, and load the next or the
 /// previous page when the focus reaches an end of the page.
-fn focus_row(lv: &Lvgl, state: &mut State, index: usize) {
-    let Some(mut entry) = state.first.checked_add(index) else {
+fn focus_row(lv: &Lvgl, anchor: Anchor, index: usize) {
+    let Some((list, mut entry, count)) = anchor
+        .with(|state| {
+            let entry = state.first.checked_add(index)?;
+            let count = state.model.page.entries.len();
+            (entry < count).then_some((state.parts.list, entry, count))
+        })
+        .flatten()
+    else {
         return;
     };
-    if entry >= state.model.page.entries.len() {
-        return;
-    }
-    let Ok(list) = state.parts.list.get(lv) else {
+    let Ok(list) = list.get(lv) else {
         return;
     };
     let mut scroll = list.get_scroll_y();
-    let count = state.model.page.entries.len();
     let shift = if entry + 1 == count {
-        slide(lv, state, true)
+        slide(lv, anchor, true)
     } else if entry == 0 {
-        slide(lv, state, false)
+        slide(lv, anchor, false)
     } else {
         None
     };
     if let Some(shift) = shift {
         entry = entry.saturating_add_signed(shift);
-        scroll += state.metrics.shift(shift);
+        scroll += anchor
+            .with(|state| state.metrics.shift(shift))
+            .unwrap_or_default();
     }
-    focus_entry(lv, state, entry, scroll);
+    focus_entry(lv, anchor, entry, scroll);
 }
 
 /// Focus an entry after a page shift and keep it visible.
-fn focus_entry(lv: &Lvgl, state: &mut State, entry: usize, scroll: i32) {
-    let count = state.model.page.entries.len();
-    let pool = state.parts.rows.len();
-    let Ok(list) = state.parts.list.get(lv) else {
+fn focus_entry(lv: &Lvgl, anchor: Anchor, entry: usize, scroll: i32) {
+    let Some((list, count, pool)) = anchor.with(|state| {
+        (
+            state.parts.list,
+            state.model.page.entries.len(),
+            state.rows.len(),
+        )
+    }) else {
+        return;
+    };
+    let Ok(list) = list.get(lv) else {
         return;
     };
     if entry >= count {
         return;
     }
     let height = list.get_content_height();
-    let scroll = state.metrics.scroll_to(entry, scroll, height, count, pool);
-    state.first = state.metrics.first(scroll, count, pool);
-    bind(lv, state);
+    let Some(scroll) = anchor.with(|state| {
+        let scroll = state.metrics.scroll_to(entry, scroll, height, count, pool);
+        state.first = state.metrics.first(scroll, count, pool);
+        scroll
+    }) else {
+        return;
+    };
+    bind(lv, anchor);
     raw::scroll_to(list, scroll);
-    if let Some(row) = state.parts.rows.get(entry - state.first)
-        && let Ok(button) = row.button.get(lv)
+    if let Some(button) = anchor
+        .with(|state| {
+            let index = entry.checked_sub(state.first)?;
+            state.rows.get(index).map(|row| row.button)
+        })
+        .flatten()
+        && let Ok(button) = button.get(lv)
     {
         raw::focus(button);
     }
 }
 
-fn move_focus(lv: &Lvgl, state: &mut State, next: bool) {
+fn move_focus(lv: &Lvgl, anchor: Anchor, next: bool) {
     // A pointer press can focus the last bound row while the pointer guard keeps that row from
     // paging. Handle the first keypad or encoder step explicitly before LVGL moves focus to the
     // toolbar.
-    let focused = state.modal.focused();
-    if let Some(index) = row_of(lv, state, focused) {
-        let entry = state.first + index;
-        let at_boundary = if next {
-            entry + 1 == state.model.page.entries.len() && state.model.page.more
-        } else {
-            entry == 0 && state.model.page.offset > 0
+    if let Some(index) = row_of(lv, anchor, focused_object(anchor)) {
+        let Some((entry, at_boundary, list)) = anchor.with(|state| {
+            let entry = state.first + index;
+            let at_boundary = if next {
+                entry + 1 == state.model.page.entries.len() && state.model.page.more
+            } else {
+                entry == 0 && state.model.page.offset > 0
+            };
+            (entry, at_boundary, state.parts.list)
+        }) else {
+            return;
         };
         if at_boundary {
-            let Ok(list) = state.parts.list.get(lv) else {
+            let Ok(list) = list.get(lv) else {
                 return;
             };
             let scroll = list.get_scroll_y();
-            let Some(shift) = slide(lv, state, next) else {
+            let Some(shift) = slide(lv, anchor, next) else {
                 return;
             };
             let target = if next {
@@ -1399,14 +1732,19 @@ fn move_focus(lv: &Lvgl, state: &mut State, next: bool) {
             }
             .and_then(|entry| usize::try_from(entry).ok());
             if let Some(target) = target {
-                focus_entry(lv, state, target, scroll + state.metrics.shift(shift));
+                let shift = anchor
+                    .with(|state| state.metrics.shift(shift))
+                    .unwrap_or_default();
+                focus_entry(lv, anchor, target, scroll + shift);
             }
             return;
         }
     }
-    let focused = state.modal.step(next);
-    if let Some(index) = row_of(lv, state, focused) {
-        focus_row(lv, state, index);
+    // LVGL sends the focus events of this step to the browser, which ignores them while busy.
+    // SAFETY: the browser owns the group and the caller holds the graphics lock.
+    let focused = unsafe { modal_focus::step_focus(modal_group(anchor), next) };
+    if let Some(index) = row_of(lv, anchor, focused) {
+        focus_row(lv, anchor, index);
     }
 }
 
@@ -1416,8 +1754,8 @@ fn field_text(lv: &Lvgl, field: Handle<TextArea>) -> Option<String> {
     text.to_str().ok().map(String::from)
 }
 
-fn show_keyboard(lv: &Lvgl, state: &State, field: Handle<TextArea>) {
-    if let Some(keyboard) = state.parts.keyboard
+fn show_keyboard(lv: &Lvgl, anchor: Anchor, field: Handle<TextArea>) {
+    if let Some(keyboard) = anchor.with(|state| state.parts.keyboard).flatten()
         && let Ok(keyboard) = keyboard.get(lv)
         && let Ok(field) = field.get(lv)
     {
@@ -1427,8 +1765,8 @@ fn show_keyboard(lv: &Lvgl, state: &State, field: Handle<TextArea>) {
 }
 
 /// Hide the browser keyboard; returns whether it was visible.
-fn hide_keyboard(lv: &Lvgl, state: &State) -> bool {
-    if let Some(keyboard) = state.parts.keyboard
+fn hide_keyboard(lv: &Lvgl, anchor: Anchor) -> bool {
+    if let Some(keyboard) = anchor.with(|state| state.parts.keyboard).flatten()
         && let Ok(keyboard) = keyboard.get(lv)
         && !raw::is_hidden(keyboard)
     {
@@ -1438,103 +1776,164 @@ fn hide_keyboard(lv: &Lvgl, state: &State) -> bool {
     false
 }
 
-fn start_new_folder(lv: &Lvgl, state: &mut State) {
-    state.input = Input::NewFolder;
-    if let Ok(path) = state.parts.path.get(lv) {
-        raw::set_text(path, c"");
-        path.set_placeholder_text(Some(t!(c"file_browser.folder_name")));
-        raw::set_hidden(path, false);
-        raw::focus(path);
+fn start_new_folder(lv: &Lvgl, anchor: Anchor) {
+    let Some(path) = anchor.with(|state| {
+        state.input = Input::NewFolder;
+        state.parts.path
+    }) else {
+        return;
+    };
+    if let Ok(view) = path.get(lv) {
+        raw::set_text(view, c"");
+        view.set_placeholder_text(Some(t!(c"file_browser.folder_name")));
+        raw::set_hidden(view, false);
+        raw::focus(view);
     }
     if raw::pointer_active() {
-        show_keyboard(lv, state, state.parts.path);
+        show_keyboard(lv, anchor, path);
     }
 }
 
-fn stop_new_folder(lv: &Lvgl, state: &mut State) {
-    state.input = Input::Path;
-    hide_keyboard(lv, state);
-    if let Ok(path) = state.parts.path.get(lv) {
+fn stop_new_folder(lv: &Lvgl, anchor: Anchor) {
+    let Some((path, directory, compact_save)) = anchor.with(|state| {
+        state.input = Input::Path;
+        (
+            state.parts.path,
+            c_string(&state.model.directory),
+            state.metrics.compact && state.model.mode == FileBrowserMode::SaveFile,
+        )
+    }) else {
+        return;
+    };
+    hide_keyboard(lv, anchor);
+    if let Ok(path) = path.get(lv) {
         path.set_placeholder_text(None);
-        raw::set_text(path, &c_string(&state.model.directory));
-        let compact_save = state.metrics.compact && state.model.mode == FileBrowserMode::SaveFile;
+        raw::set_text(path, &directory);
         raw::set_hidden(path, compact_save);
     }
 }
 
 /// Confirm the selection of a picker; enter a directory when the path names one.
-fn confirm(lv: &Lvgl, state: &mut State) {
-    let name = state
-        .parts
-        .name
+fn confirm(lv: &Lvgl, anchor: Anchor) {
+    let Some((mode, name, path)) =
+        anchor.with(|state| (state.model.mode, state.parts.name, state.parts.path))
+    else {
+        return;
+    };
+    let name = name
         .and_then(|name| field_text(lv, name))
         .filter(|name| !name.is_empty());
-    let path = match (state.model.mode, name) {
-        (FileBrowserMode::SaveFile, Some(name)) => model::join(&state.model.directory, &name),
-        _ => field_text(lv, state.parts.path).unwrap_or_default(),
+    let path = match (mode, name) {
+        (FileBrowserMode::SaveFile, Some(name)) => anchor
+            .with(|state| model::join(&state.model.directory, &name))
+            .unwrap_or_default(),
+        _ => field_text(lv, path).unwrap_or_default(),
     };
-    activate_path(lv, state, &path);
+    activate_path(lv, anchor, &path);
 }
 
-fn activate_path(lv: &Lvgl, state: &mut State, path: &str) {
-    if state.model.mode == FileBrowserMode::Browse {
-        open(lv, state, path);
+fn activate_path(lv: &Lvgl, anchor: Anchor, path: &str) {
+    let Some(browse) = anchor.with(|state| state.model.mode == FileBrowserMode::Browse) else {
+        return;
+    };
+    if browse {
+        open(lv, anchor, path);
         return;
     }
-    match state.model.activate(state.vfs, path) {
+    let Some(result) = anchor.with(|state| state.model.activate(state.vfs, path)) else {
+        return;
+    };
+    match result {
         Ok(true) => {
-            state.first = 0;
-            state.selected = None;
-            let _ = show_page(lv, state, None);
+            reset_position(anchor);
+            let _ = show_page(lv, anchor, None);
         }
         Ok(false) => {}
-        Err(error) => show_result(lv, state, Err(error)),
+        Err(error) => show_result(lv, anchor, Err(error)),
     }
+}
+
+/// What a click on a pool row acts on, read in one borrow of the state.
+enum Target {
+    Failed(io_error::Kind),
+    Directory(String),
+    File {
+        path: String,
+        name: CString,
+        again: bool,
+        mode: FileBrowserMode,
+        fields: (Option<Handle<TextArea>>, Handle<TextArea>),
+    },
 }
 
 /// Open a directory row, or select a file row. A keypad, an encoder or a second click on the
 /// selected file confirms the selection of a picker.
-fn activate_row(lv: &Lvgl, state: &mut State, index: usize, pointer: bool) {
-    let entry_index = state.first + index;
-    let Some(entry) = state.model.page.entries.get(entry_index) else {
+fn activate_row(lv: &Lvgl, anchor: Anchor, index: usize, pointer: bool) {
+    let Some(target) = anchor
+        .with(|state| {
+            let entry_index = state.first + index;
+            let entry = state.model.page.entries.get(entry_index)?;
+            // A path longer than the limit must not reach the fields: it would name another entry
+            // once LVGL truncates it.
+            let path = match model::normalize(&model::join(&state.model.directory, &entry.name)) {
+                Ok(path) => path,
+                Err(error) => return Some(Target::Failed(error)),
+            };
+            if entry.kind == file_system::Kind::Directory {
+                return Some(Target::Directory(path));
+            }
+            let again = state.selected == Some(entry_index);
+            let name = c_string(&entry.name);
+            state.selected = Some(entry_index);
+            Some(Target::File {
+                path,
+                name,
+                again,
+                mode: state.model.mode,
+                fields: (state.parts.name, state.parts.path),
+            })
+        })
+        .flatten()
+    else {
         return;
     };
-    // A path longer than the limit must not reach the fields: it would name another entry
-    // once LVGL truncates it.
-    let path = match model::normalize(&model::join(&state.model.directory, &entry.name)) {
-        Ok(path) => path,
-        Err(error) => {
-            show_result(lv, state, Err(error));
+    let (path, name, again, mode, fields) = match target {
+        Target::Failed(error) => {
+            show_result(lv, anchor, Err(error));
             return;
         }
+        Target::Directory(path) => {
+            open(lv, anchor, &path);
+            return;
+        }
+        Target::File {
+            path,
+            name,
+            again,
+            mode,
+            fields,
+        } => (path, name, again, mode, fields),
     };
-    if entry.kind == file_system::Kind::Directory {
-        open(lv, state, &path);
-        return;
-    }
-    let again = state.selected == Some(entry_index);
-    let name = c_string(&entry.name);
-    state.selected = Some(entry_index);
-    bind(lv, state);
-    match state.model.mode {
+    bind(lv, anchor);
+    match mode {
         FileBrowserMode::SaveFile => {
-            if let Some(field) = state.parts.name.and_then(|name| name.get(lv).ok()) {
+            if let Some(field) = fields.0.and_then(|name| name.get(lv).ok()) {
                 raw::set_text(field, &name);
             }
             if !pointer || again {
-                confirm(lv, state);
+                confirm(lv, anchor);
             }
         }
         FileBrowserMode::OpenFile => {
-            if let Ok(field) = state.parts.path.get(lv) {
+            if let Ok(field) = fields.1.get(lv) {
                 raw::set_text(field, &c_string(&path));
             }
             if !pointer || again {
-                activate_path(lv, state, &path);
+                activate_path(lv, anchor, &path);
             }
         }
         FileBrowserMode::Browse => {
-            if let Ok(field) = state.parts.path.get(lv) {
+            if let Ok(field) = fields.1.get(lv) {
                 raw::set_text(field, &c_string(&path));
             }
         }
@@ -1542,154 +1941,211 @@ fn activate_row(lv: &Lvgl, state: &mut State, index: usize, pointer: bool) {
     }
 }
 
-fn go_home(lv: &Lvgl, state: &mut State) {
-    let Some(home) = state.home.clone() else {
+fn go_home(lv: &Lvgl, anchor: Anchor) {
+    let Some(home) = anchor.with(|state| state.home.clone()).flatten() else {
         return;
     };
-    open(lv, state, &home);
+    open(lv, anchor, &home);
 }
 
-fn refresh(lv: &Lvgl, state: &mut State) {
-    let selected_name = state
-        .selected
-        .and_then(|index| state.model.page.entries.get(index))
-        .map(|entry| entry.name.clone());
-    let result = state.model.reload(state.vfs);
+fn refresh(lv: &Lvgl, anchor: Anchor) {
+    let Some((result, selected)) = anchor.with(|state| {
+        let selected_name = state
+            .selected
+            .and_then(|index| state.model.page.entries.get(index))
+            .map(|entry| entry.name.clone());
+        let result = state.model.reload(state.vfs);
+        if result.is_ok() {
+            // Keep the visible rows when the page still has enough entries below them.
+            state.first = state.metrics.first(
+                state.metrics.position(state.first),
+                state.model.page.entries.len(),
+                state.rows.len(),
+            );
+            state.selected = selected_name.and_then(|name| {
+                state
+                    .model
+                    .page
+                    .entries
+                    .iter()
+                    .position(|entry| entry.name == name)
+            });
+        }
+        (result, state.selected)
+    }) else {
+        return;
+    };
     if result.is_ok() {
-        // Keep the visible rows when the page still has enough entries below them.
-        state.first = state.metrics.first(
-            state.metrics.position(state.first),
-            state.model.page.entries.len(),
-            state.parts.rows.len(),
-        );
-        state.selected = selected_name.and_then(|name| {
-            state
-                .model
-                .page
-                .entries
-                .iter()
-                .position(|entry| entry.name == name)
-        });
-        let _ = show_page(lv, state, state.selected);
+        let _ = show_page(lv, anchor, selected);
     }
     if result.is_err() {
-        show_result(lv, state, result);
+        show_result(lv, anchor, result);
     }
 }
 
-fn go_up(lv: &Lvgl, state: &mut State) {
-    let parent = String::from(model::parent(&state.model.directory));
-    open(lv, state, &parent);
+fn go_up(lv: &Lvgl, anchor: Anchor) {
+    let Some(parent) = anchor.with(|state| String::from(model::parent(&state.model.directory)))
+    else {
+        return;
+    };
+    open(lv, anchor, &parent);
 }
 
 /// Escape leaves the folder name entry, closes the keyboard, goes up one directory, and at the
 /// root cancels a picker.
-fn escape(lv: &Lvgl, state: &mut State) {
-    if state.input == Input::NewFolder {
-        stop_new_folder(lv, state);
+fn escape(lv: &Lvgl, anchor: Anchor) {
+    let Some(new_folder) = anchor.with(|state| state.input == Input::NewFolder) else {
+        return;
+    };
+    if new_folder {
+        stop_new_folder(lv, anchor);
         return;
     }
-    if hide_keyboard(lv, state) {
+    if hide_keyboard(lv, anchor) {
         return;
     }
-    if state.model.directory != "/" {
-        go_up(lv, state);
-    } else if state.model.mode != FileBrowserMode::Browse {
-        state.model.cancel();
+    let Some((at_root, mode)) =
+        anchor.with(|state| (state.model.directory == "/", state.model.mode))
+    else {
+        return;
+    };
+    if !at_root {
+        go_up(lv, anchor);
+    } else if mode != FileBrowserMode::Browse {
+        anchor.with(|state| state.model.cancel());
     }
 }
 
-fn on_key(lv: &Lvgl, state: &mut State, identifier: u32, key: u32) {
+fn on_key(lv: &Lvgl, anchor: Anchor, identifier: u32, key: u32) {
     let row = identifier
         .checked_sub(part::ROW)
         .map(|index| index as usize);
     let field = matches!(identifier, part::PATH | part::NAME);
     match key {
-        lvgl::lv_key_t_LV_KEY_ESC => escape(lv, state),
-        lvgl::lv_key_t_LV_KEY_UP => move_focus(lv, state, false),
-        lvgl::lv_key_t_LV_KEY_DOWN => move_focus(lv, state, true),
+        lvgl::lv_key_t_LV_KEY_ESC => escape(lv, anchor),
+        lvgl::lv_key_t_LV_KEY_UP => move_focus(lv, anchor, false),
+        lvgl::lv_key_t_LV_KEY_DOWN => move_focus(lv, anchor, true),
         lvgl::lv_key_t_LV_KEY_LEFT | lvgl::lv_key_t_LV_KEY_BACKSPACE if row.is_some() => {
-            go_up(lv, state)
+            go_up(lv, anchor)
         }
         lvgl::lv_key_t_LV_KEY_RIGHT if row.is_some() => {
             let index = row.unwrap_or_default();
-            let directory = state
-                .model
-                .page
-                .entries
-                .get(state.first + index)
-                .is_some_and(|entry| entry.kind == file_system::Kind::Directory);
+            let directory = anchor
+                .with(|state| {
+                    state
+                        .model
+                        .page
+                        .entries
+                        .get(state.first + index)
+                        .is_some_and(|entry| entry.kind == file_system::Kind::Directory)
+                })
+                .unwrap_or(false);
             if directory {
-                activate_row(lv, state, index, false);
+                activate_row(lv, anchor, index, false);
             }
         }
-        lvgl::lv_key_t_LV_KEY_LEFT if !field => move_focus(lv, state, false),
-        lvgl::lv_key_t_LV_KEY_RIGHT if !field => move_focus(lv, state, true),
+        lvgl::lv_key_t_LV_KEY_LEFT if !field => move_focus(lv, anchor, false),
+        lvgl::lv_key_t_LV_KEY_RIGHT if !field => move_focus(lv, anchor, true),
         _ => {}
     }
 }
 
-fn on_click(lv: &Lvgl, state: &mut State, identifier: u32) {
+fn on_click(lv: &Lvgl, anchor: Anchor, identifier: u32) {
     match identifier {
-        part::UP => go_up(lv, state),
-        part::HOME => go_home(lv, state),
-        part::REFRESH => refresh(lv, state),
+        part::UP => go_up(lv, anchor),
+        part::HOME => go_home(lv, anchor),
+        part::REFRESH => refresh(lv, anchor),
         #[cfg(feature = "file_browser_grid")]
         part::TOGGLE_VIEW => {
-            let _ = lv.post(toggle_view, state.parts.root);
-        }
-        part::NEW_FOLDER => start_new_folder(lv, state),
-        part::SORT => {
-            let sort = match state.model.sort {
-                Sort::Name => Sort::Size,
-                Sort::Size => Sort::Modification,
-                Sort::Modification => Sort::Name,
-            };
-            let result = state.model.set_sort(state.vfs, sort);
-            state.first = 0;
-            state.selected = None;
-            let _ = show_page(lv, state, None);
-            if result.is_err() {
-                show_result(lv, state, result);
+            if let Some(root) = anchor.with(|state| state.parts.root) {
+                let _ = lv.post(toggle_view, root);
             }
         }
-        part::CANCEL => state.model.cancel(),
-        part::CONFIRM => confirm(lv, state),
-        part::PATH if raw::pointer_active() => show_keyboard(lv, state, state.parts.path),
+        part::NEW_FOLDER => start_new_folder(lv, anchor),
+        part::SORT => {
+            let Some(result) = anchor.with(|state| {
+                let sort = match state.model.sort {
+                    Sort::Name => Sort::Size,
+                    Sort::Size => Sort::Modification,
+                    Sort::Modification => Sort::Name,
+                };
+                let result = state.model.set_sort(state.vfs, sort);
+                state.first = 0;
+                state.selected = None;
+                result
+            }) else {
+                return;
+            };
+            let _ = show_page(lv, anchor, None);
+            if result.is_err() {
+                show_result(lv, anchor, result);
+            }
+        }
+        part::CANCEL => {
+            anchor.with(|state| state.model.cancel());
+        }
+        part::CONFIRM => confirm(lv, anchor),
+        part::PATH if raw::pointer_active() => {
+            if let Some(path) = anchor.with(|state| state.parts.path) {
+                show_keyboard(lv, anchor, path);
+            }
+        }
         part::NAME if raw::pointer_active() => {
-            if let Some(name) = state.parts.name {
-                show_keyboard(lv, state, name);
+            if let Some(name) = anchor.with(|state| state.parts.name).flatten() {
+                show_keyboard(lv, anchor, name);
             }
         }
         identifier if identifier >= part::ROW => {
             let pointer = raw::pointer_active();
-            activate_row(lv, state, (identifier - part::ROW) as usize, pointer);
+            activate_row(lv, anchor, (identifier - part::ROW) as usize, pointer);
         }
         _ => {}
     }
 }
 
-fn on_ready(lv: &Lvgl, state: &mut State, identifier: u32) {
-    hide_keyboard(lv, state);
-    match (identifier, state.input) {
+fn on_ready(lv: &Lvgl, anchor: Anchor, identifier: u32) {
+    hide_keyboard(lv, anchor);
+    let Some((input, path)) = anchor.with(|state| (state.input, state.parts.path)) else {
+        return;
+    };
+    match (identifier, input) {
         (part::PATH, Input::NewFolder) => {
-            let name = field_text(lv, state.parts.path).unwrap_or_default();
-            let result = state.model.new_folder(state.vfs, &name);
+            let name = field_text(lv, path).unwrap_or_default();
+            let Some(result) = anchor.with(|state| state.model.new_folder(state.vfs, &name)) else {
+                return;
+            };
             if result.is_ok() {
-                stop_new_folder(lv, state);
-                state.first = 0;
-                state.selected = None;
-                let _ = show_page(lv, state, None);
+                stop_new_folder(lv, anchor);
+                reset_position(anchor);
+                let _ = show_page(lv, anchor, None);
             } else {
-                show_result(lv, state, result);
+                show_result(lv, anchor, result);
             }
         }
         (part::PATH, Input::Path) => {
-            let path = field_text(lv, state.parts.path).unwrap_or_default();
-            activate_path(lv, state, &path);
+            let path = field_text(lv, path).unwrap_or_default();
+            activate_path(lv, anchor, &path);
         }
-        (part::NAME, _) => confirm(lv, state),
+        (part::NAME, _) => confirm(lv, anchor),
         _ => {}
+    }
+}
+
+/// Release the focus group of the browser, if it still has its state.
+fn release_modal(anchor: Anchor) {
+    // Releasing the modal calls LVGL: the modal leaves the state first and the state keeps the
+    // released value, which owns nothing. Dropping the modal releases it.
+    drop(anchor.with(|state| mem::take(&mut state.modal)));
+}
+
+/// Release the focus group and hide the browser after a selection or a cancellation.
+fn finish(lv: &Lvgl, anchor: Anchor) {
+    release_modal(anchor);
+    hide_keyboard(lv, anchor);
+    if let Some(root) = anchor.with(|state| state.parts.root)
+        && let Ok(root) = root.get(lv)
+    {
+        raw::set_hidden(root, true);
     }
 }
 
@@ -1730,46 +2186,44 @@ fn dispatch(event: &Event<'_>, identifier: u32) {
             None => return,
         }
     };
-    // SAFETY: `browser` is the live root of this part; LVGL objects stay in place.
-    if unsafe { (*browser.as_ptr()).busy.get() } {
+    // The busy flag comes first. A handler that finds it set returns here: it has read one `Cell`
+    // through a pointer to that field and has made no reference to the state or to the browser.
+    let anchor = Anchor(browser);
+    let Some(_busy) = anchor.enter() else {
+        return;
+    };
+    // The state is absent while `destruct` drops it.
+    if anchor.with(|state| state.model.status) != Some(FileBrowserStatus::Pending) {
         return;
     }
-    unsafe { (*browser.as_ptr()).busy.set(true) };
-    // SAFETY: the busy flag keeps nested events of this browser from creating a second reference.
-    if let Some(state) = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
-        && state.model.status == FileBrowserStatus::Pending
-    {
-        let row = identifier
-            .checked_sub(part::ROW)
-            .map(|index| index as usize);
-        match code {
-            EventCode::SCROLL if identifier == part::LIST => on_scroll(lv, state),
-            EventCode::SCROLL_END if identifier == part::LIST => on_scroll_end(lv, state),
-            // The pointer focuses an item on press. Keep it bound to the
-            // same entry until LVGL sends the click on release.
-            EventCode::FOCUSED if row.is_some() && !raw::pointer_active() => {
-                focus_row(lv, state, row.unwrap_or_default());
-            }
-            EventCode::KEY => {
-                if let Some(key) = event.key() {
-                    on_key(lv, state, identifier, key);
-                }
-            }
-            EventCode::CLICKED => on_click(lv, state, identifier),
-            EventCode::READY if matches!(identifier, part::PATH | part::NAME) => {
-                on_ready(lv, state, identifier)
-            }
-            EventCode::READY | EventCode::CANCEL if identifier == part::KEYBOARD => {
-                hide_keyboard(lv, state);
-            }
-            _ => {}
+    let row = identifier
+        .checked_sub(part::ROW)
+        .map(|index| index as usize);
+    match code {
+        EventCode::SCROLL if identifier == part::LIST => on_scroll(lv, anchor),
+        EventCode::SCROLL_END if identifier == part::LIST => on_scroll_end(lv, anchor),
+        // The pointer focuses an item on press. Keep it bound to the
+        // same entry until LVGL sends the click on release.
+        EventCode::FOCUSED if row.is_some() && !raw::pointer_active() => {
+            focus_row(lv, anchor, row.unwrap_or_default());
         }
-        if state.model.status != FileBrowserStatus::Pending {
-            // SAFETY: as above; `finish` only reads the state and hides the root.
-            unsafe { FileBrowser::finish(browser, lv) };
+        EventCode::KEY => {
+            if let Some(key) = event.key() {
+                on_key(lv, anchor, identifier, key);
+            }
         }
+        EventCode::CLICKED => on_click(lv, anchor, identifier),
+        EventCode::READY if matches!(identifier, part::PATH | part::NAME) => {
+            on_ready(lv, anchor, identifier)
+        }
+        EventCode::READY | EventCode::CANCEL if identifier == part::KEYBOARD => {
+            hide_keyboard(lv, anchor);
+        }
+        _ => {}
     }
-    unsafe { (*browser.as_ptr()).busy.set(false) };
+    if anchor.with(|state| state.model.status) != Some(FileBrowserStatus::Pending) {
+        finish(lv, anchor);
+    }
 }
 
 impl FileBrowser {
@@ -1800,12 +2254,13 @@ impl FileBrowser {
         let modal = unsafe { ModalFocus::capture()? };
         // SAFETY: `parent` is live and the graphics lock is held (caller contract).
         let browser = unsafe { Self::create_root(parent)? };
-        // SAFETY: as above; the root is a live object of the browser class.
-        let this = unsafe { browser.as_ref() };
-        this.busy.set(true);
+        let anchor = Anchor(browser);
+        // The browser is new, so it is not busy. While it is, the events of its own parts are
+        // ignored.
+        let busy = anchor.enter();
         let result = (|| {
             let root = unsafe { Obj::from_raw(lv, browser.cast()) }.handle()?;
-            this.root.set(Some(root));
+            anchor.set_root(root);
             let private_keyboard =
                 // SAFETY: the browser has just been created on a live display.
                 !unsafe { crate::on_screen_keyboard::enabled_for(browser.as_ptr().cast()) };
@@ -1815,11 +2270,12 @@ impl FileBrowser {
                 .on_with(EventCode::KEY, part::ROOT, dispatch)?;
             let parent = root.get(lv)?.parent().ok_or(Error::InvalidReference)?;
             add_parent_handler(parent, root)?;
-            let state = Box::new(State {
+            anchor.install(Box::new(State {
                 modal,
                 vfs,
                 model: Model::new(caller, mode),
                 parts,
+                rows: Vec::new(),
                 metrics: Metrics::new(0, 0, 0, 0),
                 #[cfg(feature = "file_browser_grid")]
                 grid: false,
@@ -1828,22 +2284,17 @@ impl FileBrowser {
                 selected: None,
                 input: Input::Path,
                 home,
-            });
-            // SAFETY: the browser is busy: no handler reads the state while it is written.
-            unsafe {
-                (*browser.as_ptr()).state = Some(state);
-            }
+            }));
             Ok::<_, Error>(())
         })();
-        this.busy.set(false);
+        drop(busy);
         if let Err(error) = result {
             // SAFETY: the root is live; deleting it drops the parts and the state.
             unsafe { lvgl::lv_obj_delete(browser.as_ptr().cast()) };
             return Err(error);
         }
-        let mut browser = browser;
-        // SAFETY: the browser is live and no other reference to it exists yet.
-        if let Err(error) = unsafe { browser.as_mut().reset(lv, mode, &initial) } {
+        // SAFETY: the browser is live and every field of it is interior mutable.
+        if let Err(error) = unsafe { browser.as_ref().reset(lv, mode, &initial) } {
             unsafe { lvgl::lv_obj_delete(browser.as_ptr().cast()) };
             return Err(error);
         }
@@ -1882,156 +2333,166 @@ impl FileBrowser {
     /// Reuse this browser and its guest handle for another selection session.
     /// Clears the previous result while preserving the original VFS and caller.
     ///
+    /// The receiver is a shared reference on purpose: LVGL events that this call sends reach the
+    /// browser through the object pointer, and a unique reference would forbid that. See
+    /// "Aliasing" in the module documentation.
+    ///
     /// # Safety
-    /// `lv` must be the access of the graphics lock holder and this must be a live LVGL browser.
-    pub unsafe fn reset(
-        &mut self,
-        lv: &mut Lvgl,
-        mode: FileBrowserMode,
-        initial: &str,
-    ) -> Result<()> {
+    /// Hold the graphics lock. Use a shared reference from the live LVGL object pointer. Keep
+    /// mutable references to the browser out of this call.
+    pub unsafe fn reset(&self, lv: &mut Lvgl, mode: FileBrowserMode, initial: &str) -> Result<()> {
         let initial = model::normalize(initial).map_err(|_| Error::InvalidParameter)?;
-        let browser = NonNull::from(&mut *self);
-        // Keep the receiver borrow out of LVGL calls. Those calls can synchronously dispatch an
-        // event through the browser user data.
-        if unsafe { (*browser.as_ptr()).busy.replace(true) } {
+        let anchor = Anchor(NonNull::from(self));
+        let Some(_busy) = anchor.enter() else {
             return Ok(());
+        };
+        if anchor
+            .with(|state| state.modal.group().is_null())
+            .ok_or(Error::InvalidReference)?
+        {
+            // SAFETY: reset runs under the graphics lock and the input devices are live.
+            let modal = unsafe { ModalFocus::capture()? };
+            // The replaced value owns nothing: it is dropped after the borrow ends.
+            let released = anchor.with(|state| mem::replace(&mut state.modal, modal));
+            drop(released);
         }
-        let result = (|| {
-            let state = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
-                .ok_or(Error::InvalidReference)?;
-            if state.modal.group().is_null() {
-                // SAFETY: reset runs under the graphics lock and the input devices are live.
-                state.modal = unsafe { ModalFocus::capture()? };
-            }
-            let caller = state.model.caller;
-            state.model = Model::new(caller, mode);
-            state.input = Input::Path;
-            #[cfg(feature = "file_browser_grid")]
-            {
-                state.grid = LAST_GRID_VIEW.load(Ordering::Relaxed);
-            }
-            state.first = 0;
-            state.selected = None;
-            let directory = match state.vfs.kind(caller, &initial) {
-                Ok(file_system::Kind::Directory) => initial.as_str(),
-                _ => model::parent(&initial),
-            };
-            let navigation = state.model.navigate(state.vfs, directory);
-            if let Some(name) = state.parts.name
-                && let Ok(field) = name.get(lv)
-            {
-                raw::set_text(field, c"");
-            }
+        let (name, navigation) = anchor
+            .with(|state| {
+                let caller = state.model.caller;
+                state.model = Model::new(caller, mode);
+                state.input = Input::Path;
+                #[cfg(feature = "file_browser_grid")]
+                {
+                    state.grid = LAST_GRID_VIEW.load(Ordering::Relaxed);
+                }
+                state.first = 0;
+                state.selected = None;
+                let directory = match state.vfs.kind(caller, &initial) {
+                    Ok(file_system::Kind::Directory) => initial.as_str(),
+                    _ => model::parent(&initial),
+                };
+                let navigation = state.model.navigate(state.vfs, directory);
+                (state.parts.name, navigation)
+            })
+            .ok_or(Error::InvalidReference)?;
+        if let Some(name) = name
+            && let Ok(field) = name.get(lv)
+        {
+            raw::set_text(field, c"");
+        }
+        // Activating the modal calls LVGL: the modal leaves the state for the call.
+        if let Some(modal) = anchor.with(|state| mem::take(&mut state.modal)) {
             // SAFETY: the graphics lock is held during reset.
-            unsafe { state.modal.activate() };
-            hide_keyboard(lv, state);
-            let root = state.parts.root;
-            let mut edit = root.get_mut(lv)?;
-            edit.set_hidden(false);
-            // SAFETY: the root is live under the graphics lock.
-            unsafe { lvgl::lv_obj_move_foreground(browser.as_ptr().cast()) };
-            apply_layout(lv, browser)?;
-            let state = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
-                .ok_or(Error::InvalidReference)?;
-            if let Ok(path) = state.parts.path.get(lv) {
-                raw::set_text(path, &c_string(&initial));
-            }
-            show_result(lv, state, navigation);
-            Ok(())
-        })();
-        unsafe { (*browser.as_ptr()).busy.set(false) };
-        result
+            unsafe { modal.activate() };
+            let placeholder = anchor.with(|state| mem::replace(&mut state.modal, modal));
+            drop(placeholder);
+        }
+        hide_keyboard(lv, anchor);
+        let root = anchor
+            .with(|state| state.parts.root)
+            .ok_or(Error::InvalidReference)?;
+        let mut edit = root.get_mut(lv)?;
+        edit.set_hidden(false);
+        // SAFETY: the root is live under the graphics lock.
+        unsafe { lvgl::lv_obj_move_foreground(anchor.0.as_ptr().cast()) };
+        apply_layout(lv, anchor)?;
+        if let Some(path) = anchor.with(|state| state.parts.path)
+            && let Ok(path) = path.get(lv)
+        {
+            raw::set_text(path, &c_string(&initial));
+        }
+        show_result(lv, anchor, navigation);
+        Ok(())
+    }
+
+    /// The state, for the accessors below.
+    ///
+    /// The returned reference is valid until the next call that changes the browser: `reset`,
+    /// `set_sort`, `new_folder`, an event or the deletion of the root. Callers copy what they
+    /// need at once.
+    fn state(&self) -> Option<&State> {
+        // SAFETY: a shared read of the slot. The state is borrowed mutably only inside
+        // `Anchor::with`, which runs no caller code, so no mutable borrow is live here.
+        unsafe { (*self.state.get()).as_deref() }
     }
 
     pub fn status(&self) -> FileBrowserStatus {
-        self.state
-            .as_ref()
-            .map_or(FileBrowserStatus::Pending, |s| s.model.status)
+        self.state()
+            .map_or(FileBrowserStatus::Pending, |state| state.model.status)
     }
 
-    pub fn selected_path(&self) -> Option<&str> {
-        self.state.as_ref()?.model.selected.as_deref()
+    /// The selected path.
+    ///
+    /// # Safety
+    /// Hold the graphics lock during this call and while using the result. Stop using the
+    /// result before a browser mutation, deletion or an LVGL call that can send events.
+    pub unsafe fn selected_path(&self) -> Option<&str> {
+        self.state()?.model.selected.as_deref()
     }
 
     /// The directory that the browser shows.
-    pub fn directory(&self) -> Option<&str> {
-        Some(self.state.as_ref()?.model.directory.as_str())
+    ///
+    /// # Safety
+    /// The requirements of [`Self::selected_path`] apply.
+    pub unsafe fn directory(&self) -> Option<&str> {
+        Some(self.state()?.model.directory.as_str())
     }
 
     /// The number of pool items, including the extra row used while scrolling.
     pub fn row_count(&self) -> usize {
-        self.state
-            .as_ref()
-            .map_or(0, |state| state.parts.rows.len())
+        self.state().map_or(0, |state| state.rows.len())
     }
 
     /// Change the sort order and show the first page in the new order.
     ///
     /// # Safety
-    /// `lv` must be the access of the graphics lock holder and this must be a live LVGL browser.
-    pub unsafe fn set_sort(&mut self, lv: &mut Lvgl, sort: Sort) -> Result<()> {
-        let browser = NonNull::from(&mut *self);
-        if unsafe { (*browser.as_ptr()).busy.replace(true) } {
+    /// The requirements of [`Self::reset`] apply.
+    pub unsafe fn set_sort(&self, lv: &mut Lvgl, sort: Sort) -> Result<()> {
+        let anchor = Anchor(NonNull::from(self));
+        let Some(_busy) = anchor.enter() else {
             return Ok(());
+        };
+        let result = anchor
+            .with(|state| {
+                let result = state.model.set_sort(state.vfs, sort);
+                state.first = 0;
+                state.selected = None;
+                result
+            })
+            .ok_or(Error::InvalidReference)?;
+        show_page(lv, anchor, None)?;
+        if result.is_err() {
+            show_result(lv, anchor, result);
         }
-        let result = (|| {
-            let state = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
-                .ok_or(Error::InvalidReference)?;
-            let result = state.model.set_sort(state.vfs, sort);
-            state.first = 0;
-            state.selected = None;
-            show_page(lv, state, None)?;
-            if result.is_err() {
-                show_result(lv, state, result);
-            }
-            Ok(())
-        })();
-        unsafe { (*browser.as_ptr()).busy.set(false) };
-        result
+        Ok(())
     }
 
     /// Create a directory in the current location and show the page again.
     ///
     /// # Safety
-    /// `lv` must be the access of the graphics lock holder and this must be a live LVGL browser.
-    pub unsafe fn new_folder(&mut self, lv: &mut Lvgl, name: &str) -> Result<()> {
-        let browser = NonNull::from(&mut *self);
-        if unsafe { (*browser.as_ptr()).busy.replace(true) } {
+    /// The requirements of [`Self::reset`] apply.
+    pub unsafe fn new_folder(&self, lv: &mut Lvgl, name: &str) -> Result<()> {
+        let anchor = Anchor(NonNull::from(self));
+        let Some(_busy) = anchor.enter() else {
             return Ok(());
+        };
+        let result = anchor
+            .with(|state| {
+                let result = state.model.new_folder(state.vfs, name);
+                state.first = 0;
+                state.selected = None;
+                result
+            })
+            .ok_or(Error::InvalidReference)?;
+        show_page(lv, anchor, None)?;
+        if result.is_err() {
+            show_result(lv, anchor, result);
         }
-        let result = (|| {
-            let state = unsafe { (*browser.as_ptr()).state.as_deref_mut() }
-                .ok_or(Error::InvalidReference)?;
-            let result = state.model.new_folder(state.vfs, name);
-            state.first = 0;
-            state.selected = None;
-            show_page(lv, state, None)?;
-            if result.is_err() {
-                show_result(lv, state, result);
-            }
-            Ok(())
-        })();
-        unsafe { (*browser.as_ptr()).busy.set(false) };
-        result
+        Ok(())
     }
 
     pub fn as_object_mutable(&mut self) -> &mut lvgl::lv_obj_t {
-        &mut self.object
-    }
-
-    /// Release the focus group and hide the browser after a selection or a cancellation.
-    unsafe fn finish(mut browser: NonNull<FileBrowser>, lv: &Lvgl) {
-        // SAFETY: the caller owns the live browser root and no reference to it remains in use.
-        // `NonNull` makes the null check unnecessary.
-        let this = unsafe { browser.as_mut() };
-        if let Some(state) = this.state.as_deref_mut() {
-            state.modal.release();
-            hide_keyboard(lv, state);
-            if let Ok(root) = state.parts.root.get(lv) {
-                raw::set_hidden(root, true);
-            }
-        }
+        self.object.get_mut()
     }
 }
 

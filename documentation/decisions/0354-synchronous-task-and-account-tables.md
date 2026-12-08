@@ -17,7 +17,7 @@ The task table, its slot index, the spawner table, and the user, group and membe
 ## Decision
 
 - Guard the task table and the spawner table with `embassy_sync::blocking_mutex::Mutex<CriticalSectionRawMutex, RefCell<_>>`. The functions that only took the lock are synchronous: the property, environment, signal, relationship and authority functions, `spawn_on`, `spawn_send`, `spawn_on_executor` and `get_spawner`. `spawn` stays `async` to find the local spawner, and `try_get_current_task_identifier` stays `async` to read the waker.
-- The critical section is the one that the board supplies to `critical-section`. It is sound on every target: on a multi-core board it also excludes the other cores, and on a host it is a process-wide lock. Code inside it never awaits and never calls back into the manager. The spawn path allocates the task name and result signal before it enters the critical section. Inside it, registration can grow the task table and clones the parent's environment. The spawn path searches for a free slot, can allocate slot storage and boxes the task future. A registration error can release the name and the copied environment inside the critical section. The caller drops unused captures and metadata removed on rollback after the critical section. The executor receives the token after the critical section.
+- The critical section is the one that the board supplies to `critical-section`. It is sound on every target: on a multi-core board it also excludes the other cores, and on a host it is a process-wide lock. Code inside it never awaits and never calls back into the manager. The spawn path allocates the task name and result signal before it enters the critical section. Inside it, registration can grow the task table and clones the parent's environment. The spawn path searches for a free slot, can allocate slot storage and boxes the task future. A registration error can release the name and the copied environment inside the critical section. The caller drops unused captures and metadata removed on rollback after the critical section. The executor receives the token after the critical section. `send_signal` queues the signal in the critical section and wakes the task after the critical section ends. See [decision 0357](0357-wait-for-window-event-and-signal-wakeup.md).
 - Keep the task table, the spawner table and the users, groups and group members in vectors sorted by identifier and find entries by binary search. `Metadata` stores its `TaskIdentifier` inline, which fits in existing padding on 32-bit targets (56 bytes total, unchanged) and lets current-task lookup scan the task table instead of a second map. Build a group member set with binary-search insertion (`Set::insert`), which avoids linking `core::slice::sort` and its scratch stack. Keep the `users` table helper local to `subsystems/users` instead of adding a `shared` (and `log`) dependency to `users` and `task`.
 - Use sorted vectors inside the synchronous users manager lock from [decision 0352](0352-synchronous-path-resolution.md). The public `get_user_groups` method still returns a `BTreeSet`.
 
@@ -42,13 +42,13 @@ Measured on 2026-12-07 with the size probe in `tools/size_probe` (`mise run size
 ### Size probe after the merge
 
 Measured on 2026-12-08 with the same target, profile and toolchain. The
-before values come from the baseline on Core `c11a731d`. The updated probe
+before values come from the baseline on Core `fd0b1bb5`. The updated probe
 retains the `add_group` call.
 
 | Features | Flash before (bytes) | Flash after (bytes) | Static RAM before (bytes) | Static RAM after (bytes) |
 | --- | ---: | ---: | ---: | ---: |
-| `default` | 183,980 | 174,244 | 172 | 140 |
-| `graphics` | 727,716 | 716,372 | 1,252 | 1,220 |
+| `default` | 183,980 | 174,196 | 172 | 140 |
+| `graphics` | 727,716 | 717,276 | 1,252 | 1,220 |
 
 ## Alternatives that were rejected
 

@@ -145,3 +145,4 @@
 61489	window_set_caption	graphics	None	*mut lv_obj_t,*const core::ffi::c_char,*mut lv_obj_t
 61490	abi_information	graphics	None	*mut u8,u32,*mut u32
 61491	window_pop_event	graphics	None	*mut lv_obj_t,u32,*mut u8,u32,*mut u32
+61492	window_wait_event	graphics	None	*mut lv_obj_t,u32

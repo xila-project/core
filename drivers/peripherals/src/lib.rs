@@ -41,6 +41,8 @@ pub mod real_time_clock;
 pub mod spi;
 #[cfg(feature = "uart")]
 pub mod uart;
+#[cfg(feature = "watchdog")]
+pub mod watchdog;
 
 pub use device::{PeripheralDevice, PeripheralHandle};
 #[cfg(feature = "vfs")]

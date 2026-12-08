@@ -50,3 +50,5 @@ testing_support = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 users.workspace = true
 memory_file_system.workspace = true
+device = { workspace = true }
+shared = { workspace = true }

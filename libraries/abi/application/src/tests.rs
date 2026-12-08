@@ -878,3 +878,266 @@ async fn startup_block_and_capability_stay_off_the_coroutine_stack() {
         drop(unsafe { Box::from_raw(heap) });
     }
 }
+
+#[cfg(all(
+    feature = "graphics",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[task::test]
+async fn graphics_window_wait_event_suspends_native_coroutine_until_event_or_timeout() {
+    use core::task::{Context, Poll};
+    use core::time::Duration;
+    use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
+    use file_system::{
+        ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
+        MountOperations, Size,
+    };
+    use portable_atomic::{AtomicBool, Ordering};
+    use shared::AnyByLayout;
+
+    struct Screen;
+    impl MountOperations for Screen {}
+    impl DirectCharacterDevice for Screen {}
+    impl DirectBaseOperations for Screen {
+        fn read(
+            &self,
+            _: &mut Context<'_>,
+            _: &mut [u8],
+            _: Size,
+        ) -> Poll<io_error::Result<usize>> {
+            Poll::Ready(Err(io_error::Kind::Unsupported))
+        }
+        fn write(
+            &self,
+            _: &mut Context<'_>,
+            bytes: &[u8],
+            _: Size,
+        ) -> Poll<io_error::Result<usize>> {
+            Poll::Ready(Ok(bytes.len()))
+        }
+        fn control(
+            &self,
+            _: &mut Context<'_>,
+            command: ControlCommandIdentifier,
+            _: &AnyByLayout,
+            output: &mut AnyByLayout,
+        ) -> Poll<io_error::Result<()>> {
+            Poll::Ready(match command {
+                GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
+                    .map(|resolution| *resolution = Point::new(320, 240)),
+                WAS_RESIZED::IDENTIFIER => {
+                    WAS_RESIZED::cast_output(output).map(|resized| *resized = 0)
+                }
+                SET_DRAWING_AREA::IDENTIFIER => Ok(()),
+                _ => Err(io_error::Kind::Unsupported),
+            })
+        }
+    }
+
+    struct GraphicsHost {
+        tasks: &'static task::Manager,
+        vfs: &'static virtual_file_system::VirtualFileSystem,
+        graphics: &'static ::graphics::Manager,
+    }
+    impl ProcessHost for GraphicsHost {
+        fn task_manager(&self) -> &'static task::Manager {
+            self.tasks
+        }
+        fn virtual_file_system(&self) -> &'static virtual_file_system::VirtualFileSystem {
+            self.vfs
+        }
+        fn graphics_manager(&self) -> Option<&'static ::graphics::Manager> {
+            Some(self.graphics)
+        }
+        fn spawn(&'static self, _: SpawnRequest) -> SpawnFuture {
+            Box::pin(async { Err(Status::Unsupported) })
+        }
+    }
+
+    static ENTERED_INDEFINITE_WAIT: AtomicBool = AtomicBool::new(false);
+    ENTERED_INDEFINITE_WAIT.store(false, Ordering::Release);
+
+    unsafe extern "C" fn wait_event_entry(startup: *const XilaStartup) -> i32 {
+        use ::graphics::call::{Function, WAIT_WITHOUT_TIME_LIMIT};
+
+        let startup = unsafe { &*startup };
+        let api = unsafe { &*startup.api };
+        let process = startup.process;
+        let mut window: usize = 0;
+        let status = unsafe {
+            (api.graphics_call)(
+                process,
+                Function::WindowCreate.id(),
+                ptr::null(),
+                0,
+                (&raw mut window).cast(),
+            )
+        };
+        check!(status == Status::Ok && window != 0);
+
+        let mut event = [0u8; 40];
+        let mut required = 0u32;
+        loop {
+            let arguments = [
+                window,
+                1,
+                event.as_mut_ptr() as usize,
+                event.len(),
+                (&raw mut required) as usize,
+            ];
+            let status = unsafe {
+                (api.graphics_call)(
+                    process,
+                    Function::WindowPopEvent.id(),
+                    arguments.as_ptr(),
+                    arguments.len() as u32,
+                    ptr::null_mut(),
+                )
+            };
+            if status == Status::End {
+                break;
+            }
+            check!(status == Status::Ok);
+        }
+
+        // Bounded timeout returns End after suspending on the executor timer.
+        let timed_arguments = [window, 10];
+        let status = unsafe {
+            (api.graphics_call)(
+                process,
+                Function::WindowWaitEvent.id(),
+                timed_arguments.as_ptr(),
+                timed_arguments.len() as u32,
+                ptr::null_mut(),
+            )
+        };
+        check!(status == Status::End);
+
+        // Indefinite wait suspends until an LVGL event wakes the window.
+        ENTERED_INDEFINITE_WAIT.store(true, Ordering::Release);
+        let indefinite_arguments = [window, WAIT_WITHOUT_TIME_LIMIT as usize];
+        let status = unsafe {
+            (api.graphics_call)(
+                process,
+                Function::WindowWaitEvent.id(),
+                indefinite_arguments.as_ptr(),
+                indefinite_arguments.len() as u32,
+                ptr::null_mut(),
+            )
+        };
+        check!(status == Status::Ok);
+
+        let pop_arguments = [
+            window,
+            1,
+            event.as_mut_ptr() as usize,
+            event.len(),
+            (&raw mut required) as usize,
+        ];
+        let status = unsafe {
+            (api.graphics_call)(
+                process,
+                Function::WindowPopEvent.id(),
+                pop_arguments.as_ptr(),
+                pop_arguments.len() as u32,
+                ptr::null_mut(),
+            )
+        };
+        check!(status == Status::Ok);
+
+        let delete_arguments = [window];
+        let status = unsafe {
+            (api.graphics_call)(
+                process,
+                Function::ObjectDelete.id(),
+                delete_arguments.as_ptr(),
+                delete_arguments.len() as u32,
+                ptr::null_mut(),
+            )
+        };
+        check!(status == Status::Ok);
+        0
+    }
+
+    let tasks = task::test_manager();
+    let task = tasks.get_current_task_identifier().await;
+    let spawner = tasks.get_spawner(task).unwrap();
+    let users = Box::leak(Box::new(users::Manager::new()));
+    let time = Box::leak(Box::new(
+        ::time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let vfs = Box::leak(Box::new(virtual_file_system::VirtualFileSystem::new(
+        tasks,
+        users,
+        time,
+        memory_file_system::FileSystem::new(),
+    )));
+    let manager: &'static ::graphics::Manager = Box::leak(Box::new(
+        ::graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false).await,
+    ));
+    let host: &'static GraphicsHost = Box::leak(Box::new(GraphicsHost {
+        tasks,
+        vfs,
+        graphics: manager,
+    }));
+
+    let heap = Box::into_raw(Box::new(Heap::new()));
+    let state = Box::into_raw(Box::new(HostState::new(Vec::new(), None, None, None)));
+    let launch = ProcessLaunch {
+        host,
+        environment: None,
+        home: None,
+        network: 0,
+    };
+    let (handle, _) = unsafe {
+        stackful::spawn_with_result(
+            tasks,
+            task,
+            "graphics wait",
+            stackful::Stack::new(64 * 1024),
+            move || {
+                launch.run(
+                    NonNull::new_unchecked(state),
+                    wait_event_entry,
+                    NonNull::new_unchecked(heap),
+                )
+            },
+            |status| status as isize,
+        )
+        .await
+        .unwrap()
+    };
+
+    let (sender, _) = tasks
+        .spawn(task, "send close", Some(spawner), move |_| async move {
+            while !ENTERED_INDEFINITE_WAIT.load(Ordering::Acquire) {
+                task::yield_now().await;
+            }
+            task::sleep(Duration::from_millis(10)).await;
+            // The graphics lock must remain available while the coroutine waits.
+            let window = manager
+                .with_lvgl(|access| manager.get_window_identifier(access, 0))
+                .await
+                .unwrap();
+            manager
+                .with_lvgl(|access| manager.send_window_close_request(access, window))
+                .await
+                .unwrap();
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(handle.join().await, 0, "line of the failed check");
+    sender.join().await;
+    task::yield_now().await;
+    drop(unsafe { Box::from_raw(state) });
+    drop(unsafe { Box::from_raw(heap) });
+    assert_eq!(
+        manager
+            .with_lvgl(|access| manager.get_window_count(access))
+            .await
+            .unwrap(),
+        0
+    );
+}

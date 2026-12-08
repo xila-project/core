@@ -198,6 +198,32 @@ executor uses the hook. The Linux-only `profiling` feature is unchanged; it
 adds per-thread CPU clocks, allocation attribution and finished-task history
 for recordings, and both features can be enabled together.
 
+# Executor watchdog
+
+The opt-in `watchdog` feature resets a board whose executor stalls, for
+example on a task that never yields. Each platform executor loop wraps every
+poll with `task::watchdog::ExecutorHeartbeat`. Without the feature, the
+heartbeat is a zero-sized type that only calls the poll, so platforms call it
+unconditionally:
+
+```rust,ignore
+let heartbeat = task::watchdog::ExecutorHeartbeat::new(executor.spawner());
+loop {
+    heartbeat.poll(|| unsafe { executor.poll() });
+    wait_for_work();
+}
+```
+
+The board spawns `task::watchdog::supervise(controller, timeout)` once, with
+its `peripherals::watchdog::WatchdogController`. Every quarter of the timeout,
+the supervisor checks the executors. It withholds the feed when any executor
+stays in the same pass for three consecutive check intervals. It counts
+these intervals separately for each executor. At most four executors are
+supervised.
+`task::watchdog::status` reports the timeout, the feeds and whether the last
+check found a stalled executor; `drivers_peripherals::watchdog` exposes it
+read-only as `/devices/watchdog`.
+
 ## Design decisions
 
 - [0002. Map early Rust tasks to host threads](../../documentation/decisions/0002-host-thread-per-task.md)
@@ -223,3 +249,4 @@ for recordings, and both features can be enabled together.
 - [0068. Capture crash reports without allocating](../../documentation/decisions/0068-retained-crash-report.md)
 - [0072. Use the shared error paths and standard conversions](../../documentation/decisions/0072-d3-canonical-error-types.md)
 - [0073. Resolve the default task test path at the call site](../../documentation/decisions/0073-d4-task-test-path.md)
+- [0351. Supervise the executors with a hardware watchdog](../../documentation/decisions/0351-supervise-executors-with-a-hardware-watchdog.md)
