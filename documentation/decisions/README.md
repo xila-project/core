@@ -163,4 +163,5 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0348](0348-factory-reset-and-password-recovery.md)          | Factory reset and recovery of a lost password                       | Accepted                   | 2026-12-06 |
 | [0352](0352-synchronous-path-resolution.md)                 | Resolve paths and check permissions in plain functions              | Accepted                   | 2026-12-07 |
 | [0356](0356-alphabet-glyph-sets.md)                          | Build the fonts for the alphabets of the board                     | Accepted                   | 2026-12-07 |
+| [0357](0357-wait-for-window-event-and-signal-wakeup.md)        | Wait for window events and wake tasks on signals                    | Accepted                   | 2026-12-07 |
 | [0358](0358-optional-graphics-diagnostics.md)               | Make graphics diagnostics optional                                  | Proposed                   | 2026-12-07 |

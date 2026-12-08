@@ -21,7 +21,7 @@ fn remember_vtable(vtable: &'static RawWakerVTable) {
     EMBASSY_WAKER_VTABLE.store(core::ptr::from_ref(vtable).cast_mut(), Ordering::Relaxed);
 }
 
-fn embassy_vtable() -> *const RawWakerVTable {
+pub(super) fn embassy_vtable() -> *const RawWakerVTable {
     EMBASSY_WAKER_VTABLE.load(Ordering::Relaxed)
 }
 
