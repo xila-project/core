@@ -33,6 +33,10 @@ impl<'a> SynchronousDirectory<'a> {
         }
     }
 
+    pub(crate) fn virtual_file_system(&self) -> &'a VirtualFileSystem {
+        self.virtual_file_system
+    }
+
     fn blocking_operation<O>(
         &mut self,
         mut operation: impl FnMut(&mut Self) -> Result<O>,

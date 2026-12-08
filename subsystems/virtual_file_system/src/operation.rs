@@ -1,13 +1,20 @@
 //! Borrowed operation state: dropping the future detaches device registrations.
-use crate::SynchronousFile;
-use core::future::poll_fn;
+use crate::{
+    SynchronousFile,
+    cooperative::{consume_yield, transfer_units},
+};
+use core::{
+    future::{Future, poll_fn},
+    task::Poll,
+};
 use file_system::{ControlCommand, Operation, Size};
 use io_error::Result;
 use shared::AnyByLayout;
 
-struct Guard<'operation, 'vfs> {
-    file: &'operation mut SynchronousFile<'vfs>,
+struct Guard<'operation, 'virtual_file_system> {
+    file: &'operation mut SynchronousFile<'virtual_file_system>,
     operation: Operation,
+    pending_yield: bool,
 }
 impl Drop for Guard<'_, '_> {
     fn drop(&mut self) {
@@ -15,48 +22,78 @@ impl Drop for Guard<'_, '_> {
     }
 }
 
-pub(crate) async fn read(
-    file: &mut SynchronousFile<'_>,
-    buffer: &mut [u8],
+pub(crate) fn read<'file, 'buffer, 'virtual_file_system>(
+    file: &'file mut SynchronousFile<'virtual_file_system>,
+    buffer: &'buffer mut [u8],
     offset: Option<Size>,
-) -> Result<usize> {
-    let guard = Guard {
+) -> impl Future<Output = Result<usize>> + use<'file, 'buffer, 'virtual_file_system> {
+    let pending_yield = file.charge_storage_units(transfer_units(buffer.len()));
+    let mut guard = Guard {
         file,
         operation: Operation::Read,
+        pending_yield,
     };
-    poll_fn(|cx| guard.file.poll_read(cx, buffer, offset)).await
+    poll_fn(move |context| {
+        if consume_yield(&mut guard.pending_yield, context) {
+            return Poll::Pending;
+        }
+        guard.file.poll_read(context, buffer, offset)
+    })
 }
 
-pub(crate) async fn read_until(
-    file: &mut SynchronousFile<'_>,
-    buffer: &mut [u8],
-    delimiter: &[u8],
-) -> Result<usize> {
-    let guard = Guard {
+pub(crate) fn read_until<'file, 'buffer, 'delimiter, 'virtual_file_system>(
+    file: &'file mut SynchronousFile<'virtual_file_system>,
+    buffer: &'buffer mut [u8],
+    delimiter: &'delimiter [u8],
+) -> impl Future<Output = Result<usize>> + use<'file, 'buffer, 'delimiter, 'virtual_file_system> {
+    let pending_yield = file.charge_storage_units(transfer_units(buffer.len()));
+    let mut guard = Guard {
         file,
         operation: Operation::Read,
+        pending_yield,
     };
-    poll_fn(|cx| guard.file.poll_read_until(cx, buffer, delimiter)).await
+    poll_fn(move |context| {
+        if consume_yield(&mut guard.pending_yield, context) {
+            return Poll::Pending;
+        }
+        guard.file.poll_read_until(context, buffer, delimiter)
+    })
 }
 
-pub(crate) async fn write(
-    file: &mut SynchronousFile<'_>,
-    buffer: &[u8],
+pub(crate) fn write<'file, 'buffer, 'virtual_file_system>(
+    file: &'file mut SynchronousFile<'virtual_file_system>,
+    buffer: &'buffer [u8],
     offset: Option<Size>,
-) -> Result<usize> {
-    let guard = Guard {
+) -> impl Future<Output = Result<usize>> + use<'file, 'buffer, 'virtual_file_system> {
+    let pending_yield = file.charge_storage_units(transfer_units(buffer.len()));
+    let mut guard = Guard {
         file,
         operation: Operation::Write,
+        pending_yield,
     };
-    poll_fn(|cx| guard.file.poll_write(cx, buffer, offset)).await
+    poll_fn(move |context| {
+        if consume_yield(&mut guard.pending_yield, context) {
+            return Poll::Pending;
+        }
+        guard.file.poll_write(context, buffer, offset)
+    })
 }
 
-pub(crate) async fn flush(file: &mut SynchronousFile<'_>) -> Result<()> {
-    let guard = Guard {
+pub(crate) fn flush<'file, 'virtual_file_system>(
+    file: &'file mut SynchronousFile<'virtual_file_system>,
+) -> impl Future<Output = Result<()>> + use<'file, 'virtual_file_system> {
+    let pending_yield = file.charge_storage_units(1);
+    let mut guard = Guard {
         file,
         operation: Operation::Flush,
+        pending_yield,
     };
-    poll_fn(|cx| guard.file.poll_flush(cx)).await
+    poll_fn(move |context| {
+        if consume_yield(&mut guard.pending_yield, context) {
+            return Poll::Pending;
+        }
+        guard.file.poll_flush(context)
+    })
 }
 
 pub(crate) async fn control<C>(
@@ -71,6 +108,7 @@ where
     let guard = Guard {
         file,
         operation: Operation::Control,
+        pending_yield: false,
     };
     let mut output = C::Output::default();
     poll_fn(|cx| {

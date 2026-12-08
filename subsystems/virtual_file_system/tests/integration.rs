@@ -22,6 +22,10 @@ mod allocation;
 mod access_time_policy;
 
 #[cfg(target_os = "linux")]
+#[path = "support/cooperative_yield.rs"]
+mod cooperative_yield;
+
+#[cfg(target_os = "linux")]
 #[path = "support/counting_device.rs"]
 mod counting_device;
 
@@ -4279,10 +4283,14 @@ mod symlink_confinement_regression_tests {
         let mut future = pin!(future);
         let waker = Waker::noop();
         let mut task_context = TaskContext::from_waker(waker);
-        match future.as_mut().poll(&mut task_context) {
-            Poll::Ready(output) => output,
-            Poll::Pending => panic!("uncontended VFS test future should resolve without yielding"),
+        // Allow at most one self-waking cooperative yield at entry; a real lock
+        // wait would stay pending past the second poll.
+        for _ in 0..2 {
+            if let Poll::Ready(output) = future.as_mut().poll(&mut task_context) {
+                return output;
+            }
         }
+        panic!("uncontended VFS test future should resolve after at most one cooperative yield")
     }
 
     async fn write_new_file(
@@ -5224,10 +5232,12 @@ mod symlink_confinement_regression_tests {
         let capability = vfs.pin_directory(task, Path::new("/host")).await.unwrap();
 
         simulated.state().after_removal_kind_read = Some(Box::new(move || {
-            // Poll the competing operation at the kind check. It must wait
-            // for the removal to finish before it can enter the namespace.
+            // Poll the competing operation at the kind check. Poll twice so that
+            // even if the first poll hits a cooperative yield, the second poll
+            // proves it still waits for the removal to release the namespace lock.
             let mut rename = pin!(vfs.rename(task, &"/host/directory", &"/host/renamed"));
             let mut context = TaskContext::from_waker(Waker::noop());
+            assert!(rename.as_mut().poll(&mut context).is_pending());
             assert!(rename.as_mut().poll(&mut context).is_pending());
         }));
         capability

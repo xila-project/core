@@ -17,9 +17,10 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
+use core::future::Future;
 use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::rwlock::RwLock;
+use embassy_sync::rwlock::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use file_system::{FileSystemOperations, Path, PathOwned};
 use handles::Owed;
 use io_error::Result;
@@ -115,6 +116,10 @@ pub struct VirtualFileSystem {
     pipes: RwLock<CriticalSectionRawMutex, PipeMap>,
     /// Set by [`Self::shutdown_storage`]; never cleared.
     writes_frozen: portable_atomic::AtomicBool,
+    /// Storage work charged by asynchronous operations that yield to the
+    /// executor (see [`crate::cooperative`]). One byte, in the padding after
+    /// `writes_frozen`.
+    yield_budget: crate::cooperative::YieldBudget,
     /// References that closes which could not wait for their lock still owe (see
     /// [`Self::close_without_waiting`]). Given back by whoever takes that lock next to
     /// look at the counts. The mutex is never held across a wait.
@@ -146,6 +151,38 @@ impl VirtualFileSystem {
 
     pub fn users_manager(&self) -> &'static users::Manager {
         self.users_manager
+    }
+
+    /// Charge `units` of storage work and yield to the executor once when a
+    /// yield is due (see [`crate::cooperative`]). Do not hold a virtual file
+    /// system lock across this wait.
+    pub(crate) fn yield_cooperative(&self, units: u8) -> crate::cooperative::YieldIfDue {
+        self.yield_budget.charge(units)
+    }
+
+    /// Charge `units` of storage work. The caller yields when this returns `true`.
+    pub(crate) fn charge_yield_due(&self, units: u8) -> bool {
+        self.yield_budget.charge_due(units)
+    }
+
+    /// Take the read lock of the mounted file systems for a path operation.
+    /// Any due yield completes before the lock is polled, so the task holds
+    /// no lock while it yields.
+    #[inline(never)]
+    fn read_file_systems(
+        &self,
+    ) -> impl Future<Output = RwLockReadGuard<'_, CriticalSectionRawMutex, FileSystemsArray>> {
+        self.yield_budget.yield_then(1, self.file_systems.read())
+    }
+
+    /// Take the write lock of the mounted file systems for a path operation.
+    /// Any due yield completes before the lock is polled, so the task holds
+    /// no lock while it yields.
+    #[inline(never)]
+    fn write_file_systems(
+        &self,
+    ) -> impl Future<Output = RwLockWriteGuard<'_, CriticalSectionRawMutex, FileSystemsArray>> {
+        self.yield_budget.yield_then(1, self.file_systems.write())
     }
 
     pub fn new(
@@ -190,6 +227,7 @@ impl VirtualFileSystem {
             block_device: RwLock::new(InodeMap::new()),
             pipes: RwLock::new(InodeMap::new()),
             writes_frozen: portable_atomic::AtomicBool::new(false),
+            yield_budget: crate::cooperative::YieldBudget::new(),
             owed: BlockingMutex::new(RefCell::new(alloc::vec::Vec::new())),
             #[cfg(feature = "storage-format")]
             format_targets: RwLock::new(alloc::vec::Vec::new()),

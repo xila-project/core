@@ -106,6 +106,14 @@ impl<'a> SynchronousFile<'a> {
 
     // - Operations
 
+    /// Charge `units` of storage work for a file or a block device. Return
+    /// `true` when the caller must yield to the executor before the transfer.
+    /// Pipes and character devices are not charged: they wait by themselves.
+    pub(crate) fn charge_storage_units(&self, units: u8) -> bool {
+        matches!(self.item, ItemStatic::File(_) | ItemStatic::BlockDevice(_))
+            && self.virtual_file_system.charge_yield_due(units)
+    }
+
     pub(crate) fn cancel_operation(&mut self, operation: file_system::Operation) {
         if let Some(operations) = self.item.as_base_operations() {
             operations.cancel_operation(&mut self.context, operation);

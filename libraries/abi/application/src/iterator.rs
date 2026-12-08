@@ -4,11 +4,11 @@ use crate::{
 };
 use core::ffi::c_char;
 use file_system::Entry;
-use virtual_file_system::SynchronousDirectory;
+use virtual_file_system::Directory as VirtualFileSystemDirectory;
 
-/// Opaque owned listing with at most one pending VFS entry for buffer retries.
+/// Opaque owned listing with at most one pending virtual file system entry for buffer retries.
 pub struct DirectoryIterator {
-    inner: SynchronousDirectory<'static>,
+    inner: VirtualFileSystemDirectory<'static>,
     pending: Option<Entry>,
 }
 
@@ -40,7 +40,7 @@ pub unsafe extern "C" fn xila_directory_iterator_open(
         let inner =
             crate::suspend_on_cancellable(directory.root.open_directory(directory.task, path))?;
         Ok::<_, Status>(DirectoryIterator {
-            inner,
+            inner: VirtualFileSystemDirectory::from_synchronous_directory(inner),
             pending: None,
         })
     })();
@@ -78,7 +78,12 @@ pub unsafe extern "C" fn xila_directory_iterator_next(
     }
     let iterator = unsafe { &mut *iterator };
     while iterator.pending.is_none() {
-        match iterator.inner.read() {
+        let next = if crate::is_in_coroutine() {
+            crate::suspend_on(iterator.inner.read())
+        } else {
+            iterator.inner.as_synchronous_directory_mut().read()
+        };
+        match next {
             Ok(Some(entry)) if entry.name == "." || entry.name == ".." => continue,
             Ok(Some(entry)) => iterator.pending = Some(entry),
             Ok(None) => return Status::End,
@@ -121,7 +126,7 @@ pub unsafe extern "C" fn xila_directory_iterator_rewind(
         return Status::InvalidArgument;
     }
     let iterator = unsafe { &mut *iterator };
-    match iterator.inner.rewind() {
+    match iterator.inner.as_synchronous_directory_mut().rewind() {
         Ok(()) => {
             iterator.pending = None;
             Status::Ok
@@ -138,7 +143,9 @@ pub unsafe extern "C" fn xila_directory_iterator_close(iterator: *mut DirectoryI
         return Status::Ok;
     }
     // Closed in place, as a file is: see `xila_file_close`.
-    let result = unsafe { &mut (*iterator).inner }.close_in_place();
+    let result = unsafe { &mut (*iterator).inner }
+        .as_synchronous_directory_mut()
+        .close_in_place();
     drop(unsafe { registry::reclaim(iterator) });
     result.map_or_else(Status::from, |()| Status::Ok)
 }

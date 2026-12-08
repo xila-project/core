@@ -99,6 +99,18 @@ async fn assert_pending<F: Future>(mut operation: Pin<&mut F>) {
     .await;
 }
 
+/// Advance `operation` through any cooperative virtual file system yields until
+/// it pauses at `PausingRandomDevice::read`.
+async fn pause_at_random<F: Future>(random: &PausingRandomDevice, mut operation: Pin<&mut F>) {
+    for _ in 0..8 {
+        assert_pending(operation.as_mut()).await;
+        if !*random.0.lock().unwrap() {
+            return;
+        }
+    }
+    panic!("operation did not reach PausingRandomDevice::read");
+}
+
 async fn random_password(context: &Context<'_>) -> String {
     let mut bytes = [0; 16];
     File::read_slice_from_path(
@@ -705,7 +717,7 @@ async fn a_failed_record_save_leaves_the_home_available_for_retry() {
             &password,
             Some(first_identifier)
         ));
-        assert_pending(create.as_mut()).await;
+        pause_at_random(random, create.as_mut()).await;
         assert!(!*random.0.lock().unwrap());
         File::write_to_path(vfs, context.task, &record, b"existing")
             .await
@@ -783,7 +795,7 @@ async fn renaming_waits_for_a_creation_with_the_same_destination() {
         &new_password,
         None
     ));
-    assert_pending(create.as_mut()).await;
+    pause_at_random(random, create.as_mut()).await;
     assert!(!*random.0.lock().unwrap());
 
     let mut rename = pin!(authentication::user::change_user_name(
@@ -840,7 +852,7 @@ async fn password_changes_take_turns_using_the_temporary_record() {
         "alice",
         &first_password
     ));
-    assert_pending(first.as_mut()).await;
+    pause_at_random(random, first.as_mut()).await;
     assert!(!*random.0.lock().unwrap());
 
     let mut second = pin!(authentication::user::change_user_password(

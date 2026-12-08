@@ -681,15 +681,32 @@ async fn cancelled_program_releases_its_stack_state_and_handles() {
         }
     };
 
+    // Advance past any cooperative virtual file system yields until the entry
+    // reaches its blocking pipe read.
+    async fn poll_until_blocked<F: Future + Unpin>(program: &mut F, blocked: &AtomicBool) {
+        for _ in 0..8 {
+            poll_fn(|context| {
+                assert!(
+                    core::pin::Pin::new(&mut *program)
+                        .poll(context)
+                        .is_pending()
+                );
+                Poll::Ready(())
+            })
+            .await;
+            if blocked.load(Ordering::SeqCst) {
+                return;
+            }
+        }
+        panic!("the program did not reach its blocking call");
+    }
+
     // A first, complete run warms every lazily initialized service, so the accounting below
     // counts only what the program itself holds.
+    CANCEL_BLOCKED.store(false, Ordering::SeqCst);
     let standard = streams(context, parent, "warm").await;
     let mut warm = start(standard);
-    poll_fn(|cx| {
-        assert!(warm.as_mut().poll(cx).is_pending());
-        Poll::Ready(())
-    })
-    .await;
+    poll_until_blocked(&mut warm, &CANCEL_BLOCKED).await;
     drop(warm);
 
     CANCEL_BLOCKED.store(false, Ordering::SeqCst);
@@ -697,15 +714,7 @@ async fn cancelled_program_releases_its_stack_state_and_handles() {
     let before = MemoryManager::thread_allocations();
     let standard = streams(context, parent, "cancel").await;
     let mut program = start(standard);
-    poll_fn(|cx| {
-        assert!(program.as_mut().poll(cx).is_pending());
-        Poll::Ready(())
-    })
-    .await;
-    assert!(
-        CANCEL_BLOCKED.load(Ordering::SeqCst),
-        "the program did not reach its blocking call"
-    );
+    poll_until_blocked(&mut program, &CANCEL_BLOCKED).await;
     drop(program);
     let held = MemoryManager::thread_allocations().since(before);
     // The coroutine is gone: its read never completed.
@@ -763,16 +772,29 @@ async fn exclusive_run_fails_busy_while_suspended_and_recovers_after_cancellatio
         )
     };
 
+    async fn poll_until_blocked<F: Future + Unpin>(program: &mut F, blocked: &AtomicBool) {
+        for _ in 0..8 {
+            poll_fn(|context| {
+                assert!(
+                    core::pin::Pin::new(&mut *program)
+                        .poll(context)
+                        .is_pending()
+                );
+                Poll::Ready(())
+            })
+            .await;
+            if blocked.load(Ordering::SeqCst) {
+                return;
+            }
+        }
+        panic!("the program did not reach its blocking call");
+    }
+
     EXCLUSIVE_BLOCKED.store(false, Ordering::SeqCst);
 
     // The first instance suspends on the pipe read.
     let mut first = start_blocked(streams(context, parent, "excl-first").await);
-    poll_fn(|cx| {
-        assert!(first.as_mut().poll(cx).is_pending());
-        Poll::Ready(())
-    })
-    .await;
-    assert!(EXCLUSIVE_BLOCKED.load(Ordering::SeqCst));
+    poll_until_blocked(&mut first, &EXCLUSIVE_BLOCKED).await;
     let opened_before = EXCLUSIVE_OPENED.load(Ordering::SeqCst);
 
     // A second launch while the first is suspended fails at once, without running the
@@ -795,13 +817,9 @@ async fn exclusive_run_fails_busy_while_suspended_and_recovers_after_cancellatio
 
     // A blocked instance can start again; dropping it releases the slot once more, and a
     // normal return releases it too.
+    EXCLUSIVE_BLOCKED.store(false, Ordering::SeqCst);
     let mut fourth = start_blocked(streams(context, parent, "excl-fourth").await);
-    poll_fn(|cx| {
-        assert!(fourth.as_mut().poll(cx).is_pending());
-        Poll::Ready(())
-    })
-    .await;
-    assert!(EXCLUSIVE_BLOCKED.load(Ordering::SeqCst));
+    poll_until_blocked(&mut fourth, &EXCLUSIVE_BLOCKED).await;
     drop(fourth);
     assert_eq!(
         start_quick(streams(context, parent, "excl-fifth").await).await,

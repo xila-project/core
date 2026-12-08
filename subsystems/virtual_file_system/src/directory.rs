@@ -8,6 +8,15 @@ use io_error::Result;
 pub struct Directory<'a>(SynchronousDirectory<'a>);
 
 impl<'a> Directory<'a> {
+    /// Wrap an existing directory for asynchronous reads, preserving its cursor and flags.
+    pub const fn from_synchronous_directory(directory: SynchronousDirectory<'a>) -> Self {
+        Self(directory)
+    }
+
+    pub fn as_synchronous_directory_mut(&mut self) -> &mut SynchronousDirectory<'a> {
+        &mut self.0
+    }
+
     pub(crate) fn new(
         virtual_file_system: &'a VirtualFileSystem,
         directory: &'static dyn FileSystemOperations,
@@ -49,6 +58,8 @@ impl<'a> Directory<'a> {
     }
 
     pub async fn read(&mut self) -> Result<Option<Entry>> {
+        // A long listing must not keep the executor: see `crate::cooperative`.
+        self.0.virtual_file_system().yield_cooperative(1).await;
         self.0.read()
     }
 

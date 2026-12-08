@@ -3,6 +3,7 @@
 
 extern crate alloc;
 
+mod cooperative;
 mod cursor;
 mod directory;
 mod file;

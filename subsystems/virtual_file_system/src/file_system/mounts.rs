@@ -111,7 +111,7 @@ impl VirtualFileSystem {
             return Err(io_error::Kind::InvalidPath);
         }
 
-        let mut file_systems = self.file_systems.write().await;
+        let mut file_systems = self.write_file_systems().await;
         self.settle_file_systems(&mut file_systems);
 
         if Self::protects_mount(&file_systems, path, false) {
@@ -281,7 +281,7 @@ impl VirtualFileSystem {
             return Err(io_error::Kind::InvalidPath);
         }
 
-        let mut file_systems = self.file_systems.write().await; // Get the file systems
+        let mut file_systems = self.write_file_systems().await; // Get the file systems
 
         if file_systems.iter().any(|file_system| {
             let mount_point: &Path = file_system.mount_point.as_ref();

@@ -268,7 +268,10 @@ impl<'a> File<'a> {
         let result = async {
             let mut offset = 0;
             while offset < buffer.len() {
-                let count = file.write(&buffer[offset..]).await?;
+                let end = offset
+                    .saturating_add(crate::cooperative::WRITE_CHUNK_SIZE)
+                    .min(buffer.len());
+                let count = file.write(&buffer[offset..end]).await?;
                 if count == 0 {
                     return Err(Kind::WriteZero);
                 }
