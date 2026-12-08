@@ -5,7 +5,9 @@
 //! - `SELECT_ADDRESS` (write): 7-bit address, or 10-bit when the controller
 //!   reports `ten_bit` support.
 //! - `GET_FREQUENCY` (read): configured and maximum frequency.
-//! - `SET_FREQUENCY` (write): new frequency, `0 < hz <= max_frequency_hz`.
+//! - `SET_FREQUENCY` (write): new frequency, `0 < hz <= max_frequency_hz`. The
+//!   controller must accept the frequency, otherwise the request fails with
+//!   `Unsupported` and the previous frequency stays.
 //! - `WRITE_READ` (write): write then read in one transaction with repeated
 //!   START, against the selected address. Lengths are at most
 //!   [`MAX_TRANSFER_LENGTH`] and at least one of them must be non-zero.

@@ -6,6 +6,8 @@
 //! - `write` sends one write transfer containing the whole buffer to the
 //!   selected address and returns `buffer.len()` on success.
 //! - `read` receives `buffer.len()` bytes from the selected address.
+//! - `read` and `write` with an empty buffer return `Ok(0)` and do not reach the
+//!   controller, also when no address is selected.
 //! - Each call is one non-blocking attempt. It opens the bus with the node's
 //!   configured frequency, runs one transaction and drops the bus. A bus held
 //!   by another handle returns `WouldBlock`; opening the node while it is open
@@ -16,7 +18,11 @@
 //! - `SELECT_ADDRESS` (write): 7-bit address, or 10-bit when the controller
 //!   reports `ten_bit` support.
 //! - `GET_FREQUENCY` (read): configured and maximum frequency.
-//! - `SET_FREQUENCY` (write): new frequency, `0 < hz <= max_frequency_hz`.
+//! - `SET_FREQUENCY` (write): new frequency, `0 < hz <= max_frequency_hz`. The
+//!   controller must also accept the frequency: the handle opens the bus once with it and
+//!   releases the bus again. A rejected request keeps the previous frequency. A
+//!   controller that accepts only discrete frequencies makes the request fail with
+//!   `Unsupported`.
 //! - `WRITE_READ` (write): write then read in one transaction with repeated
 //!   START, against the selected address. Lengths are at most
 //!   [`MAX_TRANSFER_LENGTH`] and at least one of them must be non-zero.
@@ -141,7 +147,16 @@ impl<C: I2cController> I2cHandle<C> {
     fn set_frequency(&mut self, input: &SetFrequencyInput) -> Result<()> {
         check_header(input.version, input.reserved)?;
         let capabilities = self.controller.capabilities();
-        self.frequency_hz = validate_frequency(&capabilities, input.frequency_hz)?;
+        let frequency_hz = validate_frequency(&capabilities, input.frequency_hz)?;
+        // The capabilities give only the maximum. A controller can accept discrete
+        // frequencies, so opening the bus is the only exact check. The bus handle
+        // is dropped at once, which releases the bus.
+        drop(
+            self.controller
+                .open(BusConfig::new(frequency_hz))
+                .map_err(map_error)?,
+        );
+        self.frequency_hz = frequency_hz;
         Ok(())
     }
 }
@@ -188,11 +203,17 @@ where
 {
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
         let length = buffer.len();
+        if length == 0 {
+            return Ok(0);
+        }
         self.transfer(&mut [Operation::Read(buffer)])?;
         Ok(length)
     }
 
     fn write(&mut self, buffer: &[u8]) -> Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
         self.transfer(&mut [Operation::Write(buffer)])?;
         Ok(buffer.len())
     }

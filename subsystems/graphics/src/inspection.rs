@@ -555,6 +555,7 @@ unsafe fn matrix_buttons(
 
 /// Return the pointer for an index in exactly the same bounded traversal. Used
 /// only under the graphics lock within a single inspect-and-act operation.
+#[cfg(feature = "input_injection")]
 pub(crate) unsafe fn object_at(
     root: *mut lvgl::lv_obj_t,
     index: &mut u32,

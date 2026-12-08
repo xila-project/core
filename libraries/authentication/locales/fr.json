@@ -38,6 +38,17 @@
     "password_not_set": "Le compte n’a pas de mot de passe. Définissez un nouveau mot de passe.",
     "empty_password": "Le mot de passe ne doit pas être vide",
     "password_already_set": "Le compte a déjà un mot de passe",
-    "account_already_exists": "Un compte existe déjà"
+    "account_already_exists": "Un compte existe déjà",
+    "permission_denied": "Seul root peut gérer les comptes et les groupes",
+    "unknown_account": "Aucun compte ne porte ce nom",
+    "unknown_group": "Aucun groupe ne porte ce nom",
+    "last_sudo_member": "Le dernier membre de sudo qui peut se connecter ne peut pas être retiré ni désactivé",
+    "primary_group": "Le groupe est le groupe principal d'un compte",
+    "reserved_group": "Ce groupe est réservé et ne peut pas être supprimé",
+    "failed_to_remove_user": "Impossible de supprimer l’utilisateur : {arg0}",
+    "failed_to_remove_group": "Impossible de supprimer le groupe : {arg0}",
+    "failed_to_remove_group_member": "Impossible de retirer le membre du groupe : {arg0}",
+    "invalid_group_name": "Nom de groupe invalide",
+    "failed_to_remove_user_home": "Échec de la suppression du répertoire personnel : {arg0}"
   }
 }

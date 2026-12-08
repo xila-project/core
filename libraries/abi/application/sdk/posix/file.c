@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "internal.h"
+#include "representable.h"
 #include <xila/posix.h>
 
 #define NANOSECONDS 1000000000LL
@@ -48,7 +49,7 @@ static uint32_t open_flags(int flags) {
 static int open_directory(const struct xila_path *path, uint8_t flags, int open_flags) {
     XilaDirectory *directory = NULL;
     uint32_t rights = XILA_RIGHT_READ;
-    if (open_flags & O_NOFOLLOW)
+    if ((open_flags & O_NOFOLLOW) && !path->trailing_slash)
         rights |= XILA_DIRECTORY_NO_FOLLOW;
     XilaStatus status = xila_directory_open(path->directory, path->relative, path->length,
                                             rights, &directory);
@@ -71,6 +72,9 @@ int openat(int dirfd, const char *path, int flags, ...) {
         return (flags & O_ACCMODE) == O_RDONLY ? open_directory(&resolved, descriptor_flags, flags)
                                                : xila_fail_errno(EISDIR);
 
+    /* A trailing slash follows a final link and requires an existing directory. */
+    if (resolved.trailing_slash)
+        flags &= ~(O_NOFOLLOW | O_CREAT | O_EXCL);
     XilaFile *file = NULL;
     XilaStatus status = xila_file_open(resolved.directory, resolved.relative, resolved.length,
                                        open_flags(flags), &file);
@@ -261,15 +265,16 @@ int ioctl(int fd, unsigned long request, void *argument) {
 
 /* ---- metadata ------------------------------------------------------------------ */
 
-static void set_time(struct timespec *output, int64_t nanoseconds) {
+/* Whole seconds before `nanoseconds`, rounding toward negative infinity. */
+static int64_t seconds_of(int64_t nanoseconds) {
     int64_t seconds = nanoseconds / NANOSECONDS;
-    int64_t rest = nanoseconds % NANOSECONDS;
-    if (rest < 0) {
-        rest += NANOSECONDS;
-        --seconds;
-    }
-    output->tv_sec = (time_t)seconds;
-    output->tv_nsec = (long)rest;
+    return nanoseconds % NANOSECONDS < 0 ? seconds - 1 : seconds;
+}
+
+static void set_time(struct timespec *output, int64_t nanoseconds) {
+    int64_t remainder = nanoseconds % NANOSECONDS;
+    output->tv_sec = (time_t)seconds_of(nanoseconds);
+    output->tv_nsec = (long)(remainder < 0 ? remainder + NANOSECONDS : remainder);
 }
 
 static mode_t kind_mode(uint32_t kind) {
@@ -291,17 +296,32 @@ static mode_t kind_mode(uint32_t kind) {
     }
 }
 
-static void fill_stat(struct stat *output, const XilaStatistics *native) {
+/* Check the target's field widths before writing any part of the output. */
+static int stat_fits(const XilaStatistics *native) {
+    return XILA_FITS_UNSIGNED(native->file_size, off_t) &&
+           XILA_FITS_UNSIGNED(native->link_count, nlink_t) &&
+           XILA_FITS_UNSIGNED(native->inode, ino_t) &&
+           XILA_FITS_UNSIGNED(native->owner_user, uid_t) &&
+           XILA_FITS_UNSIGNED(native->owner_group, gid_t) &&
+           XILA_FITS_SIGNED(seconds_of(native->access_nanoseconds), time_t) &&
+           XILA_FITS_SIGNED(seconds_of(native->modification_nanoseconds), time_t) &&
+           XILA_FITS_SIGNED(seconds_of(native->status_change_nanoseconds), time_t);
+}
+
+static int fill_stat(struct stat *output, const XilaStatistics *native) {
+    if (!stat_fits(native))
+        return xila_fail_errno(EOVERFLOW);
     memset(output, 0, sizeof(*output));
     output->st_mode = kind_mode(native->kind) | (native->permissions & 07777);
-    output->st_uid = native->owner_user;
-    output->st_gid = native->owner_group;
+    output->st_uid = (uid_t)native->owner_user;
+    output->st_gid = (gid_t)native->owner_group;
     output->st_size = (off_t)native->file_size;
     output->st_nlink = (nlink_t)native->link_count;
     output->st_ino = (ino_t)native->inode;
     set_time(&output->st_atim, native->access_nanoseconds);
     set_time(&output->st_mtim, native->modification_nanoseconds);
     set_time(&output->st_ctim, native->status_change_nanoseconds);
+    return 0;
 }
 
 int fstat(int fd, struct stat *output) {
@@ -320,8 +340,7 @@ int fstat(int fd, struct stat *output) {
                             : xila_directory_get_statistics(entry->object, "", 0, 0, &native);
     if (status != XILA_STATUS_OK)
         return xila_fail(status);
-    fill_stat(output, &native);
-    return 0;
+    return fill_stat(output, &native);
 }
 
 static int stat_path(int dirfd, const char *path, struct stat *output, uint32_t flags) {
@@ -329,13 +348,14 @@ static int stat_path(int dirfd, const char *path, struct stat *output, uint32_t 
     struct xila_path resolved;
     if (xila_path_resolve(dirfd, path, buffer, &resolved) != 0)
         return -1;
+    if (resolved.trailing_slash)
+        flags &= ~XILA_STATISTICS_NO_FOLLOW; /* resolves like a final dot (XBD 4.16) */
     XilaStatistics native = {.size = sizeof(native)};
     XilaStatus status = xila_directory_get_statistics(resolved.directory, resolved.relative,
                                                       resolved.length, flags, &native);
     if (status != XILA_STATUS_OK)
         return xila_fail(status);
-    fill_stat(output, &native);
-    return 0;
+    return fill_stat(output, &native);
 }
 
 int fstatat(int dirfd, const char *path, struct stat *output, int flags) {
@@ -406,18 +426,22 @@ char *getcwd(char *buffer, size_t size) {
 }
 
 int chdir(const char *path) {
-    if (path == NULL)
-        return xila_fail_errno(EFAULT);
-    char absolute[XILA_PATH_MAX];
-    int error = xila_path_normalize(path[0] == '/' ? "/" : xila_cwd(), path, absolute, 1);
+    char buffer[XILA_PATH_MAX];
+    struct xila_path resolved;
+    if (xila_path_resolve(AT_FDCWD, path, buffer, &resolved) != 0)
+        return -1;
+    XilaStatistics native = {.size = sizeof(native)};
+    XilaStatus status = xila_directory_get_statistics(resolved.directory, resolved.relative,
+                                                      resolved.length, 0, &native);
+    if (status != XILA_STATUS_OK)
+        return xila_fail(status);
+    if (native.kind != XILA_KIND_DIRECTORY)
+        return xila_fail_errno(ENOTDIR);
+    /* Keep symbolic links and their parent components for future lookups. */
+    int error = xila_path_absolute(path, buffer, &native);
     if (error != 0)
         return xila_fail_errno(error);
-    struct stat information;
-    if (stat(absolute, &information) != 0)
-        return -1;
-    if (!S_ISDIR(information.st_mode))
-        return xila_fail_errno(ENOTDIR);
-    return xila_cwd_set(absolute) == 0 ? 0 : -1;
+    return xila_cwd_set(buffer);
 }
 
 /* ---- directory streams --------------------------------------------------------- */
@@ -471,8 +495,6 @@ DIR *opendir(const char *path) {
     struct xila_dir *stream = xila_heap_alloc(sizeof(*stream));
     if (stream == NULL)
         return NULL;
-    stream->seed = fnv(FNV_OFFSET_BASIS, buffer, strlen(buffer));
-    stream->seed = fnv(stream->seed, "/", 1);
     XilaStatus status = xila_directory_iterator_open(resolved.directory, resolved.relative,
                                                      resolved.length, &stream->iterator);
     if (status != XILA_STATUS_OK) {
@@ -480,6 +502,10 @@ DIR *opendir(const char *path) {
         xila_fail(status);
         return NULL;
     }
+    /* The seed uses the folded spelling, so "/a/./b" and "/a/b" agree. */
+    (void)xila_path_absolute(path, buffer, NULL);
+    stream->seed = fnv(FNV_OFFSET_BASIS, buffer, strlen(buffer));
+    stream->seed = fnv(stream->seed, "/", 1);
     return (DIR *)stream;
 }
 

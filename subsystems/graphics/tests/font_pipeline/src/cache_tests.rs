@@ -127,7 +127,7 @@ fn fingerprints_include_dependency_contents_and_field_boundaries() {
 }
 
 #[test]
-fn plans_have_unique_variant_symbols_and_font_scoped_inputs() {
+fn plans_have_fixed_symbols_variant_paths_and_font_scoped_inputs() {
     let directory = Directory::new();
     let root = &directory.0;
     fs::create_dir(root.join("fonts")).unwrap();
@@ -138,8 +138,8 @@ fn plans_have_unique_variant_symbols_and_font_scoped_inputs() {
     ] {
         fs::write(root.join("fonts").join(name), name).unwrap();
     }
-    let english = crate::fonts::effective_ranges("en", "en").unwrap();
-    let french = crate::fonts::effective_ranges("fr", "en").unwrap();
+    let english = crate::fonts::effective_ranges("en", "en", &[]).unwrap();
+    let french = crate::fonts::effective_ranges("fr", "en", &[]).unwrap();
     let before = generate::sources(root, &root.join("out"), &english, "converter-v1").unwrap();
     let same = generate::sources(root, &root.join("out"), &english, "converter-v1").unwrap();
     assert_eq!(before, same);
@@ -174,7 +174,21 @@ fn plans_have_unique_variant_symbols_and_font_scoped_inputs() {
         before
             .iter()
             .zip(&other)
-            .all(|(a, b)| a.name != b.name && a.path != b.path)
+            .all(|(a, b)| a.name == b.name && a.path != b.path)
+    );
+    assert_eq!(
+        before
+            .iter()
+            .map(|source| source.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "font_montserrat_10",
+            "font_montserrat_14",
+            "font_montserrat_18",
+            "font_montserrat_28",
+            "font_unscii_8",
+            "font_unscii_16",
+        ]
     );
     let converter = generate::sources(root, &root.join("out"), &english, "converter-v2").unwrap();
     assert!(before.iter().zip(&converter).all(|(a, b)| a.path != b.path));
@@ -215,7 +229,7 @@ fn chinese_plans_subset_catalogs_and_cache_font_and_symbol_changes() {
     ] {
         fs::write(root.join("fonts").join(name), name).unwrap();
     }
-    let ranges = crate::fonts::effective_ranges("zh-CN", "en").unwrap();
+    let ranges = crate::fonts::effective_ranges("zh-CN", "en", &[]).unwrap();
     let mut symbols = crate::catalogs::CatalogSymbols {
         cjk: "中。".into(),
         other: "“”".into(),
@@ -326,7 +340,7 @@ fn japanese_plans_subset_kana_and_kanji_with_jp_glyphs_in_every_font() {
         fs::write(root.join("fonts").join(name), name).unwrap();
     }
 
-    let ranges = crate::fonts::effective_ranges("ja", "en").unwrap();
+    let ranges = crate::fonts::effective_ranges("ja", "en", &[]).unwrap();
     assert!(crate::fonts::uses_catalog_subset("ja", "en"));
     assert_eq!(
         crate::fonts::catalog_font("ja", "en"),
@@ -409,7 +423,7 @@ fn japanese_font_can_be_supplied_from_a_consumer_checkout() {
     let sources = generate::sources_with_locale_catalogs(
         root,
         &root.join("out"),
-        &crate::fonts::effective_ranges("ja", "en").unwrap(),
+        &crate::fonts::effective_ranges("ja", "en", &[]).unwrap(),
         "converter",
         Some(&symbols),
         &supplied,

@@ -79,6 +79,47 @@ unsafe fn click(button: *mut lv_obj_t) {
     unsafe { lv_obj_send_event(button, lv_event_code_t_LV_EVENT_CLICKED, ptr::null_mut()) };
 }
 
+#[cfg(feature = "input_injection")]
+fn injected_escape_cancels_open_dialog(manager: &graphics::Manager) {
+    let (dialog, parent) = manager
+        .with_lvgl_sync(|session| {
+            // SAFETY: the session protects the live screen and dialog parent.
+            let (dialog, parent) = unsafe {
+                let parent = lv_obj_create(manager.get_current_screen(session)?);
+                let dialog = Dialog::create(session, parent, options(c"Delete this file?"))?;
+                (dialog, parent)
+            };
+            assert_eq!(dialog.get_status(session), DialogStatus::Pending);
+            Ok((dialog, parent))
+        })
+        .unwrap();
+
+    task::block_on(manager.inject_key_press(graphics::input::Key::Escape)).unwrap();
+    manager
+        .with_lvgl_sync(|session| {
+            // SAFETY: the session protects the live input list and dialog controls.
+            unsafe {
+                let mut device = lv_indev_get_next(ptr::null_mut());
+                while !device.is_null()
+                    && lv_indev_get_type(device) != lv_indev_type_t_LV_INDEV_TYPE_KEYPAD
+                {
+                    device = lv_indev_get_next(device);
+                }
+                // The manager initialized without physical input devices.
+                assert!(!device.is_null());
+                let footer = lv_msgbox_get_footer(get_message_box(parent));
+                let button = lv_obj_get_child(footer, 0);
+                assert_eq!(lv_indev_get_group(device), lv_obj_get_group(button).cast());
+                lv_indev_read(device);
+                assert_eq!(dialog.get_status(session), DialogStatus::Cancelled);
+                dialog.delete(session);
+                lv_obj_delete(parent);
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
 #[test]
 fn results_focus_and_layout_follow_dialog_lifecycle() {
     let time = Box::leak(Box::new(
@@ -91,6 +132,9 @@ fn results_focus_and_layout_follow_dialog_lifecycle() {
         1024,
         false,
     ));
+    #[cfg(feature = "input_injection")]
+    injected_escape_cancels_open_dialog(&manager);
+
     let (mut dialog, parent, device, unrelated) = manager
         .with_lvgl_sync(|session| {
             // This graphics session serializes every raw LVGL call.
