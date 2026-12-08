@@ -18,7 +18,7 @@ mod cache_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::fonts::{effective_ranges, supported_variants};
+    use super::fonts::{ALPHABETS, effective_ranges, feature_alphabets, with_characters};
 
     #[test]
     fn cache_digest_retains_sha256_hex_encoding() {
@@ -28,60 +28,159 @@ mod tests {
         );
     }
 
+    fn contains(ranges: &[std::ops::Range<u32>], character: char) -> bool {
+        ranges
+            .iter()
+            .any(|range| range.contains(&u32::from(character)))
+    }
+
+    fn glyph_count(ranges: &[std::ops::Range<u32>]) -> u32 {
+        ranges.iter().map(|range| range.end - range.start).sum()
+    }
+
+    const SHIPPED_LOCALES: &[&str] = &["en", "fr", "es", "de", "pt-BR", "it", "pl"];
+
     #[test]
-    fn english_includes_required_extras() {
-        assert_eq!(
-            effective_ranges("en", "en").unwrap(),
-            vec![0x20..0x7f, 0xb0..0xb1, 0x2019..0x201a, 0x2022..0x2023]
-        );
+    fn english_is_ascii_and_the_shared_punctuation() {
+        let english = effective_ranges("en", "en", &[]).unwrap();
+        assert_eq!(english[0], 0x20..0x7f);
+        for character in "\u{a0}«°»\u{2013}\u{2014}‘’‚“”„•…€".chars() {
+            assert!(contains(&english, character), "missing {character:?}");
+        }
+        assert_eq!(glyph_count(&english), 95 + 15);
+        assert!(!contains(&english, 'é'));
+    }
+
+    #[test]
+    fn locales_use_their_alphabet_and_not_whole_blocks() {
+        let french = effective_ranges("fr", "en", &[]).unwrap();
+        for character in "àâæçéèêëîïôœùûüÿÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸ".chars()
+        {
+            assert!(contains(&french, character), "missing {character:?}");
+        }
+        // Latin Extended-B and letters of other languages stay out.
+        for character in ['\u{1a4}', 'ł', 'ñ', 'ß', 'ж'] {
+            assert!(!contains(&french, character), "unexpected {character:?}");
+        }
+        assert_eq!(glyph_count(&french), 95 + 15 + 32);
+        let polish = effective_ranges("pl", "en", &[]).unwrap();
+        assert!(contains(&polish, 'ł') && contains(&polish, 'Ż') && !contains(&polish, 'é'));
     }
 
     #[test]
     fn fallback_chains_and_regional_locales_union_coverage() {
-        let french = vec![0x20..0x7f, 0xa0..0x250, 0x2019..0x201a, 0x2022..0x2023];
-        for (locale, fallback) in [
-            ("en", "fr"),
-            ("fr", "en"),
-            (" pt_br ", "en, fr, ,de"),
-            ("fr-CA", "en"),
-        ] {
-            assert_eq!(effective_ranges(locale, fallback).unwrap(), french);
+        let french = effective_ranges("fr", "en", &[]).unwrap();
+        for (locale, fallback) in [("en", "fr"), ("fr-CA", "en"), (" FR_fr ", "en, ,")] {
+            assert_eq!(effective_ranges(locale, fallback, &[]).unwrap(), french);
         }
-        assert_eq!(
-            effective_ranges("es", "").unwrap(),
-            vec![0x20..0x7f, 0xa0..0x100, 0x2019..0x201a, 0x2022..0x2023]
-        );
-        assert!(effective_ranges("xx", "en").is_err());
-        assert!(effective_ranges("en", "xx").is_err());
+        let both = effective_ranges(" pt_br ", "en, fr", &[]).unwrap();
+        assert!(contains(&both, 'ã') && contains(&both, 'œ'));
+        assert!(effective_ranges("xx", "en", &[]).is_err());
+        assert!(effective_ranges("en", "xx", &[]).is_err());
     }
 
     #[test]
-    fn shipped_pairs_share_four_effective_variants() {
-        let variants = supported_variants();
-        assert_eq!(variants.len(), 4);
-        for primary in ["en", "fr", "es", "de", "pt-BR", "it", "pl"] {
-            for fallback in ["en", "fr", "es", "de", "pt-BR", "it", "pl"] {
-                assert!(variants.contains(&effective_ranges(primary, fallback).unwrap()));
+    fn features_add_alphabets_to_any_locale() {
+        let alphabets = feature_alphabets(["glyphs_german", "glyphs_cyrillic"]).unwrap();
+        let ranges = effective_ranges("fr", "en", &alphabets).unwrap();
+        for character in ['é', 'ß', 'Ü', 'ж', 'Ё', 'ґ', '№'] {
+            assert!(contains(&ranges, character), "missing {character:?}");
+        }
+        assert!(!contains(&ranges, 'ł'));
+        assert!(feature_alphabets(["glyphs_klingon"]).is_err());
+    }
+
+    #[test]
+    fn locales_without_an_alphabet_keep_the_embedded_i18n_blocks() {
+        assert!(contains(&effective_ranges("ru", "en", &[]).unwrap(), 'ж'));
+        let dutch = effective_ranges("nl", "en", &[]).unwrap();
+        assert!(dutch.contains(&(0xa0..0x100)));
+        let chinese = effective_ranges("zh-CN", "en", &[]).unwrap();
+        assert!(contains(&chinese, '中'));
+    }
+
+    #[test]
+    fn catalog_characters_extend_the_glyph_set() {
+        let english = effective_ranges("en", "en", &[]).unwrap();
+        let extended = with_characters(&english, "→é");
+        assert!(contains(&extended, '→') && contains(&extended, 'é'));
+        assert_eq!(glyph_count(&extended), glyph_count(&english) + 2);
+        assert_eq!(with_characters(&english, "…a"), english);
+    }
+
+    #[test]
+    fn alphabets_cover_the_core_catalogs_and_date_names() {
+        // The build adds catalog characters anyway. This test keeps the
+        // alphabet tables complete for text outside the Core catalogs.
+        let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
+        for locale in SHIPPED_LOCALES {
+            let ranges = effective_ranges(locale, "en", &[]).unwrap();
+            let mut symbols = super::catalogs::collect(&core, &[locale]).unwrap();
+            super::catalogs::extend_with_date_time(&mut symbols, &[locale]);
+            for character in symbols.other.chars() {
+                assert!(
+                    contains(&ranges, character),
+                    "the {locale} alphabet misses {character:?} (U+{:04X})",
+                    u32::from(character)
+                );
             }
         }
-        assert_eq!(
-            effective_ranges("es", "en").unwrap(),
-            effective_ranges("it", "en").unwrap()
-        );
-        for locale in ["de", "pt-BR", "pl"] {
-            assert_eq!(
-                effective_ranges(locale, "en").unwrap(),
-                vec![0x20..0x7f, 0xa0..0x180, 0x2019..0x201a, 0x2022..0x2023]
-            );
+    }
+
+    #[test]
+    fn alphabet_features_are_declared_and_forwarded() {
+        let manifest = |path: &str| -> toml::Value {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+            toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let graphics = manifest("../../Cargo.toml");
+        let facade = manifest("../../../../core/Cargo.toml");
+        let declared: Vec<&str> = graphics["features"]
+            .as_table()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .filter(|feature| feature.starts_with("glyphs_"))
+            .collect();
+        let mut expected: Vec<&str> = ALPHABETS.iter().map(|alphabet| alphabet.feature).collect();
+        expected.sort_unstable();
+        let mut declared = declared;
+        declared.sort_unstable();
+        assert_eq!(declared, expected);
+        for feature in expected {
+            let forwarded = facade["features"][format!("graphics_{feature}")]
+                .as_array()
+                .unwrap_or_else(|| panic!("core/Cargo.toml does not forward {feature}"));
+            assert!(forwarded.contains(&toml::Value::from(format!("graphics/{feature}"))));
         }
     }
 
     #[test]
-    fn upstream_non_shipped_coverage_remains_supported() {
-        assert_eq!(
-            effective_ranges("en", "ru,ru,en").unwrap(),
-            vec![0x20..0x7f, 0xb0..0xb1, 0x400..0x530, 0x2019..0x201a, 0x2022..0x2023]
-        );
+    fn only_ascii_is_a_converter_range() {
+        let alphabets = feature_alphabets(["glyphs_cyrillic"]).unwrap();
+        let ranges = effective_ranges("fr", "en", &alphabets).unwrap();
+        let arguments: Vec<String> = super::generate::glyph_arguments(&ranges)
+            .into_iter()
+            .map(|argument| argument.into_string().unwrap())
+            .collect();
+        assert_eq!(arguments.len(), 4);
+        assert_eq!(arguments[..2], ["-r", "32-126"]);
+        assert_eq!(arguments[2], "--symbols");
+        // Unscii has no U+0490: as a range, the converter would reject it.
+        for character in ['é', '…', 'ж', 'Ґ'] {
+            assert!(arguments[3].contains(character), "missing {character:?}");
+        }
+        assert!(!arguments[3].contains('A'));
+    }
+
+    #[test]
+    fn variant_directories_are_short_and_distinct() {
+        let english = effective_ranges("en", "en", &[]).unwrap();
+        let french = effective_ranges("fr", "en", &[]).unwrap();
+        let id = super::generate::variant_id(&english);
+        assert_eq!(id.len(), 17);
+        assert_eq!(id, super::generate::variant_id(&english));
+        assert_ne!(id, super::generate::variant_id(&french));
     }
 
     #[test]
@@ -106,7 +205,8 @@ mod tests {
             }
         };
 
-        for ranges in supported_variants() {
+        for locale in SHIPPED_LOCALES {
+            let ranges = effective_ranges(locale, "en", &[]).unwrap();
             let plan =
                 super::generate::sources(&graphics_root, &out, &ranges, "converter").unwrap();
             terminal_inputs(plan, std::slice::from_ref(&unscii));
@@ -117,7 +217,7 @@ mod tests {
             ("zh", "SourceHanSansSC-Regular.otf"),
             ("ja", "SourceHanSansJP-Regular.otf"),
         ] {
-            let ranges = effective_ranges(locale, "en").unwrap();
+            let ranges = effective_ranges(locale, "en", &[]).unwrap();
             assert_eq!(super::fonts::catalog_font(locale, "en"), Some(file));
             let catalog_font = std::path::Path::new(file);
             let symbols = super::catalogs::CatalogSymbols {

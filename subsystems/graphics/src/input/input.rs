@@ -1,15 +1,18 @@
 use alloc::boxed::Box;
 use file_system::DirectCharacterDevice;
+#[cfg(feature = "input_injection")]
 use portable_atomic_util::Arc;
 
 use core::cell::Cell;
 use core::ffi::c_void;
 
-use crate::{Result, lvgl};
+use crate::{Error, Result, lvgl};
 
+#[cfg(feature = "input_injection")]
+use super::InputQueue;
 use super::{
-    InputKind, InputQueue,
-    binding::{UserData, binding_callback_function},
+    InputKind,
+    binding::{InputSource, UserData, binding_callback_function},
 };
 
 pub struct Input {
@@ -44,30 +47,47 @@ impl Input {
     /// while dropping the returned input. Drop it before LVGL deinitializes.
     pub unsafe fn new(device: &'static dyn DirectCharacterDevice, kind: InputKind) -> Result<Self> {
         // SAFETY: the caller supplies the initialization and lock guarantees.
-        unsafe { Self::create(Some(device), None, kind) }
+        unsafe { Self::create(InputSource::Physical(device), kind) }
     }
 
-    pub(crate) unsafe fn new_virtual(queue: Arc<InputQueue>, kind: InputKind) -> Result<Self> {
-        // SAFETY: the caller supplies the initialization and lock guarantees.
-        unsafe { Self::create(None, Some(queue), kind) }
-    }
-
-    unsafe fn create(
-        device: Option<&'static dyn DirectCharacterDevice>,
-        injected: Option<Arc<InputQueue>>,
+    /// Register a virtual input device that reads from an injected event queue.
+    ///
+    /// # Safety
+    ///
+    /// Same contract as [`Input::new`]. The display must outlive the input device.
+    #[cfg(feature = "input_injection")]
+    pub(crate) unsafe fn new_virtual(
+        queue: Arc<InputQueue>,
         kind: InputKind,
+        display: *mut lvgl::lv_display_t,
     ) -> Result<Self> {
-        // User_data stays allocated until LVGL drops this input device.
+        // SAFETY: the caller supplies the initialization and lock guarantees.
+        unsafe {
+            let input = Self::create(InputSource::Virtual(queue), kind)?;
+            lvgl::lv_indev_set_display(input.input_device, display);
+            Ok(input)
+        }
+    }
+
+    unsafe fn create(source: InputSource, kind: InputKind) -> Result<Self> {
+        // User data stays allocated until LVGL drops this input device.
         let user_data = Box::new(UserData {
-            device,
-            injected,
+            source,
             events_read: Cell::new(0),
+            #[cfg(any(feature = "input_injection", feature = "pointer_wheel"))]
             kind,
         });
 
         // SAFETY: LVGL is initialized and the caller holds the graphics lock.
         let input_device = unsafe {
             let input_device = lvgl::lv_indev_create();
+            if input_device.is_null() {
+                return Err(Error::OutOfMemory);
+            }
+            if lvgl::lv_indev_get_read_timer(input_device).is_null() {
+                lvgl::lv_indev_delete(input_device);
+                return Err(Error::OutOfMemory);
+            }
             lvgl::lv_indev_set_type(input_device, kind.into());
             lvgl::lv_indev_set_read_cb(input_device, Some(binding_callback_function));
             lvgl::lv_indev_set_user_data(input_device, Box::into_raw(user_data) as *mut c_void);

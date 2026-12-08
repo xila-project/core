@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::{color::RenderingColor, screenshot::SCREEN_SNAPSHOT_MAX_PIXELS};
+use crate::{MAXIMUM_SCREEN_PIXELS, color::RenderingColor};
 use device::screen::{Area, GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
@@ -122,7 +122,7 @@ fn validate_resolution(resolution: Point) -> Result<(), ()> {
         || height == 0
         || width
             .checked_mul(height)
-            .is_none_or(|pixels| pixels > SCREEN_SNAPSHOT_MAX_PIXELS)
+            .is_none_or(|pixels| pixels > MAXIMUM_SCREEN_PIXELS)
     {
         Err(())
     } else {

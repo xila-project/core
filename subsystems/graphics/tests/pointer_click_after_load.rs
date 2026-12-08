@@ -69,6 +69,23 @@ fn step(manager: &Manager, times: u32) {
     }
 }
 
+fn input_count(manager: &Manager) -> usize {
+    manager
+        .with_lvgl_sync(|_| {
+            let mut input = core::ptr::null_mut();
+            let mut count = 0;
+            loop {
+                // SAFETY: the graphics lock protects the list and its devices.
+                input = unsafe { lvgl::lv_indev_get_next(input) };
+                if input.is_null() {
+                    return Ok(count);
+                }
+                count += 1;
+            }
+        })
+        .unwrap()
+}
+
 /// Click a button that only the layout places, before any frame ran, with a
 /// second pointer input that reports its idle state on every read, as the
 /// platform's physical pointer does.
@@ -86,6 +103,7 @@ fn a_click_queued_before_the_first_frame_reaches_the_window() {
             Ok(())
         })
         .unwrap();
+    assert_eq!(input_count(manager), 2);
     task::block_on(manager.add_input_device(&Screen, graphics::input::InputKind::Pointer)).unwrap();
 
     let clicks = Box::leak(Box::new(Cell::new(0_u32)));

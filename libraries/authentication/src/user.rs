@@ -44,7 +44,7 @@ pub const LOGIN_DISABLED_HASH: &str = "!";
 ///
 /// Password changes and renames hold ACCOUNT_MUTATIONS until the replacement
 /// is complete, so they can reuse this path.
-fn temporary_record_path(identifier: UserIdentifier) -> String {
+pub(crate) fn temporary_record_path(identifier: UserIdentifier) -> String {
     format!("/system/accounts/.user-{}.tmp", identifier.as_u16())
 }
 
@@ -160,6 +160,18 @@ impl User {
     /// Returns the home directory recorded in the account.
     pub fn get_home(&self) -> &str {
         &self.home
+    }
+
+    /// Return whether the account record grants supplementary `sudo` membership.
+    #[cfg(feature = "user_management")]
+    pub(crate) fn has_sudo_grant(&self) -> bool {
+        self.sudo
+    }
+
+    /// Set whether the account record grants supplementary `sudo` membership.
+    #[cfg(feature = "user_management")]
+    pub(crate) fn set_sudo_grant(&mut self, sudo: bool) {
+        self.sudo = sudo;
     }
 
     /// Register the information from this account record, including supplementary membership.
@@ -494,7 +506,7 @@ pub async fn create_first_user(
     create_user_locked(context, user_name, password, None, true).await
 }
 
-async fn create_user_locked(
+pub(crate) async fn create_user_locked(
     context: &Context<'_>,
     user_name: &str,
     password: &str,
@@ -740,6 +752,16 @@ pub async fn change_user_name(
     current_name: &str,
     new_name: &str,
 ) -> Result<()> {
+    let _mutation = ACCOUNT_MUTATIONS.lock().await;
+    change_user_name_locked(context, current_name, new_name).await
+}
+
+/// Rename a user while the caller holds the account mutation lock.
+pub(crate) async fn change_user_name_locked(
+    context: &Context<'_>,
+    current_name: &str,
+    new_name: &str,
+) -> Result<()> {
     if !users::names::is_valid_user_name(new_name) {
         return Err(Error::InvalidUserName);
     }
@@ -747,7 +769,6 @@ pub async fn change_user_name(
         return Ok(());
     }
 
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let virtual_file_system = context.virtual_file_system;
     let task = context.task;
     let users_manager = context.users_manager;
@@ -771,7 +792,10 @@ pub async fn change_user_name(
     if users_manager.get_user_identifier(new_name).await.is_ok() {
         return Err(Error::FailedToRenameUser(users::Error::DuplicateUserName));
     }
-    match virtual_file_system.get_statistics(&new_path).await {
+    match virtual_file_system
+        .get_statistics_for_task(task, &new_path)
+        .await
+    {
         Ok(_) => {
             return Err(Error::FailedToRenameUser(users::Error::DuplicateUserName));
         }
