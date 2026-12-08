@@ -7,7 +7,9 @@ main-workspace libraries and subsystems inherit their version from the root;
 applications, drivers and standalone workspaces keep their own versions.
 
 The services re-exported unconditionally are available with
-`--no-default-features`. Audio, bootsplash and graphics remain opt-in.
+`--no-default-features`. Audio, bootsplash, graphics, multicast DNS and TLS
+remain opt-in. `multicast_dns` forwards to `network/multicast_dns` so a board
+answers `<host name>.local` queries.
 `graphics` forwards to the executable's graphics support, and the
 `graphics_rendering_rgb565` and `graphics_rendering_xrgb8888` features select
 the corresponding pixel format. The `graphics_glyphs_*` features add the

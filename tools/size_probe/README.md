@@ -1,7 +1,8 @@
 # Core size probe
 
-The standalone `no_std` probe links the default `xila` features and a second
-build with RGB565 graphics for `thumbv7em-none-eabihf`. It matches the
+The standalone `no_std` probe links the default `xila` features, a second
+build with RGB565 graphics and a third build with `multicast_dns` for
+`thumbv7em-none-eabihf`. It matches the
 Platforms `release-embedded` optimization settings, including the LVGL
 optimization override. The linker keeps the probe entry point and the code
 that it reaches. Runtime inputs keep the compiler from reducing the calls to

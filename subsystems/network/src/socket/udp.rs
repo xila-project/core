@@ -232,6 +232,64 @@ impl UdpSocket {
     }
 }
 
+/// Interface access for the multicast DNS responder.
+#[cfg(feature = "multicast_dns")]
+impl UdpSocket {
+    /// Poll the socket with the current prefixes of its interface. A down or
+    /// disabled interface has no usable prefixes.
+    pub(crate) fn poll_with_interface<R>(
+        &self,
+        context: &mut Context<'_>,
+        f: impl FnOnce(&mut udp::Socket<'_>, &[smoltcp::wire::IpCidr], &mut Context<'_>) -> Poll<R>,
+    ) -> Poll<R> {
+        self.context
+            .stack
+            .poll_with_mutable(context, |stack, context| {
+                let subnets = if stack.is_available() {
+                    stack.interface.ip_addrs()
+                } else {
+                    &[]
+                };
+                f(stack.sockets.get_mut(self.context.handle), subnets, context)
+            })
+    }
+
+    /// Join a multicast group on the interface of this socket. The interface
+    /// reports the membership to the network at its next poll.
+    pub(crate) async fn join_multicast_group(&self, group: core::net::IpAddr) -> Result<()> {
+        self.context
+            .stack
+            .with_mutable(|stack| stack.interface.join_multicast_group(group))
+            .await
+            .map_err(|_| Kind::NoBuffers)
+    }
+
+    /// The unicast addresses of the interface of this socket.
+    pub(crate) async fn interface_addresses(&self) -> crate::multicast_dns::message::Addresses {
+        self.context
+            .stack
+            .with(|stack| {
+                if stack.is_available() {
+                    stack.interface.ip_addrs().into()
+                } else {
+                    crate::multicast_dns::message::Addresses::new()
+                }
+            })
+            .await
+    }
+
+    /// The hardware address of the interface of this socket, if it has one.
+    pub(crate) async fn interface_hardware_address(&self) -> Option<[u8; 6]> {
+        self.context
+            .stack
+            .with(|stack| match stack.interface.hardware_addr() {
+                smoltcp::wire::HardwareAddress::Ethernet(address) => Some(address.0),
+                _ => None,
+            })
+            .await
+    }
+}
+
 impl Drop for UdpSocket {
     fn drop(&mut self) {
         if self.context.closed {

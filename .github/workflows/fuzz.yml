@@ -44,6 +44,8 @@ jobs:
           - little_fs
           - local_time_configuration
           - mbr
+          - multicast_dns_configuration
+          - multicast_dns_message
           - native_loader
           - path
           - sntp_configuration

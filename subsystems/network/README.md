@@ -65,3 +65,24 @@ anchor does not fall back to recovery. Both TLS features default to off.
 
 For the crate choice and memory limits, see
 [0338](../../documentation/decisions/0338-verified-tls-service.md).
+
+## Multicast DNS
+
+Enable the `multicast_dns` Cargo feature so the board answers multicast DNS queries for `<host name>.local` (A and AAAA records). The feature defaults to off and adds no code or static RAM when disabled.
+
+The board must call `multicast_dns::Service::start` to start the responder. The service uses only the first available network interface.
+
+The service reads `/configuration/system/multicast_dns.json` at startup. Root must own the file and be the only user who can write it.
+
+```json
+{
+  "enabled": true,
+  "host_name": "kitchen-display"
+}
+```
+
+Both keys are optional. If the file is absent, the service uses the defaults. An invalid or unreadable file disables the responder, as does `"enabled": false`.
+
+`host_name` is one label of up to 63 ASCII letters, digits or hyphens, with a letter or digit at each end. When absent, the label defaults to `xila-` and the last six lowercase hexadecimal digits of the interface hardware address. The service uses three random bytes if the interface has no hardware address. It appends `-` and four hexadecimal digits if it detects a name conflict during probing.
+
+See the implementation decision and size measurements. [Decision 0349](../../documentation/decisions/0349-write-a-minimal-multicast-dns-responder.md)
