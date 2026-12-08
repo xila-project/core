@@ -65,7 +65,7 @@ impl VirtualFileSystem {
             return Err(io_error::Kind::InvalidPath);
         }
 
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         // Serialize staging and publication against other VFS namespace
         // mutations, so temporary entries are never opened through the VFS.
         let file_systems = self.file_systems.write().await;
@@ -105,7 +105,7 @@ impl VirtualFileSystem {
             let attributes = Attributes::new()
                 .set_kind(Kind::SymbolicLink)
                 .set_user(user)
-                .set_group(self.task_manager.get_group(task).await?)
+                .set_group(self.task_manager.get_group(task)?)
                 .set_permissions(Permissions::ALL_FULL)
                 .set_creation(time)
                 .set_modification(time)
@@ -277,7 +277,7 @@ impl VirtualFileSystem {
             let symlink_attributes = Attributes::new()
                 .set_kind(Kind::SymbolicLink)
                 .set_user(user)
-                .set_group(self.task_manager.get_group(task).await?)
+                .set_group(self.task_manager.get_group(task)?)
                 .set_permissions(Permissions::ALL_FULL)
                 .set_mask(
                     AttributeFlags::Kind
@@ -339,7 +339,7 @@ impl VirtualFileSystem {
             return Err(io_error::Kind::InvalidPath);
         }
 
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let file_systems = self.file_systems.read().await;
         let mut resolved_link =
             self.resolve_path_with_root(&file_systems, link, false, false, user, task, root)?;
@@ -463,7 +463,7 @@ impl VirtualFileSystem {
         new_root: Option<LookupRoot<'_>>,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize source/destination resolution with the link.
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let mut existing_resolved = self.resolve_path_with_root(
             &file_systems,
             existing,

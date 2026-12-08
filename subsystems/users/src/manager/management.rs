@@ -8,12 +8,24 @@ use crate::{Error, GroupIdentifier, Result, UserIdentifier};
 impl Manager {
     /// Return the identifiers of all users in ascending order, including root.
     pub async fn get_users(&self) -> Vec<UserIdentifier> {
-        self.read(|inner| inner.users.keys().copied().collect())
+        self.read(|inner| {
+            inner
+                .users
+                .iter()
+                .map(|(identifier, _)| *identifier)
+                .collect()
+        })
     }
 
     /// Return the identifiers of all groups in ascending order, including root.
     pub async fn get_groups(&self) -> Vec<GroupIdentifier> {
-        self.read(|inner| inner.groups.keys().copied().collect())
+        self.read(|inner| {
+            inner
+                .groups
+                .iter()
+                .map(|(identifier, _)| *identifier)
+                .collect()
+        })
     }
 
     /// Remove a user and its membership in every group.

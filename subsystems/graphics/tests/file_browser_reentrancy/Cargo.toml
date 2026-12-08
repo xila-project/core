@@ -1,0 +1,17 @@
+[package]
+name = "xila-graphics-file-browser-reentrancy-test"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+description = "Runs a reduced model of the file browser event re-entrancy pattern without LVGL, so Miri can check its aliasing"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# Enables models of the patterns that the file browser must not use. Miri reports undefined
+# behaviour for each of them. Never enabled in CI.
+unsound_examples = []
+
+[workspace]

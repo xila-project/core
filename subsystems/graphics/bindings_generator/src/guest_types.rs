@@ -26,7 +26,7 @@ pub type Error = i32;
 pub type Result<T> = core::result::Result<T, Error>;
 
 pub const ABI_MAJOR: u16 = 1;
-pub const ABI_MINOR: u16 = 0;
+pub const ABI_MINOR: u16 = 1;
 pub const FEATURE_GRAPHICS: u64 = 1;
 pub const FEATURE_FILE_BROWSER: u64 = 2;
 

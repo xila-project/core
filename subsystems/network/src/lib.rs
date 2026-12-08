@@ -6,6 +6,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod configuration_file;
 mod device;
 mod error;
 mod fundamentals;
@@ -13,6 +14,8 @@ mod fundamentals;
 #[doc(hidden)]
 pub mod fuzzing;
 mod manager;
+#[cfg(feature = "multicast_dns")]
+pub mod multicast_dns;
 pub mod sntp;
 mod socket;
 
@@ -75,7 +78,6 @@ mod tests {
                 Some(spawner),
                 |_| core::future::pending::<()>(),
             )
-            .await
             .unwrap();
 
         log::initialize(&testing_support::logger::Logger).unwrap();
@@ -121,7 +123,6 @@ mod tests {
                     .mount_interface(task, "loopback0", device, controller_device, None)
                     .await
             })
-            .await
             .unwrap()
             .0
             .join()

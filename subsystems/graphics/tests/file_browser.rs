@@ -127,8 +127,8 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
         .add_user(user, "picker-user", group, "/users/picker-user")
         .await
         .unwrap();
-    let spawner = manager.get_spawner(caller).await.unwrap();
-    manager.set_user(caller, user).await.unwrap();
+    let spawner = manager.get_spawner(caller).unwrap();
+    manager.set_user(caller, user).unwrap();
     manager
         .spawn(
             caller,
@@ -137,7 +137,6 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
             async move |worker| {
                 manager
                     .set_user(worker, users::UserIdentifier::ROOT)
-                    .await
                     .unwrap();
                 assert_ne!(worker, caller);
                 assert!(
@@ -248,7 +247,6 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
         .await;
     manager
         .set_user(caller, users::UserIdentifier::ROOT)
-        .await
         .unwrap();
 }
 
@@ -441,13 +439,16 @@ mod component_tests {
     ) -> (FileBrowserStatus, Option<String>, Option<String>) {
         manager
             .with_lvgl_sync(|_| {
-                // SAFETY: the graphics lock is held and the browser is live.
-                let browser = unsafe { browser.as_ref() };
-                Ok((
-                    browser.status(),
-                    browser.selected_path().map(String::from),
-                    browser.directory().map(String::from),
-                ))
+                // SAFETY: the graphics lock is held, the browser is live and no LVGL call
+                // occurs while copying the paths.
+                unsafe {
+                    let browser = browser.as_ref();
+                    Ok((
+                        browser.status(),
+                        browser.selected_path().map(String::from),
+                        browser.directory().map(String::from),
+                    ))
+                }
             })
             .unwrap()
     }
@@ -540,11 +541,9 @@ mod component_tests {
         // Up goes back over the page boundary.
         manager
             .with_lvgl_sync(|access| unsafe {
-                browser.as_ptr().as_mut().unwrap().reset(
-                    access,
-                    FileBrowserMode::OpenFile,
-                    "/files",
-                )
+                browser
+                    .as_ref()
+                    .reset(access, FileBrowserMode::OpenFile, "/files")
             })
             .unwrap();
         for _ in 0..20 {
@@ -562,11 +561,9 @@ mod component_tests {
         // Escape goes up one directory, then cancels the picker at the root.
         manager
             .with_lvgl_sync(|access| unsafe {
-                browser.as_ptr().as_mut().unwrap().reset(
-                    access,
-                    FileBrowserMode::Directory,
-                    "/files",
-                )
+                browser
+                    .as_ref()
+                    .reset(access, FileBrowserMode::Directory, "/files")
             })
             .unwrap();
         press(manager, Key::Escape);
@@ -597,11 +594,7 @@ mod component_tests {
         // Enter on a folder row opens it.
         manager
             .with_lvgl_sync(|access| unsafe {
-                browser
-                    .as_ptr()
-                    .as_mut()
-                    .unwrap()
-                    .reset(access, FileBrowserMode::Browse, "/")
+                browser.as_ref().reset(access, FileBrowserMode::Browse, "/")
             })
             .unwrap();
         press(manager, Key::Enter);

@@ -66,7 +66,7 @@ impl VirtualFileSystem {
         root: Option<LookupRoot<'_>>,
     ) -> Result<Statistics> {
         let file_systems = self.file_systems.read().await;
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let mut resolved = self.resolve_path_with_root(
             &file_systems,
             path,
@@ -147,7 +147,7 @@ impl VirtualFileSystem {
             .file_systems
             .try_write()
             .map_err(|_| io_error::Kind::WouldBlock)?;
-        let user = authority.try_user()?.ok_or(io_error::Kind::WouldBlock)?;
+        let user = authority.user()?;
         let operations = item
             .as_attributes_operations()
             .ok_or(io_error::Kind::Unsupported)?;
@@ -204,7 +204,7 @@ impl VirtualFileSystem {
         modification: Option<file_system::Time>,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await;
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let mut resolved = self.resolve_path_with_root(
             &file_systems,
             path,
@@ -250,7 +250,7 @@ impl VirtualFileSystem {
         group: Option<GroupIdentifier>,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize metadata authority with mutation.
-        let current_user = self.task_manager.get_user(task).await?;
+        let current_user = self.task_manager.get_user(task)?;
         let mut resolved =
             self.resolve_path(&file_systems, path, true, false, current_user, task)?;
 
@@ -288,7 +288,7 @@ impl VirtualFileSystem {
         permissions: Permissions,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Get the file systems
-        let current_user = self.task_manager.get_user(task).await?;
+        let current_user = self.task_manager.get_user(task)?;
         let mut resolved =
             self.resolve_path(&file_systems, path, true, false, current_user, task)?;
 

@@ -44,7 +44,6 @@ pub async fn set_realtime_manual(
 ) -> Result<(), ManualError> {
     let user = task_manager
         .get_user(task)
-        .await
         .map_err(|_| ManualError::PermissionDenied)?;
     if !users::Manager::is_root(user) {
         return Err(ManualError::PermissionDenied);

@@ -329,17 +329,12 @@ async fn an_unreadable_account_record_is_a_storage_error() {
         .add_user(reader, "reader", GroupIdentifier::ROOT, "/users/reader")
         .await
         .unwrap();
-    context
-        .task_manager
-        .set_user(context.task, reader)
-        .await
-        .unwrap();
+    context.task_manager.set_user(context.task, reader).unwrap();
 
     let result = authentication::has_accounts(&context).await;
     context
         .task_manager
         .set_user(context.task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     assert!(matches!(
         result,

@@ -10,28 +10,24 @@ impl Manager {
     ///
     /// This is an instantaneous registry count, not a CPU utilization measure.
     /// It does not allocate or traverse task relationships.
-    pub async fn get_task_count(&self) -> usize {
-        self.0.read().await.tasks.len()
+    pub fn get_task_count(&self) -> usize {
+        self.with(|inner| inner.tasks.len())
     }
 
     /// Get the children tasks of a task.
-    pub async fn get_children(
-        &self,
-        task_identifier: TaskIdentifier,
-    ) -> Result<Vec<TaskIdentifier>> {
-        Ok(self
-            .0
-            .read()
-            .await
-            .tasks
-            .iter()
-            .filter(|(_, metadata)| metadata.parent == task_identifier)
-            .map(|(identifier, _)| *identifier)
-            .collect())
+    pub fn get_children(&self, task_identifier: TaskIdentifier) -> Result<Vec<TaskIdentifier>> {
+        Ok(self.with(|inner| {
+            inner
+                .tasks
+                .iter()
+                .filter(|metadata| metadata.parent == task_identifier)
+                .map(|metadata| metadata.identifier)
+                .collect()
+        }))
     }
 
     /// Get the parent task of a task.
-    pub async fn get_parent(&self, task_identifier: TaskIdentifier) -> Result<TaskIdentifier> {
-        Self::get_task(&*self.0.read().await, task_identifier).map(|task| task.parent)
+    pub fn get_parent(&self, task_identifier: TaskIdentifier) -> Result<TaskIdentifier> {
+        self.with_task(task_identifier, |task| task.parent)
     }
 }

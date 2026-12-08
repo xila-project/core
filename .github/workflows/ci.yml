@@ -43,6 +43,8 @@ jobs:
           persist-credentials: false
       - name: "Setup | Activate mise"
         uses: jdx/mise-action@v5.4.0
+        with:
+          version: "2026.12.0"
       - name: "Setup | Locked npm dependencies"
         run: mise run deps:npm
       - name: "Lint | Rust formatting"
@@ -74,6 +76,8 @@ jobs:
           persist-credentials: false
       - name: "Setup | Activate mise"
         uses: jdx/mise-action@v5.4.0
+        with:
+          version: "2026.12.0"
       - name: "Test | Explore task schedules"
         run: mise run test:concurrency
 
@@ -88,6 +92,8 @@ jobs:
         uses: actions/checkout@v7
       - name: "Setup | Activate mise"
         uses: jdx/mise-action@v5.4.0
+        with:
+          version: "2026.12.0"
       - name: "Setup | Native packages"
         timeout-minutes: 15
         run: mise run ci:packages-linker
@@ -122,7 +128,7 @@ jobs:
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-mode: target
           cache-generation: v1-ci-host-line-tables
@@ -176,7 +182,7 @@ jobs:
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-mode: objects
           cache-generation: v1-extended-coverage
@@ -217,7 +223,7 @@ jobs:
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-mode: objects
           cache-generation: v1-ci-bare-metal
@@ -259,6 +265,8 @@ jobs:
           persist-credentials: false
       - name: "Setup | Activate mise"
         uses: jdx/mise-action@v5.4.0
+        with:
+          version: "2026.12.0"
       - name: "Setup | Xtensa Rust, GCC and libclang"
         run: mise run ci:toolchain-xtensa
       - name: "Setup | Locked npm dependencies"
@@ -287,7 +295,7 @@ jobs:
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-mode: target
           cache-generation: v1-ci-wasm
@@ -328,7 +336,7 @@ jobs:
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-mode: target
           cache-generation: v1-ci-abi-${{ matrix.memory }}
@@ -411,7 +419,7 @@ jobs:
             echo 'No localization-relevant files changed; checks are intentionally skipped.'
           fi
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         if: steps.locales.outputs.run-check == 'true'
         with:
           cache-mode: objects
@@ -460,6 +468,8 @@ jobs:
           persist-credentials: false
       - name: "Setup | Activate mise"
         uses: jdx/mise-action@v5.4.0
+        with:
+          version: "2026.12.0"
       - name: "Setup | SDK build packages"
         # The Arm SDK runs the bounded package helper twice (common, then Arm
         # packages), so leave room for both retry budgets before the job timeout.

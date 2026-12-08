@@ -14,6 +14,7 @@ xila = { path = "../../core" }
 
 [features]
 graphics = ["xila/graphics", "xila/graphics_rendering_rgb565"]
+multicast_dns = ["xila/multicast_dns"]
 
 [profile.release-embedded]
 inherits = "release"

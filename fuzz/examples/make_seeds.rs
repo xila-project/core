@@ -41,6 +41,7 @@ fn main() {
     configuration(root);
     accounts(root);
     debug_protocol(root);
+    transfer_protocol(root);
     path(root);
     mbr(root);
     little_fs(root);
@@ -363,6 +364,17 @@ fn configuration(root: &Path) {
             br#"{"servers": "pool.ntp.org"}"#,
         ],
     );
+    write_all(
+        root,
+        "multicast_dns_configuration",
+        [
+            br#"{"$schema": "https://example.invalid/multicast_dns.schema.json"}"#.as_slice(),
+            br#"{"enabled": true, "host_name": "kitchen-2"}"#,
+            br#"{"enabled": false}"#,
+            br#"{"host_name": "-invalid"}"#,
+            br#"{"enabled": "yes"}"#,
+        ],
+    );
 }
 
 fn accounts(root: &Path) {
@@ -377,6 +389,44 @@ fn accounts(root: &Path) {
             br#"{"identifier":1000,"name":"administrators","users":[0,1000,1001]}"#,
         ],
     );
+}
+
+fn transfer_protocol(root: &Path) {
+    use transfer_protocol::{EntryKind, FailureCode, MAXIMUM_LINE, Message, encode_frame};
+    let messages = [
+        Message::Hello { version: 1 },
+        Message::List { path: "/" },
+        Message::WriteBegin {
+            path: "/users/alice/file",
+            size: 3,
+        },
+        Message::WriteData { data: b"abc" },
+        Message::Run {
+            path: "/applications/executables/hexdump",
+            arguments: "-C\0/file",
+        },
+        Message::Failure {
+            code: FailureCode::NotFound,
+            text: "not found",
+        },
+        Message::Entry {
+            kind: EntryKind::File,
+            size: 3,
+            name: "file",
+        },
+    ];
+    for (index, message) in messages.iter().enumerate() {
+        let mut line = [0; MAXIMUM_LINE];
+        let length = encode_frame(message, &mut line).expect("a seed message encodes");
+        let mut seed = b"[INFO] log line\r\n".to_vec();
+        seed.extend_from_slice(&line[..length]);
+        write(
+            root,
+            "transfer_protocol",
+            &format!("seed-{index:03}"),
+            &seed,
+        );
+    }
 }
 
 fn debug_protocol(root: &Path) {
@@ -589,4 +639,22 @@ fn dns_response(root: &Path) {
         .concat(),
     ];
     write_all(root, "dns_response", seeds.iter().map(Vec::as_slice));
+    multicast_dns_message(root);
+}
+
+fn multicast_dns_message(root: &Path) {
+    let mut query = vec![0u8, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    query.extend_from_slice(b"\x0bxila-010203\x05local\x00\x00\x01\x00\x01");
+    let mut probe = vec![1u8, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0];
+    probe.extend_from_slice(b"\x0bxila-010203\x05local\x00\x00\xff\x80\x01");
+    probe.extend_from_slice(b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x78\x00\x04\xc0\x00\x02\x63");
+    let mut conflict = vec![0u8, 0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+    conflict.extend_from_slice(
+        b"\x0bxila-010203\x05local\x00\x00\x01\x80\x01\x00\x00\x00\x78\x00\x04\xc0\x00\x02\x63",
+    );
+    write_all(
+        root,
+        "multicast_dns_message",
+        [query.as_slice(), probe.as_slice(), conflict.as_slice()],
+    );
 }

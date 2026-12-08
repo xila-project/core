@@ -88,14 +88,7 @@ pub(crate) fn retry_delay(failures: u32) -> Duration {
 /// A random duration from zero up to `span`, from the network manager's random
 /// device; zero when the device cannot be read.
 fn jitter(network: &Manager, span: Duration) -> Duration {
-    match network.random_u32() {
-        Some(value) => {
-            let nanos =
-                (u128::from(value) * span.as_nanos() / u128::from(u32::MAX)).min(u64::MAX as u128);
-            Duration::from_nanos(nanos as u64)
-        }
-        None => Duration::ZERO,
-    }
+    network.random_up_to(span)
 }
 
 /// `base` plus a random 0 to `JITTER_PERCENT` percent.
@@ -349,11 +342,9 @@ impl Service {
         };
         let name = "SNTP synchronization";
         match executor {
-            Some(executor) => {
-                self.task_manager
-                    .spawn_on_executor(task, name, executor, service)
-                    .await
-            }
+            Some(executor) => self
+                .task_manager
+                .spawn_on_executor(task, name, executor, service),
             None => self.task_manager.spawn(task, name, None, service).await,
         }
         .map(|(_, identifier)| identifier)

@@ -1,6 +1,7 @@
-use super::{Inner, Manager, SpawnerIdentifier, spawner::SpawnerReservation};
+use super::{Inner, Manager, Metadata, SpawnerIdentifier, spawner::SpawnerReservation};
 use crate::{Error, JoinHandle, Result, TaskIdentifier, deadline_after_nanoseconds};
 use alloc::boxed::Box;
+use alloc::string::String;
 use core::{
     future::{Future, poll_fn},
     pin::Pin,
@@ -21,7 +22,7 @@ fn remember_vtable(vtable: &'static RawWakerVTable) {
     EMBASSY_WAKER_VTABLE.store(core::ptr::from_ref(vtable).cast_mut(), Ordering::Relaxed);
 }
 
-fn embassy_vtable() -> *const RawWakerVTable {
+pub(super) fn embassy_vtable() -> *const RawWakerVTable {
     EMBASSY_WAKER_VTABLE.load(Ordering::Relaxed)
 }
 
@@ -103,12 +104,11 @@ impl Manager {
     {
         let local = Self::local_spawner().await?;
         self.spawn_on(local, parent_task, name, spawner, function)
-            .await
     }
 
     /// Bootstrap or spawn using a caller-owned local spawner. Its !Send type
     /// enforces Embassy's thread affinity, including before the first poll.
-    pub async fn spawn_on<FunctionType, FutureType, ReturnType>(
+    pub fn spawn_on<FunctionType, FutureType, ReturnType>(
         &'static self,
         local: Spawner,
         parent_task: TaskIdentifier,
@@ -121,15 +121,13 @@ impl Manager {
         FutureType: Future<Output = ReturnType> + 'static,
         ReturnType: 'static,
     {
-        let mut inner = self.0.write().await;
-        let reservation = self.reserve_spawner(Some(local.executor_id()), spawner)?;
         self.enqueue(
-            &mut inner,
-            reservation,
+            Some(local.executor_id()),
+            spawner,
             parent_task,
             name,
             function,
-            |token| local.spawn(token),
+            |token, _| local.spawn(token),
         )
     }
 
@@ -139,16 +137,16 @@ impl Manager {
     /// returns `InvalidSpawnerIdentifier`.
     ///
     /// ```compile_fail
-    /// async fn non_send_future(manager: &'static task::Manager, executor: task::SpawnerIdentifier) {
+    /// fn non_send_future(manager: &'static task::Manager, executor: task::SpawnerIdentifier) {
     ///     let root = task::Manager::ROOT_TASK_IDENTIFIER;
     ///     manager.spawn_on_executor(root, "", executor, |_| async {
     ///         let local = std::rc::Rc::new(());
     ///         task::yield_now().await;
     ///         drop(local);
-    ///     }).await.unwrap();
+    ///     }).unwrap();
     /// }
     /// ```
-    pub async fn spawn_on_executor<FunctionType, FutureType, ReturnType>(
+    pub fn spawn_on_executor<FunctionType, FutureType, ReturnType>(
         &'static self,
         parent_task: TaskIdentifier,
         name: &str,
@@ -161,14 +159,13 @@ impl Manager {
         ReturnType: Send + 'static,
     {
         self.spawn_send(parent_task, name, Some(executor), function)
-            .await
     }
 
     /// Spawn on any registered executor: `spawner`, or the least-loaded one.
     /// Only the closure and the result cross threads. The closure runs on the
     /// target executor, so its future may be !Send, as with Embassy's tasks.
     /// ```
-    /// async fn remote(manager: &'static task::Manager) {
+    /// fn remote(manager: &'static task::Manager) {
     ///     let state = portable_atomic_util::Arc::new(());
     ///     let root = task::Manager::ROOT_TASK_IDENTIFIER;
     ///     let _ = manager.spawn_send(root, "", None, move |_| async move {
@@ -179,19 +176,19 @@ impl Manager {
     /// }
     /// ```
     /// ```compile_fail
-    /// async fn capture(manager: &'static task::Manager) {
+    /// fn capture(manager: &'static task::Manager) {
     ///     let state = std::rc::Rc::new(());
     ///     let root = task::Manager::ROOT_TASK_IDENTIFIER;
     ///     let _ = manager.spawn_send(root, "", None, move |_| async move { drop(state) });
     /// }
     /// ```
     /// ```compile_fail
-    /// async fn output(manager: &'static task::Manager) {
+    /// fn output(manager: &'static task::Manager) {
     ///     let root = task::Manager::ROOT_TASK_IDENTIFIER;
     ///     let _ = manager.spawn_send(root, "", None, |_| async { std::rc::Rc::new(()) });
     /// }
     /// ```
-    pub async fn spawn_send<FunctionType, FutureType, ReturnType>(
+    pub fn spawn_send<FunctionType, FutureType, ReturnType>(
         &'static self,
         parent_task: TaskIdentifier,
         name: &str,
@@ -203,47 +200,54 @@ impl Manager {
         FutureType: Future<Output = ReturnType> + 'static,
         ReturnType: Send + 'static,
     {
-        // `enqueue`'s future owns only these, plus Send identifiers and name,
+        // The task future owns only these, plus Send identifiers and name,
         // until its first poll on the target executor (see TaskFuture's Send).
         fn sendable<T: Send>(_: &T) {}
         sendable(&self);
         sendable(&function);
-        let mut inner = self.0.write().await;
-        let reservation = self.reserve_spawner(None, spawner)?;
-        let remote = reservation.send;
         self.enqueue(
-            &mut inner,
-            reservation,
+            None,
+            spawner,
             parent_task,
             name,
             function,
-            |token| remote.spawn(token),
+            |token, reservation| reservation.send.spawn(token),
         )
     }
 
-    /// Register, store and enqueue a task reserved on a spawner. No await
-    /// occurs between reservation and enqueueing; any failure rolls back.
+    /// Reserve a spawner, register a task and claim a slot for it in one
+    /// critical section, then enqueue it after releasing the lock; any failure
+    /// rolls back. `function` stays outside the critical section until a slot
+    /// is claimed, so that its drop code never runs while the manager is
+    /// locked.
     fn enqueue<FunctionType, FutureType, ReturnType>(
         &'static self,
-        inner: &mut Inner,
-        reservation: SpawnerReservation,
+        executor: Option<usize>,
+        spawner: Option<SpawnerIdentifier>,
         parent_task: TaskIdentifier,
         name: &str,
         function: FunctionType,
-        start: impl FnOnce(SpawnToken<TaskFuture>),
+        start: impl FnOnce(SpawnToken<TaskFuture>, &SpawnerReservation),
     ) -> Result<(JoinHandle<ReturnType>, TaskIdentifier)>
     where
         FunctionType: FnOnce(TaskIdentifier) -> FutureType + 'static,
         FutureType: Future<Output = ReturnType> + 'static,
         ReturnType: 'static,
     {
-        let selected = reservation.identifier;
-        let result = (|| {
-            let identifier = Self::register_inner(inner, parent_task, name)?;
-            #[cfg(all(feature = "profiling", target_os = "linux"))]
-            let profiling_name = inner.tasks[&identifier].name.clone();
-            let (parent, child) = JoinHandle::new();
-            let mut future = Some(move || -> Pin<Box<dyn Future<Output = ()>>> {
+        let task_name = String::from(name);
+        let mut function = Some(function);
+        let (parent, child) = JoinHandle::new();
+        let mut child = Some(child);
+        let mut removed = None;
+        let result = self.with(|inner| {
+            let reservation = self.reserve_spawner(executor, spawner)?;
+            let selected = reservation.identifier;
+            let mut build = |identifier: TaskIdentifier| -> Pin<Box<dyn Future<Output = ()>>> {
+                // enqueue_inner calls this closure once, after it claims a slot.
+                let function = function.take().unwrap();
+                let child = child.take().unwrap();
+                #[cfg(all(feature = "profiling", target_os = "linux"))]
+                let profiling_name = String::from(name);
                 Box::pin(async move {
                     #[cfg(all(feature = "profiling", target_os = "linux"))]
                     let result = crate::profiling::instrument(
@@ -257,87 +261,122 @@ impl Manager {
                     #[cfg(not(all(feature = "profiling", target_os = "linux")))]
                     let result = function(identifier).await;
                     // Complete metadata cleanup before publishing the result.
-                    let _ = self.unregister(identifier).await;
+                    let _ = self.unregister(identifier);
                     child.signal(result);
                 })
-            });
-            // TaskStorage is retained forever: stale wakers and queued exited
-            // tasks can still touch its header. Only the boxed future is freed
-            // by Embassy's drop_in_place on Poll::Ready. Claiming fails while
-            // Embassy still owns a slot, so reuse is executor-safe, including
-            // on another executor, which Embassy explicitly allows.
-            loop {
-                for (index, slot) in inner.slots.iter().enumerate() {
-                    if let Some(available) = AvailableTask::claim(slot) {
-                        let future = future.take().unwrap();
-                        #[cfg(feature = "metrics")]
-                        let instrumentation = crate::metrics::TaskInstrumentation {
-                            task: inner.counters[index],
-                            executor: reservation.counters,
-                        };
-                        // The claim orders this reset after the previous
-                        // task's last poll, so the slot has one writer.
-                        #[cfg(feature = "metrics")]
-                        instrumentation.task.reset();
-                        #[cfg(not(feature = "metrics"))]
-                        let _ = index;
-                        let token = available.initialize(move || TaskFuture {
-                            future: future(),
-                            #[cfg(feature = "crash")]
-                            active_task: crate::active_task::ActiveTask::new(identifier, name),
-                            #[cfg(feature = "metrics")]
-                            instrumentation,
-                        });
-                        // Embassy's id() truncates pointers to u32 on 64-bit hosts.
-                        // Use the full public waker data identity instead; TaskStorage
-                        // is repr(C), with its header at offset zero.
-                        let internal = core::ptr::from_ref(*slot) as usize;
-                        let metadata = inner.tasks.get_mut(&identifier).unwrap();
-                        metadata.internal_identifier = internal;
-                        metadata.spawner_identifier = selected;
-                        #[cfg(feature = "metrics")]
-                        {
-                            metadata.instrumentation = Some(instrumentation);
-                        }
-                        inner.identifiers.insert(internal, identifier);
-                        start(token);
-                        return Ok((parent, identifier));
-                    }
-                }
-                if inner.slots.len() >= inner.maximum_tasks {
-                    inner.tasks.remove(&identifier);
-                    return Err(Error::TooManyTasks);
-                }
-                // Two slots per allocation, capped exactly at the configured limit.
-                let first = inner.slots.len();
-                let count = (inner.maximum_tasks - first).min(2);
-                if inner.static_slots.is_empty() {
-                    let chunk = (0..count)
-                        .map(|_| TaskStorage::<TaskFuture>::new())
-                        .collect::<alloc::vec::Vec<_>>()
-                        .into_boxed_slice();
-                    inner.slots.extend(Box::leak(chunk).iter());
-                } else {
-                    inner.slots.extend(
-                        inner.static_slots[first..first + count]
-                            .iter()
-                            .map(|slot| &slot.0),
-                    );
-                }
-                #[cfg(feature = "metrics")]
-                {
-                    let counters = (0..count)
-                        .map(|_| crate::metrics::TaskCounters::new())
-                        .collect::<alloc::vec::Vec<_>>()
-                        .into_boxed_slice();
-                    inner.counters.extend(Box::leak(counters).iter());
+            };
+            let result = Self::enqueue_inner(
+                inner,
+                &reservation,
+                parent_task,
+                task_name,
+                name,
+                &mut build,
+                &mut removed,
+            );
+            match result {
+                Ok((token, identifier)) => Ok((token, reservation, identifier)),
+                Err(error) => {
+                    self.release_spawner(selected);
+                    Err(error)
                 }
             }
-        })();
-        if result.is_err() {
-            self.release_spawner(selected);
+        });
+        // On failure, `function` is still here and drops after the critical section.
+        drop(function);
+        drop(removed);
+        result.map(|(token, reservation, identifier)| {
+            // Wake the executor outside the critical section.
+            start(token, &reservation);
+            (parent, identifier)
+        })
+    }
+
+    /// Register a task and claim a slot for it. `build` boxes the task
+    /// future; it runs once, only when a slot is claimed. This function is
+    /// not generic, so all spawn sites share one copy of it.
+    fn enqueue_inner(
+        inner: &mut Inner,
+        reservation: &SpawnerReservation,
+        parent_task: TaskIdentifier,
+        task_name: String,
+        #[cfg_attr(not(feature = "crash"), allow(unused_variables))] name: &str,
+        build: &mut dyn FnMut(TaskIdentifier) -> Pin<Box<dyn Future<Output = ()>>>,
+        removed: &mut Option<Metadata>,
+    ) -> Result<(SpawnToken<TaskFuture>, TaskIdentifier)> {
+        let (identifier, task_index) = Self::register_inner(inner, parent_task, task_name)?;
+        // TaskStorage is retained forever: stale wakers and queued exited
+        // tasks can still touch its header. Only the boxed future is freed
+        // by Embassy's drop_in_place on Poll::Ready. Claiming fails while
+        // Embassy still owns a slot, so reuse is executor-safe, including
+        // on another executor, which Embassy explicitly allows.
+        loop {
+            for (index, slot) in inner.slots.iter().enumerate() {
+                if let Some(available) = AvailableTask::claim(slot) {
+                    let future = build(identifier);
+                    #[cfg(feature = "metrics")]
+                    let instrumentation = crate::metrics::TaskInstrumentation {
+                        task: inner.counters[index],
+                        executor: reservation.counters,
+                    };
+                    // The claim orders this reset after the previous
+                    // task's last poll, so the slot has one writer.
+                    #[cfg(feature = "metrics")]
+                    instrumentation.task.reset();
+                    #[cfg(not(feature = "metrics"))]
+                    let _ = index;
+                    let token = available.initialize(move || TaskFuture {
+                        future,
+                        #[cfg(feature = "crash")]
+                        active_task: crate::active_task::ActiveTask::new(identifier, name),
+                        #[cfg(feature = "metrics")]
+                        instrumentation,
+                    });
+                    // Embassy's id() truncates pointers to u32 on 64-bit hosts.
+                    // Use the full public waker data identity instead; TaskStorage
+                    // is repr(C), with its header at offset zero.
+                    let internal = core::ptr::from_ref(*slot) as usize;
+                    // The task table has stayed locked and no entry has moved
+                    // since registration returned this index.
+                    let metadata = &mut inner.tasks[task_index];
+                    metadata.internal_identifier = internal;
+                    metadata.spawner_identifier = reservation.identifier;
+                    #[cfg(feature = "metrics")]
+                    {
+                        metadata.instrumentation = Some(instrumentation);
+                    }
+                    return Ok((token, identifier));
+                }
+            }
+            if inner.slots.len() >= inner.maximum_tasks {
+                *removed = Some(inner.tasks.remove(task_index));
+                return Err(Error::TooManyTasks);
+            }
+            // Two slots per allocation, capped exactly at the configured limit.
+            let first = inner.slots.len();
+            let count = (inner.maximum_tasks - first).min(2);
+            if inner.static_slots.is_empty() {
+                let chunk = (0..count)
+                    .map(|_| TaskStorage::<TaskFuture>::new())
+                    .collect::<alloc::vec::Vec<_>>()
+                    .into_boxed_slice();
+                inner.slots.extend(Box::leak(chunk).iter());
+            } else {
+                inner.slots.extend(
+                    inner.static_slots[first..first + count]
+                        .iter()
+                        .map(|slot| &slot.0),
+                );
+            }
+            #[cfg(feature = "metrics")]
+            {
+                let counters = (0..count)
+                    .map(|_| crate::metrics::TaskCounters::new())
+                    .collect::<alloc::vec::Vec<_>>()
+                    .into_boxed_slice();
+                inner.counters.extend(Box::leak(counters).iter());
+            }
         }
-        result
     }
 
     /// Wait for `duration`. The wait ends at the next clock tick after the duration elapsed, never
@@ -371,19 +410,44 @@ impl Manager {
     /// manager.
     pub async fn try_get_current_task_identifier(&self) -> Result<TaskIdentifier> {
         let internal = Self::get_current_internal_identifier().await?;
-        let mut inner = self.0.write().await;
-        if let Some(identifier) = inner.identifiers.get(&internal) {
-            return Ok(*identifier);
+        self.get_task_identifier_of(internal)
+    }
+
+    /// Return the task that runs in the slot at address `internal`, or adopt
+    /// it as the root task of a manager that has none.
+    fn get_task_identifier_of(&self, internal: usize) -> Result<TaskIdentifier> {
+        let known = self.with(|inner| {
+            if let Some(metadata) = inner.find_internal(internal) {
+                return Ok(Some(metadata.identifier));
+            }
+            // A new independent manager may adopt its first Embassy task as root.
+            // Once established, an unknown task can never replace it.
+            if inner.root_established {
+                return Err(Error::ThreadNotRegistered);
+            }
+            Ok(None)
+        })?;
+        match known {
+            Some(identifier) => Ok(identifier),
+            None => self.adopt_root(internal),
         }
-        // A new independent manager may adopt its first Embassy task as root.
-        // Once established, an unknown task can never replace it.
-        if inner.root_established {
-            return Err(Error::ThreadNotRegistered);
-        }
-        let root = Self::register_inner(&mut inner, Self::ROOT_TASK_IDENTIFIER, "Root")?;
-        inner.tasks.get_mut(&root).unwrap().internal_identifier = internal;
-        inner.identifiers.insert(internal, root);
-        Ok(root)
+    }
+
+    #[cold]
+    fn adopt_root(&self, internal: usize) -> Result<TaskIdentifier> {
+        let name = String::from("Root");
+        self.with(|inner| {
+            // Another executor can adopt its task between the two critical sections.
+            if let Some(metadata) = inner.find_internal(internal) {
+                return Ok(metadata.identifier);
+            }
+            if inner.root_established {
+                return Err(Error::ThreadNotRegistered);
+            }
+            let (root, index) = Self::register_inner(inner, Self::ROOT_TASK_IDENTIFIER, name)?;
+            inner.tasks[index].internal_identifier = internal;
+            Ok(root)
+        })
     }
 
     /// Compatibility API. Unknown tasks fail closed; use the fallible variant

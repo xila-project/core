@@ -193,11 +193,9 @@ pub async fn initialize(graphics_enabled: bool, network_enabled: bool) -> Standa
 
     task_manager
         .set_environment_variable(task, "Paths", "/")
-        .await
         .unwrap();
     task_manager
         .set_environment_variable(task, "Host", "xila")
-        .await
         .unwrap();
 
     Standard::open(

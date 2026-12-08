@@ -84,6 +84,9 @@ pub fn get() -> TokenStream {
 
             pub fn abi_information(buffer: *mut u8, capacity: u32, required: *mut u32);
             pub fn window_pop_event(window: *mut lv_obj_t, version: u32, buffer: *mut u8, capacity: u32, required: *mut u32);
+            /// Wait until the window has a queued event (`Ok`) or `timeout` milliseconds pass
+            /// (`End`). A timeout of 0 only checks the queue. `u32::MAX` waits without a time limit.
+            pub fn window_wait_event(window: *mut lv_obj_t, timeout: u32);
 
             pub fn window_set_icon(
                 window: *mut lv_obj_t,

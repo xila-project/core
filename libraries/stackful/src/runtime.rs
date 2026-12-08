@@ -720,7 +720,7 @@ where
     T: 'static,
 {
     let caller = manager.get_current_task_identifier().await;
-    let spawner = manager.get_spawner(caller).await?;
+    let spawner = manager.get_spawner(caller)?;
     let coroutine = unsafe { Coroutine::new(stack, entry) };
     manager
         .spawn(parent, name, Some(spawner), move |_| async move {

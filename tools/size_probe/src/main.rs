@@ -1,6 +1,9 @@
 #![no_std]
 #![no_main]
 
+#[cfg(feature = "multicast_dns")]
+extern crate alloc;
+
 use core::arch::asm;
 use core::future::Future;
 use core::hint::{black_box, spin_loop};
@@ -82,6 +85,9 @@ struct Inputs {
     path: &'static str,
     user_name: &'static str,
     password: &'static str,
+    group: users::GroupIdentifier,
+    group_name: &'static str,
+    group_users: &'static [users::UserIdentifier],
     network: &'static network::Manager,
     address: network::IpAddress,
     port: network::Port,
@@ -110,6 +116,12 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
         |task| async move { black_box(task) },
     )));
 
+    let _ = black_box(drive(inputs.users_manager.add_group(
+        inputs.group,
+        inputs.group_name,
+        inputs.group_users,
+    )));
+
     if let Ok(storage) =
         little_fs::FileSystem::new(inputs.block_device, little_fs::Options::new(256))
     {
@@ -131,6 +143,19 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
             inputs.user_name,
             inputs.password,
         )));
+
+        #[cfg(feature = "multicast_dns")]
+        {
+            let file_system: &'static virtual_file_system::VirtualFileSystem =
+                alloc::boxed::Box::leak(alloc::boxed::Box::new(file_system));
+            let service = network::multicast_dns::Service::new(
+                task_manager,
+                inputs.network,
+                inputs.time_manager,
+                file_system,
+            );
+            let _ = black_box(drive(service.start(inputs.task)));
+        }
     }
 
     let _ = black_box(drive(executable::execute(

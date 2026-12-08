@@ -32,11 +32,11 @@ pub async fn stop(
     let deadline = now().saturating_add(budget);
     let mut tracked: Vec<TaskIdentifier> = Vec::new();
     loop {
-        discover(manager, root, keep, &mut tracked).await;
+        discover(manager, root, keep, &mut tracked);
 
         let mut index = 0;
         while index < tracked.len() {
-            if manager.get_parent(tracked[index]).await.is_ok() {
+            if manager.get_parent(tracked[index]).is_ok() {
                 index += 1;
             } else {
                 tracked.swap_remove(index);
@@ -47,7 +47,7 @@ pub async fn stop(
         }
 
         for &task in tracked.iter().rev() {
-            let _ = manager.send_signal(task, Signal::Termination).await;
+            let _ = manager.send_signal(task, Signal::Termination);
         }
 
         if now() >= deadline {
@@ -57,7 +57,7 @@ pub async fn stop(
     }
 }
 
-async fn discover(
+fn discover(
     manager: &Manager,
     root: TaskIdentifier,
     keep: &[TaskIdentifier],
@@ -66,7 +66,7 @@ async fn discover(
     let mut index = 0;
     let mut parent = root;
     loop {
-        if let Ok(children) = manager.get_children(parent).await {
+        if let Ok(children) = manager.get_children(parent) {
             for child in children {
                 if child != root && !keep.contains(&child) && !tracked.contains(&child) {
                     tracked.push(child);
@@ -87,7 +87,7 @@ async fn discover(
 /// bounded interval while blocked.
 pub async fn termination_requested(manager: &Manager, task: TaskIdentifier) -> bool {
     matches!(
-        manager.peek_signal(task).await,
+        manager.peek_signal(task),
         Ok(Some(Signal::Termination | Signal::Interrupt))
     )
 }
@@ -117,7 +117,7 @@ mod tests {
         static STOP_STUBBORN: AtomicBool = AtomicBool::new(false);
         let manager = task::test_manager();
         let root = manager.get_current_task_identifier().await;
-        let spawner = manager.get_spawner(root).await.unwrap();
+        let spawner = manager.get_spawner(root).unwrap();
 
         let (service, service_identifier) = manager
             .spawn(root, "Service", Some(spawner), async |_| {
@@ -165,7 +165,7 @@ mod tests {
         cooperative.join().await;
         assert!(RELEASED.load(Ordering::Acquire));
         // The kept service never received a signal and still runs.
-        assert_eq!(manager.peek_signal(service_identifier).await, Ok(None));
+        assert_eq!(manager.peek_signal(service_identifier), Ok(None));
 
         let (stubborn, stubborn_identifier) = manager
             .spawn(root, "Stubborn", Some(spawner), async |_| {
@@ -189,9 +189,9 @@ mod tests {
         );
         assert!(started.elapsed() >= Duration::from_millis(100));
         // Timed-out tasks stay registered with their state intact.
-        assert!(manager.get_parent(stubborn_identifier).await.is_ok());
+        assert!(manager.get_parent(stubborn_identifier).is_ok());
         assert_eq!(
-            manager.peek_signal(stubborn_identifier).await,
+            manager.peek_signal(stubborn_identifier),
             Ok(Some(Signal::Termination))
         );
 

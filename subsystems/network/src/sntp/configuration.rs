@@ -20,11 +20,9 @@
 use core::time::Duration;
 
 use alloc::{string::String, string::ToString, vec, vec::Vec};
-use file_system::{AccessFlags, Kind, Permission, Statistics};
 use miniserde::Deserialize;
 use task::TaskIdentifier;
-use users::{GroupIdentifier, UserIdentifier};
-use virtual_file_system::{File, VirtualFileSystem};
+use virtual_file_system::VirtualFileSystem;
 
 /// The configuration file of the SNTP service. Only root may have written it,
 /// like the other files of `/configuration/system`.
@@ -132,73 +130,30 @@ pub(crate) fn parse(text: &str) -> Result<Configuration, ConfigurationError> {
     })
 }
 
-/// Whether only root can have written a file: it belongs to root, others may
-/// not write it, and its group may only if it is root's group.
-fn is_written_by_root_only(statistics: &Statistics) -> bool {
-    statistics.user == UserIdentifier::ROOT
-        && !statistics
-            .permissions
-            .get_others()
-            .contains(Permission::Write)
-        && (statistics.group == GroupIdentifier::ROOT
-            || !statistics
-                .permissions
-                .get_group()
-                .contains(Permission::Write))
-}
-
 /// Load the configuration, falling back to the defaults when the file is
 /// absent, unreadable or invalid (a warning says so once, at startup).
 pub(crate) async fn load(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Configuration {
-    let mut file = match File::open(
+    match crate::configuration_file::read_text(
         virtual_file_system,
         task,
         CONFIGURATION_PATH,
-        AccessFlags::Read.into(),
+        MAXIMUM_CONFIGURATION_SIZE,
     )
     .await
     {
-        Ok(file) => file,
-        Err(io_error::Kind::NotFound) => return Configuration::default(),
+        Ok(None) => Configuration::default(),
+        Ok(Some(text)) => parse(&text).unwrap_or_else(|_| {
+            log::warning!(
+                "SNTP: {CONFIGURATION_PATH} rejected ({}); using the defaults",
+                io_error::Kind::InvalidData
+            );
+            Configuration::default()
+        }),
         Err(error) => {
             log::warning!("SNTP: cannot read {CONFIGURATION_PATH} ({error}); using the defaults");
-            return Configuration::default();
-        }
-    };
-
-    let result = async {
-        let statistics = file.get_statistics().await?;
-        if statistics.kind != Kind::File || !is_written_by_root_only(&statistics) {
-            return Err(io_error::Kind::PermissionDenied);
-        }
-        // The buffer is allocated once, on the heap, outside the task stack.
-        let mut contents = vec![0u8; MAXIMUM_CONFIGURATION_SIZE + 1];
-        let mut length = 0;
-        while length < contents.len() {
-            let received = file.read(&mut contents[length..]).await?;
-            if received == 0 {
-                break;
-            }
-            length += received;
-        }
-        if length > MAXIMUM_CONFIGURATION_SIZE {
-            return Err(io_error::Kind::FileTooLarge);
-        }
-        let text =
-            core::str::from_utf8(&contents[..length]).map_err(|_| io_error::Kind::InvalidData)?;
-        parse(text).map_err(|_| io_error::Kind::InvalidData)
-    }
-    .await;
-
-    let closed = file.close(virtual_file_system).await;
-    let outcome = result.and_then(|configuration| closed.map(|()| configuration));
-    match outcome {
-        Ok(configuration) => configuration,
-        Err(error) => {
-            log::warning!("SNTP: {CONFIGURATION_PATH} rejected ({error}); using the defaults");
             Configuration::default()
         }
     }
@@ -208,36 +163,6 @@ pub(crate) async fn load(
 mod tests {
     use super::*;
     use alloc::format;
-    use file_system::{Kind, Permissions, Statistics, Time};
-    use users::{GroupIdentifier, UserIdentifier};
-
-    fn statistics(user: u16, group: u16, permissions: u16) -> Statistics {
-        Statistics::new(
-            0,
-            1,
-            10,
-            Time::new(0),
-            Time::new(0),
-            Time::new(0),
-            Time::new(0),
-            Kind::File,
-            Permissions::from_octal(permissions).unwrap(),
-            UserIdentifier::new(user),
-            GroupIdentifier::new(group),
-        )
-    }
-
-    #[test]
-    fn only_root_may_have_written_the_configuration_file() {
-        assert!(is_written_by_root_only(&statistics(0, 0, 0o644)));
-        assert!(is_written_by_root_only(&statistics(0, 0, 0o600)));
-        // The group may write only when it is root's group.
-        assert!(is_written_by_root_only(&statistics(0, 0, 0o664)));
-        assert!(!is_written_by_root_only(&statistics(0, 0, 0o646)));
-        assert!(!is_written_by_root_only(&statistics(0, 1000, 0o664)));
-        // Not owned by root.
-        assert!(!is_written_by_root_only(&statistics(1000, 0, 0o644)));
-    }
 
     #[test]
     fn defaults_query_pool_ntp_org_hourly() {

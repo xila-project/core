@@ -722,7 +722,7 @@ async fn global_application_storage_follows_posix_and_user_app_storage_is_separa
     assert_ne!(global_directory.as_str(), user_data.as_str());
 
     let task_manager = vfs.task_manager();
-    task_manager.set_user(task, user).await.unwrap();
+    task_manager.set_user(task, user).unwrap();
     // POSIX ownership and mode bits are the only filesystem access policy.
     // The global application data tree is root-owned, so a normal user
     // cannot read it, irrespective of which binary they are running.
@@ -1163,7 +1163,7 @@ async fn owner_permissions_do_not_fall_through_to_group_or_others() {
     vfs.set_permissions(task, "/owned", Permissions::from_octal(0o466).unwrap())
         .await
         .unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
     assert!(matches!(
         File::open(vfs, task, "/owned", AccessFlags::Write.into()).await,
         Err(io_error::Kind::PermissionDenied)
@@ -1182,7 +1182,7 @@ async fn group_permissions_do_not_fall_through_to_others() {
     vfs.set_permissions(task, "/foreign", Permissions::from_octal(0o646).unwrap())
         .await
         .unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
     assert!(matches!(
         File::open(vfs, task, "/foreign", AccessFlags::Write.into()).await,
         Err(io_error::Kind::PermissionDenied)
@@ -1219,7 +1219,7 @@ async fn existing_directory_is_reported_before_the_parent_write_check() {
     )
     .await
     .unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
 
     for path in ["/shared/existing", "/shared/file", "/shared/dangling"] {
         assert_eq!(
@@ -1236,7 +1236,6 @@ async fn existing_directory_is_reported_before_the_parent_write_check() {
     // Without search permission on the parent, existence stays hidden.
     vfs.task_manager()
         .set_user(task, users::UserIdentifier::ROOT)
-        .await
         .unwrap();
     vfs.set_permissions(
         task,
@@ -1245,7 +1244,7 @@ async fn existing_directory_is_reported_before_the_parent_write_check() {
     )
     .await
     .unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
     assert_eq!(
         vfs.create_directory(task, &"/shared/existing").await,
         Err(io_error::Kind::PermissionDenied)
@@ -1264,7 +1263,7 @@ async fn owner_can_chmod_path_but_cannot_change_ownership() {
     vfs.set_ownership(task, "/owned", Some(user), None)
         .await
         .unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
     vfs.set_permissions(task, "/owned", Permissions::from_octal(0o644).unwrap())
         .await
         .unwrap();
@@ -1312,7 +1311,7 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
 
     // Non-root users can create files in /data/shared, /temporary, and /temporary/cache,
     // while /temporary/sessions stays root-only.
-    vfs.task_manager().set_user(task, user_a).await.unwrap();
+    vfs.task_manager().set_user(task, user_a).unwrap();
     File::write_to_path(vfs, task, "/data/shared/alice", b"shared")
         .await
         .unwrap();
@@ -1328,7 +1327,7 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
     ));
 
     // User B can also create files there, but cannot remove, rename, or replace user A's files.
-    vfs.task_manager().set_user(task, user_b).await.unwrap();
+    vfs.task_manager().set_user(task, user_b).unwrap();
     File::write_to_path(vfs, task, "/temporary/bob", b"bob")
         .await
         .unwrap();
@@ -1360,7 +1359,7 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
         .unwrap();
 
     // User A can rename and remove their own files.
-    vfs.task_manager().set_user(task, user_a).await.unwrap();
+    vfs.task_manager().set_user(task, user_a).unwrap();
     vfs.rename(task, &"/data/shared/alice", &"/data/shared/alice_renamed")
         .await
         .unwrap();
@@ -1375,18 +1374,17 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
     vfs.set_permissions(task, "/temporary/alice_dir", Permissions::SHARED_DIRECTORY)
         .await
         .unwrap();
-    vfs.task_manager().set_user(task, user_b).await.unwrap();
+    vfs.task_manager().set_user(task, user_b).unwrap();
     File::write_to_path(vfs, task, "/temporary/alice_dir/bob", b"b")
         .await
         .unwrap();
-    vfs.task_manager().set_user(task, user_a).await.unwrap();
+    vfs.task_manager().set_user(task, user_a).unwrap();
     vfs.remove(task, "/temporary/alice_dir/bob").await.unwrap();
     vfs.remove(task, "/temporary/alice_dir").await.unwrap();
 
     // Root bypasses sticky bit and can remove/rename any entry.
     vfs.task_manager()
         .set_user(task, users::UserIdentifier::ROOT)
-        .await
         .unwrap();
     vfs.rename(task, &"/temporary/bob_renamed", &"/temporary/alice")
         .await
@@ -3168,7 +3166,7 @@ async fn vfs_keeps_not_found_and_permission_denied_through_embedded_io() {
     vfs.set_permissions(task, "/private", Permissions::from_octal(0o600).unwrap())
         .await
         .unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
     let denied = File::open(vfs, task, "/private", AccessFlags::Read.into())
         .await
         .err()
@@ -5743,7 +5741,6 @@ mod symlink_confinement_regression_tests {
         virtual_file_system
             .task_manager()
             .set_user(task, user)
-            .await
             .unwrap();
 
         // Control: the decoy at the old path denies traversal to this user.

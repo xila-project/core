@@ -215,11 +215,7 @@ async fn create_account_with_files(context: &Context<'_>, password: &str) -> Use
     let alice = authentication::user::create_first_user(context, "alice", password)
         .await
         .unwrap();
-    context
-        .task_manager
-        .set_user(context.task, alice)
-        .await
-        .unwrap();
+    context.task_manager.set_user(context.task, alice).unwrap();
     context
         .virtual_file_system
         .create_directory(context.task, &"/users/alice/notes")
@@ -236,7 +232,6 @@ async fn create_account_with_files(context: &Context<'_>, password: &str) -> Use
     context
         .task_manager
         .set_user(context.task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     alice
 }
@@ -359,17 +354,12 @@ async fn a_factory_reset_erases_personal_data_and_reseeds() {
 async fn only_root_can_reset() {
     let context = fixture().await;
     let alice = create_first_account_with_files(&context).await;
-    context
-        .task_manager
-        .set_user(context.task, alice)
-        .await
-        .unwrap();
+    context.task_manager.set_user(context.task, alice).unwrap();
     let accounts = recovery::reset_accounts(&context).await;
     let factory = recovery::factory_reset(&context).await;
     context
         .task_manager
         .set_user(context.task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     for result in [accounts.map(|_| ()), factory] {
         assert!(matches!(

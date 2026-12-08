@@ -63,18 +63,42 @@ slot. The live-task mapping is installed before enqueueing, and metadata cleanup
 precedes join completion. Active spawner registrations cannot be removed:
 `unregister_spawner` returns `AlreadySet` until their task counter reaches zero.
 
-The allocation regression warms the maps and storage, then runs 1,000 sequential
+The allocation regression warms the tables and storage, then runs 1,000 sequential
 tasks. On x86_64, an equivalent main-branch workload retained 168 bytes per spawn
 with three allocations per spawn. Reusable storage uses 96-byte slots and two
 allocations per spawn (result signal and boxed future), retaining zero additional
 bytes after warmup. Chunk and slot-index allocations occur only as peak occupancy
-grows; metadata nodes and inherited environment variables can add allocations.
+grows; task table growth and inherited environment variables can add allocations.
 Environment inheritance still clones the parent's vector to preserve its API.
 
 The browser yield delay remains 10 ms. Embassy 0.10's wasm pender uses
 `Promise.then`, so a continuously self-waking yield can starve rendering, input
 and timer macrotasks. Replacing the delay requires a platform macrotask primitive
 and browser fairness/latency validation.
+
+# Task table
+
+A blocking mutex with a critical section (`CriticalSectionRawMutex`) guards
+the task table and a second one guards the spawner table. No function awaits
+while it holds one of them, so the property, signal, environment and spawn
+functions are synchronous. Only `spawn` (to find the local spawner) and the
+lookup of the current task (to read the waker) are `async`. The critical
+section is the one that the platform supplies to `critical-section`, so it
+also excludes the other cores of a multi-core board. The spawn path allocates
+the task name and result signal before it enters the critical section. Inside
+it, the manager clones the inherited environment, claims a slot and boxes the
+task future. The executor receives the token after the critical section. On
+failure, the caller drops unused captures and any metadata removed on rollback
+after the critical section. See
+[decision 0354](../../documentation/decisions/0354-synchronous-task-and-account-tables.md).
+
+The task table and the spawner table are vectors sorted by identifier, found by
+binary search, as decision 0069 does for the file system registries. A task
+records the address of its executor slot, so the lookup of the current task
+scans the task table instead of a second table. These tables hold a few
+entries; a `BTreeMap` copies its node code for each table and allocates a node
+for 11 entries at the first insertion. See
+[Core #1083](https://github.com/xila-project/core/issues/1083).
 
 # Activity metrics
 
@@ -174,6 +198,32 @@ executor uses the hook. The Linux-only `profiling` feature is unchanged; it
 adds per-thread CPU clocks, allocation attribution and finished-task history
 for recordings, and both features can be enabled together.
 
+# Executor watchdog
+
+The opt-in `watchdog` feature resets a board whose executor stalls, for
+example on a task that never yields. Each platform executor loop wraps every
+poll with `task::watchdog::ExecutorHeartbeat`. Without the feature, the
+heartbeat is a zero-sized type that only calls the poll, so platforms call it
+unconditionally:
+
+```rust,ignore
+let heartbeat = task::watchdog::ExecutorHeartbeat::new(executor.spawner());
+loop {
+    heartbeat.poll(|| unsafe { executor.poll() });
+    wait_for_work();
+}
+```
+
+The board spawns `task::watchdog::supervise(controller, timeout)` once, with
+its `peripherals::watchdog::WatchdogController`. Every quarter of the timeout,
+the supervisor checks the executors. It withholds the feed when any executor
+stays in the same pass for three consecutive check intervals. It counts
+these intervals separately for each executor. At most four executors are
+supervised.
+`task::watchdog::status` reports the timeout, the feeds and whether the last
+check found a stalled executor; `drivers_peripherals::watchdog` exposes it
+read-only as `/devices/watchdog`.
+
 ## Design decisions
 
 - [0002. Map early Rust tasks to host threads](../../documentation/decisions/0002-host-thread-per-task.md)
@@ -199,3 +249,4 @@ for recordings, and both features can be enabled together.
 - [0068. Capture crash reports without allocating](../../documentation/decisions/0068-retained-crash-report.md)
 - [0072. Use the shared error paths and standard conversions](../../documentation/decisions/0072-d3-canonical-error-types.md)
 - [0073. Resolve the default task test path at the call site](../../documentation/decisions/0073-d4-task-test-path.md)
+- [0351. Supervise the executors with a hardware watchdog](../../documentation/decisions/0351-supervise-executors-with-a-hardware-watchdog.md)

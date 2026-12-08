@@ -2,6 +2,8 @@
 //!
 //! The `fuzzing` feature enables this module. Firmware builds never enable it.
 
+use alloc::string::String;
+use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use core::time::Duration;
 
 /// Parse an SNTP configuration file body. Returns the number of servers and
@@ -15,3 +17,46 @@ pub fn parse_sntp_configuration(text: &str) -> Option<(usize, Duration)> {
 /// The largest SNTP configuration file that the service reads.
 pub const MAXIMUM_SNTP_CONFIGURATION_SIZE: usize =
     crate::sntp::configuration::MAXIMUM_CONFIGURATION_SIZE;
+
+/// Parse a multicast DNS configuration file body. Returns `(enabled, host_name)`
+/// or `None` when the file is rejected.
+pub fn parse_multicast_dns_configuration(text: &str) -> Option<(bool, Option<String>)> {
+    crate::multicast_dns::configuration::parse(text)
+        .ok()
+        .map(|configuration| (configuration.enabled, configuration.host_name))
+}
+
+/// Whether `label` is a valid multicast DNS host name label (RFC 1123).
+pub fn is_valid_multicast_dns_host_name(label: &str) -> bool {
+    crate::multicast_dns::configuration::is_valid_host_name(label)
+}
+
+/// The largest multicast DNS configuration file that the service reads.
+pub const MAXIMUM_MULTICAST_DNS_CONFIGURATION_SIZE: usize =
+    crate::multicast_dns::configuration::MAXIMUM_CONFIGURATION_SIZE;
+
+/// Parse a multicast DNS packet and, when it asks for the test name, encode
+/// both multicast and legacy unicast answers into a bounded buffer.
+pub fn read_multicast_dns_message(packet: &[u8], probing: bool) {
+    let name = crate::multicast_dns::message::Name::new("xila-010203");
+    let mut addresses = crate::multicast_dns::message::Addresses::new();
+    addresses.push(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 7)));
+    addresses.push(IpAddr::V6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 7)));
+
+    if let crate::multicast_dns::message::Event::Question(question) =
+        crate::multicast_dns::message::read(packet, &name, &addresses, probing)
+    {
+        let mut buffer = [0u8; crate::multicast_dns::message::MAXIMUM_MESSAGE_SIZE];
+        for legacy in [false, true] {
+            if let Some(length) = crate::multicast_dns::message::write_answer(
+                &mut buffer,
+                &name,
+                &addresses,
+                &question,
+                legacy,
+            ) {
+                assert!(length <= buffer.len());
+            }
+        }
+    }
+}

@@ -275,7 +275,7 @@ async fn writes_are_reserved_to_root_but_reads_are_open_to_all() {
         .add_user(user, "guest", group, "/users/guest")
         .await
         .unwrap();
-    task_manager.set_user(task, user).await.unwrap();
+    task_manager.set_user(task, user).unwrap();
 
     // Read-only open works and GET_TIME is available.
     let mut file = open(vfs, task, AccessFlags::Read).await.unwrap();
@@ -301,7 +301,6 @@ async fn writes_are_reserved_to_root_but_reads_are_open_to_all() {
     // Root can open for write and set the time.
     task_manager
         .set_user(task, users::UserIdentifier::ROOT)
-        .await
         .unwrap();
     let mut file = open(vfs, task, AccessFlags::READ_WRITE).await.unwrap();
     file.control(SET_TIME, &request(9, 9)).await.unwrap();

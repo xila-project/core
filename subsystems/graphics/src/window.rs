@@ -133,6 +133,7 @@ unsafe extern "C" fn window_destructor(
     // is destroying. No owner can still access this instance.
     unsafe {
         WINDOWS.forget(NonNull::new_unchecked(obj));
+        (*obj.cast::<Window>()).waker.wake();
         ptr::drop_in_place(&raw mut (*obj.cast::<Window>()).application_name);
         ptr::drop_in_place(&raw mut (*obj.cast::<Window>()).waker);
     }
@@ -389,6 +390,17 @@ impl Window {
         }
         forget_ended_presses(queue);
         queue.pop_front()
+    }
+
+    /// Register `waker`. The window wakes it when it queues its next event.
+    /// The window keeps one waker: a later registration replaces it.
+    ///
+    /// # Safety
+    ///
+    /// `window` points to a live Window.
+    pub(crate) unsafe fn register_waker(window: NonNull<Self>, waker: &core::task::Waker) {
+        // SAFETY: the caller keeps the Window live. The waker is atomic.
+        unsafe { (*window.as_ptr()).waker.register(waker) }
     }
 
     /// Check whether this window has a pending close request.

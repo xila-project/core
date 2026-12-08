@@ -17,6 +17,7 @@ embassy-executor = { workspace = true, default-features = false }
 embassy-futures = { workspace = true }
 portable-atomic = { workspace = true }
 embedded-i18n = { workspace = true }
+peripherals = { workspace = true, optional = true }
 # std critical sections for test binaries (`test_harness`).
 critical-section = { workspace = true, optional = true, features = ["std"] }
 
@@ -63,12 +64,15 @@ test_harness = [
 profiling = ["dep:libc"]
 # Portable per-task and per-executor CPU activity counters (`task::metrics`).
 metrics = []
+# Executor supervision with a hardware watchdog (`task::watchdog`).
+watchdog = ["dep:peripherals", "peripherals/watchdog"]
 
 [target.'cfg(xila_task_loom)'.dev-dependencies]
 loom = "0.7.3"
 
 [dev-dependencies]
 critical-section = { workspace = true, features = ["std"] }
+peripherals = { workspace = true, features = ["mock"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 embassy-executor = { workspace = true, default-features = false, features = [

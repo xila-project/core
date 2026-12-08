@@ -22,8 +22,11 @@
 
 use crate::{Process, Status, process::this, suspend_dynamic};
 use alloc::boxed::Box;
-use core::{ffi::CStr, ffi::c_void, pin::pin, slice};
-use graphics::call::{Call, Error, State, Transport, Word, execute_locked, prepare};
+use core::{ffi::CStr, ffi::c_void, future::poll_fn, pin::pin, slice, task::Poll};
+use graphics::call::{
+    Call, Error, State, Transport, WAIT_WITHOUT_TIME_LIMIT, Word, execute_locked, prepare,
+    register_event_waker,
+};
 
 /// Most words a call takes: the executor's call frame.
 const MAX_ARGUMENTS: usize = 7;
@@ -140,14 +143,17 @@ pub unsafe extern "C" fn xila_graphics_call(
         count: argument_count,
         result: result as Word,
     };
-    match prepare(&mut HostMemory, &call) {
-        Ok(Some(_)) => (),
+    let function = match prepare(&mut HostMemory, &call) {
+        Ok(Some(function)) => function,
         Ok(None) => return Status::Ok,
         Err(error) => return status(error),
-    }
+    };
     let Some(manager) = process.host.graphics_manager() else {
         return Status::Unavailable;
     };
+    if function == graphics::call::Function::WindowWaitEvent && call.arguments[1] as u32 != 0 {
+        return wait_event(process, manager, &call);
+    }
 
     let mut outcome = Err(Error::Unavailable);
     suspend_dynamic(pin!(async {
@@ -162,6 +168,35 @@ pub unsafe extern "C" fn xila_graphics_call(
         let state = slot.get_or_insert_with(|| Box::new(State::new(Some(manager))));
         state.set_file_system(process.host.virtual_file_system(), process.task);
         outcome = execute_locked(&mut guard, state, &mut HostMemory, &call);
+    }));
+    outcome.map_or_else(status, |()| Status::Ok)
+}
+
+/// Run `window_wait_event`: suspend the process until the window queues an
+/// event or the timeout ends. The lock is held only to check the queue.
+fn wait_event(process: &Process, manager: &'static graphics::Manager, call: &Call) -> Status {
+    let timeout = call.arguments[1] as u32;
+    let deadline = (timeout != WAIT_WITHOUT_TIME_LIMIT)
+        .then(|| task::deadline_after_nanoseconds(u64::from(timeout) * 1_000_000));
+    let mut outcome = Err(Error::Unavailable);
+    suspend_dynamic(pin!(async {
+        outcome = loop {
+            let waker = poll_fn(|context| Poll::Ready(context.waker().clone())).await;
+            let mut guard = manager.lock().await;
+            // SAFETY: as in `xila_graphics_call`: the lock is held, and the
+            // reference does not outlive this locked section.
+            let slot = unsafe { &mut (*process.resources).graphics };
+            let state = slot.get_or_insert_with(|| Box::new(State::new(Some(manager))));
+            match register_event_waker(&mut guard, state, call, &waker) {
+                Ok(false) => (),
+                result => break result.map(|_| ()),
+            }
+            drop(guard);
+            if deadline.is_some_and(|deadline| embassy_time::Instant::now() >= deadline) {
+                break Err(Error::End);
+            }
+            task::wait_for_wake(deadline).await;
+        };
     }));
     outcome.map_or_else(status, |()| Status::Ok)
 }

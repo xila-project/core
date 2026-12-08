@@ -95,7 +95,7 @@ async fn set_realtime_manual_requires_root() {
         .add_user(user, "guest", group, "/users/guest")
         .await
         .unwrap();
-    task_manager.set_user(task, user).await.unwrap();
+    task_manager.set_user(task, user).unwrap();
     assert_eq!(
         manual::set_realtime_manual(
             task_manager,
@@ -113,7 +113,6 @@ async fn set_realtime_manual_requires_root() {
     let generation = manager.change_generation();
     task_manager
         .set_user(task, users::UserIdentifier::ROOT)
-        .await
         .unwrap();
     manual::set_realtime_manual(
         task_manager,
@@ -157,7 +156,7 @@ async fn write_back_writes_on_change_and_periodically_only_from_writable_sources
     // Run the write-back task on the real test executor (a `Timer` future only
     // works there, not under `poll_once`), with a short rewrite interval.
     let task = current_task(task_manager).await;
-    let spawner = task_manager.get_spawner(task).await.unwrap();
+    let spawner = task_manager.get_spawner(task).unwrap();
     task_manager
         .spawn(task, "write-back", Some(spawner), async move |_| {
             time::real_time_clock::write_back_to_real_time_clock_with_interval(

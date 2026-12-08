@@ -155,6 +155,8 @@ fn executor_runs_calls_for_independent_processes() {
     every_declared_call_reaches_a_handler(manager);
     pointer_arguments_follow_the_transport(manager);
     events_come_from_the_process_window(manager);
+    window_wait_event_wakes_on_new_events(manager);
+    window_destructor_wakes_registered_waiter(manager);
     a_process_that_exits_leaves_nothing(manager);
     only_containers_take_children(manager);
     deleted_active_tile_is_not_read(manager);
@@ -1440,6 +1442,218 @@ fn events_come_from_the_process_window(manager: &'static Manager) {
         );
         assert_eq!(memory.bytes(1, 63).unwrap(), before);
     }
+}
+
+#[allow(
+    clippy::disallowed_types,
+    reason = "host-only test uses std::task::Wake with Arc"
+)]
+fn window_wait_event_wakes_on_new_events(manager: &'static Manager) {
+    use portable_atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::task::Wake;
+
+    struct FlagWaker(AtomicBool);
+    impl Wake for FlagWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let button = word(&mut state, &mut memory, Function::ButtonCreate, &[window]);
+    let window_pointer = manager
+        .with_lvgl_sync(|access| manager.get_window_identifier(access, 0))
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let button_pointer = manager
+        .lock_function_sync(|| Ok(unsafe { lvgl::lv_obj_get_child(window_pointer, 0) }))
+        .unwrap();
+
+    while call(
+        &mut state,
+        &mut memory,
+        Function::WindowPopEvent,
+        &[window, 1, 16, 40, RESULT],
+        0,
+    ) == Ok(())
+    {}
+
+    assert_eq!(
+        call(
+            &mut state,
+            &mut memory,
+            Function::WindowWaitEvent,
+            &[window, 0],
+            0
+        ),
+        Err(Error::End)
+    );
+    assert_eq!(
+        call(
+            &mut state,
+            &mut memory,
+            Function::WindowWaitEvent,
+            &[button, 0],
+            0
+        ),
+        Err(Error::InvalidHandle)
+    );
+
+    let flag = Arc::new(FlagWaker(AtomicBool::new(false)));
+    let waker = core::task::Waker::from(flag.clone());
+    let wait_call = Call {
+        function: Function::WindowWaitEvent.id(),
+        arguments: [
+            window,
+            graphics::call::WAIT_WITHOUT_TIME_LIMIT as Word,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        count: 2,
+        result: 0,
+    };
+
+    {
+        let mut guard = manager.synchronous_lock();
+        assert_eq!(
+            graphics::call::register_event_waker(&mut guard, &state, &wait_call, &waker),
+            Ok(false)
+        );
+    }
+    assert!(!flag.0.load(Ordering::Acquire));
+
+    manager
+        .lock_function_sync(|| {
+            unsafe {
+                lvgl::lv_obj_send_event(
+                    button_pointer,
+                    lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                    core::ptr::null_mut(),
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert!(flag.0.load(Ordering::Acquire));
+
+    {
+        let mut guard = manager.synchronous_lock();
+        assert_eq!(
+            graphics::call::register_event_waker(&mut guard, &state, &wait_call, &waker),
+            Ok(true)
+        );
+    }
+    assert_eq!(
+        call(
+            &mut state,
+            &mut memory,
+            Function::WindowWaitEvent,
+            &[window, 0],
+            0
+        ),
+        Ok(())
+    );
+}
+
+#[allow(
+    clippy::disallowed_types,
+    reason = "host-only test uses std::task::Wake with Arc"
+)]
+fn window_destructor_wakes_registered_waiter(manager: &'static Manager) {
+    use portable_atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::task::Wake;
+
+    struct FlagWaker(AtomicBool);
+    impl Wake for FlagWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+
+    while call(
+        &mut state,
+        &mut memory,
+        Function::WindowPopEvent,
+        &[window, 1, 16, 40, RESULT],
+        0,
+    ) == Ok(())
+    {}
+
+    let window_pointer = manager
+        .with_lvgl_sync(|access| manager.get_window_identifier(access, 0))
+        .unwrap() as *mut lvgl::lv_obj_t;
+
+    unsafe extern "C" fn stop_delete_event(event: *mut lvgl::lv_event_t) {
+        // SAFETY: LVGL supplies the active event.
+        unsafe { lvgl::lv_event_stop_processing(event) };
+    }
+
+    // Stop the delete event before the window can queue it and wake the waiter.
+    // LVGL still destroys the object.
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: the manager holds the lock and the window is live.
+            let handler = unsafe {
+                lvgl::lv_obj_add_event_cb(
+                    window_pointer,
+                    Some(stop_delete_event),
+                    lvgl::lv_event_code_t_LV_EVENT_DELETE
+                        | lvgl::lv_event_code_t_LV_EVENT_PREPROCESS,
+                    core::ptr::null_mut(),
+                )
+            };
+            assert!(!handler.is_null());
+            Ok(())
+        })
+        .unwrap();
+
+    let flag = Arc::new(FlagWaker(AtomicBool::new(false)));
+    let waker = core::task::Waker::from(flag.clone());
+    let wait_call = Call {
+        function: Function::WindowWaitEvent.id(),
+        arguments: [
+            window,
+            graphics::call::WAIT_WITHOUT_TIME_LIMIT as Word,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        count: 2,
+        result: 0,
+    };
+
+    {
+        let mut guard = manager.synchronous_lock();
+        assert_eq!(
+            graphics::call::register_event_waker(&mut guard, &state, &wait_call, &waker),
+            Ok(false)
+        );
+    }
+    assert!(!flag.0.load(Ordering::Acquire));
+
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectDelete,
+        &[window],
+        RESULT,
+    )
+    .unwrap();
+    assert!(flag.0.load(Ordering::Acquire));
 }
 
 fn a_process_that_exits_leaves_nothing(manager: &'static Manager) {

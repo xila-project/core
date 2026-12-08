@@ -20,7 +20,11 @@ MANIFEST = ROOT / "tools/size_probe/Cargo.toml"
 BASELINE = MANIFEST.with_name("baseline.json")
 TARGET = "thumbv7em-none-eabihf"
 PROFILE = "release-embedded"
-FEATURE_SETS = {"default": [], "graphics": ["--features", "graphics"]}
+FEATURE_SETS = {
+    "default": [],
+    "graphics": ["--features", "graphics"],
+    "multicast_dns": ["--features", "multicast_dns"],
+}
 SECTIONS = (".text", ".rodata", ".data", ".bss")
 FLASH_LIMIT = 1024
 BASELINE_INSTRUCTIONS = (

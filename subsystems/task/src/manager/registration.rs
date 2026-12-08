@@ -7,20 +7,20 @@ use users::{GroupIdentifier, UserIdentifier};
 
 impl Manager {
     #[cfg(test)]
-    pub(crate) async fn register(
-        &self,
-        parent: TaskIdentifier,
-        name: &str,
-    ) -> Result<TaskIdentifier> {
-        let mut inner = self.0.write().await;
-        Self::register_inner(&mut inner, parent, name)
+    pub(crate) fn register(&self, parent: TaskIdentifier, name: &str) -> Result<TaskIdentifier> {
+        let name = String::from(name);
+        self.with(|inner| {
+            Self::register_inner(inner, parent, name).map(|(identifier, _)| identifier)
+        })
     }
 
+    /// Add a task to the table and return its identifier and insertion index.
+    /// The caller allocates `name` before it takes the lock.
     pub(super) fn register_inner(
         inner: &mut Inner,
         parent: TaskIdentifier,
-        name: &str,
-    ) -> Result<TaskIdentifier> {
+        name: String,
+    ) -> Result<(TaskIdentifier, usize)> {
         if inner.tasks.len() >= inner.maximum_tasks {
             return Err(Error::TooManyTasks);
         }
@@ -37,9 +37,7 @@ impl Manager {
                     GroupIdentifier::ROOT,
                     false,
                 )
-            } else if let Ok(metadata) =
-                inner.tasks.get(&parent).ok_or(Error::InvalidTaskIdentifier)
-            {
+            } else if let Ok(metadata) = Self::get_task(inner, parent) {
                 (
                     parent,
                     metadata.environment_variables.clone(),
@@ -56,10 +54,27 @@ impl Manager {
             .checked_add(1)
             .ok_or(Error::TooManyTasks)?;
         inner.next_generation = generation;
+        let mut candidate = TaskIdentifierInner::from(inner.root_established);
+        let mut index = 0;
+        for metadata in &inner.tasks {
+            let used = metadata.identifier.into_inner();
+            if used < candidate {
+                index += 1;
+                continue;
+            }
+            if used > candidate {
+                break;
+            }
+            candidate = candidate.checked_add(1).ok_or(Error::TooManyTasks)?;
+            index += 1;
+        }
+        let identifier = TaskIdentifier::new(candidate);
+
         let metadata = Metadata {
+            identifier,
             generation,
             internal_identifier: 0, // Will be set later
-            name: String::from(name),
+            name,
             parent: parent_task_identifier,
             user,
             group,
@@ -71,54 +86,40 @@ impl Manager {
             instrumentation: None,
         };
 
-        let mut candidate = TaskIdentifierInner::from(inner.root_established);
-        for identifier in inner.tasks.keys() {
-            let used = identifier.into_inner();
-            if used < candidate {
-                continue;
-            }
-            if used > candidate {
-                break;
-            }
-            candidate = candidate.checked_add(1).ok_or(Error::TooManyTasks)?;
-        }
-        let identifier = TaskIdentifier::new(candidate);
-
-        // Numeric zero remains reserved after root exit.
-        inner.tasks.insert(identifier, metadata);
+        // Numeric zero remains reserved after root exit. The search above
+        // stops at the first entry above `candidate`, so `index` keeps the
+        // table sorted.
+        inner.tasks.insert(index, metadata);
 
         inner.root_established = true;
-        Ok(identifier)
+        Ok((identifier, index))
     }
 
     /// Unregister task.
     ///
     /// If the task has children tasks, the root task adopts them.
-    pub(crate) async fn unregister(&self, identifier: TaskIdentifier) -> Result<Metadata> {
-        let mut inner = self.0.write().await;
+    ///
+    /// The caller drops the returned metadata after the critical section.
+    pub(crate) fn unregister(&self, identifier: TaskIdentifier) -> Result<Metadata> {
+        self.with(|inner| {
+            let index = inner
+                .position(identifier)
+                .map_err(|_| Error::InvalidTaskIdentifier)?;
 
-        // Root task adopts all children of the task
-        inner.tasks.iter_mut().for_each(|(_, task)| {
-            if task.parent == identifier {
-                task.parent = Self::ROOT_TASK_IDENTIFIER;
-            }
-        });
-
-        let metadata = inner
-            .tasks
-            .remove(&identifier)
-            .ok_or(Error::InvalidTaskIdentifier)?;
-
-        // Remove the internal identifier of the task
-        if inner.identifiers.get(&metadata.internal_identifier) == Some(&identifier) {
-            inner.identifiers.remove(&metadata.internal_identifier);
-            self.1.lock(|spawners| {
-                if let Some(spawner) = spawners.borrow_mut().get_mut(&metadata.spawner_identifier) {
-                    spawner.tasks -= 1;
+            // Root task adopts all children of the task
+            for task in &mut inner.tasks {
+                if task.parent == identifier {
+                    task.parent = Self::ROOT_TASK_IDENTIFIER;
                 }
-            });
-        }
+            }
 
-        Ok(metadata)
+            let metadata = inner.tasks.remove(index);
+            // Only a task enqueued on a spawner holds a reservation. Adopted
+            // and test-registered tasks keep `usize::MAX`.
+            if metadata.spawner_identifier != usize::MAX {
+                self.release_spawner(metadata.spawner_identifier);
+            }
+            Ok(metadata)
+        })
     }
 }

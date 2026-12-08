@@ -32,6 +32,7 @@ authentication = { package = "xila-authentication", path = "../libraries/authent
 crash = { package = "xila-crash", path = "../subsystems/crash" }
 device = { package = "xila-device", path = "../devices", optional = true }
 debug_protocol = { package = "xila-debug-protocol", path = "../libraries/debug_protocol" }
+transfer_protocol = { package = "xila-transfer-protocol", path = "../libraries/transfer_protocol" }
 graphics = { package = "xila-graphics", path = "../subsystems/graphics", features = [
   "rendering_xrgb8888",
 ], optional = true }
@@ -139,6 +140,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "transfer_protocol"
+path = "fuzz_targets/transfer_protocol.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "crash_record"
 path = "fuzz_targets/crash_record.rs"
 test = false
@@ -155,6 +163,20 @@ bench = false
 [[bin]]
 name = "sntp_configuration"
 path = "fuzz_targets/sntp_configuration.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "multicast_dns_configuration"
+path = "fuzz_targets/multicast_dns_configuration.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "multicast_dns_message"
+path = "fuzz_targets/multicast_dns_message.rs"
 test = false
 doc = false
 bench = false

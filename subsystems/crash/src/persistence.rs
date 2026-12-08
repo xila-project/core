@@ -135,7 +135,6 @@ pub async fn clear(file_system: &VirtualFileSystem, task: TaskIdentifier) -> Res
     let user = file_system
         .task_manager()
         .get_user(task)
-        .await
         .map_err(|_| io_error::Kind::PermissionDenied)?;
     if user != UserIdentifier::ROOT {
         return Err(io_error::Kind::PermissionDenied);

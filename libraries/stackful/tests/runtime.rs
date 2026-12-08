@@ -254,7 +254,7 @@ fn footprint_and_switch_timing() {
 async fn embassy_tasks_wake_native_waiters() {
     let manager = task::test_manager();
     let parent = manager.get_current_task_identifier().await;
-    let spawner = manager.get_spawner(parent).await.unwrap();
+    let spawner = manager.get_spawner(parent).unwrap();
     let mut handles = Vec::new();
     let signal = Rc::new(Signal::<NoopRawMutex, i32>::new());
     let received = Rc::new(Cell::new(false));

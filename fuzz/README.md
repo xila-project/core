@@ -46,6 +46,8 @@ seeds into the corpus before each run. No target uses the network.
 | `http_response` | `HttpResponseParser`, `parse_header`, `get_body`, `Url::parse` | HTTP server |
 | `dns_response` | smoltcp 0.14 DNS socket, through an interface and one query | DNS server |
 | `sntp_configuration` | SNTP configuration reader (`network` `fuzzing` feature) | Storage |
+| `multicast_dns_configuration` | Multicast DNS configuration reader (`network` `fuzzing` feature) | Storage |
+| `multicast_dns_message` | Multicast DNS packet reader and answer writer (`network` `fuzzing` feature) | Network |
 | `native_loader` | native ELF loader for the native, Arm, RISC-V and Xtensa classes (`native_loader` `fuzzing` feature) | Storage, package |
 | `time_zone` | POSIX TZ string parser and the conversions on the parsed zone | Configuration, `TZ` variable |
 | `local_time_configuration` | time zone configuration reader `Setting::from_json` | Storage |
@@ -56,6 +58,7 @@ seeds into the corpus before each run. No target uses the network.
 | `mbr` | master boot record reader and partition devices | Storage |
 | `crash_record` | XCR1 crash record reader, writer round trip and reset reason completion | Retained memory, storage |
 | `debug_protocol` | debug protocol request and screenshot metadata decoding and validation | Debug client |
+| `transfer_protocol` | device transfer line splitting, frame decoding and message round trips | Serial console |
 | `graphics_call` | graphics call executor with a Wasm linear memory transport | Wasm guest |
 
 ## Limitations

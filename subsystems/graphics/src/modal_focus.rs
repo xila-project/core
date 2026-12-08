@@ -14,6 +14,9 @@ struct SavedInput {
 }
 
 /// Keep keypad and encoder focus inside a modal until it closes.
+///
+/// The default value owns nothing, as after `release`.
+#[derive(Default)]
 pub(crate) struct ModalFocus {
     group: Option<InputGroup>,
     inputs: Box<[SavedInput]>,
@@ -81,50 +84,6 @@ impl ModalFocus {
         }
     }
 
-    #[cfg(feature = "file_browser")]
-    /// Put `controls` in the group, in this focus order.
-    pub(crate) fn set(&self, controls: &[&Obj]) {
-        let group = self.group();
-        if group.is_null() {
-            return;
-        }
-        // SAFETY: the group is live and the control views prove the graphics lock is held.
-        unsafe {
-            lvgl::lv_group_remove_all_objs(group);
-            for control in controls {
-                lvgl::lv_group_add_obj(group, control.as_ptr());
-            }
-        }
-    }
-
-    #[cfg(feature = "file_browser")]
-    /// Move the focus to the next or previous control and return the focused object.
-    pub(crate) fn step(&self, next: bool) -> *mut lvgl::lv_obj_t {
-        let group = self.group();
-        if group.is_null() {
-            return ptr::null_mut();
-        }
-        // SAFETY: the file browser calls this in a graphics session.
-        unsafe {
-            if next {
-                lvgl::lv_group_focus_next(group);
-            } else {
-                lvgl::lv_group_focus_prev(group);
-            }
-            lvgl::lv_group_get_focused(group)
-        }
-    }
-
-    #[cfg(feature = "file_browser")]
-    pub(crate) fn focused(&self) -> *mut lvgl::lv_obj_t {
-        let group = self.group();
-        if group.is_null() {
-            return ptr::null_mut();
-        }
-        // SAFETY: the file browser calls this in a graphics session.
-        unsafe { lvgl::lv_group_get_focused(group) }
-    }
-
     pub(crate) fn release(&mut self) {
         let Some(group) = self.group.take() else {
             return;
@@ -149,6 +108,53 @@ impl ModalFocus {
         }
         self.inputs = Box::default();
     }
+}
+
+/// Put `controls` in `group`, in this focus order.
+///
+/// The caller must pass a live group or null and hold the graphics lock. This call can send
+/// focus events.
+#[cfg(feature = "file_browser")]
+pub(crate) unsafe fn set_controls(group: *mut lvgl::lv_group_t, controls: &[&Obj]) {
+    if group.is_null() {
+        return;
+    }
+    // SAFETY: the group is live and the control views prove the graphics lock is held.
+    unsafe {
+        lvgl::lv_group_remove_all_objs(group);
+        for control in controls {
+            lvgl::lv_group_add_obj(group, control.as_ptr());
+        }
+    }
+}
+
+/// Move focus and return the focused object. The caller must pass a live group or null and
+/// hold the graphics lock. This call can send focus events.
+#[cfg(feature = "file_browser")]
+pub(crate) unsafe fn step_focus(group: *mut lvgl::lv_group_t, next: bool) -> *mut lvgl::lv_obj_t {
+    if group.is_null() {
+        return ptr::null_mut();
+    }
+    // SAFETY: the file browser calls this in a graphics session.
+    unsafe {
+        if next {
+            lvgl::lv_group_focus_next(group);
+        } else {
+            lvgl::lv_group_focus_prev(group);
+        }
+        lvgl::lv_group_get_focused(group)
+    }
+}
+
+/// The focused object of `group`, or null. The caller must pass a live group or null and hold
+/// the graphics lock.
+#[cfg(feature = "file_browser")]
+pub(crate) unsafe fn focused_control(group: *mut lvgl::lv_group_t) -> *mut lvgl::lv_obj_t {
+    if group.is_null() {
+        return ptr::null_mut();
+    }
+    // SAFETY: the file browser calls this in a graphics session.
+    unsafe { lvgl::lv_group_get_focused(group) }
 }
 
 impl Drop for ModalFocus {
