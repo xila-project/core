@@ -118,3 +118,54 @@ async fn imports_rotates_and_protects_reports() {
         Some(ReportIdentifier(7))
     );
 }
+
+#[test]
+async fn imports_a_retained_record_once_after_a_reset() {
+    let task_manager = task::test_manager();
+    let root = task_manager.get_current_task_identifier().await;
+    let users: &'static users::Manager = Box::leak(Box::new(users::Manager::new()));
+    users
+        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[])
+        .await
+        .unwrap();
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let disk = MemoryDevice::<512>::new_static(256 * 512);
+    let filesystem =
+        little_fs::FileSystem::get_or_format(disk, little_fs::Options::new(256)).unwrap();
+    let vfs: &'static VirtualFileSystem = Box::leak(Box::new(
+        virtual_file_system::initialize(task_manager, users, time, filesystem).unwrap(),
+    ));
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, root)
+        .await
+        .unwrap();
+
+    let mut slot = [0; 512];
+    let header = Header::new(RecordKind::KernelPanic, Architecture::XtensaEsp32S3);
+    Writer::new(&mut slot, &header, Limits::ESPRESSIF)
+        .unwrap()
+        .finish(format_args!("Retained panic"), &[], |_| Some(0));
+
+    // Only the slot bytes survive the reset. Import them, then invalidate the
+    // slot as the board does once the report is durable.
+    let length = Record::read(&slot).unwrap().bytes().len();
+    assert_eq!(
+        import(vfs, &slot[..length], 128 * 1024).await.unwrap(),
+        Some(ReportIdentifier(1))
+    );
+    let retained = slot;
+    crash::invalidate(slot.first_chunk_mut().unwrap());
+    assert!(Record::read(&slot).is_err());
+    let bytes = read(vfs, root, ReportIdentifier(1)).await.unwrap();
+    assert_eq!(Record::read(&bytes).unwrap().message, "Retained panic");
+
+    // A damaged slot is rejected before it reaches the file system.
+    let mut damaged = retained;
+    damaged[length - 1] ^= 0xFF;
+    assert_eq!(
+        import(vfs, &damaged[..length], 128 * 1024).await,
+        Err(Kind::CorruptData)
+    );
+    assert_eq!(list(vfs, root).await.unwrap(), [ReportIdentifier(1)]);
+}
