@@ -8,13 +8,14 @@ publish = false
 [workspace]
 
 [dependencies]
-verification = { git = "https://github.com/xila-project/package_manager", rev = "f5e3f0b323a79a80d106ce2b88b77bfa8667d71b", default-features = false }
+verification = { package = "xila-package-verification", git = "https://github.com/xila-project/package_manager", branch = "main", default-features = false }
 ed25519-dalek = { version = "3.0", default-features = false, optional = true }
 
 [features]
 default = []
 sha256 = ["verification/sha256"]
 ed25519 = ["verification/ed25519"]
+slh-dsa-sha2-128s = ["ed25519", "verification/slh-dsa-sha2-128s"]
 fast = ["ed25519", "dep:ed25519-dalek", "ed25519-dalek/fast"]
 # Deliberately introduces allocation to prove the link check detects it.
 allocator-control = []

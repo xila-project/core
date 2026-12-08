@@ -17,7 +17,7 @@ if [[ ${COMPACT_SHA2:-0} == 1 ]]; then
   flags=${flags%]}
   flags+=', "--cfg", "sha2_backend=\"soft\"", "--cfg", "sha2_backend_soft=\"compact\""]'
 fi
-for features in '' sha256 ed25519 sha256,ed25519 sha256,fast; do
+for features in '' sha256 ed25519 sha256,ed25519 sha256,fast sha256,slh-dsa-sha2-128s; do
   name=${features//,/-}
   name=${name:-empty}
   args=(--no-default-features)
