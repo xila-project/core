@@ -30,7 +30,6 @@ virtual_file_system = { workspace = true }
 users = { workspace = true }
 task = { workspace = true }
 file_system = { workspace = true }
-device = { workspace = true }
 log = { workspace = true }
 shared = { workspace = true }
 
@@ -38,6 +37,10 @@ embassy-sync = { workspace = true }
 embassy-futures = { workspace = true, optional = true }
 miniserde = { workspace = true }
 embedded-i18n = { workspace = true }
+base16ct = { version = "1", default-features = false }
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+sha2 = { version = "0.11", default-features = false, features = ["zeroize"] }
+subtle = { version = "2", default-features = false }
 
 [dev-dependencies]
 shared = { workspace = true }

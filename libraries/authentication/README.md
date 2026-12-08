@@ -31,12 +31,22 @@ the user files unless the storage is encrypted, and Xila does not encrypt it.
 Decision record 0348 describes the security model. Boards choose the feature
 and the trigger.
 
+## Password records
+
+The `hash` field stores `pbkdf2-sha256$<iterations>$<digest>`. The digest
+uses lowercase hexadecimal. The `salt` field stores 16 random bytes as
+32 lowercase hexadecimal characters. PBKDF2 uses the ASCII salt as stored.
+
+After an upgrade, SHA-512 credentials require a password reset. The account
+record still reserves the name, identifier, and home. A privileged password
+change replaces the verifier. On a device with no usable account, use
+account recovery or reinstall the storage image.
+
 ## Accounts without a password
 
 An empty `hash` permits first-password setup. A record from an older seeded
 image can use this state. Login returns `PasswordNotSet` until the user sets a
-password. A record from an older image with a hash of the empty password
-also permits first-password setup after the user enters an empty password.
+password.
 
 The reserved `hash` value `!` disables login. Authentication,
 first-password setup, and password changes return `LoginDisabled`.

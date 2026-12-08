@@ -27,7 +27,7 @@ use virtual_file_system::{Directory, File};
 use crate::{
     ACCOUNT_MUTATIONS, Context, Error, READ_CHUNK_SIZE, Result, USERS_FOLDER_PATH, atomic_write,
     create_record,
-    hash::{generate_salt, hash_password},
+    hash::{generate_salt, hash_password, password_matches},
     remove_created_entry,
 };
 
@@ -120,7 +120,7 @@ impl User {
     /// * `name` - Human-readable username
     /// * `primary_group` - Identifier of the user's primary group
     /// * `home` - Home directory recorded for the account
-    /// * `hash` - Pre-computed SHA-512 hash of password+salt
+    /// * `hash` - Encoded password verifier or a reserved hash value
     /// * `salt` - Random salt used for password hashing
     pub fn new(
         identifier: UserIdentifierInner,
@@ -320,9 +320,8 @@ async fn check_login(context: &Context<'_>, user: &User) -> Result<()> {
 /// - `InvalidPassword` - Password doesn't match stored hash
 /// - `FailedToGetUserIdentifier` - The record does not match a registered account
 /// - `LoginDisabled` - The account does not permit logins
-/// - `PasswordNotSet` - The account has no password, or an empty one. No
-///   session may start: the caller asks for a new password and calls
-///   [`set_first_password`]
+/// - `PasswordNotSet` - The account has no password. The caller must ask for
+///   a new password and call [`set_first_password`].
 pub async fn authenticate_user(
     context: &Context<'_>,
     user_name: &str,
@@ -359,16 +358,8 @@ pub async fn authenticate_user(
         return Err(Error::PasswordNotSet);
     }
 
-    let hashed_password =
-        hash_password(virtual_file_system, task, password, user.get_salt()).await?;
-
-    if hashed_password != user.get_hash() {
+    if password.is_empty() || !password_matches(password, user.get_salt(), user.get_hash()) {
         return Err(Error::InvalidPassword);
-    }
-    // A record saved with an empty password, for example by a seed of an
-    // earlier firmware, is treated as an account without a password.
-    if password.is_empty() {
-        return Err(Error::PasswordNotSet);
     }
     Ok(user.get_identifier())
 }
@@ -376,15 +367,9 @@ pub async fn authenticate_user(
 /// Sets the first password of an account that has no password, and returns
 /// the account identifier so that the caller can start the session.
 ///
-/// An account has no password when its record has an empty `hash` (the seed
-/// writes it so) or when its password is empty (records saved before empty
-/// passwords were refused). [`authenticate_user`] refuses these accounts with
-/// [`Error::PasswordNotSet`]. `current_password` is the password that the
-/// login gave to [`authenticate_user`]: it must be empty for a record with an
-/// empty password, and it is not used for a record with an empty `hash`.
-/// A person who can reach the login of such an account can already open it,
-/// so this operation gives no new access. It only replaces a password that
-/// is not set with one that the person chose.
+/// An account has no password when its record has an empty `hash`.
+/// [`authenticate_user`] returns [`Error::PasswordNotSet`] for such an account.
+/// The third argument is retained for existing login callers.
 ///
 /// # Errors
 ///
@@ -399,7 +384,7 @@ pub async fn authenticate_user(
 pub async fn set_first_password(
     context: &Context<'_>,
     user_name: &str,
-    current_password: &str,
+    _current_password: &str,
     new_password: &str,
 ) -> Result<UserIdentifier> {
     if new_password.is_empty() {
@@ -421,16 +406,12 @@ pub async fn set_first_password(
 
     // Checked while ACCOUNT_MUTATIONS is held, so two first logins cannot
     // both set a password.
-    if !user.has_no_password()
-        && (!current_password.is_empty()
-            || hash_password(virtual_file_system, task, current_password, user.get_salt()).await?
-                != user.get_hash())
-    {
+    if !user.has_no_password() {
         return Err(Error::PasswordAlreadySet);
     }
 
     let salt = generate_salt(virtual_file_system, task).await?;
-    let hash = hash_password(virtual_file_system, task, new_password, &salt).await?;
+    let hash = hash_password(new_password, &salt);
     user.set_hash(hash);
     user.set_salt(salt);
 
@@ -574,7 +555,7 @@ pub(crate) async fn create_user_locked(
 
     let salt = generate_salt(virtual_file_system, task).await?;
 
-    let hash = hash_password(virtual_file_system, task, password, &salt).await?;
+    let hash = hash_password(password, &salt);
 
     let mut user = User::new(
         user_identifier.as_u16(),
@@ -707,7 +688,7 @@ pub async fn change_user_password(
 
     let salt = generate_salt(virtual_file_system, task).await?;
 
-    let hash = hash_password(virtual_file_system, task, new_password, &salt).await?;
+    let hash = hash_password(new_password, &salt);
 
     user.set_hash(hash);
     user.set_salt(salt);

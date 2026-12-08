@@ -834,6 +834,61 @@ async fn renaming_waits_for_a_creation_with_the_same_destination() {
 }
 
 #[task::test]
+async fn legacy_passwords_require_a_reset() {
+    let context = fixture().await;
+    let identifier = authentication::user::create_user(&context, "alice", "password", None)
+        .await
+        .unwrap();
+    let user = authentication::user::User::new(
+        identifier.as_u16(),
+        "alice".into(),
+        identifier.as_u16(),
+        "/users/alice".into(),
+        concat!(
+            "7272eb26528a44af923af0078a1eea66f4de2e89a251dc495f2b2cbae0b2a9e64",
+            "be3d74a0a35bf1b8b3221865ad15fc09e330d2009483923fb0d15c51984a787",
+        )
+        .into(),
+        "abcdefghijklmnop".into(),
+    );
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        &"/system/accounts/users/alice",
+        miniserde::json::to_string(&user).as_bytes(),
+    )
+    .await
+    .unwrap();
+
+    let users_manager = reload(&context).await;
+    let boot = Context {
+        users_manager,
+        ..context
+    };
+    assert!(matches!(
+        authentication::user::authenticate_user(&boot, "alice", "password").await,
+        Err(Error::InvalidPassword)
+    ));
+    assert!(matches!(
+        authentication::user::set_first_password(&boot, "alice", "", "replacement").await,
+        Err(Error::PasswordAlreadySet)
+    ));
+    assert!(matches!(
+        authentication::user::create_first_user(&boot, "bob", "password").await,
+        Err(Error::AccountAlreadyExists)
+    ));
+    authentication::user::change_user_password(&boot, "alice", "replacement")
+        .await
+        .unwrap();
+    assert_eq!(
+        authentication::user::authenticate_user(&boot, "alice", "replacement")
+            .await
+            .unwrap(),
+        identifier
+    );
+}
+
+#[task::test]
 async fn password_changes_take_turns_using_the_temporary_record() {
     let random = Box::leak(Box::<PausingRandomDevice>::default());
     let context = fixture_with_random(random).await;
