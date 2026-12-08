@@ -12,7 +12,7 @@
   "devDependencies": {
     "glob": "^15.0.0",
     "lv_font_conv": "github:lvgl/lv_font_conv",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "typescript": "^7.0.2"
   }
 }
