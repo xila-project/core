@@ -1,5 +1,5 @@
 use alloc::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     string::{String, ToString},
     vec::Vec,
 };
@@ -11,6 +11,10 @@ use crate::{
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
 };
 
+mod table;
+
+use table::{Set, Table};
+
 struct InternalUser {
     name: String,
     primary_group: GroupIdentifier,
@@ -21,12 +25,12 @@ struct InternalUser {
 
 struct InternalGroup {
     name: String,
-    users: BTreeSet<UserIdentifier>,
+    users: Set<UserIdentifier>,
 }
 
 struct InternalManager {
-    users: BTreeMap<UserIdentifier, InternalUser>,
-    groups: BTreeMap<GroupIdentifier, InternalGroup>,
+    users: Table<UserIdentifier, InternalUser>,
+    groups: Table<GroupIdentifier, InternalGroup>,
     has_persistent_accounts: bool,
 }
 
@@ -52,16 +56,16 @@ impl Default for Manager {
 impl Manager {
     /// Create a manager that contains only the root user and the root group.
     pub fn new() -> Self {
-        let mut groups = BTreeMap::new();
+        let mut groups = Table::new();
         groups.insert(
             GroupIdentifier::ROOT,
             InternalGroup {
                 name: "root".to_string(),
-                users: BTreeSet::new(),
+                users: Set::new(),
             },
         );
 
-        let mut users = BTreeMap::new();
+        let mut users = Table::new();
         users.insert(
             UserIdentifier::ROOT,
             InternalUser {
@@ -235,7 +239,7 @@ impl Manager {
             login_disabled,
             home: home.to_string(),
         });
-        self.write(|inner| {
+        let replaced = self.write(|inner| {
             // - Check if user identifier is unique
             if inner.users.contains_key(&identifier) {
                 return Err(Error::DuplicateUserIdentifier);
@@ -266,14 +270,14 @@ impl Manager {
             if sudo && let Some(group) = inner.groups.get_mut(&SUDO_GROUP_IDENTIFIER) {
                 group.users.insert(identifier);
             }
-            if let Some(user) = user.take() {
-                inner.users.insert(identifier, user);
-            }
-
             inner.has_persistent_accounts |= persistent_sudo.is_some();
 
-            Ok(())
-        })
+            Ok(user
+                .take()
+                .and_then(|user| inner.users.insert(identifier, user)))
+        })?;
+        drop(replaced);
+        Ok(())
     }
 
     /// Register a group with the given members.
@@ -293,9 +297,9 @@ impl Manager {
         // Allocate the record before the critical section, as for a user.
         let mut group = Some(InternalGroup {
             name: name.to_string(),
-            users: BTreeSet::from_iter(users.iter().cloned()),
+            users: Set::from_slice(users),
         });
-        self.write(|inner| {
+        let replaced = self.write(|inner| {
             // - Check if group identifier is unique
             if inner.groups.contains_key(&identifier) {
                 return Err(Error::DuplicateGroupIdentifier);
@@ -306,12 +310,12 @@ impl Manager {
                 return Err(Error::DuplicateGroupName);
             }
 
-            if let Some(group) = group.take() {
-                inner.groups.insert(identifier, group);
-            }
-
-            Ok(())
-        })
+            Ok(group
+                .take()
+                .and_then(|group| inner.groups.insert(identifier, group)))
+        })?;
+        drop(replaced);
+        Ok(())
     }
 
     /// Return `true` if `identifier` is the root user.
@@ -345,12 +349,13 @@ impl Manager {
         identifier: UserIdentifier,
     ) -> Result<BTreeSet<GroupIdentifier>> {
         Ok(self.read(|inner| {
-            inner
-                .groups
-                .iter()
-                .filter(|(_, group)| group.users.contains(&identifier))
-                .map(|(identifier, _)| *identifier)
-                .collect()
+            let mut groups = BTreeSet::new();
+            for (group_identifier, group) in inner.groups.iter() {
+                if group.users.contains(&identifier) {
+                    groups.insert(*group_identifier);
+                }
+            }
+            groups
         }))
     }
 
@@ -474,9 +479,8 @@ impl Manager {
                 .get(&identifier)
                 .ok_or(Error::InvalidGroupIdentifier)?
                 .users
-                .iter()
-                .copied()
-                .collect())
+                .clone()
+                .into_vec())
         })
     }
 

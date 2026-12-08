@@ -163,18 +163,16 @@ pub fn test(arguments: TokenStream, input: TokenStream) -> TokenStream {
                         __SPAWNER = manager.register_spawner(Spawner).expect("Failed to register spawner");
                     }
 
-                    #task_path::block_on(async move {
-                        manager.spawn_on(
-                            Spawner,
-                            #task_path::Manager::ROOT_TASK_IDENTIFIER,
-                            #function_name_string,
-                            Some(__SPAWNER),
-                            async move |_task| {
-                                __inner().await;
-                                __executor.stop();
-                            }
-                        ).await
-                    }).expect("Failed to spawn task");
+                    manager.spawn_on(
+                        Spawner,
+                        #task_path::Manager::ROOT_TASK_IDENTIFIER,
+                        #function_name_string,
+                        Some(__SPAWNER),
+                        async move |_task| {
+                            __inner().await;
+                            __executor.stop();
+                        }
+                    ).expect("Failed to spawn task");
                 });
             }
             unsafe {
@@ -313,17 +311,15 @@ pub fn run(arguments: TokenStream, input: TokenStream) -> TokenStream {
                         __SPAWNER = manager.register_spawner(Spawner).expect("Failed to register spawner");
                     }
 
-                    #task_path::block_on(async move {
-                        manager.spawn_on(
-                            Spawner,
-                            #task_path::Manager::ROOT_TASK_IDENTIFIER,
-                            #function_name_string,
-                            Some(__SPAWNER),
-                            async move |_task| {
-                                __inner(manager).await;
-                            }
-                        ).await
-                    }).expect("Failed to spawn task");
+                    manager.spawn_on(
+                        Spawner,
+                        #task_path::Manager::ROOT_TASK_IDENTIFIER,
+                        #function_name_string,
+                        Some(__SPAWNER),
+                        async move |_task| {
+                            __inner(manager).await;
+                        }
+                    ).expect("Failed to spawn task");
                 });
             }
         }

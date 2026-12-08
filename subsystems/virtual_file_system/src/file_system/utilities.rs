@@ -1756,7 +1756,7 @@ impl VirtualFileSystem {
     ) -> Result<(Time, UserIdentifier, GroupIdentifier)> {
         let time = self.get_time()?;
 
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
 
         let group = self.users_manager.get_user_primary_group(user)?;
 

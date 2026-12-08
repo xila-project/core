@@ -65,8 +65,8 @@ pub struct GroupInformation {
     pub members: Vec<UserIdentifier>,
 }
 
-async fn require_root(context: &Context<'_>) -> Result<()> {
-    match context.task_manager.get_user(context.task).await {
+fn require_root(context: &Context<'_>) -> Result<()> {
+    match context.task_manager.get_user(context.task) {
         Ok(UserIdentifier::ROOT) => Ok(()),
         Ok(_) => Err(Error::PermissionDenied),
         Err(error) => Err(Error::FailedToGetCurrentTaskIdentifier(error)),
@@ -183,7 +183,7 @@ async fn is_last_sudo_member(context: &Context<'_>, identifier: UserIdentifier) 
 ///
 /// - `PermissionDenied` - The caller is not root
 pub async fn list_accounts(context: &Context<'_>) -> Result<Vec<Account>> {
-    require_root(context).await?;
+    require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let manager = context.users_manager;
     let mut accounts = Vec::new();
@@ -267,7 +267,7 @@ pub async fn create_account(
     identifier: Option<UserIdentifier>,
     sudo: bool,
 ) -> Result<UserIdentifier> {
-    require_root(context).await?;
+    require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     if sudo && read_group(context, SUDO_GROUP_NAME).await?.get_identifier() != SUDO_GROUP_IDENTIFIER
     {
@@ -289,7 +289,7 @@ pub async fn rename_account(
     current_name: &str,
     new_name: &str,
 ) -> Result<()> {
-    require_root(context).await?;
+    require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     if !matches!(
         context.users_manager.get_user_identifier(current_name).await,
@@ -331,7 +331,7 @@ pub async fn rename_account(
 /// - `FailedToRemoveUserHome` - The home or an entry in it cannot be removed
 /// - File system errors when records are written or removed
 pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool) -> Result<()> {
-    require_root(context).await?;
+    require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let (user, path) = read_account(context, name).await?;
     let identifier = user.get_identifier();
@@ -521,7 +521,7 @@ async fn remove_home_directory(
 /// - `UnknownAccount` - No registered account has this name
 /// - File system and salt generation errors
 pub async fn set_password(context: &Context<'_>, name: &str, password: &str) -> Result<()> {
-    require_root(context).await?;
+    require_root(context)?;
     if password.is_empty() {
         return Err(Error::EmptyPassword);
     }
@@ -553,7 +553,7 @@ pub async fn set_password(context: &Context<'_>, name: &str, password: &str) -> 
 /// - `LastSudoMember` - The account is the last `sudo` member that can log in
 /// - File system errors
 pub async fn disable_login(context: &Context<'_>, name: &str) -> Result<()> {
-    require_root(context).await?;
+    require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let (mut user, path) = read_account(context, name).await?;
     if user.is_login_disabled() {
@@ -587,7 +587,7 @@ pub async fn create_group(
     name: &str,
     identifier: Option<GroupIdentifier>,
 ) -> Result<GroupIdentifier> {
-    require_root(context).await?;
+    require_root(context)?;
     if !users::names::is_valid_user_name(name) {
         return Err(Error::InvalidGroupName);
     }
@@ -606,7 +606,7 @@ pub async fn create_group(
 /// - `PrimaryGroup` - The group is the primary group of an account
 /// - File system errors
 pub async fn delete_group(context: &Context<'_>, name: &str) -> Result<()> {
-    require_root(context).await?;
+    require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let group = read_group(context, name).await?;
     let identifier = group.get_identifier();
@@ -656,7 +656,7 @@ pub async fn add_group_member(
     group_name: &str,
     account_name: &str,
 ) -> Result<()> {
-    require_root(context).await?;
+    require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let (mut user, path) = read_account(context, account_name).await?;
     let mut group = read_group(context, group_name).await?;
@@ -697,7 +697,7 @@ pub async fn remove_group_member(
     group_name: &str,
     account_name: &str,
 ) -> Result<()> {
-    require_root(context).await?;
+    require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let (mut user, path) = read_account(context, account_name).await?;
     let mut group = read_group(context, group_name).await?;

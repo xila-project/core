@@ -143,7 +143,7 @@ async fn vfs_stream_is_exclusive_explicit_and_privileged() {
         )
         .await
         .unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
     assert!(matches!(
         File::open(vfs, task, DEVICE_PATH, AccessFlags::Write.into()).await,
         Err(Kind::PermissionDenied)

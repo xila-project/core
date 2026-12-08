@@ -127,8 +127,8 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
         .add_user(user, "picker-user", group, "/users/picker-user")
         .await
         .unwrap();
-    let spawner = manager.get_spawner(caller).await.unwrap();
-    manager.set_user(caller, user).await.unwrap();
+    let spawner = manager.get_spawner(caller).unwrap();
+    manager.set_user(caller, user).unwrap();
     manager
         .spawn(
             caller,
@@ -137,7 +137,6 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
             async move |worker| {
                 manager
                     .set_user(worker, users::UserIdentifier::ROOT)
-                    .await
                     .unwrap();
                 assert_ne!(worker, caller);
                 assert!(
@@ -248,7 +247,6 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
         .await;
     manager
         .set_user(caller, users::UserIdentifier::ROOT)
-        .await
         .unwrap();
 }
 

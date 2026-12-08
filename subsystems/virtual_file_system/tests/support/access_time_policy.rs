@@ -417,7 +417,6 @@ async fn identical_metadata_writes_are_skipped_without_changing_errors() {
     virtual_file_system
         .task_manager()
         .set_user(task, other_user)
-        .await
         .unwrap();
     assert_eq!(
         virtual_file_system

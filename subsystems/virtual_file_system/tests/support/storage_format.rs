@@ -174,7 +174,6 @@ async fn format_requires_root() {
     virtual_file_system
         .task_manager()
         .set_user(task, user)
-        .await
         .unwrap();
     assert_eq!(
         virtual_file_system
@@ -186,7 +185,6 @@ async fn format_requires_root() {
     virtual_file_system
         .task_manager()
         .set_user(task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     virtual_file_system
         .format_block_device(task, &Path::from_str(DEVICE_PATH), KIND)

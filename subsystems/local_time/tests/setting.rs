@@ -50,7 +50,6 @@ async fn write_configuration(vfs: &VirtualFileSystem, task: TaskIdentifier, cont
 async fn variable(task_manager: &task::Manager, task: TaskIdentifier) -> Option<String> {
     task_manager
         .get_environment_variable(task, ENVIRONMENT_VARIABLE)
-        .await
         .ok()
         .map(|variable| String::from(variable.get_value()))
 }
@@ -61,10 +60,10 @@ where
     F: AsyncFnOnce(TaskIdentifier) + 'static,
 {
     let manager = task::test_manager();
-    let spawner = manager.get_spawner(parent).await.unwrap();
+    let spawner = manager.get_spawner(parent).unwrap();
     manager
         .spawn(parent, "User", Some(spawner), async move |child| {
-            task::test_manager().set_user(child, user).await.unwrap();
+            task::test_manager().set_user(child, user).unwrap();
             body(child).await;
         })
         .await
@@ -108,7 +107,7 @@ async fn start_up_with_an_iana_name_publishes_its_string() {
 
     // A task started afterwards inherits the variable, as a native executable
     // or a WebAssembly guest does.
-    let spawner = manager.get_spawner(task).await.unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
     manager
         .spawn(task, "Child", Some(spawner), async move |child| {
             let manager = task::test_manager();
@@ -215,17 +214,16 @@ async fn set_writes_the_file_and_updates_the_tasks_that_follow_it() {
 
     // A running task that follows the system value sees the change; a task
     // with its own TZ keeps it.
-    let spawner = manager.get_spawner(task).await.unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
     manager
         .spawn(task, "Follower", Some(spawner), async move |follower| {
             let manager = task::test_manager();
-            let spawner = manager.get_spawner(follower).await.unwrap();
+            let spawner = manager.get_spawner(follower).unwrap();
             manager
                 .spawn(follower, "Own", Some(spawner), async move |own| {
                     let manager = task::test_manager();
                     manager
                         .set_environment_variable(own, ENVIRONMENT_VARIABLE, "JST-9")
-                        .await
                         .unwrap();
                     let custom = Setting::new(None, "<+0545>-5:45").unwrap();
                     local_time::set(manager, vfs, own, &custom).await.unwrap();

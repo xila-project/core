@@ -93,7 +93,7 @@ pub enum Choice {
 /// - [`Error::FailedToReadUsersDirectory`] when the record directory cannot be read.
 /// - [`Error::FailedToWriteUserFile`] when a record cannot be removed.
 pub async fn reset_accounts(context: &Context<'_>) -> Result<usize> {
-    require_root(context).await?;
+    require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     remove_account_records(context).await
 }
@@ -119,7 +119,7 @@ pub async fn reset_accounts(context: &Context<'_>) -> Result<usize> {
 ///   the seed marker cannot be written. A busy entry, for example an open file,
 ///   stops the reset.
 pub async fn factory_reset(context: &Context<'_>) -> Result<()> {
-    require_root(context).await?;
+    require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     erase_personal_data(context)
         .await
@@ -387,11 +387,10 @@ async fn read_line(input: &mut File<'_>, line: &mut Line) -> io_error::Result<bo
     }
 }
 
-async fn require_root(context: &Context<'_>) -> Result<()> {
+fn require_root(context: &Context<'_>) -> Result<()> {
     let user = context
         .task_manager
         .get_user(context.task)
-        .await
         .map_err(|_| Error::FailedToWriteUserFile(ErrorKind::PermissionDenied))?;
     if user != UserIdentifier::ROOT {
         return Err(Error::FailedToWriteUserFile(ErrorKind::PermissionDenied));

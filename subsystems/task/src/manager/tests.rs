@@ -8,7 +8,7 @@ extern crate std;
 
 use super::*;
 use crate::{EnvironmentVariable, Error, JoinHandle, signal::Signal, test, yield_now};
-use alloc::{collections::BTreeMap, format, vec, vec::Vec};
+use alloc::{format, vec, vec::Vec};
 use core::time::Duration;
 use users::{GroupIdentifier, UserIdentifier};
 
@@ -27,11 +27,11 @@ async fn test_get_task_name() {
     let task_name = "Test Task";
     let task = manager.get_current_task_identifier().await;
 
-    let spawner = manager.get_spawner(task).await.unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
 
     let _ = manager
         .spawn(task, task_name, Some(spawner), async move |task| {
-            assert_eq!(get_instance().get_name(task).await.unwrap(), task_name);
+            assert_eq!(get_instance().get_name(task).unwrap(), task_name);
         })
         .await
         .unwrap()
@@ -47,18 +47,12 @@ async fn test_set_get_owner() {
     let task = manager.get_current_task_identifier().await;
 
     // Set user and group to root
-    manager.set_user(task, UserIdentifier::ROOT).await.unwrap();
-    manager
-        .set_group(task, GroupIdentifier::ROOT)
-        .await
-        .unwrap();
+    manager.set_user(task, UserIdentifier::ROOT).unwrap();
+    manager.set_group(task, GroupIdentifier::ROOT).unwrap();
 
+    assert_eq!(get_instance().get_user(task).unwrap(), UserIdentifier::ROOT);
     assert_eq!(
-        get_instance().get_user(task).await.unwrap(),
-        UserIdentifier::ROOT
-    );
-    assert_eq!(
-        get_instance().get_group(task).await.unwrap(),
+        get_instance().get_group(task).unwrap(),
         GroupIdentifier::ROOT
     );
 }
@@ -69,7 +63,7 @@ async fn test_get_current_task_identifier() {
 
     let task = manager.get_current_task_identifier().await;
 
-    let spawner = manager.get_spawner(task).await.unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
 
     manager
         .spawn(task, "Current Task", Some(spawner), async move |task| {
@@ -90,26 +84,20 @@ async fn test_task_owner_inheritance() {
     let user_identifier = UserIdentifier::new(123);
     let group_identifier = GroupIdentifier::new(456);
 
-    manager.set_user(task, user_identifier).await.unwrap();
-    manager.set_group(task, group_identifier).await.unwrap();
+    manager.set_user(task, user_identifier).unwrap();
+    manager.set_group(task, group_identifier).unwrap();
 
     // Get the spawner of the current task
-    let spawner = manager.get_spawner(task).await.unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
 
     // Spawn first task that verifies inheritance
     manager
         .spawn(task, "Task 1", Some(spawner), async move |task_1| {
-            assert_eq!(
-                get_instance().get_user(task_1).await.unwrap(),
-                user_identifier
-            );
-            assert_eq!(
-                get_instance().get_group(task_1).await.unwrap(),
-                group_identifier
-            );
+            assert_eq!(get_instance().get_user(task_1).unwrap(), user_identifier);
+            assert_eq!(get_instance().get_group(task_1).unwrap(), group_identifier);
 
             // Get the spawner of Task_1 to inherit to Task_2
-            let task_1_spawner = get_instance().get_spawner(task_1).await.unwrap();
+            let task_1_spawner = get_instance().get_spawner(task_1).unwrap();
 
             // Spawn second task as a child of the first task
             let _ = manager
@@ -119,14 +107,8 @@ async fn test_task_owner_inheritance() {
                     Some(task_1_spawner),
                     async move |task_2| {
                         // Verify that the child task inherits the user and group
-                        assert_eq!(
-                            get_instance().get_user(task_2).await.unwrap(),
-                            user_identifier
-                        );
-                        assert_eq!(
-                            get_instance().get_group(task_2).await.unwrap(),
-                            group_identifier
-                        );
+                        assert_eq!(get_instance().get_user(task_2).unwrap(), user_identifier);
+                        assert_eq!(get_instance().get_group(task_2).unwrap(), group_identifier);
 
                         // This task has no nested calls to Spawn
                     },
@@ -154,24 +136,20 @@ async fn test_environment_variables() {
 
     manager
         .set_environment_variable(task_identifier, name, value)
-        .await
         .unwrap();
     assert_eq!(
         manager
             .get_environment_variable(task_identifier, name)
-            .await
             .unwrap()
             .get_value(),
         value
     );
     manager
         .remove_environment_variable(task_identifier, name)
-        .await
         .unwrap();
     assert!(
         manager
             .get_environment_variable(task_identifier, name)
-            .await
             .is_err()
     );
 }
@@ -182,11 +160,9 @@ async fn test_environment_batch_replaces_existing_names() {
     let task = manager.get_current_task_identifier().await;
     manager
         .set_environment_variable(task, "BatchKey", "old")
-        .await
         .unwrap();
     manager
         .set_environment_variable(task, "Unchanged", "keep")
-        .await
         .unwrap();
 
     manager
@@ -198,10 +174,9 @@ async fn test_environment_batch_replaces_existing_names() {
                 ("BatchKey", "last"),
             ],
         )
-        .await
         .unwrap();
 
-    let variables = manager.get_environment_variables(task).await.unwrap();
+    let variables = manager.get_environment_variables(task).unwrap();
     assert_eq!(
         variables
             .iter()
@@ -214,7 +189,6 @@ async fn test_environment_batch_replaces_existing_names() {
         assert_eq!(
             manager
                 .get_environment_variable(task, name)
-                .await
                 .unwrap()
                 .get_value(),
             value
@@ -227,11 +201,8 @@ async fn test_environment_replacement() {
     let manager = initialize();
 
     let task = manager.get_current_task_identifier().await;
-    manager
-        .set_environment_variable(task, "Old", "1")
-        .await
-        .unwrap();
-    let spawner = manager.get_spawner(task).await.unwrap();
+    manager.set_environment_variable(task, "Old", "1").unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
     manager
         .spawn(task, "Replaced", Some(spawner), async move |child| {
             let manager = get_instance();
@@ -239,7 +210,6 @@ async fn test_environment_replacement() {
             assert_eq!(
                 manager
                     .get_environment_variable(child, "Old")
-                    .await
                     .unwrap()
                     .get_value(),
                 "1"
@@ -254,48 +224,26 @@ async fn test_environment_replacement() {
                         EnvironmentVariable::new("A", "3"),
                     ],
                 )
-                .await
                 .unwrap();
-            assert!(
-                manager
-                    .get_environment_variable(child, "Old")
-                    .await
-                    .is_err()
-            );
+            assert!(manager.get_environment_variable(child, "Old").is_err());
             assert_eq!(
                 manager
                     .get_environment_variable(child, "A")
-                    .await
                     .unwrap()
                     .get_value(),
                 "3"
             );
-            assert_eq!(
-                manager
-                    .get_environment_variables(child)
-                    .await
-                    .unwrap()
-                    .len(),
-                2
-            );
+            assert_eq!(manager.get_environment_variables(child).unwrap().len(), 2);
             manager
                 .replace_environment_variables(child, Vec::new())
-                .await
                 .unwrap();
-            assert!(
-                manager
-                    .get_environment_variables(child)
-                    .await
-                    .unwrap()
-                    .is_empty()
-            );
+            assert!(manager.get_environment_variables(child).unwrap().is_empty());
             assert!(
                 manager
                     .replace_environment_variables(
                         TaskIdentifier::new(TaskIdentifier::MAXIMUM),
                         Vec::new()
                     )
-                    .await
                     .is_err()
             );
         })
@@ -307,15 +255,11 @@ async fn test_environment_replacement() {
     assert_eq!(
         manager
             .get_environment_variable(task, "Old")
-            .await
             .unwrap()
             .get_value(),
         "1"
     );
-    manager
-        .remove_environment_variable(task, "Old")
-        .await
-        .unwrap();
+    manager.remove_environment_variable(task, "Old").unwrap();
 }
 
 #[test(task_path = crate)]
@@ -326,30 +270,27 @@ async fn test_system_environment_variable() {
     let value = async |task| {
         manager
             .get_environment_variable(task, "System")
-            .await
             .ok()
             .map(|variable| alloc::string::String::from(variable.get_value()))
     };
 
     // Tasks without the variable follow the root task, which has none.
-    let without = manager.register(root, "Without").await.unwrap();
-    manager.set_system_environment_variable("System", "1").await;
+    let without = manager.register(root, "Without").unwrap();
+    manager.set_system_environment_variable("System", "1");
     assert_eq!(value(root).await.as_deref(), Some("1"));
     assert_eq!(value(without).await.as_deref(), Some("1"));
 
     // A new task inherits the value; a task with its own value keeps it.
-    let follower = manager.register(without, "Follower").await.unwrap();
-    let own = manager.register(root, "Own").await.unwrap();
+    let follower = manager.register(without, "Follower").unwrap();
+    let own = manager.register(root, "Own").unwrap();
     manager
         .set_environment_variable(own, "System", "mine")
-        .await
         .unwrap();
-    let later = manager.register(root, "Later").await.unwrap();
+    let later = manager.register(root, "Later").unwrap();
     manager
         .remove_environment_variable(later, "System")
-        .await
         .unwrap();
-    manager.set_system_environment_variable("System", "2").await;
+    manager.set_system_environment_variable("System", "2");
     assert_eq!(value(root).await.as_deref(), Some("2"));
     assert_eq!(value(without).await.as_deref(), Some("2"));
     assert_eq!(value(follower).await.as_deref(), Some("2"));
@@ -358,11 +299,7 @@ async fn test_system_environment_variable() {
     assert_eq!(value(later).await, None);
     // Other variables are unaffected.
     assert_eq!(
-        manager
-            .get_environment_variables(follower)
-            .await
-            .unwrap()
-            .len(),
+        manager.get_environment_variables(follower).unwrap().len(),
         1
     );
 }
@@ -375,11 +312,10 @@ async fn test_environment_variable_inheritance() {
 
     get_instance()
         .set_environment_variable(task, "Key", "Value")
-        .await
         .unwrap();
 
     // Get the spawner of the current task
-    let spawner = manager.get_spawner(task).await.unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
 
     // Then spawn the grandchild task with the returned task ID
     manager
@@ -387,7 +323,6 @@ async fn test_environment_variable_inheritance() {
             assert_eq!(
                 get_instance()
                     .get_environment_variable(task, "Key")
-                    .await
                     .unwrap()
                     .get_value(),
                 "Value"
@@ -406,7 +341,7 @@ async fn test_join_handle() {
 
     let task = manager.get_current_task_identifier().await;
 
-    let spawner = manager.get_spawner(task).await.unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
     let join_handle = manager
         .spawn(task, "Task with join handle", Some(spawner), async |_| 42)
         .await
@@ -422,9 +357,9 @@ async fn test_set_user() {
 
     let user = UserIdentifier::new(123); // Assuming UserIdentifier is i32 for example
 
-    manager.set_user(task, user).await.unwrap();
+    manager.set_user(task, user).unwrap();
 
-    assert_eq!(manager.get_user(task).await.unwrap(), user);
+    assert_eq!(manager.get_user(task).unwrap(), user);
 }
 
 #[test(task_path = crate)]
@@ -435,9 +370,9 @@ async fn test_set_group() {
 
     let group = GroupIdentifier::new(456); // Assuming GroupIdentifier is i32 for example
 
-    manager.set_group(task, group).await.unwrap();
+    manager.set_group(task, group).unwrap();
 
-    assert_eq!(manager.get_group(task).await.unwrap(), group);
+    assert_eq!(manager.get_group(task).unwrap(), group);
 }
 
 #[test(task_path = crate)]
@@ -446,43 +381,38 @@ async fn test_signal() {
 
     let task = manager.get_current_task_identifier().await;
 
-    let spawner = manager.get_spawner(task).await.unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
 
     let (child_handle, child_identifier) = manager
         .spawn(task, "Task with signal", Some(spawner), async |task| {
             Manager::sleep(Duration::from_millis(10)).await; // Allow the parent task to set signals
 
             assert_eq!(
-                get_instance().peek_signal(task).await.unwrap(),
+                get_instance().peek_signal(task).unwrap(),
                 Some(Signal::Hangup)
             );
 
             assert_eq!(
-                get_instance().pop_signal(task).await.unwrap(),
+                get_instance().pop_signal(task).unwrap(),
                 Some(Signal::Hangup)
             );
 
             assert_eq!(
-                get_instance().peek_signal(task).await.unwrap(),
+                get_instance().peek_signal(task).unwrap(),
                 Some(Signal::Kill)
             );
 
-            assert_eq!(
-                get_instance().pop_signal(task).await.unwrap(),
-                Some(Signal::Kill)
-            );
+            assert_eq!(get_instance().pop_signal(task).unwrap(), Some(Signal::Kill));
         })
         .await
         .unwrap();
 
     get_instance()
         .send_signal(child_identifier, Signal::Kill)
-        .await
         .unwrap();
 
     get_instance()
         .send_signal(child_identifier, Signal::Hangup)
-        .await
         .unwrap();
 
     // Wait for the task to finish
@@ -490,115 +420,69 @@ async fn test_signal() {
 }
 
 #[test(task_path = crate)]
-async fn test_find_first_available_identifier_empty_map() {
-    let map: BTreeMap<u32, ()> = BTreeMap::new();
-    let range = 0u32..10u32;
-
-    let result = Manager::find_first_available_identifier(&map, range);
-    assert_eq!(result, Some(0u32));
+async fn spawner_identifiers_reuse_the_lowest_free_value() {
+    let manager = alloc::boxed::Box::leak(alloc::boxed::Box::new(Manager::new()));
+    let local = unsafe { embassy_executor::Spawner::for_current_executor().await };
+    let identifiers: Vec<_> = (0..3)
+        .map(|_| manager.register_spawner(local).unwrap())
+        .collect();
+    assert_eq!(identifiers, [0, 1, 2]);
+    manager.unregister_spawner(1).unwrap();
+    manager.unregister_spawner(0).unwrap();
+    assert_eq!(manager.register_spawner(local).unwrap(), 0);
+    assert_eq!(manager.register_spawner(local).unwrap(), 1);
+    assert_eq!(manager.register_spawner(local).unwrap(), 3);
+    assert!(matches!(
+        manager.unregister_spawner(4),
+        Err(Error::NoSpawnerAvailable)
+    ));
 }
 
 #[test(task_path = crate)]
-async fn test_find_first_available_identifier_no_gaps() {
-    let mut map: BTreeMap<u32, ()> = BTreeMap::new();
-    map.insert(0, ());
-    map.insert(1, ());
-    map.insert(2, ());
+async fn task_identifiers_reuse_the_lowest_free_value_in_order() {
+    let manager = alloc::boxed::Box::leak(alloc::boxed::Box::new(Manager::new()));
+    let root = manager
+        .register(Manager::ROOT_TASK_IDENTIFIER, "root")
+        .unwrap();
+    assert_eq!(root, Manager::ROOT_TASK_IDENTIFIER);
+    let children: Vec<_> = (0..4)
+        .map(|index| manager.register(root, &format!("child {index}")).unwrap())
+        .collect();
+    assert_eq!(children, [1, 2, 3, 4].map(TaskIdentifier::new));
+    manager.unregister(TaskIdentifier::new(3)).unwrap();
+    manager.unregister(TaskIdentifier::new(1)).unwrap();
+    assert_eq!(
+        manager.register(root, "first").unwrap(),
+        TaskIdentifier::new(1)
+    );
+    assert_eq!(
+        manager.register(root, "second").unwrap(),
+        TaskIdentifier::new(3)
+    );
+    assert_eq!(
+        manager.register(root, "third").unwrap(),
+        TaskIdentifier::new(5)
+    );
+    // The root task is its own parent, so it is listed first.
+    assert_eq!(
+        manager.get_children(root).unwrap(),
+        [0, 1, 2, 3, 4, 5].map(TaskIdentifier::new)
+    );
+    assert_eq!(manager.get_name(TaskIdentifier::new(3)).unwrap(), "second");
 
-    let range = 0u32..10u32;
-    let result = Manager::find_first_available_identifier(&map, range);
-    assert_eq!(result, Some(3u32));
-}
-
-#[test(task_path = crate)]
-async fn test_find_first_available_identifier_with_gap() {
-    let mut map: BTreeMap<u32, ()> = BTreeMap::new();
-    map.insert(0, ());
-    map.insert(2, ());
-    map.insert(3, ());
-
-    let range = 0u32..10u32;
-    let result = Manager::find_first_available_identifier(&map, range);
-    assert_eq!(result, Some(1u32));
-}
-
-#[test(task_path = crate)]
-async fn test_find_first_available_identifier_range_exhausted() {
-    let mut map: BTreeMap<u32, ()> = BTreeMap::new();
-    map.insert(0, ());
-    map.insert(1, ());
-
-    let range = 0u32..2u32;
-    let result = Manager::find_first_available_identifier(&map, range);
-    assert_eq!(result, None);
-}
-
-#[test(task_path = crate)]
-async fn test_find_first_available_identifier_single_element() {
-    let mut map: BTreeMap<u32, ()> = BTreeMap::new();
-    map.insert(1, ());
-
-    let range = 0u32..5u32;
-    let result = Manager::find_first_available_identifier(&map, range);
-    assert_eq!(result, Some(0u32));
-}
-
-#[test(task_path = crate)]
-async fn test_find_first_available_identifier_large_gap() {
-    let mut map: BTreeMap<u32, ()> = BTreeMap::new();
-    map.insert(0, ());
-    map.insert(100, ());
-
-    let range = 0u32..200u32;
-    let result = Manager::find_first_available_identifier(&map, range);
-    assert_eq!(result, Some(1u32));
-}
-
-#[test(task_path = crate)]
-async fn test_find_first_available_identifier_step_range() {
-    let mut map: BTreeMap<usize, ()> = BTreeMap::new();
-    map.insert(0, ());
-    map.insert(2, ());
-
-    let range = (0..10).step_by(2);
-    let result = Manager::find_first_available_identifier(&map, range);
-    assert_eq!(result, Some(4));
-}
-
-#[test(task_path = crate)]
-async fn test_find_first_available_identifier_unordered_keys() {
-    let mut map: BTreeMap<u32, ()> = BTreeMap::new();
-    map.insert(5, ());
-    map.insert(1, ());
-    map.insert(3, ());
-
-    let range = 0u32..10u32;
-    let result = Manager::find_first_available_identifier(&map, range);
-    // BTreeMap orders keys, so iteration will be 1, 3, 5
-    // Range starts at 0, so first mismatch is at position 0
-    assert_eq!(result, Some(0u32));
-}
-
-#[test(task_path = crate)]
-async fn test_find_first_available_identifier_exact_match_sequence() {
-    let mut map: BTreeMap<u32, ()> = BTreeMap::new();
-    for i in 5..10 {
-        map.insert(i, ());
-    }
-
-    let range = 5u32..15u32;
-    let result = Manager::find_first_available_identifier(&map, range);
-    assert_eq!(result, Some(10u32));
-}
-
-#[test(task_path = crate)]
-async fn test_find_first_available_identifier_empty_range() {
-    let mut map: BTreeMap<u32, ()> = BTreeMap::new();
-    map.insert(0, ());
-
-    let range = 5u32..5u32; // Empty range
-    let result = Manager::find_first_available_identifier(&map, range);
-    assert_eq!(result, None);
+    // The root identifier stays reserved after the root task exits.
+    manager.unregister(root).unwrap();
+    assert_eq!(manager.get_parent(TaskIdentifier::new(2)).unwrap(), root);
+    assert_eq!(
+        manager
+            .register(TaskIdentifier::new(2), "after root")
+            .unwrap(),
+        TaskIdentifier::new(6)
+    );
+    assert!(matches!(
+        manager.unregister(root),
+        Err(Error::InvalidTaskIdentifier)
+    ));
 }
 
 #[test(task_path = crate)]
@@ -608,7 +492,7 @@ async fn test_spawn() {
     let task_name = "Child Task";
     let task = manager.get_current_task_identifier().await;
 
-    let spawner = manager.get_spawner(task).await.unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
 
     let _ = manager
         .spawn(task, task_name, Some(spawner), async |_| {})
@@ -624,7 +508,7 @@ async fn test_get_parent() {
     let manager = initialize();
 
     let root_task = manager.get_current_task_identifier().await;
-    let spawner = manager.get_spawner(root_task).await.unwrap();
+    let spawner = manager.get_spawner(root_task).unwrap();
 
     let (child_handle, _child_task) = manager
         .spawn(
@@ -633,10 +517,7 @@ async fn test_get_parent() {
             Some(spawner),
             async move |child_task| {
                 // Test that child task's parent is the root task
-                assert_eq!(
-                    get_instance().get_parent(child_task).await.unwrap(),
-                    root_task
-                );
+                assert_eq!(get_instance().get_parent(child_task).unwrap(), root_task);
             },
         )
         .await
@@ -650,7 +531,7 @@ async fn test_get_children() {
     let manager = initialize();
 
     let root_task = manager.get_current_task_identifier().await;
-    let spawner = manager.get_spawner(root_task).await.unwrap();
+    let spawner = manager.get_spawner(root_task).unwrap();
 
     // Spawn first child
     let (child1_handle, child1_task) = manager
@@ -669,7 +550,7 @@ async fn test_get_children() {
         .unwrap();
 
     // Check that root task contains both children
-    let children = manager.get_children(root_task).await.unwrap();
+    let children = manager.get_children(root_task).unwrap();
     assert!(children.contains(&child1_task));
     assert!(children.contains(&child2_task));
 
@@ -678,7 +559,7 @@ async fn test_get_children() {
     child2_handle.join().await;
 
     // After children complete, they should no longer be in the children list
-    let final_children = manager.get_children(root_task).await.unwrap();
+    let final_children = manager.get_children(root_task).unwrap();
     assert!(!final_children.contains(&child1_task));
     assert!(!final_children.contains(&child2_task));
 }
@@ -689,7 +570,7 @@ async fn test_get_children_with_nested_tasks() {
     let manager = initialize();
 
     let root_task = manager.get_current_task_identifier().await;
-    let spawner = manager.get_spawner(root_task).await.unwrap();
+    let spawner = manager.get_spawner(root_task).unwrap();
 
     let (parent_handle, _parent_task) = manager
         .spawn(
@@ -697,10 +578,10 @@ async fn test_get_children_with_nested_tasks() {
             "Parent Task",
             Some(spawner),
             async move |parent_task| {
-                let parent_spawner = get_instance().get_spawner(parent_task).await.unwrap();
+                let parent_spawner = get_instance().get_spawner(parent_task).unwrap();
 
                 // Parent task should initially have no children
-                let initial_children = get_instance().get_children(parent_task).await.unwrap();
+                let initial_children = get_instance().get_children(parent_task).unwrap();
                 assert_eq!(initial_children.len(), 0);
 
                 // Spawn child from parent task
@@ -711,10 +592,7 @@ async fn test_get_children_with_nested_tasks() {
                         Some(parent_spawner),
                         async move |child_task| {
                             // Verify parent-child relationship
-                            assert_eq!(
-                                get_instance().get_parent(child_task).await.unwrap(),
-                                parent_task
-                            );
+                            assert_eq!(get_instance().get_parent(child_task).unwrap(), parent_task);
                         },
                     )
                     .await
@@ -723,7 +601,7 @@ async fn test_get_children_with_nested_tasks() {
                 yield_now().await; // Yield to allow child task to start
 
                 // Parent should now have one child
-                let children = get_instance().get_children(parent_task).await.unwrap();
+                let children = get_instance().get_children(parent_task).unwrap();
                 assert_eq!(children.len(), 1);
                 assert!(children.contains(&child_task));
 
@@ -742,7 +620,7 @@ async fn test_get_parent_invalid_task() {
 
     // Test with an invalid task identifier
     let invalid_task = TaskIdentifier::new(TaskIdentifier::MAXIMUM);
-    let result = manager.get_parent(invalid_task).await;
+    let result = manager.get_parent(invalid_task);
 
     assert!(result.is_err());
 }
@@ -753,7 +631,7 @@ async fn test_get_children_invalid_task() {
 
     // Test with an invalid task identifier
     let invalid_task = TaskIdentifier::new(TaskIdentifier::MAXIMUM);
-    let result = manager.get_children(invalid_task).await;
+    let result = manager.get_children(invalid_task);
 
     // get_children should return an empty vector for invalid task
     // since it filters by parent, not checking if the task exists
@@ -768,7 +646,7 @@ async fn test_root_task_parent() {
     let root_task = manager.get_current_task_identifier().await;
 
     // Root task should be its own parent
-    let parent = manager.get_parent(root_task).await.unwrap();
+    let parent = manager.get_parent(root_task).unwrap();
     assert_eq!(parent, Manager::ROOT_TASK_IDENTIFIER);
 }
 
@@ -777,7 +655,7 @@ async fn test_multiple_generation_relationships() {
     let manager = initialize();
 
     let root_task = manager.get_current_task_identifier().await;
-    let spawner = manager.get_spawner(root_task).await.unwrap();
+    let spawner = manager.get_spawner(root_task).unwrap();
 
     let (level1_handle, level1_task) = manager
         .spawn(
@@ -786,12 +664,9 @@ async fn test_multiple_generation_relationships() {
             Some(spawner),
             async move |level1_task| {
                 // Verify Level 1 parent is root
-                assert_eq!(
-                    get_instance().get_parent(level1_task).await.unwrap(),
-                    root_task
-                );
+                assert_eq!(get_instance().get_parent(level1_task).unwrap(), root_task);
 
-                let level1_spawner = get_instance().get_spawner(level1_task).await.unwrap();
+                let level1_spawner = get_instance().get_spawner(level1_task).unwrap();
 
                 let (level2_handle, level2_task) = get_instance()
                     .spawn(
@@ -801,12 +676,11 @@ async fn test_multiple_generation_relationships() {
                         async move |level2_task| {
                             // Verify Level 2 parent is Level 1
                             assert_eq!(
-                                get_instance().get_parent(level2_task).await.unwrap(),
+                                get_instance().get_parent(level2_task).unwrap(),
                                 level1_task
                             );
 
-                            let level2_spawner =
-                                get_instance().get_spawner(level2_task).await.unwrap();
+                            let level2_spawner = get_instance().get_spawner(level2_task).unwrap();
 
                             let (level3_handle, level3_task) = get_instance()
                                 .spawn(
@@ -816,7 +690,7 @@ async fn test_multiple_generation_relationships() {
                                     async move |level3_task| {
                                         // Verify Level 3 parent is Level 2
                                         assert_eq!(
-                                            get_instance().get_parent(level3_task).await.unwrap(),
+                                            get_instance().get_parent(level3_task).unwrap(),
                                             level2_task
                                         );
                                         crate::sleep(Duration::from_millis(50)).await;
@@ -826,8 +700,7 @@ async fn test_multiple_generation_relationships() {
                                 .unwrap();
 
                             // Level 2 should have Level 3 as child
-                            let level2_children =
-                                get_instance().get_children(level2_task).await.unwrap();
+                            let level2_children = get_instance().get_children(level2_task).unwrap();
                             assert!(level2_children.contains(&level3_task));
 
                             level3_handle.join().await;
@@ -837,7 +710,7 @@ async fn test_multiple_generation_relationships() {
                     .unwrap();
 
                 // Level 1 should have Level 2 as child
-                let level1_children = get_instance().get_children(level1_task).await.unwrap();
+                let level1_children = get_instance().get_children(level1_task).unwrap();
                 assert!(level1_children.contains(&level2_task));
 
                 level2_handle.join().await;
@@ -847,7 +720,7 @@ async fn test_multiple_generation_relationships() {
         .unwrap();
 
     // Root should have Level 1 as child
-    let root_children = manager.get_children(root_task).await.unwrap();
+    let root_children = manager.get_children(root_task).unwrap();
     assert!(root_children.contains(&level1_task));
 
     level1_handle.join().await;
@@ -859,7 +732,7 @@ async fn test_register_spawner() {
 
     // Get current task and its spawner
     let current_task = manager.get_current_task_identifier().await;
-    let current_spawner_id = manager.get_spawner(current_task).await.unwrap();
+    let current_spawner_id = manager.get_spawner(current_task).unwrap();
 
     // We can't easily create new spawners in tests due to lifetime requirements,
     // but we can test the registration logic by verifying the current spawner exists
@@ -914,7 +787,7 @@ async fn test_register_multiple_spawners() {
 
     // Test the ID assignment logic by checking the current spawner
     let current_task = manager.get_current_task_identifier().await;
-    let current_spawner_id = manager.get_spawner(current_task).await.unwrap();
+    let current_spawner_id = manager.get_spawner(current_task).unwrap();
 
     // The spawner ID should be valid
     assert!(current_spawner_id != usize::MAX);
@@ -937,7 +810,7 @@ async fn _test_spawner_load_balancing() {
     // the Select_best_spawner function works with the available spawners
 
     let parent_task = manager.get_current_task_identifier().await;
-    let current_spawner = manager.get_spawner(parent_task).await.unwrap();
+    let current_spawner = manager.get_spawner(parent_task).unwrap();
 
     // Spawn multiple tasks and verify they all get valid spawner assignments
     let mut handles = Vec::new();
@@ -947,7 +820,7 @@ async fn _test_spawner_load_balancing() {
         let (handle, _) = manager
             .spawn(parent_task, &task_name, None, async move |task| {
                 Manager::sleep(core::time::Duration::from_millis(10)).await;
-                get_instance().get_spawner(task).await.unwrap()
+                get_instance().get_spawner(task).unwrap()
             })
             .await
             .unwrap();
@@ -982,7 +855,7 @@ async fn test_get_spawner_invalid_task() {
 
     // Test with an invalid task identifier
     let invalid_task = TaskIdentifier::new(TaskIdentifier::MAXIMUM);
-    let result = manager.get_spawner(invalid_task).await;
+    let result = manager.get_spawner(invalid_task);
 
     assert!(result.is_err());
     assert!(matches!(result.unwrap_err(), Error::InvalidTaskIdentifier));
@@ -993,7 +866,7 @@ async fn test_get_spawner_valid_task() {
     let manager = initialize();
 
     let task = manager.get_current_task_identifier().await;
-    let spawner_result = manager.get_spawner(task).await;
+    let spawner_result = manager.get_spawner(task);
 
     // Root task should have a spawner
     assert!(spawner_result.is_ok());
@@ -1004,7 +877,7 @@ async fn test_spawner_with_explicit_selection() {
     let manager = initialize();
 
     let parent_task = manager.get_current_task_identifier().await;
-    let current_spawner_id = manager.get_spawner(parent_task).await.unwrap();
+    let current_spawner_id = manager.get_spawner(parent_task).unwrap();
 
     // Spawn task with explicitly selected spawner
     let (handle, _) = manager
@@ -1012,7 +885,7 @@ async fn test_spawner_with_explicit_selection() {
             parent_task,
             "Explicit Spawner Task",
             Some(current_spawner_id),
-            async move |task| get_instance().get_spawner(task).await.unwrap(),
+            async move |task| get_instance().get_spawner(task).unwrap(),
         )
         .await
         .unwrap();
@@ -1065,7 +938,7 @@ async fn test_spawner_reuse_after_unregister() {
 
     // Verify that valid spawner operations still work
     let current_task = manager.get_current_task_identifier().await;
-    let current_spawner = manager.get_spawner(current_task).await.unwrap();
+    let current_spawner = manager.get_spawner(current_task).unwrap();
     assert!(current_spawner != usize::MAX);
 }
 
@@ -1073,29 +946,20 @@ async fn test_spawner_reuse_after_unregister() {
 async fn authority_tracks_user_and_rejects_reused_task_identifier() {
     let manager = Manager::new();
     let root = manager.get_current_task_identifier().await;
-    let child = manager.register(root, "authority").await.unwrap();
-    let authority = manager.authority(child).await.unwrap();
-    assert_eq!(authority.user().await.unwrap(), UserIdentifier::ROOT);
+    let child = manager.register(root, "authority").unwrap();
+    let authority = manager.authority(child).unwrap();
+    assert_eq!(authority.user().unwrap(), UserIdentifier::ROOT);
     let user = UserIdentifier::new(123);
-    manager.set_user(child, user).await.unwrap();
-    assert_eq!(authority.user().await.unwrap(), user);
-    manager.unregister(child).await.unwrap();
-    assert!(authority.user().await.is_err());
-    let replacement = manager.register(root, "replacement").await.unwrap();
+    manager.set_user(child, user).unwrap();
+    assert_eq!(authority.user().unwrap(), user);
+    manager.unregister(child).unwrap();
+    assert!(authority.user().is_err());
+    let replacement = manager.register(root, "replacement").unwrap();
     assert_eq!(replacement, child);
+    assert_eq!(manager.get_user(replacement).unwrap(), UserIdentifier::ROOT);
+    assert!(authority.user().is_err());
     assert_eq!(
-        manager.get_user(replacement).await.unwrap(),
-        UserIdentifier::ROOT
-    );
-    assert!(authority.user().await.is_err());
-    assert_eq!(
-        manager
-            .authority(replacement)
-            .await
-            .unwrap()
-            .user()
-            .await
-            .unwrap(),
+        manager.authority(replacement).unwrap().user().unwrap(),
         UserIdentifier::ROOT
     );
 }
@@ -1104,52 +968,48 @@ async fn authority_tracks_user_and_rejects_reused_task_identifier() {
 async fn granted_identity_is_inherited_and_never_cleared() {
     let manager = Manager::new();
     let root = manager.get_current_task_identifier().await;
-    let launcher = manager.register(root, "launcher").await.unwrap();
-    let launched = manager.register(launcher, "launched").await.unwrap();
+    let launcher = manager.register(root, "launcher").unwrap();
+    let launched = manager.register(launcher, "launched").unwrap();
     let user = UserIdentifier::new(123);
     let group = GroupIdentifier::new(456);
 
-    assert!(!manager.is_identity_granted(launched).await.unwrap());
-    manager.grant_identity(launched, user, group).await.unwrap();
-    assert_eq!(manager.get_user(launched).await.unwrap(), user);
-    assert_eq!(manager.get_group(launched).await.unwrap(), group);
-    assert!(manager.is_identity_granted(launched).await.unwrap());
+    assert!(!manager.is_identity_granted(launched).unwrap());
+    manager.grant_identity(launched, user, group).unwrap();
+    assert_eq!(manager.get_user(launched).unwrap(), user);
+    assert_eq!(manager.get_group(launched).unwrap(), group);
+    assert!(manager.is_identity_granted(launched).unwrap());
     // Only the launched task: its parent and the root are not marked.
-    assert!(!manager.is_identity_granted(launcher).await.unwrap());
-    assert!(!manager.is_identity_granted(root).await.unwrap());
+    assert!(!manager.is_identity_granted(launcher).unwrap());
+    assert!(!manager.is_identity_granted(root).unwrap());
 
     // Every task it spawns afterwards inherits the mark, and keeps it once
     // its ancestors have exited and it has been reparented to the root task.
-    let child = manager.register(launched, "child").await.unwrap();
-    manager.unregister(launched).await.unwrap();
-    let grandchild = manager.register(child, "grandchild").await.unwrap();
-    manager.unregister(child).await.unwrap();
-    assert_eq!(manager.get_parent(grandchild).await.unwrap(), root);
-    assert!(manager.is_identity_granted(grandchild).await.unwrap());
+    let child = manager.register(launched, "child").unwrap();
+    manager.unregister(launched).unwrap();
+    let grandchild = manager.register(child, "grandchild").unwrap();
+    manager.unregister(child).unwrap();
+    assert_eq!(manager.get_parent(grandchild).unwrap(), root);
+    assert!(manager.is_identity_granted(grandchild).unwrap());
 
     // Changing the identity again does not clear it.
-    manager
-        .set_user(grandchild, UserIdentifier::ROOT)
-        .await
-        .unwrap();
+    manager.set_user(grandchild, UserIdentifier::ROOT).unwrap();
     manager
         .set_group(grandchild, GroupIdentifier::ROOT)
-        .await
         .unwrap();
-    assert!(manager.is_identity_granted(grandchild).await.unwrap());
+    assert!(manager.is_identity_granted(grandchild).unwrap());
 
     // A task spawned by an unmarked task is not marked, even when it reuses
     // the numeric identifier of a marked task that exited.
-    let sibling = manager.register(launcher, "sibling").await.unwrap();
+    let sibling = manager.register(launcher, "sibling").unwrap();
     assert!([launched, child].contains(&sibling));
-    assert!(!manager.is_identity_granted(sibling).await.unwrap());
+    assert!(!manager.is_identity_granted(sibling).unwrap());
 }
 
 #[test(task_path = crate)]
 async fn task_count_tracks_registration_and_completion() {
     let manager = initialize();
     let parent = manager.get_current_task_identifier().await;
-    let before = manager.get_task_count().await;
+    let before = manager.get_task_count();
     let release = portable_atomic_util::Arc::new(embassy_sync::signal::Signal::<
         embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
         (),
@@ -1161,35 +1021,35 @@ async fn task_count_tracks_registration_and_completion() {
         })
         .await
         .unwrap();
-    assert_eq!(manager.get_task_count().await, before + 1);
+    assert_eq!(manager.get_task_count(), before + 1);
     release.signal(());
     child.join().await;
     // Join completion is signalled before task unregistration finishes.
     for _ in 0..100 {
-        if manager.get_task_count().await == before {
+        if manager.get_task_count() == before {
             return;
         }
         crate::sleep(Duration::from_millis(1)).await;
     }
-    assert_eq!(manager.get_task_count().await, before);
+    assert_eq!(manager.get_task_count(), before);
 }
 
 #[test(task_path = crate)]
 async fn utf8_names_and_failed_spawn_are_transactional() {
     let manager = initialize();
     let root = manager.get_current_task_identifier().await;
-    let before = manager.get_task_count().await;
+    let before = manager.get_task_count();
     assert!(
         manager
             .spawn(root, "invalid", Some(usize::MAX), async |_| {})
             .await
             .is_err()
     );
-    assert_eq!(manager.get_task_count().await, before);
+    assert_eq!(manager.get_task_count(), before);
     let name = "abcdefghijklmnopqrstuvé終";
-    let child = manager.register(root, name).await.unwrap();
-    assert_eq!(manager.get_name(child).await.unwrap(), name);
-    manager.unregister(child).await.unwrap();
+    let child = manager.register(root, name).unwrap();
+    assert_eq!(manager.get_name(child).unwrap(), name);
+    manager.unregister(child).unwrap();
 }
 
 #[std::prelude::v1::test]
@@ -1211,10 +1071,9 @@ fn identity_outside_embassy_is_fallible() {
 async fn unknown_embassy_task_cannot_replace_root() {
     let manager = initialize();
     let root = manager.get_current_task_identifier().await;
-    let authority = manager.authority(root).await.unwrap();
+    let authority = manager.authority(root).unwrap();
     manager
         .set_environment_variable(root, "root", "preserved")
-        .await
         .unwrap();
     let (done, signal) = JoinHandle::new();
     let pool = alloc::boxed::Box::leak(alloc::boxed::Box::new(embassy_executor::raw::TaskPool::<
@@ -1233,11 +1092,10 @@ async fn unknown_embassy_task_cannot_replace_root() {
     // This test's waker has already been checked by the manager.
     unsafe { embassy_executor::Spawner::for_current_executor().await }.spawn(token);
     done.join().await;
-    assert_eq!(authority.user().await.unwrap(), UserIdentifier::ROOT);
+    assert_eq!(authority.user().unwrap(), UserIdentifier::ROOT);
     assert_eq!(
         manager
             .get_environment_variable(root, "root")
-            .await
             .unwrap()
             .get_value(),
         "preserved"
@@ -1262,7 +1120,7 @@ async fn storage_is_reused_and_future_captures_are_dropped() {
         .0
         .join()
         .await;
-    let before = manager.0.read().await.slots.len();
+    let before = manager.with(|inner| inner.slots.len());
     allocation::start();
     for _ in 0..1000 {
         let capture = capture.clone();
@@ -1287,7 +1145,7 @@ async fn storage_is_reused_and_future_captures_are_dropped() {
         "profiling retained {retained} bytes for 1000 completed tasks"
     );
     assert_eq!(portable_atomic_util::Arc::strong_count(&capture), 1);
-    let slots = manager.0.read().await.slots.len();
+    let slots = manager.with(|inner| inner.slots.len());
     assert_eq!(slots, before);
     assert!(slots <= 4, "sequential spawning grew storage to {slots}");
     std::println!(
@@ -1310,11 +1168,11 @@ async fn configured_limit_and_parent_failure_roll_back() {
                 .is_err()
         );
     }
-    assert_eq!(manager.get_task_count().await, 1);
-    assert!(manager.0.read().await.slots.is_empty());
+    assert_eq!(manager.get_task_count(), 1);
+    assert!(manager.with(|inner| inner.slots.is_empty()));
     manager
         .1
-        .lock(|spawners| assert_eq!(spawners.borrow()[&0].tasks, 0));
+        .lock(|spawners| assert_eq!(spawners.borrow()[0].1.tasks, 0));
 }
 
 #[test(task_path = crate)]
@@ -1336,7 +1194,7 @@ async fn foreign_executor_is_rejected_without_running_non_send_future() {
         })
         .await;
     assert!(matches!(result, Err(Error::InvalidSpawnerIdentifier)));
-    assert_eq!(manager.get_task_count().await, 1);
+    assert_eq!(manager.get_task_count(), 1);
     manager.unregister_spawner(foreign).unwrap();
 }
 
@@ -1349,12 +1207,13 @@ async fn spawner_failure_and_metadata_contention_do_not_leak_or_spin() {
             .await,
         Err(Error::NoSpawnerAvailable)
     ));
-    assert_eq!(manager.get_task_count().await, 0);
+    assert_eq!(manager.get_task_count(), 0);
     let local = unsafe { embassy_executor::Spawner::for_current_executor().await };
-    let guard = manager.0.write().await;
-    let id = manager.register_spawner(local).unwrap();
-    manager.unregister_spawner(id).unwrap();
-    drop(guard);
+    // The spawner table has its own lock: the task table can be held.
+    manager.with(|_| {
+        let id = manager.register_spawner(local).unwrap();
+        manager.unregister_spawner(id).unwrap();
+    });
     manager.register_spawner(local).unwrap();
     let root = manager.get_current_task_identifier().await;
     assert!(matches!(
@@ -1363,11 +1222,11 @@ async fn spawner_failure_and_metadata_contention_do_not_leak_or_spin() {
             .await,
         Err(Error::InvalidTaskIdentifier)
     ));
-    assert_eq!(manager.get_task_count().await, 1);
+    assert_eq!(manager.get_task_count(), 1);
     manager
         .1
-        .lock(|spawners| assert_eq!(spawners.borrow()[&0].tasks, 0));
-    manager.unregister(root).await.unwrap();
+        .lock(|spawners| assert_eq!(spawners.borrow()[0].1.tasks, 0));
+    manager.unregister(root).unwrap();
     assert_eq!(
         manager.try_get_current_task_identifier().await,
         Err(Error::ThreadNotRegistered)
@@ -1392,11 +1251,12 @@ async fn storage_grows_only_when_busy_and_respects_peak_limit() {
             )
             .await
             .unwrap();
-        let inner = manager.0.read().await;
-        assert_eq!(inner.slots.len(), (index / 2 + 1) * 2);
-        // The child has not run yet, but both sides of the identity map exist.
-        assert_eq!(inner.identifiers[&inner.tasks[&id].internal_identifier], id);
-        drop(inner);
+        manager.with(|inner| {
+            assert_eq!(inner.slots.len(), (index / 2 + 1) * 2);
+            // The child has not run yet, but its slot already identifies it.
+            let internal = Manager::get_task(inner, id).unwrap().internal_identifier;
+            assert_eq!(inner.find_internal(internal).unwrap().identifier, id);
+        });
         running.push((release, handle));
     }
     assert!(matches!(
@@ -1408,8 +1268,8 @@ async fn storage_grows_only_when_busy_and_respects_peak_limit() {
         release.signal(());
         handle.join().await;
     }
-    assert_eq!(manager.get_task_count().await, 1);
-    assert_eq!(manager.0.read().await.slots.len(), 6);
+    assert_eq!(manager.get_task_count(), 1);
+    assert_eq!(manager.with(|inner| inner.slots.len()), 6);
     manager.unregister_spawner(spawner).unwrap();
 }
 
@@ -1417,7 +1277,7 @@ async fn storage_grows_only_when_busy_and_respects_peak_limit() {
 async fn send_spawn_balances_executors_and_keeps_non_send_state_remote() {
     let manager = initialize();
     let root = manager.get_current_task_identifier().await;
-    let local = manager.get_spawner(root).await.unwrap();
+    let local = manager.get_spawner(root).unwrap();
     let remote = crate::test_executor::new_thread_executor(manager).await;
     let caller = std::thread::current().id();
     // The idle remote registration is least loaded; the root occupies `local`.
@@ -1430,28 +1290,25 @@ async fn send_spawn_balances_executors_and_keeps_non_send_state_remote() {
             assert_eq!(manager.get_current_task_identifier().await, *identity);
             (std::thread::current().id(), *identity)
         })
-        .await
         .unwrap();
-    assert_eq!(manager.get_spawner(held_id).await, Ok(remote));
+    assert_eq!(manager.get_spawner(held_id), Ok(remote));
     // Equal loads choose the lowest identifier, here the caller's executor.
     let (balanced, balanced_id) = manager
         .spawn_send(root, "balanced", None, |_| async {
             std::thread::current().id()
         })
-        .await
         .unwrap();
-    assert_eq!(manager.get_spawner(balanced_id).await, Ok(local));
+    assert_eq!(manager.get_spawner(balanced_id), Ok(local));
     assert_eq!(balanced.join().await, caller);
     release.signal(());
     let (thread, observed) = held.join().await;
     assert_ne!(thread, caller);
     assert_eq!(observed, held_id);
     // Local and Send tasks share the same bounded storage.
-    let before = manager.0.read().await.slots.len().max(4);
+    let before = manager.with(|inner| inner.slots.len()).max(4);
     for _ in 0..100 {
         let remote_task = manager
             .spawn_send(root, "remote", Some(remote), |_| async {})
-            .await
             .unwrap();
         remote_task.0.join().await;
         manager
@@ -1462,22 +1319,20 @@ async fn send_spawn_balances_executors_and_keeps_non_send_state_remote() {
             .join()
             .await;
     }
-    let slots = manager.0.read().await.slots.len();
+    let slots = manager.with(|inner| inner.slots.len());
     assert!(
         slots <= before,
         "alternating executors grew storage to {slots}"
     );
     assert!(matches!(
-        manager
-            .spawn_send(root, "missing", Some(usize::MAX), |_| async {})
-            .await,
+        manager.spawn_send(root, "missing", Some(usize::MAX), |_| async {}),
         Err(Error::InvalidSpawnerIdentifier)
     ));
-    assert_eq!(manager.get_task_count().await, 1);
+    assert_eq!(manager.get_task_count(), 1);
     manager.1.lock(|spawners| {
         let spawners = spawners.borrow();
-        assert_eq!(spawners[&local].tasks, 1);
-        assert_eq!(spawners[&remote].tasks, 0);
+        assert_eq!(spawners[local].1.tasks, 1);
+        assert_eq!(spawners[remote].1.tasks, 0);
     });
 }
 
@@ -1485,14 +1340,13 @@ async fn send_spawn_balances_executors_and_keeps_non_send_state_remote() {
 async fn explicit_send_spawn_stays_on_the_selected_executor() {
     let manager = initialize();
     let root = manager.get_current_task_identifier().await;
-    let primary = manager.get_spawner(root).await.unwrap();
+    let primary = manager.get_spawner(root).unwrap();
     let caller = std::thread::current().id();
 
     let (handle, _) = manager
         .spawn_on_executor(root, "primary", primary, |_| async {
             std::thread::current().id()
         })
-        .await
         .unwrap();
     assert_eq!(handle.join().await, caller);
 
@@ -1502,10 +1356,9 @@ async fn explicit_send_spawn_stays_on_the_selected_executor() {
             let first_poll = std::thread::current().id();
             crate::yield_now().await;
             assert_eq!(first_poll, std::thread::current().id());
-            assert_eq!(manager.get_spawner(task).await, Ok(secondary));
+            assert_eq!(manager.get_spawner(task), Ok(secondary));
             first_poll
         })
-        .await
         .unwrap();
     assert_ne!(handle.join().await, caller);
 }
@@ -1527,13 +1380,15 @@ async fn static_slots_back_every_task_storage_header() {
         )
         .await
         .unwrap();
-    let inner = MANAGER.0.read().await;
-    assert_eq!(
-        inner.tasks[&identifier].internal_identifier,
-        &raw const SLOTS[0].0 as usize
-    );
-    assert!(core::ptr::eq(inner.slots[1], &SLOTS[1].0));
-    drop(inner);
+    MANAGER.with(|inner| {
+        assert_eq!(
+            Manager::get_task(inner, identifier)
+                .unwrap()
+                .internal_identifier,
+            &raw const SLOTS[0].0 as usize
+        );
+        assert!(core::ptr::eq(inner.slots[1], &SLOTS[1].0));
+    });
     release.signal(());
     handle.join().await;
 }
@@ -1543,11 +1398,12 @@ async fn static_slots_back_every_task_storage_header() {
 async fn metrics_are_unavailable_without_the_feature() {
     const { assert!(!crate::metrics::ENABLED) };
     let manager = initialize();
-    let _writer = manager.0.write().await;
-    assert_eq!(
-        manager.sample_metrics(&mut [], &mut []),
-        Err(crate::metrics::MetricsError::Unavailable)
-    );
+    manager.with(|_| {
+        assert_eq!(
+            manager.sample_metrics(&mut [], &mut []),
+            Err(crate::metrics::MetricsError::Unavailable)
+        );
+    });
 }
 
 #[cfg(feature = "metrics")]
@@ -1615,12 +1471,13 @@ async fn metrics_sample_only_the_prefix_without_allocating() {
     assert!(executors[1].metrics().is_none());
     assert!(count_only.timestamp_nanoseconds >= sample.timestamp_nanoseconds);
 
-    let writer = manager.0.write().await;
-    assert_eq!(
-        manager.sample_metrics(&mut executors, &mut tasks),
-        Err(MetricsError::Busy)
-    );
-    drop(writer);
+    // A caller inside the critical section gets `Busy`, not a panic.
+    manager.with(|_| {
+        assert_eq!(
+            manager.sample_metrics(&mut executors, &mut tasks),
+            Err(MetricsError::Busy)
+        );
+    });
     worker.join().await;
 }
 
@@ -1675,14 +1532,15 @@ fn panicking_poll_stops_executor_busy_time() {
         executor.run_until(
             |spawner| {
                 manager.register_spawner(spawner).unwrap();
-                crate::block_on(manager.spawn_on(
-                    spawner,
-                    Manager::ROOT_TASK_IDENTIFIER,
-                    "panicking task",
-                    None,
-                    |_| async { std::panic::panic_any(42_u32) },
-                ))
-                .unwrap();
+                manager
+                    .spawn_on(
+                        spawner,
+                        Manager::ROOT_TASK_IDENTIFIER,
+                        "panicking task",
+                        None,
+                        |_| async { std::panic::panic_any(42_u32) },
+                    )
+                    .unwrap();
             },
             || true,
         );
@@ -1746,7 +1604,7 @@ async fn metrics_count_task_polls_and_executor_load() {
     assert!(task.busy_nanoseconds >= 5_900_000, "{task:?}");
     assert!(task.longest_poll_nanoseconds >= 1_900_000, "{task:?}");
     assert!(task.longest_poll_nanoseconds <= task.busy_nanoseconds);
-    let spawner = manager.get_spawner(root).await.unwrap();
+    let spawner = manager.get_spawner(root).unwrap();
     assert_eq!(task.spawner, spawner);
     let executor = unsafe { embassy_executor::Spawner::for_current_executor().await }.executor_id();
     assert_eq!(task.executor, Some(executor));
@@ -1827,13 +1685,12 @@ async fn reused_slots_restart_task_counters() {
 async fn executors_on_other_threads_are_reported_separately() {
     let manager = initialize();
     let root = manager.get_current_task_identifier().await;
-    let local = manager.get_spawner(root).await.unwrap();
+    let local = manager.get_spawner(root).unwrap();
     let remote = crate::test_executor::new_thread_executor(manager).await;
     let (handle, identifier) = manager
         .spawn_send(root, "remote metrics", Some(remote), |_| async {
             spin(Duration::from_millis(3));
         })
-        .await
         .unwrap();
     handle.join().await;
     let snapshot = sample_metrics(manager);
@@ -1876,7 +1733,6 @@ async fn executors_sampled_while_another_thread_writes_never_decrease() {
                 crate::sleep(Duration::from_micros(50)).await;
             }
         })
-        .await
         .unwrap();
     let executor_of = |snapshot: &TestMetrics| {
         *snapshot
@@ -1933,7 +1789,7 @@ async fn send_signal_wakes_task_waiting_without_deadline() {
     use portable_atomic::{AtomicBool, Ordering};
     let manager = initialize();
     let root = manager.get_current_task_identifier().await;
-    let spawner = manager.get_spawner(root).await.unwrap();
+    let spawner = manager.get_spawner(root).unwrap();
     let waiting: &'static AtomicBool =
         alloc::boxed::Box::leak(alloc::boxed::Box::new(AtomicBool::new(false)));
 
@@ -1945,13 +1801,13 @@ async fn send_signal_wakes_task_waiting_without_deadline() {
             move |task| async move {
                 waiting.store(true, Ordering::Release);
                 loop {
-                    if get_instance().peek_signal(task).await.unwrap().is_some() {
+                    if get_instance().peek_signal(task).unwrap().is_some() {
                         break;
                     }
                     crate::wait_for_wake(None).await;
                 }
                 assert_eq!(
-                    get_instance().pop_signal(task).await.unwrap(),
+                    get_instance().pop_signal(task).unwrap(),
                     Some(Signal::Termination)
                 );
             },
@@ -1966,7 +1822,6 @@ async fn send_signal_wakes_task_waiting_without_deadline() {
     Manager::sleep(Duration::from_millis(5)).await;
     get_instance()
         .send_signal(child, Signal::Termination)
-        .await
         .unwrap();
     handle.join().await;
 }

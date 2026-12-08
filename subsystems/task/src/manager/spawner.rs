@@ -5,7 +5,7 @@ use embassy_executor::{SendSpawner, Spawner};
 /// Identifier of a registered spawner.
 pub type SpawnerIdentifier = usize;
 
-pub(super) struct SpawnerState {
+pub(crate) struct SpawnerState {
     #[cfg(not(feature = "metrics"))]
     executor: usize,
     /// Embassy's thread-safe enqueue handle, used only by `spawn_send`.
@@ -27,6 +27,16 @@ impl SpawnerState {
     }
 }
 
+/// Entry of the spawner table, which is sorted by identifier.
+pub(crate) type SpawnerEntry = (SpawnerIdentifier, SpawnerState);
+
+/// Return the position of a registration, or where to insert it.
+fn position(spawners: &[SpawnerEntry], identifier: SpawnerIdentifier) -> Option<usize> {
+    spawners
+        .binary_search_by_key(&identifier, |&(key, _)| key)
+        .ok()
+}
+
 pub(super) struct SpawnerReservation {
     pub identifier: SpawnerIdentifier,
     pub send: SendSpawner,
@@ -36,13 +46,13 @@ pub(super) struct SpawnerReservation {
 
 #[cfg(feature = "metrics")]
 fn primary_registration<'map>(
-    spawners: &'map mut alloc::collections::BTreeMap<SpawnerIdentifier, SpawnerState>,
+    spawners: &'map mut [SpawnerEntry],
     counters: &'static crate::metrics::ExecutorCounters,
 ) -> Option<(SpawnerIdentifier, &'map mut SpawnerState)> {
     spawners
         .iter_mut()
         .find(|(_, state)| core::ptr::eq(state.counters, counters))
-        .map(|(&identifier, state)| (identifier, state))
+        .map(|(identifier, state)| (*identifier, state))
 }
 
 // Spawner is deliberately !Send. Never store it in the shared manager.
@@ -68,8 +78,17 @@ impl Manager {
         let counters = crate::metrics::ExecutorCounters::get(spawner.executor_id());
         let identifier = self.1.lock(|spawners| {
             let mut spawners = spawners.borrow_mut();
-            let identifier = Self::find_first_available_identifier(&spawners, 0..usize::MAX)
-                .ok_or(Error::TooManySpawners)?;
+            // The lowest free identifier is the first index whose entry has
+            // a different identifier, because identifiers start at 0.
+            let index = spawners
+                .iter()
+                .enumerate()
+                .position(|(index, &(identifier, _))| identifier != index)
+                .unwrap_or(spawners.len());
+            if index == usize::MAX {
+                return Err(Error::TooManySpawners);
+            }
+            let identifier = index;
             #[cfg(feature = "metrics")]
             let primary = match primary_registration(&mut spawners, counters) {
                 Some((previous, state)) if previous > identifier => {
@@ -80,17 +99,20 @@ impl Manager {
                 None => true,
             };
             spawners.insert(
-                identifier,
-                SpawnerState {
-                    #[cfg(not(feature = "metrics"))]
-                    executor: spawner.executor_id(),
-                    send: spawner.make_send(),
-                    tasks: 0,
-                    #[cfg(feature = "metrics")]
-                    counters,
-                    #[cfg(feature = "metrics")]
-                    primary,
-                },
+                index,
+                (
+                    identifier,
+                    SpawnerState {
+                        #[cfg(not(feature = "metrics"))]
+                        executor: spawner.executor_id(),
+                        send: spawner.make_send(),
+                        tasks: 0,
+                        #[cfg(feature = "metrics")]
+                        counters,
+                        #[cfg(feature = "metrics")]
+                        primary,
+                    },
+                ),
             );
             Ok(identifier)
         })?;
@@ -108,13 +130,14 @@ impl Manager {
     pub fn unregister_spawner(&'static self, identifier: SpawnerIdentifier) -> Result<()> {
         self.1.lock(|spawners| {
             let mut spawners = spawners.borrow_mut();
-            let state = spawners.get(&identifier).ok_or(Error::NoSpawnerAvailable)?;
+            let index = position(&spawners, identifier).ok_or(Error::NoSpawnerAvailable)?;
+            let state = &spawners[index].1;
             if state.tasks != 0 {
                 return Err(Error::AlreadySet);
             }
             #[cfg(feature = "metrics")]
             let primary_counters = state.primary.then_some(state.counters);
-            spawners.remove(&identifier);
+            spawners.remove(index);
             #[cfg(feature = "metrics")]
             if let Some(counters) = primary_counters
                 && let Some((_, next)) = primary_registration(&mut spawners, counters)
@@ -156,8 +179,8 @@ impl Manager {
             let mut spawners = spawners.borrow_mut();
             let eligible = |state: &SpawnerState| executor.is_none_or(|e| state.executor() == e);
             let (identifier, state) = match requested {
-                Some(identifier) => spawners
-                    .get_mut(&identifier)
+                Some(identifier) => position(&spawners, identifier)
+                    .map(|index| &mut spawners[index].1)
                     .filter(|state| eligible(state))
                     .map(|state| (identifier, state))
                     .ok_or(Error::InvalidSpawnerIdentifier)?,
@@ -181,8 +204,9 @@ impl Manager {
     /// Undo a reservation whose task was never enqueued.
     pub(super) fn release_spawner(&self, identifier: SpawnerIdentifier) {
         self.1.lock(|spawners| {
-            if let Some(state) = spawners.borrow_mut().get_mut(&identifier) {
-                state.tasks -= 1;
+            let mut spawners = spawners.borrow_mut();
+            if let Some(index) = position(&spawners, identifier) {
+                spawners[index].1.tasks -= 1;
             }
         });
     }
@@ -192,7 +216,7 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist.
-    pub async fn get_spawner(&self, task: TaskIdentifier) -> Result<SpawnerIdentifier> {
-        Self::get_task(&*self.0.read().await, task).map(|task| task.spawner_identifier)
+    pub fn get_spawner(&self, task: TaskIdentifier) -> Result<SpawnerIdentifier> {
+        self.with(|inner| Self::get_task(inner, task).map(|task| task.spawner_identifier))
     }
 }

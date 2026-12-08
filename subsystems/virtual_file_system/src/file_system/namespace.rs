@@ -52,7 +52,7 @@ impl VirtualFileSystem {
         mode: RemovalMode,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize path resolution with removal.
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let mut resolved =
             self.resolve_path_with_root(&file_systems, path, false, false, user, task, root)?;
         // Protect the mount table conservatively if an open directory has moved.
@@ -221,7 +221,7 @@ impl VirtualFileSystem {
         home_owner: Option<(UserIdentifier, GroupIdentifier, bool)>,
     ) -> Result<bool> {
         let file_systems = self.file_systems.write().await; // Serialize path resolution with creation.
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let (owner, group) = if let Some((owner, group, _)) = home_owner
             && user == UserIdentifier::ROOT
         {
@@ -418,7 +418,7 @@ impl VirtualFileSystem {
         exclusive: bool,
     ) -> Result<()> {
         let file_systems = self.file_systems.write().await; // Serialize source/destination resolution with rename.
-        let user = self.task_manager.get_user(task).await?;
+        let user = self.task_manager.get_user(task)?;
         let mut old_resolved = self.resolve_path_with_root(
             &file_systems,
             old_path,

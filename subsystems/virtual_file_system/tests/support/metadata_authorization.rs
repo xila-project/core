@@ -27,7 +27,7 @@ async fn readable_foreign_handle_and_duplicate_cannot_mutate_metadata() {
         .await
         .unwrap();
     let mut duplicate = file.duplicate().await.unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
     assert_eq!(
         file.set_permissions(Permissions::ALL_FULL).await,
         Err(Kind::PermissionDenied)
@@ -53,25 +53,23 @@ async fn retained_authority_tracks_demotion_and_current_owner() {
     let mut file = File::open(vfs, task, "/file", AccessFlags::READ_WRITE.into())
         .await
         .unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
     file.set_permissions(Permissions::USER_READ_WRITE)
         .await
         .unwrap();
     vfs.task_manager()
         .set_user(task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     vfs.set_ownership(task, "/file", Some(UserIdentifier::ROOT), None)
         .await
         .unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
     assert_eq!(
         file.set_permissions(Permissions::ALL_FULL).await,
         Err(Kind::PermissionDenied)
     );
     vfs.task_manager()
         .set_user(task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     file.close(vfs).await.unwrap();
     assert_eq!(
@@ -98,7 +96,7 @@ async fn root_fd_ownership_is_explicitly_unsupported_and_path_chown_is_root_only
     vfs.set_ownership(task, "/file", Some(user), None)
         .await
         .unwrap();
-    vfs.task_manager().set_user(task, user).await.unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
     assert_eq!(
         vfs.set_ownership(task, "/file", Some(UserIdentifier::ROOT), None)
             .await,

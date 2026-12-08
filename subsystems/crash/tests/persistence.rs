@@ -85,7 +85,7 @@ async fn imports_rotates_and_protects_reports() {
 
     let (reader, _) = task_manager
         .spawn(root, "Reader", None, move |reader| async move {
-            task_manager.set_user(reader, user).await.unwrap();
+            task_manager.set_user(reader, user).unwrap();
             assert_eq!(list(vfs, reader).await, Err(Kind::PermissionDenied));
             assert_eq!(read(vfs, reader, newest).await, Err(Kind::PermissionDenied));
             assert_eq!(clear(vfs, reader).await, Err(Kind::PermissionDenied));
@@ -99,7 +99,7 @@ async fn imports_rotates_and_protects_reports() {
         .unwrap();
     let (reader, _) = task_manager
         .spawn(root, "Reader", None, move |reader| async move {
-            task_manager.set_user(reader, user).await.unwrap();
+            task_manager.set_user(reader, user).unwrap();
             assert!(list(vfs, reader).await.unwrap().contains(&newest));
             assert!(read(vfs, reader, newest).await.is_ok());
             assert_eq!(clear(vfs, reader).await, Err(Kind::PermissionDenied));

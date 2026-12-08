@@ -152,7 +152,6 @@ pub(crate) mod support {
                     server_socket.close().await;
                 },
             )
-            .await
             .unwrap();
         (ready, server_task)
     }

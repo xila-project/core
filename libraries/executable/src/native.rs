@@ -75,7 +75,7 @@ impl FormatHandler for NativeFormat {
             let context = request.standard.context;
             let manager = context.task_manager;
             if let Some(spawner) = request.spawner
-                && spawner != manager.get_spawner(request.parent).await?
+                && spawner != manager.get_spawner(request.parent)?
             {
                 // Native coroutines must stay on the caller's executor.
                 return Err(task::Error::InvalidSpawnerIdentifier.into());

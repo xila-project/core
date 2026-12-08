@@ -168,15 +168,12 @@ async fn privileged_request_runs_the_pipeline_and_data_survives() {
         .add_user(user, "user", group, "/users/user")
         .await
         .unwrap();
-    manager.set_user(task, user).await.unwrap();
+    manager.set_user(task, user).unwrap();
     assert_eq!(
         lifecycle::request(vfs, task, Action::PowerOff, 0).await,
         Err(Error::PermissionDenied)
     );
-    manager
-        .set_user(task, users::UserIdentifier::ROOT)
-        .await
-        .unwrap();
+    manager.set_user(task, users::UserIdentifier::ROOT).unwrap();
     // Unsupported actions are refused before acceptance.
     assert_eq!(
         lifecycle::request(vfs, task, Action::Sleep, 0).await,
@@ -189,7 +186,7 @@ async fn privileged_request_runs_the_pipeline_and_data_survives() {
         .unwrap();
 
     // A guest-like task holds an open file until asked to stop.
-    let spawner = manager.get_spawner(task).await.unwrap();
+    let spawner = manager.get_spawner(task).unwrap();
     let (guest, _) = manager
         .spawn(task, "Guest", Some(spawner), async move |guest| {
             let manager = task::test_manager();
@@ -259,7 +256,7 @@ async fn flush_failure_stops_before_the_power_action() {
     // supervisor opened the power device.
     let disk = system.disk;
     let manager = system.vfs.task_manager();
-    let spawner = manager.get_spawner(system.task).await.unwrap();
+    let spawner = manager.get_spawner(system.task).unwrap();
     manager
         .spawn(
             system.task,
@@ -293,7 +290,7 @@ async fn unresponsive_task_times_out_without_teardown() {
     static RELEASE: AtomicBool = AtomicBool::new(false);
     let system = boot(None).await;
     let manager = system.vfs.task_manager();
-    let spawner = manager.get_spawner(system.task).await.unwrap();
+    let spawner = manager.get_spawner(system.task).unwrap();
     let vfs = system.vfs;
     let (stubborn, _) = manager
         .spawn(system.task, "Stubborn", Some(spawner), async move |task| {

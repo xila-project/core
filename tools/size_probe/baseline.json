@@ -3,15 +3,15 @@
   "profile": "release-embedded",
   "profiles": {
     "default": {
-      ".text": 178420,
-      ".rodata": 5408,
-      ".data": 152,
+      ".text": 168676,
+      ".rodata": 5400,
+      ".data": 120,
       ".bss": 20
     },
     "graphics": {
-      ".text": 638396,
+      ".text": 627988,
       ".rodata": 89080,
-      ".data": 240,
+      ".data": 208,
       ".bss": 1012
     },
     "multicast_dns": {

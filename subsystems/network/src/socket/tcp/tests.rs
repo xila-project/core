@@ -107,7 +107,6 @@ async fn close_then_drop_delivers_queued_data_and_fin() {
                 drop(socket);
             },
         )
-        .await
         .unwrap();
     let exchange = async {
         listener
@@ -188,7 +187,6 @@ async fn test_tcp_connect() {
             client_done_clone.wait().await;
             listener.close_forced().await;
         })
-        .await
         .unwrap();
     for _ in 0..5 {
         task::sleep(Duration::from_milliseconds(20)).await;
@@ -252,7 +250,6 @@ async fn test_tcp_send_receive() {
             task::sleep(Duration::from_milliseconds(100)).await;
             listener.close_forced().await;
         })
-        .await
         .unwrap();
     server_ready.wait().await;
     let mut client = network_manager
@@ -342,7 +339,6 @@ async fn test_tcp_endpoints() {
                 listener.close_forced().await;
             },
         )
-        .await
         .unwrap();
     for _ in 0..5 {
         task::sleep(Duration::from_milliseconds(20)).await;
@@ -434,7 +430,6 @@ async fn test_tcp_flush() {
                 listener.close_forced().await;
             },
         )
-        .await
         .unwrap();
     task::sleep(Duration::from_milliseconds(300)).await;
     let mut client = network_manager

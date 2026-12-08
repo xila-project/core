@@ -25,8 +25,9 @@ pub use spawner::SpawnerIdentifier;
 
 #[cfg(any(test, feature = "test_harness"))]
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
 /// Backing storage for a task and its scheduler and timer queue links.
 /// A platform can place these slots in RAM that supports atomic operations.
@@ -48,8 +49,10 @@ impl TaskSlot {
 pub(crate) struct Inner {
     next_generation: u64,
     root_established: bool,
-    pub(crate) tasks: BTreeMap<TaskIdentifier, Metadata>,
-    pub(crate) identifiers: BTreeMap<usize, TaskIdentifier>,
+    /// Registered tasks in ascending identifier order. The executor slot of a
+    /// task is its `internal_identifier`, so no second table maps slots to
+    /// tasks: a lookup by slot scans this short vector.
+    pub(crate) tasks: Vec<Metadata>,
     slots: alloc::vec::Vec<&'static embassy_executor::raw::TaskStorage<lifecycle::TaskFuture>>,
     static_slots: &'static [TaskSlot],
     /// Poll counters of each slot, at the same index.
@@ -59,12 +62,13 @@ pub(crate) struct Inner {
 }
 
 /// A manager for tasks.
+///
+/// A critical section guards the task table and the spawner table. No
+/// function awaits while it holds them, so the critical section lasts one
+/// table operation, on every target and across executors and cores.
 pub struct Manager(
-    pub(crate) RwLock<CriticalSectionRawMutex, Inner>,
-    embassy_sync::blocking_mutex::Mutex<
-        CriticalSectionRawMutex,
-        core::cell::RefCell<BTreeMap<usize, spawner::SpawnerState>>,
-    >,
+    pub(crate) Mutex<CriticalSectionRawMutex, RefCell<Inner>>,
+    Mutex<CriticalSectionRawMutex, RefCell<Vec<spawner::SpawnerEntry>>>,
 );
 
 #[cfg(any(test, feature = "test_harness"))]
@@ -90,12 +94,12 @@ pub fn test_manager() -> &'static Manager {
 #[doc(hidden)]
 pub fn reset_test_manager() -> &'static Manager {
     let manager = test_manager();
-    let mut inner = embassy_futures::block_on(manager.0.write());
-    inner.tasks.clear();
-    inner.root_established = false;
-    inner.identifiers.clear();
+    let tasks = manager.with(|inner| {
+        inner.root_established = false;
+        core::mem::take(&mut inner.tasks)
+    });
+    drop(tasks);
     manager.1.lock(|spawners| spawners.borrow_mut().clear());
-    drop(inner);
     manager
 }
 
@@ -141,18 +145,26 @@ impl Manager {
 
     const fn with_slots(maximum_tasks: usize, static_slots: &'static [TaskSlot]) -> Self {
         Manager(
-            RwLock::new(Inner {
+            Mutex::new(RefCell::new(Inner {
                 next_generation: 0,
                 root_established: false,
-                tasks: BTreeMap::new(),
-                identifiers: BTreeMap::new(),
+                tasks: Vec::new(),
                 slots: alloc::vec::Vec::new(),
                 static_slots,
                 #[cfg(feature = "metrics")]
                 counters: alloc::vec::Vec::new(),
                 maximum_tasks,
-            }),
-            embassy_sync::blocking_mutex::Mutex::new(core::cell::RefCell::new(BTreeMap::new())),
+            })),
+            Mutex::new(RefCell::new(Vec::new())),
         )
+    }
+
+    /// Run `function` on the task table inside the critical section.
+    ///
+    /// `function` must not call back into the manager. It must not drop
+    /// values that the caller of the manager supplied, because their drop
+    /// code can do so.
+    pub(crate) fn with<R>(&self, function: impl FnOnce(&mut Inner) -> R) -> R {
+        self.0.lock(|inner| function(&mut inner.borrow_mut()))
     }
 }

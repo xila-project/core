@@ -83,7 +83,7 @@ impl VirtualFileSystem {
         if !device_path.is_valid() || !device_path.is_absolute() || device_path.is_root() {
             return Err(ErrorKind::InvalidPath);
         }
-        self.check_root(task).await?;
+        self.check_root(task)?;
 
         let targets = self.format_targets.read().await;
         let target = targets
@@ -215,11 +215,10 @@ impl VirtualFileSystem {
     }
 
     /// Require the task to run as root.
-    async fn check_root(&self, task: TaskIdentifier) -> Result<()> {
+    fn check_root(&self, task: TaskIdentifier) -> Result<()> {
         let user = self
             .task_manager
             .get_user(task)
-            .await
             .map_err(|_| ErrorKind::PermissionDenied)?;
         if user == UserIdentifier::ROOT {
             Ok(())

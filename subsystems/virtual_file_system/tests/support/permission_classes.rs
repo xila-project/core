@@ -47,11 +47,7 @@ impl Fixture {
     }
 
     async fn act_as(&self, user: UserIdentifier) {
-        self.vfs
-            .task_manager()
-            .set_user(self.task, user)
-            .await
-            .unwrap();
+        self.vfs.task_manager().set_user(self.task, user).unwrap();
     }
 
     /// Create a file or a directory as root, then give it an owner, a group and a mode.

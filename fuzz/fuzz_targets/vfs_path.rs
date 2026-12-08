@@ -71,13 +71,14 @@ fn managers() -> &'static Managers {
         let executor = task::block_on(task::test_executor::new_thread_executor(manager));
         // The first task becomes the root task. It stays alive, so that every
         // input runs in a child task with root credentials.
-        task::block_on(manager.spawn_on_executor(
-            task::Manager::ROOT_TASK_IDENTIFIER,
-            "root",
-            executor,
-            async |_| core::future::pending::<()>().await,
-        ))
-        .unwrap();
+        manager
+            .spawn_on_executor(
+                task::Manager::ROOT_TASK_IDENTIFIER,
+                "root",
+                executor,
+                async |_| core::future::pending::<()>().await,
+            )
+            .unwrap();
         let device = MemoryDevice::new_static(DEVICE_SIZE);
         Managers {
             device,
@@ -114,13 +115,15 @@ async fn read_file(
 fuzz_target!(|data: &[u8]| {
     let managers = managers();
     let data = data.to_vec();
-    let (handle, _) = task::block_on(managers.task.spawn_on_executor(
-        task::Manager::ROOT_TASK_IDENTIFIER,
-        "input",
-        managers.executor,
-        async move |task| run(managers, task, &data).await,
-    ))
-    .unwrap();
+    let (handle, _) = managers
+        .task
+        .spawn_on_executor(
+            task::Manager::ROOT_TASK_IDENTIFIER,
+            "input",
+            managers.executor,
+            async move |task| run(managers, task, &data).await,
+        )
+        .unwrap();
     task::block_on(handle.join());
 });
 

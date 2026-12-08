@@ -477,7 +477,7 @@ async fn identifier_allocation_never_returns_the_maximum_identifier() {
                 GroupIdentifier::new(identifier),
                 InternalGroup {
                     name: String::new(),
-                    users: BTreeSet::new(),
+                    users: Set::new(),
                 },
             );
         }
@@ -580,4 +580,97 @@ fn membership_lookup_is_exact_while_another_thread_changes_the_registry() {
             lookups += 1;
         }
     });
+}
+
+#[test]
+async fn group_members_are_sorted_and_unique() {
+    let manager = Manager::new();
+    let group = GroupIdentifier::new(1000);
+    let members = [
+        UserIdentifier::new(1003),
+        UserIdentifier::new(1001),
+        UserIdentifier::new(1003),
+        UserIdentifier::new(1002),
+    ];
+    manager
+        .add_group(group, "unsorted", &members)
+        .await
+        .unwrap();
+    manager
+        .add_to_group(UserIdentifier::new(1000), group)
+        .await
+        .unwrap();
+    manager
+        .add_to_group(UserIdentifier::new(1002), group)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        manager.get_group_users(group).await.unwrap(),
+        [1000, 1001, 1002, 1003].map(UserIdentifier::new)
+    );
+    assert!(manager.is_in_group(UserIdentifier::new(1001), group));
+    assert!(!manager.is_in_group(UserIdentifier::new(1004), group));
+}
+
+#[test]
+async fn tables_keep_identifier_order_after_insertions_and_removals() {
+    let manager = Manager::new();
+    let user = UserIdentifier::new(1000);
+    for identifier in [1003, 1001, 1002] {
+        manager
+            .add_group(
+                GroupIdentifier::new(identifier),
+                &alloc::format!("group{identifier}"),
+                &[user],
+            )
+            .await
+            .unwrap();
+    }
+    manager
+        .remove_group(GroupIdentifier::new(1002))
+        .await
+        .unwrap_err();
+    manager
+        .add_group(GroupIdentifier::new(1004), "empty", &[])
+        .await
+        .unwrap();
+    manager
+        .remove_group(GroupIdentifier::new(1004))
+        .await
+        .unwrap();
+
+    let groups: alloc::vec::Vec<_> = manager
+        .get_user_groups(user)
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_eq!(groups, [1001, 1002, 1003].map(GroupIdentifier::new));
+    assert!(
+        !manager
+            .exists_group(GroupIdentifier::new(1004))
+            .await
+            .unwrap()
+    );
+
+    for (identifier, name) in [(2, "b"), (1, "a")] {
+        manager
+            .add_user(
+                UserIdentifier::new(identifier),
+                name,
+                GroupIdentifier::ROOT,
+                "/users/test",
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        manager.get_user_identifier("a").await.unwrap(),
+        UserIdentifier::new(1)
+    );
+    assert_eq!(
+        manager.get_new_user_identifier().await.unwrap(),
+        UserIdentifier::new(3)
+    );
 }

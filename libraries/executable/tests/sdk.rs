@@ -545,7 +545,6 @@ async fn runs_sdk_lifecycle_in_the_process() {
     context
         .task_manager
         .set_environment_variable(parent, "XILA_CONSTRUCTOR_EXIT", "1")
-        .await
         .unwrap();
     let (status, stdout, stderr) =
         launch(context, parent, "/lifecycle", "constructor-exit", &[]).await;
@@ -626,7 +625,6 @@ async fn runs_sdk_c_program_through_the_posix_layer() {
     context
         .task_manager
         .set_environment_variable(parent, "SDK_GREETING", "hello from the environment")
-        .await
         .unwrap();
 
     // Integer-only printf (the default) and the double variant, each a separate build.
@@ -659,12 +657,10 @@ async fn runs_sdk_c_program_through_the_posix_layer() {
     context
         .task_manager
         .set_environment_variable(parent, "SDK_PROBE", "inherited")
-        .await
         .unwrap();
     context
         .task_manager
         .set_environment_variable(parent, "SDK_OTHER", "a=b")
-        .await
         .unwrap();
     let (status, stdout, stderr) =
         launch(context, parent, "/probe", "environment", &["environment"]).await;

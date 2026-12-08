@@ -30,13 +30,13 @@ impl ExecutableTrait for Identify {
         Box::pin(async move {
             let manager = standard.context.task_manager;
             let task = manager.get_current_task_identifier().await;
-            let user = manager.get_user(task).await.unwrap();
-            let group = manager.get_group(task).await.unwrap();
+            let user = manager.get_user(task).unwrap();
+            let group = manager.get_group(task).unwrap();
             SEEN.lock().unwrap().push((user, group));
-            let granted = manager.is_identity_granted(task).await.unwrap();
+            let granted = manager.is_identity_granted(task).unwrap();
             let (child, _) = manager
                 .spawn(task, "identify child", None, async move |child| {
-                    manager.is_identity_granted(child).await.unwrap()
+                    manager.is_identity_granted(child).unwrap()
                 })
                 .await
                 .unwrap();
@@ -129,8 +129,8 @@ async fn run(
 async fn launch_identity_applies_to_the_child_only_and_is_checked_for_execution() {
     let (context, vfs, task, null) = environment().await;
     let manager = context.task_manager;
-    manager.set_user(task, USER).await.unwrap();
-    manager.set_group(task, GROUP).await.unwrap();
+    manager.set_user(task, USER).unwrap();
+    manager.set_group(task, GROUP).unwrap();
 
     // Without an identity, the child inherits the caller's.
     assert_eq!(
@@ -142,8 +142,8 @@ async fn launch_identity_applies_to_the_child_only_and_is_checked_for_execution(
     // With one, the child runs as it and the caller keeps its own.
     let root = Launch::default().with_identity(UserIdentifier::ROOT, GroupIdentifier::ROOT);
     assert_eq!(run(context, &null, "/identify", root).await.unwrap(), 0);
-    assert_eq!(manager.get_user(task).await.unwrap(), USER);
-    assert_eq!(manager.get_group(task).await.unwrap(), GROUP);
+    assert_eq!(manager.get_user(task).unwrap(), USER);
+    assert_eq!(manager.get_group(task).unwrap(), GROUP);
     assert_eq!(
         *SEEN.lock().unwrap(),
         [(USER, GROUP), (UserIdentifier::ROOT, GroupIdentifier::ROOT)]
@@ -151,28 +151,28 @@ async fn launch_identity_applies_to_the_child_only_and_is_checked_for_execution(
     // Only a launch with an identity marks the program, and every task it
     // starts, as running with a granted identity; the caller is never marked.
     assert_eq!(*GRANTED.lock().unwrap(), [(false, false), (true, true)]);
-    assert!(!manager.is_identity_granted(task).await.unwrap());
+    assert!(!manager.is_identity_granted(task).unwrap());
 
     // The execute permission is checked for the identity the program runs as:
     // owner (root) may read and execute, others may only read.
-    manager.set_user(task, UserIdentifier::ROOT).await.unwrap();
+    manager.set_user(task, UserIdentifier::ROOT).unwrap();
     vfs.set_permissions(task, "/identify", Permissions::from_octal(0o504).unwrap())
         .await
         .unwrap();
-    manager.set_user(task, USER).await.unwrap();
+    manager.set_user(task, USER).unwrap();
     assert!(matches!(
         run(context, &null, "/identify", Launch::default()).await,
         Err(Error::PermissionDenied)
     ));
     let root = Launch::default().with_identity(UserIdentifier::ROOT, GroupIdentifier::ROOT);
     assert_eq!(run(context, &null, "/identify", root).await.unwrap(), 0);
-    assert_eq!(manager.get_user(task).await.unwrap(), USER);
+    assert_eq!(manager.get_user(task).unwrap(), USER);
 }
 
 #[task::test]
 async fn launch_identity_is_refused_for_file_formats() {
     let (context, _, task, null) = environment().await;
-    context.task_manager.set_user(task, USER).await.unwrap();
+    context.task_manager.set_user(task, USER).unwrap();
     let root = Launch::default().with_identity(UserIdentifier::ROOT, GroupIdentifier::ROOT);
     assert!(matches!(
         run(context, &null, "/guest", root).await,

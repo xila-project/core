@@ -317,9 +317,7 @@ pub async fn initialize(
             Setting::utc()
         }
     };
-    task_manager
-        .set_system_environment_variable(ENVIRONMENT_VARIABLE, &setting.time_zone)
-        .await;
+    task_manager.set_system_environment_variable(ENVIRONMENT_VARIABLE, &setting.time_zone);
     store(&setting);
     setting
 }
@@ -357,10 +355,7 @@ pub async fn set(
     task: TaskIdentifier,
     setting: &Setting,
 ) -> Result<(), io_error::Kind> {
-    let user = task_manager
-        .get_user(task)
-        .await
-        .map_err(io_error::Kind::from)?;
+    let user = task_manager.get_user(task).map_err(io_error::Kind::from)?;
     if user != UserIdentifier::ROOT {
         return Err(io_error::Kind::PermissionDenied);
     }
@@ -372,9 +367,7 @@ pub async fn set(
         setting.to_json().as_bytes(),
     )
     .await?;
-    task_manager
-        .set_system_environment_variable(ENVIRONMENT_VARIABLE, &setting.time_zone)
-        .await;
+    task_manager.set_system_environment_variable(ENVIRONMENT_VARIABLE, &setting.time_zone);
     store(setting);
     Ok(())
 }
@@ -434,10 +427,7 @@ async fn write(
 /// follow a change made through [`set`]. It reads one variable and parses one
 /// short string; it does not touch the file system.
 pub async fn current(task_manager: &task::Manager, task: TaskIdentifier) -> TimeZone {
-    match task_manager
-        .get_environment_variable(task, ENVIRONMENT_VARIABLE)
-        .await
-    {
+    match task_manager.get_environment_variable(task, ENVIRONMENT_VARIABLE) {
         Ok(variable) => TimeZone::parse(variable.get_value()).unwrap_or_else(|_| utc()),
         Err(_) => utc(),
     }

@@ -545,11 +545,7 @@ async fn unknown_accounts_and_groups_are_refused() {
 #[task::test]
 async fn only_root_manages_accounts_and_groups() {
     let (context, alice, _, password) = fixture().await;
-    context
-        .task_manager
-        .set_user(context.task, alice)
-        .await
-        .unwrap();
+    context.task_manager.set_user(context.task, alice).unwrap();
     let results = [
         list_accounts(&context).await.map(|_| ()),
         create_account(&context, "carol", &password, None, false)
@@ -567,7 +563,6 @@ async fn only_root_manages_accounts_and_groups() {
     context
         .task_manager
         .set_user(context.task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     for result in results {
         assert!(matches!(result, Err(Error::PermissionDenied)));

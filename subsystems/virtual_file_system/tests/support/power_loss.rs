@@ -513,7 +513,7 @@ async fn attribute_less_entry_is_removable_by_root_and_by_the_parent_owner() {
         // The owner of the parent directory (write permission on it) can
         // remove the attribute-less entry; root can too (covered by the file
         // create sweep above).
-        task_manager.set_user(task, user).await.unwrap();
+        task_manager.set_user(task, user).unwrap();
         virtual_file_system.remove(task, "/sub/cut").await.unwrap();
         assert!(matches!(
             classify(

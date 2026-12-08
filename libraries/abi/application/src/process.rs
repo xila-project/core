@@ -166,16 +166,15 @@ impl ProcessLaunch {
                 .try_get_current_task_identifier()
                 .await
                 .map_err(task_status)?;
-            let program_name = manager.get_name(task).await.map_err(task_status)?;
+            let program_name = manager.get_name(task).map_err(task_status)?;
             if let Some(environment) = environment {
                 manager
                     .replace_environment_variables(task, environment)
-                    .await
                     .map_err(task_status)?;
             }
             let home = match home {
                 Some(HomeGrant::User { rights }) => {
-                    let user = manager.get_user(task).await.map_err(task_status)?;
+                    let user = manager.get_user(task).map_err(task_status)?;
                     let vfs = host.virtual_file_system();
                     let path = vfs.get_user_home(user).await.map_err(Status::from)?;
                     match Directory::new_async(vfs, task, path.as_str(), u32::from(rights)).await {
@@ -348,16 +347,12 @@ pub unsafe extern "C" fn xila_process_parent_id(process: *const Process, id: *mu
         if id.is_null() {
             return Err(Status::InvalidArgument);
         }
-        let mut parent = Err(Status::Unavailable);
-        suspend_dynamic(pin!(async {
-            parent = process
-                .host
-                .task_manager()
-                .get_parent(process.task)
-                .await
-                .map_err(task_status);
-        }));
-        unsafe { id.write(identifier(parent?)) };
+        let parent = process
+            .host
+            .task_manager()
+            .get_parent(process.task)
+            .map_err(task_status)?;
+        unsafe { id.write(identifier(parent)) };
         Ok(())
     });
     result.map_or_else(|error| error, |()| Status::Ok)
@@ -471,20 +466,15 @@ pub unsafe extern "C" fn xila_env_get(
         let process = this(process)?;
         let output = EnvOutput::new(buffer, capacity, value_length)?;
         let name = unsafe { env_name(name, name_length)? };
-        let mut found = Err(Status::Unavailable);
-        suspend_dynamic(pin!(async {
-            found = process
-                .host
-                .task_manager()
-                .get_environment_variable(process.task, name)
-                .await
-                .map_err(|error| match error {
-                    // The getter's only way to say that the variable does not exist.
-                    task::Error::InvalidEnvironmentVariable => Status::NotFound,
-                    error => task_status(error),
-                });
-        }));
-        let variable = found?;
+        let variable = process
+            .host
+            .task_manager()
+            .get_environment_variable(process.task, name)
+            .map_err(|error| match error {
+                // The getter's only way to say that the variable does not exist.
+                task::Error::InvalidEnvironmentVariable => Status::NotFound,
+                error => task_status(error),
+            })?;
         unsafe { output.write(variable.get_value().as_bytes()) }
     })();
     result.map_or_else(|error| error, |()| Status::Ok)
@@ -507,16 +497,11 @@ pub unsafe extern "C" fn xila_env_set(
         let process = this(process)?;
         let name = unsafe { env_name(name, name_length)? };
         let value = unsafe { env_value(value, value_length)? };
-        let mut set = Err(Status::Unavailable);
-        suspend_dynamic(pin!(async {
-            set = process
-                .host
-                .task_manager()
-                .set_environment_variable(process.task, name, value)
-                .await
-                .map_err(task_status);
-        }));
-        set
+        process
+            .host
+            .task_manager()
+            .set_environment_variable(process.task, name, value)
+            .map_err(task_status)
     })();
     result.map_or_else(|error| error, |()| Status::Ok)
 }
@@ -532,16 +517,11 @@ pub unsafe extern "C" fn xila_env_remove(
     let result = (|| {
         let process = this(process)?;
         let name = unsafe { env_name(name, name_length)? };
-        let mut removed = Err(Status::Unavailable);
-        suspend_dynamic(pin!(async {
-            removed = process
-                .host
-                .task_manager()
-                .remove_environment_variable(process.task, name)
-                .await
-                .map_err(task_status);
-        }));
-        removed
+        process
+            .host
+            .task_manager()
+            .remove_environment_variable(process.task, name)
+            .map_err(task_status)
     })();
     result.map_or_else(|error| error, |()| Status::Ok)
 }
@@ -562,16 +542,12 @@ pub unsafe extern "C" fn xila_env_entry(
     let result = (|| {
         let process = this(process)?;
         let output = EnvOutput::new(buffer, capacity, entry_length)?;
-        let mut entry = Err(Status::Unavailable);
-        suspend_dynamic(pin!(async {
-            entry = process
-                .host
-                .task_manager()
-                .get_environment_variable_at(process.task, index)
-                .await
-                .map_err(task_status);
-        }));
-        let entry = entry?.ok_or(Status::NotFound)?;
+        let entry = process
+            .host
+            .task_manager()
+            .get_environment_variable_at(process.task, index)
+            .map_err(task_status)?
+            .ok_or(Status::NotFound)?;
         unsafe { output.write(entry.get_raw().to_bytes()) }
     })();
     result.map_or_else(|error| error, |()| Status::Ok)
