@@ -134,7 +134,6 @@ impl Service {
             Some(executor) => {
                 self.task_manager
                     .spawn_on_executor(task, name, executor, service)
-                    .await
             }
             None => self.task_manager.spawn(task, name, None, service).await,
         }
