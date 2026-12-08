@@ -66,6 +66,8 @@ real-time-clock = ["dep:peripherals", "peripherals/real-time-clock"]
 # Generic external RTC chip lower half over `rtcc::DateTimeAccess` (for example `ds323x` on an
 # I2C bus).
 external-real-time-clock = ["real-time-clock", "dep:rtcc"]
+# Read-only watchdog status node over `task::watchdog`.
+watchdog = ["dep:task", "task/watchdog"]
 
 [lib]
 name = "drivers_peripherals"

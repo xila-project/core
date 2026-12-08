@@ -31,6 +31,7 @@ pub mod test_executor;
 pub mod active_task;
 
 pub mod metrics;
+pub mod watchdog;
 
 mod environment_variable;
 mod error;
