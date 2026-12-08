@@ -316,7 +316,7 @@ struct State {
 /// `object` through its own pointers, a nested event handler reads `busy` through the object
 /// pointer and a method of the browser swaps `state`, all while a shared reference to the browser
 /// may exist. No reference to the whole browser can then claim that other pointers do not write
-/// it. [`Anchor::with`] controls mutable access to the state. See "Aliasing" in the module
+/// it. `Anchor::with` controls mutable access to the state. See "Aliasing" in the module
 /// documentation.
 #[repr(C)]
 pub struct FileBrowser {
