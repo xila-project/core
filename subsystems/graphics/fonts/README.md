@@ -1,7 +1,9 @@
 # Embedded fonts
 
-Montserrat Regular supplies proportional Latin text at 10/14/18/28px, and
-Unscii supplies terminal text at 8/16px. Font Awesome supplies UI icons.
+Montserrat Regular supplies proportional Latin and Cyrillic text at
+10/14/18/28px, and Unscii supplies terminal text at 8/16px. Font Awesome
+supplies UI icons. The build rasterizes only the glyph set of the build; see
+[Glyph sets](../README.md#glyph-sets).
 
 ## Terminal font (Unscii)
 
@@ -16,8 +18,9 @@ Unscii supplies terminal text at 8/16px. Font Awesome supplies UI icons.
 The upstream build uses `unscii-16.hex` for this variant. Only the separate
 `unscii-16-full` variant merges the Fixedsys Excelsior and GNU Unifont fill.
 Core uses the plain variant for every terminal font and checks its digest before
-generation. The removed fill includes the extra French range entries
-U+01A4, U+01B4 and U+01F1-U+01F3. No French catalog strings use those characters.
+generation. The removed fill includes U+01A4, U+01B4 and U+01F1-U+01F3, which
+no glyph set selects. The [glyph sets](../README.md#glyph-sets) section
+lists the requested glyphs that Unscii lacks.
 
 ## Simplified Chinese
 
@@ -74,12 +77,12 @@ reviewed language release. Do not add Chinese to release/deployment bundles
 solely because compilation passes. Build guest applications, host and seed image
 with the same locale and use an independent disk fixture.
 
-The four shipped Latin range variants retain the upstream Rust cache and unique
-per-font archive symbols. Chinese adds only the active catalog-subset variant;
-its selected characters and font contents participate in the cache key. Rust
-selects the active symbols at compile time, so unselected font objects are not
-linked. Locale builds may share `CARGO_TARGET_DIR=target/localization`; only
-`lv_font_conv` runs JavaScript, never catalog discovery.
+Each build generates and archives the fonts of its glyph set only. The
+generated sources are cached in `OUT_DIR` under a digest of the glyph set, so
+a switch back to an earlier locale reuses them. For Chinese, the selected
+characters and font contents participate in the cache key. Locale builds may
+share `CARGO_TARGET_DIR=target/localization`; only `lv_font_conv` runs
+JavaScript, never catalog discovery.
 
 ## Japanese builds
 

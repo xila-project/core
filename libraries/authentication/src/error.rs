@@ -100,6 +100,39 @@ pub enum Error {
     PasswordAlreadySet,
     /// The account does not permit login or password changes
     LoginDisabled,
+    /// The calling task does not run as root
+    #[cfg(feature = "user_management")]
+    PermissionDenied,
+    /// No registered account has this name
+    #[cfg(feature = "user_management")]
+    UnknownAccount,
+    /// No group record has this name
+    #[cfg(feature = "user_management")]
+    UnknownGroup,
+    /// The change would leave no `sudo` member that can log in
+    #[cfg(feature = "user_management")]
+    LastSudoMember,
+    /// The group is the primary group of an account
+    #[cfg(feature = "user_management")]
+    PrimaryGroup,
+    /// The group is reserved and cannot be deleted
+    #[cfg(feature = "user_management")]
+    ReservedGroup,
+    /// Failed to remove a user from the users manager
+    #[cfg(feature = "user_management")]
+    FailedToRemoveUser(users::Error),
+    /// Failed to remove a group from the users manager
+    #[cfg(feature = "user_management")]
+    FailedToRemoveGroup(users::Error),
+    /// Failed to remove a member from a group in the users manager
+    #[cfg(feature = "user_management")]
+    FailedToRemoveGroupMember(users::Error),
+    /// The group name is not accepted
+    #[cfg(feature = "user_management")]
+    InvalidGroupName,
+    /// Failed to remove a home directory
+    #[cfg(feature = "user_management")]
+    FailedToRemoveUserHome(io_error::Kind),
 }
 
 impl Display for Error {
@@ -329,6 +362,66 @@ impl Display for Error {
             }
             Self::PasswordAlreadySet => {
                 write!(formatter, "{}", t!("errors.password_already_set"))
+            }
+            #[cfg(feature = "user_management")]
+            Self::PermissionDenied => {
+                write!(formatter, "{}", t!("errors.permission_denied"))
+            }
+            #[cfg(feature = "user_management")]
+            Self::UnknownAccount => {
+                write!(formatter, "{}", t!("errors.unknown_account"))
+            }
+            #[cfg(feature = "user_management")]
+            Self::UnknownGroup => {
+                write!(formatter, "{}", t!("errors.unknown_group"))
+            }
+            #[cfg(feature = "user_management")]
+            Self::LastSudoMember => {
+                write!(formatter, "{}", t!("errors.last_sudo_member"))
+            }
+            #[cfg(feature = "user_management")]
+            Self::PrimaryGroup => {
+                write!(formatter, "{}", t!("errors.primary_group"))
+            }
+            #[cfg(feature = "user_management")]
+            Self::ReservedGroup => {
+                write!(formatter, "{}", t!("errors.reserved_group"))
+            }
+            #[cfg(feature = "user_management")]
+            Self::FailedToRemoveUser(error) => {
+                write!(
+                    formatter,
+                    "{}",
+                    t!("errors.failed_to_remove_user", arg0 = error)
+                )
+            }
+            #[cfg(feature = "user_management")]
+            Self::FailedToRemoveGroup(error) => {
+                write!(
+                    formatter,
+                    "{}",
+                    t!("errors.failed_to_remove_group", arg0 = error)
+                )
+            }
+            #[cfg(feature = "user_management")]
+            Self::FailedToRemoveGroupMember(error) => {
+                write!(
+                    formatter,
+                    "{}",
+                    t!("errors.failed_to_remove_group_member", arg0 = error)
+                )
+            }
+            #[cfg(feature = "user_management")]
+            Self::InvalidGroupName => {
+                write!(formatter, "{}", t!("errors.invalid_group_name"))
+            }
+            #[cfg(feature = "user_management")]
+            Self::FailedToRemoveUserHome(error) => {
+                write!(
+                    formatter,
+                    "{}",
+                    t!("errors.failed_to_remove_user_home", arg0 = error)
+                )
             }
         }
     }

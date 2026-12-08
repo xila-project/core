@@ -305,6 +305,7 @@ impl Display {
     }
 
     /// The caller holds the graphics lock.
+    #[cfg(feature = "user_interface_inspection")]
     pub(crate) unsafe fn capture_screen(&self) -> Result<crate::screenshot::ScreenSnapshot> {
         // SAFETY: the caller holds the lock.
         let resolution = unsafe { self.get_resolution() };

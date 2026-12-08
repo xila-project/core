@@ -33,6 +33,9 @@ Use `InputGroup::create` and `InputGroup::delete` to manage keypad and
 encoder focus groups. The dialog and file browser restore a device's
 previous group while that group is live. A deleted or unmanaged group
 gives the default group. Devices with no prior group stay unassigned.
+Deleting the file browser releases its focus group before LVGL deletes
+its children. A dialog that had saved this group restores the default
+group when the dialog closes.
 
 ## Screen idle
 
@@ -84,6 +87,61 @@ for navigation.
 
 With the feature off, Core ignores the wheel delta and keeps the same
 input payload layout.
+
+## Glyph sets
+
+The build generates six fonts (Montserrat 10, 14, 18 and 28, Unscii 8 and
+16) for one glyph set. The glyph set is the union of:
+
+- printable ASCII and the shared punctuation: no-break space, `« » ° ‘ ’ ‚ “ ” „ • … €`, U+2013 and U+2014 (dashes);
+- the alphabet of the selected locale (`EMBEDDED_I18N_LOCALE`) and of each
+  fallback locale in `[package.metadata.i18n]`;
+- the alphabet of each enabled glyph set feature;
+- every character of the selected Core catalogs (and of the catalogs under
+  `XILA_FONT_CATALOG_ROOTS`) and of the localized date and time names.
+
+An alphabet is the letters of a language, not its whole Unicode block. A
+board enables a glyph set feature only for text outside its locale, such as
+file names or network names in another language. The `xila` crate forwards
+each feature as `graphics_<feature>`.
+
+| Cargo feature | Letters and signs outside ASCII |
+|---|---|
+| `glyphs_french` | `À Â Æ Ç È É Ê Ë Î Ï Ô Œ Ù Û Ü Ÿ` and lower case |
+| `glyphs_german` | `Ä Ö Ü ß` and lower case |
+| `glyphs_spanish` | `Á É Í Ñ Ó Ú Ü ¡ ¿ ª º` and lower case |
+| `glyphs_italian` | `À È É Ì Í Î Ò Ó Ù Ú` and lower case |
+| `glyphs_portuguese` | `À Á Â Ã Ç É Ê Í Ó Ô Õ Ú ª º` and lower case |
+| `glyphs_polish` | `Ą Ć Ę Ł Ń Ó Ś Ź Ż` and lower case |
+| `glyphs_cyrillic` | U+0400 to U+045F, `Ґ ґ`, `№`, U+02BC (Ukrainian apostrophe) |
+
+With every feature off, an English build requests 110 text glyphs.
+Unscii lacks U+201A and U+201E (low quotation marks). It also lacks these
+glyphs from `glyphs_cyrillic`:
+
+- U+02BC (Ukrainian apostrophe) and U+2116 (numero sign).
+- U+0402-U+0404, U+040A-U+040F, U+0452-U+0454, U+0459-U+045F and U+0490-U+0491.
+Chinese and Japanese builds take only the characters of their catalogs
+from Source Han Sans; see [`fonts/README.md`](fonts/README.md).
+
+LVGL draws a missing glyph as a placeholder rectangle
+(`LV_USE_FONT_PLACEHOLDER`).
+
+The fonts have fixed symbol names, such as `font_montserrat_14`.
+`include/lv_conf.h` sets that font as `LV_FONT_DEFAULT` and turns off the
+LVGL built-in Montserrat 14. A replacement `lv_conf.h` must do the same, or
+the firmware links a second Montserrat 14 of about 14 KB.
+
+## Debug input and inspection
+
+Enable `input_injection` in `xila-graphics` or `graphics_input_injection`
+in `xila` to send pointer and keyboard events. At startup, the graphics manager
+registers a virtual pointer and keypad and reserves a queue for 512 events.
+The manager keeps the devices and queue until it stops.
+
+Enable `user_interface_inspection` in `xila-graphics` or `graphics_user_interface_inspection` in
+`xila` to capture screenshots and read the UI tree. Semantic clicks require
+both features. Both features are off by default.
 
 ## LVGL's memory
 
@@ -213,6 +271,10 @@ An event's target may have been deleted, by safe code too, after the window queu
 ## LVGL bindings (lvgl-rust)
 
 Graphics builds LVGL 9.6 through `lvgl-rust-sys`, using `include/lv_conf.h`.
+Core's LVGL header disables animated images, arc labels, image buttons,
+menus and tables. No bundled application or guest call creates these widgets.
+A consumer that supplies its own header controls which native widgets it links.
+
 The existing `graphics::lvgl` module keeps the raw API and Xila helpers.
 Allocator hooks, locale fonts and the shadcn theme remain owned by Core.
 Use the `lvgl-rust` crate for the safe API.
@@ -300,6 +362,8 @@ takes the same guard to delete the process's objects.
 
 **Retained maps and line points.** Button maps have a 16 KiB limit per process. The charge includes the native pointers, text, alignment padding and both allocations during replacement. Deleting a widget releases its map charge. Line points use signed pixel coordinates from `-LV_COORD_MAX` to `LV_COORD_MAX`. Encoded percentages and other values outside this range return `InvalidValue`.
 
+**Percentages.** The `percentage` call accepts signed 32-bit values from `-268435455` to `268435455`. A 64-bit caller must sign-extend the value. The call returns `InvalidValue` for other encodings or values outside this range.
+
 **Parents.** The parent of a new object must be of one of these kinds: a window, a plain object (a tab page is one), a card, a tile, a button, a list or an arc (it has no internal parts). Other parents fail as `InvalidHandle`. Many LVGL widgets keep internal parts and find them by child index or read every child as a part: the roller takes child 0 as its label, and the tileview reads each child as a tile. An extra child makes LVGL read the wrong object, for example when it deletes the widget (xila-project/core#993). Tabviews, tileviews and lists add their pages and rows through their own calls.
 
 **The call table is generated.** `build.rs` runs `graphics_bindgen::executor` over the catalog and the ABI declaration in `graphics_bindgen::abi`, the same declaration that generates the guest bindings. The catalog is parsed from the bindings `lvgl_rust_sys` already generated for the build target (its `BINDINGS` build metadata), so building graphics runs no second LVGL bindgen pass and builds no host copy of LVGL. The output is the `Function` enum, a packed table of IDs, argument counts and result kinds, and one `match` on the call. Constructors and scalar setters and getters expand into calls of a few shared helpers; custom adapters call a named handler; everything else falls through to the handwritten match in `call/handlers.rs`. To add a call, declare it in `abi.rs` and write a handler only if no generated shape fits.
@@ -358,6 +422,7 @@ revision with Core's configuration; Xila helpers retain their `0xf000+` IDs.
 - [0015. Wake window consumers when events arrive](../../documentation/decisions/0015-window-wakeup.md)
 - [0016. Give windows an LVGL class and an explicit owner](../../documentation/decisions/0016-window-class.md)
 - [0024. Link only the selected font variants](../../documentation/decisions/0024-font-linking.md)
+- [0356. Build the fonts for the alphabets of the board](../../documentation/decisions/0356-alphabet-glyph-sets.md)
 - [0083. Share one bounded file browser component](../../documentation/decisions/0083-shared-file-browser.md)
 - [0038. Bound window events and preserve complete input gestures](../../documentation/decisions/0038-bounded-window-events.md)
 - [0039. Use the system heap for LVGL by default](../../documentation/decisions/0039-lvgl-heap.md)

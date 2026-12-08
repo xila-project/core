@@ -164,7 +164,14 @@ impl Appearance {
         })
     }
 
-    pub async fn load(vfs: &VirtualFileSystem, task: TaskIdentifier) -> io_error::Result<Self> {
+    /// Load the appearance of the user of `task`. A missing file gives the
+    /// default appearance. A corrupt record gives the default theme at the
+    /// current screen brightness; the file stays on disk until the next save.
+    pub async fn load(
+        manager: &graphics::Manager,
+        vfs: &VirtualFileSystem,
+        task: TaskIdentifier,
+    ) -> io_error::Result<Self> {
         let user = vfs.task_manager().get_user(task).await?;
         let path = vfs
             .get_user_home(user)
@@ -189,7 +196,19 @@ impl Appearance {
             length += read;
         }
         file.close(vfs).await?;
-        Self::decode(&bytes[..length]).ok_or(io_error::Kind::InvalidArgument)
+        Ok(Self::decode_or_current_brightness(
+            &bytes[..length],
+            manager.get_brightness().await.ok(),
+        ))
+    }
+
+    fn decode_or_current_brightness(bytes: &[u8], current_brightness: Option<u8>) -> Self {
+        Self::decode(bytes).unwrap_or_else(|| Self {
+            brightness: current_brightness
+                .unwrap_or(BRIGHTNESS_FULL)
+                .clamp(MINIMUM_BRIGHTNESS, BRIGHTNESS_FULL),
+            ..Self::default()
+        })
     }
 
     /// Persist this user's choices. Callers must serialize saves for that user;
@@ -244,7 +263,8 @@ fn checksum(bytes: &[u8]) -> u32 {
 
 /// Restore the current user's appearance at login, before opening application
 /// windows. This acquires the LVGL lock; callers must not already hold it.
-/// Invalid preferences leave the existing theme intact.
+/// Unreadable preferences leave the existing theme intact. A corrupt record
+/// applies the default theme at the current screen brightness.
 pub async fn restore_appearance(
     manager: &graphics::Manager,
     vfs: &VirtualFileSystem,
@@ -255,7 +275,7 @@ pub async fn restore_appearance(
     {
         log::warning!("Could not prepare user home: {}", error);
     }
-    match Appearance::load(vfs, task).await {
+    match Appearance::load(manager, vfs, task).await {
         Ok(appearance) => {
             let mut guard = manager.lock().await;
             if let Err(error) = appearance.apply(manager, &mut guard).await {
@@ -331,6 +351,23 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn corrupt_record_uses_current_brightness_and_clamps_it() {
+        let corrupt = [0; RECORD_SIZE];
+        assert_eq!(
+            Appearance::decode_or_current_brightness(&corrupt, Some(120)).brightness,
+            120
+        );
+        assert_eq!(
+            Appearance::decode_or_current_brightness(&corrupt, Some(1)).brightness,
+            MINIMUM_BRIGHTNESS
+        );
+        assert_eq!(
+            Appearance::decode_or_current_brightness(&corrupt, None).brightness,
+            BRIGHTNESS_FULL
+        );
     }
 
     #[test]
