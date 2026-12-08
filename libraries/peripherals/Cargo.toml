@@ -45,6 +45,8 @@ pwm = ["dep:embedded-hal"]
 # Real-time clock (wall-clock UTC across resets) lower-half contract.
 real-time-clock = []
 uart = ["dep:embedded-io", "dep:embedded-io-async"]
+# Hardware watchdog timer contract, supervised by `task::watchdog`.
+watchdog = []
 mock = [
   "adc",
   "can",
@@ -58,6 +60,7 @@ mock = [
   "real-time-clock",
   "spi",
   "uart",
+  "watchdog",
   "dep:portable-atomic",
   "dep:embassy-sync",
 ]

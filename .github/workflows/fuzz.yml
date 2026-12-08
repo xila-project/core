@@ -50,6 +50,7 @@ jobs:
           - path
           - sntp_configuration
           - time_zone
+          - transfer_protocol
           - vfs_path
     env:
       MISE_ENV: ci
@@ -66,7 +67,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           toolchain-task: ci:toolchain-nightly
           cache-mode: target

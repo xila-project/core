@@ -1,0 +1,12 @@
+[package]
+name = "xila-transfer-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Frames and messages of the Xila device transfer protocol"
+
+[lints]
+workspace = true
+
+[lib]
+name = "transfer_protocol"

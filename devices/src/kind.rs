@@ -15,6 +15,7 @@
 //! | `b'N'`    | `0x4E` | Neural network      | `device::neural_network` / `drivers_neural_network` |
 //! | `b'P'`    | `0x50` | System power        | `device::power` / `drivers_peripherals::power` |
 //! | `b'T'`    | `0x54` | Terminal / character| `file_system::character_device`          |
+//! | `b'W'`    | `0x57` | Watchdog            | `device::watchdog` / `drivers_peripherals::watchdog` |
 //! | `b'L'`    | `0x4C` | Bluetooth LE        | `device::bluetooth` / `bluetooth`       |
 //! | `b'a'`    | `0x61` | ADC                 | `device::adc` / `drivers_peripherals::adc`|
 //! | `b'c'`    | `0x63` | CAN                 | `device::can` / `drivers_peripherals::can` |
@@ -66,6 +67,9 @@ pub const POWER: u8 = b'P';
 /// dependency cycle (`device` depends on `file_system`).
 pub const TERMINAL: u8 = b'T';
 
+/// Watchdog status (`b'W'`).
+pub const WATCHDOG: u8 = b'W';
+
 /// Analog-to-digital converter (`b'a'`).
 pub const ADC: u8 = b'a';
 
@@ -115,6 +119,7 @@ pub const ALL: &[u8] = &[
     NEURAL_NETWORK,
     POWER,
     TERMINAL,
+    WATCHDOG,
     ADC,
     CAN,
     GPIO,

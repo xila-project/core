@@ -2950,12 +2950,14 @@ dependencies = [
  "quote",
  "smoltcp",
  "syn 3.0.10",
+ "xila-device",
  "xila-file-system",
  "xila-graphics",
  "xila-io-error",
  "xila-log",
  "xila-memory-file-system",
  "xila-network",
+ "xila-shared",
  "xila-stackful",
  "xila-task",
  "xila-testing-support",
@@ -3489,6 +3491,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "xila-io-error",
+ "xila-peripherals",
  "xila-task-macros",
  "xila-users",
 ]
@@ -3562,6 +3565,10 @@ dependencies = [
  "chrono",
  "chrono-tz",
 ]
+
+[[package]]
+name = "xila-transfer-protocol"
+version = "0.1.0"
 
 [[package]]
 name = "xila-users"
