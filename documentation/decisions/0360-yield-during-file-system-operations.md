@@ -189,8 +189,8 @@ padding beside the 4-byte lock future.
   small namespace futures grow by 4 bytes each for the yield flag.
 - **Flash memory:** in the initial measurement against `03b58f4a`, `default`
   shrank by 264 bytes, `graphics` grew by 188 bytes, and `multicast_dns` grew
-  by 312 bytes. The initial `graphics` result was 384 bytes above the
-  baseline at `03b58f4a`, within the 1,024-byte gate.
+  by 312 bytes. The initial `graphics` result, 717,660 bytes, was
+  384 bytes above `tools/size_probe/baseline.json`, within the 1,024-byte gate.
 - **CPU time:** one relaxed byte load, addition, store and bitmask per storage
   or namespace operation, plus one executor reschedule every 8 work units or
   32 KiB. Negligible beside flash input and output times (milliseconds per erase
