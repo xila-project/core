@@ -57,6 +57,10 @@ pub(crate) fn password_matches(password: &str, salt: &str, stored: &str) -> bool
     let Some((iterations, digest)) = parameters.split_once('$') else {
         return false;
     };
+    // Accept only the canonical decimal form, so that one record has one text.
+    if iterations.starts_with('0') || !iterations.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
     // Set a minimum work factor and bound the time spent in the executor.
     let Ok(iterations) = iterations.parse::<u16>() else {
         return false;
@@ -115,6 +119,10 @@ mod tests {
         for header in [
             "pbkdf2-sha512$2000",
             "pbkdf2-sha256$0",
+            "pbkdf2-sha256$1999",
+            "pbkdf2-sha256$+2000",
+            "pbkdf2-sha256$02000",
+            "pbkdf2-sha256$",
             "pbkdf2-sha256$8193",
             "pbkdf2-sha256$65536",
             "pbkdf2-sha256$100000",

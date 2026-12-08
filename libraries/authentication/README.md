@@ -38,7 +38,8 @@ uses lowercase hexadecimal. The `salt` field stores 16 random bytes as
 32 lowercase hexadecimal characters. PBKDF2 uses the ASCII salt as stored.
 
 Accounts with SHA-512 credentials from before this change cannot log in.
-Reinstall the storage image or recreate the accounts.
+Reinstall the storage image, or remove the account records with the factory
+reset of the `recovery` feature, then create the accounts again.
 
 ## Accounts without a password
 

@@ -69,9 +69,10 @@ AMD Ryzen 9 3900X.
 ## Consequences
 
 Accounts with SHA-512 credentials from before this change cannot log in.
-Reinstall the storage image or recreate the accounts. Existing records stay
-registered with their identifiers, names, homes and groups. Their presence
-prevents first-account setup on an installed device.
+Reinstall the storage image, or remove the account records with the factory
+reset of the `recovery` feature, then create the accounts again. Existing
+records stay registered with their identifiers, names, homes and groups. Their
+presence prevents first-account setup on an installed device.
 
 The hash device still serves file-based digest callers, as in
 [0013](0013-hashing-device.md). A device operation for each HMAC would add

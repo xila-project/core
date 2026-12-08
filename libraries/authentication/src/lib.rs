@@ -42,7 +42,8 @@
 //! `hash`. The login asks for a new password and calls
 //! [`user::set_first_password`], which works only for such an account.
 //! Accounts with legacy SHA-512 credentials cannot log in. Reinstall the
-//! storage image or recreate the accounts.
+//! storage image, or remove the account records with the factory reset of the
+//! `recovery` feature, then create the accounts again.
 //! [`user::create_user`] and [`user::create_first_user`] refuse an empty
 //! password with [`Error::EmptyPassword`]. Decision record 0084
 //! (`documentation/decisions/0084-seeded-administrator-without-password.md`)
