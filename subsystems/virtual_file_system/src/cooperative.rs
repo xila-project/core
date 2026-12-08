@@ -13,9 +13,19 @@
 //! `Poll::Pending` once. The executor then ends the pass and polls the other
 //! ready tasks.
 //!
+//! A yield is useful only when an executor polls the operation. Two cases skip
+//! the yield and keep it due, so that the next charged operation yields:
+//!
+//! - The waker has a null data pointer. Such a waker cannot identify a task:
+//!   `task::block_on` (and `stackful::suspend_on` outside a coroutine) poll
+//!   with one and poll again at once, so a `Poll::Pending` gives no other task
+//!   a pass.
+//! - A [`YieldSuppression`] exists. The graphics manager holds one with its
+//!   lock, because other tasks wait for that lock with `task::block_on`, which
+//!   spins forever when the holder is suspended on the same executor.
+//!
 //! The yield uses no timer and no browser macrotask callback, so callers that
-//! drive a future with `task::block_on` or `stackful::suspend_on` outside a
-//! coroutine poll it again immediately and cannot deadlock.
+//! drive a future with `task::block_on` cannot deadlock.
 //!
 //! See decision record 0360 and Core issue 1134.
 
@@ -73,17 +83,17 @@ impl YieldBudget {
         (previous ^ next) & !(YIELD_UNITS - 1) != 0
     }
 
-    /// Charge `units` and return a future that yields once if a yield is due.
-    pub(crate) fn charge(&self, units: u8) -> YieldIfDue {
-        YieldIfDue {
-            pending: self.charge_due(units),
-        }
+    /// Keep a skipped yield due: move the counter to one unit before the next
+    /// multiple of [`YIELD_UNITS`], so that the next charge crosses it.
+    fn keep_due(&self) {
+        let current = self.0.load(Ordering::Relaxed);
+        self.0.store(current | (YIELD_UNITS - 1), Ordering::Relaxed);
     }
 
     /// Charge `units`, yield once if a yield is due, and then poll `future`.
-    pub(crate) fn yield_then<F>(&self, units: u8, future: F) -> YieldThen<F> {
+    pub(crate) fn yield_then<F>(&self, units: u8, future: F) -> YieldThen<'_, F> {
         YieldThen {
-            pending: self.charge_due(units),
+            due: self.charge_due(units).then_some(self),
             future,
         }
     }
@@ -95,51 +105,86 @@ pub(crate) fn transfer_units(bytes: usize) -> u8 {
     (bytes.saturating_sub(1) / BLOCK_SIZE + 1).min(YIELD_UNITS as usize) as u8
 }
 
+/// Number of live [`YieldSuppression`] values.
+static SUPPRESSIONS: AtomicU8 = AtomicU8::new(0);
+
+/// Skip the cooperative yields of every virtual file system while this value
+/// exists. A skipped yield stays due and happens at the first charged
+/// operation after the last suppression is dropped.
+///
+/// Hold one together with a lock that other tasks wait for with
+/// `task::block_on` (the graphics lock). Without it, a task that holds such a
+/// lock across a file operation could yield, and a peer task on the same
+/// executor that blocks on the lock would spin forever. See decision 0360.
+#[must_use = "the suppression ends when the value is dropped"]
+pub struct YieldSuppression(());
+
+impl YieldSuppression {
+    #[inline(never)]
+    pub fn new() -> Self {
+        SUPPRESSIONS.fetch_add(1, Ordering::Relaxed);
+        Self(())
+    }
+}
+
+impl Default for YieldSuppression {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for YieldSuppression {
+    #[inline(never)]
+    fn drop(&mut self) {
+        SUPPRESSIONS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// Take a due yield inside a poll function. When this returns `true`, the task
 /// is already woken and the caller must return `Poll::Pending`.
+///
+/// When the waker cannot reach a task or a [`YieldSuppression`] exists, the
+/// yield is skipped and stays due in `budget` (see the module documentation).
 #[inline(never)]
-pub(crate) fn consume_yield(pending: &mut bool, context: &mut Context<'_>) -> bool {
-    let due = core::mem::replace(pending, false);
-    if due {
-        context.waker().wake_by_ref();
+pub(crate) fn consume_yield(
+    pending: &mut bool,
+    budget: &YieldBudget,
+    context: &mut Context<'_>,
+) -> bool {
+    if !core::mem::replace(pending, false) {
+        return false;
     }
-    due
-}
-
-/// Future that returns `Poll::Pending` once when a yield is due.
-pub(crate) struct YieldIfDue {
-    pending: bool,
-}
-
-impl Future for YieldIfDue {
-    type Output = ();
-
-    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
-        if consume_yield(&mut self.pending, context) {
-            Poll::Pending
-        } else {
-            Poll::Ready(())
-        }
+    let waker = context.waker();
+    if waker.data().is_null() || SUPPRESSIONS.load(Ordering::Relaxed) != 0 {
+        budget.keep_due();
+        return false;
     }
+    waker.wake_by_ref();
+    true
 }
 
 /// Future that returns `Poll::Pending` once when a yield is due, then polls
 /// `future` in place without an intermediate async state machine.
-pub(crate) struct YieldThen<F> {
-    pending: bool,
+///
+/// `due` holds the budget only while a yield is due. A reference has the same
+/// size as the `bool` and padding that it replaces beside a lock future.
+pub(crate) struct YieldThen<'a, F> {
+    due: Option<&'a YieldBudget>,
     future: F,
 }
 
-impl<F: Future> Future for YieldThen<F> {
+impl<F: Future> Future for YieldThen<'_, F> {
     type Output = F::Output;
 
     #[inline(never)]
     fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
-        // SAFETY: `pending` is not structurally pinned and `future` is never
+        // SAFETY: `due` is not structurally pinned and `future` is never
         // moved out of `self`. `YieldThen` has no `Drop` implementation and is
         // `Unpin` only when `F` is `Unpin`.
         let this = unsafe { self.get_unchecked_mut() };
-        if consume_yield(&mut this.pending, context) {
+        if let Some(budget) = this.due.take()
+            && consume_yield(&mut true, budget, context)
+        {
             return Poll::Pending;
         }
         // SAFETY: `this.future` is structurally pinned inside `self`.
@@ -150,18 +195,31 @@ impl<F: Future> Future for YieldThen<F> {
 #[cfg(test)]
 #[allow(
     clippy::disallowed_types,
-    reason = "host-only unit tests use std::sync::Arc for a test waker"
+    reason = "host-only unit tests use std::sync::Arc for a test waker and std::sync::Mutex to serialize the suppression count"
 )]
 mod tests {
     extern crate std;
 
     use super::*;
     use core::{
+        future::{poll_fn, ready},
         pin::pin,
         sync::atomic::{AtomicUsize, Ordering as AtomicOrdering},
         task::Waker,
     };
-    use std::{sync::Arc, task::Wake};
+    use std::{
+        sync::{Arc, Mutex, MutexGuard},
+        task::Wake,
+    };
+
+    /// Serialize the tests: [`YieldSuppression`] changes a process-wide count.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    fn serial() -> MutexGuard<'static, ()> {
+        SERIAL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     struct CountingWaker(AtomicUsize);
 
@@ -172,6 +230,24 @@ mod tests {
 
         fn wake_by_ref(self: &Arc<Self>) {
             self.0.fetch_add(1, AtomicOrdering::SeqCst);
+        }
+    }
+
+    fn counting_waker() -> (Arc<CountingWaker>, Waker) {
+        let wakes = Arc::new(CountingWaker(AtomicUsize::new(0)));
+        let waker = Waker::from(wakes.clone());
+        (wakes, waker)
+    }
+
+    /// Charge `units` and poll once with `context`. Return `true` on a yield.
+    fn yields(budget: &YieldBudget, units: u8, context: &mut Context<'_>) -> bool {
+        let mut future = pin!(budget.yield_then(units, ready(())));
+        match future.as_mut().poll(context) {
+            Poll::Pending => {
+                assert_eq!(future.as_mut().poll(context), Poll::Ready(()));
+                true
+            }
+            Poll::Ready(()) => false,
         }
     }
 
@@ -190,22 +266,16 @@ mod tests {
 
     #[test]
     fn budget_yields_on_every_boundary_including_u8_wraparound() {
+        let _serial = serial();
         let budget = YieldBudget::new();
-        let wakes = Arc::new(CountingWaker(AtomicUsize::new(0)));
-        let waker = Waker::from(wakes.clone());
+        let (wakes, waker) = counting_waker();
         let mut context = Context::from_waker(&waker);
 
         let mut yield_count = 0usize;
         for step in 1..=264usize {
-            let mut future = pin!(budget.charge(1));
-            let first = future.as_mut().poll(&mut context);
-            if step % usize::from(YIELD_UNITS) == 0 {
-                assert_eq!(first, Poll::Pending, "step {step} should yield");
-                assert_eq!(future.as_mut().poll(&mut context), Poll::Ready(()));
-                yield_count += 1;
-            } else {
-                assert_eq!(first, Poll::Ready(()), "step {step} should not yield");
-            }
+            let expected = step % usize::from(YIELD_UNITS) == 0;
+            assert_eq!(yields(&budget, 1, &mut context), expected, "step {step}");
+            yield_count += usize::from(expected);
         }
         assert_eq!(yield_count, 264 / usize::from(YIELD_UNITS));
         assert_eq!(wakes.0.load(AtomicOrdering::SeqCst), yield_count);
@@ -213,31 +283,28 @@ mod tests {
 
     #[test]
     fn multi_unit_charges_trigger_when_crossing_a_boundary() {
+        let _serial = serial();
         let budget = YieldBudget::new();
-        let mut context = Context::from_waker(Waker::noop());
+        let (_wakes, waker) = counting_waker();
+        let mut context = Context::from_waker(&waker);
 
-        assert_eq!(pin!(budget.charge(5)).poll(&mut context), Poll::Ready(()));
-        let mut crossed = pin!(budget.charge(4));
-        assert_eq!(crossed.as_mut().poll(&mut context), Poll::Pending);
-        assert_eq!(crossed.as_mut().poll(&mut context), Poll::Ready(()));
-
+        assert!(!yields(&budget, 5, &mut context));
+        assert!(yields(&budget, 4, &mut context));
         // Full-budget charge always crosses a boundary.
-        let mut full = pin!(budget.charge(YIELD_UNITS));
-        assert_eq!(full.as_mut().poll(&mut context), Poll::Pending);
-        assert_eq!(full.as_mut().poll(&mut context), Poll::Ready(()));
+        assert!(yields(&budget, YIELD_UNITS, &mut context));
     }
 
     #[test]
     fn yield_then_polls_inner_future_only_after_due_yield() {
+        let _serial = serial();
         let budget = YieldBudget::new();
-        let wakes = Arc::new(CountingWaker(AtomicUsize::new(0)));
-        let waker = Waker::from(wakes.clone());
+        let (wakes, waker) = counting_waker();
         let mut context = Context::from_waker(&waker);
         let polls = AtomicUsize::new(0);
 
         let mut future = pin!(budget.yield_then(
             YIELD_UNITS,
-            core::future::poll_fn(|_| {
+            poll_fn(|_| {
                 let count = polls.fetch_add(1, AtomicOrdering::SeqCst) + 1;
                 Poll::Ready(count)
             }),
@@ -251,13 +318,54 @@ mod tests {
         assert_eq!(polls.load(AtomicOrdering::SeqCst), 1);
     }
 
+    /// The yield detection depends on this property of `task::block_on`.
     #[test]
-    fn block_on_completes_without_deadlocking() {
+    fn block_on_polls_with_a_null_data_waker() {
+        assert!(task::block_on(poll_fn(|context| Poll::Ready(
+            context.waker().data().is_null()
+        ))));
+    }
+
+    #[test]
+    fn block_on_skips_the_yield_and_keeps_it_due() {
+        let _serial = serial();
         let budget = YieldBudget::new();
-        task::block_on(budget.charge(YIELD_UNITS));
+        let (wakes, waker) = counting_waker();
+        let mut context = Context::from_waker(&waker);
+
+        for start in 0..YIELD_UNITS {
+            assert_eq!(
+                task::block_on(budget.yield_then(YIELD_UNITS, ready(start))),
+                start
+            );
+            // The next charge of one unit takes the skipped yield.
+            assert!(yields(&budget, 1, &mut context), "start {start}");
+            assert!(!yields(&budget, 1, &mut context), "start {start}");
+        }
         assert_eq!(
-            task::block_on(budget.yield_then(YIELD_UNITS, core::future::ready(7))),
-            7
+            wakes.0.load(AtomicOrdering::SeqCst),
+            usize::from(YIELD_UNITS)
         );
+    }
+
+    #[test]
+    fn suppression_skips_the_yield_and_keeps_it_due() {
+        let _serial = serial();
+        let budget = YieldBudget::new();
+        let (wakes, waker) = counting_waker();
+        let mut context = Context::from_waker(&waker);
+
+        {
+            let _outer = YieldSuppression::new();
+            let inner = YieldSuppression::new();
+            for _ in 0..3 * YIELD_UNITS {
+                assert!(!yields(&budget, 1, &mut context));
+            }
+            drop(inner);
+            assert!(!yields(&budget, YIELD_UNITS, &mut context));
+        }
+        assert_eq!(wakes.0.load(AtomicOrdering::SeqCst), 0);
+        assert!(yields(&budget, 1, &mut context));
+        assert_eq!(wakes.0.load(AtomicOrdering::SeqCst), 1);
     }
 }

@@ -57,10 +57,17 @@ impl<'a> Directory<'a> {
             .await
     }
 
-    pub async fn read(&mut self) -> Result<Option<Entry>> {
-        // A long listing must not keep the executor: see `crate::cooperative`.
-        self.0.virtual_file_system().yield_cooperative(1).await;
-        self.0.read()
+    /// Read the next entry. A long listing must not keep the executor, so
+    /// the read can yield first (see decision 0360).
+    pub fn read(&mut self) -> impl core::future::Future<Output = Result<Option<Entry>>> + '_ {
+        let mut pending = self.0.virtual_file_system().yield_budget().charge_due(1);
+        core::future::poll_fn(move |context| {
+            let budget = self.0.virtual_file_system().yield_budget();
+            if crate::cooperative::consume_yield(&mut pending, budget, context) {
+                return core::task::Poll::Pending;
+            }
+            core::task::Poll::Ready(self.0.read())
+        })
     }
 
     pub async fn get_position(&mut self) -> Result<Size> {

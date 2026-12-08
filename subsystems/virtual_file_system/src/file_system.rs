@@ -153,16 +153,9 @@ impl VirtualFileSystem {
         self.users_manager
     }
 
-    /// Charge `units` of storage work and yield to the executor once when a
-    /// yield is due (see [`crate::cooperative`]). Do not hold a virtual file
-    /// system lock across this wait.
-    pub(crate) fn yield_cooperative(&self, units: u8) -> crate::cooperative::YieldIfDue {
-        self.yield_budget.charge(units)
-    }
-
-    /// Charge `units` of storage work. The caller yields when this returns `true`.
-    pub(crate) fn charge_yield_due(&self, units: u8) -> bool {
-        self.yield_budget.charge_due(units)
+    /// The cooperative yield budget (see [`crate::cooperative`]).
+    pub(crate) fn yield_budget(&self) -> &crate::cooperative::YieldBudget {
+        &self.yield_budget
     }
 
     /// Take the read lock of the mounted file systems for a path operation.

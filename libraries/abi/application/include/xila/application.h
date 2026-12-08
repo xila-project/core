@@ -282,7 +282,7 @@ typedef struct XilaChild XilaChild;
 typedef struct XilaDirectory XilaDirectory;
 
 /**
- * Opaque owned listing with at most one pending VFS entry for buffer retries.
+ * Opaque owned listing with at most one pending virtual file system entry for buffer retries.
  */
 typedef struct XilaDirectoryIterator XilaDirectoryIterator;
 

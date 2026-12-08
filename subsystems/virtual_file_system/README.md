@@ -81,7 +81,14 @@ operation, directory read or storage flush, and 1 unit per started 4,096 bytes
 counter crosses a multiple of 8, the operation wakes its own task and returns
 `Poll::Pending` once before acquiring any lock. Pipes and character devices are
 not charged because they already suspend when empty or full. `File::write_to_path`
-chunks writes at 32 KiB so large single-slice writes also yield.
+chunks writes at 32 KiB so large single-slice writes also yield. Its first
+write, which follows the truncation, is not charged.
+
+A yield is skipped and stays due when the waker has a null data pointer, which
+is the waker of `task::block_on`, or while a `YieldSuppression` exists. The
+first charged operation after that yields. The graphics lock holds a
+`YieldSuppression`, because other tasks wait for that lock with
+`task::block_on`.
 
 A single `File::read` or `File::write` call still passes its entire slice to
 the backend in one call, and a single synchronous backend call (such as a

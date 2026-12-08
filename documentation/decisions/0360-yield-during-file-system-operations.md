@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Source: Recorded ([Core #1134](https://github.com/xila-project/core/issues/1134))
-- Crates: `xila-virtual-file-system`, `xila-abi-application`
+- Crates: `xila-virtual-file-system`, `xila-abi-application`, `xila-graphics`
 - Review trigger: A single synchronous backend call (such as a LittleFS free-block scan on a large, nearly full microSD card or a storage format) exceeds a board watchdog timeout, or measured cooperative yield overhead regresses flash throughput.
 
 ## Context
@@ -59,7 +59,8 @@ Place one lock-safe cooperative yield budget inside `VirtualFileSystem`
     when empty or full.
   - `File::write_to_path` bounds each internal `File::write` slice to
     32,768 bytes (one full budget) so a single large write yields between
-    chunks.
+    chunks. Its first write, which follows the truncation, is not charged
+    and cannot yield.
   - `xila_directory_iterator_next` in `xila-abi-application` suspends on
     `Directory::read` when called inside a native coroutine, matching
     `xila_file_read` and `xila_file_write`.
@@ -71,6 +72,32 @@ Place one lock-safe cooperative yield budget inside `VirtualFileSystem`
   section on targets without native atomic read-modify-write instructions (such as
   `riscv32imc`). A lost increment across concurrent executors delays at most
   one yield by one operation.
+- **Skipped yields stay due.** A yield gives the other tasks a pass only when
+  an executor polls the operation. `task::block_on` (and
+  `stackful::suspend_on` outside a coroutine) polls with a waker that has a
+  null data pointer and polls again at once, so a `Poll::Pending` there only
+  wastes a poll. When the waker has a null data pointer, the operation does
+  not return `Poll::Pending`. It moves the counter to one unit before the next
+  multiple of 8 instead, so that the next charged operation yields. Without
+  this, a loop in which every boundary falls on a charge made under
+  `task::block_on` never yields. `File::close` runs its close through
+  `task::block_on`, so a loop of `File::open` and `File::close`, of empty
+  `File::write_to_path` calls or of small `File::read_from_path` calls gave
+  the peer task 0 passes in 1,000 iterations for some start values of the
+  counter. A unit test checks that `task::block_on` keeps a null data
+  pointer, because the detection depends on it. Embassy executor wakers point
+  to their task and are never null.
+- **No yield under the graphics lock.** Other tasks wait for the graphics lock
+  with `task::block_on` (`Manager::synchronous_lock`, `lock_function_sync`,
+  `with_lvgl_sync`, and destructors in Applications). If the holder of the
+  lock yielded, such a wait on the same executor would spin forever. The
+  graphics guard therefore holds a `virtual_file_system::YieldSuppression`, a
+  zero-size value that counts in a static byte. While one exists, yields are
+  skipped and stay due, as under `task::block_on`. File operations under the
+  graphics lock then behave as they did before this decision. The count is
+  global, so tasks that do not hold the lock also skip their yields while
+  the lock is held. The lock is held only briefly outside the cases in
+  [applications#389](https://github.com/xila-project/applications/issues/389).
 - **No timer or `task::yield_now()`.** Returning a self-waking `Poll::Pending`
   ends the current Embassy executor pass so `ExecutorHeartbeat` advances and
   every other ready task runs. Under `task::block_on`, the polling loop polls
@@ -90,10 +117,12 @@ Place one lock-safe cooperative yield budget inside `VirtualFileSystem`
   nested state machines and dead home-provisioning branches out of
   `task::block_on` callers such as the graphics file browser.
 - **Excluded paths.** `SynchronousFile` direct probes, `is_mount_point`,
-  `uninitialize`, `shutdown_storage`, `unmount_all`, and `File::close` do not
-  yield. Every loop that closes files already opens, reads or writes them, and
-  keeping `File::close` as a direct forward avoids storing a second copy of the
-  88-byte by-value `File` inside an asynchronous state machine.
+  `uninitialize`, `shutdown_storage` and `unmount_all` do not charge.
+  `File::close` charges one unit through `close_with_reference`, but it runs
+  under `task::block_on`, so it never yields itself: a yield that falls due
+  there moves to the next charged operation. Keeping `File::close` as a
+  direct forward avoids storing a second copy of the 88-byte by-value `File`
+  inside an asynchronous state machine.
 
 ## Impact on the design priorities
 
@@ -130,7 +159,27 @@ hardware.
 | `VirtualFileSystem::open_directory_with_root` | 60 | 64 | +4 |
 | `Directory::read` | 8 | 12 | +4 |
 
-- **RAM:** 0 bytes of static RAM and 0 bytes added to `VirtualFileSystem`.
+The review fixes (skipped yields stay due, the suppression under the graphics
+lock, the uncharged first write of `File::write_to_path`) were measured on
+2026-12-08 with the same probe, rustc and Clang, against Core commit
+`1be0b73e` (the first version of this change):
+
+| Probe variant | Flash before (`1be0b73e`, bytes) | Flash after (bytes) | Delta (bytes) | Static RAM before (bytes) | Static RAM after (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `default` | 174,044 | 174,012 | -32 | 140 | 140 |
+| `graphics` | 717,744 | 717,768 | +24 | 1,220 | 1,224 |
+| `multicast_dns` | 190,348 | 190,420 | +72 | 144 | 144 |
+
+The suppression count is one byte of `.bss`. It is absorbed by alignment in
+`default` and costs 4 bytes in `graphics`. `tools/size_probe/baseline.json`
+records these sizes. All future sizes in the table above stay the same, except
+`Directory::read`, which is now a `poll_fn` future of 8 bytes instead of 12.
+`YieldThen` keeps 8 bytes: the budget reference replaces the flag and its
+padding beside the 4-byte lock future.
+
+- **RAM:** 0 bytes added to `VirtualFileSystem`. 1 byte of static RAM for the
+  suppression count (4 bytes after alignment in the `graphics` probe), which
+  prevents a deadlock under the graphics lock.
   Removing the redundant `async fn` wrappers shrinks `File::read` and
   `File::write` by 40 bytes each, `File::flush` by 12 bytes, and
   `VirtualFileSystem::create_directory_with_permissions` by 56 bytes. Four
@@ -146,7 +195,9 @@ hardware.
   or program cycle).
 - **Security and stability:** every yield occurs before acquiring any lock, so
   a yielded task never blocks concurrent virtual file system access, unmount,
-  or shutdown, and never increases critical-section latency. Watchdog feeds and
+  or shutdown, and never increases critical-section latency. File operations
+  do not yield under the graphics lock, so they cannot deadlock a task that
+  waits for that lock with `task::block_on`. Watchdog feeds and
   peer tasks progress throughout long copies, directory walks and removals.
 - **Maintainability:** all budget logic lives in one internal module
   (`cooperative.rs`) instead of being duplicated across every caller loop.
@@ -166,6 +217,19 @@ hardware.
   write, flush}` would also break `SynchronousFile` callers (`read_sync`,
   `write_sync`, `flush_sync`), which translate `Poll::Pending` into
   `Kind::WouldBlock`.
+- **Do not charge `File::close`.** Taking the namespace lock without a charge
+  in `close_with_reference` fixes the loops with a close. It does not fix other
+  charges made under `task::block_on`, for example `SynchronousFile::open`: a
+  loop of `SynchronousFile::open`, `close` and one asynchronous statistics
+  call still gave 0 passes for 4 of the 8 start values of the counter.
+- **Do not charge synchronous paths.** Every entry point that runs under
+  `task::block_on` would need an uncharged variant, and the virtual file
+  system cannot see callers outside Core (Wasm host bindings, the graphics
+  file browser) that drive its futures with `task::block_on`. Detecting the
+  waker covers all of them in one place.
+- **Keep the yield suppression in `VirtualFileSystem`.** The graphics guard has
+  no reference to the virtual file system instance. A reference in the
+  graphics manager costs more RAM than the static byte.
 - **Call `task::yield_now()` from the virtual file system.** On `wasm32`,
   `task::yield_now()` waits on a JavaScript `MessageChannel` or a 10 ms WASI
   timer, which deadlocks synchronous wrappers that drive virtual file system
@@ -183,6 +247,21 @@ hardware.
 - Long asynchronous loops of file reads, file writes, directory listings, file
   creations and file removals yield automatically without manual yields in
   caller code, including from native C and Rust coroutines.
+- Sequences that ran in one executor pass can now be interleaved. A loop of
+  file operations can let another task run between two operations. A future
+  dropped after a yield (`select`, a timeout) stops between two operations.
+  `File::write_to_path` truncates the file and then writes it: a buffer of at
+  most 32 KiB is written without a yield after the truncation, but a larger
+  buffer can yield between two 32 KiB slices. Another task can then read a
+  file that holds only the first slices, and a dropped future leaves it so.
+  On a board with two executors, this was already possible before.
+- Holding a lock that other tasks wait for with `task::block_on` across an
+  await that can return `Poll::Pending` can deadlock. The graphics lock
+  suppresses the yields of file operations, so this decision adds no such
+  await. Applications still hold the graphics guard across other awaits that
+  can suspend, such as network operations in Settings, while destructors wait
+  for the lock with `task::block_on`. Applications tracks that hazard in
+  [applications#389](https://github.com/xila-project/applications/issues/389).
 - A single `File::read` or `File::write` call still transfers its entire buffer
   in one backend call so `O_APPEND` atomicity and regular-file transfer
   semantics do not change. Callers that transfer buffers much larger than
@@ -201,12 +280,14 @@ hardware.
 
 - [Core #1134](https://github.com/xila-project/core/issues/1134)
 - [Platforms #361](https://github.com/xila-project/platforms/issues/361)
+- [Applications #389](https://github.com/xila-project/applications/issues/389)
 - [`subsystems/virtual_file_system/src/cooperative.rs`](../../subsystems/virtual_file_system/src/cooperative.rs)
 - [`subsystems/virtual_file_system/src/operation.rs`](../../subsystems/virtual_file_system/src/operation.rs)
 - [`subsystems/virtual_file_system/src/file_system.rs`](../../subsystems/virtual_file_system/src/file_system.rs)
 - [`subsystems/virtual_file_system/src/file.rs`](../../subsystems/virtual_file_system/src/file.rs)
 - [`subsystems/virtual_file_system/src/directory.rs`](../../subsystems/virtual_file_system/src/directory.rs)
 - [`libraries/abi/application/src/iterator.rs`](../../libraries/abi/application/src/iterator.rs)
+- [`subsystems/graphics/src/manager.rs`](../../subsystems/graphics/src/manager.rs)
 - [0012. Run Core tasks on a cooperative async executor](0012-cooperative-task-runtime.md)
 - [0081. Keep synchronous VFS backend operations out of async state machines](0081-synchronous-backend-probes.md)
 - [0344. Link a Cortex-M probe to check Core size](0344-link-a-core-size-probe.md)

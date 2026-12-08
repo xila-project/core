@@ -1,8 +1,5 @@
 //! Borrowed operation state: dropping the future detaches device registrations.
-use crate::{
-    SynchronousFile,
-    cooperative::{consume_yield, transfer_units},
-};
+use crate::{SynchronousFile, cooperative::transfer_units};
 use core::{
     future::{Future, poll_fn},
     task::Poll,
@@ -34,7 +31,7 @@ pub(crate) fn read<'file, 'buffer, 'virtual_file_system>(
         pending_yield,
     };
     poll_fn(move |context| {
-        if consume_yield(&mut guard.pending_yield, context) {
+        if guard.file.consume_yield(&mut guard.pending_yield, context) {
             return Poll::Pending;
         }
         guard.file.poll_read(context, buffer, offset)
@@ -53,26 +50,29 @@ pub(crate) fn read_until<'file, 'buffer, 'delimiter, 'virtual_file_system>(
         pending_yield,
     };
     poll_fn(move |context| {
-        if consume_yield(&mut guard.pending_yield, context) {
+        if guard.file.consume_yield(&mut guard.pending_yield, context) {
             return Poll::Pending;
         }
         guard.file.poll_read_until(context, buffer, delimiter)
     })
 }
 
+/// Write `buffer`. When `charge` is `false`, the write is not charged and
+/// cannot yield (see [`crate::File::write_to_path`]).
 pub(crate) fn write<'file, 'buffer, 'virtual_file_system>(
     file: &'file mut SynchronousFile<'virtual_file_system>,
     buffer: &'buffer [u8],
     offset: Option<Size>,
+    charge: bool,
 ) -> impl Future<Output = Result<usize>> + use<'file, 'buffer, 'virtual_file_system> {
-    let pending_yield = file.charge_storage_units(transfer_units(buffer.len()));
+    let pending_yield = charge && file.charge_storage_units(transfer_units(buffer.len()));
     let mut guard = Guard {
         file,
         operation: Operation::Write,
         pending_yield,
     };
     poll_fn(move |context| {
-        if consume_yield(&mut guard.pending_yield, context) {
+        if guard.file.consume_yield(&mut guard.pending_yield, context) {
             return Poll::Pending;
         }
         guard.file.poll_write(context, buffer, offset)
@@ -89,7 +89,7 @@ pub(crate) fn flush<'file, 'virtual_file_system>(
         pending_yield,
     };
     poll_fn(move |context| {
-        if consume_yield(&mut guard.pending_yield, context) {
+        if guard.file.consume_yield(&mut guard.pending_yield, context) {
             return Poll::Pending;
         }
         guard.file.poll_flush(context)

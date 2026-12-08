@@ -18,6 +18,7 @@ mod readiness;
 mod synchronous_directory;
 mod synchronous_file;
 
+pub use cooperative::YieldSuppression;
 pub use directory::Directory;
 pub use file::{File, FileControlIterator};
 pub use file_system::{

@@ -609,6 +609,11 @@ impl GraphicsGuard<'_> {
 
 struct LvglGuard<'a> {
     _lock: MutexGuard<'a, CriticalSectionRawMutex, ()>,
+    /// Other tasks wait for the lock with `block_on` (`Manager::synchronous_lock`
+    /// and the `_sync` functions). Such a wait spins forever if the holder yields
+    /// on the same executor, so file operations under the lock do not yield.
+    /// Zero bytes. See Core decision 0360.
+    _no_file_system_yield: virtual_file_system::YieldSuppression,
 }
 
 // SAFETY: constructed only from GRAPHICS_LOCK, which serializes LVGL access
@@ -626,6 +631,7 @@ pub(crate) async fn lock_graphics() -> GraphicsGuard<'static> {
     GraphicsGuard {
         access: LvglGuard {
             _lock: GRAPHICS_LOCK.lock().await,
+            _no_file_system_yield: virtual_file_system::YieldSuppression::new(),
         },
         not_sync: PhantomData,
     }
@@ -639,7 +645,10 @@ pub(crate) fn lock_for_test() -> GraphicsGuard<'static> {
 
 pub(crate) fn try_lock_graphics() -> Option<GraphicsGuard<'static>> {
     GRAPHICS_LOCK.try_lock().ok().map(|lock| GraphicsGuard {
-        access: LvglGuard { _lock: lock },
+        access: LvglGuard {
+            _lock: lock,
+            _no_file_system_yield: virtual_file_system::YieldSuppression::new(),
+        },
         not_sync: PhantomData,
     })
 }

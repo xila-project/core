@@ -2404,4 +2404,75 @@ mod cancellation {
         // Returning and exiting allocate the same: tracking handles costs no allocation.
         assert_eq!(counts[0], counts[1]);
     }
+
+    /// Lists `/mnt` with no manual yield and returns the number of entries.
+    unsafe extern "C" fn walk_listing(startup: *const XilaStartup) -> i32 {
+        let startup = unsafe { &*startup };
+        let (mut directory, mut listing) = (ptr::null_mut(), ptr::null_mut());
+        let mut count = 0;
+        unsafe {
+            if xila_directory_open(
+                startup.home,
+                c"mnt".as_ptr(),
+                3,
+                XILA_RIGHT_READ,
+                &mut directory,
+            ) != Status::Ok
+                || xila_directory_iterator_open(directory, c"".as_ptr(), 0, &mut listing)
+                    != Status::Ok
+            {
+                return -1;
+            }
+            let mut name = [0u8; 32];
+            let (mut length, mut kind) = (0, 0);
+            loop {
+                match xila_directory_iterator_next(
+                    listing,
+                    name.as_mut_ptr().cast(),
+                    name.len(),
+                    &mut length,
+                    &mut kind,
+                ) {
+                    Status::Ok => count += 1,
+                    Status::End => break,
+                    _ => return -2,
+                }
+            }
+            if xila_directory_iterator_close(listing) != Status::Ok
+                || xila_directory_close(directory) != Status::Ok
+            {
+                return -3;
+            }
+        }
+        count
+    }
+
+    /// A native directory walk suspends the coroutine on the virtual file system's
+    /// cooperative yields, so the executor can run other tasks during the walk
+    /// (Core decision 0360).
+    #[task::test]
+    async fn native_directory_walk_yields_to_the_executor() {
+        const ENTRY_COUNT: usize = 40;
+        let world = world().await;
+        let World { vfs, task, .. } = world;
+        for index in 0..ENTRY_COUNT {
+            vfs.create_directory(task, &format!("/mnt/entry_{index:02}").as_str())
+                .await
+                .unwrap();
+        }
+        let mut run = Run::new(world.host, walk_listing, None, home());
+        let mut passes = 0;
+        let count = loop {
+            match run.poll().await {
+                Poll::Ready(count) => break count,
+                Poll::Pending => passes += 1,
+            }
+        };
+        assert_eq!(count, ENTRY_COUNT as i32);
+        // One unit for each of the 40 entries and the end: at least 5 yields.
+        assert!(
+            passes >= ENTRY_COUNT / 8,
+            "the walk of {ENTRY_COUNT} entries suspended only {passes} times"
+        );
+    }
 }
