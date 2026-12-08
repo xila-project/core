@@ -13,7 +13,6 @@
     "failed_to_get_new_user_identifier": "Neue Benutzerkennung konnte nicht ermittelt werden: {arg0}",
     "failed_to_get_user_file_path": "Pfad der Benutzerdatei konnte nicht ermittelt werden",
     "failed_to_get_user_identifier": "Benutzerkennung konnte nicht ermittelt werden: {arg0}",
-    "failed_to_hash_password": "Passwort konnte nicht gehasht werden: {arg0}",
     "failed_to_open_group_file": "Gruppendatei konnte nicht geöffnet werden: {arg0}",
     "failed_to_open_random_device": "Zufallsgerät konnte nicht geöffnet werden: {arg0}",
     "failed_to_open_user_file": "Benutzerdatei konnte nicht geöffnet werden: {arg0}",

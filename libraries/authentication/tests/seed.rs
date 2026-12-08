@@ -62,21 +62,12 @@ async fn mount(
             .await
             .unwrap();
     } else {
-        for path in ["/devices/random/source", "/devices/compute/hasher"] {
-            vfs.remove(task, &path).await.unwrap();
-        }
+        vfs.remove(task, &"/devices/random/source").await.unwrap();
     }
     vfs.mount_static(
         task,
         &"/devices/random/source",
         ItemStatic::CharacterDevice(random),
-    )
-    .await
-    .unwrap();
-    vfs.mount_static(
-        task,
-        &"/devices/compute/hasher",
-        ItemStatic::CharacterDevice(&drivers_core::HashDevice),
     )
     .await
     .unwrap();
@@ -120,8 +111,7 @@ async fn a_seeded_service_account_keeps_its_identifier_but_cannot_log_in() {
             let result = authentication::user::authenticate_user(&boot, "clock", password).await;
             assert!(matches!(result, Err(Error::LoginDisabled)));
             let result =
-                authentication::user::set_first_password(&boot, "clock", password, "new password")
-                    .await;
+                authentication::user::set_first_password(&boot, "clock", "new password").await;
             assert!(matches!(result, Err(Error::LoginDisabled)));
         }
         let result =
@@ -462,13 +452,10 @@ async fn a_first_password_is_refused_for_an_account_with_a_password() {
     authentication::user::create_user(&context, "alice", &secret, None)
         .await
         .unwrap();
-    for current in [&secret, &empty] {
-        assert!(matches!(
-            authentication::user::set_first_password(&context, "alice", current, &replacement)
-                .await,
-            Err(Error::PasswordAlreadySet)
-        ));
-    }
+    assert!(matches!(
+        authentication::user::set_first_password(&context, "alice", &replacement).await,
+        Err(Error::PasswordAlreadySet)
+    ));
     assert!(
         authentication::user::authenticate_user(&context, "alice", &secret)
             .await

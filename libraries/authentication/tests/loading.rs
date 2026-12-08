@@ -50,18 +50,13 @@ async fn fixture() -> Context<'static> {
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
         .unwrap();
-    for (path, device) in [
-        (
-            "/devices/random/source",
-            ItemStatic::CharacterDevice(&testing_support::RandomDevice),
-        ),
-        (
-            "/devices/compute/hasher",
-            ItemStatic::CharacterDevice(&drivers_core::HashDevice),
-        ),
-    ] {
-        vfs.mount_static(task, &path, device).await.unwrap();
-    }
+    vfs.mount_static(
+        task,
+        &"/devices/random/source",
+        ItemStatic::CharacterDevice(&testing_support::RandomDevice),
+    )
+    .await
+    .unwrap();
     Context {
         virtual_file_system: vfs,
         task_manager,
@@ -263,7 +258,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     .await
     .unwrap();
     assert!(matches!(
-        authentication::user::set_first_password(&boot, "bob", "", "new password").await,
+        authentication::user::set_first_password(&boot, "bob", "new password").await,
         Err(authentication::Error::FailedToGetUserIdentifier(_))
     ));
     let conflicts: Vec<_> = messages()
@@ -324,7 +319,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
         Err(users::Error::InvalidUserIdentifier)
     ));
     assert!(matches!(
-        authentication::user::set_first_password(&root_boot, "root", "", "new password").await,
+        authentication::user::set_first_password(&root_boot, "root", "new password").await,
         Err(authentication::Error::FailedToGetUserIdentifier(_))
     ));
 }
@@ -381,7 +376,7 @@ async fn root_record_cannot_authenticate_or_change_password() {
         authentication::user::authenticate_user(&boot, "root", &password)
             .await
             .map(|_| ()),
-        authentication::user::set_first_password(&boot, "root", &password, "replacement")
+        authentication::user::set_first_password(&boot, "root", "replacement")
             .await
             .map(|_| ()),
         authentication::user::change_user_password(&boot, "root", "replacement")

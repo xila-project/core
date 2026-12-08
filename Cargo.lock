@@ -1662,6 +1662,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pbkdf2"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
+dependencies = [
+ "digest",
+ "hmac",
+]
+
+[[package]]
 name = "pem-rfc7468"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3019,12 +3029,14 @@ dependencies = [
 name = "xila-authentication"
 version = "0.1.0"
 dependencies = [
+ "base16ct",
  "embassy-futures",
  "embassy-sync",
  "embedded-i18n",
  "miniserde",
- "xila-device",
- "xila-drivers-core",
+ "pbkdf2",
+ "sha2",
+ "subtle",
  "xila-file-system",
  "xila-io-error",
  "xila-little-fs",

@@ -13,7 +13,6 @@
     "failed_to_get_new_user_identifier": "新しいユーザー識別子の取得に失敗しました: {arg0}",
     "failed_to_get_user_file_path": "ユーザーファイルのパス取得に失敗しました",
     "failed_to_get_user_identifier": "ユーザー識別子の取得に失敗しました: {arg0}",
-    "failed_to_hash_password": "パスワードのハッシュ化に失敗しました: {arg0}",
     "failed_to_open_group_file": "グループファイルのオープンに失敗しました: {arg0}",
     "failed_to_open_random_device": "乱数デバイスのオープンに失敗しました: {arg0}",
     "failed_to_open_user_file": "ユーザーファイルのオープンに失敗しました: {arg0}",

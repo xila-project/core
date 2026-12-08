@@ -53,21 +53,12 @@ async fn mount(
             .await
             .unwrap();
     } else {
-        for path in ["/devices/random/source", "/devices/compute/hasher"] {
-            vfs.remove(task, &path).await.unwrap();
-        }
+        vfs.remove(task, &"/devices/random/source").await.unwrap();
     }
     vfs.mount_static(
         task,
         &"/devices/random/source",
         ItemStatic::CharacterDevice(random),
-    )
-    .await
-    .unwrap();
-    vfs.mount_static(
-        task,
-        &"/devices/compute/hasher",
-        ItemStatic::CharacterDevice(&drivers_core::HashDevice),
     )
     .await
     .unwrap();

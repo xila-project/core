@@ -172,5 +172,6 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0358](0358-optional-graphics-diagnostics.md)               | Make graphics diagnostics optional                                  | Proposed                   | 2026-12-07 |
 | [0359](0359-serialize-storage-formatting.md)                | Serialize storage formatting with device and mount operations       | Accepted                   | 2026-11-30 |
 | [0360](0360-yield-during-file-system-operations.md)         | Yield to the executor during long file system operations            | Accepted                   | 2026-12-08 |
+| [0361](0361-derive-account-passwords-with-pbkdf2.md)       | Derive account passwords with PBKDF2                                | Proposed                   | 2026-12-08 |
 | [0362](0362-share-the-file-open-poll-function.md)           | Share the file open poll function                                  | Accepted                   | 2026-12-08 |
 | [0363](0363-format-unsigned-units-with-integers.md)           | Format unsigned units with integers                                | Proposed                   | 2026-12-08 |

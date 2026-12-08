@@ -7,7 +7,7 @@
 //!
 //! - **User Management**: Create, authenticate, rename and manage user accounts
 //! - **Group Management**: Create and manage user groups
-//! - **Password Security**: Secure password hashing using SHA-512 with salt
+//! - **Password Security**: Salted password derivation with PBKDF2-HMAC-SHA-256
 //! - **File-based Storage**: Persistent storage of user and group data in JSON format
 //! - **Async Operations**: All operations are asynchronous for better performance
 //!
@@ -39,10 +39,12 @@
 //!
 //! An empty password never opens a session. [`user::authenticate_user`]
 //! returns [`Error::PasswordNotSet`] for an account whose record has an empty
-//! `hash` (legacy seeded images can contain an `administrator` account) and for an account
-//! whose password is empty (records saved before empty passwords were
-//! refused). The login asks for a new password and calls
+//! `hash`. The login asks for a new password and calls
 //! [`user::set_first_password`], which works only for such an account.
+//! Accounts with legacy SHA-512 credentials cannot log in. Reinstall the
+//! storage image, or remove the account records with
+//! `recovery::reset_accounts` (the `recovery` feature), then create the
+//! accounts again.
 //! [`user::create_user`] and [`user::create_first_user`] refuse an empty
 //! password with [`Error::EmptyPassword`]. Decision record 0084
 //! (`documentation/decisions/0084-seeded-administrator-without-password.md`)

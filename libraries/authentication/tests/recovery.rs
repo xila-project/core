@@ -166,22 +166,15 @@ async fn mount(file_system: little_fs::FileSystem, create_hierarchy: bool) -> Co
             .unwrap();
     } else {
         // The device entries of the previous mount stay on the disk.
-        for path in ["/devices/random/source", "/devices/compute/hasher"] {
-            vfs.remove(task, &path).await.unwrap();
-        }
+        vfs.remove(task, &"/devices/random/source").await.unwrap();
     }
-    for (path, device) in [
-        (
-            "/devices/random/source",
-            ItemStatic::CharacterDevice(&testing_support::RandomDevice),
-        ),
-        (
-            "/devices/compute/hasher",
-            ItemStatic::CharacterDevice(&drivers_core::HashDevice),
-        ),
-    ] {
-        vfs.mount_static(task, &path, device).await.unwrap();
-    }
+    vfs.mount_static(
+        task,
+        &"/devices/random/source",
+        ItemStatic::CharacterDevice(&testing_support::RandomDevice),
+    )
+    .await
+    .unwrap();
     Context {
         virtual_file_system: vfs,
         task_manager,

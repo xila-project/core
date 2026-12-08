@@ -39,13 +39,9 @@ impl HashDeviceContext {
     /// Overwrite the hasher state in place with zeroes, so the compiler cannot
     /// remove the clearing. One function clears every algorithm.
     ///
-    /// The sha2 hashers are plain data: integer state words and byte buffers,
-    /// no pointers. Their only `Drop` implementations (on the block buffer and
-    /// on the variable-output cores) have empty bodies while the `zeroize`
-    /// feature is off, so overwriting the bytes in place cannot break drop
-    /// glue: the value stays valid and dropping it runs no code. If a state
-    /// type ever gains real drop glue, take it out with `core::mem::replace`
-    /// and a fresh state first, and clear the taken-out value instead.
+    /// The SHA-2 hashers contain integer state words and byte buffers.
+    /// Their destructors only clear those fields when `zeroize` is enabled.
+    /// The all-zero state is valid and can be dropped or reset.
     /// `size_of_val` reads the concrete hasher's size from the trait object's
     /// vtable and the pointer cast keeps only the address, so the slice below
     /// covers exactly the live hasher state.

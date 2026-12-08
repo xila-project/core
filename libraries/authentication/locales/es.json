@@ -13,7 +13,6 @@
     "failed_to_get_new_user_identifier": "No se pudo obtener el identificador del nuevo usuario: {arg0}",
     "failed_to_get_user_file_path": "No se pudo obtener la ruta del archivo de usuario",
     "failed_to_get_user_identifier": "No se pudo obtener el identificador de usuario: {arg0}",
-    "failed_to_hash_password": "No se pudo calcular el hash de la contraseña: {arg0}",
     "failed_to_open_group_file": "No se pudo abrir el archivo de grupo: {arg0}",
     "failed_to_open_random_device": "No se pudo abrir el dispositivo aleatorio: {arg0}",
     "failed_to_open_user_file": "No se pudo abrir el archivo de usuario: {arg0}",

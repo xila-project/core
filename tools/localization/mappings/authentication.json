@@ -14,7 +14,6 @@
     "Failed to get new user identifier: {}": "errors.failed_to_get_new_user_identifier",
     "Failed to get user file path": "errors.failed_to_get_user_file_path",
     "Failed to get user identifier: {}": "errors.failed_to_get_user_identifier",
-    "Failed to hash password: {}": "errors.failed_to_hash_password",
     "Failed to open group file: {}": "errors.failed_to_open_group_file",
     "Failed to open random device: {}": "errors.failed_to_open_random_device",
     "Failed to open user file: {}": "errors.failed_to_open_user_file",

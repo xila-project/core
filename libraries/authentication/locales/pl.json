@@ -13,7 +13,6 @@
     "failed_to_get_new_user_identifier": "Nie udało się uzyskać identyfikatora nowego użytkownika: {arg0}",
     "failed_to_get_user_file_path": "Nie udało się uzyskać ścieżki pliku użytkownika",
     "failed_to_get_user_identifier": "Nie udało się uzyskać identyfikatora użytkownika: {arg0}",
-    "failed_to_hash_password": "Nie udało się obliczyć skrótu hasła: {arg0}",
     "failed_to_open_group_file": "Nie udało się otworzyć pliku grupy: {arg0}",
     "failed_to_open_random_device": "Nie udało się otworzyć urządzenia losowego: {arg0}",
     "failed_to_open_user_file": "Nie udało się otworzyć pliku użytkownika: {arg0}",
