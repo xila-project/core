@@ -3,13 +3,16 @@ use super::utilities::{BlockDevicesMap, CharacterDevicesMap, FileSystemsArray, L
 use crate::pipe::Pipe;
 use crate::{File, ItemStatic};
 use ::file_system::{CreateFlags, Permission, Permissions};
-use core::ptr;
+use alloc::boxed::Box;
+use core::{future::Future, pin::Pin, ptr};
 use file_system::{
     AccessFlags, AttributeFlags, Attributes, Context, Flags, Inode, Kind, Path, StateFlags,
     Statistics,
 };
 use io_error::Result;
 use task::TaskIdentifier;
+
+type OpenWithRootResult<'file> = Result<(File<'file>, Option<Statistics>)>;
 
 /// One reference a close gave back without its lock: a file system by address, as
 /// `ptr::eq` on the registered object compares it, or a device by the inode of the entry
@@ -235,8 +238,35 @@ impl VirtualFileSystem {
         .map(|(file, _)| file)
     }
 
+    // Erase the future here so callers share one poll function.
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn open_with_root<'a>(
+    #[inline(never)]
+    pub(super) fn open_with_root<'file, 'request>(
+        &'file self,
+        requested_path: &'request Path,
+        flags: Flags,
+        task: TaskIdentifier,
+        root: Option<LookupRoot<'request>>,
+        follow_final: bool,
+        create_permissions: Permissions,
+        include_statistics: bool,
+    ) -> Pin<Box<dyn Future<Output = OpenWithRootResult<'file>> + Send + Sync + 'request>>
+    where
+        'file: 'request,
+    {
+        Box::pin(self.open_with_root_inner(
+            requested_path,
+            flags,
+            task,
+            root,
+            follow_final,
+            create_permissions,
+            include_statistics,
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn open_with_root_inner<'a>(
         &'a self,
         requested_path: &Path,
         flags: Flags,
@@ -245,7 +275,7 @@ impl VirtualFileSystem {
         follow_final: bool,
         create_permissions: Permissions,
         include_statistics: bool,
-    ) -> Result<(File<'a>, Option<Statistics>)> {
+    ) -> OpenWithRootResult<'a> {
         let authority = self.task_manager.authority(task)?;
 
         let mut file_systems = self.write_file_systems().await;
