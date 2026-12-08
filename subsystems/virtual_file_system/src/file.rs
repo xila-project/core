@@ -142,7 +142,7 @@ impl<'a> File<'a> {
                 None => self.0.write(buffer),
             };
         }
-        crate::operation::write(&mut self.0, buffer, offset).await
+        crate::operation::write(&mut self.0, buffer, offset, true).await
     }
 
     /// Fill the entire slice, returning an I/O error on premature EOF.
@@ -242,6 +242,13 @@ impl<'a> File<'a> {
 
     /// Write the entire buffer, retrying short writes and rejecting zero progress.
     /// Close explicitly on success or failure.
+    ///
+    /// The open truncates the file. The function writes the buffer in slices
+    /// of at most 32 KiB and can yield to the executor between two slices
+    /// (decision 0360). Until it returns, another task can therefore read a
+    /// file that holds only the first slices. If the future is dropped after
+    /// such a yield, the file keeps that partial content. A buffer of at most
+    /// 32 KiB is written without a yield after the truncation.
     pub async fn write_to_path(
         virtual_file_system: &VirtualFileSystem,
         task: task::TaskIdentifier,
@@ -268,7 +275,15 @@ impl<'a> File<'a> {
         let result = async {
             let mut offset = 0;
             while offset < buffer.len() {
-                let count = file.write(&buffer[offset..]).await?;
+                let end = offset
+                    .saturating_add(crate::cooperative::WRITE_CHUNK_SIZE)
+                    .min(buffer.len());
+                // The file is blocking. The first write is not charged, so
+                // it cannot yield: no other task on this executor sees the
+                // file between the truncation and the first write.
+                let count =
+                    crate::operation::write(&mut file.0, &buffer[offset..end], None, offset != 0)
+                        .await?;
                 if count == 0 {
                     return Err(Kind::WriteZero);
                 }

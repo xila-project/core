@@ -8,6 +8,15 @@ use io_error::Result;
 pub struct Directory<'a>(SynchronousDirectory<'a>);
 
 impl<'a> Directory<'a> {
+    /// Wrap an existing directory for asynchronous reads, preserving its cursor and flags.
+    pub const fn from_synchronous_directory(directory: SynchronousDirectory<'a>) -> Self {
+        Self(directory)
+    }
+
+    pub fn as_synchronous_directory_mut(&mut self) -> &mut SynchronousDirectory<'a> {
+        &mut self.0
+    }
+
     pub(crate) fn new(
         virtual_file_system: &'a VirtualFileSystem,
         directory: &'static dyn FileSystemOperations,
@@ -48,8 +57,17 @@ impl<'a> Directory<'a> {
             .await
     }
 
-    pub async fn read(&mut self) -> Result<Option<Entry>> {
-        self.0.read()
+    /// Read the next entry. A long listing must not keep the executor, so
+    /// the read can yield first (see decision 0360).
+    pub fn read(&mut self) -> impl core::future::Future<Output = Result<Option<Entry>>> + '_ {
+        let mut pending = self.0.virtual_file_system().yield_budget().charge_due(1);
+        core::future::poll_fn(move |context| {
+            let budget = self.0.virtual_file_system().yield_budget();
+            if crate::cooperative::consume_yield(&mut pending, budget, context) {
+                return core::task::Poll::Pending;
+            }
+            core::task::Poll::Ready(self.0.read())
+        })
     }
 
     pub async fn get_position(&mut self) -> Result<Size> {

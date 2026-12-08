@@ -539,7 +539,13 @@ async fn two_first_logins_create_only_one_account() {
         "first",
         &first_password
     ));
-    assert_pending(first.as_mut()).await;
+    for _ in 0..8 {
+        assert_pending(first.as_mut()).await;
+        if !*random.0.lock().unwrap() {
+            break;
+        }
+    }
+    assert!(!*random.0.lock().unwrap());
     let mut second = pin!(authentication::user::create_first_user(
         &context,
         "second",

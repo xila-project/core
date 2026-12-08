@@ -51,7 +51,7 @@ impl VirtualFileSystem {
         root: Option<LookupRoot<'_>>,
         mode: RemovalMode,
     ) -> Result<()> {
-        let file_systems = self.file_systems.write().await; // Serialize path resolution with removal.
+        let file_systems = self.write_file_systems().await; // Serialize path resolution with removal.
         let user = self.task_manager.get_user(task)?;
         let mut resolved =
             self.resolve_path_with_root(&file_systems, path, false, false, user, task, root)?;
@@ -120,13 +120,12 @@ impl VirtualFileSystem {
         Ok(())
     }
 
-    pub async fn create_directory(
-        &self,
+    pub fn create_directory<'a>(
+        &'a self,
         task: TaskIdentifier,
-        path: &impl AsRef<Path>,
-    ) -> Result<()> {
+        path: &'a impl AsRef<Path>,
+    ) -> impl core::future::Future<Output = Result<()>> + 'a {
         self.create_directory_with_permissions(task, path, Permissions::DIRECTORY_DEFAULT)
-            .await
     }
 
     /// Create a directory with the specified permissions from the start.
@@ -136,8 +135,8 @@ impl VirtualFileSystem {
         path: &impl AsRef<Path>,
         permissions: Permissions,
     ) -> Result<()> {
-        self.create_directory_with_root(task, path.as_ref(), None, permissions, None)
-            .await
+        let file_systems = self.write_file_systems().await; // Serialize path resolution with creation.
+        self.create_directory_locked(&file_systems, task, path.as_ref(), None, permissions, None)
             .map(|_| ())
     }
 
@@ -220,7 +219,19 @@ impl VirtualFileSystem {
         permissions: Permissions,
         home_owner: Option<(UserIdentifier, GroupIdentifier, bool)>,
     ) -> Result<bool> {
-        let file_systems = self.file_systems.write().await; // Serialize path resolution with creation.
+        let file_systems = self.write_file_systems().await; // Serialize path resolution with creation.
+        self.create_directory_locked(&file_systems, task, path, root, permissions, home_owner)
+    }
+
+    fn create_directory_locked(
+        &self,
+        file_systems: &super::FileSystemsArray,
+        task: TaskIdentifier,
+        path: &Path,
+        root: Option<LookupRoot<'_>>,
+        permissions: Permissions,
+        home_owner: Option<(UserIdentifier, GroupIdentifier, bool)>,
+    ) -> Result<bool> {
         let user = self.task_manager.get_user(task)?;
         let (owner, group) = if let Some((owner, group, _)) = home_owner
             && user == UserIdentifier::ROOT
@@ -234,13 +245,13 @@ impl VirtualFileSystem {
             ownership
         };
         let mut resolved =
-            self.resolve_path_with_root(&file_systems, path, false, true, user, task, root)?;
+            self.resolve_path_with_root(file_systems, path, false, true, user, task, root)?;
 
         // A mount point or confinement root always exists.
         if home_owner.is_none()
             && (resolved.path.is_root()
                 || root.is_some_and(|root| resolved.path.as_str() == root.path().as_str())
-                || resolved.relative_path(&file_systems)?.is_root())
+                || resolved.relative_path(file_systems)?.is_root())
         {
             return Err(io_error::Kind::AlreadyExists);
         }
@@ -261,7 +272,7 @@ impl VirtualFileSystem {
         };
         let mut attributes = Attributes::new().set_mask(mask);
         let mut replace_attribute_less = false;
-        match Self::target_attributes(&file_systems, &mut resolved, &mut attributes) {
+        match Self::target_attributes(file_systems, &mut resolved, &mut attributes) {
             Ok(()) => {
                 if home_owner.is_some() {
                     if attributes.get_kind() != Some(&Kind::Directory) {
@@ -278,7 +289,7 @@ impl VirtualFileSystem {
                         changes = changes.set_permissions(permissions);
                     }
                     Self::authorize_metadata_change(user, owner, &changes)?;
-                    Self::set_target_attributes(&file_systems, &mut resolved, &changes)?;
+                    Self::set_target_attributes(file_systems, &mut resolved, &changes)?;
                     return Ok(false);
                 }
                 return Err(io_error::Kind::AlreadyExists);
@@ -289,7 +300,7 @@ impl VirtualFileSystem {
         }
 
         self.check_target_parent_permissions(
-            &file_systems,
+            file_systems,
             &mut resolved,
             Permission::Write | Permission::Execute,
             user,
@@ -304,7 +315,7 @@ impl VirtualFileSystem {
                     return Err(io_error::Kind::MissingAttribute);
                 }
                 attributes = Attributes::new().set_mask(AttributeFlags::Kind);
-                Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
+                Self::target_attributes(file_systems, &mut resolved, &mut attributes)?;
                 if attributes.get_kind() != Some(&Kind::Directory) {
                     return Err(io_error::Kind::NotADirectory);
                 }
@@ -320,10 +331,10 @@ impl VirtualFileSystem {
             // the remove path for root and the parent owner.
             let target_file_system = file_systems[resolved.mount_index].file_system;
             if let Some(parent) = resolved.parent_directory.as_ref() {
-                let entry_name = resolved.entry_name(&file_systems)?;
+                let entry_name = resolved.entry_name(file_systems)?;
                 target_file_system.remove_entry(parent.context(), entry_name)?;
             } else {
-                let relative_path = resolved.relative_path(&file_systems)?;
+                let relative_path = resolved.relative_path(file_systems)?;
                 target_file_system.remove(relative_path)?;
             }
         }
@@ -348,10 +359,10 @@ impl VirtualFileSystem {
         let attributes = attributes.set_mask(mask);
 
         if let Some(parent) = resolved.parent_directory.as_ref() {
-            let entry_name = resolved.entry_name(&file_systems)?;
+            let entry_name = resolved.entry_name(file_systems)?;
             target_file_system.create_directory_entry(parent.context(), entry_name, &attributes)?;
         } else {
-            let relative_path = resolved.relative_path(&file_systems)?;
+            let relative_path = resolved.relative_path(file_systems)?;
             target_file_system.create_directory(relative_path, &attributes)?;
         }
 
@@ -417,7 +428,7 @@ impl VirtualFileSystem {
         new_root: Option<LookupRoot<'_>>,
         exclusive: bool,
     ) -> Result<()> {
-        let file_systems = self.file_systems.write().await; // Serialize source/destination resolution with rename.
+        let file_systems = self.write_file_systems().await; // Serialize source/destination resolution with rename.
         let user = self.task_manager.get_user(task)?;
         let mut old_resolved = self.resolve_path_with_root(
             &file_systems,

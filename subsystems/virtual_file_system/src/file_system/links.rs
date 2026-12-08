@@ -68,7 +68,7 @@ impl VirtualFileSystem {
         let user = self.task_manager.get_user(task)?;
         // Serialize staging and publication against other VFS namespace
         // mutations, so temporary entries are never opened through the VFS.
-        let file_systems = self.file_systems.write().await;
+        let file_systems = self.write_file_systems().await;
         let mut resolved_link =
             self.resolve_path_with_root(&file_systems, link, false, true, user, task, root)?;
         if resolved_link.path.is_root() || resolved_link.relative_path(&file_systems)?.is_root() {
@@ -340,7 +340,7 @@ impl VirtualFileSystem {
         }
 
         let user = self.task_manager.get_user(task)?;
-        let file_systems = self.file_systems.read().await;
+        let file_systems = self.read_file_systems().await;
         let mut resolved_link =
             self.resolve_path_with_root(&file_systems, link, false, false, user, task, root)?;
         if resolved_link.path.is_root() || resolved_link.relative_path(&file_systems)?.is_root() {
@@ -462,7 +462,7 @@ impl VirtualFileSystem {
         existing_root: Option<LookupRoot<'_>>,
         new_root: Option<LookupRoot<'_>>,
     ) -> Result<()> {
-        let file_systems = self.file_systems.write().await; // Serialize source/destination resolution with the link.
+        let file_systems = self.write_file_systems().await; // Serialize source/destination resolution with the link.
         let user = self.task_manager.get_user(task)?;
         let mut existing_resolved = self.resolve_path_with_root(
             &file_systems,

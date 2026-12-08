@@ -411,7 +411,7 @@ pub const XILA_CONTROL_BYTES_AVAILABLE: u32 = 1;
 pub const XILA_CONTROL_GET_FILE_FLAGS: u32 = 2;
 pub const XILA_CONTROL_SET_FILE_FLAGS: u32 = 3;
 pub const XILA_PIPE_CAPACITY: usize = 512;
-/// Opaque owned listing with at most one pending VFS entry for buffer retries.
+/// Opaque owned listing with at most one pending virtual file system entry for buffer retries.
 #[repr(C)]
 pub struct DirectoryIterator {
     _opaque: [u8; 0],

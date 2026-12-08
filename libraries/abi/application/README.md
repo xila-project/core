@@ -23,6 +23,16 @@ keep their single-poll behavior outside a coroutine. Nonblocking file I/O
 keeps that behavior inside coroutines as well. A pending file operation or
 an unavailable UDP datagram returns `WouldBlock` on these probe paths.
 
+Storage operations on regular files, block devices and directory listings
+finish without waiting, so the virtual file system yields to the executor
+after a fixed amount of work (Core decision 0360). Inside a coroutine,
+`xila_file_read`, `xila_file_write`, `xila_file_flush`, path operations and
+`xila_directory_iterator_next` can therefore suspend for one executor pass
+even though no device is busy. A long copy or directory walk in a native
+program lets the other tasks run without a manual yield. Outside a coroutine,
+`xila_directory_iterator_next` reads the listing directly and does not
+suspend.
+
 Directory capability paths are UTF-8 pointer and length pairs relative to the
 open directory. Absolute paths, embedded NUL bytes and invalid UTF-8 fail.
 Lookup follows relative symbolic links within the directory. It resolves

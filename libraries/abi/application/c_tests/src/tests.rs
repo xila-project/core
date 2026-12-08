@@ -1711,6 +1711,23 @@ mod cancellation {
             core::future::poll_fn(|cx| Poll::Ready(driver.as_mut().poll(cx))).await
         }
 
+        /// Drive the process to completion across any cooperative yields.
+        async fn finish(&mut self) -> i32 {
+            self.driver.as_mut().unwrap().as_mut().await
+        }
+
+        /// Advance through any cooperative virtual file system yields until
+        /// `condition` holds while the process remains pending.
+        async fn poll_until_pending(&mut self, mut condition: impl FnMut(&Self) -> bool) {
+            for _ in 0..8 {
+                assert_eq!(self.poll().await, Poll::Pending);
+                if condition(self) {
+                    return;
+                }
+            }
+            panic!("process did not reach the expected blocked state");
+        }
+
         fn open_handles(&self) -> usize {
             // SAFETY: the state is live until `Run` is dropped.
             unsafe { self.state.as_ref() }.open_handles()
@@ -1956,7 +1973,7 @@ mod cancellation {
         let mut run = Run::new(world.host, open_then_block, stream(input), home());
         // The process opens a file, a directory, a listing and a pipe, and blocks on a read
         // of its standard input.
-        assert_eq!(run.poll().await, Poll::Pending);
+        run.poll_until_pending(|run| run.open_handles() == 5).await;
         assert_eq!(run.open_handles(), 5, "file, directory, listing, pipe ends");
         for path in ["/blocked", "/device", "/mnt"] {
             busy(vfs, path, "(line 287)").await;
@@ -2009,7 +2026,11 @@ mod cancellation {
         let vfs = install_entropy().await;
         let source = "/devices/random/source";
         let mut run = Run::new(world.host, block_in_random_fill, None, None);
-        assert_eq!(run.poll().await, Poll::Pending);
+        // Advance past any cooperative virtual file system yield at open so the
+        // fill reaches the blocking entropy read before cancellation.
+        for _ in 0..2 {
+            assert_eq!(run.poll().await, Poll::Pending);
+        }
         // The fill holds the source open while it waits.
         busy(vfs, source, "(line 339)").await;
         let kept = VfsFile::open(vfs, world.task, source, AccessFlags::Read.into())
@@ -2041,13 +2062,13 @@ mod cancellation {
         };
         // The first round grows the task manager's retained pool.
         let mut warm = start().await;
-        assert!(warm.poll().await.is_pending());
+        warm.poll_until_pending(|run| run.open_handles() == 1).await;
         warm.cancel();
         drop(warm);
 
         let before = testing_support::MemoryManager::thread_allocations();
         let mut run = start().await;
-        assert!(run.poll().await.is_pending());
+        run.poll_until_pending(|run| run.open_handles() == 1).await;
         assert_eq!(run.open_handles(), 1, "the worker's file");
         let kept = keep(&world, "/device").await;
         busy(vfs, "/device", "while the worker holds its file").await;
@@ -2073,7 +2094,7 @@ mod cancellation {
         let world = world().await;
         let World { vfs, task, .. } = world;
         let mut run = Run::new(world.host, measure_in_process, None, home());
-        assert_eq!(run.poll().await, Poll::Ready(0));
+        assert_eq!(run.finish().await, 0);
         drop(run);
         let inside = MEASURED.get();
 
@@ -2093,7 +2114,7 @@ mod cancellation {
             let mut run = Run::new(world.host, entry, None, home());
             let kept_device = keep(&world, "/device").await;
             let kept_listing = VfsDirectory::open(vfs, world.task, "/mnt").await.unwrap();
-            assert_eq!(run.poll().await, Poll::Ready(expected));
+            assert_eq!(run.finish().await, expected);
             assert_eq!(run.open_handles(), 0);
             busy(vfs, "/device", "(line 373)").await;
             busy(vfs, "/mnt", "(line 374)").await;
@@ -2347,20 +2368,20 @@ mod cancellation {
             // The first rounds grow the task manager's retained pool.
             for entry in [open_then_return, open_then_exit] {
                 let mut run = Run::new(world.host, entry, None, home());
-                assert!(run.poll().await.is_ready());
+                let _ = run.finish().await;
             }
             let input = VfsFile::open(vfs, task, "/blocked", AccessFlags::Read.into())
                 .await
                 .unwrap();
             let mut run = Run::new(world.host, open_then_block, stream(input), home());
-            assert!(run.poll().await.is_pending());
+            run.poll_until_pending(|run| run.open_handles() == 5).await;
             run.cancel();
         }
         let mut counts = Vec::new();
         for entry in [open_then_return, open_then_exit] {
             let before = testing_support::MemoryManager::thread_allocations();
             let mut run = Run::new(world.host, entry, None, home());
-            assert!(run.poll().await.is_ready());
+            let _ = run.finish().await;
             drop(run);
             let delta = testing_support::MemoryManager::thread_allocations().since(before);
             assert_eq!(delta.net_bytes(), 0, "a process that ends leaves nothing");
@@ -2371,7 +2392,7 @@ mod cancellation {
             .await
             .unwrap();
         let mut run = Run::new(world.host, open_then_block, stream(input), home());
-        assert!(run.poll().await.is_pending());
+        run.poll_until_pending(|run| run.open_handles() == 5).await;
         run.cancel();
         drop(run);
         let delta = testing_support::MemoryManager::thread_allocations().since(before);
@@ -2382,5 +2403,76 @@ mod cancellation {
         );
         // Returning and exiting allocate the same: tracking handles costs no allocation.
         assert_eq!(counts[0], counts[1]);
+    }
+
+    /// Lists `/mnt` with no manual yield and returns the number of entries.
+    unsafe extern "C" fn walk_listing(startup: *const XilaStartup) -> i32 {
+        let startup = unsafe { &*startup };
+        let (mut directory, mut listing) = (ptr::null_mut(), ptr::null_mut());
+        let mut count = 0;
+        unsafe {
+            if xila_directory_open(
+                startup.home,
+                c"mnt".as_ptr(),
+                3,
+                XILA_RIGHT_READ,
+                &mut directory,
+            ) != Status::Ok
+                || xila_directory_iterator_open(directory, c"".as_ptr(), 0, &mut listing)
+                    != Status::Ok
+            {
+                return -1;
+            }
+            let mut name = [0u8; 32];
+            let (mut length, mut kind) = (0, 0);
+            loop {
+                match xila_directory_iterator_next(
+                    listing,
+                    name.as_mut_ptr().cast(),
+                    name.len(),
+                    &mut length,
+                    &mut kind,
+                ) {
+                    Status::Ok => count += 1,
+                    Status::End => break,
+                    _ => return -2,
+                }
+            }
+            if xila_directory_iterator_close(listing) != Status::Ok
+                || xila_directory_close(directory) != Status::Ok
+            {
+                return -3;
+            }
+        }
+        count
+    }
+
+    /// A native directory walk suspends the coroutine on the virtual file system's
+    /// cooperative yields, so the executor can run other tasks during the walk
+    /// (Core decision 0360).
+    #[task::test]
+    async fn native_directory_walk_yields_to_the_executor() {
+        const ENTRY_COUNT: usize = 40;
+        let world = world().await;
+        let World { vfs, task, .. } = world;
+        for index in 0..ENTRY_COUNT {
+            vfs.create_directory(task, &format!("/mnt/entry_{index:02}").as_str())
+                .await
+                .unwrap();
+        }
+        let mut run = Run::new(world.host, walk_listing, None, home());
+        let mut passes = 0;
+        let count = loop {
+            match run.poll().await {
+                Poll::Ready(count) => break count,
+                Poll::Pending => passes += 1,
+            }
+        };
+        assert_eq!(count, ENTRY_COUNT as i32);
+        // One unit for each of the 40 entries and the end: at least 5 yields.
+        assert!(
+            passes >= ENTRY_COUNT / 8,
+            "the walk of {ENTRY_COUNT} entries suspended only {passes} times"
+        );
     }
 }

@@ -69,6 +69,32 @@ Independent writer/append consistency and failing close/Drop semantics remain
 separate work; these restrictions do not implement a complete POSIX interface.
 WASI traversal confinement is also separate from metadata authorization.
 
+## Cooperative yielding
+
+Storage backends such as LittleFS and the memory file system finish operations
+synchronously. To keep long loops of file, directory or path operations from
+starving peer tasks or the hardware watchdog supervisor, asynchronous
+operations in `VirtualFileSystem` charge work units to a shared 1-byte counter
+before taking any lock or invoking a storage backend: 1 unit per namespace
+operation, directory read or storage flush, and 1 unit per started 4,096 bytes
+(clamped to 8) of a regular file or block device read or write. Whenever the
+counter crosses a multiple of 8, the operation wakes its own task and returns
+`Poll::Pending` once before acquiring any lock. Pipes and character devices are
+not charged because they already suspend when empty or full. `File::write_to_path`
+chunks writes at 32 KiB so large single-slice writes also yield. Its first
+write, which follows the truncation, is not charged.
+
+A yield is skipped and stays due when the waker has a null data pointer, which
+is the waker of `task::block_on`, or while a `YieldSuppression` exists. The
+first charged operation after that yields. The graphics lock holds a
+`YieldSuppression`, because other tasks wait for that lock with
+`task::block_on`.
+
+A single `File::read` or `File::write` call still passes its entire slice to
+the backend in one call, and a single synchronous backend call (such as a
+LittleFS free-block scan or `format_block_device`) cannot yield from inside the
+backend. See decision record 0360.
+
 ## Allocation observations
 
 Same 256-byte-cache fixture on an x86_64 host, counting Rust `GlobalAlloc`
@@ -121,3 +147,4 @@ or binary-size comparison.
 - [0203. Suspend blocking native calls on stackful coroutines](../../documentation/decisions/0203-suspend-blocking-native-calls.md)
 - [0212. Keep native process resources outside suspended call frames](../../documentation/decisions/0212-own-native-resources-outside-call-frames.md)
 - [0218. Confine native lookups to the open directory capability](../../documentation/decisions/0218-confine-native-directory-capabilities.md)
+- [0360. Yield to the executor during long file system operations](../../documentation/decisions/0360-yield-during-file-system-operations.md)

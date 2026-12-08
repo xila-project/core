@@ -108,13 +108,12 @@ impl VirtualFileSystem {
     /// Resolves paths exactly as a nonexclusive create would, without creating
     /// or opening a file. This is a UI preflight, not a reservation: the actual
     /// create must still enforce access when it executes.
-    pub async fn check_create_file_access(
-        &self,
+    pub fn check_create_file_access<'a>(
+        &'a self,
         task: TaskIdentifier,
-        path: &impl AsRef<Path>,
-    ) -> Result<()> {
+        path: &'a impl AsRef<Path>,
+    ) -> impl core::future::Future<Output = Result<()>> + 'a {
         self.check_create_file_access_inner(task, path.as_ref())
-            .await
     }
 
     async fn check_create_file_access_inner(
@@ -123,7 +122,7 @@ impl VirtualFileSystem {
         path: &Path,
     ) -> Result<()> {
         let user = self.task_manager.get_user(task)?;
-        let file_systems = self.file_systems.read().await;
+        let file_systems = self.read_file_systems().await;
         let mut resolved = self.resolve_path(&file_systems, path, true, true, user, task)?;
         if resolved.path.is_root() {
             return Err(io_error::Kind::InvalidPath);
@@ -249,7 +248,7 @@ impl VirtualFileSystem {
     ) -> Result<(File<'a>, Option<Statistics>)> {
         let authority = self.task_manager.authority(task)?;
 
-        let mut file_systems = self.file_systems.write().await;
+        let mut file_systems = self.write_file_systems().await;
 
         let user = self.task_manager.get_user(task)?;
         let group = self.users_manager.get_user_primary_group(user)?;
@@ -622,7 +621,7 @@ impl VirtualFileSystem {
         let (released, result) = match Owed::of(item, device_inode)? {
             None => (true, Self::close_context(item, context)),
             Some(Owed::FileSystem(address)) => {
-                let mut file_systems = self.file_systems.write().await;
+                let mut file_systems = self.write_file_systems().await;
                 self.settle_file_systems(&mut file_systems);
                 let result = Self::close_context(item, context);
                 (

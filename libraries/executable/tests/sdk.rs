@@ -1788,12 +1788,18 @@ mod hexdump {
                 assert_eq!(result, (0, expected, Vec::new()), "{label}");
             }
 
-            // Poll a run once on the test's real task context: the in-memory VFS and
-            // buffered pipe bytes are ready immediately, so a single poll runs through
-            // startup, enters C main, consumes the available bytes, flushes every full
-            // row to stdout, and suspends on the next pipe read.
+            // Advance a run on the test's real task context past any cooperative
+            // virtual file system yields during startup: the in-memory VFS and
+            // buffered pipe bytes are ready immediately, so the run enters C main,
+            // consumes the available bytes, flushes every full row to stdout, and
+            // suspends on the next pipe read.
             async fn suspend(run: &mut executable::MainFuture) -> bool {
-                poll_fn(|cx| Poll::Ready(run.as_mut().poll(cx).is_pending())).await
+                for _ in 0..4 {
+                    if !poll_fn(|cx| Poll::Ready(run.as_mut().poll(cx).is_pending())).await {
+                        return false;
+                    }
+                }
+                true
             }
 
             // A run cancelled mid-pipe-read: the stdin pipe holds the whole 41-byte

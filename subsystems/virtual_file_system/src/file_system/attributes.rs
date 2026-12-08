@@ -16,23 +16,21 @@ impl VirtualFileSystem {
 
     /// Read path metadata for an explicit task, including from synchronous adapters
     /// whose polling context does not carry an Embassy task waker.
-    pub async fn get_statistics_for_task(
-        &self,
+    pub fn get_statistics_for_task<'a>(
+        &'a self,
         task: TaskIdentifier,
-        path: &impl AsRef<Path>,
-    ) -> Result<Statistics> {
+        path: &'a impl AsRef<Path>,
+    ) -> impl core::future::Future<Output = Result<Statistics>> + 'a {
         self.get_statistics_for_task_with_follow_with_root(task, path.as_ref(), true, None)
-            .await
     }
 
     /// Read metadata for the directory entry itself without following its final link.
-    pub async fn get_link_statistics_for_task(
-        &self,
+    pub fn get_link_statistics_for_task<'a>(
+        &'a self,
         task: TaskIdentifier,
-        path: &impl AsRef<Path>,
-    ) -> Result<Statistics> {
+        path: &'a impl AsRef<Path>,
+    ) -> impl core::future::Future<Output = Result<Statistics>> + 'a {
         self.get_statistics_for_task_with_follow_with_root(task, path.as_ref(), false, None)
-            .await
     }
 
     /// Return metadata for the directory entry itself without following a final symbolic link.
@@ -65,7 +63,7 @@ impl VirtualFileSystem {
         follow_final: bool,
         root: Option<LookupRoot<'_>>,
     ) -> Result<Statistics> {
-        let file_systems = self.file_systems.read().await;
+        let file_systems = self.read_file_systems().await;
         let user = self.task_manager.get_user(task)?;
         let mut resolved = self.resolve_path_with_root(
             &file_systems,
@@ -203,7 +201,7 @@ impl VirtualFileSystem {
         access: Option<file_system::Time>,
         modification: Option<file_system::Time>,
     ) -> Result<()> {
-        let file_systems = self.file_systems.write().await;
+        let file_systems = self.write_file_systems().await;
         let user = self.task_manager.get_user(task)?;
         let mut resolved = self.resolve_path_with_root(
             &file_systems,
@@ -249,7 +247,7 @@ impl VirtualFileSystem {
         user: Option<UserIdentifier>,
         group: Option<GroupIdentifier>,
     ) -> Result<()> {
-        let file_systems = self.file_systems.write().await; // Serialize metadata authority with mutation.
+        let file_systems = self.write_file_systems().await; // Serialize metadata authority with mutation.
         let current_user = self.task_manager.get_user(task)?;
         let mut resolved =
             self.resolve_path(&file_systems, path, true, false, current_user, task)?;
@@ -287,7 +285,7 @@ impl VirtualFileSystem {
         path: &Path,
         permissions: Permissions,
     ) -> Result<()> {
-        let file_systems = self.file_systems.write().await; // Get the file systems
+        let file_systems = self.write_file_systems().await; // Get the file systems
         let current_user = self.task_manager.get_user(task)?;
         let mut resolved =
             self.resolve_path(&file_systems, path, true, false, current_user, task)?;
