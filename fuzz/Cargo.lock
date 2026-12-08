@@ -527,19 +527,33 @@ dependencies = [
 
 [[package]]
 name = "embedded-i18n"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "30c90c5b8a460af9d8a68cfff15b3484168b8388a554cee70149a6b8c0129a2a"
+checksum = "23bdf19300ebca5fdc6da97fa28728c486d71b42a9f0804594392083f66356e5"
 dependencies = [
  "embedded-i18n-macros",
 ]
 
 [[package]]
-name = "embedded-i18n-macros"
-version = "0.2.0"
+name = "embedded-i18n-catalog"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae212aec7f06c29974cfbe11a6785bd684fac19f08519dfca7ad38c9eb8c996d"
+checksum = "6037f36eb747758209f0e59c59362711a9212e06bd556a47bf1dbb529a68641c"
 dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_json",
+ "syn 3.0.10",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "embedded-i18n-macros"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "544c0bff1c4179a169cfc7f90b7b7d66ce09b5ae226688f1a298f89649051789"
+dependencies = [
+ "embedded-i18n-catalog",
  "proc-macro2",
  "quote",
  "serde_json",
