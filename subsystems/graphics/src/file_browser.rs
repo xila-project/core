@@ -342,6 +342,7 @@ pub fn get_file_browser_class() -> &'static lvgl::lv_obj_class_t {
                 base_class: unsafe { &lvgl::lv_obj_class },
                 constructor_cb: Some(construct),
                 destructor_cb: Some(destruct),
+                event_cb: Some(browser_event),
                 width_def: unsafe { lvgl::lv_pct(100) },
                 height_def: unsafe { lvgl::lv_pct(100) },
                 name: c"file_browser".as_ptr(),
@@ -454,6 +455,30 @@ impl Drop for Busy {
         // SAFETY: as in `Anchor::enter`.
         unsafe { (*self.0.0.as_ptr()).busy.set(false) }
     }
+}
+
+unsafe extern "C" fn browser_event(
+    class: *const lvgl::lv_obj_class_t,
+    event: *mut lvgl::lv_event_t,
+) {
+    // SAFETY: LVGL calls the class handler with a live event and object under the graphics lock.
+    let anchor = unsafe {
+        if lvgl::lv_obj_event_base(class, event) != lvgl::lv_result_t_LV_RESULT_OK
+            || lvgl::lv_event_get_code(event) != lvgl::lv_event_code_t_LV_EVENT_DELETE
+        {
+            return;
+        }
+        let browser = lvgl::lv_event_get_current_target(event).cast::<FileBrowser>();
+        if lvgl::lv_event_get_target(event) != browser.cast() {
+            return;
+        }
+        Anchor(NonNull::new_unchecked(browser))
+    };
+    // Release the group before LVGL deletes the children. A child dialog can then recognize that
+    // its saved group is gone and restore the default group. The busy flag stays set, so the
+    // browser ignores the events of the deletion.
+    mem::forget(anchor.enter());
+    release_modal(anchor);
 }
 
 /// A font of the graphics crate as a safe-layer font.
@@ -2106,15 +2131,16 @@ fn on_ready(lv: &Lvgl, anchor: Anchor, identifier: u32) {
     }
 }
 
+/// Release the focus group of the browser, if it still has its state.
+fn release_modal(anchor: Anchor) {
+    // Releasing the modal calls LVGL: the modal leaves the state first and the state keeps the
+    // released value, which owns nothing. Dropping the modal releases it.
+    drop(anchor.with(|state| mem::take(&mut state.modal)));
+}
+
 /// Release the focus group and hide the browser after a selection or a cancellation.
 fn finish(lv: &Lvgl, anchor: Anchor) {
-    // Releasing the modal calls LVGL: the modal leaves the state first and the state keeps the
-    // released value, which owns nothing.
-    let Some(mut modal) = anchor.with(|state| mem::take(&mut state.modal)) else {
-        return;
-    };
-    modal.release();
-    drop(modal);
+    release_modal(anchor);
     hide_keyboard(lv, anchor);
     if let Some(root) = anchor.with(|state| state.parts.root)
         && let Ok(root) = root.get(lv)

@@ -119,14 +119,13 @@ def verify():
                            for line in build_output.splitlines()
                            if line.startswith("cargo:rerun-if-changed=") and line.endswith(".generated.c")]
         generated = snapshot(current_sources)
-        assert len(generated) == 24, f"Expected four reusable variants, got {len(generated)}"
+        # One glyph set for each build: six fonts with fixed symbol names.
+        assert len(generated) == 6, f"Expected the six fonts of one glyph set, got {len(generated)}"
         archive = out / "libfont_assets.a"
         members = command(["ar", "t", str(archive)], f"{name}-archive").splitlines()
-        assert len(members) == 24 and all("font_" in member for member in members), members
-        variant = re.search(r"cargo:rustc-env=XILA_FONT_VARIANT=(\w+)", build_output)
-        assert variant, "Missing compile-time font variant"
-        selected = [member for member in members if f"_{variant.group(1)}.generated.o" in member]
-        assert len(selected) == 6, selected
+        assert len(members) == 6 and all("font_" in member for member in members), members
+        assert re.search(r"^Font glyph set r[0-9a-f]{16}: ", build_output, re.M), "Missing glyph set"
+        selected = members
         native = snapshot(lvgl_outputs(messages))
         nm = command(["nm", "-S", "--size-sort", executable], f"{name}-symbols")
         archive_nm = command(["nm", "-S", "--size-sort", str(archive)], f"{name}-archive-symbols")
@@ -143,7 +142,7 @@ def verify():
             elif member in selected:
                 selected_symbols.append(line)
         sizes = bitmap_sizes(nm)
-        assert len(bitmap_sizes(archive_nm)) == 24
+        assert len(bitmap_sizes(archive_nm)) == 6
         assert len(sizes) == 6 and sizes == bitmap_sizes("\n".join(selected_symbols)), sizes
         command(["size", "-A", executable], f"{name}-size")
         link_map = (report / "link.map").read_text()
@@ -152,7 +151,8 @@ def verify():
             assert member in link_map, f"Missing selected object {member} from linker map"
         linked_fonts = set(re.findall(r"[\w-]+-font_\w+\.generated\.o", link_map))
         assert linked_fonts == set(selected), (linked_fonts, selected)
-        # Prove archive-member exclusion independently of section GC. Disabling
+        # Prove that the archive holds only the selected fonts, independently
+        # of section GC. Disabling
         # GC on the entire OS pulls unrelated unimplemented OS stubs into this
         # small Rust fixture; this address-only C probe uses the real font
         # objects/headers, with typed callback stubs that are never called.
@@ -178,19 +178,22 @@ def verify():
                      f"-Wl,-Map={probe_map}", "-o", str(probe_exe)], f"{name}-probe-link")
             command([str(probe_exe)], f"{name}-probe-run")
             probe_nm = command(["nm", "-S", "--size-sort", str(probe_exe)], f"{name}-probe-symbols")
-            assert bitmap_sizes(probe_nm) == sizes, "Unselected archive font data linked without GC"
+            assert bitmap_sizes(probe_nm) == sizes, "Archive font data differs from the linked fonts"
         stats = re.search(r"Font sources: generated (\d+), reused (\d+)", build_output)
         assert stats, "Missing converter reuse evidence"
         if index:
             assert native == results[0]["lvgl"], "Locale switch rebuilt LVGL or bindings"
-        if 0 < index < 4 or index == 7:
+        # English with a French fallback has the same glyph set as French
+        # with an English fallback, so phases 1 and 3 to 6 share the sources.
+        same_set = {2: 0, 3: 1, 4: 1, 5: 1, 6: 1, 7: 0}.get(index)
+        if index in (2, 3, 7):
             if index < 4:
-                assert generated == results[0]["generated"], "Locale switch regenerated reusable C sources"
-            assert stats.groups() == ("0", "24"), stats.groups()
+                assert generated == results[same_set]["generated"], "Locale switch regenerated cached C sources"
+            assert stats.groups() == ("0", "6"), stats.groups()
         elif 4 <= index <= 6:
-            assert stats.groups() == ("1", "23"), stats.groups()
+            assert stats.groups() == ("1", "5"), stats.groups()
             assert {p: v["sha256"] for p, v in generated.items()} == {
-                p: v["sha256"] for p, v in results[0]["generated"].items()}
+                p: v["sha256"] for p, v in results[same_set]["generated"].items()}
         results.append({"locale": locale, "fallback": fallback, "generated": generated,
                         "lvgl": native, "bitmap_sizes": sizes, "members": members, "selected": selected,
                         "generation": stats.groups(), "out_dir": str(out)})
@@ -213,7 +216,7 @@ def verify():
     assert results[0]["bitmap_sizes"] == results[2]["bitmap_sizes"]
     assert results[1]["bitmap_sizes"] == results[3]["bitmap_sizes"]
     assert sum(results[0]["bitmap_sizes"]) < sum(results[1]["bitmap_sizes"])
-    print(f"Verified archive extraction without section GC and reusable generation: {report}")
+    print(f"Verified the glyph set archive without section GC and cached generation: {report}")
 
 
 if __name__ == "__main__":

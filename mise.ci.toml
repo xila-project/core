@@ -266,10 +266,8 @@ for locale in "${locales[@]}"; do
   echo "::group::Localization ($locale)"
   export EMBEDDED_I18N_LOCALE="$locale"
   mise run localization:check
-  if [[ "$locale" == zh-CN ]]; then
-    cargo nextest run --manifest-path subsystems/graphics/tests/font_link/Cargo.toml
-    cargo test --manifest-path subsystems/graphics/tests/font_link/Cargo.toml --doc
-  fi
+  cargo nextest run --manifest-path subsystems/graphics/tests/font_link/Cargo.toml
+  cargo test --manifest-path subsystems/graphics/tests/font_link/Cargo.toml --doc
   echo "::endgroup::"
 done
 """
@@ -390,6 +388,9 @@ cargo test --locked -p xila-time --features services --doc
 # Exercise the optional peripheral device nodes.
 cargo nextest run --locked -p xila-drivers-peripherals --features can,real-time-clock,external-real-time-clock,one_wire
 cargo nextest run --locked -p xila-peripherals --features real-time-clock,mock
+# Recovery is off by default: lint and test it on its own.
+cargo clippy --locked -p xila-authentication --features recovery --all-targets -- -D warnings
+cargo nextest run --locked -p xila-authentication --features recovery
 # The graphics feature also enables environment.
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-testing/graphics --no-run
 mise run test:native-loader

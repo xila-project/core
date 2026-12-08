@@ -101,16 +101,14 @@ impl VirtualFileSystem {
 
         let root = task::Manager::ROOT_TASK_IDENTIFIER;
         let (inode, device_mount) = {
-            let mut resolved = self
-                .resolve_path(
-                    &file_systems,
-                    device_path,
-                    false,
-                    false,
-                    UserIdentifier::ROOT,
-                    root,
-                )
-                .await?;
+            let mut resolved = self.resolve_path(
+                &file_systems,
+                device_path,
+                false,
+                false,
+                UserIdentifier::ROOT,
+                root,
+            )?;
             let mut attributes =
                 Attributes::new().set_mask(AttributeFlags::Kind | AttributeFlags::Inode);
             Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
@@ -150,16 +148,14 @@ impl VirtualFileSystem {
             }
         }
         if existing.is_none() {
-            let mut resolved = self
-                .resolve_path(
-                    &file_systems,
-                    mount_point,
-                    false,
-                    false,
-                    UserIdentifier::ROOT,
-                    root,
-                )
-                .await?;
+            let mut resolved = self.resolve_path(
+                &file_systems,
+                mount_point,
+                false,
+                false,
+                UserIdentifier::ROOT,
+                root,
+            )?;
             let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
             Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
             if resolved.path.as_ref() != mount_point

@@ -1061,7 +1061,7 @@
 #define LV_FONT_MONTSERRAT_12 0
 
 /** Montserrat 14 */
-#define LV_FONT_MONTSERRAT_14 1
+#define LV_FONT_MONTSERRAT_14 0
 
 /** Montserrat 16 */
 #define LV_FONT_MONTSERRAT_16 0
@@ -1162,7 +1162,14 @@
  *  If you do not, LV_FONT_DEFAULT falls back to a builtin font,
  *  which is no longer compiled in, causing a link error.
  */
-#define LV_USE_CUSTOM_FONT_DEFAULT 0
+#define LV_USE_CUSTOM_FONT_DEFAULT 1
+
+/* Core generates its fonts with the glyph set of the build
+ * (subsystems/graphics/build/fonts.rs) and names them without a variant
+ * suffix. The default font is the generated Montserrat 14, so LVGL does not
+ * link its built-in copy (Core #1100). */
+#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(font_montserrat_14)
+#define LV_FONT_DEFAULT &font_montserrat_14
 
 #if !LV_USE_CUSTOM_FONT_DEFAULT
 /** Font used by the themes and by widgets that do not set one explicitly.
@@ -1280,13 +1287,13 @@
 #define LV_USE_3DTEXTURE 0
 
 /** Animated image */
-#define LV_USE_ANIMIMG 1
+#define LV_USE_ANIMIMG 0
 
 /** Arc */
 #define LV_USE_ARC 1
 
 /** Arc label */
-#define LV_USE_ARCLABEL 1
+#define LV_USE_ARCLABEL 0
 
 /** Bar */
 #define LV_USE_BAR 1
@@ -1446,7 +1453,7 @@
 #define LV_USE_IMAGE 1
 
 /** Image button */
-#define LV_USE_IMAGEBUTTON 1
+#define LV_USE_IMAGEBUTTON 0
 
 /** Chinese input method that converts Pinyin typed on a keyboard widget
  *  into Chinese characters.
@@ -1514,7 +1521,7 @@
 #endif /*LV_USE_THORVG*/
 
 /** Menu */
-#define LV_USE_MENU 1
+#define LV_USE_MENU 0
 
 /** Message box
  *
@@ -1577,7 +1584,7 @@
 #endif /*LV_USE_TEXTAREA*/
 
 /** Table */
-#define LV_USE_TABLE 1
+#define LV_USE_TABLE 0
 
 /** Tabview */
 #define LV_USE_TABVIEW 1
