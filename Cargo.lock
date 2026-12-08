@@ -3566,6 +3566,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-transfer-protocol"
+version = "0.1.0"
+
+[[package]]
 name = "xila-users"
 version = "0.1.0"
 dependencies = [
