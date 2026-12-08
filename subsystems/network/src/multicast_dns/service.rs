@@ -131,11 +131,9 @@ impl Service {
         };
         let name = "Multicast DNS responder";
         match executor {
-            Some(executor) => {
-                self.task_manager
-                    .spawn_on_executor(task, name, executor, service)
-                    .await
-            }
+            Some(executor) => self
+                .task_manager
+                .spawn_on_executor(task, name, executor, service),
             None => self.task_manager.spawn(task, name, None, service).await,
         }
         .map(|(_, identifier)| Some(identifier))
