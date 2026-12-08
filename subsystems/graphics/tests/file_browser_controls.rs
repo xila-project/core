@@ -130,13 +130,16 @@ mod component_tests {
     ) -> (FileBrowserStatus, Option<String>, Option<String>) {
         manager
             .with_lvgl_sync(|_| {
-                // SAFETY: the graphics lock is held and the browser is live.
-                let browser = unsafe { browser.as_ref() };
-                Ok((
-                    browser.status(),
-                    browser.selected_path().map(String::from),
-                    browser.directory().map(String::from),
-                ))
+                // SAFETY: the graphics lock is held, the browser is live and no LVGL call
+                // occurs while copying the paths.
+                unsafe {
+                    let browser = browser.as_ref();
+                    Ok((
+                        browser.status(),
+                        browser.selected_path().map(String::from),
+                        browser.directory().map(String::from),
+                    ))
+                }
             })
             .unwrap()
     }
@@ -290,6 +293,51 @@ mod component_tests {
             false,
         ));
         read_inputs(manager);
+    }
+
+    /// The name of entry `index` of `/files` in sort order, once `a_new_file` exists.
+    fn entry_name(index: usize) -> String {
+        if index == 0 {
+            String::from("a_new_file")
+        } else {
+            format!("file{:02}", index - 1)
+        }
+    }
+
+    /// Walk the keypad over three pages forward and back to the first entry. After each step the
+    /// loaded page must show the entry that the focus reached.
+    fn walk_with_keypad(manager: &'static Manager, browser: core::ptr::NonNull<FileBrowser>) {
+        manager
+            .with_lvgl_sync(|access| {
+                // SAFETY: the graphics lock is held and the browser is live.
+                unsafe {
+                    browser
+                        .as_ref()
+                        .reset(access, FileBrowserMode::Browse, "/files")
+                }
+            })
+            .unwrap();
+        for index in 1..=35 {
+            press(manager, Key::Down);
+            assert!(
+                visible_rows(manager, browser)
+                    .iter()
+                    .any(|row| row.ends_with(&entry_name(index))),
+                "{} is bound after forward step {index}",
+                entry_name(index)
+            );
+        }
+        for index in (0..35).rev() {
+            press(manager, Key::Up);
+            assert!(
+                visible_rows(manager, browser)
+                    .iter()
+                    .any(|row| row.ends_with(&entry_name(index))),
+                "{} is bound after backward step {index}",
+                entry_name(index)
+            );
+        }
+        assert_eq!(browser_state(manager, browser).2.as_deref(), Some("/files"));
     }
 
     /// Number of toolbar controls, and a click on toolbar control `index`.
@@ -686,6 +734,8 @@ mod component_tests {
                 })
                 .is_err()
         );
+        // The keypad walks over several pages forward and backward in the list view.
+        walk_with_keypad(manager, open(None));
         manager
             .with_lvgl_sync(|_| {
                 // SAFETY: the manager holds the graphics lock and the window is live.
@@ -796,6 +846,9 @@ mod component_tests {
                     .any(|name| name == "file29")
             );
             assert_eq!(browser_state(manager, browser).2.as_deref(), Some("/files"));
+
+            // The keypad walks over several pages forward and backward in the grid view.
+            walk_with_keypad(manager, open(None));
 
             // Every mode opens in the last chosen view and can toggle at compact sizes.
             use graphics::lvgl;
