@@ -45,8 +45,9 @@ Flash counts the bytes of the application image. Static RAM is `.data` plus `.bs
 
 Flash grows by 1,168 bytes on the WT32-SC01 and 992 bytes on the Nano 33 BLE.
 A build of the derivation with digest state clearing disabled used 4,720
-fewer flash bytes on the WT32-SC01. The flash increase exceeds the 1 KiB
-acceptance limit.
+fewer flash bytes on the WT32-SC01. The final WT32-SC01 build exceeds the
+original 1 KiB target by 144 bytes. The maintainer accepted this increase
+because static RAM stays constant and peak login memory decreases.
 
 The standalone Cortex-M size probe grows by 5,904 to 6,080 flash bytes
 across its three feature sets. It links the SHA-256 compression function,
