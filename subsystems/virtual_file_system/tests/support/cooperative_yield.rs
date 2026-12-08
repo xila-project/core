@@ -270,6 +270,58 @@ fn large_write_to_path_on_littlefs_yields_to_counter_task() {
     );
 }
 
+#[task::test]
+async fn first_write_to_path_does_not_yield_after_truncation() {
+    // One full budget would force a yield at every start value if charged.
+    let payload = vec![0x5a; 32 * 1024];
+    let waker = task_waker();
+    let mut context = core::task::Context::from_waker(&waker);
+    for start in 0..8 {
+        let (_, task_manager, file_system) = initialize_single_executor_littlefs();
+        let task = task_manager.get_current_task_identifier().await;
+        task::block_on(File::write_to_path(file_system, task, "/file", b"old")).unwrap();
+
+        // Start from a known boundary after setting up the file. Each statistics
+        // operation charges one unit and the first yield reaches the boundary.
+        let reached_boundary = (0..8).any(|_| {
+            let mut statistics =
+                core::pin::pin!(file_system.get_statistics_for_task(task, &"/file"));
+            match statistics.as_mut().poll(&mut context) {
+                core::task::Poll::Ready(result) => {
+                    result.unwrap();
+                    false
+                }
+                core::task::Poll::Pending => {
+                    assert!(matches!(
+                        statistics.as_mut().poll(&mut context),
+                        core::task::Poll::Ready(Ok(_))
+                    ));
+                    true
+                }
+            }
+        });
+        assert!(reached_boundary, "no yield within one budget");
+        for _ in 0..start {
+            assert!(matches!(
+                core::pin::pin!(file_system.get_statistics_for_task(task, &"/file"))
+                    .poll(&mut context),
+                core::task::Poll::Ready(Ok(_))
+            ));
+        }
+
+        let mut write = core::pin::pin!(File::write_to_path(file_system, task, "/file", &payload));
+        if start == 7 {
+            // The open can yield before it truncates the file.
+            assert!(write.as_mut().poll(&mut context).is_pending());
+        }
+        assert_eq!(
+            write.as_mut().poll(&mut context),
+            core::task::Poll::Ready(Ok(())),
+            "the first write yielded after truncation at counter start {start}"
+        );
+    }
+}
+
 #[::core::prelude::v1::test]
 fn directory_walk_and_removal_yield_to_peer_task() {
     const ENTRY_COUNT: usize = 40;
