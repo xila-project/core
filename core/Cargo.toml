@@ -54,6 +54,10 @@ storage-format = [
   "virtual_file_system/storage-format",
   "little_fs/storage-format",
 ]
+# Factory reset and the boot-time recovery prompt for a lost password:
+# `authentication::recovery` (decision record 0348). The board crate chooses
+# it and the trigger. Off on boards with little flash.
+recovery = ["authentication/recovery"]
 
 executable_building = ["executable/building"]
 native-dev = ["executable/native-dev"]
@@ -72,11 +76,24 @@ bluetooth = ["dep:bluetooth"]
 bootsplash = ["dep:bootsplash"]
 time_zone = ["dep:time_zone", "dep:local_time"]
 graphics = ["dep:graphics", "executable/graphics"]
+graphics_input_injection = ["graphics", "graphics/input_injection"]
+graphics_user_interface_inspection = [
+  "graphics",
+  "graphics/user_interface_inspection",
+]
 file_browser = ["graphics", "graphics/file_browser", "executable/file_browser"]
 file_browser_grid = ["file_browser", "graphics/file_browser_grid"]
 modal_dialog = ["graphics", "graphics/modal_dialog"]
 graphics_rendering_rgb565 = ["graphics", "graphics/rendering_rgb565"]
 graphics_rendering_xrgb8888 = ["graphics", "graphics/rendering_xrgb8888"]
+# Glyph sets for text outside the selected locale, such as file names.
+graphics_glyphs_french = ["graphics", "graphics/glyphs_french"]
+graphics_glyphs_german = ["graphics", "graphics/glyphs_german"]
+graphics_glyphs_spanish = ["graphics", "graphics/glyphs_spanish"]
+graphics_glyphs_italian = ["graphics", "graphics/glyphs_italian"]
+graphics_glyphs_portuguese = ["graphics", "graphics/glyphs_portuguese"]
+graphics_glyphs_polish = ["graphics", "graphics/glyphs_polish"]
+graphics_glyphs_cyrillic = ["graphics", "graphics/glyphs_cyrillic"]
 # Portable task and executor CPU activity counters (`task::metrics`).
 task_metrics = ["task/metrics"]
 # Runtime services around the time subsystem: the real-time clock start-up

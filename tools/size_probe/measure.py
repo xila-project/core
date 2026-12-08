@@ -209,7 +209,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--update-baseline", action="store_true")
     arguments = parser.parse_args()
-    if not arguments.update_baseline and (base := os.environ.get("SIZE_PROBE_BASE_SHA")):
+    if not arguments.update_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
         check_baseline_update(base, os.environ.get("SIZE_PROBE_PULL_REQUEST_BODY", ""))
     baseline = None if arguments.update_baseline else read_baseline()
     target_directory = ROOT / Path(os.environ.get("CARGO_TARGET_DIR", "target/size-probe"))

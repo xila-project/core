@@ -20,7 +20,14 @@ shared::plain_data! {
     ///
     /// The value carries the owning `Box<dyn Fn>` pointer, so it is not
     /// `Clone`/`Copy`: convert it with [`MainFunctionAbi::into_main_function`]
-    /// at most once, or the box would be freed twice.
+    /// exactly once. A second conversion of a copy frees the box twice. A
+    /// payload that is never converted leaks the box, because this type has no
+    /// `Drop` implementation (a guard would add code to the launch path).
+    ///
+    /// The payload holds a host address. Only trusted native code may request
+    /// it, and only that code may convert it. A host that forwards control
+    /// commands for a guest must not forward [`GET_MAIN_FUNCTION`]: the guest
+    /// would read a host address and the box would leak.
     #[derive(Debug, Default)]
     pub struct MainFunctionAbi {
         pub data: usize,
@@ -46,13 +53,15 @@ impl MainFunctionAbi {
     /// Reinterprets a payload written by the host device as the function
     /// pointer it carries.
     ///
-    /// The payload holds an owning `Box<dyn Fn>`, so it must be converted at
-    /// most once: converting a copy twice would free the box twice.
+    /// The payload holds an owning `Box<dyn Fn>`, so it must be converted
+    /// exactly once: converting a copy twice would free the box twice, and
+    /// never converting it leaks the box.
     ///
     /// # Safety
     ///
     /// The value must come from a [`MainFunction`] produced by the host:
-    /// arbitrary bytes are not a valid function pointer.
+    /// arbitrary bytes are not a valid function pointer. Call this function
+    /// exactly once for each payload, from trusted native code.
     pub unsafe fn into_main_function(self) -> MainFunction {
         // SAFETY: the caller guarantees the payload holds a real
         // `MainFunction`; sizes and alignments match (asserted above).
