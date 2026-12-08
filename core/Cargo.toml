@@ -85,6 +85,7 @@ graphics_user_interface_inspection = [
 file_browser = ["graphics", "graphics/file_browser", "executable/file_browser"]
 file_browser_grid = ["file_browser", "graphics/file_browser_grid"]
 modal_dialog = ["graphics", "graphics/modal_dialog"]
+screen_idle = ["graphics", "graphics/screen_idle"]
 graphics_rendering_rgb565 = ["graphics", "graphics/rendering_rgb565"]
 graphics_rendering_xrgb8888 = ["graphics", "graphics/rendering_xrgb8888"]
 # Glyph sets for text outside the selected locale, such as file names.

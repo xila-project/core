@@ -37,6 +37,33 @@ Deleting the file browser releases its focus group before LVGL deletes
 its children. A dialog that had saved this group restores the default
 group when the dialog closes.
 
+## Screen idle
+
+The `screen_idle` Cargo feature dims and turns off the screen backlight after a
+period without input. It needs a screen with brightness control
+(`device::screen::SET_BRIGHTNESS`); other screens ignore it. Build and run
+rules:
+
+- The appearance record holds `dim_seconds` and `off_seconds`
+  (`appearance::ScreenIdle`). Zero for a timeout never dims or never turns the
+  backlight off, and both timeouts are zero by default. A build without the
+  feature keeps the values in the record and ignores them.
+- `Appearance::apply` and `Manager::set_screen_idle` set the timeouts. The
+  graphics loop checks the idle time after each LVGL timer handler. When both
+  timeouts are zero, the loop skips the idle clock read and timeout check.
+  This feature adds no task, timer or wake-up.
+- After `dim_seconds` the backlight goes to a quarter of the chosen level, not
+  below `MINIMUM_BRIGHTNESS`. After `off_seconds` it goes off. A value of
+  `off_seconds` below or equal to `dim_seconds` turns it off without dimming.
+- A press, a key, a pointer move or a wheel step counts as input. The first
+  input while the screen is dimmed restores the level and reaches the
+  interface. The first input while the backlight is off restores the level and
+  does not reach the interface: the rest of that touch or key press is also
+  withheld.
+- `Manager::set_brightness` while the backlight is dimmed or off keeps the
+  level for the wake.
+- `Manager::get_screen_state` returns `ScreenState::Awake`, `Dimmed` or `Off`.
+
 ## Pointer wheel
 
 Enable the `pointer_wheel` Cargo feature on platforms with a mouse wheel.

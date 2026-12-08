@@ -41,6 +41,8 @@ mod manager;
 #[cfg(any(feature = "file_browser", feature = "modal_dialog"))]
 mod modal_focus;
 mod on_screen_keyboard;
+#[cfg(feature = "screen_idle")]
+mod screen_idle;
 mod stubs;
 mod window;
 
@@ -70,4 +72,6 @@ pub use manager::{
 };
 #[cfg(feature = "user_interface_inspection")]
 pub use manager::{UI_TREE_MAX_DEPTH, UI_TREE_MAX_ELEMENTS};
+#[cfg(feature = "screen_idle")]
+pub use screen_idle::ScreenState;
 pub use window::{OwnedWindow, Window};

@@ -165,6 +165,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0349](0349-write-a-minimal-multicast-dns-responder.md)      | Write a minimal multicast DNS responder                             | Accepted                   | 2026-12-06 |
 | [0351](0351-supervise-executors-with-a-hardware-watchdog.md)  | Supervise the executors with a hardware watchdog                   | Accepted                   | 2026-12-06 |
 | [0352](0352-synchronous-path-resolution.md)                 | Resolve paths and check permissions in plain functions              | Accepted                   | 2026-12-07 |
+| [0353](0353-dim-and-turn-off-the-idle-screen.md)              | Dim and turn off the screen backlight when idle                     | Accepted                   | 2026-12-06 |
 | [0354](0354-synchronous-task-and-account-tables.md)          | Keep the task and account tables in sorted vectors behind a synchronous lock | Accepted          | 2026-12-07 |
 | [0356](0356-alphabet-glyph-sets.md)                          | Build the fonts for the alphabets of the board                     | Accepted                   | 2026-12-07 |
 | [0357](0357-wait-for-window-event-and-signal-wakeup.md)        | Wait for window events and wake tasks on signals                    | Accepted                   | 2026-12-07 |

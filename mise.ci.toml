@@ -369,6 +369,7 @@ cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb88
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std --doc
 # Exercise the optional grid view and pointer wheel separately.
 cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,headless_screen,file_browser_grid,pointer_wheel --test file_browser --test file_browser_controls --test file_browser_encoder
+cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,screen_idle,pointer_wheel -E 'binary(screen_idle) | test(screen_idle)'
 cargo nextest run --locked -p xila-network --features transport_layer_security_recovery tls::tests
 cargo nextest run --locked -p xila-crash -p xila-task --features xila-crash/persistence,xila-task/crash
 cargo nextest run --locked -p xila-task --features watchdog --lib watchdog::

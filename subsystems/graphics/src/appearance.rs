@@ -1,7 +1,9 @@
-//! Per-user appearance preferences: theme and screen brightness. Record
-//! layouts and preset IDs are stable on disk; version 1 records, which have no
-//! brightness, still load at full brightness, and a saved brightness outside
-//! the allowed range is clamped on load instead of rejecting the record.
+//! Per-user appearance preferences: theme, screen brightness and screen idle
+//! timeouts. Record layouts and preset IDs are stable on disk; version 1
+//! records, which have no brightness, still load at full brightness, version 1
+//! and 2 records, which have no idle timeouts, load with the screen never
+//! idle, and a saved brightness outside the allowed range is clamped on load
+//! instead of rejecting the record.
 use crate as graphics;
 use crate::{Error, color::Color, lvgl};
 use device::screen::BRIGHTNESS_FULL;
@@ -11,12 +13,26 @@ use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 
 const RECORD_1_SIZE: usize = 11;
-const RECORD_SIZE: usize = 12;
+const RECORD_2_SIZE: usize = 12;
+const RECORD_SIZE: usize = 16;
 pub const PRESET_COUNT: u8 = 6;
 
 /// Lowest brightness a saved appearance can hold, about 10 %, so that a
 /// preference can never leave the screen dark at start-up or login.
 pub const MINIMUM_BRIGHTNESS: u8 = 26;
+
+/// When the screen backlight dims and turns off without input. The record
+/// always holds these values, also in builds without the `screen_idle` Cargo
+/// feature, so that a saved preference survives such a build.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScreenIdle {
+    /// Seconds without input before the backlight dims. Zero never dims.
+    pub dim_seconds: u16,
+    /// Seconds without input before the backlight turns off. Zero never turns
+    /// it off. Values below `dim_seconds` turn the backlight off without
+    /// dimming first.
+    pub off_seconds: u16,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Appearance {
@@ -27,6 +43,10 @@ pub struct Appearance {
     /// Screen backlight level, from [`MINIMUM_BRIGHTNESS`] to
     /// [`BRIGHTNESS_FULL`]. Ignored on screens without brightness control.
     pub brightness: u8,
+    /// Timeouts for dimming and turning off the backlight. Ignored in builds
+    /// without the `screen_idle` Cargo feature and on screens without
+    /// brightness control.
+    pub screen_idle: ScreenIdle,
 }
 
 impl Default for Appearance {
@@ -36,6 +56,7 @@ impl Default for Appearance {
             primary: 0,
             secondary: 0,
             brightness: BRIGHTNESS_FULL,
+            screen_idle: ScreenIdle::default(),
         }
     }
 }
@@ -65,8 +86,8 @@ impl Appearance {
         )
     }
 
-    /// Apply the theme and the screen brightness. Screens without brightness
-    /// control keep their level.
+    /// Apply the theme, the screen brightness and the screen idle timeouts.
+    /// Screens without brightness control keep their level.
     pub async fn apply(
         self,
         manager: &graphics::Manager,
@@ -76,6 +97,8 @@ impl Appearance {
         manager
             .update_theme_locked(guard, primary, secondary, self.is_dark)
             .await?;
+        #[cfg(feature = "screen_idle")]
+        manager.set_screen_idle(guard, self.screen_idle);
         self.apply_brightness(manager).await
     }
 
@@ -94,21 +117,32 @@ impl Appearance {
 
     fn encode(self) -> [u8; RECORD_SIZE] {
         let mut bytes = [0; RECORD_SIZE];
-        bytes[..4].copy_from_slice(b"XAP2");
+        bytes[..4].copy_from_slice(b"XAP3");
         bytes[4] = u8::from(self.is_dark);
         bytes[5] = self.primary;
         bytes[6] = self.secondary;
         bytes[7] = self.brightness;
-        let checksum = checksum(&bytes[..8]);
-        bytes[8..].copy_from_slice(&checksum.to_le_bytes());
+        bytes[8..10].copy_from_slice(&self.screen_idle.dim_seconds.to_le_bytes());
+        bytes[10..12].copy_from_slice(&self.screen_idle.off_seconds.to_le_bytes());
+        let checksum = checksum(&bytes[..12]);
+        bytes[12..].copy_from_slice(&checksum.to_le_bytes());
         bytes
     }
 
     fn decode(bytes: &[u8]) -> Option<Self> {
-        // Version 1 records end before the brightness byte.
-        let (brightness, body) = match (bytes.len(), bytes.get(..4)?) {
-            (RECORD_1_SIZE, b"XAP1") => (BRIGHTNESS_FULL, 7),
-            (RECORD_SIZE, b"XAP2") => (bytes[7], 8),
+        // Version 1 records end before the brightness byte, and version 2
+        // records end before the idle timeouts.
+        let (brightness, screen_idle, body) = match (bytes.len(), bytes.get(..4)?) {
+            (RECORD_1_SIZE, b"XAP1") => (BRIGHTNESS_FULL, ScreenIdle::default(), 7),
+            (RECORD_2_SIZE, b"XAP2") => (bytes[7], ScreenIdle::default(), 8),
+            (RECORD_SIZE, b"XAP3") => (
+                bytes[7],
+                ScreenIdle {
+                    dim_seconds: u16::from_le_bytes([bytes[8], bytes[9]]),
+                    off_seconds: u16::from_le_bytes([bytes[10], bytes[11]]),
+                },
+                12,
+            ),
             _ => return None,
         };
         if bytes[4] > 1
@@ -126,6 +160,7 @@ impl Appearance {
             // corruption, and a level saved below the current minimum (raised
             // after the record was written) must not discard the theme.
             brightness: brightness.clamp(MINIMUM_BRIGHTNESS, BRIGHTNESS_FULL),
+            screen_idle,
         })
     }
 
@@ -265,6 +300,7 @@ mod tests {
                             primary,
                             secondary,
                             brightness,
+                            ..Appearance::default()
                         };
                         assert_eq!(Appearance::decode(&appearance.encode()), Some(appearance));
                     }
@@ -305,6 +341,7 @@ mod tests {
                 primary: 3,
                 secondary: 5,
                 brightness,
+                ..Appearance::default()
             };
             assert_eq!(
                 Appearance::decode(&saved.encode()),
@@ -347,13 +384,62 @@ mod tests {
                 primary: 3,
                 secondary: 5,
                 brightness: BRIGHTNESS_FULL,
+                screen_idle: ScreenIdle::default(),
             })
         );
-        // A version 1 tag on a version 2 length, and the reverse, are damaged.
+        // The tag must match the record length.
         let mut current = Appearance::default().encode();
-        current[..4].copy_from_slice(b"XAP1");
-        assert_eq!(Appearance::decode(&current), None);
+        for tag in [b"XAP1", b"XAP2"] {
+            current[..4].copy_from_slice(tag);
+            assert_eq!(Appearance::decode(&current), None);
+        }
         bytes[..4].copy_from_slice(b"XAP2");
+        assert_eq!(Appearance::decode(&bytes), None);
+    }
+
+    #[test]
+    fn version_2_records_load_with_the_screen_never_idle() {
+        let mut bytes = [0; RECORD_2_SIZE];
+        bytes[..4].copy_from_slice(b"XAP2");
+        bytes[4..8].copy_from_slice(&[1, 2, 4, 100]);
+        let checksum = checksum(&bytes[..8]);
+        bytes[8..].copy_from_slice(&checksum.to_le_bytes());
+        assert_eq!(
+            Appearance::decode(&bytes),
+            Some(Appearance {
+                is_dark: true,
+                primary: 2,
+                secondary: 4,
+                brightness: 100,
+                screen_idle: ScreenIdle::default(),
+            })
+        );
+        // A version 3 tag on a version 2 length is damaged.
+        bytes[..4].copy_from_slice(b"XAP3");
+        assert_eq!(Appearance::decode(&bytes), None);
+    }
+
+    #[test]
+    fn screen_idle_timeouts_round_trip() {
+        for screen_idle in [
+            ScreenIdle::default(),
+            ScreenIdle {
+                dim_seconds: 30,
+                off_seconds: 120,
+            },
+            ScreenIdle {
+                dim_seconds: u16::MAX,
+                off_seconds: 0,
+            },
+        ] {
+            let appearance = Appearance {
+                screen_idle,
+                ..Appearance::default()
+            };
+            assert_eq!(Appearance::decode(&appearance.encode()), Some(appearance));
+        }
+        let mut bytes = Appearance::default().encode();
+        bytes[8] ^= 1;
         assert_eq!(Appearance::decode(&bytes), None);
     }
 

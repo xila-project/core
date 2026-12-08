@@ -74,8 +74,16 @@ impl Input {
         let user_data = Box::new(UserData {
             source,
             events_read: Cell::new(0),
-            #[cfg(any(feature = "input_injection", feature = "pointer_wheel"))]
+            #[cfg(any(
+                feature = "input_injection",
+                feature = "pointer_wheel",
+                feature = "screen_idle"
+            ))]
             kind,
+            #[cfg(feature = "screen_idle")]
+            last_point: Cell::new(None),
+            #[cfg(feature = "screen_idle")]
+            swallowing: Cell::new(false),
         });
 
         // SAFETY: LVGL is initialized and the caller holds the graphics lock.
