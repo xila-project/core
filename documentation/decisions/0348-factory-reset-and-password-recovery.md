@@ -13,8 +13,9 @@ account records (`/system/accounts/`), the homes (`/users/`), the system
 configuration and the installed application bundles (`/applications/bundles/`).
 The image builder writes all of them into one partition.
 
-The `storage-format` feature (decision 0338) formats only a registered
-removable device, such as the microSD card. It refuses the device that backs
+The `storage-format` feature (decision
+[0359](0359-serialize-storage-formatting.md)) formats only a registered removable
+device, such as the microSD card. It refuses the device that backs
 the root file system. Formatting the root would also remove the application
 bundles, and only a reflash restores them.
 

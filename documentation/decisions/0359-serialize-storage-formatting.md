@@ -1,9 +1,11 @@
-# 0338. Serialize storage formatting with device and mount operations
+# 0359. Serialize storage formatting with device and mount operations
 
 - Status: Accepted
 - Date: 2026-11-30
 - Source: [Platforms issue 219](https://github.com/xila-project/platforms/issues/219)
 - Crates: `xila-virtual-file-system`, `xila-little-fs`
+
+This record was renumbered from 0338 to avoid a duplicate number.
 
 ## Context
 
