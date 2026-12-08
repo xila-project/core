@@ -497,16 +497,11 @@ fn icon(kind: file_system::Kind) -> &'static CStr {
 
 /// A file size with a decimal prefix (`shared::unit`), for example `1.24 kB`.
 fn size_text(size: u64) -> String {
-    let prefix = match size {
-        1_000_000_000.. => (9, "giga", "G"),
-        1_000_000.. => (6, "mega", "M"),
-        1_000.. => (3, "kilo", "k"),
-        _ => (0, "", ""),
-    };
-    format!(
-        "{}",
-        shared::unit::Unit::with_custom_prefix(size as f64, prefix, "B")
-    )
+    use shared::unit::{IntegerUnit, PrefixTuple};
+
+    const PREFIXES: &[PrefixTuple] = &[(9, "giga", "G"), (6, "mega", "M"), (3, "kilo", "k")];
+
+    format!("{}", IntegerUnit::with_prefixes(size, PREFIXES, "B"))
 }
 
 /// A modification date as `YYYY-MM-DD`, or nothing when the date is unknown.
