@@ -12,14 +12,13 @@ strip = false
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.100"
 repository = "https://github.com/xila-project/core"
 
 [workspace.dependencies]
 native_loader = { package = "xila-native-loader", path = "libraries/native_loader" }
 xila_version = { package = "xila-version", path = "libraries/version" }
 stackful = { package = "xila-stackful", path = "libraries/stackful" }
-xila = { path = "core" }
 xila_http = { path = "libraries/http", default-features = false }
 audio = { package = "xila-audio", path = "libraries/audio" }
 drivers_neural_network = { package = "xila-drivers-neural-network", path = "drivers/neural_network" }
@@ -46,13 +45,11 @@ crash = { package = "xila-crash", path = "subsystems/crash" }
 shared = { package = "xila-shared", path = "libraries/shared" }
 network = { package = "xila-network", path = "subsystems/network" }
 bluetooth = { package = "xila-bluetooth", path = "subsystems/bluetooth" }
-debug_protocol = { package = "xila-debug-protocol", path = "libraries/debug_protocol" }
 peripherals = { package = "xila-peripherals", path = "libraries/peripherals" }
 bootsplash = { package = "xila-bootsplash", path = "libraries/bootsplash" }
 embedded-i18n = { version = "=0.2.1", default-features = false, features = [
   "backend-json",
 ] }
-testing = { package = "xila-testing", path = "libraries/testing" }
 testing_support = { package = "xila-testing-support", path = "libraries/testing/support" }
 device = { package = "xila-device", path = "devices" }
 time_zone = { package = "xila-time-zone", path = "libraries/time_zone" }
@@ -102,16 +99,11 @@ portable-atomic-util = { version = "0.2", default-features = false, features = [
 ] }
 smoltcp = { version = "0.14", default-features = false }
 darling = { version = "0.24" }
-regex = { version = "1" }
 embedded-io-async = { version = "0.7", features = ["alloc"] }
 embedded-io = { version = "0.7", features = ["alloc"] }
 # Real-time clock chip traits (`DateTimeAccess` with `chrono::NaiveDateTime`),
 # implemented by chip crates such as `ds323x` for the DS3231.
 rtcc = { version = "0.4", default-features = false }
-embedded-tls = { version = "0.19", default-features = false, features = [
-  "alloc",
-] }
-getargs-derive = "=0.1.0"
 mbrman = { version = "0.7", default-features = false }
 
 [workspace]

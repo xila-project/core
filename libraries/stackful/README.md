@@ -216,8 +216,10 @@ nothing today.
   Rust target (for example softfp C on `thumbv7em-none-eabi`) is only covered when
   the build enables the FPU registers with `-C target-feature=+vfp4` (or the
   matching feature): the compiler then treats `d8`-`d15` as clobbered across the
-  switch. Rust 1.97 accepts `vfp4` with an "unstable feature" warning. The former
-  `fpu` Cargo feature is gone.
+  switch. Rust 1.100 accepts `vfp4` with an "unstable feature" warning, which
+  says that a later release makes it an error
+  ([rust-lang/rust#162235](https://github.com/rust-lang/rust/issues/162235)). The
+  former `fpu` Cargo feature is gone.
 * Xtensa needs the esp-rs toolchain (`espup`, channel `+esp`) and
   `-Zbuild-std=core,alloc`; all Xtensa targets are `panic = "abort"`. Every switch
   spills the live register windows (a `call12` chain and one window underflow),

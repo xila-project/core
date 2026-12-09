@@ -2,6 +2,8 @@
 #![no_main]
 
 use core::hint::black_box;
+// The empty profile calls nothing, but it still links the verifier.
+use verification as _;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {

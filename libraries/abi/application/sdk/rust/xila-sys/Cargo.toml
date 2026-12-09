@@ -6,8 +6,9 @@ rust-version.workspace = true
 license = "Apache-2.0"
 description = "Raw bindings for Xila native applications"
 # No `[lints] workspace = true`: the SDK archive ships this manifest with an
-# empty `[workspace]` table, where the Core lint table does not exist.
-
+# empty `[workspace]` table, where the Core lint table does not exist. The empty
+# table states that the crate does not inherit it on purpose.
+[lints]
 
 [dependencies]
 xila-version = { path = "../../../../../version", optional = true }

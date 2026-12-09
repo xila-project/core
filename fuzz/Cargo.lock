@@ -1892,9 +1892,6 @@ dependencies = [
 [[package]]
 name = "xila-crash"
 version = "0.1.0"
-dependencies = [
- "xila-io-error",
-]
 
 [[package]]
 name = "xila-debug-protocol"
@@ -2013,7 +2010,6 @@ dependencies = [
  "xila-io-error",
  "xila-log",
  "xila-task",
- "xila-time",
  "xila-users",
 ]
 
@@ -2152,7 +2148,6 @@ dependencies = [
  "embassy-time",
  "embedded-i18n",
  "xila-io-error",
- "xila-log",
 ]
 
 [[package]]

@@ -22,8 +22,8 @@ still includes networking through
 `executable`; disabling graphics does not make the full façade a minimal MCU
 runtime. Use the individual libraries for smaller configurations.
 
-The minimum supported Rust version is 1.97. Development and CI use Rust
-1.97.0. Host checks do not establish support on any particular MCU.
+The minimum supported Rust version is 1.100. Development and CI use Rust
+1.100.0. Host checks do not establish support on any particular MCU.
 
 ## Design decisions
 

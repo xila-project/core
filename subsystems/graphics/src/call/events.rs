@@ -15,8 +15,9 @@ pub(super) fn encode(bytes: &mut [u8], event: &Event, target: u32) {
     bytes[8..12].copy_from_slice(&target.to_le_bytes());
     bytes[12..16].copy_from_slice(&key.to_le_bytes());
     let point = event.pointer.unwrap_or([0; 4]);
-    for (field, value) in bytes[16..].chunks_exact_mut(4).zip(point) {
-        field.copy_from_slice(&value.to_le_bytes());
+    let (fields, _) = bytes[16..].as_chunks_mut::<4>();
+    for (field, value) in fields.iter_mut().zip(point) {
+        *field = value.to_le_bytes();
     }
 }
 

@@ -2013,7 +2013,6 @@ dependencies = [
  "xila-io-error",
  "xila-log",
  "xila-task",
- "xila-time",
  "xila-users",
 ]
 
@@ -2124,7 +2123,6 @@ dependencies = [
  "embassy-time",
  "embedded-i18n",
  "xila-io-error",
- "xila-log",
 ]
 
 [[package]]

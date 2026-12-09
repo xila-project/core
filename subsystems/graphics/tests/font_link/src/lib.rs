@@ -1,3 +1,7 @@
+// Only the tests call the crate. The library names it, so that Cargo does not report
+// an unused dependency.
+use graphics as _;
+
 #[cfg(test)]
 mod tests {
     #[test]

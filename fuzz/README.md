@@ -7,7 +7,7 @@ data from outside the device or from a Wasm guest. See
 
 The harnesses live in their own Cargo workspace on purpose. Only the fuzz job
 builds them, with the pinned nightly compiler that libFuzzer and
-AddressSanitizer need. The Core crates keep Rust 1.97 as their MSRV, and
+AddressSanitizer need. The Core crates keep Rust 1.100 as their MSRV, and
 firmware builds do not change. A crate that keeps a parser private exposes it
 to the harnesses through a `fuzzing` Cargo feature, which no firmware build
 enables.

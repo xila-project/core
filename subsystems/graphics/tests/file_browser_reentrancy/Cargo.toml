@@ -2,7 +2,7 @@
 name = "xila-graphics-file-browser-reentrancy-test"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.100"
 publish = false
 description = "Runs a reduced model of the file browser event re-entrancy pattern without LVGL, so Miri can check its aliasing"
 

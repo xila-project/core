@@ -55,6 +55,13 @@ The SDK uses a compiler and runtime libraries for the ESP32-S3. Build every
 external object for the same processor. An image that uses instructions
 unavailable on the processor can pass the note check.
 
+## Update 2026-12-09
+
+The loader build no longer checks the call ABI against the compiler's target
+features. The Xtensa 1.100 compiler does not report the `windowed` feature, so
+`xtensa_targets.txt` is the only source of the call ABI
+([Core #1174](https://github.com/xila-project/core/issues/1174)).
+
 ## References
 
 - [Loader README](../../libraries/native_loader/README.md)

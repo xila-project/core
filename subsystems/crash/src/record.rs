@@ -704,8 +704,10 @@ impl<'a> Record<'a> {
 
     pub fn frames(&self) -> impl ExactSizeIterator<Item = u64> + 'a {
         self.frames
-            .chunks_exact(8)
-            .map(|chunk| u64::from_le_bytes(chunk.try_into().unwrap()))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|chunk| u64::from_le_bytes(*chunk))
     }
 }
 

@@ -10,7 +10,7 @@ description = "Fuzz harnesses for the Core parsers that read untrusted data"
 cargo-fuzz = true
 
 # Separate workspace: the harnesses and their nightly-only libFuzzer build
-# never change the main workspace, its lockfile, its MSRV (1.97) or the
+# never change the main workspace, its lockfile, its MSRV (1.100) or the
 # firmware builds.
 [workspace]
 
