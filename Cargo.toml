@@ -24,7 +24,7 @@ xila_http = { path = "libraries/http", default-features = false }
 audio = { package = "xila-audio", path = "libraries/audio" }
 drivers_neural_network = { package = "xila-drivers-neural-network", path = "drivers/neural_network" }
 neural_network = { package = "xila-neural-network", path = "libraries/neural_network" }
-nanoaudio = { git = "https://github.com/AlixANNERAUD/nanoaudio.git", rev = "596076c64827fd8bf9e8319addc2f215e0cde8be", default-features = false }
+nanoaudio = { version = "0.2.2", default-features = false }
 c_support = { package = "xila-c-support", path = "libraries/c_support" }
 abi_application = { package = "xila-abi-application", path = "libraries/abi/application" }
 little_fs = { package = "xila-little-fs", path = "libraries/little_fs" }
@@ -111,7 +111,7 @@ rtcc = { version = "0.4", default-features = false }
 embedded-tls = { version = "0.19", default-features = false, features = [
   "alloc",
 ] }
-getargs-derive = { git = "https://github.com/AlixANNERAUD/getargs-derive.git", rev = "65b20961504ad5ba387ea13f0e9501036941ab17" } # v0.1.0
+getargs-derive = "=0.1.0"
 mbrman = { version = "0.7", default-features = false }
 
 [workspace]
