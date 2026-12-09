@@ -1892,8 +1892,6 @@ dependencies = [
 [[package]]
 name = "xila-crash"
 version = "0.1.0"
-dependencies = [
-]
 
 [[package]]
 name = "xila-debug-protocol"
