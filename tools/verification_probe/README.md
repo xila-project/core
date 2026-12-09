@@ -1,8 +1,8 @@
 # Verifier link and size probes
 
-This standalone workspace links `verification` without `std`, `alloc` or a
+This standalone workspace links `xila-package-verification` without `std`, `alloc` or a
 global allocator. It retains runtime inputs for hashing and strict signature
-verification. The exported unsafe `probe` is **not runnable firmware**: Cortex-M
+verification with suite-tagged keys and signatures. The exported unsafe `probe` is **not runnable firmware**: Cortex-M
 has no vector table, board memory map, initialization or interrupts. ELF section
 sizes are linked algorithm/probe footprints, not complete firmware Flash budgets.
 
@@ -16,8 +16,11 @@ bash tools/verification_probe/check.sh wasm32-unknown-unknown
 bash tools/verification_probe/check.sh x86_64-unknown-linux-gnu
 ```
 
-The script final-links empty, SHA-256, Ed25519, combined and combined+Dalek-fast
-profiles, then checks that an allocation-using positive control fails. Target
+The script links separate builds for the empty, SHA-256 and Ed25519 profiles.
+It also links SHA-256 with Ed25519, with and without Dalek's precomputed tables,
+and SHA-256 with the optional `slh-dsa-sha2-128s` feature. That feature adds
+support for SLH-DSA-SHA2-128s and the Ed25519 hybrid. The script checks that the
+build that requires an allocator fails. Target
 tools are not installed by the scripts. `llvm-size`, when available, prints ELF
 allocated section totals. Inspect `.text`, `.rodata`, `.data`, `.bss` separately
 with `llvm-size -A` / `llvm-readelf -S`; the Berkeley `text` total includes read-only
@@ -35,13 +38,6 @@ The probe deliberately exposes pointers so the compiler cannot replace verificat
 with a known result; callers must uphold the documented safety contract.
 
 Native microbenchmark tools have moved to the shared `package_manager` repository, alongside the library and its examples. Run its benchmark commands from that workspace, not from Xila Core.
-
-This host-only example uses a public test seed to create its 1 KiB signature
-fixture outside timing. It does not ship signing keys in firmware. It reports
-31-sample hashing medians over 512-byte chunks and 301-sample key/verification
-medians. OS scheduling, CPU frequency and load affect results; rerun on the same
-machine for comparisons. It measures hashing without I/O/copying and verifies
-with an already validated key. Key validation is timed separately.
 
 To check the verifier with Rust 1.97 independently of unrelated workspace
 manifests, run:

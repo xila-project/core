@@ -16,20 +16,31 @@ extern crate alloc;
 /// Retained link/size probe, not runnable firmware or a package verifier.
 ///
 /// # Safety
-/// `message` must reference `length` readable bytes and `key`/`signature` must
-/// reference initialized arrays, all immutable for the duration of this call.
+/// Each input pointer must reference an initialized, readable slice of the
+/// given length. The slices must remain immutable for the duration of this call.
+/// Keys and signatures use the package signature suite byte and payload.
 /// `output` must reference 32 writable bytes not overlapping those inputs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn probe(
     message: *const u8,
     length: usize,
-    key: *const [u8; 32],
-    signature: *const [u8; 64],
+    key: *const u8,
+    key_length: usize,
+    signature: *const u8,
+    signature_length: usize,
     output: *mut [u8; 32],
 ) -> u32 {
     #[allow(unused_mut)]
     let mut result = 0u32;
-    black_box((message, length, key, signature, output));
+    black_box((
+        message,
+        length,
+        key,
+        key_length,
+        signature,
+        signature_length,
+        output,
+    ));
     #[cfg(any(feature = "sha256", feature = "ed25519"))]
     let message = unsafe { core::slice::from_raw_parts(message, length) };
     #[cfg(feature = "sha256")]
@@ -47,9 +58,14 @@ pub unsafe extern "C" fn probe(
     }
     #[cfg(feature = "ed25519")]
     {
-        result |= match verification::PublicKey::from_bytes(unsafe { &*key }) {
+        let key = unsafe { core::slice::from_raw_parts(key, key_length) };
+        let signature = unsafe { core::slice::from_raw_parts(signature, signature_length) };
+        result |= match verification::SuitePublicKey::from_bytes(key) {
             Ok(key) => {
-                if key.verify(message, unsafe { &*signature }).is_ok() {
+                if key
+                    .verify_document(b"XILA-VERIFICATION-PROBE-V1\0", message, signature)
+                    .is_ok()
+                {
                     0
                 } else {
                     2
