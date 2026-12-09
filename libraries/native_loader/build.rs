@@ -141,6 +141,10 @@ fn target_extensions(target: &str, abi: &str) -> String {
 }
 
 fn set_xtensa_configuration(target: &str) {
+    // The target alone fixes the call ABI, so xtensa_targets.txt is the only source.
+    // Do not compare it with the `windowed` target feature: the Xtensa 1.100 compiler
+    // does not report that feature in `cfg`, and it does not accept
+    // `-C target-feature=+windowed`. See https://github.com/xila-project/core/issues/1174.
     let (abi, literals) = include_str!("xtensa_targets.txt")
         .lines()
         .find_map(|line| {
@@ -151,16 +155,6 @@ fn set_xtensa_configuration(target: &str) {
             Some((fields.next().unwrap(), fields.next().unwrap()))
         })
         .unwrap_or_else(|| panic!("xtensa_targets.txt declares no configuration for {target}"));
-    let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
-    let expected_abi = if features.split(',').any(|feature| feature == "windowed") {
-        "0"
-    } else {
-        "1"
-    };
-    assert_eq!(
-        abi, expected_abi,
-        "the Xtensa call ABI differs for {target}"
-    );
     assert_eq!(
         literals, "0",
         "the Xtensa loader requires PC-relative literals"

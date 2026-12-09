@@ -1,6 +1,6 @@
 [vars]
 # Version pins only: these declarations never install or activate a tool.
-rust_version = "1.97.0"
+rust_version = "1.100.0"
 size_probe_clang_version = "22.1.8"
 size_probe_clang_sha256 = "df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384"
 size_probe_python_version = "3.13.18"
@@ -242,7 +242,7 @@ cargo test --locked -p xila-native-loader --features gdb-jit
 [tasks."fuzz:run"]
 description = "Run the fuzz targets in fuzz/ for FUZZ_SECONDS seconds each (default 120) with FUZZ_JOBS parallel workers (default 1); FUZZ_TARGET runs one target"
 # libFuzzer and AddressSanitizer need the nightly compiler. Only this task and
-# the fuzz/ workspace use it: the crates keep Rust 1.97 as their MSRV.
+# the fuzz/ workspace use it: the crates keep Rust 1.100 as their MSRV.
 tools.rust = { version = "{{ vars.nightly_version }}", profile = "minimal" }
 tools."cargo:cargo-fuzz" = "{{ vars.cargo_fuzz_version }}"
 # The graphics_call target generates the LVGL fonts with Node.js.

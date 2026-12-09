@@ -14,36 +14,32 @@ name = "firmware_update"
 
 [features]
 default = []
-device = ["dep:device", "dep:file_system", "dep:shared", "dep:embassy-sync"]
-
-native = [
-  "device",
-  "dep:virtual_file_system",
-  "dep:task",
-  "dep:users",
-  "dep:time",
-  "dep:little_fs",
-  "dep:critical-section",
+device = [
+  "dep:device",
+  "dep:file_system",
+  "dep:io_error",
+  "dep:shared",
+  "dep:embassy-sync",
 ]
+
+# Runs the device integration test, which needs a host runtime.
+native = ["device"]
 
 [dependencies]
 embassy-sync = { workspace = true, optional = true }
-io_error.workspace = true
+io_error = { workspace = true, optional = true }
 device = { workspace = true, optional = true }
 file_system = { workspace = true, optional = true }
 shared = { workspace = true, optional = true }
-
-virtual_file_system = { workspace = true, optional = true }
-task = { workspace = true, optional = true }
-users = { workspace = true, optional = true }
-time = { workspace = true, optional = true }
-little_fs = { workspace = true, optional = true }
-critical-section = { workspace = true, optional = true, features = ["std"] }
 
 [dev-dependencies]
 testing_support = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 critical-section = { workspace = true, features = ["std"] }
+little_fs = { workspace = true }
+time = { workspace = true }
+users = { workspace = true }
+virtual_file_system = { workspace = true }
 
 [[test]]
 name = "device"

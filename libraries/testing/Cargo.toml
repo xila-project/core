@@ -9,7 +9,7 @@ description = "Minimal std test support for Xila: test devices, allocator and en
 workspace = true
 
 [dependencies]
-io_error.workspace = true
+io_error = { workspace = true, optional = true }
 testing_support = { workspace = true, optional = true }
 # `environment`: initialize() and load_file().
 authentication = { workspace = true, optional = true }
@@ -37,6 +37,7 @@ environment = [
   "dep:drivers_core",
   "dep:executable",
   "dep:file_system",
+  "dep:io_error",
   "dep:little_fs",
   "dep:log",
   "dep:network",

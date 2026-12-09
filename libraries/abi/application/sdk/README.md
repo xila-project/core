@@ -275,7 +275,7 @@ panic = "abort"
 ```
 
 You can also use a path dependency on `rust/xila-sys` from the SDK archive.
-The raw bindings and runtime API can be checked with Rust 1.97. The crate
+The raw bindings and runtime API can be checked with Rust 1.100. The crate
 has no dependencies and exposes the same startup record,
 opaque capabilities, ABI constants and table as the C header. Calls through the
 table are unsafe. Follow the ABI's buffer, lifetime and ownership rules,

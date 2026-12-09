@@ -111,7 +111,7 @@ impl AnyByLayout {
         // The lowest set bit of the address is the largest power of two that
         // divides it. A slice pointer is never null, so the result is not 0.
         let address = self.0.as_ptr() as usize;
-        address & address.wrapping_neg()
+        address.isolate_lowest_one()
     }
 
     /// Return the payload as mutable bytes.

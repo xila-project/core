@@ -22,6 +22,9 @@ ABI. The ESP32 and ESP32-S3 Rust compiler emits no note in its objects.
   SDK's format with the call ABI and literal mode of the firmware.
 - Declare the expected values in `libraries/native_loader/xtensa_targets.txt`.
   The loader build checks the call ABI against the compiler's target features.
+  Update 2026-12-09: the build does not do this check. The Xtensa 1.100 compiler
+  does not report the `windowed` feature, so the table is the only source of the
+  call ABI ([Core #1174](https://github.com/xila-project/core/issues/1174)).
   The SDK sets its compiler flags and verifies the resulting note from the
   same declaration.
 - Check each Xtensa input to `link-archive`, including each archive member.

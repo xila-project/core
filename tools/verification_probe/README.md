@@ -39,11 +39,11 @@ with a known result; callers must uphold the documented safety contract.
 
 Native microbenchmark tools have moved to the shared `package_manager` repository, alongside the library and its examples. Run its benchmark commands from that workspace, not from Xila Core.
 
-To check the verifier with Rust 1.97 independently of unrelated workspace
+To check the verifier with Rust 1.100 independently of unrelated workspace
 manifests, run:
 
 ```sh
-cargo +1.97.0 check --locked --release --manifest-path tools/verification_probe/Cargo.toml --features sha256,ed25519
+cargo +1.100.0 check --locked --release --manifest-path tools/verification_probe/Cargo.toml --features sha256,ed25519
 ```
 
-This is a compiler check, not a link proof or a test suite on Rust 1.97.
+This is a compiler check, not a link proof or a test suite on Rust 1.100.

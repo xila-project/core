@@ -12,7 +12,7 @@ embassy-sync = { workspace = true }
 embassy-futures = { workspace = true, optional = true }
 embassy-time = { workspace = true }
 io_error.workspace = true
-log = { workspace = true }
+log = { workspace = true, optional = true }
 peripherals = { workspace = true, optional = true }
 task = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
@@ -25,6 +25,7 @@ default = []
 # API. The manager's critical section never runs any of this.
 services = [
   "dep:embassy-futures",
+  "dep:log",
   "dep:peripherals",
   "peripherals/real-time-clock",
   "dep:task",
