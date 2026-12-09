@@ -2,7 +2,7 @@
 
 Initial audio support for [#124](https://github.com/xila-project/core/issues/124).
 The `audio` crate defines a PCM character-device protocol and a bounded queue
-with a callback renderer. It uses [nanoaudio](https://github.com/AlixANNERAUD/nanoaudio)
+with a callback renderer. It uses [nanoaudio](https://crates.io/crates/nanoaudio)
 for buffering, conversion and volume, with only `buffer` and `dsp` enabled.
 There are no codecs or resamplers in the OS audio dependency.
 
