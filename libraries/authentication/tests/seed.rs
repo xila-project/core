@@ -648,3 +648,69 @@ async fn incomplete_account_records_do_not_block_first_login() {
         .unwrap();
     assert!(authentication::has_accounts(&context).await.unwrap());
 }
+
+/// Remount `device` without seeding it, as a boot that has not run the seed.
+async fn remount_unseeded(device: &'static CutDevice) -> Context<'static> {
+    let disk = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
+    mount(disk, &testing_support::RandomDevice, false).await
+}
+
+#[task::test]
+async fn the_seeded_sudo_group_recovers_after_each_write() {
+    let device = CutDevice::new();
+    let file_system =
+        little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
+    let context = mount(file_system, &testing_support::RandomDevice, true).await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        authentication::seed::SEED_PENDING_PATH,
+        authentication::seed::SEED_PENDING_CONTENT,
+    )
+    .await
+    .unwrap();
+    let mut image = vec![0; CutDevice::CAPACITY];
+    assert_eq!(
+        device.memory.read_sync(&mut image, 0),
+        Ok(CutDevice::CAPACITY)
+    );
+
+    let boot = remount_unseeded(device).await;
+    device.set_limit(usize::MAX);
+    initialize_seeded(&boot).await.unwrap();
+    let writes = device.state.lock().unwrap().writes;
+
+    for cut in 0..=writes {
+        assert_eq!(device.memory.write_sync(&image, 0), Ok(CutDevice::CAPACITY));
+        let context = remount_unseeded(device).await;
+        device.set_limit(cut);
+        let _ = initialize_seeded(&context).await;
+
+        // Remount without flushing or unmounting the interrupted file system,
+        // then retry: a leftover temporary file must not block the seeding.
+        device.set_limit(usize::MAX);
+        let boot = remount_unseeded(device).await;
+        initialize_seeded(&boot)
+            .await
+            .unwrap_or_else(|error| panic!("retry after write {cut}/{writes}: {error:?}"));
+        assert_eq!(
+            boot.users_manager
+                .get_group_identifier(SUDO_GROUP_NAME)
+                .await,
+            Ok(SUDO_GROUP_IDENTIFIER)
+        );
+        assert!(
+            boot.virtual_file_system
+                .get_statistics(&authentication::seed::SEED_PENDING_PATH)
+                .await
+                .is_err()
+        );
+        assert!(
+            boot.virtual_file_system
+                .get_statistics(&"/system/accounts/.seed-group.tmp")
+                .await
+                .is_err()
+        );
+    }
+    eprintln!("Verified {} LittleFS power-cut points", writes + 1);
+}

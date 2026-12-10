@@ -108,27 +108,10 @@ async fn read_group(context: &Context<'_>, name: &str) -> Result<Group> {
     Ok(group)
 }
 
-/// Replace a record through `temporary`. A power cut can leave the temporary
-/// file without attributes, which cannot be opened again: remove it first.
-async fn replace_record(
-    context: &Context<'_>,
-    temporary: &str,
-    path: &str,
-    contents: &[u8],
-) -> Result<()> {
-    match context
-        .virtual_file_system
-        .remove(context.task, &temporary)
-        .await
-    {
-        Ok(()) | Err(io_error::Kind::NotFound) => {}
-        Err(error) => return Err(Error::FailedToWriteUserFile(error)),
-    }
-    atomic_write(context, temporary, path, contents).await
-}
-
+/// Replace the record of `user` through its temporary file. `atomic_write`
+/// removes a temporary file that a power cut left behind.
 async fn write_user(context: &Context<'_>, user: &User, path: &Path) -> Result<()> {
-    replace_record(
+    atomic_write(
         context,
         &temporary_record_path(user.get_identifier()),
         path.as_str(),
@@ -139,7 +122,7 @@ async fn write_user(context: &Context<'_>, user: &User, path: &Path) -> Result<(
 
 async fn write_group(context: &Context<'_>, group: &Group) -> Result<()> {
     let path = get_group_file_path(group.get_name())?;
-    replace_record(
+    atomic_write(
         context,
         TEMPORARY_GROUP_RECORD_PATH,
         path.as_str(),

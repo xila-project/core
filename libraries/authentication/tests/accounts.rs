@@ -2,6 +2,7 @@
 use authentication::{Context, Error};
 use core::{
     future::{Future, poll_fn},
+    ops::AsyncFn,
     pin::{Pin, pin},
     task::{Context as PollContext, Poll},
 };
@@ -14,28 +15,51 @@ use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, ItemStatic};
 testing_support::instantiate_global_allocator!();
 
+#[path = "support/cut_device.rs"]
+mod cut_device;
+use cut_device::CutDevice;
+
 async fn fixture() -> Context<'static> {
     fixture_with_random(&testing_support::RandomDevice).await
 }
 
 async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'static> {
+    let file_system = little_fs::FileSystem::new_format(
+        file_system::MemoryDevice::<512>::new_static(512 * 1024),
+        little_fs::Options::new(256),
+    )
+    .unwrap();
+    let context = mount(file_system, random, true).await;
+    authentication::group::create_group(&context, "people", Some(GroupIdentifier::new(1000)))
+        .await
+        .unwrap();
+    context
+}
+
+/// Mount `file_system` with `random` at the random device node. With
+/// `create_hierarchy`, create the default hierarchy first; otherwise remount a
+/// disk that already has it.
+async fn mount(
+    file_system: little_fs::FileSystem,
+    random: &'static dyn CharacterDevice,
+    create_hierarchy: bool,
+) -> Context<'static> {
     let task_manager = task::test_manager();
     let users_manager = Box::leak(Box::new(users::Manager::new()));
     let time = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
     ));
-    let fs = little_fs::FileSystem::new_format(
-        file_system::MemoryDevice::<512>::new_static(512 * 1024),
-        little_fs::Options::new(256),
-    )
-    .unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time, fs).unwrap(),
+        virtual_file_system::initialize(task_manager, users_manager, time, file_system).unwrap(),
     ));
     let task = task_manager.get_current_task_identifier().await;
-    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
-        .await
-        .unwrap();
+    if create_hierarchy {
+        virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
+            .await
+            .unwrap();
+    } else {
+        vfs.remove(task, &"/devices/random/source").await.unwrap();
+    }
     vfs.mount_static(
         task,
         &"/devices/random/source",
@@ -43,16 +67,12 @@ async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'s
     )
     .await
     .unwrap();
-    let context = Context {
+    Context {
         virtual_file_system: vfs,
         task_manager,
         users_manager,
         task,
-    };
-    authentication::group::create_group(&context, "people", Some(GroupIdentifier::new(1000)))
-        .await
-        .unwrap();
-    context
+    }
 }
 
 /// Suspend the next salt read for one poll.
@@ -604,12 +624,21 @@ async fn a_failed_rewrite_still_commits_the_rename() {
     let alice = authentication::user::create_user(&context, "alice", &password, None)
         .await
         .unwrap();
-    // A directory in place of the temporary record makes the rewrite fail.
+    // A non-empty directory in place of the temporary record makes the
+    // rewrite fail: removing it is refused.
     let vfs = context.virtual_file_system;
     let temporary = format!("/system/accounts/.user-{}.tmp", alice.as_u16());
     vfs.create_directory(context.task, &temporary.as_str())
         .await
         .unwrap();
+    File::write_to_path(
+        vfs,
+        context.task,
+        &format!("{temporary}/occupied").as_str(),
+        b"blocked",
+    )
+    .await
+    .unwrap();
 
     authentication::user::change_user_name(&context, "alice", "alicia")
         .await
@@ -1067,4 +1096,196 @@ async fn group_names_must_be_single_path_components() {
         authentication::group::read_group_file(&context, &mut Vec::new(), "invalid").await,
         Err(Error::FailedToParseGroupFile(_))
     ));
+}
+
+/// A rewritable disk with one account, snapshotted before the tested operation.
+async fn cut_disk() -> (&'static CutDevice, Context<'static>, UserIdentifier, String) {
+    let device = CutDevice::new();
+    let file_system =
+        little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
+    let context = mount(file_system, &testing_support::RandomDevice, true).await;
+    let password = random_password(&context).await;
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
+        .await
+        .unwrap();
+    (device, context, alice, password)
+}
+
+/// Remount `device` and load every account, as a reboot does.
+async fn remount(device: &'static CutDevice) -> Context<'static> {
+    let disk = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
+    let boot = mount(disk, &testing_support::RandomDevice, false).await;
+    authentication::load_all_users_and_groups(&boot)
+        .await
+        .unwrap();
+    boot
+}
+
+fn restore(device: &CutDevice, image: &[u8]) {
+    assert_eq!(device.memory.write_sync(image, 0), Ok(CutDevice::CAPACITY));
+}
+
+fn snapshot(device: &CutDevice) -> Vec<u8> {
+    let mut image = vec![0; CutDevice::CAPACITY];
+    assert_eq!(
+        device.memory.read_sync(&mut image, 0),
+        Ok(CutDevice::CAPACITY)
+    );
+    image
+}
+
+/// Run `operation` once without a cut to count its device writes, then again
+/// with the write cut at each count, retrying every cut. `retry` runs after a
+/// reboot and must complete the operation.
+async fn cut_at_each_write(
+    device: &'static CutDevice,
+    image: &[u8],
+    operation: impl AsyncFn(&Context<'static>) -> authentication::Result<()> + Copy,
+    retry: impl AsyncFn(&Context<'static>) -> authentication::Result<()> + Copy,
+) {
+    let boot = remount(device).await;
+    device.set_limit(usize::MAX);
+    operation(&boot).await.unwrap();
+    let writes = device.state.lock().unwrap().writes;
+
+    for cut in 0..=writes {
+        restore(device, image);
+        let context = remount(device).await;
+        device.set_limit(cut);
+        let _ = operation(&context).await;
+
+        // Remount without flushing or unmounting the interrupted file system.
+        device.set_limit(usize::MAX);
+        let boot = remount(device).await;
+        retry(&boot)
+            .await
+            .unwrap_or_else(|error| panic!("retry after write {cut}/{writes}: {error:?}"));
+    }
+    eprintln!("Verified {} LittleFS power-cut points", writes + 1);
+}
+
+#[task::test]
+async fn a_password_change_recovers_after_each_write() {
+    let (device, context, alice, password) = cut_disk().await;
+    let replacement = random_password(&context).await;
+    let image = snapshot(device);
+
+    cut_at_each_write(
+        device,
+        &image,
+        async |context| {
+            authentication::user::change_user_password(context, "alice", &replacement).await
+        },
+        async |boot| {
+            authentication::user::change_user_password(boot, "alice", &replacement).await?;
+            assert_eq!(
+                authentication::user::authenticate_user(boot, "alice", &replacement)
+                    .await
+                    .unwrap(),
+                alice
+            );
+            assert!(matches!(
+                authentication::user::authenticate_user(boot, "alice", &password).await,
+                Err(Error::InvalidPassword)
+            ));
+            Ok(())
+        },
+    )
+    .await;
+}
+
+#[task::test]
+async fn a_first_password_recovers_after_each_write() {
+    let (device, context, alice, _) = cut_disk().await;
+    // An account without a password, as an older seed creates.
+    let passwordless = authentication::user::User::new(
+        alice.as_u16(),
+        "alice".into(),
+        alice.as_u16(),
+        "/users/alice".into(),
+        String::new(),
+        String::new(),
+    );
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/alice",
+        miniserde::json::to_string(&passwordless).as_bytes(),
+    )
+    .await
+    .unwrap();
+    let password = random_password(&context).await;
+    let image = snapshot(device);
+
+    cut_at_each_write(
+        device,
+        &image,
+        async |context| {
+            authentication::user::set_first_password(context, "alice", &password)
+                .await
+                .map(|_| ())
+        },
+        async |boot| {
+            if authentication::user::authenticate_user(boot, "alice", &password)
+                .await
+                .is_err()
+            {
+                // The cut happened before the new record was published.
+                authentication::user::set_first_password(boot, "alice", &password).await?;
+            }
+            assert_eq!(
+                authentication::user::authenticate_user(boot, "alice", &password)
+                    .await
+                    .unwrap(),
+                alice
+            );
+            Ok(())
+        },
+    )
+    .await;
+}
+
+#[task::test]
+async fn a_renamed_account_recovers_after_each_write() {
+    let (device, _context, alice, _password) = cut_disk().await;
+    let image = snapshot(device);
+
+    cut_at_each_write(
+        device,
+        &image,
+        async |context| authentication::user::change_user_name(context, "alice", "alicia").await,
+        async |boot| {
+            // The interrupted rename moved the record or not: the account
+            // loads under one of its two names.
+            let name = if boot
+                .users_manager
+                .get_user_identifier("alicia")
+                .await
+                .is_ok()
+            {
+                "alicia"
+            } else {
+                "alice"
+            };
+            // A later replacement of the same record must not be blocked by a
+            // leftover temporary file.
+            let replacement = random_password(boot).await;
+            authentication::user::change_user_password(boot, name, &replacement).await?;
+            assert_eq!(
+                authentication::user::authenticate_user(boot, name, &replacement)
+                    .await
+                    .unwrap(),
+                alice
+            );
+            authentication::user::change_user_name(boot, name, "roberta").await?;
+            assert_eq!(
+                authentication::user::authenticate_user(boot, "roberta", &replacement)
+                    .await
+                    .unwrap(),
+                alice
+            );
+            Ok(())
+        },
+    )
+    .await;
 }

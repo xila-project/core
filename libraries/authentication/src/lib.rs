@@ -370,6 +370,12 @@ async fn atomic_write(
     contents: &[u8],
 ) -> Result<()> {
     let virtual_file_system = context.virtual_file_system;
+    // A power cut can leave the temporary file without attributes, and such a
+    // file cannot be opened again: discard it first, as `create_record` does.
+    match virtual_file_system.remove(context.task, &temporary).await {
+        Ok(()) | Err(io_error::Kind::NotFound) => {}
+        Err(error) => return Err(Error::FailedToWriteUserFile(error)),
+    }
     let mut file = File::open(
         virtual_file_system,
         context.task,
