@@ -223,7 +223,7 @@ impl sntpc::NtpTimestampGenerator for ManagerTimestampGenerator<'_> {
         // log2 of the monotonic resolution in seconds, floored: 1 microsecond
         // gives about -20.
         let nanos = self.time.monotonic_resolution().as_nanos().max(1);
-        (127 - nanos.leading_zeros()) as i8 - 30
+        (nanos.bit_width() - 1) as i8 - 30
     }
 }
 

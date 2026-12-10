@@ -61,7 +61,7 @@ fn load_as<A: Abi>(bytes: &[u8], max_image_size: usize, split: bool) -> Result<u
         return Err(Error::ImageTooLarge);
     }
     let mut image = alloc::vec![0; elf.layout.size()];
-    elf.copy_to(&mut image);
+    elf.copy_to(&mut image)?;
     let execution_bias = if split {
         SPLIT_EXECUTION_BIAS
     } else {

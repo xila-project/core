@@ -652,7 +652,8 @@ impl<'a> Record<'a> {
             return Err(DecodeError::InvalidLength);
         }
         let bytes = bytes.get(..log_end).ok_or(DecodeError::Truncated)?;
-        if checksum(&bytes[8..]).to_le_bytes() != get::<4>(header, 4) {
+        let checked = bytes.get(8..).ok_or(DecodeError::Truncated)?;
+        if checksum(checked).to_le_bytes() != get::<4>(header, 4) {
             return Err(DecodeError::InvalidChecksum);
         }
 
@@ -694,7 +695,7 @@ impl<'a> Record<'a> {
             },
             message: text(&bytes[frames_end..message_end])?,
             stack_window: &bytes[message_end..stack_end],
-            log_tail: text(&bytes[stack_end..])?,
+            log_tail: text(bytes.get(stack_end..).ok_or(DecodeError::Truncated)?)?,
         })
     }
 

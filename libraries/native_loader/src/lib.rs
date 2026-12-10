@@ -185,7 +185,7 @@ impl LoadedImage {
         unsafe { allocation.as_ptr().write_bytes(0, elf.layout.size()) };
         let image =
             unsafe { core::slice::from_raw_parts_mut(allocation.as_ptr(), elf.layout.size()) };
-        elf.copy_to(image);
+        elf.copy_to(image)?;
         elf.relocate(image, data_bias, execution_bias)?;
         elf.check_array_entries(image, exec_addr)?;
         unsafe { memory.finish_writes(allocation, elf.layout, &mut elf.regions()) }?;

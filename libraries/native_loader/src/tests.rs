@@ -353,7 +353,7 @@ fn lifecycle_arrays<A: Abi>() {
             put::<A>(&mut file, RELOC + 2 * A::WORD, target);
             let elf = Elf::<A>::parse(&file).unwrap();
             let mut image = [0; FILE];
-            elf.copy_to(&mut image);
+            elf.copy_to(&mut image).unwrap();
             elf.relocate(&mut image, base, base).unwrap();
             assert_eq!(
                 elf.check_array_entries(&image, base),
@@ -390,7 +390,7 @@ fn reads_an_initialization_section_without_dynamic_array_tags() {
     let elf = Elf::<Arm32>::parse(&file).unwrap();
     assert_eq!(elf.arrays[1], SLOT..SLOT + 4);
     let mut image = [0; FILE];
-    elf.copy_to(&mut image);
+    elf.copy_to(&mut image).unwrap();
     elf.relocate(&mut image, 0x1000, 0x1000).unwrap();
     elf.check_array_entries(&image, 0x1000).unwrap();
 
@@ -690,7 +690,7 @@ fn copies_and_relocates<A: Abi>(slot: impl Fn(&[u8], usize) -> usize) {
         let file = fixture::<A>(rela);
         let elf = Elf::<A>::parse(&file).unwrap();
         let mut image = [0; FILE];
-        elf.copy_to(&mut image);
+        elf.copy_to(&mut image).unwrap();
         elf.relocate(&mut image, 0x5000, 0x5000).unwrap();
         assert_eq!(slot(&image, SLOT), 0x5100);
         assert_eq!(&image[0x110..0x120], &[0; 16]);
@@ -698,6 +698,27 @@ fn copies_and_relocates<A: Abi>(slot: impl Fn(&[u8], usize) -> usize) {
         // Only the relocated word changes next to it.
         assert_eq!(slot(&image, SLOT + A::WORD), 0);
     }
+}
+
+/// A buffer shorter than the image is an error, not a panic.
+fn rejects_short_image_buffers<A: Abi>() {
+    let file = fixture::<A>(false);
+    let elf = Elf::<A>::parse(&file).unwrap();
+    let mut image = [0; FILE];
+    assert_eq!(elf.copy_to(&mut image[..SLOT]), Err(Error::InvalidSegment));
+    elf.copy_to(&mut image).unwrap();
+    // The buffer ends inside the relocated word.
+    assert_eq!(
+        elf.relocate(&mut image[..SLOT + 1], 0x5000, 0x5000),
+        Err(Error::InvalidRelocationTarget)
+    );
+}
+
+#[test]
+fn rejects_short_image_buffers_for_every_class() {
+    rejects_short_image_buffers::<Native>();
+    rejects_short_image_buffers::<Arm32>();
+    rejects_short_image_buffers::<Riscv32>();
 }
 
 #[test]
@@ -726,7 +747,7 @@ fn byte_mutations_do_not_panic<A: Abi, const LENGTH: usize>(file: [u8; LENGTH]) 
                 let _ = elf.check_abi();
                 let mut image = [0; LENGTH];
                 if let Some(image) = image.get_mut(..elf.layout.size()) {
-                    elf.copy_to(image);
+                    elf.copy_to(image).unwrap();
                     if elf.relocate(image, 0x5000, 0x5000).is_ok() {
                         let _ = elf.check_array_entries(image, 0x5000);
                     }
@@ -750,7 +771,7 @@ fn byte_mutations_do_not_panic_in_either_class() {
     let elf = Elf::<Riscv32>::parse(&file).unwrap();
     assert_eq!(elf.arrays[1], SLOT..SLOT + 4);
     let mut image = [0; FILE];
-    elf.copy_to(&mut image);
+    elf.copy_to(&mut image).unwrap();
     elf.relocate(&mut image, 0x5000, 0x5000).unwrap();
     elf.check_array_entries(&image, 0x5000).unwrap();
     byte_mutations_do_not_panic::<Riscv32, _>(file);
@@ -860,7 +881,7 @@ fn split_bus_relocates_xtensa_by_segment_and_rejects_other_arches() {
     let riscv_file = fixture::<Riscv32>(true);
     let riscv = Elf::<Riscv32>::parse(&riscv_file).unwrap();
     let mut image = [0; FILE];
-    riscv.copy_to(&mut image);
+    riscv.copy_to(&mut image).unwrap();
     assert_eq!(
         riscv.relocate(&mut image, data_bias, exec_bias),
         Err(Error::UnsupportedSplitAddressSpace)
@@ -884,7 +905,7 @@ fn split_bus_relocates_xtensa_by_segment_and_rejects_other_arches() {
 
     let elf = Elf::<Xtensa32>::parse(&file).unwrap();
     let mut image = [0; FILE];
-    elf.copy_to(&mut image);
+    elf.copy_to(&mut image).unwrap();
     elf.relocate(&mut image, data_bias, exec_bias).unwrap();
     let read32 =
         |buf: &[u8], at: usize| u32::from_le_bytes(buf[at..at + 4].try_into().unwrap()) as usize;
@@ -895,7 +916,7 @@ fn split_bus_relocates_xtensa_by_segment_and_rejects_other_arches() {
     put::<Xtensa32>(&mut file, SLOT + 4, 0x200);
     let elf = Elf::<Xtensa32>::parse(&file).unwrap();
     let mut image = [0; FILE];
-    elf.copy_to(&mut image);
+    elf.copy_to(&mut image).unwrap();
     elf.relocate(&mut image, data_bias, exec_bias).unwrap();
     assert_eq!(read32(&image, SLOT + 4), data_bias + 0x200);
 
@@ -903,7 +924,7 @@ fn split_bus_relocates_xtensa_by_segment_and_rejects_other_arches() {
     put::<Xtensa32>(&mut file, SLOT + 4, 0x9999);
     let elf = Elf::<Xtensa32>::parse(&file).unwrap();
     let mut image = [0; FILE];
-    elf.copy_to(&mut image);
+    elf.copy_to(&mut image).unwrap();
     assert_eq!(
         elf.relocate(&mut image, data_bias, exec_bias),
         Err(Error::InvalidRelocationAddend)
@@ -985,36 +1006,36 @@ fn compact_symbol_file_32_bit<A: Abi>() {
     };
     symbols.write(&mut output, data_base, exec_base).unwrap();
 
-    assert_eq!(u16_at(&output, 16), 2); // ET_EXEC
-    assert_eq!(u16_at(&output, 18), A::MACHINE);
-    assert_eq!(u32_at(&output, 28), 0); // e_phoff
-    assert_eq!(u32_at(&output, 32) as usize, A::HEADER);
-    assert_eq!(u32_at(&output, 36), flags);
-    assert_eq!(u16_at(&output, 44), 0); // e_phnum
-    assert_eq!(u16_at(&output, 48), 6); // Null, two mapped sections and three tables.
-    assert_eq!(u16_at(&output, 50), 5); // e_shstrndx
+    assert_eq!(u16_at(&output, 16).unwrap(), 2); // ET_EXEC
+    assert_eq!(u16_at(&output, 18).unwrap(), A::MACHINE);
+    assert_eq!(u32_at(&output, 28).unwrap(), 0); // e_phoff
+    assert_eq!(u32_at(&output, 32).unwrap() as usize, A::HEADER);
+    assert_eq!(u32_at(&output, 36).unwrap(), flags);
+    assert_eq!(u16_at(&output, 44).unwrap(), 0); // e_phnum
+    assert_eq!(u16_at(&output, 48).unwrap(), 6); // Null, two mapped sections and three tables.
+    assert_eq!(u16_at(&output, 50).unwrap(), 5); // e_shstrndx
 
     let section = |index| &output[A::HEADER + index * SECTION_HEADER..][..SECTION_HEADER];
     for (index, address) in [(1, exec_base + 0x100), (2, data_base + 0x1b0)] {
-        assert_eq!(u32_at(section(index), 4), 8); // SHT_NOBITS
-        assert_eq!(A::word_at(section(index), 12), address);
-        assert_eq!(u32_at(section(index), 28), 0); // The temporary input index was cleared.
+        assert_eq!(u32_at(section(index), 4).unwrap(), 8); // SHT_NOBITS
+        assert_eq!(A::word_at(section(index), 12).unwrap(), address);
+        assert_eq!(u32_at(section(index), 28).unwrap(), 0); // The temporary input index was cleared.
     }
     let symtab = section(3);
-    assert_eq!(u32_at(symtab, 4), 2);
-    assert_eq!(u32_at(symtab, 24), 4); // The new string table index.
-    assert_eq!(u32_at(symtab, 28), 2); // Null plus one local symbol.
-    assert_eq!(A::word_at(symtab, 20), 3 * SYMBOL);
-    let names_offset = A::word_at(section(4), 16);
-    let symbols_offset = A::word_at(symtab, 16);
+    assert_eq!(u32_at(symtab, 4).unwrap(), 2);
+    assert_eq!(u32_at(symtab, 24).unwrap(), 4); // The new string table index.
+    assert_eq!(u32_at(symtab, 28).unwrap(), 2); // Null plus one local symbol.
+    assert_eq!(A::word_at(symtab, 20).unwrap(), 3 * SYMBOL);
+    let names_offset = A::word_at(section(4), 16).unwrap();
+    let symbols_offset = A::word_at(symtab, 16).unwrap();
     for (index, section, address, name) in [
         (1, 2, data_base + 0x1b0, &b"data\0"[..]),
         (2, 1, exec_base + 0x100 + thumb, &b"entry\0"[..]),
     ] {
         let symbol = symbols_offset + index * SYMBOL;
-        assert_eq!(u16_at(&output, symbol + 14), section);
-        assert_eq!(A::word_at(&output, symbol + 4), address);
-        let name_offset = names_offset + A::word_at(&output, symbol);
+        assert_eq!(u16_at(&output, symbol + 14).unwrap(), section);
+        assert_eq!(A::word_at(&output, symbol + 4).unwrap(), address);
+        let name_offset = names_offset + A::word_at(&output, symbol).unwrap();
         assert_eq!(&output[name_offset..][..name.len()], name);
     }
 }

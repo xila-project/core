@@ -375,7 +375,7 @@ mod tests {
 
         unsafe extern "C" fn count_click(event: *mut lvgl::lv_event_t) {
             let count = unsafe { &*lvgl::lv_event_get_user_data(event).cast::<Cell<u32>>() };
-            count.set(count.get() + 1);
+            count.update(|count| count + 1);
         }
 
         if !in_lvgl_test_process("injected_pointer_click_registers_in_one_poll") {
