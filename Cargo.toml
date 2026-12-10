@@ -156,6 +156,11 @@ members = [
   "subsystems/graphics/bindings_generator",
 ]
 
+# Fail every build on a dependency that no target uses (xila-project/workspace#60).
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+unused_workspace_dependencies = "deny"
+
 # Lints stay at `allow` until a crate removes its glob re-exports. A member
 # that inherits this table cannot add its own `[lints]` table, so a finished
 # crate raises the level with an attribute in its root, for example
