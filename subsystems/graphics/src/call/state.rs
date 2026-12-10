@@ -23,6 +23,7 @@ use core::{
 };
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use lvgl_rust::{self as safe, WidgetExt};
+use portable_atomic::{AtomicBool, Ordering};
 
 // Temporary per-process limit until the resource policy is set in xila-project/core#1045.
 const MAX_BUTTON_MAP_BYTES_PER_PROCESS: usize = 16 * 1024;
@@ -46,6 +47,12 @@ unsafe impl Send for RetiredSides {}
 
 static RETIRED_SIDES: Mutex<CriticalSectionRawMutex, Cell<RetiredSides>> =
     Mutex::new(Cell::new(RetiredSides(None)));
+
+/// Whether this crate installed the process-wide free observer. `Busy` from
+/// `set_free_observer` means "already installed" only when this flag is set:
+/// a foreign observer never runs `freed`, so the side tables would keep
+/// handles of objects LVGL has already deleted.
+static FREE_OBSERVER_OWNED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct RegisteredSide {
@@ -382,10 +389,13 @@ impl State {
             return Ok(());
         }
         // The free observer is process-wide and every VM's state installs the
-        // same function: `Busy` means an earlier VM already did. Install it
-        // before registering this VM's side table so a failure leaves no state.
+        // same function, so `Busy` usually means an earlier VM already did.
+        // Accept it only when this crate installed the observer: a foreign
+        // observer would leave the side tables stale. Install before
+        // registering this VM's side table so a failure leaves no state.
         match access.set_free_observer(freed) {
-            Ok(()) | Err(safe::Error::Busy) => {}
+            Ok(()) => FREE_OBSERVER_OWNED.store(true, Ordering::Relaxed),
+            Err(safe::Error::Busy) if FREE_OBSERVER_OWNED.load(Ordering::Relaxed) => {}
             Err(_) => return Err(Error::NativeFailure),
         }
         // SAFETY: called only inside the manager session under the graphics lock.
