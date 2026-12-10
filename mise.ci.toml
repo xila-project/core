@@ -389,7 +389,7 @@ done
 cargo nextest run --locked -p xila-time --features services
 cargo test --locked -p xila-time --features services --doc
 # Exercise the optional peripheral device nodes.
-cargo nextest run --locked -p xila-drivers-peripherals --features can,real-time-clock,external-real-time-clock,one_wire
+cargo nextest run --locked -p xila-drivers-peripherals --features can,real-time-clock,external-real-time-clock,one_wire,watchdog
 cargo nextest run --locked -p xila-peripherals --features real-time-clock,mock
 # Lint and test account management and recovery with a shared build.
 cargo clippy --locked -p xila-authentication -p xila-users --features xila-authentication/user_management,xila-authentication/recovery --all-targets -- -D warnings
