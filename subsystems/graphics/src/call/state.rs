@@ -23,7 +23,6 @@ use core::{
 };
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use lvgl_rust::{self as safe, WidgetExt};
-use portable_atomic::{AtomicBool, Ordering};
 
 // Temporary per-process limit until the resource policy is set in xila-project/core#1045.
 const MAX_BUTTON_MAP_BYTES_PER_PROCESS: usize = 16 * 1024;
@@ -47,12 +46,6 @@ unsafe impl Send for RetiredSides {}
 
 static RETIRED_SIDES: Mutex<CriticalSectionRawMutex, Cell<RetiredSides>> =
     Mutex::new(Cell::new(RetiredSides(None)));
-
-/// Whether this crate installed the process-wide free observer. `Busy` from
-/// `set_free_observer` means "already installed" only when this flag is set:
-/// a foreign observer never runs `freed`, so the side tables would keep
-/// handles of objects LVGL has already deleted.
-static FREE_OBSERVER_OWNED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct RegisteredSide {
@@ -390,12 +383,24 @@ impl State {
         }
         // The free observer is process-wide and every VM's state installs the
         // same function, so `Busy` usually means an earlier VM already did.
-        // Accept it only when this crate installed the observer: a foreign
-        // observer would leave the side tables stale. Install before
-        // registering this VM's side table so a failure leaves no state.
+        // Accept it only when the installed observer is `freed`: a foreign
+        // observer never runs `freed`, so the side tables would keep handles
+        // of objects that LVGL already deleted. The check takes the observer
+        // and puts it back instead of keeping an ownership flag, so it costs
+        // no static RAM. Install before registering this VM's side table so a
+        // failure leaves no state.
         match access.set_free_observer(freed) {
-            Ok(()) => FREE_OBSERVER_OWNED.store(true, Ordering::Relaxed),
-            Err(safe::Error::Busy) if FREE_OBSERVER_OWNED.load(Ordering::Relaxed) => {}
+            Ok(()) => {}
+            Err(safe::Error::Busy) => {
+                let Some(installed) = access.take_free_observer() else {
+                    return Err(Error::NativeFailure);
+                };
+                if access.set_free_observer(installed).is_err()
+                    || !core::ptr::fn_addr_eq(installed, freed as fn(safe::Freed))
+                {
+                    return Err(Error::NativeFailure);
+                }
+            }
             Err(_) => return Err(Error::NativeFailure),
         }
         // SAFETY: called only inside the manager session under the graphics lock.
