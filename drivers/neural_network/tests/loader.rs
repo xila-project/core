@@ -20,11 +20,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-struct DropGuard(Arc<AtomicBool>);
-impl Drop for DropGuard {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
+type DropGuard = std::mem::DropGuard<Arc<AtomicBool>, fn(Arc<AtomicBool>)>;
+
+fn set_dropped(flag: Arc<AtomicBool>) {
+    flag.store(true, Ordering::SeqCst);
 }
 
 struct MockBackend {
@@ -49,7 +48,10 @@ impl Backend for MockBackend {
         Ok(MockExecution {
             backend_id: self.id,
             tensor: vec![0; self.tensor_len],
-            _drop_guard: self._drop_guard.as_ref().map(|g| DropGuard(g.0.clone())),
+            _drop_guard: self
+                ._drop_guard
+                .as_ref()
+                .map(|guard| DropGuard::new((**guard).clone(), set_dropped)),
         })
     }
 
@@ -133,7 +135,10 @@ impl Loader for MockLoader {
             id,
             tensor_len,
             bias,
-            _drop_guard: self.drop_flag.as_ref().map(|f| DropGuard(f.clone())),
+            _drop_guard: self
+                .drop_flag
+                .as_ref()
+                .map(|flag| DropGuard::new(flag.clone(), set_dropped)),
         })
     }
 
