@@ -211,8 +211,8 @@ impl Appearance {
         })
     }
 
-    /// Persist this user's choices. Callers must serialize saves for that user;
-    /// Settings does so with the LVGL lock held during event dispatch.
+    /// Persist this user's choices. Callers must serialize saves for that user:
+    /// all saves use the same `.appearance.tmp` file.
     pub async fn save(self, vfs: &VirtualFileSystem, task: TaskIdentifier) -> io_error::Result<()> {
         let user = vfs.task_manager().get_user(task)?;
         let home = vfs.ensure_user_home(task, user).await?;
@@ -223,8 +223,7 @@ impl Appearance {
         let temporary = home
             .append(".appearance.tmp")
             .ok_or(io_error::Kind::InvalidPath)?;
-        // The graphics lock serializes Settings writers. Remove any temporary
-        // file left by an interrupted save.
+        // Remove any temporary file left by an interrupted save.
         match vfs.remove(task, &temporary).await {
             Ok(()) | Err(io_error::Kind::NotFound) => {}
             Err(error) => return Err(error),
