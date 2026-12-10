@@ -178,12 +178,16 @@ async fn readonly_controls_and_malformed_abi_do_not_mutate() {
         f.control(ABORT, &bad).await,
         Err(io_error::Kind::InvalidArgument)
     );
-    let mut bad = begin_request(3, b"metadata").unwrap();
-    bad[279] = 1;
-    assert_eq!(
-        f.control(BEGIN, &bad).await,
-        Err(io_error::Kind::InvalidArgument)
-    );
+    // Header, metadata length above the maximum, reserved bytes and padding.
+    for offset in [7, 17, 18, 23, 279] {
+        let mut bad = begin_request(3, b"metadata").unwrap();
+        bad[offset] = 1;
+        assert_eq!(
+            f.control(BEGIN, &bad).await,
+            Err(io_error::Kind::InvalidArgument),
+            "byte {offset}"
+        );
+    }
     f.control(BEGIN, &begin_request(3, b"metadata").unwrap())
         .await
         .unwrap();

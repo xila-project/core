@@ -45,34 +45,34 @@ impl<'a, A: Abi> SymbolFile<'a, A> {
 
     pub(crate) fn new(elf: &'a Elf<'a, A>) -> Option<Self> {
         let (bytes, sections) = elf.symbol_file_input()?;
-        let header = &bytes[..A::HEADER];
+        let header = bytes.get(..A::HEADER)?;
         let section_count = sections.len() / Self::SECTION;
         if section_count == 0 || section_count >= SHN_LORESERVE {
             return None;
         }
         let section_data = |section: &[u8], kind| {
-            if u32_at(section, 4) != kind {
+            if u32_at(section, 4)? != kind {
                 return None;
             }
             subrange(
                 bytes,
-                A::word_at(section, Self::SECTION_OFFSET),
-                A::word_at(section, Self::SECTION_SIZE),
+                A::word_at(section, Self::SECTION_OFFSET)?,
+                A::word_at(section, Self::SECTION_SIZE)?,
             )
         };
-        let names_index = u16_at(header, Self::HEADER_SIZES + 10);
+        let names_index = u16_at(header, Self::HEADER_SIZES + 10)?;
         let section_names = section_data(Self::section(sections, names_index)?, SHT_STRTAB)?;
         let symbol_section = sections
             .chunks_exact(Self::SECTION)
-            .find(|section| u32_at(section, 4) == SHT_SYMTAB)?;
+            .find(|section| u32_at(section, 4) == Some(SHT_SYMTAB))?;
         let symbols = section_data(symbol_section, SHT_SYMTAB)?;
         if symbols.len() <= Self::SYMBOL
             || !symbols.len().is_multiple_of(Self::SYMBOL)
-            || A::word_at(symbol_section, Self::SECTION_ENTRY_SIZE) != Self::SYMBOL
+            || A::word_at(symbol_section, Self::SECTION_ENTRY_SIZE) != Some(Self::SYMBOL)
         {
             return None;
         }
-        let names_index = u16::try_from(u32_at(symbol_section, Self::SECTION_LINK)).ok()?;
+        let names_index = u16::try_from(u32_at(symbol_section, Self::SECTION_LINK)?).ok()?;
         let symbol_names = section_data(Self::section(sections, names_index)?, SHT_STRTAB)?;
         if section_names.first() != Some(&0) {
             return None;
@@ -135,7 +135,7 @@ impl<'a, A: Abi> SymbolFile<'a, A> {
         header.copy_from_slice(self.header);
         put_u16(header, 16, 2); // ET_EXEC stores absolute symbol addresses.
         header[24..24 + 2 * A::WORD].fill(0); // No entry point or program header table.
-        A::put_word(header, 24 + 2 * A::WORD, A::HEADER);
+        A::put_word(header, 24 + 2 * A::WORD, A::HEADER)?;
         header[Self::HEADER_SIZES + 2..Self::HEADER_SIZES + 6].fill(0);
         put_u16(
             header,
@@ -159,18 +159,18 @@ impl<'a, A: Abi> SymbolFile<'a, A> {
             let base = if executable { exec_base } else { data_base };
             target[..4].copy_from_slice(&source[..4]);
             put_u32(target, 4, SHT_NOBITS);
-            A::put_word(target, 8, A::word_at(source, 8) & 7);
-            A::put_word(target, Self::SECTION_ADDRESS, base.checked_add(offset)?);
+            A::put_word(target, 8, A::word_at(source, 8)? & 7)?;
+            A::put_word(target, Self::SECTION_ADDRESS, base.checked_add(offset)?)?;
             A::put_word(
                 target,
                 Self::SECTION_SIZE,
-                A::word_at(source, Self::SECTION_SIZE),
-            );
+                A::word_at(source, Self::SECTION_SIZE)?,
+            )?;
             A::put_word(
                 target,
                 Self::SECTION_ALIGNMENT,
-                A::word_at(source, Self::SECTION_ALIGNMENT),
-            );
+                A::word_at(source, Self::SECTION_ALIGNMENT)?,
+            )?;
             // Save the input index in the output header until symbols are remapped.
             put_u32(target, Self::SECTION_INFO, index as u32);
         }
@@ -181,10 +181,10 @@ impl<'a, A: Abi> SymbolFile<'a, A> {
                 continue;
             };
             let index = mapped.chunks_exact(Self::SECTION).position(|section| {
-                u32_at(section, Self::SECTION_INFO) == u32::from(symbol.section)
+                u32_at(section, Self::SECTION_INFO) == Some(u32::from(symbol.section))
             })?;
             let section = &mapped[index * Self::SECTION..][..Self::SECTION];
-            let address = A::word_at(section, Self::SECTION_ADDRESS).checked_add(symbol.offset)?;
+            let address = A::word_at(section, Self::SECTION_ADDRESS)?.checked_add(symbol.offset)?;
             let cursor = if symbol.local {
                 &mut local
             } else {
@@ -194,7 +194,7 @@ impl<'a, A: Abi> SymbolFile<'a, A> {
             target.copy_from_slice(source);
             put_u32(target, 0, name_offset as u32);
             put_u16(target, Self::SYMBOL_SECTION, (index + 1) as u16);
-            A::put_word(target, Self::SYMBOL_VALUE, address);
+            A::put_word(target, Self::SYMBOL_VALUE, address)?;
             symbol_names[name_offset..][..symbol.name.len()].copy_from_slice(symbol.name);
             *cursor += 1;
             name_offset += symbol.name.len();
@@ -223,20 +223,20 @@ impl<'a, A: Abi> SymbolFile<'a, A> {
             let section = &mut sections[index * Self::SECTION..][..Self::SECTION];
             put_u32(section, 0, name as u32);
             put_u32(section, 4, kind);
-            A::put_word(section, Self::SECTION_OFFSET, offset);
-            A::put_word(section, Self::SECTION_SIZE, size);
+            A::put_word(section, Self::SECTION_OFFSET, offset)?;
+            A::put_word(section, Self::SECTION_SIZE, size)?;
             A::put_word(
                 section,
                 Self::SECTION_ALIGNMENT,
                 if kind == SHT_SYMTAB { A::WORD } else { 1 },
-            );
+            )?;
             offset += size;
             name += name_size;
         }
         let symtab = &mut sections[symbol_index * Self::SECTION..][..Self::SECTION];
         put_u32(symtab, Self::SECTION_LINK, symbol_names_index as u32);
         put_u32(symtab, Self::SECTION_INFO, self.local_count as u32);
-        A::put_word(symtab, Self::SECTION_ENTRY_SIZE, Self::SYMBOL);
+        A::put_word(symtab, Self::SECTION_ENTRY_SIZE, Self::SYMBOL)?;
         let (original, added) = section_names.split_at_mut(self.section_names.len());
         original.copy_from_slice(self.section_names);
         added.copy_from_slice(TABLE_NAMES);
@@ -248,11 +248,11 @@ impl<'a, A: Abi> SymbolFile<'a, A> {
     }
 
     fn mapped_section(&self, section: &[u8]) -> Option<(usize, bool)> {
-        if A::word_at(section, 8) & SHF_ALLOC == 0 {
+        if A::word_at(section, 8)? & SHF_ALLOC == 0 {
             return None;
         }
-        let offset = A::word_at(section, Self::SECTION_ADDRESS).checked_sub(self.elf.start)?;
-        let size = A::word_at(section, Self::SECTION_SIZE);
+        let offset = A::word_at(section, Self::SECTION_ADDRESS)?.checked_sub(self.elf.start)?;
+        let size = A::word_at(section, Self::SECTION_SIZE)?;
         let region = self.elf.regions().find(|region| {
             offset
                 .checked_sub(region.offset)
@@ -263,20 +263,20 @@ impl<'a, A: Abi> SymbolFile<'a, A> {
     }
 
     fn symbol(&self, source: &[u8]) -> Option<Symbol<'a>> {
-        let info = source[Self::SYMBOL_INFO];
+        let info = *source.get(Self::SYMBOL_INFO)?;
         let kind = info & 15;
-        let size = A::word_at(source, Self::SYMBOL_SIZE);
+        let size = A::word_at(source, Self::SYMBOL_SIZE)?;
         if !matches!(kind, 1 | 2) || size == 0 {
             return None; // Keep only sized object and function symbols.
         }
-        let index = u16_at(source, Self::SYMBOL_SECTION);
+        let index = u16_at(source, Self::SYMBOL_SECTION)?;
         if index == 0 || usize::from(index) >= SHN_LORESERVE {
             return None;
         }
         let section = Self::section(self.sections, index)?;
         self.mapped_section(section)?;
-        let value = A::word_at(source, Self::SYMBOL_VALUE);
-        let section_address = A::word_at(section, Self::SECTION_ADDRESS);
+        let value = A::word_at(source, Self::SYMBOL_VALUE)?;
+        let section_address = A::word_at(section, Self::SECTION_ADDRESS)?;
         let offset = value.checked_sub(section_address)?;
         // Ignore the Thumb selector for the bounds check. Preserve it in st_value.
         let address = if A::ARCH == Arch::Arm && kind == 2 {
@@ -285,11 +285,11 @@ impl<'a, A: Abi> SymbolFile<'a, A> {
             value
         };
         if address.checked_sub(section_address)?.checked_add(size)?
-            > A::word_at(section, Self::SECTION_SIZE)
+            > A::word_at(section, Self::SECTION_SIZE)?
         {
             return None;
         }
-        let name = self.symbol_names.get(u32_at(source, 0) as usize..)?;
+        let name = self.symbol_names.get(u32_at(source, 0)? as usize..)?;
         let length = name.iter().position(|byte| *byte == 0)?;
         (length != 0).then_some(Symbol {
             name: &name[..=length],

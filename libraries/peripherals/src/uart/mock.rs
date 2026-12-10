@@ -763,7 +763,7 @@ mod tests {
         }
         fn wake(data: *const ()) {
             let counter = unsafe { &*data.cast::<Cell<usize>>() };
-            counter.set(counter.get() + 1);
+            counter.update(|counter| counter + 1);
         }
         fn noop(_: *const ()) {}
         static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, wake, wake, noop);

@@ -12,37 +12,37 @@ pub(crate) fn check(
     configuration: [u8; 2],
 ) -> Result<(), Error> {
     let (sections, _) = sections.as_chunks::<40>();
-    if sections.is_empty() || names_index == 0 {
+    let Some((null, others)) = sections.split_first().filter(|_| names_index != 0) else {
         return Err(Error::MissingXtensaInfo);
-    }
+    };
+    let word = |section: &[u8; 40], offset| {
+        u32_at(section, offset)
+            .map(|value| value as usize)
+            .ok_or(Error::InvalidXtensaInfo)
+    };
     let data = |section: &[u8; 40]| {
-        subrange(
-            image,
-            u32_at(section, 16) as usize,
-            u32_at(section, 20) as usize,
-        )
-        .ok_or(Error::InvalidXtensaInfo)
+        subrange(image, word(section, 16)?, word(section, 20)?).ok_or(Error::InvalidXtensaInfo)
     };
     let names_index = if names_index == u16::MAX {
-        u32_at(&sections[0], 24) as usize // The null section's sh_link holds the extended index.
+        word(null, 24)? // The null section's sh_link holds the extended index.
     } else {
         usize::from(names_index)
     };
     let names = sections.get(names_index).ok_or(Error::InvalidXtensaInfo)?;
-    if u32_at(names, 4) != 3 {
+    if word(names, 4)? != 3 {
         return Err(Error::InvalidXtensaInfo);
     }
     let names = data(names)?;
     let mut info = None;
-    for section in &sections[1..] {
-        let offset = u32_at(section, 0) as usize;
+    for section in others {
+        let offset = word(section, 0)?;
         if !names
             .get(offset..)
             .is_some_and(|name| name.starts_with(b".xtensa.info\0"))
         {
             continue;
         }
-        if info.replace(section).is_some() || u32_at(section, 4) != 7 {
+        if info.replace(section).is_some() || word(section, 4)? != 7 {
             return Err(Error::InvalidXtensaInfo);
         }
     }

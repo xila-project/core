@@ -602,7 +602,7 @@ mod boundary_tests {
             _: &str,
             visit: &mut dyn FnMut(Entry) -> ControlFlow<()>,
         ) -> Result<()> {
-            self.scans.set(self.scans.get() + 1);
+            self.scans.update(|scans| scans + 1);
             for position in 0..self.count {
                 if visit(self.entry(position)).is_break() {
                     return Ok(());

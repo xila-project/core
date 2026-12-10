@@ -71,22 +71,25 @@ pub(crate) trait Abi: 'static {
     /// Whether `e_flags` describes code this target can run.
     fn flags_supported(flags: u32) -> bool;
 
-    fn word_at(bytes: &[u8], offset: usize) -> usize {
-        let bytes = &bytes[offset..offset + Self::WORD];
-        if Self::WORD == 8 {
-            u64::from_ne_bytes(bytes.try_into().unwrap()) as usize
+    /// The word at `offset`, or `None` if `bytes` ends before it.
+    fn word_at(bytes: &[u8], offset: usize) -> Option<usize> {
+        let bytes = bytes.get(offset..)?;
+        Some(if Self::WORD == 8 {
+            u64::from_ne_bytes(*bytes.first_chunk()?) as usize
         } else {
-            u32::from_ne_bytes(bytes.try_into().unwrap()) as usize
-        }
+            u32::from_ne_bytes(*bytes.first_chunk()?) as usize
+        })
     }
 
-    fn put_word(bytes: &mut [u8], offset: usize, value: usize) {
-        let bytes = &mut bytes[offset..offset + Self::WORD];
+    /// Write `value` at `offset`, or return `None` if `bytes` ends before it.
+    fn put_word(bytes: &mut [u8], offset: usize, value: usize) -> Option<()> {
+        let bytes = bytes.get_mut(offset..)?;
         if Self::WORD == 8 {
-            bytes.copy_from_slice(&(value as u64).to_ne_bytes());
+            *bytes.first_chunk_mut()? = (value as u64).to_ne_bytes();
         } else {
-            bytes.copy_from_slice(&(value as u32).to_ne_bytes());
+            *bytes.first_chunk_mut()? = (value as u32).to_ne_bytes();
         }
+        Some(())
     }
 }
 
@@ -283,21 +286,21 @@ struct Program {
 }
 
 impl Program {
-    fn read<A: Abi>(bytes: &[u8]) -> Self {
+    fn read<A: Abi>(bytes: &[u8]) -> Option<Self> {
         let (flags, offset, address, file_size, memory_size, align) = if A::WORD == 8 {
             (4, 8, 16, 32, 40, 48)
         } else {
             (24, 4, 8, 16, 20, 28)
         };
-        Self {
-            kind: u32_at(bytes, 0),
-            flags: u32_at(bytes, flags),
-            offset: A::word_at(bytes, offset),
-            address: A::word_at(bytes, address),
-            file_size: A::word_at(bytes, file_size),
-            memory_size: A::word_at(bytes, memory_size),
-            align: A::word_at(bytes, align),
-        }
+        Some(Self {
+            kind: u32_at(bytes, 0)?,
+            flags: u32_at(bytes, flags)?,
+            offset: A::word_at(bytes, offset)?,
+            address: A::word_at(bytes, address)?,
+            file_size: A::word_at(bytes, file_size)?,
+            memory_size: A::word_at(bytes, memory_size)?,
+            align: A::word_at(bytes, align)?,
+        })
     }
 
     fn contains(self, address: usize, size: usize, limit: usize) -> bool {
@@ -334,25 +337,31 @@ impl<'a, A: Abi> Elf<'a, A> {
             return Err(Error::WrongEndian);
         }
         let header = bytes.get(..A::HEADER).ok_or(Error::Truncated)?;
-        if ident[6] != 1 || !matches!(ident[7], 0 | 3) || ident[8] != 0 || u32_at(header, 20) != 1 {
+        // `header` holds `A::HEADER` bytes and every fixed offset below is
+        // inside it, so these reads cannot return `None`.
+        if ident[6] != 1
+            || !matches!(ident[7], 0 | 3)
+            || ident[8] != 0
+            || u32_at(header, 20) != Some(1)
+        {
             return Err(Error::InvalidHeader);
         }
-        if u16_at(header, 16) != 3 {
+        if u16_at(header, 16) != Some(3) {
             return Err(Error::NotPositionIndependent);
         }
-        if A::MACHINE == 0 || u16_at(header, 18) != A::MACHINE {
+        if A::MACHINE == 0 || u16_at(header, 18) != Some(A::MACHINE) {
             return Err(Error::WrongMachine);
         }
         let flags_offset = 24 + 3 * A::WORD;
-        let flags = u32_at(header, flags_offset);
+        let flags = u32_at(header, flags_offset).ok_or(Error::Truncated)?;
         if !A::flags_supported(flags) {
             return Err(Error::IncompatibleFlags(flags));
         }
         let sizes = flags_offset + 4;
-        let phoff = A::word_at(header, 24 + A::WORD);
-        let count = usize::from(u16_at(header, sizes + 4));
-        if usize::from(u16_at(header, sizes)) != A::HEADER
-            || usize::from(u16_at(header, sizes + 2)) != A::PROGRAM_HEADER
+        let phoff = A::word_at(header, 24 + A::WORD).ok_or(Error::Truncated)?;
+        let count = usize::from(u16_at(header, sizes + 4).ok_or(Error::Truncated)?);
+        if u16_at(header, sizes).map(usize::from) != Some(A::HEADER)
+            || u16_at(header, sizes + 2).map(usize::from) != Some(A::PROGRAM_HEADER)
             || phoff < A::HEADER
             || count == 0
             || count > MAX_PROGRAM_HEADERS
@@ -360,7 +369,7 @@ impl<'a, A: Abi> Elf<'a, A> {
             return Err(Error::InvalidHeader);
         }
         let headers = subrange(bytes, phoff, count * A::PROGRAM_HEADER).ok_or(Error::Truncated)?;
-        let entry = A::word_at(header, 24);
+        let entry = A::word_at(header, 24).ok_or(Error::Truncated)?;
         let (code, instruction_alignment) = instruction::<A>(entry).ok_or(Error::InvalidEntry)?;
 
         let mut start = usize::MAX;
@@ -397,7 +406,8 @@ impl<'a, A: Abi> Elf<'a, A> {
                     if program.memory_size == 0 {
                         continue;
                     }
-                    for other in programs::<A>(&headers[..index * A::PROGRAM_HEADER])
+                    for other in programs::<A>(headers)
+                        .take(index)
                         .filter(|other| other.kind == PT_LOAD && other.memory_size != 0)
                     {
                         if program.address < other.address + other.memory_size
@@ -450,7 +460,8 @@ impl<'a, A: Abi> Elf<'a, A> {
         elf.check_attributes(sections)?;
         #[cfg(any(target_arch = "xtensa", test, feature = "fuzzing"))]
         if let Some(configuration) = A::XTENSA_CONFIGURATION {
-            crate::xtensa::check(bytes, sections, u16_at(header, sizes + 10), configuration)?;
+            let names_index = u16_at(header, sizes + 10).ok_or(Error::Truncated)?;
+            crate::xtensa::check(bytes, sections, names_index, configuration)?;
         }
         elf.read_dynamic(dynamic, sections)?;
         Ok(elf)
@@ -464,12 +475,14 @@ impl<'a, A: Abi> Elf<'a, A> {
             // the extensions that the code uses, for example atomics.
             let mut sections = sections
                 .chunks_exact(section_header_size::<A>())
-                .filter(|section| u32_at(section, 4) == SHT_RISCV_ATTRIBUTES);
+                .filter(|section| u32_at(section, 4) == Some(SHT_RISCV_ATTRIBUTES));
             let section = sections.next().ok_or(Error::MissingRiscvAttributes)?;
             if sections.next().is_some() {
                 return Err(Error::InvalidRiscvAttributes);
             }
-            let attributes = subrange(self.bytes, A::word_at(section, 16), A::word_at(section, 20))
+            let attributes = A::word_at(section, 16)
+                .zip(A::word_at(section, 20))
+                .and_then(|(offset, size)| subrange(self.bytes, offset, size))
                 .ok_or(Error::InvalidRiscvAttributes)?;
             crate::riscv::check(attributes, features)?;
         }
@@ -485,8 +498,8 @@ impl<'a, A: Abi> Elf<'a, A> {
         let mut arrays: [Table; 3] = core::array::from_fn(|_| Table::default());
         let mut terminated = false;
         for entry in dynamic.chunks_exact(2 * A::WORD) {
-            let tag = A::word_at(entry, 0);
-            let value = A::word_at(entry, A::WORD);
+            let tag = A::word_at(entry, 0).ok_or(Error::InvalidDynamic)?;
+            let value = A::word_at(entry, A::WORD).ok_or(Error::InvalidDynamic)?;
             let field = match tag {
                 0 => {
                     terminated = true;
@@ -539,21 +552,22 @@ impl<'a, A: Abi> Elf<'a, A> {
         let mut locations = [None; 3];
         for section in sections.chunks_exact(section_header_size::<A>()) {
             let index = match u32_at(section, 4) {
-                SHT_PREINIT_ARRAY => PREINITIALIZE,
-                SHT_INIT_ARRAY => INITIALIZE,
-                SHT_FINI_ARRAY => FINALIZE,
+                Some(SHT_PREINIT_ARRAY) => PREINITIALIZE,
+                Some(SHT_INIT_ARRAY) => INITIALIZE,
+                Some(SHT_FINI_ARRAY) => FINALIZE,
                 _ => continue,
             };
-            let offset = A::word_at(section, 8 + 2 * A::WORD);
-            let address = A::word_at(section, 8 + A::WORD);
-            let size = A::word_at(section, 8 + 3 * A::WORD);
+            let word = |offset| A::word_at(section, offset).ok_or(Error::InvalidLifecycleArray);
+            let offset = word(8 + 2 * A::WORD)?;
+            let address = word(8 + A::WORD)?;
+            let size = word(8 + 3 * A::WORD)?;
             if size == 0 {
                 continue;
             }
             let data = self
                 .file_range(address, size)
                 .ok_or(Error::InvalidLifecycleArray)?;
-            if A::word_at(section, 8) & SHF_ALLOC == 0
+            if word(8)? & SHF_ALLOC == 0
                 || locations[index].replace((address, size)).is_some()
                 || subrange(self.bytes, offset, size).map(<[u8]>::as_ptr) != Some(data.as_ptr())
             {
@@ -597,11 +611,13 @@ impl<'a, A: Abi> Elf<'a, A> {
     /// The relocated entries must point into file-backed executable code.
     pub(crate) fn check_array_entries(&self, image: &[u8], execution: usize) -> Result<(), Error> {
         for range in &self.arrays {
-            let array = &image[range.clone()];
+            let array = image
+                .get(range.clone())
+                .ok_or(Error::InvalidLifecycleArray)?;
             for entry in array.chunks_exact(A::WORD) {
-                let pointer = A::word_at(entry, 0);
-                let (code, size) = instruction::<A>(pointer)
-                    .filter(|_| pointer != 0)
+                let (code, size) = A::word_at(entry, 0)
+                    .filter(|pointer| *pointer != 0)
+                    .and_then(instruction::<A>)
                     .ok_or(Error::InvalidLifecycleEntry)?;
                 let address = code
                     .checked_sub(execution)
@@ -630,27 +646,32 @@ impl<'a, A: Abi> Elf<'a, A> {
             let mut bytes =
                 subrange(self.bytes, note.offset, note.file_size).ok_or(Error::InvalidAbiNote)?;
             while !bytes.is_empty() {
-                let header = bytes.get(..12).ok_or(Error::InvalidAbiNote)?;
-                let name_size = u32_at(header, 0) as usize;
-                let desc_size = u32_at(header, 4) as usize;
+                let (header, rest) = bytes
+                    .split_first_chunk::<12>()
+                    .ok_or(Error::InvalidAbiNote)?;
+                let word = |offset| u32_at(header, offset).ok_or(Error::InvalidAbiNote);
+                let name_size = word(0)? as usize;
+                let desc_size = word(4)? as usize;
                 let name_end = name_size
                     .checked_next_multiple_of(4)
                     .ok_or(Error::InvalidAbiNote)?;
                 let desc_end = desc_size
                     .checked_next_multiple_of(4)
                     .ok_or(Error::InvalidAbiNote)?;
-                let (name, rest) = bytes[12..]
+                let (name, rest) = rest
                     .split_at_checked(name_end)
                     .ok_or(Error::InvalidAbiNote)?;
                 let (desc, rest) = rest
                     .split_at_checked(desc_end)
                     .ok_or(Error::InvalidAbiNote)?;
-                if &name[..name_size] == b"XILA\0" {
-                    match u32_at(header, 8) {
-                        1 if desc_size != 4 || version.replace(u32_at(desc, 0)).is_some() => {
-                            return Err(Error::InvalidAbiNote);
+                if name_size == 5 && name.first_chunk() == Some(b"XILA\0") {
+                    // A descriptor of 4 bytes has no padding, so `desc` is exactly 4 bytes.
+                    match (word(8)?, desc.as_array()) {
+                        (1, Some(descriptor)) if desc_size == 4 && version.is_none() => {
+                            version = Some(u32::from_ne_bytes(*descriptor));
                         }
-                        2 if desc_size != 0 || core::mem::replace(&mut lifecycle, true) => {
+                        (1, _) => return Err(Error::InvalidAbiNote),
+                        (2, _) if desc_size != 0 || core::mem::replace(&mut lifecycle, true) => {
                             return Err(Error::InvalidAbiNote);
                         }
                         _ => {}
@@ -700,17 +721,24 @@ impl<'a, A: Abi> Elf<'a, A> {
 
     #[cfg(feature = "gdb-jit")]
     pub(crate) fn symbol_file_input(&self) -> Option<(&'a [u8], &'a [u8])> {
-        let header = &self.bytes[..A::HEADER];
+        let header = self.bytes.get(..A::HEADER)?;
         let sections = sections::<A>(self.bytes, header, 28 + 3 * A::WORD).ok()?;
         Some((self.bytes, sections))
     }
 
-    pub(crate) fn copy_to(&self, image: &mut [u8]) {
+    pub(crate) fn copy_to(&self, image: &mut [u8]) -> Result<(), Error> {
         for program in self.loads() {
-            let offset = program.address - self.start;
-            image[offset..offset + program.file_size]
-                .copy_from_slice(&self.bytes[program.offset..program.offset + program.file_size]);
+            let source = subrange(self.bytes, program.offset, program.file_size);
+            let target = image.get_mut(program.address - self.start..);
+            let Some((source, target)) = source.zip(target).and_then(|(source, target)| {
+                // Size the target from the source, so the lengths always match.
+                Some((source, target.get_mut(..source.len())?))
+            }) else {
+                return Err(Error::InvalidSegment);
+            };
+            target.copy_from_slice(source);
         }
+        Ok(())
     }
 
     /// Choose the relocation bias for an ELF virtual address on a split-bus
@@ -770,8 +798,9 @@ impl<'a, A: Abi> Elf<'a, A> {
         for (table, explicit) in [(self.rel, false), (self.rela, true)] {
             let stride = if explicit { 3 * A::WORD } else { 2 * A::WORD };
             for entry in table.chunks_exact(stride) {
-                let target = A::word_at(entry, 0);
-                let info = A::word_at(entry, A::WORD);
+                let word = |offset| A::word_at(entry, offset).ok_or(Error::InvalidRelocationTable);
+                let target = word(0)?;
+                let info = word(A::WORD)?;
                 let (symbol, kind) = if A::WORD == 8 {
                     (info >> (usize::BITS - 32), info as u32)
                 } else {
@@ -790,26 +819,28 @@ impl<'a, A: Abi> Elf<'a, A> {
                     return Err(Error::InvalidRelocationTarget);
                 }
                 let offset = target - self.start;
+                let in_place = A::word_at(image, offset).ok_or(Error::InvalidRelocationTarget);
                 // Xtensa uses the literal's in-place addend even for RELA.
                 let addend = if explicit {
-                    let addend = A::word_at(entry, 2 * A::WORD);
+                    let addend = word(2 * A::WORD)?;
                     if A::ARCH == Arch::Xtensa {
                         if addend != 0 {
                             return Err(Error::InvalidRelocationAddend);
                         }
-                        A::word_at(image, offset)
+                        in_place?
                     } else {
                         addend
                     }
                 } else {
-                    A::word_at(image, offset)
+                    in_place?
                 };
                 let bias = if split {
                     self.split_bias_for(addend, data_bias, execution_bias)?
                 } else {
                     data_bias
                 };
-                A::put_word(image, offset, bias.wrapping_add(addend));
+                A::put_word(image, offset, bias.wrapping_add(addend))
+                    .ok_or(Error::InvalidRelocationTarget)?;
             }
         }
         Ok(())
@@ -842,9 +873,10 @@ impl Table {
 }
 
 fn programs<A: Abi>(headers: &[u8]) -> impl Iterator<Item = Program> {
+    // Every chunk holds a full program header, so `read` never stops early.
     headers
         .chunks_exact(A::PROGRAM_HEADER)
-        .map(Program::read::<A>)
+        .map_while(Program::read::<A>)
 }
 
 pub(crate) const fn section_header_size<A: Abi>() -> usize {
@@ -852,18 +884,19 @@ pub(crate) const fn section_header_size<A: Abi>() -> usize {
 }
 
 fn sections<'a, A: Abi>(bytes: &'a [u8], header: &[u8], sizes: usize) -> Result<&'a [u8], Error> {
-    let offset = A::word_at(header, 24 + 2 * A::WORD);
-    let count = usize::from(u16_at(header, sizes + 8));
+    let offset = A::word_at(header, 24 + 2 * A::WORD).ok_or(Error::InvalidSectionHeaders)?;
+    let count = usize::from(u16_at(header, sizes + 8).ok_or(Error::InvalidSectionHeaders)?);
     if offset == 0 && count == 0 {
         return Ok(&[]);
     }
     let stride = section_header_size::<A>();
-    if offset < A::HEADER || usize::from(u16_at(header, sizes + 6)) != stride {
+    if offset < A::HEADER || u16_at(header, sizes + 6).map(usize::from) != Some(stride) {
         return Err(Error::InvalidSectionHeaders);
     }
     let count = if count == 0 {
-        let first = subrange(bytes, offset, stride).ok_or(Error::InvalidSectionHeaders)?;
-        A::word_at(first, 8 + 3 * A::WORD)
+        subrange(bytes, offset, stride)
+            .and_then(|first| A::word_at(first, 8 + 3 * A::WORD))
+            .ok_or(Error::InvalidSectionHeaders)?
     } else {
         count
     };
@@ -877,10 +910,12 @@ pub(crate) fn subrange(bytes: &[u8], offset: usize, size: usize) -> Option<&[u8]
     bytes.get(offset..offset.checked_add(size)?)
 }
 
-pub(crate) fn u16_at(bytes: &[u8], offset: usize) -> u16 {
-    u16::from_ne_bytes(bytes[offset..offset + 2].try_into().unwrap())
+/// The `u16` at `offset`, or `None` if `bytes` ends before it.
+pub(crate) fn u16_at(bytes: &[u8], offset: usize) -> Option<u16> {
+    Some(u16::from_ne_bytes(*bytes.get(offset..)?.first_chunk()?))
 }
 
-pub(crate) fn u32_at(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_ne_bytes(bytes[offset..offset + 4].try_into().unwrap())
+/// The `u32` at `offset`, or `None` if `bytes` ends before it.
+pub(crate) fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
+    Some(u32::from_ne_bytes(*bytes.get(offset..)?.first_chunk()?))
 }

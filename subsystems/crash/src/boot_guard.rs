@@ -14,10 +14,11 @@ impl<'a> BootGuard<'a> {
     }
 
     pub fn consecutive_crashes(&self) -> u32 {
-        if self.0[..4] != MAGIC || self.0[8..12] != checksum(&self.0[4..8]).to_le_bytes() {
+        let slot = &self.0;
+        if slot[..4] != MAGIC || slot[8..12] != checksum(&slot[4..8]).to_le_bytes() {
             return 0;
         }
-        u32::from_le_bytes(self.0[4..8].try_into().unwrap())
+        u32::from_le_bytes([slot[4], slot[5], slot[6], slot[7]])
     }
 
     pub fn record_crash(&mut self) -> u32 {

@@ -214,18 +214,16 @@ where
                 BEGIN::IDENTIFIER => {
                     let i = BEGIN::cast_input(input)?;
                     validate(&i[..8])?;
-                    let n = u16::from_le_bytes(i[16..18].try_into().unwrap()) as usize;
-                    if n > MAX_METADATA
-                        || i[18..24] != [0; 6]
-                        || i[24 + n..].iter().any(|b| *b != 0)
-                    {
+                    let n = usize::from(u16::from_le_bytes([i[16], i[17]]));
+                    let Some((metadata, padding)) = i[24..].split_at_checked(n) else {
+                        return Err(Kind::InvalidArgument);
+                    };
+                    if n > MAX_METADATA || i[18..24] != [0; 6] || padding.iter().any(|b| *b != 0) {
                         return Err(Kind::InvalidArgument);
                     }
+                    let size = [i[8], i[9], i[10], i[11], i[12], i[13], i[14], i[15]];
                     update
-                        .begin(
-                            u64::from_le_bytes(i[8..16].try_into().unwrap()),
-                            &i[24..24 + n],
-                        )
+                        .begin(u64::from_le_bytes(size), metadata)
                         .map_err(error)
                 }
                 FINISH::IDENTIFIER
