@@ -35,8 +35,10 @@
 //! At the nominal check cadence, polls shorter than three quarters of the
 //! timeout do not withhold feeds, even when they overlap on different
 //! executors. A sustained stall can take up to seven check intervals to
-//! cause a reset. Choose a timeout above the longest blocking poll of the
-//! firmware, such as a flash erase.
+//! cause a reset. Choose a timeout above four thirds of the longest blocking
+//! pass of the firmware, such as a flash erase: a longer pass on the
+//! supervisor's own executor can still reset the board, and consecutive
+//! passes there count together.
 //!
 //! At most `MAXIMUM_EXECUTORS` executors are supervised. The heartbeat of
 //! any further executor only calls the poll.
@@ -65,7 +67,7 @@ mod enabled {
 
     /// Bit of an executor state that is set while the executor is inside a
     /// pass. The other bits count the completed passes.
-    const BUSY: u32 = 1;
+    pub(crate) const BUSY: u32 = 1;
 
     /// Bit of [`Watchdog::flags`]: the controller can stop the watchdog.
     const CAN_STOP: u32 = 1 << 0;
@@ -73,11 +75,11 @@ mod enabled {
     const STARVED: u32 = 1 << 1;
 
     /// Registration of one executor.
-    struct Slot {
+    pub(crate) struct Slot {
         /// `Spawner::executor_id` of the executor, 0 while the slot is free.
         executor: AtomicUsize,
         /// Pass state, written only by the executor's thread.
-        state: AtomicU32,
+        pub(crate) state: AtomicU32,
     }
 
     impl Slot {
@@ -125,7 +127,7 @@ mod enabled {
 
         /// The slot of `executor`, claimed on first use. `None` when all slots
         /// are taken.
-        fn register(&self, executor: usize) -> Option<&Slot> {
+        pub(crate) fn register(&self, executor: usize) -> Option<&Slot> {
             self.registration.lock(|()| {
                 let count = self.count.load(Ordering::Acquire);
                 if let Some(slot) = self.slots[..count]
@@ -212,28 +214,6 @@ mod enabled {
                 executors: self.registered().len(),
             }
         }
-    }
-
-    #[cfg(all(test, not(xila_task_loom)))]
-    #[test]
-    fn overlapping_short_polls_keep_the_watchdog_fed() {
-        let watchdog = Watchdog::new();
-        let first = watchdog.register(1).unwrap();
-        let second = watchdog.register(2).unwrap();
-        let mut checks = Checks::default();
-
-        // In check intervals, the first pass runs from 0 to 2.9 and the
-        // second pass runs from 1.9 to 4.8. Checks begin at 0.1.
-        first.state.store(BUSY, Ordering::Release);
-        assert!(watchdog.check(&mut checks)); // 0.1
-        assert!(watchdog.check(&mut checks)); // 1.1
-        second.state.store(BUSY, Ordering::Release);
-        assert!(watchdog.check(&mut checks)); // 2.1
-        first.state.store(2, Ordering::Release);
-        assert!(watchdog.check(&mut checks)); // 3.1
-        assert!(watchdog.check(&mut checks)); // 4.1
-        second.state.store(2, Ordering::Release);
-        assert!(watchdog.check(&mut checks)); // 5.1
     }
 
     /// Controller of a running supervisor. Dropping it stops the watchdog
@@ -370,13 +350,37 @@ mod tests {
 
 #[cfg(all(test, feature = "watchdog", not(xila_task_loom)))]
 mod tests {
-    use super::{ExecutorHeartbeat, MAXIMUM_EXECUTORS, Watchdog, enabled::Checks};
+    use super::{
+        ExecutorHeartbeat, MAXIMUM_EXECUTORS, Watchdog,
+        enabled::{BUSY, Checks},
+    };
     use alloc::boxed::Box;
     use core::time::Duration;
     use embassy_executor::raw::Executor;
     use embassy_futures::select::{Either, select};
     use peripherals::watchdog::{Error, MockWatchdog, WatchdogController};
     use portable_atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn overlapping_short_polls_keep_the_watchdog_fed() {
+        let watchdog = Watchdog::new();
+        let first = watchdog.register(1).unwrap();
+        let second = watchdog.register(2).unwrap();
+        let mut checks = Checks::default();
+
+        // In check intervals, the first pass runs from 0 to 2.9 and the
+        // second pass runs from 1.9 to 4.8. Checks begin at 0.1.
+        first.state.store(BUSY, Ordering::Release);
+        assert!(watchdog.check(&mut checks)); // 0.1
+        assert!(watchdog.check(&mut checks)); // 1.1
+        second.state.store(BUSY, Ordering::Release);
+        assert!(watchdog.check(&mut checks)); // 2.1
+        first.state.store(2, Ordering::Release);
+        assert!(watchdog.check(&mut checks)); // 3.1
+        assert!(watchdog.check(&mut checks)); // 4.1
+        second.state.store(2, Ordering::Release);
+        assert!(watchdog.check(&mut checks)); // 5.1
+    }
 
     fn leak<T>(value: T) -> &'static T {
         Box::leak(Box::new(value))
