@@ -382,10 +382,25 @@ impl State {
             return Ok(());
         }
         // The free observer is process-wide and every VM's state installs the
-        // same function: `Busy` means an earlier VM already did. Install it
-        // before registering this VM's side table so a failure leaves no state.
+        // same function, so `Busy` usually means an earlier VM already did.
+        // Accept it only when the installed observer is `freed`: a foreign
+        // observer never runs `freed`, so the side tables would keep handles
+        // of objects that LVGL already deleted. The check takes the observer
+        // and puts it back instead of keeping an ownership flag, so it costs
+        // no static RAM. Install before registering this VM's side table so a
+        // failure leaves no state.
         match access.set_free_observer(freed) {
-            Ok(()) | Err(safe::Error::Busy) => {}
+            Ok(()) => {}
+            Err(safe::Error::Busy) => {
+                let Some(installed) = access.take_free_observer() else {
+                    return Err(Error::NativeFailure);
+                };
+                if access.set_free_observer(installed).is_err()
+                    || !core::ptr::fn_addr_eq(installed, freed as fn(safe::Freed))
+                {
+                    return Err(Error::NativeFailure);
+                }
+            }
             Err(_) => return Err(Error::NativeFailure),
         }
         // SAFETY: called only inside the manager session under the graphics lock.

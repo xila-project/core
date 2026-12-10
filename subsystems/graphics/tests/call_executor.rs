@@ -147,6 +147,7 @@ fn executor_runs_calls_for_independent_processes() {
     )));
     graphics::set_ffi_manager(manager);
 
+    foreign_free_observer_fails_initialization(manager);
     call_table_keeps_catalog_ids();
     dispatch_rejects_malformed_calls(manager);
     handles_belong_to_one_process(manager);
@@ -169,6 +170,33 @@ fn executor_runs_calls_for_independent_processes() {
     button_maps_charge_replacement_and_refund_on_delete(manager);
     line_points_validate_both_coordinates_before_replacement(manager);
     percentages_use_one_encoding_in_every_word_width(manager);
+}
+
+fn foreign_free_observer_fails_initialization(manager: &'static Manager) {
+    fn foreign_observer(_: lvgl_rust::Freed) {}
+
+    // Another component owns the free observer and this crate never installed
+    // it: initialization must fail instead of leaving the side tables to an
+    // observer that never runs the crate's `freed`.
+    manager
+        .with_lvgl_sync(|access| Ok(access.set_free_observer(foreign_observer)))
+        .unwrap()
+        .unwrap();
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut state = State::new(Some(manager));
+    assert_eq!(
+        call(&mut state, &mut memory, Function::WindowCreate, &[], RESULT),
+        Err(Error::NativeFailure)
+    );
+    assert_eq!(State::registered_state_count(manager), 0);
+    // Leave the observer slot empty for the other checks.
+    assert!(
+        manager
+            .with_lvgl_sync(|access| Ok(access.take_free_observer()))
+            .unwrap()
+            .is_some()
+    );
 }
 
 fn button_maps_charge_replacement_and_refund_on_delete(manager: &'static Manager) {
