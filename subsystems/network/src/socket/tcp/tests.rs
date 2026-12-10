@@ -137,8 +137,22 @@ async fn close_then_drop_delivers_queued_data_and_fin() {
     );
     client.join().await;
     drop(listener);
-    task::sleep(core::time::Duration::from_millis(100)).await;
-    assert_eq!(stack.with(|s| s.sockets.iter().count()).await, before - 1);
+    // The stack runner reaps dropped sockets asynchronously, so poll the socket
+    // count instead of sleeping a fixed duration: 400 polls of 5 ms bound the
+    // wait to about 2 seconds.
+    let expected = before - 1;
+    let mut count = stack.with(|s| s.sockets.iter().count()).await;
+    for _ in 0..400 {
+        if count == expected {
+            break;
+        }
+        task::sleep(core::time::Duration::from_millis(5)).await;
+        count = stack.with(|s| s.sockets.iter().count()).await;
+    }
+    assert_eq!(
+        count, expected,
+        "dropped socket was not reaped within 2 seconds"
+    );
 }
 
 #[task::test]
