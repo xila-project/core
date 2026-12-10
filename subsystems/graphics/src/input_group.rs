@@ -56,7 +56,7 @@ impl InputGroup {
 
     pub(crate) unsafe fn create_locked() -> Result<Self> {
         unsafe {
-            let registry = &mut *GROUPS.0.get();
+            let registry = GROUPS.0.as_mut_unchecked();
             let identifier = registry
                 .last
                 .checked_add(1)
@@ -71,19 +71,19 @@ impl InputGroup {
                 return Err(Error::OutOfMemory);
             };
 
-            let registry = &mut *GROUPS.0.get();
+            let registry = GROUPS.0.as_mut_unchecked();
             allocation.as_ptr().write(Entry {
                 identifier,
                 group,
                 next: registry.first.take(),
             });
-            registry.first = Some(Box::from_raw(allocation.as_ptr()));
+            registry.first = Some(Box::from_non_null(allocation));
             Ok(Self { identifier, group })
         }
     }
 
     pub(crate) unsafe fn delete_locked(self) {
-        let mut link = unsafe { &mut (*GROUPS.0.get()).first };
+        let mut link = unsafe { &mut GROUPS.0.as_mut_unchecked().first };
         while let Some(entry) = link {
             if entry.identifier == self.identifier {
                 let mut removed = link.take().expect("group entry exists");
@@ -101,7 +101,7 @@ impl InputGroup {
 pub(crate) fn delete_all(_session: &mut Lvgl) {
     loop {
         // SAFETY: the session holds the graphics lock.
-        let first = unsafe { &mut (*GROUPS.0.get()).first };
+        let first = unsafe { &mut GROUPS.0.as_mut_unchecked().first };
         let Some(mut entry) = first.take() else {
             return;
         };
@@ -126,7 +126,7 @@ impl SavedGroup {
         if group.is_null() {
             return Self::Unassigned;
         }
-        let mut entry = unsafe { (*GROUPS.0.get()).first.as_deref() };
+        let mut entry = unsafe { GROUPS.0.as_ref_unchecked().first.as_deref() };
         while let Some(current) = entry {
             if current.group.as_ptr() == group {
                 return Self::Managed(current.identifier);
@@ -143,7 +143,7 @@ impl SavedGroup {
                 Self::Unassigned => return core::ptr::null_mut(),
                 Self::Default => (),
                 Self::Managed(identifier) => {
-                    let mut entry = (*GROUPS.0.get()).first.as_deref();
+                    let mut entry = GROUPS.0.as_ref_unchecked().first.as_deref();
                     while let Some(current) = entry {
                         if current.identifier == identifier {
                             return current.group.as_ptr();

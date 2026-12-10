@@ -91,7 +91,7 @@ impl Drop for Display {
         // graphics lock, before LVGL deinitializes.
         unsafe {
             lvgl::lv_display_delete(self.display);
-            drop(Box::from_raw(self.user_data.as_ptr()));
+            drop(Box::from_non_null(self.user_data));
         }
     }
 }
