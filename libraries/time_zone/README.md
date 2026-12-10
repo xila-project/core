@@ -224,6 +224,15 @@ southern hemisphere, the permanent daylight saving idiom
 transition instants including the ambiguous and nonexistent local times, and
 a comparison of a sample of instants with the host IANA database through the
 `chrono` and `chrono-tz` development dependencies (used only in tests).
+`tests/posix_transitions.rs` works the expected values out from the POSIX TZ
+rules themselves, not from the code under test, and covers Asia/Kathmandu
+(UTC+5:45, with a year rollover), Australia/Lord_Howe (a 30-minute daylight
+saving shift), America/Santiago (transitions at 24:00, where the local date
+rolls over inside the gap and the overlap), Pacific/Chatham (quarter-hour
+offsets) and the date line zones Pacific/Kiritimati and Pacific/Pago_Pago
+(year rollover in both directions). Each zone is checked in both conversion
+directions: the spring gap as a nonexistent local time, the autumn overlap as
+an ambiguous local time with both offsets, and the winter and summer offsets.
 
 ## Design decisions
 

@@ -408,6 +408,10 @@ fn round_trip_over_transitions() {
         TimeZone::parse("AEST-10AEDT,M10.1.0,M4.1.0/3").unwrap(),
         TimeZone::parse("IST-5:30").unwrap(),
         TimeZone::parse("IST-1GMT0,M10.5.0,M3.5.0/1").unwrap(),
+        TimeZone::parse("<+0545>-5:45").unwrap(),
+        TimeZone::parse("<+1030>-10:30<+11>-11,M10.1.0,M4.1.0").unwrap(),
+        TimeZone::parse("<-04>4<-03>,M9.1.6/24,M4.1.6/24").unwrap(),
+        TimeZone::parse("<+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45").unwrap(),
     ];
     for zone in zones {
         // Every hour of 2024 and 2025, plus the seconds around each
