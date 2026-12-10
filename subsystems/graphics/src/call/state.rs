@@ -63,11 +63,11 @@ fn freed(event: safe::Freed) {
     let raw = event.handle().into_raw();
     // SAFETY: the graphics lock serializes Side registration, callbacks and drop.
     // The observer never calls LVGL and never mutates SIDES.
-    let sides = unsafe { &*SIDES.0.get() };
+    let sides = unsafe { SIDES.0.as_ref_unchecked() };
     for &side_ptr in sides {
         // SAFETY: every pointer in SIDES points to a live, Box-allocated Side
         // that is unregistered before being freed.
-        let side = unsafe { &mut *side_ptr.as_ref().get() };
+        let side = unsafe { side_ptr.as_ref().contents.as_mut_unchecked() };
         if let Ok(index) = side.handles.binary_search(&raw) {
             side.handles.remove(index);
             // The OBJ_ID hook runs at the END of the destructor, after LVGL has
@@ -404,7 +404,7 @@ impl State {
             Err(_) => return Err(Error::NativeFailure),
         }
         // SAFETY: called only inside the manager session under the graphics lock.
-        let sides = unsafe { &mut *SIDES.0.get() };
+        let sides = unsafe { SIDES.0.as_mut_unchecked() };
         if sides.try_reserve(1).is_err() {
             return Err(Error::ResourceLimit);
         }
@@ -421,14 +421,14 @@ impl State {
     fn side(&self) -> &Side {
         // SAFETY: dispatcher holds the graphics lock; no borrow spans deletion.
         let side = self.side.expect("initialized graphics");
-        unsafe { &*side.as_ref().get() }
+        unsafe { side.as_ref().contents.as_ref_unchecked() }
     }
 
     fn side_mut(&mut self) -> &mut Side {
         // SAFETY: as above. UnsafeCell permits the free observer to access the
         // stable allocation when no host resource borrow is outstanding.
         let side = self.side.expect("initialized graphics");
-        unsafe { &mut *side.as_ref().get() }
+        unsafe { side.as_ref().contents.as_mut_unchecked() }
     }
 
     fn access(&self) -> &safe::Lvgl {
@@ -445,7 +445,7 @@ impl State {
         let side = self.side.as_ref().ok_or(Error::InvalidHandle)?;
         let raw = Self::raw(handle)?;
         // SAFETY: dispatcher holds the graphics lock; no borrow spans deletion.
-        if unsafe { &*side.as_ref().get() }
+        if unsafe { side.as_ref().contents.as_ref_unchecked() }
             .handles
             .binary_search(&raw)
             .is_err()
@@ -567,7 +567,7 @@ impl State {
             .map(safe::Handle::into_raw)
             // SAFETY: dispatcher holds the graphics lock; no borrow spans deletion.
             .filter(|raw| {
-                unsafe { &*side.as_ref().get() }
+                unsafe { side.as_ref().contents.as_ref_unchecked() }
                     .handles
                     .binary_search(raw)
                     .is_ok()
@@ -599,7 +599,7 @@ impl State {
             return Err(Error::ResourceLimit);
         };
         // SAFETY: graphics lock held; no borrow spans LVGL deletion.
-        let side = unsafe { &mut *side.as_ref().get() };
+        let side = unsafe { side.as_ref().contents.as_mut_unchecked() };
         if side.handles.try_reserve(1).is_err()
             || (kind == Kind::Window && side.entries.0.try_reserve(1).is_err())
         {
@@ -969,7 +969,11 @@ impl State {
         self.side
             .as_ref()
             // SAFETY: graphics lock held when manager is present.
-            .map_or(0, |side| unsafe { &*side.as_ref().get() }.handles.len())
+            .map_or(0, |side| {
+                unsafe { side.as_ref().contents.as_ref_unchecked() }
+                    .handles
+                    .len()
+            })
     }
 
     #[doc(hidden)]
@@ -979,7 +983,7 @@ impl State {
             .as_ref()
             // SAFETY: graphics lock held when manager is present.
             .map_or(0, |side| {
-                unsafe { &*side.as_ref().get() }
+                unsafe { side.as_ref().contents.as_ref_unchecked() }
                     .entries
                     .iter()
                     .filter(|(_, entry)| {
@@ -995,7 +999,7 @@ impl State {
         let _lock = self.manager.map(Manager::synchronous_lock);
         self.side.as_ref().map_or((0, 0, 0), |side| {
             // SAFETY: graphics lock held when manager is present.
-            let side = unsafe { &*side.as_ref().get() };
+            let side = unsafe { side.as_ref().contents.as_ref_unchecked() };
             (
                 side.grid_tracks,
                 side.widget_options_bytes,
@@ -1008,7 +1012,7 @@ impl State {
     pub fn registered_state_count(manager: &Manager) -> usize {
         let _lock = manager.synchronous_lock();
         // SAFETY: graphics lock held.
-        unsafe { &*SIDES.0.get() }.len()
+        unsafe { SIDES.0.as_ref_unchecked() }.len()
     }
 }
 
@@ -1035,7 +1039,7 @@ fn delete_objects(registration: NonNull<RegisteredSide>, access: &mut safe::Lvgl
         }
     }
     // SAFETY: the session holds the lock and no deletion callback is running.
-    let sides = unsafe { &mut *SIDES.0.get() };
+    let sides = unsafe { SIDES.0.as_mut_unchecked() };
     if let Some(position) = sides.iter().position(|&pointer| pointer == registration) {
         sides.swap_remove(position);
         if sides.is_empty() {
@@ -1045,7 +1049,7 @@ fn delete_objects(registration: NonNull<RegisteredSide>, access: &mut safe::Lvgl
 
     // SAFETY: this is the original allocation pointer. The table is no
     // longer registered and the session owns it.
-    drop(unsafe { Box::from_raw(registration.as_ptr()) });
+    drop(unsafe { Box::from_non_null(registration) });
 }
 
 /// Take back the tables whose owners dropped while the graphics lock was busy.

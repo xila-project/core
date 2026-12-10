@@ -1751,8 +1751,8 @@ mod cancellation {
             // SAFETY: both came from `Box::leak` in `run_state`, and nothing runs now.
             unsafe {
                 HostState::release(self.state);
-                drop(Box::from_raw(self.state.as_ptr()));
-                drop(Box::from_raw(self.heap.as_ptr()));
+                drop(Box::from_non_null(self.state));
+                drop(Box::from_non_null(self.heap));
             }
         }
     }
