@@ -14,3 +14,11 @@ rustflags = ['--cfg', 'getrandom_backend="wasm_js"']
 
 [build]
 rustdocflags = ["--default-theme=ayu"]
+
+[registry]
+# Dependency cooldown (xila-project/workspace#61): Cargo does not select a
+# crates.io version that is younger than this. Versions in Cargo.lock stay
+# usable. To take a younger version on purpose, run `cargo update -p <crate>`
+# with CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow. A full `cargo update` with
+# that setting turns the cooldown off for every crate.
+global-min-publish-age = "7 days"
