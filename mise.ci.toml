@@ -210,6 +210,7 @@ depends = ["ci:packages-host-sdk"]
 run = """
 set -euo pipefail
 mise run ci:host-clippy
+mise run ci:host-clippy-tls-recovery
 mise run ci:host-wasm-clippy
 mise run ci:host-tests
 mise run ci:firmware

@@ -140,6 +140,8 @@ jobs:
         run: mise run ci:packages-host-sdk
       - name: "Lint | Host workspace"
         run: mise run ci:host-clippy
+      - name: "Lint | Host network TLS recovery"
+        run: mise run ci:host-clippy-tls-recovery
       - name: "Lint | Host WASM runtime"
         run: mise run ci:host-wasm-clippy
       - name: "Test | Host workspace"
