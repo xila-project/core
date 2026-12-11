@@ -14,7 +14,7 @@ use file_system::{
 };
 use io_error::Kind;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use virtual_file_system::{File, MountOptions, VirtualFileSystem};
+use virtual_file_system::{File, ItemStatic, MountOptions, VirtualFileSystem};
 
 /// In-memory flash-like device: program operations are counted, and after
 /// `fail_after` of them writes and erases fail, simulating a power loss.
@@ -551,4 +551,182 @@ async fn failed_named_pipe_removal_keeps_its_registration() {
         .await
         .unwrap();
     vfs.remove(task, path).await.unwrap();
+}
+
+/// Device that counts its mount hooks. `mounted` follows the last hook that
+/// succeeded, so a test sees whether the VFS undid or restored a mount.
+struct HookDevice {
+    mounted: AtomicBool,
+    mounts: AtomicUsize,
+    unmounts: AtomicUsize,
+}
+
+impl HookDevice {
+    fn new() -> &'static Self {
+        Box::leak(Box::new(Self {
+            mounted: AtomicBool::new(false),
+            mounts: AtomicUsize::new(0),
+            unmounts: AtomicUsize::new(0),
+        }))
+    }
+}
+
+impl file_system::BaseOperations for HookDevice {
+    fn read(
+        &self,
+        _: &mut file_system::Context,
+        _: &mut core::task::Context<'_>,
+        _: &mut [u8],
+        _: Size,
+    ) -> core::task::Poll<io_error::Result<usize>> {
+        core::task::Poll::Ready(Ok(0))
+    }
+
+    fn write(
+        &self,
+        _: &mut file_system::Context,
+        _: &mut core::task::Context<'_>,
+        _: &[u8],
+        _: Size,
+    ) -> core::task::Poll<io_error::Result<usize>> {
+        core::task::Poll::Ready(Err(Kind::Unsupported))
+    }
+
+    fn clone_context(&self, _: &file_system::Context) -> io_error::Result<file_system::Context> {
+        Ok(file_system::Context::new_empty())
+    }
+}
+
+impl MountOperations for HookDevice {
+    fn mount(&self) -> io_error::Result<()> {
+        self.mounts.fetch_add(1, Ordering::SeqCst);
+        self.mounted.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn unmount(&self) -> io_error::Result<()> {
+        self.unmounts.fetch_add(1, Ordering::SeqCst);
+        self.mounted.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+impl file_system::BlockDevice for HookDevice {}
+impl file_system::CharacterDevice for HookDevice {}
+
+/// Both kinds of device node are created with `create_file`.
+fn hook_item(block: bool, device: &'static HookDevice) -> ItemStatic {
+    if block {
+        ItemStatic::BlockDevice(device)
+    } else {
+        ItemStatic::CharacterDevice(device)
+    }
+}
+
+#[task::test]
+async fn failed_node_creation_undoes_the_mount_hook() {
+    let device = FaultDevice::new();
+    little_fs::FileSystem::format(device, options()).unwrap();
+    let (task, vfs, _) = spawn(device).await;
+
+    for (path, block) in [("/block", true), ("/character", false)] {
+        let hook = HookDevice::new();
+        device.fail_after(0);
+        assert_eq!(
+            vfs.mount_static(task, Path::new(path), hook_item(block, hook))
+                .await,
+            Err(Kind::InputOutput)
+        );
+        device.allow_all();
+
+        assert_eq!(hook.mounts.load(Ordering::SeqCst), 1);
+        assert_eq!(hook.unmounts.load(Ordering::SeqCst), 1);
+        assert!(!hook.mounted.load(Ordering::SeqCst), "mount was not undone");
+        assert_eq!(
+            vfs.get_statistics(&Path::new(path)).await.unwrap_err(),
+            Kind::NotFound
+        );
+
+        // The same device mounts again and takes the first inode.
+        vfs.mount_static(task, Path::new(path), hook_item(block, hook))
+            .await
+            .unwrap();
+        assert_eq!(vfs.get_statistics(&Path::new(path)).await.unwrap().inode, 1);
+    }
+}
+
+#[task::test]
+async fn failed_node_removal_restores_the_device_mount() {
+    let device = FaultDevice::new();
+    little_fs::FileSystem::format(device, options()).unwrap();
+    let (task, vfs, _) = spawn(device).await;
+
+    for (path, block) in [("/block", true), ("/character", false)] {
+        let hook = HookDevice::new();
+        vfs.mount_static(task, Path::new(path), hook_item(block, hook))
+            .await
+            .unwrap();
+        assert!(hook.mounted.load(Ordering::SeqCst));
+
+        device.fail_after(0);
+        assert_eq!(
+            vfs.unmount(Path::new(path), false).await,
+            Err(Kind::InputOutput)
+        );
+        device.allow_all();
+
+        assert_eq!(hook.unmounts.load(Ordering::SeqCst), 1);
+        assert_eq!(hook.mounts.load(Ordering::SeqCst), 2);
+        assert!(
+            hook.mounted.load(Ordering::SeqCst),
+            "mount was not restored"
+        );
+        File::open(vfs, task, path, AccessFlags::Read.into())
+            .await
+            .unwrap()
+            .close(vfs)
+            .await
+            .unwrap();
+
+        // With the storage back, the unmount completes.
+        vfs.unmount(Path::new(path), false).await.unwrap();
+        assert!(!hook.mounted.load(Ordering::SeqCst));
+        assert_eq!(
+            vfs.get_statistics(&Path::new(path)).await.unwrap_err(),
+            Kind::NotFound
+        );
+    }
+}
+
+#[task::test]
+async fn failed_named_pipe_mount_leaves_no_entry_or_registration() {
+    let device = FaultDevice::new();
+    little_fs::FileSystem::format(device, options()).unwrap();
+    let (task, vfs, _) = spawn(device).await;
+    let path = "/pipe";
+
+    device.fail_after(0);
+    assert_eq!(
+        vfs.create_named_pipe(&path, 512, task).await,
+        Err(Kind::InputOutput)
+    );
+    device.allow_all();
+    assert_eq!(
+        vfs.get_statistics(&Path::new(path)).await.unwrap_err(),
+        Kind::NotFound
+    );
+    assert_matches!(
+        File::open(vfs, task, path, AccessFlags::Read.into()).await,
+        Err(Kind::NotFound)
+    );
+
+    // The failed attempt did not keep an inode: the retry takes the first one.
+    vfs.create_named_pipe(&path, 512, task).await.unwrap();
+    assert_eq!(vfs.get_statistics(&Path::new(path)).await.unwrap().inode, 1);
+    File::open(vfs, task, path, AccessFlags::Read.into())
+        .await
+        .unwrap()
+        .close(vfs)
+        .await
+        .unwrap();
 }
