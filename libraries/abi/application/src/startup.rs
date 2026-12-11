@@ -334,17 +334,12 @@ pub unsafe fn run_main(
 
 /// The startup's borrowed network capability, or null without one.
 fn network_pointer(resources: &Resources) -> *const Network {
-    #[cfg(feature = "network")]
-    {
-        resources
-            .network
-            .as_ref()
-            .map_or(ptr::null(), ptr::from_ref)
-    }
-    #[cfg(not(feature = "network"))]
-    {
-        let _ = resources;
-        ptr::null()
+    cfg_select! {
+        feature = "network" => resources.network.as_ref().map_or(ptr::null(), ptr::from_ref),
+        _ => {
+            let _ = resources;
+            ptr::null()
+        }
     }
 }
 

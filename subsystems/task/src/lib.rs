@@ -120,16 +120,13 @@ const THROTTLED_YIELD: Duration = Duration::from_millis(10);
 /// timer). On `wasm32-wasip1` it sleeps 10 ms: there is no host event loop to
 /// give control to.
 pub async fn yield_now() {
-    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-    macrotask::yield_now().await;
-
-    // Embassy's wasm pender uses `Promise.then` (a microtask), so a self-waking
-    // yield cannot let the host run. Keep a timer-backed yield.
-    #[cfg(all(target_arch = "wasm32", not(target_os = "unknown")))]
-    sleep(THROTTLED_YIELD).await;
-
-    #[cfg(not(target_arch = "wasm32"))]
-    embassy_futures::yield_now().await;
+    cfg_select! {
+        all(target_arch = "wasm32", target_os = "unknown") => macrotask::yield_now().await,
+        // Embassy's wasm pender uses `Promise.then` (a microtask), so a self-waking
+        // yield cannot let the host run. Keep a timer-backed yield.
+        target_arch = "wasm32" => sleep(THROTTLED_YIELD).await,
+        _ => embassy_futures::yield_now().await,
+    }
 }
 
 /// Yield the current thread, but never resume faster than a polling loop should.
@@ -144,11 +141,7 @@ pub async fn yield_now() {
 /// Do not use it to slice work that is making progress, because the wait is
 /// not cheap: use [`yield_now`].
 pub async fn yield_throttled() {
-    #[cfg(target_arch = "wasm32")]
-    sleep(THROTTLED_YIELD).await;
-
-    #[cfg(not(target_arch = "wasm32"))]
-    yield_now().await;
+    cfg_select! { target_arch = "wasm32" => sleep(THROTTLED_YIELD).await, _ => yield_now().await }
 }
 
 /// Wait until something wakes the current task, or until `deadline` passes.

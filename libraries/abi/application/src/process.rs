@@ -243,15 +243,11 @@ pub struct Process {
 impl Process {
     /// The network rights this process was granted, zero without a network capability.
     fn network_rights(&self) -> u32 {
-        #[cfg(feature = "network")]
-        {
+        cfg_select! {
             // SAFETY: the resources live as long as the process capability.
-            unsafe { (*self.resources).network.as_ref() }
-                .map_or(0, |network| u32::from(network.rights))
-        }
-        #[cfg(not(feature = "network"))]
-        {
-            0
+            feature = "network" => unsafe { (*self.resources).network.as_ref() }
+                .map_or(0, |network| u32::from(network.rights)),
+            _ => 0,
         }
     }
 }

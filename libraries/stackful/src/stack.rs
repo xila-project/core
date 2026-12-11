@@ -67,15 +67,11 @@ static STACK_ALLOCATOR: critical_section::Mutex<core::cell::Cell<StackAllocator>
     critical_section::Mutex::new(core::cell::Cell::new(StackAllocator::GLOBAL));
 
 fn current_stack_allocator() -> StackAllocator {
-    #[cfg(target_os = "linux")]
-    {
-        *STACK_ALLOCATOR
+    cfg_select! {
+        target_os = "linux" => *STACK_ALLOCATOR
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        critical_section::with(|cs| STACK_ALLOCATOR.borrow(cs).get())
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        _ => critical_section::with(|cs| STACK_ALLOCATOR.borrow(cs).get()),
     }
 }
 
@@ -101,15 +97,11 @@ fn current_stack_allocator() -> StackAllocator {
 /// - Both functions must be safe to call from any thread or core that creates or drops a
 ///   [`Stack`], without requiring the caller to hold a critical section.
 pub unsafe fn set_stack_allocator(allocator: StackAllocator) {
-    #[cfg(target_os = "linux")]
-    {
-        *STACK_ALLOCATOR
+    cfg_select! {
+        target_os = "linux" => *STACK_ALLOCATOR
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = allocator;
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        critical_section::with(|cs| STACK_ALLOCATOR.borrow(cs).set(allocator));
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = allocator,
+        _ => critical_section::with(|cs| STACK_ALLOCATOR.borrow(cs).set(allocator)),
     }
 }
 

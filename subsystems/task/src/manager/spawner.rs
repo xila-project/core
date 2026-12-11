@@ -20,10 +20,7 @@ pub(crate) struct SpawnerState {
 
 impl SpawnerState {
     fn executor(&self) -> usize {
-        #[cfg(feature = "metrics")]
-        return self.counters.executor();
-        #[cfg(not(feature = "metrics"))]
-        self.executor
+        cfg_select! { feature = "metrics" => self.counters.executor(), _ => self.executor }
     }
 }
 

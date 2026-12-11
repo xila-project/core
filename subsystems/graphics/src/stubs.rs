@@ -220,27 +220,17 @@ unsafe extern "C" fn lv_strncpy(
 
 /// Duplicate a string.
 ///
-/// The copy is released with `lv_free()`, so it comes from LVGL's heap.
+/// The copy is released with `lv_free()`, so it comes from LVGL's heap: the system
+/// allocator with `lvgl_system_heap`, LVGL's own pool without it.
 ///
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
-#[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn lv_strdup(string: *const c_char) -> *mut c_char {
-    unsafe { string_duplicate(string) }
-}
-
-/// Duplicate a string.
-///
-/// The copy is released with `lv_free()`, so it must come from LVGL's own pool,
-/// not from the system allocator.
-///
-/// # Safety
-/// This function is unsafe because it dereferences raw pointers.
-#[cfg(not(lvgl_system_heap))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lv_strdup(string: *const c_char) -> *mut c_char {
-    unsafe { duplicate_into_pool(string, string_get_length(string)) }
+    cfg_select! {
+        lvgl_system_heap => unsafe { string_duplicate(string) },
+        _ => unsafe { duplicate_into_pool(string, string_get_length(string)) },
+    }
 }
 
 /// Copy `length` bytes of `string` plus a terminator into a new LVGL allocation.
@@ -274,31 +264,23 @@ unsafe extern "C" fn lv_memmove(
 
 /// Duplicate a string up to a given size
 ///
-/// The copy is released with `lv_free()`, so it comes from LVGL's heap.
+/// The copy is released with `lv_free()`, so it comes from LVGL's heap: the system
+/// allocator with `lvgl_system_heap`, LVGL's own pool without it.
 ///
 /// # Safety
 /// This function is unsafe because it dereferences raw pointers.
-#[cfg(lvgl_system_heap)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn lv_strndup(string: *const c_char, size: usize) -> *mut c_char {
-    unsafe { string_duplicate_bounded(string, size) }
-}
-
-/// Duplicate a string up to a given size.
-///
-/// The copy is released with `lv_free()`, so it must come from LVGL's own pool,
-/// not from the system allocator.
-///
-/// # Safety
-/// This function is unsafe because it dereferences raw pointers.
-#[cfg(not(lvgl_system_heap))]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lv_strndup(string: *const c_char, size: usize) -> *mut c_char {
-    let mut length = 0;
-    while length < size && unsafe { *string.add(length) } != 0 {
-        length += 1;
+    cfg_select! {
+        lvgl_system_heap => unsafe { string_duplicate_bounded(string, size) },
+        _ => {
+            let mut length = 0;
+            while length < size && unsafe { *string.add(length) } != 0 {
+                length += 1;
+            }
+            unsafe { duplicate_into_pool(string, length) }
+        }
     }
-    unsafe { duplicate_into_pool(string, length) }
 }
 
 /// Compare two memory areas up to a given size

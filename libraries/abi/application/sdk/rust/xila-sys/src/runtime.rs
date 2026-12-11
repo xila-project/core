@@ -59,18 +59,11 @@ extern "C" fn __xila_current_startup() -> *const XilaStartup {
 /// The startup data of the running application, or null outside its entry.
 #[inline]
 fn current() -> *const XilaStartup {
-    #[cfg(test)]
-    {
-        TEST_STARTUP.load(Ordering::Acquire)
-    }
-    #[cfg(all(not(test), feature = "linked"))]
-    {
+    cfg_select! {
+        test => TEST_STARTUP.load(Ordering::Acquire),
         // SAFETY: the host function only reads a pointer it owns.
-        unsafe { __xila_current_startup() }
-    }
-    #[cfg(all(not(test), not(feature = "linked")))]
-    {
-        STARTUP.load(Ordering::Acquire)
+        feature = "linked" => unsafe { __xila_current_startup() },
+        _ => STARTUP.load(Ordering::Acquire),
     }
 }
 

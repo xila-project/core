@@ -58,131 +58,74 @@ include!(concat!(env!("OUT_DIR"), "/rust_layout.rs"));
     )
 ))]
 mod runtime;
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
+cfg_select! {
+    any(
+        all(
+            any(target_arch = "x86_64", target_arch = "aarch64"),
+            target_os = "linux"
         ),
-        target_os = "none"
-    )
-))]
-pub(crate) use runtime::{
-    bind_process, bind_registry, bind_startup, current_startup, prepare_exit, registry,
-    stop_workers,
-};
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-))]
-pub use runtime::{
-    drive_process, xila_condition_destroy, xila_condition_init, xila_condition_notify,
-    xila_condition_wait, xila_mutex_destroy, xila_mutex_init, xila_mutex_lock, xila_mutex_unlock,
-    xila_thread_current, xila_thread_detach, xila_thread_exit, xila_thread_has_workers,
-    xila_thread_join, xila_thread_key_create, xila_thread_key_delete, xila_thread_libc,
-    xila_thread_spawn, xila_thread_stop_others, xila_thread_tls_get, xila_thread_tls_set,
-    xila_thread_yield,
-};
-
-#[cfg(not(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-)))]
-mod unsupported {
-    use super::{Condition, Mutex, ThreadEntry, ThreadLibc, c_void};
-    use crate::{Process, Status};
-    use portable_atomic::{AtomicPtr, Ordering};
-    include!(concat!(env!("OUT_DIR"), "/disabled_threads.rs"));
-
-    pub(crate) fn bind_process(_: *const Process) {}
-    pub(crate) fn bind_registry(_: *const crate::registry::Registry) {}
-
-    /// Without stack switching a program runs to completion on its task, so one slot is
-    /// enough: [`bind_startup`] saves what it replaces and the caller restores it.
-    static STARTUP: AtomicPtr<crate::XilaStartup> = AtomicPtr::new(core::ptr::null_mut());
-
-    /// Install `startup` and return the previous value, to restore when the entry ends.
-    pub(crate) fn bind_startup(startup: *const crate::XilaStartup) -> *const crate::XilaStartup {
-        STARTUP.swap(startup.cast_mut(), Ordering::AcqRel)
+        all(
+            any(
+                target_arch = "x86_64",
+                target_arch = "aarch64",
+                target_arch = "arm",
+                target_arch = "riscv32",
+                target_arch = "xtensa"
+            ),
+            target_os = "none"
+        )
+    ) => {
+        pub(crate) use runtime::{
+            bind_process, bind_registry, bind_startup, current_startup, prepare_exit, registry,
+            stop_workers,
+        };
+        pub use runtime::{
+            drive_process, xila_condition_destroy, xila_condition_init, xila_condition_notify,
+            xila_condition_wait, xila_mutex_destroy, xila_mutex_init, xila_mutex_lock,
+            xila_mutex_unlock, xila_thread_current, xila_thread_detach, xila_thread_exit,
+            xila_thread_has_workers, xila_thread_join, xila_thread_key_create,
+            xila_thread_key_delete, xila_thread_libc, xila_thread_spawn, xila_thread_stop_others,
+            xila_thread_tls_get, xila_thread_tls_set, xila_thread_yield,
+        };
     }
-    pub(crate) fn current_startup() -> *const crate::XilaStartup {
-        STARTUP.load(Ordering::Acquire)
-    }
-    pub(crate) fn stop_workers() {}
-    pub(crate) fn prepare_exit(_: *const Process) -> Result<(), Status> {
-        Ok(())
+    _ => {
+        mod unsupported {
+            use super::{Condition, Mutex, ThreadEntry, ThreadLibc, c_void};
+            use crate::{Process, Status};
+            use portable_atomic::{AtomicPtr, Ordering};
+            include!(concat!(env!("OUT_DIR"), "/disabled_threads.rs"));
+
+            pub(crate) fn bind_process(_: *const Process) {}
+            pub(crate) fn bind_registry(_: *const crate::registry::Registry) {}
+
+            /// Without stack switching a program runs to completion on its task, so one slot is
+            /// enough: [`bind_startup`] saves what it replaces and the caller restores it.
+            static STARTUP: AtomicPtr<crate::XilaStartup> = AtomicPtr::new(core::ptr::null_mut());
+
+            /// Install `startup` and return the previous value, to restore when the entry ends.
+            pub(crate) fn bind_startup(
+                startup: *const crate::XilaStartup,
+            ) -> *const crate::XilaStartup {
+                STARTUP.swap(startup.cast_mut(), Ordering::AcqRel)
+            }
+            pub(crate) fn current_startup() -> *const crate::XilaStartup {
+                STARTUP.load(Ordering::Acquire)
+            }
+            pub(crate) fn stop_workers() {}
+            pub(crate) fn prepare_exit(_: *const Process) -> Result<(), Status> {
+                Ok(())
+            }
+        }
+        pub(crate) use unsupported::{
+            bind_process, bind_registry, bind_startup, current_startup, prepare_exit, stop_workers,
+        };
+        pub use unsupported::{
+            xila_condition_destroy, xila_condition_init, xila_condition_notify,
+            xila_condition_wait, xila_mutex_destroy, xila_mutex_init, xila_mutex_lock,
+            xila_mutex_unlock, xila_thread_current, xila_thread_detach, xila_thread_exit,
+            xila_thread_has_workers, xila_thread_join, xila_thread_key_create,
+            xila_thread_key_delete, xila_thread_libc, xila_thread_spawn, xila_thread_stop_others,
+            xila_thread_tls_get, xila_thread_tls_set, xila_thread_yield,
+        };
     }
 }
-#[cfg(not(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-)))]
-pub(crate) use unsupported::{
-    bind_process, bind_registry, bind_startup, current_startup, prepare_exit, stop_workers,
-};
-#[cfg(not(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-)))]
-pub use unsupported::{
-    xila_condition_destroy, xila_condition_init, xila_condition_notify, xila_condition_wait,
-    xila_mutex_destroy, xila_mutex_init, xila_mutex_lock, xila_mutex_unlock, xila_thread_current,
-    xila_thread_detach, xila_thread_exit, xila_thread_has_workers, xila_thread_join,
-    xila_thread_key_create, xila_thread_key_delete, xila_thread_libc, xila_thread_spawn,
-    xila_thread_stop_others, xila_thread_tls_get, xila_thread_tls_set, xila_thread_yield,
-};
