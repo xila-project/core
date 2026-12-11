@@ -71,10 +71,7 @@ impl Metrics {
     }
 
     fn columns(&self) -> usize {
-        #[cfg(feature = "file_browser_grid")]
-        return self.columns;
-        #[cfg(not(feature = "file_browser_grid"))]
-        1
+        cfg_select! { feature = "file_browser_grid" => self.columns, _ => 1 }
     }
 
     /// Pool items for the visible rows, plus one row for scrolling.

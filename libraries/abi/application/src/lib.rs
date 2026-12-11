@@ -73,23 +73,6 @@ mod guest_bindings {
 }
 mod time;
 mod version;
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-))]
-pub use threads::drive_process;
 pub use threads::{
     Condition, Mutex, ThreadEntry, ThreadLibc, XILA_MUTEX_RECURSIVE, XILA_MUTEX_TRY,
     XILA_THREAD_KEYS_MAX, XILA_THREAD_STACK_MAX, XILA_THREAD_STACK_MIN, xila_condition_destroy,
@@ -138,23 +121,6 @@ pub use process::{
     xila_process_parent_id, xila_process_spawn, xila_process_wait,
 };
 pub use random::{initialize_random, xila_random_fill};
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-))]
-pub use runner::{AnyProcessOwner, NativeEntry, ProcessOwner, drive_owned, start_process};
 pub use startup::{
     __xila_current_startup, HostState, XilaLifecycle, XilaStartup, XilaString, run_main,
 };
@@ -172,122 +138,46 @@ pub use heap::{
     Heap, XILA_HEAP_ALIGNMENT, xila_heap_allocate, xila_heap_free, xila_heap_reallocate,
 };
 
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
+cfg_select! {
+    any(
+        all(
+            any(target_arch = "x86_64", target_arch = "aarch64"),
+            target_os = "linux"
         ),
-        target_os = "none"
-    )
-))]
-use stackful::{is_in_coroutine, suspend_on, suspend_on_cancellable};
+        all(
+            any(
+                target_arch = "x86_64",
+                target_arch = "aarch64",
+                target_arch = "arm",
+                target_arch = "riscv32",
+                target_arch = "xtensa"
+            ),
+            target_os = "none"
+        )
+    ) => {
+        pub use runner::{AnyProcessOwner, NativeEntry, ProcessOwner, drive_owned, start_process};
+        use stackful::{is_in_coroutine, suspend_on, suspend_on_cancellable};
+        pub use threads::drive_process;
 
-/// End the running coroutine with an exit status. Callers have checked
-/// `is_in_coroutine`.
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-))]
-fn exit_coroutine(status: i32) -> ! {
-    // SAFETY: `xila_process_exit` released everything the process owns on this stack.
-    unsafe { stackful::exit(status) }
-}
+        /// End the running coroutine with an exit status. Callers have checked
+        /// `is_in_coroutine`.
+        fn exit_coroutine(status: i32) -> ! {
+            // SAFETY: `xila_process_exit` released everything the process owns on this stack.
+            unsafe { stackful::exit(status) }
+        }
+    }
+    _ => {
+        use task::{block_on as suspend_on, block_on as suspend_on_cancellable};
 
-#[cfg(not(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-)))]
-use task::block_on as suspend_on;
+        const fn is_in_coroutine() -> bool {
+            false
+        }
 
-#[cfg(not(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-)))]
-use task::block_on as suspend_on_cancellable;
-
-#[cfg(not(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-)))]
-const fn is_in_coroutine() -> bool {
-    false
-}
-
-/// Targets without stack switching never reach this: they are never in a coroutine.
-#[cfg(not(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-)))]
-fn exit_coroutine(_: i32) -> ! {
-    unreachable!("exit outside a coroutine")
+        /// Targets without stack switching never reach this: they are never in a coroutine.
+        fn exit_coroutine(_: i32) -> ! {
+            unreachable!("exit outside a coroutine")
+        }
+    }
 }
 
 /// The one shared, non-generic `suspend_on` instantiation for unit-output futures.

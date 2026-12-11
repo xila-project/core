@@ -204,15 +204,11 @@ mod tests {
     #[test]
     fn test_different_architectures() {
         // This test verifies the conditional compilation works correctly
-        #[cfg(target_pointer_width = "32")]
-        {
-            assert_eq!(std::mem::size_of::<TaskIdentifierInner>(), 2); // u16
-        }
-
-        #[cfg(target_pointer_width = "64")]
-        {
-            assert_eq!(std::mem::size_of::<TaskIdentifierInner>(), 4); // u32
-        }
+        let size = cfg_select! {
+            target_pointer_width = "32" => 2, // u16
+            target_pointer_width = "64" => 4, // u32
+        };
+        assert_eq!(std::mem::size_of::<TaskIdentifierInner>(), size);
     }
 
     #[test]

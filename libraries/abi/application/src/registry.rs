@@ -197,47 +197,31 @@ unsafe fn current<'a>() -> Option<&'a Registry> {
 
 /// # Safety
 /// The reference must not be used after the process's host state is released.
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-))]
 unsafe fn current_process_registry<'a>() -> Option<&'a Registry> {
-    // SAFETY: the caller's contract is this function's.
-    unsafe { crate::threads::registry() }
-}
-
-/// No stack switching: a native entry runs to completion on its task and cannot be
-/// cancelled in the middle, so nothing needs the host to close for it.
-#[cfg(not(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
+    cfg_select! {
         any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-)))]
-unsafe fn current_process_registry<'a>() -> Option<&'a Registry> {
-    None
+            all(
+                any(target_arch = "x86_64", target_arch = "aarch64"),
+                target_os = "linux"
+            ),
+            all(
+                any(
+                    target_arch = "x86_64",
+                    target_arch = "aarch64",
+                    target_arch = "arm",
+                    target_arch = "riscv32",
+                    target_arch = "xtensa"
+                ),
+                target_os = "none"
+            )
+        ) => {
+            // SAFETY: the caller's contract is this function's.
+            unsafe { crate::threads::registry() }
+        }
+        // No stack switching: a native entry runs to completion on its task and
+        // cannot be cancelled in the middle, so nothing needs the host to close for it.
+        _ => None,
+    }
 }
 
 /// An object the ABI hands to a program as an owned pointer.

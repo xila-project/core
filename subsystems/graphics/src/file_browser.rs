@@ -1363,10 +1363,7 @@ impl Item {
 
 /// Bind the pool rows to the entries from `first`, and size the spacers.
 fn bind(lv: &Lvgl, anchor: Anchor) {
-    #[cfg(feature = "file_browser_grid")]
-    let extra = paging_space(lv, anchor);
-    #[cfg(not(feature = "file_browser_grid"))]
-    let extra = 0;
+    let extra = cfg_select! { feature = "file_browser_grid" => paging_space(lv, anchor), _ => 0 };
     let Some((top, bottom, above, below, pool)) = anchor.with(|state| {
         let pool = state.rows.len();
         let count = state.model.page.entries.len();
@@ -1588,10 +1585,7 @@ fn on_scroll_end(lv: &Lvgl, anchor: Anchor) {
     };
     let scroll = view.get_scroll_y();
     let height = view.get_content_height();
-    #[cfg(feature = "file_browser_grid")]
-    let extra = paging_space(lv, anchor);
-    #[cfg(not(feature = "file_browser_grid"))]
-    let extra = 0;
+    let extra = cfg_select! { feature = "file_browser_grid" => paging_space(lv, anchor), _ => 0 };
     let Some(forward) = anchor
         .with(|state| {
             let total = state.metrics.height(state.model.page.entries.len()) + extra;
