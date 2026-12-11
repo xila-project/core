@@ -14,6 +14,9 @@ pub(crate) fn build_command(name: &str, manifest: Option<&Path>) -> Command {
         .arg("--message-format=json");
     if let Some(manifest) = manifest {
         command.arg("--manifest-path").arg(manifest);
+        // The manifest belongs to the application workspace. Keep Core's
+        // warning policy scoped to its own workspace.
+        command.env("CARGO_BUILD_WARNINGS", "warn");
     }
     command
 }
