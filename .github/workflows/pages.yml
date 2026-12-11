@@ -12,6 +12,9 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages' }}
   cancel-in-progress: false
 
+env:
+  CARGO_BUILD_WARNINGS: deny
+
 jobs:
   build:
     name: Build Core documentation
