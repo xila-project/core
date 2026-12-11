@@ -9,7 +9,13 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 KIND = ROOT / "devices/src/kind.rs"
 # `device` depends on `file_system`, so its generic commands cannot use the registry.
-LITERAL_KIND_ALLOWED = {"libraries/file_system"}
+LITERAL_KIND_ALLOWED = {
+    "libraries/file_system",
+    # The CI checkout of Applications sits inside this repository. These two
+    # files repeat `kind::TERMINAL` as a literal (xila-project/applications#466).
+    ".application-src/executables/shell/command_line/src/interactive.rs",
+    ".application-src/executables/terminal/src/device.rs",
+}
 DEFINE_COMMAND = re.compile(r"define_command!\s*\(\s*\w+\s*,\s*(?:Read|Write)\s*,\s*([^,]+?)\s*,", re.S)
 SKIPPED_PARTS = {"target", "node_modules", "tests", "documentation", ".superpowers"}
 

@@ -20,6 +20,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_BUILD_WARNINGS: deny
+
 jobs:
   fuzz:
     name: Fuzz ${{ matrix.target }}
