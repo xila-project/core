@@ -1,7 +1,6 @@
 //! Launching a program with an explicit identity (`Launch::with_identity`).
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-#[cfg(test)]
 use core::assert_matches;
 
 use std::sync::Mutex;

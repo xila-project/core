@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 
-#[cfg(test)]
 use core::assert_matches;
 
 use bluetooth::{BluetoothDevice, DEVICE_PATH, mount};

@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-#[cfg(test)]
 use core::assert_matches;
 
 use authentication::{

@@ -1,5 +1,4 @@
 extern crate std;
-#[cfg(test)]
 use core::assert_matches;
 
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};

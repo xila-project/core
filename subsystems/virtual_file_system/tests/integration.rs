@@ -3,7 +3,7 @@
     reason = "host-only integration test uses std::sync::{Arc, atomic}"
 )]
 
-#[cfg(test)]
+#[cfg(target_os = "linux")]
 use core::assert_matches;
 
 extern crate alloc;

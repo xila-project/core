@@ -1,4 +1,3 @@
-#[cfg(test)]
 use core::assert_matches;
 
 use super::*;

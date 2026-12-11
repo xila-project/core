@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 //! Booting loads only real account records and logs only genuine failures.
-#[cfg(test)]
 use core::assert_matches;
 
 use authentication::Context;

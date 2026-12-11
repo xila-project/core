@@ -177,6 +177,7 @@ pub(crate) mod support {
 
 #[cfg(test)]
 mod tests {
+    use core::assert_matches;
     use core::time::Duration;
 
     use super::client::{Client, Failure};
@@ -317,13 +318,11 @@ mod tests {
             IpAddress::new_ipv4([127, 0, 0, 2]),
         ];
         let result = client.exchange_addresses(&addresses, socket).await;
-        assert!(
-            matches!(
-                result,
-                Err(Failure::Protocol(sntpc::Error::KissOfDeath(
-                    sntpc::KissOfDeathCode::Deny
-                )))
-            ),
+        assert_matches!(
+            result,
+            Err(Failure::Protocol(sntpc::Error::KissOfDeath(
+                sntpc::KissOfDeathCode::Deny
+            ))),
             "the kiss of death wins over the later timeout: {result:?}"
         );
         server_task.join().await;
@@ -392,8 +391,9 @@ mod tests {
         // The forged answer is skipped like a stray datagram; with no other
         // answer, the exchange ends on the deadline.
         let result = exchange(network_manager, &client, "127.0.0.1", socket).await;
-        assert!(
-            matches!(result, Err(Failure::TimedOut)),
+        assert_matches!(
+            result,
+            Err(Failure::TimedOut),
             "forged answer rejected: {result:?}"
         );
         server_task.join().await;
@@ -429,13 +429,11 @@ mod tests {
         let mut adapter = None;
         let socket = client.ensure_socket(&mut adapter).await.unwrap();
         let result = exchange(network_manager, &client, "127.0.0.1", socket).await;
-        assert!(
-            matches!(
-                result,
-                Err(Failure::Protocol(sntpc::Error::KissOfDeath(
-                    sntpc::KissOfDeathCode::Rate
-                )))
-            ),
+        assert_matches!(
+            result,
+            Err(Failure::Protocol(sntpc::Error::KissOfDeath(
+                sntpc::KissOfDeathCode::Rate
+            ))),
             "kiss of death surfaced: {result:?}"
         );
         server_task.join().await;

@@ -5,7 +5,6 @@
 //! attribute-less and removable through the VFS (as root, as the parent
 //! owner, and replaceable by an exclusive create or a mkdir).
 
-#[cfg(test)]
 use core::assert_matches;
 
 use super::*;

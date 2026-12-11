@@ -1,4 +1,3 @@
-#[cfg(test)]
 use core::assert_matches;
 
 use file_system::{AccessFlags, MemoryDevice, Permissions};

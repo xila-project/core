@@ -1,6 +1,5 @@
 #![cfg(all(feature = "persistence", target_os = "linux"))]
 
-#[cfg(test)]
 use core::assert_matches;
 
 testing_support::instantiate_global_allocator!();

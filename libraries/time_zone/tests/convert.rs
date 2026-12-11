@@ -3,7 +3,6 @@
 //! negative daylight saving offsets, including the exact transition instants
 //! and the ambiguous and nonexistent local times.
 
-#[cfg(test)]
 use core::assert_matches;
 
 use time_zone::{DateTime, LocalToUtc, TimeZone};
