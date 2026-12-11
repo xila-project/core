@@ -1,3 +1,6 @@
+#[cfg(test)]
+use core::assert_matches;
+
 use super::*;
 use core::{
     future::Future,
@@ -346,10 +349,10 @@ async fn duplicate_capacity_failure_leaves_existing_descriptors_usable() {
     for _ in 0..14 {
         readers.push(readers[0].duplicate().await.unwrap());
     }
-    assert!(matches!(
+    assert_matches!(
         readers[0].duplicate().await,
         Err(io_error::Kind::SystemFileLimit)
-    ));
+    );
     readers.pop().unwrap().close(vfs).await.unwrap();
     let mut replacement = readers[0].duplicate().await.unwrap();
     writer.write(b"x").await.unwrap();

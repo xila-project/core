@@ -1,5 +1,8 @@
 #![cfg(target_os = "linux")]
 //! Booting loads only real account records and logs only genuine failures.
+#[cfg(test)]
+use core::assert_matches;
+
 use authentication::Context;
 use file_system::Kind;
 use log::LoggerTrait;
@@ -227,20 +230,20 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     };
     assert_eq!(users_manager.get_user_name(alice).await.unwrap(), "alice");
     assert_eq!(users_manager.get_user_name(carol).await.unwrap(), "carol");
-    assert!(matches!(
+    assert_matches!(
         users_manager.get_user_identifier("bob").await,
         Err(users::Error::InvalidUserIdentifier)
-    ));
+    );
     assert_eq!(
         authentication::user::authenticate_user(&boot, "alice", &password)
             .await
             .unwrap(),
         alice
     );
-    assert!(matches!(
+    assert_matches!(
         authentication::user::authenticate_user(&boot, "bob", &password).await,
         Err(authentication::Error::FailedToGetUserIdentifier(_))
-    ));
+    );
     let unset = authentication::user::User::new(
         alice.as_u16(),
         "bob".into(),
@@ -257,10 +260,10 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     )
     .await
     .unwrap();
-    assert!(matches!(
+    assert_matches!(
         authentication::user::set_first_password(&boot, "bob", "new password").await,
         Err(authentication::Error::FailedToGetUserIdentifier(_))
-    ));
+    );
     let conflicts: Vec<_> = messages()
         .into_iter()
         .filter(|message| message.contains("duplicate user identifier"))
@@ -311,17 +314,17 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
             .unwrap(),
         "root"
     );
-    assert!(matches!(
+    assert_matches!(
         root_boot
             .users_manager
             .get_user_name(users::UserIdentifier::new(1500))
             .await,
         Err(users::Error::InvalidUserIdentifier)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         authentication::user::set_first_password(&root_boot, "root", "new password").await,
         Err(authentication::Error::FailedToGetUserIdentifier(_))
-    ));
+    );
 }
 
 #[task::test]
@@ -383,9 +386,9 @@ async fn root_record_cannot_authenticate_or_change_password() {
             .await
             .map(|_| ()),
     ] {
-        assert!(matches!(
+        assert_matches!(
             result,
             Err(authentication::Error::FailedToGetUserIdentifier(_))
-        ));
+        );
     }
 }

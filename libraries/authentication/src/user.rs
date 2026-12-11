@@ -847,6 +847,8 @@ pub async fn read_user_file(
 
 #[cfg(test)]
 mod tests {
+    use core::assert_matches;
+
     extern crate std;
 
     use super::*;
@@ -925,10 +927,7 @@ mod tests {
     fn new_homes_are_named_after_valid_user_names() {
         assert_eq!(new_user_home("alice").unwrap(), "/users/alice");
         for name in ["", ".", "..", "a/b", "../root", "a\0", "1000", "with space"] {
-            assert!(
-                matches!(new_user_home(name), Err(Error::InvalidUserName)),
-                "{name:?}"
-            );
+            assert_matches!(new_user_home(name), Err(Error::InvalidUserName), "{name:?}");
         }
     }
 

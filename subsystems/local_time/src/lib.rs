@@ -473,6 +473,8 @@ pub fn write_local_time(
 
 #[cfg(test)]
 mod tests {
+    use core::assert_matches;
+
     extern crate std;
 
     use super::*;
@@ -505,14 +507,14 @@ mod tests {
             Setting::new(Some("Europe Paris"), "UTC0"),
             Err(SettingError::InvalidName)
         );
-        assert!(matches!(
+        assert_matches!(
             Setting::new(None, "UTC"),
             Err(SettingError::InvalidTimeZone(_))
-        ));
-        assert!(matches!(
+        );
+        assert_matches!(
             Setting::new(None, "Europe/Paris"),
             Err(SettingError::InvalidTimeZone(_))
-        ));
+        );
         let long = "A".repeat(MAXIMUM_TIME_ZONE_LENGTH + 1);
         assert_eq!(
             Setting::new(None, &long),

@@ -3,6 +3,9 @@
 //! negative daylight saving offsets, including the exact transition instants
 //! and the ambiguous and nonexistent local times.
 
+#[cfg(test)]
+use core::assert_matches;
+
 use time_zone::{DateTime, LocalToUtc, TimeZone};
 
 const fn date_time(year: i64, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> DateTime {
@@ -357,10 +360,10 @@ fn permanent_daylight_saving_idiom() {
     assert!(zone.is_daylight_saving_at(1_767_243_600)); // 2026-01-01 05:00:00 UTC, next period
     assert_eq!(zone.offset_at(1_735_689_600), -4 * 3600); // 2025-01-01 00:00:00 UTC
     // A local time inside the period maps to one instant.
-    assert!(matches!(
+    assert_matches!(
         zone.to_utc(date_time(2026, 1, 1, 0, 30, 0)),
         LocalToUtc::Unique(_)
-    ));
+    );
 }
 
 #[test]

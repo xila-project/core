@@ -141,6 +141,8 @@ impl Cursor {
 
 #[cfg(test)]
 mod tests {
+    use core::assert_matches;
+
     extern crate std;
     use super::*;
 
@@ -196,10 +198,7 @@ mod tests {
                             .is_ok()
                     );
                 });
-                assert!(matches!(
-                    duplicate.update(|_| Ok(((), 1))),
-                    Err(Kind::WouldBlock)
-                ));
+                assert_matches!(duplicate.update(|_| Ok(((), 1))), Err(Kind::WouldBlock));
                 Ok(((), position + 1))
             })
             .unwrap();

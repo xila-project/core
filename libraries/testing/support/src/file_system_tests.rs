@@ -86,6 +86,8 @@
 //! ## Test Execution
 //! - `implement_file_system_tests!` - Macro to generate all test functions (recommended)
 
+use core::assert_matches;
+
 use file_system::{
     AccessFlags, AttributeFlags, Attributes, BaseOperations, Context, DirectoryOperations,
     FileSystemOperations, Kind, Path, Permissions, Size, Time,
@@ -158,8 +160,9 @@ where
     fs.create_file(test_file, &Attributes::new()).unwrap();
 
     let result = fs.create_file(test_file, &Attributes::new());
-    assert!(
-        matches!(result, Err(io_error::Kind::AlreadyExists)),
+    assert_matches!(
+        result,
+        Err(io_error::Kind::AlreadyExists),
         "Creating duplicate file should return AlreadyExists error"
     );
 
@@ -208,8 +211,9 @@ where
 
     // Try to remove parent with child (should fail)
     let result = fs.remove(parent_dir);
-    assert!(
-        matches!(result, Err(io_error::Kind::DirectoryNotEmpty)),
+    assert_matches!(
+        result,
+        Err(io_error::Kind::DirectoryNotEmpty),
         "Removing non-empty directory should fail with DirectoryNotEmpty"
     );
 
@@ -395,10 +399,10 @@ pub fn test_attribute_operations_with_capabilities<F>(
             .set_access(Time::new(13))
             .set_status(Time::new(14))
             .set_mask(AttributeFlags::all());
-        assert!(matches!(
+        assert_matches!(
             FileSystemOperations::set_attributes(fs, test_file, &changed),
             Err(io_error::Kind::Unsupported)
-        ));
+        );
 
         let mut after_rejection = Attributes::new().set_mask(readable);
         FileSystemOperations::get_attributes(fs, test_file, &mut after_rejection).unwrap();

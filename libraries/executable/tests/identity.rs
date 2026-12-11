@@ -1,6 +1,9 @@
 //! Launching a program with an explicit identity (`Launch::with_identity`).
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+#[cfg(test)]
+use core::assert_matches;
+
 use std::sync::Mutex;
 
 use executable::{
@@ -160,10 +163,10 @@ async fn launch_identity_applies_to_the_child_only_and_is_checked_for_execution(
         .await
         .unwrap();
     manager.set_user(task, USER).unwrap();
-    assert!(matches!(
+    assert_matches!(
         run(context, &null, "/identify", Launch::default()).await,
         Err(Error::PermissionDenied)
-    ));
+    );
     let root = Launch::default().with_identity(UserIdentifier::ROOT, GroupIdentifier::ROOT);
     assert_eq!(run(context, &null, "/identify", root).await.unwrap(), 0);
     assert_eq!(manager.get_user(task).unwrap(), USER);
@@ -174,8 +177,8 @@ async fn launch_identity_is_refused_for_file_formats() {
     let (context, _, task, null) = environment().await;
     context.task_manager.set_user(task, USER).unwrap();
     let root = Launch::default().with_identity(UserIdentifier::ROOT, GroupIdentifier::ROOT);
-    assert!(matches!(
+    assert_matches!(
         run(context, &null, "/guest", root).await,
         Err(Error::PermissionDenied)
-    ));
+    );
 }

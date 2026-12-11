@@ -3,6 +3,9 @@
     reason = "host-only integration test uses std::sync::{Arc, atomic}"
 )]
 
+#[cfg(test)]
+use core::assert_matches;
+
 extern crate alloc;
 
 use task::TaskIdentifier;
@@ -581,10 +584,10 @@ async fn hierarchy_reports_non_directory_conflicts() {
 async fn default_hierarchy_provisions_the_root_home_and_preserves_its_contents() {
     let (task, vfs) = initialize().await;
     let home = &users::ROOT_HOME;
-    assert!(matches!(
+    assert_matches!(
         vfs.get_statistics(home).await,
         Err(io_error::Kind::NotFound)
-    ));
+    );
 
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
@@ -734,7 +737,7 @@ async fn global_application_storage_follows_posix_and_user_app_storage_is_separa
         task::block_on(vfs.get_statistics_for_task(task, &global_directory)),
         Err(io_error::Kind::PermissionDenied)
     );
-    assert!(matches!(
+    assert_matches!(
         File::open(
             vfs,
             task,
@@ -743,7 +746,7 @@ async fn global_application_storage_follows_posix_and_user_app_storage_is_separa
         )
         .await,
         Err(io_error::Kind::PermissionDenied)
-    ));
+    );
 
     // A user-owned private directory remains accessible to its owner.
     File::open(
@@ -935,10 +938,7 @@ async fn symlink_resolution_and_entry_operations_follow_vfs_semantics() {
     let trailing_slash_stats = vfs
         .get_statistics(&Path::from_str("/links/absolute/"))
         .await;
-    assert!(matches!(
-        trailing_slash_stats,
-        Err(io_error::Kind::NotADirectory)
-    ));
+    assert_matches!(trailing_slash_stats, Err(io_error::Kind::NotADirectory));
 
     // A trailing slash requires a directory, but must not make entry
     // operations follow a final symlink and mutate its target.
@@ -1046,12 +1046,12 @@ async fn symlink_resolution_and_entry_operations_follow_vfs_semantics() {
     )
     .await
     .unwrap();
-    assert!(matches!(
+    assert_matches!(
         File::open(vfs, task, "/links/loop-a", AccessFlags::Read.into()).await,
         Err(io_error::Kind::SymlinkLoop)
-    ));
+    );
 
-    assert!(matches!(
+    assert_matches!(
         File::open(
             vfs,
             task,
@@ -1060,7 +1060,7 @@ async fn symlink_resolution_and_entry_operations_follow_vfs_semantics() {
         )
         .await,
         Err(io_error::Kind::AlreadyExists)
-    ));
+    );
 
     vfs.rename(
         task,
@@ -1168,10 +1168,10 @@ async fn owner_permissions_do_not_fall_through_to_group_or_others() {
         .await
         .unwrap();
     vfs.task_manager().set_user(task, user).unwrap();
-    assert!(matches!(
+    assert_matches!(
         File::open(vfs, task, "/owned", AccessFlags::Write.into()).await,
         Err(io_error::Kind::PermissionDenied)
-    ));
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -1187,10 +1187,10 @@ async fn group_permissions_do_not_fall_through_to_others() {
         .await
         .unwrap();
     vfs.task_manager().set_user(task, user).unwrap();
-    assert!(matches!(
+    assert_matches!(
         File::open(vfs, task, "/foreign", AccessFlags::Write.into()).await,
         Err(io_error::Kind::PermissionDenied)
-    ));
+    );
 }
 
 /// A user creating an existing directory under a parent it cannot write, as
@@ -1325,10 +1325,10 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
     File::write_to_path(vfs, task, "/temporary/cache/alice", b"cache")
         .await
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         File::write_to_path(vfs, task, "/temporary/sessions/alice", b"denied").await,
         Err(io_error::Kind::PermissionDenied)
-    ));
+    );
 
     // User B can also create files there, but cannot remove, rename, or replace user A's files.
     vfs.task_manager().set_user(task, user_b).unwrap();
@@ -1423,10 +1423,10 @@ async fn zero_capacity_named_pipe_is_rejected_without_creating_an_entry() {
         vfs.create_named_pipe(&"/zero", 0, task).await,
         Err(io_error::Kind::InvalidArgument)
     );
-    assert!(matches!(
+    assert_matches!(
         vfs.get_statistics(&"/zero").await,
         Err(io_error::Kind::NotFound)
-    ));
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -1514,10 +1514,10 @@ async fn invalid_or_pre_epoch_utc_does_not_become_unsigned_file_metadata() {
     let time_manager = Box::leak(Box::new(time::Manager::unsynchronized()));
     let (task, vfs) = initialize_with_time(time_manager).await;
     let flags = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
-    assert!(matches!(
+    assert_matches!(
         File::open(vfs, task, "/invalid-time", flags).await,
         Err(io_error::Kind::DeviceUnavailable)
-    ));
+    );
     time_manager
         .set_realtime(time::RealtimeSample {
             timestamp: time::Timestamp::from_nanos(-10_000_000_000),
@@ -1526,14 +1526,14 @@ async fn invalid_or_pre_epoch_utc_does_not_become_unsigned_file_metadata() {
             accuracy: None,
         })
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         File::open(vfs, task, "/invalid-time", flags).await,
         Err(io_error::Kind::Overflow)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         vfs.get_statistics_for_task(task, &"/invalid-time").await,
         Err(io_error::Kind::NotFound)
-    ));
+    );
     time_manager
         .set_realtime(time::RealtimeSample {
             timestamp: time::Timestamp::from_nanos(1_000_000_000),
@@ -1660,12 +1660,12 @@ async fn confined_operations_reject_a_replaced_root_or_root_ancestor() {
         .create_symlink(task, Path::new("/other"), Path::new("/granted"))
         .await
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         virtual_file_system
             .open_beneath(&relative, flags, task, root)
             .await,
         Err(io_error::Kind::PathEscapesRoot)
-    ));
+    );
 
     virtual_file_system.remove(task, "/granted").await.unwrap();
     virtual_file_system
@@ -1680,12 +1680,12 @@ async fn confined_operations_reject_a_replaced_root_or_root_ancestor() {
         .create_symlink(task, Path::new("../other/child"), root)
         .await
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         virtual_file_system
             .open_beneath(&relative, flags, task, root)
             .await,
         Err(io_error::Kind::PathEscapesRoot)
-    ));
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -1780,33 +1780,33 @@ async fn confined_open_can_decline_to_follow_the_final_link() {
 
     let flags = Flags::from(AccessFlags::Read);
     let dangling = Path::new("dangling");
-    assert!(matches!(
+    assert_matches!(
         virtual_file_system
             .open_beneath_with_lookup(&dangling, flags, task, root, false)
             .await,
         Err(io_error::Kind::SymlinkLoop)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         virtual_file_system
             .open_beneath_with_lookup(&dangling, flags, task, root, true)
             .await,
         Err(io_error::Kind::NotFound)
-    ));
+    );
     let create = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
-    assert!(matches!(
+    assert_matches!(
         virtual_file_system
             .open_beneath_with_lookup(&dangling, create, task, root, false)
             .await,
         Err(io_error::Kind::SymlinkLoop)
-    ));
+    );
     let exclusive = create.set_open(CreateFlags::CREATE_EXCLUSIVE);
     for follow in [false, true] {
-        assert!(matches!(
+        assert_matches!(
             virtual_file_system
                 .open_beneath_with_lookup(&dangling, exclusive, task, root, follow)
                 .await,
             Err(io_error::Kind::AlreadyExists)
-        ));
+        );
     }
     let mut target = [0; 16];
     let length = virtual_file_system
@@ -1922,11 +1922,11 @@ async fn beneath_resolution_confines_links_and_all_namespace_operations() {
             .kind,
         file_system::Kind::SymbolicLink
     );
-    assert!(matches!(
+    assert_matches!(
         vfs.get_statistics_beneath(task, &Path::new("loop"), true, root)
             .await,
         Err(io_error::Kind::SymlinkLoop)
-    ));
+    );
     assert!(
         vfs.get_statistics_for_task(task, &"/sandbox/absolute")
             .await
@@ -1937,7 +1937,7 @@ async fn beneath_resolution_confines_links_and_all_namespace_operations() {
             .await
             .is_ok()
     );
-    assert!(matches!(
+    assert_matches!(
         vfs.open_beneath(
             &Path::new("absolute/file"),
             Flags::from(AccessFlags::Read),
@@ -1946,7 +1946,7 @@ async fn beneath_resolution_confines_links_and_all_namespace_operations() {
         )
         .await,
         Err(io_error::Kind::PathEscapesRoot)
-    ));
+    );
     assert!(matches!(
         vfs.open_directory_beneath(task, &Path::new("absolute"), root)
             .await,
@@ -2075,7 +2075,7 @@ async fn hard_links_stay_beneath_their_roots_and_report_missing_backend_support(
             "{existing} -> {new}"
         );
     }
-    assert!(matches!(
+    assert_matches!(
         vfs.link_beneath(
             task,
             &Path::new("missing"),
@@ -2086,12 +2086,12 @@ async fn hard_links_stay_beneath_their_roots_and_report_missing_backend_support(
         )
         .await,
         Err(io_error::Kind::NotFound)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         vfs.link_beneath(task, &Path::new("dir"), true, &Path::new("new"), root, root)
             .await,
         Err(io_error::Kind::IsADirectory)
-    ));
+    );
     assert_eq!(
         vfs.link_beneath(
             task,
@@ -2276,10 +2276,10 @@ async fn storage_shutdown_requires_closed_handles_and_freezes_io() {
     .await
     .unwrap();
     file.write(b"durable").await.unwrap();
-    assert!(matches!(
+    assert_matches!(
         vfs.shutdown_storage().await,
         Err(io_error::Kind::ResourceBusy)
-    ));
+    );
     // A refused shutdown leaves storage fully usable.
     file.write(b" data").await.unwrap();
     file.close(vfs).await.unwrap();

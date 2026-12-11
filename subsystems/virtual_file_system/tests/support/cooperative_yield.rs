@@ -1,3 +1,6 @@
+#[cfg(test)]
+use core::assert_matches;
+
 use super::*;
 use file_system::{FileSystemOperations, StateFlags};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -292,21 +295,21 @@ async fn first_write_to_path_does_not_yield_after_truncation() {
                     false
                 }
                 core::task::Poll::Pending => {
-                    assert!(matches!(
+                    assert_matches!(
                         statistics.as_mut().poll(&mut context),
                         core::task::Poll::Ready(Ok(_))
-                    ));
+                    );
                     true
                 }
             }
         });
         assert!(reached_boundary, "no yield within one budget");
         for _ in 0..start {
-            assert!(matches!(
+            assert_matches!(
                 core::pin::pin!(file_system.get_statistics_for_task(task, &"/file"))
                     .poll(&mut context),
                 core::task::Poll::Ready(Ok(_))
-            ));
+            );
         }
 
         let mut write = core::pin::pin!(File::write_to_path(file_system, task, "/file", &payload));

@@ -1,3 +1,6 @@
+#[cfg(test)]
+use core::assert_matches;
+
 use super::*;
 use crate::sntp::support::{TEST_MUTEX, host_time_manager, spawn_scripted_server, valid_answer};
 use crate::tests::initialize;
@@ -190,8 +193,9 @@ async fn an_honest_large_step_is_confirmed_by_a_second_answer() {
         &mut pending_step,
     )
     .await;
-    assert!(
-        matches!(first, Attempt::Unconfirmed),
+    assert_matches!(
+        first,
+        Attempt::Unconfirmed,
         "the first answer alone does not apply a 2000 s step: {first:?}"
     );
     let pending = pending_step.as_ref().expect("a step is pending");
@@ -215,8 +219,9 @@ async fn an_honest_large_step_is_confirmed_by_a_second_answer() {
         &mut pending_step,
     )
     .await;
-    assert!(
-        matches!(second, Attempt::Synchronized(_)),
+    assert_matches!(
+        second,
+        Attempt::Synchronized(_),
         "the second answer confirms the step: {second:?}"
     );
     assert!(pending_step.is_none());
@@ -260,7 +265,7 @@ async fn a_constant_wrong_time_is_not_confirmed() {
         &mut pending_step,
     )
     .await;
-    assert!(matches!(first, Attempt::Unconfirmed), "{first:?}");
+    assert_matches!(first, Attempt::Unconfirmed, "{first:?}");
 
     // Ten seconds pass: the constant answer is now 10 s further from the
     // local clock, outside the confirmation tolerance.
@@ -276,8 +281,9 @@ async fn a_constant_wrong_time_is_not_confirmed() {
         &mut pending_step,
     )
     .await;
-    assert!(
-        matches!(second, Attempt::Unconfirmed),
+    assert_matches!(
+        second,
+        Attempt::Unconfirmed,
         "a constant wrong time never confirms: {second:?}"
     );
     // The clock was not set to the wrong time.
@@ -332,7 +338,7 @@ async fn an_in_range_answer_clears_the_pending_step() {
         &mut pending_step,
     )
     .await;
-    assert!(matches!(first, Attempt::Unconfirmed), "{first:?}");
+    assert_matches!(first, Attempt::Unconfirmed, "{first:?}");
     assert!(pending_step.is_some());
 
     let second = attempt(
@@ -346,8 +352,9 @@ async fn an_in_range_answer_clears_the_pending_step() {
         &mut pending_step,
     )
     .await;
-    assert!(
-        matches!(second, Attempt::Synchronized(_)),
+    assert_matches!(
+        second,
+        Attempt::Synchronized(_),
         "the in-range answer applies: {second:?}"
     );
     assert!(
@@ -366,8 +373,9 @@ async fn an_in_range_answer_clears_the_pending_step() {
         &mut pending_step,
     )
     .await;
-    assert!(
-        matches!(third, Attempt::Unconfirmed),
+    assert_matches!(
+        third,
+        Attempt::Unconfirmed,
         "a single later large answer does not confirm without a pending step: {third:?}"
     );
     server_task.join().await;
@@ -461,7 +469,7 @@ async fn a_large_step_confirms_at_the_minimum_interval() {
         &mut pending_step,
     )
     .await;
-    assert!(matches!(first, Attempt::Unconfirmed), "{first:?}");
+    assert_matches!(first, Attempt::Unconfirmed, "{first:?}");
     assert!(pending_step.is_some());
 
     // The next attempt (after one retry delay in the real loop) confirms.
@@ -476,8 +484,9 @@ async fn a_large_step_confirms_at_the_minimum_interval() {
         &mut pending_step,
     )
     .await;
-    assert!(
-        matches!(second, Attempt::Synchronized(_)),
+    assert_matches!(
+        second,
+        Attempt::Synchronized(_),
         "the step confirms at the minimum interval: {second:?}"
     );
     assert!(pending_step.is_none());
@@ -521,13 +530,11 @@ async fn a_rate_kiss_defers_the_next_attempt() {
         &mut pending_step,
     )
     .await;
-    assert!(
-        matches!(
-            first,
-            Attempt::Failed(Failure::Protocol(SntpError::KissOfDeath(
-                KissOfDeathCode::Rate
-            )))
-        ),
+    assert_matches!(
+        first,
+        Attempt::Failed(Failure::Protocol(SntpError::KissOfDeath(
+            KissOfDeathCode::Rate
+        ))),
         "{first:?}"
     );
     server_task.join().await;
@@ -600,7 +607,7 @@ async fn a_failed_exchange_drops_the_dns_cache_entry() {
         &mut pending_step,
     )
     .await;
-    assert!(matches!(first, Attempt::Failed(_)), "{first:?}");
+    assert_matches!(first, Attempt::Failed(_), "{first:?}");
     assert!(
         dns_cache.is_empty(),
         "the failed exchange dropped the cached resolution"
@@ -617,7 +624,7 @@ async fn a_failed_exchange_drops_the_dns_cache_entry() {
         &mut pending_step,
     )
     .await;
-    assert!(matches!(second, Attempt::Synchronized(_)), "{second:?}");
+    assert_matches!(second, Attempt::Synchronized(_), "{second:?}");
     assert_eq!(dns_cache.len(), 1, "the success cached the resolution");
     server_task.join().await;
 }

@@ -1,5 +1,8 @@
 #![cfg(target_os = "linux")]
 
+#[cfg(test)]
+use core::assert_matches;
+
 use bluetooth::{BluetoothDevice, DEVICE_PATH, mount};
 use device::bluetooth::{
     Address, AdvertisingData, AttributeRequest, AttributeValue, CONNECT, Characteristic,
@@ -121,10 +124,10 @@ async fn simulated_controller_through_the_virtual_file_system() {
         let event = next_event(&mut file).await;
         completion(event, START_SCAN).unwrap();
         assert_eq!(file.control(GET_STATE, &()).await.unwrap().scanning, 1);
-        assert!(matches!(
+        assert_matches!(
             select(next_event(&mut file), core::future::ready(())).await,
             Either::Second(())
-        ));
+        );
 
         let readiness = file.as_synchronous_file_mut().readiness();
         let waiter = core::pin::pin!(ReadinessWaiter::default());
@@ -141,7 +144,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
             controller.advance(3);
             core::future::pending::<()>().await;
         };
-        assert!(matches!(select(ready, report).await, Either::First(())));
+        assert_matches!(select(ready, report).await, Either::First(()));
         let result: ScanResult = next_event(&mut file)
             .await
             .payload(Event::SCAN_RESULT)

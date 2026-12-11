@@ -1,4 +1,6 @@
 extern crate std;
+#[cfg(test)]
+use core::assert_matches;
 
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 
@@ -124,15 +126,10 @@ async fn close_then_drop_delivers_queued_data_and_fin() {
         assert_eq!(listener.read(&mut [0; 1]).await.unwrap(), 0);
         listener.close().await;
     };
-    assert!(
-        matches!(
-            embassy_futures::select::select(
-                exchange,
-                task::sleep(core::time::Duration::from_secs(2))
-            )
+    assert_matches!(
+        embassy_futures::select::select(exchange, task::sleep(core::time::Duration::from_secs(2)))
             .await,
-            embassy_futures::select::Either::First(())
-        ),
+        embassy_futures::select::Either::First(()),
         "queued data/FIN lost after drop"
     );
     client.join().await;

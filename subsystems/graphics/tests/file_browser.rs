@@ -1,4 +1,7 @@
 #![cfg(target_os = "linux")]
+#[cfg(test)]
+use core::assert_matches;
+
 extern crate alloc;
 testing_support::instantiate_global_allocator!();
 use graphics::file_browser::{FileBrowserMode, FileBrowserStatus};
@@ -194,40 +197,37 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
                     save.confirm(vfs, "/private/new"),
                     Err(Kind::PermissionDenied)
                 );
-                assert!(matches!(
+                assert_matches!(
                     vfs.kind(worker, "/private/new"),
                     Err(io_error::Kind::NotFound)
-                ));
+                );
                 let mut save = Model::new(caller, FileBrowserMode::SaveFile);
                 assert_eq!(save.confirm(vfs, "/new"), Err(Kind::PermissionDenied));
                 assert_eq!(save.status, FileBrowserStatus::Pending);
                 assert!(save.selected.is_none());
-                assert!(matches!(
-                    vfs.kind(worker, "/new"),
-                    Err(io_error::Kind::NotFound)
-                ));
+                assert_matches!(vfs.kind(worker, "/new"), Err(io_error::Kind::NotFound));
                 save.confirm(vfs, "/writable/new").unwrap();
                 assert_eq!(save.selected.as_deref(), Some("/writable/new"));
-                assert!(matches!(
+                assert_matches!(
                     vfs.kind(worker, "/writable/new"),
                     Err(io_error::Kind::NotFound)
-                ));
+                );
                 let mut linked_save = Model::new(caller, FileBrowserMode::SaveFile);
                 linked_save.confirm(vfs, "/dangling").unwrap();
                 assert_eq!(linked_save.selected.as_deref(), Some("/dangling"));
-                assert!(matches!(
+                assert_matches!(
                     vfs.kind(worker, "/writable/new-link-target"),
                     Err(io_error::Kind::NotFound)
-                ));
+                );
                 let mut denied_save = Model::new(caller, FileBrowserMode::SaveFile);
                 assert_eq!(
                     denied_save.confirm(vfs, "/denied-link"),
                     Err(Kind::PermissionDenied)
                 );
-                assert!(matches!(
+                assert_matches!(
                     vfs.kind(worker, "/private/new-link-target"),
                     Err(io_error::Kind::NotFound)
-                ));
+                );
                 let mut save = Model::new(caller, FileBrowserMode::SaveFile);
                 save.confirm(vfs, "/retained").unwrap();
                 assert_eq!(save.selected.as_deref(), Some("/retained"));

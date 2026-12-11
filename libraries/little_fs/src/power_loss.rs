@@ -20,6 +20,9 @@
 //! commit counts asserted here assume a clean mount: after a power loss a
 //! mount consistency check (`lfs_fs_forceconsistency`) can commit once.
 
+#[cfg(test)]
+use core::assert_matches;
+
 extern crate std;
 
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -769,7 +772,7 @@ fn read_fault_during_create_never_removes_a_preexisting_entry() {
     .unwrap();
     probe.reset_reads();
     let result = file_system::FileSystemOperations::create_file(&fs, path, &creation_attributes());
-    assert!(matches!(result, Err(io_error::Kind::AlreadyExists)));
+    assert_matches!(result, Err(io_error::Kind::AlreadyExists));
     let total_reads = probe.reads();
     assert!(total_reads > 0);
     std::mem::forget(fs);
@@ -833,7 +836,7 @@ fn read_fault_during_create_never_removes_a_preexisting_entry() {
         directory,
         &Attributes::new().set_kind(Kind::Directory),
     );
-    assert!(matches!(result, Err(io_error::Kind::AlreadyExists)));
+    assert_matches!(result, Err(io_error::Kind::AlreadyExists));
     let total_reads = probe.reads();
     assert!(total_reads > 0);
     std::mem::forget(fs);
@@ -1387,7 +1390,7 @@ mod randomised_sweep {
                         Path::new("/legacy"),
                         &sweep_attributes(99),
                     );
-                    assert!(matches!(result, Err(io_error::Kind::AlreadyExists)));
+                    assert_matches!(result, Err(io_error::Kind::AlreadyExists));
                     let total = probe_device.reads();
                     std::mem::forget(probe_fs);
                     // Reference tree from a fresh device.
