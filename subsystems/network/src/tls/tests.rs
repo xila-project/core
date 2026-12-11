@@ -14,15 +14,6 @@ fn an_unsigned_bucket_is_rejected() {
     );
 }
 
-/// The cryptographic provider of the test servers and clients.
-#[expect(
-    deprecated,
-    reason = "the tests need TLS 1.3 only; `ring` offers no post-quantum key exchange"
-)]
-fn test_provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
-}
-
 struct FixedMonotonicClock;
 
 impl time::MonotonicClock for FixedMonotonicClock {
@@ -97,6 +88,15 @@ mod native {
         thread,
     };
     use virtual_file_system::File;
+
+    /// The cryptographic provider of the test servers and clients.
+    #[expect(
+        deprecated,
+        reason = "the test peers do not need post-quantum key exchange"
+    )]
+    fn test_provider() -> rustls::crypto::CryptoProvider {
+        rustls::crypto::ring::default_provider()
+    }
 
     enum Chain {
         Standard,

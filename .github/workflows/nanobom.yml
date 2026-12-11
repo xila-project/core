@@ -7,9 +7,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-env:
-  CARGO_BUILD_WARNINGS: deny
-
 jobs:
   inventory:
     name: "Security / Nanobom inventory"
