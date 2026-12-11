@@ -210,6 +210,7 @@ depends = ["ci:packages-host-sdk"]
 run = """
 set -euo pipefail
 mise run ci:host-clippy
+mise run ci:host-clippy-tls-recovery
 mise run ci:host-wasm-clippy
 mise run ci:host-tests
 mise run ci:firmware
@@ -323,6 +324,12 @@ extends = "ci:rust-lint"
 description = "Lint host workspace targets"
 depends = ["ci:packages-host"]
 run = "mise run clippy:host"
+
+[tasks."ci:host-clippy-tls-recovery"]
+extends = "ci:rust-lint"
+description = "Lint host network TLS recovery targets"
+depends = ["ci:packages-host"]
+run = "cargo clippy --locked -p xila-network --features transport_layer_security_recovery --all-targets -- -D warnings"
 
 [tasks."ci:host-wasm-clippy"]
 extends = "ci:rust-lint"
