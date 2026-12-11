@@ -324,6 +324,12 @@ description = "Lint host workspace targets"
 depends = ["ci:packages-host"]
 run = "mise run clippy:host"
 
+[tasks."ci:host-clippy-tls-recovery"]
+extends = "ci:rust-lint"
+description = "Lint host network TLS recovery targets"
+depends = ["ci:packages-host"]
+run = "cargo clippy --locked -p xila-network --features transport_layer_security_recovery --all-targets -- -D warnings"
+
 [tasks."ci:host-wasm-clippy"]
 extends = "ci:rust-lint"
 description = "Lint host WASM runtime and graphics bindings"
