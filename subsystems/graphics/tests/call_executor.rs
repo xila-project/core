@@ -170,6 +170,7 @@ fn executor_runs_calls_for_independent_processes() {
     button_maps_charge_replacement_and_refund_on_delete(manager);
     line_points_validate_both_coordinates_before_replacement(manager);
     percentages_use_one_encoding_in_every_word_width(manager);
+    grid_layouts_always_have_tracks(manager);
 }
 
 fn foreign_free_observer_fails_initialization(manager: &'static Manager) {
@@ -1725,4 +1726,98 @@ fn a_process_that_exits_leaves_nothing(manager: &'static Manager) {
             .unwrap(),
         0
     );
+}
+
+/// LVGL sizes the arrays of a grid layout by the track count and indexes them
+/// with `track_count - 1`, so an axis without a track must never reach it, and
+/// a grid object without tracks must not copy them from its parent
+/// (xila-project/core#1188).
+fn grid_layouts_always_have_tracks(manager: &'static Manager) {
+    const LAST: i32 = lvgl::LV_GRID_TEMPLATE_LAST as i32;
+    const TRACKS: Word = 32;
+    const EMPTY: Word = 64;
+    let mut state = State::new(Some(manager));
+    let mut bytes = [0; 128];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    for (address, value) in [(TRACKS, 48), (TRACKS + 4, LAST), (EMPTY, LAST)] {
+        memory
+            .bytes_mut(address, 4)
+            .unwrap()
+            .copy_from_slice(&i32::to_le_bytes(value));
+    }
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let grid = word(&mut state, &mut memory, Function::ObjectCreate, &[window]);
+    let child = word(&mut state, &mut memory, Function::ObjectCreate, &[grid]);
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectSetLayout,
+        &[grid, 2],
+        RESULT,
+    )
+    .unwrap();
+    for (columns, rows) in [(EMPTY, TRACKS), (TRACKS, EMPTY), (EMPTY, EMPTY)] {
+        assert_eq!(
+            call(
+                &mut state,
+                &mut memory,
+                Function::ObjectSetGridDscArray,
+                &[grid, columns, rows],
+                RESULT,
+            ),
+            Err(Error::InvalidValue)
+        );
+    }
+    // The grid keeps no descriptor, so LVGL skips it.
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectUpdateLayout,
+        &[window],
+        RESULT,
+    )
+    .unwrap();
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectSetGridDscArray,
+        &[grid, TRACKS, TRACKS],
+        RESULT,
+    )
+    .unwrap();
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectUpdateLayout,
+        &[window],
+        RESULT,
+    )
+    .unwrap();
+    // A grid object without tracks of its own is not a subgrid: its cell lies
+    // beyond the one track of its parent, and LVGL must not copy from there.
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectSetLayout,
+        &[child, 2],
+        RESULT,
+    )
+    .unwrap();
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectSetGridCell,
+        &[child, 0, 5, 5, 0, 5, 5],
+        RESULT,
+    )
+    .unwrap();
+    word(&mut state, &mut memory, Function::ObjectCreate, &[child]);
+    call(
+        &mut state,
+        &mut memory,
+        Function::ObjectUpdateLayout,
+        &[window],
+        RESULT,
+    )
+    .unwrap();
 }

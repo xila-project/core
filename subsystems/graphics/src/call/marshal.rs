@@ -81,6 +81,13 @@ impl GridTracks {
             for (index, value) in values.iter_mut().enumerate() {
                 let descriptor = memory.read_at::<i32>(address, index)?;
                 if descriptor == template_last {
+                    // LVGL sizes its layout arrays with the track count and
+                    // indexes them with `track_count - 1`. An axis with no
+                    // track makes it write and read before and past the arrays
+                    // (xila-project/core#1188).
+                    if index == 0 {
+                        return Err(Error::InvalidValue);
+                    }
                     *value = descriptor;
                     return Ok((values, index + 1));
                 }
@@ -348,6 +355,32 @@ mod tests {
         bytes.fill(0xff);
         assert_eq!(grid.columns(), &[48, GRID_CONTENT, GRID_LAST]);
         assert_eq!(grid.rows(), &[24, GRID_LAST]);
+    }
+
+    #[test]
+    fn grid_track_arrays_reject_an_axis_without_tracks() {
+        const GRID_LAST: i32 = 536_870_911;
+        const GRID_CONTENT: i32 = 536_870_810;
+        let mut bytes = [0; 160];
+        let mut memory = LinearMemory::new(&mut bytes, 32);
+        for (offset, value) in [(32, 48), (36, GRID_LAST), (64, GRID_LAST), (96, GRID_LAST)] {
+            write(&mut memory, offset, value);
+        }
+        // Columns with one track, rows without a track.
+        assert_eq!(
+            GridTracks::decode(&memory, 32, 64, GRID_LAST, GRID_CONTENT),
+            Err(Error::InvalidValue)
+        );
+        // Columns without a track, rows with one track.
+        assert_eq!(
+            GridTracks::decode(&memory, 64, 32, GRID_LAST, GRID_CONTENT),
+            Err(Error::InvalidValue)
+        );
+        // Both axes without a track.
+        assert_eq!(
+            GridTracks::decode(&memory, 64, 96, GRID_LAST, GRID_CONTENT),
+            Err(Error::InvalidValue)
+        );
     }
 
     #[test]
