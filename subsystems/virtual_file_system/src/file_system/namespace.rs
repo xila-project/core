@@ -102,11 +102,11 @@ impl VirtualFileSystem {
             return Err(io_error::Kind::ResourceBusy);
         }
 
-        if kind == Kind::Pipe {
-            let mut named_pipes = self.pipes.write().await;
-
-            named_pipes.remove(&inode);
-        }
+        let mut named_pipes = if kind == Kind::Pipe {
+            Some(self.pipes.write().await)
+        } else {
+            None
+        };
 
         let target_file_system = file_systems[resolved.mount_index].file_system;
         if let Some(parent) = resolved.parent_directory.as_ref() {
@@ -115,6 +115,9 @@ impl VirtualFileSystem {
         } else {
             let relative_path = resolved.relative_path(&file_systems)?;
             target_file_system.remove(relative_path)?;
+        }
+        if let Some(pipes) = named_pipes.as_mut() {
+            pipes.remove(&inode);
         }
 
         Ok(())
