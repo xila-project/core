@@ -1768,7 +1768,8 @@ fn grid_layouts_always_have_tracks(manager: &'static Manager) {
             Err(Error::InvalidValue)
         );
     }
-    // The grid keeps no descriptor, so LVGL skips it.
+    // The rejected arrays leave the default tracks of `ObjectSetLayout`:
+    // LVGL lays the grid out as one column and one row.
     call(
         &mut state,
         &mut memory,
@@ -1803,6 +1804,28 @@ fn grid_layouts_always_have_tracks(manager: &'static Manager) {
         RESULT,
     )
     .unwrap();
+    // Without the default tracks, only AddressSanitizer would see the read
+    // past the parent's tracks, so check that the child has its own.
+    let window_pointer = manager
+        .with_lvgl_sync(|access| {
+            let last = manager.get_window_count(access)? - 1;
+            manager.get_window_identifier(access, last)
+        })
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let (columns, rows) = manager
+        .lock_function_sync(|| {
+            let child =
+                unsafe { lvgl::lv_obj_get_child(lvgl::lv_obj_get_child(window_pointer, 0), 0) };
+            Ok(unsafe {
+                (
+                    lvgl::lv_obj_get_style_grid_column_dsc_array(child, 0),
+                    lvgl::lv_obj_get_style_grid_row_dsc_array(child, 0),
+                )
+            })
+        })
+        .unwrap();
+    assert!(!columns.is_null());
+    assert!(!rows.is_null());
     call(
         &mut state,
         &mut memory,

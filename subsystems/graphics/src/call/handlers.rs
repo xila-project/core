@@ -89,8 +89,12 @@ pub(super) fn dispatch_object_set_layout(
     if layout > lvgl::lv_layout_t_LV_LAYOUT_GRID {
         return Err(Error::InvalidValue);
     }
+    // SAFETY: the object is live under the lock.
     if layout == lvgl::lv_layout_t_LV_LAYOUT_GRID
-        && unsafe { lvgl::lv_obj_get_style_grid_column_dsc_array(pointer, 0) }.is_null()
+        && unsafe {
+            lvgl::lv_obj_get_style_grid_column_dsc_array(pointer, 0).is_null()
+                || lvgl::lv_obj_get_style_grid_row_dsc_array(pointer, 0).is_null()
+        }
     {
         // SAFETY: the pointers are static and the object is live under the lock.
         unsafe {
