@@ -7,7 +7,7 @@ use crate::pipe::Pipe;
 use ::file_system::{BlockDevice, CharacterDevice, Permission, Permissions};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
-use file_system::{AttributeFlags, Attributes, FileSystemOperations, Inode, Kind, Path};
+use file_system::{AttributeFlags, Attributes, FileSystemOperations, Kind, MountOperations, Path};
 use io_error::Result;
 use task::TaskIdentifier;
 
@@ -168,8 +168,11 @@ impl VirtualFileSystem {
                     return Err(io_error::Kind::ResourceBusy);
                 }
 
-                underlying_file_system.file_system.remove(relative_path)?;
-                device.device.unmount()?;
+                Self::unmount_device(
+                    device.device,
+                    underlying_file_system.file_system,
+                    relative_path,
+                )?;
             }
             Kind::CharacterDevice => {
                 let mut character_devices = self.character_device.write().await;
@@ -182,8 +185,11 @@ impl VirtualFileSystem {
                     return Err(io_error::Kind::ResourceBusy);
                 }
 
-                underlying_file_system.file_system.remove(relative_path)?;
-                device.device.unmount()?;
+                Self::unmount_device(
+                    device.device,
+                    underlying_file_system.file_system,
+                    relative_path,
+                )?;
             }
             _ => {
                 return Err(io_error::Kind::Unsupported);
@@ -223,21 +229,19 @@ impl VirtualFileSystem {
         Ok(())
     }
 
-    /// Drop the device or pipe registration taken for a mount whose backing
-    /// entry creation failed. File system mounts register nothing.
-    async fn unregister_mounted_item(&self, item: &ItemStatic, inode: Inode) {
-        match item {
-            ItemStatic::BlockDevice(_) => {
-                self.block_device.write().await.remove(&inode);
+    fn unmount_device(
+        device: &dyn MountOperations,
+        parent: &dyn FileSystemOperations,
+        path: &Path,
+    ) -> Result<()> {
+        device.unmount()?;
+        if let Err(error) = parent.remove(path) {
+            if let Err(restore_error) = device.mount() {
+                log::error!("Cannot restore device mount at {path:?}: {restore_error:?}");
             }
-            ItemStatic::CharacterDevice(_) => {
-                self.character_device.write().await.remove(&inode);
-            }
-            ItemStatic::Pipe(_) => {
-                self.pipes.write().await.remove(&inode);
-            }
-            _ => {}
+            return Err(error);
         }
+        Ok(())
     }
 
     pub async fn mount_static(
@@ -305,124 +309,106 @@ impl VirtualFileSystem {
             task,
         )?;
 
-        // The inode and kind are known before the entry is created, so the
-        // backend can persist the full attribute set with the new entry in
-        // one commit instead of rewriting it afterwards.
-        let inode = match item {
+        let operations = item
+            .as_mount_operations()
+            .ok_or(io_error::Kind::BadDescriptor)?;
+        let parent = parent_file_system.file_system;
+        let mut existing_attributes = Attributes::new().set_mask(AttributeFlags::Kind);
+        let create_entry =
+            match Self::get_attributes(parent, relative_path, &mut existing_attributes) {
+                Ok(())
+                    if matches!(item, ItemStatic::FileSystem(_))
+                        && existing_attributes.get_kind() == Some(&Kind::Directory) =>
+                {
+                    false
+                }
+                Ok(()) => return Err(io_error::Kind::AlreadyExists),
+                Err(io_error::Kind::NotFound) => true,
+                Err(error) => return Err(error),
+            };
+
+        // Take the device or pipe lock before the mount hook. Publication
+        // then has no suspension point between the hook, node and registration.
+        let mount = |kind, inode| -> Result<()> {
+            operations.mount()?;
+            if !create_entry {
+                return Ok(());
+            }
+
+            let attributes = Attributes::new()
+                .set_user(user)
+                .set_group(group)
+                .set_creation(time)
+                .set_modification(time)
+                .set_access(time)
+                .set_status(time)
+                .set_kind(kind)
+                .set_permissions(permissions)
+                .set_inode(inode);
+            let mask = attributes
+                .get_mask()
+                .intersection(parent.writable_attributes());
+            let attributes = attributes.set_mask(mask);
+            let result = if kind == Kind::Directory {
+                parent.create_directory(relative_path, &attributes)
+            } else {
+                parent.create_file(relative_path, &attributes)
+            };
+            if result.is_err() {
+                // Node creation can fail after a successful mount hook.
+                // Restore the backend if it supports unmounting.
+                match operations.unmount() {
+                    Ok(()) | Err(io_error::Kind::Unsupported) => {}
+                    Err(error) => log::error!("Cannot undo mount at {path:?}: {error:?}"),
+                }
+            }
+            result
+        };
+
+        match item {
             ItemStatic::BlockDevice(device) => {
-                let mut block_devices = self.block_device.write().await;
-                let inode = block_devices
-                    .allocate_inode()
-                    .ok_or(io_error::Kind::NoSpace)?;
-                block_devices.insert(
+                let mut devices = self.block_device.write().await;
+                let inode = devices.allocate_inode().ok_or(io_error::Kind::NoSpace)?;
+                mount(Kind::BlockDevice, inode)?;
+                devices.insert(
                     inode,
                     InternalBlockDevice {
                         reference_count: 1,
                         device,
                     },
                 );
-                inode
             }
             ItemStatic::CharacterDevice(device) => {
-                let mut character_devices = self.character_device.write().await;
-                let inode = character_devices
-                    .allocate_inode()
-                    .ok_or(io_error::Kind::NoSpace)?;
-                character_devices.insert(
+                let mut devices = self.character_device.write().await;
+                let inode = devices.allocate_inode().ok_or(io_error::Kind::NoSpace)?;
+                mount(Kind::CharacterDevice, inode)?;
+                devices.insert(
                     inode,
                     InternalCharacterDevice {
                         reference_count: 1,
                         device,
                     },
                 );
-                inode
             }
-            ItemStatic::FileSystem(_) => 0,
+            ItemStatic::FileSystem(file_system) => {
+                mount(Kind::Directory, 0)?;
+                file_systems.push(InternalFileSystem {
+                    reference_count: 1,
+                    is_mounted: true,
+                    mount_point: path.to_owned(),
+                    #[cfg(feature = "storage-format")]
+                    format_created: false,
+                    access_time_policy: options.access_time_policy,
+                    file_system,
+                });
+            }
             ItemStatic::Pipe(ref pipe) => {
                 let mut pipes = self.pipes.write().await;
                 let inode = pipes.allocate_inode().ok_or(io_error::Kind::NoSpace)?;
+                mount(Kind::Pipe, inode)?;
                 pipes.insert(inode, InternalPipe { pipe: pipe.clone() });
-                inode
             }
-            _ => {
-                return Err(io_error::Kind::BadDescriptor);
-            }
-        };
-
-        let underlying_kind = match &item {
-            ItemStatic::FileSystem(_) => Kind::Directory,
-            ItemStatic::BlockDevice(_) => Kind::BlockDevice,
-            ItemStatic::CharacterDevice(_) => Kind::CharacterDevice,
-            ItemStatic::Pipe(_) => Kind::Pipe,
-            _ => {
-                return Err(io_error::Kind::BadDescriptor);
-            }
-        };
-
-        let attributes = Attributes::new()
-            .set_user(user)
-            .set_group(group)
-            .set_creation(time)
-            .set_modification(time)
-            .set_access(time)
-            .set_status(time)
-            .set_kind(underlying_kind)
-            .set_permissions(permissions)
-            .set_inode(inode);
-        let mask = attributes
-            .get_mask()
-            .intersection(parent_file_system.file_system.writable_attributes());
-        let attributes = attributes.set_mask(mask);
-
-        // An existing mount point directory keeps its attributes, as on Linux:
-        // rewriting them at every boot would wear flash for nothing. New
-        // entries are created with their final attributes in one commit.
-        if let ItemStatic::FileSystem(_) = item {
-            match parent_file_system
-                .file_system
-                .create_directory(relative_path, &attributes)
-            {
-                Ok(()) => {}
-                Err(io_error::Kind::AlreadyExists) => {
-                    let mut kind_attributes = Attributes::new().set_mask(AttributeFlags::Kind);
-                    Self::get_attributes(
-                        parent_file_system.file_system,
-                        relative_path,
-                        &mut kind_attributes,
-                    )?;
-                    if kind_attributes.get_kind() != Some(&Kind::Directory) {
-                        return Err(io_error::Kind::AlreadyExists);
-                    }
-                }
-                Err(error) => {
-                    self.unregister_mounted_item(&item, inode).await;
-                    return Err(error);
-                }
-            }
-        } else {
-            if let Err(error) = parent_file_system
-                .file_system
-                .create_file(relative_path, &attributes)
-            {
-                self.unregister_mounted_item(&item, inode).await;
-                return Err(error);
-            }
-        }
-
-        item.as_mount_operations()
-            .ok_or(io_error::Kind::Unsupported)?
-            .mount()?;
-
-        if let ItemStatic::FileSystem(file_system) = item {
-            file_systems.push(InternalFileSystem {
-                reference_count: 1,
-                is_mounted: true,
-                mount_point: path.to_owned(),
-                #[cfg(feature = "storage-format")]
-                format_created: false,
-                access_time_policy: options.access_time_policy,
-                file_system,
-            });
+            _ => return Err(io_error::Kind::BadDescriptor),
         }
 
         Ok(())

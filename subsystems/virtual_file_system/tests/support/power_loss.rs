@@ -531,3 +531,24 @@ async fn attribute_less_entry_is_removable_by_root_and_by_the_parent_owner() {
     }
     panic!("no cut produced an attribute-less entry");
 }
+
+#[task::test]
+async fn failed_named_pipe_removal_keeps_its_registration() {
+    let device = FaultDevice::new();
+    little_fs::FileSystem::format(device, options()).unwrap();
+    let (task, vfs, _) = spawn(device).await;
+    let path = "/pipe";
+    vfs.create_named_pipe(&path, 512, task).await.unwrap();
+
+    device.fail_after(0);
+    assert_eq!(vfs.remove(task, path).await, Err(Kind::InputOutput));
+    device.allow_all();
+
+    File::open(vfs, task, path, AccessFlags::Read.into())
+        .await
+        .unwrap()
+        .close(vfs)
+        .await
+        .unwrap();
+    vfs.remove(task, path).await.unwrap();
+}

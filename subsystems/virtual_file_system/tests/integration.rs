@@ -339,6 +339,132 @@ async fn test_device() {
 }
 
 #[cfg(target_os = "linux")]
+mod device_mount_failures {
+    use super::{AccessFlags, Context, File, Path, initialize};
+    use core::task::{Context as TaskContext, Poll};
+    use file_system::{BaseOperations, BlockDevice, CharacterDevice, MountOperations, Size};
+    use io_error::{Kind, Result};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use virtual_file_system::ItemStatic;
+
+    struct Device {
+        fail_mount: AtomicBool,
+        fail_unmount: AtomicBool,
+    }
+
+    impl BaseOperations for Device {
+        fn read(
+            &self,
+            _: &mut Context,
+            _: &mut TaskContext<'_>,
+            _: &mut [u8],
+            _: Size,
+        ) -> Poll<Result<usize>> {
+            Poll::Ready(Ok(0))
+        }
+
+        fn write(
+            &self,
+            _: &mut Context,
+            _: &mut TaskContext<'_>,
+            _: &[u8],
+            _: Size,
+        ) -> Poll<Result<usize>> {
+            Poll::Ready(Err(Kind::Unsupported))
+        }
+
+        fn clone_context(&self, _: &Context) -> Result<Context> {
+            Ok(Context::new_empty())
+        }
+    }
+
+    impl MountOperations for Device {
+        fn mount(&self) -> Result<()> {
+            if self.fail_mount.swap(false, Ordering::Relaxed) {
+                return Err(Kind::InputOutput);
+            }
+            Ok(())
+        }
+
+        fn unmount(&self) -> Result<()> {
+            if self.fail_unmount.swap(false, Ordering::Relaxed) {
+                return Err(Kind::InputOutput);
+            }
+            Ok(())
+        }
+    }
+
+    impl BlockDevice for Device {}
+    impl CharacterDevice for Device {}
+
+    #[task::test]
+    async fn failed_mount_leaves_no_device_node_or_inode() {
+        let (task, vfs) = initialize().await;
+        for (path, item) in [
+            (
+                Path::new("/block"),
+                ItemStatic::BlockDevice(failing_device(true, false)),
+            ),
+            (
+                Path::new("/character"),
+                ItemStatic::CharacterDevice(failing_device(true, false)),
+            ),
+        ] {
+            assert_eq!(
+                vfs.mount_static(task, path, item.clone()).await,
+                Err(Kind::InputOutput)
+            );
+            assert_eq!(vfs.get_statistics(&path).await.unwrap_err(), Kind::NotFound);
+
+            vfs.mount_static(task, path, item).await.unwrap();
+            let statistics = vfs.get_statistics(&path).await.unwrap();
+            assert_eq!(statistics.inode, 1, "failed mount used a device inode");
+            File::open(vfs, task, path, AccessFlags::Read.into())
+                .await
+                .unwrap()
+                .close(vfs)
+                .await
+                .unwrap();
+        }
+    }
+
+    #[task::test]
+    async fn failed_unmount_leaves_the_device_openable() {
+        let (task, vfs) = initialize().await;
+        for (path, item) in [
+            (
+                Path::new("/block"),
+                ItemStatic::BlockDevice(failing_device(false, true)),
+            ),
+            (
+                Path::new("/character"),
+                ItemStatic::CharacterDevice(failing_device(false, true)),
+            ),
+        ] {
+            vfs.mount_static(task, path, item).await.unwrap();
+
+            assert_eq!(vfs.unmount(path, false).await, Err(Kind::InputOutput));
+            File::open(vfs, task, path, AccessFlags::Read.into())
+                .await
+                .unwrap()
+                .close(vfs)
+                .await
+                .unwrap();
+
+            vfs.unmount(path, false).await.unwrap();
+            assert_eq!(vfs.get_statistics(&path).await.unwrap_err(), Kind::NotFound);
+        }
+    }
+
+    fn failing_device(fail_mount: bool, fail_unmount: bool) -> &'static Device {
+        Box::leak(Box::new(Device {
+            fail_mount: fail_mount.into(),
+            fail_unmount: fail_unmount.into(),
+        }))
+    }
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 async fn default_hierarchy_creates_canonical_roots_and_is_idempotent() {
     let (task, virtual_file_system) = initialize().await;
@@ -2306,7 +2432,7 @@ async fn storage_shutdown_requires_closed_handles_and_freezes_io() {
     assert!(vfs.shutdown_storage().await.is_ok());
 }
 
-/// A file system that only records its unmount calls. The first call can fail.
+/// A file system that records unmount calls and can fail its first mount or unmount.
 mod recording_file_system {
     use file_system::{
         AttributeOperations, Attributes, BaseOperations, Context, DirectoryOperations, Entry,
@@ -2318,10 +2444,18 @@ mod recording_file_system {
     pub struct FileSystem {
         pub name: &'static str,
         pub unmounted: &'static Mutex<Vec<&'static str>>,
+        pub fail_next_mount: AtomicBool,
         pub fail_next_unmount: AtomicBool,
     }
 
     impl MountOperations for FileSystem {
+        fn mount(&self) -> Result<()> {
+            if self.fail_next_mount.swap(false, Ordering::Relaxed) {
+                return Err(io_error::Kind::InputOutput);
+            }
+            Ok(())
+        }
+
         fn unmount(&self) -> Result<()> {
             if self.fail_next_unmount.swap(false, Ordering::SeqCst) {
                 return Err(io_error::Kind::InputOutput);
@@ -2428,12 +2562,41 @@ mod recording_file_system {
 
 #[cfg(target_os = "linux")]
 #[test]
+async fn failed_mount_leaves_no_file_system_mount_point() {
+    use virtual_file_system::ItemStatic;
+
+    let (task, vfs) = initialize().await;
+    let path = Path::new("/volume");
+    let file_system = Box::leak(Box::new(recording_file_system::FileSystem {
+        name: "/volume",
+        unmounted: Box::leak(Box::default()),
+        fail_next_mount: true.into(),
+        fail_next_unmount: false.into(),
+    }));
+    let item = ItemStatic::FileSystem(file_system);
+    assert_eq!(
+        vfs.mount_static(task, path, item.clone()).await,
+        Err(io_error::Kind::InputOutput)
+    );
+    assert!(!vfs.is_mount_point(path).await);
+    assert_eq!(
+        vfs.get_statistics(&path).await.unwrap_err(),
+        io_error::Kind::NotFound
+    );
+
+    vfs.mount_static(task, path, item).await.unwrap();
+    assert!(vfs.is_mount_point(path).await);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 async fn storage_shutdown_unmounts_the_deepest_mount_first_and_resumes_after_a_failure() {
     let (task, vfs) = initialize().await;
     let unmounted: &'static std::sync::Mutex<Vec<&'static str>> = Box::leak(Box::default());
     let recording = |name, fail: bool| recording_file_system::FileSystem {
         name,
         unmounted,
+        fail_next_mount: false.into(),
         fail_next_unmount: fail.into(),
     };
 
