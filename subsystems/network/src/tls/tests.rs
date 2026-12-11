@@ -14,6 +14,15 @@ fn an_unsigned_bucket_is_rejected() {
     );
 }
 
+/// The cryptographic provider of the test servers and clients.
+#[expect(
+    deprecated,
+    reason = "the tests need TLS 1.3 only; `ring` offers no post-quantum key exchange"
+)]
+fn test_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 struct FixedMonotonicClock;
 
 impl time::MonotonicClock for FixedMonotonicClock {
@@ -171,17 +180,15 @@ mod native {
                     intermediate_certificate.der().clone(),
                 );
             }
-            let mut connection = ServerConfig::builder_with_provider(Arc::new(
-                rustls::crypto::ring::default_provider(),
-            ))
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(
-                certificates,
-                PrivatePkcs8KeyDer::from(leaf_key.serialize_der()).into(),
-            )
-            .unwrap();
+            let mut connection = ServerConfig::builder_with_provider(Arc::new(test_provider()))
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(
+                    certificates,
+                    PrivatePkcs8KeyDer::from(leaf_key.serialize_der()).into(),
+                )
+                .unwrap();
             connection.max_fragment_size = fragment.then_some(512);
             connection.send_tls13_tickets = 0;
             Self {
@@ -289,13 +296,12 @@ mod native {
             );
             let mut roots = rustls::RootCertStore::empty();
             roots.add(fixture.authority).unwrap();
-            let configuration = rustls::ClientConfig::builder_with_provider(Arc::new(
-                rustls::crypto::ring::default_provider(),
-            ))
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .unwrap()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+            let configuration =
+                rustls::ClientConfig::builder_with_provider(Arc::new(test_provider()))
+                    .with_protocol_versions(&[&rustls::version::TLS13])
+                    .unwrap()
+                    .with_root_certificates(roots)
+                    .with_no_client_auth();
             let server = RefCell::new(ServerConnection::new(fixture.connection).unwrap());
             let mut session = transport::Session::new(
                 MemorySocket(&server),
