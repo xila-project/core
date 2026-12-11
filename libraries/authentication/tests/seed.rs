@@ -1,4 +1,6 @@
 #![cfg(target_os = "linux")]
+use core::assert_matches;
+
 use authentication::{Context, Error, seed::initialize_seeded};
 use core::{
     future::{Future, poll_fn},
@@ -109,20 +111,20 @@ async fn a_seeded_service_account_keeps_its_identifier_but_cannot_log_in() {
         assert!(users_manager.is_login_disabled(identifier).await.unwrap());
         for password in ["", "!", "another password"] {
             let result = authentication::user::authenticate_user(&boot, "clock", password).await;
-            assert!(matches!(result, Err(Error::LoginDisabled)));
+            assert_matches!(result, Err(Error::LoginDisabled));
             let result =
                 authentication::user::set_first_password(&boot, "clock", "new password").await;
-            assert!(matches!(result, Err(Error::LoginDisabled)));
+            assert_matches!(result, Err(Error::LoginDisabled));
         }
         let result =
             authentication::user::change_user_password(&boot, "clock", "replacement").await;
-        assert!(matches!(result, Err(Error::LoginDisabled)));
+        assert_matches!(result, Err(Error::LoginDisabled));
         assert!(authentication::has_accounts(&boot).await.unwrap());
         let password = random_password(&boot).await;
-        assert!(matches!(
+        assert_matches!(
             authentication::user::create_first_user(&boot, "chosen", &password).await,
             Err(Error::AccountAlreadyExists)
-        ));
+        );
         users_manager = users::Manager::new();
     }
 }
@@ -153,10 +155,10 @@ async fn hashes_near_the_disabled_marker_remain_login_enabled() {
         initialize_seeded(&boot).await.unwrap();
         let identifier = UserIdentifier::new(1001);
         assert_eq!(users_manager.is_login_disabled(identifier).await, Ok(false));
-        assert!(matches!(
+        assert_matches!(
             authentication::user::authenticate_user(&boot, "clock", "password").await,
             Err(Error::InvalidPassword)
-        ));
+        );
     }
 }
 
@@ -201,10 +203,10 @@ async fn invalid_pending_state_and_conflicting_groups_are_preserved() {
     )
     .await
     .unwrap();
-    assert!(matches!(
+    assert_matches!(
         initialize_seeded(&context).await,
         Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
-    ));
+    );
     File::write_to_path(
         context.virtual_file_system,
         context.task,
@@ -227,10 +229,10 @@ async fn invalid_pending_state_and_conflicting_groups_are_preserved() {
         users_manager: &users,
         ..context
     };
-    assert!(matches!(
+    assert_matches!(
         initialize_seeded(&boot).await,
         Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
-    ));
+    );
     let mut data = vec![];
     let group = authentication::group::read_group_file(&boot, &mut data, SUDO_GROUP_NAME)
         .await
@@ -299,10 +301,10 @@ async fn registered_account_blocks_first_setup_without_its_record() {
         .unwrap();
 
     assert!(!authentication::has_accounts(&context).await.unwrap());
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_first_user(&context, "other", &password).await,
         Err(Error::AccountAlreadyExists)
-    ));
+    );
 }
 
 #[task::test]
@@ -326,12 +328,12 @@ async fn an_unreadable_account_record_is_a_storage_error() {
         .task_manager
         .set_user(context.task, UserIdentifier::ROOT)
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         result,
         Err(Error::FailedToReadUserFile(
             io_error::Kind::PermissionDenied
         ))
-    ));
+    );
 }
 
 #[task::test]
@@ -371,10 +373,10 @@ async fn first_seeded_boot_registers_a_provisioned_sudo_account() {
         Ok(identifier)
     );
     assert!(users_manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER));
-    assert!(matches!(
+    assert_matches!(
         authentication::user::authenticate_user(&boot, "chosen", &password).await,
         Ok(authenticated) if authenticated == identifier
-    ));
+    );
 }
 
 #[task::test]
@@ -427,18 +429,18 @@ async fn first_account_refuses_empty_password_and_existing_accounts() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
     let empty = String::new();
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_first_user(&context, "chosen", &empty).await,
         Err(Error::EmptyPassword)
-    ));
+    );
     let password = random_password(&context).await;
     authentication::user::create_first_user(&context, "chosen", &password)
         .await
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_first_user(&context, "other", &password).await,
         Err(Error::AccountAlreadyExists)
-    ));
+    );
 }
 
 #[task::test]
@@ -452,19 +454,19 @@ async fn a_first_password_is_refused_for_an_account_with_a_password() {
     authentication::user::create_user(&context, "alice", &secret, None)
         .await
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         authentication::user::set_first_password(&context, "alice", &replacement).await,
         Err(Error::PasswordAlreadySet)
-    ));
+    );
     assert!(
         authentication::user::authenticate_user(&context, "alice", &secret)
             .await
             .is_ok()
     );
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_user(&context, "bob", &empty, None).await,
         Err(Error::EmptyPassword)
-    ));
+    );
     assert!(
         context
             .virtual_file_system
@@ -540,7 +542,7 @@ async fn two_first_logins_create_only_one_account() {
     ));
     assert_pending(second.as_mut()).await;
     assert_eq!(first.await.unwrap(), UserIdentifier::new(1));
-    assert!(matches!(second.await, Err(Error::AccountAlreadyExists)));
+    assert_matches!(second.await, Err(Error::AccountAlreadyExists));
     assert!(authentication::has_accounts(&context).await.unwrap());
 }
 
@@ -618,10 +620,10 @@ async fn first_login_recovers_after_each_account_creation_write() {
             boot.users_manager
                 .is_in_group(account, SUDO_GROUP_IDENTIFIER)
         );
-        assert!(matches!(
+        assert_matches!(
             authentication::user::create_first_user(&boot, "other", &password).await,
             Err(Error::AccountAlreadyExists)
-        ));
+        );
     }
     assert!(recovered_group);
     assert!(recovered_home);

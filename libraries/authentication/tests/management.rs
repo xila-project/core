@@ -1,4 +1,6 @@
 #![cfg(all(target_os = "linux", feature = "user_management"))]
+use core::assert_matches;
+
 use authentication::{
     Context, Error,
     management::{
@@ -229,10 +231,10 @@ async fn sudo_membership_requires_the_sudo_group() {
     .unwrap();
     let context = mount(file_system, &testing_support::RandomDevice, true).await;
     let password = random_password(&context).await;
-    assert!(matches!(
+    assert_matches!(
         create_account(&context, "alice", &password, None, true).await,
         Err(Error::UnknownGroup)
-    ));
+    );
     assert!(!exists(&context, "/system/accounts/users/alice").await);
 }
 
@@ -271,10 +273,10 @@ async fn deleting_an_account_keeps_its_home_by_default() {
             .unwrap()
             .is_empty()
     );
-    assert!(matches!(
+    assert_matches!(
         delete_account(&context, "bob", false).await,
         Err(Error::UnknownAccount)
-    ));
+    );
 }
 
 #[task::test]
@@ -323,10 +325,10 @@ async fn a_home_owned_by_another_account_is_not_removed() {
         .set_ownership(context.task, "/users/bob", Some(alice_home.user), None)
         .await
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         delete_account(&context, "bob", true).await,
         Err(Error::UserHomeAlreadyUsed)
-    ));
+    );
     assert!(exists(&context, "/system/accounts/users/bob").await);
     assert!(exists(&context, "/users/bob").await);
 }
@@ -339,7 +341,7 @@ async fn the_last_sudo_member_that_can_log_in_is_kept() {
         disable_login(&context, "alice").await,
         remove_group_member(&context, SUDO_GROUP_NAME, "alice").await,
     ] {
-        assert!(matches!(result, Err(Error::LastSudoMember)));
+        assert_matches!(result, Err(Error::LastSudoMember));
     }
 
     // A sudo member with login disabled does not count.
@@ -347,20 +349,20 @@ async fn the_last_sudo_member_that_can_log_in_is_kept() {
         .await
         .unwrap();
     disable_login(&context, "bob").await.unwrap();
-    assert!(matches!(
+    assert_matches!(
         disable_login(&context, "alice").await,
         Err(Error::LastSudoMember)
-    ));
+    );
 
     // A second sudo member that can log in permits the change.
     set_password(&context, "bob", &password).await.unwrap();
     remove_group_member(&context, SUDO_GROUP_NAME, "alice")
         .await
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         delete_account(&context, "bob", false).await,
         Err(Error::LastSudoMember)
-    ));
+    );
     let boot = reload(&context).await;
     let alice = boot
         .users_manager
@@ -380,10 +382,10 @@ async fn renaming_an_account() {
             .unwrap(),
         alice
     );
-    assert!(matches!(
+    assert_matches!(
         rename_account(&context, "alicia", "bob").await,
         Err(Error::FailedToRenameUser(users::Error::DuplicateUserName))
-    ));
+    );
 }
 
 #[task::test]
@@ -391,10 +393,10 @@ async fn root_sets_a_password_without_the_old_one() {
     let (context, _, bob, password) = fixture().await;
     let replacement = random_password(&context).await;
     set_password(&context, "bob", &replacement).await.unwrap();
-    assert!(matches!(
+    assert_matches!(
         authenticate_user(&context, "bob", &password).await,
         Err(Error::InvalidPassword)
-    ));
+    );
     assert_eq!(
         authenticate_user(&context, "bob", &replacement)
             .await
@@ -402,10 +404,10 @@ async fn root_sets_a_password_without_the_old_one() {
         bob
     );
     let empty = String::new();
-    assert!(matches!(
+    assert_matches!(
         set_password(&context, "bob", &empty).await,
         Err(Error::EmptyPassword)
-    ));
+    );
 }
 
 #[task::test]
@@ -414,10 +416,10 @@ async fn login_can_be_disabled_and_enabled() {
     disable_login(&context, "bob").await.unwrap();
     disable_login(&context, "bob").await.unwrap();
     assert!(context.users_manager.is_login_disabled(bob).await.unwrap());
-    assert!(matches!(
+    assert_matches!(
         authenticate_user(&context, "bob", &password).await,
         Err(Error::LoginDisabled)
-    ));
+    );
     let boot = reload(&context).await;
     assert!(boot.users_manager.is_login_disabled(bob).await.unwrap());
 
@@ -439,14 +441,14 @@ async fn groups_are_created_and_deleted() {
         .await
         .unwrap();
     assert_eq!(audio, GroupIdentifier::new(2000));
-    assert!(matches!(
+    assert_matches!(
         create_group(&context, "../audio", None).await,
         Err(Error::InvalidGroupName)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         create_group(&context, "audio", None).await,
         Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName))
-    ));
+    );
     add_group_member(&context, "audio", "bob").await.unwrap();
 
     delete_group(&context, "audio").await.unwrap();
@@ -498,10 +500,10 @@ async fn group_members_are_added_and_removed() {
     remove_group_member(&context, SUDO_GROUP_NAME, "bob")
         .await
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         remove_group_member(&context, "bob", "bob").await,
         Err(Error::PrimaryGroup)
-    ));
+    );
     let boot = reload(&context).await;
     assert!(!boot.users_manager.is_in_group(bob, audio));
     assert!(!boot.users_manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
@@ -522,14 +524,14 @@ async fn unknown_accounts_and_groups_are_refused() {
         add_group_member(&context, "bob", "carol").await,
         remove_group_member(&context, "bob", "carol").await,
     ] {
-        assert!(matches!(result, Err(Error::UnknownAccount)));
+        assert_matches!(result, Err(Error::UnknownAccount));
     }
     for result in [
         add_group_member(&context, "missing", "bob").await,
         remove_group_member(&context, "missing", "bob").await,
         delete_group(&context, "missing").await,
     ] {
-        assert!(matches!(result, Err(Error::UnknownGroup)));
+        assert_matches!(result, Err(Error::UnknownGroup));
     }
 }
 
@@ -556,7 +558,7 @@ async fn only_root_manages_accounts_and_groups() {
         .set_user(context.task, UserIdentifier::ROOT)
         .unwrap();
     for result in results {
-        assert!(matches!(result, Err(Error::PermissionDenied)));
+        assert_matches!(result, Err(Error::PermissionDenied));
     }
     // Listing groups reads only memory and is available to every account.
     assert_eq!(list_groups(&context).await.len(), 4);

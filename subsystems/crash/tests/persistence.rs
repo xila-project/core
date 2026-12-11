@@ -1,5 +1,7 @@
 #![cfg(all(feature = "persistence", target_os = "linux"))]
 
+use core::assert_matches;
+
 testing_support::instantiate_global_allocator!();
 
 use crash::{
@@ -43,10 +45,10 @@ async fn imports_rotates_and_protects_reports() {
         .await
         .unwrap();
     assert!(list(vfs, root).await.unwrap().is_empty());
-    assert!(matches!(
+    assert_matches!(
         vfs.get_statistics(&Path::SYSTEM_CRASHES).await,
         Err(Kind::NotFound)
-    ));
+    );
 
     let mut slot = [0; 512];
     let mut header = Header::new(RecordKind::KernelPanic, Architecture::XtensaEsp32S3);

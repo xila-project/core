@@ -5,6 +5,8 @@
 //! attribute-less and removable through the VFS (as root, as the parent
 //! owner, and replaceable by an exclusive create or a mkdir).
 
+use core::assert_matches;
+
 use super::*;
 use alloc::vec;
 use file_system::{
@@ -237,10 +239,10 @@ async fn power_cut_during_file_create_leaves_absent_complete_or_removable_entry(
             CutState::Absent => {}
             CutState::Complete => {
                 // An exclusive create over a complete entry still fails.
-                assert!(matches!(
+                assert_matches!(
                     File::open(virtual_file_system, task, "/cut", exclusive_create_flags()).await,
                     Err(Kind::AlreadyExists)
-                ));
+                );
             }
             CutState::AttributeLess => {
                 // Removable through the VFS as root.
@@ -391,7 +393,7 @@ async fn exclusive_create_replaces_an_attribute_less_entry() {
 
         // The attribute-less entry cannot be opened without create through the
         // VFS, but an exclusive create of the same name replaces it.
-        assert!(matches!(
+        assert_matches!(
             File::open(
                 virtual_file_system,
                 task,
@@ -400,7 +402,7 @@ async fn exclusive_create_replaces_an_attribute_less_entry() {
             )
             .await,
             Err(Kind::MissingAttribute)
-        ));
+        );
         let file = File::open(virtual_file_system, task, "/cut", exclusive_create_flags())
             .await
             .unwrap();

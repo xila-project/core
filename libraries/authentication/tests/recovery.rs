@@ -1,4 +1,6 @@
 #![cfg(target_os = "linux")]
+use core::assert_matches;
+
 use authentication::{
     Context, Error,
     recovery::{self, Choice},
@@ -355,12 +357,12 @@ async fn only_root_can_reset() {
         .set_user(context.task, UserIdentifier::ROOT)
         .unwrap();
     for result in [accounts.map(|_| ()), factory] {
-        assert!(matches!(
+        assert_matches!(
             result,
             Err(Error::FailedToWriteUserFile(
                 io_error::Kind::PermissionDenied
             ))
-        ));
+        );
     }
     assert!(authentication::has_accounts(&context).await.unwrap());
 }

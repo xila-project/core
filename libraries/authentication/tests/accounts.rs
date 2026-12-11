@@ -1,4 +1,6 @@
 #![cfg(target_os = "linux")]
+use core::assert_matches;
+
 use authentication::{Context, Error};
 use core::{
     future::{Future, poll_fn},
@@ -242,11 +244,11 @@ async fn creating_a_user_provisions_the_recorded_home() {
 async fn private_group_collisions_are_refused() {
     let context = fixture().await;
     let password = random_password(&context).await;
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_user(&context, "people", &password, None).await,
         Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName))
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         authentication::user::create_user(
             &context,
             "alice",
@@ -257,7 +259,7 @@ async fn private_group_collisions_are_refused() {
         Err(Error::FailedToAddGroup(
             users::Error::DuplicateGroupIdentifier
         ))
-    ));
+    );
     assert!(!authentication::has_accounts(&context).await.unwrap());
     assert!(!exists(&context, "/users/people").await);
     assert!(!exists(&context, "/users/alice").await);
@@ -281,11 +283,9 @@ async fn invalid_user_names_are_rejected() {
         ".hidden",
         "thirty-three-characters-long-name",
     ] {
-        assert!(
-            matches!(
-                authentication::user::create_user(&context, name, &password, None).await,
-                Err(Error::InvalidUserName)
-            ),
+        assert_matches!(
+            authentication::user::create_user(&context, name, &password, None).await,
+            Err(Error::InvalidUserName),
             "{name:?}"
         );
     }
@@ -296,19 +296,17 @@ async fn invalid_user_names_are_rejected() {
         .await
         .unwrap();
     for name in ["", "..", "a/b", "1000"] {
-        assert!(
-            matches!(
-                authentication::user::change_user_name(&context, "alice", name).await,
-                Err(Error::InvalidUserName)
-            ),
+        assert_matches!(
+            authentication::user::change_user_name(&context, "alice", name).await,
+            Err(Error::InvalidUserName),
             "{name:?}"
         );
     }
     // Lookups cannot escape the accounts directory either.
-    assert!(matches!(
+    assert_matches!(
         authentication::user::authenticate_user(&context, "../groups/people", &password).await,
         Err(Error::FailedToGetUserFilePath)
-    ));
+    );
 }
 
 #[task::test]
@@ -411,14 +409,14 @@ async fn unsupported_records_are_not_loaded() {
             .await
             .unwrap()
     );
-    assert!(matches!(
+    assert_matches!(
         authentication::user::authenticate_user(&context, "future", &password).await,
         Err(Error::UnsupportedUserRecordVersion)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         authentication::user::authenticate_user(&context, "escaped", &password).await,
         Err(Error::InvalidUserHome)
-    ));
+    );
 }
 
 #[task::test]
@@ -438,10 +436,10 @@ async fn renaming_keeps_the_recorded_home() {
         .await
         .unwrap();
 
-    assert!(matches!(
+    assert_matches!(
         authentication::user::change_user_name(&context, "alice", "bob").await,
         Err(Error::FailedToRenameUser(users::Error::DuplicateUserName))
-    ));
+    );
     authentication::user::change_user_name(&context, "alice", "alicia")
         .await
         .unwrap();
@@ -478,10 +476,10 @@ async fn renaming_keeps_the_recorded_home() {
 
     // The renamed account still owns /users/alice, so the old name cannot be
     // given to a new account.
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_user(&context, "alice", &password, None).await,
         Err(Error::UserHomeAlreadyUsed)
-    ));
+    );
 
     let users_manager = reload(&context).await;
     assert_eq!(users_manager.get_user_name(alice).await.unwrap(), "alicia");
@@ -572,10 +570,10 @@ async fn a_missing_home_parent_prevents_account_creation() {
     vfs.remove(context.task, users::ROOT_HOME).await.unwrap();
     vfs.remove(context.task, "/users").await.unwrap();
 
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_user(&context, "carol", &password, Some(identifier)).await,
         Err(Error::FailedToProvisionUserHome(io_error::Kind::NotFound))
-    ));
+    );
     assert!(!context.users_manager.exists_user(identifier).await.unwrap());
     assert!(!exists(&context, "/system/accounts/users/carol").await);
     assert!(!exists(&context, "/users").await);
@@ -597,7 +595,7 @@ async fn a_home_owned_by_someone_else_is_not_reused() {
     )
     .await
     .unwrap();
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_user(
             &context,
             "carol",
@@ -606,7 +604,7 @@ async fn a_home_owned_by_someone_else_is_not_reused() {
         )
         .await,
         Err(Error::UserHomeAlreadyUsed)
-    ));
+    );
     assert!(
         !context
             .users_manager
@@ -652,10 +650,10 @@ async fn a_failed_rewrite_still_commits_the_rename() {
         context.users_manager.get_user_name(alice).await.unwrap(),
         "alicia"
     );
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_user(&context, "alicia", &password, None).await,
         Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
-    ));
+    );
     assert_eq!(
         authentication::user::authenticate_user(&context, "alicia", &password)
             .await
@@ -681,10 +679,10 @@ async fn an_existing_record_is_never_overwritten() {
     .await
     .unwrap();
 
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_user(&context, "dave", &password, None).await,
         Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
-    ));
+    );
     assert_eq!(read(&context, "/system/accounts/users/dave").await, record);
 }
 
@@ -701,10 +699,10 @@ async fn a_home_that_is_not_a_directory_is_not_used() {
         .await
         .unwrap();
 
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_user(&context, "erin", &password, Some(identifier)).await,
         Err(Error::UserHomeAlreadyUsed)
-    ));
+    );
     assert!(!context.users_manager.exists_user(identifier).await.unwrap());
 }
 
@@ -719,10 +717,10 @@ async fn a_symbolic_link_is_not_used_as_a_home() {
         .await
         .unwrap();
 
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_user(&context, "carol", &password, Some(identifier)).await,
         Err(Error::UserHomeAlreadyUsed)
-    ));
+    );
     assert!(!context.users_manager.exists_user(identifier).await.unwrap());
     assert!(!exists(&context, "/system/accounts/users/carol").await);
     let mut target = [0; 7];
@@ -767,10 +765,10 @@ async fn a_failed_record_save_leaves_the_home_available_for_retry() {
             .await
             .unwrap();
 
-        assert!(matches!(
+        assert_matches!(
             create.await,
             Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
-        ));
+        );
         assert_eq!(read(&context, record).await, "existing");
         assert!(
             !context
@@ -848,10 +846,10 @@ async fn renaming_waits_for_a_creation_with_the_same_destination() {
     assert_pending(rename.as_mut()).await;
 
     let created = create.await.unwrap();
-    assert!(matches!(
+    assert_matches!(
         rename.await,
         Err(Error::FailedToRenameUser(users::Error::DuplicateUserName))
-    ));
+    );
     assert_ne!(original, created);
     assert_eq!(
         authentication::user::authenticate_user(&context, "alice", &original_password)
@@ -908,10 +906,10 @@ async fn accounts_with_the_same_password_use_distinct_salts_and_verifiers() {
 #[task::test]
 async fn a_failed_random_read_leaves_no_account() {
     let context = fixture_with_random(&FailingRandomDevice).await;
-    assert!(matches!(
+    assert_matches!(
         authentication::user::create_user(&context, "alice", "password", None).await,
         Err(Error::FailedToReadRandomDevice(io_error::Kind::InputOutput))
-    ));
+    );
     for path in [
         "/system/accounts/users/alice",
         "/system/accounts/groups/alice",
@@ -967,18 +965,18 @@ async fn legacy_passwords_cannot_open_a_session() {
         users_manager,
         ..context
     };
-    assert!(matches!(
+    assert_matches!(
         authentication::user::authenticate_user(&boot, "alice", "password").await,
         Err(Error::InvalidPassword)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         authentication::user::set_first_password(&boot, "alice", "replacement").await,
         Err(Error::PasswordAlreadySet)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         authentication::user::create_first_user(&boot, "bob", "password").await,
         Err(Error::AccountAlreadyExists)
-    ));
+    );
 }
 
 #[task::test]
@@ -1027,10 +1025,10 @@ async fn password_changes_take_turns_using_the_temporary_record() {
             .unwrap(),
         user
     );
-    assert!(matches!(
+    assert_matches!(
         authentication::user::authenticate_user(&context, "alice", &first_password).await,
         Err(Error::InvalidPassword)
-    ));
+    );
 }
 
 #[task::test]
@@ -1048,10 +1046,10 @@ async fn an_existing_group_record_is_never_overwritten() {
     .unwrap();
 
     let identifier = GroupIdentifier::new(1001);
-    assert!(matches!(
+    assert_matches!(
         authentication::group::create_group(&context, "unloaded", Some(identifier)).await,
         Err(Error::FailedToWriteGroupFile(io_error::Kind::AlreadyExists))
-    ));
+    );
     assert_eq!(read(&context, path).await, record);
     assert!(
         !context
@@ -1074,11 +1072,9 @@ async fn group_names_must_be_single_path_components() {
         "/outside",
         "group\0name",
     ] {
-        assert!(
-            matches!(
-                authentication::group::create_group(&context, name, None).await,
-                Err(Error::FailedToGetGroupFilePath)
-            ),
+        assert_matches!(
+            authentication::group::create_group(&context, name, None).await,
+            Err(Error::FailedToGetGroupFilePath),
             "accepted group name {name:?}"
         );
     }
@@ -1092,10 +1088,10 @@ async fn group_names_must_be_single_path_components() {
     )
     .await
     .unwrap();
-    assert!(matches!(
+    assert_matches!(
         authentication::group::read_group_file(&context, &mut Vec::new(), "invalid").await,
         Err(Error::FailedToParseGroupFile(_))
-    ));
+    );
 }
 
 /// A rewritable disk with one account, snapshotted before the tested operation.
@@ -1184,10 +1180,10 @@ async fn a_password_change_recovers_after_each_write() {
                     .unwrap(),
                 alice
             );
-            assert!(matches!(
+            assert_matches!(
                 authentication::user::authenticate_user(boot, "alice", &password).await,
                 Err(Error::InvalidPassword)
-            ));
+            );
             Ok(())
         },
     )

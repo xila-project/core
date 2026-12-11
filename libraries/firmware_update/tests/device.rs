@@ -1,3 +1,5 @@
+use core::assert_matches;
+
 use file_system::{AccessFlags, MemoryDevice, Permissions};
 use firmware_update::device::*;
 use firmware_update::{
@@ -111,14 +113,11 @@ async fn vfs_stream_is_exclusive_explicit_and_privileged() {
     let mut file = File::open(vfs, task, DEVICE_PATH, AccessFlags::READ_WRITE.into())
         .await
         .unwrap();
-    assert!(matches!(
+    assert_matches!(
         File::open(vfs, task, DEVICE_PATH, AccessFlags::Write.into()).await,
         Err(io_error::Kind::ResourceBusy)
-    ));
-    assert!(matches!(
-        file.duplicate().await,
-        Err(io_error::Kind::Unsupported)
-    ));
+    );
+    assert_matches!(file.duplicate().await, Err(io_error::Kind::Unsupported));
     assert_eq!(
         file.control(ACTIVATE, &header()).await,
         Err(io_error::Kind::InvalidArgument)
@@ -144,10 +143,10 @@ async fn vfs_stream_is_exclusive_explicit_and_privileged() {
         .await
         .unwrap();
     vfs.task_manager().set_user(task, user).unwrap();
-    assert!(matches!(
+    assert_matches!(
         File::open(vfs, task, DEVICE_PATH, AccessFlags::Write.into()).await,
         Err(Kind::PermissionDenied)
-    ));
+    );
 }
 #[task::test]
 async fn readonly_controls_and_malformed_abi_do_not_mutate() {

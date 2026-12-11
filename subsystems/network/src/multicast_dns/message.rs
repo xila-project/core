@@ -611,6 +611,8 @@ pub(crate) fn write_answer(
 
 #[cfg(test)]
 mod tests {
+    use core::assert_matches;
+
     use super::*;
     use alloc::vec::Vec;
 
@@ -827,18 +829,18 @@ mod tests {
         let mut other = Addresses::new();
         other.push(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 99)));
         // An owner of the name does not give it up for a probe.
-        assert!(matches!(
+        assert_matches!(
             read(&buffer[..length], &name, &other, false),
             Event::Question(_)
-        ));
+        );
         assert_eq!(
             read(&buffer[..length], &name, &other, true),
             Event::Conflict
         );
-        assert!(matches!(
+        assert_matches!(
             read(&buffer[..length], &name, &addresses(), true),
             Event::Question(_)
-        ));
+        );
     }
 
     #[test]

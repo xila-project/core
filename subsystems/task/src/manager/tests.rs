@@ -1,3 +1,5 @@
+use core::assert_matches;
+
 mod allocation;
 
 #[cfg(feature = "metrics")]
@@ -432,10 +434,10 @@ async fn spawner_identifiers_reuse_the_lowest_free_value() {
     assert_eq!(manager.register_spawner(local).unwrap(), 0);
     assert_eq!(manager.register_spawner(local).unwrap(), 1);
     assert_eq!(manager.register_spawner(local).unwrap(), 3);
-    assert!(matches!(
+    assert_matches!(
         manager.unregister_spawner(4),
         Err(Error::NoSpawnerAvailable)
-    ));
+    );
 }
 
 #[test(task_path = crate)]
@@ -747,7 +749,7 @@ async fn test_register_spawner() {
     let invalid_spawner_id = 99999;
     let result = manager.unregister_spawner(invalid_spawner_id);
     assert!(result.is_err());
-    assert!(matches!(result.unwrap_err(), Error::NoSpawnerAvailable));
+    assert_matches!(result.unwrap_err(), Error::NoSpawnerAvailable);
 }
 
 #[test(task_path = crate)]
@@ -758,15 +760,12 @@ async fn test_unregister_spawner() {
     let invalid_spawner_id = 99999;
     let result = manager.unregister_spawner(invalid_spawner_id);
     assert!(result.is_err());
-    assert!(matches!(result.unwrap_err(), Error::NoSpawnerAvailable));
+    assert_matches!(result.unwrap_err(), Error::NoSpawnerAvailable);
 
     // Test unregistering the same spawner twice
     let second_result = manager.unregister_spawner(invalid_spawner_id);
     assert!(second_result.is_err());
-    assert!(matches!(
-        second_result.unwrap_err(),
-        Error::NoSpawnerAvailable
-    ));
+    assert_matches!(second_result.unwrap_err(), Error::NoSpawnerAvailable);
 }
 
 #[test(task_path = crate)]
@@ -778,7 +777,7 @@ async fn test_unregister_nonexistent_spawner() {
     let result = manager.unregister_spawner(invalid_id);
 
     assert!(result.is_err());
-    assert!(matches!(result.unwrap_err(), Error::NoSpawnerAvailable));
+    assert_matches!(result.unwrap_err(), Error::NoSpawnerAvailable);
 }
 
 #[test(task_path = crate)]
@@ -797,7 +796,7 @@ async fn test_register_multiple_spawners() {
     for invalid_id in invalid_ids {
         let result = manager.unregister_spawner(invalid_id);
         assert!(result.is_err());
-        assert!(matches!(result.unwrap_err(), Error::NoSpawnerAvailable));
+        assert_matches!(result.unwrap_err(), Error::NoSpawnerAvailable);
     }
 }
 
@@ -858,7 +857,7 @@ async fn test_get_spawner_invalid_task() {
     let result = manager.get_spawner(invalid_task);
 
     assert!(result.is_err());
-    assert!(matches!(result.unwrap_err(), Error::InvalidTaskIdentifier));
+    assert_matches!(result.unwrap_err(), Error::InvalidTaskIdentifier);
 }
 
 #[test(task_path = crate)]
@@ -913,7 +912,7 @@ async fn test_spawner_with_invalid_selection() {
 
     assert!(result.is_err());
     if let Err(error) = result {
-        assert!(matches!(error, Error::InvalidSpawnerIdentifier));
+        assert_matches!(error, Error::InvalidSpawnerIdentifier);
     }
 }
 
@@ -929,12 +928,12 @@ async fn test_spawner_reuse_after_unregister() {
     let invalid_spawner_id = 99999;
     let result1 = manager.unregister_spawner(invalid_spawner_id);
     assert!(result1.is_err());
-    assert!(matches!(result1.unwrap_err(), Error::NoSpawnerAvailable));
+    assert_matches!(result1.unwrap_err(), Error::NoSpawnerAvailable);
 
     // Test that the same invalid ID consistently fails
     let result2 = manager.unregister_spawner(invalid_spawner_id);
     assert!(result2.is_err());
-    assert!(matches!(result2.unwrap_err(), Error::NoSpawnerAvailable));
+    assert_matches!(result2.unwrap_err(), Error::NoSpawnerAvailable);
 
     // Verify that valid spawner operations still work
     let current_task = manager.get_current_task_identifier().await;
