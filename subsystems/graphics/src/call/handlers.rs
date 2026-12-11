@@ -64,6 +64,52 @@ pub(super) fn dispatch_grid_tracks(
     state.set_grid_tracks(object, tracks)
 }
 
+/// One track that sizes itself to its content: the descriptors of a grid
+/// object that the guest has not given tracks to. The arrays are static, so
+/// LVGL can keep the pointers for the life of the object.
+static DEFAULT_GRID_TRACKS: [i32; 2] = [
+    lvgl::LV_GRID_CONTENT as i32,
+    lvgl::LV_GRID_TEMPLATE_LAST as i32,
+];
+
+/// A grid object always owns descriptors. Without them LVGL treats the object
+/// as a subgrid and copies `span` words of its parent's descriptor from the
+/// object's own cell position. That position is a guest value, so the copy
+/// reads past the end of the parent's array, and an empty copy leaves the
+/// layout with no track (xila-project/core#1188). The host does not support
+/// subgrids.
+pub(super) fn dispatch_object_set_layout(
+    state: &mut State,
+    _memory: &mut dyn Transport,
+    call: &Call,
+) -> Result<()> {
+    let [object, layout, ..] = call.arguments;
+    let pointer = state.object(object, None)?;
+    let layout = checked_u32(layout)?;
+    if layout > lvgl::lv_layout_t_LV_LAYOUT_GRID {
+        return Err(Error::InvalidValue);
+    }
+    // SAFETY: the object is live under the lock.
+    if layout == lvgl::lv_layout_t_LV_LAYOUT_GRID
+        && unsafe {
+            lvgl::lv_obj_get_style_grid_column_dsc_array(pointer, 0).is_null()
+                || lvgl::lv_obj_get_style_grid_row_dsc_array(pointer, 0).is_null()
+        }
+    {
+        // SAFETY: the pointers are static and the object is live under the lock.
+        unsafe {
+            lvgl::lv_obj_set_grid_dsc_array(
+                pointer,
+                DEFAULT_GRID_TRACKS.as_ptr(),
+                DEFAULT_GRID_TRACKS.as_ptr(),
+            )
+        };
+    }
+    // SAFETY: as above.
+    unsafe { lvgl::lv_obj_set_layout(pointer, layout) };
+    Ok(())
+}
+
 fn valid_calendar_date(year: u32, month: u32, day: u32) -> bool {
     if year == 0 || year > u16::MAX as u32 || !(1..=12).contains(&month) {
         return false;

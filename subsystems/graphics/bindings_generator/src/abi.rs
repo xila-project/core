@@ -211,7 +211,6 @@ use StyleValue::{Color, Font};
 const OBJECT: &[(&str, Option<&str>, ObjectOperation)] = &[
     ("object_update_layout", None, Call),
     ("object_set_flex_grow", None, SetU8),
-    ("object_set_layout", None, SetU32 { min: 0, max: 2 }),
     (
         "object_add_flag",
         None,
@@ -436,6 +435,7 @@ pub fn adapter_rules() -> Vec<AdapterRule> {
     rules.extend(
         [
             ("object_set_grid_dsc_array", "dispatch_grid_tracks"),
+            ("object_set_layout", "dispatch_object_set_layout"),
             ("calendar_set_today", "dispatch_calendar_set_today"),
             (
                 "calendar_set_highlights",

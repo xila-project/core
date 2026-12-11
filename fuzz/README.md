@@ -34,8 +34,10 @@ the crash file: `cargo fuzz run <target> fuzz/artifacts/<target>/<file>`.
 `fuzz/seeds/<target>/` holds the seed corpus: the inputs of the unit tests,
 plus binary inputs that `examples/make_seeds.rs` generates (ELF images for each
 loader class, master boot records, a LittleFS image, crash records and DNS
-responses). The four `vfs_path` seeds are written by hand: the generator does
-not produce them and `fuzz:seeds` does not change them. `fuzz:run` copies the
+responses). The four `vfs_path` seeds and the `graphics_call` seed are written
+by hand: the generator does not produce them and `fuzz:seeds` does not change
+them. The `graphics_call` seed `grid_axis_without_track` is the crash input of
+[core#1188](https://github.com/xila-project/core/issues/1188). `fuzz:run` copies the
 seeds into the corpus before each run. No target uses the network.
 
 ## Targets
