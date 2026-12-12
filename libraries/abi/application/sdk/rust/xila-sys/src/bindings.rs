@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_void};
 /// Networking slots return Unsupported when the runtime omits networking, and so does
 /// the graphics slot when it omits graphics.
 #[repr(C)]
-pub struct XilaApi {
+pub struct XilaSystemTable {
     /// Packed major and minor Xila version: `(major << 16) | minor`.
     pub version: u32,
     /// Total size in bytes, including this header.
@@ -570,7 +570,7 @@ pub struct XilaLifecycle {
     pub run: unsafe extern "C" fn(lifecycle: *const XilaLifecycle, finalize: bool),
 }
 /// Host-owned startup data, valid only for the duration of the entry call.
-/// The API is always present. Capability pointers may be null when not granted;
+/// The system table is always present. Capability pointers may be null when not granted;
 /// the process capability is null for an application that is not a process, such
 /// as a built-in one linked into the firmware, whose process calls fail with
 /// InvalidArgument. A null argument array has argument_count zero.
@@ -581,7 +581,7 @@ pub struct XilaLifecycle {
 #[repr(C)]
 pub struct XilaStartup {
     pub size: u32,
-    pub api: *const XilaApi,
+    pub system_table: *const XilaSystemTable,
     pub heap: *mut Heap,
     pub arguments: *const XilaString,
     pub argument_count: usize,

@@ -38,7 +38,7 @@ because concurrent invocations would share those values.
 ## Consequences
 
 The same entry shape serves linked and loaded programs. The merged layout adds
-the versioned `XilaApi` table described in
+the versioned `XilaSystemTable` table described in
 [0204](0204-generate-the-application-abi.md).
 
 ## References

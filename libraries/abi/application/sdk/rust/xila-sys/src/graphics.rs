@@ -47,7 +47,7 @@ unsafe fn call<T>(function: FunctionCall, arguments: &[usize]) -> Result<T> {
         return Err(Status::Unavailable.0 as i32);
     };
     // SAFETY: the runtime validated the table before installing the startup data.
-    let graphics_call = unsafe { (*startup.api).graphics_call };
+    let graphics_call = unsafe { (*startup.system_table).graphics_call };
     // SAFETY: results are integers and pointers, for which zero is a value.
     let mut result: T = unsafe { core::mem::zeroed() };
     // SAFETY: the host reads the words and writes at most four bytes at `result`,
@@ -74,7 +74,7 @@ unsafe fn call<T>(function: FunctionCall, arguments: &[usize]) -> Result<T> {
 #[allow(clippy::disallowed_types)]
 mod tests {
     use super::*;
-    use crate::{XILA_VERSION_MAJOR, XILA_VERSION_MINOR, XilaApi, XilaStartup};
+    use crate::{XILA_VERSION_MAJOR, XILA_VERSION_MINOR, XilaStartup, XilaSystemTable};
     use core::{
         ffi::{CStr, c_void},
         mem::{MaybeUninit, size_of},
@@ -181,12 +181,12 @@ mod tests {
 
     #[test]
     fn calls_reach_the_host_slot_with_packed_words() {
-        let mut api = MaybeUninit::<XilaApi>::zeroed();
-        let table = api.as_mut_ptr();
+        let mut system_table = MaybeUninit::<XilaSystemTable>::zeroed();
+        let table = system_table.as_mut_ptr();
         // SAFETY: only the header and the graphics slot are ever read.
         unsafe {
             addr_of_mut!((*table).version).write((XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR);
-            addr_of_mut!((*table).size).write(size_of::<XilaApi>() as u32);
+            addr_of_mut!((*table).size).write(size_of::<XilaSystemTable>() as u32);
             addr_of_mut!((*table).graphics_call).write(host);
         }
         let mut startup = MaybeUninit::<XilaStartup>::zeroed();
@@ -194,7 +194,7 @@ mod tests {
         // SAFETY: a startup block of null capabilities, with the table above.
         unsafe {
             addr_of_mut!((*block).size).write(size_of::<XilaStartup>() as u32);
-            addr_of_mut!((*block).api).write(table);
+            addr_of_mut!((*block).system_table).write(table);
             addr_of_mut!((*block).process).write(null());
             addr_of_mut!((*block).heap).write(null_mut());
         }

@@ -124,7 +124,7 @@ virtual addresses of the loadable segments.
 
 The Linux regression test compiles its C ELF separately with
 `sh fixtures/build.sh <output>` from this directory. The fixture reads and
-writes through `startup->api`, like every native application. Run
+writes through `startup->system_table`, like every native application. Run
 `mise run test:native-loader` from the repository root. The 32-bit ELF parser
 is tested on the host through stand-in Arm and RISC-V targets.
 

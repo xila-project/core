@@ -28,7 +28,7 @@ use xila_version::Version;
 #[cfg(not(feature = "linked"))]
 use crate::{Status, XILA_HEAP_ALIGNMENT};
 use crate::{XILA_VERSION_MAJOR, XILA_VERSION_MINOR};
-use crate::{XilaApi, XilaStartup};
+use crate::{XilaStartup, XilaSystemTable};
 
 /// The Xila version this crate was generated for, packed as `(major << 16) | minor`.
 const VERSION: u32 = Version::new(XILA_VERSION_MAJOR as u16, XILA_VERSION_MINOR as u16).packed();
@@ -71,7 +71,7 @@ fn current() -> *const XilaStartup {
 /// whose four-byte descriptor is the Xila version the executable was built for,
 /// packed as `(major << 16) | minor`. The loader runs the executable only when the
 /// running Xila version is compatible with it, by the same rule that `start`
-/// applies to the host's `XilaApi.version`.
+/// applies to the host's `XilaSystemTable.version`.
 #[doc(hidden)]
 #[repr(C)]
 pub struct AbiNote {
@@ -182,10 +182,10 @@ pub unsafe fn start(
     if startup.is_null() || (unsafe { (*startup).size } as usize) < size_of::<XilaStartup>() {
         return -1;
     }
-    let api = unsafe { (*startup).api };
-    if api.is_null()
-        || (unsafe { (*api).size } as usize) < size_of::<XilaApi>()
-        || !compatible(VERSION, unsafe { (*api).version })
+    let system_table = unsafe { (*startup).system_table };
+    if system_table.is_null()
+        || (unsafe { (*system_table).size } as usize) < size_of::<XilaSystemTable>()
+        || !compatible(VERSION, unsafe { (*system_table).version })
     {
         return -1;
     }
@@ -207,7 +207,7 @@ pub unsafe fn start(
     #[cfg(not(feature = "linked"))]
     if let Some(lifecycle) = lifecycle {
         let mut live = false;
-        unsafe { ((*api).thread_has_workers)(&mut live) };
+        unsafe { ((*system_table).thread_has_workers)(&mut live) };
         if !live {
             unsafe { (lifecycle.run)(lifecycle, true) };
         }
@@ -233,12 +233,12 @@ pub fn startup() -> Option<&'static XilaStartup> {
     unsafe { current().as_ref() }
 }
 
-/// Return the installed API table during entry.
-pub fn api() -> Option<&'static XilaApi> {
+/// Return the installed system table during entry.
+pub fn system_table() -> Option<&'static XilaSystemTable> {
     // SAFETY: start installs validated startup data for the duration of entry.
     // The host's immutable table remains valid for the lifetime of the image.
     let startup = unsafe { current().as_ref() }?;
-    unsafe { startup.api.as_ref() }
+    unsafe { startup.system_table.as_ref() }
 }
 
 /// Terminate the native process with status 134. Call from the application's
@@ -250,7 +250,7 @@ pub fn api() -> Option<&'static XilaApi> {
 #[cfg(not(feature = "linked"))]
 pub fn panic_abort() -> ! {
     if let Some(startup) = unsafe { current().as_ref() }
-        && let Some(api) = unsafe { startup.api.as_ref() }
+        && let Some(system_table) = unsafe { startup.system_table.as_ref() }
     {
         // The host grants this capability for native processes; built-in entries
         // may run without it. A successful process_exit never returns.
@@ -258,14 +258,14 @@ pub fn panic_abort() -> ! {
             let message = b"panicked\n";
             if !startup.standard_error.is_null() {
                 let mut written = 0;
-                let _ = (api.file_write)(
+                let _ = (system_table.file_write)(
                     startup.standard_error,
                     message.as_ptr().cast(),
                     message.len(),
                     &mut written,
                 );
             }
-            let _ = (api.process_exit)(startup.process, 134);
+            let _ = (system_table.process_exit)(startup.process, 134);
         }
     }
 
@@ -336,7 +336,8 @@ unsafe impl GlobalAlloc for ProcessAllocator {
 
         // SAFETY: the table and heap capability are live; the host rejects a null heap.
         let mut base = ptr::null_mut();
-        let result = unsafe { ((*(*startup).api).heap_allocate)((*startup).heap, size, &mut base) };
+        let result =
+            unsafe { ((*(*startup).system_table).heap_allocate)((*startup).heap, size, &mut base) };
         if result != Status::Ok {
             return ptr::null_mut();
         }
@@ -368,7 +369,7 @@ unsafe impl GlobalAlloc for ProcessAllocator {
             } else {
                 pointer.cast()
             };
-            let _ = ((*(*startup).api).heap_free)((*startup).heap, base);
+            let _ = ((*(*startup).system_table).heap_free)((*startup).heap, base);
         }
     }
 
@@ -392,7 +393,7 @@ unsafe impl GlobalAlloc for ProcessAllocator {
         }
         let mut resized = ptr::null_mut();
         let result = unsafe {
-            ((*(*startup).api).heap_reallocate)(
+            ((*(*startup).system_table).heap_reallocate)(
                 (*startup).heap,
                 pointer.cast(),
                 new_size,

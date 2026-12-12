@@ -71,7 +71,7 @@ OutOfMemory.
 
 ## Functions
 
-- `XilaApi.version`: the running Xila version, packed as `(major << 16) | minor`
+- `XilaSystemTable.version`: the running Xila version, packed as `(major << 16) | minor`
   (currently 0.1).
 - `xila_directory_open`, `xila_directory_close`: attenuated path capabilities.
 - `xila_file_open`, `xila_file_close`: typed owned file objects.
@@ -399,7 +399,7 @@ and discards their frames, so the cleanup caller must avoid waiting on locks the
 
 ## Header and compatibility
 
-The `#[repr(C)] XilaApi` struct in `src/api.rs` defines the slot order and
+The `#[repr(C)] XilaSystemTable` struct in `src/system_table.rs` defines the slot order and
 signatures. All calls return the 32-bit `XilaStatus`. The table starts with
 the packed version and total byte size, then one function pointer per slot.
 Builds without the `network` feature keep the network slots and return
@@ -407,7 +407,7 @@ Builds without the `network` feature keep the network slots and return
 `xila_graphics_call`.
 
 cbindgen generates `include/xila/application.h` without macro expansion. The
-build also parses `XilaApi` with syn to produce the SDK stubs and the zero-based
+build also parses `XilaSystemTable` with syn to produce the SDK stubs and the zero-based
 slot snapshot `sdk/slots.tsv`, plus the bindings in `sdk/rust/xila-sys`. Both
 bindings use the status enum generated from the I/O kind catalog. Compile-time
 checks compare the Rust guest's type sizes, alignments and field offsets to the
@@ -423,7 +423,7 @@ There is no separate ABI number: the ABI follows the Xila version
 (xila-project/core#276). The build script generates `XILA_VERSION_MAJOR` and
 `XILA_VERSION_MINOR` from `xila_version::RUNNING`, which is derived from Core's
 `[workspace.package] version`, so bumping that version changes the header, the
-`xila-sys` bindings, the ABI note and `XilaApi.version` together; regenerate
+`xila-sys` bindings, the ABI note and `XilaSystemTable.version` together; regenerate
 the committed files after a bump. An image built for `major.minor` runs on a
 compatible Xila version only (`xila_version::compatible`, which mirrors
 `xila_package_manifest::compatible`): before 1.0 the minor versions must be
@@ -434,7 +434,7 @@ incompatible changes only in a major release. Keep host object layouts opaque to
 in both languages.
 
 Rust applications can depend on the standalone `no_std` crate `xila-sys`
-and call through `XilaStartup.api`. Its optional runtime supplies an entry
+and call through `XilaStartup.system_table`. Its optional runtime supplies an entry
 macro, a panic hook, and a process allocator. See [Rust in the SDK
 README](sdk/README.md#rust) for the guest build and example.
 
@@ -490,14 +490,14 @@ String names, so one allocation per entry is unavoidable; retries add none.
 
 A linked C entry has the signature `int32_t c_demo_main(const XilaStartup *startup)`.
 Rust passes the entry pointer to `run_main`. Built-in applications such as
-`c_demo` include `application.h` and call through the instance's `startup->api`.
-For example, `startup->api->file_write(startup->standard_output, data, length, &written)`
+`c_demo` include `application.h` and call through the instance's `startup->system_table`.
+For example, `startup->system_table->file_write(startup->standard_output, data, length, &written)`
 writes to the borrowed output stream. Read the running Xila version from
-`startup->api->version`.
+`startup->system_table->version`.
 
 `XilaStartup.size` is the structure size in bytes. Check it before reading its
-fields, and check `api->version` and `api->size` against the required slots.
-The API pointer is always present. Optional capability pointers may be null.
+fields, and check `system_table->version` and `system_table->size` against the required slots.
+The system table pointer is always present. Optional capability pointers may be null.
 Arguments are UTF-8 `XilaString` pairs without NUL terminators. The argument
 array is null at count zero. `XilaStartup.program_name` carries the executable's
 launch name separately and is empty for a linked entry. `XilaStartup.process` is the process capability, null
@@ -599,7 +599,7 @@ the calling coroutine belongs to. The host stores it in the process's group when
 starts the entry, and clears it when the entry returns or exits. It returns null outside a
 process. On a target without stack switching, one program runs at a time and the call returns
 the block of the running entry. Rust applications get this from `xila-sys` with its `linked`
-feature: `runtime::startup()` and `runtime::api()` call `__xila_current_startup()`, and
+feature: `runtime::startup()` and `runtime::system_table()` call `__xila_current_startup()`, and
 `xila_sys::entry!(main)` emits `unsafe extern "C" fn xila_entry` without the ELF note. The
 `linked` and `link` features exclude each other. `link` builds a standalone static PIE
 image; `linked` builds code for the firmware's own linker.
@@ -614,7 +614,7 @@ object: position-independent code links into both the firmware's image and PIE h
 binaries (Linux tests, Rust test binaries), which non-PIC code cannot. Two different
 localized programs therefore never collide and can run concurrently in the plain form.
 Two concurrent launches of the *same* program, however, share that program's
-`.data`/`.bss` (`xila_sdk_api`, `xila_process`, `stdout`, ...), so declare a C program
+`.data`/`.bss` (`xila_sdk_system_table`, `xila_process`, `stdout`, ...), so declare a C program
 with the `exclusive` form of `linked_executable!` (or run it with
 `run_linked_exclusive` over an `ExclusiveSlot`): a second concurrent launch fails
 immediately with `BUSY_FAILURE` (16, `EBUSY`) without touching the entry, and the slot is
@@ -891,7 +891,7 @@ trips, capability failures and numeric DNS.
 - [0201. Pass typed opaque handles in the native interface](../../../documentation/decisions/0201-opaque-native-handles.md)
 - [0202. Pass launch capabilities in a size-prefixed startup block](../../../documentation/decisions/0202-startup-capabilities.md)
 - [0203. Suspend blocking native calls on stackful coroutines](../../../documentation/decisions/0203-suspend-blocking-native-calls.md)
-- [0204. Generate the native interface from XilaApi](../../../documentation/decisions/0204-generate-the-application-abi.md)
+- [0204. Generate the native interface from XilaSystemTable](../../../documentation/decisions/0204-generate-the-application-abi.md)
 - [0206. Reject lifecycle functions in the first loader](../../../documentation/decisions/0206-reject-static-image-initializers.md)
 - [0207. Remove the legacy public C interface and keep internal C support](../../../documentation/decisions/0207-keep-c-support-internal.md)
 - [0208. Build target-specific SDK archives with picolibc and a POSIX layer](../../../documentation/decisions/0208-build-target-specific-posix-kits.md)

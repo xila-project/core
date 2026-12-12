@@ -1,7 +1,7 @@
-/* Generated from XilaApi. Do not edit. */
+/* Generated from XilaSystemTable. Do not edit. */
 #include "stubs.h"
 
-extern const XilaApi *xila_sdk_api;
+extern const XilaSystemTable *xila_sdk_system_table;
 
 static XilaStatus unavailable_directory_open(XilaDirectory const * parent, char const * path, size_t path_length, uint32_t rights, XilaDirectory * * directory) {
     (void)parent;
@@ -13,7 +13,7 @@ static XilaStatus unavailable_directory_open(XilaDirectory const * parent, char 
 }
 
 XilaStatus xila_directory_open(XilaDirectory const * parent, char const * path, size_t path_length, uint32_t rights, XilaDirectory * * directory) {
-    return xila_sdk_api->directory_open(parent, path, path_length, rights, directory);
+    return xila_sdk_system_table->directory_open(parent, path, path_length, rights, directory);
 }
 
 static XilaStatus unavailable_directory_close(XilaDirectory * directory) {
@@ -22,7 +22,7 @@ static XilaStatus unavailable_directory_close(XilaDirectory * directory) {
 }
 
 XilaStatus xila_directory_close(XilaDirectory * directory) {
-    return xila_sdk_api->directory_close(directory);
+    return xila_sdk_system_table->directory_close(directory);
 }
 
 static XilaStatus unavailable_directory_create(XilaDirectory const * directory, char const * path, size_t length) {
@@ -33,7 +33,7 @@ static XilaStatus unavailable_directory_create(XilaDirectory const * directory, 
 }
 
 XilaStatus xila_directory_create(XilaDirectory const * directory, char const * path, size_t length) {
-    return xila_sdk_api->directory_create(directory, path, length);
+    return xila_sdk_system_table->directory_create(directory, path, length);
 }
 
 static XilaStatus unavailable_directory_remove(XilaDirectory const * directory, char const * path, size_t length, uint32_t flags) {
@@ -45,7 +45,7 @@ static XilaStatus unavailable_directory_remove(XilaDirectory const * directory, 
 }
 
 XilaStatus xila_directory_remove(XilaDirectory const * directory, char const * path, size_t length, uint32_t flags) {
-    return xila_sdk_api->directory_remove(directory, path, length, flags);
+    return xila_sdk_system_table->directory_remove(directory, path, length, flags);
 }
 
 static XilaStatus unavailable_directory_rename(XilaDirectory const * from, char const * from_path, size_t from_length, XilaDirectory const * to, char const * to_path, size_t to_length) {
@@ -59,7 +59,7 @@ static XilaStatus unavailable_directory_rename(XilaDirectory const * from, char 
 }
 
 XilaStatus xila_directory_rename(XilaDirectory const * from, char const * from_path, size_t from_length, XilaDirectory const * to, char const * to_path, size_t to_length) {
-    return xila_sdk_api->directory_rename(from, from_path, from_length, to, to_path, to_length);
+    return xila_sdk_system_table->directory_rename(from, from_path, from_length, to, to_path, to_length);
 }
 
 static XilaStatus unavailable_file_open(XilaDirectory const * directory, char const * path, size_t path_length, uint32_t flags, XilaFile * * file) {
@@ -72,7 +72,7 @@ static XilaStatus unavailable_file_open(XilaDirectory const * directory, char co
 }
 
 XilaStatus xila_file_open(XilaDirectory const * directory, char const * path, size_t path_length, uint32_t flags, XilaFile * * file) {
-    return xila_sdk_api->file_open(directory, path, path_length, flags, file);
+    return xila_sdk_system_table->file_open(directory, path, path_length, flags, file);
 }
 
 static XilaStatus unavailable_file_read(XilaFile * file, void * buffer, size_t size, size_t * count) {
@@ -84,7 +84,7 @@ static XilaStatus unavailable_file_read(XilaFile * file, void * buffer, size_t s
 }
 
 XilaStatus xila_file_read(XilaFile * file, void * buffer, size_t size, size_t * count) {
-    return xila_sdk_api->file_read(file, buffer, size, count);
+    return xila_sdk_system_table->file_read(file, buffer, size, count);
 }
 
 static XilaStatus unavailable_file_write(XilaFile * file, void const * buffer, size_t size, size_t * count) {
@@ -96,7 +96,7 @@ static XilaStatus unavailable_file_write(XilaFile * file, void const * buffer, s
 }
 
 XilaStatus xila_file_write(XilaFile * file, void const * buffer, size_t size, size_t * count) {
-    return xila_sdk_api->file_write(file, buffer, size, count);
+    return xila_sdk_system_table->file_write(file, buffer, size, count);
 }
 
 static XilaStatus unavailable_file_seek(XilaFile * file, int64_t offset, uint32_t whence, uint64_t * position) {
@@ -108,7 +108,7 @@ static XilaStatus unavailable_file_seek(XilaFile * file, int64_t offset, uint32_
 }
 
 XilaStatus xila_file_seek(XilaFile * file, int64_t offset, uint32_t whence, uint64_t * position) {
-    return xila_sdk_api->file_seek(file, offset, whence, position);
+    return xila_sdk_system_table->file_seek(file, offset, whence, position);
 }
 
 static XilaStatus unavailable_file_flush(XilaFile * file) {
@@ -117,7 +117,7 @@ static XilaStatus unavailable_file_flush(XilaFile * file) {
 }
 
 XilaStatus xila_file_flush(XilaFile * file) {
-    return xila_sdk_api->file_flush(file);
+    return xila_sdk_system_table->file_flush(file);
 }
 
 static XilaStatus unavailable_file_close(XilaFile * file) {
@@ -126,7 +126,7 @@ static XilaStatus unavailable_file_close(XilaFile * file) {
 }
 
 XilaStatus xila_file_close(XilaFile * file) {
-    return xila_sdk_api->file_close(file);
+    return xila_sdk_system_table->file_close(file);
 }
 
 static XilaStatus unavailable_file_set_size(XilaFile * file, uint64_t size) {
@@ -136,7 +136,7 @@ static XilaStatus unavailable_file_set_size(XilaFile * file, uint64_t size) {
 }
 
 XilaStatus xila_file_set_size(XilaFile * file, uint64_t size) {
-    return xila_sdk_api->file_set_size(file, size);
+    return xila_sdk_system_table->file_set_size(file, size);
 }
 
 static XilaStatus unavailable_file_get_statistics(XilaFile * file, XilaStatistics * output) {
@@ -146,7 +146,7 @@ static XilaStatus unavailable_file_get_statistics(XilaFile * file, XilaStatistic
 }
 
 XilaStatus xila_file_get_statistics(XilaFile * file, XilaStatistics * output) {
-    return xila_sdk_api->file_get_statistics(file, output);
+    return xila_sdk_system_table->file_get_statistics(file, output);
 }
 
 static XilaStatus unavailable_directory_get_statistics(XilaDirectory const * directory, char const * path, size_t length, uint32_t flags, XilaStatistics * output) {
@@ -159,7 +159,7 @@ static XilaStatus unavailable_directory_get_statistics(XilaDirectory const * dir
 }
 
 XilaStatus xila_directory_get_statistics(XilaDirectory const * directory, char const * path, size_t length, uint32_t flags, XilaStatistics * output) {
-    return xila_sdk_api->directory_get_statistics(directory, path, length, flags, output);
+    return xila_sdk_system_table->directory_get_statistics(directory, path, length, flags, output);
 }
 
 static XilaStatus unavailable_directory_iterator_open(XilaDirectory const * directory, char const * path, size_t length, XilaDirectoryIterator * * output) {
@@ -171,7 +171,7 @@ static XilaStatus unavailable_directory_iterator_open(XilaDirectory const * dire
 }
 
 XilaStatus xila_directory_iterator_open(XilaDirectory const * directory, char const * path, size_t length, XilaDirectoryIterator * * output) {
-    return xila_sdk_api->directory_iterator_open(directory, path, length, output);
+    return xila_sdk_system_table->directory_iterator_open(directory, path, length, output);
 }
 
 static XilaStatus unavailable_directory_iterator_next(XilaDirectoryIterator * iterator, char * name_buffer, size_t capacity, size_t * name_length, uint32_t * kind) {
@@ -184,7 +184,7 @@ static XilaStatus unavailable_directory_iterator_next(XilaDirectoryIterator * it
 }
 
 XilaStatus xila_directory_iterator_next(XilaDirectoryIterator * iterator, char * name_buffer, size_t capacity, size_t * name_length, uint32_t * kind) {
-    return xila_sdk_api->directory_iterator_next(iterator, name_buffer, capacity, name_length, kind);
+    return xila_sdk_system_table->directory_iterator_next(iterator, name_buffer, capacity, name_length, kind);
 }
 
 static XilaStatus unavailable_directory_iterator_rewind(XilaDirectoryIterator * iterator) {
@@ -193,7 +193,7 @@ static XilaStatus unavailable_directory_iterator_rewind(XilaDirectoryIterator * 
 }
 
 XilaStatus xila_directory_iterator_rewind(XilaDirectoryIterator * iterator) {
-    return xila_sdk_api->directory_iterator_rewind(iterator);
+    return xila_sdk_system_table->directory_iterator_rewind(iterator);
 }
 
 static XilaStatus unavailable_directory_iterator_close(XilaDirectoryIterator * iterator) {
@@ -202,7 +202,7 @@ static XilaStatus unavailable_directory_iterator_close(XilaDirectoryIterator * i
 }
 
 XilaStatus xila_directory_iterator_close(XilaDirectoryIterator * iterator) {
-    return xila_sdk_api->directory_iterator_close(iterator);
+    return xila_sdk_system_table->directory_iterator_close(iterator);
 }
 
 static XilaStatus unavailable_time_monotonic(uint64_t * nanoseconds) {
@@ -211,7 +211,7 @@ static XilaStatus unavailable_time_monotonic(uint64_t * nanoseconds) {
 }
 
 XilaStatus xila_time_monotonic(uint64_t * nanoseconds) {
-    return xila_sdk_api->time_monotonic(nanoseconds);
+    return xila_sdk_system_table->time_monotonic(nanoseconds);
 }
 
 static XilaStatus unavailable_time_realtime(int64_t * nanoseconds) {
@@ -220,7 +220,7 @@ static XilaStatus unavailable_time_realtime(int64_t * nanoseconds) {
 }
 
 XilaStatus xila_time_realtime(int64_t * nanoseconds) {
-    return xila_sdk_api->time_realtime(nanoseconds);
+    return xila_sdk_system_table->time_realtime(nanoseconds);
 }
 
 static XilaStatus unavailable_network_close(XilaNetwork * network) {
@@ -229,7 +229,7 @@ static XilaStatus unavailable_network_close(XilaNetwork * network) {
 }
 
 XilaStatus xila_network_close(XilaNetwork * network) {
-    return xila_sdk_api->network_close(network);
+    return xila_sdk_system_table->network_close(network);
 }
 
 static XilaStatus unavailable_tcp_connect(XilaNetwork const * network, XilaNetworkAddress const * address, uint32_t timeout_ms, XilaTcp * * connection) {
@@ -241,7 +241,7 @@ static XilaStatus unavailable_tcp_connect(XilaNetwork const * network, XilaNetwo
 }
 
 XilaStatus xila_tcp_connect(XilaNetwork const * network, XilaNetworkAddress const * address, uint32_t timeout_ms, XilaTcp * * connection) {
-    return xila_sdk_api->tcp_connect(network, address, timeout_ms, connection);
+    return xila_sdk_system_table->tcp_connect(network, address, timeout_ms, connection);
 }
 
 static XilaStatus unavailable_tcp_listen(XilaNetwork const * network, XilaNetworkAddress const * address, XilaTcpListener * * listener) {
@@ -252,7 +252,7 @@ static XilaStatus unavailable_tcp_listen(XilaNetwork const * network, XilaNetwor
 }
 
 XilaStatus xila_tcp_listen(XilaNetwork const * network, XilaNetworkAddress const * address, XilaTcpListener * * listener) {
-    return xila_sdk_api->tcp_listen(network, address, listener);
+    return xila_sdk_system_table->tcp_listen(network, address, listener);
 }
 
 static XilaStatus unavailable_tcp_accept(XilaTcpListener * listener, XilaTcp * * connection) {
@@ -262,7 +262,7 @@ static XilaStatus unavailable_tcp_accept(XilaTcpListener * listener, XilaTcp * *
 }
 
 XilaStatus xila_tcp_accept(XilaTcpListener * listener, XilaTcp * * connection) {
-    return xila_sdk_api->tcp_accept(listener, connection);
+    return xila_sdk_system_table->tcp_accept(listener, connection);
 }
 
 static XilaStatus unavailable_tcp_close(XilaTcp * socket) {
@@ -271,7 +271,7 @@ static XilaStatus unavailable_tcp_close(XilaTcp * socket) {
 }
 
 XilaStatus xila_tcp_close(XilaTcp * socket) {
-    return xila_sdk_api->tcp_close(socket);
+    return xila_sdk_system_table->tcp_close(socket);
 }
 
 static XilaStatus unavailable_tcp_listener_close(XilaTcpListener * socket) {
@@ -280,7 +280,7 @@ static XilaStatus unavailable_tcp_listener_close(XilaTcpListener * socket) {
 }
 
 XilaStatus xila_tcp_listener_close(XilaTcpListener * socket) {
-    return xila_sdk_api->tcp_listener_close(socket);
+    return xila_sdk_system_table->tcp_listener_close(socket);
 }
 
 static XilaStatus unavailable_tcp_shutdown(XilaTcp * socket, uint32_t direction) {
@@ -290,7 +290,7 @@ static XilaStatus unavailable_tcp_shutdown(XilaTcp * socket, uint32_t direction)
 }
 
 XilaStatus xila_tcp_shutdown(XilaTcp * socket, uint32_t direction) {
-    return xila_sdk_api->tcp_shutdown(socket, direction);
+    return xila_sdk_system_table->tcp_shutdown(socket, direction);
 }
 
 static XilaStatus unavailable_tcp_send(XilaTcp * socket, void const * buffer, size_t size, size_t * count) {
@@ -302,7 +302,7 @@ static XilaStatus unavailable_tcp_send(XilaTcp * socket, void const * buffer, si
 }
 
 XilaStatus xila_tcp_send(XilaTcp * socket, void const * buffer, size_t size, size_t * count) {
-    return xila_sdk_api->tcp_send(socket, buffer, size, count);
+    return xila_sdk_system_table->tcp_send(socket, buffer, size, count);
 }
 
 static XilaStatus unavailable_tcp_receive(XilaTcp * socket, void * buffer, size_t size, size_t * count) {
@@ -314,7 +314,7 @@ static XilaStatus unavailable_tcp_receive(XilaTcp * socket, void * buffer, size_
 }
 
 XilaStatus xila_tcp_receive(XilaTcp * socket, void * buffer, size_t size, size_t * count) {
-    return xila_sdk_api->tcp_receive(socket, buffer, size, count);
+    return xila_sdk_system_table->tcp_receive(socket, buffer, size, count);
 }
 
 static XilaStatus unavailable_tcp_local_address(XilaTcp const * socket, XilaNetworkAddress * address) {
@@ -324,7 +324,7 @@ static XilaStatus unavailable_tcp_local_address(XilaTcp const * socket, XilaNetw
 }
 
 XilaStatus xila_tcp_local_address(XilaTcp const * socket, XilaNetworkAddress * address) {
-    return xila_sdk_api->tcp_local_address(socket, address);
+    return xila_sdk_system_table->tcp_local_address(socket, address);
 }
 
 static XilaStatus unavailable_tcp_peer_address(XilaTcp const * socket, XilaNetworkAddress * address) {
@@ -334,7 +334,7 @@ static XilaStatus unavailable_tcp_peer_address(XilaTcp const * socket, XilaNetwo
 }
 
 XilaStatus xila_tcp_peer_address(XilaTcp const * socket, XilaNetworkAddress * address) {
-    return xila_sdk_api->tcp_peer_address(socket, address);
+    return xila_sdk_system_table->tcp_peer_address(socket, address);
 }
 
 static XilaStatus unavailable_udp_bind(XilaNetwork const * network, XilaNetworkAddress const * address, XilaUdp * * socket) {
@@ -345,7 +345,7 @@ static XilaStatus unavailable_udp_bind(XilaNetwork const * network, XilaNetworkA
 }
 
 XilaStatus xila_udp_bind(XilaNetwork const * network, XilaNetworkAddress const * address, XilaUdp * * socket) {
-    return xila_sdk_api->udp_bind(network, address, socket);
+    return xila_sdk_system_table->udp_bind(network, address, socket);
 }
 
 static XilaStatus unavailable_udp_close(XilaUdp * socket) {
@@ -354,7 +354,7 @@ static XilaStatus unavailable_udp_close(XilaUdp * socket) {
 }
 
 XilaStatus xila_udp_close(XilaUdp * socket) {
-    return xila_sdk_api->udp_close(socket);
+    return xila_sdk_system_table->udp_close(socket);
 }
 
 static XilaStatus unavailable_udp_send_to(XilaUdp * socket, void const * buffer, size_t size, XilaNetworkAddress const * address, size_t * count) {
@@ -367,7 +367,7 @@ static XilaStatus unavailable_udp_send_to(XilaUdp * socket, void const * buffer,
 }
 
 XilaStatus xila_udp_send_to(XilaUdp * socket, void const * buffer, size_t size, XilaNetworkAddress const * address, size_t * count) {
-    return xila_sdk_api->udp_send_to(socket, buffer, size, address, count);
+    return xila_sdk_system_table->udp_send_to(socket, buffer, size, address, count);
 }
 
 static XilaStatus unavailable_udp_receive_from(XilaUdp * socket, void * buffer, size_t size, XilaNetworkAddress * address, size_t * count) {
@@ -380,7 +380,7 @@ static XilaStatus unavailable_udp_receive_from(XilaUdp * socket, void * buffer, 
 }
 
 XilaStatus xila_udp_receive_from(XilaUdp * socket, void * buffer, size_t size, XilaNetworkAddress * address, size_t * count) {
-    return xila_sdk_api->udp_receive_from(socket, buffer, size, address, count);
+    return xila_sdk_system_table->udp_receive_from(socket, buffer, size, address, count);
 }
 
 static XilaStatus unavailable_network_resolve(XilaNetwork const * network, char const * host, size_t host_length, uint32_t family, XilaNetworkAddress * addresses, size_t * count) {
@@ -394,7 +394,7 @@ static XilaStatus unavailable_network_resolve(XilaNetwork const * network, char 
 }
 
 XilaStatus xila_network_resolve(XilaNetwork const * network, char const * host, size_t host_length, uint32_t family, XilaNetworkAddress * addresses, size_t * count) {
-    return xila_sdk_api->network_resolve(network, host, host_length, family, addresses, count);
+    return xila_sdk_system_table->network_resolve(network, host, host_length, family, addresses, count);
 }
 
 static XilaStatus unavailable_heap_allocate(XilaHeap * heap, size_t size, void * * allocation) {
@@ -405,7 +405,7 @@ static XilaStatus unavailable_heap_allocate(XilaHeap * heap, size_t size, void *
 }
 
 XilaStatus xila_heap_allocate(XilaHeap * heap, size_t size, void * * allocation) {
-    return xila_sdk_api->heap_allocate(heap, size, allocation);
+    return xila_sdk_system_table->heap_allocate(heap, size, allocation);
 }
 
 static XilaStatus unavailable_heap_reallocate(XilaHeap * heap, void * pointer, size_t size, void * * allocation) {
@@ -417,7 +417,7 @@ static XilaStatus unavailable_heap_reallocate(XilaHeap * heap, void * pointer, s
 }
 
 XilaStatus xila_heap_reallocate(XilaHeap * heap, void * pointer, size_t size, void * * allocation) {
-    return xila_sdk_api->heap_reallocate(heap, pointer, size, allocation);
+    return xila_sdk_system_table->heap_reallocate(heap, pointer, size, allocation);
 }
 
 static XilaStatus unavailable_heap_free(XilaHeap * heap, void * pointer) {
@@ -427,7 +427,7 @@ static XilaStatus unavailable_heap_free(XilaHeap * heap, void * pointer) {
 }
 
 XilaStatus xila_heap_free(XilaHeap * heap, void * pointer) {
-    return xila_sdk_api->heap_free(heap, pointer);
+    return xila_sdk_system_table->heap_free(heap, pointer);
 }
 
 static XilaStatus unavailable_time_resolution(uint32_t clock, uint64_t * nanoseconds) {
@@ -437,7 +437,7 @@ static XilaStatus unavailable_time_resolution(uint32_t clock, uint64_t * nanosec
 }
 
 XilaStatus xila_time_resolution(uint32_t clock, uint64_t * nanoseconds) {
-    return xila_sdk_api->time_resolution(clock, nanoseconds);
+    return xila_sdk_system_table->time_resolution(clock, nanoseconds);
 }
 
 static XilaStatus unavailable_time_sleep(uint64_t nanoseconds) {
@@ -446,7 +446,7 @@ static XilaStatus unavailable_time_sleep(uint64_t nanoseconds) {
 }
 
 XilaStatus xila_time_sleep(uint64_t nanoseconds) {
-    return xila_sdk_api->time_sleep(nanoseconds);
+    return xila_sdk_system_table->time_sleep(nanoseconds);
 }
 
 static XilaStatus unavailable_random_fill(void * buffer, size_t size) {
@@ -456,7 +456,7 @@ static XilaStatus unavailable_random_fill(void * buffer, size_t size) {
 }
 
 XilaStatus xila_random_fill(void * buffer, size_t size) {
-    return xila_sdk_api->random_fill(buffer, size);
+    return xila_sdk_system_table->random_fill(buffer, size);
 }
 
 static XilaStatus unavailable_process_id(XilaProcess const * process, uint32_t * id) {
@@ -466,7 +466,7 @@ static XilaStatus unavailable_process_id(XilaProcess const * process, uint32_t *
 }
 
 XilaStatus xila_process_id(XilaProcess const * process, uint32_t * id) {
-    return xila_sdk_api->process_id(process, id);
+    return xila_sdk_system_table->process_id(process, id);
 }
 
 static XilaStatus unavailable_process_parent_id(XilaProcess const * process, uint32_t * id) {
@@ -476,7 +476,7 @@ static XilaStatus unavailable_process_parent_id(XilaProcess const * process, uin
 }
 
 XilaStatus xila_process_parent_id(XilaProcess const * process, uint32_t * id) {
-    return xila_sdk_api->process_parent_id(process, id);
+    return xila_sdk_system_table->process_parent_id(process, id);
 }
 
 static XilaStatus unavailable_process_exit(XilaProcess const * process, int32_t status) {
@@ -486,7 +486,7 @@ static XilaStatus unavailable_process_exit(XilaProcess const * process, int32_t 
 }
 
 XilaStatus xila_process_exit(XilaProcess const * process, int32_t status) {
-    return xila_sdk_api->process_exit(process, status);
+    return xila_sdk_system_table->process_exit(process, status);
 }
 
 static XilaStatus unavailable_process_spawn(XilaProcess const * process, XilaDirectory const * directory, char const * path, size_t path_length, XilaSpawn const * spawn, XilaChild * * child) {
@@ -500,7 +500,7 @@ static XilaStatus unavailable_process_spawn(XilaProcess const * process, XilaDir
 }
 
 XilaStatus xila_process_spawn(XilaProcess const * process, XilaDirectory const * directory, char const * path, size_t path_length, XilaSpawn const * spawn, XilaChild * * child) {
-    return xila_sdk_api->process_spawn(process, directory, path, path_length, spawn, child);
+    return xila_sdk_system_table->process_spawn(process, directory, path, path_length, spawn, child);
 }
 
 static XilaStatus unavailable_process_wait(XilaProcess const * process, XilaChild * child, uint32_t flags, int32_t * status) {
@@ -512,7 +512,7 @@ static XilaStatus unavailable_process_wait(XilaProcess const * process, XilaChil
 }
 
 XilaStatus xila_process_wait(XilaProcess const * process, XilaChild * child, uint32_t flags, int32_t * status) {
-    return xila_sdk_api->process_wait(process, child, flags, status);
+    return xila_sdk_system_table->process_wait(process, child, flags, status);
 }
 
 static XilaStatus unavailable_process_child_close(XilaChild * child) {
@@ -521,7 +521,7 @@ static XilaStatus unavailable_process_child_close(XilaChild * child) {
 }
 
 XilaStatus xila_process_child_close(XilaChild * child) {
-    return xila_sdk_api->process_child_close(child);
+    return xila_sdk_system_table->process_child_close(child);
 }
 
 static XilaStatus unavailable_env_get(XilaProcess const * process, char const * name, size_t name_length, char * buffer, size_t capacity, size_t * value_length) {
@@ -535,7 +535,7 @@ static XilaStatus unavailable_env_get(XilaProcess const * process, char const * 
 }
 
 XilaStatus xila_env_get(XilaProcess const * process, char const * name, size_t name_length, char * buffer, size_t capacity, size_t * value_length) {
-    return xila_sdk_api->env_get(process, name, name_length, buffer, capacity, value_length);
+    return xila_sdk_system_table->env_get(process, name, name_length, buffer, capacity, value_length);
 }
 
 static XilaStatus unavailable_env_set(XilaProcess const * process, char const * name, size_t name_length, char const * value, size_t value_length) {
@@ -548,7 +548,7 @@ static XilaStatus unavailable_env_set(XilaProcess const * process, char const * 
 }
 
 XilaStatus xila_env_set(XilaProcess const * process, char const * name, size_t name_length, char const * value, size_t value_length) {
-    return xila_sdk_api->env_set(process, name, name_length, value, value_length);
+    return xila_sdk_system_table->env_set(process, name, name_length, value, value_length);
 }
 
 static XilaStatus unavailable_env_remove(XilaProcess const * process, char const * name, size_t name_length) {
@@ -559,7 +559,7 @@ static XilaStatus unavailable_env_remove(XilaProcess const * process, char const
 }
 
 XilaStatus xila_env_remove(XilaProcess const * process, char const * name, size_t name_length) {
-    return xila_sdk_api->env_remove(process, name, name_length);
+    return xila_sdk_system_table->env_remove(process, name, name_length);
 }
 
 static XilaStatus unavailable_env_entry(XilaProcess const * process, size_t index, char * buffer, size_t capacity, size_t * entry_length) {
@@ -572,7 +572,7 @@ static XilaStatus unavailable_env_entry(XilaProcess const * process, size_t inde
 }
 
 XilaStatus xila_env_entry(XilaProcess const * process, size_t index, char * buffer, size_t capacity, size_t * entry_length) {
-    return xila_sdk_api->env_entry(process, index, buffer, capacity, entry_length);
+    return xila_sdk_system_table->env_entry(process, index, buffer, capacity, entry_length);
 }
 
 static XilaStatus unavailable_thread_spawn(XilaProcess const * process, size_t stack_size, XilaThreadEntry entry, void * argument, size_t * thread) {
@@ -585,7 +585,7 @@ static XilaStatus unavailable_thread_spawn(XilaProcess const * process, size_t s
 }
 
 XilaStatus xila_thread_spawn(XilaProcess const * process, size_t stack_size, XilaThreadEntry entry, void * argument, size_t * thread) {
-    return xila_sdk_api->thread_spawn(process, stack_size, entry, argument, thread);
+    return xila_sdk_system_table->thread_spawn(process, stack_size, entry, argument, thread);
 }
 
 static XilaStatus unavailable_thread_join(size_t thread, void * * result) {
@@ -595,7 +595,7 @@ static XilaStatus unavailable_thread_join(size_t thread, void * * result) {
 }
 
 XilaStatus xila_thread_join(size_t thread, void * * result) {
-    return xila_sdk_api->thread_join(thread, result);
+    return xila_sdk_system_table->thread_join(thread, result);
 }
 
 static XilaStatus unavailable_thread_detach(size_t thread) {
@@ -604,7 +604,7 @@ static XilaStatus unavailable_thread_detach(size_t thread) {
 }
 
 XilaStatus xila_thread_detach(size_t thread) {
-    return xila_sdk_api->thread_detach(thread);
+    return xila_sdk_system_table->thread_detach(thread);
 }
 
 static XilaStatus unavailable_thread_yield(void) {
@@ -612,7 +612,7 @@ static XilaStatus unavailable_thread_yield(void) {
 }
 
 XilaStatus xila_thread_yield(void) {
-    return xila_sdk_api->thread_yield();
+    return xila_sdk_system_table->thread_yield();
 }
 
 static XilaStatus unavailable_thread_current(size_t * thread) {
@@ -621,7 +621,7 @@ static XilaStatus unavailable_thread_current(size_t * thread) {
 }
 
 XilaStatus xila_thread_current(size_t * thread) {
-    return xila_sdk_api->thread_current(thread);
+    return xila_sdk_system_table->thread_current(thread);
 }
 
 static XilaStatus unavailable_thread_key_create(size_t * key) {
@@ -630,7 +630,7 @@ static XilaStatus unavailable_thread_key_create(size_t * key) {
 }
 
 XilaStatus xila_thread_key_create(size_t * key) {
-    return xila_sdk_api->thread_key_create(key);
+    return xila_sdk_system_table->thread_key_create(key);
 }
 
 static XilaStatus unavailable_thread_key_delete(size_t key) {
@@ -639,7 +639,7 @@ static XilaStatus unavailable_thread_key_delete(size_t key) {
 }
 
 XilaStatus xila_thread_key_delete(size_t key) {
-    return xila_sdk_api->thread_key_delete(key);
+    return xila_sdk_system_table->thread_key_delete(key);
 }
 
 static XilaStatus unavailable_thread_tls_get(size_t key, void * * value) {
@@ -649,7 +649,7 @@ static XilaStatus unavailable_thread_tls_get(size_t key, void * * value) {
 }
 
 XilaStatus xila_thread_tls_get(size_t key, void * * value) {
-    return xila_sdk_api->thread_tls_get(key, value);
+    return xila_sdk_system_table->thread_tls_get(key, value);
 }
 
 static XilaStatus unavailable_thread_tls_set(size_t key, void * value) {
@@ -659,7 +659,7 @@ static XilaStatus unavailable_thread_tls_set(size_t key, void * value) {
 }
 
 XilaStatus xila_thread_tls_set(size_t key, void * value) {
-    return xila_sdk_api->thread_tls_set(key, value);
+    return xila_sdk_system_table->thread_tls_set(key, value);
 }
 
 static XilaStatus unavailable_thread_libc(XilaThreadLibc * * location) {
@@ -668,7 +668,7 @@ static XilaStatus unavailable_thread_libc(XilaThreadLibc * * location) {
 }
 
 XilaStatus xila_thread_libc(XilaThreadLibc * * location) {
-    return xila_sdk_api->thread_libc(location);
+    return xila_sdk_system_table->thread_libc(location);
 }
 
 static XilaStatus unavailable_mutex_init(XilaMutex * mutex, uint32_t flags) {
@@ -678,7 +678,7 @@ static XilaStatus unavailable_mutex_init(XilaMutex * mutex, uint32_t flags) {
 }
 
 XilaStatus xila_mutex_init(XilaMutex * mutex, uint32_t flags) {
-    return xila_sdk_api->mutex_init(mutex, flags);
+    return xila_sdk_system_table->mutex_init(mutex, flags);
 }
 
 static XilaStatus unavailable_mutex_destroy(XilaMutex * mutex) {
@@ -687,7 +687,7 @@ static XilaStatus unavailable_mutex_destroy(XilaMutex * mutex) {
 }
 
 XilaStatus xila_mutex_destroy(XilaMutex * mutex) {
-    return xila_sdk_api->mutex_destroy(mutex);
+    return xila_sdk_system_table->mutex_destroy(mutex);
 }
 
 static XilaStatus unavailable_mutex_lock(XilaMutex * mutex, uint32_t flags) {
@@ -697,7 +697,7 @@ static XilaStatus unavailable_mutex_lock(XilaMutex * mutex, uint32_t flags) {
 }
 
 XilaStatus xila_mutex_lock(XilaMutex * mutex, uint32_t flags) {
-    return xila_sdk_api->mutex_lock(mutex, flags);
+    return xila_sdk_system_table->mutex_lock(mutex, flags);
 }
 
 static XilaStatus unavailable_mutex_unlock(XilaMutex * mutex) {
@@ -706,7 +706,7 @@ static XilaStatus unavailable_mutex_unlock(XilaMutex * mutex) {
 }
 
 XilaStatus xila_mutex_unlock(XilaMutex * mutex) {
-    return xila_sdk_api->mutex_unlock(mutex);
+    return xila_sdk_system_table->mutex_unlock(mutex);
 }
 
 static XilaStatus unavailable_condition_init(XilaCondition * condition) {
@@ -715,7 +715,7 @@ static XilaStatus unavailable_condition_init(XilaCondition * condition) {
 }
 
 XilaStatus xila_condition_init(XilaCondition * condition) {
-    return xila_sdk_api->condition_init(condition);
+    return xila_sdk_system_table->condition_init(condition);
 }
 
 static XilaStatus unavailable_condition_destroy(XilaCondition * condition) {
@@ -724,7 +724,7 @@ static XilaStatus unavailable_condition_destroy(XilaCondition * condition) {
 }
 
 XilaStatus xila_condition_destroy(XilaCondition * condition) {
-    return xila_sdk_api->condition_destroy(condition);
+    return xila_sdk_system_table->condition_destroy(condition);
 }
 
 static XilaStatus unavailable_condition_wait(XilaCondition * condition, XilaMutex * mutex, uint32_t clock, int64_t const * deadline) {
@@ -736,7 +736,7 @@ static XilaStatus unavailable_condition_wait(XilaCondition * condition, XilaMute
 }
 
 XilaStatus xila_condition_wait(XilaCondition * condition, XilaMutex * mutex, uint32_t clock, int64_t const * deadline) {
-    return xila_sdk_api->condition_wait(condition, mutex, clock, deadline);
+    return xila_sdk_system_table->condition_wait(condition, mutex, clock, deadline);
 }
 
 static XilaStatus unavailable_condition_notify(XilaCondition * condition, bool all) {
@@ -746,7 +746,7 @@ static XilaStatus unavailable_condition_notify(XilaCondition * condition, bool a
 }
 
 XilaStatus xila_condition_notify(XilaCondition * condition, bool all) {
-    return xila_sdk_api->condition_notify(condition, all);
+    return xila_sdk_system_table->condition_notify(condition, all);
 }
 
 static XilaStatus unavailable_thread_has_workers(bool * live) {
@@ -755,7 +755,7 @@ static XilaStatus unavailable_thread_has_workers(bool * live) {
 }
 
 XilaStatus xila_thread_has_workers(bool * live) {
-    return xila_sdk_api->thread_has_workers(live);
+    return xila_sdk_system_table->thread_has_workers(live);
 }
 
 static XilaStatus unavailable_thread_stop_others(XilaProcess const * process) {
@@ -764,7 +764,7 @@ static XilaStatus unavailable_thread_stop_others(XilaProcess const * process) {
 }
 
 XilaStatus xila_thread_stop_others(XilaProcess const * process) {
-    return xila_sdk_api->thread_stop_others(process);
+    return xila_sdk_system_table->thread_stop_others(process);
 }
 
 static XilaStatus unavailable_thread_exit(void * result) {
@@ -773,7 +773,7 @@ static XilaStatus unavailable_thread_exit(void * result) {
 }
 
 XilaStatus xila_thread_exit(void * result) {
-    return xila_sdk_api->thread_exit(result);
+    return xila_sdk_system_table->thread_exit(result);
 }
 
 static XilaStatus unavailable_poll_wait(XilaPollEntry * entries, size_t count, int32_t timeout_ms, size_t * ready_count) {
@@ -785,7 +785,7 @@ static XilaStatus unavailable_poll_wait(XilaPollEntry * entries, size_t count, i
 }
 
 XilaStatus xila_poll_wait(XilaPollEntry * entries, size_t count, int32_t timeout_ms, size_t * ready_count) {
-    return xila_sdk_api->poll_wait(entries, count, timeout_ms, ready_count);
+    return xila_sdk_system_table->poll_wait(entries, count, timeout_ms, ready_count);
 }
 
 static XilaStatus unavailable_file_read_at(XilaFile * file, void * buffer, size_t size, uint64_t offset, size_t * count) {
@@ -798,7 +798,7 @@ static XilaStatus unavailable_file_read_at(XilaFile * file, void * buffer, size_
 }
 
 XilaStatus xila_file_read_at(XilaFile * file, void * buffer, size_t size, uint64_t offset, size_t * count) {
-    return xila_sdk_api->file_read_at(file, buffer, size, offset, count);
+    return xila_sdk_system_table->file_read_at(file, buffer, size, offset, count);
 }
 
 static XilaStatus unavailable_file_write_at(XilaFile * file, void const * buffer, size_t size, uint64_t offset, size_t * count) {
@@ -811,7 +811,7 @@ static XilaStatus unavailable_file_write_at(XilaFile * file, void const * buffer
 }
 
 XilaStatus xila_file_write_at(XilaFile * file, void const * buffer, size_t size, uint64_t offset, size_t * count) {
-    return xila_sdk_api->file_write_at(file, buffer, size, offset, count);
+    return xila_sdk_system_table->file_write_at(file, buffer, size, offset, count);
 }
 
 static XilaStatus unavailable_file_duplicate(XilaFile const * file, XilaFile * * output) {
@@ -821,7 +821,7 @@ static XilaStatus unavailable_file_duplicate(XilaFile const * file, XilaFile * *
 }
 
 XilaStatus xila_file_duplicate(XilaFile const * file, XilaFile * * output) {
-    return xila_sdk_api->file_duplicate(file, output);
+    return xila_sdk_system_table->file_duplicate(file, output);
 }
 
 static XilaStatus unavailable_file_control(XilaFile * file, uint32_t command, void const * input, size_t input_size, void * output, size_t output_size) {
@@ -835,7 +835,7 @@ static XilaStatus unavailable_file_control(XilaFile * file, uint32_t command, vo
 }
 
 XilaStatus xila_file_control(XilaFile * file, uint32_t command, void const * input, size_t input_size, void * output, size_t output_size) {
-    return xila_sdk_api->file_control(file, command, input, input_size, output, output_size);
+    return xila_sdk_system_table->file_control(file, command, input, input_size, output, output_size);
 }
 
 static XilaStatus unavailable_file_is_terminal(XilaFile * file, bool * terminal) {
@@ -845,7 +845,7 @@ static XilaStatus unavailable_file_is_terminal(XilaFile * file, bool * terminal)
 }
 
 XilaStatus xila_file_is_terminal(XilaFile * file, bool * terminal) {
-    return xila_sdk_api->file_is_terminal(file, terminal);
+    return xila_sdk_system_table->file_is_terminal(file, terminal);
 }
 
 static XilaStatus unavailable_pipe_create(XilaProcess const * process, uint32_t flags, XilaFile * * reader, XilaFile * * writer) {
@@ -857,7 +857,7 @@ static XilaStatus unavailable_pipe_create(XilaProcess const * process, uint32_t 
 }
 
 XilaStatus xila_pipe_create(XilaProcess const * process, uint32_t flags, XilaFile * * reader, XilaFile * * writer) {
-    return xila_sdk_api->pipe_create(process, flags, reader, writer);
+    return xila_sdk_system_table->pipe_create(process, flags, reader, writer);
 }
 
 static XilaStatus unavailable_graphics_call(XilaProcess const * process, uint32_t function, size_t const * arguments, uint32_t argument_count, void * result) {
@@ -870,7 +870,7 @@ static XilaStatus unavailable_graphics_call(XilaProcess const * process, uint32_
 }
 
 XilaStatus xila_graphics_call(XilaProcess const * process, uint32_t function, size_t const * arguments, uint32_t argument_count, void * result) {
-    return xila_sdk_api->graphics_call(process, function, arguments, argument_count, result);
+    return xila_sdk_system_table->graphics_call(process, function, arguments, argument_count, result);
 }
 
 static XilaStatus unavailable_process_child_id(XilaChild const * child, uint32_t * id) {
@@ -880,12 +880,12 @@ static XilaStatus unavailable_process_child_id(XilaChild const * child, uint32_t
 }
 
 XilaStatus xila_process_child_id(XilaChild const * child, uint32_t * id) {
-    return xila_sdk_api->process_child_id(child, id);
+    return xila_sdk_system_table->process_child_id(child, id);
 }
 
-const XilaApi xila_sdk_fallback_api = {
+const XilaSystemTable xila_sdk_fallback_system_table = {
     .version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR,
-    .size = sizeof(XilaApi),
+    .size = sizeof(XilaSystemTable),
     .directory_open = unavailable_directory_open,
     .directory_close = unavailable_directory_close,
     .directory_create = unavailable_directory_create,

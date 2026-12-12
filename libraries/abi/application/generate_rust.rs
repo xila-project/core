@@ -37,7 +37,7 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig, table:
                         .parse_args::<syn::Ident>()
                         .is_ok_and(|name| name == "test")
             });
-            if module.content.is_none() && name != "api" && !test_only {
+            if module.content.is_none() && name != "system_table" && !test_only {
                 let file = src.join(format!("{name}.rs"));
                 let file = if file.is_file() {
                     file
@@ -185,7 +185,7 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig, table:
 fn is_exported_constant(item: &syn::ItemConst) -> bool {
     matches!(item.vis, Visibility::Public(_))
         && item.ident.to_string().starts_with("XILA_")
-        && item.ident != "XILA_API"
+        && item.ident != "XILA_SYSTEM_TABLE"
 }
 
 fn reject_feature_cfg(attrs: &[Attribute], name: &syn::Ident) {

@@ -4,7 +4,7 @@
 //! instead of a separate ABI number (xila-project/core#276). [`RUNNING`] is the
 //! one place that states the running version: it is derived at build time from
 //! Core's workspace version, so bumping `[workspace.package] version` updates
-//! the native ABI note, the native API table and every loader check together.
+//! the native ABI note, the native system table and every loader check together.
 #![no_std]
 
 use core::fmt;
@@ -21,7 +21,7 @@ impl Version {
         Self { major, minor }
     }
 
-    /// The 32-bit form stored in the native ELF ABI note and in `XilaApi.version`:
+    /// The 32-bit form stored in the native ELF ABI note and in `XilaSystemTable.version`:
     /// the major version in the upper 16 bits and the minor version in the lower 16 bits.
     pub const fn packed(self) -> u32 {
         ((self.major as u32) << 16) | self.minor as u32

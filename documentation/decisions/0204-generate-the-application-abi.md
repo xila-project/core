@@ -1,4 +1,4 @@
-# 0204. Generate the native interface from XilaApi
+# 0204. Generate the native interface from XilaSystemTable
 
 - Status: Accepted
 - Date: 2026-11-19
@@ -14,8 +14,8 @@ slots.
 
 ## Decision
 
-Use the Rust `#[repr(C)] XilaApi` structure as the source of truth for
-signatures and slot order. Supply the table in `XilaStartup.api`. Generate the C
+Use the Rust `#[repr(C)] XilaSystemTable` structure as the source of truth for
+signatures and slot order. Supply the table in `XilaStartup.system_table`. Generate the C
 header, stubs, slot snapshot and Rust declarations. Keep a size and version in
 the table.
 

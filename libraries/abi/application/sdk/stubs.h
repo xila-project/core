@@ -1,4 +1,4 @@
-/* Generated from XilaApi. Do not edit. */
+/* Generated from XilaSystemTable. Do not edit. */
 #ifndef XILA_SDK_STUBS_H
 #define XILA_SDK_STUBS_H
 

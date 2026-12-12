@@ -32,27 +32,27 @@ __attribute__((used, section(".note.custom"), aligned(8))) static const struct {
 
 int32_t _xila_start(const XilaStartup *startup) {
     if (startup->size != sizeof(*startup) || startup->argument_count > 1 ||
-        !startup->api || !startup->standard_input || !startup->standard_output ||
+        !startup->system_table || !startup->standard_input || !startup->standard_output ||
         calls++ != 0)
         return 1;
 
-    const XilaApi *api = startup->api;
-    if (api->version != abi_note.version || api->size < sizeof(*api))
+    const XilaSystemTable *system_table = startup->system_table;
+    if (system_table->version != abi_note.version || system_table->size < sizeof(*system_table))
         return 3;
 
     uint64_t monotonic, resolution;
     int64_t realtime;
-    if (api->time_monotonic(&monotonic) != XILA_STATUS_OK ||
-        api->time_realtime(&realtime) != XILA_STATUS_OK || realtime <= 0)
+    if (system_table->time_monotonic(&monotonic) != XILA_STATUS_OK ||
+        system_table->time_realtime(&realtime) != XILA_STATUS_OK || realtime <= 0)
         return 6;
-    if (api->time_resolution(XILA_CLOCK_MONOTONIC, &resolution) != XILA_STATUS_OK ||
+    if (system_table->time_resolution(XILA_CLOCK_MONOTONIC, &resolution) != XILA_STATUS_OK ||
         resolution == 0 ||
-        api->time_resolution(XILA_CLOCK_REALTIME, &resolution) != XILA_STATUS_OK ||
+        system_table->time_resolution(XILA_CLOCK_REALTIME, &resolution) != XILA_STATUS_OK ||
         resolution == 0)
         return 7;
 
     uint8_t random[8] = {0};
-    XilaStatus status = api->random_fill(random, sizeof(random));
+    XilaStatus status = system_table->random_fill(random, sizeof(random));
     if (startup->argument_count == 0)
         return status == XILA_STATUS_UNAVAILABLE ? 73 : 8;
     if (status != XILA_STATUS_OK)
@@ -63,10 +63,10 @@ int32_t _xila_start(const XilaStartup *startup) {
 
     char bytes[2];
     size_t count = 0;
-    if (api->file_read(startup->standard_input, bytes, sizeof(bytes), &count) != XILA_STATUS_OK ||
+    if (system_table->file_read(startup->standard_input, bytes, sizeof(bytes), &count) != XILA_STATUS_OK ||
         count != sizeof(bytes) || bytes[0] != expected[0] || bytes[1] != expected[1])
         return 4;
-    if (api->file_write(startup->standard_output, bytes, count, &count) != XILA_STATUS_OK ||
+    if (system_table->file_write(startup->standard_output, bytes, count, &count) != XILA_STATUS_OK ||
         count != sizeof(bytes))
         return 5;
     return 73;

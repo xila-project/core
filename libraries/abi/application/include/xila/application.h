@@ -467,7 +467,7 @@ typedef struct XilaPollEntry {
  * Networking slots return Unsupported when the runtime omits networking, and so does
  * the graphics slot when it omits graphics.
  */
-typedef struct XilaApi {
+typedef struct XilaSystemTable {
   /**
    * Packed major and minor Xila version: `(major << 16) | minor`.
    */
@@ -768,7 +768,7 @@ typedef struct XilaApi {
    * Read a child's process identifier, the value its `process_id` reports.
    */
   XilaStatus (*process_child_id)(const struct XilaChild *child, uint32_t *id);
-} XilaApi;
+} XilaSystemTable;
 
 /**
  * Callback that runs the loaded image's initialization or finalization functions.
@@ -779,7 +779,7 @@ typedef struct XilaLifecycle {
 
 /**
  * Host-owned startup data, valid only for the duration of the entry call.
- * The API is always present. Capability pointers may be null when not granted;
+ * The system table is always present. Capability pointers may be null when not granted;
  * the process capability is null for an application that is not a process, such
  * as a built-in one linked into the firmware, whose process calls fail with
  * InvalidArgument. A null argument array has argument_count zero.
@@ -790,7 +790,7 @@ typedef struct XilaLifecycle {
  */
 typedef struct XilaStartup {
   uint32_t size;
-  const struct XilaApi *api;
+  const struct XilaSystemTable *system_table;
   struct XilaHeap *heap;
   const struct XilaString *arguments;
   size_t argument_count;

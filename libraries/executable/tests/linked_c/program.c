@@ -38,7 +38,7 @@ static char *put_int(char *text, int value) {
 }
 
 int32_t xila_linked_start(const XilaStartup *startup) {
-    const XilaApi *api = startup->api;
+    const XilaSystemTable *system_table = startup->system_table;
     /* The first argument names this run; without one, the compiled-in label does. */
     const char *who = LABEL;
     size_t who_length = sizeof(LABEL) - 1;
@@ -54,7 +54,7 @@ int32_t xila_linked_start(const XilaStartup *startup) {
     for (int step = 0; step < 3; ++step) {
         state = helper(state);
         /* Suspend, so the other program runs between the steps. */
-        (void)api->time_sleep(5000000);
+        (void)system_table->time_sleep(5000000);
         char *text = line;
         for (size_t index = 0; index < who_length && text < line + sizeof line - 21; ++index)
             *text++ = who[index];
@@ -68,7 +68,7 @@ int32_t xila_linked_start(const XilaStartup *startup) {
         text = put_int(text, state);
         *text++ = '\n';
         size_t count = 0;
-        (void)api->file_write(startup->standard_output, line, (size_t)(text - line), &count);
+        (void)system_table->file_write(startup->standard_output, line, (size_t)(text - line), &count);
     }
     /* A shared `state` would have counted past 3 while the other program ran. */
     return state == 3 ? 0 : 1;

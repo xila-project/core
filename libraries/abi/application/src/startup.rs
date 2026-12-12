@@ -1,6 +1,7 @@
 //! Startup capabilities borrowed by a linked native C application.
 use crate::{
-    Directory, File, Heap, Network, Process, ProcessHost, XILA_API, XilaApi, registry::Registry,
+    Directory, File, Heap, Network, Process, ProcessHost, XILA_SYSTEM_TABLE, XilaSystemTable,
+    registry::Registry,
 };
 use alloc::{string::String, vec::Vec};
 use core::{ffi::c_char, ptr, ptr::NonNull};
@@ -20,7 +21,7 @@ pub struct XilaLifecycle {
 }
 
 /// Host-owned startup data, valid only for the duration of the entry call.
-/// The API is always present. Capability pointers may be null when not granted;
+/// The system table is always present. Capability pointers may be null when not granted;
 /// the process capability is null for an application that is not a process, such
 /// as a built-in one linked into the firmware, whose process calls fail with
 /// InvalidArgument. A null argument array has argument_count zero.
@@ -31,7 +32,7 @@ pub struct XilaLifecycle {
 #[repr(C)]
 pub struct XilaStartup {
     pub size: u32,
-    pub api: *const XilaApi,
+    pub system_table: *const XilaSystemTable,
     pub heap: *mut Heap,
     pub arguments: *const XilaString,
     pub argument_count: usize,
@@ -164,7 +165,7 @@ impl HostState {
             // Filled in by `enter`, which knows the heap and the capability.
             startup: XilaStartup {
                 size: 0,
-                api: ptr::null(),
+                system_table: ptr::null(),
                 heap: ptr::null_mut(),
                 arguments: ptr::null(),
                 argument_count: 0,
@@ -377,7 +378,7 @@ pub(crate) unsafe fn enter(
         let resources = &mut *resources;
         (*state).startup = XilaStartup {
             size: core::mem::size_of::<XilaStartup>() as u32,
-            api: &XILA_API,
+            system_table: &XILA_SYSTEM_TABLE,
             heap: heap.as_ptr(),
             arguments: if resources.arguments.is_empty() {
                 ptr::null()
