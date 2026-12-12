@@ -82,6 +82,7 @@ void _probe(void) {
 }
 
 void lv_mem_init(void) {}
+void xila_lvgl_assertion_failed(void) { for (;;) {} }
 void *lv_malloc_core(unsigned int size) { (void)size; return 0; }
 void lv_free_core(void *pointer) { (void)pointer; }
 void *lv_realloc_core(void *pointer, unsigned int size) { (void)pointer; (void)size; return 0; }
