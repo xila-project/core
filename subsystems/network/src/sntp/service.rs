@@ -299,7 +299,7 @@ pub struct Service {
 impl Service {
     /// `minimum_timestamp` is the platform's floor for UTC, as Unix time in
     /// UTC: on a device without a battery clock, the build date, for example
-    /// `time::Timestamp::from_seconds(BUILD_EPOCH)` with a signed epoch in seconds.
+    /// `time::Timestamp::from_seconds(BUILD_EPOCH as i64)`.
     /// Answers before it are rejected.
     pub fn new(
         task_manager: &'static TaskManager,

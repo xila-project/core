@@ -29,7 +29,7 @@ The supported microcontrollers are 32-bit. They have no instruction for 64-bit d
 
 ## Impact on the design priorities
 
-Setup for all numbers: measured on 2026-12-12 with the size probe of [decision 0344](0344-link-a-core-size-probe.md), target `thumbv7em-none-eabihf`, profile `release-embedded`, default features. Base: Core `56d32ab2`. Compiler: rustc 1.100.0. C compiler: Debian Clang 19.1.7, not the pinned Clang, so the absolute `.text` differs from `baseline.json` by a few hundred bytes. Symbol sizes come from `llvm-nm --size-sort`. Instruction counts come from `llvm-objdump`. No number comes from hardware.
+Setup for all numbers: measured on 2026-12-12 with the size probe of [decision 0344](0344-link-a-core-size-probe.md), target `thumbv7em-none-eabihf`, profile `release-embedded`, default features. Base: Core `56d32ab2`, measured for the change of #1223. The follow-up #1228 does not change `.text`. Compiler: rustc 1.100.0. C compiler: Debian Clang 19.1.7, not the pinned Clang, so the absolute `.text` differs from `baseline.json` by a few hundred bytes. Symbol sizes come from `llvm-nm --size-sort`. Instruction counts come from `llvm-objdump`. No number comes from hardware.
 
 - RAM: static RAM (`.data` plus `.bss`) of the probe is 140 bytes before and after. The manager is a runtime value, so its size is not static data and was not measured. The correction changes from one 16-byte integer to 12 bytes of data. `Timestamp` stays 16 bytes.
 - Flash memory: probe `.text` falls from 175,524 to 174,724 bytes (-800). `.rodata` falls by 12 bytes. `VirtualFileSystem::get_time` falls from 860 to 164 bytes. With `Manager::realtime_now` and `Manager::realtime_seconds` forced out of line by a temporary probe change, `.text` falls from 175,836 to 175,228 bytes (-608), `get_time` falls from 748 to 80 bytes and `Manager::realtime_now` falls from 172 to 104 bytes. `Manager::realtime_seconds` is 124 bytes and shares a 62-byte lock function with `realtime_now`.
@@ -48,7 +48,7 @@ No 128-bit helper (`__multi3`, `__udivti3`, `__umodti3` and similar) is linked i
 
 ## Consequences
 
-A UTC read that overlaps a clock step can combine a monotonic reading from before the step with the new correction. Its result can be earlier than the stepped value by up to the duration of the read. This duration includes time between the monotonic read and the lock. An interrupt or a higher-priority executor can preempt the reader, and work on another core can delay access to the lock. Each read uses one complete correction. Across a single backward step, successive reads that do not overlap the step cannot go backwards by more than the step.
+A UTC read that overlaps a clock step can combine a monotonic reading from before the step with the new correction. Its result can be earlier than the stepped value by up to the duration of the read. This duration includes time between the monotonic read and the lock. An interrupt or a higher-priority executor can preempt the reader, and work on another core can delay access to the lock. Each read uses one complete correction. If one backward step of size D lies between two reads that do not overlap, the later read is at least the earlier read minus D.
 
 Concurrent `set_realtime` calls take their monotonic samples before they acquire the lock. An update with an older sample can acquire the lock and store its status last. The value of `synchronization.at_monotonic` can therefore go backwards across threads, executors or cores.
 

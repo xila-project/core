@@ -15,7 +15,7 @@
 //! Conversions use plain `i64` seconds since the Unix epoch
 //! (1970-01-01T00:00:00Z), not the `Timestamp` type of the `time` subsystem, so
 //! that this library stays independent of the kernel clock. Callers that hold a
-//! `time::Timestamp` convert it with `Timestamp::try_as_seconds`.
+//! `time::Timestamp` convert it with `Timestamp::seconds`.
 //!
 //! - UTC to local: [`TimeZone::from_utc`] returns the local date and time, the
 //!   offset in seconds, the zone abbreviation and whether daylight saving time

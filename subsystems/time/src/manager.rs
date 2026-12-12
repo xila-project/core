@@ -66,7 +66,8 @@ fn duration_from_ticks<const TICK_HZ: u64>(ticks: u64) -> Duration {
         let tick_gcd = greatest_common_divisor(NANOSECONDS_PER_SECOND, TICK_HZ);
         let denominator = TICK_HZ / tick_gcd;
         // The product is below denominator * 10^9. Reject reduced denominators
-        // above 18,446,744,073. This only affects rates above about 1.8 x 10^10 Hz.
+        // above 18,446,744,073. Rates above about 1.8 x 10^10 Hz can fail this
+        // assertion.
         assert!(denominator <= u64::MAX / NANOSECONDS_PER_SECOND);
         (NANOSECONDS_PER_SECOND / tick_gcd, denominator)
     };
