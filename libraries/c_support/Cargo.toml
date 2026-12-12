@@ -14,6 +14,20 @@ task = { workspace = true }
 memory = { workspace = true }
 log = { workspace = true }
 
+# The C library functions that LVGL, LittleFS and WAMR need, exported on
+# targets without a C library (see `src/c_library.rs`).
+[target.'cfg(any(target_os = "none", all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+tinyrlibc = { version = "0.5", default-features = false, features = [
+  "abs",
+  "qsort",
+  "strchr",
+  "strcmp",
+  "strcpy",
+  "strcspn",
+  "strlen",
+  "strspn",
+] }
+
 [build-dependencies]
 cc = "1"
 

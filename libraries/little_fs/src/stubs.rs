@@ -1,15 +1,11 @@
-//! C symbols that the littlefs C library calls and that no linked C library
-//! provides on bare-metal targets.
+//! The littlefs hooks that Xila implements: the CRC and the allocator.
 //!
-//! On hosted targets the C library provides `strcpy`. Exporting it here would
-//! make the executable's definition take precedence over the C library one
-//! for the whole process through ELF symbol interposition, so the stub is
-//! only compiled for targets without an operating system.
+//! LittleFS also calls C library string functions (`strcpy`, `strchr`,
+//! `strspn`, `strcspn`). On targets without a C library they come
+//! from `c_support` (xila-project/core#1219), on hosted targets from the
+//! system C library.
 
 use core::{ffi::c_void, ptr::null_mut, slice};
-
-#[cfg(target_os = "none")]
-use core::ffi::c_char;
 
 /// Continues the CRC-32 of `size` bytes at `data` from `crc`.
 ///
@@ -41,54 +37,6 @@ pub(crate) unsafe extern "C" fn lfs_crc(mut crc: u32, data: *const c_void, size:
     }
 
     crc
-}
-
-/// Copies the null-terminated string at `source` to `destination`, including
-/// the null terminator, and returns `destination`.
-///
-/// Only exported on bare-metal targets without a C library. Every CI target
-/// that links this crate (Xtensa `xtensa-esp32*-none-elf`, RISC-V
-/// `riscv32imc/imac/imafc-unknown-none-elf`, Cortex-M `thumbv7em-none-eabi(hf)`
-/// and `thumbv8m.main-none-eabihf`) has `target_os = "none"` and provides no
-/// C library `strcpy`: `littlefs2-sys` only compiles its `tinyrlibc` support
-/// with `strlen`, `strchr`, `strspn` and `strcspn`, and the Xtensa builds use
-/// `-Zbuild-std=core,alloc` without newlib. On hosted targets the C library
-/// provides `strcpy`, so the symbol is left to it.
-///
-/// # Safety
-///
-/// - `destination` must be valid for writes of the whole copied string,
-///   including the null terminator.
-/// - `source` must point to a readable null-terminated string.
-/// - The two buffers must not overlap.
-/// - The pointed-to memory must not be accessed from other threads for the
-///   duration of the call.
-#[cfg(target_os = "none")]
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strcpy(
-    destination: *mut c_char,
-    source: *const c_char,
-) -> *mut c_char {
-    if destination.is_null() || source.is_null() {
-        return destination;
-    }
-
-    let mut dst_ptr = destination;
-    let mut src_ptr = source;
-
-    unsafe {
-        // Copy characters until null terminator
-        while *src_ptr != 0 {
-            *dst_ptr = *src_ptr;
-            dst_ptr = dst_ptr.add(1);
-            src_ptr = src_ptr.add(1);
-        }
-
-        // Null-terminate the destination string
-        *dst_ptr = 0;
-    }
-
-    destination
 }
 
 /// Allocates memory of the given size.
