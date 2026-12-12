@@ -19,7 +19,7 @@ io_error.workspace = true
 file_system = { workspace = true }
 task = { workspace = true }
 users = { workspace = true }
-littlefs2-sys = { version = "0.4", features = ["malloc", "tinyrlibc"] }
+littlefs2-sys = { version = "0.4", features = ["malloc"] }
 
 log = { workspace = true }
 c_support = { workspace = true }

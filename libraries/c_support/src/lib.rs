@@ -6,15 +6,17 @@
 //! through the system `memory` manager and implement the memory and string
 //! primitives.
 //!
-//! On targets without a C library, the crate also exports the C functions
-//! `vsnprintf` and `snprintf` (see [`format`]). It ships no header and is not
-//! an application ABI. The public native ABI is `xila-abi-application`.
+//! On targets without a C library, the crate also exports C library functions
+//! by their C names (see [`c_library`] and [`format`]). It ships no header
+//! and is not an application ABI. The public native ABI is
+//! `xila-abi-application`.
 
 #![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 
 extern crate alloc;
 
+pub mod c_library;
 pub mod format;
 pub mod memory;
 pub mod string;
