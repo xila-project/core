@@ -851,9 +851,13 @@ pub(super) fn manual(
         Function::WindowCreate => {
             state.ensure_capacity()?;
             let manager = state.manager.ok_or(Error::Unavailable)?;
-            let window = manager
-                .create_window(lvgl)
-                .map_err(|_| Error::NativeFailure)?;
+            let window = manager.create_window(lvgl).map_err(|error| match error {
+                // LVGL returned NULL, or a Rust allocation failed.
+                crate::Error::FailedToCreateObject | crate::Error::OutOfMemory => {
+                    Error::ResourceLimit
+                }
+                _ => Error::NativeFailure,
+            })?;
             let window = window.into_raw();
             let handle = state.insert(window.as_ptr().cast(), Kind::Window, None)?;
             memory.put::<u32>(call.result, handle as u32);

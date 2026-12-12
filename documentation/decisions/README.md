@@ -175,3 +175,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0361](0361-derive-account-passwords-with-pbkdf2.md)       | Derive account passwords with PBKDF2                                | Proposed                   | 2026-12-08 |
 | [0362](0362-share-the-file-open-poll-function.md)           | Share the file open poll function                                  | Accepted                   | 2026-12-08 |
 | [0363](0363-format-unsigned-units-with-integers.md)           | Format unsigned units with integers                                | Proposed                   | 2026-12-08 |
+| [0364](0364-reserve-memory-for-lvgl-and-report-assertions.md) | Keep a memory reserve for LVGL and report its assertions            | Proposed                   | 2026-12-12 |

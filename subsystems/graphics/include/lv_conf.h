@@ -2422,7 +2422,12 @@
 /** LV_ASSERT / LV_ASSERT_MSG / LV_ASSERT_FORMAT_MSG */
 #define LV_USE_ASSERT 0
 
-/** LV_ASSERT_MALLOC */
+/** LV_ASSERT_MALLOC. LVGL checks an allocation with this assertion before any of its
+ *  own NULL checks, and most of its call sites use the block without a check. With the
+ *  default handler (an endless loop) a failed allocation hangs the graphics task while
+ *  it holds the graphics lock. Xila replaces the handler below. The executor in
+ *  `src/call.rs` refuses a call before LVGL runs out of memory.
+ */
 #define LV_USE_ASSERT_MALLOC 1
 
 /** LV_ASSERT_NULL */
@@ -2456,6 +2461,23 @@
  *  a custom LV_ASSERT_HANDLER.
  */
 #define LV_ASSERT_USE_CUSTOM_INCLUDE 0
+
+/** Xila: a failed assertion (a failed allocation or a NULL pointer) calls this function.
+ *  It is defined in `src/stubs.rs`, never returns and reports the failure through the
+ *  panic path instead of looping. LVGL cannot continue after the assertion: most call
+ *  sites use the block without a NULL check. A replacement `lv_conf.h` must define the
+ *  same handler.
+ */
+#ifndef __ASSEMBLER__
+#ifdef __cplusplus
+extern "C" {
+#endif
+void xila_lvgl_assertion_failed(void) __attribute__((noreturn));
+#ifdef __cplusplus
+}
+#endif
+#endif
+#define LV_ASSERT_HANDLER xila_lvgl_assertion_failed();
 
 #if LV_ASSERT_USE_CUSTOM_INCLUDE
 /** Optional header to override assert-related macros.

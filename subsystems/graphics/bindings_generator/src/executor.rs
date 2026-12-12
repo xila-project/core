@@ -34,6 +34,7 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
     // call replace a `match` per property, each of which is a code table.
     let mut variants = Vec::new();
     let mut rows = Vec::new();
+    let mut without_allocation = Vec::new();
     for call in registry.calls() {
         let (_, arguments, result, _, id, group) =
             crate::abi::declaration(&call.name).ok_or_else(|| {
@@ -66,6 +67,9 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
             }
         };
         variants.push(quote!(#variant = #id));
+        if never_allocates(&call.name) {
+            without_allocation.push(variant.clone());
+        }
         let metadata = kind | arguments.len() as u8;
         let metadata = match *group {
             "graphics" => quote!(#metadata),
@@ -286,6 +290,12 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
         impl Function {
             pub const fn id(self) -> u32 { self as u32 }
 
+            /// Whether the call may allocate memory in LVGL. A call that only
+            /// reads or releases never does, so it runs when memory is short.
+            pub const fn may_allocate(self) -> bool {
+                !matches!(self, #(Function::#without_allocation)|*)
+            }
+
             /// The call with this ID, if any.
             pub fn from_id(id: u32) -> Option<Self> {
                 Some(lookup(id)?.0)
@@ -317,6 +327,24 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
             }
         }
     })
+}
+
+/// Calls that read a value or release memory. They allocate nothing, and a
+/// caller that is out of memory needs them to recover (see `call::execute`).
+fn never_allocates(name: &str) -> bool {
+    name.contains("_get_")
+        || name.contains("_is_")
+        || name.starts_with("object_remove_")
+        || matches!(
+            name,
+            "abi_information"
+                | "percentage"
+                | "grid_fr"
+                | "object_delete"
+                | "dropdown_close"
+                | "window_pop_event"
+                | "window_wait_event"
+        )
 }
 
 /// One arm per kind in the table: the kind's LVGL function, which `call`

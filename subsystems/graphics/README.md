@@ -207,6 +207,15 @@ A full-screen ARGB8888 capture at 320×240 alone needs about 300 KiB of pixel st
 
 Testing the pool on a host: `mise run test:graphics-pool` runs this crate's tests with the pool forced on.
 
+### Running out of memory
+
+LVGL cannot recover from a failed allocation. Its assertion `LV_ASSERT_MALLOC` runs before its own NULL checks, and most call sites use the block without a check, so the NULL branches in Core never run. With LVGL's default handler (an endless loop) a failed allocation hangs the graphics task while it holds the graphics lock. Core handles this in two steps ([record 0364](../../documentation/decisions/0364-reserve-memory-for-lvgl-and-report-assertions.md)):
+
+- **Before LVGL runs.** A call through the executor (`call::execute`, the service behind the native and the WebAssembly graphics calls) that may allocate stops with `call::Error::ResourceLimit` when the free memory is below a reserve: the smaller of 16 KiB and an eighth of the memory LVGL manages. The call has no effect. A constructor that returns NULL because LVGL's own check failed (for example when a parent cannot grow its list of children) ends the same way. The calls that only read or release (`*_get_*`, `*_is_*`, `object_delete`, `object_remove_*`, `dropdown_close`, `window_pop_event`, `window_wait_event`) still run, so a program can free memory and retry. The reserve keeps memory for rendering and for the rest of the system. With the system allocator the free memory is the total of the heap, not its biggest block.
+- **When LVGL fails anyway.** `LV_ASSERT_HANDLER` in [`include/lv_conf.h`](include/lv_conf.h) calls `xila_lvgl_assertion_failed` ([`src/stubs.rs`](src/stubs.rs)), which panics with a message instead of looping. The panic path reports the failure, and the device can restart. The state is lost. This happens when another task takes memory during a call, when one call needs more than the reserve (for example a large shadow or layer while drawing), and in the Rust API of this crate (`Window::create` and the other creation functions), which does not check the reserve.
+
+A replacement `lv_conf.h` must define the same `LV_ASSERT_HANDLER`. Without it LVGL keeps its endless loop. The headers in `config/lvgl` of Platforms and Applications are replacements of this kind.
+
 ### Strings
 
 LVGL releases the strings it duplicates (`lv_strdup`, `lv_strndup`) with `lv_free()`, so with the pool they are copied into the pool, not into the system heap. Memory handed to LVGL by the system allocator must never be released with `lv_free()`, and the reverse.
