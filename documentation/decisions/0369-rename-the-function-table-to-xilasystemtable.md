@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-12
-- Source: Chosen by the maintainer on 2026-12-12
+- Source: Chosen by the maintainer on 2026-12-12 ([Core #1227](https://github.com/xila-project/core/issues/1227))
 - Crates: `xila-abi-application`, `xila-sys`
 - Review trigger: A better name for the table appears, or the UEFI naming stops being the model.
 
@@ -47,9 +47,14 @@ alias and no compatibility layer are kept.
 
 ## Consequences
 
-A native application built against an older SDK no longer compiles against the
-new one and must be rebuilt against the matching SDK. The pre-1.0 version rule
-already requires that for every minor release.
+The rename changes source names only. The binary layout, the ABI version and
+the symbols that the loader resolves do not change, so programs that are
+already built keep working. Source code that uses the old names no longer
+compiles against the new SDK. The pre-1.0 version rule allows this.
+
+Downstream code that uses the old names: the C demonstration in Applications,
+the ABI page of the website and the native Rust application template. [Core
+#1232](https://github.com/xila-project/core/issues/1232) tracks these changes.
 
 ## References
 
