@@ -1,6 +1,6 @@
 # 0329. Restrict the LittleFS string stub to bare metal
 
-- Status: Accepted
+- Status: Superseded by 0366
 - Date: 2026-11-28
 - Source: Recorded ([Core #933](https://github.com/xila-project/core/pull/933))
 - Crates: `xila-little-fs`

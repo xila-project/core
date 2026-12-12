@@ -142,7 +142,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0324](0324-convert-civil-time-with-posix-rules.md)           | Convert civil time with compact time zone rules                     | Accepted                   | 2026-11-25 |
 | [0327](0327-serialize-account-changes.md)                     | Serialize persistent account changes                                | Accepted                   | 2026-11-27 |
 | [0328](0328-reload-littlefs-after-rename-failure.md)          | Reload LittleFS after a failed rename                               | Accepted                   | 2026-11-27 |
-| [0329](0329-restrict-littlefs-string-stub-to-bare-metal.md)   | Restrict the LittleFS string stub to bare metal                     | Accepted                   | 2026-11-28 |
+| [0329](0329-restrict-littlefs-string-stub-to-bare-metal.md)   | Restrict the LittleFS string stub to bare metal                     | Superseded by 0366         | 2026-11-28 |
 | [0330](0330-inherit-core-workspace-lints.md)                  | Inherit Core's workspace lint levels                                | Accepted                   | 2026-11-28 |
 | [0331](0331-reject-full-httparse-replacement.md)              | Reject the full httparse parser replacement                         | Rejected                   | 2026-11-29 |
 | [0332](0332-firmware-update-trust-boundary.md)                | Keep trust material out of the firmware update API                  | Accepted                   | 2026-10-26 |
@@ -177,3 +177,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0363](0363-format-unsigned-units-with-integers.md)           | Format unsigned units with integers                                | Proposed                   | 2026-12-08 |
 | [0364](0364-reserve-memory-for-lvgl-and-report-assertions.md) | Keep a memory reserve for LVGL and report its assertions            | Proposed                   | 2026-12-12 |
 | [0365](0365-export-a-weak-c-formatter-from-c-support.md)   | Export a weak C formatter from `c_support`                          | Proposed                   | 2026-12-12 |
+| [0366](0366-provide-c-library-names-from-c-support.md)      | Provide the C library names from `c_support` on targets without a C library | Proposed                   | 2026-12-12 |
