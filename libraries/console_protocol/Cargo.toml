@@ -1,0 +1,15 @@
+[package]
+name = "xila-console-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Frames and messages of the Xila console protocol"
+
+[lints]
+workspace = true
+
+[lib]
+name = "console_protocol"
+
+[features]
+debugging = []

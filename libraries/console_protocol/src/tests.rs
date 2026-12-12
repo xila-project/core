@@ -1,6 +1,6 @@
 use crate::{
     EntryKind, Error, Event, FailureCode, LineDecoder, MAXIMUM_ARGUMENTS, MAXIMUM_DATA,
-    MAXIMUM_LINE, MAXIMUM_PATH, MAXIMUM_PAYLOAD, Message, base64, crc32, decode_frame,
+    MAXIMUM_LINE, MAXIMUM_PATH, Message, Services, VERSION, base64, crc32, decode_frame,
     encode_frame,
 };
 
@@ -50,11 +50,11 @@ fn base64_matches_the_reference_vectors() {
     ];
     for (plain, encoded) in vectors {
         let mut output = [0; 16];
-        let length = base64::encode(plain, &mut output).unwrap();
+        output[..plain.len()].copy_from_slice(plain);
+        let length = base64::encode(&mut output, plain.len()).unwrap();
         assert_eq!(&output[..length], encoded);
-        let mut decoded = [0; 16];
-        let length = base64::decode(encoded, &mut decoded).unwrap();
-        assert_eq!(&decoded[..length], plain);
+        let length = base64::decode(&mut output[..length]).unwrap();
+        assert_eq!(&output[..length], plain);
     }
 }
 
@@ -62,16 +62,14 @@ fn base64_matches_the_reference_vectors() {
 fn base64_rejects_non_canonical_and_malformed_text() {
     let mut output = [0; 16];
     for text in [&b"Zg="[..], b"Zh==", b"Z===", b"Zg==Zg==", b"Zm9*", b"===="] {
+        output[..text.len()].copy_from_slice(text);
         assert_eq!(
-            base64::decode(text, &mut output),
+            base64::decode(&mut output[..text.len()]),
             Err(Error::InvalidEncoding),
             "{text:?}"
         );
     }
-    assert_eq!(
-        base64::decode(b"Zm9v", &mut output[..2]),
-        Err(Error::TooLarge)
-    );
+    assert_eq!(base64::encode(&mut output[..3], 3), Err(Error::TooLarge));
 }
 
 #[test]
@@ -80,7 +78,7 @@ fn every_message_survives_a_round_trip() {
     let path = core::str::from_utf8(&[b'a'; MAXIMUM_PATH]).unwrap();
     let arguments = core::str::from_utf8(&[b'b'; MAXIMUM_ARGUMENTS]).unwrap();
     for message in [
-        Message::Hello { version: 1 },
+        Message::Hello { version: VERSION },
         Message::Statistics { path: "/" },
         Message::List { path: "/users" },
         Message::Read { path: "/a" },
@@ -95,9 +93,13 @@ fn every_message_survives_a_round_trip() {
         Message::Run { path, arguments },
         Message::End,
         Message::Welcome {
-            version: 1,
+            version: VERSION,
             privileged: true,
             maximum_data: MAXIMUM_DATA as u16,
+            services: Services {
+                file_transfer: true,
+                debugging: false,
+            },
         },
         Message::Done,
         Message::Failure {
@@ -162,11 +164,7 @@ fn a_changed_byte_fails_the_checksum() {
     let length = encode_frame(&Message::Read { path: "/file" }, &mut line).unwrap();
     let text = &mut line[3..length - 1];
     text[4] = if text[4] == b'A' { b'B' } else { b'A' };
-    let mut payload = [0; MAXIMUM_PAYLOAD];
-    assert_eq!(
-        decode_frame(text, &mut payload),
-        Err(Error::InvalidChecksum)
-    );
+    assert_eq!(decode_frame(text), Err(Error::InvalidChecksum));
 }
 
 #[test]
@@ -181,7 +179,7 @@ fn text_lines_echo_and_carriage_returns_are_separated_from_frames() {
     );
 
     assert_eq!(
-        feed(&mut decoder, b"log ~XT"),
+        feed(&mut decoder, b"log ~XC"),
         Some(Event::Line {
             text: b"log ",
             frame: None,
@@ -205,7 +203,7 @@ fn text_lines_echo_and_carriage_returns_are_separated_from_frames() {
         })
     );
     assert_eq!(
-        feed(&mut decoder, b"~XT!!!!\n"),
+        feed(&mut decoder, b"~XC!!!!\n"),
         Some(Event::Line {
             text: b"",
             frame: Some(Err(Error::InvalidEncoding))
@@ -243,7 +241,7 @@ fn full_frames_survive_console_prefixes_and_carriage_returns() {
     for text in [
         b"$ ".as_slice(),
         b"$",
-        b"log ~XT stray marker ",
+        b"log ~XC stray marker ",
         &[b'x'; MAXIMUM_LINE + 1],
     ] {
         for &byte in text {
@@ -268,7 +266,7 @@ fn interrupt_discards_text_partial_prefix_and_frame() {
     let mut decoder = LineDecoder::new();
     for partial in [
         b"console ~X".as_slice(),
-        b"~XTAAAA",
+        b"~XCAAAA",
         &[b'x'; MAXIMUM_LINE + 1],
     ] {
         for &byte in partial {
@@ -284,4 +282,120 @@ fn interrupt_discards_text_partial_prefix_and_frame() {
             })
         );
     }
+}
+
+#[test]
+fn transfer_frames_from_the_previous_protocol_are_console_text() {
+    let line = b"~XT AQE=\n";
+    assert_eq!(
+        feed(&mut LineDecoder::new(), line),
+        Some(Event::Line {
+            text: &line[..line.len() - 1],
+            frame: None,
+        })
+    );
+}
+
+#[test]
+fn welcome_rejects_reserved_service_bits() {
+    assert_eq!(
+        Message::decode(&[0x81, VERSION, 0, 0, 2, 0x80]),
+        Err(Error::InvalidMessage)
+    );
+}
+
+#[cfg(not(feature = "debugging"))]
+#[test]
+fn disabling_debugging_excludes_its_message_kinds() {
+    assert_eq!(Message::decode(&[0x40, 4]), Err(Error::InvalidMessage));
+}
+
+#[cfg(feature = "debugging")]
+#[test]
+fn debugging_messages_share_the_frame_limits() {
+    use crate::debugging::{
+        InputState, MAXIMUM_INPUT_TEXT, MAXIMUM_SELECTOR_FIELD, PixelFormat, Request, Response,
+        Screenshot, Selector,
+    };
+
+    let selector = [b'a'; MAXIMUM_SELECTOR_FIELD];
+    let selector = core::str::from_utf8(&selector).unwrap();
+    let text = [b'b'; MAXIMUM_INPUT_TEXT];
+    let text = core::str::from_utf8(&text).unwrap();
+    let data = [0xA5; MAXIMUM_DATA];
+
+    for request in [
+        Request::Diagnostics,
+        Request::Capabilities,
+        Request::Resolution,
+        Request::Screenshot,
+        Request::UserInterfaceTree {
+            maximum_elements: 64,
+            maximum_depth: 16,
+        },
+        Request::Click(Selector {
+            role: selector,
+            name: selector,
+            text: selector,
+            button: selector,
+        }),
+        Request::PointerClick { x: 319, y: 479 },
+        Request::PointerMove { x: 319, y: 479 },
+        Request::PointerButton {
+            state: InputState::Released,
+        },
+        Request::Key {
+            key: "enter",
+            state: InputState::Pressed,
+        },
+        Request::PressKey { key: "enter" },
+        Request::Text { text },
+    ] {
+        let message = Message::DebugRequest(request);
+        assert!(message.is_request());
+        round_trip(message);
+    }
+
+    for format in [PixelFormat::Rgb565, PixelFormat::Rgba8888] {
+        let screenshot = Screenshot {
+            width: 3,
+            height: 7,
+            format,
+        };
+        let response = Message::DebugResponse(Response::Screenshot(screenshot));
+        assert!(!response.is_request());
+        round_trip(response);
+        assert_eq!(
+            screenshot.byte_count(),
+            Ok(if format == PixelFormat::Rgb565 {
+                42
+            } else {
+                84
+            })
+        );
+    }
+    round_trip(Message::DebugResponse(Response::Data(&data)));
+}
+
+#[cfg(feature = "debugging")]
+#[test]
+fn malformed_debugging_messages_are_rejected() {
+    for body in [
+        &[0x40, 0x06, 0, 0, 0, 0, 0, 0, 0, 0][..], // An empty selector
+        &[0x40, 0x09, 2],                          // An unknown input state
+        &[0x40, 0x04, 0],                          // A trailing byte
+        &[0xC0, 2],                                // An empty data chunk
+        &[0xC0, 1, 0, 0, 0, 4, 0],                 // A zero screenshot width
+        &[0xC0, 1, 2, 1, 0, 4, 0],                 // An unknown pixel format
+    ] {
+        assert_eq!(
+            Message::decode(body),
+            Err(Error::InvalidMessage),
+            "{body:?}"
+        );
+    }
+    assert_eq!(
+        Message::decode(&[0xC0, 1, 1, 255, 255, 255, 255]),
+        Err(Error::TooLarge)
+    );
 }

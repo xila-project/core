@@ -65,6 +65,35 @@ impl FailureCode {
     }
 }
 
+/// Services available to the invoking user in this session.
+///
+/// Control messages are always available and have no bit in this field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Services {
+    pub file_transfer: bool,
+    pub debugging: bool,
+}
+
+impl Services {
+    const FILE_TRANSFER: u8 = 1 << 0;
+    const DEBUGGING: u8 = 1 << 1;
+
+    fn to_byte(self) -> u8 {
+        (u8::from(self.file_transfer) * Self::FILE_TRANSFER)
+            | (u8::from(self.debugging) * Self::DEBUGGING)
+    }
+
+    fn from_byte(byte: u8) -> Result<Self, Error> {
+        if byte & !(Self::FILE_TRANSFER | Self::DEBUGGING) != 0 {
+            return Err(Error::InvalidMessage);
+        }
+        Ok(Self {
+            file_transfer: byte & Self::FILE_TRANSFER != 0,
+            debugging: byte & Self::DEBUGGING != 0,
+        })
+    }
+}
+
 /// One protocol message. Requests go from the host to the board; responses
 /// go back. The host sends one request and waits for its responses before it
 /// sends the next one.
@@ -99,6 +128,7 @@ pub enum Message<'a> {
         version: u8,
         privileged: bool,
         maximum_data: u16,
+        services: Services,
     },
     /// The request succeeded.
     Done,
@@ -118,6 +148,10 @@ pub enum Message<'a> {
     DataEnd { digest: [u8; 32] },
     /// The executable started by [`Message::Run`] ended.
     Exited { status: i32 },
+    #[cfg(feature = "debugging")]
+    DebugRequest(crate::debugging::Request<'a>),
+    #[cfg(feature = "debugging")]
+    DebugResponse(crate::debugging::Response<'a>),
 }
 
 mod kind {
@@ -139,15 +173,19 @@ mod kind {
     pub const DATA: u8 = 0x86;
     pub const DATA_END: u8 = 0x87;
     pub const EXITED: u8 = 0x88;
+    #[cfg(feature = "debugging")]
+    pub const DEBUG_REQUEST: u8 = 0x40;
+    #[cfg(feature = "debugging")]
+    pub const DEBUG_RESPONSE: u8 = 0xC0;
 }
 
-struct Writer<'b> {
+pub(crate) struct Writer<'b> {
     buffer: &'b mut [u8],
     position: usize,
 }
 
 impl Writer<'_> {
-    fn bytes(&mut self, bytes: &[u8]) -> Result<(), Error> {
+    pub(crate) fn bytes(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let end = self.position + bytes.len();
         self.buffer
             .get_mut(self.position..end)
@@ -157,7 +195,7 @@ impl Writer<'_> {
         Ok(())
     }
 
-    fn field(&mut self, bytes: &[u8], limit: usize) -> Result<(), Error> {
+    pub(crate) fn field(&mut self, bytes: &[u8], limit: usize) -> Result<(), Error> {
         if bytes.len() > limit {
             return Err(Error::TooLarge);
         }
@@ -166,12 +204,17 @@ impl Writer<'_> {
     }
 }
 
-struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     buffer: &'a [u8],
 }
 
 impl<'a> Reader<'a> {
-    fn bytes(&mut self, length: usize) -> Result<&'a [u8], Error> {
+    #[cfg(feature = "debugging")]
+    pub(crate) fn remaining(&mut self) -> &'a [u8] {
+        core::mem::take(&mut self.buffer)
+    }
+
+    pub(crate) fn bytes(&mut self, length: usize) -> Result<&'a [u8], Error> {
         if self.buffer.len() < length {
             return Err(Error::InvalidMessage);
         }
@@ -180,17 +223,17 @@ impl<'a> Reader<'a> {
         Ok(head)
     }
 
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
+    pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
         let mut array = [0; N];
         array.copy_from_slice(self.bytes(N)?);
         Ok(array)
     }
 
-    fn byte(&mut self) -> Result<u8, Error> {
+    pub(crate) fn byte(&mut self) -> Result<u8, Error> {
         Ok(self.bytes(1)?[0])
     }
 
-    fn field(&mut self, limit: usize) -> Result<&'a [u8], Error> {
+    pub(crate) fn field(&mut self, limit: usize) -> Result<&'a [u8], Error> {
         let length = usize::from(u16::from_le_bytes(self.array()?));
         if length > limit {
             return Err(Error::TooLarge);
@@ -198,11 +241,11 @@ impl<'a> Reader<'a> {
         self.bytes(length)
     }
 
-    fn text(&mut self, limit: usize) -> Result<&'a str, Error> {
+    pub(crate) fn text(&mut self, limit: usize) -> Result<&'a str, Error> {
         core::str::from_utf8(self.field(limit)?).map_err(|_| Error::InvalidMessage)
     }
 
-    fn boolean(&mut self) -> Result<bool, Error> {
+    pub(crate) fn boolean(&mut self) -> Result<bool, Error> {
         match self.byte()? {
             0 => Ok(false),
             1 => Ok(true),
@@ -214,6 +257,11 @@ impl<'a> Reader<'a> {
 impl<'a> Message<'a> {
     /// Whether the host sends this message.
     pub fn is_request(&self) -> bool {
+        #[cfg(feature = "debugging")]
+        if matches!(self, Self::DebugRequest(_)) {
+            return true;
+        }
+
         matches!(
             self,
             Self::Hello { .. }
@@ -276,9 +324,11 @@ impl<'a> Message<'a> {
                 version,
                 privileged,
                 maximum_data,
+                services,
             } => {
                 writer.bytes(&[kind::WELCOME, version, u8::from(privileged)])?;
                 writer.bytes(&maximum_data.to_le_bytes())?;
+                writer.bytes(&[services.to_byte()])?;
             }
             Self::Done => writer.bytes(&[kind::DONE])?,
             Self::Failure { code, text } => {
@@ -305,6 +355,16 @@ impl<'a> Message<'a> {
             Self::Exited { status } => {
                 writer.bytes(&[kind::EXITED])?;
                 writer.bytes(&status.to_le_bytes())?;
+            }
+            #[cfg(feature = "debugging")]
+            Self::DebugRequest(request) => {
+                writer.bytes(&[kind::DEBUG_REQUEST])?;
+                request.encode(&mut writer)?;
+            }
+            #[cfg(feature = "debugging")]
+            Self::DebugResponse(response) => {
+                writer.bytes(&[kind::DEBUG_RESPONSE])?;
+                response.encode(&mut writer)?;
             }
         }
         Ok(writer.position)
@@ -349,6 +409,7 @@ impl<'a> Message<'a> {
                 version: reader.byte()?,
                 privileged: reader.boolean()?,
                 maximum_data: u16::from_le_bytes(reader.array()?),
+                services: Services::from_byte(reader.byte()?)?,
             },
             kind::DONE => Self::Done,
             kind::FAILURE => Self::Failure {
@@ -373,6 +434,14 @@ impl<'a> Message<'a> {
             kind::EXITED => Self::Exited {
                 status: i32::from_le_bytes(reader.array()?),
             },
+            #[cfg(feature = "debugging")]
+            kind::DEBUG_REQUEST => {
+                Self::DebugRequest(crate::debugging::Request::decode(&mut reader)?)
+            }
+            #[cfg(feature = "debugging")]
+            kind::DEBUG_RESPONSE => {
+                Self::DebugResponse(crate::debugging::Response::decode(&mut reader)?)
+            }
             _ => return Err(Error::InvalidMessage),
         };
         if !reader.buffer.is_empty() {

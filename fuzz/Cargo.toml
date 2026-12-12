@@ -32,7 +32,7 @@ authentication = { package = "xila-authentication", path = "../libraries/authent
 crash = { package = "xila-crash", path = "../subsystems/crash" }
 device = { package = "xila-device", path = "../devices", optional = true }
 debug_protocol = { package = "xila-debug-protocol", path = "../libraries/debug_protocol" }
-transfer_protocol = { package = "xila-transfer-protocol", path = "../libraries/transfer_protocol" }
+console_protocol = { package = "xila-console-protocol", path = "../libraries/console_protocol", features = ["debugging"] }
 graphics = { package = "xila-graphics", path = "../subsystems/graphics", features = [
   "rendering_xrgb8888",
 ], optional = true }
@@ -140,8 +140,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "transfer_protocol"
-path = "fuzz_targets/transfer_protocol.rs"
+name = "console_protocol"
+path = "fuzz_targets/console_protocol.rs"
 test = false
 doc = false
 bench = false

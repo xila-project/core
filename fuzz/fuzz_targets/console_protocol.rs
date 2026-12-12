@@ -1,7 +1,7 @@
 #![no_main]
 
+use console_protocol::{Event, LineDecoder, MAXIMUM_LINE, Message, encode_frame};
 use libfuzzer_sys::fuzz_target;
-use transfer_protocol::{Event, LineDecoder, MAXIMUM_LINE, Message, encode_frame};
 
 // Console bytes from a transfer host or a board. The responder and the
 // `xila device` command push every received byte into a `LineDecoder`. A
@@ -32,7 +32,7 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     if let Ok(message) = Message::decode(data) {
-        let mut body = [0; transfer_protocol::MAXIMUM_PAYLOAD];
+        let mut body = [0; console_protocol::MAXIMUM_PAYLOAD];
         let length = message.encode(&mut body).expect("a decoded body encodes");
         assert_eq!(&body[..length], data, "body round trip changed the bytes");
     }
