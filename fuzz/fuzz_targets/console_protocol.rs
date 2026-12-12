@@ -40,6 +40,10 @@ fuzz_target!(|data: &[u8]| {
         assert!(decoded == message, "body round trip changed the message");
         let mut again = [0; console_protocol::MAXIMUM_PAYLOAD];
         let again_length = decoded.encode(&mut again).expect("a decoded body encodes");
-        assert_eq!(&again[..again_length], &body[..length], "body encoding is not stable");
+        assert_eq!(
+            &again[..again_length],
+            &body[..length],
+            "body encoding is not stable"
+        );
     }
 });
