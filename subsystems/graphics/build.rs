@@ -44,6 +44,7 @@ fn main() {
 
     emit_lvgl_heap_cfg();
     emit_call_table();
+    compile_format_hooks();
 
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
@@ -181,6 +182,24 @@ fn compile_font_archive(out: &Path, sources: &[PathBuf]) {
         Err(error) => panic!("Could not replace {}: {error}", archive.display()),
     }
     build.files(sources).compile("font_assets");
+}
+
+/// LVGL's `lv_snprintf` and `lv_vsnprintf`, in C (see `c/format.c`).
+///
+/// LVGL's archive comes after this crate on the link line, and GNU ld, which
+/// links the Xtensa firmware, reads each archive once in link order. The whole
+/// archive is therefore linked, or LVGL's references would stay undefined.
+fn compile_format_hooks() {
+    const LIBRARY: &str = "graphics_format";
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("c/format.c");
+    println!("cargo:rerun-if-changed={}", source.display());
+    lvgl_build()
+        .cargo_metadata(false)
+        .file(source)
+        .compile(LIBRARY);
+    let out = env::var("OUT_DIR").expect("Cargo OUT_DIR");
+    println!("cargo:rustc-link-search=native={out}");
+    println!("cargo:rustc-link-lib=static:+whole-archive={LIBRARY}");
 }
 
 fn required_metadata(name: &str) -> String {
