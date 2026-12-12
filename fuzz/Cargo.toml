@@ -32,7 +32,9 @@ authentication = { package = "xila-authentication", path = "../libraries/authent
 crash = { package = "xila-crash", path = "../subsystems/crash" }
 device = { package = "xila-device", path = "../devices", optional = true }
 debug_protocol = { package = "xila-debug-protocol", path = "../libraries/debug_protocol" }
-console_protocol = { package = "xila-console-protocol", path = "../libraries/console_protocol", features = ["debugging"] }
+console_protocol = { package = "xila-console-protocol", path = "../libraries/console_protocol", features = [
+  "debugging",
+] }
 graphics = { package = "xila-graphics", path = "../subsystems/graphics", features = [
   "rendering_xrgb8888",
 ], optional = true }
