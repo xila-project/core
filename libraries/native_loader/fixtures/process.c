@@ -58,14 +58,14 @@ static size_t format(uint32_t value, char *buffer) {
 static int env_is(const XilaStartup *startup, const char *name, const char *expected) {
     char buffer[16];
     size_t count = 0;
-    XilaStatus status = startup->api->env_get(startup->process, name, length(name), buffer, sizeof(buffer), &count);
+    XilaStatus status = startup->system_table->env_get(startup->process, name, length(name), buffer, sizeof(buffer), &count);
     if (expected == NULL) return status == XILA_STATUS_NOT_FOUND;
     return status == XILA_STATUS_OK && count == length(expected) && memcmp(buffer, expected, count) == 0;
 }
 
 static int32_t exit_from_depth(const XilaStartup *startup, int depth) {
     if (depth == 0) {
-        startup->api->process_exit(startup->process, 21);
+        startup->system_table->process_exit(startup->process, 21);
         return 1; /* Exit returned. */
     }
     return exit_from_depth(startup, depth - 1) + 1;
@@ -87,10 +87,10 @@ static int32_t run_child(const XilaStartup *startup, const char *program, const 
     int32_t status = 0;
     spawn.arguments = arguments;
     spawn.argument_count = count;
-    if (startup->api->process_spawn(startup->process, startup->home, program, length(program), &spawn, &child) != XILA_STATUS_OK)
+    if (startup->system_table->process_spawn(startup->process, startup->home, program, length(program), &spawn, &child) != XILA_STATUS_OK)
         return -1000;
-    if (startup->api->process_wait(startup->process, child, 0, &status) != XILA_STATUS_OK) status = -1001;
-    startup->api->process_child_close(child);
+    if (startup->system_table->process_wait(startup->process, child, 0, &status) != XILA_STATUS_OK) status = -1001;
+    startup->system_table->process_child_close(child);
     return status;
 }
 
@@ -100,26 +100,26 @@ static int32_t run_child(const XilaStartup *startup, const char *program, const 
  * identifier as argument 1.
  */
 int32_t _xila_start(const XilaStartup *startup) {
-    if (startup->size != sizeof(*startup) || startup->argument_count < 1 || !startup->api || !startup->process)
+    if (startup->size != sizeof(*startup) || startup->argument_count < 1 || !startup->system_table || !startup->process)
         return 1;
-    const XilaApi *api = startup->api;
+    const XilaSystemTable *system_table = startup->system_table;
     const XilaProcess *me = startup->process;
     XilaString role = startup->arguments[0];
     uint32_t id = 0, parent = 0;
-    CHECK(api->process_id(me, &id) == XILA_STATUS_OK);
-    CHECK(api->process_parent_id(me, &parent) == XILA_STATUS_OK);
+    CHECK(system_table->process_id(me, &id) == XILA_STATUS_OK);
+    CHECK(system_table->process_parent_id(me, &parent) == XILA_STATUS_OK);
 
     if (equal(role, "child-inherit")) {
         CHECK(startup->argument_count == 2 && parse(startup->arguments[1]) == parent);
         CHECK(env_is(startup, "FROM_HOST", "host") && env_is(startup, "FROM_PARENT", "1"));
         CHECK(env_is(startup, "AFTER_SPAWN", NULL));
-        CHECK(api->env_set(me, "CHILD_ONLY", 10, "1", 1) == XILA_STATUS_OK);
+        CHECK(system_table->env_set(me, "CHILD_ONLY", 10, "1", 1) == XILA_STATUS_OK);
         CHECK(startup->home != NULL);
         return 7;
     }
     if (equal(role, "child-exit")) {
         size_t count = 0;
-        CHECK(api->file_write(startup->standard_output, "bye", 3, &count) == XILA_STATUS_OK && count == 3);
+        CHECK(system_table->file_write(startup->standard_output, "bye", 3, &count) == XILA_STATUS_OK && count == 3);
         return exit_from_depth(startup, 4);
     }
     if (equal(role, "child-explicit")) {
@@ -132,7 +132,7 @@ int32_t _xila_start(const XilaStartup *startup) {
     CHECK(startup->argument_count == 2 && parse(startup->arguments[1]) == parent && id != parent);
     CHECK(startup->home != NULL);
     CHECK(env_is(startup, "FROM_HOST", "host"));
-    CHECK(api->env_set(me, "FROM_PARENT", 11, "1", 1) == XILA_STATUS_OK);
+    CHECK(system_table->env_set(me, "FROM_PARENT", 11, "1", 1) == XILA_STATUS_OK);
     char identifier[10];
     XilaString arguments[2] = {{"child-inherit", 13}, {identifier, format(id, identifier)}};
     XilaSpawn spawn = spawn_with(startup);
@@ -143,11 +143,11 @@ int32_t _xila_start(const XilaStartup *startup) {
     int32_t status = 0;
     spawn.arguments = arguments;
     spawn.argument_count = 2;
-    CHECK(api->process_spawn(me, startup->home, "process.elf", 11, &spawn, &child) == XILA_STATUS_OK);
-    CHECK(api->env_set(me, "AFTER_SPAWN", 11, "1", 1) == XILA_STATUS_OK);
-    CHECK(api->process_wait(me, child, 0, &status) == XILA_STATUS_OK && status == 7);
-    CHECK(api->process_wait(me, child, 0, &status) == XILA_STATUS_NO_CHILD);
-    CHECK(api->process_child_close(child) == XILA_STATUS_OK);
+    CHECK(system_table->process_spawn(me, startup->home, "process.elf", 11, &spawn, &child) == XILA_STATUS_OK);
+    CHECK(system_table->env_set(me, "AFTER_SPAWN", 11, "1", 1) == XILA_STATUS_OK);
+    CHECK(system_table->process_wait(me, child, 0, &status) == XILA_STATUS_OK && status == 7);
+    CHECK(system_table->process_wait(me, child, 0, &status) == XILA_STATUS_NO_CHILD);
+    CHECK(system_table->process_child_close(child) == XILA_STATUS_OK);
     CHECK(env_is(startup, "CHILD_ONLY", NULL));
 
     /* A child that exits from a nested frame. */
@@ -166,9 +166,9 @@ int32_t _xila_start(const XilaStartup *startup) {
 
     /* Failures: a missing file, a file without the execute permission and a bad ELF. */
     child = NULL;
-    CHECK(api->process_spawn(me, startup->home, "missing.elf", 11, &spawn, &child) == XILA_STATUS_NOT_FOUND);
-    CHECK(api->process_spawn(me, startup->home, "noexec.elf", 10, &spawn, &child) == XILA_STATUS_PERMISSION_DENIED);
-    CHECK(api->process_spawn(me, startup->home, "bad.elf", 7, &spawn, &child) == XILA_STATUS_EXEC_FORMAT);
+    CHECK(system_table->process_spawn(me, startup->home, "missing.elf", 11, &spawn, &child) == XILA_STATUS_NOT_FOUND);
+    CHECK(system_table->process_spawn(me, startup->home, "noexec.elf", 10, &spawn, &child) == XILA_STATUS_PERMISSION_DENIED);
+    CHECK(system_table->process_spawn(me, startup->home, "bad.elf", 7, &spawn, &child) == XILA_STATUS_EXEC_FORMAT);
     CHECK(child == NULL);
     return 73;
 }

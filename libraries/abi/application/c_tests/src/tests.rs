@@ -26,8 +26,14 @@ pub(crate) extern "C" fn application_c_pause() {
 // C only passes this opaque object through; it never reads the Rust layout.
 #[allow(improper_ctypes)]
 unsafe extern "C" {
-    fn application_c_round_trip(api: *const XilaApi, directory: *const Directory) -> i32;
-    fn application_c_file_system(api: *const XilaApi, directory: *const Directory) -> i32;
+    fn application_c_round_trip(
+        system_table: *const XilaSystemTable,
+        directory: *const Directory,
+    ) -> i32;
+    fn application_c_file_system(
+        system_table: *const XilaSystemTable,
+        directory: *const Directory,
+    ) -> i32;
     fn startup_test_main(startup: *const XilaStartup) -> i32;
     fn sdk_test_versions();
     fn sdk_test_startup(startup: *const XilaStartup) -> i32;
@@ -38,7 +44,7 @@ unsafe extern "C" {
     fn process_parent_main(startup: *const XilaStartup) -> i32;
     fn process_test_entry(name: *const core::ffi::c_char, length: usize) -> Option<ChildEntry>;
     fn application_c_network(
-        api: *const XilaApi,
+        system_table: *const XilaSystemTable,
         network: *const Network,
         denied: *const Network,
         listen_only: *const Network,
@@ -511,7 +517,7 @@ async fn real_vfs_and_c_client() {
         // its executor thread. The C fixture fits the stack and cannot unwind.
         let result = unsafe {
             stackful::Coroutine::new(stackful::Stack::new(64 * 1024), move || {
-                application_c_network(&XILA_API, &authority, &denied, &listen_only, true)
+                application_c_network(&XILA_SYSTEM_TABLE, &authority, &denied, &listen_only, true)
             })
         }
         .await;
@@ -522,7 +528,9 @@ async fn real_vfs_and_c_client() {
         any(target_arch = "x86_64", target_arch = "aarch64")
     )))]
     assert_eq!(
-        unsafe { application_c_network(&XILA_API, &authority, &denied, &listen_only, false) },
+        unsafe {
+            application_c_network(&XILA_SYSTEM_TABLE, &authority, &denied, &listen_only, false)
+        },
         0
     );
 
@@ -633,8 +641,8 @@ async fn real_vfs_and_c_client() {
     }
     let directory = Directory::new(vfs, task, "/./", 3).unwrap().into_raw();
     unsafe {
-        assert_eq!(application_c_round_trip(&XILA_API, directory), 0);
-        assert_eq!(application_c_file_system(&XILA_API, directory), 0);
+        assert_eq!(application_c_round_trip(&XILA_SYSTEM_TABLE, directory), 0);
+        assert_eq!(application_c_file_system(&XILA_SYSTEM_TABLE, directory), 0);
         // Validate conversion independently from the C client, including overflow.
         let mut source = vfs
             .get_statistics_for_task(task, &file_system::Path::ROOT)
@@ -1497,8 +1505,8 @@ unsafe extern "C" fn streams_exit_entry(startup: *const XilaStartup) -> i32 {
         return failed;
     }
     let startup = unsafe { &*startup };
-    let api = unsafe { &*startup.api };
-    let _ = unsafe { (api.process_exit)(startup.process, 7) };
+    let system_table = unsafe { &*startup.system_table };
+    let _ = unsafe { (system_table.process_exit)(startup.process, 7) };
     1 // Exit returned.
 }
 

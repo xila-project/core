@@ -45,10 +45,15 @@ fn main() {
     ] {
         config.export.rename.insert(rust.into(), c.into());
     }
-    config
-        .export
-        .include
-        .extend(["XilaString", "XilaStartup", "XilaLifecycle", "XilaApi"].map(String::from));
+    config.export.include.extend(
+        [
+            "XilaString",
+            "XilaStartup",
+            "XilaLifecycle",
+            "XilaSystemTable",
+        ]
+        .map(String::from),
+    );
     for name in ["Network", "NetworkAddress", "Tcp", "TcpListener", "Udp"] {
         config
             .export

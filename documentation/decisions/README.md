@@ -95,7 +95,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0201](0201-opaque-native-handles.md)                         | Pass typed opaque handles in the native interface                   | Accepted                   | 2026-11-12 |
 | [0202](0202-startup-capabilities.md)                          | Pass launch capabilities in a size-prefixed startup block           | Accepted                   | 2026-11-12 |
 | [0203](0203-suspend-blocking-native-calls.md)                 | Suspend blocking native calls on stackful coroutines                | Accepted                   | 2026-11-12 |
-| [0204](0204-generate-the-application-abi.md)                  | Generate the native interface from XilaApi                          | Accepted                   | 2026-11-19 |
+| [0204](0204-generate-the-application-abi.md)                  | Generate the native interface from XilaSystemTable                  | Accepted                   | 2026-11-19 |
 | [0205](0205-load-static-position-independent-images.md)       | Load static position-independent images into executable memory      | Accepted                   | 2026-11-19 |
 | [0206](0206-reject-static-image-initializers.md)              | Reject lifecycle functions in the first loader                      | Superseded by 0221         | 2026-11-19 |
 | [0207](0207-keep-c-support-internal.md)                       | Remove the legacy public C interface and keep internal C support    | Superseded by 0365         | 2026-11-19 |
@@ -180,3 +180,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0366](0366-provide-c-library-names-from-c-support.md)      | Provide the C library names from `c_support` on targets without a C library | Proposed                   | 2026-12-12 |
 | [0367](0367-store-utc-as-seconds-and-nanoseconds.md)       | Store UTC as seconds and nanoseconds and read file timestamps in seconds | Accepted                   | 2026-12-06 |
 | [0368](0368-launch-an-executable-with-one-future.md)         | Launch an executable with one future                               | Accepted                   | 2026-12-12 |
+| [0369](0369-rename-the-function-table-to-xilasystemtable.md) | Rename the application function table to XilaSystemTable             | Accepted                   | 2026-12-12 |

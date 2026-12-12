@@ -13,7 +13,7 @@ static void finalize(void) {
     if (started != NULL) {
         static const char message[] = "direct fini\n";
         size_t written;
-        started->api->file_write(started->standard_output, message, sizeof(message) - 1, &written);
+        started->system_table->file_write(started->standard_output, message, sizeof(message) - 1, &written);
     }
 }
 
@@ -28,8 +28,8 @@ int32_t xila_main(const XilaStartup *startup) {
     if (startup->argument_count != 0) {
         size_t thread;
         bool live = false;
-        if (startup->api->thread_spawn(startup->process, 0, worker, NULL, &thread) != XILA_STATUS_OK ||
-            startup->api->thread_has_workers(&live) != XILA_STATUS_OK || !live)
+        if (startup->system_table->thread_spawn(startup->process, 0, worker, NULL, &thread) != XILA_STATUS_OK ||
+            startup->system_table->thread_has_workers(&live) != XILA_STATUS_OK || !live)
             return 2;
     }
     return 23;

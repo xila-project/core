@@ -487,7 +487,7 @@ int main(void) { return 0; }
                                 f"{name}: {colliding} is global: {symbols[colliding]}")
             # crt0's globals are localized too; xila_main comes from the POSIX archive and
             # is localized like everything else (undefined only when the archive lacks it).
-            for crt0_symbol in ("xila_sdk_api", "xila_sdk_process", "xila_sdk_fallback_api"):
+            for crt0_symbol in ("xila_sdk_system_table", "xila_sdk_process", "xila_sdk_fallback_system_table"):
                 self.assertTrue(symbols[crt0_symbol].islower(), f"{name}: {crt0_symbol}")
             self.assertIn(symbols.get("xila_main", "U"), ("U", "t"), f"{name}: xila_main")
             # No weak undefined (`w`) symbol survives, and no strong undefined (`U`) one
@@ -503,7 +503,7 @@ int main(void) { return 0; }
 
     def test_the_two_archives_link_into_one_binary_without_collisions(self):
         # A minimal host, as the firmware is one: it builds a startup block and calls both
-        # entries through it. crt0 checks the startup and the API version before calling
+        # entries through it. crt0 checks the startup and the system table version before calling
         # xila_main, which calls the program's (localized) main.
         host = self.root / "host.c"
         host.write_text(
@@ -511,12 +511,12 @@ int main(void) { return 0; }
             + "".join(f"extern int {entry}(const XilaStartup *);\n"
                       for entry, _o, _b, _op in self.entries.values())
             + "int main(void) {\n"
-              "  XilaApi api = {0};\n"
-              "  api.size = sizeof(XilaApi);\n"
-              "  api.version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR;\n"
+              "  XilaSystemTable system_table = {0};\n"
+              "  system_table.size = sizeof(XilaSystemTable);\n"
+              "  system_table.version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR;\n"
               "  XilaStartup startup = {0};\n"
               "  startup.size = sizeof(XilaStartup);\n"
-              "  startup.api = &api;\n"
+              "  startup.system_table = &system_table;\n"
             + "".join(f'  printf("{name}=%d\\n", {entry}(&startup));\n'
                       for name, (entry, _o, _b, _op) in self.entries.items())
             + "  return 0;\n}\n")
@@ -566,12 +566,12 @@ int main(void) { return (&stderr == NULL && xila_missing_hook == NULL) ? 0 : 1; 
             '#include <stdio.h>\n#include "application.h"\n'
             "extern int xila_weak_entry(const XilaStartup *);\n"
             "int main(void) {\n"
-            "  XilaApi api = {0};\n"
-            "  api.size = sizeof(XilaApi);\n"
-            "  api.version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR;\n"
+            "  XilaSystemTable system_table = {0};\n"
+            "  system_table.size = sizeof(XilaSystemTable);\n"
+            "  system_table.version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR;\n"
             "  XilaStartup startup = {0};\n"
             "  startup.size = sizeof(XilaStartup);\n"
-            "  startup.api = &api;\n"
+            "  startup.system_table = &system_table;\n"
             '  fprintf(stderr, "host stderr ok\\n");\n'
             '  printf("weak_sees_null=%d\\n", xila_weak_entry(&startup) == 0);\n'
             "  return 0;\n}\n")

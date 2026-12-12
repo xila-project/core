@@ -28,7 +28,7 @@ RISCV = HEADER + f"""       0        0        0     1
     4200     4200       30     4         CMakeFiles/hello.dir/hello.c.obj:(.rodata.str1.1)
     4230     4230       10     4         {SDK.format(t="riscv32imac")}/libc.a(libc_string_strlen.o):(.rodata)
     4240     4240       14     8 .data
-    4240     4240       14     4         {SDK.format(t="riscv32imac")}/libxila.a(stubs.o):(.data.xila_api)
+    4240     4240       14     4         {SDK.format(t="riscv32imac")}/libxila.a(stubs.o):(.data.xila_sdk_system_table)
 """
 
 THUMB = HEADER + f"""       0        0        0     1 

@@ -46,20 +46,20 @@ pub(super) unsafe fn worker_requested(startup: *const XilaStartup) -> bool {
 }
 
 pub(super) fn start_worker() -> bool {
-    let (Some(api), Some(startup)) = (runtime::api(), runtime::startup()) else {
+    let (Some(system_table), Some(startup)) = (runtime::system_table(), runtime::startup()) else {
         return false;
     };
     let mut thread = 0;
     let mut live = false;
     unsafe {
-        (api.thread_spawn)(
+        (system_table.thread_spawn)(
             startup.process,
             0,
             Some(worker),
             ptr::null_mut(),
             &mut thread,
         ) == Status::Ok
-            && (api.thread_has_workers)(&mut live) == Status::Ok
+            && (system_table.thread_has_workers)(&mut live) == Status::Ok
             && live
     }
 }

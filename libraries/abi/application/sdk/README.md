@@ -76,10 +76,10 @@ xila-sdk-0.1-<target>/
                             pthread.h, semaphore.h
     posix/stdlib.h          wrapper for the SDK's getenv declaration
   lib/
-    crt0.o                  _xila_start: checks the startup, installs the API table
+    crt0.o                  _xila_start: checks the startup, installs the system table
     crt0_linked.o           xila_linked_start, for a program linked into the firmware
                             (link-archive): same checks, no ABI note, no _xila_start
-    libxila.a               indirect-call stubs for every XilaApi slot, and the graphics
+    libxila.a               indirect-call stubs for every XilaSystemTable slot, and the graphics
                             functions of xila/graphics.h
     libxila_posix.a         the POSIX layer; also defines xila_main, which calls main
     libc.a, libm.a          picolibc (libm.a is empty: the math library is inside libc.a)
@@ -204,7 +204,7 @@ base, or needs an extension that the firmware target lacks (for example `f` on
 `.xtensa.info` note in each input object and archive member.
 
 Every libc, POSIX, crt0 and application global or static of the program becomes local,
-so `main`, `malloc`, `printf`, `exit`, `stdout`, `xila_process`, `xila_sdk_api`, ...
+so `main`, `malloc`, `printf`, `exit`, `stdout`, `xila_process`, `xila_sdk_system_table`, ...
 never collide with the host firmware's symbols, with bare-metal `compiler_builtins`,
 or with another linked program's. Two archives built this way link into one firmware
 without a single colliding symbol, and `nm <lib.a>` shows the entry as the only global
@@ -212,8 +212,8 @@ without a single colliding symbol, and `nm <lib.a>` shows the entry as the only 
 
 `crt0_linked.o` is `crt0.c` compiled with `-DXILA_SDK_LINKED` and the same `-fPIE` as every
 other SDK object: it emits no `.note.xila.abi` and no `_xila_start`, and defines
-`int32_t xila_linked_start(const XilaStartup *startup)` with the same
-startup/API/version compatibility check as `_xila_start`, installing `xila_sdk_api` and
+`int32_t xila_linked_start(const XilaStartup *startup)` with the same check of the
+startup size, the system table and the version as `_xila_start`, installing `xila_sdk_system_table` and
 `xila_sdk_process` around the call to `xila_main` (the POSIX layer, which calls your
 `main`) and restoring them to the fallback table and NULL on return.
 
@@ -286,8 +286,8 @@ value, including status codes introduced by later hosts. Use `Mutex::ZERO` and
 The `link` feature enables `runtime`, which provides `xila_sys::entry!(main)`.
 The entry macro emits `_xila_start` and the ELF ABI note, checks both sizes and that the
 table's Xila version is compatible with the one the crate was generated for, then calls your `unsafe fn main(*const xila_sys::XilaStartup) -> i32`.
-The result is the process exit status. During entry, `xila_sys::runtime::api()`
-returns `Some(&XilaApi)`, and it returns `None` outside entry. Define a
+The result is the process exit status. During entry, `xila_sys::runtime::system_table()`
+returns `Some(&XilaSystemTable)`, and it returns `None` outside entry. Define a
 `#[panic_handler]` and call `xila_sys::runtime::panic_abort()` to report
 `panicked` on standard error and exit with status 134. If you use
 `alloc`, you can install `xila_sys::runtime::ProcessAllocator` as your
@@ -394,7 +394,7 @@ call returns `XILA_STATUS_END`.
 
 How it works, and why raw `lv_*` functions are not exposed:
 
-* One `XilaApi` slot, `graphics_call(process, id, words, count, result)`, carries
+* One `XilaSystemTable` slot, `graphics_call(process, id, words, count, result)`, carries
   every call. The generated functions pack their arguments into words, so adding a
   call to Core adds no slot.
 * Core's graphics executor runs the call under the graphics lock and keeps a
@@ -821,7 +821,7 @@ two required packages on your own machine, run
 ## Design decisions
 
 - [0200. Build portable native applications outside the firmware](../../../../documentation/decisions/0200-native-application-portability.md)
-- [0204. Generate the native interface from XilaApi](../../../../documentation/decisions/0204-generate-the-application-abi.md)
+- [0204. Generate the native interface from XilaSystemTable](../../../../documentation/decisions/0204-generate-the-application-abi.md)
 - [0205. Load static position-independent images into executable memory](../../../../documentation/decisions/0205-load-static-position-independent-images.md)
 - [0206. Reject lifecycle functions in the first loader](../../../../documentation/decisions/0206-reject-static-image-initializers.md)
 - [0208. Build target-specific SDK archives with picolibc and a POSIX layer](../../../../documentation/decisions/0208-build-target-specific-posix-kits.md)

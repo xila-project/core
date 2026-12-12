@@ -29,11 +29,11 @@ unsafe fn main(startup: *const XilaStartup) -> i32 {
     if lifecycle::INITIALIZED.load(core::sync::atomic::Ordering::Relaxed) != 2 {
         return 1;
     }
-    let Some(api) = runtime::api() else {
+    let Some(system_table) = runtime::system_table() else {
         return 1;
     };
     let mut now = 0;
-    if unsafe { (api.time_monotonic)(&mut now) } != Status::Ok {
+    if unsafe { (system_table.time_monotonic)(&mut now) } != Status::Ok {
         return 1;
     }
 
@@ -84,13 +84,13 @@ unsafe fn main(startup: *const XilaStartup) -> i32 {
 }
 
 fn write_output(mut text: &[u8]) -> bool {
-    let (Some(api), Some(startup)) = (runtime::api(), runtime::startup()) else {
+    let (Some(system_table), Some(startup)) = (runtime::system_table(), runtime::startup()) else {
         return false;
     };
     while !text.is_empty() {
         let mut written = 0;
         let result = unsafe {
-            (api.file_write)(
+            (system_table.file_write)(
                 startup.standard_output,
                 text.as_ptr().cast(),
                 text.len(),

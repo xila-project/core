@@ -1,6 +1,6 @@
 /* Process startup and exit.
  *
- * crt0's _xila_start installs the API table and calls xila_main, which lives here so
+ * crt0's _xila_start installs the system table and calls xila_main, which lives here so
  * that an image links the POSIX layer only when it uses it. Only the thread
  * calling exit continues during terminal cleanup. Main returns through its
  * saved frame; a worker returns the status through the host process API. */

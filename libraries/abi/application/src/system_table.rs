@@ -31,7 +31,7 @@ use core::ffi::{c_char, c_void};
 /// Networking slots return Unsupported when the runtime omits networking, and so does
 /// the graphics slot when it omits graphics.
 #[repr(C)]
-pub struct XilaApi {
+pub struct XilaSystemTable {
     /// Packed major and minor Xila version: `(major << 16) | minor`.
     pub version: u32,
     /// Total size in bytes, including this header.
@@ -360,7 +360,7 @@ pub struct XilaApi {
     pub process_child_id: unsafe extern "C" fn(child: *const Child, id: *mut u32) -> Status,
 }
 
-include!(concat!(env!("OUT_DIR"), "/api_layout.rs"));
+include!(concat!(env!("OUT_DIR"), "/system_table_layout.rs"));
 
 #[cfg(not(feature = "network"))]
 include!(concat!(env!("OUT_DIR"), "/disabled_network.rs"));
@@ -370,10 +370,10 @@ use crate::xila_graphics_call;
 #[cfg(not(feature = "graphics"))]
 include!(concat!(env!("OUT_DIR"), "/disabled_graphics.rs"));
 
-/// Shared API table. Native code receives its address through XilaStartup.
-pub static XILA_API: XilaApi = XilaApi {
+/// Shared system table. Native code receives its address through XilaStartup.
+pub static XILA_SYSTEM_TABLE: XilaSystemTable = XilaSystemTable {
     version: (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR,
-    size: core::mem::size_of::<XilaApi>() as u32,
+    size: core::mem::size_of::<XilaSystemTable>() as u32,
     directory_open: xila_directory_open,
     directory_close: xila_directory_close,
     directory_create: xila_directory_create,

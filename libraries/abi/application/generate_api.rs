@@ -26,22 +26,22 @@ const NETWORK_SLOTS: &[&str] = &[
 const GRAPHICS_SLOTS: &[&str] = &["graphics_call"];
 
 pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
-    let source = fs::read_to_string(root.join("src/api.rs")).unwrap();
+    let source = fs::read_to_string(root.join("src/system_table.rs")).unwrap();
     let syntax = syn::parse_file(&source).unwrap();
     let table = syntax
         .items
         .iter()
         .find_map(|item| match item {
-            Item::Struct(item) if item.ident == "XilaApi" => Some(item),
+            Item::Struct(item) if item.ident == "XilaSystemTable" => Some(item),
             _ => None,
         })
-        .expect("XilaApi struct");
+        .expect("XilaSystemTable struct");
     crate::generate_rust::generate(root, out, export, table);
     let Fields::Named(fields) = &table.fields else {
-        panic!("XilaApi must have named fields");
+        panic!("XilaSystemTable must have named fields");
     };
 
-    let generated = "/* Generated from XilaApi. Do not edit. */\n";
+    let generated = "/* Generated from XilaSystemTable. Do not edit. */\n";
     let mut header = format!(
         "{generated}\
         #ifndef XILA_SDK_STUBS_H\n#define XILA_SDK_STUBS_H\n\n\
@@ -55,12 +55,12 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
     let mut stubs = format!(
         "{generated}\
         #include \"stubs.h\"\n\n\
-        extern const XilaApi *xila_sdk_api;\n"
+        extern const XilaSystemTable *xila_sdk_system_table;\n"
     );
     let mut fallback = String::from(
-        "\nconst XilaApi xila_sdk_fallback_api = {\n    \
+        "\nconst XilaSystemTable xila_sdk_fallback_system_table = {\n    \
          .version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR,\n    \
-         .size = sizeof(XilaApi),\n",
+         .size = sizeof(XilaSystemTable),\n",
     );
     let mut network_slots: BTreeSet<_> = NETWORK_SLOTS.iter().copied().collect();
     let mut graphics_slots: BTreeSet<_> = GRAPHICS_SLOTS.iter().copied().collect();
@@ -72,20 +72,20 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
         "const _: () = {\n\
          let mut offset = 8;\n\
          let pointer_size = core::mem::size_of::<unsafe extern \"C\" fn() -> Status>();\n\
-         assert!(core::mem::offset_of!(XilaApi, version) == 0);\n\
-         assert!(core::mem::offset_of!(XilaApi, size) == 4);\n",
+         assert!(core::mem::offset_of!(XilaSystemTable, version) == 0);\n\
+         assert!(core::mem::offset_of!(XilaSystemTable, size) == 4);\n",
     );
 
     let mut fields = fields.named.iter();
     for name in ["version", "size"] {
-        let field = fields.next().expect("XilaApi header");
+        let field = fields.next().expect("XilaSystemTable header");
         assert_eq!(field.ident.as_ref().unwrap(), name);
         assert!(matches!(&field.ty, Type::Path(ty) if ty.path.is_ident("u32")));
     }
     for (index, field) in fields.enumerate() {
         let name = field.ident.as_ref().unwrap().to_string();
         let Type::FnPtr(signature) = &field.ty else {
-            panic!("XilaApi.{name} must be a function pointer");
+            panic!("XilaSystemTable.{name} must be a function pointer");
         };
         assert!(signature.unsafety.is_some());
         assert_eq!(
@@ -140,13 +140,13 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
         writeln!(header, "{declaration};").unwrap();
         writeln!(
             stubs,
-            "\n{declaration} {{\n    return xila_sdk_api->{name}({arguments});\n}}"
+            "\n{declaration} {{\n    return xila_sdk_system_table->{name}({arguments});\n}}"
         )
         .unwrap();
         writeln!(slots, "{index}\txila_{name}").unwrap();
         writeln!(
             layout,
-            "assert!(core::mem::offset_of!(XilaApi, {name}) == offset);\noffset += pointer_size;"
+            "assert!(core::mem::offset_of!(XilaSystemTable, {name}) == offset);\noffset += pointer_size;"
         )
         .unwrap();
 
@@ -199,7 +199,7 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
     header.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n");
     writeln!(
         layout,
-        "assert!(core::mem::size_of::<XilaApi>() == offset);\n}};"
+        "assert!(core::mem::size_of::<XilaSystemTable>() == offset);\n}};"
     )
     .unwrap();
     for (name, contents) in [
@@ -209,7 +209,7 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
         ("disabled_network.rs", disabled_network),
         ("disabled_graphics.rs", disabled_graphics),
         ("disabled_threads.rs", disabled_threads),
-        ("api_layout.rs", layout),
+        ("system_table_layout.rs", layout),
     ] {
         fs::write(out.join(name), contents).unwrap();
     }

@@ -166,17 +166,17 @@ linked_executable!(unsafe CReport => c_report, stack_size = STACK, home = Linked
 static EVENTS: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
 
 fn sys_say(startup: &xila_sys::XilaStartup, file: *mut xila_sys::File, text: &str) {
-    let api = unsafe { &*startup.api };
+    let system_table = unsafe { &*startup.system_table };
     let mut count = 0;
-    unsafe { (api.file_write)(file, text.as_ptr().cast(), text.len(), &mut count) };
+    unsafe { (system_table.file_write)(file, text.as_ptr().cast(), text.len(), &mut count) };
 }
 
 fn sys_environment(startup: &xila_sys::XilaStartup, name: &str) -> String {
-    let api = unsafe { &*startup.api };
+    let system_table = unsafe { &*startup.system_table };
     let mut buffer = [0 as core::ffi::c_char; 64];
     let mut length = 0;
     let status = unsafe {
-        (api.env_get)(
+        (system_table.env_get)(
             startup.process,
             name.as_ptr().cast(),
             name.len(),
@@ -196,8 +196,8 @@ fn sys_environment(startup: &xila_sys::XilaStartup, name: &str) -> String {
 /// program that shared a global with the other run would read the other's.
 unsafe fn sys_main(initial: *const xila_sys::XilaStartup) -> i32 {
     let me = xila_sys::runtime::startup().expect("startup");
-    let api = xila_sys::runtime::api().expect("api");
-    let mut consistent = ptr::eq(me, initial) && ptr::eq(api, me.api);
+    let system_table = xila_sys::runtime::system_table().expect("system_table");
+    let mut consistent = ptr::eq(me, initial) && ptr::eq(system_table, me.system_table);
     let who = unsafe { &*me.arguments };
     let who = String::from_utf8_lossy(unsafe {
         core::slice::from_raw_parts(who.data.cast(), who.length)
@@ -206,7 +206,7 @@ unsafe fn sys_main(initial: *const xila_sys::XilaStartup) -> i32 {
     let zone = sys_environment(me, "WHO");
     for step in 0..4 {
         EVENTS.lock().unwrap().push((who.clone(), step));
-        unsafe { (api.time_sleep)(5_000_000) };
+        unsafe { (system_table.time_sleep)(5_000_000) };
         let again = xila_sys::runtime::startup().expect("startup");
         let first = unsafe { &*again.arguments };
         let again_name = String::from_utf8_lossy(unsafe {

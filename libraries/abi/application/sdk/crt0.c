@@ -20,8 +20,8 @@ __attribute__((section(".note.xila.abi.lifecycle"), aligned(4), used)) static co
    program's host calls xila_linked_start once per running instance. The firmware's link
    localizes every other symbol of a linked program (llvm-objcopy), so these globals are
    private to it. */
-extern const XilaApi xila_sdk_fallback_api;
-const XilaApi *xila_sdk_api = &xila_sdk_fallback_api;
+extern const XilaSystemTable xila_sdk_fallback_system_table;
+const XilaSystemTable *xila_sdk_system_table = &xila_sdk_fallback_system_table;
 const XilaProcess *xila_sdk_process = NULL;
 
 extern int32_t xila_main(const XilaStartup *startup);
@@ -37,15 +37,15 @@ __attribute__((weak, visibility("hidden"), noinline)) bool xila_posix_owns_lifec
 }
 
 int32_t _xila_start(const XilaStartup *startup) {
-    if (startup == NULL || startup->size < sizeof(*startup) || startup->api == NULL ||
-        startup->api->size < sizeof(XilaApi) ||
-        !xila_version_compatible(xila_abi_note.version, startup->api->version)) {
+    if (startup == NULL || startup->size < sizeof(*startup) || startup->system_table == NULL ||
+        startup->system_table->size < sizeof(XilaSystemTable) ||
+        !xila_version_compatible(xila_abi_note.version, startup->system_table->version)) {
         return -1;
     }
 
     /* Install the table before calling the application. Code that runs before _xila_start sees
        the fallback table. */
-    xila_sdk_api = startup->api;
+    xila_sdk_system_table = startup->system_table;
     xila_sdk_process = startup->process;
     const XilaLifecycle *lifecycle = startup->lifecycle;
     if (lifecycle != NULL && xila_posix_owns_lifecycle())
@@ -55,12 +55,12 @@ int32_t _xila_start(const XilaStartup *startup) {
     int32_t result = xila_main(startup);
     if (lifecycle != NULL) {
         bool live = false;
-        (void)startup->api->thread_has_workers(&live);
+        (void)startup->system_table->thread_has_workers(&live);
         if (!live)
             lifecycle->run(lifecycle, true);
     }
     xila_sdk_process = NULL;
-    xila_sdk_api = &xila_sdk_fallback_api;
+    xila_sdk_system_table = &xila_sdk_fallback_system_table;
     return result;
 }
 
@@ -73,22 +73,22 @@ int32_t xila_linked_start(const XilaStartup *startup) {
     /* A previous run of this program may have been cancelled while suspended: it ran no
        cleanup, so the table pointers can still name that run's startup block. Reset them
        before anything can read them. */
-    xila_sdk_api = &xila_sdk_fallback_api;
+    xila_sdk_system_table = &xila_sdk_fallback_system_table;
     xila_sdk_process = NULL;
-    if (startup == NULL || startup->size < sizeof(*startup) || startup->api == NULL ||
-        startup->api->size < sizeof(XilaApi) ||
+    if (startup == NULL || startup->size < sizeof(*startup) || startup->system_table == NULL ||
+        startup->system_table->size < sizeof(XilaSystemTable) ||
         !xila_version_compatible((XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR,
-                                 startup->api->version)) {
+                                 startup->system_table->version)) {
         return -1;
     }
 
     /* Install the table before calling the application. Code that runs before
        xila_linked_start sees the fallback table. */
-    xila_sdk_api = startup->api;
+    xila_sdk_system_table = startup->system_table;
     xila_sdk_process = startup->process;
     int32_t result = xila_main(startup);
     xila_sdk_process = NULL;
-    xila_sdk_api = &xila_sdk_fallback_api;
+    xila_sdk_system_table = &xila_sdk_fallback_system_table;
     return result;
 }
 

@@ -32,7 +32,7 @@ struct XilaHeap {
 };
 
 /* ---- per-run state ---- */
-static const XilaApi api;
+static const XilaSystemTable system_table;
 
 static XilaStatus h_file_read(XilaFile *file, void *buffer, size_t size, size_t *count) {
     ssize_t n = read(file->fd, buffer, size);
@@ -260,9 +260,9 @@ static XilaStatus h_random_fill(void *buffer, size_t size) {
     return XILA_STATUS_OK;
 }
 
-static const XilaApi api = {
+static const XilaSystemTable system_table = {
     .version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR,
-    .size = sizeof(XilaApi),
+    .size = sizeof(XilaSystemTable),
     .file_read = h_file_read,
     .file_write = h_file_write,
     .file_close = h_file_close,
@@ -325,7 +325,7 @@ static void run_init(struct run *run, const char *env_value) {
     run->err = (XilaFile){.fd = run->err_pipe[1]};
     run->startup = (XilaStartup){
         .size = sizeof(XilaStartup),
-        .api = &api,
+        .system_table = &system_table,
         .heap = &run->heap,
         .process = &run->process,
         .program_name = {.data = "e2e", .length = 3},

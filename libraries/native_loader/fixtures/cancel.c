@@ -13,6 +13,6 @@ static const struct {
 int32_t _xila_start(const XilaStartup *startup) {
     char byte;
     size_t count = 0;
-    startup->api->file_read(startup->standard_input, &byte, sizeof(byte), &count);
+    startup->system_table->file_read(startup->standard_input, &byte, sizeof(byte), &count);
     return 7;
 }

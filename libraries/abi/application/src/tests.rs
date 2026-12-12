@@ -40,7 +40,9 @@ fn generated_header_and_sdk() {
 #[test]
 fn disabled_graphics_keeps_its_slot() {
     assert_eq!(
-        unsafe { (XILA_API.graphics_call)(ptr::null(), 0, ptr::null(), 0, ptr::null_mut()) },
+        unsafe {
+            (XILA_SYSTEM_TABLE.graphics_call)(ptr::null(), 0, ptr::null(), 0, ptr::null_mut())
+        },
         Status::Unsupported
     );
 }
@@ -49,10 +51,13 @@ fn disabled_graphics_keeps_its_slot() {
 #[test]
 fn disabled_network_keeps_its_slots() {
     assert_eq!(
-        unsafe { (XILA_API.network_close)(ptr::null_mut()) },
+        unsafe { (XILA_SYSTEM_TABLE.network_close)(ptr::null_mut()) },
         Status::Unsupported
     );
-    assert_eq!(XILA_API.size as usize, core::mem::size_of::<XilaApi>());
+    assert_eq!(
+        XILA_SYSTEM_TABLE.size as usize,
+        core::mem::size_of::<XilaSystemTable>()
+    );
 }
 #[test]
 fn validation() {
@@ -444,22 +449,22 @@ macro_rules! check {
 /// Runs on a plain task, not a coroutine: calls that cannot suspend must say so.
 unsafe extern "C" fn probe_entry(startup: *const XilaStartup) -> i32 {
     let startup = unsafe { &*startup };
-    let api = unsafe { &*startup.api };
+    let system_table = unsafe { &*startup.system_table };
     let process = startup.process;
     check!(!process.is_null() && startup.home.is_null());
     let (mut id, mut parent) = (u32::MAX, u32::MAX);
     let mut length = 99;
     let mut buffer = [b'#'; 8];
     unsafe {
-        check!((api.process_id)(process, &mut id) == Status::Ok);
-        check!((api.process_parent_id)(process, &mut parent) == Status::Ok);
+        check!((system_table.process_id)(process, &mut id) == Status::Ok);
+        check!((system_table.process_parent_id)(process, &mut parent) == Status::Ok);
         check!((id, parent) == EXPECTED.get());
         // Only a process running on its own coroutine can exit.
-        check!((api.process_exit)(process, 3) == Status::Unsupported);
-        check!((api.process_exit)(ptr::null(), 3) == Status::InvalidArgument);
+        check!((system_table.process_exit)(process, 3) == Status::Unsupported);
+        check!((system_table.process_exit)(ptr::null(), 3) == Status::InvalidArgument);
         // A missing variable leaves the length untouched.
         check!(
-            (api.env_get)(
+            (system_table.env_get)(
                 process,
                 c"K".as_ptr(),
                 1,
@@ -469,9 +474,11 @@ unsafe extern "C" fn probe_entry(startup: *const XilaStartup) -> i32 {
             ) == Status::NotFound
         );
         check!(length == 99);
-        check!((api.env_set)(process, c"K".as_ptr(), 1, c"value".as_ptr(), 5) == Status::Ok);
         check!(
-            (api.env_get)(
+            (system_table.env_set)(process, c"K".as_ptr(), 1, c"value".as_ptr(), 5) == Status::Ok
+        );
+        check!(
+            (system_table.env_get)(
                 process,
                 c"K".as_ptr(),
                 1,
@@ -482,7 +489,7 @@ unsafe extern "C" fn probe_entry(startup: *const XilaStartup) -> i32 {
         );
         check!(length == 5 && &buffer == b"value###");
         check!(
-            (api.env_get)(
+            (system_table.env_get)(
                 process,
                 c"K".as_ptr(),
                 1,
@@ -494,46 +501,53 @@ unsafe extern "C" fn probe_entry(startup: *const XilaStartup) -> i32 {
         check!(length == 5 && &buffer == b"value###");
         // Enumeration uses byte counts and does not modify a short buffer.
         check!(
-            (api.env_entry)(process, 0, ptr::null_mut(), 0, &mut length) == Status::BufferTooSmall
+            (system_table.env_entry)(process, 0, ptr::null_mut(), 0, &mut length)
+                == Status::BufferTooSmall
         );
         check!(length == 7);
         check!(
-            (api.env_entry)(process, 0, buffer.as_mut_ptr().cast(), 6, &mut length)
+            (system_table.env_entry)(process, 0, buffer.as_mut_ptr().cast(), 6, &mut length)
                 == Status::BufferTooSmall
         );
         check!(length == 7 && &buffer == b"value###");
         check!(
-            (api.env_entry)(process, 0, buffer.as_mut_ptr().cast(), 7, &mut length) == Status::Ok
+            (system_table.env_entry)(process, 0, buffer.as_mut_ptr().cast(), 7, &mut length)
+                == Status::Ok
         );
         check!(length == 7 && &buffer == b"K=value#");
 
-        check!((api.env_set)(process, c"AB".as_ptr(), 2, c"".as_ptr(), 0) == Status::Ok);
+        check!((system_table.env_set)(process, c"AB".as_ptr(), 2, c"".as_ptr(), 0) == Status::Ok);
         check!(
-            (api.env_entry)(process, 1, buffer.as_mut_ptr().cast(), 8, &mut length) == Status::Ok
+            (system_table.env_entry)(process, 1, buffer.as_mut_ptr().cast(), 8, &mut length)
+                == Status::Ok
         );
         check!(length == 3 && &buffer[..3] == b"AB=");
-        check!((api.env_entry)(process, 2, ptr::null_mut(), 0, &mut length) == Status::NotFound);
+        check!(
+            (system_table.env_entry)(process, 2, ptr::null_mut(), 0, &mut length)
+                == Status::NotFound
+        );
         check!(length == 3 && &buffer[..3] == b"AB=");
         check!(
-            (api.env_entry)(process, 0, ptr::null_mut(), 1, &mut length) == Status::InvalidArgument
-        );
-        check!(
-            (api.env_entry)(process, 0, ptr::null_mut(), 0, ptr::null_mut())
+            (system_table.env_entry)(process, 0, ptr::null_mut(), 1, &mut length)
                 == Status::InvalidArgument
         );
         check!(
-            (api.env_entry)(ptr::null(), 0, ptr::null_mut(), 0, &mut length)
+            (system_table.env_entry)(process, 0, ptr::null_mut(), 0, ptr::null_mut())
                 == Status::InvalidArgument
         );
-        check!((api.env_remove)(process, c"AB".as_ptr(), 2) == Status::Ok);
+        check!(
+            (system_table.env_entry)(ptr::null(), 0, ptr::null_mut(), 0, &mut length)
+                == Status::InvalidArgument
+        );
+        check!((system_table.env_remove)(process, c"AB".as_ptr(), 2) == Status::Ok);
         // Invalid names and values.
         for name in [&b""[..], b"A=B", b"A\0B", b"\xff"] {
             check!(
-                (api.env_set)(process, name.as_ptr().cast(), name.len(), c"v".as_ptr(), 1)
+                (system_table.env_set)(process, name.as_ptr().cast(), name.len(), c"v".as_ptr(), 1)
                     == Status::InvalidArgument
             );
             check!(
-                (api.env_get)(
+                (system_table.env_get)(
                     process,
                     name.as_ptr().cast(),
                     name.len(),
@@ -543,45 +557,52 @@ unsafe extern "C" fn probe_entry(startup: *const XilaStartup) -> i32 {
                 ) == Status::InvalidArgument
             );
             check!(
-                (api.env_remove)(process, name.as_ptr().cast(), name.len())
+                (system_table.env_remove)(process, name.as_ptr().cast(), name.len())
                     == Status::InvalidArgument
             );
         }
         check!(
-            (api.env_set)(process, c"K".as_ptr(), 1, c"a".as_ptr(), usize::MAX)
+            (system_table.env_set)(process, c"K".as_ptr(), 1, c"a".as_ptr(), usize::MAX)
                 == Status::InvalidArgument
         );
-        check!((api.env_set)(process, c"K".as_ptr(), 1, ptr::null(), 1) == Status::InvalidArgument);
-        check!((api.env_set)(process, c"K".as_ptr(), 1, ptr::null(), 0) == Status::Ok);
         check!(
-            (api.env_get)(process, c"K".as_ptr(), 1, ptr::null_mut(), 0, &mut length) == Status::Ok
+            (system_table.env_set)(process, c"K".as_ptr(), 1, ptr::null(), 1)
+                == Status::InvalidArgument
+        );
+        check!((system_table.env_set)(process, c"K".as_ptr(), 1, ptr::null(), 0) == Status::Ok);
+        check!(
+            (system_table.env_get)(process, c"K".as_ptr(), 1, ptr::null_mut(), 0, &mut length)
+                == Status::Ok
         );
         check!(length == 0);
-        check!((api.env_remove)(process, c"K".as_ptr(), 1) == Status::Ok);
-        check!((api.env_remove)(process, c"K".as_ptr(), 1) == Status::Ok);
-        check!((api.env_entry)(process, 0, ptr::null_mut(), 0, &mut length) == Status::NotFound);
+        check!((system_table.env_remove)(process, c"K".as_ptr(), 1) == Status::Ok);
+        check!((system_table.env_remove)(process, c"K".as_ptr(), 1) == Status::Ok);
+        check!(
+            (system_table.env_entry)(process, 0, ptr::null_mut(), 0, &mut length)
+                == Status::NotFound
+        );
         // Wait needs a child this process spawned.
         check!(
-            (api.process_wait)(process, ptr::null_mut(), 0, ptr::null_mut())
+            (system_table.process_wait)(process, ptr::null_mut(), 0, ptr::null_mut())
                 == Status::InvalidArgument
         );
-        check!((api.process_child_close)(ptr::null_mut()) == Status::Ok);
+        check!((system_table.process_child_close)(ptr::null_mut()) == Status::Ok);
     }
     0
 }
 
 unsafe extern "C" fn quiet_entry(startup: *const XilaStartup) -> i32 {
     let startup = unsafe { &*startup };
-    let api = unsafe { &*startup.api };
+    let system_table = unsafe { &*startup.system_table };
     let process = startup.process;
     if !process.is_null() {
         let mut id = 0;
         let mut length = 0;
         unsafe {
-            check!((api.process_id)(process, &mut id) == Status::Ok);
-            check!((api.process_parent_id)(process, &mut id) == Status::Ok);
+            check!((system_table.process_id)(process, &mut id) == Status::Ok);
+            check!((system_table.process_parent_id)(process, &mut id) == Status::Ok);
             check!(
-                (api.env_get)(
+                (system_table.env_get)(
                     process,
                     c"NAME".as_ptr(),
                     4,
@@ -590,7 +611,7 @@ unsafe extern "C" fn quiet_entry(startup: *const XilaStartup) -> i32 {
                     &mut length
                 ) == Status::NotFound
             );
-            check!((api.env_remove)(process, c"NAME".as_ptr(), 4) == Status::Ok);
+            check!((system_table.env_remove)(process, c"NAME".as_ptr(), 4) == Status::Ok);
         }
     }
     0
@@ -657,21 +678,27 @@ async fn process_capability_and_empty_environment_allocate_nothing() {
 
 unsafe extern "C" fn return_entry(startup: *const XilaStartup) -> i32 {
     let startup = unsafe { &*startup };
-    let api = unsafe { &*startup.api };
+    let system_table = unsafe { &*startup.system_table };
     check!(startup.argument_count == 1);
     unsafe {
-        check!((api.env_set)(startup.process, c"NAME".as_ptr(), 4, c"v".as_ptr(), 1) == Status::Ok)
+        check!(
+            (system_table.env_set)(startup.process, c"NAME".as_ptr(), 4, c"v".as_ptr(), 1)
+                == Status::Ok
+        )
     };
     4
 }
 
 unsafe extern "C" fn exit_entry(startup: *const XilaStartup) -> i32 {
     let startup = unsafe { &*startup };
-    let api = unsafe { &*startup.api };
+    let system_table = unsafe { &*startup.system_table };
     check!(startup.argument_count == 1);
     unsafe {
-        check!((api.env_set)(startup.process, c"NAME".as_ptr(), 4, c"v".as_ptr(), 1) == Status::Ok);
-        let _ = (api.process_exit)(startup.process, 5);
+        check!(
+            (system_table.env_set)(startup.process, c"NAME".as_ptr(), 4, c"v".as_ptr(), 1)
+                == Status::Ok
+        );
+        let _ = (system_table.process_exit)(startup.process, 5);
     }
     1 // Exit returned.
 }
@@ -817,8 +844,8 @@ unsafe extern "C" fn located_exit_entry(startup: *const XilaStartup) -> i32 {
         return failed;
     }
     let startup = unsafe { &*startup };
-    let api = unsafe { &*startup.api };
-    let _ = unsafe { (api.process_exit)(startup.process, 5) };
+    let system_table = unsafe { &*startup.system_table };
+    let _ = unsafe { (system_table.process_exit)(startup.process, 5) };
     1 // Exit returned.
 }
 
@@ -962,11 +989,11 @@ async fn graphics_window_wait_event_suspends_native_coroutine_until_event_or_tim
         use ::graphics::call::{Function, WAIT_WITHOUT_TIME_LIMIT};
 
         let startup = unsafe { &*startup };
-        let api = unsafe { &*startup.api };
+        let system_table = unsafe { &*startup.system_table };
         let process = startup.process;
         let mut window: usize = 0;
         let status = unsafe {
-            (api.graphics_call)(
+            (system_table.graphics_call)(
                 process,
                 Function::WindowCreate.id(),
                 ptr::null(),
@@ -987,7 +1014,7 @@ async fn graphics_window_wait_event_suspends_native_coroutine_until_event_or_tim
                 (&raw mut required) as usize,
             ];
             let status = unsafe {
-                (api.graphics_call)(
+                (system_table.graphics_call)(
                     process,
                     Function::WindowPopEvent.id(),
                     arguments.as_ptr(),
@@ -1004,7 +1031,7 @@ async fn graphics_window_wait_event_suspends_native_coroutine_until_event_or_tim
         // Bounded timeout returns End after suspending on the executor timer.
         let timed_arguments = [window, 10];
         let status = unsafe {
-            (api.graphics_call)(
+            (system_table.graphics_call)(
                 process,
                 Function::WindowWaitEvent.id(),
                 timed_arguments.as_ptr(),
@@ -1018,7 +1045,7 @@ async fn graphics_window_wait_event_suspends_native_coroutine_until_event_or_tim
         ENTERED_INDEFINITE_WAIT.store(true, Ordering::Release);
         let indefinite_arguments = [window, WAIT_WITHOUT_TIME_LIMIT as usize];
         let status = unsafe {
-            (api.graphics_call)(
+            (system_table.graphics_call)(
                 process,
                 Function::WindowWaitEvent.id(),
                 indefinite_arguments.as_ptr(),
@@ -1036,7 +1063,7 @@ async fn graphics_window_wait_event_suspends_native_coroutine_until_event_or_tim
             (&raw mut required) as usize,
         ];
         let status = unsafe {
-            (api.graphics_call)(
+            (system_table.graphics_call)(
                 process,
                 Function::WindowPopEvent.id(),
                 pop_arguments.as_ptr(),
@@ -1048,7 +1075,7 @@ async fn graphics_window_wait_event_suspends_native_coroutine_until_event_or_tim
 
         let delete_arguments = [window];
         let status = unsafe {
-            (api.graphics_call)(
+            (system_table.graphics_call)(
                 process,
                 Function::ObjectDelete.id(),
                 delete_arguments.as_ptr(),

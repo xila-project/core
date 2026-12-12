@@ -131,12 +131,12 @@ pub use time::{
 };
 pub use version::{XILA_VERSION_MAJOR, XILA_VERSION_MINOR};
 
-mod api;
 mod heap;
-pub use api::{XILA_API, XilaApi};
+mod system_table;
 pub use heap::{
     Heap, XILA_HEAP_ALIGNMENT, xila_heap_allocate, xila_heap_free, xila_heap_reallocate,
 };
+pub use system_table::{XILA_SYSTEM_TABLE, XilaSystemTable};
 
 cfg_select! {
     any(
