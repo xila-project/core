@@ -1,10 +1,10 @@
 //! Compiles the C formatter in `c/` (see `c/format.c`).
 //!
-//! Every target gets eyalroz/printf, whose functions have a trailing
-//! underscore. Only targets without a C library also get `c/format.c`, which
-//! exports the standard `vsnprintf` and `snprintf` names. On hosted targets the
-//! system C library keeps them: an executable that exports them would replace
-//! the system functions for the whole process (ELF symbol interposition).
+//! Every target gets eyalroz/printf, with internal linkage, and the test
+//! function `c_support_snprintf`. Only targets without a C library also get
+//! the standard `vsnprintf` and `snprintf` names. On hosted targets the system
+//! C library keeps them: an executable that exports them would replace the
+//! system functions for the whole process (ELF symbol interposition).
 
 use std::{env, path::PathBuf};
 
@@ -26,7 +26,7 @@ fn main() {
         // Vendored code: its warnings are not ours to fix.
         .warnings(false)
         .include(&source)
-        .file(source.join("printf/printf.c"))
+        .file(source.join("format.c"))
         // Integer, character, string and pointer conversions, with `long long`
         // for the WAMR `PRIu64` messages. No floating point, no `%n`.
         .define("PRINTF_SUPPORT_DECIMAL_SPECIFIERS", "0")
@@ -36,7 +36,9 @@ fn main() {
         .define("PRINTF_SUPPORT_LONG_LONG", "1");
 
     if freestanding {
-        build.file(source.join("format.c")).flag("-ffreestanding");
+        build
+            .define("XILA_EXPORT_C_LIBRARY_NAMES", None)
+            .flag("-ffreestanding");
     }
     if architecture == "xtensa" {
         build.flag("-mlongcalls");

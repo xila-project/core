@@ -3,23 +3,37 @@
  *
  * The C libraries that Xila links (LVGL, WAMR) call `vsnprintf` and
  * `snprintf`. The formatter is eyalroz/printf 6.2.0 (`printf/`, MIT licence),
- * compiled once by `build.rs`. Its functions have a trailing underscore, so
- * these two functions give it the standard names.
+ * compiled once by `build.rs` as part of this file.
  *
- * Both definitions are weak. A binary library can bring its own strong
- * definitions: on the ESP32 and the ESP32-S3, the radio libraries always link
- * `libprintf.a`, which defines the whole `printf` family. The linker then uses
- * those and discards this formatter, so the firmware holds one copy only
+ * `PRINTF_VISIBILITY static` gives every eyalroz/printf function internal
+ * linkage. Its own names, such as `fctprintf`, then cannot clash with another
+ * library: the ESP32 and ESP32-S3 radio libraries link `libprintf.a`, which
+ * defines `fctprintf` and the whole `printf` family.
+ *
+ * `vsnprintf` and `snprintf` are exported only on targets without a C library
+ * (`XILA_EXPORT_C_LIBRARY_NAMES`), and they are weak. A strong definition,
+ * such as the one of `libprintf.a`, replaces them, and the linker discards
+ * this formatter, so the firmware holds one copy only
  * (xila-project/core#1219).
+ *
+ * `c_support_snprintf` exists for the host tests of `src/format.rs`. Section
+ * garbage collection removes it from the firmware.
  *
  * Keep this file in C: a Rust function that receives a `va_list` from C reads
  * wrong data on Xtensa (xila-project/applications#469).
  */
 
-#include <stdarg.h>
-#include <stddef.h>
+#define PRINTF_VISIBILITY static
+#include "printf/printf.c"
 
-#include <printf/printf.h>
+/* The output hook of eyalroz/printf's `printf_`. Nothing calls `printf_`, so
+ * the compiler removes both. */
+static void putchar_(char character)
+{
+    (void)character;
+}
+
+#ifdef XILA_EXPORT_C_LIBRARY_NAMES
 
 __attribute__((weak)) int vsnprintf(char *buffer, size_t count, const char *format,
                                     va_list arguments)
@@ -28,6 +42,17 @@ __attribute__((weak)) int vsnprintf(char *buffer, size_t count, const char *form
 }
 
 __attribute__((weak)) int snprintf(char *buffer, size_t count, const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    int length = vsnprintf_(buffer, count, format, arguments);
+    va_end(arguments);
+    return length;
+}
+
+#endif
+
+int c_support_snprintf(char *buffer, size_t count, const char *format, ...)
 {
     va_list arguments;
     va_start(arguments, format);

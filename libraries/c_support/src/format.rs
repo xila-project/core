@@ -3,8 +3,9 @@
 //! The formatter is C code (`c/format.c` and eyalroz/printf in `c/printf/`),
 //! compiled by `build.rs`. It has no Rust interface: LVGL (through
 //! `graphics`' `lv_snprintf` and `lv_vsnprintf`) and WAMR call it by its C
-//! names. The tests call eyalroz/printf through its own names, which every
-//! target compiles, to check the configuration that `build.rs` selects.
+//! names. The tests call the same formatter through `c_support_snprintf`,
+//! which every target compiles, to check the configuration that `build.rs`
+//! selects.
 
 #[cfg(test)]
 mod tests {
@@ -15,7 +16,12 @@ mod tests {
     use std::string::String;
 
     unsafe extern "C" {
-        fn snprintf_(buffer: *mut c_char, count: usize, format: *const c_char, ...) -> c_int;
+        fn c_support_snprintf(
+            buffer: *mut c_char,
+            count: usize,
+            format: *const c_char,
+            ...
+        ) -> c_int;
     }
 
     /// Formats into a 64-byte buffer and returns the text and the length.
@@ -23,7 +29,7 @@ mod tests {
         ($format:expr $(, $argument:expr)*) => {{
             let mut buffer = [0 as c_char; 64];
             let length = unsafe {
-                snprintf_(buffer.as_mut_ptr(), buffer.len(), $format.as_ptr() $(, $argument)*)
+                c_support_snprintf(buffer.as_mut_ptr(), buffer.len(), $format.as_ptr() $(, $argument)*)
             };
             let text = unsafe { CStr::from_ptr(buffer.as_ptr()) };
             (String::from(text.to_str().unwrap()), length)
@@ -69,12 +75,12 @@ mod tests {
     #[test]
     fn length_query_and_truncation() {
         // LVGL measures the text first (`lv_text_set_text_vfmt`).
-        let length = unsafe { snprintf_(null_mut(), 0, c"%d".as_ptr(), 12345 as c_int) };
+        let length = unsafe { c_support_snprintf(null_mut(), 0, c"%d".as_ptr(), 12345 as c_int) };
         assert_eq!(length, 5);
 
         let mut buffer = [0x55 as c_char; 4];
         let length = unsafe {
-            snprintf_(
+            c_support_snprintf(
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 c"%s".as_ptr(),
