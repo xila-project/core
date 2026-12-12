@@ -9,14 +9,6 @@ readme = "README.md"
 categories = ["embedded", "filesystem", "no-std"]
 repository = "https://github.com/nickray/littlefs2-sys"
 
-[dependencies]
-tinyrlibc = { version = "0.5", default-features = false, features = [
-  "strchr",
-  "strlen",
-  "strcspn",
-  "strspn",
-], optional = true }
-
 [build-dependencies]
 bindgen = { version = "0.70.1", default-features = false, features = [
   "runtime",
@@ -29,10 +21,6 @@ trace = []
 malloc = []
 software-intrinsics = []
 multiversion = []
-
-# littlefs2-sys requires implementations of the strchr, strlen, strcspn and strspn functions.  If
-# these are not provided by a different source, enable this feature to pull them in from tinyrlibc.
-tinyrlibc = ["dep:tinyrlibc"]
 
 # unstable features -- enabling one of the following features may break semantic versioning guarantees
 
