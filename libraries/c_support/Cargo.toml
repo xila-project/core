@@ -3,7 +3,7 @@ name = "xila-c-support"
 version.workspace = true
 edition = "2024"
 rust-version.workspace = true
-description = "Internal libc-style memory and string helpers for the C libraries Xila links (LVGL, LittleFS); not a public ABI"
+description = "Internal C library functions for the C libraries Xila links (LVGL, LittleFS, WAMR); not a public ABI"
 
 [lints]
 workspace = true
@@ -13,6 +13,9 @@ embassy-sync = { workspace = true }
 task = { workspace = true }
 memory = { workspace = true }
 log = { workspace = true }
+
+[build-dependencies]
+cc = "1"
 
 [dev-dependencies]
 testing_support = { workspace = true }

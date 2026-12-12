@@ -165,49 +165,6 @@ unsafe extern "C" fn lv_strlen(string: *const c_char) -> usize {
     unsafe { string_get_length(string) }
 }
 
-/// Write an empty string to `buffer`, if it holds at least one byte.
-///
-/// Formatting is not implemented: LVGL's formatted text is empty. LVGL reads
-/// the buffer back as a string, for example the spinbox digits in a stack
-/// array, so the buffer must always hold a terminated string.
-///
-/// # Safety
-/// `buffer` must be null or valid for `count` bytes of writes.
-unsafe fn format_empty(buffer: *mut c_char, count: usize) -> c_int {
-    if !buffer.is_null() && count > 0 {
-        unsafe { buffer.write(0) };
-    }
-    0
-}
-
-/// Format a string. See [`format_empty`].
-///
-/// # Safety
-/// This function is unsafe because it dereferences raw pointers.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lv_snprintf(
-    buffer: *mut c_char,
-    count: usize,
-    _: *const c_char,
-    _: *mut c_void,
-) -> c_int {
-    unsafe { format_empty(buffer, count) }
-}
-
-/// Format a string with variable arguments. See [`format_empty`].
-///
-/// # Safety
-/// This function is unsafe because it dereferences raw pointers.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lv_vsnprintf(
-    buffer: *mut c_char,
-    count: usize,
-    _: *const c_char,
-    _: *mut c_void,
-) -> c_int {
-    unsafe { format_empty(buffer, count) }
-}
-
 /// Copy a string from source to destination
 ///
 /// # Safety

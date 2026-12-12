@@ -1887,6 +1887,7 @@ dependencies = [
 name = "xila-c-support"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "embassy-sync",
  "xila-log",
  "xila-memory",
