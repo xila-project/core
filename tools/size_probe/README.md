@@ -22,6 +22,11 @@ Python and the Rust compiler and its `llvm-size` tool from the pins in
 `mise.toml`. It builds with the standalone Cargo lockfile and the English
 locale. The job summary records both compiler versions.
 
+Run `mise run size:probe -- --console-protocol` to compare the
+`console_protocol` and `console_protocol_debugging` features with the default
+build. The probe decodes runtime input and encodes the resulting messages.
+These measurements do not update the baseline or use its growth limits.
+
 The report counts `.text + .rodata + .data` as flash and `.data + .bss` as
 static RAM. These totals exclude other allocated sections such as
 `.ARM.exidx`, `.init_array` and `.got`, as well as linker padding.

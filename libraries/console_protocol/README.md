@@ -13,5 +13,5 @@ The optional `debugging` Cargo feature adds the debugging request and response
 codec. It is off by default. An application must also check which services the
 invoking user can access before it dispatches a request.
 
-See [decision record 0368](../../documentation/decisions/0368-share-the-console-protocol.md)
+See [decision record 0370](../../documentation/decisions/0370-share-the-console-protocol.md)
 for the wire format, authentication and build requirements.

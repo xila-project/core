@@ -1,4 +1,4 @@
-# 0368. Share the console protocol
+# 0370. Share the console protocol
 
 - Date: 2026-12-12
 - Status: Proposed
@@ -30,8 +30,9 @@ operations and control messages. Kind `0x40` carries a debugging request and
 kind `0xC0` carries a debugging response. Each starts with a one-byte
 operation or response type. This adds no dispatch byte to transfer frames.
 The Welcome message adds one byte after its maximum data field. Bit 0
-advertises file transfer and bit 1 advertises debugging. Reserved bits are
-zero. Advertise only services that the session user can access.
+advertises file transfer and bit 1 advertises debugging. Send zero for unassigned bits. When decoding, ignore unknown bits and keep
+the known service flags. Advertise only services that the session user can
+access.
 
 Encode and decode Base64 in the line buffer. The buffer remains 696 bytes.
 The encoder expands groups from the end of the buffer. The decoder compresses
@@ -104,17 +105,20 @@ version and message kinds.
 
 ## Linked size measurement
 
-Measured on 2026-12-12 with Rust 1.100.0 on `thumbv7em-none-eabihf`.
-The probe uses the Core size probe release profile. It reads a volatile
-input byte, decodes a line, encodes the resulting message and writes the
-characters to a volatile output. The baseline only copies the input.
+Measured on 2026-12-12 with Rust 1.100.0 and Clang 22.1.8 on
+`thumbv7em-none-eabihf`. Run `mise run size:probe -- --console-protocol`.
+The probe decodes runtime input and encodes the resulting messages.
+The default build has no console protocol dependency.
 Flash counts `.text + .rodata + .data`. Static RAM counts `.data + .bss`.
 
 | Build | Flash (bytes) | Static RAM (bytes) |
 | --- | ---: | ---: |
-| No protocol | 20 | 0 |
-| Console and file transfer | 4,866 | 0 |
-| Console, file transfer and debugging | 6,413 | 0 |
+| Default | 178,620 | 140 |
+| Console and file transfer | 182,392 | 140 |
+| Console, file transfer and debugging | 183,576 | 140 |
+
+The console protocol adds 3,772 bytes of flash. The debugging codec adds
+1,184 bytes more. Both add zero static RAM.
 
 The decoder occupies 708 bytes on this target. It replaces the 1,228-byte
 transfer decoder. The response line needs 696 bytes. The counts exclude

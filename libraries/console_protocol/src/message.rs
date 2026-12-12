@@ -83,14 +83,11 @@ impl Services {
             | (u8::from(self.debugging) * Self::DEBUGGING)
     }
 
-    fn from_byte(byte: u8) -> Result<Self, Error> {
-        if byte & !(Self::FILE_TRANSFER | Self::DEBUGGING) != 0 {
-            return Err(Error::InvalidMessage);
-        }
-        Ok(Self {
+    fn from_byte(byte: u8) -> Self {
+        Self {
             file_transfer: byte & Self::FILE_TRANSFER != 0,
             debugging: byte & Self::DEBUGGING != 0,
-        })
+        }
     }
 }
 
@@ -409,7 +406,7 @@ impl<'a> Message<'a> {
                 version: reader.byte()?,
                 privileged: reader.boolean()?,
                 maximum_data: u16::from_le_bytes(reader.array()?),
-                services: Services::from_byte(reader.byte()?)?,
+                services: Services::from_byte(reader.byte()?),
             },
             kind::DONE => Self::Done,
             kind::FAILURE => Self::Failure {

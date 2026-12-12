@@ -8,11 +8,14 @@ publish = false
 [workspace]
 
 [dependencies]
+console_protocol = { package = "xila-console-protocol", path = "../../libraries/console_protocol", optional = true }
 critical-section = { version = "1.2", features = ["restore-state-bool"] }
 embassy-time-driver = "0.2"
 xila = { path = "../../core" }
 
 [features]
+console_protocol = ["dep:console_protocol"]
+console_protocol_debugging = ["console_protocol", "console_protocol/debugging"]
 graphics = ["xila/graphics", "xila/graphics_rendering_rgb565"]
 multicast_dns = ["xila/multicast_dns"]
 

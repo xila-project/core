@@ -2,7 +2,7 @@
 //!
 //! The protocol carries control, file transfer and debugging messages over a
 //! byte stream, normally the serial console. The design is in Core decision
-//! record 0368.
+//! record 0370.
 //!
 //! - One frame is one text line: [`FRAME_PREFIX`], the Base64 encoding of the
 //!   payload, then a line feed. The payload is a message kind byte, the message

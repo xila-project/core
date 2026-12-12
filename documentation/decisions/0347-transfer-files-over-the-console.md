@@ -2,9 +2,9 @@
 
 - Date: 2026-12-06
 - Status: Accepted
-- Updated by: [0368. Share the console protocol](0368-share-the-console-protocol.md)
+- Updated by: [0370. Share the console protocol](0370-share-the-console-protocol.md)
 - Issue: [Tools #30](https://github.com/xila-project/tools/issues/30)
-- Crates: `xila-transfer-protocol` (Core), the `transfer` executable (Applications), `xila device` (Tools)
+- Crates: `xila-console-protocol` (Core), the `transfer` executable (Applications), `xila device` (Tools)
 - Review trigger: a board without a serial console needs transfers, a measured
   transfer rate blocks a development workflow, or the TCP transport is added.
 

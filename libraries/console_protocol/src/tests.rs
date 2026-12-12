@@ -297,11 +297,26 @@ fn transfer_frames_from_the_previous_protocol_are_console_text() {
 }
 
 #[test]
-fn welcome_rejects_reserved_service_bits() {
-    assert_eq!(
-        Message::decode(&[0x81, VERSION, 0, 0, 2, 0x80]),
-        Err(Error::InvalidMessage)
-    );
+fn welcome_ignores_unknown_service_bits() {
+    for (bits, file_transfer, debugging) in [
+        (0x80, false, false),
+        (0xFD, true, false),
+        (0xFE, false, true),
+        (0xFF, true, true),
+    ] {
+        assert_eq!(
+            Message::decode(&[0x81, VERSION, 0, 0, 2, bits]),
+            Ok(Message::Welcome {
+                version: VERSION,
+                privileged: false,
+                maximum_data: MAXIMUM_DATA as u16,
+                services: Services {
+                    file_transfer,
+                    debugging,
+                },
+            })
+        );
+    }
 }
 
 #[cfg(not(feature = "debugging"))]
