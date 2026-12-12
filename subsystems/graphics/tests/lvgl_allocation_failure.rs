@@ -313,6 +313,10 @@ fn scenario() {
         return;
     };
     let manager = manager();
+    if name == "render_after_refusal" {
+        render_after_refusal();
+        return;
+    }
     manager
         .with_lvgl_sync(|_| {
             let parent = unsafe { lvgl::lv_screen_active() };
@@ -337,6 +341,25 @@ fn scenario() {
                 _ => panic!("unknown scenario"),
             }
             remove_limit();
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// Use up the memory down to the reserve through the executor, then render.
+/// The reserve must be enough: a failed assertion ends the process.
+fn render_after_refusal() {
+    let mut guest = Guest::new();
+    let _reservation = limit_growth(256 * 1024);
+    let (created, error) = create_until_refused(&mut guest);
+    assert_eq!(error, Error::ResourceLimit);
+    assert!(!created.is_empty());
+    manager()
+        .with_lvgl_sync(|_| {
+            unsafe {
+                lvgl::lv_obj_invalidate(lvgl::lv_screen_active());
+                lvgl::lv_refr_now(core::ptr::null_mut());
+            }
             Ok(())
         })
         .unwrap();
@@ -367,6 +390,14 @@ fn a_failed_allocation_in_a_style_change_is_reported() {
 #[test]
 fn a_failed_allocation_in_drawing_is_reported() {
     assert_reported("drawing");
+}
+
+#[test]
+fn rendering_works_at_the_reserve_after_a_refusal() {
+    match run_scenario("render_after_refusal") {
+        Outcome::Finished => {}
+        other => panic!("rendering failed at the reserve: {other:?}"),
+    }
 }
 
 /// Create labels until a call is refused. Return the objects created and the
@@ -444,6 +475,10 @@ fn every_allocating_call_stops_at_the_reserve() {
         (Function::ObjectSetBackground, vec![label, 0xff0000, 255, 0]),
         (Function::ObjectSetPadding, vec![label, 4]),
         (Function::ObjectAddFlag, vec![label, 1]),
+        // These two allocate in LVGL (special attributes, style transitions
+        // and animations), so they need the reserve like the calls above.
+        (Function::ObjectRemoveFlag, vec![label, 1]),
+        (Function::ObjectRemoveState, vec![label, 1]),
         (Function::WindowCreate, vec![]),
     ];
     for (function, arguments) in refused {
@@ -455,4 +490,34 @@ fn every_allocating_call_stops_at_the_reserve() {
     }
     drop(reservation);
     guest.call(Function::LabelSetText, &[label, text]).unwrap();
+}
+
+/// The calls that run without the reserve must stay within it: they run when
+/// only the reserve is left, and they must not use it up.
+#[test]
+fn the_calls_without_a_reserve_stay_within_it() {
+    let _serial = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
+    let mut guest = Guest::new();
+    let window = guest.window;
+    let mut reservation = limit_growth(256 * 1024);
+    let (created, error) = create_until_refused(&mut guest);
+    assert_eq!(error, Error::ResourceLimit);
+    assert!(created.len() > 2);
+    reservation.keep_free(8 * 1024);
+    let at_reserve = free_memory();
+    // Delete a label whose state changes first, as a focus change would.
+    let mut lowest = at_reserve;
+    for label in &created[..created.len() / 2] {
+        guest.call(Function::ObjectGetWidth, &[*label]).unwrap();
+        guest.call(Function::ObjectGetState, &[*label]).unwrap();
+        guest.call(Function::ObjectDelete, &[*label]).unwrap();
+        lowest = lowest.min(free_memory());
+    }
+    guest.call(Function::ObjectGetWidth, &[window]).unwrap();
+    // The calls use a small part of the reserve at most, and release more.
+    assert!(
+        lowest + 4 * 1024 >= at_reserve,
+        "free memory fell from {at_reserve} to {lowest} bytes"
+    );
+    assert!(free_memory() > at_reserve);
 }

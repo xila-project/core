@@ -34,7 +34,7 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
     // call replace a `match` per property, each of which is a code table.
     let mut variants = Vec::new();
     let mut rows = Vec::new();
-    let mut without_allocation = Vec::new();
+    let mut without_reserve = Vec::new();
     for call in registry.calls() {
         let (_, arguments, result, _, id, group) =
             crate::abi::declaration(&call.name).ok_or_else(|| {
@@ -67,8 +67,8 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
             }
         };
         variants.push(quote!(#variant = #id));
-        if never_allocates(&call.name) {
-            without_allocation.push(variant.clone());
+        if runs_without_reserve(&call.name) {
+            without_reserve.push(variant.clone());
         }
         let metadata = kind | arguments.len() as u8;
         let metadata = match *group {
@@ -290,10 +290,11 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
         impl Function {
             pub const fn id(self) -> u32 { self as u32 }
 
-            /// Whether the call may allocate memory in LVGL. A call that only
-            /// reads or releases never does, so it runs when memory is short.
+            /// Whether the call may allocate memory in LVGL and so needs the
+            /// memory reserve. A call that only reads or releases allocates
+            /// little or nothing, so it runs when memory is short.
             pub const fn may_allocate(self) -> bool {
-                !matches!(self, #(Function::#without_allocation)|*)
+                !matches!(self, #(Function::#without_reserve)|*)
             }
 
             /// The call with this ID, if any.
@@ -329,12 +330,17 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
     })
 }
 
-/// Calls that read a value or release memory. They allocate nothing, and a
-/// caller that is out of memory needs them to recover (see `call::execute`).
-fn never_allocates(name: &str) -> bool {
+/// Calls that read a value or release memory. They allocate little or nothing,
+/// and a caller that is out of memory needs them to recover (see
+/// `call::execute`). `object_delete` is the one that can allocate: deleting a
+/// focused object moves the focus, which adds the focused state and its style
+/// transitions. It stays here because recovery needs it, and the reserve covers
+/// its small need. `object_remove_state` and `object_remove_flag` are not here:
+/// they allocate (style transitions, animations and the object's special
+/// attributes), so they need the reserve like any other call.
+fn runs_without_reserve(name: &str) -> bool {
     name.contains("_get_")
         || name.contains("_is_")
-        || name.starts_with("object_remove_")
         || matches!(
             name,
             "abi_information"

@@ -142,8 +142,10 @@ const RESERVED_BYTES: usize = 16 * 1024;
 /// memory that rendering needs. It is not a guarantee. Another task can take
 /// the memory during the call, and one call can need more than the reserve.
 ///
-/// With the system heap, the free memory is the total of the heap, not its
-/// biggest block.
+/// With both allocators the free memory is a total, not the biggest block, so
+/// fragmentation can make a call fail below the limit of this check. With the
+/// fixed pool, `lv_mem_monitor` walks every block of the pool on each call (see
+/// record 0364); LVGL has no cheaper way to read the free size.
 fn memory_is_available() -> bool {
     let mut monitor = lvgl::lv_mem_monitor_t::default();
     // SAFETY: the caller holds the graphics lock and `monitor` is writable.

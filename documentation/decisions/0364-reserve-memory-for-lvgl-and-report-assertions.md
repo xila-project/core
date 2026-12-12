@@ -32,28 +32,38 @@ executor.
 
 1. Replace the handler. `LV_ASSERT_HANDLER` calls `xila_lvgl_assertion_failed`,
    which panics with a message. The panic path reports the failure. The
-   device can restart. The state is lost, as with the watchdog of
-   [Core #1110](https://github.com/xila-project/core/issues/1110), but the
-   report names the cause and the task does not hold the lock for ever.
+   board panic handlers print the message and stop (for example the handler
+   of the WT32-SC01 Plus firmware in Platforms). The device restarts only with
+   the watchdog of
+   [Core #1110](https://github.com/xila-project/core/issues/1110). The state
+   is lost, but the report names the cause and the task does not hold the lock
+   for ever.
 2. Refuse a call before LVGL runs. The executor checks the free memory before
    each call that may allocate. If the free memory is below the reserve, the
    call stops with `ResourceLimit` and has no effect. The reserve is the
    smaller of 16 KiB and an eighth of the memory that LVGL manages. Calls that
-   only read or release always run, so a program can free memory and retry.
+   read or release always run, so a program can free memory and retry. These
+   calls allocate little, not nothing: deleting a focused object moves the
+   focus, which adds the focused state and its style transitions
+   (`object_delete`). The reserve covers this. `object_remove_state` and
+   `object_remove_flag` are not in the list. They allocate (style
+   transitions, animations and the special attributes of an object), so they
+   need the reserve.
    A constructor that returns NULL, because an LVGL check that has no
    assertion failed, also ends as `ResourceLimit`, not as `NativeFailure`.
    The generator lists these calls by name (`*_get_*`, `*_is_*`,
-   `object_delete`, `object_remove_*`, `dropdown_close`, `window_pop_event`,
-   `window_wait_event`).
+   `object_delete`, `dropdown_close`, `window_pop_event`,
+   `window_wait_event`). A test keeps them within the reserve.
 
 The check uses `lv_mem_monitor`. With the system allocator it reads the total
 free memory of the heap. With the fixed pool it reads the free memory of the
-pool.
+pool. In both modes the free memory is a total, not the biggest free block, so
+fragmentation can stop a call before the reserve is reached.
 
 ## Consequences
 
-- A program cannot take the last 16 KiB. Rendering and the rest of the system
-  keep it. A program on a board with little memory sees `ResourceLimit` before
+- A program cannot take the reserve: the smaller of 16 KiB and an eighth of
+  the managed memory. Rendering and the rest of the system keep it. A program on a board with little memory sees `ResourceLimit` before
   the system fails.
 - The check is not a guarantee. Another task can take memory during a call,
   and one call can need more than the reserve, for example a large shadow or
@@ -62,8 +72,25 @@ pool.
   functions) does not check the reserve. It is the API of trusted code.
 - A replacement `lv_conf.h` must define the same handler, or LVGL keeps its
   endless loop. The headers in `config/lvgl` of Platforms and Applications are
-  replacements of this kind. They need the same change.
-- The flash cost is measured in the pull request.
+  replacements of this kind. They need the same change. The build script of
+  `xila-graphics` prints a `cargo:warning` when the selected header does not
+  define the handler.
+- Flash cost, measured on 2026-12-12 with `mise run size:probe` (target
+  `thumbv7em-none-eabihf`, profile `release-embedded`, Rust 1.100.0, one
+  x86-64 machine): the graphics feature set grows from 707,780 bytes on `main`
+  (`f42b8c90`) to 708,284 bytes, which is 504 bytes. Static RAM does not
+  change (0 bytes). The default and `multicast_dns` feature sets do not use
+  the graphics crate and do not change.
+- With the fixed pool, the check calls `lv_mem_monitor`, which walks every
+  block of the pool (`lv_tlsf_walk_pool`) on each call that may allocate.
+  LVGL has no function that returns the free size without the walk, and the
+  system allocator does not need one. Measured on 2026-12-12 on an x86-64 host
+  with the default 64 KiB pool filled to its reserve (663 blocks): 8.7
+  microseconds per call, about 13 nanoseconds per block. The cost grows with
+  the number of blocks, so a large pool with many small objects pays more.
+  No board enables the pool today. Revisit this when one does and the cost
+  shows in a measurement on the board. A cached free size would need a hook
+  in every allocation, which is more code and RAM than the walk.
 
 ## Alternatives
 
