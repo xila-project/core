@@ -16,6 +16,10 @@
  * this formatter, so the firmware holds one copy only
  * (xila-project/core#1219).
  *
+ * `build.rs` sets `PRINTF_SUPPORT_DECIMAL_SPECIFIERS` to 0: `%f` then prints a
+ * literal `f` and does not consume its argument. LVGL (`LV_USE_FLOAT` 0) and
+ * WAMR do not use `%f`.
+ *
  * `c_support_snprintf` exists for the host tests of `src/format.rs`. Section
  * garbage collection removes it from the firmware.
  *
