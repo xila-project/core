@@ -220,6 +220,9 @@ fn lvgl_build() -> cc::Build {
 
 /// Query the selected C configuration, including a consumer's replacement
 /// lv_conf.h. Target inference would disagree with board-specific headers.
+///
+/// Also warn when the header does not set the assertion handler of Xila
+/// (record 0364): LVGL would then loop for ever on a failed allocation.
 fn emit_lvgl_heap_cfg() {
     println!("cargo:rustc-check-cfg=cfg(lvgl_system_heap)");
     let probe = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR")).join("lvgl_heap.c");
@@ -231,6 +234,7 @@ XILA_SELECTED_SYSTEM_HEAP
 #elif LV_USE_STDLIB_MALLOC != LV_STDLIB_BUILTIN
 #error Unsupported LVGL allocator
 #endif
+XILA_ASSERT_HANDLER LV_ASSERT_HANDLER
 "#,
     )
     .expect("write LVGL allocator probe");
@@ -241,6 +245,16 @@ XILA_SELECTED_SYSTEM_HEAP
         .any(|line| line.trim() == "XILA_SELECTED_SYSTEM_HEAP")
     {
         println!("cargo:rustc-cfg=lvgl_system_heap");
+    }
+    let handler_is_set = expanded.lines().any(|line| {
+        line.trim_start().starts_with("XILA_ASSERT_HANDLER")
+            && line.contains("xila_lvgl_assertion_failed")
+    });
+    if !handler_is_set {
+        println!(
+            "cargo:warning=The selected lv_conf.h does not define LV_ASSERT_HANDLER as \
+             xila_lvgl_assertion_failed. A failed LVGL allocation hangs the graphics task (record 0364)."
+        );
     }
 }
 

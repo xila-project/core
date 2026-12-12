@@ -35,6 +35,7 @@ pub use event_code::{EVENT_CLOSE_REQUESTED, EventCode};
 pub use state::State;
 pub use transport::{LinearMemory, Transport, Word};
 
+use crate::lvgl;
 use state::Kind;
 pub(crate) use state::drain_retired_states;
 
@@ -124,6 +125,34 @@ pub fn register_event_waker(
         .map_err(|_| Error::NativeFailure)?
 }
 
+/// The most memory, in bytes, that LVGL keeps free for rendering and for the
+/// rest of the system. See [`memory_is_available`].
+const RESERVED_BYTES: usize = 16 * 1024;
+
+/// Whether a call that may allocate can start. It cannot when the free memory
+/// is below the reserve: the smaller of [`RESERVED_BYTES`] and an eighth of the
+/// memory LVGL manages (its fixed pool, or the system heap).
+///
+/// LVGL cannot recover from a failed allocation. Its assertion runs before its
+/// own NULL checks, and most of its call sites use the block without a check
+/// (xila-project/core#1136). A failed allocation therefore ends in the panic
+/// of `xila_lvgl_assertion_failed`, which reports it but loses the state.
+/// This check makes that failure rare: a call from a program stops with
+/// [`Error::ResourceLimit`] before LVGL runs, so programs cannot take the
+/// memory that rendering needs. It is not a guarantee. Another task can take
+/// the memory during the call, and one call can need more than the reserve.
+///
+/// With both allocators the free memory is a total, not the biggest block, so
+/// fragmentation can make a call fail below the limit of this check. With the
+/// fixed pool, `lv_mem_monitor` walks every block of the pool on each call (see
+/// record 0364); LVGL has no cheaper way to read the free size.
+fn memory_is_available() -> bool {
+    let mut monitor = lvgl::lv_mem_monitor_t::default();
+    // SAFETY: the caller holds the graphics lock and `monitor` is writable.
+    unsafe { lvgl::lv_mem_monitor(&mut monitor) };
+    monitor.free_size >= (monitor.total_size / 8).min(RESERVED_BYTES)
+}
+
 fn execute_in_session(
     guard: &mut crate::GraphicsGuard<'_>,
     state: &mut State,
@@ -133,6 +162,9 @@ fn execute_in_session(
 ) -> Result<()> {
     guard
         .with_lvgl(|access| {
+            if function.may_allocate() && !memory_is_available() {
+                return Err(Error::ResourceLimit);
+            }
             if function == Function::WindowCreate {
                 state.initialize(access)?;
             }

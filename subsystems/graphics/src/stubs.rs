@@ -12,6 +12,18 @@ use c_support::{
     },
 };
 
+/// The handler of LVGL's assertions (`LV_ASSERT_HANDLER` in `include/lv_conf.h`).
+///
+/// LVGL asserts a failed allocation before its own NULL checks, and most of
+/// its call sites use the block without one, so it cannot continue. Its
+/// default handler loops forever while the graphics task holds the graphics
+/// lock (xila-project/core#1136). A panic reports the failure through the
+/// panic path instead.
+#[unsafe(no_mangle)]
+extern "C" fn xila_lvgl_assertion_failed() -> ! {
+    panic!("LVGL assertion failed: out of memory or null pointer");
+}
+
 /// Set a block of memory to a specific value
 ///
 /// # Safety

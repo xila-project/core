@@ -581,7 +581,11 @@ impl State {
         kind: Kind,
         _parent: Option<Word>,
     ) -> Result<Word> {
-        let pointer = NonNull::new(pointer).ok_or(Error::NativeFailure)?;
+        // A constructor returns NULL when LVGL's allocation fails at a call
+        // site that checks it (for example when the parent cannot grow its
+        // list of children). The handle of the parent is valid, so this is the
+        // memory limit.
+        let pointer = NonNull::new(pointer).ok_or(Error::ResourceLimit)?;
         // Clear pre-registration event targets at the capability birth boundary,
         // including a recycled native address. Shared screens are never tagged.
         let mut root = pointer.as_ptr();
