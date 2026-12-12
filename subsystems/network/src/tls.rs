@@ -98,7 +98,7 @@ impl TimeProvider for Clock<'_> {
             // critical section. SNTP supplies unauthenticated time.
             // See https://github.com/xila-project/core/issues/1008.
             let status = self.manager.status();
-            if status.synchronization?.source != time::ClockSource::Network {
+            if status.synchronization()?.source != time::ClockSource::Network {
                 return None;
             }
             let seconds = status.seconds_at(self.manager.monotonic_now()).ok()?;

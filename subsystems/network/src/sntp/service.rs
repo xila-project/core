@@ -299,7 +299,7 @@ pub struct Service {
 impl Service {
     /// `minimum_timestamp` is the platform's floor for UTC, as Unix time in
     /// UTC: on a device without a battery clock, the build date, for example
-    /// `time::Timestamp::from(core::time::Duration::from_secs(BUILD_EPOCH))`.
+    /// `time::Timestamp::from_seconds(BUILD_EPOCH as i64)`.
     /// Answers before it are rejected.
     pub fn new(
         task_manager: &'static TaskManager,
@@ -499,7 +499,7 @@ async fn attempt(
                 // the signed offsets of the two answers must agree.
                 let already_network = time
                     .status()
-                    .synchronization
+                    .synchronization()
                     .is_some_and(|status| status.source == time::ClockSource::Network);
                 let offset_nanos = if already_network {
                     time.realtime_now()

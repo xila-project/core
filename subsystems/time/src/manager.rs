@@ -43,7 +43,7 @@ pub struct EmbassyClock;
 
 impl MonotonicClock for EmbassyClock {
     fn now(&self) -> Duration {
-        duration_from_ticks(embassy_time::Instant::now().as_ticks())
+        duration_from_ticks::<{ embassy_time::TICK_HZ }>(embassy_time::Instant::now().as_ticks())
     }
 }
 
@@ -58,26 +58,25 @@ const fn greatest_common_divisor(mut first: u64, mut second: u64) -> u64 {
     first
 }
 
-/// The ratio `NANOSECONDS_PER_SECOND / TICK_HZ` in lowest terms. The reduced
-/// denominator is one for the common tick rates of 1 MHz and 1 GHz and a power
-/// of two for 32,768 Hz and 16 MHz, so the compiler replaces the division by a
-/// shift.
-const TICK_GCD: u64 = greatest_common_divisor(NANOSECONDS_PER_SECOND, embassy_time::TICK_HZ);
-const NANOSECONDS_PER_TICK_NUMERATOR: u64 = NANOSECONDS_PER_SECOND / TICK_GCD;
-const NANOSECONDS_PER_TICK_DENOMINATOR: u64 = embassy_time::TICK_HZ / TICK_GCD;
-
-// The remainder of the tick count is below `TICK_HZ`, so the product below
-// stays under `NANOSECONDS_PER_TICK_DENOMINATOR * 10^9`.
-const _: () = assert!(NANOSECONDS_PER_TICK_DENOMINATOR <= u64::MAX / NANOSECONDS_PER_SECOND);
-
-fn duration_from_ticks(ticks: u64) -> Duration {
-    // Split before scaling: Instant::as_nanos() can overflow a u64 even though
-    // the timestamp still fits in a core Duration. The remainder scales with
-    // 64-bit arithmetic, which is exact because of the assertion above.
-    let remainder = ticks % embassy_time::TICK_HZ;
+fn duration_from_ticks<const TICK_HZ: u64>(ticks: u64) -> Duration {
+    let (numerator, denominator) = const {
+        // Reduce the ratio at compile time. The denominator is one at 1 MHz
+        // and 1 GHz, and a power of two at 32,768 Hz and 16 MHz. Rates such as
+        // 12 MHz and 240 MHz still need a 64-bit division by a small constant.
+        let tick_gcd = greatest_common_divisor(NANOSECONDS_PER_SECOND, TICK_HZ);
+        let denominator = TICK_HZ / tick_gcd;
+        // The product is below denominator * 10^9. Reject reduced denominators
+        // above 18,446,744,073. Rates above about 1.8 x 10^10 Hz can fail this
+        // assertion.
+        assert!(denominator <= u64::MAX / NANOSECONDS_PER_SECOND);
+        (NANOSECONDS_PER_SECOND / tick_gcd, denominator)
+    };
+    // Split before scaling. The full nanosecond count can overflow a u64
+    // even when the time fits in a Duration.
+    let remainder = ticks % TICK_HZ;
     Duration::new(
-        ticks / embassy_time::TICK_HZ,
-        (remainder * NANOSECONDS_PER_TICK_NUMERATOR / NANOSECONDS_PER_TICK_DENOMINATOR) as u32,
+        ticks / TICK_HZ,
+        (remainder * numerator / denominator) as u32,
     )
 }
 
@@ -197,7 +196,7 @@ impl<'a> Manager<'a> {
     /// Whole Unix seconds of UTC, rounded toward the past. The result is the
     /// seconds of [`Manager::realtime_now`] and has the same errors. Prefer it
     /// for callers that discard the fraction of a second, such as file system
-    /// timestamps: it needs no nanosecond arithmetic.
+    /// timestamps. It only uses the fraction to determine the carry.
     pub fn realtime_seconds(&self) -> Result<i64> {
         let monotonic = self.monotonic_now();
         self.correction()?.seconds_at(monotonic)
@@ -241,7 +240,7 @@ impl<'a> Manager<'a> {
 
     /// The current synchronization, or `None` while UTC is invalid.
     pub fn synchronization(&self) -> Option<Synchronization> {
-        self.status().synchronization
+        self.status().synchronization()
     }
 
     /// Generation of the UTC state. Increases on every successful
@@ -283,7 +282,7 @@ impl<'a> Manager<'a> {
     /// Nominal quantization; this remains queryable while UTC is invalid.
     pub fn realtime_resolution(&self) -> Duration {
         self.status()
-            .synchronization
+            .synchronization()
             .map_or(self.monotonic_resolution(), |sync| {
                 sync.resolution.max(self.monotonic_resolution())
             })
@@ -300,29 +299,32 @@ pub fn initialize(source: &dyn RealtimeSource) -> Result<Manager<'static>> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn tick_conversion_does_not_overflow_at_counter_limit() {
-        assert_eq!(
-            duration_from_ticks(u64::MAX),
-            Duration::new(18_446_744_073_709, 551_615_000)
-        );
-        assert_eq!(duration_from_ticks(0), Duration::ZERO);
-        // The 64-bit conversion equals the exact 128-bit one for every
-        // remainder class and for the largest counter values.
+    fn check_tick_conversion<const RATE: u64>() {
         for ticks in [
+            0,
             1,
-            embassy_time::TICK_HZ - 1,
-            embassy_time::TICK_HZ + 1,
+            RATE - 1,
+            RATE,
+            RATE + 1,
             1_234_567_891_011,
             u64::MAX - 1,
+            u64::MAX,
         ] {
-            let exact = u128::from(ticks) * 1_000_000_000 / u128::from(embassy_time::TICK_HZ);
-            let converted = duration_from_ticks(ticks);
-            assert_eq!(converted.as_nanos(), exact);
+            let exact = u128::from(ticks) * u128::from(NANOSECONDS_PER_SECOND) / u128::from(RATE);
+            assert_eq!(
+                duration_from_ticks::<RATE>(ticks).as_nanos(),
+                exact,
+                "{ticks} ticks at {RATE} Hz"
+            );
         }
-        assert_eq!(
-            duration_from_ticks(embassy_time::TICK_HZ),
-            Duration::from_secs(1)
-        );
+    }
+
+    #[test]
+    fn tick_conversion_matches_exact_arithmetic() {
+        check_tick_conversion::<32_768>();
+        check_tick_conversion::<1_000_000>();
+        check_tick_conversion::<12_000_000>();
+        check_tick_conversion::<16_000_000>();
+        check_tick_conversion::<80_000_000>();
     }
 }

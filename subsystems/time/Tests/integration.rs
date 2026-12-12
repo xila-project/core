@@ -42,7 +42,9 @@ impl time::RealtimeSource for WallClock {
             return Err(time::Error::DeviceError(io_error::Kind::InputOutput));
         }
         Ok(time::RealtimeSample {
-            timestamp: Duration::from_secs(self.seconds.load(Ordering::Relaxed)).into(),
+            timestamp: time::Timestamp::try_from(Duration::from_secs(
+                self.seconds.load(Ordering::Relaxed),
+            ))?,
             source: time::ClockSource::Host,
             resolution: Duration::from_millis(1),
             accuracy: None,
@@ -75,7 +77,7 @@ fn utc_steps_do_not_change_uptime_ticks_or_deadlines() {
         manager.synchronize(&wall).unwrap();
         assert_eq!(
             manager.realtime_now().unwrap(),
-            time::Timestamp::from(Duration::from_secs(seconds))
+            time::Timestamp::try_from(Duration::from_secs(seconds)).unwrap()
         );
         assert_eq!(manager.monotonic_now(), Duration::from_millis(500));
         assert_eq!(manager.monotonic_milliseconds_wrapping(), 500);
