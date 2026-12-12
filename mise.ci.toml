@@ -591,7 +591,7 @@ out_directories=$(
     cargo check --locked -p xila-graphics --features rendering_rgb565 --target riscv32imafc-unknown-none-elf --message-format=json
   } | grep '"reason":"build-script-executed"' | grep -o '"out_dir":"[^"]*"' | cut -d '"' -f 4 | sort -u
 )
-for expected in liblfs-sys.a liblvgl.a libfont_assets.a; do
+for expected in liblfs-sys.a liblvgl.a libfont_assets.a libgraphics_format.a libc_support_format.a; do
   found=0
   for directory in $out_directories; do
     archive="$directory/$expected"

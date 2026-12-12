@@ -1,6 +1,6 @@
 # 0207. Remove the legacy public C interface and keep internal C support
 
-- Status: Accepted
+- Status: Superseded by 0365
 - Date: 2026-11-19
 - Source: Recorded ([Core #739](https://github.com/xila-project/core/pull/739))
 - Crates: xila-abi-application, xila-c-support

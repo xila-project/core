@@ -98,7 +98,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0204](0204-generate-the-application-abi.md)                  | Generate the native interface from XilaApi                          | Accepted                   | 2026-11-19 |
 | [0205](0205-load-static-position-independent-images.md)       | Load static position-independent images into executable memory      | Accepted                   | 2026-11-19 |
 | [0206](0206-reject-static-image-initializers.md)              | Reject lifecycle functions in the first loader                      | Superseded by 0221         | 2026-11-19 |
-| [0207](0207-keep-c-support-internal.md)                       | Remove the legacy public C interface and keep internal C support    | Accepted                   | 2026-11-19 |
+| [0207](0207-keep-c-support-internal.md)                       | Remove the legacy public C interface and keep internal C support    | Superseded by 0365         | 2026-11-19 |
 | [0208](0208-build-target-specific-posix-kits.md)              | Build target-specific SDK archives with picolibc and a POSIX layer  | Accepted                   | 2026-11-20 |
 | [0209](0209-keep-c-state-per-coroutine.md)                    | Keep C library thread state in the coroutine                        | Accepted                   | 2026-11-20 |
 | [0210](0210-build-rust-executables-without-std.md)            | Start native Rust support with no_std                               | Accepted                   | 2026-11-19 |
@@ -176,3 +176,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0362](0362-share-the-file-open-poll-function.md)           | Share the file open poll function                                  | Accepted                   | 2026-12-08 |
 | [0363](0363-format-unsigned-units-with-integers.md)           | Format unsigned units with integers                                | Proposed                   | 2026-12-08 |
 | [0364](0364-reserve-memory-for-lvgl-and-report-assertions.md) | Keep a memory reserve for LVGL and report its assertions            | Proposed                   | 2026-12-12 |
+| [0365](0365-export-a-weak-c-formatter-from-c-support.md)   | Export a weak C formatter from `c_support`                          | Proposed                   | 2026-12-12 |

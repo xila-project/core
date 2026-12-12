@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Links the Xtensa static C archives (LVGL, font assets, LittleFS) across the
+# Links the Xtensa static C archives (LVGL, font assets, LittleFS, the LVGL
+# formatting hooks and the C formatter of c_support) across the
 # ESP32-S3 flash-to-ROM address gap (0x42000000 to 0x40000000) to verify that
 # every C object was built with -mlongcalls instead of 18-bit call8 branches.
 set -euo pipefail
@@ -12,16 +13,22 @@ fi
 lvgl_archive=""
 font_archive=""
 littlefs_archive=""
+format_hooks_archive=""
+formatter_archive=""
 for directory in "$@"; do
   [ -f "$directory/liblvgl.a" ] && lvgl_archive="$directory/liblvgl.a"
   [ -f "$directory/libfont_assets.a" ] && font_archive="$directory/libfont_assets.a"
   [ -f "$directory/liblfs-sys.a" ] && littlefs_archive="$directory/liblfs-sys.a"
+  [ -f "$directory/libgraphics_format.a" ] && format_hooks_archive="$directory/libgraphics_format.a"
+  [ -f "$directory/libc_support_format.a" ] && formatter_archive="$directory/libc_support_format.a"
 done
 
 for pair in \
   "liblvgl.a:$lvgl_archive" \
   "libfont_assets.a:$font_archive" \
-  "liblfs-sys.a:$littlefs_archive"; do
+  "liblfs-sys.a:$littlefs_archive" \
+  "libgraphics_format.a:$format_hooks_archive" \
+  "libc_support_format.a:$formatter_archive"; do
   name=${pair%%:*}
   path=${pair#*:}
   if [ -z "$path" ]; then
@@ -72,12 +79,14 @@ cat >"$work/probe.c" <<EOF
 extern void lv_init(void);
 extern void *lv_obj_create(void *parent);
 extern int lfs_mount(void *lfs, const void *cfg);
+extern int lv_snprintf(char *buffer, unsigned int count, const char *format, ...);
 extern const char $font_symbol;
 
 void _probe(void) {
   lv_init();
   lv_obj_create(0);
   lfs_mount(0, 0);
+  lv_snprintf(0, 0, "%d", 1);
   (void)$font_symbol;
 }
 
@@ -102,5 +111,5 @@ EOF
 xtensa-esp32s3-elf-gcc -mlongcalls -c "$work/probe.c" -o "$work/probe.o"
 xtensa-esp32s3-elf-ld -T "$work/link.ld" --gc-sections --no-warn-rwx-segments \
   -o "$work/probe.elf" "$work/probe.o" \
-  --start-group "$lvgl_archive" "$font_archive" "$littlefs_archive" "$libgcc" --end-group
-echo "Xtensa long-call link check passed: $lvgl_archive, $font_archive, $littlefs_archive"
+  --start-group "$lvgl_archive" "$font_archive" "$littlefs_archive" "$format_hooks_archive" "$formatter_archive" "$libgcc" --end-group
+echo "Xtensa long-call link check passed: $lvgl_archive, $font_archive, $littlefs_archive, $format_hooks_archive, $formatter_archive"
