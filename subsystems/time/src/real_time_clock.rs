@@ -47,17 +47,15 @@ impl core::fmt::Display for SynchronizeError {
 }
 
 /// Converts a controller time to a kernel timestamp.
-fn timestamp_from_time(time: Time) -> Timestamp {
-    Timestamp::from_nanos(i128::from(time.seconds) * 1_000_000_000 + i128::from(time.nanoseconds))
+///
+/// Return `None` when the controller nanoseconds are one second or more.
+fn timestamp_from_time(time: Time) -> Option<Timestamp> {
+    Timestamp::new(time.seconds, time.nanoseconds).ok()
 }
 
-/// Converts a kernel timestamp to a controller time, or `None` when it does not
-/// fit signed Unix seconds.
-fn time_from_timestamp(timestamp: Timestamp) -> Option<Time> {
-    let seconds = timestamp.try_as_seconds().ok()?;
-    let nanoseconds = timestamp.as_nanos() - i128::from(seconds) * 1_000_000_000;
-    // `try_as_seconds` rounds toward the past, so this is in `0..1_000_000_000`.
-    Some(Time::new(seconds, nanoseconds as u32))
+/// Converts a kernel timestamp to a controller time.
+fn time_from_timestamp(timestamp: Timestamp) -> Time {
+    Time::new(timestamp.seconds(), timestamp.subsecond_nanoseconds())
 }
 
 /// Start-up read, "hardware clock to system" (like Linux `hctosys`).
@@ -76,7 +74,9 @@ pub fn synchronize_from_real_time_clock(
     let Some(time) = controller.read().map_err(SynchronizeError::Controller)? else {
         return Ok(false);
     };
-    let timestamp = timestamp_from_time(time);
+    let Some(timestamp) = timestamp_from_time(time) else {
+        return Ok(false);
+    };
     if timestamp < minimum {
         return Ok(false);
     }
@@ -101,8 +101,8 @@ fn writable_time(manager: &Manager<'_>) -> Option<Time> {
         ClockSource::Network | ClockSource::Manual => {}
         ClockSource::Rtc | ClockSource::BuildDate | ClockSource::Host => return None,
     }
-    let now = (manager.monotonic_now().as_nanos() as i128) + status.correction_nanoseconds;
-    time_from_timestamp(Timestamp::from_nanos(now))
+    let now = status.timestamp_at(manager.monotonic_now()).ok()?;
+    Some(time_from_timestamp(now))
 }
 
 /// One write-back evaluation: writes the current UTC to the RTC when its source
@@ -188,7 +188,7 @@ mod tests {
 
     fn sample(source: ClockSource, seconds: i64) -> RealtimeSample {
         RealtimeSample {
-            timestamp: Timestamp::from_nanos(i128::from(seconds) * 1_000_000_000),
+            timestamp: Timestamp::from_seconds(seconds),
             source,
             resolution: Duration::from_secs(1),
             accuracy: None,
@@ -202,17 +202,13 @@ mod tests {
         let manager = manager_at(0);
         let rtc = MockRealTimeClock::new(Some(Time::new(BUILD_DATE + 3_600, 5)));
         assert_eq!(
-            synchronize_from_real_time_clock(
-                &manager,
-                &rtc,
-                Timestamp::from_nanos(i128::from(BUILD_DATE) * 1_000_000_000)
-            ),
+            synchronize_from_real_time_clock(&manager, &rtc, Timestamp::from_seconds(BUILD_DATE)),
             Ok(true)
         );
         assert_eq!(manager.synchronization().unwrap().source, ClockSource::Rtc);
         assert_eq!(
-            manager.realtime_now().unwrap().as_nanos(),
-            (i128::from(BUILD_DATE + 3_600)) * 1_000_000_000 + 5
+            manager.realtime_now().unwrap(),
+            Timestamp::new(BUILD_DATE + 3_600, 5).unwrap()
         );
     }
 
@@ -222,33 +218,21 @@ mod tests {
         // No valid time at all.
         let rtc = MockRealTimeClock::new(None);
         assert_eq!(
-            synchronize_from_real_time_clock(
-                &manager,
-                &rtc,
-                Timestamp::from_nanos(i128::from(BUILD_DATE) * 1_000_000_000)
-            ),
+            synchronize_from_real_time_clock(&manager, &rtc, Timestamp::from_seconds(BUILD_DATE)),
             Ok(false)
         );
         assert_eq!(manager.synchronization(), None);
         // Earlier than the build-date floor.
         let rtc = MockRealTimeClock::new(Some(Time::new(BUILD_DATE - 1, 0)));
         assert_eq!(
-            synchronize_from_real_time_clock(
-                &manager,
-                &rtc,
-                Timestamp::from_nanos(i128::from(BUILD_DATE) * 1_000_000_000)
-            ),
+            synchronize_from_real_time_clock(&manager, &rtc, Timestamp::from_seconds(BUILD_DATE)),
             Ok(false)
         );
         assert_eq!(manager.synchronization(), None);
         // Exactly the floor is accepted ("not earlier than").
         let rtc = MockRealTimeClock::new(Some(Time::new(BUILD_DATE, 0)));
         assert_eq!(
-            synchronize_from_real_time_clock(
-                &manager,
-                &rtc,
-                Timestamp::from_nanos(i128::from(BUILD_DATE) * 1_000_000_000)
-            ),
+            synchronize_from_real_time_clock(&manager, &rtc, Timestamp::from_seconds(BUILD_DATE)),
             Ok(true)
         );
     }
@@ -259,11 +243,7 @@ mod tests {
         let rtc = MockRealTimeClock::new(None);
         rtc.fail_reads(true);
         assert_eq!(
-            synchronize_from_real_time_clock(
-                &manager,
-                &rtc,
-                Timestamp::from_nanos(i128::from(BUILD_DATE) * 1_000_000_000)
-            ),
+            synchronize_from_real_time_clock(&manager, &rtc, Timestamp::from_seconds(BUILD_DATE)),
             Err(SynchronizeError::Controller(ControllerError::Other))
         );
         assert_eq!(manager.synchronization(), None);
@@ -334,9 +314,7 @@ mod tests {
         let mut failure_logged = false;
         manager
             .set_realtime(RealtimeSample {
-                timestamp: Timestamp::from_nanos(
-                    i128::from(BUILD_DATE) * 1_000_000_000 + 123_456_789,
-                ),
+                timestamp: Timestamp::new(BUILD_DATE, 123_456_789).unwrap(),
                 source: ClockSource::Manual,
                 resolution: Duration::from_nanos(1),
                 accuracy: None,
@@ -401,10 +379,31 @@ mod tests {
             (i64::MIN, 0),
         ] {
             let time = Time::new(seconds, nanoseconds);
-            assert_eq!(time_from_timestamp(timestamp_from_time(time)), Some(time));
+            let timestamp = timestamp_from_time(time).unwrap();
+            assert_eq!(timestamp.seconds(), seconds);
+            assert_eq!(timestamp.subsecond_nanoseconds(), nanoseconds);
+            assert_eq!(time_from_timestamp(timestamp), time);
         }
-        // Out of i64 seconds range cannot become a controller time.
-        assert_eq!(time_from_timestamp(Timestamp::from_nanos(i128::MAX)), None);
-        assert_eq!(time_from_timestamp(Timestamp::from_nanos(i128::MIN)), None);
+        // A controller time with a whole second of nanoseconds is invalid.
+        let invalid = Time {
+            seconds: 0,
+            nanoseconds: 1_000_000_000,
+        };
+        assert_eq!(timestamp_from_time(invalid), None);
+    }
+
+    #[test]
+    fn a_start_up_read_ignores_an_invalid_controller_time() {
+        let manager = manager_at(0);
+        let invalid = Time {
+            seconds: BUILD_DATE + 1,
+            nanoseconds: 1_000_000_000,
+        };
+        let rtc = MockRealTimeClock::new(Some(invalid));
+        assert_eq!(
+            synchronize_from_real_time_clock(&manager, &rtc, Timestamp::from_seconds(BUILD_DATE)),
+            Ok(false)
+        );
+        assert_eq!(manager.synchronization(), None);
     }
 }

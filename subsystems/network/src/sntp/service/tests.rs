@@ -22,7 +22,11 @@ fn test_configuration(servers: &[&str]) -> &'static Configuration {
 /// Set the clock to `nanos`, claiming a network synchronization.
 fn set_network_clock(time: &time::Manager<'_>, nanos: i128) {
     time.set_realtime(RealtimeSample {
-        timestamp: Timestamp::from_nanos(nanos),
+        timestamp: Timestamp::new(
+            i64::try_from(nanos.div_euclid(1_000_000_000)).unwrap(),
+            nanos.rem_euclid(1_000_000_000) as u32,
+        )
+        .unwrap(),
         source: ClockSource::Network,
         resolution: Duration::from_secs(1),
         accuracy: None,

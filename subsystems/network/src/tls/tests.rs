@@ -25,7 +25,7 @@ impl time::MonotonicClock for FixedMonotonicClock {
 fn set_clock(manager: &time::Manager<'_>, source: time::ClockSource, seconds: u64) {
     manager
         .set_realtime(time::RealtimeSample {
-            timestamp: time::Timestamp::from_nanos(i128::from(seconds) * 1_000_000_000),
+            timestamp: time::Timestamp::from_seconds(i64::try_from(seconds).unwrap()),
             source,
             resolution: Duration::from_secs(1),
             accuracy: None,

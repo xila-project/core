@@ -547,7 +547,7 @@ async fn real_vfs_and_c_client() {
         assert_eq!(xila_time_realtime(&mut real), Status::Unavailable);
         assert_eq!(real, 17);
         time.set_realtime(time::RealtimeSample {
-            timestamp: time::Timestamp::from_nanos(i128::from(i64::MAX) + 1_000_000_000),
+            timestamp: time::Timestamp::from_seconds(i64::MAX / 1_000_000_000 + 2),
             resolution: core::time::Duration::from_nanos(1),
             source: time::ClockSource::Manual,
             accuracy: None,
@@ -557,7 +557,7 @@ async fn real_vfs_and_c_client() {
         assert_eq!(real, 17);
     }
     time.set_realtime(time::RealtimeSample {
-        timestamp: time::Timestamp::from_nanos(1_700_000_000_000_000_000),
+        timestamp: time::Timestamp::from_seconds(1_700_000_000),
         resolution: core::time::Duration::from_secs(1),
         source: time::ClockSource::Manual,
         accuracy: None,

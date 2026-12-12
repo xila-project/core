@@ -58,7 +58,9 @@ impl time::RealtimeSource for TimeDevice {
         let now = SystemTime::now();
         let timestamp = match now.duration_since(UNIX_EPOCH) {
             Ok(duration) => time::Timestamp::from(duration),
-            Err(before) => time::Timestamp::from_nanos(-(before.duration().as_nanos() as i128)),
+            Err(before) => time::Timestamp::EPOCH
+                .checked_sub(before.duration())
+                .ok_or(time::Error::Overflow)?,
         };
         Ok(time::RealtimeSample {
             timestamp,

@@ -1,47 +1,134 @@
 use crate::{Error, Result};
 use core::time::Duration;
 
-const NANOS_PER_SECOND: i128 = 1_000_000_000;
+const NANOSECONDS_PER_SECOND: u32 = 1_000_000_000;
 
-/// Signed nanoseconds since 1970-01-01 00:00:00 UTC, without timezone or DST.
-/// Leap seconds follow the supplying source's Unix/POSIX time convention.
-/// The full i128 range is representable; conversions and clock arithmetic are checked.
+/// Unix time as signed whole seconds and a non-negative fraction of a second
+/// in nanoseconds, since 1970-01-01 00:00:00 UTC, without timezone or DST.
+///
+/// The value is `seconds + nanoseconds / 10^9`. A time before the epoch has a
+/// negative `seconds` and a positive `nanoseconds`: the value -0.5 s is
+/// `seconds = -1` and `nanoseconds = 500_000_000`. Leap seconds follow the
+/// supplying source's Unix/POSIX time convention.
+///
+/// The representation matches [`core::time::Duration`]. It needs no division
+/// to read the seconds. The `i64` seconds cover about 2.9 x 10^11 years in
+/// each direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Timestamp(i128);
+pub struct Timestamp {
+    // The field order gives the correct derived ordering.
+    seconds: i64,
+    nanoseconds: u32,
+}
 
 impl Timestamp {
-    /// Create a timestamp from signed nanoseconds since the Unix epoch.
-    pub const fn from_nanos(nanoseconds: i128) -> Self {
-        Self(nanoseconds)
+    /// The Unix epoch, 1970-01-01 00:00:00 UTC.
+    pub const EPOCH: Self = Self {
+        seconds: 0,
+        nanoseconds: 0,
+    };
+
+    /// Create a timestamp from whole Unix seconds and nanoseconds.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::Overflow`] if `nanoseconds` is one second or more.
+    pub const fn new(seconds: i64, nanoseconds: u32) -> Result<Self> {
+        if nanoseconds >= NANOSECONDS_PER_SECOND {
+            return Err(Error::Overflow);
+        }
+        Ok(Self {
+            seconds,
+            nanoseconds,
+        })
     }
 
-    /// Return the signed nanoseconds since the Unix epoch.
-    pub const fn as_nanos(self) -> i128 {
-        self.0
+    /// Create a timestamp from whole Unix seconds.
+    pub const fn from_seconds(seconds: i64) -> Self {
+        Self {
+            seconds,
+            nanoseconds: 0,
+        }
     }
 
     /// Whole Unix seconds, rounding toward the past (including before the epoch).
-    pub fn try_as_seconds(self) -> Result<i64> {
-        self.0
-            .div_euclid(NANOS_PER_SECOND)
-            .try_into()
-            .map_err(|_| Error::Overflow)
+    pub const fn seconds(self) -> i64 {
+        self.seconds
+    }
+
+    /// Nanoseconds after the whole second, in `0..1_000_000_000`.
+    pub const fn subsecond_nanoseconds(self) -> u32 {
+        self.nanoseconds
+    }
+
+    /// Return the signed nanoseconds since the Unix epoch.
+    ///
+    /// This builds a 128-bit value. Use [`Timestamp::seconds`] and
+    /// [`Timestamp::subsecond_nanoseconds`] on paths that must stay small.
+    pub const fn as_nanos(self) -> i128 {
+        self.seconds as i128 * NANOSECONDS_PER_SECOND as i128 + self.nanoseconds as i128
+    }
+
+    /// Add `duration`, or return `None` if the seconds overflow an `i64`.
+    pub const fn checked_add(self, duration: Duration) -> Option<Self> {
+        let Some(seconds) = self.seconds.checked_add_unsigned(duration.as_secs()) else {
+            return None;
+        };
+        let nanoseconds = self.nanoseconds + duration.subsec_nanos();
+        if nanoseconds < NANOSECONDS_PER_SECOND {
+            return Some(Self {
+                seconds,
+                nanoseconds,
+            });
+        }
+        match seconds.checked_add(1) {
+            Some(seconds) => Some(Self {
+                seconds,
+                nanoseconds: nanoseconds - NANOSECONDS_PER_SECOND,
+            }),
+            None => None,
+        }
+    }
+
+    /// Subtract `duration`, or return `None` if the seconds overflow an `i64`.
+    pub const fn checked_sub(self, duration: Duration) -> Option<Self> {
+        let Some(seconds) = self.seconds.checked_sub_unsigned(duration.as_secs()) else {
+            return None;
+        };
+        if self.nanoseconds >= duration.subsec_nanos() {
+            return Some(Self {
+                seconds,
+                nanoseconds: self.nanoseconds - duration.subsec_nanos(),
+            });
+        }
+        match seconds.checked_sub(1) {
+            Some(seconds) => Some(Self {
+                seconds,
+                nanoseconds: self.nanoseconds + NANOSECONDS_PER_SECOND - duration.subsec_nanos(),
+            }),
+            None => None,
+        }
     }
 
     /// Convert for consumers whose timestamp format excludes pre-epoch dates.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::Overflow`] if the timestamp is before the epoch.
     pub fn try_into_duration(self) -> Result<Duration> {
-        if self.0 < 0 {
-            return Err(Error::Overflow);
-        }
-        let seconds = u64::try_from(self.0 / NANOS_PER_SECOND).map_err(|_| Error::Overflow)?;
-        Ok(Duration::new(seconds, (self.0 % NANOS_PER_SECOND) as u32))
+        let seconds = u64::try_from(self.seconds).map_err(|_| Error::Overflow)?;
+        Ok(Duration::new(seconds, self.nanoseconds))
     }
 }
 
 impl From<Duration> for Timestamp {
     fn from(value: Duration) -> Self {
-        // Duration's u64 seconds always fit in signed i128 nanoseconds.
-        Self(value.as_nanos() as i128)
+        // The seconds of a duration are at most `u64::MAX`. Saturate: such a
+        // value is 5.8 x 10^11 years after the epoch.
+        Self {
+            seconds: i64::try_from(value.as_secs()).unwrap_or(i64::MAX),
+            nanoseconds: value.subsec_nanos(),
+        }
     }
 }
 
@@ -111,10 +198,111 @@ pub struct Synchronization {
 /// No synchronization means UTC is invalid, regardless of the monotonic reading.
 /// The correction starts at zero and is reset by explicit invalidation; it is
 /// replaced (never accumulated) by each successful set operation.
+///
+/// The correction is the UTC at the monotonic epoch. Its value is
+/// `correction_seconds + correction_nanoseconds / 10^9`, with the same sign
+/// convention as [`Timestamp`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RealtimeStatus {
-    /// Signed nanoseconds that the manager adds to the monotonic time to compute UTC.
-    pub correction_nanoseconds: i128,
+    /// Whole seconds, rounded toward the past, that the manager adds to the
+    /// monotonic time to compute UTC.
+    pub correction_seconds: i64,
+    /// Nanoseconds after `correction_seconds`, in `0..1_000_000_000`.
+    pub correction_nanoseconds: u32,
     /// Last successful update, or `None` while UTC is not valid.
     pub synchronization: Option<Synchronization>,
+}
+
+/// The part of [`RealtimeStatus`] that a UTC read needs. A read copies it in the
+/// critical section and computes outside the critical section.
+#[derive(Clone, Copy)]
+pub(crate) struct Correction {
+    seconds: i64,
+    nanoseconds: u32,
+}
+
+impl Correction {
+    /// UTC at the monotonic reading `monotonic`.
+    pub(crate) fn timestamp_at(self, monotonic: Duration) -> Result<Timestamp> {
+        Timestamp {
+            seconds: self.seconds,
+            nanoseconds: self.nanoseconds,
+        }
+        .checked_add(monotonic)
+        .ok_or(Error::Overflow)
+    }
+
+    /// Whole seconds of UTC at the monotonic reading `monotonic`. The result is
+    /// the seconds of [`Correction::timestamp_at`], computed with one addition
+    /// and one comparison for the carry.
+    pub(crate) fn seconds_at(self, monotonic: Duration) -> Result<i64> {
+        let seconds = self
+            .seconds
+            .checked_add_unsigned(monotonic.as_secs())
+            .ok_or(Error::Overflow)?;
+        if self.nanoseconds + monotonic.subsec_nanos() >= NANOSECONDS_PER_SECOND {
+            return seconds.checked_add(1).ok_or(Error::Overflow);
+        }
+        Ok(seconds)
+    }
+
+    /// The status that holds this correction and `synchronization`.
+    pub(crate) fn into_status(self, synchronization: Synchronization) -> RealtimeStatus {
+        RealtimeStatus {
+            correction_seconds: self.seconds,
+            correction_nanoseconds: self.nanoseconds,
+            synchronization: Some(synchronization),
+        }
+    }
+
+    /// The correction that makes UTC equal `timestamp` at the monotonic reading
+    /// `monotonic`.
+    pub(crate) fn for_timestamp(timestamp: Timestamp, monotonic: Duration) -> Result<Self> {
+        let corrected = timestamp.checked_sub(monotonic).ok_or(Error::Overflow)?;
+        Ok(Self {
+            seconds: corrected.seconds,
+            nanoseconds: corrected.nanoseconds,
+        })
+    }
+}
+
+impl RealtimeStatus {
+    /// The status of an invalid clock: zero correction and no synchronization.
+    pub(crate) const INVALID: Self = Self {
+        correction_seconds: 0,
+        correction_nanoseconds: 0,
+        synchronization: None,
+    };
+
+    /// The correction, or [`Error::Unsynchronized`] while UTC is invalid.
+    pub(crate) fn correction(&self) -> Result<Correction> {
+        if self.synchronization.is_none() {
+            return Err(Error::Unsynchronized);
+        }
+        Ok(Correction {
+            seconds: self.correction_seconds,
+            nanoseconds: self.correction_nanoseconds,
+        })
+    }
+
+    /// UTC at the monotonic reading `monotonic`.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::Unsynchronized`] if no source set UTC, or
+    /// [`Error::Overflow`] if the seconds do not fit in an `i64`.
+    pub fn timestamp_at(&self, monotonic: Duration) -> Result<Timestamp> {
+        self.correction()?.timestamp_at(monotonic)
+    }
+
+    /// Whole seconds of UTC at the monotonic reading `monotonic`, rounded toward
+    /// the past. The result equals [`Timestamp::seconds`] of
+    /// [`RealtimeStatus::timestamp_at`].
+    ///
+    /// # Errors
+    ///
+    /// Return the errors of [`RealtimeStatus::timestamp_at`].
+    pub fn seconds_at(&self, monotonic: Duration) -> Result<i64> {
+        self.correction()?.seconds_at(monotonic)
+    }
 }

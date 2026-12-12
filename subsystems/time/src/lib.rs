@@ -11,7 +11,7 @@
 //! let clock = Manager::unsynchronized();
 //! // Runtime policy validates the manual value (or obtains it from an RTC/network).
 //! clock.set_realtime(RealtimeSample {
-//!     timestamp: Timestamp::from_nanos(1_700_000_000_000_000_000),
+//!     timestamp: Timestamp::from_seconds(1_700_000_000),
 //!     source: ClockSource::Manual,
 //!     resolution: Duration::from_secs(1),
 //!     accuracy: None,

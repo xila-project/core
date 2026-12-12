@@ -1646,7 +1646,7 @@ async fn invalid_or_pre_epoch_utc_does_not_become_unsigned_file_metadata() {
     );
     time_manager
         .set_realtime(time::RealtimeSample {
-            timestamp: time::Timestamp::from_nanos(-10_000_000_000),
+            timestamp: time::Timestamp::from_seconds(-10),
             source: time::ClockSource::Manual,
             resolution: core::time::Duration::from_secs(1),
             accuracy: None,
@@ -1662,7 +1662,7 @@ async fn invalid_or_pre_epoch_utc_does_not_become_unsigned_file_metadata() {
     );
     time_manager
         .set_realtime(time::RealtimeSample {
-            timestamp: time::Timestamp::from_nanos(1_000_000_000),
+            timestamp: time::Timestamp::from_seconds(1),
             source: time::ClockSource::Manual,
             resolution: core::time::Duration::from_secs(1),
             accuracy: None,
@@ -1701,7 +1701,7 @@ async fn existing_files_remain_accessible_without_representable_utc() {
         } else {
             clock
                 .set_realtime(time::RealtimeSample {
-                    timestamp: time::Timestamp::from_nanos(-10_000_000_000),
+                    timestamp: time::Timestamp::from_seconds(-10),
                     source: time::ClockSource::Manual,
                     resolution: core::time::Duration::from_secs(1),
                     accuracy: None,

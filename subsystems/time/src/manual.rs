@@ -48,7 +48,7 @@ pub async fn set_realtime_manual(
     if !users::Manager::is_root(user) {
         return Err(ManualError::PermissionDenied);
     }
-    let resolution = if timestamp.as_nanos() % 1_000_000_000 == 0 {
+    let resolution = if timestamp.subsecond_nanoseconds() == 0 {
         Duration::from_secs(1)
     } else {
         Duration::from_nanos(1)

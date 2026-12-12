@@ -120,7 +120,7 @@ fn options() -> little_fs::Options {
 fn set_clock(time_manager: &time::Manager<'static>, seconds: i128) {
     time_manager
         .set_realtime(time::RealtimeSample {
-            timestamp: time::Timestamp::from_nanos(seconds * 1_000_000_000),
+            timestamp: time::Timestamp::from_seconds(i64::try_from(seconds).unwrap()),
             source: time::ClockSource::Manual,
             resolution: core::time::Duration::from_secs(1),
             accuracy: None,
