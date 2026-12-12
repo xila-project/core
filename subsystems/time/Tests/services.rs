@@ -28,9 +28,19 @@ fn manager_at(millis: u64) -> (&'static Clock, Manager<'static>) {
     (clock, manager)
 }
 
+/// The timestamp for signed nanoseconds since the epoch. Tests only: the
+/// division is 128-bit.
+fn timestamp(nanoseconds: i128) -> Timestamp {
+    Timestamp::new(
+        i64::try_from(nanoseconds.div_euclid(1_000_000_000)).unwrap(),
+        nanoseconds.rem_euclid(1_000_000_000) as u32,
+    )
+    .unwrap()
+}
+
 fn sample(nanoseconds: i128, source: ClockSource) -> RealtimeSample {
     RealtimeSample {
-        timestamp: Timestamp::from_nanos(nanoseconds),
+        timestamp: timestamp(nanoseconds),
         source,
         resolution: Duration::from_secs(1),
         accuracy: None,
@@ -46,7 +56,7 @@ fn every_set_and_invalidate_bumps_the_generation() {
     let (_clock, manager) = manager_at(0);
     assert_eq!(manager.change_generation(), 0);
     let sample = time::RealtimeSample {
-        timestamp: Timestamp::from_nanos(1_000_000_000),
+        timestamp: Timestamp::from_seconds(1),
         source: ClockSource::Manual,
         resolution: Duration::from_secs(1),
         accuracy: None,
@@ -70,7 +80,7 @@ async fn wait_for_change_returns_the_new_generation() {
     let (_clock, manager) = manager_at(0);
     let generation = manager.change_generation();
     let sample = time::RealtimeSample {
-        timestamp: Timestamp::from_nanos(42_000_000_000),
+        timestamp: Timestamp::from_seconds(42),
         source: ClockSource::Manual,
         resolution: Duration::from_secs(1),
         accuracy: None,
@@ -101,7 +111,7 @@ async fn set_realtime_manual_requires_root() {
             task_manager,
             task,
             &manager,
-            Timestamp::from_nanos(1_700_000_000_000_000_000)
+            Timestamp::from_seconds(1_700_000_000)
         )
         .await,
         Err(ManualError::PermissionDenied)
@@ -118,7 +128,7 @@ async fn set_realtime_manual_requires_root() {
         task_manager,
         task,
         &manager,
-        Timestamp::from_nanos(1_700_000_000_000_000_000),
+        Timestamp::from_seconds(1_700_000_000),
     )
     .await
     .unwrap();
@@ -136,7 +146,7 @@ async fn set_realtime_manual_requires_root() {
         task_manager,
         task,
         &manager,
-        Timestamp::from_nanos(1_700_000_000_123_456_789),
+        Timestamp::new(1_700_000_000, 123_456_789).unwrap(),
     )
     .await
     .unwrap();

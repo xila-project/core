@@ -12,9 +12,18 @@ impl MonotonicClock for Clock {
         Duration::from_millis(self.0.load(Ordering::Relaxed))
     }
 }
+/// The timestamp for signed nanoseconds since the epoch. Tests only: the
+/// division is 128-bit.
+fn timestamp(nanos: i128) -> Timestamp {
+    Timestamp::new(
+        i64::try_from(nanos.div_euclid(1_000_000_000)).unwrap(),
+        nanos.rem_euclid(1_000_000_000) as u32,
+    )
+    .unwrap()
+}
 fn sample(nanos: i128) -> RealtimeSample {
     RealtimeSample {
-        timestamp: Timestamp::from_nanos(nanos),
+        timestamp: timestamp(nanos),
         source: ClockSource::Manual,
         resolution: Duration::from_millis(1),
         accuracy: None,
@@ -24,9 +33,11 @@ fn sample(nanos: i128) -> RealtimeSample {
 fn boot_is_invalid_until_explicitly_synchronized() {
     let clock = Clock(AtomicU64::new(500));
     let manager = Manager::with_clock(&clock);
+    assert_eq!(manager.status().correction_seconds, 0);
     assert_eq!(manager.status().correction_nanoseconds, 0);
     assert_eq!(manager.status().synchronization, None);
     assert_eq!(manager.realtime_now(), Err(Error::Unsynchronized));
+    assert_eq!(manager.realtime_seconds(), Err(Error::Unsynchronized));
     clock.0.store(1500, Ordering::Relaxed);
     assert_eq!(manager.uptime(), Duration::from_secs(1));
     assert_eq!(manager.realtime_now(), Err(Error::Unsynchronized));
@@ -52,7 +63,8 @@ fn repeated_signed_steps_preserve_monotonic_deadlines() {
         assert_eq!(manager.uptime(), Duration::ZERO);
         assert!(manager.monotonic_now() < deadline);
     }
-    assert_eq!(manager.status().correction_nanoseconds, -5_000_000_000);
+    assert_eq!(manager.status().correction_seconds, -5);
+    assert_eq!(manager.status().correction_nanoseconds, 0);
     clock.0.store(15000, Ordering::Relaxed);
     assert_eq!(manager.monotonic_now(), deadline);
     assert_eq!(manager.realtime_now().unwrap().as_nanos(), 10_000_000_000);
@@ -63,44 +75,144 @@ fn overflow_is_reported_without_replacing_previous_synchronization() {
     let manager = Manager::with_clock(&clock);
     manager.set_realtime(sample(42)).unwrap();
     let before = manager.status();
-    assert_eq!(
-        manager.set_realtime(sample(i128::MIN)),
-        Err(Error::Overflow)
-    );
+    // One millisecond before the smallest timestamp does not fit.
+    let minimum = RealtimeSample {
+        timestamp: Timestamp::new(i64::MIN, 0).unwrap(),
+        ..sample(0)
+    };
+    assert_eq!(manager.set_realtime(minimum), Err(Error::Overflow));
     assert_eq!(manager.status(), before);
     assert_eq!(manager.realtime_now().unwrap().as_nanos(), 42);
-    manager.set_realtime(sample(i128::MAX)).unwrap();
-    clock.0.store(2, Ordering::Relaxed);
+    let maximum = RealtimeSample {
+        timestamp: Timestamp::new(i64::MAX, 0).unwrap(),
+        ..sample(0)
+    };
+    manager.set_realtime(maximum).unwrap();
+    assert_eq!(manager.realtime_now().unwrap(), maximum.timestamp);
+    assert_eq!(manager.realtime_seconds(), Ok(i64::MAX));
+    // 1.001 seconds after the maximum set at 1 millisecond.
+    clock.0.store(1001, Ordering::Relaxed);
     assert_eq!(manager.realtime_now(), Err(Error::Overflow));
+    assert_eq!(manager.realtime_seconds(), Err(Error::Overflow));
     manager.set_realtime(sample(0)).unwrap();
     assert_eq!(manager.realtime_now().unwrap().as_nanos(), 0);
 }
 #[test]
+fn seconds_read_matches_the_seconds_of_the_full_read() {
+    let clock = Clock(AtomicU64::new(0));
+    let manager = Manager::with_clock(&clock);
+    for correction in [
+        -2_500_000_000i128,
+        -1_000_000_000,
+        -1,
+        0,
+        1,
+        999_999_999,
+        1_700_000_000_500_000_000,
+    ] {
+        manager.set_realtime(sample(correction)).unwrap();
+        for millis in [0, 1, 499, 500, 501, 999, 1000, 1001, 2500, 100_000] {
+            clock.0.store(millis, Ordering::Relaxed);
+            let full = manager.realtime_now().unwrap();
+            assert_eq!(manager.realtime_seconds(), Ok(full.seconds()));
+            assert_eq!(
+                full.as_nanos().div_euclid(1_000_000_000),
+                i128::from(full.seconds())
+            );
+        }
+    }
+}
+#[test]
+fn timestamp_constructors_and_ordering() {
+    assert_eq!(Timestamp::new(0, 1_000_000_000), Err(Error::Overflow));
+    assert_eq!(Timestamp::EPOCH, Timestamp::from_seconds(0));
+    assert_eq!(
+        Timestamp::new(-1, 500_000_000).unwrap().as_nanos(),
+        -500_000_000
+    );
+    assert!(Timestamp::new(-1, 999_999_999).unwrap() < Timestamp::EPOCH);
+    assert!(Timestamp::new(1, 0).unwrap() > Timestamp::new(0, 999_999_999).unwrap());
+    assert!(Timestamp::new(-2, 5).unwrap() < Timestamp::new(-1, 0).unwrap());
+    assert_eq!(
+        Timestamp::from(Duration::new(5, 7)),
+        Timestamp::new(5, 7).unwrap()
+    );
+    assert_eq!(
+        Timestamp::from(Duration::MAX),
+        Timestamp::new(i64::MAX, 999_999_999).unwrap()
+    );
+}
+#[test]
+fn timestamp_arithmetic_carries_and_borrows() {
+    let half = Duration::from_millis(500);
+    let third = Timestamp::new(10, 700_000_000).unwrap();
+    assert_eq!(
+        third.checked_add(half),
+        Some(Timestamp::new(11, 200_000_000).unwrap())
+    );
+    assert_eq!(
+        third.checked_sub(half),
+        Some(Timestamp::new(10, 200_000_000).unwrap())
+    );
+    let early = Timestamp::new(10, 200_000_000).unwrap();
+    assert_eq!(
+        early.checked_sub(half),
+        Some(Timestamp::new(9, 700_000_000).unwrap())
+    );
+    assert_eq!(
+        Timestamp::EPOCH.checked_sub(half),
+        Some(Timestamp::new(-1, 500_000_000).unwrap())
+    );
+    assert_eq!(
+        Timestamp::new(i64::MAX, 999_999_999)
+            .unwrap()
+            .checked_add(Duration::from_nanos(1)),
+        None
+    );
+    assert_eq!(
+        Timestamp::new(i64::MAX, 0)
+            .unwrap()
+            .checked_add(Duration::from_secs(1)),
+        None
+    );
+    assert_eq!(
+        Timestamp::new(i64::MIN, 0)
+            .unwrap()
+            .checked_sub(Duration::from_nanos(1)),
+        None
+    );
+    assert_eq!(
+        Timestamp::new(i64::MIN, 0)
+            .unwrap()
+            .checked_sub(Duration::from_secs(1)),
+        None
+    );
+    assert_eq!(
+        Timestamp::new(i64::MIN, 0)
+            .unwrap()
+            .checked_add(Duration::from_secs(u64::MAX)),
+        Some(Timestamp::new(i64::MAX, 0).unwrap())
+    );
+}
+#[test]
 fn unsigned_and_display_conversions_are_checked() {
+    assert_eq!(timestamp(-1).try_into_duration(), Err(Error::Overflow));
+    assert_eq!(timestamp(-1).seconds(), -1);
+    assert_eq!(timestamp(-1).subsecond_nanoseconds(), 999_999_999);
+    assert_eq!(timestamp(-1_000_000_001).seconds(), -2);
     assert_eq!(
-        Timestamp::from_nanos(-1).try_into_duration(),
-        Err(Error::Overflow)
-    );
-    assert_eq!(Timestamp::from_nanos(-1).try_as_seconds(), Ok(-1));
-    assert_eq!(
-        Timestamp::from_nanos(-1_000_000_001).try_as_seconds(),
-        Ok(-2)
-    );
-    assert_eq!(
-        Timestamp::from_nanos(i128::MAX).try_into_duration(),
-        Err(Error::Overflow)
+        timestamp(-1_000_000_001).subsecond_nanoseconds(),
+        999_999_999
     );
     assert_eq!(
-        Timestamp::from_nanos(i128::MAX).try_as_seconds(),
-        Err(Error::Overflow)
-    );
-    assert_eq!(
-        Timestamp::from_nanos(1_000_000_001).try_into_duration(),
+        timestamp(1_000_000_001).try_into_duration(),
         Ok(Duration::new(1, 1))
     );
     assert_eq!(
-        Timestamp::from(Duration::MAX).try_into_duration(),
-        Ok(Duration::MAX)
+        Timestamp::new(i64::MAX, 999_999_999)
+            .unwrap()
+            .try_into_duration(),
+        Ok(Duration::new(i64::MAX as u64, 999_999_999))
     );
 }
 struct Source;
@@ -134,12 +246,12 @@ fn explicit_source_updates_are_atomic_and_not_polled_by_reads() {
     assert_eq!(manager.status(), status);
     manager.invalidate();
     assert_eq!(manager.realtime_now(), Err(Error::Unsynchronized));
+    assert_eq!(manager.status().correction_seconds, 0);
     assert_eq!(manager.status().correction_nanoseconds, 0);
     assert_eq!(manager.status().synchronization, None);
-    assert_eq!(
-        Manager::with_clock(&clock).status().correction_nanoseconds,
-        0
-    );
+    let fresh = Manager::with_clock(&clock).status();
+    assert_eq!(fresh.correction_seconds, 0);
+    assert_eq!(fresh.correction_nanoseconds, 0);
 }
 
 #[test]
@@ -169,13 +281,15 @@ fn invalid_sample_keeps_clock_state_and_custom_resolution_is_respected() {
 
 #[test]
 fn concurrent_readers_observe_complete_corrections() {
+    // About 1.2 x 10^15 seconds: a different seconds and nanoseconds pair.
+    const LARGE: i128 = (1 << 80) + 123;
     let clock = Clock(AtomicU64::new(1));
     let manager = Manager::with_clock(&clock);
     manager.set_realtime(sample(-1)).unwrap();
     std::thread::scope(|scope| {
         scope.spawn(|| {
             for _ in 0..1000 {
-                manager.set_realtime(sample(i128::MAX)).unwrap();
+                manager.set_realtime(sample(LARGE)).unwrap();
                 manager.set_realtime(sample(-1)).unwrap();
             }
         });
@@ -183,7 +297,7 @@ fn concurrent_readers_observe_complete_corrections() {
             scope.spawn(|| {
                 for _ in 0..1000 {
                     let value = manager.realtime_now().unwrap().as_nanos();
-                    assert!(value == -1 || value == i128::MAX);
+                    assert!(value == -1 || value == LARGE);
                 }
             });
         }

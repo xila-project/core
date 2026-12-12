@@ -178,3 +178,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0364](0364-reserve-memory-for-lvgl-and-report-assertions.md) | Keep a memory reserve for LVGL and report its assertions            | Proposed                   | 2026-12-12 |
 | [0365](0365-export-a-weak-c-formatter-from-c-support.md)   | Export a weak C formatter from `c_support`                          | Proposed                   | 2026-12-12 |
 | [0366](0366-provide-c-library-names-from-c-support.md)      | Provide the C library names from `c_support` on targets without a C library | Proposed                   | 2026-12-12 |
+| [0367](0367-store-utc-as-seconds-and-nanoseconds.md)       | Store UTC as seconds and nanoseconds and read file timestamps in seconds | Accepted                   | 2026-12-06 |

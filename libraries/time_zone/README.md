@@ -42,7 +42,7 @@ itself, so the value stays 32 bytes with no extra tag.
 Conversions use plain `i64` seconds since the Unix epoch
 (1970-01-01T00:00:00Z), not the `Timestamp` type of the `time` subsystem, so
 that the library stays independent of the kernel clock. Convert a
-`time::Timestamp` with `Timestamp::try_as_seconds`.
+`time::Timestamp` with `Timestamp::seconds`.
 
 - UTC to local: `TimeZone::from_utc` returns the local date and time, the
   offset in seconds east of UTC, the zone abbreviation and whether daylight

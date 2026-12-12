@@ -407,13 +407,19 @@ pub(crate) fn candidate(
     if round_trip > MAXIMUM_ROUND_TRIP {
         return Err(Failure::Io(Kind::TimedOut));
     }
-    let server_nanos = result.seconds as i128 * NANOS_PER_SECOND
-        + i128::from(sntpc::fraction_to_nanoseconds(result.seconds_fraction));
+    let invalid = || Failure::Protocol(sntpc::Error::InvalidTimestamp);
+    let server_seconds = i64::try_from(result.seconds).map_err(|_| invalid())?;
+    let server_time = Timestamp::new(
+        server_seconds,
+        sntpc::fraction_to_nanoseconds(result.seconds_fraction),
+    )
+    .map_err(|_| invalid())?;
     // The sample is anchored when `set_realtime` runs, a little after the
     // answer was processed: carry the elapsed time over.
-    let since_receive = (time.monotonic_now() - exchange.received_monotonic).as_nanos() as i128;
-    let timestamp =
-        Timestamp::from_nanos(server_nanos + round_trip.as_nanos() as i128 / 2 + since_receive);
+    let since_receive = time.monotonic_now() - exchange.received_monotonic;
+    let timestamp = server_time
+        .checked_add(round_trip / 2 + since_receive)
+        .ok_or_else(invalid)?;
     if let Some(minimum) = minimum_timestamp
         && timestamp < minimum
     {
@@ -608,7 +614,7 @@ mod tests {
         let time_manager = time::Manager::unsynchronized();
         time_manager
             .set_realtime(time::RealtimeSample {
-                timestamp: Timestamp::from_nanos(1_700_000_000_000_000_000),
+                timestamp: Timestamp::from_seconds(1_700_000_000),
                 source: ClockSource::Manual,
                 resolution: Duration::from_secs(1),
                 accuracy: None,
@@ -650,7 +656,7 @@ mod tests {
     #[test]
     fn apply_rejects_an_answer_before_the_minimum_timestamp() {
         let time_manager = time::Manager::unsynchronized();
-        let minimum = Timestamp::from_nanos((UNIX_2026 as i128 + 3600) * NANOS_PER_SECOND);
+        let minimum = Timestamp::from_seconds(UNIX_2026 as i64 + 3600);
         let exchange = Exchange {
             result: result(1_000, 0),
             received_monotonic: time_manager.monotonic_now(),
@@ -668,9 +674,7 @@ mod tests {
         let time_manager = time::Manager::unsynchronized();
         time_manager
             .set_realtime(time::RealtimeSample {
-                timestamp: Timestamp::from_nanos(
-                    UNIX_2026 as i128 * NANOS_PER_SECOND + 250_000_000,
-                ),
+                timestamp: Timestamp::new(UNIX_2026 as i64, 250_000_000).unwrap(),
                 source: ClockSource::Host,
                 resolution: Duration::from_millis(1),
                 accuracy: None,
