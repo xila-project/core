@@ -156,6 +156,11 @@ pub use traits::{
 pub use virtual_file_system as exported_virtual_file_system;
 
 use alloc::{string::String, vec::Vec};
+use core::{
+    future::Future,
+    pin::Pin,
+    task::{Context, Poll},
+};
 use file_system::{AccessFlags, Kind, Path, Permission, Position, Statistics};
 use task::{JoinHandle, SpawnerIdentifier, TaskIdentifier};
 use users::UserIdentifier;
@@ -217,37 +222,58 @@ fn get_overridden_user(
     Ok(Some(new_user))
 }
 
-pub async fn execute(
+/// Return the future that starts the executable at `path` and resolves to the handle of the new task.
+///
+/// This is a plain function that returns the launch future. The future borrows
+/// `path` until it completes. The function does not add a state machine of its own,
+/// so a caller stores the launch state one time.
+pub fn execute(
     context: &'static ExecutableContext,
-    path: impl AsRef<Path>,
+    path: &(impl AsRef<Path> + ?Sized),
     inputs: Vec<String>,
     standard: Standard<'static>,
     spawner: Option<SpawnerIdentifier>,
-) -> Result<JoinHandle<isize>> {
-    execute_with(context, path, inputs, standard, spawner, Launch::default()).await
+) -> impl Future<Output = Result<JoinHandle<isize>>> {
+    execute_with(context, path, inputs, standard, spawner, Launch::default())
 }
 
 /// Like [`execute`], with launch parameters: an explicit environment for the new task
 /// (any executable) and a home capability (native executables). The new task is a
 /// child of the calling task and starts with a copy of its environment otherwise.
-pub async fn execute_with(
+pub fn execute_with(
     context: &'static ExecutableContext,
-    path: impl AsRef<Path>,
+    path: &(impl AsRef<Path> + ?Sized),
     inputs: Vec<String>,
     standard: Standard<'static>,
     spawner: Option<SpawnerIdentifier>,
     launch: Launch,
-) -> Result<JoinHandle<isize>> {
-    let (handle, _) = execute_inner(
+) -> impl Future<Output = Result<JoinHandle<isize>>> {
+    DiscardTask(execute_inner(
         context,
         ExecutableSource::Path(path.as_ref()),
         inputs,
         standard,
         spawner,
         launch,
-    )
-    .await?;
-    Ok(handle)
+    ))
+}
+
+/// Keeps the handle of a launch and drops the task identifier.
+///
+/// It stores only the launch future, so it adds no state to the future.
+struct DiscardTask<F>(F);
+
+impl<F: Future<Output = Result<(JoinHandle<isize>, TaskIdentifier)>>> Future for DiscardTask<F> {
+    type Output = Result<JoinHandle<isize>>;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        // SAFETY: the field is never moved out of `self` and `DiscardTask` has no
+        // `Drop` implementation, so the field stays pinned as long as `self` is.
+        let launch = unsafe { self.map_unchecked_mut(|this| &mut this.0) };
+        launch
+            .poll(context)
+            .map(|result| result.map(|(handle, _)| handle))
+    }
 }
 
 enum ExecutableSource<'a> {
@@ -279,160 +305,171 @@ enum ExecutableSource<'a> {
 }
 
 /// Like [`execute_with`], also returning the new task's identifier.
-async fn execute_inner(
+///
+/// This is a plain function that returns an `async move` block, not an `async fn`.
+/// The compiler stores the arguments of an `async fn` two times in its state: as
+/// captured values and as locals of the body. The block uses its captured values
+/// in place. `standard` is 272 bytes, so this saves one copy of it in the largest
+/// states. See core#1084.
+#[allow(
+    clippy::manual_async_fn,
+    reason = "an `async fn` would store its arguments two times"
+)]
+fn execute_inner<'a>(
     context: &'static ExecutableContext,
-    source: ExecutableSource<'_>,
+    source: ExecutableSource<'a>,
     inputs: Vec<String>,
-    standard: Standard<'static>,
+    mut standard: Standard<'static>,
     spawner: Option<SpawnerIdentifier>,
     launch: Launch,
-) -> Result<(JoinHandle<isize>, TaskIdentifier)> {
-    // Admission barrier: once a lifecycle request is accepted, no new
-    // executable may start and race the shutdown pipeline.
-    if !lifecycle::SYSTEM.is_running() {
-        return Err(io_error::Kind::ResourceBusy.into());
-    }
-    let task_instance = &context.task_manager;
-
-    let task = task_instance.try_get_current_task_identifier().await?;
-
-    let identity = launch.identity;
-    // The program runs as the requested identity, so check its execute permission.
-    let user = match identity {
-        Some(identity) => identity.user,
-        None => task_instance.get_user(task)?,
-    };
-
-    let (file_name, mut file, statistics) = match source {
-        ExecutableSource::Path(path) => {
-            let virtual_file_system = &context.virtual_file_system;
-            // Mounted executables only provide metadata through their namespace entries.
-            let statistics = virtual_file_system.get_statistics(&path).await?;
-            if !is_execute_allowed(context.users_manager, &statistics, user).await {
-                return Err(Error::PermissionDenied);
-            }
-            let file =
-                File::open(virtual_file_system, task, path, AccessFlags::Read.into()).await?;
-            let name = path.get_file_name().ok_or(io_error::Kind::InvalidPath)?;
-            (name, file, statistics)
+) -> impl Future<Output = Result<(JoinHandle<isize>, TaskIdentifier)>> + 'a {
+    async move {
+        // Admission barrier: once a lifecycle request is accepted, no new
+        // executable may start and race the shutdown pipeline.
+        if !lifecycle::SYSTEM.is_running() {
+            return Err(io_error::Kind::ResourceBusy.into());
         }
-        #[cfg(all(
-            any(feature = "native-dev", feature = "native-linked"),
-            any(
-                all(
-                    any(target_arch = "x86_64", target_arch = "aarch64"),
-                    target_os = "linux"
-                ),
-                all(
-                    any(
-                        target_arch = "x86_64",
-                        target_arch = "aarch64",
-                        target_arch = "arm",
-                        target_arch = "riscv32",
-                        target_arch = "xtensa",
+        let task_instance = &context.task_manager;
+
+        let task = task_instance.try_get_current_task_identifier().await?;
+
+        let identity = launch.identity;
+        // The program runs as the requested identity, so check its execute permission.
+        let user = match identity {
+            Some(identity) => identity.user,
+            None => task_instance.get_user(task)?,
+        };
+
+        let (file_name, mut file, statistics) = match source {
+            ExecutableSource::Path(path) => {
+                let virtual_file_system = &context.virtual_file_system;
+                // Mounted executables only provide metadata through their namespace entries.
+                let statistics = virtual_file_system.get_statistics(&path).await?;
+                if !is_execute_allowed(context.users_manager, &statistics, user).await {
+                    return Err(Error::PermissionDenied);
+                }
+                let file =
+                    File::open(virtual_file_system, task, path, AccessFlags::Read.into()).await?;
+                let name = path.get_file_name().ok_or(io_error::Kind::InvalidPath)?;
+                (name, file, statistics)
+            }
+            #[cfg(all(
+                any(feature = "native-dev", feature = "native-linked"),
+                any(
+                    all(
+                        any(target_arch = "x86_64", target_arch = "aarch64"),
+                        target_os = "linux"
                     ),
-                    target_os = "none"
+                    all(
+                        any(
+                            target_arch = "x86_64",
+                            target_arch = "aarch64",
+                            target_arch = "arm",
+                            target_arch = "riscv32",
+                            target_arch = "xtensa",
+                        ),
+                        target_os = "none"
+                    )
                 )
-            )
-        ))]
-        ExecutableSource::Opened {
-            name,
-            file,
-            statistics,
-        } => {
-            if !is_execute_allowed(context.users_manager, &statistics, user).await {
-                return Err(Error::PermissionDenied);
+            ))]
+            ExecutableSource::Opened {
+                name,
+                file,
+                statistics,
+            } => {
+                if !is_execute_allowed(context.users_manager, &statistics, user).await {
+                    return Err(Error::PermissionDenied);
+                }
+                (name, file, statistics)
             }
-            (name, file, statistics)
-        }
-    };
+        };
 
-    if statistics.kind == Kind::File {
-        let mut magic = [0; 4];
-        let mut read = 0;
-        while read < magic.len() {
-            let count = file.read(&mut magic[read..]).await?;
-            if count == 0 {
-                break;
+        if statistics.kind == Kind::File {
+            let mut magic = [0; 4];
+            let mut read = 0;
+            while read < magic.len() {
+                let count = file.read(&mut magic[read..]).await?;
+                if count == 0 {
+                    break;
+                }
+                read += count;
             }
-            read += count;
-        }
-        if read != 0 {
-            file.set_position(&Position::Start(0)).await?;
-        }
-        if read == magic.len()
-            && let Some(handler) = find_format(
-                context.formats,
-                magic,
-                statistics
-                    .permissions
-                    .get_special()
-                    .get_set_user_identifier(),
-            )?
-        {
-            // Format handlers do not apply identities (see `Launch`): refuse instead
-            // of running the program with the caller's identity.
-            if identity.is_some() {
-                return Err(Error::PermissionDenied);
+            if read != 0 {
+                file.set_position(&Position::Start(0)).await?;
             }
-            let mut standard = standard;
-            standard.context = context;
-            return handler
-                .launch(FormatRequest {
-                    file,
-                    file_size: statistics.size,
-                    name: String::from(file_name),
-                    parent: task,
-                    spawner,
-                    standard,
-                    arguments: inputs,
-                    launch,
-                })
-                .await;
-        }
-    }
-
-    let new_user = get_overridden_user(&statistics, user)?;
-
-    let main_function_abi = file.control(GET_MAIN_FUNCTION, &()).await?;
-    // SAFETY: the device wrote a real `MainFunction` into the payload.
-    let main_function = unsafe { main_function_abi.into_main_function() };
-
-    let main = main_function.ok_or(Error::FailedToGetMainFunction)?;
-
-    let spawned = task_instance
-        .spawn(task, file_name, spawner, async move |task| {
-            // The identity is set before the program starts, on its own task only.
-            // The task was registered a moment ago, so this cannot fail; if it ever
-            // did, the program must not run with an identity it was not given.
-            // The task and its descendants are marked as running with a granted
-            // identity (`task::Manager::is_identity_granted`).
-            if let Some(identity) = identity
-                && context
-                    .task_manager
-                    .grant_identity(task, identity.user, identity.group)
-                    .is_err()
+            if read == magic.len()
+                && let Some(handler) = find_format(
+                    context.formats,
+                    magic,
+                    statistics
+                        .permissions
+                        .get_special()
+                        .get_set_user_identifier(),
+                )?
             {
-                return -1;
+                // Format handlers do not apply identities (see `Launch`): refuse instead
+                // of running the program with the caller's identity.
+                if identity.is_some() {
+                    return Err(Error::PermissionDenied);
+                }
+                standard.context = context;
+                return handler
+                    .launch(FormatRequest {
+                        file,
+                        file_size: statistics.size,
+                        name: String::from(file_name),
+                        parent: task,
+                        spawner,
+                        standard,
+                        arguments: inputs,
+                        launch,
+                    })
+                    .await;
             }
-            if let Some(new_user) = new_user {
-                context.task_manager.set_user(task, new_user).unwrap();
-            }
-            if let Some(environment) = launch.environment {
-                // The task was registered a moment ago, so replacement cannot fail.
-                let _ = context
-                    .task_manager
-                    .replace_environment_variables(task, environment);
-            }
+        }
 
-            match main(context, standard, inputs).await {
-                Ok(_) => 0_isize,
-                Err(error) => -(error.get() as isize),
-            }
-        })
-        .await?;
+        let new_user = get_overridden_user(&statistics, user)?;
 
-    Ok(spawned)
+        let main_function_abi = file.control(GET_MAIN_FUNCTION, &()).await?;
+        // SAFETY: the device wrote a real `MainFunction` into the payload.
+        let main_function = unsafe { main_function_abi.into_main_function() };
+
+        let main = main_function.ok_or(Error::FailedToGetMainFunction)?;
+
+        let spawned = task_instance
+            .spawn(task, file_name, spawner, async move |task| {
+                // The identity is set before the program starts, on its own task only.
+                // The task was registered a moment ago, so this cannot fail; if it ever
+                // did, the program must not run with an identity it was not given.
+                // The task and its descendants are marked as running with a granted
+                // identity (`task::Manager::is_identity_granted`).
+                if let Some(identity) = identity
+                    && context
+                        .task_manager
+                        .grant_identity(task, identity.user, identity.group)
+                        .is_err()
+                {
+                    return -1;
+                }
+                if let Some(new_user) = new_user {
+                    context.task_manager.set_user(task, new_user).unwrap();
+                }
+                if let Some(environment) = launch.environment {
+                    // The task was registered a moment ago, so replacement cannot fail.
+                    let _ = context
+                        .task_manager
+                        .replace_environment_variables(task, environment);
+                }
+
+                match main(context, standard, inputs).await {
+                    Ok(_) => 0_isize,
+                    Err(error) => -(error.get() as isize),
+                }
+            })
+            .await?;
+
+        Ok(spawned)
+    }
 }
 
 #[cfg(test)]
