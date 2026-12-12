@@ -1,7 +1,7 @@
 # 0370. Share the console protocol
 
 - Date: 2026-12-12
-- Status: Proposed
+- Status: Accepted
 - Issue: [Platforms #450](https://github.com/xila-project/platforms/issues/450)
 - Updates: [0347. Transfer files over the console](0347-transfer-files-over-the-console.md)
 - Related: [0358. Optional graphics diagnostics](0358-optional-graphics-diagnostics.md)
@@ -30,8 +30,9 @@ operations and control messages. Kind `0x40` carries a debugging request and
 kind `0xC0` carries a debugging response. Each starts with a one-byte
 operation or response type. This adds no dispatch byte to transfer frames.
 The Welcome message adds one byte after its maximum data field. Bit 0
-advertises file transfer and bit 1 advertises debugging. Send zero for unassigned bits. When decoding, ignore unknown bits and keep
-the known service flags. Advertise only services that the session user can
+advertises file transfer and bit 1 advertises debugging. Send zero for
+unassigned bits. When decoding, ignore unknown bits and keep the known
+service flags. Advertise only services that the session user can
 access.
 
 Encode and decode Base64 in the line buffer. The buffer remains 696 bytes.
