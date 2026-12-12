@@ -42,6 +42,7 @@ pub(crate) const MAXIMUM_CLOCK_STEP: Duration = Duration::from_secs(1000);
 /// How close two answers must be to confirm a large clock step.
 pub(crate) const STEP_CONFIRMATION_TOLERANCE: Duration = Duration::from_secs(5);
 
+#[cfg(test)]
 const NANOS_PER_SECOND: i128 = 1_000_000_000;
 
 /// Why one exchange failed.
@@ -178,7 +179,7 @@ impl sntpc::NtpUdpSocket for SntpUdpSocket {
 /// A [`sntpc::NtpTimestampGenerator`] over the time manager.
 ///
 /// `init` samples the current UTC estimate. When UTC is unsynchronized the
-/// generator falls back to the monotonic clock read as Unix nanoseconds: `sntpc`
+/// generator falls back to the monotonic clock read as Unix time: `sntpc`
 /// reconstructs the NTP era from this estimate, so it only has to be within
 /// about 68 years of the real time. On Xila targets the runtime seeds UTC from
 /// the build date at boot, so this fallback is only a safety net for a manager
@@ -202,13 +203,17 @@ impl<'a> ManagerTimestampGenerator<'a> {
 
 impl sntpc::NtpTimestampGenerator for ManagerTimestampGenerator<'_> {
     fn init(&mut self) {
-        let nanos = match self.time.realtime_now() {
-            Ok(timestamp) => timestamp.as_nanos(),
-            Err(_) => self.time.monotonic_now().as_nanos() as i128,
+        let elapsed = match self.time.realtime_now() {
+            Ok(timestamp) if timestamp.seconds() < 0 => Duration::ZERO,
+            Ok(timestamp) => Duration::new(
+                timestamp.seconds() as u64,
+                timestamp.subsecond_nanoseconds(),
+            ),
+            Err(_) => self.time.monotonic_now(),
         }
-        .clamp(0, u64::MAX as i128);
-        self.seconds = u64::try_from(nanos / NANOS_PER_SECOND).unwrap_or(u64::MAX);
-        self.subsec_micros = u32::try_from((nanos % NANOS_PER_SECOND) / 1_000).unwrap_or(0);
+        .min(Duration::from_nanos(u64::MAX));
+        self.seconds = elapsed.as_secs();
+        self.subsec_micros = elapsed.subsec_micros();
     }
 
     fn timestamp_sec(&self) -> u64 {
@@ -596,7 +601,10 @@ mod tests {
             answered_from: IpAddress::new_ipv4([192, 0, 2, 1]),
         };
         let applied = apply(&time_manager, &exchange, None).unwrap();
-        let synchronization = time_manager.status().synchronization.expect("synchronized");
+        let synchronization = time_manager
+            .status()
+            .synchronization()
+            .expect("synchronized");
         assert_eq!(synchronization.source, ClockSource::Network);
         assert_eq!(applied.round_trip, Duration::from_millis(20));
         assert_eq!(applied.server_offset_micros, 3_600_000_000);

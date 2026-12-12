@@ -121,14 +121,15 @@ impl Timestamp {
     }
 }
 
-impl From<Duration> for Timestamp {
-    fn from(value: Duration) -> Self {
-        // The seconds of a duration are at most `u64::MAX`. Saturate: such a
-        // value is 5.8 x 10^11 years after the epoch.
-        Self {
-            seconds: i64::try_from(value.as_secs()).unwrap_or(i64::MAX),
+impl TryFrom<Duration> for Timestamp {
+    type Error = Error;
+
+    /// Return [`Error::Overflow`] if the seconds do not fit in an `i64`.
+    fn try_from(value: Duration) -> Result<Self> {
+        Ok(Self {
+            seconds: i64::try_from(value.as_secs()).map_err(|_| Error::Overflow)?,
             nanoseconds: value.subsec_nanos(),
-        }
+        })
     }
 }
 
@@ -187,7 +188,7 @@ pub trait RealtimeSource: Send + Sync {
 pub struct Synchronization {
     /// Source that the caller reported for the update.
     pub source: ClockSource,
-    /// Monotonic time at which the update happened.
+    /// Monotonic time that the update used to anchor UTC.
     pub at_monotonic: Duration,
     /// Resolution that the source reported.
     pub resolution: Duration,
@@ -206,11 +207,11 @@ pub struct Synchronization {
 pub struct RealtimeStatus {
     /// Whole seconds, rounded toward the past, that the manager adds to the
     /// monotonic time to compute UTC.
-    pub correction_seconds: i64,
+    correction_seconds: i64,
     /// Nanoseconds after `correction_seconds`, in `0..1_000_000_000`.
-    pub correction_nanoseconds: u32,
+    correction_nanoseconds: u32,
     /// Last successful update, or `None` while UTC is not valid.
-    pub synchronization: Option<Synchronization>,
+    synchronization: Option<Synchronization>,
 }
 
 /// The part of [`RealtimeStatus`] that a UTC read needs. A read copies it in the
@@ -233,8 +234,8 @@ impl Correction {
     }
 
     /// Whole seconds of UTC at the monotonic reading `monotonic`. The result is
-    /// the seconds of [`Correction::timestamp_at`], computed with one addition
-    /// and one comparison for the carry.
+    /// the seconds of [`Correction::timestamp_at`]. The fraction only determines
+    /// whether to carry into the next second.
     pub(crate) fn seconds_at(self, monotonic: Duration) -> Result<i64> {
         let seconds = self
             .seconds
@@ -273,6 +274,21 @@ impl RealtimeStatus {
         correction_nanoseconds: 0,
         synchronization: None,
     };
+
+    /// Whole correction seconds, rounded toward the past.
+    pub const fn correction_seconds(&self) -> i64 {
+        self.correction_seconds
+    }
+
+    /// Nanoseconds after the whole correction second, in `0..1_000_000_000`.
+    pub const fn correction_nanoseconds(&self) -> u32 {
+        self.correction_nanoseconds
+    }
+
+    /// The last stored synchronization, or `None` while UTC is invalid.
+    pub const fn synchronization(&self) -> Option<Synchronization> {
+        self.synchronization
+    }
 
     /// The correction, or [`Error::Unsynchronized`] while UTC is invalid.
     pub(crate) fn correction(&self) -> Result<Correction> {

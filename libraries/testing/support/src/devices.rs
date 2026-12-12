@@ -57,7 +57,7 @@ impl time::RealtimeSource for TimeDevice {
     fn read(&self) -> time::Result<time::RealtimeSample> {
         let now = SystemTime::now();
         let timestamp = match now.duration_since(UNIX_EPOCH) {
-            Ok(duration) => time::Timestamp::from(duration),
+            Ok(duration) => time::Timestamp::try_from(duration)?,
             Err(before) => time::Timestamp::EPOCH
                 .checked_sub(before.duration())
                 .ok_or(time::Error::Overflow)?,

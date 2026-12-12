@@ -236,7 +236,10 @@ mod tests {
             exchange.result.offset
         );
         assert!(applied.offset_nanos.unwrap() > 3_500_000_000_000);
-        let synchronization = time_manager.status().synchronization.expect("synchronized");
+        let synchronization = time_manager
+            .status()
+            .synchronization()
+            .expect("synchronized");
         assert_eq!(synchronization.source, time::ClockSource::Network);
         assert_eq!(synchronization.accuracy, Some(applied.accuracy));
         let expected = server_transmit_unix_nanos + exchange.result.roundtrip as i128 * 500;
@@ -283,7 +286,7 @@ mod tests {
         assert_eq!(exchange.result.stratum, 2);
         assert!(applied.offset_nanos.unwrap() > 3_500_000_000_000);
         assert_eq!(
-            time_manager.status().synchronization.map(|s| s.source),
+            time_manager.status().synchronization().map(|s| s.source),
             Some(time::ClockSource::Network)
         );
     }
@@ -399,7 +402,7 @@ mod tests {
         server_task.join().await;
 
         assert_eq!(
-            time_manager.status().synchronization.map(|s| s.source),
+            time_manager.status().synchronization().map(|s| s.source),
             Some(time::ClockSource::Host),
             "the forged answer did not set the clock: the source stays the host clock"
         );

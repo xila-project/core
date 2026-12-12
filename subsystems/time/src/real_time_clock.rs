@@ -97,7 +97,7 @@ pub fn synchronize_from_real_time_clock(
 fn writable_time(manager: &Manager<'_>) -> Option<Time> {
     // One lock section: `status` carries both the correction and the source.
     let status = manager.status();
-    match status.synchronization?.source {
+    match status.synchronization()?.source {
         ClockSource::Network | ClockSource::Manual => {}
         ClockSource::Rtc | ClockSource::BuildDate | ClockSource::Host => return None,
     }

@@ -33,9 +33,9 @@ fn sample(nanos: i128) -> RealtimeSample {
 fn boot_is_invalid_until_explicitly_synchronized() {
     let clock = Clock(AtomicU64::new(500));
     let manager = Manager::with_clock(&clock);
-    assert_eq!(manager.status().correction_seconds, 0);
-    assert_eq!(manager.status().correction_nanoseconds, 0);
-    assert_eq!(manager.status().synchronization, None);
+    assert_eq!(manager.status().correction_seconds(), 0);
+    assert_eq!(manager.status().correction_nanoseconds(), 0);
+    assert_eq!(manager.status().synchronization(), None);
     assert_eq!(manager.realtime_now(), Err(Error::Unsynchronized));
     assert_eq!(manager.realtime_seconds(), Err(Error::Unsynchronized));
     clock.0.store(1500, Ordering::Relaxed);
@@ -45,7 +45,7 @@ fn boot_is_invalid_until_explicitly_synchronized() {
     assert_eq!(manager.realtime_now().unwrap().as_nanos(), 10_000_000_001);
     clock.0.store(2500, Ordering::Relaxed);
     assert_eq!(manager.realtime_now().unwrap().as_nanos(), 11_000_000_001);
-    let sync = manager.status().synchronization.unwrap();
+    let sync = manager.status().synchronization().unwrap();
     assert_eq!(sync.source, ClockSource::Manual);
     assert_eq!(sync.at_monotonic, Duration::from_millis(1500));
     assert_eq!(sync.accuracy, None);
@@ -63,8 +63,8 @@ fn repeated_signed_steps_preserve_monotonic_deadlines() {
         assert_eq!(manager.uptime(), Duration::ZERO);
         assert!(manager.monotonic_now() < deadline);
     }
-    assert_eq!(manager.status().correction_seconds, -5);
-    assert_eq!(manager.status().correction_nanoseconds, 0);
+    assert_eq!(manager.status().correction_seconds(), -5);
+    assert_eq!(manager.status().correction_nanoseconds(), 0);
     clock.0.store(15000, Ordering::Relaxed);
     assert_eq!(manager.monotonic_now(), deadline);
     assert_eq!(manager.realtime_now().unwrap().as_nanos(), 10_000_000_000);
@@ -134,13 +134,14 @@ fn timestamp_constructors_and_ordering() {
     assert!(Timestamp::new(1, 0).unwrap() > Timestamp::new(0, 999_999_999).unwrap());
     assert!(Timestamp::new(-2, 5).unwrap() < Timestamp::new(-1, 0).unwrap());
     assert_eq!(
-        Timestamp::from(Duration::new(5, 7)),
-        Timestamp::new(5, 7).unwrap()
+        Timestamp::try_from(Duration::new(5, 7)),
+        Timestamp::new(5, 7)
     );
     assert_eq!(
-        Timestamp::from(Duration::MAX),
-        Timestamp::new(i64::MAX, 999_999_999).unwrap()
+        Timestamp::try_from(Duration::new(i64::MAX as u64, 999_999_999)),
+        Timestamp::new(i64::MAX, 999_999_999)
     );
+    assert_eq!(Timestamp::try_from(Duration::MAX), Err(Error::Overflow));
 }
 #[test]
 fn timestamp_arithmetic_carries_and_borrows() {
@@ -237,21 +238,21 @@ fn explicit_source_updates_are_atomic_and_not_polled_by_reads() {
     let manager = Manager::with_monotonic_clock(&Source, &clock).unwrap();
     assert_eq!(manager.realtime_now().unwrap().as_nanos(), -100);
     let status = manager.status();
-    assert_eq!(status.synchronization.unwrap().source, ClockSource::Rtc);
+    assert_eq!(status.synchronization().unwrap().source, ClockSource::Rtc);
     assert_eq!(
-        status.synchronization.unwrap().accuracy,
+        status.synchronization().unwrap().accuracy,
         Some(Duration::from_secs(2))
     );
     assert!(manager.synchronize(&Failed).is_err());
     assert_eq!(manager.status(), status);
     manager.invalidate();
     assert_eq!(manager.realtime_now(), Err(Error::Unsynchronized));
-    assert_eq!(manager.status().correction_seconds, 0);
-    assert_eq!(manager.status().correction_nanoseconds, 0);
-    assert_eq!(manager.status().synchronization, None);
+    assert_eq!(manager.status().correction_seconds(), 0);
+    assert_eq!(manager.status().correction_nanoseconds(), 0);
+    assert_eq!(manager.status().synchronization(), None);
     let fresh = Manager::with_clock(&clock).status();
-    assert_eq!(fresh.correction_seconds, 0);
-    assert_eq!(fresh.correction_nanoseconds, 0);
+    assert_eq!(fresh.correction_seconds(), 0);
+    assert_eq!(fresh.correction_nanoseconds(), 0);
 }
 
 #[test]
@@ -302,4 +303,80 @@ fn concurrent_readers_observe_complete_corrections() {
             });
         }
     });
+}
+
+#[test]
+fn utc_read_uses_the_correction_stored_during_the_monotonic_read() {
+    use std::sync::{OnceLock, atomic::AtomicBool};
+
+    struct SteppingClock {
+        now: AtomicU64,
+        step: AtomicBool,
+    }
+
+    impl MonotonicClock for SteppingClock {
+        fn now(&self) -> Duration {
+            let seconds = self.now.load(Ordering::Relaxed);
+            if self.step.swap(false, Ordering::Relaxed) {
+                self.now.store(seconds + 1, Ordering::Relaxed);
+                MANAGER
+                    .get()
+                    .unwrap()
+                    .set_realtime(sample(10_500_000_000))
+                    .unwrap();
+            }
+            Duration::from_secs(seconds)
+        }
+    }
+
+    static CLOCK: SteppingClock = SteppingClock {
+        now: AtomicU64::new(0),
+        step: AtomicBool::new(false),
+    };
+    static MANAGER: OnceLock<Manager<'static>> = OnceLock::new();
+    let manager = MANAGER.get_or_init(|| Manager::with_clock(&CLOCK));
+
+    manager.set_realtime(sample(20_000_000_000)).unwrap();
+    assert_eq!(manager.realtime_seconds(), Ok(20));
+    CLOCK.step.store(true, Ordering::Relaxed);
+    assert_eq!(manager.realtime_now(), Ok(timestamp(9_500_000_000)));
+    assert_eq!(manager.realtime_now(), Ok(timestamp(10_500_000_000)));
+
+    manager.set_realtime(sample(20_000_000_000)).unwrap();
+    CLOCK.step.store(true, Ordering::Relaxed);
+    assert_eq!(manager.realtime_seconds(), Ok(9));
+    assert_eq!(manager.realtime_seconds(), Ok(10));
+}
+
+#[test]
+fn status_reads_apply_negative_corrections_at_the_signed_limits() {
+    const NANOS_PER_SECOND: i128 = 1_000_000_000;
+    let clock = Clock(AtomicU64::new(0));
+    let manager = Manager::with_clock(&clock);
+    for correction in [
+        i128::from(i64::MIN) * NANOS_PER_SECOND,
+        i128::from(i64::MIN) * NANOS_PER_SECOND + 1,
+        -500_000_000,
+    ] {
+        manager.set_realtime(sample(correction)).unwrap();
+        let status = manager.status();
+        for monotonic in [
+            Duration::ZERO,
+            Duration::from_nanos(499_999_999),
+            Duration::from_millis(500),
+            Duration::from_secs(1),
+            Duration::new(i64::MAX as u64, 500_000_000),
+            Duration::from_secs(i64::MAX as u64 + 1),
+            Duration::new(u64::MAX, 999_999_999),
+        ] {
+            let exact = correction + monotonic.as_nanos() as i128;
+            let seconds =
+                i64::try_from(exact.div_euclid(NANOS_PER_SECOND)).map_err(|_| Error::Overflow);
+            assert_eq!(
+                status.timestamp_at(monotonic),
+                seconds.map(|_| timestamp(exact))
+            );
+            assert_eq!(status.seconds_at(monotonic), seconds);
+        }
+    }
 }

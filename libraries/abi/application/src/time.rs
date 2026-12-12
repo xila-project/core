@@ -37,16 +37,32 @@ pub unsafe extern "C" fn xila_time_realtime(nanoseconds: *mut i64) -> Status {
         return Status::Unavailable;
     };
     match time.realtime_now() {
-        Ok(value) => match i64::try_from(value.as_nanos()) {
-            Ok(value) => {
+        Ok(value) => match realtime_nanoseconds(value) {
+            Some(value) => {
                 unsafe { nanoseconds.write(value) };
                 Status::Ok
             }
-            Err(_) => Status::Overflow,
+            None => Status::Overflow,
         },
         Err(time::Error::Overflow) => Status::Overflow,
         Err(_) => Status::Unavailable,
     }
+}
+
+fn realtime_nanoseconds(timestamp: time::Timestamp) -> Option<i64> {
+    const NANOSECONDS_PER_SECOND: i64 = 1_000_000_000;
+    let seconds = timestamp.seconds();
+    let nanoseconds = i64::from(timestamp.subsecond_nanoseconds());
+    // Move negative fractions to the next whole second. The whole-second
+    // product can be below i64::MIN even when the complete timestamp fits.
+    let (seconds, nanoseconds) = if seconds < 0 {
+        (seconds + 1, nanoseconds - NANOSECONDS_PER_SECOND)
+    } else {
+        (seconds, nanoseconds)
+    };
+    seconds
+        .checked_mul(NANOSECONDS_PER_SECOND)?
+        .checked_add(nanoseconds)
 }
 
 /// Monotonic clock identifier for `xila_time_resolution`.
@@ -98,4 +114,32 @@ pub extern "C" fn xila_time_sleep(nanoseconds: u64) -> Status {
         }
     }
     Status::Ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::Timestamp;
+
+    #[test]
+    fn realtime_nanoseconds_preserves_the_signed_range() -> time::Result<()> {
+        for nanoseconds in [
+            i64::MIN as i128 - 1,
+            i64::MIN as i128,
+            -1,
+            0,
+            i64::MAX as i128,
+            i64::MAX as i128 + 1,
+        ] {
+            let timestamp = Timestamp::new(
+                nanoseconds.div_euclid(1_000_000_000) as i64,
+                nanoseconds.rem_euclid(1_000_000_000) as u32,
+            )?;
+            assert_eq!(
+                realtime_nanoseconds(timestamp),
+                i64::try_from(nanoseconds).ok()
+            );
+        }
+        Ok(())
+    }
 }
