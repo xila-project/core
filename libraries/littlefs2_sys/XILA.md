@@ -3,3 +3,8 @@ This copy of `littlefs2-sys` is based on Xila's upstream fork at
 needed for both upstream LittleFS variants and their BSD licenses. Its build
 script defaults to Core's `libraries/little_fs/include/little_fs_config.h`,
 while retaining the `LITTLEFS_CONFIG` override for downstream targets.
+
+The `tinyrlibc` feature is removed. LittleFS calls `strcpy`, `strchr`,
+`strspn` and `strcspn`. On targets without a C library, Core's
+`c_support` exports them (xila-project/core#1219). On hosted targets, the
+system C library provides them.

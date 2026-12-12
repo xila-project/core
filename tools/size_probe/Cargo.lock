@@ -898,7 +898,6 @@ version = "0.4.0"
 dependencies = [
  "bindgen 0.70.1",
  "cc",
- "tinyrlibc",
 ]
 
 [[package]]
@@ -1889,6 +1888,7 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "embassy-sync",
+ "tinyrlibc",
  "xila-log",
  "xila-memory",
  "xila-task",

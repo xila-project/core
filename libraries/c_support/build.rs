@@ -1,10 +1,11 @@
-//! Compiles the C formatter in `c/` (see `c/format.c`).
+//! Compiles the C code in `c/` and selects the C library names to export.
 //!
 //! Every target gets eyalroz/printf, with internal linkage, and the test
-//! function `c_support_snprintf`. Only targets without a C library also get
-//! the standard `vsnprintf` and `snprintf` names. On hosted targets the system
-//! C library keeps them: an executable that exports them would replace the
-//! system functions for the whole process (ELF symbol interposition).
+//! function `c_support_snprintf`. Only targets without a C library
+//! (`cfg(freestanding)`) also get the standard `vsnprintf` and `snprintf`
+//! names and musl's `bsearch` and `strtok_r`. On hosted targets the system C
+//! library keeps these names: an executable that exports them would replace
+//! the system functions for the whole process (ELF symbol interposition).
 
 use std::{env, path::PathBuf};
 
@@ -12,11 +13,15 @@ const LIBRARY: &str = "c_support_format";
 
 fn main() {
     println!("cargo:rerun-if-changed=c");
+    println!("cargo:rustc-check-cfg=cfg(freestanding)");
 
     let operating_system = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let architecture = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     let freestanding =
         operating_system == "none" || (architecture == "wasm32" && operating_system == "unknown");
+    if freestanding {
+        println!("cargo:rustc-cfg=freestanding");
+    }
 
     let source =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR")).join("c");
@@ -38,6 +43,8 @@ fn main() {
     if freestanding {
         build
             .define("XILA_EXPORT_C_LIBRARY_NAMES", None)
+            .file(source.join("musl/bsearch.c"))
+            .file(source.join("musl/strtok_r.c"))
             .flag("-ffreestanding");
     }
     if architecture == "xtensa" {
