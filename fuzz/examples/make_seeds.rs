@@ -41,7 +41,7 @@ fn main() {
     configuration(root);
     accounts(root);
     debug_protocol(root);
-    transfer_protocol(root);
+    console_protocol(root);
     path(root);
     mbr(root);
     little_fs(root);
@@ -391,10 +391,12 @@ fn accounts(root: &Path) {
     );
 }
 
-fn transfer_protocol(root: &Path) {
-    use transfer_protocol::{EntryKind, FailureCode, MAXIMUM_LINE, Message, encode_frame};
+fn console_protocol(root: &Path) {
+    use console_protocol::{
+        EntryKind, FailureCode, MAXIMUM_LINE, Message, VERSION, debugging::Request, encode_frame,
+    };
     let messages = [
-        Message::Hello { version: 1 },
+        Message::Hello { version: VERSION },
         Message::List { path: "/" },
         Message::WriteBegin {
             path: "/users/alice/file",
@@ -414,18 +416,14 @@ fn transfer_protocol(root: &Path) {
             size: 3,
             name: "file",
         },
+        Message::DebugRequest(Request::Screenshot),
     ];
     for (index, message) in messages.iter().enumerate() {
         let mut line = [0; MAXIMUM_LINE];
         let length = encode_frame(message, &mut line).expect("a seed message encodes");
         let mut seed = b"[INFO] log line\r\n".to_vec();
         seed.extend_from_slice(&line[..length]);
-        write(
-            root,
-            "transfer_protocol",
-            &format!("seed-{index:03}"),
-            &seed,
-        );
+        write(root, "console_protocol", &format!("seed-{index:03}"), &seed);
     }
 }
 

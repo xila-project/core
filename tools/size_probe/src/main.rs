@@ -91,6 +91,8 @@ struct Inputs {
     network: &'static network::Manager,
     address: network::IpAddress,
     port: network::Port,
+    #[cfg(feature = "console_protocol")]
+    console_input: &'static [u8],
     #[cfg(feature = "graphics")]
     screen: &'static dyn xila::file_system::DirectCharacterDevice,
 }
@@ -178,6 +180,9 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
         let _ = black_box(drive(socket.connect(inputs.address, inputs.port)));
     }
 
+    #[cfg(feature = "console_protocol")]
+    probe_console(inputs.console_input);
+
     #[cfg(feature = "graphics")]
     {
         black_box(drive(xila::graphics::initialize_with_input_devices(
@@ -192,5 +197,23 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
             graphics_call.transport,
             graphics_call.request,
         ));
+    }
+}
+
+#[cfg(feature = "console_protocol")]
+fn probe_console(input: &[u8]) {
+    use console_protocol::{Event, LineDecoder, MAXIMUM_LINE, encode_frame};
+
+    let mut decoder = LineDecoder::new();
+    let mut output = [0; MAXIMUM_LINE];
+    for &byte in input {
+        if let Some(Event::Line {
+            frame: Some(Ok(message)),
+            ..
+        }) = decoder.push(byte)
+            && let Ok(length) = encode_frame(&message, &mut output)
+        {
+            black_box(&output[..length]);
+        }
     }
 }

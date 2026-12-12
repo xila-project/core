@@ -1,8 +1,8 @@
-//! Frames and messages of the Xila device transfer protocol.
+//! Frames and messages of the Xila console protocol.
 //!
-//! The protocol copies files to and from a running board and starts
-//! executables on it over a byte stream, normally the serial console. The
-//! design is in Core decision record 0347.
+//! The protocol carries control, file transfer and debugging messages over a
+//! byte stream, normally the serial console. The design is in Core decision
+//! record 0370.
 //!
 //! - One frame is one text line: [`FRAME_PREFIX`], the Base64 encoding of the
 //!   payload, then a line feed. The payload is a message kind byte, the message
@@ -10,23 +10,25 @@
 //! - [`LineDecoder`] reports console text and starts a fresh frame at each
 //!   prefix, so text on the same line does not consume frame buffer space.
 //! - The crate does not allocate and has no dependency. Every buffer has a
-//!   fixed size: [`MAXIMUM_LINE`] bytes for a line, [`MAXIMUM_PAYLOAD`] bytes
-//!   for a decoded payload.
+//!   fixed size. Encoding and decoding reuse one [`MAXIMUM_LINE`]-byte buffer
+//!   per direction.
 
 #![no_std]
 
 mod base64;
 mod crc;
+#[cfg(feature = "debugging")]
+pub mod debugging;
 mod message;
 
 pub use crc::crc32;
-pub use message::{EntryKind, FailureCode, Message};
+pub use message::{EntryKind, FailureCode, Message, Services};
 
 /// Protocol version that [`Message::Hello`] and [`Message::Welcome`] carry.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 
 /// Characters that start a frame on a line.
-pub const FRAME_PREFIX: &[u8] = b"~XT";
+pub const FRAME_PREFIX: &[u8] = b"~XC";
 
 /// Byte that ends a session when the responder receives it (Control+C).
 pub const INTERRUPT: u8 = 0x03;
@@ -82,35 +84,33 @@ impl core::fmt::Display for Error {
 ///
 /// Returns the length of the line.
 pub fn encode_frame(message: &Message<'_>, line: &mut [u8; MAXIMUM_LINE]) -> Result<usize, Error> {
-    let mut payload = [0; MAXIMUM_PAYLOAD];
-    let length = message.encode(&mut payload[..MAXIMUM_PAYLOAD - 4])?;
-    let checksum = crc32(&payload[..length]);
-    payload[length..length + 4].copy_from_slice(&checksum.to_le_bytes());
-    let payload = &payload[..length + 4];
-
     let prefix = FRAME_PREFIX.len();
+    let buffer = &mut line[prefix..MAXIMUM_LINE - 1];
+    let length = message.encode(&mut buffer[..MAXIMUM_PAYLOAD - 4])?;
+    let checksum = crc32(&buffer[..length]);
+    buffer[length..length + 4].copy_from_slice(&checksum.to_le_bytes());
+    let encoded = base64::encode(buffer, length + 4)?;
     line[..prefix].copy_from_slice(FRAME_PREFIX);
-    let encoded = base64::encode(payload, &mut line[prefix..MAXIMUM_LINE - 1])?;
     line[prefix + encoded] = b'\n';
     Ok(prefix + encoded + 1)
 }
 
-/// Decode the Base64 text of one frame, without the prefix and the line end,
-/// into a message that borrows `payload`.
-pub fn decode_frame<'a>(
-    text: &[u8],
-    payload: &'a mut [u8; MAXIMUM_PAYLOAD],
-) -> Result<Message<'a>, Error> {
-    let length = base64::decode(text, payload)?;
+/// Decode the Base64 text of one frame in place, without the prefix and the
+/// line end. The message borrows the decoded bytes.
+pub fn decode_frame(text: &mut [u8]) -> Result<Message<'_>, Error> {
+    if text.len() > base64::encoded_length(MAXIMUM_PAYLOAD) {
+        return Err(Error::TooLarge);
+    }
+    let length = base64::decode(text)?;
     if length < 1 + 4 {
         return Err(Error::InvalidMessage);
     }
-    let (content, checksum) = payload[..length].split_at(length - 4);
+    let (content, checksum) = text[..length].split_at(length - 4);
     let checksum = u32::from_le_bytes([checksum[0], checksum[1], checksum[2], checksum[3]]);
     if crc32(content) != checksum {
         return Err(Error::InvalidChecksum);
     }
-    Message::decode(&payload[..length - 4])
+    Message::decode(content)
 }
 
 /// What [`LineDecoder::push`] found.
@@ -130,15 +130,14 @@ pub enum Event<'a> {
 
 /// Split a byte stream into lines and decode the frames among them.
 ///
-/// The decoder holds one line and one payload, [`MAXIMUM_LINE`] and
-/// [`MAXIMUM_PAYLOAD`] bytes. It drops carriage returns at the end of a line.
+/// The decoder holds one [`MAXIMUM_LINE`]-byte buffer. It drops carriage
+/// returns at the end of a line and decodes Base64 in place.
 pub struct LineDecoder {
     line: [u8; MAXIMUM_LINE],
     length: usize,
     overflow: bool,
     in_frame: bool,
     prefix_length: usize,
-    payload: [u8; MAXIMUM_PAYLOAD],
 }
 
 impl Default for LineDecoder {
@@ -155,7 +154,6 @@ impl LineDecoder {
             overflow: false,
             in_frame: false,
             prefix_length: 0,
-            payload: [0; MAXIMUM_PAYLOAD],
         }
     }
 
@@ -218,15 +216,14 @@ impl LineDecoder {
         while end > 0 && self.line[end - 1] == b'\r' {
             end -= 1;
         }
-        let line = &self.line[..end];
         if in_frame {
             Some(Event::Line {
                 text: b"",
-                frame: Some(decode_frame(line, &mut self.payload)),
+                frame: Some(decode_frame(&mut self.line[..end])),
             })
         } else {
             Some(Event::Line {
-                text: line,
+                text: &self.line[..end],
                 frame: None,
             })
         }

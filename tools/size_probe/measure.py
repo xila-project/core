@@ -25,6 +25,11 @@ FEATURE_SETS = {
     "graphics": ["--features", "graphics"],
     "multicast_dns": ["--features", "multicast_dns"],
 }
+CONSOLE_FEATURE_SETS = {
+    "default": [],
+    "console_protocol": ["--features", "console_protocol"],
+    "console_protocol_debugging": ["--features", "console_protocol_debugging"],
+}
 SECTIONS = (".text", ".rodata", ".data", ".bss")
 FLASH_LIMIT = 1024
 BASELINE_INSTRUCTIONS = (
@@ -120,7 +125,9 @@ def section_sizes(tool: Path, binary: Path) -> dict[str, int]:
     return sizes
 
 
-def measure(compiler: Path, tool: Path, target_directory: Path) -> dict[str, dict[str, int]]:
+def measure(
+    compiler: Path, tool: Path, target_directory: Path, feature_sets: dict[str, list[str]]
+) -> dict[str, dict[str, int]]:
     binary = target_directory / TARGET / PROFILE / "xila-core-size-probe"
     cargo = "cargo"
     environment = os.environ.copy()
@@ -144,7 +151,7 @@ def measure(compiler: Path, tool: Path, target_directory: Path) -> dict[str, dic
         f"-ffile-prefix-map={cargo_home}=/cargo",
     ])
     result = {}
-    for name, features in FEATURE_SETS.items():
+    for name, features in feature_sets.items():
         print(f"Linking {name} for {TARGET}.", flush=True)
         subprocess.run(
             [
@@ -211,11 +218,14 @@ def table(current: dict, baseline: dict) -> tuple[str, bool]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--update-baseline", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--update-baseline", action="store_true")
+    mode.add_argument("--console-protocol", action="store_true")
     arguments = parser.parse_args()
-    if not arguments.update_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
+    check_baseline = not (arguments.update_baseline or arguments.console_protocol)
+    if check_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
         check_baseline_update(base, os.environ.get("SIZE_PROBE_PULL_REQUEST_BODY", ""))
-    baseline = None if arguments.update_baseline else read_baseline()
+    baseline = read_baseline() if check_baseline else None
     target_directory = ROOT / Path(os.environ.get("CARGO_TARGET_DIR", "target/size-probe"))
     target_directory = target_directory.resolve()
     compiler = install_clang(target_directory)
@@ -227,7 +237,12 @@ def main() -> int:
     if summary:
         with Path(summary).open("a", encoding="utf-8") as file:
             file.write(f"## Core size probe\n\n```text\n{versions}\n```\n\n")
-    current = measure(compiler, llvm_size(rust_version), target_directory)
+    feature_sets = CONSOLE_FEATURE_SETS if arguments.console_protocol else FEATURE_SETS
+    current = measure(compiler, llvm_size(rust_version), target_directory, feature_sets)
+    if arguments.console_protocol:
+        report, _ = table(current, dict.fromkeys(current, current["default"]))
+        print(report)
+        return 0
     content = {"target": TARGET, "profile": PROFILE, "profiles": current}
     if baseline is None:
         BASELINE.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")

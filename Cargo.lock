@@ -3105,6 +3105,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-console-protocol"
+version = "0.1.0"
+
+[[package]]
 name = "xila-crash"
 version = "0.1.0"
 dependencies = [
@@ -3595,10 +3599,6 @@ dependencies = [
  "chrono",
  "chrono-tz",
 ]
-
-[[package]]
-name = "xila-transfer-protocol"
-version = "0.1.0"
 
 [[package]]
 name = "xila-users"

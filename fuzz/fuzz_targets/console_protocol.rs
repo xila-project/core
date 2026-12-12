@@ -1,12 +1,14 @@
 #![no_main]
 
+use console_protocol::{Event, LineDecoder, MAXIMUM_LINE, Message, encode_frame};
 use libfuzzer_sys::fuzz_target;
-use transfer_protocol::{Event, LineDecoder, MAXIMUM_LINE, Message, encode_frame};
 
 // Console bytes from a transfer host or a board. The responder and the
 // `xila device` command push every received byte into a `LineDecoder`. A
-// decoded frame encodes to a line that decodes to the same message, and a
-// decoded message body encodes to the same bytes.
+// decoded frame encodes to a line that decodes to the same message. A decoded
+// message body encodes to a body that decodes to the same message, and that
+// body encodes to itself. The first encoding can differ from the input,
+// because decoding drops unknown service bits (record 0370).
 fuzz_target!(|data: &[u8]| {
     let mut decoder = LineDecoder::new();
     for &byte in data {
@@ -32,8 +34,16 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     if let Ok(message) = Message::decode(data) {
-        let mut body = [0; transfer_protocol::MAXIMUM_PAYLOAD];
+        let mut body = [0; console_protocol::MAXIMUM_PAYLOAD];
         let length = message.encode(&mut body).expect("a decoded body encodes");
-        assert_eq!(&body[..length], data, "body round trip changed the bytes");
+        let decoded = Message::decode(&body[..length]).expect("an encoded body decodes");
+        assert!(decoded == message, "body round trip changed the message");
+        let mut again = [0; console_protocol::MAXIMUM_PAYLOAD];
+        let again_length = decoded.encode(&mut again).expect("a decoded body encodes");
+        assert_eq!(
+            &again[..again_length],
+            &body[..length],
+            "body encoding is not stable"
+        );
     }
 });

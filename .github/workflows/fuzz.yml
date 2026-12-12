@@ -38,6 +38,7 @@ jobs:
       matrix:
         target:
           - account_records
+          - console_protocol
           - crash_record
           - debug_protocol
           - dns_response
@@ -53,7 +54,6 @@ jobs:
           - path
           - sntp_configuration
           - time_zone
-          - transfer_protocol
           - vfs_path
     env:
       MISE_ENV: ci

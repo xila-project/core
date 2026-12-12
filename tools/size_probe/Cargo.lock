@@ -1895,12 +1895,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-console-protocol"
+version = "0.1.0"
+
+[[package]]
 name = "xila-core-size-probe"
 version = "0.1.0"
 dependencies = [
  "critical-section",
  "embassy-time-driver",
  "xila",
+ "xila-console-protocol",
 ]
 
 [[package]]
