@@ -179,3 +179,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0365](0365-export-a-weak-c-formatter-from-c-support.md)   | Export a weak C formatter from `c_support`                          | Proposed                   | 2026-12-12 |
 | [0366](0366-provide-c-library-names-from-c-support.md)      | Provide the C library names from `c_support` on targets without a C library | Proposed                   | 2026-12-12 |
 | [0367](0367-store-utc-as-seconds-and-nanoseconds.md)       | Store UTC as seconds and nanoseconds and read file timestamps in seconds | Accepted                   | 2026-12-06 |
+| [0368](0368-launch-an-executable-with-one-future.md)         | Launch an executable with one future                               | Accepted                   | 2026-12-12 |
