@@ -18,8 +18,11 @@ invoking workspace.
 
 Use the `input_injection` and `user_interface_inspection` Cargo features for remote input
 and read-only diagnostics. Both are off by default. With injection enabled,
-allocate the queue and register the virtual pointer and keypad at startup.
+create the empty queue and register the virtual pointer and keypad at startup.
 Modal dialogs assign input focus when they open, so the keypad must already exist.
+Reserve storage for 512 events when the first event is queued. If the
+reservation fails, return an out-of-memory error and retry on the next injection.
+See [Core #1240](https://github.com/xila-project/core/issues/1240).
 Require both features for a semantic click. A screenshot or tree request
 uses only `user_interface_inspection`.
 
@@ -31,9 +34,8 @@ the feature mask.
 ## Consequences
 
 With `input_injection` off, Core reserves no queue, creates no virtual
-devices and runs none of their read timers. The Cortex-M accounting in
-Core #1102 puts the startup allocations with injection enabled at about
-3.9 KB, excluding allocator headers.
+devices and runs none of their read timers. On a 32-bit target, deferring
+event storage saves 3,072 bytes of heap at startup with injection enabled.
 
 Consumers that send input or inspect the UI must enable the features
 they use when they update their Core revision. Consumers with their own

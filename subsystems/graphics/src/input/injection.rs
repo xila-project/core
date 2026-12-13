@@ -35,16 +35,21 @@ pub(crate) struct InputQueue {
 }
 
 impl InputQueue {
-    pub(crate) fn new() -> Result<Arc<Self>> {
-        let mut events = VecDeque::new();
-        events
-            .try_reserve_exact(INPUT_EVENT_QUEUE_CAPACITY)
-            .map_err(|_| Error::OutOfMemory)?;
-        Ok(Arc::new(Self {
-            events: Mutex::new(RefCell::new(events)),
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self {
+            events: Mutex::new(RefCell::new(VecDeque::new())),
             pointer: Mutex::new(Cell::new((Point::default(), State::Released))),
             delivered_pointer: Mutex::new(Cell::new((Point::default(), State::Released))),
-        }))
+        })
+    }
+
+    fn reserve_storage(events: &mut VecDeque<InjectedEvent>) -> Result<()> {
+        if events.capacity() == 0 {
+            events
+                .try_reserve_exact(INPUT_EVENT_QUEUE_CAPACITY)
+                .map_err(|_| Error::OutOfMemory)?;
+        }
+        Ok(())
     }
 
     fn enqueue(&self, event: InjectedEvent) -> Result<()> {
@@ -53,6 +58,7 @@ impl InputQueue {
             if events.len() >= INPUT_EVENT_QUEUE_CAPACITY {
                 return Err(Error::AlreadyInUse);
             }
+            Self::reserve_storage(&mut events)?;
             events.push_back(event);
             Ok(())
         })
@@ -64,6 +70,7 @@ impl InputQueue {
             if events.len() >= INPUT_EVENT_QUEUE_CAPACITY {
                 return Err(Error::AlreadyInUse);
             }
+            Self::reserve_storage(&mut events)?;
             let state = self.pointer.lock(|last| {
                 let (_, state) = last.get();
                 last.set((point, state));
@@ -80,6 +87,7 @@ impl InputQueue {
             if events.len() >= INPUT_EVENT_QUEUE_CAPACITY {
                 return Err(Error::AlreadyInUse);
             }
+            Self::reserve_storage(&mut events)?;
             let (point, _) = self.pointer.lock(|last| {
                 let (point, _) = last.get();
                 last.set((point, state));
@@ -101,6 +109,7 @@ impl InputQueue {
                 if pointer.get().1 != State::Released {
                     return Err(Error::AlreadyInUse);
                 }
+                Self::reserve_storage(&mut events)?;
                 for state in [State::Released, State::Pressed, State::Released] {
                     events.push_back(InjectedEvent::Pointer { point, state });
                 }
@@ -112,15 +121,19 @@ impl InputQueue {
 
     /// Enqueue as many whole printable Unicode characters as fit, returning bytes accepted.
     pub(crate) fn text_chunk(&self, text: &str) -> Result<usize> {
+        if text.is_empty() {
+            return Ok(0);
+        }
         if text.chars().any(char::is_control) {
             return Err(Error::InvalidParameter);
         }
         self.events.lock(|events| {
             let mut events = events.borrow_mut();
             let capacity = (INPUT_EVENT_QUEUE_CAPACITY - events.len()) / 2;
-            if capacity == 0 && !text.is_empty() {
+            if capacity == 0 {
                 return Err(Error::AlreadyInUse);
             }
+            Self::reserve_storage(&mut events)?;
             let mut bytes = 0;
             for character in text.chars().take(capacity) {
                 let mut encoded = [0; 4];
@@ -150,6 +163,7 @@ impl InputQueue {
             if events.len() > INPUT_EVENT_QUEUE_CAPACITY - 2 {
                 return Err(Error::AlreadyInUse);
             }
+            Self::reserve_storage(&mut events)?;
             for state in [State::Pressed, State::Released] {
                 events.push_back(InjectedEvent::Key {
                     key: u32::from(key).to_ne_bytes(),
@@ -168,6 +182,9 @@ impl InputQueue {
     }
 
     pub(crate) fn text(&self, text: &str) -> Result<usize> {
+        if text.is_empty() {
+            return Ok(0);
+        }
         if !text.bytes().all(|byte| (b' '..=b'~').contains(&byte)) {
             return Err(Error::InvalidParameter);
         }
@@ -177,9 +194,7 @@ impl InputQueue {
             if events.len().saturating_add(event_count) > INPUT_EVENT_QUEUE_CAPACITY {
                 return Err(Error::AlreadyInUse);
             }
-            events
-                .try_reserve(event_count)
-                .map_err(|_| Error::OutOfMemory)?;
+            Self::reserve_storage(&mut events)?;
             for byte in text.bytes() {
                 let key = Key::Character(byte);
                 events.push_back(InjectedEvent::Key {
@@ -236,8 +251,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn first_event_reserves_storage_and_later_events_reuse_it() {
+        let queue = InputQueue::new();
+        let capacity = || queue.events.lock(|events| events.borrow().capacity());
+        assert!(queue.pop_for(InputKind::Pointer).is_none());
+        assert!(queue.pop_for(InputKind::Keypad).is_none());
+        assert_eq!(queue.text(""), Ok(0));
+        assert_eq!(queue.text_chunk(""), Ok(0));
+        assert_eq!(queue.text("é"), Err(Error::InvalidParameter));
+        assert_eq!(capacity(), 0);
+
+        queue.key(Key::Enter, State::Pressed).unwrap();
+        assert!(capacity() >= INPUT_EVENT_QUEUE_CAPACITY);
+        let reserved = capacity();
+        let press = queue.pop_for(InputKind::Keypad).unwrap();
+        assert_eq!(press.state, State::Pressed.into());
+        queue.key(Key::Enter, State::Released).unwrap();
+        let release = queue.pop_for(InputKind::Keypad).unwrap();
+        assert_eq!(release.state, State::Released.into());
+        assert_eq!(capacity(), reserved);
+    }
+
+    #[test]
     fn click_is_atomic_at_capacity_and_preserves_order() {
-        let queue = InputQueue::new().unwrap();
+        let queue = InputQueue::new();
         for _ in 0..INPUT_EVENT_QUEUE_CAPACITY - 2 {
             queue.key(Key::Enter, State::Released).unwrap();
         }
@@ -258,7 +295,7 @@ mod tests {
 
     #[test]
     fn unicode_text_queues_whole_characters_with_backpressure() {
-        let queue = InputQueue::new().unwrap();
+        let queue = InputQueue::new();
         for _ in 0..INPUT_EVENT_QUEUE_CAPACITY - 2 {
             queue.key(Key::Enter, State::Released).unwrap();
         }
@@ -282,7 +319,7 @@ mod tests {
 
     #[test]
     fn long_text_can_be_retried_without_partial_characters() {
-        let queue = InputQueue::new().unwrap();
+        let queue = InputQueue::new();
         let text = "中".repeat(400);
         let mut offset = 0;
         let mut characters = 0;
@@ -303,7 +340,7 @@ mod tests {
 
     #[test]
     fn unsupported_controls_do_not_enqueue_a_prefix() {
-        let queue = InputQueue::new().unwrap();
+        let queue = InputQueue::new();
         assert_eq!(queue.text_chunk("a\nb"), Err(Error::InvalidParameter));
         assert!(queue.pop_for(InputKind::Keypad).is_none());
     }
@@ -351,7 +388,7 @@ mod tests {
             lvgl::lv_group_add_obj(group, textarea);
             lvgl::lv_group_set_default(group);
 
-            let queue = InputQueue::new().unwrap();
+            let queue = InputQueue::new();
             let input = Input::new_virtual(queue.clone(), InputKind::Keypad, display).unwrap();
             let text = "hello world é中";
             assert_eq!(queue.text_chunk(text), Ok(text.len()));
@@ -398,7 +435,7 @@ mod tests {
             );
             lvgl::lv_obj_update_layout(screen);
 
-            let queue = InputQueue::new().unwrap();
+            let queue = InputQueue::new();
             let input = Input::new_virtual(queue.clone(), InputKind::Pointer, display).unwrap();
             queue.pointer_click(Point::new(20, 20)).unwrap();
             lvgl::lv_indev_read(lvgl::lv_indev_get_next(ptr::null_mut()));
@@ -413,7 +450,7 @@ mod tests {
 
     #[test]
     fn pointer_fallback_does_not_overtake_queued_keys() {
-        let queue = InputQueue::new().unwrap();
+        let queue = InputQueue::new();
         queue.key_press(Key::Enter).unwrap();
         queue.pointer_move(Point::new(5, 6)).unwrap();
         queue.pointer_button(State::Pressed).unwrap();
@@ -436,7 +473,7 @@ mod tests {
 
     #[test]
     fn key_press_is_not_partially_queued() {
-        let queue = InputQueue::new().unwrap();
+        let queue = InputQueue::new();
         for _ in 0..INPUT_EVENT_QUEUE_CAPACITY - 1 {
             queue.key(Key::Enter, State::Released).unwrap();
         }
@@ -458,7 +495,7 @@ mod tests {
 
     #[test]
     fn injected_key_queue_preserves_press_release_order() {
-        let queue = InputQueue::new().unwrap();
+        let queue = InputQueue::new();
         queue.key(Key::Enter, State::Pressed).unwrap();
         queue.key(Key::Enter, State::Released).unwrap();
         queue.pointer_move(Point::default()).unwrap();
@@ -481,7 +518,7 @@ mod tests {
 
     #[test]
     fn injected_text_expands_ascii_and_rejects_non_ascii() {
-        let queue = InputQueue::new().unwrap();
+        let queue = InputQueue::new();
         assert_eq!(queue.text("OK"), Ok(2));
         assert_eq!(queue.text("é"), Err(Error::InvalidParameter));
         for expected in [
@@ -499,7 +536,7 @@ mod tests {
 
     #[test]
     fn injected_key_queue_returns_busy_at_capacity() {
-        let queue = InputQueue::new().unwrap();
+        let queue = InputQueue::new();
         for _ in 0..INPUT_EVENT_QUEUE_CAPACITY {
             queue.key(Key::Enter, State::Pressed).unwrap();
         }

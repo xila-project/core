@@ -387,7 +387,10 @@ impl Manager {
             .map_err(|_| "invalid_coordinates")?;
         self.injected_inputs
             .pointer_click(point)
-            .map_err(|_| "busy")?;
+            .map_err(|error| match error {
+                Error::OutOfMemory => "out_of_memory",
+                _ => "busy",
+            })?;
         Ok((x, y))
     }
 }
@@ -726,7 +729,7 @@ impl Manager {
         double_buffered: bool,
     ) -> Result<Self> {
         #[cfg(feature = "input_injection")]
-        let injected_inputs = InputQueue::new()?;
+        let injected_inputs = InputQueue::new();
         // Keep the lock until initialization and device registration complete.
         let mut guard = try_lock_graphics().ok_or(Error::AlreadyInitialized)?;
         let mut session = lvgl_rust::init(&mut guard.access).map_err(Error::from)?;
