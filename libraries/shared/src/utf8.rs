@@ -1,16 +1,21 @@
 /// The text that replaces each invalid byte sequence.
-const REPLACEMENT: &str = "\u{FFFD}";
+///
+/// The terminal font (Unscii) has no glyph for U+FFFD, the Unicode replacement
+/// character. It has a glyph for `?` in every build. A new glyph for U+FFFD
+/// costs 96 bytes of flash (issue #981).
+const REPLACEMENT: &str = "?";
 
 /// Splits `bytes` into non-empty UTF-8 text chunks without allocation.
 ///
 /// The iterator yields each maximal valid prefix as a borrowed chunk. It yields
-/// the replacement character `U+FFFD` for each invalid sequence, as
-/// `String::from_utf8_lossy` does. The iterator never yields an empty chunk,
-/// so a consumer that stops at the first empty chunk does not lose input.
+/// `?` for each invalid sequence. The sequences are those that
+/// `String::from_utf8_lossy` replaces with U+FFFD. The iterator never yields an
+/// empty chunk, so a consumer that stops at the first empty chunk does not lose
+/// input.
 ///
 /// An incomplete sequence at the end of `bytes` counts as invalid. The iterator
 /// keeps no state between two calls, so a caller that receives a character in
-/// two parts sees one replacement character for each part.
+/// two parts sees one `?` for each part.
 pub fn utf8_chunks(bytes: &[u8]) -> impl Iterator<Item = &str> {
     let mut chunks = bytes.utf8_chunks();
     let mut replacement_pending = false;
@@ -53,27 +58,24 @@ mod tests {
 
     #[test]
     fn an_invalid_first_byte_does_not_end_the_iteration() {
-        assert_eq!(collect(b"\xFFabc"), ["\u{FFFD}", "abc"]);
+        assert_eq!(collect(b"\xFFabc"), ["?", "abc"]);
     }
 
     #[test]
     fn an_invalid_sequence_after_a_valid_prefix_leaves_a_marker() {
-        assert_eq!(collect(b"ab\xFFcd"), ["ab", "\u{FFFD}", "cd"]);
+        assert_eq!(collect(b"ab\xFFcd"), ["ab", "?", "cd"]);
     }
 
     #[test]
     fn each_invalid_sequence_has_its_own_marker() {
-        assert_eq!(
-            collect(b"\xFF\xFFa\xC0\x80"),
-            ["\u{FFFD}", "\u{FFFD}", "a", "\u{FFFD}", "\u{FFFD}"]
-        );
+        assert_eq!(collect(b"\xFF\xFFa\xC0\x80"), ["?", "?", "a", "?", "?"]);
     }
 
     #[test]
     fn a_truncated_character_at_the_end_is_replaced() {
         // The first two bytes of the three-byte character U+2713.
-        assert_eq!(collect(b"ok\xE2\x9C"), ["ok", "\u{FFFD}"]);
-        assert_eq!(collect(b"\xE2\x9C"), ["\u{FFFD}"]);
+        assert_eq!(collect(b"ok\xE2\x9C"), ["ok", "?"]);
+        assert_eq!(collect(b"\xE2\x9C"), ["?"]);
     }
 
     #[test]
@@ -92,6 +94,9 @@ mod tests {
             *byte = (index * 7 + index / 3) as u8;
         }
         let joined: String = utf8_chunks(&bytes).collect();
-        assert_eq!(joined, String::from_utf8_lossy(&bytes));
+        assert_eq!(
+            joined,
+            String::from_utf8_lossy(&bytes).replace('\u{FFFD}', "?")
+        );
     }
 }

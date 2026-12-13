@@ -156,6 +156,23 @@ mod tests {
     }
 
     #[test]
+    fn terminal_fonts_draw_the_marker_for_invalid_utf8() {
+        let text: String = shared::utf8::utf8_chunks(b"a\xFF").collect();
+        for font in [
+            graphics::fonts::get_font_monospace_small(),
+            graphics::fonts::get_font_monospace_medium(),
+        ] {
+            for letter in text.chars() {
+                assert!(
+                    has_glyph(font, letter),
+                    "missing {letter:?} at {}px",
+                    font.line_height
+                );
+            }
+        }
+    }
+
+    #[test]
     fn localized_fonts_contain_catalog_and_date_time_glyphs() {
         let locale = option_env!("EMBEDDED_I18N_LOCALE").unwrap_or("en");
         let (_, fallback) = graphics_font_pipeline_test::config::read(

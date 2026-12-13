@@ -1472,6 +1472,7 @@ version = "0.1.0"
 dependencies = [
  "xila-graphics",
  "xila-graphics-font-pipeline-test",
+ "xila-shared",
 ]
 
 [[package]]
