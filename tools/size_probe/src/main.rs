@@ -185,18 +185,39 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
 
     #[cfg(feature = "graphics")]
     {
-        black_box(drive(xila::graphics::initialize_with_input_devices(
+        let manager = black_box(drive(xila::graphics::initialize_with_input_devices(
             inputs.time_manager,
             inputs.screen,
             &[],
             128,
             false,
         )));
+        #[cfg(feature = "graphics_capture")]
+        drive(probe_capture(&manager));
+        drop(manager);
         let _ = black_box(xila::graphics::call::execute(
             graphics_call.state,
             graphics_call.transport,
             graphics_call.request,
         ));
+    }
+}
+
+#[cfg(feature = "graphics_capture")]
+async fn probe_capture(manager: &xila::graphics::Manager) {
+    use xila::graphics::screenshot::{DEFAULT_SCREEN_CAPTURE_BAND_ROWS, ScreenCaptureFormat};
+
+    if let Ok(mut capture) = manager
+        .begin_screen_capture(
+            ScreenCaptureFormat::Rgb565,
+            DEFAULT_SCREEN_CAPTURE_BAND_ROWS,
+        )
+        .await
+    {
+        black_box(capture.metadata());
+        while let Ok(Some(band)) = capture.next_band().await {
+            black_box(band);
+        }
     }
 }
 

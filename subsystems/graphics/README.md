@@ -143,6 +143,26 @@ Enable `user_interface_inspection` in `xila-graphics` or `graphics_user_interfac
 `xila` to capture screenshots and read the UI tree. Semantic clicks require
 both features. Both features are off by default.
 
+Use `Manager::begin_screen_capture` to read the active screen, top layer and
+system layer in bands of 1 to 16 rows. `ScreenCapture::next_band` returns
+packed pixels in row order. The capture renders one more row above and below
+each band. For a 320-pixel display, the recommended eight rows need one
+6,400-byte RGB565 pixel buffer. RGBA8888 uses 12,800 bytes per buffer and can
+allocate a second buffer to compose the overlays. These are the pixel buffers
+only. LVGL allocates more memory to draw, in particular for layers and shadows.
+Rotated or scaled edges can differ slightly from a full frame.
+
+The capture returns `Error::OutOfMemory` when the free memory is below the
+LVGL reserve (see [Running out of memory](#running-out-of-memory)) or when a
+draw buffer cannot be allocated. A capture that returned an error cannot
+continue.
+
+Each call to `next_band` releases the graphics lock before it returns. A
+widget change can appear in the next band. If the screen or resolution
+changes, discard the partial image. Desktop callers that need one owned
+RGBA8888 image can use `Manager::capture_screen`. It collects the bands
+while it holds the graphics lock.
+
 ## LVGL's memory
 
 LVGL allocates a lot of small, long-lived blocks (objects, styles, event descriptors, text). Where they come from is selected by `XILA_LVGL_MEM_POOL` in [`include/lv_conf.h`](include/lv_conf.h):
@@ -202,8 +222,6 @@ unsafe { graphics::lvgl::lv_mem_monitor(&mut monitor) };
 ```
 
 Open every screen and application that matters, including the largest ones, then read `max_used` and add about 25 % headroom. `max_used` approaching `total_size`, or `free_biggest_size` much smaller than `free_size`, means the pool is too small or too fragmented.
-
-A full-screen ARGB8888 capture at 320×240 alone needs about 300 KiB of pixel storage, so the default pool is intentionally insufficient for that operation. RGB565 needs half the pixel storage.
 
 Testing the pool on a host: `mise run test:graphics-pool` runs this crate's tests with the pool forced on.
 

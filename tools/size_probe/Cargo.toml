@@ -17,6 +17,7 @@ xila = { path = "../../core" }
 console_protocol = ["dep:console_protocol"]
 console_protocol_debugging = ["console_protocol", "console_protocol/debugging"]
 graphics = ["xila/graphics", "xila/graphics_rendering_rgb565"]
+graphics_capture = ["graphics", "xila/graphics_user_interface_inspection"]
 multicast_dns = ["xila/multicast_dns"]
 
 [profile.release-embedded]

@@ -129,9 +129,10 @@ pub fn register_event_waker(
 /// rest of the system. See [`memory_is_available`].
 const RESERVED_BYTES: usize = 16 * 1024;
 
-/// Whether a call that may allocate can start. It cannot when the free memory
-/// is below the reserve: the smaller of [`RESERVED_BYTES`] and an eighth of the
-/// memory LVGL manages (its fixed pool, or the system heap).
+/// Whether a call or a screen capture that may allocate can start. It cannot
+/// when the free memory is below the reserve: the smaller of [`RESERVED_BYTES`]
+/// and an eighth of the memory LVGL manages (its fixed pool, or the system
+/// heap).
 ///
 /// LVGL cannot recover from a failed allocation. Its assertion runs before its
 /// own NULL checks, and most of its call sites use the block without a check
@@ -146,7 +147,7 @@ const RESERVED_BYTES: usize = 16 * 1024;
 /// fragmentation can make a call fail below the limit of this check. With the
 /// fixed pool, `lv_mem_monitor` walks every block of the pool on each call (see
 /// record 0364); LVGL has no cheaper way to read the free size.
-fn memory_is_available() -> bool {
+pub(crate) fn memory_is_available() -> bool {
     let mut monitor = lvgl::lv_mem_monitor_t::default();
     // SAFETY: the caller holds the graphics lock and `monitor` is writable.
     unsafe { lvgl::lv_mem_monitor(&mut monitor) };
