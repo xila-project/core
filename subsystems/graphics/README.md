@@ -145,9 +145,17 @@ both features. Both features are off by default.
 
 Use `Manager::begin_screen_capture` to read the active screen, top layer and
 system layer in bands of 1 to 16 rows. `ScreenCapture::next_band` returns
-packed pixels in row order. For a 320-pixel display, the recommended eight
-rows need one 5,120-byte RGB565 pixel buffer. RGBA8888 uses 10,240 bytes per
-buffer and can allocate a second buffer to compose the overlays.
+packed pixels in row order. The capture renders one more row above and below
+each band. For a 320-pixel display, the recommended eight rows need one
+6,400-byte RGB565 pixel buffer. RGBA8888 uses 12,800 bytes per buffer and can
+allocate a second buffer to compose the overlays. These are the pixel buffers
+only. LVGL allocates more memory to draw, in particular for layers and shadows.
+Rotated or scaled edges can differ slightly from a full frame.
+
+The capture returns `Error::OutOfMemory` when the free memory is below the
+LVGL reserve (see [Running out of memory](#running-out-of-memory)) or when a
+draw buffer cannot be allocated. A capture that returned an error cannot
+continue.
 
 Each call to `next_band` releases the graphics lock before it returns. A
 widget change can appear in the next band. If the screen or resolution
