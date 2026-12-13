@@ -1,23 +1,19 @@
-# The statuses are informational until xila-project/core#1051 makes them blocking.
 coverage:
   status:
     project:
       default:
         target: auto
         threshold: "0.1%"
-        informational: true
         only_pulls: true
     patch:
       default:
         target: "90%"
-        informational: true
 
 component_management:
   default_rules:
     statuses:
       - type: patch
         target: "95%"
-        informational: true
   individual_components:
     - component_id: users_and_authentication
       name: Users and authentication
