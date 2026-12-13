@@ -54,6 +54,10 @@ memory::instantiate_global_allocator!(&ALLOCATOR);
 
 std::thread_local! {
     static PEAK: Cell<Option<usize>> = const { Cell::new(None) };
+    /// Refuse each allocation of this size or larger.
+    static REFUSED_SIZE: Cell<usize> = const { Cell::new(usize::MAX) };
+    /// Report no free memory.
+    static EXHAUSTED: Cell<bool> = const { Cell::new(false) };
 }
 
 struct MeasuredHeap(testing_support::MemoryManager);
@@ -63,6 +67,9 @@ impl ManagerTrait for MeasuredHeap {
         capabilities: CapabilityFlags,
         layout: Layout,
     ) -> Option<NonNull<u8>> {
+        if layout.size() >= REFUSED_SIZE.try_with(Cell::get).unwrap_or(usize::MAX) {
+            return None;
+        }
         let allocation = unsafe { self.0.allocate(capabilities, layout) };
         let _ = PEAK.try_with(|peak| {
             if let Some(previous) = peak.get() {
@@ -80,7 +87,11 @@ impl ManagerTrait for MeasuredHeap {
         self.0.get_used()
     }
     fn get_free(&self) -> usize {
-        self.0.get_free()
+        if EXHAUSTED.try_with(Cell::get).unwrap_or(false) {
+            0
+        } else {
+            self.0.get_free()
+        }
     }
 }
 
@@ -155,6 +166,21 @@ fn full_rgba8888_frame(manager: &Manager) -> Vec<u8> {
         .unwrap()
 }
 
+/// A layered object. It has one row in an 8-row band and in an 11-row band at
+/// each of its two ends: row 87 and row 176.
+unsafe fn add_layered_object(screen: *mut lvgl::lv_obj_t) {
+    unsafe {
+        let object = lvgl::lv_obj_create(screen);
+        lvgl::lv_obj_remove_style_all(object);
+        lvgl::lv_obj_set_pos(object, 60, 87);
+        lvgl::lv_obj_set_size(object, 200, 90);
+        lvgl::lv_obj_set_style_bg_color(object, lvgl::lv_color_hex(0xffff00), 0);
+        lvgl::lv_obj_set_style_bg_opa(object, 255, 0);
+        lvgl::lv_obj_set_style_opa_layered(object, 128, 0);
+        lvgl::lv_obj_update_layout(screen);
+    }
+}
+
 unsafe fn prepare_scene(
     screen: *mut lvgl::lv_obj_t,
     top_layer: *mut lvgl::lv_obj_t,
@@ -184,30 +210,33 @@ unsafe fn prepare_scene(
     }
 }
 
-#[test]
-fn capture_matches_the_full_frame_across_band_boundaries() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let manager = task::block_on(graphics::initialize_with_input_devices(
-        time,
-        &Screen,
-        &[],
-        1024,
-        false,
-    ));
-    manager
-        .with_lvgl_sync(|_| unsafe {
-            prepare_scene(
-                lvgl::lv_screen_active(),
-                lvgl::lv_layer_top(),
-                lvgl::lv_layer_sys(),
-            );
-            Ok(())
-        })
-        .unwrap();
+fn capture(
+    manager: &Manager,
+    format: ScreenCaptureFormat,
+    rows: u16,
+    check: &mut dyn FnMut(&[u8]),
+) {
+    task::block_on(async {
+        let mut capture = manager.begin_screen_capture(format, rows).await.unwrap();
+        assert_eq!(
+            capture.metadata(),
+            ScreenCaptureMetadata {
+                width: WIDTH as u16,
+                height: HEIGHT as u16,
+                format,
+            }
+        );
+        while let Some(band) = capture.next_band().await.unwrap() {
+            check(band);
+        }
+        assert!(capture.next_band().await.unwrap().is_none());
+    })
+}
 
-    let (reference, full_peak) = measure(|| full_rgba8888_frame(&manager));
+/// Compare each capture path with a full-frame reference. Return the peak extra
+/// heap of the full-frame path and of the two band paths.
+fn compare_captures(manager: &Manager, layered: bool) -> (usize, usize, usize) {
+    let (reference, full_peak) = measure(|| full_rgba8888_frame(manager));
     let desktop = task::block_on(manager.capture_screen()).unwrap();
     assert!(
         desktop.pixels_rgba == reference,
@@ -215,27 +244,9 @@ fn capture_matches_the_full_frame_across_band_boundaries() {
     );
     drop(desktop);
 
-    let capture = |format, rows, check: &mut dyn FnMut(&[u8])| {
-        task::block_on(async {
-            let mut capture = manager.begin_screen_capture(format, rows).await.unwrap();
-            assert_eq!(
-                capture.metadata(),
-                ScreenCaptureMetadata {
-                    width: WIDTH as u16,
-                    height: HEIGHT as u16,
-                    format,
-                }
-            );
-            while let Some(band) = capture.next_band().await.unwrap() {
-                check(band);
-            }
-            assert!(capture.next_band().await.unwrap().is_none());
-        })
-    };
-
     let mut offset = 0;
     let (_, rgba_peak) = measure(|| {
-        capture(ScreenCaptureFormat::Rgba8888, 11, &mut |band| {
+        capture(manager, ScreenCaptureFormat::Rgba8888, 11, &mut |band| {
             assert_eq!(band.len(), (reference.len() - offset).min(WIDTH * 11 * 4));
             if let Some(index) = band
                 .iter()
@@ -259,6 +270,9 @@ fn capture_matches_the_full_frame_across_band_boundaries() {
         .with_lvgl_sync(|_| unsafe {
             // Draw the same objects into one full RGB565 surface in paint order.
             let screen = lvgl::lv_obj_create(core::ptr::null_mut());
+            if layered {
+                add_layered_object(screen);
+            }
             prepare_scene(screen, screen, screen);
             let output = snapshot(screen, ScreenCaptureFormat::Rgb565);
             lvgl::lv_obj_delete(screen);
@@ -268,6 +282,7 @@ fn capture_matches_the_full_frame_across_band_boundaries() {
     let mut offset = 0;
     let (_, rgb565_peak) = measure(|| {
         capture(
+            manager,
             ScreenCaptureFormat::Rgb565,
             DEFAULT_SCREEN_CAPTURE_BAND_ROWS,
             &mut |band| {
@@ -285,6 +300,76 @@ fn capture_matches_the_full_frame_across_band_boundaries() {
         )
     });
     assert_eq!(offset, reference.len());
+    (full_peak, rgba_peak, rgb565_peak)
+}
+
+/// The layer buffer of the layered object is the first large allocation after
+/// the first band.
+#[cfg(lvgl_system_heap)]
+fn reports_a_failed_layer_allocation(manager: &Manager) {
+    for (format, rows) in [
+        (ScreenCaptureFormat::Rgb565, 8),
+        (ScreenCaptureFormat::Rgba8888, 11),
+    ] {
+        let used = ALLOCATOR.get_used();
+        let mut capture = task::block_on(manager.begin_screen_capture(format, rows)).unwrap();
+        assert!(task::block_on(capture.next_band()).unwrap().is_some());
+        REFUSED_SIZE.set(4_000);
+        let error = loop {
+            match task::block_on(capture.next_band()) {
+                Ok(Some(_)) => {}
+                result => break result.map(|band| band.is_some()),
+            }
+        };
+        // Restore the allocator first: a failed assertion also allocates.
+        REFUSED_SIZE.set(usize::MAX);
+        assert_eq!(error, Err(Error::OutOfMemory));
+        assert_eq!(task::block_on(capture.next_band()), Err(Error::OutOfMemory));
+        drop(capture);
+        assert_eq!(
+            ALLOCATOR.get_used(),
+            used,
+            "the failed capture leaks memory"
+        );
+    }
+}
+
+#[cfg(lvgl_system_heap)]
+fn reports_a_low_memory_reserve(manager: &Manager) {
+    let mut capture =
+        task::block_on(manager.begin_screen_capture(ScreenCaptureFormat::Rgb565, 8)).unwrap();
+    EXHAUSTED.set(true);
+    let begin = task::block_on(manager.begin_screen_capture(ScreenCaptureFormat::Rgb565, 8));
+    let band = task::block_on(capture.next_band()).map(|band| band.is_some());
+    EXHAUSTED.set(false);
+    assert!(matches!(begin, Err(Error::OutOfMemory)));
+    assert_eq!(band, Err(Error::OutOfMemory));
+}
+
+#[test]
+fn capture_matches_the_full_frame_across_band_boundaries() {
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let manager = task::block_on(graphics::initialize_with_input_devices(
+        time,
+        &Screen,
+        &[],
+        1024,
+        false,
+    ));
+    manager
+        .with_lvgl_sync(|_| unsafe {
+            prepare_scene(
+                lvgl::lv_screen_active(),
+                lvgl::lv_layer_top(),
+                lvgl::lv_layer_sys(),
+            );
+            Ok(())
+        })
+        .unwrap();
+
+    let (full_peak, rgba_peak, rgb565_peak) = compare_captures(&manager, false);
     assert!(
         rgb565_peak < 10 * 1024,
         "RGB565 capture used {rgb565_peak} bytes"
@@ -292,6 +377,24 @@ fn capture_matches_the_full_frame_across_band_boundaries() {
     println!(
         "Peak extra heap in bytes: full RGBA8888 {full_peak}, 11-row RGBA8888 {rgba_peak}, 8-row RGB565 {rgb565_peak}"
     );
+
+    manager
+        .with_lvgl_sync(|_| unsafe {
+            add_layered_object(lvgl::lv_screen_active());
+            Ok(())
+        })
+        .unwrap();
+    let (_, rgba_peak, rgb565_peak) = compare_captures(&manager, true);
+    println!("With a layered object: 11-row RGBA8888 {rgba_peak}, 8-row RGB565 {rgb565_peak}");
+
+    // The hooks of the test allocator only reach LVGL when it uses that heap.
+    #[cfg(lvgl_system_heap)]
+    {
+        reports_a_failed_layer_allocation(&manager);
+        reports_a_low_memory_reserve(&manager);
+        // The failures leave the renderer usable.
+        compare_captures(&manager, true);
+    }
 
     for rows in [0, 17] {
         assert!(matches!(
@@ -312,5 +415,9 @@ fn capture_matches_the_full_frame_across_band_boundaries() {
         task::block_on(capture.next_band()),
         Err(Error::NotAvailable)
     );
-    assert!(task::block_on(capture.next_band()).unwrap().is_none());
+    // The capture stays failed: it must not report the end of the image.
+    assert_eq!(
+        task::block_on(capture.next_band()),
+        Err(Error::NotAvailable)
+    );
 }

@@ -2,10 +2,24 @@
 #include <src/core/lv_obj_draw_private.h>
 #include <src/core/lv_refr_private.h>
 #include <src/display/lv_display_private.h>
+#include <src/draw/lv_draw_buf_private.h>
 #include <src/draw/lv_draw_private.h>
 
 /* Match the snapshot renderer's limit on dispatches with no progress. */
 #define CAPTURE_MAX_STALLED_DISPATCHES 512U
+
+/* The graphics lock protects these: one band renders at a time. */
+static lv_draw_buf_malloc_cb_t buffer_allocate;
+static bool buffer_allocation_failed;
+
+/* LVGL drops a draw task when it cannot allocate the layer buffer, and still
+ * completes the render. Record the failure to reject the incomplete band. */
+static void * record_buffer_allocation(size_t size, lv_color_format_t format)
+{
+    void * buffer = buffer_allocate(size, format);
+    if(buffer == NULL) buffer_allocation_failed = true;
+    return buffer;
+}
 
 static uint32_t pending_tasks(const lv_layer_t * layer)
 {
@@ -59,6 +73,11 @@ lv_result_t xila_capture_band(lv_obj_t * const * roots, uint32_t root_count,
     layer.phy_clip_area = area;
     layer.color_format = format;
 
+    lv_draw_buf_handlers_t * handlers = lv_draw_buf_get_handlers();
+    buffer_allocate = handlers->buf_malloc_cb;
+    buffer_allocation_failed = false;
+    handlers->buf_malloc_cb = record_buffer_allocation;
+
     lv_draw_unit_send_event(NULL, LV_EVENT_CHILD_CREATED, &layer);
     display->layer_head = &layer;
     lv_refr_set_disp_refreshing(display);
@@ -87,6 +106,8 @@ lv_result_t xila_capture_band(lv_obj_t * const * roots, uint32_t root_count,
         }
     }
 
+    handlers->buf_malloc_cb = buffer_allocate;
+    if(buffer_allocation_failed) result = LV_RESULT_INVALID;
     display->layer_head = previous_layer;
     lv_refr_set_disp_refreshing(previous_display);
     if(result == LV_RESULT_OK) lv_draw_unit_send_event(NULL, LV_EVENT_SCREEN_LOAD_START, &layer);

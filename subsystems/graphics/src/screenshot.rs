@@ -65,11 +65,16 @@ pub struct ScreenSnapshot {
 pub struct ScreenCapture<'a> {
     manager: &'a Manager,
     renderer: Renderer,
+    failure: Option<Error>,
 }
 
 impl<'a> ScreenCapture<'a> {
     pub(crate) fn new(manager: &'a Manager, renderer: Renderer) -> Self {
-        Self { manager, renderer }
+        Self {
+            manager,
+            renderer,
+            failure: None,
+        }
     }
 
     pub fn metadata(&self) -> ScreenCaptureMetadata {
@@ -78,7 +83,11 @@ impl<'a> ScreenCapture<'a> {
 
     /// Render the next band in top-to-bottom order. Rows have no padding.
     /// The final band can contain fewer rows. `None` marks the end of the image.
+    /// After an error, each later call returns the same error.
     pub async fn next_band(&mut self) -> Result<Option<&[u8]>> {
+        if let Some(error) = self.failure {
+            return Err(error);
+        }
         if self.renderer.finished() {
             return Ok(None);
         }
@@ -87,7 +96,7 @@ impl<'a> ScreenCapture<'a> {
             .render_screen_capture_band(&mut self.renderer)
             .await
         {
-            self.renderer.next_row = self.renderer.metadata.height;
+            self.failure = Some(error);
             return Err(error);
         }
         Ok(Some(self.renderer.pixels()))
@@ -156,6 +165,9 @@ impl Renderer {
         if !format.is_supported() {
             return Err(Error::Unsupported);
         }
+        if !crate::call::memory_is_available() {
+            return Err(Error::OutOfMemory);
+        }
         let stride =
             unsafe { lvgl::lv_draw_buf_width_to_stride(u32::from(width), format.draw_format()) }
                 as usize;
@@ -164,7 +176,7 @@ impl Renderer {
             return Err(Error::InvalidParameter);
         }
         let band_rows = band_rows.min(height);
-        let base = allocate_band(stride * usize::from(band_rows))?;
+        let base = allocate_band(stride * usize::from(buffer_rows(band_rows, height)))?;
         Ok(Self {
             metadata: ScreenCaptureMetadata {
                 width,
@@ -202,6 +214,10 @@ impl Renderer {
         {
             return Err(Error::NotAvailable);
         }
+        // LVGL panics when an allocation of its own fails.
+        if !crate::call::memory_is_available() {
+            return Err(Error::OutOfMemory);
+        }
 
         let mut roots = [scene.screen; 3];
         let mut count = 1;
@@ -221,6 +237,11 @@ impl Renderer {
 
         let first_row = self.next_row;
         let rows = self.band_rows.min(height - first_row);
+        // LVGL does not draw a layered object that has only one row in the
+        // rendered area (xila-project/core#1238). Render one more row on each
+        // side and keep the rows between them.
+        let top = first_row.saturating_sub(1);
+        let render_rows = (first_row + rows).saturating_add(1).min(height) - top;
         let render = |roots: &[*mut lvgl::lv_obj_t], band: &mut [u32]| {
             // SAFETY: the graphics lock covers rendering. The band has space
             // for the selected format, stride and row count.
@@ -228,9 +249,9 @@ impl Renderer {
                 xila_capture_band(
                     roots.as_ptr(),
                     roots.len() as u32,
-                    i32::from(first_row),
+                    i32::from(top),
                     u32::from(width),
-                    u32::from(rows),
+                    u32::from(render_rows),
                     format.draw_format(),
                     band.as_mut_ptr().cast(),
                     size_of_val(band) as u32,
@@ -248,7 +269,9 @@ impl Renderer {
             ScreenCaptureFormat::Rgb565 => render(&roots[..count], &mut self.base)?,
             ScreenCaptureFormat::Rgba8888 => {
                 if count > 1 && self.overlay.is_empty() {
-                    self.overlay = allocate_band(self.stride * usize::from(self.band_rows))?;
+                    self.overlay = allocate_band(
+                        self.stride * usize::from(buffer_rows(self.band_rows, height)),
+                    )?;
                 }
                 render(&roots[..1], &mut self.base)?;
                 for overlay in roots[1..count].iter() {
@@ -258,7 +281,7 @@ impl Renderer {
                         &self.overlay,
                         self.stride,
                         row_bytes,
-                        usize::from(rows),
+                        usize::from(render_rows),
                     );
                 }
             }
@@ -266,11 +289,11 @@ impl Renderer {
 
         self.byte_count = row_bytes * usize::from(rows);
         let bytes = self.base.as_flattened_bytes_mut();
-        if self.stride != row_bytes {
-            for row in 1..usize::from(rows) {
-                let offset = row * self.stride;
-                bytes.copy_within(offset..offset + row_bytes, row * row_bytes);
-            }
+        // Move the rows of the band to the start, without padding.
+        let skipped = usize::from(first_row - top);
+        for row in 0..usize::from(rows) {
+            let offset = (skipped + row) * self.stride;
+            bytes.copy_within(offset..offset + row_bytes, row * row_bytes);
         }
         if format == ScreenCaptureFormat::Rgba8888 {
             for pixel in bytes[..self.byte_count].as_chunks_mut::<4>().0 {
@@ -306,6 +329,11 @@ impl Renderer {
             pixels_rgba,
         })
     }
+}
+
+/// The rows of one pixel buffer: the band and one row on each side.
+fn buffer_rows(band_rows: u16, height: u16) -> u16 {
+    band_rows.saturating_add(2).min(height)
 }
 
 fn allocate_band(bytes: usize) -> Result<Vec<u32>> {
