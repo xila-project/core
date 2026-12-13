@@ -229,15 +229,6 @@ mod tests {
         let mut output = 0u8;
         let guard = embassy_futures::block_on(device.stack.lock());
 
-        assert_eq!(
-            device.control(
-                &mut cx,
-                GET_STATE::IDENTIFIER,
-                AnyByLayout::from(&()),
-                AnyByLayout::from_mutable(&mut output),
-            ),
-            Poll::Pending
-        );
         // A synchronous caller cannot wait.
         assert_eq!(
             control(
@@ -248,6 +239,18 @@ mod tests {
             ),
             Err(Kind::WouldBlock)
         );
+        // Register the waker of the blocking caller last: the synchronous
+        // probe registers its own waker, which wakes the previous one.
+        assert_eq!(
+            device.control(
+                &mut cx,
+                GET_STATE::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut output),
+            ),
+            Poll::Pending
+        );
+        assert!(!woken.0.load(Ordering::Relaxed));
 
         drop(guard);
         assert!(woken.0.load(Ordering::Relaxed));
