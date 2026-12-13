@@ -241,6 +241,60 @@ async fn invalid_pending_state_and_conflicting_groups_are_preserved() {
 }
 
 #[task::test]
+async fn rejected_sudo_record_does_not_stop_account_loading_during_seeding() {
+    let mut oversize = br#"{"identifier":27,"name":"sudo","users":[]}"#.to_vec();
+    oversize.resize(authentication::MAXIMUM_ACCOUNT_RECORD_SIZE + 1, b' ');
+    for rejected_sudo in [
+        oversize.as_slice(),
+        br#"{"identifier":27,"name":"sudo","users":[],"unknown":[[]]}"#,
+    ] {
+        let context = fixture().await;
+        let vfs = context.virtual_file_system;
+        let task = context.task;
+        let sudo_path = "/system/accounts/groups/sudo";
+        File::write_to_path(vfs, task, sudo_path, rejected_sudo)
+            .await
+            .unwrap();
+        File::write_to_path(
+            vfs,
+            task,
+            "/system/accounts/users/saved",
+            br#"{"identifier":1000,"name":"saved","primary_group":0,"hash":"","salt":""}"#,
+        )
+        .await
+        .unwrap();
+
+        initialize_seeded(&context).await.unwrap();
+        assert_eq!(
+            context.users_manager.get_user_identifier("saved").await,
+            Ok(UserIdentifier::new(1000))
+        );
+        assert_matches!(
+            context
+                .users_manager
+                .get_group_identifier(SUDO_GROUP_NAME)
+                .await,
+            Err(users::Error::InvalidGroupIdentifier)
+        );
+
+        let mut contents = Vec::new();
+        File::read_from_path(vfs, task, sudo_path, &mut contents)
+            .await
+            .unwrap();
+        assert_eq!(contents, rejected_sudo);
+        File::read_from_path(
+            vfs,
+            task,
+            authentication::seed::SEED_PENDING_PATH,
+            &mut contents,
+        )
+        .await
+        .unwrap();
+        assert_eq!(contents, authentication::seed::SEED_PENDING_CONTENT);
+    }
+}
+
+#[task::test]
 async fn an_existing_account_does_not_block_group_seeding() {
     let context = fixture().await;
     let existing = authentication::user::User::new(
