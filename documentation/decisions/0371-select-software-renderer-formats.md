@@ -14,8 +14,9 @@ selects the code at run time from the format of the source and destination.
 The linker cannot remove it.
 
 Xila draws rectangles, text and layers. No guest call creates an image, an
-image source, a canvas buffer, a transform or a blend mode. The classic
-WT32-SC01 draws to `RGB565_SWAPPED`.
+image source, a canvas buffer, a transform or a blend mode. The indexed canvas
+draws filled rectangles, not an image buffer. The classic WT32-SC01 draws to
+`RGB565_SWAPPED`.
 
 ## Decision
 
