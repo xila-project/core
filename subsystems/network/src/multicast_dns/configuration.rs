@@ -82,6 +82,9 @@ pub(crate) fn is_valid_host_name(label: &str) -> bool {
 
 /// Parse a configuration file body.
 pub(crate) fn parse(text: &str) -> Result<Configuration, ConfigurationError> {
+    if !shared::json::has_supported_nesting(text) {
+        return Err(ConfigurationError::Syntax);
+    }
     let file: ConfigurationFile =
         miniserde::json::from_str(text).map_err(|_| ConfigurationError::Syntax)?;
     if let Some(name) = &file.host_name

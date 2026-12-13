@@ -13,6 +13,8 @@ use virtual_file_system::File;
 /// An unmarked disk never authorizes account creation or password replacement.
 ///
 /// The seed creates the `sudo` group. It does not create an account.
+/// If the existing `sudo` group record is too large or cannot be parsed,
+/// load the other records and leave the seed marker for a later boot.
 pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let vfs = context.virtual_file_system;
@@ -45,11 +47,9 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
     };
     let mut buffer = Vec::new();
     load_groups(context, &mut buffer).await?;
-    if pending {
-        seed_sudo_group(context, &mut buffer).await?;
-    }
+    let seeded = pending && seed_sudo_group(context, &mut buffer).await?;
     load_users(context, &mut buffer).await?;
-    if pending {
+    if seeded {
         vfs.remove(task, &SEED_PENDING_PATH)
             .await
             .map_err(Error::FailedToWriteUserFile)?;
@@ -57,11 +57,21 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
     Ok(())
 }
 
-async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> {
+async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<bool> {
     let group_id = SUDO_GROUP_IDENTIFIER;
     let group_path = crate::group::get_group_file_path(SUDO_GROUP_NAME)?;
     if exists(context, group_path.as_str()).await? {
-        let group = crate::group::read_group_file(context, buffer, SUDO_GROUP_NAME).await?;
+        let group = match crate::group::read_group_file(context, buffer, SUDO_GROUP_NAME).await {
+            Ok(group) => group,
+            Err(
+                error @ (Error::FailedToReadGroupFile(io_error::Kind::FileTooLarge)
+                | Error::FailedToParseGroupFile(_)),
+            ) => {
+                log::warning!("Seed installation remains pending: {error}");
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
         if group.get_identifier() != group_id || group.get_name() != SUDO_GROUP_NAME {
             return Err(invalid());
         }
@@ -89,7 +99,7 @@ async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<
             .await
             .map_err(Error::FailedToAddGroup)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 pub(crate) fn invalid() -> Error {

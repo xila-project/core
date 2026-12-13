@@ -183,6 +183,9 @@ impl Setting {
     /// Parse the JSON body of a configuration file. An invalid `name` is
     /// dropped: it is for display only, and the TZ string still applies.
     pub fn from_json(text: &str) -> Option<Self> {
+        if !shared::json::has_supported_nesting(text) {
+            return None;
+        }
         let file: ConfigurationFile = miniserde::json::from_str(text).ok()?;
         let name = file.name.as_deref().filter(|name| is_valid_name(name));
         Self::new(name, &file.time_zone).ok()

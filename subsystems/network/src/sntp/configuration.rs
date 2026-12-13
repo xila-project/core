@@ -98,6 +98,9 @@ pub(crate) enum ConfigurationError {
 
 /// Parse a configuration file body.
 pub(crate) fn parse(text: &str) -> Result<Configuration, ConfigurationError> {
+    if !shared::json::has_supported_nesting(text) {
+        return Err(ConfigurationError::Syntax);
+    }
     let file: ConfigurationFile =
         miniserde::json::from_str(text).map_err(|_| ConfigurationError::Syntax)?;
 
@@ -191,6 +194,15 @@ mod tests {
             ["time.example.com".to_string(), "192.0.2.1".to_string()]
         );
         assert_eq!(configuration.resync_interval, Duration::from_secs(600));
+    }
+
+    #[test]
+    fn limits_nesting_in_unknown_fields() {
+        assert!(parse(r#"{"servers":["time.example.com"],"unknown":[1]}"#).is_ok());
+        assert_eq!(
+            parse(r#"{"servers":["time.example.com"],"unknown":[[]]}"#),
+            Err(ConfigurationError::Syntax)
+        );
     }
 
     #[test]

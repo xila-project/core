@@ -98,7 +98,8 @@ use virtual_file_system::{File, VirtualFileSystem};
 // Keep the file system and users manager in step across asynchronous operations.
 static ACCOUNT_MUTATIONS: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 
-const READ_CHUNK_SIZE: usize = 32;
+/// Maximum size of a stored user or group record in bytes (Core #987).
+pub const MAXIMUM_ACCOUNT_RECORD_SIZE: usize = 4096;
 
 /// Path to the users directory in the filesystem
 const USERS_FOLDER_PATH: &str = "/system/accounts/users";
@@ -190,6 +191,7 @@ pub async fn has_accounts(context: &Context<'_>) -> Result<bool> {
                 Error::FailedToGetUserFilePath
                 | Error::InvalidUserHome
                 | Error::InvalidUserRecord
+                | Error::FailedToReadUserFile(io_error::Kind::FileTooLarge)
                 | Error::FailedToParseUserFile(_)
                 | Error::UnsupportedUserRecordVersion,
             ) => {}
@@ -293,12 +295,38 @@ fn is_record(entry: &Entry) -> bool {
     entry.kind == Kind::File && !matches!(entry.name.as_str(), "." | "..")
 }
 
+// Grow from 256 bytes up to the record limit. The limit is a power of two.
+async fn read_record(file: &mut File<'_>, buffer: &mut Vec<u8>) -> io_error::Result<()> {
+    buffer.clear();
+    buffer.resize(256, 0);
+    let mut length = 0;
+    while length < MAXIMUM_ACCOUNT_RECORD_SIZE {
+        let count = file.read(&mut buffer[length..]).await?;
+        if count == 0 {
+            buffer.truncate(length);
+            return Ok(());
+        }
+        length += count;
+        if length == buffer.len() && length < MAXIMUM_ACCOUNT_RECORD_SIZE {
+            buffer.resize(length * 2, 0);
+        }
+    }
+    // Read one byte to distinguish a full record from a larger file.
+    if file.read(&mut [0]).await? != 0 {
+        return Err(io_error::Kind::FileTooLarge);
+    }
+    Ok(())
+}
+
 /// Publish a complete record without replacing an existing entry.
 async fn create_record(
     context: &Context<'_>,
     path: &Path,
     contents: &[u8],
 ) -> core::result::Result<(), io_error::Kind> {
+    if contents.len() > MAXIMUM_ACCOUNT_RECORD_SIZE {
+        return Err(io_error::Kind::FileTooLarge);
+    }
     // All account mutations hold the same lock. Discard any temporary record
     // left by a cut, including a file without attributes.
     const TEMPORARY: &str = "/system/accounts/.record-create.tmp";
@@ -369,6 +397,9 @@ async fn atomic_write(
     destination: &str,
     contents: &[u8],
 ) -> Result<()> {
+    if contents.len() > MAXIMUM_ACCOUNT_RECORD_SIZE {
+        return Err(Error::FailedToWriteUserFile(io_error::Kind::FileTooLarge));
+    }
     let virtual_file_system = context.virtual_file_system;
     // A power cut can leave the temporary file without attributes, and such a
     // file cannot be opened again: discard it first, as `create_record` does.

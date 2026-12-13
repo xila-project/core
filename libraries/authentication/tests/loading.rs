@@ -1,9 +1,10 @@
 #![cfg(target_os = "linux")]
 //! Booting loads only real account records and logs only genuine failures.
 use core::assert_matches;
+use core::task::{Context as PollContext, Poll};
 
-use authentication::Context;
-use file_system::Kind;
+use authentication::{Context, Error, MAXIMUM_ACCOUNT_RECORD_SIZE};
+use file_system::{DirectBaseOperations, DirectCharacterDevice, Kind, MountOperations, Size};
 use log::LoggerTrait;
 use std::fmt;
 use std::sync::Mutex;
@@ -100,6 +101,146 @@ async fn random_password(context: &Context<'_>) -> String {
     .await
     .unwrap();
     format!("{:032x}", u128::from_ne_bytes(bytes))
+}
+
+#[derive(Default)]
+struct RecordSource(Mutex<usize>);
+
+impl DirectBaseOperations for RecordSource {
+    fn read(
+        &self,
+        _: &mut PollContext<'_>,
+        buffer: &mut [u8],
+        _: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        let mut read = self.0.lock().unwrap();
+        let remaining = 2 * MAXIMUM_ACCOUNT_RECORD_SIZE - *read;
+        let count = buffer.len().min(remaining);
+        buffer[..count].fill(b' ');
+        *read += count;
+        Poll::Ready(Ok(count))
+    }
+
+    fn write(&self, _: &mut PollContext<'_>, _: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
+        Poll::Ready(Err(io_error::Kind::PermissionDenied))
+    }
+}
+
+impl MountOperations for RecordSource {}
+impl DirectCharacterDevice for RecordSource {}
+
+#[task::test]
+async fn record_readers_stop_at_one_byte_over_the_limit() {
+    let context = fixture().await;
+    let source = Box::leak(Box::new(RecordSource::default()));
+    for path in [
+        "/system/accounts/users/oversize",
+        "/system/accounts/groups/oversize",
+    ] {
+        context
+            .virtual_file_system
+            .mount_static(context.task, &path, ItemStatic::CharacterDevice(source))
+            .await
+            .unwrap();
+    }
+
+    let mut buffer = Vec::new();
+    assert_matches!(
+        authentication::user::read_user_file(&context, &mut buffer, "oversize").await,
+        Err(Error::FailedToReadUserFile(io_error::Kind::FileTooLarge))
+    );
+    assert_eq!(
+        core::mem::take(&mut *source.0.lock().unwrap()),
+        MAXIMUM_ACCOUNT_RECORD_SIZE + 1
+    );
+    assert_matches!(
+        authentication::group::read_group_file(&context, &mut buffer, "oversize").await,
+        Err(Error::FailedToReadGroupFile(io_error::Kind::FileTooLarge))
+    );
+    assert_eq!(*source.0.lock().unwrap(), MAXIMUM_ACCOUNT_RECORD_SIZE + 1);
+}
+
+#[task::test]
+async fn boot_skips_an_oversize_group_and_an_account_with_excess_nesting() {
+    log::initialize(&CAPTURE).unwrap();
+    let context = fixture().await;
+    let virtual_file_system = context.virtual_file_system;
+    let task = context.task;
+    let group_path = "/system/accounts/groups/extra";
+    let user_path = "/system/accounts/users/bad";
+
+    let mut full = br#"{"identifier":1000,"name":"people","users":[1001]}"#.to_vec();
+    full.resize(MAXIMUM_ACCOUNT_RECORD_SIZE, b' ');
+    File::write_to_path(
+        virtual_file_system,
+        task,
+        "/system/accounts/groups/people",
+        &full,
+    )
+    .await
+    .unwrap();
+    let mut oversized = br#"{"identifier":1002,"name":"extra","users":[]}"#.to_vec();
+    oversized.resize(MAXIMUM_ACCOUNT_RECORD_SIZE + 1, b' ');
+    File::write_to_path(virtual_file_system, task, group_path, &oversized)
+        .await
+        .unwrap();
+    let bad_user = br#"{"identifier":1003,"name":"bad","primary_group":1000,"hash":"","salt":"","unknown":[[]]}"#;
+    File::write_to_path(virtual_file_system, task, user_path, bad_user)
+        .await
+        .unwrap();
+    let good_user =
+        br#"{"identifier":1001,"name":"good","primary_group":1000,"hash":"","salt":""}"#;
+    File::write_to_path(
+        virtual_file_system,
+        task,
+        "/system/accounts/users/good",
+        good_user,
+    )
+    .await
+    .unwrap();
+
+    clear_messages();
+    let loaded = load(&context).await;
+    assert_eq!(
+        loaded.get_group_identifier("people").await.unwrap(),
+        GroupIdentifier::new(1000)
+    );
+    assert_eq!(
+        loaded
+            .get_user_name(users::UserIdentifier::new(1001))
+            .await
+            .unwrap(),
+        "good"
+    );
+    assert_matches!(
+        loaded.get_group_identifier("extra").await,
+        Err(users::Error::InvalidGroupIdentifier)
+    );
+    assert_matches!(
+        loaded.get_user_name(users::UserIdentifier::new(1003)).await,
+        Err(users::Error::InvalidUserIdentifier)
+    );
+    let logs = messages();
+    assert!(
+        logs.iter()
+            .any(|message| message.contains("Skipped a group record")),
+        "{logs:?}"
+    );
+    assert!(
+        logs.iter()
+            .any(|message| message.contains("Skipped an account record")),
+        "{logs:?}"
+    );
+
+    let mut retained = Vec::new();
+    File::read_from_path(virtual_file_system, task, group_path, &mut retained)
+        .await
+        .unwrap();
+    assert_eq!(retained, oversized);
+    File::read_from_path(virtual_file_system, task, user_path, &mut retained)
+        .await
+        .unwrap();
+    assert_eq!(retained, bad_user);
 }
 
 #[task::test]

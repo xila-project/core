@@ -25,10 +25,9 @@ use users::{
 use virtual_file_system::{Directory, File};
 
 use crate::{
-    ACCOUNT_MUTATIONS, Context, Error, READ_CHUNK_SIZE, Result, USERS_FOLDER_PATH, atomic_write,
-    create_record,
+    ACCOUNT_MUTATIONS, Context, Error, Result, USERS_FOLDER_PATH, atomic_write, create_record,
     hash::{generate_salt, hash_password, password_matches},
-    remove_created_entry,
+    read_record, remove_created_entry,
 };
 
 /// Version written to every account record.
@@ -255,6 +254,9 @@ fn legacy_user_home(identifier: UserIdentifier) -> String {
 /// file first, so an interrupted rename leaves the previous name inside it.
 pub(crate) fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<User> {
     let text = core::str::from_utf8(buffer).map_err(|_| Error::InvalidUserRecord)?;
+    if !shared::json::has_supported_nesting(text) {
+        return Err(Error::FailedToParseUserFile(miniserde::Error));
+    }
     let mut user = miniserde::json::from_str::<UserRecord>(text)
         .map_err(Error::FailedToParseUserFile)?
         .into_user()?;
@@ -329,28 +331,7 @@ pub async fn authenticate_user(
 ) -> Result<UserIdentifier> {
     let path = get_user_file_path(user_name)?;
 
-    let virtual_file_system = context.virtual_file_system;
-    let task = context.task;
-
-    let mut user_file = File::open(virtual_file_system, task, path, AccessFlags::Read.into())
-        .await
-        .map_err(Error::FailedToOpenUserFile)?;
-
-    let user = {
-        let mut buffer = Vec::new();
-
-        user_file
-            .read_to_end(&mut buffer, READ_CHUNK_SIZE)
-            .await
-            .map_err(Error::FailedToReadUserFile)?;
-
-        user_file
-            .close(virtual_file_system)
-            .await
-            .map_err(Error::FailedToCloseFile)?;
-
-        parse_user_record(&buffer, user_name)?
-    };
+    let user = read_user_file_for_login(context, &mut Vec::new(), &path, user_name).await?;
     check_login(context, &user).await?;
 
     // A seeded account has no password: no input can match it.
@@ -393,13 +374,8 @@ pub async fn set_first_password(
     let task = context.task;
 
     let user_file_path = get_user_file_path(user_name)?;
-    let mut user = {
-        let mut buffer = Vec::new();
-        File::read_from_path(virtual_file_system, task, &user_file_path, &mut buffer)
-            .await
-            .map_err(Error::FailedToReadUserFile)?;
-        parse_user_record(&buffer, user_name)?
-    };
+    let mut user =
+        read_user_file_at_path(context, &mut Vec::new(), &user_file_path, user_name).await?;
     check_login(context, &user).await?;
 
     // Checked while ACCOUNT_MUTATIONS is held, so two first logins cannot
@@ -673,15 +649,8 @@ pub async fn change_user_password(
 
     let user_file_path = get_user_file_path(user_name)?;
 
-    let mut user = {
-        let mut buffer = Vec::new();
-
-        File::read_from_path(virtual_file_system, task, &user_file_path, &mut buffer)
-            .await
-            .map_err(Error::FailedToReadUserFile)?;
-
-        parse_user_record(&buffer, user_name)?
-    };
+    let mut user =
+        read_user_file_at_path(context, &mut Vec::new(), &user_file_path, user_name).await?;
     check_login(context, &user).await?;
 
     let salt = generate_salt(virtual_file_system, task).await?;
@@ -754,13 +723,8 @@ pub(crate) async fn change_user_name_locked(
     let current_path = get_user_file_path(current_name)?;
     let new_path = get_user_file_path(new_name)?;
 
-    let mut buffer = Vec::new();
-
-    File::read_from_path(virtual_file_system, task, &current_path, &mut buffer)
-        .await
-        .map_err(Error::FailedToReadUserFile)?;
-
-    let mut user = parse_user_record(&buffer, current_name)?;
+    let mut user =
+        read_user_file_at_path(context, &mut Vec::new(), &current_path, current_name).await?;
     let identifier = user.get_identifier();
 
     if users_manager.get_user_name(identifier).await.as_deref() != Ok(current_name) {
@@ -826,23 +790,54 @@ pub(crate) async fn change_user_name_locked(
 /// # Errors
 ///
 /// - Path construction failures
-/// - File system errors (opening, reading)
+/// - File system errors, including a record larger than the size limit
 /// - JSON parsing errors, invalid recorded homes and unsupported versions
 pub async fn read_user_file(
     context: &Context<'_>,
     buffer: &mut Vec<u8>,
     file: &str,
 ) -> Result<User> {
-    let user_file_path = get_user_file_path(file)?;
+    let path = get_user_file_path(file)?;
+    read_user_file_at_path(context, buffer, &path, file).await
+}
 
-    let virtual_file_system = context.virtual_file_system;
-    let task = context.task;
-
-    File::read_from_path(virtual_file_system, task, &user_file_path, buffer)
+async fn read_user_file_at_path(
+    context: &Context<'_>,
+    buffer: &mut Vec<u8>,
+    path: &Path,
+    name: &str,
+) -> Result<User> {
+    read_user_file_for_login(context, buffer, path, name)
         .await
-        .map_err(Error::FailedToReadUserFile)?;
+        .map_err(|error| match error {
+            Error::FailedToOpenUserFile(kind) | Error::FailedToCloseFile(kind) => {
+                Error::FailedToReadUserFile(kind)
+            }
+            error => error,
+        })
+}
 
-    parse_user_record(buffer, file)
+// Login reports open and close errors separately.
+async fn read_user_file_for_login(
+    context: &Context<'_>,
+    buffer: &mut Vec<u8>,
+    path: &Path,
+    name: &str,
+) -> Result<User> {
+    let virtual_file_system = context.virtual_file_system;
+    let mut file = File::open(
+        virtual_file_system,
+        context.task,
+        path,
+        AccessFlags::Read.into(),
+    )
+    .await
+    .map_err(Error::FailedToOpenUserFile)?;
+    let read = read_record(&mut file, buffer).await;
+    let close = file.close(virtual_file_system).await;
+    read.map_err(Error::FailedToReadUserFile)?;
+    close.map_err(Error::FailedToCloseFile)?;
+    parse_user_record(buffer, name)
 }
 
 #[cfg(test)]
