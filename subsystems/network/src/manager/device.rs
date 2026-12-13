@@ -267,6 +267,244 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::disallowed_types,
+        reason = "host-only unit tests use std atomics"
+    )]
+    fn control_commands_wait_for_the_stack_lock() {
+        use alloc::{sync::Arc, task::Wake, vec::Vec};
+        use core::sync::atomic::{AtomicBool, Ordering};
+
+        struct WakeFlag(AtomicBool);
+        impl Wake for WakeFlag {
+            fn wake(self: Arc<Self>) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+        let woken = Arc::new(WakeFlag(AtomicBool::new(false)));
+        let waker = Waker::from(woken.clone());
+        let mut cx = Context::from_waker(&waker);
+
+        let device = test_network_device();
+
+        let enable = 1u8;
+        let hardware_address = [0x02, 0x00, 0x00, 0x00, 0x00, 0x42];
+        let dhcp_enable = 1u8;
+        let ip_address = IpCidrAbi::from(IpCidr::new_ipv4([192, 168, 1, 10], 24));
+        let route = RouteAbi::from(Route::new_default_ipv4([192, 168, 1, 1]));
+        let dns_server = IpAddressAbi::from(IpAddress::new_ipv4([8, 8, 8, 8]));
+        let index = 0usize;
+
+        let mut state_output = 0u8;
+        let mut link_up_output = 0u8;
+        let mut hardware_address_output = [0u8; 6];
+        let mut mtu_output = 0usize;
+        let mut burst_size_output = OptionalUsizeAbi::default();
+        let mut ip_address_count_output = 0usize;
+        let mut ip_address_output = IpCidrAbi::default();
+        let mut route_count_output = 0usize;
+        let mut route_output = RouteAbi::default();
+        let mut dns_server_count_output = 0usize;
+        let mut dns_server_output = IpAddressAbi::default();
+        let mut dhcp_state_output = 0u8;
+        let mut kind_output = 0u8;
+
+        // Every control command, in an order that makes each of them succeed:
+        // the additions run before the indexed reads, the removals run last.
+        let mut calls: Vec<(ControlCommandIdentifier, &AnyByLayout, &mut AnyByLayout)> = alloc::vec![
+            (
+                SET_STATE::IDENTIFIER,
+                AnyByLayout::from(&enable),
+                AnyByLayout::NONE,
+            ),
+            (
+                SET_HARDWARE_ADDRESS::IDENTIFIER,
+                AnyByLayout::from(&hardware_address),
+                AnyByLayout::NONE,
+            ),
+            (
+                SET_DHCP_STATE::IDENTIFIER,
+                AnyByLayout::from(&dhcp_enable),
+                AnyByLayout::NONE,
+            ),
+            (
+                ADD_IP_ADDRESS::IDENTIFIER,
+                AnyByLayout::from(&ip_address),
+                AnyByLayout::NONE,
+            ),
+            (
+                ADD_ROUTE::IDENTIFIER,
+                AnyByLayout::from(&route),
+                AnyByLayout::NONE,
+            ),
+            (
+                ADD_DNS_SERVER::IDENTIFIER,
+                AnyByLayout::from(&dns_server),
+                AnyByLayout::NONE,
+            ),
+            (
+                GET_STATE::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut state_output),
+            ),
+            (
+                IS_LINK_UP::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut link_up_output),
+            ),
+            (
+                GET_HARDWARE_ADDRESS::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut hardware_address_output),
+            ),
+            (
+                GET_MAXIMUM_TRANSMISSION_UNIT::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut mtu_output),
+            ),
+            (
+                GET_MAXIMUM_BURST_SIZE::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut burst_size_output),
+            ),
+            (
+                GET_IP_ADDRESS_COUNT::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut ip_address_count_output),
+            ),
+            (
+                GET_IP_ADDRESS::IDENTIFIER,
+                AnyByLayout::from(&index),
+                AnyByLayout::from_mutable(&mut ip_address_output),
+            ),
+            (
+                GET_ROUTE_COUNT::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut route_count_output),
+            ),
+            (
+                GET_ROUTE::IDENTIFIER,
+                AnyByLayout::from(&index),
+                AnyByLayout::from_mutable(&mut route_output),
+            ),
+            (
+                GET_DNS_SERVER_COUNT::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut dns_server_count_output),
+            ),
+            (
+                GET_DNS_SERVER::IDENTIFIER,
+                AnyByLayout::from(&index),
+                AnyByLayout::from_mutable(&mut dns_server_output),
+            ),
+            (
+                GET_DHCP_STATE::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut dhcp_state_output),
+            ),
+            (
+                crate::GET_KIND::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut kind_output),
+            ),
+            (
+                REMOVE_IP_ADDRESS::IDENTIFIER,
+                AnyByLayout::from(&index),
+                AnyByLayout::NONE,
+            ),
+            (
+                REMOVE_ROUTE::IDENTIFIER,
+                AnyByLayout::from(&index),
+                AnyByLayout::NONE,
+            ),
+            (
+                REMOVE_DNS_SERVER::IDENTIFIER,
+                AnyByLayout::from(&index),
+                AnyByLayout::NONE,
+            ),
+        ];
+
+        let guard = embassy_futures::block_on(device.stack.lock());
+
+        // A synchronous caller probes once and gets `WouldBlock`.
+        let mut probe_output = 0u8;
+        assert_eq!(
+            control(
+                &device,
+                crate::GET_KIND::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut probe_output),
+            ),
+            Err(Kind::WouldBlock)
+        );
+
+        // A blocking caller waits for the lock on every command.
+        for (command, input, output) in calls.iter_mut() {
+            assert_eq!(
+                device.control(&mut cx, *command, input, output),
+                Poll::Pending
+            );
+        }
+
+        drop(guard);
+        assert!(woken.0.load(Ordering::Relaxed));
+
+        for (command, input, output) in calls.into_iter() {
+            assert_eq!(
+                device.control(&mut cx, command, input, output),
+                Poll::Ready(Ok(()))
+            );
+        }
+
+        // The commands really ran: the reads report what the writes installed.
+        assert_eq!(state_output, 1);
+        assert_eq!(link_up_output, 1);
+        assert_eq!(hardware_address_output, hardware_address);
+        // The loopback driver reports its own capabilities.
+        assert_eq!(mtu_output, 65535);
+        assert_eq!(Option::<usize>::try_from(burst_size_output).unwrap(), None);
+        assert_eq!(ip_address_count_output, 1);
+        assert_eq!(ip_address_output, ip_address);
+        assert_eq!(route_count_output, 1);
+        assert_eq!(route_output, route);
+        assert_eq!(dns_server_count_output, 1);
+        assert_eq!(dns_server_output, dns_server);
+        assert_eq!(dhcp_state_output, 1);
+        assert_eq!(kind_output, crate::InterfaceKind::Ethernet as u8);
+    }
+
+    #[test]
+    fn commands_reach_the_controller_driver() {
+        let device = test_network_device();
+
+        // The loopback controller answers GET_KIND with its interface kind.
+        let mut kind = 0u8;
+        assert_eq!(
+            control(
+                &device,
+                crate::GET_KIND::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut kind),
+            ),
+            Ok(())
+        );
+        assert_eq!(kind, crate::InterfaceKind::Ethernet as u8);
+
+        // A command the manager does not handle is passed on to the driver,
+        // and the driver's error comes back.
+        let unknown = ControlCommandIdentifier::new_read::<u8, u8>(device::kind::NETWORK, 200);
+        assert_eq!(
+            control(
+                &device,
+                unknown,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut kind),
+            ),
+            Err(Kind::Unsupported)
+        );
+    }
+
+    #[test]
     fn set_state_rejects_an_invalid_flag_byte() {
         let device = test_network_device();
         let invalid = 2u8;
