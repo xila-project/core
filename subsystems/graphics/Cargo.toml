@@ -73,7 +73,18 @@ modal_dialog = []
 screen_idle = []
 file_browser_grid = ["file_browser"]
 rendering_rgb565 = ["lvgl_rust_sys/color_depth_16"]
-rendering_xrgb8888 = ["lvgl_rust_sys/color_depth_32"]
+rendering_xrgb8888 = ["lvgl_rust_sys/color_depth_32", "software_draw_xrgb8888"]
+# Software renderer formats: each feature adds the blend code of a pixel format
+# that Xila does not draw itself. See include/lv_conf.h and decision record 0371.
+software_draw_rgb565a8 = ["lvgl_rust_sys/software-draw-rgb565a8"]
+software_draw_rgb888 = ["lvgl_rust_sys/software-draw-rgb888"]
+software_draw_xrgb8888 = ["lvgl_rust_sys/software-draw-xrgb8888"]
+software_draw_argb8888_premultiplied = [
+  "lvgl_rust_sys/software-draw-argb8888-premultiplied",
+]
+software_draw_l8 = ["lvgl_rust_sys/software-draw-l8"]
+software_draw_al88 = ["lvgl_rust_sys/software-draw-al88"]
+software_draw_i1 = ["lvgl_rust_sys/software-draw-i1"]
 # Glyph sets: each feature adds the alphabet of a language to every font.
 # The selected locale and its fallbacks get their alphabet without a feature.
 # See build/fonts.rs and decision record 0356.

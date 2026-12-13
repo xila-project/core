@@ -88,6 +88,23 @@ modal_dialog = ["graphics", "graphics/modal_dialog"]
 screen_idle = ["graphics", "graphics/screen_idle"]
 graphics_rendering_rgb565 = ["graphics", "graphics/rendering_rgb565"]
 graphics_rendering_xrgb8888 = ["graphics", "graphics/rendering_xrgb8888"]
+# Software renderer formats that Xila does not draw itself, such as images.
+graphics_software_draw_rgb565a8 = [
+  "graphics",
+  "graphics/software_draw_rgb565a8",
+]
+graphics_software_draw_rgb888 = ["graphics", "graphics/software_draw_rgb888"]
+graphics_software_draw_xrgb8888 = [
+  "graphics",
+  "graphics/software_draw_xrgb8888",
+]
+graphics_software_draw_argb8888_premultiplied = [
+  "graphics",
+  "graphics/software_draw_argb8888_premultiplied",
+]
+graphics_software_draw_l8 = ["graphics", "graphics/software_draw_l8"]
+graphics_software_draw_al88 = ["graphics", "graphics/software_draw_al88"]
+graphics_software_draw_i1 = ["graphics", "graphics/software_draw_i1"]
 # Glyph sets for text outside the selected locale, such as file names.
 graphics_glyphs_french = ["graphics", "graphics/glyphs_french"]
 graphics_glyphs_german = ["graphics", "graphics/glyphs_german"]

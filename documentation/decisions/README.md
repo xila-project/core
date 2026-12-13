@@ -182,4 +182,5 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0368](0368-launch-an-executable-with-one-future.md)         | Launch an executable with one future                               | Accepted                   | 2026-12-12 |
 | [0369](0369-rename-the-function-table-to-xilasystemtable.md) | Rename the application function table to XilaSystemTable             | Accepted                   | 2026-12-12 |
 | [0370](0370-share-the-console-protocol.md)                   | Share the console protocol                                         | Accepted                   | 2026-12-12 |
+| [0371](0371-select-software-renderer-formats.md)             | Link only the software renderer formats that Xila draws            | Proposed                   | 2026-12-13 |
 | [0372](0372-capture-the-display-in-bands.md)                  | Capture the display in bands                                        | Accepted                   | 2026-12-13 |

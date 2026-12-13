@@ -64,6 +64,40 @@ rules:
   level for the wake.
 - `Manager::get_screen_state` returns `ScreenState::Awake`, `Dimmed` or `Off`.
 
+## Software renderer formats
+
+LVGL links blend code for each pixel format that its software renderer can
+draw. [`include/lv_conf.h`](include/lv_conf.h) sets only the formats that
+Xila draws itself:
+
+| Format | Drawn by |
+|---|---|
+| `RGB565_SWAPPED` | Displays with swapped bytes. |
+| `RGB565` | Displays, and layers without transparency. |
+| `ARGB8888` | Layers with transparency (also `clip_corner`, bar indicators and scale labels) and screenshots. |
+| `A8` | Drop shadows, rotated glyphs and transformed `A8` images. |
+
+A Cargo feature adds each other format. Enable it on a board that draws
+images, canvas buffers or layers in that format. The `xila` crate forwards
+each feature as `graphics_<feature>`.
+
+| Cargo feature | LVGL format |
+|---|---|
+| `software_draw_rgb565a8` | `RGB565A8`, also a rotated or scaled object without transparency |
+| `software_draw_rgb888` | `RGB888`, also horizontal gradients of rectangles and triangles. Vertical gradients work without it |
+| `software_draw_xrgb8888` | `XRGB8888`. `rendering_xrgb8888` enables it |
+| `software_draw_argb8888_premultiplied` | `ARGB8888_PREMULTIPLIED`. LVGL also uses it for antialiased transformed `ARGB8888` layers |
+| `software_draw_l8` | `L8` |
+| `software_draw_al88` | `AL88` |
+| `software_draw_i1` | `I1` |
+
+A draw that needs a format without its feature draws nothing. The build
+reports no error.
+
+A replacement `lv_conf.h` must keep each `LV_DRAW_SW_SUPPORT_<FORMAT>` option
+behind `#ifndef`. The build fails when a header sets an option to `0` without
+the guard and its feature is on.
+
 ## Pointer wheel
 
 Enable the `pointer_wheel` Cargo feature on platforms with a mouse wheel.
