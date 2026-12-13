@@ -493,10 +493,37 @@ jobs:
           path: target/sdk/xila-sdk-*.tar.zst
           if-no-files-found: error
 
+  build:
+    name: Build Core documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      MISE_ENV: ci
+      CARGO_TERM_COLOR: always
+      XILA_MBX: "1"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - name: "Setup | Checkout sources"
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: "Setup | Rust toolchain and build cache"
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
+        with:
+          cache-mode: objects
+          cache-generation: v1-ci-documentation
+      - name: "Setup | Locked Node dependencies"
+        run: mise run deps:npm
+      - name: "Setup | Native packages"
+        timeout-minutes: 15
+        run: mise run ci:packages-host
+      - name: "Build | Core documentation"
+        run: RUSTDOCFLAGS="--deny warnings" mise run docs:host -- --no-deps
+
   required:
     name: required
     if: always()
-    needs: [quality, concurrency, verification, host, bare-metal, xtensa, wasm, abi, localization, sdk]
+    needs: [quality, concurrency, verification, host, bare-metal, xtensa, wasm, abi, localization, sdk, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -512,9 +539,10 @@ jobs:
           ABI_RESULT: ${{ needs.abi.result }}
           LOCALIZATION_RESULT: ${{ needs.localization.result }}
           SDK_RESULT: ${{ needs.sdk.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
         run: |
           set -euo pipefail
-          for result in "$QUALITY_RESULT" "$CONCURRENCY_RESULT" "$VERIFICATION_RESULT" "$HOST_RESULT" "$BARE_METAL_RESULT" "$XTENSA_RESULT" "$WASM_RESULT" "$ABI_RESULT" "$LOCALIZATION_RESULT" "$SDK_RESULT"; do
+          for result in "$QUALITY_RESULT" "$CONCURRENCY_RESULT" "$VERIFICATION_RESULT" "$HOST_RESULT" "$BARE_METAL_RESULT" "$XTENSA_RESULT" "$WASM_RESULT" "$ABI_RESULT" "$LOCALIZATION_RESULT" "$SDK_RESULT" "$BUILD_RESULT"; do
             if [[ "$result" != success ]]; then
               echo "::error::A required validation job finished with result: $result"
               exit 1
