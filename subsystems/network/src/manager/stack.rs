@@ -88,13 +88,6 @@ impl Stack {
         self.time_manager
     }
 
-    /// Try to lock the inner stack without blocking. Returns None if the lock is held.
-    pub(crate) fn try_lock(
-        &self,
-    ) -> Option<embassy_sync::mutex::MutexGuard<'_, CriticalSectionRawMutex, StackInner>> {
-        self.inner.try_lock().ok()
-    }
-
     /// Lock the inner stack asynchronously.
     pub(crate) async fn lock(
         &self,
