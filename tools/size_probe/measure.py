@@ -30,6 +30,10 @@ CONSOLE_FEATURE_SETS = {
     "console_protocol": ["--features", "console_protocol"],
     "console_protocol_debugging": ["--features", "console_protocol_debugging"],
 }
+CAPTURE_FEATURE_SETS = {
+    "graphics": FEATURE_SETS["graphics"],
+    "graphics_capture": ["--features", "graphics_capture"],
+}
 SECTIONS = (".text", ".rodata", ".data", ".bss")
 FLASH_LIMIT = 1024
 BASELINE_INSTRUCTIONS = (
@@ -221,8 +225,14 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--update-baseline", action="store_true")
     mode.add_argument("--console-protocol", action="store_true")
+    mode.add_argument("--graphics-capture", action="store_true")
     arguments = parser.parse_args()
-    check_baseline = not (arguments.update_baseline or arguments.console_protocol)
+    comparison = None
+    if arguments.console_protocol:
+        comparison = CONSOLE_FEATURE_SETS
+    elif arguments.graphics_capture:
+        comparison = CAPTURE_FEATURE_SETS
+    check_baseline = not arguments.update_baseline and comparison is None
     if check_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
         check_baseline_update(base, os.environ.get("SIZE_PROBE_PULL_REQUEST_BODY", ""))
     baseline = read_baseline() if check_baseline else None
@@ -237,10 +247,10 @@ def main() -> int:
     if summary:
         with Path(summary).open("a", encoding="utf-8") as file:
             file.write(f"## Core size probe\n\n```text\n{versions}\n```\n\n")
-    feature_sets = CONSOLE_FEATURE_SETS if arguments.console_protocol else FEATURE_SETS
-    current = measure(compiler, llvm_size(rust_version), target_directory, feature_sets)
-    if arguments.console_protocol:
-        report, _ = table(current, dict.fromkeys(current, current["default"]))
+    current = measure(compiler, llvm_size(rust_version), target_directory, comparison or FEATURE_SETS)
+    if comparison is not None:
+        reference = current[next(iter(comparison))]
+        report, _ = table(current, dict.fromkeys(current, reference))
         print(report)
         return 0
     content = {"target": TARGET, "profile": PROFILE, "profiles": current}

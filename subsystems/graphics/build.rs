@@ -45,6 +45,11 @@ fn main() {
     emit_lvgl_heap_cfg();
     emit_call_table();
     compile_format_hooks();
+    if env::var_os("CARGO_FEATURE_USER_INTERFACE_INSPECTION").is_some() {
+        let source = "c/capture.c";
+        println!("cargo:rerun-if-changed={source}");
+        lvgl_build().file(source).compile("xila_graphics_capture");
+    }
 
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));

@@ -168,14 +168,59 @@ impl Manager {
         })
     }
 
-    /// Capture the active LVGL screen into an owned, bounded RGBA8888 buffer.
-    pub async fn capture_screen(&self) -> Result<crate::screenshot::ScreenSnapshot> {
+    /// Start a capture of the active screen, top layer and system layer.
+    /// Select between 1 and 16 rows per band. Use RGB565 for displays that
+    /// render in that format to keep one two-byte pixel buffer.
+    pub async fn begin_screen_capture(
+        &self,
+        format: crate::screenshot::ScreenCaptureFormat,
+        band_rows: u16,
+    ) -> Result<crate::screenshot::ScreenCapture<'_>> {
         let mut guard = self.lock().await;
-        guard.with_lvgl(|_| ())?;
         let inner = self.inner.read().await;
         let display = inner.displays.first().ok_or(Error::NotAvailable)?;
-        // SAFETY: the graphics lock is held and the manager owns the display.
-        unsafe { display.capture_screen() }
+        guard.with_lvgl(|_| {
+            // SAFETY: the graphics lock is held and the manager owns the display.
+            let scene = unsafe { display.capture_scene()? };
+            let renderer = crate::screenshot::Renderer::new(&scene, format, band_rows)?;
+            Ok(crate::screenshot::ScreenCapture::new(self, renderer))
+        })?
+    }
+
+    pub(crate) async fn render_screen_capture_band(
+        &self,
+        renderer: &mut crate::screenshot::Renderer,
+    ) -> Result<()> {
+        let mut guard = self.lock().await;
+        let inner = self.inner.read().await;
+        let display = inner.displays.first().ok_or(Error::NotAvailable)?;
+        guard.with_lvgl(|_| {
+            // SAFETY: the graphics lock is held and the manager owns the display.
+            unsafe { renderer.render(&display.capture_scene()?) }
+        })?
+    }
+
+    /// Collect all RGBA8888 bands under one lock for desktop callers that need
+    /// an owned image.
+    #[cfg(not(target_os = "none"))]
+    pub async fn capture_screen(&self) -> Result<crate::screenshot::ScreenSnapshot> {
+        use crate::screenshot::{DEFAULT_SCREEN_CAPTURE_BAND_ROWS, Renderer, ScreenCaptureFormat};
+
+        let mut guard = self.lock().await;
+        let inner = self.inner.read().await;
+        let display = inner.displays.first().ok_or(Error::NotAvailable)?;
+        guard.with_lvgl(|_| {
+            // SAFETY: the graphics lock is held and the manager owns the display.
+            unsafe {
+                let scene = display.capture_scene()?;
+                Renderer::new(
+                    &scene,
+                    ScreenCaptureFormat::Rgba8888,
+                    DEFAULT_SCREEN_CAPTURE_BAND_ROWS,
+                )?
+                .collect_rgba(&scene)
+            }
+        })?
     }
 }
 

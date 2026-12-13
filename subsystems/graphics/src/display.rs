@@ -306,33 +306,16 @@ impl Display {
 
     /// The caller holds the graphics lock.
     #[cfg(feature = "user_interface_inspection")]
-    pub(crate) unsafe fn capture_screen(&self) -> Result<crate::screenshot::ScreenSnapshot> {
-        // SAFETY: the caller holds the lock.
-        let resolution = unsafe { self.get_resolution() };
-        if resolution.get_x() <= 0
-            || resolution.get_y() <= 0
-            || (resolution.get_x() as usize)
-                .checked_mul(resolution.get_y() as usize)
-                .is_none_or(|pixels| pixels > crate::screenshot::SCREEN_SNAPSHOT_MAX_PIXELS)
-        {
-            return Err(crate::Error::InvalidParameter);
-        }
-        // SAFETY: the caller holds the lock and the display keeps the screen live.
-        let mut capture = crate::screenshot::capture_screen(unsafe { self.get_object() })?;
-        // SAFETY: the caller holds the lock and the display keeps the layers live.
+    pub(crate) unsafe fn capture_scene(&self) -> Result<crate::screenshot::Scene> {
+        // SAFETY: the display keeps these objects live under the graphics lock.
         unsafe {
-            for layer in [
+            crate::screenshot::Scene::new(
+                self.get_resolution(),
+                self.get_object(),
                 lvgl::lv_display_get_layer_top(self.display),
                 lvgl::lv_display_get_layer_sys(self.display),
-            ] {
-                if lvgl::lv_obj_get_child_count(layer) == 0 {
-                    continue;
-                }
-                let overlay = crate::screenshot::capture_screen(layer)?;
-                crate::screenshot::composite(&mut capture, &overlay)?;
-            }
+            )
         }
-        Ok(capture)
     }
 }
 
