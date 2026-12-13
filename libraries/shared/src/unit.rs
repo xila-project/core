@@ -18,6 +18,9 @@ pub const BYTES_SUFFIX: Suffix = Suffix {
     symbol: "B",
 };
 
+/// SI prefixes that are powers of 1,000, largest first. The prefixes between two powers of
+/// 1,000 (deca, hecto, deci, centi) are not listed, so a size below 1,000 bytes prints in
+/// plain bytes.
 const PREFIXES: &[PrefixTuple] = &[
     (30, "quetta", "Q"),
     (27, "ronna", "R"),
@@ -29,11 +32,7 @@ const PREFIXES: &[PrefixTuple] = &[
     (9, "giga", "G"),
     (6, "mega", "M"),
     (3, "kilo", "k"),
-    (2, "hecto", "h"),
-    (1, "deca", "da"),
     (0, "", ""),
-    (-1, "deci", "d"),
-    (-2, "centi", "c"),
     (-3, "milli", "m"),
     (-6, "micro", "µ"),
     (-9, "nano", "n"),
@@ -269,9 +268,7 @@ mod tests {
     #[test]
     fn integer_unit_selects_prefixes_before_rounding() {
         for (threshold, below, at) in [
-            (10, "9 B", "1 daB"),
-            (100, "9.90 daB", "1 hB"),
-            (1_000, "9.99 hB", "1 kB"),
+            (1_000, "999 B", "1 kB"),
             (1_000_000, "1000.00 kB", "1 MB"),
             (1_000_000_000, "1000.00 MB", "1 GB"),
             (1_000_000_000_000, "1000.00 GB", "1 TB"),
@@ -293,6 +290,37 @@ mod tests {
             (1_025, "1.02 kB"),
             (1_026, "1.03 kB"),
             (1_995, "2.00 kB"),
+        ] {
+            assert_eq!(format!("{}", IntegerUnit::new(value, "B")), expected);
+        }
+    }
+
+    #[test]
+    fn byte_sizes_below_1000_print_in_plain_bytes() {
+        for (value, expected) in [
+            (0, "0 bytes"),
+            (26, "26 bytes"),
+            (999, "999 bytes"),
+            (1_000, "1 kbytes"),
+            (1_023, "1.02 kbytes"),
+            (1_024, "1.02 kbytes"),
+            (5_000_000_000_u64, "5 Gbytes"),
+        ] {
+            let unit = Unit::new(value as f32, BYTES_SUFFIX.name);
+            assert_eq!(format!("{}", unit), expected);
+        }
+    }
+
+    #[test]
+    fn integer_byte_sizes_below_1000_print_in_plain_bytes() {
+        for (value, expected) in [
+            (0, "0 B"),
+            (26, "26 B"),
+            (999, "999 B"),
+            (1_000, "1 kB"),
+            (1_023, "1.02 kB"),
+            (1_024, "1.02 kB"),
+            (5_000_000_000_u64, "5 GB"),
         ] {
             assert_eq!(format!("{}", IntegerUnit::new(value, "B")), expected);
         }
