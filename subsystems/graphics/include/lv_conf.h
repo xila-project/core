@@ -277,38 +277,69 @@
 #define LV_USE_DRAW_SW 1
 
 #if LV_USE_DRAW_SW
-/** RGB565 */
+/** Xila: the pixel formats that the software renderer can draw. Each format
+ *  set to 1 adds its blend code to the firmware. A draw that needs a format
+ *  set to 0 draws nothing, without a build error.
+ *
+ *  Xila draws with the formats set to 1. The `software_draw_<format>` Cargo
+ *  features of `xila-graphics` add the other formats. A replacement
+ *  `lv_conf.h` must keep the `#ifndef` guards, so that these features work.
+ */
+
+/** RGB565: displays and layers without transparency */
+#ifndef LV_DRAW_SW_SUPPORT_RGB565
 #define LV_DRAW_SW_SUPPORT_RGB565 1
+#endif
 
-/** RGB565 swapped */
+/** RGB565 swapped: SPI and parallel displays */
+#ifndef LV_DRAW_SW_SUPPORT_RGB565_SWAPPED
 #define LV_DRAW_SW_SUPPORT_RGB565_SWAPPED 1
+#endif
 
-/** RGB565A8 */
-#define LV_DRAW_SW_SUPPORT_RGB565A8 1
+/** RGB565A8: `software_draw_rgb565a8` */
+#ifndef LV_DRAW_SW_SUPPORT_RGB565A8
+#define LV_DRAW_SW_SUPPORT_RGB565A8 0
+#endif
 
-/** RGB888 */
-#define LV_DRAW_SW_SUPPORT_RGB888 1
+/** RGB888: `software_draw_rgb888`. Horizontal gradients need it. */
+#ifndef LV_DRAW_SW_SUPPORT_RGB888
+#define LV_DRAW_SW_SUPPORT_RGB888 0
+#endif
 
-/** XRGB8888 */
-#define LV_DRAW_SW_SUPPORT_XRGB8888 1
+/** XRGB8888: `software_draw_xrgb8888`, part of `rendering_xrgb8888` */
+#ifndef LV_DRAW_SW_SUPPORT_XRGB8888
+#define LV_DRAW_SW_SUPPORT_XRGB8888 0
+#endif
 
-/** ARGB8888 */
+/** ARGB8888: layers with transparency and screenshots */
+#ifndef LV_DRAW_SW_SUPPORT_ARGB8888
 #define LV_DRAW_SW_SUPPORT_ARGB8888 1
+#endif
 
-/** ARGB8888 premultiplied */
-#define LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED 1
+/** ARGB8888 premultiplied: `software_draw_argb8888_premultiplied` */
+#ifndef LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED
+#define LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED 0
+#endif
 
-/** L8 */
-#define LV_DRAW_SW_SUPPORT_L8 1
+/** L8: `software_draw_l8` */
+#ifndef LV_DRAW_SW_SUPPORT_L8
+#define LV_DRAW_SW_SUPPORT_L8 0
+#endif
 
-/** AL88 */
-#define LV_DRAW_SW_SUPPORT_AL88 1
+/** AL88: `software_draw_al88` */
+#ifndef LV_DRAW_SW_SUPPORT_AL88
+#define LV_DRAW_SW_SUPPORT_AL88 0
+#endif
 
-/** A8 */
+/** A8: drop shadows, rotated glyphs and transformed A8 images */
+#ifndef LV_DRAW_SW_SUPPORT_A8
 #define LV_DRAW_SW_SUPPORT_A8 1
+#endif
 
-/** I1 */
-#define LV_DRAW_SW_SUPPORT_I1 1
+/** I1: `software_draw_i1` */
+#ifndef LV_DRAW_SW_SUPPORT_I1
+#define LV_DRAW_SW_SUPPORT_I1 0
+#endif
 
 #if LV_DRAW_SW_SUPPORT_I1
 /** Pixels brighter than this luminance become active (set) when rendering to I1. */
