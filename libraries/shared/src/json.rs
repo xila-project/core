@@ -1,5 +1,5 @@
 /// The top-level object counts as one level. Group records and SNTP
-/// configurations also contain a list.
+/// configurations also contain a list. See Core #987.
 pub const MAXIMUM_NESTING_DEPTH: usize = 2;
 
 /// Check the depth of arrays and objects, including inside unknown fields.

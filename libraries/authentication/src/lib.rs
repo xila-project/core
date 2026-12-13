@@ -98,7 +98,7 @@ use virtual_file_system::{File, VirtualFileSystem};
 // Keep the file system and users manager in step across asynchronous operations.
 static ACCOUNT_MUTATIONS: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 
-/// Maximum size of a stored user or group record in bytes.
+/// Maximum size of a stored user or group record in bytes (Core #987).
 pub const MAXIMUM_ACCOUNT_RECORD_SIZE: usize = 4096;
 
 /// Path to the users directory in the filesystem
