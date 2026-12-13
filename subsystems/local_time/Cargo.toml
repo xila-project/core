@@ -14,6 +14,7 @@ io_error.workspace = true
 file_system = { workspace = true }
 log = { workspace = true }
 miniserde = { workspace = true }
+shared = { workspace = true }
 task = { workspace = true }
 time_zone = { workspace = true }
 users = { workspace = true }

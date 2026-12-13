@@ -3363,6 +3363,7 @@ dependencies = [
  "xila-io-error",
  "xila-little-fs",
  "xila-log",
+ "xila-shared",
  "xila-task",
  "xila-testing-support",
  "xila-time",

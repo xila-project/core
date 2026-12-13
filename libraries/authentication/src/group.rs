@@ -25,7 +25,7 @@ use users::{
 use virtual_file_system::{Directory, File};
 
 use crate::{
-    ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, create_record,
+    ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, create_record, read_record,
     remove_created_entry,
 };
 
@@ -176,9 +176,7 @@ pub async fn read_group_file(
     .await
     .map_err(Error::FailedToOpenGroupFile)?;
 
-    buffer.clear();
-
-    let read = group_file.read_to_end(buffer, 32).await;
+    let read = read_record(&mut group_file, buffer).await;
     let close = group_file.close(virtual_file_system).await;
     read.map_err(Error::FailedToReadGroupFile)?;
     close.map_err(Error::FailedToCloseFile)?;
@@ -191,6 +189,9 @@ pub(crate) fn parse_group_record(buffer: &[u8]) -> Result<Group> {
     let text = core::str::from_utf8(buffer)
         .map_err(|_| Error::FailedToParseGroupFile(miniserde::Error))?;
 
+    if !shared::json::has_supported_nesting(text) {
+        return Err(Error::FailedToParseGroupFile(miniserde::Error));
+    }
     let group: Group = miniserde::json::from_str(text).map_err(Error::FailedToParseGroupFile)?;
     if !crate::is_record_name(group.get_name()) {
         return Err(Error::FailedToParseGroupFile(miniserde::Error));

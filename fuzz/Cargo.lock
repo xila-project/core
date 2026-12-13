@@ -2079,6 +2079,7 @@ dependencies = [
  "xila-file-system",
  "xila-io-error",
  "xila-log",
+ "xila-shared",
  "xila-task",
  "xila-time-zone",
  "xila-users",

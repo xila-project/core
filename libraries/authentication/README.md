@@ -4,6 +4,11 @@ Authentication loads user and group records and checks account passwords.
 It reads the records from `/system/accounts/users/` and
 `/system/accounts/groups/`.
 
+Each record can contain up to 4,096 bytes and two levels of JSON arrays or
+objects. The top-level object counts as the first level. During start-up,
+authentication logs and skips records outside these limits and leaves them on
+disk. Account management does not save records above the size limit.
+
 ## Account groups
 
 A new account has a private primary group with the same name and identifier.

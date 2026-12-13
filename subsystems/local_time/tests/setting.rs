@@ -19,6 +19,19 @@ use virtual_file_system::{File, VirtualFileSystem};
 
 const PARIS: &str = "CET-1CEST,M3.5.0,M10.5.0/3";
 
+#[test]
+async fn time_zone_configuration_limits_nesting_in_unknown_fields() {
+    let (task, vfs) = boot().await;
+    write_configuration(vfs, task, br#"{"time_zone":"UTC0","unknown":[1]}"#).await;
+    assert_eq!(local_time::read(vfs, task).await, Ok(Setting::utc()));
+
+    write_configuration(vfs, task, br#"{"time_zone":"UTC0","unknown":[[]]}"#).await;
+    assert_eq!(
+        local_time::read(vfs, task).await,
+        Err(io_error::Kind::InvalidData)
+    );
+}
+
 async fn boot() -> (TaskIdentifier, &'static VirtualFileSystem) {
     if !log::is_initialized() {
         let _ = log::initialize(&testing_support::logger::Logger);

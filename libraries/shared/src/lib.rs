@@ -10,6 +10,8 @@
 extern crate alloc;
 
 mod any;
+/// Checks for JSON input limits.
+pub mod json;
 mod plain_data;
 // Only `#[macro_export]` macros, which Rust places at the crate root.
 mod shadow_type;
