@@ -40,7 +40,9 @@ Model retention and shared ownership are backend responsibilities.
 2. Select each input using `SET_INPUT_INDEX`. Seek the file cursor to zero, then write
    the complete tensor in contiguous chunks. Gaps are rejected; rewrites within the filled
    prefix are supported. Tensor bytes use Nanoglia's raw little-endian representation.
-3. Issue `COMPUTE`. Every input must be complete. Inference consumes input completeness,
+3. Issue `COMPUTE`. Every input must be complete, except a state input
+   (`Backend::is_state_input`), which keeps its contents from the previous inference when it was
+   not written. A state input that was written must be complete. Inference consumes input completeness,
    including on kernel failure, because the arena may reuse input storage.
 4. Select an output with `SET_OUTPUT_INDEX`, seek to zero and read its bytes. Output is
    available only after successful compute and until a successful write or next compute.
@@ -53,7 +55,9 @@ Model retention and shared ownership are backend responsibilities.
    contiguous; gaps return `InvalidArgument`. Writes exceeding `maximum_model_size()` are
    rejected with `FileTooLarge`.
 3. Issue the `LOAD` control command with a `LoadRequest` payload (`version = 1`, `encoding = 0`
-   for TensorFlow Lite).
+   for TensorFlow Lite, `flags`, `reserved = 0`). The flag `LoadRequest::STATES_BY_NAME` asks the
+   loader to hold each input and the output of the same name as a state. Unknown flags return
+   `InvalidArgument`; a loader without states returns `Unsupported`.
 4. Upon successful loading, the handle transitions to ready state and thereafter functions
    identically to a `NeuralNetworkDevice` handle (steps 1-5 of the inference protocol).
 5. Issuing inference commands before `LOAD` returns `InvalidState`. Issuing a second `LOAD`
@@ -73,3 +77,4 @@ metadata into that layout. The protocol and command identifiers remain stable ac
 
 - [0313. Keep inference state in the backend](../../documentation/decisions/0313-backend-owned-inference-state.md)
 - [0316. Bound runtime model loading](../../documentation/decisions/0316-bounded-runtime-model-loading.md)
+- [0373. Hold model states in the loader](../../documentation/decisions/0373-hold-model-states-in-the-loader.md)

@@ -13,7 +13,7 @@ use device::neural_network::{
 use drivers_neural_network::{LoaderDevice, NeuralNetworkDevice};
 use file_system::{BaseOperations, Context, ControlCommand};
 use io_error::{Kind, Result};
-use neural_network::{Backend, Loader, ModelBuffer, ModelEncoding};
+use neural_network::{Backend, LoadOptions, Loader, ModelBuffer, ModelEncoding};
 use shared::AnyByLayout;
 use std::sync::{
     Arc,
@@ -30,6 +30,8 @@ struct MockBackend {
     id: u32,
     tensor_len: usize,
     bias: u8,
+    /// The input is a state: its contents persist between inferences.
+    state: bool,
     _drop_guard: Option<DropGuard>,
 }
 
@@ -111,6 +113,10 @@ impl Backend for MockBackend {
         }
         Ok(())
     }
+
+    fn is_state_input(&self, index: usize) -> bool {
+        self.state && index == 0
+    }
 }
 
 struct MockLoader {
@@ -121,7 +127,12 @@ struct MockLoader {
 impl Loader for MockLoader {
     type Backend = MockBackend;
 
-    fn load(&self, encoding: ModelEncoding, model: ModelBuffer) -> Result<Self::Backend> {
+    fn load(
+        &self,
+        encoding: ModelEncoding,
+        options: LoadOptions,
+        model: ModelBuffer,
+    ) -> Result<Self::Backend> {
         if encoding != ModelEncoding::TensorFlowLite {
             return Err(Kind::InvalidArgument);
         }
@@ -135,6 +146,7 @@ impl Loader for MockLoader {
             id,
             tensor_len,
             bias,
+            state: options.states_by_name,
             _drop_guard: self
                 .drop_flag
                 .as_ref()
@@ -454,6 +466,7 @@ fn neural_network_device_rejects_load() {
         id: 1,
         tensor_len: 4,
         bias: 1,
+        state: false,
         _drop_guard: None,
     };
     let device = NeuralNetworkDevice::new(backend);
@@ -471,5 +484,97 @@ fn neural_network_device_rejects_load() {
         Err(Kind::Unsupported)
     );
 
+    device.close(&mut context).unwrap();
+}
+
+fn select_input_and_output(device: &LoaderDevice<MockLoader>, context: &mut Context) {
+    for command in [SET_INPUT_INDEX::IDENTIFIER, SET_OUTPUT_INDEX::IDENTIFIER] {
+        device
+            .control_sync(
+                context,
+                command,
+                AnyByLayout::from(&0u32),
+                AnyByLayout::NONE,
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn load_rejects_unknown_flags_and_reserved_values() {
+    let device = LoaderDevice::new(MockLoader {
+        max_model_size: 128,
+        drop_flag: None,
+    });
+    let model = create_model_bytes(1, 4, 1);
+    for request in [
+        LoadRequest::tensorflow_lite().with_flags(1 << 1),
+        LoadRequest {
+            reserved: 1,
+            ..LoadRequest::tensorflow_lite()
+        },
+    ] {
+        let mut context = Context::new_empty();
+        device.open(&mut context).unwrap();
+        device.write_sync(&mut context, &model, 0).unwrap();
+        assert_eq!(
+            send_load(&device, &mut context, request),
+            Err(Kind::InvalidArgument)
+        );
+        device.close(&mut context).unwrap();
+    }
+}
+
+#[test]
+fn state_input_persists_between_inferences_without_writes() {
+    let device = LoaderDevice::new(MockLoader {
+        max_model_size: 128,
+        drop_flag: None,
+    });
+    let mut context = Context::new_empty();
+    device.open(&mut context).unwrap();
+    device
+        .write_sync(&mut context, &create_model_bytes(7, 4, 3), 0)
+        .unwrap();
+    let request = LoadRequest::tensorflow_lite().with_flags(LoadRequest::STATES_BY_NAME);
+    send_load(&device, &mut context, request).unwrap();
+    select_input_and_output(&device, &mut context);
+
+    // The state starts with the contents the application writes, then the model updates it.
+    assert_eq!(device.write_sync(&mut context, &[1, 2, 3, 4], 0), Ok(4));
+    send_compute(&device, &mut context).unwrap();
+    send_compute(&device, &mut context).unwrap();
+    let mut output = [0u8; 4];
+    assert_eq!(device.read_sync(&mut context, &mut output, 0), Ok(4));
+    assert_eq!(output, [7, 8, 9, 10]);
+
+    // A partial write of a state is still an error.
+    assert_eq!(device.write_sync(&mut context, &[0, 0], 0), Ok(2));
+    assert_eq!(
+        send_compute(&device, &mut context),
+        Err(Kind::InvalidArgument)
+    );
+    device.close(&mut context).unwrap();
+}
+
+#[test]
+fn input_without_state_must_be_written_before_each_inference() {
+    let device = LoaderDevice::new(MockLoader {
+        max_model_size: 128,
+        drop_flag: None,
+    });
+    let mut context = Context::new_empty();
+    device.open(&mut context).unwrap();
+    device
+        .write_sync(&mut context, &create_model_bytes(8, 4, 3), 0)
+        .unwrap();
+    send_load(&device, &mut context, LoadRequest::tensorflow_lite()).unwrap();
+    select_input_and_output(&device, &mut context);
+    assert_eq!(device.write_sync(&mut context, &[1, 2, 3, 4], 0), Ok(4));
+    send_compute(&device, &mut context).unwrap();
+    assert_eq!(
+        send_compute(&device, &mut context),
+        Err(Kind::InvalidArgument)
+    );
     device.close(&mut context).unwrap();
 }

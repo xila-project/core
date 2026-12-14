@@ -12,7 +12,7 @@ use ::device::neural_network::{
     COMPUTE, GET_INPUT_COUNT, GET_INPUT_INFO, GET_INPUT_QUANTIZATION, GET_OUTPUT_COUNT,
     GET_OUTPUT_INFO, GET_OUTPUT_QUANTIZATION, LOAD, LoadRequest, SET_INPUT_INDEX, SET_OUTPUT_INDEX,
 };
-use neural_network::{Backend, Loader, ModelBuffer, ModelEncoding};
+use neural_network::{Backend, LoadOptions, Loader, ModelBuffer, ModelEncoding};
 
 use crate::command::validate_command;
 
@@ -121,7 +121,11 @@ enum LoaderContext<B: Backend> {
 pub(crate) fn compute<B: Backend>(backend: &B, state: &mut DeviceContext<B>) -> Result<()> {
     state.computed = false;
     for (index, filled) in state.input_filled.iter().enumerate() {
-        if backend.input_info(index)?.byte_len as usize != *filled {
+        let length = backend.input_info(index)?.byte_len as usize;
+        // A state keeps its contents between inferences: writing it is optional, but a partial
+        // write is an error as for any other input.
+        let state_kept = *filled == 0 && backend.is_state_input(index);
+        if *filled != length && !state_kept {
             return Err(Kind::InvalidArgument);
         }
     }
@@ -408,12 +412,13 @@ impl<L: Loader> BaseOperations for LoaderDevice<L> {
                     }
                     validate_command::<LOAD>(input, output)?;
                     let request = *LOAD::cast_input(input)?;
-                    if request.version != LoadRequest::VERSION || request.reserved != [0, 0] {
+                    if request.version != LoadRequest::VERSION || request.reserved != 0 {
                         return Err(Kind::InvalidArgument);
                     }
                     let encoding = ModelEncoding::try_from(request.encoding)?;
+                    let options = LoadOptions::from_flags(request.flags)?;
                     let model = core::mem::take(bytes);
-                    let backend = self.loader.load(encoding, model)?;
+                    let backend = self.loader.load(encoding, options, model)?;
                     let execution = backend.create_execution()?;
                     let input_count = backend.input_count();
                     *state = LoaderContext::Ready {

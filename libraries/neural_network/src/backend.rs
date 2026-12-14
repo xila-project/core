@@ -31,4 +31,11 @@ pub trait Backend: Send + Sync + 'static {
     ) -> Result<Self::Input<'a>>;
     fn output<'a>(&self, execution: &'a Self::Execution, index: usize) -> Result<Self::Output<'a>>;
     fn compute(&self, execution: &mut Self::Execution) -> Result<()>;
+
+    /// `true` if input `index` holds a state: the model updates it during an inference and its
+    /// contents persist until the next one, so the adapter does not require it to be written
+    /// before each inference. Backends without states keep the default.
+    fn is_state_input(&self, _index: usize) -> bool {
+        false
+    }
 }

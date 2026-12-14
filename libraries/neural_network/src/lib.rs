@@ -10,4 +10,4 @@ mod loader;
 pub use backend::Backend;
 pub use buffer::ModelBuffer;
 pub use encoding::ModelEncoding;
-pub use loader::Loader;
+pub use loader::{LoadOptions, Loader};
