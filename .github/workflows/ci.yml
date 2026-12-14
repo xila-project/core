@@ -284,7 +284,7 @@ jobs:
         uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           toolchain-task: ci:toolchain-xtensa
-          cache-mode: target
+          cache-mode: objects
           cache-generation: v1-ci-xtensa
       - name: "Setup | Locked npm dependencies"
         run: mise run deps:npm

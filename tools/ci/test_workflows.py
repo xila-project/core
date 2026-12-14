@@ -267,7 +267,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_build_cache_payloads_cover_all_cargo_target_layouts(self):
         builds = {
-            "ci.yml": {"host": "target", "wasm": "target", "abi": "target", "localization": "objects", "xtensa": "target"},
+            "ci.yml": {"host": "target", "wasm": "target", "abi": "target", "localization": "objects", "xtensa": "objects"},
             "extended.yml": {"coverage": "objects", "abi-deep": "objects"},
             "pages.yml": {"build": "objects"},
         }
