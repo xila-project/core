@@ -31,7 +31,11 @@ second project-managed mbx installation. The mise Cargo wrapper enables mbx
 when `XILA_MBX=1`, including nested mise tasks and explicit nightly selections.
 Quality checks do not opt in. No workflow retains sccache or `Swatinem/rust-cache`.
 
-WASM and profiling use the action's `target` payload, including Cargo downloads.
+The Xtensa tasks call the `esp` toolchain through `rustup`, so `ci:xtensa` runs
+`mbx` for it when `XILA_MBX=1`. The Xtensa job also caches the toolchain that
+`ci:toolchain-xtensa` installs, keyed on the Rust, Xtensa GCC and espup pins.
+
+WASM, Xtensa and profiling use the action's `target` payload, including Cargo downloads.
 Host (which tests independent workspaces), ABI, coverage, localization, and
 Pages use `objects` to cover multiple workspaces and custom target directories.
 Objects payloads do not carry Cargo registry downloads. Locale-specific target
