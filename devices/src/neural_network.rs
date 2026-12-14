@@ -26,6 +26,15 @@
 //!      Non-contiguous writes are rejected with [`io_error::Kind::InvalidArgument`].
 //!   3. Send the [`LOAD`] command with a [`LoadRequest`] payload (e.g. TensorFlow Lite format).
 //!      Upon successful preparation, the descriptor transitions to the *Ready* state.
+//!      With [`LoadRequest::STATES_BY_NAME`], each input that has the name of exactly one output
+//!      becomes a state: its contents persist from one [`COMPUTE`] to the next, the model updates
+//!      it, and the application does not need to write it before a [`COMPUTE`]. This holds the
+//!      key and value caches of a language model in the device. The backend initializes each
+//!      state, for example to zero, when it creates the execution of a new descriptor. A
+//!      [`COMPUTE`] that fails can leave a state partly updated. No command resets a state.
+//!      After such an error, close the descriptor and open it again. The new descriptor starts
+//!      with initial states. A loader descriptor then needs the model written and [`LOAD`] sent
+//!      again.
 //!   4. From this point forward, the descriptor behaves identically to a fixed-model device:
 //!      input/output inspection, tensor staging via `write()`, [`COMPUTE`], and output retrieval
 //!      via `read()`.
@@ -163,8 +172,10 @@ shared::plain_data! {
         pub version: u32,
         /// Model format encoding (`0` for TensorFlow Lite).
         pub encoding: u32,
-        /// Reserved for future expansion; must be set to `[0, 0]`.
-        pub reserved: [u32; 2],
+        /// Load options: a combination of [`LoadRequest::STATES_BY_NAME`]. Other bits must be zero.
+        pub flags: u32,
+        /// Reserved for future expansion; must be zero.
+        pub reserved: u32,
     }
 }
 
@@ -173,14 +184,28 @@ impl LoadRequest {
     pub const VERSION: u32 = 1;
     /// TensorFlow Lite flatbuffer encoding identifier.
     pub const ENCODING_TENSORFLOW_LITE: u32 = 0;
+    /// Flag: hold each input and the output of the same name in one state that persists between
+    /// inferences of the same descriptor. Inputs and outputs whose name is shared by several
+    /// inputs or several outputs are not paired. A loader that cannot hold states fails the load
+    /// with [`io_error::Kind::Unsupported`].
+    pub const STATES_BY_NAME: u32 = 1 << 0;
+    /// Every flag that this protocol version defines.
+    pub const KNOWN_FLAGS: u32 = Self::STATES_BY_NAME;
 
     /// Create a new version-1 load request with the specified model encoding.
     pub const fn new(encoding: u32) -> Self {
         Self {
             version: Self::VERSION,
             encoding,
-            reserved: [0; 2],
+            flags: 0,
+            reserved: 0,
         }
+    }
+
+    /// Return this request with `flags` added.
+    pub const fn with_flags(mut self, flags: u32) -> Self {
+        self.flags |= flags;
+        self
     }
 
     /// Create a new version-1 TensorFlow Lite load request.
