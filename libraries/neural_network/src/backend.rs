@@ -37,8 +37,8 @@ pub trait Backend: Send + Sync + 'static {
     /// before each inference. Backends without states keep the default.
     ///
     /// A backend that reports a state must initialize it in each new execution, for example to
-    /// zero. A state must never contain data from another execution or from freed memory,
-    /// because the first inference of an application can read it before any write.
+    /// zero. A state must never contain data from another execution or from freed memory. The
+    /// first inference of an application can read a state before any write.
     fn is_state_input(&self, _index: usize) -> bool {
         false
     }

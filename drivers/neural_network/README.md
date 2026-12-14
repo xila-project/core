@@ -46,7 +46,7 @@ Model retention and shared ownership are backend responsibilities.
    including on kernel failure, because the arena may reuse input storage.
 4. Select an output with `SET_OUTPUT_INDEX`, seek to zero and read its bytes. Output is
    available only after successful compute and until a successful write or next compute.
-5. Supply all inputs again for another inference. Close releases this context's arena.
+5. Supply every input again for another inference, except a state input that is not written (step 3). Close releases this context's arena. Opening the descriptor again creates a new arena with initial states.
 
 ### Runtime loading protocol (`LoaderDevice`)
 
