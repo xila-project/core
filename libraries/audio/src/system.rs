@@ -224,6 +224,22 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
         Ok(())
     }
 
+    /// Returns true when a started stream holds queued frames, that is when
+    /// [`Self::mix_next_block`] mixes audio and not only silence. A platform
+    /// can stop its output transfer while this is false, and start it again
+    /// when a write or a start makes it true. Returns [`Kind::WouldBlock`]
+    /// while another caller holds the core lock.
+    pub fn has_queued_frames(&self) -> Result<bool> {
+        let core = self.streams.lock()?;
+        Ok(core
+            .streams
+            .iter()
+            .zip(&self.occupied)
+            .any(|(stream, occupied)| {
+                occupied.load(Ordering::Acquire) && stream.started && stream.length != 0
+            }))
+    }
+
     /// Reserves a sink and resets its queue and drop counter.
     pub fn open_output(self: Pin<&Self>) -> Result<OutputHandle<'_, S, B, F, O, Q>> {
         let this = self.get_ref();

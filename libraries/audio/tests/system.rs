@@ -180,6 +180,29 @@ fn stopped_and_empty_streams_are_silent_and_stop_retains_pcm() {
 }
 
 #[test]
+fn queued_frames_count_only_for_started_streams_until_mixed() {
+    let system = core::pin::pin!(System::new().unwrap());
+    let mut output = system.as_ref().open_output().unwrap();
+    let stream = system.open_stream().unwrap();
+    assert_eq!(system.has_queued_frames(), Ok(false));
+    stream.start().unwrap();
+    assert_eq!(system.has_queued_frames(), Ok(false));
+    stream.stop().unwrap();
+    stream.write(&pcm(&[0.25, -0.25])).unwrap();
+    assert_eq!(system.has_queued_frames(), Ok(false));
+    stream.start().unwrap();
+    assert_eq!(system.has_queued_frames(), Ok(true));
+    system.as_ref().mix_next_block().unwrap();
+    output.with_consumer(|consumer| consumer.read(&mut [0; 16]));
+    assert_eq!(system.has_queued_frames(), Ok(false));
+    stream.write(&pcm(&[0.25, -0.25])).unwrap();
+    assert_eq!(system.has_queued_frames(), Ok(true));
+    // A closed stream no longer counts, even with queued frames.
+    drop(stream);
+    assert_eq!(system.has_queued_frames(), Ok(false));
+}
+
+#[test]
 fn full_output_drops_whole_blocks_without_stalling_other_outputs() {
     let system = core::pin::pin!(System::new().unwrap());
     let stream = system.open_stream().unwrap();
