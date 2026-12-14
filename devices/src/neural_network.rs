@@ -29,7 +29,9 @@
 //!      With [`LoadRequest::STATES_BY_NAME`], each input that has the name of exactly one output
 //!      becomes a state: its contents persist from one [`COMPUTE`] to the next, the model updates
 //!      it, and the application does not need to write it before a [`COMPUTE`]. This holds the
-//!      key and value caches of a language model in the device.
+//!      key and value caches of a language model in the device. A state starts initialized,
+//!      for example to zero, in each new descriptor. A [`COMPUTE`] that fails can leave a state
+//!      partly updated, so the application starts a new sequence after such an error.
 //!   4. From this point forward, the descriptor behaves identically to a fixed-model device:
 //!      input/output inspection, tensor staging via `write()`, [`COMPUTE`], and output retrieval
 //!      via `read()`.

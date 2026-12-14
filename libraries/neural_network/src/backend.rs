@@ -35,6 +35,10 @@ pub trait Backend: Send + Sync + 'static {
     /// `true` if input `index` holds a state: the model updates it during an inference and its
     /// contents persist until the next one, so the adapter does not require it to be written
     /// before each inference. Backends without states keep the default.
+    ///
+    /// A backend that reports a state must initialize it in each new execution, for example to
+    /// zero. A state must never contain data from another execution or from freed memory,
+    /// because the first inference of an application can read it before any write.
     fn is_state_input(&self, _index: usize) -> bool {
         false
     }
