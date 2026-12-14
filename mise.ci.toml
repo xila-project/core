@@ -111,6 +111,10 @@ if [ -n "${GITHUB_PATH:-}" ] && [ -n "${GITHUB_ENV:-}" ]; then
   printf '%s\\n' "${gcc%/*}" >> "$GITHUB_PATH"
   printf 'LIBCLANG_PATH=%s\\n' "$LIBCLANG_PATH" >> "$GITHUB_ENV"
 fi
+# The build cache key follows this compiler.
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  echo "version=esp" >> "$GITHUB_OUTPUT"
+fi
 """
 
 [tasks."ci:toolchain-nightly"]
@@ -646,14 +650,24 @@ env = { CC_xtensa_esp32s3_none_elf = "xtensa-esp32s3-elf-gcc", BINDGEN_EXTRA_CLA
 # CAS: like esp-hal for these chips, select portable-atomic's single-core backend.
 run = """
 set -eu
-rustup run esp cargo build --locked -Zbuild-std=core,alloc --target xtensa-esp32s3-none-elf -p xila-little-fs -p xila-graphics -p xila-stackful -p xila-virtual-file-system -p xila-native-loader -p xila-abi-application -p xila-executable -p xila-time-zone --features xila-time-zone/iana-all,xila-time-zone/iana-legacy-aliases,xila-graphics/rendering_rgb565,xila-abi-application/network,xila-abi-application/graphics,xila-executable/gdb-jit,xila-executable/graphics
+# Cargo of the esp toolchain. With XILA_MBX=1, which continuous integration sets
+# for its build cache, mr-boxington runs it. mbx takes the Cargo to run from
+# CARGO: without it, it can run the Cargo of another toolchain.
+esp_cargo() {
+  if [ "${XILA_MBX:-0}" = 1 ]; then
+    CARGO=$(rustup which --toolchain esp cargo) rustup run esp mbx "$@"
+  else
+    rustup run esp cargo "$@"
+  fi
+}
+esp_cargo build --locked -Zbuild-std=core,alloc --target xtensa-esp32s3-none-elf -p xila-little-fs -p xila-graphics -p xila-stackful -p xila-virtual-file-system -p xila-native-loader -p xila-abi-application -p xila-executable -p xila-time-zone --features xila-time-zone/iana-all,xila-time-zone/iana-legacy-aliases,xila-graphics/rendering_rgb565,xila-abi-application/network,xila-abi-application/graphics,xila-executable/gdb-jit,xila-executable/graphics
 out_directories=$(
-  rustup run esp cargo check --locked -Zbuild-std=core,alloc --target xtensa-esp32s3-none-elf -p xila-little-fs -p xila-graphics --features xila-graphics/rendering_rgb565 --message-format=json \
+  esp_cargo check --locked -Zbuild-std=core,alloc --target xtensa-esp32s3-none-elf -p xila-little-fs -p xila-graphics --features xila-graphics/rendering_rgb565 --message-format=json \
     | grep '"reason":"build-script-executed"' | grep -o '"out_dir":"[^"]*"' | cut -d '"' -f 4 | sort -u
 )
 bash tools/ci/check_xtensa_link.sh $out_directories
-rustup run esp cargo build --locked -Zbuild-std=core,alloc --target xtensa-esp32-none-elf -p xila-stackful -p xila-virtual-file-system -p xila-native-loader -p xila-abi-application
-RUSTFLAGS="--cfg portable_atomic_unsafe_assume_single_core" rustup run esp cargo build --locked -Zbuild-std=core,alloc --target xtensa-esp32s2-none-elf -p xila-stackful -p xila-virtual-file-system -p xila-native-loader -p xila-abi-application
+esp_cargo build --locked -Zbuild-std=core,alloc --target xtensa-esp32-none-elf -p xila-stackful -p xila-virtual-file-system -p xila-native-loader -p xila-abi-application
+RUSTFLAGS="--cfg portable_atomic_unsafe_assume_single_core" esp_cargo build --locked -Zbuild-std=core,alloc --target xtensa-esp32s2-none-elf -p xila-stackful -p xila-virtual-file-system -p xila-native-loader -p xila-abi-application
 """
 
 [tasks."ci:bare-metal-no-cas"]

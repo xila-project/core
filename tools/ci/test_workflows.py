@@ -267,7 +267,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_build_cache_payloads_cover_all_cargo_target_layouts(self):
         builds = {
-            "ci.yml": {"host": "target", "wasm": "target", "abi": "target", "localization": "objects"},
+            "ci.yml": {"host": "target", "wasm": "target", "abi": "target", "localization": "objects", "xtensa": "objects"},
             "extended.yml": {"coverage": "objects", "abi-deep": "objects"},
             "pages.yml": {"build": "objects"},
         }
@@ -547,7 +547,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_xtensa_build_uses_pinned_toolchain_setup(self):
         xtensa = job("ci.yml", "xtensa")
-        setup = "run: mise run ci:toolchain-xtensa"
+        setup = "toolchain-task: ci:toolchain-xtensa"
         build = "run: mise run ci:xtensa"
         self.assertIn(setup, xtensa)
         self.assertIn(build, xtensa)
@@ -561,6 +561,12 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertEqual(task["tools"]["github:esp-rs/espup"], pins["espup_version"])
         self.assertIn('--toolchain-version "{{ vars.rust_version }}.0"', task["run"])
         self.assertIn('--crosstool-toolchain-version "{{ vars.esp_gcc_version }}"', task["run"])
+        # The build cache key follows the Xtensa compiler, and the Xtensa builds
+        # go through the cache when the job enables it.
+        self.assertIn('echo "version=esp" >> "$GITHUB_OUTPUT"', task["run"])
+        build_run = ci_config()["tasks"]["ci:xtensa"]["run"]
+        self.assertEqual(build_run.count("rustup run esp cargo"), 1)
+        self.assertIn("rustup run esp mbx", build_run)
 
     def test_primary_abi_matrix_checks_both_memory_modes_on_every_event(self):
         abi = job("ci.yml", "abi")

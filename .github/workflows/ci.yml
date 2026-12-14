@@ -261,17 +261,31 @@ jobs:
     timeout-minutes: 20
     env:
       MISE_ENV: ci
+      XILA_MBX: "1"
     steps:
       - name: "Setup | Checkout sources"
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: "Setup | Activate mise"
-        uses: jdx/mise-action@v5.5.0
+      - name: "Setup | Xtensa toolchain cache key"
+        id: xtensa-pins
+        run: |
+          set -euo pipefail
+          pins=$(sed -n -E 's/^(rust_version|esp_gcc_version|espup_version) = "(.*)"$/\1-\2/p' mise.toml)
+          test "$(printf '%s\n' "$pins" | wc -l)" -eq 3
+          printf 'value=%s\n' "${pins//$'\n'/-}" >> "$GITHUB_OUTPUT"
+      # Change `v1` when `ci:toolchain-xtensa` installs different components.
+      - name: "Setup | Xtensa toolchain cache"
+        uses: actions/cache@v6
         with:
-          version: "2026.12.0"
-      - name: "Setup | Xtensa Rust, GCC and libclang"
-        run: mise run ci:toolchain-xtensa
+          path: ~/.rustup/toolchains/esp
+          key: xtensa-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xtensa-pins.outputs.value }}
+      - name: "Setup | Xtensa Rust, GCC, libclang and build cache"
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
+        with:
+          toolchain-task: ci:toolchain-xtensa
+          cache-mode: objects
+          cache-generation: v1-ci-xtensa
       - name: "Setup | Locked npm dependencies"
         run: mise run deps:npm
       - name: "Build | Bare-metal ESP32-S3 LittleFS and graphics, Xtensa stackful"
