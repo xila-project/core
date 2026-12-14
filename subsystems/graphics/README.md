@@ -175,8 +175,11 @@ the firmware links a second Montserrat 14 of about 14 KB.
 
 Enable `input_injection` in `xila-graphics` or `graphics_input_injection`
 in `xila` to send pointer and keyboard events. At startup, the graphics manager
-registers a virtual pointer and keypad and reserves a queue for 512 events.
-The manager keeps the devices and queue until it stops.
+creates an empty queue and registers a virtual pointer and keypad. It reserves
+storage for 512 events the first time it queues input. If the reservation fails,
+the injection returns `Error::OutOfMemory` and the next injection tries again.
+Semantic clicks report this error as `out_of_memory`. The manager keeps the
+devices and any reserved storage until it stops.
 
 Enable `user_interface_inspection` in `xila-graphics` or `graphics_user_interface_inspection` in
 `xila` to capture screenshots and read the UI tree. Semantic clicks require

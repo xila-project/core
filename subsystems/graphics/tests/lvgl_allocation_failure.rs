@@ -317,6 +317,11 @@ fn scenario() {
         render_after_refusal();
         return;
     }
+    #[cfg(feature = "input_injection")]
+    if name == "input_queue_reservation" {
+        input_queue_reservation(manager);
+        return;
+    }
     manager
         .with_lvgl_sync(|_| {
             let parent = unsafe { lvgl::lv_screen_active() };
@@ -344,6 +349,40 @@ fn scenario() {
             Ok(())
         })
         .unwrap();
+}
+
+#[cfg(feature = "input_injection")]
+fn input_queue_reservation(manager: &Manager) {
+    let point = Point::new(12, 17);
+    let refused = REFUSED.load(Ordering::Relaxed);
+    allow_growth(0);
+    let result = task::block_on(manager.inject_pointer_move(point));
+    remove_limit();
+    assert_eq!(result, Err(graphics::Error::OutOfMemory));
+    assert_eq!(REFUSED.load(Ordering::Relaxed), refused + 1);
+
+    task::block_on(manager.inject_pointer_button(graphics::input::State::Pressed)).unwrap();
+    manager
+        .with_lvgl_sync(|_| {
+            // SAFETY: the session protects the live input list. The manager owns the pointer.
+            unsafe {
+                let mut pointer = lvgl::lv_indev_get_next(core::ptr::null_mut());
+                while !pointer.is_null()
+                    && lvgl::lv_indev_get_type(pointer)
+                        != lvgl::lv_indev_type_t_LV_INDEV_TYPE_POINTER
+                {
+                    pointer = lvgl::lv_indev_get_next(pointer);
+                }
+                assert!(!pointer.is_null());
+                lvgl::lv_indev_read(pointer);
+                let mut delivered = lvgl::lv_point_t::default();
+                lvgl::lv_indev_get_point(pointer, &mut delivered);
+                assert_eq!((delivered.x, delivered.y), (0, 0));
+            }
+            Ok(())
+        })
+        .unwrap();
+    task::block_on(manager.inject_pointer_move(point)).unwrap();
 }
 
 /// Use up the memory down to the reserve through the executor, then render.
@@ -397,6 +436,15 @@ fn rendering_works_at_the_reserve_after_a_refusal() {
     match run_scenario("render_after_refusal") {
         Outcome::Finished => {}
         other => panic!("rendering failed at the reserve: {other:?}"),
+    }
+}
+
+#[cfg(feature = "input_injection")]
+#[test]
+fn input_queue_reservation_failure_can_be_retried() {
+    match run_scenario("input_queue_reservation") {
+        Outcome::Finished => {}
+        other => panic!("input queue reservation test failed: {other:?}"),
     }
 }
 
