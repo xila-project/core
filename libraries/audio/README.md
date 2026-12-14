@@ -107,6 +107,12 @@ without room for the full block drops that incoming block, preserves its queued
 PCM, and increments its own `dropped_blocks()` counter. Other sinks and application
 queues continue. The next block can be admitted after its consumer drains space.
 
+`has_queued_frames()` returns true when a started stream holds queued frames,
+that is when `mix_next_block()` mixes audio and not only silence. A platform can
+stop its output transfer while it is false, and start the transfer again when a
+write or a start makes it true. It returns `WouldBlock` while the lock below is
+busy.
+
 Writes, controls and mixing use an atomic try-lock: contention returns
 `WouldBlock` immediately; `writable()` conservatively returns zero while busy.
 The scheduler should retry a skipped mix at its next opportunity. Output consumers
