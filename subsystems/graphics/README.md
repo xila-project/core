@@ -155,6 +155,11 @@ glyphs from `glyphs_cyrillic`:
 
 - U+02BC (Ukrainian apostrophe) and U+2116 (numero sign).
 - U+0402-U+0404, U+040A-U+040F, U+0452-U+0454, U+0459-U+045F and U+0490-U+0491.
+
+Unscii also lacks U+FFFD, the replacement character. For this reason,
+`shared::utf8::utf8_chunks` yields `?` for invalid UTF-8. A U+FFFD that is
+part of valid text shows as the placeholder rectangle.
+
 Chinese and Japanese builds take only the characters of their catalogs
 from Source Han Sans; see [`fonts/README.md`](fonts/README.md).
 

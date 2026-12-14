@@ -10,6 +10,7 @@ graphics = { package = "xila-graphics", path = "../..", default-features = false
 
 [dev-dependencies]
 graphics-font-pipeline-test = { package = "xila-graphics-font-pipeline-test", path = "../font_pipeline" }
+shared = { package = "xila-shared", path = "../../../../libraries/shared" }
 
 [features]
 # Forward the glyph set features so the tests know the selected alphabets.
