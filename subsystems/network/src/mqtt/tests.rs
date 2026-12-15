@@ -1,12 +1,35 @@
-//! Tests of the MQTT frame codec.
+//! Tests of the MQTT client device against a scripted broker on the loopback interface.
 //!
-//! The expected bytes follow the frame layout of the module `device::mqtt`.
+//! The broker side uses byte strings that follow the MQTT specifications (3.1.1 and 5.0),
+//! not the encoder of the client crate.
+
+extern crate std;
 
 use alloc::vec::Vec;
+use core::{future::Future, future::poll_fn, time::Duration};
 
+use embassy_futures::select::{Either, select};
+use file_system::{BaseOperations, Context};
 use io_error::Kind;
 
-use super::frame::{self, Command};
+use super::{
+    frame::{self, Command},
+    *,
+};
+use crate::{
+    Port, TcpSocket,
+    tests::{initialize, task_manager},
+};
+
+const HOST: [u8; 4] = [127, 0, 0, 1];
+
+/// Fail a test that waits too long.
+async fn within<T>(future: impl Future<Output = T>) -> T {
+    match select(future, task::sleep(Duration::from_secs(20))).await {
+        Either::First(value) => value,
+        Either::Second(_) => panic!("the test timed out"),
+    }
+}
 
 fn build(kind: u8, body: &[u8]) -> Vec<u8> {
     let mut frame = Vec::from([kind]);
@@ -61,6 +84,99 @@ fn publish(flags: u8, topic: &str, payload: &[u8]) -> Vec<u8> {
     body.extend_from_slice(topic.as_bytes());
     body.extend_from_slice(payload);
     build(0x04, &body)
+}
+
+fn open(device: &MqttClientDevice) -> Context {
+    let mut context = Context::new_empty();
+    device.open(&mut context).unwrap();
+    context
+}
+
+async fn write(
+    device: &MqttClientDevice,
+    context: &mut Context,
+    bytes: &[u8],
+) -> io_error::Result<usize> {
+    poll_fn(|cx| device.write(context, cx, bytes, 0)).await
+}
+
+async fn read(
+    device: &MqttClientDevice,
+    context: &mut Context,
+    buffer: &mut [u8],
+) -> io_error::Result<usize> {
+    poll_fn(|cx| device.read(context, cx, buffer, 0)).await
+}
+
+/// Read one whole event frame, `chunk` bytes at a time.
+async fn event(device: &MqttClientDevice, context: &mut Context, chunk: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut total = None;
+    while total.is_none_or(|total| bytes.len() < total) {
+        let mut buffer = std::vec![0; chunk];
+        let length = read(device, context, &mut buffer).await.unwrap();
+        assert_ne!(length, 0, "the stream ended inside an event");
+        bytes.extend_from_slice(&buffer[..length]);
+        if total.is_none() && bytes.len() >= 3 {
+            total = Some(3 + usize::from(u16::from_le_bytes([bytes[1], bytes[2]])));
+        }
+    }
+    assert_eq!(Some(bytes.len()), total, "a read crossed an event boundary");
+    bytes
+}
+
+async fn listen(port: u16) -> TcpSocket {
+    let manager = initialize().await;
+    let listener = manager.new_tcp_socket(1024, 1024, None).await.unwrap();
+    listener
+        .with_mutable(|socket| socket.listen(port).unwrap())
+        .await;
+    listener
+}
+
+async fn accept(listener: &mut TcpSocket, port: u16) {
+    listener
+        .accept(Some(HOST), Port::from_inner(port))
+        .await
+        .unwrap();
+}
+
+async fn read_exact(socket: &mut TcpSocket, buffer: &mut [u8]) {
+    let mut filled = 0;
+    while filled < buffer.len() {
+        let length = socket.read(&mut buffer[filled..]).await.unwrap();
+        assert_ne!(length, 0, "the client closed the connection");
+        filled += length;
+    }
+}
+
+/// Read one MQTT control packet, including its fixed header.
+async fn packet(socket: &mut TcpSocket) -> Vec<u8> {
+    let mut packet = std::vec![0; 1];
+    read_exact(socket, &mut packet).await;
+    let mut length = 0;
+    let mut shift = 0;
+    loop {
+        let mut byte = [0];
+        read_exact(socket, &mut byte).await;
+        packet.push(byte[0]);
+        length |= usize::from(byte[0] & 0x7f) << shift;
+        shift += 7;
+        if byte[0] & 0x80 == 0 {
+            break;
+        }
+    }
+    let start = packet.len();
+    packet.resize(start + length, 0);
+    read_exact(socket, &mut packet[start..]).await;
+    packet
+}
+
+async fn send(socket: &mut TcpSocket, bytes: &[u8]) {
+    let mut sent = 0;
+    while sent < bytes.len() {
+        sent += socket.write(&bytes[sent..]).await.unwrap();
+    }
 }
 
 #[test]
@@ -174,4 +290,556 @@ fn events_use_the_documented_layout() {
         frame::disconnected(Some(Kind::TimedOut)),
         [0x83, 2, 0, kind[0], kind[1]]
     );
+}
+
+#[task::test]
+async fn an_mqtt_3_1_1_session_publishes_and_receives() {
+    within(async {
+        const PORT: u16 = 51201;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+
+        let command = connect(4, 0b1, 0, PORT, "xila");
+        assert_eq!(
+            write(&device, &mut context, &command).await,
+            Ok(command.len())
+        );
+        accept(&mut listener, PORT).await;
+        assert_eq!(
+            packet(&mut listener).await,
+            [
+                0x10, 0x10, 0, 4, b'M', b'Q', b'T', b'T', 4, 0x02, 0, 0, 0, 4, b'x', b'i', b'l',
+                b'a'
+            ]
+        );
+        send(&mut listener, &[0x20, 0x02, 0x00, 0x00]).await;
+        assert_eq!(event(&device, &mut context, 64).await, [0x81, 1, 0, 0]);
+
+        write(&device, &mut context, &subscribe(1, "a/b"))
+            .await
+            .unwrap();
+        let packet_subscribe = packet(&mut listener).await;
+        assert_eq!(packet_subscribe[..2], [0x82, 8]);
+        assert_eq!(packet_subscribe[4..], [0, 3, b'a', b'/', b'b', 1]);
+        send(
+            &mut listener,
+            &[0x90, 3, packet_subscribe[2], packet_subscribe[3], 1],
+        )
+        .await;
+
+        send(
+            &mut listener,
+            &[0x30, 7, 0, 3, b'a', b'/', b'b', b'h', b'i'],
+        )
+        .await;
+        assert_eq!(
+            event(&device, &mut context, 64).await,
+            [0x82, 8, 0, 0, 3, 0, b'a', b'/', b'b', b'h', b'i']
+        );
+
+        write(&device, &mut context, &publish(0b100, "c/d", b"yo"))
+            .await
+            .unwrap();
+        assert_eq!(
+            packet(&mut listener).await,
+            [0x31, 7, 0, 3, b'c', b'/', b'd', b'y', b'o']
+        );
+
+        write(&device, &mut context, &publish(0b1, "e", b"z"))
+            .await
+            .unwrap();
+        let packet_publish = packet(&mut listener).await;
+        assert_eq!(packet_publish[..2], [0x32, 6]);
+        assert_eq!(packet_publish[2..5], [0, 1, b'e']);
+        assert_eq!(packet_publish[7], b'z');
+        send(
+            &mut listener,
+            &[0x40, 2, packet_publish[5], packet_publish[6]],
+        )
+        .await;
+
+        write(&device, &mut context, &build(0x03, b"a/b"))
+            .await
+            .unwrap();
+        let packet_unsubscribe = packet(&mut listener).await;
+        assert_eq!(packet_unsubscribe[0], 0xa2);
+        assert_eq!(packet_unsubscribe[4..], [0, 3, b'a', b'/', b'b']);
+        send(
+            &mut listener,
+            &[0xb0, 2, packet_unsubscribe[2], packet_unsubscribe[3]],
+        )
+        .await;
+
+        write(&device, &mut context, &build(0x05, b""))
+            .await
+            .unwrap();
+        assert_eq!(packet(&mut listener).await, [0xe0, 0]);
+        assert_eq!(event(&device, &mut context, 64).await, [0x83, 2, 0, 0, 0]);
+        assert_eq!(read(&device, &mut context, &mut [0; 8]).await, Ok(0));
+        let command = publish(0, "a", b"");
+        assert_eq!(
+            write(&device, &mut context, &command).await,
+            Err(Kind::BrokenPipe)
+        );
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn closing_the_device_disconnects_from_the_broker() {
+    within(async {
+        const PORT: u16 = 51206;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+
+        write(&device, &mut context, &connect(4, 1, 0, PORT, "x"))
+            .await
+            .unwrap();
+        accept(&mut listener, PORT).await;
+        packet(&mut listener).await;
+        send(&mut listener, &[0x20, 2, 0, 0]).await;
+        event(&device, &mut context, 64).await;
+        device.close(&mut context).unwrap();
+        assert_eq!(packet(&mut listener).await, [0xe0, 0]);
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_refused_connection_ends_the_session_with_an_error() {
+    within(async {
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+
+        // No listener on this port.
+        write(&device, &mut context, &connect(4, 1, 0, 51299, "x"))
+            .await
+            .unwrap();
+        let ended = event(&device, &mut context, 64).await;
+        assert_eq!(ended[..3], [0x83, 2, 0]);
+        assert_ne!(u16::from_le_bytes([ended[3], ended[4]]), 0);
+        assert_eq!(read(&device, &mut context, &mut [0; 8]).await, Ok(0));
+        assert_eq!(
+            write(&device, &mut context, &build(0x05, b"")).await,
+            Err(Kind::BrokenPipe)
+        );
+        device.close(&mut context).unwrap();
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_rejected_connection_ends_the_session_with_a_protocol_error() {
+    within(async {
+        const PORT: u16 = 51207;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+
+        write(&device, &mut context, &connect(4, 1, 0, PORT, "x"))
+            .await
+            .unwrap();
+        accept(&mut listener, PORT).await;
+        packet(&mut listener).await;
+        // Return code 5: not authorized.
+        send(&mut listener, &[0x20, 2, 0, 5]).await;
+        let kind = Kind::ProtocolError.id().to_le_bytes();
+        assert_eq!(
+            event(&device, &mut context, 64).await,
+            [0x83, 2, 0, kind[0], kind[1]]
+        );
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn an_mqtt_5_session_connects_subscribes_and_receives() {
+    within(async {
+        const PORT: u16 = 51202;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+
+        write(&device, &mut context, &connect(5, 0, 0, PORT, "xila"))
+            .await
+            .unwrap();
+        accept(&mut listener, PORT).await;
+        let packet_connect = packet(&mut listener).await;
+        assert_eq!(packet_connect[0], 0x10);
+        assert_eq!(packet_connect[2..9], [0, 4, b'M', b'Q', b'T', b'T', 5]);
+        send(&mut listener, &[0x20, 3, 0, 0, 0]).await;
+        assert_eq!(event(&device, &mut context, 64).await, [0x81, 1, 0, 0]);
+
+        write(&device, &mut context, &subscribe(0, "t"))
+            .await
+            .unwrap();
+        let packet_subscribe = packet(&mut listener).await;
+        assert_eq!(packet_subscribe[0], 0x82);
+        send(
+            &mut listener,
+            &[0x90, 4, packet_subscribe[2], packet_subscribe[3], 0, 0],
+        )
+        .await;
+
+        // Topic, empty properties, payload.
+        send(&mut listener, &[0x30, 7, 0, 1, b't', 0, b'o', b'k', b'!']).await;
+        assert_eq!(
+            event(&device, &mut context, 64).await,
+            [0x82, 7, 0, 0, 1, 0, b't', b'o', b'k', b'!']
+        );
+
+        write(&device, &mut context, &build(0x05, b""))
+            .await
+            .unwrap();
+        assert_eq!(packet(&mut listener).await[0], 0xe0);
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn an_event_can_be_read_one_byte_at_a_time() {
+    within(async {
+        const PORT: u16 = 51203;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+
+        write(&device, &mut context, &connect(4, 1, 0, PORT, "x"))
+            .await
+            .unwrap();
+        accept(&mut listener, PORT).await;
+        packet(&mut listener).await;
+        send(&mut listener, &[0x20, 2, 0, 0]).await;
+        assert_eq!(event(&device, &mut context, 1).await, [0x81, 1, 0, 0]);
+        write(&device, &mut context, &subscribe(0, "q"))
+            .await
+            .unwrap();
+        let subscription = packet(&mut listener).await;
+        send(
+            &mut listener,
+            &[0x90, 3, subscription[2], subscription[3], 0],
+        )
+        .await;
+        send(&mut listener, &[0x30, 4, 0, 1, b'q', b'!']).await;
+        assert_eq!(
+            event(&device, &mut context, 1).await,
+            [0x82, 5, 0, 0, 1, 0, b'q', b'!']
+        );
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn many_acknowledged_publications_do_not_stall() {
+    within(async {
+        const PORT: u16 = 51204;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+
+        write(&device, &mut context, &connect(4, 1, 0, PORT, "x"))
+            .await
+            .unwrap();
+        accept(&mut listener, PORT).await;
+        packet(&mut listener).await;
+        send(&mut listener, &[0x20, 2, 0, 0]).await;
+        event(&device, &mut context, 64).await;
+
+        let writer = async {
+            for number in 0..12u8 {
+                write(&device, &mut context, &publish(0b1, "n", &[number]))
+                    .await
+                    .unwrap();
+            }
+        };
+        let broker = async {
+            for number in 0..12u8 {
+                let received = packet(&mut listener).await;
+                assert_eq!(received[0], 0x32);
+                assert_eq!(received[received.len() - 1], number);
+                send(&mut listener, &[0x40, 2, received[5], received[6]]).await;
+            }
+        };
+        embassy_futures::join::join(writer, broker).await;
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn the_session_sends_keep_alive_packets() {
+    within(async {
+        const PORT: u16 = 51205;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+
+        write(&device, &mut context, &connect(4, 1, 2, PORT, "x"))
+            .await
+            .unwrap();
+        accept(&mut listener, PORT).await;
+        let packet_connect = packet(&mut listener).await;
+        // The keep-alive interval is in the variable header.
+        assert_eq!(packet_connect[10..12], [0, 2]);
+        send(&mut listener, &[0x20, 2, 0, 0]).await;
+        event(&device, &mut context, 64).await;
+        assert_eq!(packet(&mut listener).await, [0xc0, 0]);
+        send(&mut listener, &[0xd0, 0]).await;
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_tls_request_without_the_service_fails() {
+    within(async {
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+
+        write(&device, &mut context, &connect(4, 0b11, 0, 8883, "x"))
+            .await
+            .unwrap();
+        let kind = Kind::Unsupported.id().to_le_bytes();
+        assert_eq!(
+            event(&device, &mut context, 64).await,
+            [0x83, 2, 0, kind[0], kind[1]]
+        );
+        device.close(&mut context).unwrap();
+    })
+    .await;
+}
+
+#[task::test]
+async fn commands_are_checked_when_they_are_written() {
+    within(async {
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+
+        assert_eq!(
+            read(&device, &mut context, &mut [0; 8]).await,
+            Err(Kind::NotConnected)
+        );
+        assert_eq!(
+            write(&device, &mut context, &subscribe(0, "a")).await,
+            Err(Kind::NotConnected)
+        );
+        assert_eq!(
+            write(&device, &mut context, b"\x01").await,
+            Err(Kind::InvalidArgument)
+        );
+        assert_eq!(
+            write(&device, &mut context, &publish(0, "a", &[0; 2000])).await,
+            Err(Kind::MessageTooLarge)
+        );
+
+        // A second `CONNECT` fails while the first session runs.
+        let command = connect(4, 0, 0, 51298, "x");
+        write(&device, &mut context, &command).await.unwrap();
+        assert_eq!(
+            write(&device, &mut context, &command).await,
+            Err(Kind::InvalidState)
+        );
+        device.close(&mut context).unwrap();
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_duplicated_opening_keeps_the_session_until_the_last_close() {
+    within(async {
+        const PORT: u16 = 51208;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+
+        write(&device, &mut context, &connect(4, 1, 0, PORT, "x"))
+            .await
+            .unwrap();
+        accept(&mut listener, PORT).await;
+        packet(&mut listener).await;
+        send(&mut listener, &[0x20, 2, 0, 0]).await;
+
+        let mut duplicate = device.clone_context(&context).unwrap();
+        device.close(&mut context).unwrap();
+        assert_eq!(event(&device, &mut duplicate, 64).await, [0x81, 1, 0, 0]);
+        write(&device, &mut duplicate, &publish(0, "d", b"1"))
+            .await
+            .unwrap();
+        assert_eq!(packet(&mut listener).await, [0x30, 4, 0, 1, b'd', b'1']);
+        device.close(&mut duplicate).unwrap();
+        assert_eq!(packet(&mut listener).await, [0xe0, 0]);
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+/// The packet identifier of a QoS 1 `PUBLISH` packet whose topic is one byte long.
+fn publish_identifier(packet: &[u8]) -> [u8; 2] {
+    let mut offset = 1;
+    while packet[offset] & 0x80 != 0 {
+        offset += 1;
+    }
+    // After the length: the topic length (2 bytes), the topic (1 byte), the identifier.
+    offset += 1 + 2 + 1;
+    [packet[offset], packet[offset + 1]]
+}
+
+#[task::test]
+async fn large_publications_wait_for_room_in_the_buffer() {
+    within(async {
+        const PORT: u16 = 51209;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+        write(&device, &mut context, &connect(4, 1, 0, PORT, "x"))
+            .await
+            .unwrap();
+        accept(&mut listener, PORT).await;
+        packet(&mut listener).await;
+        send(&mut listener, &[0x20, 2, 0, 0]).await;
+        event(&device, &mut context, 64).await;
+
+        // The second publication does not fit the buffer while the first waits for its
+        // acknowledgement. The session waits and stays up.
+        let payload = [7u8; 600];
+        write(&device, &mut context, &publish(0b1, "n", &payload))
+            .await
+            .unwrap();
+        write(&device, &mut context, &publish(0b1, "n", &payload))
+            .await
+            .unwrap();
+        let first = packet(&mut listener).await;
+        assert_eq!(first[0], 0x32);
+        let pending = select(
+            packet(&mut listener),
+            task::sleep(Duration::from_millis(500)),
+        )
+        .await;
+        assert!(
+            matches!(pending, Either::Second(_)),
+            "the second publication left before the first acknowledgement"
+        );
+
+        let identifier = publish_identifier(&first);
+        send(&mut listener, &[0x40, 2, identifier[0], identifier[1]]).await;
+        let second = packet(&mut listener).await;
+        assert_eq!(second[0], 0x32);
+        let identifier = publish_identifier(&second);
+        send(&mut listener, &[0x40, 2, identifier[0], identifier[1]]).await;
+        device.close(&mut context).unwrap();
+        assert_eq!(packet(&mut listener).await, [0xe0, 0]);
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_subscription_waits_while_eight_publications_wait_for_acknowledgements() {
+    within(async {
+        const PORT: u16 = 51210;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+        write(&device, &mut context, &connect(4, 1, 0, PORT, "x"))
+            .await
+            .unwrap();
+        accept(&mut listener, PORT).await;
+        packet(&mut listener).await;
+        send(&mut listener, &[0x20, 2, 0, 0]).await;
+        event(&device, &mut context, 64).await;
+
+        // The client keeps at most eight packets that wait for an acknowledgement.
+        for number in 0..8u8 {
+            write(&device, &mut context, &publish(0b1, "n", &[number]))
+                .await
+                .unwrap();
+        }
+        write(&device, &mut context, &subscribe(0, "a"))
+            .await
+            .unwrap();
+        let mut identifiers = Vec::new();
+        for _ in 0..8 {
+            identifiers.push(publish_identifier(&packet(&mut listener).await));
+        }
+        let pending = select(
+            packet(&mut listener),
+            task::sleep(Duration::from_millis(500)),
+        )
+        .await;
+        assert!(
+            matches!(pending, Either::Second(_)),
+            "the subscription left while eight packets waited"
+        );
+
+        for identifier in identifiers {
+            send(&mut listener, &[0x40, 2, identifier[0], identifier[1]]).await;
+        }
+        let subscription = packet(&mut listener).await;
+        assert_eq!(subscription[0], 0x82);
+        send(
+            &mut listener,
+            &[0x90, 3, subscription[2], subscription[3], 0],
+        )
+        .await;
+        device.close(&mut context).unwrap();
+        assert_eq!(packet(&mut listener).await, [0xe0, 0]);
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn commands_written_before_a_close_are_sent() {
+    within(async {
+        const PORT: u16 = 51211;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+        write(&device, &mut context, &connect(4, 1, 0, PORT, "x"))
+            .await
+            .unwrap();
+        write(&device, &mut context, &publish(0, "t", b"hello"))
+            .await
+            .unwrap();
+        // The session is still connecting.
+        device.close(&mut context).unwrap();
+
+        accept(&mut listener, PORT).await;
+        packet(&mut listener).await;
+        send(&mut listener, &[0x20, 2, 0, 0]).await;
+        assert_eq!(
+            packet(&mut listener).await,
+            [0x30, 8, 0, 1, b't', b'h', b'e', b'l', b'l', b'o']
+        );
+        assert_eq!(packet(&mut listener).await, [0xe0, 0]);
+        listener.close_forced().await;
+    })
+    .await;
 }
