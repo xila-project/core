@@ -68,6 +68,7 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
 #[cfg(any(
     feature = "adc",
     feature = "can",
+    feature = "dac",
     feature = "gpio",
     feature = "human-interface",
     feature = "one_wire",
@@ -86,6 +87,7 @@ pub(crate) fn device_path(directory: &Path, name: &str) -> Result<file_system::P
 #[cfg(any(
     feature = "adc",
     feature = "can",
+    feature = "dac",
     feature = "gpio",
     feature = "human-interface",
     feature = "one_wire",

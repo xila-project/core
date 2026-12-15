@@ -43,6 +43,7 @@ impl Path {
     pub const I2C_DEVICES: &'static Path = Self::from_str("/devices/i2c");
     pub const SPI_DEVICES: &'static Path = Self::from_str("/devices/spi");
     pub const ADC_DEVICES: &'static Path = Self::from_str("/devices/adc");
+    pub const DAC_DEVICES: &'static Path = Self::from_str("/devices/dac");
     pub const GPIO_DEVICES: &'static Path = Self::from_str("/devices/gpio");
     pub const ONE_WIRE_DEVICES: &'static Path = Self::from_str("/devices/one_wire");
     pub const PWM_DEVICES: &'static Path = Self::from_str("/devices/pwm");

@@ -29,6 +29,8 @@ default = []
 # Xila-owned one-shot ADC contract.
 adc = []
 can = ["dep:embedded-can", "dep:nb"]
+# Xila-owned single-value DAC output contract.
+dac = []
 gpio = ["dep:embedded-hal"]
 # Human interface emulation controller (keyboard, media remote, mouse toward the connected
 # computer), backed by USB or Bluetooth Low Energy on the target.
@@ -53,6 +55,7 @@ watchdog = []
 mock = [
   "adc",
   "can",
+  "dac",
   "dep:heapless",
   "gpio",
   "human-interface",

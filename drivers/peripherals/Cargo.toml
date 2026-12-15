@@ -11,7 +11,7 @@ workspace = true
 embassy-sync = { workspace = true }
 io_error.workspace = true
 nb = { workspace = true, optional = true }
-device = { workspace = true }
+device = { workspace = true, optional = true }
 embedded-io = { workspace = true, optional = true }
 embedded-hal = { workspace = true, optional = true }
 file_system = { workspace = true }
@@ -41,35 +41,50 @@ default = ["vfs"]
 # Mount helper for the virtual file system.
 vfs = ["dep:task", "dep:virtual_file_system"]
 # UART device node adapter. `mount_uart` is available with the `vfs` feature.
-uart = ["dep:peripherals", "dep:embedded-io", "peripherals/uart"]
+uart = ["dep:device", "dep:peripherals", "dep:embedded-io", "peripherals/uart"]
 # Read-only USB device controller status node.
-usb-device = ["dep:peripherals", "device/usb-device", "peripherals/usb-device"]
+usb-device = [
+  "dep:device",
+  "dep:peripherals",
+  "device/usb-device",
+  "peripherals/usb-device",
+]
 # I2C device nodes over `peripherals::i2c`.
-i2c = ["dep:embedded-hal", "dep:peripherals", "peripherals/i2c"]
+i2c = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/i2c"]
 # 1-Wire bus device node over `peripherals::one_wire`.
-one_wire = ["dep:peripherals", "peripherals/one_wire"]
+one_wire = ["dep:device", "dep:peripherals", "peripherals/one_wire"]
 # GPIO line nodes over `peripherals::gpio` (adapter, control commands, mount helper).
-gpio = ["dep:embedded-hal", "dep:peripherals", "peripherals/gpio"]
+gpio = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/gpio"]
 # Human interface emulation node over `peripherals::human_interface` (adapter, control
 # command, mount helper).
-human-interface = ["dep:peripherals", "peripherals/human-interface"]
+human-interface = [
+  "dep:device",
+  "dep:peripherals",
+  "peripherals/human-interface",
+]
 # ADC device node over `peripherals::adc` (adapter, control commands, mount helper).
-adc = ["dep:peripherals", "peripherals/adc"]
+adc = ["dep:device", "dep:peripherals", "peripherals/adc"]
 # CAN device node over peripherals::can.
-can = ["dep:nb", "dep:peripherals", "peripherals/can"]
+can = ["dep:device", "dep:nb", "dep:peripherals", "peripherals/can"]
+# DAC output nodes over `peripherals::dac`.
+dac = ["dep:device", "dep:peripherals", "peripherals/dac", "device/dac"]
 # SPI device node over `peripherals::spi` (adapter, control commands, mount helper).
-spi = ["dep:embedded-hal", "dep:peripherals", "peripherals/spi"]
+spi = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/spi"]
 # PWM device node over `peripherals::pwm` (adapter, control commands, mount helper).
-power = ["dep:peripherals", "peripherals/power"]
-pwm = ["dep:embedded-hal", "dep:peripherals", "peripherals/pwm"]
+power = ["dep:device", "dep:peripherals", "peripherals/power"]
+pwm = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/pwm"]
 # Real-time clock node over `peripherals::real_time_clock` (adapter, control commands, mount
 # helper).
-real-time-clock = ["dep:peripherals", "peripherals/real-time-clock"]
+real-time-clock = [
+  "dep:device",
+  "dep:peripherals",
+  "peripherals/real-time-clock",
+]
 # Generic external RTC chip lower half over `rtcc::DateTimeAccess` (for example `ds323x` on an
 # I2C bus).
 external-real-time-clock = ["real-time-clock", "dep:rtcc"]
 # Read-only watchdog status node over `task::watchdog`.
-watchdog = ["dep:task", "task/watchdog"]
+watchdog = ["dep:device", "dep:task", "task/watchdog"]
 
 [lib]
 name = "drivers_peripherals"

@@ -20,6 +20,8 @@ extern crate alloc;
 pub mod adc;
 #[cfg(feature = "can")]
 pub mod can;
+#[cfg(feature = "dac")]
+pub mod dac;
 mod device;
 #[cfg(feature = "gpio")]
 pub mod gpio;

@@ -4,6 +4,8 @@ pub mod adc;
 pub mod audio;
 pub mod bluetooth;
 pub mod can;
+#[cfg(feature = "dac")]
+pub mod dac;
 pub mod gpio;
 pub mod hash;
 pub mod human_interface;
