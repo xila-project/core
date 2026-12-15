@@ -23,12 +23,14 @@ and a host or bus power is present. A bus reset keeps it. `CONFIGURED` means
 that the host selected a configuration. `SUSPENDED` means that the bus is
 suspended. A status of zero means that the controller is off or that no host is
 present. A status of `ENABLED` alone means that a host is attached and has not
-configured the device.
+configured the device. This holds only on a controller with VBUS detection. A
+controller without it, such as the ESP32-S3 USB OTG controller, sets `ENABLED`
+when it starts, and a removed cable shows as `SUSPENDED`.
 
 Class data uses separate interfaces. The `usb-device` feature gates the
 contracts and node. USB host support will have a separate controller contract.
 
-## Limits that the board sets
+## Limits that the driver crate sets
 
 `embassy-usb` 0.7 allows four interfaces and four handlers by default. CDC-ACM
 uses two interfaces and one handler. HID and mass storage use one interface and
@@ -38,14 +40,15 @@ handlers. A fifth interface, for example a second CDC-ACM class or a custom
 class, makes the builder panic at setup. Too many endpoints for the controller
 make the endpoint allocation fail at setup in the same way.
 
-The board crate must set the limits with the `max-interface-count-N` and
-`max-handler-count-N` features of `embassy-usb`, or with the environment
-variables of the same names. Core cannot set them. Two crates that enable
+The crate that owns the driver must set the limits with the
+`max-interface-count-N` and `max-handler-count-N` features of `embassy-usb`, or
+with the environment variables of the same names. On the WT32-SC01 Plus, this
+crate is `drivers/espressif`. Core cannot set them. Two crates that enable
 different values make the `embassy-usb` build script fail. The panic message
 names the setting that is too small.
 
 Core cannot turn this into a build-time check. The limits are private to
-`embassy-usb`, and the classes call the panicking builder functions. A board
+`embassy-usb`, and the classes call the panicking builder functions. The driver
 crate catches the failure on the host instead: build the same device on a fake
 controller in a unit test, as the Platforms ESP32-S3 driver does.
 

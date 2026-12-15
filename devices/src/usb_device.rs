@@ -11,7 +11,8 @@ pub const DIRECTORY: &Path = Path::from_str("/devices/usb");
 /// Version of the USB device status payload.
 pub const ABI_VERSION: u16 = 1;
 /// The controller runs and a host or bus power is present. A bus reset keeps this
-/// bit. Zero means that the controller is off or that no host is present.
+/// bit. A controller without VBUS detection sets it when it starts, and a removed
+/// cable shows as [`SUSPENDED`].
 pub const ENABLED: u16 = 1 << 0;
 /// The host selected a configuration.
 pub const CONFIGURED: u16 = 1 << 1;

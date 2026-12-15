@@ -29,7 +29,9 @@ const SUSPENDED: u8 = 1 << 2;
 /// `enabled` is set while the controller runs and a host or bus power is
 /// present. A bus reset keeps it and clears the other fields, so an attached
 /// device that the host has not configured differs from a device that is off.
-/// A suspended device can retain its configuration.
+/// A suspended device can retain its configuration. A controller without VBUS
+/// detection sets `enabled` when it starts, and a removed cable shows as
+/// `suspended`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BusStatus {
     pub enabled: bool,
