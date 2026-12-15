@@ -1,4 +1,4 @@
-# 0374. Share USB device class registration
+# 0377. Share USB device class registration
 
 - Date: 2026-12-15
 - Status: Accepted
