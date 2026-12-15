@@ -883,4 +883,67 @@ mod tests {
         assert_eq!(wakes.get(), 1);
         assert!(flush.as_mut().poll(&mut cx).is_ready());
     }
+
+    /// Endpoint that keeps the trait's default cancel hooks, to exercise the
+    /// default `cancel_read` and `cancel_transmit` bodies.
+    struct BareEndpoint;
+
+    impl embedded_io::ErrorType for BareEndpoint {
+        type Error = Error;
+    }
+
+    impl UartControl for BareEndpoint {
+        fn poll_read(&mut self, _: &mut Context<'_>, _: &mut [u8]) -> Poll<Result<usize, Error>> {
+            Poll::Ready(Ok(0))
+        }
+        fn poll_write(&mut self, _: &mut Context<'_>, _: &[u8]) -> Poll<Result<usize, Error>> {
+            Poll::Ready(Ok(0))
+        }
+        fn poll_drain(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Error>> {
+            Poll::Ready(Ok(()))
+        }
+        fn capabilities(&self) -> Capabilities {
+            CAPABILITIES
+        }
+        fn config(&self) -> Config {
+            Config::default()
+        }
+        fn configure(&mut self, _: Config) -> Result<(), Error> {
+            Ok(())
+        }
+        fn is_nonblocking(&self) -> bool {
+            false
+        }
+        fn set_nonblocking(&mut self, _: bool) -> Result<(), Error> {
+            Ok(())
+        }
+        fn flush_rx(&mut self) -> Result<(), Error> {
+            Ok(())
+        }
+        fn flush_tx(&mut self) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn default_cancel_hooks_detach_nothing() {
+        let mut endpoint = BareEndpoint;
+        endpoint.cancel_read();
+        endpoint.cancel_transmit();
+    }
+
+    #[test]
+    fn polling_empty_buffers_completes_without_registering_a_waker() {
+        let pair = pair();
+        let [mut a, _b] = pair.endpoints();
+        let wakes = Cell::new(0);
+        let waker = counting_waker(&wakes);
+        let mut cx = Context::from_waker(&waker);
+        assert_eq!(a.poll_read(&mut cx, &mut []), Poll::Ready(Ok(0)));
+        assert_eq!(a.poll_write(&mut cx, &[]), Poll::Ready(Ok(0)));
+        assert_eq!(wakes.get(), 0);
+        let ports = a.pair.ports();
+        assert!(ports[a.side].rx_waker.is_none());
+        assert!(ports[a.side].tx_waker.is_none());
+    }
 }

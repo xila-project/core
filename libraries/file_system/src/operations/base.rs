@@ -508,3 +508,163 @@ impl<T: DirectBaseOperations> BaseOperations for T {
         DirectBaseOperations::cancel_operation(self, operation)
     }
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_types,
+    reason = "host-only unit test counts probes and cancellations"
+)]
+mod tests {
+    use super::{
+        BaseOperations, DirectBaseOperations, Operation, PROBE_WAKER, is_synchronous_probe,
+    };
+    use crate::{Context, ControlCommandIdentifier, Size};
+    use core::cell::Cell;
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    use core::task::{Context as TaskContext, Poll, RawWaker, RawWakerVTable, Waker};
+    use io_error::{Kind, Result};
+    use shared::AnyByLayout;
+
+    /// Device that records whether each call ran with the probe waker or a
+    /// task waker, and how many cancellations it saw.
+    #[derive(Default)]
+    struct Probe {
+        probes: AtomicUsize,
+        tasks: AtomicUsize,
+        cancellations: AtomicUsize,
+    }
+
+    impl Probe {
+        fn observe(&self, cx: &TaskContext<'_>) {
+            if is_synchronous_probe(cx) {
+                self.probes.fetch_add(1, Ordering::SeqCst);
+            } else {
+                self.tasks.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+
+    impl DirectBaseOperations for Probe {
+        fn read(
+            &self,
+            cx: &mut TaskContext<'_>,
+            buffer: &mut [u8],
+            _: Size,
+        ) -> Poll<Result<usize>> {
+            self.observe(cx);
+            if let Some(slot) = buffer.first_mut() {
+                *slot = b'\n';
+            }
+            Poll::Ready(Ok(buffer.len().min(1)))
+        }
+        fn write(&self, cx: &mut TaskContext<'_>, buffer: &[u8], _: Size) -> Poll<Result<usize>> {
+            self.observe(cx);
+            Poll::Ready(Ok(buffer.len()))
+        }
+        fn cancel_operation(&self, _: Operation) {
+            self.cancellations.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Builds a waker that is not the probe waker, counting wake-ups.
+    fn task_waker(counter: &Cell<usize>) -> Waker {
+        fn clone(data: *const ()) -> RawWaker {
+            RawWaker::new(data, &VTABLE)
+        }
+        fn wake(data: *const ()) {
+            let counter = unsafe { &*data.cast::<Cell<usize>>() };
+            counter.update(|counter| counter + 1);
+        }
+        fn noop(_: *const ()) {}
+        static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, wake, wake, noop);
+        let data = core::ptr::from_ref(counter).cast::<()>();
+        // SAFETY: the counter outlives every use of the waker in these tests,
+        // and all vtable functions only read the counter.
+        unsafe { Waker::from_raw(RawWaker::new(data, &VTABLE)) }
+    }
+
+    #[test]
+    fn is_synchronous_probe_distinguishes_the_probe_waker() {
+        let probe = TaskContext::from_waker(PROBE_WAKER);
+        assert!(is_synchronous_probe(&probe));
+        let wakes = Cell::new(0);
+        let waker = task_waker(&wakes);
+        let task = TaskContext::from_waker(&waker);
+        assert!(!is_synchronous_probe(&task));
+    }
+
+    #[test]
+    fn sync_adapters_probe_once_and_cancel_on_both_traits() {
+        let device = Probe::default();
+        let mut context = Context::new_empty();
+        let mut buffer = [0u8; 4];
+        let command = ControlCommandIdentifier::new_read::<usize, usize>(b'P', 1);
+        let input = 0usize;
+        let mut output = 0usize;
+
+        assert_eq!(
+            BaseOperations::read_sync(&device, &mut context, &mut buffer, 0),
+            Ok(1)
+        );
+        assert_eq!(
+            BaseOperations::write_sync(&device, &mut context, b"xy", 0),
+            Ok(2)
+        );
+        assert_eq!(BaseOperations::flush_sync(&device, &mut context), Ok(()));
+        assert_eq!(
+            BaseOperations::control_sync(
+                &device,
+                &mut context,
+                command,
+                AnyByLayout::from(&input),
+                AnyByLayout::from_mutable(&mut output),
+            ),
+            Err(Kind::Unsupported)
+        );
+        assert_eq!(
+            BaseOperations::read_until_sync(&device, &mut context, &mut buffer, 0, b"\n"),
+            Ok(1)
+        );
+        assert_eq!(
+            BaseOperations::write_pattern_sync(&device, &mut context, b"ab", 2, 0),
+            Ok(4)
+        );
+        assert_eq!(
+            BaseOperations::write_vectored_sync(&device, &mut context, &[b"xy", b"z"], 0),
+            Ok(3)
+        );
+
+        assert_eq!(
+            DirectBaseOperations::read_sync(&device, &mut buffer, 0),
+            Ok(1)
+        );
+        assert_eq!(DirectBaseOperations::write_sync(&device, b"xy", 0), Ok(2));
+        assert_eq!(DirectBaseOperations::flush_sync(&device), Ok(()));
+        assert_eq!(
+            DirectBaseOperations::control_sync(
+                &device,
+                command,
+                AnyByLayout::from(&input),
+                AnyByLayout::from_mutable(&mut output),
+            ),
+            Err(Kind::Unsupported)
+        );
+        assert_eq!(
+            DirectBaseOperations::read_until_sync(&device, &mut buffer, 0, b"\n"),
+            Ok(1)
+        );
+        assert_eq!(
+            DirectBaseOperations::write_pattern_sync(&device, b"ab", 2, 0),
+            Ok(4)
+        );
+        assert_eq!(
+            DirectBaseOperations::write_vectored_sync(&device, &[b"xy", b"z"], 0),
+            Ok(3)
+        );
+
+        // Every operation ran once with the probe waker and was cancelled once.
+        assert_eq!(device.probes.load(Ordering::SeqCst), 14);
+        assert_eq!(device.tasks.load(Ordering::SeqCst), 0);
+        assert_eq!(device.cancellations.load(Ordering::SeqCst), 14);
+    }
+}
