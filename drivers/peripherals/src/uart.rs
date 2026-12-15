@@ -1,113 +1,269 @@
 //! UART device nodes under `/devices/uart/<name>`.
 //!
-//! [`UartHandle`] adapts a `peripherals::uart::UartControl` endpoint to
-//! [`PeripheralHandle`]. Applications use plain `File` read, write, poll and
-//! close. Configuration and queue flushes go through the control commands
-//! below, which are the only UART-specific ABI.
-//!
-//! # Control commands (kind `b'u'`)
-//!
-//! | Number | Command      | Direction | Input        | Output       | Effect                              |
-//! |--------|--------------|-----------|--------------|--------------|-------------------------------------|
-//! | `0x00` | `GET_CONFIG` | Read      | `VersionAbi` | `ConfigAbi`  | Returns the current configuration.  |
-//! | `0x01` | `SET_CONFIG` | Write     | `ConfigAbi`  | `VersionAbi` | Applies a configuration atomically. |
-//! | `0x02` | `FLUSH_RX`   | Write     | `VersionAbi` | `VersionAbi` | Discards received, unread data.     |
-//! | `0x03` | `FLUSH_TX`   | Write     | `VersionAbi` | `VersionAbi` | Discards queued, untransmitted data.|
-//!
-//! Every struct starts with a `version` field that must equal [`ABI_VERSION`];
-//! any other value is `InvalidArgument`. Enum fields use the numeric codes
-//! below; an unknown code is `InvalidArgument`, and a setting the driver
-//! cannot express (per `Capabilities::check`) is `Unsupported`.
-//!
-//! # Flush semantics
-//!
-//! `PeripheralHandle::flush` is a no-op. `embedded_io::Write::flush` waits for
-//! transmission, which the handle must not do, and `UartControl::flush_tx`
-//! discards queued output, which an application's `flush` must not do. The
-//! discarding behaviour is exposed explicitly as `FLUSH_TX`.
+//! Blocking operations wait for the UART to report progress. A non-blocking
+//! descriptor makes one attempt. The `DRAIN` command waits for transmission.
+//! The ordinary file flush has no effect on a UART. The `FLUSH_TX` command
+//! discards buffered output.
 
-use file_system::{ControlCommand, ControlCommandIdentifier};
+use core::task::{Context as TaskContext, Poll};
+
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
+use file_system::{
+    BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
+    MountOperations, Operation, Size,
+};
 use io_error::{Kind, Result};
 use peripherals::uart::{
     Config, DataBits, Error as UartError, FlowControl, Parity, StopBits, UartControl,
 };
+use portable_atomic::{AtomicBool, AtomicU8, Ordering};
 use shared::AnyByLayout;
 
-use crate::PeripheralHandle;
-
 use device::uart::{
-    ABI_VERSION, ConfigAbi, FLOW_CONTROL_NONE, FLOW_CONTROL_RTS_CTS, FLOW_CONTROL_XON_XOFF,
+    ABI_VERSION, ConfigAbi, DRAIN, FLOW_CONTROL_NONE, FLOW_CONTROL_RTS_CTS, FLOW_CONTROL_XON_XOFF,
     FLUSH_RX, FLUSH_TX, GET_CONFIG, PARITY_EVEN, PARITY_NONE, PARITY_ODD, SET_CONFIG, VersionAbi,
 };
 
-/// Adapts a UART endpoint to [`PeripheralHandle`].
-///
-/// The endpoint is switched to non-blocking mode at construction, so each
-/// read or write is one attempt: an empty receive or full transmit queue
-/// returns `WouldBlock`.
-pub struct UartHandle<U> {
-    uart: U,
+const RECEIVE: u8 = 1;
+const TRANSMIT: u8 = 2;
+
+struct Opening {
+    owner: bool,
+    waiting: u8,
 }
 
-impl<U> UartHandle<U>
-where
-    U: UartControl + embedded_io::Read + embedded_io::Write,
-{
-    /// Fails if the endpoint cannot be switched to non-blocking mode.
+struct Endpoint<U> {
+    uart: U,
+    waiting: u8,
+}
+
+impl<U: UartControl> Endpoint<U> {
+    fn cancel(&mut self, directions: u8) {
+        if directions & RECEIVE != 0 {
+            self.uart.cancel_read();
+        }
+        if directions & TRANSMIT != 0 {
+            self.uart.cancel_transmit();
+        }
+        self.waiting &= !directions;
+    }
+}
+
+/// A UART character device with one exclusive opening. Duplicated descriptors
+/// can wait in opposite directions. A second wait in the same direction fails
+/// with `ResourceBusy` until the first operation completes or is cancelled.
+pub struct UartHandle<U> {
+    opened: AtomicBool,
+    cancelled: AtomicU8,
+    endpoint: Mutex<CriticalSectionRawMutex, Endpoint<U>>,
+}
+
+impl<U: UartControl> UartHandle<U> {
     pub fn new(mut uart: U) -> Result<Self> {
         uart.set_nonblocking(true).map_err(map_error)?;
-        Ok(Self { uart })
+        Ok(Self {
+            opened: AtomicBool::new(false),
+            cancelled: AtomicU8::new(0),
+            endpoint: Mutex::new(Endpoint { uart, waiting: 0 }),
+        })
+    }
+
+    fn with_endpoint<T>(
+        &self,
+        operation: impl FnOnce(&mut Endpoint<U>) -> Poll<Result<T>>,
+    ) -> Poll<Result<T>> {
+        let mut endpoint = self.endpoint.try_lock().map_err(|_| Kind::ResourceBusy)?;
+        self.clear_cancelled_waits(&mut endpoint);
+        let result = operation(&mut endpoint);
+        drop(endpoint);
+        self.finish_cancellation();
+        result
+    }
+
+    fn clear_cancelled_waits(&self, endpoint: &mut Endpoint<U>) {
+        endpoint.cancel(self.cancelled.swap(0, Ordering::AcqRel));
+    }
+
+    fn finish_cancellation(&self) {
+        // If a poll owns the endpoint, it checks for cancellation after it
+        // releases the lock. A new poll clears cancellations before starting.
+        while self.cancelled.load(Ordering::Acquire) != 0 {
+            let Ok(mut endpoint) = self.endpoint.try_lock() else {
+                return;
+            };
+            self.clear_cancelled_waits(&mut endpoint);
+        }
+    }
+
+    fn poll_io<T>(
+        &self,
+        context: &mut Context,
+        direction: u8,
+        operation: impl FnOnce(&mut U) -> Poll<core::result::Result<T, UartError>>,
+    ) -> Poll<Result<T>> {
+        let opening = context
+            .get_private_data_mutable_of_type::<Opening>()
+            .ok_or(Kind::BadDescriptor)?;
+        self.with_endpoint(|endpoint| {
+            if endpoint.waiting & direction != 0 && opening.waiting & direction == 0 {
+                return Poll::Ready(Err(Kind::ResourceBusy));
+            }
+            match operation(&mut endpoint.uart) {
+                Poll::Ready(result) => {
+                    endpoint.cancel(direction);
+                    opening.waiting &= !direction;
+                    Poll::Ready(result.map_err(map_error))
+                }
+                Poll::Pending => {
+                    opening.waiting |= direction;
+                    endpoint.waiting |= direction;
+                    Poll::Pending
+                }
+            }
+        })
     }
 }
 
-impl<U> PeripheralHandle for UartHandle<U>
-where
-    U: UartControl + embedded_io::Read + embedded_io::Write + Send,
+impl<U: UartControl + embedded_io::Read + embedded_io::Write + Send> BaseOperations
+    for UartHandle<U>
 {
-    fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
-        embedded_io::Read::read(&mut self.uart, buffer).map_err(map_error)
-    }
-
-    fn write(&mut self, buffer: &[u8]) -> Result<usize> {
-        embedded_io::Write::write(&mut self.uart, buffer).map_err(map_error)
-    }
-
-    /// No-op, see the module documentation.
-    fn flush(&mut self) -> Result<()> {
+    fn open(&self, context: &mut Context) -> Result<()> {
+        self.opened
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Kind::ResourceBusy)?;
+        *context = Context::new(Some(Opening {
+            owner: true,
+            waiting: 0,
+        }));
         Ok(())
     }
 
-    fn control(
-        &mut self,
-        command: ControlCommandIdentifier,
-        input: &AnyByLayout,
-        output: &mut AnyByLayout,
-    ) -> Result<()> {
-        if command == GET_CONFIG::IDENTIFIER {
-            let request = GET_CONFIG::cast_input(input)?;
-            check_version(request.version)?;
-            *GET_CONFIG::cast_output(output)? = config_to_abi(self.uart.config());
-        } else if command == SET_CONFIG::IDENTIFIER {
-            let request = SET_CONFIG::cast_input(input)?;
-            check_version(request.version)?;
-            let config = config_from_abi(request)?;
-            // `configure` validates against the capabilities and leaves the
-            // current configuration unchanged on error.
-            self.uart.configure(config).map_err(map_error)?;
-            *SET_CONFIG::cast_output(output)? = version_abi();
-        } else if command == FLUSH_RX::IDENTIFIER {
-            check_version(FLUSH_RX::cast_input(input)?.version)?;
-            self.uart.flush_rx().map_err(map_error)?;
-            *FLUSH_RX::cast_output(output)? = version_abi();
-        } else if command == FLUSH_TX::IDENTIFIER {
-            check_version(FLUSH_TX::cast_input(input)?.version)?;
-            self.uart.flush_tx().map_err(map_error)?;
-            *FLUSH_TX::cast_output(output)? = version_abi();
-        } else {
-            return Err(Kind::Unsupported);
+    fn close(&self, context: &mut Context) -> Result<()> {
+        if let Some(opening) = context.take_private_data_of_type::<Opening>() {
+            self.cancelled.fetch_or(opening.waiting, Ordering::AcqRel);
+            self.finish_cancellation();
+            if opening.owner {
+                self.opened.store(false, Ordering::Release);
+            }
         }
         Ok(())
     }
+
+    fn clone_context(&self, _: &Context) -> Result<Context> {
+        Ok(Context::new(Some(Opening {
+            owner: false,
+            waiting: 0,
+        })))
+    }
+
+    fn cancel_operation(&self, context: &mut Context, operation: Operation) {
+        let direction = match operation {
+            Operation::Read => RECEIVE,
+            Operation::Write | Operation::Control => TRANSMIT,
+            Operation::Flush => return,
+        };
+        if let Some(opening) = context.get_private_data_mutable_of_type::<Opening>() {
+            self.cancelled
+                .fetch_or(opening.waiting & direction, Ordering::AcqRel);
+            opening.waiting &= !direction;
+            self.finish_cancellation();
+        }
+    }
+
+    fn read(
+        &self,
+        context: &mut Context,
+        task: &mut TaskContext<'_>,
+        buffer: &mut [u8],
+        _: Size,
+    ) -> Poll<Result<usize>> {
+        if buffer.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        self.poll_io(context, RECEIVE, |uart| uart.poll_read(task, buffer))
+    }
+
+    fn write(
+        &self,
+        context: &mut Context,
+        task: &mut TaskContext<'_>,
+        buffer: &[u8],
+        _: Size,
+    ) -> Poll<Result<usize>> {
+        if buffer.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        self.poll_io(context, TRANSMIT, |uart| uart.poll_write(task, buffer))
+    }
+
+    fn control(
+        &self,
+        context: &mut Context,
+        task: &mut TaskContext<'_>,
+        command: ControlCommandIdentifier,
+        input: &AnyByLayout,
+        output: &mut AnyByLayout,
+    ) -> Poll<Result<()>> {
+        if command == DRAIN::IDENTIFIER {
+            check_version(DRAIN::cast_input(input)?.version)?;
+            let output = DRAIN::cast_output(output)?;
+            self.poll_io(context, TRANSMIT, |uart| uart.poll_drain(task))
+                .map_ok(|()| {
+                    *output = version_abi();
+                })
+        } else {
+            self.with_endpoint(|endpoint| {
+                if (endpoint.waiting != 0 && command == SET_CONFIG::IDENTIFIER)
+                    || (endpoint.waiting & TRANSMIT != 0 && command == FLUSH_TX::IDENTIFIER)
+                {
+                    return Poll::Ready(Err(Kind::ResourceBusy));
+                }
+                if endpoint.waiting & RECEIVE != 0 && command == FLUSH_RX::IDENTIFIER {
+                    return Poll::Ready(Err(Kind::ResourceBusy));
+                }
+                Poll::Ready(control(&mut endpoint.uart, command, input, output))
+            })
+        }
+    }
+}
+
+impl<U: Send> MountOperations for UartHandle<U> {}
+
+impl<U: UartControl + embedded_io::Read + embedded_io::Write + Send> CharacterDevice
+    for UartHandle<U>
+{
+}
+
+fn control(
+    uart: &mut impl UartControl,
+    command: ControlCommandIdentifier,
+    input: &AnyByLayout,
+    output: &mut AnyByLayout,
+) -> Result<()> {
+    if command == GET_CONFIG::IDENTIFIER {
+        let request = GET_CONFIG::cast_input(input)?;
+        check_version(request.version)?;
+        *GET_CONFIG::cast_output(output)? = config_to_abi(uart.config());
+    } else if command == SET_CONFIG::IDENTIFIER {
+        let request = SET_CONFIG::cast_input(input)?;
+        check_version(request.version)?;
+        let config = config_from_abi(request)?;
+        // `configure` validates against the capabilities and leaves the
+        // current configuration unchanged on error.
+        uart.configure(config).map_err(map_error)?;
+        *SET_CONFIG::cast_output(output)? = version_abi();
+    } else if command == FLUSH_RX::IDENTIFIER {
+        check_version(FLUSH_RX::cast_input(input)?.version)?;
+        uart.flush_rx().map_err(map_error)?;
+        *FLUSH_RX::cast_output(output)? = version_abi();
+    } else if command == FLUSH_TX::IDENTIFIER {
+        check_version(FLUSH_TX::cast_input(input)?.version)?;
+        uart.flush_tx().map_err(map_error)?;
+        *FLUSH_TX::cast_output(output)? = version_abi();
+    } else {
+        return Err(Kind::Unsupported);
+    }
+    Ok(())
 }
 
 fn version_abi() -> VersionAbi {
@@ -189,7 +345,8 @@ fn config_from_abi(abi: &ConfigAbi) -> Result<Config> {
 fn map_error(error: UartError) -> Kind {
     match error {
         UartError::WouldBlock => Kind::WouldBlock,
-        UartError::UnsupportedBaudRate
+        UartError::Unsupported
+        | UartError::UnsupportedBaudRate
         | UartError::UnsupportedDataBits
         | UartError::UnsupportedStopBits
         | UartError::UnsupportedParity
@@ -220,5 +377,12 @@ where
 
     crate::mount::prepare_device_directory(virtual_file_system, task, Path::UART_DEVICES).await?;
 
-    crate::mount_peripheral(virtual_file_system, task, path, handle).await
+    crate::mount::mount_character_device(
+        virtual_file_system,
+        task,
+        path,
+        handle,
+        file_system::Permissions::DEVICE_DEFAULT,
+    )
+    .await
 }

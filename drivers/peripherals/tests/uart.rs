@@ -1,9 +1,4 @@
 #![cfg(all(target_os = "linux", feature = "uart"))]
-#![allow(
-    clippy::disallowed_types,
-    reason = "host-only test uses std::sync::Arc"
-)]
-
 //! UART device nodes: a loopback pair is mounted as `/devices/uart/loop0` and
 //! `/devices/uart/loop1` and driven through the VFS `File` API and control
 //! commands.
@@ -12,18 +7,21 @@ extern crate alloc;
 
 mod support;
 
-use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex},
+use core::{
+    future::Future,
+    pin::pin,
+    task::{Context, Poll, Waker},
 };
+use file_system::{ControlCommand, StateFlags};
+use shared::AnyByLayout;
 
 use device::uart::{
-    ConfigAbi, FLOW_CONTROL_RTS_CTS, FLOW_CONTROL_XON_XOFF, FLUSH_RX, FLUSH_TX, GET_CONFIG,
+    ConfigAbi, DRAIN, FLOW_CONTROL_RTS_CTS, FLOW_CONTROL_XON_XOFF, FLUSH_RX, FLUSH_TX, GET_CONFIG,
     PARITY_EVEN, SET_CONFIG, VersionAbi,
 };
 use drivers_peripherals::uart::mount_uart;
 use io_error::Kind;
-use peripherals::uart::{Capabilities, Config, Error as UartError, UartControl};
+use peripherals::uart::{Capabilities, LoopbackEndpoint, LoopbackUart};
 use support::{initialize, open};
 
 fn capabilities() -> Capabilities {
@@ -42,102 +40,8 @@ fn capabilities() -> Capabilities {
     }
 }
 
-#[derive(Default)]
-struct Wire {
-    /// `queues[side]` holds bytes received by endpoint `side`.
-    queues: [VecDeque<u8>; 2],
-}
-
-/// One end of a test loopback. Unlike `peripherals::uart::LoopbackUart`, it is
-/// `Send` (shared state sits behind `Arc<Mutex<_>>`), which `PeripheralHandle`
-/// requires. Empty reads report `WouldBlock`, as a non-blocking endpoint does.
-struct LoopbackEnd {
-    wire: Arc<Mutex<Wire>>,
-    side: usize,
-    config: Config,
-    capabilities: Capabilities,
-    nonblocking: bool,
-}
-
-fn loopback_pair() -> (LoopbackEnd, LoopbackEnd) {
-    let wire = Arc::new(Mutex::new(Wire::default()));
-    let end = |side| LoopbackEnd {
-        wire: wire.clone(),
-        side,
-        config: Config::default(),
-        capabilities: capabilities(),
-        nonblocking: false,
-    };
-    (end(0), end(1))
-}
-
-impl embedded_io::ErrorType for LoopbackEnd {
-    type Error = UartError;
-}
-
-impl embedded_io::Read for LoopbackEnd {
-    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, UartError> {
-        let mut wire = self.wire.lock().unwrap();
-        let queue = &mut wire.queues[self.side];
-        if buffer.is_empty() {
-            return Ok(0);
-        }
-        if queue.is_empty() {
-            return Err(UartError::WouldBlock);
-        }
-        let count = buffer.len().min(queue.len());
-        for slot in &mut buffer[..count] {
-            *slot = queue.pop_front().unwrap();
-        }
-        Ok(count)
-    }
-}
-
-impl embedded_io::Write for LoopbackEnd {
-    fn write(&mut self, buffer: &[u8]) -> Result<usize, UartError> {
-        let mut wire = self.wire.lock().unwrap();
-        wire.queues[1 - self.side].extend(buffer);
-        Ok(buffer.len())
-    }
-
-    fn flush(&mut self) -> Result<(), UartError> {
-        Ok(())
-    }
-}
-
-impl UartControl for LoopbackEnd {
-    fn capabilities(&self) -> Capabilities {
-        self.capabilities
-    }
-
-    fn config(&self) -> Config {
-        self.config
-    }
-
-    fn configure(&mut self, config: Config) -> Result<(), UartError> {
-        self.capabilities.check(&config)?;
-        self.config = config;
-        Ok(())
-    }
-
-    fn is_nonblocking(&self) -> bool {
-        self.nonblocking
-    }
-
-    fn set_nonblocking(&mut self, nonblocking: bool) -> Result<(), UartError> {
-        self.nonblocking = nonblocking;
-        Ok(())
-    }
-
-    fn flush_rx(&mut self) -> Result<(), UartError> {
-        self.wire.lock().unwrap().queues[self.side].clear();
-        Ok(())
-    }
-
-    fn flush_tx(&mut self) -> Result<(), UartError> {
-        // Writes are delivered at once, so nothing is queued on the sender side.
-        Ok(())
-    }
+fn loopback_pair() -> [LoopbackEndpoint<'static, 4>; 2] {
+    Box::leak(Box::new(LoopbackUart::new(capabilities()))).endpoints()
 }
 
 fn version() -> VersionAbi {
@@ -148,7 +52,7 @@ fn version() -> VersionAbi {
 async fn loopback_ends_are_mounted_and_exchange_bytes_through_plain_file_io() {
     let (task, vfs) = initialize().await;
 
-    let (end0, end1) = loopback_pair();
+    let [end0, end1] = loopback_pair();
 
     mount_uart(vfs, task, "loop0", end0).await.unwrap();
     mount_uart(vfs, task, "loop1", end1).await.unwrap();
@@ -169,7 +73,11 @@ async fn loopback_ends_are_mounted_and_exchange_bytes_through_plain_file_io() {
     let count = receiver.read(&mut buffer).await.unwrap();
     assert_eq!(&buffer[..count], b"ping");
 
-    // Nothing is left, so an empty read is a non-blocking would-block result.
+    receiver
+        .as_synchronous_file_mut()
+        .set_state(StateFlags::NonBlocking)
+        .unwrap();
+    // Nothing is left, so a non-blocking read returns immediately.
     assert_eq!(
         receiver.read(&mut buffer).await.err(),
         Some(Kind::WouldBlock)
@@ -184,7 +92,7 @@ async fn loopback_ends_are_mounted_and_exchange_bytes_through_plain_file_io() {
     receiver.close(vfs).await.unwrap();
 
     // Mounting the same name twice is refused.
-    let (spare_end, _) = loopback_pair();
+    let [spare_end, _] = loopback_pair();
     assert!(mount_uart(vfs, task, "loop0", spare_end).await.is_err());
 }
 
@@ -192,7 +100,7 @@ async fn loopback_ends_are_mounted_and_exchange_bytes_through_plain_file_io() {
 async fn configuration_round_trips_through_control_and_rejects_bad_values() {
     let (task, vfs) = initialize().await;
 
-    let (end0, _end1) = loopback_pair();
+    let [end0, _end1] = loopback_pair();
     mount_uart(vfs, task, "cfg0", end0).await.unwrap();
 
     let mut file = open(vfs, task, "/devices/uart/cfg0").await.unwrap();
@@ -264,4 +172,73 @@ async fn configuration_round_trips_through_control_and_rejects_bad_values() {
     assert_eq!(file.control(FLUSH_TX, &version()).await.unwrap(), version());
 
     file.close(vfs).await.unwrap();
+}
+
+#[task::test]
+async fn read_write_and_drain_wait_for_progress() {
+    let (task, vfs) = initialize().await;
+    let [end0, end1] = loopback_pair();
+    mount_uart(vfs, task, "wait0", end0).await.unwrap();
+    mount_uart(vfs, task, "wait1", end1).await.unwrap();
+
+    let mut sender = open(vfs, task, "/devices/uart/wait0").await.unwrap();
+    let mut receiver = open(vfs, task, "/devices/uart/wait1").await.unwrap();
+    let mut buffer = [0; 4];
+    let mut context = Context::from_waker(Waker::noop());
+    {
+        let mut read = pin!(receiver.read(&mut buffer));
+        assert_eq!(read.as_mut().poll(&mut context), Poll::Pending);
+        assert_eq!(sender.write(b"abcd").await.unwrap(), 4);
+        assert_eq!(read.as_mut().poll(&mut context), Poll::Ready(Ok(4)));
+    }
+    assert_eq!(&buffer, b"abcd");
+
+    assert_eq!(sender.write(b"efgh").await.unwrap(), 4);
+    assert_eq!(sender.write(b"ijkl").await.unwrap(), 4);
+    sender
+        .as_synchronous_file_mut()
+        .set_state(StateFlags::NonBlocking)
+        .unwrap();
+    assert_eq!(sender.write(b"m").await, Err(Kind::WouldBlock));
+    assert_eq!(
+        sender.control(DRAIN, &version()).await,
+        Err(Kind::WouldBlock)
+    );
+
+    sender
+        .as_synchronous_file_mut()
+        .set_state(StateFlags::empty())
+        .unwrap();
+    {
+        let mut write = pin!(sender.write(b"m"));
+        assert_eq!(write.as_mut().poll(&mut context), Poll::Pending);
+        assert_eq!(receiver.read(&mut buffer).await.unwrap(), 4);
+        assert_eq!(write.as_mut().poll(&mut context), Poll::Ready(Ok(1)));
+    }
+    assert_eq!(&buffer, b"efgh");
+    assert_eq!(
+        sender.control(DRAIN, &VersionAbi { version: 2 }).await,
+        Err(Kind::InvalidArgument)
+    );
+    sender.flush().await.unwrap();
+
+    let request = version();
+    let mut output = VersionAbi::default();
+    {
+        let mut drain = pin!(sender.control_raw(
+            DRAIN::IDENTIFIER,
+            AnyByLayout::from(&request),
+            AnyByLayout::from_mutable(&mut output),
+        ));
+        assert_eq!(drain.as_mut().poll(&mut context), Poll::Pending);
+        assert_eq!(receiver.read(&mut buffer).await.unwrap(), 4);
+        assert_eq!(drain.as_mut().poll(&mut context), Poll::Ready(Ok(())));
+    }
+    assert_eq!(output, request);
+    assert_eq!(&buffer, b"ijkl");
+    assert_eq!(receiver.read(&mut buffer).await.unwrap(), 1);
+    assert_eq!(buffer[0], b'm');
+
+    sender.close(vfs).await.unwrap();
+    receiver.close(vfs).await.unwrap();
 }
