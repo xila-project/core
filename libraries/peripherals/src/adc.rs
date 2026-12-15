@@ -75,6 +75,10 @@ pub struct Capabilities {
     pub resolution: bool,
     pub reference: bool,
     pub attenuation: bool,
+    /// The controller converts raw codes to millivolts with its own
+    /// calibration. A controller that sets this flag must override
+    /// [`AdcController::read_millivolts`]. Otherwise the node reports the
+    /// `MILLIVOLTS` capability while the reading fails with `Unsupported`.
     pub calibrated_voltage: bool,
 }
 
