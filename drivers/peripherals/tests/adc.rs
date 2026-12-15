@@ -197,3 +197,55 @@ async fn second_open_of_the_same_node_is_busy() {
         .await
         .unwrap();
 }
+
+#[task::test]
+async fn calibrated_voltage_uses_the_selected_channel_without_changing_raw_reads() {
+    struct Calibrated;
+
+    impl peripherals::adc::AdcController for Calibrated {
+        fn channel_count(&self) -> u8 {
+            2
+        }
+
+        fn resolution_bits(&self) -> u8 {
+            12
+        }
+
+        fn reference_millivolts(&self) -> Option<u32> {
+            None
+        }
+
+        fn read_raw(&mut self, _: u8) -> Result<u16, peripherals::adc::Error> {
+            Ok(0x0123)
+        }
+
+        fn read_millivolts(&mut self, channel: u8) -> Result<u32, peripherals::adc::Error> {
+            match channel {
+                1 => Ok(874),
+                _ => Err(peripherals::adc::Error::Other),
+            }
+        }
+    }
+
+    let (task, vfs) = initialize().await;
+    mount_adc(vfs, task, "calibrated", Calibrated)
+        .await
+        .unwrap();
+    let mut file = open(vfs, task, "/devices/adc/calibrated").await.unwrap();
+    assert_eq!(
+        file.control(READ_MILLIVOLTS, &version()).await.err(),
+        Some(Kind::InputOutput)
+    );
+    file.control(SELECT_CHANNEL, &select(1)).await.unwrap();
+    assert_eq!(
+        file.control(READ_MILLIVOLTS, &version())
+            .await
+            .unwrap()
+            .millivolts,
+        874
+    );
+    let mut bytes = [0; 2];
+    assert_eq!(file.read(&mut bytes).await.unwrap(), 2);
+    assert_eq!(bytes, 0x0123u16.to_le_bytes());
+    file.close(vfs).await.unwrap();
+}

@@ -75,6 +75,14 @@ pub trait AdcController {
 
     /// Performs one blocking conversion of `channel`.
     fn read_raw(&mut self, channel: u8) -> Result<u16, Error>;
+
+    /// Measures the input voltage. Override this for device-specific calibration.
+    /// The default requires a fixed reference and performs one raw conversion.
+    fn read_millivolts(&mut self, channel: u8) -> Result<u32, Error> {
+        let reference = self.reference_millivolts().ok_or(Error::Unsupported)?;
+        let raw = self.read_raw(channel)?;
+        Ok(raw_to_millivolts(raw, self.resolution_bits(), reference))
+    }
 }
 
 #[cfg(test)]
