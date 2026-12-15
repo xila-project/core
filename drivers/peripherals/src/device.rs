@@ -37,7 +37,9 @@ pub trait PeripheralHandle: Send {
     fn end_session(&mut self) {}
 
     /// Clears session state when a new exclusive opening starts.
-    fn start_session(&mut self) {}
+    fn start_session(&mut self) -> Result<()> {
+        Ok(())
+    }
 
     /// Read available bytes into `buffer`. `Ok(0)` means end of stream.
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize>;
@@ -139,10 +141,7 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
         self.session
             .compare_exchange(CLOSED, OPEN, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Kind::ResourceBusy)?;
-        if let Err(error) = self.with_handle(|handle| {
-            handle.start_session();
-            Ok(())
-        }) {
+        if let Err(error) = self.with_handle(H::start_session) {
             self.session.store(CLOSED, Ordering::Release);
             return Err(error);
         }

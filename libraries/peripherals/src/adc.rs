@@ -99,6 +99,10 @@ pub trait AdcController {
         Err(Error::Unsupported)
     }
 
+    /// Restore the initial resolution, reference and attenuation on close.
+    /// Controllers that implement `configure` must override this method.
+    fn reset_configuration(&mut self) {}
+
     /// Claim one channel until release. An exclusively owned converter already
     /// holds all of its inputs. Shared controllers must reject a conflicting claim.
     fn reserve(&mut self, channel: u8) -> Result<(), Error> {
@@ -115,6 +119,8 @@ pub trait AdcController {
         true
     }
 
+    /// Invoke the callback from task context only. An interrupt handler must
+    /// defer notification because the readiness hub can free waiter storage.
     fn set_readiness_callback(&mut self, _notify: fn()) {}
 
     /// Return one raw conversion or `Busy` when the queue is empty.

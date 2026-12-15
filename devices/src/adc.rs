@@ -7,6 +7,11 @@
 //! | `0x00` | `GET_INFO`        | Read      | `VersionAbi`       | `InfoAbi`          | Returns channels, resolution and reference.   |
 //! | `0x01` | `SELECT_CHANNEL`  | Write     | `SelectChannelAbi` | `VersionAbi`       | Selects the channel used by plain reads.      |
 //! | `0x02` | `READ_MILLIVOLTS` | Read      | `VersionAbi`       | `MillivoltsAbi`    | Converts the selected channel to millivolts.  |
+//! | `0x03` | `GET_CAPABILITIES` | Read | `VersionAbi` | `CapabilitiesAbi` | Reports supported operations. |
+//! | `0x04` | `CONFIGURE` | Write | `ConfigurationAbi` | `InfoAbi` | Changes settings until close. |
+//! | `0x05` | `RESERVE_CHANNEL` | Write | `SelectChannelAbi` | `VersionAbi` | Selects and reserves a channel. |
+//! | `0x06` | `RELEASE_CHANNEL` | Write | `VersionAbi` | `VersionAbi` | Releases the reservation. |
+//! | `0x07` | `SET_SAMPLING` | Write | `SamplingAbi` | `VersionAbi` | Limits samples per read. |
 //!
 //! Every struct starts with a `version` field equal to [`ABI_VERSION`] and its
 //! reserved fields must be zero; otherwise the command fails with
@@ -14,6 +19,7 @@
 //! and `READ_MILLIVOLTS` requires calibration or a fixed reference voltage.
 //! Otherwise it returns `Unsupported`.
 
+use crate::kind::ADC;
 use file_system::define_command;
 
 /// Version of every ADC control ABI struct in this module.
@@ -131,43 +137,8 @@ shared::plain_data! {
     }
 }
 
-define_command!(
-    GET_CAPABILITIES,
-    Read,
-    crate::kind::ADC,
-    3,
-    VersionAbi,
-    CapabilitiesAbi
-);
-define_command!(
-    CONFIGURE,
-    Write,
-    crate::kind::ADC,
-    4,
-    ConfigurationAbi,
-    InfoAbi
-);
-define_command!(
-    RESERVE_CHANNEL,
-    Write,
-    crate::kind::ADC,
-    5,
-    SelectChannelAbi,
-    VersionAbi
-);
-define_command!(
-    RELEASE_CHANNEL,
-    Write,
-    crate::kind::ADC,
-    6,
-    VersionAbi,
-    VersionAbi
-);
-define_command!(
-    SET_SAMPLING,
-    Write,
-    crate::kind::ADC,
-    7,
-    SamplingAbi,
-    VersionAbi
-);
+define_command!(GET_CAPABILITIES, Read, ADC, 3, VersionAbi, CapabilitiesAbi);
+define_command!(CONFIGURE, Write, ADC, 4, ConfigurationAbi, InfoAbi);
+define_command!(RESERVE_CHANNEL, Write, ADC, 5, SelectChannelAbi, VersionAbi);
+define_command!(RELEASE_CHANNEL, Write, ADC, 6, VersionAbi, VersionAbi);
+define_command!(SET_SAMPLING, Write, ADC, 7, SamplingAbi, VersionAbi);

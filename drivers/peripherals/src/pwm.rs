@@ -13,6 +13,10 @@
 //! | `0x00` | `GET_INFO`         | Read      | `PwmVersionAbi`    | `PwmInfoAbi`  | Returns channel count, max duty and period.   |
 //! | `0x01` | `SET_FREQUENCY`    | Write     | `PwmFrequencyAbi`  | `PwmInfoAbi`  | Sets the channel period in hertz.             |
 //! | `0x02` | `SET_DUTY_PERMILLE`| Write     | `PwmDutyPermilleAbi`| `PwmInfoAbi` | Sets duty as 0..=1000 per mille of max duty.  |
+//! | `0x03` | `GET_CAPABILITIES` | Read | `PwmVersionAbi` | `PwmCapabilitiesAbi` | Reports controls and timer sharing. |
+//! | `0x04` | `SET_ENABLED` | Write | `PwmSwitchAbi` | `PwmVersionAbi` | Enables the output. Write only. |
+//! | `0x05` | `SET_INVERTED` | Write | `PwmSwitchAbi` | `PwmVersionAbi` | Inverts polarity. Write only. |
+//! | `0x06` | `APPLY` | Write | `PwmUpdateAbi` | `PwmInfoAbi` | Latches frequency and duty together. |
 //!
 //! Every struct starts with a `version` field equal to [`ABI_VERSION`] and
 //! carries zeroed `reserved` fields. A wrong version, a non-zero reserved field
@@ -42,6 +46,8 @@ pub struct PwmHandle<'a, C: PwmController> {
     id: ChannelId,
     channel: C::Channel<'a>,
     duty: u16,
+    inverted: bool,
+    disabled: bool,
 }
 
 impl<'a, C: PwmController> PwmHandle<'a, C> {
@@ -54,6 +60,8 @@ impl<'a, C: PwmController> PwmHandle<'a, C> {
             id,
             channel,
             duty: 0,
+            inverted: false,
+            disabled: false,
         })
     }
 
@@ -83,6 +91,29 @@ where
     C: PwmController + Sync,
     C::Channel<'a>: Send,
 {
+    const HAS_SESSION_CLEANUP: bool = true;
+
+    fn end_session(&mut self) {
+        // Retry failed cleanup before granting another opening.
+        let _ = self.start_session();
+    }
+
+    fn start_session(&mut self) -> Result<()> {
+        if self.inverted {
+            self.controller
+                .set_inverted(self.id, false)
+                .map_err(map_error)?;
+            self.inverted = false;
+        }
+        if self.disabled {
+            self.controller
+                .set_enabled(self.id, true)
+                .map_err(map_error)?;
+            self.disabled = false;
+        }
+        Ok(())
+    }
+
     /// Copies the last duty written through this handle as little-endian `u16`.
     /// The buffer must hold at least two bytes.
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
@@ -149,11 +180,16 @@ where
                 return Err(Kind::InvalidArgument);
             }
             if command == SET_ENABLED::IDENTIFIER {
-                self.controller.set_enabled(self.id, request.value == 1)
+                self.controller
+                    .set_enabled(self.id, request.value == 1)
+                    .map_err(map_error)?;
+                self.disabled = request.value == 0;
             } else {
-                self.controller.set_inverted(self.id, request.value == 1)
+                self.controller
+                    .set_inverted(self.id, request.value == 1)
+                    .map_err(map_error)?;
+                self.inverted = request.value == 1;
             }
-            .map_err(map_error)?;
             *response = PwmVersionAbi {
                 version: ABI_VERSION,
                 reserved: 0,
@@ -161,20 +197,14 @@ where
         } else if command == APPLY::IDENTIFIER {
             let request = APPLY::cast_input(input)?;
             let response = APPLY::cast_output(output)?;
-            if request.version != ABI_VERSION
-                || request.frequency_hz == 0
-                || request.duty > self.channel.max_duty_cycle()
-            {
+            if request.version != ABI_VERSION || request.frequency_hz == 0 {
                 return Err(Kind::InvalidArgument);
             }
             self.controller
                 .apply(self.id, request.frequency_hz, request.duty)
                 .map_err(map_error)?;
             self.duty = request.duty;
-            *response = PwmVersionAbi {
-                version: ABI_VERSION,
-                reserved: 0,
-            };
+            *response = self.info()?;
         } else if command == SET_FREQUENCY::IDENTIFIER {
             let request = SET_FREQUENCY::cast_input(input)?;
             check_header(request.version, request.reserved)?;

@@ -12,6 +12,11 @@
 //! | `0x00` | `GET_INFO`        | Read      | `VersionAbi`       | `InfoAbi`          | Returns channels, resolution and reference.   |
 //! | `0x01` | `SELECT_CHANNEL`  | Write     | `SelectChannelAbi` | `VersionAbi`       | Selects the channel used by plain reads.      |
 //! | `0x02` | `READ_MILLIVOLTS` | Read      | `VersionAbi`       | `MillivoltsAbi`    | Converts the selected channel to millivolts.  |
+//! | `0x03` | `GET_CAPABILITIES` | Read | `VersionAbi` | `CapabilitiesAbi` | Reports supported operations. |
+//! | `0x04` | `CONFIGURE` | Write | `ConfigurationAbi` | `InfoAbi` | Changes settings until close. |
+//! | `0x05` | `RESERVE_CHANNEL` | Write | `SelectChannelAbi` | `VersionAbi` | Selects and reserves a channel. |
+//! | `0x06` | `RELEASE_CHANNEL` | Write | `VersionAbi` | `VersionAbi` | Releases the reservation. |
+//! | `0x07` | `SET_SAMPLING` | Write | `SamplingAbi` | `VersionAbi` | Limits samples per read. |
 //!
 //! Every struct starts with a `version` field equal to [`ABI_VERSION`] and its
 //! reserved fields must be zero; otherwise the command fails with
@@ -38,6 +43,8 @@ pub struct AdcHandle<C> {
     reserved: bool,
     #[cfg(feature = "buffered-sampling")]
     samples: u8,
+    #[cfg(feature = "buffered-sampling")]
+    pending: Option<AdcError>,
 }
 
 impl<C: AdcController> AdcHandle<C> {
@@ -51,6 +58,8 @@ impl<C: AdcController> AdcHandle<C> {
             reserved: false,
             #[cfg(feature = "buffered-sampling")]
             samples: 1,
+            #[cfg(feature = "buffered-sampling")]
+            pending: None,
         }
     }
 
@@ -111,25 +120,36 @@ where
     const HAS_SESSION_CLEANUP: bool = true;
 
     fn end_session(&mut self) {
+        self.controller.reset_configuration();
         self.release();
         self.channel = 0;
         #[cfg(feature = "buffered-sampling")]
         {
             self.samples = 1;
+            self.pending = None;
         }
     }
 
     fn readiness(&self, interests: file_system::ReadyEvents) -> file_system::ReadyEvents {
-        if self.controller.sample_ready(self.channel) {
-            interests & file_system::ReadyEvents::READ
-        } else {
-            file_system::ReadyEvents::empty()
+        use file_system::ReadyEvents;
+        let mut ready = ReadyEvents::WRITE;
+        #[cfg(feature = "buffered-sampling")]
+        if self.pending.is_some() {
+            ready |= ReadyEvents::READ;
         }
+        if self.controller.sample_ready(self.channel) {
+            ready |= ReadyEvents::READ;
+        }
+        interests & ready
     }
 
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
         if buffer.len() < 2 {
             return Err(Kind::InvalidArgument);
+        }
+        #[cfg(feature = "buffered-sampling")]
+        if let Some(error) = self.pending.take() {
+            return Err(map_error(error));
         }
         #[cfg(feature = "buffered-sampling")]
         let count = usize::from(self.samples);
@@ -139,7 +159,12 @@ where
         for bytes in buffer.as_chunks_mut::<2>().0.iter_mut().take(count) {
             match self.controller.read_raw(self.channel) {
                 Ok(raw) => bytes.copy_from_slice(&raw.to_le_bytes()),
-                Err(_) if written != 0 => break,
+                #[cfg(feature = "buffered-sampling")]
+                Err(error) if written != 0 => {
+                    // An empty queue ends the batch without a conversion failure.
+                    self.pending = (error != AdcError::Busy).then_some(error);
+                    break;
+                }
                 Err(error) => return Err(map_error(error)),
             }
             written += 2;

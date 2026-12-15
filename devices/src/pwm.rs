@@ -7,12 +7,17 @@
 //! | `0x00` | `GET_INFO`         | Read      | `PwmVersionAbi`    | `PwmInfoAbi`  | Returns channel count, max duty and period.   |
 //! | `0x01` | `SET_FREQUENCY`    | Write     | `PwmFrequencyAbi`  | `PwmInfoAbi`  | Sets the channel period in hertz.             |
 //! | `0x02` | `SET_DUTY_PERMILLE`| Write     | `PwmDutyPermilleAbi`| `PwmInfoAbi` | Sets duty as 0..=1000 per mille of max duty.  |
+//! | `0x03` | `GET_CAPABILITIES` | Read | `PwmVersionAbi` | `PwmCapabilitiesAbi` | Reports controls and timer sharing. |
+//! | `0x04` | `SET_ENABLED` | Write | `PwmSwitchAbi` | `PwmVersionAbi` | Enables the output. Write only. |
+//! | `0x05` | `SET_INVERTED` | Write | `PwmSwitchAbi` | `PwmVersionAbi` | Inverts polarity. Write only. |
+//! | `0x06` | `APPLY` | Write | `PwmUpdateAbi` | `PwmInfoAbi` | Latches frequency and duty together. |
 //!
 //! Every struct starts with a `version` field equal to [`ABI_VERSION`] and
 //! carries zeroed `reserved` fields. A wrong version, a non-zero reserved field
 //! or an out-of-range value is `InvalidArgument`. A frequency the controller
 //! cannot express, or a fixed-period controller, is `Unsupported`.
 
+use crate::kind::PWM;
 use file_system::define_command;
 
 /// Version of every PWM control ABI struct in this module.
@@ -33,7 +38,7 @@ shared::plain_data! {
 
 shared::plain_data! {
     #[repr(C)]
-    /// Channel description returned by every PWM command.
+    /// Channel description returned by queries and duty or frequency changes.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PwmInfoAbi {
         pub version: u16,
@@ -136,32 +141,11 @@ shared::plain_data! {
 define_command!(
     GET_CAPABILITIES,
     Read,
-    crate::kind::PWM,
+    PWM,
     3,
     PwmVersionAbi,
     PwmCapabilitiesAbi
 );
-define_command!(
-    SET_ENABLED,
-    Write,
-    crate::kind::PWM,
-    4,
-    PwmSwitchAbi,
-    PwmVersionAbi
-);
-define_command!(
-    SET_INVERTED,
-    Write,
-    crate::kind::PWM,
-    5,
-    PwmSwitchAbi,
-    PwmVersionAbi
-);
-define_command!(
-    APPLY,
-    Write,
-    crate::kind::PWM,
-    6,
-    PwmUpdateAbi,
-    PwmVersionAbi
-);
+define_command!(SET_ENABLED, Write, PWM, 4, PwmSwitchAbi, PwmVersionAbi);
+define_command!(SET_INVERTED, Write, PWM, 5, PwmSwitchAbi, PwmVersionAbi);
+define_command!(APPLY, Write, PWM, 6, PwmUpdateAbi, PwmInfoAbi);

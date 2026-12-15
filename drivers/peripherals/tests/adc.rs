@@ -293,13 +293,8 @@ async fn configure_and_reserve_until_release_or_close() {
         file.control(CONFIGURE, &unsupported).await.err(),
         Some(Kind::Unsupported)
     );
-    assert_eq!(
-        file.control(GET_INFO, &version())
-            .await
-            .unwrap()
-            .resolution_bits,
-        12
-    );
+    let initial = file.control(GET_INFO, &version()).await.unwrap();
+    assert_eq!(initial.resolution_bits, 12);
     let info = file.control(CONFIGURE, &request).await.unwrap();
     assert_eq!(
         (info.resolution_bits, info.reference_millivolts),
@@ -321,6 +316,7 @@ async fn configure_and_reserve_until_release_or_close() {
     file.control(RESERVE_CHANNEL, &select(1)).await.unwrap();
     file.close(vfs).await.unwrap();
     let mut file = open(vfs, task, path).await.unwrap();
+    assert_eq!(file.control(GET_INFO, &version()).await.unwrap(), initial);
     file.control(RESERVE_CHANNEL, &select(0)).await.unwrap();
     file.close(vfs).await.unwrap();
 }
@@ -360,5 +356,97 @@ async fn batch_reads_keep_whole_samples_and_reset_on_close() {
     file.close(vfs).await.unwrap();
     let mut file = open(vfs, task, path).await.unwrap();
     assert_eq!(file.read(&mut [0; 8]).await.unwrap(), 2);
+    file.close(vfs).await.unwrap();
+}
+
+#[task::test]
+#[allow(
+    clippy::disallowed_types,
+    reason = "Wake requires the standard Arc on Linux"
+)]
+async fn queued_samples_wake_a_reader_and_preserve_conversion_errors() {
+    use device::adc::{RESERVE_CHANNEL, SET_SAMPLING, SamplingAbi};
+    use file_system::{ReadyEvents, readiness::ReadinessWaiter};
+    use peripherals::adc::{AdcController, Error};
+    use std::{
+        collections::VecDeque,
+        sync::{Arc, Mutex, OnceLock},
+        task::{Wake, Waker},
+    };
+    static QUEUE: Mutex<VecDeque<Result<u16, Error>>> = Mutex::new(VecDeque::new());
+    static NOTIFY: OnceLock<fn()> = OnceLock::new();
+    struct Queued;
+    impl AdcController for Queued {
+        fn channel_count(&self) -> u8 {
+            2
+        }
+        fn resolution_bits(&self) -> u8 {
+            12
+        }
+        fn reference_millivolts(&self) -> Option<u32> {
+            None
+        }
+        fn set_readiness_callback(&mut self, notify: fn()) {
+            NOTIFY.set(notify).unwrap();
+        }
+        fn sample_ready(&self, _: u8) -> bool {
+            !QUEUE.lock().unwrap().is_empty()
+        }
+        fn read_raw(&mut self, _: u8) -> Result<u16, Error> {
+            let mut queue = QUEUE.lock().unwrap();
+            queue.pop_front().unwrap_or(Err(Error::Busy))
+        }
+        fn reserve(&mut self, channel: u8) -> Result<(), Error> {
+            if channel == 0 {
+                Err(Error::Busy)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    struct Signal(std::sync::mpsc::Sender<()>);
+    impl Wake for Signal {
+        fn wake(self: Arc<Self>) {
+            self.0.send(()).unwrap();
+        }
+    }
+    let (task, vfs) = initialize().await;
+    mount_adc(vfs, task, "queue", Queued).await.unwrap();
+    let mut file = open(vfs, task, "/devices/adc/queue").await.unwrap();
+    let busy = Err(Kind::ResourceBusy);
+    assert_eq!(file.control(RESERVE_CHANNEL, &select(0)).await, busy);
+    file.control(RESERVE_CHANNEL, &select(1)).await.unwrap();
+    assert_eq!(file.control(RESERVE_CHANNEL, &select(1)).await, busy);
+    let probe = file.as_synchronous_file_mut().readiness();
+    let mut bytes = [0; 6];
+    assert_eq!(
+        probe.events(ReadyEvents::WRITE),
+        Ok((ReadyEvents::WRITE, true))
+    );
+    assert_eq!(file.read(&mut bytes).await, Err(Kind::WouldBlock));
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let waiter = core::pin::pin!(ReadinessWaiter::default());
+    let waker = Waker::from(Arc::new(Signal(sender)));
+    waiter.as_ref().register(&waker).unwrap();
+    let read = || probe.events(ReadyEvents::READ);
+    assert_eq!(read(), Ok((ReadyEvents::empty(), true)));
+    let samples = [Ok(7), Ok(9), Err(Error::Other)];
+    QUEUE.lock().unwrap().extend(samples);
+    NOTIFY.get().unwrap()();
+    receiver.try_recv().unwrap();
+    assert_eq!(read(), Ok((ReadyEvents::READ, true)));
+    if cfg!(feature = "buffered-sampling") {
+        let batch = SamplingAbi {
+            version: ABI_VERSION,
+            samples: 3,
+            reserved: 0,
+        };
+        file.control(SET_SAMPLING, &batch).await.unwrap();
+        assert_eq!(file.read(&mut bytes).await, Ok(4));
+        assert_eq!(bytes, [7, 0, 9, 0, 0, 0]);
+        assert_eq!(read(), Ok((ReadyEvents::READ, true)));
+        assert_eq!(file.read(&mut bytes).await, Err(Kind::InputOutput));
+        assert_eq!(read(), Ok((ReadyEvents::empty(), true)));
+    }
     file.close(vfs).await.unwrap();
 }

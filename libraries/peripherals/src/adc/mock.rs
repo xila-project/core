@@ -8,6 +8,7 @@ use super::{AdcController, Capabilities, Configuration, Error, full_scale};
 /// Simulated ADC with `N` channels. Each channel holds a settable raw value;
 /// values above full scale are clamped to the resolution on read.
 pub struct AdcMock<const N: usize> {
+    defaults: (u8, Option<u32>),
     resolution_bits: u8,
     reference_millivolts: Option<u32>,
     samples: Mutex<CriticalSectionRawMutex, [u16; N]>,
@@ -26,6 +27,7 @@ impl<const N: usize> AdcMock<N> {
             )
         };
         Self {
+            defaults: (resolution_bits, reference_millivolts),
             resolution_bits,
             reference_millivolts,
             samples: Mutex::new(samples),
@@ -74,6 +76,10 @@ impl<const N: usize> AdcController for AdcMock<N> {
             reference: true,
             ..Capabilities::default()
         }
+    }
+
+    fn reset_configuration(&mut self) {
+        (self.resolution_bits, self.reference_millivolts) = self.defaults;
     }
 
     fn configure(&mut self, configuration: Configuration) -> Result<(), Error> {

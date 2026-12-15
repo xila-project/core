@@ -266,7 +266,8 @@ async fn channel_controls_and_atomic_update_are_independent() {
         duty: 500,
         frequency_hz: 2000,
     };
-    file.control(APPLY, &update).await.unwrap();
+    let info = file.control(APPLY, &update).await.unwrap();
+    assert_eq!((info.frequency_hz, info.max_duty_cycle), (2000, MAX_DUTY));
     for invalid in [
         PwmUpdateAbi {
             frequency_hz: 1,
@@ -284,11 +285,12 @@ async fn channel_controls_and_atomic_update_are_independent() {
             Some(Kind::InvalidArgument)
         );
     }
-    file.control(SET_ENABLED, &switch(1)).await.unwrap();
     assert_eq!(mock.duty_cycle(channel), Ok(500));
     assert_eq!(mock.frequency_hz(channel), Ok(2000));
     let mut bytes = [0; 2];
     file.read(&mut bytes).await.unwrap();
     assert_eq!(u16::from_le_bytes(bytes), 500);
     file.close(vfs).await.unwrap();
+    assert_eq!(mock.enabled(channel), Ok(true));
+    assert_eq!(mock.inverted(channel), Ok(false));
 }
