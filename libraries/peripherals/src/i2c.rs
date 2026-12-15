@@ -165,20 +165,19 @@ mod tests {
     }
 
     impl I2cSlave for RegisterSlave {
-        fn write(&mut self, data: &[u8]) -> bool {
-            let mut rest = data;
-            if let Some((&pointer, values)) = rest.split_first() {
+        fn write(&mut self, mut data: &[u8], start: bool) -> bool {
+            if start && let Some((&pointer, values)) = data.split_first() {
                 self.pointer = usize::from(pointer) % self.registers.len();
-                rest = values;
+                data = values;
             }
-            for &value in rest {
+            for &value in data {
                 self.registers[self.pointer] = value;
                 self.pointer = (self.pointer + 1) % self.registers.len();
             }
             true
         }
 
-        fn read(&mut self, buffer: &mut [u8]) {
+        fn read(&mut self, buffer: &mut [u8], _: bool) {
             for byte in buffer {
                 *byte = self.registers[self.pointer];
                 self.pointer = (self.pointer + 1) % self.registers.len();
@@ -189,11 +188,11 @@ mod tests {
     struct NackingSlave;
 
     impl I2cSlave for NackingSlave {
-        fn write(&mut self, _data: &[u8]) -> bool {
+        fn write(&mut self, _: &[u8], _: bool) -> bool {
             false
         }
 
-        fn read(&mut self, buffer: &mut [u8]) {
+        fn read(&mut self, buffer: &mut [u8], _: bool) {
             buffer.fill(0xEE);
         }
     }
@@ -275,7 +274,7 @@ mod tests {
             address(0x42),
             &mut [
                 Operation::Write(&[3, 0x5A]),
-                Operation::Write(&[4, 0x5B]),
+                Operation::Write(&[0x5B]),
                 Operation::Read(&mut buffer),
             ],
         )

@@ -40,18 +40,19 @@ struct RegisterSlave {
 }
 
 impl I2cSlave for RegisterSlave {
-    fn write(&mut self, data: &[u8]) -> bool {
-        if let Some((&first, rest)) = data.split_first() {
+    fn write(&mut self, mut data: &[u8], start: bool) -> bool {
+        if start && let Some((&first, rest)) = data.split_first() {
             self.pointer = usize::from(first);
-            for byte in rest {
-                self.registers[self.pointer % 8] = *byte;
-                self.pointer += 1;
-            }
+            data = rest;
+        }
+        for byte in data {
+            self.registers[self.pointer % 8] = *byte;
+            self.pointer += 1;
         }
         true
     }
 
-    fn read(&mut self, buffer: &mut [u8]) {
+    fn read(&mut self, buffer: &mut [u8], _: bool) {
         for byte in buffer {
             *byte = self.registers[self.pointer % 8];
             self.pointer += 1;
@@ -184,19 +185,21 @@ async fn transaction_returns_reads_in_segment_order() {
             (TRANSACTION_WRITE, 1),
             (TRANSACTION_READ, 1),
             (TRANSACTION_READ, 2),
-            (TRANSACTION_WRITE, 2),
-            (TRANSACTION_READ, 1),
             (TRANSACTION_WRITE, 1),
-            (TRANSACTION_READ, 1),
+            (TRANSACTION_WRITE, 1),
+            (TRANSACTION_WRITE, 1),
+            (TRANSACTION_READ, 2),
         ],
-        &[2, 4, 0xAB, 4],
+        &[2, 3, 0xAB, 0xAC],
     );
     let output: TransactionOutput = file.control(TRANSACTION, &input).await.unwrap();
     assert_eq!(output.read_length, 5);
-    assert_eq!(&output.read[..5], &[0x12, 0x13, 0x14, 0x15, 0xAB]);
+    assert_eq!(&output.read[..5], &[0x12, 0x13, 0x14, 0x15, 0x16]);
     assert!(output.read[5..].iter().all(|&byte| byte == 0));
     assert_eq!(OPENS.load(Ordering::SeqCst), 1);
 
+    let output: WriteReadOutput = file.control(WRITE_READ, &transfer(&[3], 2)).await.unwrap();
+    assert_eq!(&output.read[..2], &[0xAB, 0xAC]);
     file.close(vfs).await.unwrap();
 }
 

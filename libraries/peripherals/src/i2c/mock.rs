@@ -9,12 +9,13 @@ use embedded_hal::i2c::{ErrorType, Operation, SevenBitAddress, TenBitAddress};
 
 use super::{Address, BusConfig, Capabilities, Error, I2cController, NoAcknowledge};
 
-/// Simulated I2C target. Returns `false` from `write` to NACK the data bytes. Slaves are `Send`
-/// so the controller can sit behind a mutex.
+/// Simulated I2C target. `start` is true on the first data segment after an address phase.
+/// The address phase is acknowledged when the target is attached. Return `false`
+/// from `write` to NACK the data bytes.
 pub trait I2cSlave: Send {
-    fn write(&mut self, data: &[u8]) -> bool;
+    fn write(&mut self, data: &[u8], start: bool) -> bool;
 
-    fn read(&mut self, buffer: &mut [u8]);
+    fn read(&mut self, buffer: &mut [u8], start: bool);
 }
 
 struct Attachment<'s> {
@@ -109,14 +110,25 @@ impl<const N: usize> MockI2cBus<'_, '_, N> {
             .flatten()
             .find(|attachment| attachment.address == address)
             .ok_or(Error::NoAcknowledge(NoAcknowledge::Address))?;
-        for operation in operations.iter_mut() {
+        let mut previous_is_read = None;
+        for operation in operations {
             match operation {
-                Operation::Write(data) => {
-                    if !data.is_empty() && !attachment.slave.write(data) {
+                Operation::Write(data) if !data.is_empty() => {
+                    if !attachment
+                        .slave
+                        .write(data, previous_is_read != Some(false))
+                    {
                         return Err(Error::NoAcknowledge(NoAcknowledge::Data));
                     }
+                    previous_is_read = Some(false);
                 }
-                Operation::Read(buffer) => attachment.slave.read(buffer),
+                Operation::Read(buffer) if !buffer.is_empty() => {
+                    attachment
+                        .slave
+                        .read(buffer, previous_is_read != Some(true));
+                    previous_is_read = Some(true);
+                }
+                _ => {}
             }
         }
         Ok(())
