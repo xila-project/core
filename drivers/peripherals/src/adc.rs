@@ -22,7 +22,8 @@
 //! reserved fields must be zero; otherwise the command fails with
 //! `InvalidArgument`. A channel outside `0..channels` is `InvalidArgument`,
 //! and `READ_MILLIVOLTS` requires calibration or a fixed reference voltage.
-//! Otherwise it returns `Unsupported`.
+//! Otherwise it returns `Unsupported`. `GET_CAPABILITIES` reports this through
+//! the `MILLIVOLTS` flag.
 
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
@@ -78,7 +79,10 @@ impl<C: AdcController> AdcHandle<C> {
             (supported.resolution, adc::RESOLUTION),
             (supported.reference, adc::REFERENCE),
             (supported.attenuation, adc::ATTENUATION),
-            (supported.calibrated_voltage, adc::CALIBRATED_VOLTAGE),
+            (
+                supported.calibrated_voltage || self.controller.reference_millivolts().is_some(),
+                adc::MILLIVOLTS,
+            ),
             (cfg!(feature = "buffered-sampling"), adc::BUFFERED_SAMPLING),
         ] {
             if available {

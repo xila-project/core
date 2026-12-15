@@ -83,6 +83,15 @@ async fn info_and_millivolts_use_the_converter_reference() {
         }
     );
 
+    assert_ne!(
+        file.control(device::adc::GET_CAPABILITIES, &version())
+            .await
+            .unwrap()
+            .flags
+            & device::adc::MILLIVOLTS,
+        0
+    );
+
     // 2048 / 4095 of 3300 mV, rounded down.
     assert_eq!(
         file.control(READ_MILLIVOLTS, &version()).await.unwrap(),
@@ -118,6 +127,14 @@ async fn converter_without_reference_reports_it_and_refuses_millivolts() {
     assert_eq!(info.reference_present, 0);
     assert_eq!(info.reference_millivolts, 0);
     assert_eq!(info.resolution_bits, 10);
+    assert_eq!(
+        file.control(device::adc::GET_CAPABILITIES, &version())
+            .await
+            .unwrap()
+            .flags
+            & device::adc::MILLIVOLTS,
+        0
+    );
 
     assert_eq!(
         file.control(READ_MILLIVOLTS, &version()).await.err(),
@@ -215,6 +232,13 @@ async fn calibrated_voltage_uses_the_selected_channel_without_changing_raw_reads
             None
         }
 
+        fn capabilities(&self) -> peripherals::adc::Capabilities {
+            peripherals::adc::Capabilities {
+                calibrated_voltage: true,
+                ..Default::default()
+            }
+        }
+
         fn read_raw(&mut self, _: u8) -> Result<u16, peripherals::adc::Error> {
             Ok(0x0123)
         }
@@ -232,6 +256,12 @@ async fn calibrated_voltage_uses_the_selected_channel_without_changing_raw_reads
         .await
         .unwrap();
     let mut file = open(vfs, task, "/devices/adc/calibrated").await.unwrap();
+    let flags = file
+        .control(device::adc::GET_CAPABILITIES, &version())
+        .await
+        .unwrap()
+        .flags;
+    assert_ne!(flags & device::adc::MILLIVOLTS, 0);
     assert_eq!(
         file.control(GET_INFO, &version())
             .await
@@ -271,9 +301,14 @@ async fn configure_and_reserve_until_release_or_close() {
         .await
         .unwrap()
         .flags;
+    // No fixed reference and no calibration: READ_MILLIVOLTS is unavailable.
     assert_eq!(
         flags & !adc::BUFFERED_SAMPLING,
         adc::REFERENCE | adc::RESOLUTION | adc::RESERVATION
+    );
+    assert_eq!(
+        file.control(READ_MILLIVOLTS, &version()).await.err(),
+        Some(Kind::Unsupported)
     );
     assert_eq!(
         flags & adc::BUFFERED_SAMPLING != 0,
@@ -296,6 +331,13 @@ async fn configure_and_reserve_until_release_or_close() {
     let initial = file.control(GET_INFO, &version()).await.unwrap();
     assert_eq!(initial.resolution_bits, 12);
     let info = file.control(CONFIGURE, &request).await.unwrap();
+    // A configured reference makes millivolts available until close.
+    let flags = file
+        .control(GET_CAPABILITIES, &version())
+        .await
+        .unwrap()
+        .flags;
+    assert_ne!(flags & adc::MILLIVOLTS, 0);
     assert_eq!(
         (info.resolution_bits, info.reference_millivolts),
         (10, 1800)

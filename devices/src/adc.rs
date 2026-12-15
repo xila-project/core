@@ -17,7 +17,8 @@
 //! reserved fields must be zero; otherwise the command fails with
 //! `InvalidArgument`. A channel outside `0..channels` is `InvalidArgument`,
 //! and `READ_MILLIVOLTS` requires calibration or a fixed reference voltage.
-//! Otherwise it returns `Unsupported`.
+//! Otherwise it returns `Unsupported`. `GET_CAPABILITIES` reports this through
+//! the `MILLIVOLTS` flag.
 
 use crate::kind::ADC;
 use file_system::define_command;
@@ -92,10 +93,15 @@ define_command!(
 );
 
 /// Capability bits returned by [`GET_CAPABILITIES`].
+///
+/// `MILLIVOLTS` is set when `READ_MILLIVOLTS` works: the controller has
+/// calibration or a fixed reference voltage. The flag follows the current
+/// settings, so `CONFIGURE` can change it. Without the flag, `READ_MILLIVOLTS`
+/// returns `Unsupported`.
 pub const RESOLUTION: u16 = 1;
 pub const REFERENCE: u16 = 2;
 pub const ATTENUATION: u16 = 4;
-pub const CALIBRATED_VOLTAGE: u16 = 8;
+pub const MILLIVOLTS: u16 = 8;
 pub const RESERVATION: u16 = 16;
 pub const BUFFERED_SAMPLING: u16 = 32;
 
