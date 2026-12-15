@@ -76,8 +76,12 @@ pub trait AdcController {
     /// Performs one blocking conversion of `channel`.
     fn read_raw(&mut self, channel: u8) -> Result<u16, Error>;
 
-    /// Measures the input voltage. Override this for device-specific calibration.
-    /// The default requires a fixed reference and performs one raw conversion.
+    /// Measures the voltage at the input pin in millivolts. The result is zero
+    /// or more: a controller clamps a negative corrected value to zero.
+    /// A controller with calibration overrides this method. The default method
+    /// needs a fixed reference. It returns [`Error::Unsupported`] before it
+    /// starts a conversion when the controller has neither calibration nor a
+    /// fixed reference. Otherwise it performs one raw conversion.
     fn read_millivolts(&mut self, channel: u8) -> Result<u32, Error> {
         let reference = self.reference_millivolts().ok_or(Error::Unsupported)?;
         let raw = self.read_raw(channel)?;
@@ -87,7 +91,57 @@ pub trait AdcController {
 
 #[cfg(test)]
 mod tests {
-    use super::raw_to_millivolts;
+    use super::{AdcController, Error, raw_to_millivolts};
+
+    struct Fixed {
+        reference: Option<u32>,
+        raw: u16,
+        conversions: u8,
+    }
+
+    impl AdcController for Fixed {
+        fn channel_count(&self) -> u8 {
+            1
+        }
+
+        fn resolution_bits(&self) -> u8 {
+            12
+        }
+
+        fn reference_millivolts(&self) -> Option<u32> {
+            self.reference
+        }
+
+        fn read_raw(&mut self, _: u8) -> Result<u16, Error> {
+            self.conversions += 1;
+            Ok(self.raw)
+        }
+    }
+
+    #[test]
+    fn default_method_handles_the_largest_reference() {
+        let mut adc = Fixed {
+            reference: Some(u32::MAX),
+            raw: 4095,
+            conversions: 0,
+        };
+        assert_eq!(adc.read_millivolts(0), Ok(u32::MAX));
+        adc.raw = 0xFFFF;
+        assert_eq!(adc.read_millivolts(0), Ok(u32::MAX));
+        adc.raw = 0;
+        assert_eq!(adc.read_millivolts(0), Ok(0));
+    }
+
+    #[test]
+    fn default_method_without_reference_does_not_convert() {
+        let mut adc = Fixed {
+            reference: None,
+            raw: 100,
+            conversions: 0,
+        };
+        assert_eq!(adc.read_millivolts(0), Err(Error::Unsupported));
+        assert_eq!(adc.conversions, 0);
+    }
 
     #[test]
     fn full_scale_maps_to_reference() {

@@ -233,6 +233,13 @@ async fn calibrated_voltage_uses_the_selected_channel_without_changing_raw_reads
         .unwrap();
     let mut file = open(vfs, task, "/devices/adc/calibrated").await.unwrap();
     assert_eq!(
+        file.control(GET_INFO, &version())
+            .await
+            .unwrap()
+            .reference_present,
+        0
+    );
+    assert_eq!(
         file.control(READ_MILLIVOLTS, &version()).await.err(),
         Some(Kind::InputOutput)
     );
