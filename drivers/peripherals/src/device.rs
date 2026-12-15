@@ -29,6 +29,11 @@ pub trait PeripheralHandle: Send {
     /// Clears session state when a new exclusive opening starts.
     fn start_session(&mut self) {}
 
+    /// Releases session resources when the exclusive opening closes. The
+    /// device skips this call when another operation holds the handle at
+    /// that moment, so the next `start_session` must also release them.
+    fn end_session(&mut self) {}
+
     /// Read available bytes into `buffer`. `Ok(0)` means end of stream.
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize>;
 
@@ -114,6 +119,10 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
 
     fn close(&self, context: &mut Context) -> Result<()> {
         if context.take_private_data_of_type::<Opening>().is_some() {
+            let _ = self.with_handle(|handle| {
+                handle.end_session();
+                Ok(())
+            });
             self.opened.store(false, Ordering::Release);
         }
         Ok(())
