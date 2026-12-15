@@ -336,6 +336,28 @@ mod tests {
     }
 
     #[test]
+    fn empty_operations_keep_one_start_and_one_stop() {
+        let mut slave = RegisterSlave::new([1, 2, 3, 4, 5, 6, 7, 8]);
+        let controller = MockI2cController::<2>::new(CAPABILITIES);
+        controller
+            .attach(Address::SevenBit(0x42), &mut slave)
+            .unwrap();
+        let mut i2c = controller.open(BusConfig::new(100_000)).unwrap();
+        let mut empty: [u8; 0] = [];
+        let mut buffer = [0u8; 1];
+        i2c.transaction(
+            address(0x42),
+            &mut [
+                Operation::Write(&[]),
+                Operation::Read(&mut empty),
+                Operation::Read(&mut buffer),
+            ],
+        )
+        .unwrap();
+        assert_eq!(buffer, [1]);
+    }
+
+    #[test]
     fn unsupported_ten_bit_address_is_rejected() {
         let controller = MockI2cController::<1>::new(CAPABILITIES);
         let mut i2c = controller.open(BusConfig::new(100_000)).unwrap();

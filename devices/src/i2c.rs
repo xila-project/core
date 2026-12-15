@@ -168,3 +168,35 @@ define_command!(
     TransactionInput,
     TransactionOutput
 );
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ABI_VERSION, MAX_TRANSACTION_LENGTH, TransactionInput, TransactionOutput,
+        TransactionSegment,
+    };
+
+    #[test]
+    fn default_transaction_input_is_empty_and_versioned() {
+        let input = TransactionInput::default();
+        assert_eq!(input.version, ABI_VERSION);
+        assert_eq!(input.segment_count, 0);
+        assert_eq!(input.reserved, 0);
+        assert!(
+            input
+                .segments
+                .iter()
+                .all(|segment| *segment == TransactionSegment::default())
+        );
+        assert_eq!(input.write, [0; MAX_TRANSACTION_LENGTH]);
+    }
+
+    #[test]
+    fn default_transaction_output_is_empty_and_versioned() {
+        let output = TransactionOutput::default();
+        assert_eq!(output.version, ABI_VERSION);
+        assert_eq!(output.read_length, 0);
+        assert_eq!(output.reserved, 0);
+        assert_eq!(output.read, [0; MAX_TRANSACTION_LENGTH]);
+    }
+}
