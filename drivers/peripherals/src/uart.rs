@@ -1,7 +1,6 @@
 //! UART device nodes under `/devices/uart/<name>`.
 //!
-//! Blocking operations wait for the UART to report progress. A non-blocking
-//! descriptor makes one attempt. A write can return a short count.
+//! Blocking operations wait for progress. A non-blocking descriptor probes once.
 //!
 //! # Flush and drain
 //!
@@ -49,13 +48,6 @@ struct Session {
 }
 
 impl Session {
-    const fn new() -> Self {
-        Self {
-            opened: AtomicBool::new(false),
-            cancelled: AtomicU8::new(0),
-        }
-    }
-
     fn open(&self, context: &mut Context) -> Result<()> {
         self.opened
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -107,9 +99,7 @@ impl<U: UartControl> Endpoint<U> {
     }
 }
 
-/// A UART character device with one exclusive opening. Duplicated descriptors
-/// can wait in opposite directions. A second wait in the same direction fails
-/// with `ResourceBusy` until the first operation completes or is cancelled.
+/// UART character device with one exclusive opening and one wait per direction.
 pub struct UartHandle<U> {
     session: Session,
     endpoint: Mutex<CriticalSectionRawMutex, Endpoint<U>>,
@@ -119,7 +109,10 @@ impl<U: UartControl> UartHandle<U> {
     pub fn new(mut uart: U) -> Result<Self> {
         uart.set_nonblocking(true).map_err(map_error)?;
         Ok(Self {
-            session: Session::new(),
+            session: Session {
+                opened: AtomicBool::new(false),
+                cancelled: AtomicU8::new(0),
+            },
             endpoint: Mutex::new(Endpoint { uart, waiting: 0 }),
         })
     }
@@ -172,11 +165,7 @@ impl<U: UartControl> UartHandle<U> {
             .ok_or(Kind::BadDescriptor)?;
         self.with_endpoint(task, |endpoint, task| {
             if endpoint.waiting & direction != 0 && opening.waiting & direction == 0 {
-                return Poll::Ready(Err(if is_synchronous_probe(task) {
-                    Kind::WouldBlock
-                } else {
-                    Kind::ResourceBusy
-                }));
+                return Poll::Ready(Err(occupied_direction(task)));
             }
             match operation(&mut endpoint.uart, task) {
                 Poll::Ready(result) => {
@@ -194,9 +183,7 @@ impl<U: UartControl> UartHandle<U> {
     }
 }
 
-impl<U: UartControl + embedded_io::Read + embedded_io::Write + Send> BaseOperations
-    for UartHandle<U>
-{
+impl<U: UartControl + Send> BaseOperations for UartHandle<U> {
     fn open(&self, context: &mut Context) -> Result<()> {
         self.session.open(context)
     }
@@ -264,14 +251,14 @@ impl<U: UartControl + embedded_io::Read + embedded_io::Write + Send> BaseOperati
                     *output = version_abi();
                 })
         } else {
-            self.with_endpoint(task, |endpoint, _| {
-                if endpoint.waiting != 0 && command == SET_CONFIG::IDENTIFIER {
-                    return Poll::Ready(Err(Kind::ResourceBusy));
-                }
-                if endpoint.waiting & RECEIVE != 0 && command == FLUSH_RX::IDENTIFIER {
-                    return Poll::Ready(Err(Kind::ResourceBusy));
-                }
-                Poll::Ready(control(&mut endpoint.uart, command, input, output))
+            self.with_endpoint(task, |endpoint, task| {
+                let conflicts = (endpoint.waiting != 0 && command == SET_CONFIG::IDENTIFIER)
+                    || (endpoint.waiting & RECEIVE != 0 && command == FLUSH_RX::IDENTIFIER);
+                Poll::Ready(if conflicts {
+                    Err(occupied_direction(task))
+                } else {
+                    endpoint.control(command, input, output)
+                })
             })
         }
     }
@@ -279,41 +266,48 @@ impl<U: UartControl + embedded_io::Read + embedded_io::Write + Send> BaseOperati
 
 impl<U: Send> MountOperations for UartHandle<U> {}
 
-impl<U: UartControl + embedded_io::Read + embedded_io::Write + Send> CharacterDevice
-    for UartHandle<U>
-{
+impl<U: UartControl + Send> CharacterDevice for UartHandle<U> {}
+
+impl<U: UartControl> Endpoint<U> {
+    fn control(
+        &mut self,
+        command: ControlCommandIdentifier,
+        input: &AnyByLayout,
+        output: &mut AnyByLayout,
+    ) -> Result<()> {
+        if command == GET_CONFIG::IDENTIFIER {
+            let request = GET_CONFIG::cast_input(input)?;
+            check_version(request.version)?;
+            *GET_CONFIG::cast_output(output)? = config_to_abi(self.uart.config());
+        } else if command == SET_CONFIG::IDENTIFIER {
+            let request = SET_CONFIG::cast_input(input)?;
+            check_version(request.version)?;
+            let config = config_from_abi(request)?;
+            // `configure` validates against the capabilities and leaves the
+            // current configuration unchanged on error.
+            self.uart.configure(config).map_err(map_error)?;
+            *SET_CONFIG::cast_output(output)? = version_abi();
+        } else if command == FLUSH_RX::IDENTIFIER {
+            check_version(FLUSH_RX::cast_input(input)?.version)?;
+            self.uart.flush_rx().map_err(map_error)?;
+            *FLUSH_RX::cast_output(output)? = version_abi();
+        } else if command == FLUSH_TX::IDENTIFIER {
+            check_version(FLUSH_TX::cast_input(input)?.version)?;
+            self.uart.flush_tx().map_err(map_error)?;
+            *FLUSH_TX::cast_output(output)? = version_abi();
+        } else {
+            return Err(Kind::Unsupported);
+        }
+        Ok(())
+    }
 }
 
-fn control(
-    uart: &mut impl UartControl,
-    command: ControlCommandIdentifier,
-    input: &AnyByLayout,
-    output: &mut AnyByLayout,
-) -> Result<()> {
-    if command == GET_CONFIG::IDENTIFIER {
-        let request = GET_CONFIG::cast_input(input)?;
-        check_version(request.version)?;
-        *GET_CONFIG::cast_output(output)? = config_to_abi(uart.config());
-    } else if command == SET_CONFIG::IDENTIFIER {
-        let request = SET_CONFIG::cast_input(input)?;
-        check_version(request.version)?;
-        let config = config_from_abi(request)?;
-        // `configure` validates against the capabilities and leaves the
-        // current configuration unchanged on error.
-        uart.configure(config).map_err(map_error)?;
-        *SET_CONFIG::cast_output(output)? = version_abi();
-    } else if command == FLUSH_RX::IDENTIFIER {
-        check_version(FLUSH_RX::cast_input(input)?.version)?;
-        uart.flush_rx().map_err(map_error)?;
-        *FLUSH_RX::cast_output(output)? = version_abi();
-    } else if command == FLUSH_TX::IDENTIFIER {
-        check_version(FLUSH_TX::cast_input(input)?.version)?;
-        uart.flush_tx().map_err(map_error)?;
-        *FLUSH_TX::cast_output(output)? = version_abi();
+fn occupied_direction(task: &TaskContext<'_>) -> Kind {
+    if is_synchronous_probe(task) {
+        Kind::WouldBlock
     } else {
-        return Err(Kind::Unsupported);
+        Kind::ResourceBusy
     }
-    Ok(())
 }
 
 fn version_abi() -> VersionAbi {
@@ -395,8 +389,7 @@ fn config_from_abi(abi: &ConfigAbi) -> Result<Config> {
 fn map_error(error: UartError) -> Kind {
     match error {
         UartError::WouldBlock => Kind::WouldBlock,
-        UartError::Unsupported
-        | UartError::UnsupportedBaudRate
+        UartError::UnsupportedBaudRate
         | UartError::UnsupportedDataBits
         | UartError::UnsupportedStopBits
         | UartError::UnsupportedParity
@@ -418,7 +411,7 @@ pub async fn mount_uart<U>(
     uart: U,
 ) -> io_error::Result<()>
 where
-    U: UartControl + embedded_io::Read + embedded_io::Write + Send + 'static,
+    U: UartControl + Send + 'static,
 {
     use file_system::Path;
 
@@ -435,4 +428,62 @@ where
         file_system::Permissions::DEVICE_DEFAULT,
     )
     .await
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[allow(clippy::disallowed_types, reason = "The host test counts task wakeups")]
+mod tests {
+    extern crate std;
+    use super::{BaseOperations, Context, TaskContext, UartHandle};
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    use io_error::Kind;
+    use peripherals::uart::{Capabilities, LoopbackUart};
+    use std::{
+        sync::Arc,
+        task::{Wake, Waker},
+    };
+
+    struct WakeCount(AtomicUsize);
+
+    impl Wake for WakeCount {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn short_endpoint_contention_retries_blocking_operations() {
+        let pair = LoopbackUart::<1>::new(Capabilities {
+            min_baud_rate: 115_200,
+            max_baud_rate: 115_200,
+            data_five: false,
+            data_six: false,
+            data_seven: false,
+            data_eight: true,
+            stop_two: false,
+            parity_even: false,
+            parity_odd: false,
+            rts_cts: false,
+            xon_xoff: false,
+        });
+        let [uart, _] = pair.endpoints();
+        let node = UartHandle::new(uart).unwrap();
+        let mut opening = Context::new_empty();
+        node.open(&mut opening).unwrap();
+        let wakes = Arc::new(WakeCount(AtomicUsize::new(0)));
+        let waker = Waker::from(wakes.clone());
+        let mut task = TaskContext::from_waker(&waker);
+
+        let lock = node.endpoint.try_lock().unwrap();
+        assert!(node.read(&mut opening, &mut task, &mut [0], 0).is_pending());
+        assert_eq!(wakes.0.load(Ordering::Relaxed), 1);
+        assert!(node.write(&mut opening, &mut task, b"x", 0).is_pending());
+        assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+        assert_eq!(
+            node.read_sync(&mut opening, &mut [0], 0),
+            Err(Kind::WouldBlock)
+        );
+        drop(lock);
+        assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+    }
 }

@@ -137,7 +137,6 @@ impl Capabilities {
 /// can be told apart from device or transport failures (`Io`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    Unsupported,
     UnsupportedBaudRate,
     UnsupportedDataBits,
     UnsupportedStopBits,
@@ -154,7 +153,6 @@ pub enum Error {
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
-            Self::Unsupported => "unsupported operation",
             Self::UnsupportedBaudRate => "unsupported baud rate",
             Self::UnsupportedDataBits => "unsupported data bits",
             Self::UnsupportedStopBits => "unsupported stop bits",
@@ -175,8 +173,7 @@ impl embedded_io::Error for Error {
     fn kind(&self) -> embedded_io::ErrorKind {
         use embedded_io::ErrorKind;
         match self {
-            Self::Unsupported
-            | Self::UnsupportedBaudRate
+            Self::UnsupportedBaudRate
             | Self::UnsupportedDataBits
             | Self::UnsupportedStopBits
             | Self::UnsupportedParity
@@ -197,30 +194,22 @@ impl embedded_io::Error for Error {
 /// drain share the transmit wait. The node cancels each wait after use.
 pub trait UartControl: embedded_io::ErrorType<Error = Error> {
     /// Read at least one available byte into a nonempty buffer.
-    /// The default makes one attempt on an endpoint set to non-blocking mode.
-    fn poll_read(&mut self, _: &mut Context<'_>, buffer: &mut [u8]) -> Poll<Result<usize, Error>>
-    where
-        Self: embedded_io::Read,
-    {
-        Poll::Ready(self.read(buffer))
-    }
+    fn poll_read(
+        &mut self,
+        context: &mut Context<'_>,
+        buffer: &mut [u8],
+    ) -> Poll<Result<usize, Error>>;
 
     /// Accept at least one byte from a nonempty buffer.
-    /// The default makes one attempt on an endpoint set to non-blocking mode.
-    fn poll_write(&mut self, _: &mut Context<'_>, buffer: &[u8]) -> Poll<Result<usize, Error>>
-    where
-        Self: embedded_io::Write,
-    {
-        Poll::Ready(self.write(buffer))
-    }
+    fn poll_write(
+        &mut self,
+        context: &mut Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<Result<usize, Error>>;
 
     /// Wait until the transmitter sends the last queued byte, including its
-    /// stop bit. If output was discarded, wait until the transmitter stops.
-    /// This operation has no timeout. Return `Unsupported` if the endpoint
-    /// cannot report completion.
-    fn poll_drain(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Error>> {
-        Poll::Ready(Err(Error::Unsupported))
-    }
+    /// stop bit. After discard, wait for the transmitter to stop. No timeout.
+    fn poll_drain(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Error>>;
 
     /// Detach the receive waker without consuming data.
     fn cancel_read(&mut self) {}
