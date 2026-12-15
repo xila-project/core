@@ -15,6 +15,7 @@
 //! | `b'N'`    | `0x4E` | Neural network      | `device::neural_network` / `drivers_neural_network` |
 //! | `b'P'`    | `0x50` | System power        | `device::power` / `drivers_peripherals::power` |
 //! | `b'T'`    | `0x54` | Terminal / character| `file_system::character_device`          |
+//! | `b'U'`    | `0x55` | USB device          | `device::usb_device`                     |
 //! | `b'W'`    | `0x57` | Watchdog            | `device::watchdog` / `drivers_peripherals::watchdog` |
 //! | `b'L'`    | `0x4C` | Bluetooth LE        | `device::bluetooth` / `bluetooth`       |
 //! | `b'a'`    | `0x61` | ADC                 | `device::adc` / `drivers_peripherals::adc`|
@@ -66,6 +67,10 @@ pub const POWER: u8 = b'P';
 /// Defined directly in `file_system::character_device` as a literal to avoid a
 /// dependency cycle (`device` depends on `file_system`).
 pub const TERMINAL: u8 = b'T';
+
+/// USB device controller status (`b'U'`).
+#[cfg(feature = "usb-device")]
+pub const USB_DEVICE: u8 = b'U';
 
 /// Watchdog status (`b'W'`).
 pub const WATCHDOG: u8 = b'W';
@@ -119,6 +124,8 @@ pub const ALL: &[u8] = &[
     NEURAL_NETWORK,
     POWER,
     TERMINAL,
+    #[cfg(feature = "usb-device")]
+    USB_DEVICE,
     WATCHDOG,
     ADC,
     CAN,
