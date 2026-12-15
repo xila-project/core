@@ -7,10 +7,12 @@ extern crate alloc;
 
 mod support;
 
+use std::sync::Mutex;
+
 use device::i2c::{
-    FrequencyOutput, GET_FREQUENCY, SELECT_ADDRESS, SET_FREQUENCY, SelectAddressInput,
-    SetFrequencyInput, TRANSACTION, TRANSACTION_READ, TRANSACTION_WRITE, TransactionInput,
-    TransactionOutput, TransactionSegment, WRITE_READ, WriteReadInput, WriteReadOutput,
+    FrequencyOutput, GET_FREQUENCY, MAX_TRANSACTION_LENGTH, MAX_TRANSACTION_SEGMENTS,
+    SELECT_ADDRESS, SET_FREQUENCY, SelectAddressInput, SetFrequencyInput, TRANSACTION,
+    TRANSACTION_READ, TRANSACTION_WRITE, TransactionInput, TransactionOutput, TransactionSegment,
 };
 use portable_atomic::{AtomicUsize, Ordering};
 
@@ -37,13 +39,21 @@ const CAPABILITIES: Capabilities = Capabilities {
 struct RegisterSlave {
     registers: [u8; 8],
     pointer: usize,
+    expect_pointer: bool,
 }
 
 impl I2cSlave for RegisterSlave {
-    fn write(&mut self, mut data: &[u8], start: bool) -> bool {
-        if start && let Some((&first, rest)) = data.split_first() {
+    fn start(&mut self, read: bool, _: bool) {
+        self.expect_pointer = !read;
+    }
+
+    fn write(&mut self, mut data: &[u8]) -> bool {
+        if self.expect_pointer
+            && let Some((&first, rest)) = data.split_first()
+        {
             self.pointer = usize::from(first);
             data = rest;
+            self.expect_pointer = false;
         }
         for byte in data {
             self.registers[self.pointer % 8] = *byte;
@@ -52,7 +62,7 @@ impl I2cSlave for RegisterSlave {
         true
     }
 
-    fn read(&mut self, buffer: &mut [u8], _: bool) {
+    fn read(&mut self, buffer: &mut [u8]) {
         for byte in buffer {
             *byte = self.registers[self.pointer % 8];
             self.pointer += 1;
@@ -82,6 +92,7 @@ fn register_slave(registers: [u8; 8]) -> &'static mut dyn I2cSlave {
     Box::leak(Box::new(RegisterSlave {
         registers,
         pointer: 0,
+        expect_pointer: false,
     }))
 }
 
@@ -118,16 +129,6 @@ fn select(ten_bit: u8, address: u16) -> SelectAddressInput {
     }
 }
 
-fn transfer(write: &[u8], read_length: u8) -> WriteReadInput {
-    let mut input = WriteReadInput {
-        write_length: write.len() as u8,
-        read_length,
-        ..WriteReadInput::default()
-    };
-    input.write[..write.len()].copy_from_slice(write);
-    input
-}
-
 #[task::test]
 async fn combined_write_then_read_returns_register_data() {
     let (task, vfs) = initialize().await;
@@ -139,7 +140,8 @@ async fn combined_write_then_read_returns_register_data() {
         .unwrap();
 
     // Write register pointer 3, repeated START, read two bytes in one call.
-    let output: WriteReadOutput = file.control(WRITE_READ, &transfer(&[3], 2)).await.unwrap();
+    let request = transaction(&[(TRANSACTION_WRITE, 1), (TRANSACTION_READ, 2)], &[3]);
+    let output = file.control(TRANSACTION, &request).await.unwrap();
     assert_eq!(output.read_length, 2);
     assert_eq!(&output.read[..2], &[0x13, 0x14]);
 
@@ -198,8 +200,190 @@ async fn transaction_returns_reads_in_segment_order() {
     assert!(output.read[5..].iter().all(|&byte| byte == 0));
     assert_eq!(OPENS.load(Ordering::SeqCst), 1);
 
-    let output: WriteReadOutput = file.control(WRITE_READ, &transfer(&[3], 2)).await.unwrap();
+    let request = transaction(&[(TRANSACTION_WRITE, 1), (TRANSACTION_READ, 2)], &[3]);
+    let output = file.control(TRANSACTION, &request).await.unwrap();
     assert_eq!(&output.read[..2], &[0xAB, 0xAC]);
+    file.close(vfs).await.unwrap();
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum BusEvent {
+    Start { read: bool, repeated: bool },
+    Write(Vec<u8>),
+    Read(usize),
+    Stop,
+}
+
+struct TraceTarget(&'static Mutex<Vec<BusEvent>>);
+
+impl I2cSlave for TraceTarget {
+    fn start(&mut self, read: bool, repeated: bool) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(BusEvent::Start { read, repeated });
+    }
+
+    fn write(&mut self, data: &[u8]) -> bool {
+        self.0.lock().unwrap().push(BusEvent::Write(data.to_vec()));
+        data != [0xFF]
+    }
+
+    fn read(&mut self, buffer: &mut [u8]) {
+        self.0.lock().unwrap().push(BusEvent::Read(buffer.len()));
+        buffer.fill(0xAA);
+    }
+
+    fn stop(&mut self) {
+        self.0.lock().unwrap().push(BusEvent::Stop);
+    }
+}
+
+async fn mount_traced_bus(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+    name: &str,
+) -> &'static Mutex<Vec<BusEvent>> {
+    let events = Box::leak(Box::new(Mutex::new(Vec::new())));
+    let target = Box::leak(Box::new(TraceTarget(events)));
+    let controller = MockI2cController::new(CAPABILITIES);
+    controller
+        .attach(peripherals::i2c::Address::SevenBit(0x50), target)
+        .unwrap();
+    mount_i2c_device(
+        vfs,
+        task,
+        name,
+        TestController(controller),
+        BusConfig::new(100_000),
+    )
+    .await
+    .unwrap();
+    events
+}
+
+#[task::test]
+async fn transaction_at_both_limits_keeps_the_exact_bus_sequence() {
+    use BusEvent::{Read, Start, Stop, Write};
+
+    let (task, vfs) = initialize().await;
+    let events = mount_traced_bus(vfs, task, "limits").await;
+    let mut file = open(vfs, task, "/devices/i2c/limits").await.unwrap();
+    file.control(SELECT_ADDRESS, &select(0, 0x50))
+        .await
+        .unwrap();
+    let segment_length = (MAX_TRANSACTION_LENGTH / MAX_TRANSACTION_SEGMENTS) as u8;
+    let directions = [
+        TRANSACTION_WRITE,
+        TRANSACTION_READ,
+        TRANSACTION_READ,
+        TRANSACTION_WRITE,
+        TRANSACTION_WRITE,
+        TRANSACTION_READ,
+        TRANSACTION_WRITE,
+        TRANSACTION_READ,
+    ];
+    let segments = directions.map(|direction| (direction, segment_length));
+    let segment_length = usize::from(segment_length);
+    let writes: Vec<u8> = (1..=4)
+        .flat_map(|byte| std::iter::repeat_n(byte, segment_length))
+        .collect();
+    let input = transaction(&segments, &writes);
+    let output = file.control(TRANSACTION, &input).await.unwrap();
+    assert_eq!(usize::from(output.read_length), 4 * segment_length);
+    assert_eq!(
+        &output.read[..4 * segment_length],
+        &[0xAA; MAX_TRANSACTION_LENGTH / 2]
+    );
+    assert_eq!(
+        *events.lock().unwrap(),
+        [
+            Start {
+                read: false,
+                repeated: false
+            },
+            Write(writes[..segment_length].to_vec()),
+            Start {
+                read: true,
+                repeated: true
+            },
+            Read(segment_length),
+            Read(segment_length),
+            Start {
+                read: false,
+                repeated: true
+            },
+            Write(writes[segment_length..2 * segment_length].to_vec()),
+            Write(writes[2 * segment_length..3 * segment_length].to_vec()),
+            Start {
+                read: true,
+                repeated: true
+            },
+            Read(segment_length),
+            Start {
+                read: false,
+                repeated: true
+            },
+            Write(writes[3 * segment_length..].to_vec()),
+            Start {
+                read: true,
+                repeated: true
+            },
+            Read(segment_length),
+            Stop,
+        ]
+    );
+    file.close(vfs).await.unwrap();
+}
+
+#[task::test]
+async fn data_nack_ends_the_transaction_and_releases_the_bus() {
+    use BusEvent::{Read, Start, Stop, Write};
+
+    let (task, vfs) = initialize().await;
+    let events = mount_traced_bus(vfs, task, "data-nack").await;
+    let mut file = open(vfs, task, "/devices/i2c/data-nack").await.unwrap();
+    file.control(SELECT_ADDRESS, &select(0, 0x50))
+        .await
+        .unwrap();
+    let input = transaction(
+        &[
+            (TRANSACTION_READ, 1),
+            (TRANSACTION_WRITE, 1),
+            (TRANSACTION_READ, 1),
+        ],
+        &[0xFF],
+    );
+    assert_eq!(
+        file.control(TRANSACTION, &input).await.err(),
+        Some(Kind::InputOutput)
+    );
+
+    let mut byte = [0];
+    assert_eq!(file.read(&mut byte).await, Ok(1));
+    assert_eq!(byte, [0xAA]);
+    assert_eq!(
+        *events.lock().unwrap(),
+        [
+            Start {
+                read: true,
+                repeated: false
+            },
+            Read(1),
+            Start {
+                read: false,
+                repeated: true
+            },
+            Write(vec![0xFF]),
+            Stop,
+            Start {
+                read: true,
+                repeated: false
+            },
+            Read(1),
+            Stop,
+        ]
+    );
     file.close(vfs).await.unwrap();
 }
 
@@ -252,12 +436,19 @@ fn malformed_transactions_do_not_open_the_bus() {
     for input in [
         TransactionInput::default(),
         TransactionInput {
-            segment_count: 9,
+            segment_count: (MAX_TRANSACTION_SEGMENTS + 1) as u8,
             ..TransactionInput::default()
         },
         transaction(&[(2, 1)], &[]),
         transaction(&[(TRANSACTION_READ, 0)], &[]),
-        transaction(&[(TRANSACTION_WRITE, 1), (TRANSACTION_WRITE, 0)], &[0]),
+        transaction(
+            &[
+                (TRANSACTION_WRITE, 1),
+                (TRANSACTION_WRITE, 0),
+                (TRANSACTION_READ, 1),
+            ],
+            &[0],
+        ),
         transaction(&[(TRANSACTION_WRITE, 64), (TRANSACTION_READ, 65)], &[]),
         TransactionInput {
             reserved: 1,
@@ -394,11 +585,6 @@ async fn frequency_and_argument_validation() {
         file.control(SELECT_ADDRESS, &select(0, 0x80)).await.err(),
         Some(Kind::InvalidArgument)
     );
-    // Transfers must move at least one byte.
-    assert_eq!(
-        file.control(WRITE_READ, &transfer(&[], 0)).await.err(),
-        Some(Kind::InvalidArgument)
-    );
     file.close(vfs).await.unwrap();
 }
 
@@ -409,6 +595,11 @@ async fn plain_io_before_address_selection_fails() {
     let mut file = open(vfs, task, "/devices/i2c/bus5").await.unwrap();
 
     assert_eq!(file.write(&[0]).await.err(), Some(Kind::DeviceUnavailable));
+    let input = transaction(&[(TRANSACTION_WRITE, 1)], &[0]);
+    assert_eq!(
+        file.control(TRANSACTION, &input).await.err(),
+        Some(Kind::DeviceUnavailable)
+    );
 
     file.close(vfs).await.unwrap();
 }

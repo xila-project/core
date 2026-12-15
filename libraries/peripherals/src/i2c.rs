@@ -153,6 +153,7 @@ mod tests {
     struct RegisterSlave {
         registers: [u8; 8],
         pointer: usize,
+        expect_pointer: bool,
     }
 
     impl RegisterSlave {
@@ -160,15 +161,23 @@ mod tests {
             Self {
                 registers,
                 pointer: 0,
+                expect_pointer: false,
             }
         }
     }
 
     impl I2cSlave for RegisterSlave {
-        fn write(&mut self, mut data: &[u8], start: bool) -> bool {
-            if start && let Some((&pointer, values)) = data.split_first() {
+        fn start(&mut self, read: bool, _: bool) {
+            self.expect_pointer = !read;
+        }
+
+        fn write(&mut self, mut data: &[u8]) -> bool {
+            if self.expect_pointer
+                && let Some((&pointer, values)) = data.split_first()
+            {
                 self.pointer = usize::from(pointer) % self.registers.len();
                 data = values;
+                self.expect_pointer = false;
             }
             for &value in data {
                 self.registers[self.pointer] = value;
@@ -177,7 +186,7 @@ mod tests {
             true
         }
 
-        fn read(&mut self, buffer: &mut [u8], _: bool) {
+        fn read(&mut self, buffer: &mut [u8]) {
             for byte in buffer {
                 *byte = self.registers[self.pointer];
                 self.pointer = (self.pointer + 1) % self.registers.len();
@@ -188,11 +197,11 @@ mod tests {
     struct NackingSlave;
 
     impl I2cSlave for NackingSlave {
-        fn write(&mut self, _: &[u8], _: bool) -> bool {
+        fn write(&mut self, _: &[u8]) -> bool {
             false
         }
 
-        fn read(&mut self, buffer: &mut [u8], _: bool) {
+        fn read(&mut self, buffer: &mut [u8]) {
             buffer.fill(0xEE);
         }
     }

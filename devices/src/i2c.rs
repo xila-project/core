@@ -8,21 +8,18 @@
 //! - `SET_FREQUENCY` (write): new frequency, `0 < hz <= max_frequency_hz`. The
 //!   controller must accept the frequency, otherwise the request fails with
 //!   `Unsupported` and the previous frequency stays.
-//! - `WRITE_READ` (write): write then read in one transaction with repeated
-//!   START, against the selected address. Lengths are at most
-//!   [`MAX_TRANSFER_LENGTH`] and at least one of them must be non-zero.
 //! - `TRANSACTION` (write): send up to [`MAX_TRANSACTION_SEGMENTS`] segments
-//!   against the selected address. Adjacent segments in the same direction
-//!   share one address phase. Each direction change sends a repeated START.
-//!   The controller sends one STOP at the end.
+//!   and [`MAX_TRANSACTION_LENGTH`] total data bytes to the selected address.
+//!   Adjacent segments in the same direction share an address phase. Each
+//!   direction change sends a repeated START. One STOP ends the transaction.
+//!   A single empty write probes the address when the controller supports it.
+//!   A failed transaction can leave earlier bus operations in effect. Read
+//!   data is valid only when the command succeeds.
 
 use file_system::define_command;
 
 /// Version carried in the first field of every command input and output.
 pub const ABI_VERSION: u16 = 1;
-
-/// Largest write or read length of one `WRITE_READ` transfer.
-pub const MAX_TRANSFER_LENGTH: usize = 64;
 
 /// Maximum number of segments in one `TRANSACTION`.
 pub const MAX_TRANSACTION_SEGMENTS: usize = 8;
@@ -74,52 +71,6 @@ shared::plain_data! {
     }
 }
 
-shared::plain_data! {
-    #[repr(C)]
-    /// Input of `WRITE_READ`. Only the first `write_length` bytes of `write` are sent.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct WriteReadInput {
-        pub version: u16,
-        pub write_length: u8,
-        pub read_length: u8,
-        pub write: [u8; MAX_TRANSFER_LENGTH],
-    }
-}
-
-impl Default for WriteReadInput {
-    fn default() -> Self {
-        Self {
-            version: ABI_VERSION,
-            write_length: 0,
-            read_length: 0,
-            write: [0; MAX_TRANSFER_LENGTH],
-        }
-    }
-}
-
-shared::plain_data! {
-    #[repr(C)]
-    /// Output of `WRITE_READ`. The first `read_length` bytes of `read` are valid.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct WriteReadOutput {
-        pub version: u16,
-        pub read_length: u8,
-        pub reserved: u8,
-        pub read: [u8; MAX_TRANSFER_LENGTH],
-    }
-}
-
-impl Default for WriteReadOutput {
-    fn default() -> Self {
-        Self {
-            version: ABI_VERSION,
-            read_length: 0,
-            reserved: 0,
-            read: [0; MAX_TRANSFER_LENGTH],
-        }
-    }
-}
-
 define_command!(
     SELECT_ADDRESS,
     Write,
@@ -144,15 +95,6 @@ define_command!(
     SetFrequencyInput,
     ()
 );
-define_command!(
-    WRITE_READ,
-    Write,
-    crate::kind::I2C,
-    3,
-    WriteReadInput,
-    WriteReadOutput
-);
-
 shared::plain_data! {
     #[repr(C)]
     /// One segment in a transaction.
@@ -217,6 +159,7 @@ impl Default for TransactionOutput {
     }
 }
 
+// Command 3 was WRITE_READ. Keep its identifier unused.
 define_command!(
     TRANSACTION,
     Write,
