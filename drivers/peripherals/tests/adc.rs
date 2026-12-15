@@ -365,7 +365,7 @@ async fn batch_reads_keep_whole_samples_and_reset_on_close() {
     reason = "Wake requires the standard Arc on Linux"
 )]
 async fn queued_samples_wake_a_reader_and_preserve_conversion_errors() {
-    use device::adc::{RESERVE_CHANNEL, SET_SAMPLING, SamplingAbi};
+    use device::adc::{RELEASE_CHANNEL, RESERVE_CHANNEL, SET_SAMPLING, SamplingAbi};
     use file_system::{ReadyEvents, readiness::ReadinessWaiter};
     use peripherals::adc::{AdcController, Error};
     use std::{
@@ -447,6 +447,18 @@ async fn queued_samples_wake_a_reader_and_preserve_conversion_errors() {
         assert_eq!(read(), Ok((ReadyEvents::READ, true)));
         assert_eq!(file.read(&mut bytes).await, Err(Kind::InputOutput));
         assert_eq!(read(), Ok((ReadyEvents::empty(), true)));
+        // A new selection or reservation drops a stored error.
+        for release in [false, true] {
+            QUEUE.lock().unwrap().extend([Ok(7), Err(Error::Other)]);
+            assert_eq!(file.read(&mut bytes).await, Ok(2));
+            if release {
+                file.control(RELEASE_CHANNEL, &version()).await.unwrap();
+                file.control(RESERVE_CHANNEL, &select(1)).await.unwrap();
+            } else {
+                file.control(SELECT_CHANNEL, &select(1)).await.unwrap();
+            }
+            assert_eq!(file.read(&mut bytes).await, Err(Kind::WouldBlock));
+        }
     }
     file.close(vfs).await.unwrap();
 }

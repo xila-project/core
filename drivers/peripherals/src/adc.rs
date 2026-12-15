@@ -48,6 +48,14 @@ pub struct AdcHandle<C> {
 }
 
 impl<C: AdcController> AdcHandle<C> {
+    /// Drops a conversion error stored for the previous channel.
+    fn clear_pending(&mut self) {
+        #[cfg(feature = "buffered-sampling")]
+        {
+            self.pending = None;
+        }
+    }
+
     pub fn new(mut controller: C) -> Self {
         controller.set_readiness_callback(|| {
             file_system::readiness::notify_readiness();
@@ -123,10 +131,10 @@ where
         self.controller.reset_configuration();
         self.release();
         self.channel = 0;
+        self.clear_pending();
         #[cfg(feature = "buffered-sampling")]
         {
             self.samples = 1;
-            self.pending = None;
         }
     }
 
@@ -223,6 +231,7 @@ where
             })?;
             self.channel = request.channel;
             self.reserved = true;
+            self.clear_pending();
             *response = version_abi();
         } else if command == RELEASE_CHANNEL::IDENTIFIER {
             check_version(RELEASE_CHANNEL::cast_input(input)?)?;
@@ -253,6 +262,7 @@ where
             }
             *SELECT_CHANNEL::cast_output(output)? = version_abi();
             self.channel = request.channel;
+            self.clear_pending();
         } else if command == READ_MILLIVOLTS::IDENTIFIER {
             check_version(READ_MILLIVOLTS::cast_input(input)?)?;
             let millivolts = self
