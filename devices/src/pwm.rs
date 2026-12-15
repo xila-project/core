@@ -92,3 +92,76 @@ define_command!(
     PwmDutyPermilleAbi,
     PwmInfoAbi
 );
+
+pub const ENABLE: u8 = 1;
+pub const POLARITY: u8 = 2;
+pub const ATOMIC_UPDATE: u8 = 4;
+pub const SHARED_TIMER: u8 = 8;
+
+shared::plain_data! {
+    #[repr(C)]
+    /// Timer numbers are local to the controller and valid only with [`SHARED_TIMER`].
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PwmCapabilitiesAbi {
+        pub version: u16,
+        pub flags: u8,
+        pub timer: u8,
+        pub minimum_frequency_hz: u32,
+        pub maximum_frequency_hz: u32,
+    }
+}
+
+shared::plain_data! {
+    #[repr(C)]
+    /// One enables the channel or selects active-low polarity. Zero reverses it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PwmSwitchAbi {
+        pub version: u16,
+        pub value: u8,
+        pub reserved: u8,
+    }
+}
+
+shared::plain_data! {
+    #[repr(C)]
+    /// Latch frequency and raw duty together at a period boundary.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PwmUpdateAbi {
+        pub version: u16,
+        pub duty: u16,
+        pub frequency_hz: u32,
+    }
+}
+
+define_command!(
+    GET_CAPABILITIES,
+    Read,
+    crate::kind::PWM,
+    3,
+    PwmVersionAbi,
+    PwmCapabilitiesAbi
+);
+define_command!(
+    SET_ENABLED,
+    Write,
+    crate::kind::PWM,
+    4,
+    PwmSwitchAbi,
+    PwmVersionAbi
+);
+define_command!(
+    SET_INVERTED,
+    Write,
+    crate::kind::PWM,
+    5,
+    PwmSwitchAbi,
+    PwmVersionAbi
+);
+define_command!(
+    APPLY,
+    Write,
+    crate::kind::PWM,
+    6,
+    PwmUpdateAbi,
+    PwmVersionAbi
+);

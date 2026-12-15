@@ -28,7 +28,8 @@ use shared::AnyByLayout;
 use crate::PeripheralHandle;
 
 use device::pwm::{
-    ABI_VERSION, GET_INFO, PERMILLE_FULL_SCALE, PwmInfoAbi, SET_DUTY_PERMILLE, SET_FREQUENCY,
+    self, ABI_VERSION, APPLY, GET_CAPABILITIES, GET_INFO, PERMILLE_FULL_SCALE, PwmInfoAbi,
+    PwmVersionAbi, SET_DUTY_PERMILLE, SET_ENABLED, SET_FREQUENCY, SET_INVERTED,
 };
 
 /// One opened PWM channel adapted to [`PeripheralHandle`].
@@ -108,6 +109,72 @@ where
             let request = GET_INFO::cast_input(input)?;
             check_header(request.version, request.reserved)?;
             *GET_INFO::cast_output(output)? = self.info()?;
+        } else if command == GET_CAPABILITIES::IDENTIFIER {
+            let request = GET_CAPABILITIES::cast_input(input)?;
+            check_header(request.version, request.reserved)?;
+            let limits = self.controller.capabilities();
+            let controls = self.controller.channel_capabilities(self.id);
+            let mut flags = 0;
+            for (supported, flag) in [
+                (controls.enable, pwm::ENABLE),
+                (controls.polarity, pwm::POLARITY),
+                (controls.atomic_update, pwm::ATOMIC_UPDATE),
+                (controls.shared_timer.is_some(), pwm::SHARED_TIMER),
+            ] {
+                if supported {
+                    flags |= flag;
+                }
+            }
+            *GET_CAPABILITIES::cast_output(output)? = pwm::PwmCapabilitiesAbi {
+                version: ABI_VERSION,
+                flags,
+                timer: controls.shared_timer.unwrap_or(0),
+                minimum_frequency_hz: limits.min_frequency_hz,
+                maximum_frequency_hz: limits.max_frequency_hz,
+            };
+        } else if command == SET_ENABLED::IDENTIFIER || command == SET_INVERTED::IDENTIFIER {
+            let (request, response) = if command == SET_ENABLED::IDENTIFIER {
+                (
+                    SET_ENABLED::cast_input(input)?,
+                    SET_ENABLED::cast_output(output)?,
+                )
+            } else {
+                (
+                    SET_INVERTED::cast_input(input)?,
+                    SET_INVERTED::cast_output(output)?,
+                )
+            };
+            check_header(request.version, request.reserved.into())?;
+            if request.value > 1 {
+                return Err(Kind::InvalidArgument);
+            }
+            if command == SET_ENABLED::IDENTIFIER {
+                self.controller.set_enabled(self.id, request.value == 1)
+            } else {
+                self.controller.set_inverted(self.id, request.value == 1)
+            }
+            .map_err(map_error)?;
+            *response = PwmVersionAbi {
+                version: ABI_VERSION,
+                reserved: 0,
+            };
+        } else if command == APPLY::IDENTIFIER {
+            let request = APPLY::cast_input(input)?;
+            let response = APPLY::cast_output(output)?;
+            if request.version != ABI_VERSION
+                || request.frequency_hz == 0
+                || request.duty > self.channel.max_duty_cycle()
+            {
+                return Err(Kind::InvalidArgument);
+            }
+            self.controller
+                .apply(self.id, request.frequency_hz, request.duty)
+                .map_err(map_error)?;
+            self.duty = request.duty;
+            *response = PwmVersionAbi {
+                version: ABI_VERSION,
+                reserved: 0,
+            };
         } else if command == SET_FREQUENCY::IDENTIFIER {
             let request = SET_FREQUENCY::cast_input(input)?;
             check_header(request.version, request.reserved)?;

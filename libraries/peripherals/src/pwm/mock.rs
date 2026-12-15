@@ -5,10 +5,12 @@ use embassy_sync::{
 
 use embedded_hal::pwm::{ErrorType, SetDutyCycle};
 
-use super::{Capabilities, ChannelId, Error, PwmController};
+use super::{Capabilities, ChannelCapabilities, ChannelId, Error, PwmController};
 
 #[derive(Clone, Copy)]
 struct ChannelState {
+    enabled: bool,
+    inverted: bool,
     reserved: bool,
     duty: u16,
     frequency_hz: u32,
@@ -37,6 +39,8 @@ impl<const N: usize> PwmMock<N> {
             },
             channels: Mutex::new(
                 [ChannelState {
+                    enabled: true,
+                    inverted: false,
                     reserved: false,
                     duty: 0,
                     frequency_hz: min_frequency_hz,
@@ -49,6 +53,14 @@ impl<const N: usize> PwmMock<N> {
     pub fn duty_cycle(&self, channel: ChannelId) -> Result<u16, Error> {
         let index = self.index(channel)?;
         Ok(self.lock()[index].duty)
+    }
+
+    pub fn enabled(&self, channel: ChannelId) -> Result<bool, Error> {
+        Ok(self.lock()[self.index(channel)?].enabled)
+    }
+
+    pub fn inverted(&self, channel: ChannelId) -> Result<bool, Error> {
+        Ok(self.lock()[self.index(channel)?].inverted)
     }
 
     fn lock(&self) -> MutexGuard<'_, CriticalSectionRawMutex, [ChannelState; N]> {
@@ -93,6 +105,43 @@ impl<const N: usize> PwmController for PwmMock<N> {
             controller: self,
             index,
         })
+    }
+
+    fn channel_capabilities(&self, _: ChannelId) -> ChannelCapabilities {
+        ChannelCapabilities {
+            enable: true,
+            polarity: true,
+            atomic_update: self.capabilities.min_frequency_hz != self.capabilities.max_frequency_hz,
+            shared_timer: None,
+        }
+    }
+
+    fn set_enabled(&self, channel: ChannelId, enabled: bool) -> Result<(), Error> {
+        self.lock()[self.index(channel)?].enabled = enabled;
+        Ok(())
+    }
+
+    fn set_inverted(&self, channel: ChannelId, inverted: bool) -> Result<(), Error> {
+        self.lock()[self.index(channel)?].inverted = inverted;
+        Ok(())
+    }
+
+    fn apply(&self, channel: ChannelId, frequency_hz: u32, duty: u16) -> Result<(), Error> {
+        let index = self.index(channel)?;
+        let limits = self.capabilities;
+        if !self.channel_capabilities(channel).atomic_update {
+            return Err(Error::Unsupported);
+        }
+        if !(limits.min_frequency_hz..=limits.max_frequency_hz).contains(&frequency_hz) {
+            return Err(Error::InvalidFrequency);
+        }
+        if duty > limits.max_duty_cycle {
+            return Err(Error::InvalidDuty);
+        }
+        let mut channels = self.lock();
+        channels[index].frequency_hz = frequency_hz;
+        channels[index].duty = duty;
+        Ok(())
     }
 
     fn set_frequency(&self, channel: ChannelId, frequency_hz: u32) -> Result<(), Error> {

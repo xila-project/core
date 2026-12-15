@@ -3,7 +3,7 @@ use embassy_sync::{
     mutex::{Mutex, MutexGuard},
 };
 
-use super::{AdcController, Error, full_scale};
+use super::{AdcController, Capabilities, Configuration, Error, full_scale};
 
 /// Simulated ADC with `N` channels. Each channel holds a settable raw value;
 /// values above full scale are clamped to the resolution on read.
@@ -66,6 +66,30 @@ impl<const N: usize> AdcController for AdcMock<N> {
 
     fn reference_millivolts(&self) -> Option<u32> {
         self.reference_millivolts
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            resolution: true,
+            reference: true,
+            ..Capabilities::default()
+        }
+    }
+
+    fn configure(&mut self, configuration: Configuration) -> Result<(), Error> {
+        if configuration.attenuation_tenths_decibel.is_some()
+            || matches!(configuration.resolution_bits, Some(0 | 17..))
+            || configuration.reference_millivolts == Some(0)
+        {
+            return Err(Error::Unsupported);
+        }
+        if let Some(bits) = configuration.resolution_bits {
+            self.resolution_bits = bits;
+        }
+        if let Some(reference) = configuration.reference_millivolts {
+            self.reference_millivolts = Some(reference);
+        }
+        Ok(())
     }
 
     fn read_raw(&mut self, channel: u8) -> Result<u16, Error> {

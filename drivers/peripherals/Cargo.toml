@@ -55,6 +55,7 @@ gpio = ["dep:embedded-hal", "dep:peripherals", "peripherals/gpio"]
 human-interface = ["dep:peripherals", "peripherals/human-interface"]
 # ADC device node over `peripherals::adc` (adapter, control commands, mount helper).
 adc = ["dep:peripherals", "peripherals/adc"]
+buffered-sampling = ["adc"]
 # CAN device node over peripherals::can.
 can = ["dep:nb", "dep:peripherals", "peripherals/can"]
 # SPI device node over `peripherals::spi` (adapter, control commands, mount helper).

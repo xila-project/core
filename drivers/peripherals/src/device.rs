@@ -1,7 +1,7 @@
 //! Generic character-device wrapper around a peripheral handle.
 
 use core::task::Poll;
-use portable_atomic::{AtomicBool, Ordering};
+use portable_atomic::{AtomicBool, AtomicU8, Ordering};
 
 use alloc::boxed::Box;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
@@ -25,6 +25,16 @@ use shared::AnyByLayout;
 pub trait PeripheralHandle: Send {
     /// Set to true when `readiness` provides a precise probe.
     const HAS_READINESS: bool = false;
+
+    /// A successful control can change the set of ready events.
+    fn changes_readiness(_command: ControlCommandIdentifier) -> bool {
+        false
+    }
+
+    /// Only handles with per-opening resources need the lock on close.
+    const HAS_SESSION_CLEANUP: bool = false;
+
+    fn end_session(&mut self) {}
 
     /// Clears session state when a new exclusive opening starts.
     fn start_session(&mut self) {}
@@ -61,6 +71,10 @@ pub trait PeripheralHandle: Send {
 /// device carries it, so closing a cloned context cannot release the device.
 struct Opening;
 
+const CLOSED: u8 = 0;
+const OPEN: u8 = 1;
+const CLOSING: u8 = 2;
+
 /// Character device exposing a [`PeripheralHandle`] through the VFS polling contract.
 ///
 /// Opening is exclusive: while one opening is held, another `open` returns
@@ -70,7 +84,7 @@ struct Opening;
 /// once through `ready` and return `WouldBlock` if the handle is in use.
 /// Reads and writes ignore the absolute position because the device is a stream.
 pub struct PeripheralDevice<H> {
-    opened: AtomicBool,
+    session: AtomicU8,
     readiness_retry: AtomicBool,
     handle: Mutex<CriticalSectionRawMutex, H>,
 }
@@ -78,7 +92,7 @@ pub struct PeripheralDevice<H> {
 impl<H: PeripheralHandle> PeripheralDevice<H> {
     pub const fn new(handle: H) -> Self {
         Self {
-            opened: AtomicBool::new(false),
+            session: AtomicU8::new(CLOSED),
             readiness_retry: AtomicBool::new(false),
             handle: Mutex::new(handle),
         }
@@ -89,23 +103,47 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
         let mut handle = self.handle.try_lock().map_err(|_| Kind::WouldBlock)?;
         let result = operation(&mut handle);
         drop(handle);
+        if H::HAS_SESSION_CLEANUP && self.session.load(Ordering::Acquire) == CLOSING {
+            self.finish_close();
+        }
+        self.notify_retry();
+        result
+    }
+
+    // Close can race a readiness probe. The last lock holder completes cleanup
+    // before another opening can acquire the session.
+    fn finish_close(&self) {
+        while let Ok(mut handle) = self.handle.try_lock() {
+            if self.session.load(Ordering::Acquire) == CLOSING {
+                handle.end_session();
+                self.session.store(CLOSED, Ordering::Release);
+            }
+            drop(handle);
+            self.notify_retry();
+            // A delayed cleanup attempt can overlap a later session's close.
+            if self.session.load(Ordering::Acquire) != CLOSING {
+                break;
+            }
+        }
+    }
+
+    fn notify_retry(&self) {
         if H::HAS_READINESS && self.readiness_retry.swap(false, Ordering::AcqRel) {
             file_system::readiness::notify_readiness();
         }
-        result
     }
 }
 
 impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
     fn open(&self, context: &mut Context) -> Result<()> {
-        self.opened
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        self.session
+            .compare_exchange(CLOSED, OPEN, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Kind::ResourceBusy)?;
         if let Err(error) = self.with_handle(|handle| {
             handle.start_session();
             Ok(())
         }) {
-            self.opened.store(false, Ordering::Release);
+            self.session.store(CLOSED, Ordering::Release);
             return Err(error);
         }
         context.set_private_data(Box::new(Opening));
@@ -114,7 +152,12 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
 
     fn close(&self, context: &mut Context) -> Result<()> {
         if context.take_private_data_of_type::<Opening>().is_some() {
-            self.opened.store(false, Ordering::Release);
+            if H::HAS_SESSION_CLEANUP {
+                self.session.store(CLOSING, Ordering::Release);
+                self.finish_close();
+            } else {
+                self.session.store(CLOSED, Ordering::Release);
+            }
         }
         Ok(())
     }
@@ -151,7 +194,13 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
         input: &AnyByLayout,
         output: &mut AnyByLayout,
     ) -> Poll<Result<()>> {
-        ready(|| self.with_handle(|handle| handle.control(command, input, output)))
+        ready(|| {
+            let result = self.with_handle(|handle| handle.control(command, input, output));
+            if result.is_ok() && H::changes_readiness(command) {
+                file_system::readiness::notify_readiness();
+            }
+            result
+        })
     }
 
     fn clone_context(&self, _: &Context) -> Result<Context> {
@@ -224,6 +273,36 @@ mod tests {
 
         device.close(&mut owner).unwrap();
         device.open(&mut Context::new_empty()).unwrap();
+    }
+
+    #[test]
+    fn close_during_a_probe_defers_cleanup_until_unlock() {
+        struct Session(bool);
+        impl PeripheralHandle for Session {
+            const HAS_SESSION_CLEANUP: bool = true;
+            fn end_session(&mut self) {
+                self.0 = true;
+            }
+            fn read(&mut self, _: &mut [u8]) -> Result<usize> {
+                Ok(0)
+            }
+            fn write(&mut self, _: &[u8]) -> Result<usize> {
+                Ok(0)
+            }
+        }
+        let device = PeripheralDevice::new(Session(false));
+        let mut owner = Context::new_empty();
+        device.open(&mut owner).unwrap();
+        device
+            .with_handle(|handle| {
+                device.close(&mut owner)?;
+                assert!(!handle.0);
+                assert_eq!(device.open(&mut owner), Err(Kind::ResourceBusy));
+                Ok(())
+            })
+            .unwrap();
+        assert!(device.with_handle(|handle| Ok(handle.0)).unwrap());
+        device.open(&mut owner).unwrap();
     }
 
     #[test]

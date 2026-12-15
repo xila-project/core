@@ -59,6 +59,16 @@ impl embedded_hal::pwm::Error for Error {
     }
 }
 
+/// Optional operations for one output. Equal timer numbers within a
+/// controller identify outputs that share their frequency. None means independent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChannelCapabilities {
+    pub enable: bool,
+    pub polarity: bool,
+    pub atomic_update: bool,
+    pub shared_timer: Option<u8>,
+}
+
 /// Controller that owns a set of channels and hands out exclusive channel handles.
 ///
 /// A channel handle reserves its channel until it is dropped. The period is per
@@ -73,6 +83,26 @@ pub trait PwmController {
     /// Reserves `channel` until the returned handle is dropped. Fails with
     /// [`Error::InvalidChannel`] or [`Error::Busy`].
     fn open(&self, channel: ChannelId) -> Result<Self::Channel<'_>, Error>;
+
+    fn channel_capabilities(&self, _channel: ChannelId) -> ChannelCapabilities {
+        ChannelCapabilities::default()
+    }
+
+    /// Drive the inactive level when disabled. Preserve the requested duty.
+    fn set_enabled(&self, _channel: ChannelId, _enabled: bool) -> Result<(), Error> {
+        Err(Error::Unsupported)
+    }
+
+    /// Select active-low output when inverted.
+    fn set_inverted(&self, _channel: ChannelId, _inverted: bool) -> Result<(), Error> {
+        Err(Error::Unsupported)
+    }
+
+    /// Latch both values at the same period boundary or change neither.
+    /// Two successive register writes do not satisfy this contract.
+    fn apply(&self, _channel: ChannelId, _frequency_hz: u32, _duty: u16) -> Result<(), Error> {
+        Err(Error::Unsupported)
+    }
 
     /// Sets the period of `channel` in hertz.
     fn set_frequency(&self, channel: ChannelId, frequency_hz: u32) -> Result<(), Error>;

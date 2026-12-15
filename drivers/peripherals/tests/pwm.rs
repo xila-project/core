@@ -228,3 +228,67 @@ async fn channel_held_by_another_user_fails_the_mount() {
             .is_err()
     );
 }
+
+#[task::test]
+async fn channel_controls_and_atomic_update_are_independent() {
+    use device::pwm::{
+        self, APPLY, GET_CAPABILITIES, PwmSwitchAbi, PwmUpdateAbi, SET_ENABLED, SET_INVERTED,
+    };
+    let (task, vfs) = initialize().await;
+    let mock = leaked_mock();
+    let channel = ChannelId::new(1);
+    mount_pwm(vfs, task, "control", mock, channel)
+        .await
+        .unwrap();
+    let mut file = open(vfs, task, "/devices/pwm/control").await.unwrap();
+    let capabilities = file.control(GET_CAPABILITIES, &version()).await.unwrap();
+    assert_eq!(
+        capabilities.flags,
+        pwm::ENABLE | pwm::POLARITY | pwm::ATOMIC_UPDATE
+    );
+    let switch = |value| PwmSwitchAbi {
+        version: 1,
+        value,
+        reserved: 0,
+    };
+    assert_eq!(
+        file.control(SET_ENABLED, &switch(2)).await.err(),
+        Some(Kind::InvalidArgument)
+    );
+    file.control(SET_ENABLED, &switch(0)).await.unwrap();
+    file.control(SET_INVERTED, &switch(1)).await.unwrap();
+    assert_eq!(mock.enabled(channel), Ok(false));
+    assert_eq!(mock.inverted(channel), Ok(true));
+    assert_eq!(mock.enabled(ChannelId::new(0)), Ok(true));
+    assert_eq!(mock.inverted(ChannelId::new(0)), Ok(false));
+    let update = PwmUpdateAbi {
+        version: 1,
+        duty: 500,
+        frequency_hz: 2000,
+    };
+    file.control(APPLY, &update).await.unwrap();
+    for invalid in [
+        PwmUpdateAbi {
+            frequency_hz: 1,
+            duty: 1,
+            ..update
+        },
+        PwmUpdateAbi {
+            duty: MAX_DUTY + 1,
+            frequency_hz: 3000,
+            ..update
+        },
+    ] {
+        assert_eq!(
+            file.control(APPLY, &invalid).await.err(),
+            Some(Kind::InvalidArgument)
+        );
+    }
+    file.control(SET_ENABLED, &switch(1)).await.unwrap();
+    assert_eq!(mock.duty_cycle(channel), Ok(500));
+    assert_eq!(mock.frequency_hz(channel), Ok(2000));
+    let mut bytes = [0; 2];
+    file.read(&mut bytes).await.unwrap();
+    assert_eq!(u16::from_le_bytes(bytes), 500);
+    file.close(vfs).await.unwrap();
+}

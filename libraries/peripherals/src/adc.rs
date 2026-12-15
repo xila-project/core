@@ -1,9 +1,8 @@
 //! Analog-to-digital converter contract.
 //!
 //! This contract is Xila-owned because embedded-hal 1.0 has no ADC trait. It
-//! covers one-shot, blocking conversions only: no DMA and no continuous
-//! sampling. A converter reports its geometry (channels, resolution and an
-//! optional fixed reference voltage) and converts one channel per call.
+//! supports one conversion per call. A buffered controller can return queued
+//! samples and signal when a read can make progress.
 
 #[cfg(feature = "mock")]
 mod mock;
@@ -62,7 +61,25 @@ pub const fn raw_to_millivolts(raw: u16, resolution_bits: u8, reference_millivol
     (code * reference_millivolts as u64 / full_scale) as u32
 }
 
-/// Xila-owned contract for a one-shot ADC.
+/// Optional changes. An absent value keeps the current setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Configuration {
+    pub resolution_bits: Option<u8>,
+    pub reference_millivolts: Option<u32>,
+    pub attenuation_tenths_decibel: Option<u8>,
+}
+
+/// Settings that the controller can change at run time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    pub resolution: bool,
+    pub reference: bool,
+    pub attenuation: bool,
+    pub calibrated_voltage: bool,
+}
+
+/// An owned converter. The node has exclusive use of its channels.
+/// A controller that shares hardware must arbitrate reservations below this interface.
 pub trait AdcController {
     /// Number of channels, indexed `0..channel_count()`.
     fn channel_count(&self) -> u8;
@@ -73,7 +90,34 @@ pub trait AdcController {
     /// Fixed reference voltage in millivolts, or `None` when the converter has none.
     fn reference_millivolts(&self) -> Option<u32>;
 
-    /// Performs one blocking conversion of `channel`.
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+
+    /// Apply all requested changes or leave the converter unchanged.
+    fn configure(&mut self, _configuration: Configuration) -> Result<(), Error> {
+        Err(Error::Unsupported)
+    }
+
+    /// Claim one channel until release. An exclusively owned converter already
+    /// holds all of its inputs. Shared controllers must reject a conflicting claim.
+    fn reserve(&mut self, channel: u8) -> Result<(), Error> {
+        if channel >= self.channel_count() {
+            return Err(Error::InvalidChannel);
+        }
+        Ok(())
+    }
+
+    fn release(&mut self, _channel: u8) {}
+
+    /// Return false only if a later transition to ready invokes the callback.
+    fn sample_ready(&self, _channel: u8) -> bool {
+        true
+    }
+
+    fn set_readiness_callback(&mut self, _notify: fn()) {}
+
+    /// Return one raw conversion or `Busy` when the queue is empty.
     fn read_raw(&mut self, channel: u8) -> Result<u16, Error>;
 
     /// Measures the voltage at the input pin in millivolts. The result is zero

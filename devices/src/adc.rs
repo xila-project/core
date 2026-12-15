@@ -84,3 +84,90 @@ define_command!(
     VersionAbi,
     MillivoltsAbi
 );
+
+/// Capability bits returned by [`GET_CAPABILITIES`].
+pub const RESOLUTION: u16 = 1;
+pub const REFERENCE: u16 = 2;
+pub const ATTENUATION: u16 = 4;
+pub const CALIBRATED_VOLTAGE: u16 = 8;
+pub const RESERVATION: u16 = 16;
+pub const BUFFERED_SAMPLING: u16 = 32;
+
+/// Leave the attenuation unchanged. Zero selects zero decibels.
+pub const KEEP_ATTENUATION: u8 = u8::MAX;
+/// Upper bound on conversions per read. The default is one.
+pub const MAXIMUM_SAMPLES: u8 = 16;
+
+shared::plain_data! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CapabilitiesAbi {
+        pub version: u16,
+        pub flags: u16,
+    }
+}
+
+shared::plain_data! {
+    #[repr(C)]
+    /// Zero keeps the current resolution or reference. Use [`KEEP_ATTENUATION`]
+    /// to keep the current attenuation. All changes apply together.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ConfigurationAbi {
+        pub version: u16,
+        pub resolution_bits: u8,
+        pub attenuation_tenths_decibel: u8,
+        pub reference_millivolts: u32,
+    }
+}
+
+shared::plain_data! {
+    #[repr(C)]
+    /// Read up to this many samples into the caller's buffer per read.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SamplingAbi {
+        pub version: u16,
+        pub samples: u8,
+        pub reserved: u8,
+    }
+}
+
+define_command!(
+    GET_CAPABILITIES,
+    Read,
+    crate::kind::ADC,
+    3,
+    VersionAbi,
+    CapabilitiesAbi
+);
+define_command!(
+    CONFIGURE,
+    Write,
+    crate::kind::ADC,
+    4,
+    ConfigurationAbi,
+    InfoAbi
+);
+define_command!(
+    RESERVE_CHANNEL,
+    Write,
+    crate::kind::ADC,
+    5,
+    SelectChannelAbi,
+    VersionAbi
+);
+define_command!(
+    RELEASE_CHANNEL,
+    Write,
+    crate::kind::ADC,
+    6,
+    VersionAbi,
+    VersionAbi
+);
+define_command!(
+    SET_SAMPLING,
+    Write,
+    crate::kind::ADC,
+    7,
+    SamplingAbi,
+    VersionAbi
+);

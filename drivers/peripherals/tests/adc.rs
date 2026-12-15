@@ -256,3 +256,109 @@ async fn calibrated_voltage_uses_the_selected_channel_without_changing_raw_reads
     assert_eq!(bytes, 0x0123u16.to_le_bytes());
     file.close(vfs).await.unwrap();
 }
+
+#[task::test]
+async fn configure_and_reserve_until_release_or_close() {
+    use device::adc::{self, CONFIGURE, GET_CAPABILITIES, RELEASE_CHANNEL, RESERVE_CHANNEL};
+    let (task, vfs) = initialize().await;
+    mount_adc(vfs, task, "settings", AdcMock::new(12, None, [7, 4095]))
+        .await
+        .unwrap();
+    let path = "/devices/adc/settings";
+    let mut file = open(vfs, task, path).await.unwrap();
+    let flags = file
+        .control(GET_CAPABILITIES, &version())
+        .await
+        .unwrap()
+        .flags;
+    assert_eq!(
+        flags & !adc::BUFFERED_SAMPLING,
+        adc::REFERENCE | adc::RESOLUTION | adc::RESERVATION
+    );
+    assert_eq!(
+        flags & adc::BUFFERED_SAMPLING != 0,
+        cfg!(feature = "buffered-sampling")
+    );
+    let request = adc::ConfigurationAbi {
+        version: ABI_VERSION,
+        resolution_bits: 10,
+        reference_millivolts: 1800,
+        attenuation_tenths_decibel: adc::KEEP_ATTENUATION,
+    };
+    let unsupported = adc::ConfigurationAbi {
+        attenuation_tenths_decibel: 0,
+        ..request
+    };
+    assert_eq!(
+        file.control(CONFIGURE, &unsupported).await.err(),
+        Some(Kind::Unsupported)
+    );
+    assert_eq!(
+        file.control(GET_INFO, &version())
+            .await
+            .unwrap()
+            .resolution_bits,
+        12
+    );
+    let info = file.control(CONFIGURE, &request).await.unwrap();
+    assert_eq!(
+        (info.resolution_bits, info.reference_millivolts),
+        (10, 1800)
+    );
+    file.control(RESERVE_CHANNEL, &select(1)).await.unwrap();
+    assert_eq!(
+        file.control(SELECT_CHANNEL, &select(0)).await.err(),
+        Some(Kind::ResourceBusy)
+    );
+    assert_eq!(
+        file.control(READ_MILLIVOLTS, &version())
+            .await
+            .unwrap()
+            .millivolts,
+        1800
+    );
+    file.control(RELEASE_CHANNEL, &version()).await.unwrap();
+    file.control(RESERVE_CHANNEL, &select(1)).await.unwrap();
+    file.close(vfs).await.unwrap();
+    let mut file = open(vfs, task, path).await.unwrap();
+    file.control(RESERVE_CHANNEL, &select(0)).await.unwrap();
+    file.close(vfs).await.unwrap();
+}
+
+#[task::test]
+async fn batch_reads_keep_whole_samples_and_reset_on_close() {
+    use device::adc::{SET_SAMPLING, SamplingAbi};
+    let (task, vfs) = initialize().await;
+    mount_adc(vfs, task, "batch", AdcMock::new(12, None, [0x234]))
+        .await
+        .unwrap();
+    let path = "/devices/adc/batch";
+    let mut file = open(vfs, task, path).await.unwrap();
+    let request = SamplingAbi {
+        version: ABI_VERSION,
+        samples: 3,
+        reserved: 0,
+    };
+    let result = file.control(SET_SAMPLING, &request).await;
+    if cfg!(feature = "buffered-sampling") {
+        result.unwrap();
+        for samples in [0, 17] {
+            assert_eq!(
+                file.control(SET_SAMPLING, &SamplingAbi { samples, ..request })
+                    .await
+                    .err(),
+                Some(Kind::InvalidArgument)
+            );
+        }
+        let mut bytes = [0; 8];
+        assert_eq!(file.read(&mut bytes).await.unwrap(), 6);
+        assert_eq!(bytes, [0x34, 2, 0x34, 2, 0x34, 2, 0, 0]);
+        assert_eq!(file.read(&mut bytes[..5]).await.unwrap(), 4);
+    } else {
+        assert_eq!(result.err(), Some(Kind::Unsupported));
+    }
+    file.close(vfs).await.unwrap();
+    let mut file = open(vfs, task, path).await.unwrap();
+    assert_eq!(file.read(&mut [0; 8]).await.unwrap(), 2);
+    file.close(vfs).await.unwrap();
+}
