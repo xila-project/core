@@ -10,7 +10,7 @@ workspace = true
 [dependencies]
 critical-section = { workspace = true, optional = true }
 embassy-sync = { workspace = true, optional = true }
-embassy-usb = { version = "0.7.0", default-features = false, features = ["device"], optional = true }
+embassy-usb = { workspace = true, features = ["device"], optional = true }
 embedded-can = { workspace = true, optional = true }
 heapless = { version = "0.9", optional = true }
 nb = { workspace = true, optional = true }

@@ -20,12 +20,19 @@ pub trait UsbDeviceClass<'device, Controller: UsbDeviceController<'device>> {
     fn register(self, builder: &mut Builder<'device, Controller>) -> Self::Registered;
 }
 
-const CONFIGURED: u8 = 1 << 0;
-const SUSPENDED: u8 = 1 << 1;
+const ENABLED: u8 = 1 << 0;
+const CONFIGURED: u8 = 1 << 1;
+const SUSPENDED: u8 = 1 << 2;
 
-/// Snapshot of the bus state. A suspended device can retain its configuration.
+/// Snapshot of the bus state.
+///
+/// `enabled` is set while the controller runs and a host or bus power is
+/// present. A bus reset keeps it and clears the other fields, so an attached
+/// device that the host has not configured differs from a device that is off.
+/// A suspended device can retain its configuration.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BusStatus {
+    pub enabled: bool,
     pub configured: bool,
     pub suspended: bool,
 }
@@ -46,6 +53,7 @@ impl BusState {
     pub fn status(&self) -> BusStatus {
         let flags = self.flags.load(Ordering::Relaxed);
         BusStatus {
+            enabled: flags & ENABLED != 0,
             configured: flags & CONFIGURED != 0,
             suspended: flags & SUSPENDED != 0,
         }
@@ -73,13 +81,15 @@ impl BusStateHandler<'_> {
 
 impl Handler for BusStateHandler<'_> {
     fn enabled(&mut self, enabled: bool) {
-        if !enabled {
-            self.reset();
+        if enabled {
+            self.set(ENABLED, true);
+        } else {
+            self.0.flags.store(0, Ordering::Relaxed);
         }
     }
 
     fn reset(&mut self) {
-        self.0.flags.store(0, Ordering::Relaxed);
+        self.0.flags.fetch_and(ENABLED, Ordering::Relaxed);
     }
 
     fn configured(&mut self, configured: bool) {

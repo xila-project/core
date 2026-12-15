@@ -10,10 +10,13 @@ pub const DIRECTORY: &Path = Path::from_str("/devices/usb");
 
 /// Version of the USB device status payload.
 pub const ABI_VERSION: u16 = 1;
+/// The controller runs and a host or bus power is present. A bus reset keeps this
+/// bit. Zero means that the controller is off or that no host is present.
+pub const ENABLED: u16 = 1 << 0;
 /// The host selected a configuration.
-pub const CONFIGURED: u16 = 1 << 0;
+pub const CONFIGURED: u16 = 1 << 1;
 /// The bus is suspended. This can occur while a configuration is selected.
-pub const SUSPENDED: u16 = 1 << 1;
+pub const SUSPENDED: u16 = 1 << 2;
 
 shared::plain_data! {
     #[repr(C)]
@@ -22,7 +25,7 @@ shared::plain_data! {
     pub struct StatusAbi {
         /// [`ABI_VERSION`].
         pub version: u16,
-        /// Combination of [`CONFIGURED`] and [`SUSPENDED`].
+        /// Combination of [`ENABLED`], [`CONFIGURED`] and [`SUSPENDED`].
         pub flags: u16,
     }
 }

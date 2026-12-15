@@ -1,6 +1,6 @@
 //! Read-only USB device controller status node.
 
-use device::usb_device::{ABI_VERSION, CONFIGURED, GET_STATUS, SUSPENDED, StatusAbi};
+use device::usb_device::{ABI_VERSION, CONFIGURED, ENABLED, GET_STATUS, SUSPENDED, StatusAbi};
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
 use peripherals::usb_device::BusState;
@@ -38,6 +38,9 @@ impl PeripheralHandle for UsbDeviceHandle<'_> {
 
         let status = self.0.status();
         let mut flags = 0;
+        if status.enabled {
+            flags |= ENABLED;
+        }
         if status.configured {
             flags |= CONFIGURED;
         }
@@ -73,7 +76,8 @@ mod tests {
     use peripherals::usb_device::Handler;
 
     use super::{
-        ABI_VERSION, BusState, CONFIGURED, GET_STATUS, SUSPENDED, StatusAbi, UsbDeviceHandle,
+        ABI_VERSION, BusState, CONFIGURED, ENABLED, GET_STATUS, SUSPENDED, StatusAbi,
+        UsbDeviceHandle,
     };
     use crate::PeripheralHandle;
     use file_system::ControlCommand;
@@ -100,17 +104,21 @@ mod tests {
         let mut node = UsbDeviceHandle::new(&state);
 
         assert_eq!(flags(&mut node), 0);
+        bus.enabled(true);
+        assert_eq!(flags(&mut node), ENABLED);
         bus.configured(true);
-        assert_eq!(flags(&mut node), CONFIGURED);
+        assert_eq!(flags(&mut node), ENABLED | CONFIGURED);
         bus.suspended(true);
-        assert_eq!(flags(&mut node), CONFIGURED | SUSPENDED);
+        assert_eq!(flags(&mut node), ENABLED | CONFIGURED | SUSPENDED);
         bus.suspended(false);
-        assert_eq!(flags(&mut node), CONFIGURED);
+        assert_eq!(flags(&mut node), ENABLED | CONFIGURED);
         bus.configured(false);
-        assert_eq!(flags(&mut node), 0);
+        assert_eq!(flags(&mut node), ENABLED);
         bus.configured(true);
+        bus.suspended(true);
         bus.reset();
-        assert_eq!(flags(&mut node), 0);
+        assert_eq!(flags(&mut node), ENABLED);
+        bus.configured(true);
         bus.suspended(true);
         bus.enabled(false);
         assert_eq!(flags(&mut node), 0);

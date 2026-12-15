@@ -89,6 +89,8 @@ embassy-futures = { version = "0.1" }
 embassy-sync = { version = "0.8" }
 bt-hci = { version = "0.10.1", default-features = false }
 embassy-time = { version = "0.5" }
+# Device stack only. A board sets the `max-interface-count-N` and `max-handler-count-N` features.
+embassy-usb = { version = "0.7", default-features = false }
 critical-section = { version = "1.2" }
 # Compare-and-swap for targets without it (ESP32-C2/C3/S2). Libraries never
 # pick its backend: the firmware enables `unsafe-assume-single-core` or
