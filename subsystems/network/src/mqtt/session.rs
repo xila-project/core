@@ -1,0 +1,447 @@
+//! The worker task of one MQTT session.
+
+use alloc::vec::Vec;
+use core::{cell::RefCell, pin::pin, time::Duration};
+
+use device::mqtt::PROTOCOL_5;
+use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_sync::{
+    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
+    channel::Channel,
+    signal::Signal,
+};
+use io_error::{Kind, Result};
+use minimq::{
+    Buffers, ConfigBuilder, ConnectEvent, Connection, Error, InboundPublish, Protocol, PubError,
+    Publication, QoS, ResourceError, Session, SubscriptionOptions, TopicFilter,
+};
+use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
+use zeroize::Zeroizing;
+
+use super::{
+    Configuration,
+    frame::{self, Command, Connect},
+    stream::Stream,
+};
+use crate::Manager;
+
+/// The number of commands that wait for the worker. Each one holds a heap buffer.
+pub(super) const COMMAND_QUEUE_LENGTH: usize = 1;
+/// The number of events that wait for the application. Each one holds a heap buffer.
+pub(super) const EVENT_QUEUE_LENGTH: usize = 1;
+/// The time limit for name resolution, the connection, the TLS handshake and the MQTT
+/// handshake together.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// The time limit for the commands that remain when the application closes the device, and
+/// for the final `DISCONNECT` packet.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Phase {
+    /// No `CONNECT` command was accepted.
+    Idle,
+    /// The worker runs.
+    Running,
+    /// The worker has finished. The event queue holds the last events.
+    Finished,
+}
+
+/// An event frame that the application reads.
+pub(super) enum Event {
+    Frame(Vec<u8>),
+    /// The last event. It needs no allocation, so it exists even when memory is exhausted.
+    Disconnected([u8; frame::DISCONNECTED_SIZE]),
+}
+
+impl Event {
+    pub(super) fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Frame(frame) => frame,
+            Self::Disconnected(frame) => frame,
+        }
+    }
+}
+
+pub(super) struct State {
+    pub phase: Phase,
+    /// The event frame that the application reads, and the number of bytes read.
+    pub partial: Option<(Event, usize)>,
+    /// The worker has sent the end marker. The stream ends after `partial`.
+    pub end_of_stream: bool,
+    /// The last event, which the reader builds from the end marker.
+    pub disconnected: Option<[u8; frame::DISCONNECTED_SIZE]>,
+}
+
+/// The state that one opening of the device shares with its worker.
+pub(super) struct Shared {
+    pub commands: Channel<CriticalSectionRawMutex, Vec<u8>, COMMAND_QUEUE_LENGTH>,
+    pub events: Channel<CriticalSectionRawMutex, Vec<u8>, EVENT_QUEUE_LENGTH>,
+    /// Signaled when the application closes the device. A signal wakes one wait only.
+    cancelled: Signal<CriticalSectionRawMutex, ()>,
+    closed: AtomicBool,
+    pub state: Mutex<CriticalSectionRawMutex, RefCell<State>>,
+    /// The number of openings of the device that share the session.
+    pub openings: AtomicUsize,
+}
+
+impl Shared {
+    pub(super) fn new() -> Self {
+        Self {
+            commands: Channel::new(),
+            events: Channel::new(),
+            cancelled: Signal::new(),
+            closed: AtomicBool::new(false),
+            state: Mutex::new(RefCell::new(State {
+                phase: Phase::Idle,
+                partial: None,
+                end_of_stream: false,
+                disconnected: None,
+            })),
+            openings: AtomicUsize::new(1),
+        }
+    }
+
+    /// Tell the worker that the application closed the device. The worker still sends the
+    /// commands that the device accepted.
+    pub(super) fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.cancelled.signal(());
+        self.events.clear();
+    }
+
+    /// Wait until the application closes the device.
+    async fn wait_closed(&self) {
+        if !self.closed.load(Ordering::Acquire) {
+            self.cancelled.wait().await;
+        }
+    }
+
+    pub(super) fn with_state<R>(&self, operation: impl FnOnce(&mut State) -> R) -> R {
+        self.state.lock(|state| operation(&mut state.borrow_mut()))
+    }
+}
+
+/// Where the worker gets a TLS connection from.
+#[cfg(feature = "transport_layer_security")]
+pub(super) type Tls = Option<&'static crate::tls::Service>;
+#[cfg(not(feature = "transport_layer_security"))]
+pub(super) type Tls = ();
+
+fn buffer(length: usize) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(length)
+        .map_err(|_| Kind::OutOfMemory)?;
+    bytes.resize(length, 0);
+    Ok(bytes)
+}
+
+fn error_kind(error: Error<Kind>) -> Kind {
+    match error {
+        Error::Transport(kind) => kind,
+        Error::Disconnected => Kind::ConnectionReset,
+        Error::WriteZero => Kind::BrokenPipe,
+        Error::NotReady => Kind::ResourceBusy,
+        Error::InvalidRequest => Kind::InvalidArgument,
+        Error::Peer(_) => Kind::ProtocolError,
+        Error::Resource(ResourceError::InflightExhausted) => Kind::ResourceBusy,
+        Error::Resource(_) => Kind::MessageTooLarge,
+        _ => Kind::InputOutput,
+    }
+}
+
+fn quality_of_service(value: u8) -> QoS {
+    match value {
+        0 => QoS::AtMostOnce,
+        1 => QoS::AtLeastOnce,
+        _ => QoS::ExactlyOnce,
+    }
+}
+
+fn message_frame(message: &InboundPublish<'_>) -> Result<Vec<u8>> {
+    frame::message(
+        message.qos() as u8,
+        message.retained(),
+        message.topic(),
+        message.payload(),
+    )
+}
+
+/// Run one session and report its end to the application.
+pub(super) async fn run(
+    manager: &'static Manager,
+    tls: Tls,
+    shared: &Shared,
+    configuration: Configuration,
+    connect_frame: Zeroizing<Vec<u8>>,
+) {
+    let result = execute(manager, tls, shared, configuration, connect_frame).await;
+    // After the application closed the device, nobody reads the last event.
+    let closed = shared.closed.load(Ordering::Acquire);
+    shared.with_state(|state| {
+        state.phase = Phase::Finished;
+        if !closed {
+            state.disconnected = Some(frame::disconnected(result.err()));
+        }
+    });
+    // Release a writer that waits for room in the command queue.
+    shared.commands.clear();
+    if !closed {
+        // An empty frame ends the stream. The reader builds the last event from the state,
+        // so the end of the session needs no allocation. The application may never read
+        // it: stop when it closes the device.
+        let _ = select(shared.events.send(Vec::new()), shared.wait_closed()).await;
+    }
+}
+
+#[cfg_attr(
+    not(feature = "transport_layer_security"),
+    expect(unused_variables, reason = "TLS is not built")
+)]
+async fn open_stream(manager: &'static Manager, tls: Tls, connect: &Connect<'_>) -> Result<Stream> {
+    if !connect.tls {
+        return Stream::connect_tcp(manager, connect.host, connect.port).await;
+    }
+    #[cfg(feature = "transport_layer_security")]
+    if let Some(service) = tls {
+        return Stream::connect_tls(service, connect.host, connect.port, CONNECT_TIMEOUT).await;
+    }
+    Err(Kind::Unsupported)
+}
+
+async fn execute(
+    manager: &'static Manager,
+    tls: Tls,
+    shared: &Shared,
+    configuration: Configuration,
+    connect_frame: Zeroizing<Vec<u8>>,
+) -> Result<()> {
+    let Command::Connect(connect) = Command::parse(&connect_frame)? else {
+        return Err(Kind::InvalidState);
+    };
+    let mut receive = buffer(usize::from(configuration.receive_buffer_size))?;
+    // The client encodes the connect packet, with the password, into the transmit buffer.
+    let mut transmit = Zeroizing::new(buffer(usize::from(configuration.transmit_buffer_size))?);
+    // The client keeps the credentials for the whole session. Copy only them, so that the
+    // rest of the frame is freed after the connection opens.
+    let mut credentials = Zeroizing::new(Vec::new());
+    if !connect.user_name.is_empty() {
+        credentials
+            .try_reserve_exact(connect.user_name.len() + connect.password.len())
+            .map_err(|_| Kind::OutOfMemory)?;
+        credentials.extend_from_slice(connect.user_name.as_bytes());
+        credentials.extend_from_slice(connect.password);
+    }
+    let protocol = if connect.version == PROTOCOL_5 {
+        Protocol::V5
+    } else {
+        Protocol::V3_1_1 {
+            clean_session: connect.clean_session,
+        }
+    };
+    let mut builder = ConfigBuilder::new(Buffers::new(&mut receive, &mut transmit[..]))
+        .client_id(connect.client_identifier)
+        .map_err(|_| Kind::InvalidArgument)?
+        .keepalive_interval(connect.keep_alive)
+        .protocol(protocol);
+    if !credentials.is_empty() {
+        let (user_name, password) = credentials.split_at(connect.user_name.len());
+        builder = builder
+            .auth(
+                core::str::from_utf8(user_name).map_err(|_| Kind::InvalidArgument)?,
+                password,
+            )
+            .map_err(|_| Kind::InvalidArgument)?;
+    }
+    let mut session = Session::new(builder);
+
+    // One time limit covers name resolution, the connection, the TLS handshake and the MQTT
+    // handshake.
+    let mut connection = embassy_time::with_timeout(
+        embassy_time::Duration::try_from(CONNECT_TIMEOUT).unwrap(),
+        async {
+            let stream = open_stream(manager, tls, &connect).await?;
+            session.connect(stream).await.map_err(error_kind)
+        },
+    )
+    .await
+    .map_err(|_| Kind::TimedOut)??;
+    drop(connect_frame);
+
+    let resumed = connection.connect_event() == ConnectEvent::Reconnected;
+    send_event(shared, frame::connected(resumed)?).await;
+
+    let result = serve(shared, &mut connection).await;
+    if result.is_ok() {
+        // Best effort: the broker also detects a closed connection.
+        let _ = embassy_time::with_timeout(
+            embassy_time::Duration::try_from(CLOSE_TIMEOUT).unwrap(),
+            connection.disconnect(),
+        )
+        .await;
+    }
+    result
+}
+
+/// Queue an event for the application. Drop it when the application closed the device.
+async fn send_event(shared: &Shared, event: Vec<u8>) {
+    if !shared.closed.load(Ordering::Acquire) {
+        let _ = select(shared.events.send(event), shared.wait_closed()).await;
+    }
+}
+
+/// Drive the session until the application disconnects or closes the device, or a failure occurs.
+///
+/// A command comes before the incoming packets, so that a broker that never pauses does not
+/// delay the commands. After the application closes the device, the commands that the device
+/// accepted still run, within [`CLOSE_TIMEOUT`].
+async fn serve(shared: &Shared, connection: &mut Connection<'_, '_, Stream>) -> Result<()> {
+    loop {
+        let progress = async {
+            match connection.poll().await {
+                Ok(Some(message)) => message_frame(&message).map(Some),
+                Ok(None) => Ok(None),
+                Err(error) => Err(error_kind(error)),
+            }
+        };
+        match select3(shared.commands.receive(), shared.wait_closed(), progress).await {
+            Either3::First(command) => match Command::parse(&command)? {
+                Command::Disconnect => return Ok(()),
+                command => {
+                    let closed = {
+                        let mut work = pin!(execute_command(shared, connection, command));
+                        match select(&mut work, shared.wait_closed()).await {
+                            Either::First(result) => {
+                                result?;
+                                false
+                            }
+                            Either::Second(()) => {
+                                // Let the command finish.
+                                embassy_time::with_timeout(
+                                    embassy_time::Duration::try_from(CLOSE_TIMEOUT).unwrap(),
+                                    work,
+                                )
+                                .await
+                                .map_err(|_| Kind::Interrupted)??;
+                                true
+                            }
+                        }
+                    };
+                    if closed {
+                        return flush_commands(shared, connection).await;
+                    }
+                }
+            },
+            Either3::Second(()) => return flush_commands(shared, connection).await,
+            Either3::Third(progress) => {
+                if let Some(event) = progress? {
+                    send_event(shared, event).await;
+                }
+            }
+        }
+    }
+}
+
+/// Run the commands that wait in the queue after the application closed the device.
+async fn flush_commands(
+    shared: &Shared,
+    connection: &mut Connection<'_, '_, Stream>,
+) -> Result<()> {
+    let commands = async {
+        while let Ok(frame) = shared.commands.try_receive() {
+            match Command::parse(&frame)? {
+                Command::Disconnect => break,
+                command => execute_command(shared, connection, command).await?,
+            }
+        }
+        Ok(())
+    };
+    embassy_time::with_timeout(
+        embassy_time::Duration::try_from(CLOSE_TIMEOUT).unwrap(),
+        commands,
+    )
+    .await
+    .map_err(|_| Kind::Interrupted)?
+}
+
+/// Wait for the session to make progress. Forward the message that arrives meanwhile.
+async fn forward_progress(
+    shared: &Shared,
+    connection: &mut Connection<'_, '_, Stream>,
+) -> Result<()> {
+    let event = match connection.poll().await {
+        Ok(Some(message)) => Some(message_frame(&message)?),
+        Ok(None) => None,
+        Err(error) => return Err(error_kind(error)),
+    };
+    if let Some(event) = event {
+        send_event(shared, event).await;
+    }
+    Ok(())
+}
+
+/// Whether the client refused a request because it has no room for it now. An
+/// acknowledgement from the broker can free the room.
+fn is_full(error: &Error<Kind>) -> bool {
+    matches!(
+        error,
+        Error::NotReady
+            | Error::Resource(ResourceError::InflightExhausted | ResourceError::BufferTooSmall)
+    )
+}
+
+async fn attempt(
+    connection: &mut Connection<'_, '_, Stream>,
+    command: &Command<'_>,
+) -> core::result::Result<(), Error<Kind>> {
+    match *command {
+        Command::Subscribe { quality, filter } => {
+            let options = SubscriptionOptions::default().maximum_qos(quality_of_service(quality));
+            connection
+                .subscribe(&[TopicFilter::new(filter).options(options)], &[])
+                .await
+                .map(drop)
+        }
+        Command::Unsubscribe { filter } => connection.unsubscribe(&[filter], &[]).await.map(drop),
+        Command::Publish {
+            quality,
+            retain,
+            topic,
+            payload,
+        } => {
+            let mut publication =
+                Publication::bytes(topic, payload).qos(quality_of_service(quality));
+            if retain {
+                publication = publication.retain();
+            }
+            connection
+                .publish(publication)
+                .await
+                .map(drop)
+                .map_err(|error| match error {
+                    PubError::Session(error) => error,
+                    // A byte payload fails only when the buffer has too little room for it.
+                    PubError::Payload(()) => Error::Resource(ResourceError::BufferTooSmall),
+                })
+        }
+        Command::Connect(_) | Command::Disconnect => Err(Error::InvalidRequest),
+    }
+}
+
+/// Run one command. While the client has no room for it (publications that wait for an
+/// acknowledgement fill the buffer or the slots), wait for the broker and retry. A command that
+/// does not fit when nothing waits for an acknowledgement ends the session.
+async fn execute_command(
+    shared: &Shared,
+    connection: &mut Connection<'_, '_, Stream>,
+    command: Command<'_>,
+) -> Result<()> {
+    loop {
+        match attempt(connection, &command).await {
+            Err(error) if is_full(&error) && !connection.session().is_publish_quiescent() => {
+                forward_progress(shared, connection).await?;
+            }
+            result => return result.map_err(error_kind),
+        }
+    }
+}

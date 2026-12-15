@@ -56,6 +56,8 @@ ed25519-dalek = { version = "3", default-features = false, optional = true }
 embedded-io = { workspace = true, optional = true }
 embedded-io-async = { workspace = true, optional = true }
 hmac = { version = "0.13", default-features = false, optional = true }
+minimq = { version = "0.13", default-features = false, optional = true }
+zeroize = { version = "1", default-features = false, features = ["alloc"], optional = true }
 p256 = { version = "0.14", default-features = false, features = [
   "ecdh",
   "ecdsa",
@@ -78,7 +80,7 @@ fuzzing = ["multicast_dns", "mqtt"]
 multicast_dns = []
 # The MQTT client device (`mqtt::MqttClientDevice`). TLS connections need
 # `transport_layer_security` as well.
-mqtt = []
+mqtt = ["dep:embedded-io", "dep:embedded-io-async", "dep:minimq", "dep:zeroize"]
 transport_layer_security = [
   "dep:aes-gcm",
   "dep:ed25519-dalek",
