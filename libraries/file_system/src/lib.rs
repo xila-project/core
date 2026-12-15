@@ -125,7 +125,8 @@ pub use fundamentals::{
 pub use operations::{
     AttributeOperations, BaseOperations, BlockDevice, CharacterDevice, DirectBaseOperations,
     DirectBlockDevice, DirectCharacterDevice, DirectoryOperations, FileOperations,
-    FileSystemOperations, MountOperations, Operation, ReadyEvents, WaitQueue, Waiter, ready,
+    FileSystemOperations, MountOperations, Operation, ReadyEvents, WaitQueue, Waiter,
+    is_synchronous_probe, ready,
 };
 pub use operations::{block_device, character_device, mount, readiness};
 pub use time::Time;

@@ -215,7 +215,9 @@ pub trait UartControl: embedded_io::ErrorType<Error = Error> {
     }
 
     /// Wait until the transmitter sends the last queued byte, including its
-    /// stop bit. Return `Unsupported` if the endpoint cannot report completion.
+    /// stop bit. If output was discarded, wait until the transmitter stops.
+    /// This operation has no timeout. Return `Unsupported` if the endpoint
+    /// cannot report completion.
     fn poll_drain(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Error>> {
         Poll::Ready(Err(Error::Unsupported))
     }
@@ -242,7 +244,7 @@ pub trait UartControl: embedded_io::ErrorType<Error = Error> {
     /// Discards buffered received data and pending receive errors.
     fn flush_rx(&mut self) -> Result<(), Error>;
 
-    /// Discards output queued but not yet transmitted. Waiting for transmission
-    /// is `embedded_io::Write::flush`.
+    /// Discards queued output. Wake the pending transmit operation when it
+    /// can make progress, including when a requested stop completes.
     fn flush_tx(&mut self) -> Result<(), Error>;
 }

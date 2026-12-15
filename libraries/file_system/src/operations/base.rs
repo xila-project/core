@@ -5,6 +5,13 @@ use core::task::{Context as TaskContext, Poll, Waker};
 use io_error::{Kind, Result};
 use shared::AnyByLayout;
 
+static PROBE_WAKER: &Waker = Waker::noop();
+
+/// Returns whether a synchronous file adapter is probing this operation once.
+pub fn is_synchronous_probe(context: &TaskContext<'_>) -> bool {
+    core::ptr::eq(context.waker(), PROBE_WAKER)
+}
+
 /// Complete an intrinsically synchronous backend operation with the polling contract.
 /// The closure runs exactly once; busy errors remain errors.
 pub fn ready<T>(operation: impl FnOnce() -> Result<T>) -> Poll<Result<T>> {
@@ -144,7 +151,7 @@ pub trait BaseOperations: Send + Sync {
         buffer: &mut [u8],
         absolute_position: Size,
     ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.read(context, &mut cx, buffer, absolute_position);
         self.cancel_operation(context, Operation::Read);
         immediate(result)
@@ -155,13 +162,13 @@ pub trait BaseOperations: Send + Sync {
         buffer: &[u8],
         absolute_position: Size,
     ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.write(context, &mut cx, buffer, absolute_position);
         self.cancel_operation(context, Operation::Write);
         immediate(result)
     }
     fn flush_sync(&self, context: &mut Context) -> Result<()> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.flush(context, &mut cx);
         self.cancel_operation(context, Operation::Flush);
         immediate(result)
@@ -173,7 +180,7 @@ pub trait BaseOperations: Send + Sync {
         input: &AnyByLayout,
         output: &mut AnyByLayout,
     ) -> Result<()> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.control(context, &mut cx, command, input, output);
         self.cancel_operation(context, Operation::Control);
         immediate(result)
@@ -185,7 +192,7 @@ pub trait BaseOperations: Send + Sync {
         absolute_position: Size,
         delimiter: &[u8],
     ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.read_until(context, &mut cx, buffer, absolute_position, delimiter);
         self.cancel_operation(context, Operation::Read);
         immediate(result)
@@ -197,7 +204,7 @@ pub trait BaseOperations: Send + Sync {
         count: usize,
         absolute_position: Size,
     ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.write_pattern(context, &mut cx, pattern, count, absolute_position);
         self.cancel_operation(context, Operation::Write);
         immediate(result)
@@ -208,7 +215,7 @@ pub trait BaseOperations: Send + Sync {
         buffers: &[&[u8]],
         absolute_position: Size,
     ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.write_vectored(context, &mut cx, buffers, absolute_position);
         self.cancel_operation(context, Operation::Write);
         immediate(result)
@@ -351,19 +358,19 @@ pub trait DirectBaseOperations: Send + Sync {
         Poll::Ready(Ok(total))
     }
     fn read_sync(&self, buffer: &mut [u8], absolute_position: Size) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.read(&mut cx, buffer, absolute_position);
         self.cancel_operation(Operation::Read);
         immediate(result)
     }
     fn write_sync(&self, buffer: &[u8], absolute_position: Size) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.write(&mut cx, buffer, absolute_position);
         self.cancel_operation(Operation::Write);
         immediate(result)
     }
     fn flush_sync(&self) -> Result<()> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.flush(&mut cx);
         self.cancel_operation(Operation::Flush);
         immediate(result)
@@ -374,7 +381,7 @@ pub trait DirectBaseOperations: Send + Sync {
         input: &AnyByLayout,
         output: &mut AnyByLayout,
     ) -> Result<()> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.control(&mut cx, command, input, output);
         self.cancel_operation(Operation::Control);
         immediate(result)
@@ -385,7 +392,7 @@ pub trait DirectBaseOperations: Send + Sync {
         absolute_position: Size,
         delimiter: &[u8],
     ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.read_until(&mut cx, buffer, absolute_position, delimiter);
         self.cancel_operation(Operation::Read);
         immediate(result)
@@ -396,13 +403,13 @@ pub trait DirectBaseOperations: Send + Sync {
         count: usize,
         absolute_position: Size,
     ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.write_pattern(&mut cx, pattern, count, absolute_position);
         self.cancel_operation(Operation::Write);
         immediate(result)
     }
     fn write_vectored_sync(&self, buffers: &[&[u8]], absolute_position: Size) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(Waker::noop());
+        let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.write_vectored(&mut cx, buffers, absolute_position);
         self.cancel_operation(Operation::Write);
         immediate(result)

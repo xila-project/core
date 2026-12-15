@@ -1,4 +1,5 @@
 #![cfg(all(target_os = "linux", feature = "uart"))]
+#![allow(clippy::disallowed_types, reason = "The host test counts task wakeups")]
 //! UART device nodes: a loopback pair is mounted as `/devices/uart/loop0` and
 //! `/devices/uart/loop1` and driven through the VFS `File` API and control
 //! commands.
@@ -12,8 +13,14 @@ use core::{
     pin::pin,
     task::{Context, Poll, Waker},
 };
-use file_system::{ControlCommand, StateFlags};
+use file_system::{AccessFlags, ControlCommand, Flags, StateFlags};
 use shared::AnyByLayout;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::task::Wake;
+use virtual_file_system::File;
 
 use device::uart::{
     ConfigAbi, DRAIN, FLOW_CONTROL_RTS_CTS, FLOW_CONTROL_XON_XOFF, FLUSH_RX, FLUSH_TX, GET_CONFIG,
@@ -21,7 +28,7 @@ use device::uart::{
 };
 use drivers_peripherals::uart::mount_uart;
 use io_error::Kind;
-use peripherals::uart::{Capabilities, LoopbackEndpoint, LoopbackUart};
+use peripherals::uart::{Capabilities, Error as UartError, LoopbackEndpoint, LoopbackUart};
 use support::{initialize, open};
 
 fn capabilities() -> Capabilities {
@@ -42,6 +49,25 @@ fn capabilities() -> Capabilities {
 
 fn loopback_pair() -> [LoopbackEndpoint<'static, 4>; 2] {
     Box::leak(Box::new(LoopbackUart::new(capabilities()))).endpoints()
+}
+
+#[derive(Default)]
+struct WakeCount(AtomicUsize);
+
+impl WakeCount {
+    fn take(&self) -> usize {
+        self.0.swap(0, Ordering::Relaxed)
+    }
+}
+
+impl Wake for WakeCount {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 fn version() -> VersionAbi {
@@ -184,11 +210,14 @@ async fn read_write_and_drain_wait_for_progress() {
     let mut sender = open(vfs, task, "/devices/uart/wait0").await.unwrap();
     let mut receiver = open(vfs, task, "/devices/uart/wait1").await.unwrap();
     let mut buffer = [0; 4];
-    let mut context = Context::from_waker(Waker::noop());
+    let wakes = Arc::new(WakeCount::default());
+    let waker = Waker::from(wakes.clone());
+    let mut context = Context::from_waker(&waker);
     {
         let mut read = pin!(receiver.read(&mut buffer));
         assert_eq!(read.as_mut().poll(&mut context), Poll::Pending);
         assert_eq!(sender.write(b"abcd").await.unwrap(), 4);
+        assert_eq!(wakes.take(), 1);
         assert_eq!(read.as_mut().poll(&mut context), Poll::Ready(Ok(4)));
     }
     assert_eq!(&buffer, b"abcd");
@@ -213,6 +242,7 @@ async fn read_write_and_drain_wait_for_progress() {
         let mut write = pin!(sender.write(b"m"));
         assert_eq!(write.as_mut().poll(&mut context), Poll::Pending);
         assert_eq!(receiver.read(&mut buffer).await.unwrap(), 4);
+        assert_eq!(wakes.take(), 1);
         assert_eq!(write.as_mut().poll(&mut context), Poll::Ready(Ok(1)));
     }
     assert_eq!(&buffer, b"efgh");
@@ -232,6 +262,7 @@ async fn read_write_and_drain_wait_for_progress() {
         ));
         assert_eq!(drain.as_mut().poll(&mut context), Poll::Pending);
         assert_eq!(receiver.read(&mut buffer).await.unwrap(), 4);
+        assert_eq!(wakes.take(), 1);
         assert_eq!(drain.as_mut().poll(&mut context), Poll::Ready(Ok(())));
     }
     assert_eq!(output, request);
@@ -239,6 +270,133 @@ async fn read_write_and_drain_wait_for_progress() {
     assert_eq!(receiver.read(&mut buffer).await.unwrap(), 1);
     assert_eq!(buffer[0], b'm');
 
+    sender.close(vfs).await.unwrap();
+    receiver.close(vfs).await.unwrap();
+}
+
+#[task::test]
+async fn cancelled_waits_release_wakers_and_keep_queued_bytes() {
+    let (task, vfs) = initialize().await;
+    let [end0, end1] = loopback_pair();
+    mount_uart(vfs, task, "cancel0", end0).await.unwrap();
+    mount_uart(vfs, task, "cancel1", end1).await.unwrap();
+    let mut sender = open(vfs, task, "/devices/uart/cancel0").await.unwrap();
+    let mut receiver = open(vfs, task, "/devices/uart/cancel1").await.unwrap();
+    let wakes = Arc::new(WakeCount::default());
+    let waker = Waker::from(wakes.clone());
+    let mut context = Context::from_waker(&waker);
+    let mut buffer = [0; 4];
+
+    {
+        let mut read = pin!(receiver.read(&mut buffer));
+        assert_eq!(read.as_mut().poll(&mut context), Poll::Pending);
+    }
+    assert_eq!(sender.write(b"abcd").await.unwrap(), 4);
+    assert_eq!(wakes.take(), 0);
+    assert_eq!(sender.write(b"efgh").await.unwrap(), 4);
+    let request = version();
+    {
+        let mut drain = pin!(sender.control(DRAIN, &request));
+        assert_eq!(drain.as_mut().poll(&mut context), Poll::Pending);
+    }
+    assert_eq!(receiver.read(&mut buffer).await.unwrap(), 4);
+    assert_eq!(&buffer, b"abcd");
+    assert_eq!(wakes.take(), 0);
+    assert_eq!(receiver.read(&mut buffer).await.unwrap(), 4);
+    assert_eq!(&buffer, b"efgh");
+
+    sender.close(vfs).await.unwrap();
+    receiver.close(vfs).await.unwrap();
+}
+
+#[task::test]
+async fn a_duplicate_cannot_replace_the_receive_waiter() {
+    let (task, vfs) = initialize().await;
+    let pair = Box::leak(Box::new(LoopbackUart::<4>::new(capabilities())));
+    let [endpoint, _] = pair.endpoints();
+    let [mut injector, _] = pair.endpoints();
+    mount_uart(vfs, task, "duplicate", endpoint).await.unwrap();
+
+    let mut file = File::open(
+        vfs,
+        task,
+        "/devices/uart/duplicate",
+        Flags::new(AccessFlags::READ_WRITE, None, Some(StateFlags::NonBlocking)),
+    )
+    .await
+    .unwrap();
+    let mut buffer = [0; 1];
+    assert_eq!(file.read(&mut buffer).await, Err(Kind::WouldBlock));
+    file.as_synchronous_file_mut()
+        .set_state(StateFlags::empty())
+        .unwrap();
+
+    let mut duplicate = file.duplicate().await.unwrap();
+    let wakes = Arc::new(WakeCount::default());
+    let waker = Waker::from(wakes.clone());
+    let mut context = Context::from_waker(&waker);
+    {
+        let mut read = pin!(file.read(&mut buffer));
+        assert_eq!(read.as_mut().poll(&mut context), Poll::Pending);
+        assert_eq!(duplicate.read(&mut [0]).await, Err(Kind::ResourceBusy));
+
+        duplicate
+            .as_synchronous_file_mut()
+            .set_state(StateFlags::NonBlocking)
+            .unwrap();
+        assert_eq!(duplicate.read(&mut [0]).await, Err(Kind::WouldBlock));
+        injector.inject_rx_error(UartError::Framing);
+        assert_eq!(wakes.take(), 1);
+        assert_eq!(
+            read.as_mut().poll(&mut context),
+            Poll::Ready(Err(Kind::InputOutput))
+        );
+    }
+    duplicate.close(vfs).await.unwrap();
+    file.close(vfs).await.unwrap();
+}
+
+#[task::test]
+async fn discard_wakes_drain_and_drain_requires_write_access() {
+    let (task, vfs) = initialize().await;
+    let [end0, end1] = loopback_pair();
+    mount_uart(vfs, task, "discard0", end0).await.unwrap();
+    mount_uart(vfs, task, "discard1", end1).await.unwrap();
+    let mut sender = open(vfs, task, "/devices/uart/discard0").await.unwrap();
+    let mut duplicate = sender.duplicate().await.unwrap();
+    let mut receiver = File::open(
+        vfs,
+        task,
+        "/devices/uart/discard1",
+        Flags::new(AccessFlags::Read, None, Some(StateFlags::NonBlocking)),
+    )
+    .await
+    .unwrap();
+
+    let request = version();
+    assert_eq!(
+        receiver.control(DRAIN, &request).await,
+        Err(Kind::BadDescriptor)
+    );
+    assert_eq!(sender.write(b"abcd").await.unwrap(), 4);
+    assert_eq!(sender.write(b"efgh").await.unwrap(), 4);
+
+    let wakes = Arc::new(WakeCount::default());
+    let waker = Waker::from(wakes.clone());
+    let mut context = Context::from_waker(&waker);
+    {
+        let mut drain = pin!(sender.control(DRAIN, &request));
+        assert_eq!(drain.as_mut().poll(&mut context), Poll::Pending);
+        assert_eq!(duplicate.control(FLUSH_TX, &request).await, Ok(request));
+        assert_eq!(wakes.take(), 1);
+        assert_eq!(drain.as_mut().poll(&mut context), Poll::Ready(Ok(request)));
+    }
+    let mut buffer = [0; 4];
+    assert_eq!(receiver.read(&mut buffer).await.unwrap(), 4);
+    assert_eq!(&buffer, b"abcd");
+    assert_eq!(receiver.read(&mut buffer).await, Err(Kind::WouldBlock));
+
+    duplicate.close(vfs).await.unwrap();
     sender.close(vfs).await.unwrap();
     receiver.close(vfs).await.unwrap();
 }

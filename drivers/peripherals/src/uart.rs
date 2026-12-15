@@ -1,16 +1,21 @@
 //! UART device nodes under `/devices/uart/<name>`.
 //!
 //! Blocking operations wait for the UART to report progress. A non-blocking
-//! descriptor makes one attempt. The `DRAIN` command waits for transmission.
-//! The ordinary file flush has no effect on a UART. The `FLUSH_TX` command
-//! discards buffered output.
+//! descriptor makes one attempt. A write can return a short count.
+//!
+//! # Flush and drain
+//!
+//! File flush is a no-op. The `DRAIN` command waits until the transmit queue
+//! and hardware FIFO are empty and the last stop bit has left the transmitter.
+//! It has no timeout. `FLUSH_TX` discards queued output. If a discard stops an
+//! active transfer, `DRAIN` waits for the transmitter to stop.
 
 use core::task::{Context as TaskContext, Poll};
 
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{
     BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
-    MountOperations, Operation, Size,
+    MountOperations, Operation, Size, is_synchronous_probe,
 };
 use io_error::{Kind, Result};
 use peripherals::uart::{
@@ -30,6 +35,59 @@ const TRANSMIT: u8 = 2;
 struct Opening {
     owner: bool,
     waiting: u8,
+}
+
+impl Opening {
+    fn install(context: &mut Context, owner: bool) {
+        *context = Context::new(Some(Self { owner, waiting: 0 }));
+    }
+}
+
+struct Session {
+    opened: AtomicBool,
+    cancelled: AtomicU8,
+}
+
+impl Session {
+    const fn new() -> Self {
+        Self {
+            opened: AtomicBool::new(false),
+            cancelled: AtomicU8::new(0),
+        }
+    }
+
+    fn open(&self, context: &mut Context) -> Result<()> {
+        self.opened
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Kind::ResourceBusy)?;
+        Opening::install(context, true);
+        Ok(())
+    }
+
+    fn close(&self, context: &mut Context) {
+        if let Some(opening) = context.take_private_data_of_type::<Opening>() {
+            self.cancelled.fetch_or(opening.waiting, Ordering::AcqRel);
+            if opening.owner {
+                // Keep the reservation through the last duplicate in core#1265.
+                self.opened.store(false, Ordering::Release);
+            }
+        }
+    }
+
+    fn cancel(&self, context: &mut Context, operation: Operation) {
+        let direction = match operation {
+            Operation::Read => RECEIVE,
+            Operation::Write | Operation::Control => TRANSMIT,
+            Operation::Flush => return,
+        };
+        if let Some(opening) = context.get_private_data_mutable_of_type::<Opening>() {
+            let waiting = opening.waiting & direction;
+            if waiting != 0 {
+                self.cancelled.fetch_or(waiting, Ordering::AcqRel);
+                opening.waiting &= !direction;
+            }
+        }
+    }
 }
 
 struct Endpoint<U> {
@@ -53,8 +111,7 @@ impl<U: UartControl> Endpoint<U> {
 /// can wait in opposite directions. A second wait in the same direction fails
 /// with `ResourceBusy` until the first operation completes or is cancelled.
 pub struct UartHandle<U> {
-    opened: AtomicBool,
-    cancelled: AtomicU8,
+    session: Session,
     endpoint: Mutex<CriticalSectionRawMutex, Endpoint<U>>,
 }
 
@@ -62,32 +119,40 @@ impl<U: UartControl> UartHandle<U> {
     pub fn new(mut uart: U) -> Result<Self> {
         uart.set_nonblocking(true).map_err(map_error)?;
         Ok(Self {
-            opened: AtomicBool::new(false),
-            cancelled: AtomicU8::new(0),
+            session: Session::new(),
             endpoint: Mutex::new(Endpoint { uart, waiting: 0 }),
         })
     }
 
     fn with_endpoint<T>(
         &self,
-        operation: impl FnOnce(&mut Endpoint<U>) -> Poll<Result<T>>,
+        task: &mut TaskContext<'_>,
+        operation: impl FnOnce(&mut Endpoint<U>, &mut TaskContext<'_>) -> Poll<Result<T>>,
     ) -> Poll<Result<T>> {
-        let mut endpoint = self.endpoint.try_lock().map_err(|_| Kind::ResourceBusy)?;
+        let Ok(mut endpoint) = self.endpoint.try_lock() else {
+            // Retry short cross-core lock contention. Hardware waits use
+            // the driver's waker and do not take this path.
+            if is_synchronous_probe(task) {
+                return Poll::Ready(Err(Kind::WouldBlock));
+            }
+            task.waker().wake_by_ref();
+            return Poll::Pending;
+        };
         self.clear_cancelled_waits(&mut endpoint);
-        let result = operation(&mut endpoint);
+        let result = operation(&mut endpoint, task);
         drop(endpoint);
         self.finish_cancellation();
         result
     }
 
     fn clear_cancelled_waits(&self, endpoint: &mut Endpoint<U>) {
-        endpoint.cancel(self.cancelled.swap(0, Ordering::AcqRel));
+        endpoint.cancel(self.session.cancelled.swap(0, Ordering::AcqRel));
     }
 
     fn finish_cancellation(&self) {
         // If a poll owns the endpoint, it checks for cancellation after it
         // releases the lock. A new poll clears cancellations before starting.
-        while self.cancelled.load(Ordering::Acquire) != 0 {
+        while self.session.cancelled.load(Ordering::Acquire) != 0 {
             let Ok(mut endpoint) = self.endpoint.try_lock() else {
                 return;
             };
@@ -98,17 +163,22 @@ impl<U: UartControl> UartHandle<U> {
     fn poll_io<T>(
         &self,
         context: &mut Context,
+        task: &mut TaskContext<'_>,
         direction: u8,
-        operation: impl FnOnce(&mut U) -> Poll<core::result::Result<T, UartError>>,
+        operation: impl FnOnce(&mut U, &mut TaskContext<'_>) -> Poll<core::result::Result<T, UartError>>,
     ) -> Poll<Result<T>> {
         let opening = context
             .get_private_data_mutable_of_type::<Opening>()
             .ok_or(Kind::BadDescriptor)?;
-        self.with_endpoint(|endpoint| {
+        self.with_endpoint(task, |endpoint, task| {
             if endpoint.waiting & direction != 0 && opening.waiting & direction == 0 {
-                return Poll::Ready(Err(Kind::ResourceBusy));
+                return Poll::Ready(Err(if is_synchronous_probe(task) {
+                    Kind::WouldBlock
+                } else {
+                    Kind::ResourceBusy
+                }));
             }
-            match operation(&mut endpoint.uart) {
+            match operation(&mut endpoint.uart, task) {
                 Poll::Ready(result) => {
                     endpoint.cancel(direction);
                     opening.waiting &= !direction;
@@ -128,46 +198,24 @@ impl<U: UartControl + embedded_io::Read + embedded_io::Write + Send> BaseOperati
     for UartHandle<U>
 {
     fn open(&self, context: &mut Context) -> Result<()> {
-        self.opened
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| Kind::ResourceBusy)?;
-        *context = Context::new(Some(Opening {
-            owner: true,
-            waiting: 0,
-        }));
-        Ok(())
+        self.session.open(context)
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        if let Some(opening) = context.take_private_data_of_type::<Opening>() {
-            self.cancelled.fetch_or(opening.waiting, Ordering::AcqRel);
-            self.finish_cancellation();
-            if opening.owner {
-                self.opened.store(false, Ordering::Release);
-            }
-        }
+        self.session.close(context);
+        self.finish_cancellation();
         Ok(())
     }
 
     fn clone_context(&self, _: &Context) -> Result<Context> {
-        Ok(Context::new(Some(Opening {
-            owner: false,
-            waiting: 0,
-        })))
+        let mut context = Context::new_empty();
+        Opening::install(&mut context, false);
+        Ok(context)
     }
 
     fn cancel_operation(&self, context: &mut Context, operation: Operation) {
-        let direction = match operation {
-            Operation::Read => RECEIVE,
-            Operation::Write | Operation::Control => TRANSMIT,
-            Operation::Flush => return,
-        };
-        if let Some(opening) = context.get_private_data_mutable_of_type::<Opening>() {
-            self.cancelled
-                .fetch_or(opening.waiting & direction, Ordering::AcqRel);
-            opening.waiting &= !direction;
-            self.finish_cancellation();
-        }
+        self.session.cancel(context, operation);
+        self.finish_cancellation();
     }
 
     fn read(
@@ -180,7 +228,9 @@ impl<U: UartControl + embedded_io::Read + embedded_io::Write + Send> BaseOperati
         if buffer.is_empty() {
             return Poll::Ready(Ok(0));
         }
-        self.poll_io(context, RECEIVE, |uart| uart.poll_read(task, buffer))
+        self.poll_io(context, task, RECEIVE, |uart, task| {
+            uart.poll_read(task, buffer)
+        })
     }
 
     fn write(
@@ -193,7 +243,9 @@ impl<U: UartControl + embedded_io::Read + embedded_io::Write + Send> BaseOperati
         if buffer.is_empty() {
             return Poll::Ready(Ok(0));
         }
-        self.poll_io(context, TRANSMIT, |uart| uart.poll_write(task, buffer))
+        self.poll_io(context, task, TRANSMIT, |uart, task| {
+            uart.poll_write(task, buffer)
+        })
     }
 
     fn control(
@@ -207,15 +259,13 @@ impl<U: UartControl + embedded_io::Read + embedded_io::Write + Send> BaseOperati
         if command == DRAIN::IDENTIFIER {
             check_version(DRAIN::cast_input(input)?.version)?;
             let output = DRAIN::cast_output(output)?;
-            self.poll_io(context, TRANSMIT, |uart| uart.poll_drain(task))
+            self.poll_io(context, task, TRANSMIT, UartControl::poll_drain)
                 .map_ok(|()| {
                     *output = version_abi();
                 })
         } else {
-            self.with_endpoint(|endpoint| {
-                if (endpoint.waiting != 0 && command == SET_CONFIG::IDENTIFIER)
-                    || (endpoint.waiting & TRANSMIT != 0 && command == FLUSH_TX::IDENTIFIER)
-                {
+            self.with_endpoint(task, |endpoint, _| {
+                if endpoint.waiting != 0 && command == SET_CONFIG::IDENTIFIER {
                     return Poll::Ready(Err(Kind::ResourceBusy));
                 }
                 if endpoint.waiting & RECEIVE != 0 && command == FLUSH_RX::IDENTIFIER {
