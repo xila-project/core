@@ -331,9 +331,14 @@ run = "mise run clippy:host"
 
 [tasks."ci:host-clippy-tls-recovery"]
 extends = "ci:rust-lint"
-description = "Lint host network TLS recovery targets"
+description = "Lint host network TLS recovery and MQTT targets"
 depends = ["ci:packages-host"]
-run = "cargo clippy --locked -p xila-network --features transport_layer_security_recovery --all-targets -- -D warnings"
+run = """
+set -eu
+cargo clippy --locked -p xila-network --features transport_layer_security_recovery --all-targets -- -D warnings
+cargo clippy --locked -p xila-network --features mqtt --all-targets -- -D warnings
+cargo clippy --locked -p xila-network --features mqtt,transport_layer_security --all-targets -- -D warnings
+"""
 
 [tasks."ci:host-wasm-clippy"]
 extends = "ci:rust-lint"
@@ -382,6 +387,7 @@ cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila
 cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,headless_screen,file_browser_grid,pointer_wheel --test file_browser --test file_browser_controls --test file_browser_encoder
 cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,screen_idle,pointer_wheel -E 'binary(screen_idle) | test(screen_idle)'
 cargo nextest run --locked -p xila-network --features transport_layer_security_recovery tls::tests
+cargo nextest run --locked -p xila-network --features mqtt mqtt::tests
 cargo nextest run --locked -p xila-crash -p xila-task --features xila-crash/persistence,xila-task/crash
 cargo nextest run --locked -p xila-task --features watchdog --lib watchdog::
 cargo nextest run --locked -p xila-abi-application --no-default-features

@@ -66,6 +66,14 @@ anchor does not fall back to recovery. Both TLS features default to off.
 For the crate choice and memory limits, see
 [0338](../../documentation/decisions/0338-verified-tls-service.md).
 
+## MQTT client
+
+Enable the `mqtt` Cargo feature to build `mqtt::MqttClientDevice`. The feature defaults to off and adds no code or static data when disabled. The firmware mounts the device, for example at `/devices/network/mqtt_client`. Each opening of the device is one MQTT 3.1.1 or MQTT 5 session. The client is the `minimq` crate.
+
+An application writes one command frame for each `write` call (`CONNECT`, `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH`, `DISCONNECT`) and reads event frames (`CONNECTED`, `MESSAGE`, `DISCONNECTED`). The frame layouts are in the documentation of `device::mqtt`. The limits and the memory use are in the documentation of the `mqtt` module of this crate. `MqttClientDevice::new` takes the sizes of the receive and transmit buffers. A session allocates them when it starts, so an idle device uses no buffer memory.
+
+A `CONNECT` can ask for TLS when the firmware enables `transport_layer_security` and passes the TLS service to `MqttClientDevice::with_tls`. The server certificate is then verified as for any other TLS connection.
+
 ## Multicast DNS
 
 Enable the `multicast_dns` Cargo feature so the board answers multicast DNS queries for `<host name>.local` (A and AAAA records). The feature defaults to off and adds no code or static RAM when disabled.
