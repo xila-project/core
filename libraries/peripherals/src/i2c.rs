@@ -116,8 +116,10 @@ impl embedded_hal::i2c::Error for Error {
 /// Controller that hands out exclusive bus handles.
 ///
 /// The handle implements the embedded-hal blocking `I2c` for both address widths. Its
-/// `transaction` runs all operations atomically with repeated START between them. A handle
-/// reserves the bus until it is dropped, so a second transaction cannot interleave.
+/// `transaction` runs all operations atomically. Adjacent operations in the same direction
+/// share one address phase. A direction change sends a repeated START. A single empty write
+/// probes the address on controllers that support probing. A handle reserves the bus until
+/// it is dropped, so a second transaction cannot interleave.
 pub trait I2cController {
     type Bus<'a>: embedded_hal::i2c::I2c<SevenBitAddress, Error = Error>
         + embedded_hal::i2c::I2c<TenBitAddress, Error = Error>

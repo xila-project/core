@@ -9,16 +9,19 @@ mod support;
 
 use device::i2c::{
     FrequencyOutput, GET_FREQUENCY, SELECT_ADDRESS, SET_FREQUENCY, SelectAddressInput,
-    SetFrequencyInput, WRITE_READ, WriteReadInput, WriteReadOutput,
+    SetFrequencyInput, TRANSACTION, TRANSACTION_READ, TRANSACTION_WRITE, TransactionInput,
+    TransactionOutput, TransactionSegment, WRITE_READ, WriteReadInput, WriteReadOutput,
 };
 use portable_atomic::{AtomicUsize, Ordering};
 
 use drivers_peripherals::PeripheralHandle;
 use drivers_peripherals::i2c::{I2cHandle, mount_i2c_device};
+use file_system::ControlCommand;
 use io_error::Kind;
 use peripherals::i2c::{
     BusConfig, Capabilities, I2cController, I2cSlave, MockI2cBus, MockI2cController,
 };
+use shared::AnyByLayout;
 use task::TaskIdentifier;
 use virtual_file_system::VirtualFileSystem;
 
@@ -140,6 +143,132 @@ async fn combined_write_then_read_returns_register_data() {
     assert_eq!(&output.read[..2], &[0x13, 0x14]);
 
     file.close(vfs).await.unwrap();
+}
+
+fn transaction(segments: &[(u8, u8)], write: &[u8]) -> TransactionInput {
+    let mut input = TransactionInput {
+        segment_count: segments.len() as u8,
+        ..TransactionInput::default()
+    };
+    for (segment, &(direction, length)) in input.segments.iter_mut().zip(segments) {
+        *segment = TransactionSegment { direction, length };
+    }
+    input.write[..write.len()].copy_from_slice(write);
+    input
+}
+
+#[task::test]
+async fn transaction_returns_reads_in_segment_order() {
+    static OPENS: AtomicUsize = AtomicUsize::new(0);
+    let (task, vfs) = initialize().await;
+    mount_i2c_device(
+        vfs,
+        task,
+        "transaction",
+        DiscreteController {
+            inner: controller(),
+            accepted: &[100_000],
+            opens: &OPENS,
+        },
+        BusConfig::new(100_000),
+    )
+    .await
+    .unwrap();
+    let mut file = open(vfs, task, "/devices/i2c/transaction").await.unwrap();
+    file.control(SELECT_ADDRESS, &select(0, 0x50))
+        .await
+        .unwrap();
+
+    let input = transaction(
+        &[
+            (TRANSACTION_WRITE, 1),
+            (TRANSACTION_READ, 1),
+            (TRANSACTION_READ, 2),
+            (TRANSACTION_WRITE, 2),
+            (TRANSACTION_READ, 1),
+            (TRANSACTION_WRITE, 1),
+            (TRANSACTION_READ, 1),
+        ],
+        &[2, 4, 0xAB, 4],
+    );
+    let output: TransactionOutput = file.control(TRANSACTION, &input).await.unwrap();
+    assert_eq!(output.read_length, 5);
+    assert_eq!(&output.read[..5], &[0x12, 0x13, 0x14, 0x15, 0xAB]);
+    assert!(output.read[5..].iter().all(|&byte| byte == 0));
+    assert_eq!(OPENS.load(Ordering::SeqCst), 1);
+
+    file.close(vfs).await.unwrap();
+}
+
+#[task::test]
+async fn empty_write_transaction_probes_the_selected_address() {
+    let (task, vfs) = initialize().await;
+    mount_bus(vfs, task, "probe").await;
+    let mut file = open(vfs, task, "/devices/i2c/probe").await.unwrap();
+    let probe = transaction(&[(TRANSACTION_WRITE, 0)], &[]);
+
+    file.control(SELECT_ADDRESS, &select(0, 0x50))
+        .await
+        .unwrap();
+    assert_eq!(
+        file.control(TRANSACTION, &probe).await.unwrap().read_length,
+        0
+    );
+
+    file.control(SELECT_ADDRESS, &select(0, 0x20))
+        .await
+        .unwrap();
+    assert_eq!(
+        file.control(TRANSACTION, &probe).await.err(),
+        Some(Kind::NotFound)
+    );
+
+    file.close(vfs).await.unwrap();
+}
+
+#[test]
+fn malformed_transactions_do_not_open_the_bus() {
+    static OPENS: AtomicUsize = AtomicUsize::new(0);
+    let mut handle = I2cHandle::new(
+        DiscreteController {
+            inner: controller(),
+            accepted: &[100_000],
+            opens: &OPENS,
+        },
+        BusConfig::new(100_000),
+    )
+    .unwrap();
+    handle
+        .control(
+            SELECT_ADDRESS::IDENTIFIER,
+            AnyByLayout::from(&select(0, 0x50)),
+            AnyByLayout::from_mutable(&mut ()),
+        )
+        .unwrap();
+
+    for input in [
+        TransactionInput::default(),
+        TransactionInput {
+            segment_count: 9,
+            ..TransactionInput::default()
+        },
+        transaction(&[(2, 1)], &[]),
+        transaction(&[(TRANSACTION_READ, 0)], &[]),
+        transaction(&[(TRANSACTION_WRITE, 1), (TRANSACTION_WRITE, 0)], &[0]),
+        transaction(&[(TRANSACTION_WRITE, 64), (TRANSACTION_READ, 65)], &[]),
+        TransactionInput {
+            reserved: 1,
+            ..transaction(&[(TRANSACTION_READ, 1)], &[])
+        },
+    ] {
+        let result = handle.control(
+            TRANSACTION::IDENTIFIER,
+            AnyByLayout::from(&input),
+            AnyByLayout::from_mutable(&mut TransactionOutput::default()),
+        );
+        assert_eq!(result, Err(Kind::InvalidArgument));
+    }
+    assert_eq!(OPENS.load(Ordering::SeqCst), 0);
 }
 
 #[task::test]

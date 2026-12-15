@@ -112,7 +112,7 @@ impl<const N: usize> MockI2cBus<'_, '_, N> {
         for operation in operations.iter_mut() {
             match operation {
                 Operation::Write(data) => {
-                    if !attachment.slave.write(data) {
+                    if !data.is_empty() && !attachment.slave.write(data) {
                         return Err(Error::NoAcknowledge(NoAcknowledge::Data));
                     }
                 }

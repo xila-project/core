@@ -26,6 +26,8 @@
 //! - `WRITE_READ` (write): write then read in one transaction with repeated
 //!   START, against the selected address. Lengths are at most
 //!   [`MAX_TRANSFER_LENGTH`] and at least one of them must be non-zero.
+//! - `TRANSACTION` (write): runs the selected address transaction described by
+//!   [`TransactionInput`].
 //!
 //! Error mapping: `Busy` becomes `WouldBlock`, a NACK on the address becomes
 //! `NotFound`, other bus failures become `InputOutput`, and `Unsupported`
@@ -47,9 +49,10 @@ use task::TaskIdentifier;
 use virtual_file_system::VirtualFileSystem;
 
 use device::i2c::{
-    ABI_VERSION, FrequencyOutput, GET_FREQUENCY, MAX_TRANSFER_LENGTH, SELECT_ADDRESS,
-    SET_FREQUENCY, SelectAddressInput, SetFrequencyInput, WRITE_READ, WriteReadInput,
-    WriteReadOutput,
+    ABI_VERSION, FrequencyOutput, GET_FREQUENCY, MAX_TRANSACTION_LENGTH, MAX_TRANSACTION_SEGMENTS,
+    MAX_TRANSFER_LENGTH, SELECT_ADDRESS, SET_FREQUENCY, SelectAddressInput, SetFrequencyInput,
+    TRANSACTION, TRANSACTION_READ, TRANSACTION_WRITE, TransactionInput, TransactionOutput,
+    WRITE_READ, WriteReadInput, WriteReadOutput,
 };
 
 /// Handle that exposes an I2C controller through [`PeripheralHandle`].
@@ -140,6 +143,50 @@ impl<C: I2cController> I2cHandle<C> {
             (0, _) => self.transfer(&mut [Operation::Read(read)])?,
             _ => self.transfer(&mut [Operation::Write(write), Operation::Read(read)])?,
         }
+        output.read_length = read_length as u8;
+        Ok(())
+    }
+
+    fn transaction(
+        &mut self,
+        input: &TransactionInput,
+        output: &mut TransactionOutput,
+    ) -> Result<()> {
+        check_header(input.version, u16::from(input.reserved))?;
+        let count = usize::from(input.segment_count);
+        let segments = input.segments.get(..count).ok_or(Kind::InvalidArgument)?;
+        if segments.is_empty() {
+            return Err(Kind::InvalidArgument);
+        }
+
+        *output = TransactionOutput::default();
+        let mut operations = [const { Operation::Write(&[]) }; MAX_TRANSACTION_SEGMENTS];
+        let mut write = &input.write[..];
+        let mut read = &mut output.read[..];
+        let mut remaining = MAX_TRANSACTION_LENGTH;
+        for (operation, segment) in operations.iter_mut().zip(segments) {
+            let length = usize::from(segment.length);
+            if length == 0 && (count != 1 || segment.direction != TRANSACTION_WRITE) {
+                return Err(Kind::InvalidArgument);
+            }
+            remaining = remaining.checked_sub(length).ok_or(Kind::InvalidArgument)?;
+            *operation = match segment.direction {
+                TRANSACTION_WRITE => {
+                    let (data, rest) = write.split_at(length);
+                    write = rest;
+                    Operation::Write(data)
+                }
+                TRANSACTION_READ => {
+                    let (data, rest) = read.split_at_mut(length);
+                    read = rest;
+                    Operation::Read(data)
+                }
+                _ => return Err(Kind::InvalidArgument),
+            };
+        }
+        let read_length = MAX_TRANSACTION_LENGTH - read.len();
+
+        self.transfer(&mut operations[..count])?;
         output.read_length = read_length as u8;
         Ok(())
     }
@@ -248,6 +295,10 @@ where
             WRITE_READ::IDENTIFIER => {
                 let (input, output) = WRITE_READ::cast(input, output)?;
                 self.write_read(input, output)
+            }
+            TRANSACTION::IDENTIFIER => {
+                let (input, output) = TRANSACTION::cast(input, output)?;
+                self.transaction(input, output)
             }
             _ => Err(Kind::Unsupported),
         }
