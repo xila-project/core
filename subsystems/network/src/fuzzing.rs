@@ -35,6 +35,12 @@ pub fn is_valid_multicast_dns_host_name(label: &str) -> bool {
 pub const MAXIMUM_MULTICAST_DNS_CONFIGURATION_SIZE: usize =
     crate::multicast_dns::configuration::MAXIMUM_CONFIGURATION_SIZE;
 
+/// Parse one frame that an application wrote to the MQTT client device. Returns
+/// whether the device accepts the frame.
+pub fn parse_mqtt_command(frame: &[u8]) -> bool {
+    crate::mqtt::parse_command(frame)
+}
+
 /// Parse a multicast DNS packet and, when it asks for the test name, encode
 /// both multicast and legacy unicast answers into a bounded buffer.
 pub fn read_multicast_dns_message(packet: &[u8], probing: bool) {

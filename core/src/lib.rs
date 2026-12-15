@@ -5,7 +5,8 @@
 //!
 //! - **Subsystems**: [`task`], [`lifecycle`], [`virtual_file_system`], [`users`],
 //!   [`time`], [`log`], [`memory`], and (with the `network` and `graphics` features)
-//!   [`network`] and [`graphics`].
+//!   [`network`] and [`graphics`]. The `mqtt` feature adds the MQTT client device
+//!   to [`network`].
 //! - **System libraries & storage**: [`authentication`], [`executable`],
 //!   [`file_system`], [`little_fs`], [`memory_file_system`], [`internationalization`],
 //!   [`http`], and [`shared`].

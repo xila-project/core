@@ -1,0 +1,231 @@
+//! Frames of the MQTT client device.
+//!
+//! A frame is one kind byte, a 16-bit little endian body length and the body.
+
+use alloc::vec::Vec;
+use device::mqtt::{
+    ABI_VERSION, COMMAND_CONNECT, COMMAND_DISCONNECT, COMMAND_PUBLISH, COMMAND_SUBSCRIBE,
+    COMMAND_UNSUBSCRIBE, CONNECT_CLEAN_SESSION, CONNECT_FLAGS, CONNECT_TLS, EVENT_CONNECTED,
+    EVENT_DISCONNECTED, EVENT_MESSAGE, HEADER_SIZE, MAXIMUM_QUALITY, PROTOCOL_3_1_1, PROTOCOL_5,
+    PUBLISH_FLAGS, PUBLISH_QUALITY_MASK, PUBLISH_RETAIN,
+};
+use io_error::{Kind, Result};
+
+/// A parsed `CONNECT` command. The fields borrow the frame.
+pub(super) struct Connect<'a> {
+    pub version: u8,
+    pub clean_session: bool,
+    pub tls: bool,
+    pub keep_alive: u16,
+    pub port: u16,
+    pub host: &'a str,
+    pub client_identifier: &'a str,
+    pub user_name: &'a str,
+    pub password: &'a [u8],
+}
+
+/// A parsed command. The fields borrow the frame.
+pub(super) enum Command<'a> {
+    Connect(Connect<'a>),
+    Subscribe {
+        quality: u8,
+        filter: &'a str,
+    },
+    Unsubscribe {
+        filter: &'a str,
+    },
+    Publish {
+        quality: u8,
+        retain: bool,
+        topic: &'a str,
+        payload: &'a [u8],
+    },
+    Disconnect,
+}
+
+/// A cursor over the body of a frame.
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, length: usize) -> Result<&'a [u8]> {
+        if self.0.len() < length {
+            return Err(Kind::InvalidArgument);
+        }
+        let (head, tail) = self.0.split_at(length);
+        self.0 = tail;
+        Ok(head)
+    }
+
+    fn byte(&mut self) -> Result<u8> {
+        Ok(self.take(1)?[0])
+    }
+
+    fn word(&mut self) -> Result<u16> {
+        let bytes = self.take(2)?;
+        Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
+    }
+
+    fn string(&mut self, length: usize) -> Result<&'a str> {
+        core::str::from_utf8(self.take(length)?).map_err(|_| Kind::InvalidArgument)
+    }
+
+    /// A string with a one byte length.
+    fn short_bytes(&mut self) -> Result<&'a [u8]> {
+        let length = usize::from(self.byte()?);
+        self.take(length)
+    }
+
+    fn rest(&mut self) -> &'a [u8] {
+        core::mem::take(&mut self.0)
+    }
+
+    fn finish(&self) -> Result<()> {
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(Kind::InvalidArgument)
+        }
+    }
+}
+
+fn quality(value: u8) -> Result<u8> {
+    if value > MAXIMUM_QUALITY {
+        return Err(Kind::InvalidArgument);
+    }
+    Ok(value)
+}
+
+impl<'a> Command<'a> {
+    /// Parse one complete frame. Reject a length that differs from the frame size.
+    pub(super) fn parse(frame: &'a [u8]) -> Result<Self> {
+        if frame.len() < HEADER_SIZE {
+            return Err(Kind::InvalidArgument);
+        }
+        let length = usize::from(u16::from_le_bytes([frame[1], frame[2]]));
+        if frame.len() - HEADER_SIZE != length {
+            return Err(Kind::InvalidArgument);
+        }
+        let mut body = Reader(&frame[HEADER_SIZE..]);
+        let command = match frame[0] {
+            COMMAND_CONNECT => {
+                if body.word()? != ABI_VERSION {
+                    return Err(Kind::InvalidArgument);
+                }
+                let version = body.byte()?;
+                if version != PROTOCOL_3_1_1 && version != PROTOCOL_5 {
+                    return Err(Kind::InvalidArgument);
+                }
+                let flags = body.byte()?;
+                if flags & !CONNECT_FLAGS != 0 {
+                    return Err(Kind::InvalidArgument);
+                }
+                let keep_alive = body.word()?;
+                let port = body.word()?;
+                if body.word()? != 0 {
+                    return Err(Kind::InvalidArgument);
+                }
+                let host =
+                    core::str::from_utf8(body.short_bytes()?).map_err(|_| Kind::InvalidArgument)?;
+                let client_identifier =
+                    core::str::from_utf8(body.short_bytes()?).map_err(|_| Kind::InvalidArgument)?;
+                let user_name =
+                    core::str::from_utf8(body.short_bytes()?).map_err(|_| Kind::InvalidArgument)?;
+                let password = body.short_bytes()?;
+                // MQTT 3.1.1 allows a password only with a user name.
+                if host.is_empty() || port == 0 || (user_name.is_empty() && !password.is_empty()) {
+                    return Err(Kind::InvalidArgument);
+                }
+                Self::Connect(Connect {
+                    version,
+                    clean_session: flags & CONNECT_CLEAN_SESSION != 0,
+                    tls: flags & CONNECT_TLS != 0,
+                    keep_alive,
+                    port,
+                    host,
+                    client_identifier,
+                    user_name,
+                    password,
+                })
+            }
+            COMMAND_SUBSCRIBE => {
+                let quality = quality(body.byte()?)?;
+                let filter =
+                    core::str::from_utf8(body.rest()).map_err(|_| Kind::InvalidArgument)?;
+                if filter.is_empty() {
+                    return Err(Kind::InvalidArgument);
+                }
+                Self::Subscribe { quality, filter }
+            }
+            COMMAND_UNSUBSCRIBE => {
+                let filter =
+                    core::str::from_utf8(body.rest()).map_err(|_| Kind::InvalidArgument)?;
+                if filter.is_empty() {
+                    return Err(Kind::InvalidArgument);
+                }
+                Self::Unsubscribe { filter }
+            }
+            COMMAND_PUBLISH => {
+                let flags = body.byte()?;
+                if flags & !PUBLISH_FLAGS != 0 {
+                    return Err(Kind::InvalidArgument);
+                }
+                let topic_length = usize::from(body.word()?);
+                let topic = body.string(topic_length)?;
+                if topic.is_empty() {
+                    return Err(Kind::InvalidArgument);
+                }
+                Self::Publish {
+                    quality: quality(flags & PUBLISH_QUALITY_MASK)?,
+                    retain: flags & PUBLISH_RETAIN != 0,
+                    topic,
+                    payload: body.rest(),
+                }
+            }
+            COMMAND_DISCONNECT => {
+                body.finish()?;
+                Self::Disconnect
+            }
+            _ => return Err(Kind::InvalidArgument),
+        };
+        Ok(command)
+    }
+}
+
+/// Start an event frame with the given kind. The body length is written by `finish_frame`.
+fn start_frame(kind: u8, body_length: usize) -> Result<Vec<u8>> {
+    let mut frame = Vec::new();
+    frame
+        .try_reserve_exact(HEADER_SIZE + body_length)
+        .map_err(|_| Kind::OutOfMemory)?;
+    frame.push(kind);
+    frame.extend_from_slice(&[0, 0]);
+    Ok(frame)
+}
+
+fn finish_frame(mut frame: Vec<u8>) -> Result<Vec<u8>> {
+    let length = u16::try_from(frame.len() - HEADER_SIZE).map_err(|_| Kind::MessageTooLarge)?;
+    frame[1..HEADER_SIZE].copy_from_slice(&length.to_le_bytes());
+    Ok(frame)
+}
+
+pub(super) fn connected(session_present: bool) -> Result<Vec<u8>> {
+    let mut frame = start_frame(EVENT_CONNECTED, 1)?;
+    frame.push(u8::from(session_present));
+    finish_frame(frame)
+}
+
+pub(super) fn message(quality: u8, retain: bool, topic: &str, payload: &[u8]) -> Result<Vec<u8>> {
+    let topic_length = u16::try_from(topic.len()).map_err(|_| Kind::MessageTooLarge)?;
+    let mut frame = start_frame(EVENT_MESSAGE, 3 + topic.len() + payload.len())?;
+    frame.push(quality | if retain { PUBLISH_RETAIN } else { 0 });
+    frame.extend_from_slice(&topic_length.to_le_bytes());
+    frame.extend_from_slice(topic.as_bytes());
+    frame.extend_from_slice(payload);
+    finish_frame(frame)
+}
+
+pub(super) fn disconnected(kind: Option<Kind>) -> Result<Vec<u8>> {
+    let mut frame = start_frame(EVENT_DISCONNECTED, 2)?;
+    frame.extend_from_slice(&kind.map_or(0, Kind::id).to_le_bytes());
+    finish_frame(frame)
+}

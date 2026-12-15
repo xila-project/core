@@ -48,6 +48,7 @@ jobs:
           - little_fs
           - local_time_configuration
           - mbr
+          - mqtt_command
           - multicast_dns_configuration
           - multicast_dns_message
           - native_loader

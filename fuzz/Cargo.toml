@@ -170,6 +170,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "mqtt_command"
+path = "fuzz_targets/mqtt_command.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "multicast_dns_configuration"
 path = "fuzz_targets/multicast_dns_configuration.rs"
 test = false
