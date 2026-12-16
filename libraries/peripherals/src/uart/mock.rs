@@ -925,6 +925,8 @@ mod tests {
         }
     }
 
+    /// Coverage only: the default cancel hooks have no observable effect, so
+    /// this test checks only that they return without a panic.
     #[test]
     fn default_cancel_hooks_detach_nothing() {
         let mut endpoint = BareEndpoint;

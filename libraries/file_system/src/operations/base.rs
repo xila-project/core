@@ -591,6 +591,8 @@ mod tests {
         let waker = task_waker(&wakes);
         let task = TaskContext::from_waker(&waker);
         assert!(!is_synchronous_probe(&task));
+        task.waker().wake_by_ref();
+        assert_eq!(wakes.get(), 1);
     }
 
     #[test]
@@ -662,7 +664,9 @@ mod tests {
             Ok(3)
         );
 
-        // Every operation ran once with the probe waker and was cancelled once.
+        // No call used a task waker, and each of the 14 adapter calls cancelled once.
+        // The probe total is also 14 by coincidence: `flush` and `control` record no
+        // probe, and some adapters poll the device more than once.
         assert_eq!(device.probes.load(Ordering::SeqCst), 14);
         assert_eq!(device.tasks.load(Ordering::SeqCst), 0);
         assert_eq!(device.cancellations.load(Ordering::SeqCst), 14);
