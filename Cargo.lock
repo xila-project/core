@@ -1456,6 +1456,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
+name = "minimq"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d8606202542081e9abc53b8bc50a05805d7aac039aa4b65a9cbc6e40e720048"
+dependencies = [
+ "embassy-time",
+ "embedded-io-async",
+ "heapless",
+ "num_enum",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "miniserde"
 version = "0.1.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1565,6 +1579,27 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
  "libm",
+]
+
+[[package]]
+name = "num_enum"
+version = "0.7.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d0bca838442ec211fa11de3a8b0e0e8f3a4522575b5c4c06ed722e005036f26"
+dependencies = [
+ "num_enum_derive",
+ "rustversion",
+]
+
+[[package]]
+name = "num_enum_derive"
+version = "0.7.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -3427,6 +3462,7 @@ dependencies = [
  "embedded-io-async",
  "getrandom 0.4.3",
  "hmac",
+ "minimq",
  "miniserde",
  "p256",
  "p384",
@@ -3451,6 +3487,7 @@ dependencies = [
  "xila-time",
  "xila-users",
  "xila-virtual-file-system",
+ "zeroize",
 ]
 
 [[package]]
