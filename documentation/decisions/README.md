@@ -185,3 +185,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0371](0371-select-software-renderer-formats.md)             | Link only the software renderer formats that Xila draws            | Proposed                   | 2026-12-13 |
 | [0372](0372-capture-the-display-in-bands.md)                  | Capture the display in bands                                        | Accepted                   | 2026-12-13 |
 | [0373](0373-hold-model-states-in-the-loader.md)               | Hold model states in the loader                                     | Accepted                   | 2026-12-14 |
+| [0375](0375-add-an-mqtt-client-device.md)                      | Add an MQTT client device                                           | Accepted                   | 2026-12-16 |
