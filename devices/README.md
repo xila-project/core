@@ -29,5 +29,6 @@ See [sensor nodes](../drivers/peripherals/README.md#sensors) for the units and s
 - [0075. Place Wi-Fi and Ethernet control contracts in the device layer](../documentation/decisions/0075-d6-network-device-contracts.md)
 - [0080. Give the portable hash device one owner in Core](../documentation/decisions/0080-portable-hash-driver.md)
 - [0351. Supervise the executors with a hardware watchdog](../documentation/decisions/0351-supervise-executors-with-a-hardware-watchdog.md)
+- [0375. Add an MQTT client device](../documentation/decisions/0375-add-an-mqtt-client-device.md)
 - [0376. Define an I2S stream contract that lends DMA buffers](../documentation/decisions/0376-define-an-i2s-stream-contract.md)
 - [0389. Read one sensor quantity at a time](../documentation/decisions/0389-read-one-sensor-quantity.md)
