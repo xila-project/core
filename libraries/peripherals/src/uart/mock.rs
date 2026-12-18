@@ -884,54 +884,43 @@ mod tests {
         assert!(flush.as_mut().poll(&mut cx).is_ready());
     }
 
-    /// Endpoint that keeps the trait's default cancel hooks, to exercise the
-    /// default `cancel_read` and `cancel_transmit` bodies.
-    struct BareEndpoint;
-
-    impl embedded_io::ErrorType for BareEndpoint {
-        type Error = Error;
-    }
-
-    impl UartControl for BareEndpoint {
-        fn poll_read(&mut self, _: &mut Context<'_>, _: &mut [u8]) -> Poll<Result<usize, Error>> {
-            Poll::Ready(Ok(0))
-        }
-        fn poll_write(&mut self, _: &mut Context<'_>, _: &[u8]) -> Poll<Result<usize, Error>> {
-            Poll::Ready(Ok(0))
-        }
-        fn poll_drain(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Error>> {
-            Poll::Ready(Ok(()))
-        }
-        fn capabilities(&self) -> Capabilities {
-            CAPABILITIES
-        }
-        fn config(&self) -> Config {
-            Config::default()
-        }
-        fn configure(&mut self, _: Config) -> Result<(), Error> {
-            Ok(())
-        }
-        fn is_nonblocking(&self) -> bool {
-            false
-        }
-        fn set_nonblocking(&mut self, _: bool) -> Result<(), Error> {
-            Ok(())
-        }
-        fn flush_rx(&mut self) -> Result<(), Error> {
-            Ok(())
-        }
-        fn flush_tx(&mut self) -> Result<(), Error> {
-            Ok(())
-        }
-    }
-
-    /// Coverage only: the default cancel hooks have no observable effect, so
-    /// this test checks only that they return without a panic.
     #[test]
-    fn default_cancel_hooks_detach_nothing() {
-        let mut endpoint = BareEndpoint;
-        endpoint.cancel_read();
+    fn cancelling_a_write_preserves_the_receive_waiter_and_queued_bytes() {
+        let read_wakes = Cell::new(0);
+        let write_wakes = Cell::new(0);
+        let read_waker = counting_waker(&read_wakes);
+        let write_waker = counting_waker(&write_wakes);
+        let mut read_context = Context::from_waker(&read_waker);
+        let mut write_context = Context::from_waker(&write_waker);
+
+        let pair = pair();
+        let [mut endpoint, mut peer] = pair.endpoints();
+        assert_eq!(endpoint.write(b"abcd"), Ok(4));
+        assert_eq!(endpoint.write(b"efgh"), Ok(4));
+
+        let mut input = [0];
+        assert_eq!(
+            endpoint.poll_read(&mut read_context, &mut input),
+            Poll::Pending
+        );
+        assert_eq!(endpoint.poll_write(&mut write_context, b"i"), Poll::Pending);
         endpoint.cancel_transmit();
+
+        assert_eq!(peer.write(b"z"), Ok(1));
+        assert_eq!(read_wakes.get(), 1);
+        assert_eq!(
+            endpoint.poll_read(&mut read_context, &mut input),
+            Poll::Ready(Ok(1))
+        );
+        assert_eq!(&input, b"z");
+
+        let mut output = [0; 4];
+        assert_eq!(peer.read(&mut output), Ok(4));
+        assert_eq!(&output, b"abcd");
+        assert_eq!(write_wakes.get(), 0);
+        assert_eq!(peer.read(&mut output), Ok(4));
+        assert_eq!(&output, b"efgh");
+        assert_eq!(peer.read(&mut output), Err(Error::WouldBlock));
     }
 
     #[test]

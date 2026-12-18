@@ -519,9 +519,8 @@ mod tests {
         BaseOperations, DirectBaseOperations, Operation, PROBE_WAKER, is_synchronous_probe,
     };
     use crate::{Context, ControlCommandIdentifier, Size};
-    use core::cell::Cell;
     use core::sync::atomic::{AtomicUsize, Ordering};
-    use core::task::{Context as TaskContext, Poll, RawWaker, RawWakerVTable, Waker};
+    use core::task::{Context as TaskContext, Poll};
     use io_error::{Kind, Result};
     use shared::AnyByLayout;
 
@@ -566,33 +565,22 @@ mod tests {
         }
     }
 
-    /// Builds a waker that is not the probe waker, counting wake-ups.
-    fn task_waker(counter: &Cell<usize>) -> Waker {
-        fn clone(data: *const ()) -> RawWaker {
-            RawWaker::new(data, &VTABLE)
-        }
-        fn wake(data: *const ()) {
-            let counter = unsafe { &*data.cast::<Cell<usize>>() };
-            counter.update(|counter| counter + 1);
-        }
-        fn noop(_: *const ()) {}
-        static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, wake, wake, noop);
-        let data = core::ptr::from_ref(counter).cast::<()>();
-        // SAFETY: the counter outlives every use of the waker in these tests,
-        // and all vtable functions only read the counter.
-        unsafe { Waker::from_raw(RawWaker::new(data, &VTABLE)) }
-    }
-
     #[test]
-    fn is_synchronous_probe_distinguishes_the_probe_waker() {
-        let probe = TaskContext::from_waker(PROBE_WAKER);
-        assert!(is_synchronous_probe(&probe));
-        let wakes = Cell::new(0);
-        let waker = task_waker(&wakes);
-        let task = TaskContext::from_waker(&waker);
-        assert!(!is_synchronous_probe(&task));
-        task.waker().wake_by_ref();
-        assert_eq!(wakes.get(), 1);
+    fn only_the_adapter_context_uses_the_probe_waker() {
+        let probe_context = TaskContext::from_waker(PROBE_WAKER);
+        assert!(is_synchronous_probe(&probe_context));
+
+        let waker = PROBE_WAKER.clone();
+        let mut task_context = TaskContext::from_waker(&waker);
+        assert!(!is_synchronous_probe(&task_context));
+
+        let device = Probe::default();
+        assert_eq!(
+            DirectBaseOperations::read(&device, &mut task_context, &mut [], 0),
+            Poll::Ready(Ok(0))
+        );
+        assert_eq!(device.tasks.load(Ordering::SeqCst), 1);
+        assert_eq!(device.probes.load(Ordering::SeqCst), 0);
     }
 
     #[test]
