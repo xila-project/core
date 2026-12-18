@@ -230,9 +230,29 @@ impl<H: PeripheralHandle> CharacterDevice for PeripheralDevice<H> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_types,
+    reason = "host-only unit tests serialize the process-wide readiness hub with std::sync::Mutex"
+)]
 mod tests {
+    extern crate std;
+
     use super::*;
     use core::task::Waker;
+    use std::sync::{Arc, Mutex};
+
+    /// The readiness hub is process-wide, so tests that register waiters or
+    /// trigger notifications must not run at the same time.
+    static READINESS_HUB_LOCK: Mutex<()> = Mutex::new(());
+
+    #[derive(Default)]
+    struct WakeCount(core::sync::atomic::AtomicUsize);
+
+    impl std::task::Wake for WakeCount {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        }
+    }
 
     #[derive(Default)]
     struct Sink {
@@ -302,10 +322,22 @@ mod tests {
             .unwrap();
         assert!(device.with_handle(|handle| Ok(handle.0)).unwrap());
         device.open(&mut owner).unwrap();
+        // The session handle still answers reads and writes after reopening.
+        let mut cx = core::task::Context::from_waker(Waker::noop());
+        let mut buffer = [0u8; 2];
+        assert_eq!(
+            device.read(&mut owner, &mut cx, &mut buffer, 0),
+            Poll::Ready(Ok(0))
+        );
+        assert_eq!(
+            device.write(&mut owner, &mut cx, &[7], 0),
+            Poll::Ready(Ok(0))
+        );
     }
 
     #[test]
     fn readiness_requests_retry_when_the_handle_is_busy() {
+        let _hub = READINESS_HUB_LOCK.lock().unwrap();
         struct ReadySink;
 
         impl PeripheralHandle for ReadySink {
@@ -359,5 +391,172 @@ mod tests {
             Poll::Ready(Ok(4))
         );
         assert_eq!(device.with_handle(|handle| Ok(handle.written)), Ok(4));
+    }
+
+    #[test]
+    fn open_reports_a_failed_start_session_and_stays_closed() {
+        struct Failing;
+
+        impl PeripheralHandle for Failing {
+            fn start_session(&mut self) -> Result<()> {
+                Err(Kind::InputOutput)
+            }
+
+            fn read(&mut self, _: &mut [u8]) -> Result<usize> {
+                Ok(0)
+            }
+
+            fn write(&mut self, buffer: &[u8]) -> Result<usize> {
+                Ok(buffer.len())
+            }
+        }
+
+        let device = PeripheralDevice::new(Failing);
+        assert_eq!(device.open(&mut Context::new_empty()), Err(Kind::InputOutput));
+        // The failed opening left the session closed, not busy: the next
+        // opening reaches start_session again instead of returning ResourceBusy.
+        assert_eq!(device.open(&mut Context::new_empty()), Err(Kind::InputOutput));
+        // The handle still answers reads and writes without a session.
+        let mut context = Context::new_empty();
+        let mut cx = core::task::Context::from_waker(Waker::noop());
+        let mut buffer = [0u8; 2];
+        assert_eq!(
+            device.read(&mut context, &mut cx, &mut buffer, 0),
+            Poll::Ready(Ok(0))
+        );
+        assert_eq!(
+            device.write(&mut context, &mut cx, &[1], 0),
+            Poll::Ready(Ok(1))
+        );
+    }
+
+    #[test]
+    fn close_runs_the_default_session_cleanup_and_releases_the_device() {
+        struct Plain;
+
+        impl PeripheralHandle for Plain {
+            const HAS_SESSION_CLEANUP: bool = true;
+
+            fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
+                buffer.fill(1);
+                Ok(buffer.len())
+            }
+
+            fn write(&mut self, buffer: &[u8]) -> Result<usize> {
+                Ok(buffer.len())
+            }
+        }
+
+        let device = PeripheralDevice::new(Plain);
+        let mut owner = Context::new_empty();
+        device.open(&mut owner).unwrap();
+        // The default end_session needs no override: close completes the
+        // cleanup itself and another opening can acquire the device.
+        device.close(&mut owner).unwrap();
+        device.open(&mut owner).unwrap();
+        let mut cx = core::task::Context::from_waker(Waker::noop());
+        let mut buffer = [0u8; 2];
+        assert_eq!(
+            device.read(&mut owner, &mut cx, &mut buffer, 0),
+            Poll::Ready(Ok(2))
+        );
+        assert_eq!(buffer, [1; 2]);
+        assert_eq!(
+            device.write(&mut owner, &mut cx, &[3, 4], 0),
+            Poll::Ready(Ok(2))
+        );
+    }
+
+    const NOTIFYING_COMMAND: ControlCommandIdentifier =
+        ControlCommandIdentifier::new_write::<u8, u8>(b't', 0x07);
+    const REJECTED_COMMAND: ControlCommandIdentifier =
+        ControlCommandIdentifier::new_write::<u8, u8>(b't', 0x08);
+
+    struct Notifying {
+        accepted: u8,
+    }
+
+    impl PeripheralHandle for Notifying {
+        const HAS_READINESS: bool = true;
+
+        fn changes_readiness(command: ControlCommandIdentifier) -> bool {
+            command == NOTIFYING_COMMAND
+        }
+
+        fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
+            buffer.fill(0);
+            Ok(buffer.len())
+        }
+
+        fn write(&mut self, buffer: &[u8]) -> Result<usize> {
+            Ok(buffer.len())
+        }
+
+        fn control(
+            &mut self,
+            command: ControlCommandIdentifier,
+            _input: &AnyByLayout,
+            _output: &mut AnyByLayout,
+        ) -> Result<()> {
+            if command == NOTIFYING_COMMAND {
+                self.accepted += 1;
+                Ok(())
+            } else {
+                Err(Kind::Unsupported)
+            }
+        }
+    }
+
+    #[test]
+    fn a_successful_control_that_changes_readiness_wakes_waiters() {
+        let _hub = READINESS_HUB_LOCK.lock().unwrap();
+        let device = PeripheralDevice::new(Notifying { accepted: 0 });
+        let mut context = Context::new_empty();
+        let mut cx = core::task::Context::from_waker(Waker::noop());
+        let count = Arc::new(WakeCount::default());
+        let waker = Waker::from(count.clone());
+        let waiter = core::pin::pin!(file_system::readiness::ReadinessWaiter::default());
+        waiter.as_ref().register(&waker).unwrap();
+
+        let input = 1u8;
+        let mut output = 0u8;
+        assert_eq!(
+            device.control(
+                &mut context,
+                &mut cx,
+                NOTIFYING_COMMAND,
+                AnyByLayout::from(&input),
+                AnyByLayout::from_mutable(&mut output)
+            ),
+            Poll::Ready(Ok(()))
+        );
+        assert_eq!(count.0.load(core::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(device.with_handle(|handle| Ok(handle.accepted)), Ok(1));
+
+        // A rejected control does not notify, even on the same handle.
+        assert_eq!(
+            device.control(
+                &mut context,
+                &mut cx,
+                REJECTED_COMMAND,
+                AnyByLayout::from(&input),
+                AnyByLayout::from_mutable(&mut output)
+            ),
+            Poll::Ready(Err(Kind::Unsupported))
+        );
+        assert_eq!(count.0.load(core::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(device.with_handle(|handle| Ok(handle.accepted)), Ok(1));
+
+        // Reads and writes on the same handle still run once.
+        let mut buffer = [0u8; 2];
+        assert_eq!(
+            device.read(&mut context, &mut cx, &mut buffer, 0),
+            Poll::Ready(Ok(2))
+        );
+        assert_eq!(buffer, [0; 2]);
+        assert_eq!(
+            device.write(&mut context, &mut cx, &[9, 8], 0),
+            Poll::Ready(Ok(2))
+        );
     }
 }
