@@ -49,6 +49,8 @@
 //! type, [`select_idle_state`] always returns [`IdleState::Halt`] and the
 //! module adds no code or static data.
 
+pub use peripherals::power::WakeReason;
+
 #[cfg(not(feature = "power_management"))]
 pub use disabled::{SleepLock, record_light_sleep, select_idle_state};
 #[cfg(feature = "power_management")]
@@ -91,22 +93,6 @@ pub enum IdleState {
     Halt,
     /// Enter light sleep until the next timer or an armed wake source.
     LightSleep,
-}
-
-/// What ended a light sleep.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WakeReason {
-    /// No light sleep ended yet, or the platform cannot tell.
-    Unknown = 0,
-    /// The sleep timer, armed for the next timer of the timer queue.
-    Timer = 1,
-    /// A pin: a touch panel interrupt, a button or a header pin.
-    Pin = 2,
-    /// Console input or a host connection.
-    Console = 3,
-    /// Any other wake source.
-    Other = 4,
 }
 
 #[cfg(feature = "power_management")]
