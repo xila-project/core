@@ -107,7 +107,7 @@ impl<const N: usize> AdcController for AdcMock<N> {
 #[cfg(test)]
 mod tests {
     use super::AdcMock;
-    use crate::adc::{AdcController, Error};
+    use crate::adc::{AdcController, Configuration, Error};
 
     #[test]
     fn read_returns_set_value() {
@@ -136,5 +136,86 @@ mod tests {
     fn reference_is_reported_as_configured() {
         let mock: AdcMock<1> = AdcMock::new(12, None, [0]);
         assert_eq!(mock.reference_millivolts(), None);
+    }
+
+    #[test]
+    fn capabilities_report_the_settable_fields() {
+        let mock: AdcMock<2> = AdcMock::new(12, Some(3300), [0; 2]);
+        let capabilities = mock.capabilities();
+        assert!(capabilities.resolution);
+        assert!(capabilities.reference);
+        assert!(!capabilities.attenuation);
+        assert!(!capabilities.calibrated_voltage);
+    }
+
+    #[test]
+    fn configure_changes_the_settings_and_the_reads_follow() {
+        let mut mock = AdcMock::new(12, Some(3300), [0xFFFF]);
+        mock.configure(Configuration {
+            resolution_bits: Some(10),
+            reference_millivolts: Some(1_000),
+            attenuation_tenths_decibel: None,
+        })
+        .unwrap();
+        assert_eq!(mock.resolution_bits(), 10);
+        assert_eq!(mock.reference_millivolts(), Some(1_000));
+        // The raw read clamps to the new full scale and the millivolt read uses both.
+        assert_eq!(mock.read_raw(0), Ok(1_023));
+        assert_eq!(mock.read_millivolts(0), Ok(1_000));
+        // An absent field keeps its current value.
+        mock.configure(Configuration {
+            resolution_bits: Some(8),
+            ..Configuration::default()
+        })
+        .unwrap();
+        assert_eq!(mock.resolution_bits(), 8);
+        assert_eq!(mock.reference_millivolts(), Some(1_000));
+        assert_eq!(mock.read_raw(0), Ok(255));
+    }
+
+    #[test]
+    fn configure_rejects_unsupported_changes_and_keeps_the_settings() {
+        let mut mock = AdcMock::new(12, Some(3300), [0]);
+        for configuration in [
+            Configuration {
+                attenuation_tenths_decibel: Some(30),
+                ..Configuration::default()
+            },
+            Configuration {
+                resolution_bits: Some(0),
+                ..Configuration::default()
+            },
+            Configuration {
+                resolution_bits: Some(17),
+                ..Configuration::default()
+            },
+            Configuration {
+                reference_millivolts: Some(0),
+                ..Configuration::default()
+            },
+        ] {
+            assert_eq!(mock.configure(configuration), Err(Error::Unsupported));
+        }
+        // An empty change is accepted and keeps every setting.
+        assert_eq!(mock.configure(Configuration::default()), Ok(()));
+        assert_eq!(mock.resolution_bits(), 12);
+        assert_eq!(mock.reference_millivolts(), Some(3300));
+    }
+
+    #[test]
+    fn reset_configuration_restores_the_initial_settings() {
+        let mut mock = AdcMock::new(12, Some(3300), [0xFFFF]);
+        mock.configure(Configuration {
+            resolution_bits: Some(10),
+            reference_millivolts: Some(1_000),
+            attenuation_tenths_decibel: None,
+        })
+        .unwrap();
+        assert_eq!(mock.read_raw(0), Ok(1_023));
+        mock.reset_configuration();
+        assert_eq!(mock.resolution_bits(), 12);
+        assert_eq!(mock.reference_millivolts(), Some(3300));
+        assert_eq!(mock.read_raw(0), Ok(4_095));
+        assert_eq!(mock.read_millivolts(0), Ok(3_300));
     }
 }
