@@ -322,6 +322,12 @@ fn scenario() {
         input_queue_reservation(manager);
         return;
     }
+    // The limit also applies to the host panic reporter. Restore the allocator
+    // and print the panic without a backtrace so the process can abort.
+    std::panic::set_hook(Box::new(|information| {
+        remove_limit();
+        eprintln!("{information}");
+    }));
     manager
         .with_lvgl_sync(|_| {
             let parent = unsafe { lvgl::lv_screen_active() };
