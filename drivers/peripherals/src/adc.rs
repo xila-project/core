@@ -16,12 +16,12 @@
 //! Every struct starts with a `version` field equal to [`ABI_VERSION`] and its
 //! reserved fields must be zero; otherwise the command fails with
 //! `InvalidArgument`. A channel outside `0..channels` is `InvalidArgument`,
-//! and `READ_MILLIVOLTS` on a converter without a reference voltage is
-//! `Unsupported`.
+//! and `READ_MILLIVOLTS` requires calibration or a fixed reference voltage.
+//! Otherwise it returns `Unsupported`.
 
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
-use peripherals::adc::{AdcController, Error as AdcError, raw_to_millivolts};
+use peripherals::adc::{AdcController, Error as AdcError};
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
@@ -93,12 +93,10 @@ where
             *SELECT_CHANNEL::cast_output(output)? = version_abi();
         } else if command == READ_MILLIVOLTS::IDENTIFIER {
             check_version(READ_MILLIVOLTS::cast_input(input)?)?;
-            let reference = self
+            let millivolts = self
                 .controller
-                .reference_millivolts()
-                .ok_or(Kind::Unsupported)?;
-            let raw = self.controller.read_raw(self.channel).map_err(map_error)?;
-            let millivolts = raw_to_millivolts(raw, self.controller.resolution_bits(), reference);
+                .read_millivolts(self.channel)
+                .map_err(map_error)?;
             *READ_MILLIVOLTS::cast_output(output)? = MillivoltsAbi {
                 version: ABI_VERSION,
                 reserved: 0,

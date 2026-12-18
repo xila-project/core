@@ -33,5 +33,8 @@ pub mod spi;
 #[cfg(feature = "uart")]
 pub mod uart;
 
+#[cfg(feature = "usb-device")]
+pub mod usb_device;
+
 #[cfg(feature = "watchdog")]
 pub mod watchdog;

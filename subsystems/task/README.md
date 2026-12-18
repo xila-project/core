@@ -250,3 +250,35 @@ read-only as `/devices/watchdog`.
 - [0072. Use the shared error paths and standard conversions](../../documentation/decisions/0072-d3-canonical-error-types.md)
 - [0073. Resolve the default task test path at the call site](../../documentation/decisions/0073-d4-task-test-path.md)
 - [0351. Supervise the executors with a hardware watchdog](../../documentation/decisions/0351-supervise-executors-with-a-hardware-watchdog.md)
+
+## Power management
+
+The opt-in `power_management` feature (`xila/power_management`) adds the sleep
+policy of the executor idle path in `task::power`. The board crate selects the
+feature. The policy starts as `Policy::Disabled` at each boot, and privileged
+code enables it with `set_policy`.
+
+A driver holds a `SleepLock` while light sleep would break its work. The guard
+is one byte and releases its lock when it is dropped. The idle path of a
+platform executor calls `select_idle_state` with the time to the next timer
+and the minimum residency of the board. The function returns
+`IdleState::LightSleep` only when the policy allows it, no lock is held and
+the next timer is far enough. The platform then enters light sleep and calls
+`record_light_sleep`. `statistics` reports the number of sleeps, the time
+asleep, the lock classes that hold a lock and the last wake reason.
+
+The state uses 24 bytes of static RAM. See
+[pull request 1111](https://github.com/xila-project/core/pull/1111) for the
+Cortex-M archive measurements. Lock changes and statistics use a critical
+section. Drivers can acquire and drop locks in interrupt handlers that can
+enter the platform critical section. `select_idle_state` only loads atomics,
+so it works with interrupts masked and on targets without compare-and-swap.
+
+Without the feature, `SleepLock` is a zero-sized type, `select_idle_state`
+always returns `IdleState::Halt`, and the module adds no code or static data.
+Drivers can therefore hold locks without conditional compilation.
+
+No platform executor calls `select_idle_state` yet. The module does not count
+idle executors: a firmware with more than one executor must leave the policy
+disabled. See the specification in [pull request 1105](https://github.com/xila-project/core/pull/1105)
+and [issue 1096](https://github.com/xila-project/core/issues/1096).

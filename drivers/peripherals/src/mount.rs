@@ -90,6 +90,7 @@ pub(crate) async fn mount_character_device(
     feature = "one_wire",
     feature = "pwm",
     feature = "uart",
+    feature = "usb-device",
 ))]
 pub(crate) fn device_path(directory: &Path, name: &str) -> Result<file_system::PathOwned> {
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
@@ -108,6 +109,7 @@ pub(crate) fn device_path(directory: &Path, name: &str) -> Result<file_system::P
     feature = "pwm",
     feature = "real-time-clock",
     feature = "uart",
+    feature = "usb-device",
 ))]
 pub(crate) async fn prepare_device_directory(
     virtual_file_system: &VirtualFileSystem,

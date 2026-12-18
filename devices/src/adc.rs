@@ -11,8 +11,8 @@
 //! Every struct starts with a `version` field equal to [`ABI_VERSION`] and its
 //! reserved fields must be zero; otherwise the command fails with
 //! `InvalidArgument`. A channel outside `0..channels` is `InvalidArgument`,
-//! and `READ_MILLIVOLTS` on a converter without a reference voltage is
-//! `Unsupported`.
+//! and `READ_MILLIVOLTS` requires calibration or a fixed reference voltage.
+//! Otherwise it returns `Unsupported`.
 
 use file_system::define_command;
 

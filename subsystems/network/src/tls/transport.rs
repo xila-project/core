@@ -123,6 +123,9 @@ impl<T: Transport> Session<T> {
         self.transfer(Operation::Read(destination)).await
     }
 
+    /// Encrypt up to one record of `source`. The record leaves the session at
+    /// the next `write` or `flush`. Cancel safe: a cancelled call either
+    /// consumed nothing or returned the count it consumed.
     pub(super) async fn write(&mut self, source: &[u8]) -> Result<usize> {
         if source.is_empty() {
             return Ok(0);
@@ -146,10 +149,10 @@ impl<T: Transport> Session<T> {
                 Action::Receive => self.receive().await?,
                 Action::Transmit => self.transmit().await?,
                 Action::Finished(count) => return Ok(count),
-                Action::Written(count) => {
-                    self.transmit().await?;
-                    return Ok(count);
-                }
+                // The record waits in `outgoing`. The next `write` or `flush` sends
+                // it. Sending it here would make a cancelled write consume the
+                // plaintext without telling the caller.
+                Action::Written(count) => return Ok(count),
             }
         }
     }
@@ -212,21 +215,24 @@ impl<T: Transport> Session<T> {
                 Ok(Action::Finished(0))
             }
             ConnectionState::ReadTraffic(mut data) => {
-                if !self.plaintext.is_empty() {
-                    // The caller must drain pending reads before a further write.
-                    return Err(Kind::WouldBlock);
-                }
                 let record = data
                     .next_record()
                     .ok_or(Kind::ProtocolError)?
                     .map_err(tls_error)?;
                 discard += record.discard;
-                let count = if let Operation::Read(destination) = operation {
-                    let count = record.payload.len().min(destination.len());
-                    destination[..count].copy_from_slice(&record.payload[..count]);
-                    count
-                } else {
-                    0
+                // A write that meets received records keeps their plaintext for later
+                // reads. The incoming buffer bounds the size of this plaintext: at most
+                // `RECEIVE_CAPACITY` bytes of records wait there, so at most about 16.6 KB
+                // beyond the buffers of the TLS slot. Each record adds one allocation (exact
+                // size), so many small records on a fragmented heap can fail with
+                // `OutOfMemory`.
+                let count = match operation {
+                    Operation::Read(destination) if self.plaintext.is_empty() => {
+                        let count = record.payload.len().min(destination.len());
+                        destination[..count].copy_from_slice(&record.payload[..count]);
+                        count
+                    }
+                    _ => 0,
                 };
                 let remainder = &record.payload[count..];
                 if !remainder.is_empty() {

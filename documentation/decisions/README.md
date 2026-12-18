@@ -163,6 +163,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0347](0347-transfer-files-over-the-console.md)               | Transfer files over the console                                     | Accepted                   | 2026-12-06 |
 | [0348](0348-factory-reset-and-password-recovery.md)          | Factory reset and recovery of a lost password                       | Accepted                   | 2026-12-06 |
 | [0349](0349-write-a-minimal-multicast-dns-responder.md)      | Write a minimal multicast DNS responder                             | Accepted                   | 2026-12-06 |
+| [0350](0350-power-management.md)                              | Select sleep states in the executor idle path with sleep locks      | Accepted                   | 2026-12-18 |
 | [0351](0351-supervise-executors-with-a-hardware-watchdog.md)  | Supervise the executors with a hardware watchdog                   | Accepted                   | 2026-12-06 |
 | [0352](0352-synchronous-path-resolution.md)                 | Resolve paths and check permissions in plain functions              | Accepted                   | 2026-12-07 |
 | [0353](0353-dim-and-turn-off-the-idle-screen.md)              | Dim and turn off the screen backlight when idle                     | Accepted                   | 2026-12-06 |
@@ -186,3 +187,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0372](0372-capture-the-display-in-bands.md)                  | Capture the display in bands                                        | Accepted                   | 2026-12-13 |
 | [0373](0373-hold-model-states-in-the-loader.md)               | Hold model states in the loader                                     | Accepted                   | 2026-12-14 |
 | [0374](0374-use-polling-for-uart-device-nodes.md)             | Use polling for UART device nodes                                   | Accepted                   | 2026-12-15 |
+| [0377](0377-share-usb-device-class-registration.md) | Share USB device class registration | Accepted | 2026-12-15 |
