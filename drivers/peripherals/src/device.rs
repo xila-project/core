@@ -1,7 +1,7 @@
 //! Generic character-device wrapper around a peripheral handle.
 
 use core::task::Poll;
-use portable_atomic::{AtomicBool, Ordering};
+use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use alloc::boxed::Box;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
@@ -28,6 +28,13 @@ pub trait PeripheralHandle: Send {
 
     /// Clears session state when a new exclusive opening starts.
     fn start_session(&mut self) {}
+
+    /// Whether the handle has session state that [`Self::end_session`] releases.
+    /// Handles without it do not pay for the call.
+    const ENDS_SESSION: bool = false;
+
+    /// Releases session state when the last descriptor of the opening closes.
+    fn end_session(&mut self) {}
 
     /// Read available bytes into `buffer`. `Ok(0)` means end of stream.
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize>;
@@ -57,20 +64,64 @@ pub trait PeripheralHandle: Send {
     }
 }
 
-/// Marker stored in an opening's `Context`. Only the context that acquired the
-/// device carries it, so closing a cloned context cannot release the device.
+/// Marker stored in the `Context` of each descriptor of an opening: the one
+/// that acquired the device and its duplicates.
 struct Opening;
+
+/// The contexts that share an opening. It does not depend on the handle type, so
+/// that its code exists once in the firmware.
+struct Holders {
+    /// Number of contexts that share the opening, `0` when the device is free.
+    count: AtomicUsize,
+    /// Set by the last close until `end_session` has run.
+    ending: AtomicBool,
+}
+
+impl Holders {
+    /// Value of `count` while the last close requests the end of the session.
+    const ENDING: usize = usize::MAX;
+
+    /// Gives a duplicate of `context` a share of its opening.
+    fn join(&self, context: &Context) -> Context {
+        if context.get_private_data_of_type::<Opening>().is_none() {
+            return Context::new_empty();
+        }
+        self.count.fetch_add(1, Ordering::AcqRel);
+        Context::new(Some(Opening))
+    }
+
+    /// Removes `context` from the opening. Returns `true` when it was the last
+    /// one: the device is then free and the session must end.
+    fn leave(&self, context: &mut Context) -> bool {
+        if context.take_private_data_of_type::<Opening>().is_none() {
+            return false;
+        }
+        let previous = self
+            .count
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                Some(if count == 1 { Self::ENDING } else { count - 1 })
+            });
+        if previous != Ok(1) {
+            return false;
+        }
+        // Publish the request before the device is free, so that it runs
+        // before the next session starts.
+        self.ending.store(true, Ordering::Release);
+        self.count.store(0, Ordering::Release);
+        true
+    }
+}
 
 /// Character device exposing a [`PeripheralHandle`] through the VFS polling contract.
 ///
 /// Opening is exclusive: while one opening is held, another `open` returns
-/// `Kind::ResourceBusy`. The exclusivity is released by `close` on the
-/// opening's own context. A context created by `clone_context` does not own
-/// the device. Read, write, flush and control never return `Pending`; they run
-/// once through `ready` and return `WouldBlock` if the handle is in use.
+/// `Kind::ResourceBusy`. A context created by `clone_context` shares the
+/// opening. The `close` of the last context of the opening ends the session and
+/// frees the device. Read, write, flush and control never return `Pending`; they
+/// run once through `ready` and return `WouldBlock` if the handle is in use.
 /// Reads and writes ignore the absolute position because the device is a stream.
 pub struct PeripheralDevice<H> {
-    opened: AtomicBool,
+    holders: Holders,
     readiness_retry: AtomicBool,
     handle: Mutex<CriticalSectionRawMutex, H>,
 }
@@ -78,7 +129,10 @@ pub struct PeripheralDevice<H> {
 impl<H: PeripheralHandle> PeripheralDevice<H> {
     pub const fn new(handle: H) -> Self {
         Self {
-            opened: AtomicBool::new(false),
+            holders: Holders {
+                count: AtomicUsize::new(0),
+                ending: AtomicBool::new(false),
+            },
             readiness_retry: AtomicBool::new(false),
             handle: Mutex::new(handle),
         }
@@ -87,25 +141,45 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
     /// Runs `operation` on the handle once, without waiting for the lock.
     fn with_handle<R>(&self, operation: impl FnOnce(&mut H) -> Result<R>) -> Result<R> {
         let mut handle = self.handle.try_lock().map_err(|_| Kind::WouldBlock)?;
+        self.end_pending_session(&mut handle);
         let result = operation(&mut handle);
         drop(handle);
+        self.finish_session();
         if H::HAS_READINESS && self.readiness_retry.swap(false, Ordering::AcqRel) {
             file_system::readiness::notify_readiness();
         }
         result
     }
+
+    fn end_pending_session(&self, handle: &mut H) {
+        if H::ENDS_SESSION && self.holders.ending.swap(false, Ordering::AcqRel) {
+            handle.end_session();
+        }
+    }
+
+    /// Ends the session that a last close requested. When another operation
+    /// holds the handle, that operation calls this after it releases the handle.
+    fn finish_session(&self) {
+        while H::ENDS_SESSION && self.holders.ending.load(Ordering::Acquire) {
+            let Ok(mut handle) = self.handle.try_lock() else {
+                return;
+            };
+            self.end_pending_session(&mut handle);
+        }
+    }
 }
 
 impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
     fn open(&self, context: &mut Context) -> Result<()> {
-        self.opened
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        self.holders
+            .count
+            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Kind::ResourceBusy)?;
         if let Err(error) = self.with_handle(|handle| {
             handle.start_session();
             Ok(())
         }) {
-            self.opened.store(false, Ordering::Release);
+            self.holders.count.store(0, Ordering::Release);
             return Err(error);
         }
         context.set_private_data(Box::new(Opening));
@@ -113,8 +187,8 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        if context.take_private_data_of_type::<Opening>().is_some() {
-            self.opened.store(false, Ordering::Release);
+        if self.holders.leave(context) {
+            self.finish_session();
         }
         Ok(())
     }
@@ -154,8 +228,8 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
         ready(|| self.with_handle(|handle| handle.control(command, input, output)))
     }
 
-    fn clone_context(&self, _: &Context) -> Result<Context> {
-        Ok(Context::new_empty())
+    fn clone_context(&self, context: &Context) -> Result<Context> {
+        Ok(self.holders.join(context))
     }
 }
 
@@ -189,9 +263,12 @@ mod tests {
     #[derive(Default)]
     struct Sink {
         written: usize,
+        ended: usize,
     }
 
     impl PeripheralHandle for Sink {
+        const ENDS_SESSION: bool = true;
+
         fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
             buffer.fill(0);
             Ok(buffer.len())
@@ -201,29 +278,51 @@ mod tests {
             self.written += buffer.len();
             Ok(buffer.len())
         }
+
+        fn end_session(&mut self) {
+            self.ended += 1;
+        }
     }
 
     #[test]
-    fn open_is_exclusive_and_only_the_owning_context_releases_it() {
+    fn open_is_exclusive_until_the_last_context_closes() {
         let device = PeripheralDevice::new(Sink::default());
         let mut owner = Context::new_empty();
-        let mut clone = device.clone_context(&owner).unwrap();
-
         device.open(&mut owner).unwrap();
+        let mut duplicate = device.clone_context(&owner).unwrap();
         assert_eq!(
             device.open(&mut Context::new_empty()),
             Err(Kind::ResourceBusy)
         );
 
-        // Closing a context that does not own the opening keeps the device held.
-        device.close(&mut clone).unwrap();
-        assert_eq!(
-            device.open(&mut Context::new_empty()),
-            Err(Kind::ResourceBusy)
-        );
-
+        // A context without the opening does not release it.
+        device.close(&mut Context::new_empty()).unwrap();
         device.close(&mut owner).unwrap();
+        assert_eq!(
+            device.open(&mut Context::new_empty()),
+            Err(Kind::ResourceBusy)
+        );
+        assert_eq!(device.with_handle(|handle| Ok(handle.ended)), Ok(0));
+
+        device.close(&mut duplicate).unwrap();
+        assert_eq!(device.with_handle(|handle| Ok(handle.ended)), Ok(1));
         device.open(&mut Context::new_empty()).unwrap();
+    }
+
+    #[test]
+    fn session_ends_after_the_operation_that_holds_the_handle() {
+        let device = PeripheralDevice::new(Sink::default());
+        let mut owner = Context::new_empty();
+        device.open(&mut owner).unwrap();
+
+        device
+            .with_handle(|handle| {
+                device.close(&mut owner).unwrap();
+                assert_eq!(handle.ended, 0);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(device.with_handle(|handle| Ok(handle.ended)), Ok(1));
     }
 
     #[test]
