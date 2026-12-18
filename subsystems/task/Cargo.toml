@@ -66,6 +66,9 @@ profiling = ["dep:libc"]
 metrics = []
 # Executor supervision with a hardware watchdog (`task::watchdog`).
 watchdog = ["dep:peripherals", "peripherals/watchdog"]
+# Sleep policy for the executor idle path and sleep locks (`task::power`).
+# Compiled in by the board crate; the policy starts disabled at each boot.
+power_management = []
 
 [target.'cfg(xila_task_loom)'.dev-dependencies]
 loom = "0.7.3"

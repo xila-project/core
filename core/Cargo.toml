@@ -115,6 +115,9 @@ graphics_glyphs_polish = ["graphics", "graphics/glyphs_polish"]
 graphics_glyphs_cyrillic = ["graphics", "graphics/glyphs_cyrillic"]
 # Portable task and executor CPU activity counters (`task::metrics`).
 task_metrics = ["task/metrics"]
+# Sleep policy and sleep locks (`task::power`). The policy starts disabled and
+# the user enables it at run time.
+power_management = ["task/power_management"]
 # Runtime services around the time subsystem: the real-time clock start-up
 # read and write-back task, and the privileged manual UTC set API.
 time_services = ["time/services"]
