@@ -1,7 +1,8 @@
 //! DAC output nodes under `/devices/dac/<name>`.
 //!
-//! A plain write sets one raw output code as a little-endian `u16`. The code
-//! must fit the controller resolution. Reads are unsupported. [`DISABLE`]
+//! A plain write sets one raw output code as a little-endian `u16`. A write
+//! must be exactly two bytes: other lengths fail with `InvalidArgument`. The
+//! code must fit the controller resolution. Reads are unsupported. [`DISABLE`]
 //! disables the output channel.
 
 use file_system::{ControlCommand, ControlCommandIdentifier};
