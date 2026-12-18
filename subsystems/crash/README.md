@@ -5,10 +5,12 @@ across a reset.
 It follows [decision 0068](../../documentation/decisions/0068-retained-crash-report.md)
 and [issue 900](https://github.com/xila-project/core/issues/900).
 
-**Status.** No board on Platforms `main` retains the `XCR1` record yet.
-ESP32-S3 retention is in [draft Platforms pull request 248](https://github.com/xila-project/platforms/pull/248)
-and still needs hardware validation. The Nano 33 BLE uses its own 256-byte
-message record and stores its crash count in `GPREGRET2`.
+**Status.** Platforms `main` retains `XCR1` reports on ESP32 and ESP32-S3
+when the board's `crash` feature is enabled. The native example stores a pending
+report on the host and imports it at the next start. These features are off by
+default. The Nano 33 BLE and Raspberry Pi Pico 2 W retain separate crash messages
+in SRAM. They do not use the `XCR1` record. See [Platforms pull request
+248](https://github.com/xila-project/platforms/pull/248).
 
 ## Retention across a reset
 
