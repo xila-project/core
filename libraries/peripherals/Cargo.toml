@@ -32,6 +32,8 @@ can = ["dep:embedded-can", "dep:nb"]
 # Xila-owned single-value DAC output contract.
 dac = []
 gpio = ["dep:embedded-hal"]
+# Edge detection on GPIO input lines (`gpio::EdgeInput`).
+gpio-events = ["gpio"]
 # Human interface emulation controller (keyboard, media remote, mouse toward the connected
 # computer), backed by USB or Bluetooth Low Energy on the target.
 human-interface = []
@@ -60,6 +62,7 @@ mock = [
   "dac",
   "dep:heapless",
   "gpio",
+  "gpio-events",
   "human-interface",
   "i2c",
   "i2s",

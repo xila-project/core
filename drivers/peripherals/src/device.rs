@@ -1,6 +1,6 @@
 //! Generic character-device wrapper around a peripheral handle.
 
-use core::task::Poll;
+use core::task::{Context as TaskContext, Poll};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use alloc::boxed::Box;
@@ -46,6 +46,19 @@ pub trait PeripheralHandle: Send {
     /// Read available bytes into `buffer`. `Ok(0)` means end of stream.
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize>;
 
+    /// Read for a descriptor that can wait. Return `Pending` only when the
+    /// waker of `context` is registered for the next change. A non-blocking
+    /// descriptor polls once and reports `Pending` as `WouldBlock`. The default
+    /// makes one `read` attempt. A handle that can return `Pending` must set
+    /// `HAS_READINESS`.
+    fn poll_read(
+        &mut self,
+        _context: &mut TaskContext<'_>,
+        buffer: &mut [u8],
+    ) -> Poll<Result<usize>> {
+        Poll::Ready(self.read(buffer))
+    }
+
     /// Write bytes from `buffer` and return the number accepted.
     fn write(&mut self, buffer: &[u8]) -> Result<usize>;
 
@@ -56,7 +69,7 @@ pub trait PeripheralHandle: Send {
 
     /// Probe readiness without consuming data. The handle must notify the VFS
     /// after changes that can make events ready.
-    fn readiness(&self, _interests: ReadyEvents) -> ReadyEvents {
+    fn readiness(&mut self, _interests: ReadyEvents) -> ReadyEvents {
         ReadyEvents::empty()
     }
 
@@ -124,8 +137,9 @@ impl Holders {
 /// Opening is exclusive: while one opening is held, another `open` returns
 /// `Kind::ResourceBusy`. A context created by `clone_context` shares the
 /// opening. The `close` of the last context of the opening ends the session and
-/// frees the device. Read, write, flush and control never return `Pending`; they
-/// run once through `ready` and return `WouldBlock` if the handle is in use.
+/// frees the device. Write, flush and control never return `Pending`; they run
+/// once through `ready` and return `WouldBlock` if the handle is in use. Read
+/// returns `Pending` only for a handle that waits in `poll_read`.
 /// Reads and writes ignore the absolute position because the device is a stream.
 pub struct PeripheralDevice<H> {
     holders: Holders,
@@ -210,11 +224,20 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
     fn read(
         &self,
         _: &mut Context,
-        _cx: &mut core::task::Context<'_>,
+        cx: &mut TaskContext<'_>,
         buffer: &mut [u8],
         _absolute_position: Size,
     ) -> Poll<Result<usize>> {
-        ready(|| self.with_handle(|handle| handle.read(buffer)))
+        match self.with_handle(|handle| Ok(handle.poll_read(cx, buffer))) {
+            Ok(result) => result,
+            // A read that waits must not fail on a short contention of the
+            // handle. It tries again.
+            Err(Kind::WouldBlock) if H::HAS_READINESS => {
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }
+            Err(error) => Poll::Ready(Err(error)),
+        }
     }
 
     fn write(
@@ -424,7 +447,7 @@ mod tests {
                 Ok(buffer.len())
             }
 
-            fn readiness(&self, interests: ReadyEvents) -> ReadyEvents {
+            fn readiness(&mut self, interests: ReadyEvents) -> ReadyEvents {
                 ReadyEvents::WRITE & interests
             }
         }
