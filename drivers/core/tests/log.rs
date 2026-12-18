@@ -8,7 +8,8 @@ use io_error::Kind;
 use log::ring::{self, RingBuffer};
 use log::{LevelFilter, information};
 use task::TaskIdentifier;
-use users::names::SUDO_GROUP_IDENTIFIER;
+use users::names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME};
+use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, VirtualFileSystem};
 
 testing_support::instantiate_global_allocator!();
@@ -129,4 +130,67 @@ async fn log_device_reads_the_ring_and_controls_it() {
     for file in [reader, writer, late] {
         file.close(virtual_file_system).await.unwrap();
     }
+
+    check_permissions_of_other_users(virtual_file_system, task).await;
+}
+
+/// A member of the `sudo` group reads the log but cannot control it. Another
+/// user cannot open it. This runs in the same test as the rest because the ring
+/// and the logger are global.
+async fn check_permissions_of_other_users(
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+) {
+    let member = UserIdentifier::new(1000);
+    let plain = UserIdentifier::new(1001);
+    let users_manager = virtual_file_system.users_manager();
+    for (user, name) in [(member, "member"), (plain, "plain")] {
+        users_manager
+            .add_user(user, name, GroupIdentifier::ROOT, "/")
+            .await
+            .unwrap();
+    }
+    users_manager
+        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[member])
+        .await
+        .unwrap();
+
+    // The formatted file system has no permission for other users.
+    for directory in ["/", "/devices"] {
+        virtual_file_system
+            .set_permissions(task, directory, Permissions::DIRECTORY_DEFAULT)
+            .await
+            .unwrap();
+    }
+    information!(target: "test", "Third");
+
+    virtual_file_system
+        .task_manager()
+        .set_user(task, member)
+        .unwrap();
+    let mut reader = open(virtual_file_system, task, AccessFlags::Read).await;
+    assert_eq!(
+        read_all(&mut reader).await,
+        "[1.500] information test: Third\n"
+    );
+    reader.control(GET_LEVELS, &()).await.unwrap();
+    assert_eq!(reader.control(CLEAR, &()).await, Err(Kind::BadDescriptor));
+    reader.close(virtual_file_system).await.unwrap();
+    for access in [AccessFlags::Write, AccessFlags::READ_WRITE] {
+        let result = File::open(virtual_file_system, task, LOG_PATH, access.into()).await;
+        assert!(matches!(result, Err(Kind::PermissionDenied)));
+    }
+
+    virtual_file_system
+        .task_manager()
+        .set_user(task, plain)
+        .unwrap();
+    let result = File::open(
+        virtual_file_system,
+        task,
+        LOG_PATH,
+        AccessFlags::Read.into(),
+    )
+    .await;
+    assert!(matches!(result, Err(Kind::PermissionDenied)));
 }
