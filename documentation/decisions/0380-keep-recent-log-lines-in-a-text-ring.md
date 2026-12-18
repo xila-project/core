@@ -20,8 +20,9 @@ ring that the firmware owns. The firmware chooses the size, a power of two of at
 least 256 bytes, and gives a clock function.
 
 - The ring holds formatted text, one line for each record:
-  `[12.345] warning target: message`. A line has at most 192 bytes. Control
-  characters become spaces.
+  `[12.345] warning target: message`. A line has at most 192 bytes. ASCII
+  control characters except the tab become spaces. The C1 control characters
+  (U+0080 to U+009F) stay as they are.
 - Writers copy a line into the ring inside a critical section. The oldest whole
   lines go first.
 - The panic handler reads without a lock. A generation counter is odd while a
@@ -57,7 +58,8 @@ bytes.
 - CPU time: a message that the ring and the console both take is formatted
   twice.
 - Security and stability: only `root` and the `sudo` group read the node.
-  Control characters from a message cannot reach a terminal through it.
+  An ASCII control character from a message, the escape character included,
+  cannot reach a terminal through it. C1 control characters pass through.
 - Maintainability: one ring serves every target.
 
 ## Alternatives that were rejected
