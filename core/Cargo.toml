@@ -46,6 +46,10 @@ local_time = { workspace = true, optional = true }
 [features]
 default = ["network"]
 crash = ["dep:crash", "task/crash", "executable/crash"]
+# A ring buffer of recent log lines in RAM, run-time log levels and the log
+# lines of the crash report. The board crate installs the ring, and mounts
+# `/devices/log` with the `log_device` feature of `xila-drivers-core`.
+log_ring_buffer = ["log/ring_buffer"]
 # The storage format operation of the virtual file system:
 # `virtual_file_system::VirtualFileSystem::format_block_device`, which formats
 # a registered block device and mounts a file system on it. Off on boards with
