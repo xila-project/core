@@ -136,6 +136,19 @@ fn ring_keeps_lines_and_levels_filter_each_output() {
     assert!(read_all(&mut middle, 1).starts_with("\n("));
     read_all(&mut reader, 256);
 
+    // A notice that new drops interrupt starts again on its own line.
+    let mut slow = ring::reader();
+    for index in 0..20 {
+        log::error!(target: "loop", "Message {index:02}");
+    }
+    assert_eq!(ring::read(&mut slow, &mut [0; 4]), 4);
+    for index in 0..20 {
+        log::error!(target: "loop", "Message {index:02}");
+    }
+    let text = read_all(&mut slow, 256);
+    assert!(text.starts_with("\n("), "{text:?}");
+    read_all(&mut reader, 256);
+
     // A long message is cut at a character boundary.
     log::error!(target: "long", "{}", "é".repeat(200));
     let text = read_all(&mut reader, 256);
