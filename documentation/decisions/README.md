@@ -192,6 +192,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0378](0378-release-a-gpio-line-with-its-last-descriptor.md) | Release a GPIO line with its last descriptor | Accepted | 2026-12-18 |
 | [0379](0379-read-gpio-edge-events-from-the-line-node.md) | Read GPIO edge events from the line node | Accepted | 2026-12-18 |
 | [0380](0380-keep-recent-log-lines-in-a-text-ring.md) | Keep recent log lines in a text ring | Accepted | 2026-12-18 |
+| [0381](0381-start-packaged-services-from-one-file-each.md) | Start packaged services from one file each | Accepted | 2026-12-18 |
 | [0382](0382-check-the-owner-before-signaling-a-task.md) | Check the owner before signaling a task | Accepted | 2026-12-18 |
 | [0383](0383-bounded-analog-reads.md) | Bound analog reads | Proposed | 2026-12-15 |
 | [0384](0384-report-pulse-width-controls.md) | Report pulse-width controls | Proposed | 2026-12-19 |
