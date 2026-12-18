@@ -29,5 +29,9 @@ critical-section = { workspace = true, features = ["std"] }
 name = "ring"
 required-features = ["ring_buffer"]
 
+[[test]]
+name = "ring_concurrency"
+required-features = ["ring_buffer"]
+
 [lib]
 name = "log"
