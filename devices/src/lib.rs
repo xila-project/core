@@ -9,6 +9,7 @@ pub mod hash;
 pub mod human_interface;
 pub mod i2c;
 pub mod kind;
+pub mod log;
 pub mod neural_network;
 pub mod one_wire;
 pub mod power;
