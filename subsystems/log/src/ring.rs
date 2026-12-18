@@ -317,6 +317,8 @@ pub fn read(reader: &mut Reader, buffer: &mut [u8]) -> usize {
                 .wrapping_add(first.wrapping_sub(reader.sequence));
             reader.sequence = first;
             reader.offset = start;
+            // A notice that the reader has in part starts again on a new line.
+            reader.partial |= reader.notice != 0;
             reader.notice = 0;
         }
         if reader.lost != 0 {
