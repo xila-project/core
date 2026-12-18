@@ -112,3 +112,87 @@ pub trait PwmController {
     /// Returns the current period of `channel` in hertz.
     fn frequency_hz(&self, channel: ChannelId) -> Result<u32, Error>;
 }
+
+#[cfg(test)]
+mod tests {
+    use embedded_hal::pwm::{ErrorType, SetDutyCycle};
+
+    use super::{Capabilities, ChannelCapabilities, ChannelId, Error, PwmController};
+
+    struct StubChannel;
+
+    impl ErrorType for StubChannel {
+        type Error = Error;
+    }
+
+    impl SetDutyCycle for StubChannel {
+        fn max_duty_cycle(&self) -> u16 {
+            100
+        }
+
+        fn set_duty_cycle(&mut self, _duty: u16) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    /// Controller that overrides only the mandatory operations.
+    struct Stub;
+
+    impl PwmController for Stub {
+        type Channel<'a>
+            = StubChannel
+        where
+            Self: 'a;
+
+        fn capabilities(&self) -> Capabilities {
+            Capabilities {
+                channel_count: 1,
+                min_frequency_hz: 1,
+                max_frequency_hz: 1,
+                max_duty_cycle: 100,
+            }
+        }
+
+        fn open(&self, channel: ChannelId) -> Result<Self::Channel<'_>, Error> {
+            if channel.index() == 0 {
+                Ok(StubChannel)
+            } else {
+                Err(Error::InvalidChannel)
+            }
+        }
+
+        fn set_frequency(&self, _channel: ChannelId, _frequency_hz: u32) -> Result<(), Error> {
+            Ok(())
+        }
+
+        fn frequency_hz(&self, _channel: ChannelId) -> Result<u32, Error> {
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn default_optional_operations_report_no_support() {
+        let stub = Stub;
+        let channel = ChannelId::new(0);
+        assert_eq!(
+            stub.channel_capabilities(channel),
+            ChannelCapabilities::default()
+        );
+        assert_eq!(stub.set_enabled(channel, true), Err(Error::Unsupported));
+        assert_eq!(stub.set_enabled(channel, false), Err(Error::Unsupported));
+        assert_eq!(stub.set_inverted(channel, true), Err(Error::Unsupported));
+        assert_eq!(stub.apply(channel, 1_000, 50), Err(Error::Unsupported));
+        // The mandatory operations still work on the same controller.
+        assert_eq!(stub.capabilities().channel_count, 1);
+        assert!(stub.open(channel).is_ok());
+        assert!(matches!(
+            stub.open(ChannelId::new(1)),
+            Err(Error::InvalidChannel)
+        ));
+        assert_eq!(stub.set_frequency(channel, 1), Ok(()));
+        assert_eq!(stub.frequency_hz(channel), Ok(1));
+        let mut handle = stub.open(channel).unwrap();
+        assert_eq!(handle.max_duty_cycle(), 100);
+        assert_eq!(handle.set_duty_cycle(50), Ok(()));
+    }
+}

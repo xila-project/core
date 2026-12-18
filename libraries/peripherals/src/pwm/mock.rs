@@ -300,4 +300,83 @@ mod tests {
         fn assert_send<T: Send>() {}
         assert_send::<super::MockPwmChannel<'static, 2>>();
     }
+
+    #[test]
+    fn enable_and_polarity_are_recorded_per_channel() {
+        let mock = mock();
+        let channel = ChannelId::new(1);
+        assert_eq!(mock.enabled(channel), Ok(true));
+        assert_eq!(mock.inverted(channel), Ok(false));
+        mock.set_enabled(channel, false).unwrap();
+        mock.set_inverted(channel, true).unwrap();
+        assert_eq!(mock.enabled(channel), Ok(false));
+        assert_eq!(mock.inverted(channel), Ok(true));
+        // The other channel keeps its own state.
+        assert_eq!(mock.enabled(ChannelId::new(0)), Ok(true));
+        assert_eq!(mock.inverted(ChannelId::new(0)), Ok(false));
+    }
+
+    #[test]
+    fn enable_and_polarity_reject_an_invalid_channel() {
+        let mock = mock();
+        assert_eq!(
+            mock.set_enabled(ChannelId::new(2), false),
+            Err(Error::InvalidChannel)
+        );
+        assert_eq!(
+            mock.set_inverted(ChannelId::new(2), true),
+            Err(Error::InvalidChannel)
+        );
+        assert_eq!(mock.enabled(ChannelId::new(2)), Err(Error::InvalidChannel));
+        assert_eq!(mock.inverted(ChannelId::new(2)), Err(Error::InvalidChannel));
+    }
+
+    #[test]
+    fn channel_capabilities_report_the_available_controls() {
+        let capabilities = mock().channel_capabilities(ChannelId::new(0));
+        assert!(capabilities.enable);
+        assert!(capabilities.polarity);
+        assert!(capabilities.atomic_update);
+        assert_eq!(capabilities.shared_timer, None);
+        // A fixed-period controller cannot latch an atomic update.
+        let fixed = PwmMock::<1>::new(50, 50, 100);
+        assert!(!fixed.channel_capabilities(ChannelId::new(0)).atomic_update);
+    }
+
+    #[test]
+    fn apply_latches_the_frequency_and_the_duty_together() {
+        let mock = mock();
+        let channel = ChannelId::new(0);
+        mock.apply(channel, 20_000, 600).unwrap();
+        assert_eq!(mock.frequency_hz(channel), Ok(20_000));
+        assert_eq!(mock.duty_cycle(channel), Ok(600));
+    }
+
+    #[test]
+    fn apply_rejects_out_of_range_values_and_keeps_the_previous_ones() {
+        let mock = mock();
+        let channel = ChannelId::new(0);
+        mock.apply(channel, 20_000, 600).unwrap();
+        assert_eq!(mock.apply(channel, 999, 600), Err(Error::InvalidFrequency));
+        assert_eq!(
+            mock.apply(channel, 100_001, 600),
+            Err(Error::InvalidFrequency)
+        );
+        assert_eq!(mock.apply(channel, 20_000, 1_201), Err(Error::InvalidDuty));
+        assert_eq!(
+            mock.apply(ChannelId::new(2), 20_000, 600),
+            Err(Error::InvalidChannel)
+        );
+        assert_eq!(mock.frequency_hz(channel), Ok(20_000));
+        assert_eq!(mock.duty_cycle(channel), Ok(600));
+    }
+
+    #[test]
+    fn apply_on_a_fixed_period_controller_is_unsupported() {
+        let fixed = PwmMock::<1>::new(50, 50, 100);
+        let channel = ChannelId::new(0);
+        assert_eq!(fixed.apply(channel, 50, 10), Err(Error::Unsupported));
+        assert_eq!(fixed.frequency_hz(channel), Ok(50));
+        assert_eq!(fixed.duty_cycle(channel), Ok(0));
+    }
 }
