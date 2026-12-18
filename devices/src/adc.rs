@@ -20,7 +20,6 @@
 //! Otherwise it returns `Unsupported`. `GET_CAPABILITIES` reports this through
 //! the `MILLIVOLTS` flag.
 
-use crate::kind::ADC;
 use file_system::define_command;
 
 /// Version of every ADC control ABI struct in this module.
@@ -143,8 +142,43 @@ shared::plain_data! {
     }
 }
 
-define_command!(GET_CAPABILITIES, Read, ADC, 3, VersionAbi, CapabilitiesAbi);
-define_command!(CONFIGURE, Write, ADC, 4, ConfigurationAbi, InfoAbi);
-define_command!(RESERVE_CHANNEL, Write, ADC, 5, SelectChannelAbi, VersionAbi);
-define_command!(RELEASE_CHANNEL, Write, ADC, 6, VersionAbi, VersionAbi);
-define_command!(SET_SAMPLING, Write, ADC, 7, SamplingAbi, VersionAbi);
+define_command!(
+    GET_CAPABILITIES,
+    Read,
+    crate::kind::ADC,
+    3,
+    VersionAbi,
+    CapabilitiesAbi
+);
+define_command!(
+    CONFIGURE,
+    Write,
+    crate::kind::ADC,
+    4,
+    ConfigurationAbi,
+    InfoAbi
+);
+define_command!(
+    RESERVE_CHANNEL,
+    Write,
+    crate::kind::ADC,
+    5,
+    SelectChannelAbi,
+    VersionAbi
+);
+define_command!(
+    RELEASE_CHANNEL,
+    Write,
+    crate::kind::ADC,
+    6,
+    VersionAbi,
+    VersionAbi
+);
+define_command!(
+    SET_SAMPLING,
+    Write,
+    crate::kind::ADC,
+    7,
+    SamplingAbi,
+    VersionAbi
+);

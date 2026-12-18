@@ -17,7 +17,6 @@
 //! or an out-of-range value is `InvalidArgument`. A frequency the controller
 //! cannot express, or a fixed-period controller, is `Unsupported`.
 
-use crate::kind::PWM;
 use file_system::define_command;
 
 /// Version of every PWM control ABI struct in this module.
@@ -141,11 +140,25 @@ shared::plain_data! {
 define_command!(
     GET_CAPABILITIES,
     Read,
-    PWM,
+    crate::kind::PWM,
     3,
     PwmVersionAbi,
     PwmCapabilitiesAbi
 );
-define_command!(SET_ENABLED, Write, PWM, 4, PwmSwitchAbi, PwmVersionAbi);
-define_command!(SET_INVERTED, Write, PWM, 5, PwmSwitchAbi, PwmVersionAbi);
-define_command!(APPLY, Write, PWM, 6, PwmUpdateAbi, PwmInfoAbi);
+define_command!(
+    SET_ENABLED,
+    Write,
+    crate::kind::PWM,
+    4,
+    PwmSwitchAbi,
+    PwmVersionAbi
+);
+define_command!(
+    SET_INVERTED,
+    Write,
+    crate::kind::PWM,
+    5,
+    PwmSwitchAbi,
+    PwmVersionAbi
+);
+define_command!(APPLY, Write, crate::kind::PWM, 6, PwmUpdateAbi, PwmInfoAbi);
