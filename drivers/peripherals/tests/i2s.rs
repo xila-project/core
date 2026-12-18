@@ -179,8 +179,11 @@ async fn transfers_whole_frames_and_reports_underruns_and_overruns() {
         })
     );
 
-    // A new opening starts with a stopped stream.
+    // Closing stops the stream at once: the line takes no more samples.
     file.close(vfs).await.unwrap();
+    assert_eq!(line.receive(&samples), 0);
+
+    // A new opening starts with a stopped stream.
     let mut file = open(vfs, task, "/devices/i2s/codec").await.unwrap();
     let status = file.control(GET_STATUS, &VERSION).await.unwrap();
     assert_eq!(status.running, 0);
