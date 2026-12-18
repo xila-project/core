@@ -2,8 +2,11 @@ use alloc::boxed::Box;
 use file_system::{ControlCommand, DirectCharacterDevice};
 use shared::AnyByLayout;
 
+#[cfg(feature = "screen_idle")]
+use core::cell::Cell;
 use core::{ffi::c_void, ptr::null_mut, slice};
 use portable_atomic::{AtomicBool, Ordering};
+use task::power::{LockClass, SleepLock};
 
 use crate::{Error, Result, color::RenderingColor, draw_buffer::Buffer};
 use device::screen::{
@@ -25,11 +28,32 @@ pub struct Display {
     user_data: core::ptr::NonNull<UserData>,
     _buffer_1: Buffer,
     _buffer_2: Option<Buffer>,
+    #[cfg(not(feature = "screen_idle"))]
+    _sleep_lock: SleepLock,
+    // Screen idle transitions access this guard under the graphics lock.
+    #[cfg(feature = "screen_idle")]
+    sleep_lock: Cell<SleepLock>,
 }
 
 unsafe impl Send for Display {}
 
+// SAFETY: Access to the sleep lock cell requires the graphics lock.
 unsafe impl Sync for Display {}
+
+#[cfg(feature = "screen_idle")]
+impl crate::screen_idle::Backlight for Display {
+    fn level(&self) -> Result<u8> {
+        self.get_brightness()
+    }
+
+    fn set_level(&self, level: u8) -> Result<()> {
+        self.set_brightness(level)
+    }
+
+    fn sleep_lock(&self) -> &Cell<SleepLock> {
+        &self.sleep_lock
+    }
+}
 
 unsafe extern "C" fn binding_callback_function(
     display: *mut lvgl::lv_disp_t,
@@ -184,6 +208,10 @@ impl Display {
             user_data,
             _buffer_1: buffer_1,
             _buffer_2: buffer_2,
+            #[cfg(not(feature = "screen_idle"))]
+            _sleep_lock: SleepLock::acquire(LockClass::Display),
+            #[cfg(feature = "screen_idle")]
+            sleep_lock: Cell::new(SleepLock::acquire(LockClass::Display)),
         })
     }
 

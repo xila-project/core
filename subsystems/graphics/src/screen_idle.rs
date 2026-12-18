@@ -11,10 +11,10 @@
 //! input while the screen is only dimmed wakes it and is delivered.
 use crate::Result;
 use crate::appearance::MINIMUM_BRIGHTNESS;
-use crate::display::Display;
 use core::cell::Cell;
 use device::screen::BRIGHTNESS_OFF;
 use portable_atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use task::power::{LockClass, SleepLock};
 
 const AWAKE: u8 = 0;
 const DIMMED: u8 = 1;
@@ -37,16 +37,7 @@ pub enum ScreenState {
 pub(crate) trait Backlight {
     fn level(&self) -> Result<u8>;
     fn set_level(&self, level: u8) -> Result<()>;
-}
-
-impl Backlight for Display {
-    fn level(&self) -> Result<u8> {
-        self.get_brightness()
-    }
-
-    fn set_level(&self, level: u8) -> Result<()> {
-        self.set_brightness(level)
-    }
+    fn sleep_lock(&self) -> &Cell<SleepLock>;
 }
 
 /// Level that a dimmed screen shows: a quarter of the chosen level, but never
@@ -158,12 +149,20 @@ impl ScreenIdleState {
     /// screen was idle for long enough.
     pub(crate) fn tick(&self, now: u32, backlight: &impl Backlight) {
         if self.wake_requested.swap(false, Ordering::Relaxed) {
+            let mut lock = backlight.sleep_lock().take();
+            let was_held = lock.is_held();
+            if !was_held {
+                lock = SleepLock::acquire(LockClass::Display);
+            }
             if backlight
                 .set_level(self.saved_level.load(Ordering::Relaxed))
                 .is_ok()
             {
                 self.finish_wake();
+            } else if !was_held {
+                lock = SleepLock::default();
             }
+            backlight.sleep_lock().set(lock);
             return;
         }
         let phase = self.phase.load(Ordering::Relaxed);
@@ -197,6 +196,9 @@ impl ScreenIdleState {
         };
         if backlight.set_level(level).is_ok() {
             self.phase.store(to, Ordering::Relaxed);
+            if to == OFF {
+                backlight.sleep_lock().set(SleepLock::default());
+            }
         } else if from == DIMMED {
             // Keep the dimmed state so input can still restore the saved level.
             self.off_after.store(0, Ordering::Relaxed);
@@ -226,14 +228,23 @@ mod tests {
     struct Fake {
         level: AtomicU8,
         supported: AtomicBool,
+        sleep_lock: Cell<SleepLock>,
     }
 
     impl Fake {
-        const fn new() -> Self {
+        fn new() -> Self {
             Self {
                 level: AtomicU8::new(u8::MAX),
                 supported: AtomicBool::new(true),
+                sleep_lock: Cell::new(SleepLock::acquire(LockClass::Display)),
             }
+        }
+
+        fn sleep_lock_is_held(&self) -> bool {
+            let lock = self.sleep_lock.take();
+            let held = lock.is_held();
+            self.sleep_lock.set(lock);
+            held
         }
         fn level(&self) -> u8 {
             self.level.load(Ordering::Relaxed)
@@ -255,6 +266,10 @@ mod tests {
             } else {
                 Err(Error::Unsupported)
             }
+        }
+
+        fn sleep_lock(&self) -> &Cell<SleepLock> {
+            &self.sleep_lock
         }
     }
 
@@ -290,22 +305,39 @@ mod tests {
         screen.level.store(200, Ordering::Relaxed);
         let swallowing = Cell::new(false);
 
+        let power_management = size_of::<SleepLock>() != 0;
         state.tick(9_999, &screen);
         assert_eq!((screen.level(), state.state()), (200, ScreenState::Awake));
+        assert_eq!(screen.sleep_lock_is_held(), power_management);
         state.tick(10_000, &screen);
         assert_eq!((screen.level(), state.state()), (50, ScreenState::Dimmed));
+        assert_eq!(screen.sleep_lock_is_held(), power_management);
         state.tick(29_999, &screen);
         assert_eq!(state.state(), ScreenState::Dimmed);
         state.tick(30_000, &screen);
         assert_eq!((screen.level(), state.state()), (0, ScreenState::Off));
+        assert!(!screen.sleep_lock_is_held());
 
         // A tap on the dark screen wakes it and is withheld until release.
         assert!(state.observe(31_000, &swallowing, true, true));
         state.tick(31_010, &screen);
         assert_eq!((screen.level(), state.state()), (200, ScreenState::Awake));
+        assert_eq!(screen.sleep_lock_is_held(), power_management);
         assert!(state.observe(31_050, &swallowing, true, true));
         assert!(state.observe(31_100, &swallowing, false, false));
         assert!(!state.observe(31_200, &swallowing, true, true));
+    }
+
+    #[test]
+    fn a_failed_restore_leaves_the_sleep_lock_released() {
+        let state = configured(0, 10);
+        let screen = Fake::new();
+        state.tick(10_000, &screen);
+        screen.supported.store(false, Ordering::Relaxed);
+        state.observe(11_000, &Cell::new(false), true, true);
+        state.tick(11_001, &screen);
+        assert_eq!(state.state(), ScreenState::Off);
+        assert!(!screen.sleep_lock_is_held());
     }
 
     #[test]
