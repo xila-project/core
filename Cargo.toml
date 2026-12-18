@@ -54,6 +54,7 @@ testing_support = { package = "xila-testing-support", path = "libraries/testing/
 device = { package = "xila-device", path = "devices" }
 time_zone = { package = "xila-time-zone", path = "libraries/time_zone" }
 local_time = { package = "xila-local-time", path = "subsystems/local_time" }
+services = { package = "xila-services", path = "subsystems/services" }
 
 # - Drivers
 drivers_core = { package = "xila-drivers-core", path = "drivers/core" }
@@ -152,6 +153,7 @@ members = [
   "libraries/bootsplash",
   "libraries/time_zone",
   "subsystems/local_time",
+  "subsystems/services",
   "drivers/core",
 
   "devices",

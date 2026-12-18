@@ -1,0 +1,300 @@
+//! The supervisor starts the services of `/system/services` by policy.
+#![allow(clippy::disallowed_types, reason = "host-only test uses std atomics")]
+
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use executable::{ExecutableContext, ExecutableTrait, MainFuture, Standard, mount_executables};
+use file_system::{AccessFlags, CreateFlags, Flags, Permissions};
+use services::{MAXIMUM_RESTARTS, MAXIMUM_SERVICES, Service};
+use task::{TaskIdentifier, signal::Signal};
+use virtual_file_system::{File, VirtualFileSystem};
+
+testing_support::instantiate_global_allocator!();
+
+/// The back-off unit. A failing service runs for less than `STABLE_RUN_TIME`
+/// units (1.2 seconds) even on a slow machine, so its restarts are counted.
+const UNIT: Duration = Duration::from_millis(20);
+
+static FAILING_RUNS: AtomicUsize = AtomicUsize::new(0);
+static SUCCEEDING_RUNS: AtomicUsize = AtomicUsize::new(0);
+static REFUSED_RUNS: AtomicUsize = AtomicUsize::new(0);
+static LIMITED_RUNS: AtomicUsize = AtomicUsize::new(0);
+static WAITING_RUNS: AtomicUsize = AtomicUsize::new(0);
+static WAITING_ENDED: AtomicBool = AtomicBool::new(false);
+static SUPERVISOR: Mutex<Option<(&task::Manager, TaskIdentifier)>> = Mutex::new(None);
+
+/// Sends a termination to the supervisor when `/vanished` did not start.
+struct StopOnFailedStart;
+impl log::LoggerTrait for StopOnFailedStart {
+    fn enabled(&self, _: log::Level) -> bool {
+        true
+    }
+    fn write(&self, arguments: core::fmt::Arguments) {
+        if arguments.to_string().contains("/vanished did not start")
+            && let Some((manager, task)) = SUPERVISOR.lock().unwrap().take()
+        {
+            manager.send_signal(task, Signal::Termination).unwrap();
+        }
+    }
+}
+
+/// An executable that counts its runs and ends with `$status`.
+macro_rules! counted {
+    ($name:ident, $runs:ident, $status:expr) => {
+        struct $name;
+        impl ExecutableTrait for $name {
+            fn main(_: Standard<'static>, _: Vec<String>) -> MainFuture {
+                Box::pin(async move {
+                    $runs.fetch_add(1, Ordering::Relaxed);
+                    $status
+                })
+            }
+        }
+    };
+}
+
+counted!(
+    Failing,
+    FAILING_RUNS,
+    Err(core::num::NonZeroUsize::new(1).unwrap())
+);
+counted!(Succeeding, SUCCEEDING_RUNS, Ok(()));
+counted!(Refused, REFUSED_RUNS, Ok(()));
+counted!(Limited, LIMITED_RUNS, Ok(()));
+
+/// Runs until it is asked to terminate.
+struct Waiting;
+impl ExecutableTrait for Waiting {
+    fn main(standard: Standard<'static>, _: Vec<String>) -> MainFuture {
+        Box::pin(async move {
+            WAITING_RUNS.fetch_add(1, Ordering::Relaxed);
+            let manager = standard.context.task_manager;
+            let task = manager.get_current_task_identifier().await;
+            while !lifecycle::tasks::termination_requested(manager, task).await {
+                task::Manager::sleep(Duration::from_millis(2)).await;
+            }
+            WAITING_ENDED.store(true, Ordering::Release);
+            Ok(())
+        })
+    }
+}
+
+async fn environment() -> (
+    &'static ExecutableContext,
+    &'static VirtualFileSystem,
+    TaskIdentifier,
+) {
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let tasks = task::test_manager();
+    let users = Box::leak(Box::new(users::Manager::new()));
+    let task = tasks.get_current_task_identifier().await;
+    let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
+    let file_system =
+        little_fs::FileSystem::new_format(device, little_fs::Options::new(64)).unwrap();
+    let vfs = Box::leak(Box::new(
+        virtual_file_system::initialize(tasks, users, time, file_system).unwrap(),
+    ));
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
+        .await
+        .unwrap();
+    for path in [
+        services::STANDARD_INPUT,
+        services::STANDARD_OUTPUT,
+        services::STANDARD_ERROR,
+    ] {
+        vfs.mount_character_device(task, path, drivers_core::NullDevice)
+            .await
+            .unwrap();
+    }
+    let context: &'static ExecutableContext =
+        Box::leak(Box::new(ExecutableContext::new(tasks, users, vfs, time)));
+    mount_executables!(
+        context,
+        vfs,
+        task,
+        &[
+            (&"/system/executables/failing", Failing),
+            (&"/system/executables/succeeding", Succeeding),
+            (&"/system/executables/waiting", Waiting),
+            (&"/system/executables/refused", Refused),
+            (&"/system/executables/limited", Limited),
+        ]
+    )
+    .await
+    .unwrap();
+    (context, vfs, task)
+}
+
+/// Write each `(name, contents)` file in `/system/services`.
+async fn write(vfs: &VirtualFileSystem, task: TaskIdentifier, files: &[(&str, &str)]) {
+    let create = Flags::new(
+        AccessFlags::Write,
+        Some(CreateFlags::Create | CreateFlags::Truncate),
+        None,
+    );
+    for (name, contents) in files {
+        let path = format!("/system/services/{name}");
+        let mut file = File::open(vfs, task, path.as_str(), create).await.unwrap();
+        file.write(contents.as_bytes()).await.unwrap();
+        file.close(vfs).await.unwrap();
+    }
+}
+
+/// Run the supervisor in a child task of `task` until it returns.
+async fn supervise(context: &'static ExecutableContext, task: TaskIdentifier, unit: Duration) {
+    let (supervisor, _) = context
+        .task_manager
+        .spawn(task, "Services", None, async move |task| {
+            *SUPERVISOR.lock().unwrap() = Some((context.task_manager, task));
+            services::run(context, task, unit).await
+        })
+        .await
+        .unwrap();
+    supervisor.join().await;
+}
+
+#[task::test]
+async fn services_start_at_boot_and_restart_by_policy() {
+    let (context, vfs, task) = environment().await;
+    // A program in a directory that other users may write.
+    vfs.create_directory(task, &"/open").await.unwrap();
+    vfs.set_permissions(task, "/open", Permissions::from_octal(0o777).unwrap())
+        .await
+        .unwrap();
+    mount_executables!(context, vfs, task, &[(&"/open/refused", Refused)])
+        .await
+        .unwrap();
+    write(
+        vfs,
+        task,
+        &[
+            (
+                "failing.json",
+                r#"{"executable":"/system/executables/failing"}"#,
+            ),
+            (
+                "succeeding.json",
+                r#"{"executable":"/system/executables/succeeding"}"#,
+            ),
+            // Ignored: other users may write the file.
+            (
+                "writable.json",
+                r#"{"executable":"/system/executables/succeeding"}"#,
+            ),
+            // Ignored: not a service file.
+            ("notes.txt", "{}"),
+            // Not started: other users may write the program.
+            (
+                "writable_program.json",
+                r#"{"executable":"/system/executables/refused"}"#,
+            ),
+            // Not started: other users may replace the program.
+            (
+                "writable_directory.json",
+                r#"{"executable":"/open/refused"}"#,
+            ),
+            // Not started: the program does not exist. The failed starts
+            // count toward the limit, so the supervisor still returns.
+            (
+                "missing.json",
+                r#"{"executable":"/system/executables/missing"}"#,
+            ),
+        ],
+    )
+    .await;
+    for (path, mode) in [
+        ("/system/services/writable.json", 0o666),
+        ("/system/executables/refused", 0o757),
+    ] {
+        vfs.set_permissions(task, path, Permissions::from_octal(mode).unwrap())
+            .await
+            .unwrap();
+    }
+
+    supervise(context, task, UNIT).await;
+
+    // The failing service starts one time and is restarted a bounded number of
+    // times; the succeeding one starts one time.
+    assert_eq!(
+        FAILING_RUNS.load(Ordering::Relaxed),
+        1 + usize::from(MAXIMUM_RESTARTS)
+    );
+    assert_eq!(SUCCEEDING_RUNS.load(Ordering::Relaxed), 1);
+    assert_eq!(REFUSED_RUNS.load(Ordering::Relaxed), 0);
+}
+
+#[task::test]
+async fn at_most_eight_services_are_read() {
+    let (context, vfs, task) = environment().await;
+    let names: Vec<String> = (0..=MAXIMUM_SERVICES)
+        .map(|index| format!("limited_{index}.json"))
+        .collect();
+    let contents = r#"{"executable":"/system/executables/limited","restart":"never"}"#;
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (&**name, contents)).collect();
+    write(vfs, task, &files).await;
+    supervise(context, task, UNIT).await;
+    assert_eq!(LIMITED_RUNS.load(Ordering::Relaxed), MAXIMUM_SERVICES);
+}
+
+#[task::test]
+async fn a_termination_stops_the_services_without_a_restart() {
+    let (context, vfs, task) = environment().await;
+    let waiting = r#"{"executable":"/system/executables/waiting","restart":"always"}"#;
+    write(vfs, task, &[("waiting.json", waiting)]).await;
+    let manager = context.task_manager;
+    let (parent, parent_identifier) = manager
+        .spawn(task, "Parent", None, async move |parent| {
+            services::start(context, parent).await.unwrap().join().await
+        })
+        .await
+        .unwrap();
+    while WAITING_RUNS.load(Ordering::Relaxed) == 0 {
+        task::Manager::sleep(Duration::from_millis(2)).await;
+    }
+
+    // The shutdown pipeline stops every descendant of the parent.
+    let start = Instant::now();
+    lifecycle::tasks::stop(
+        manager,
+        parent_identifier,
+        &[],
+        move || start.elapsed(),
+        Duration::from_secs(5),
+    )
+    .await
+    .unwrap();
+    parent.join().await;
+    assert!(WAITING_ENDED.load(Ordering::Acquire));
+    assert_eq!(WAITING_RUNS.load(Ordering::Relaxed), 1);
+}
+
+#[task::test]
+async fn a_service_file_is_read_with_its_checks() {
+    let (_, vfs, task) = environment().await;
+    let large = format!(
+        r#"{{"executable":"/a","arguments":["{}"]}}"#,
+        "x".repeat(services::MAXIMUM_FILE_SIZE)
+    );
+    write(vfs, task, &[("large.json", &large), ("invalid.json", "{")]).await;
+    for (path, error) in [
+        ("/system/services/large.json", io_error::Kind::FileTooLarge),
+        ("/system/services/invalid.json", io_error::Kind::InvalidData),
+    ] {
+        assert_eq!(Service::read(vfs, task, path.as_ref()).await, Err(error));
+    }
+}
+
+#[task::test]
+async fn a_stop_during_a_start_ends_the_back_off() {
+    let (context, vfs, task) = environment().await;
+    let vanished = r#"{"executable":"/vanished"}"#;
+    write(vfs, task, &[("vanished.json", vanished)]).await;
+    log::initialize(&StopOnFailedStart).unwrap();
+    let start = Instant::now();
+    supervise(context, task, Duration::from_secs(10)).await;
+    assert!(start.elapsed() < Duration::from_secs(5)); // Not the back-off of 10 seconds.
+}
