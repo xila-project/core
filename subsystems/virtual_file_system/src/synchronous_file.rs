@@ -401,15 +401,18 @@ impl<'a> SynchronousFile<'a> {
     }
 
     pub fn duplicate(&self) -> Result<Self> {
-        let context = self
-            .item
-            .as_base_operations()
-            .ok_or(Kind::Unsupported)?
-            .clone_context(&self.context)?;
-        suspend_on(
+        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
+        let mut context = operations.clone_context(&self.context)?;
+        if let Err(error) = suspend_on(
             self.virtual_file_system
                 .retain(&self.item, self.device_inode),
-        )?;
+        ) {
+            // The new context can hold a share of the opening. Give it back.
+            if let Err(close_error) = operations.close(&mut context) {
+                log::warning!("Failed to close a rejected duplicate: {close_error}");
+            }
+            return Err(error);
+        }
 
         Ok(Self {
             closed: false,
