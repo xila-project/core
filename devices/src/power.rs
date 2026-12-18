@@ -153,5 +153,34 @@ mod tests {
         assert!(capabilities.contains(Capabilities::RESTART));
         assert!(!capabilities.contains(Capabilities::SLEEP));
         assert!(Capabilities::NONE.contains(Capabilities::NONE));
+        let wake = Capabilities::LIGHT_SLEEP
+            .union(Capabilities::WAKE_TIMER)
+            .union(Capabilities::WAKE_PIN);
+        assert_eq!(wake.0, 0b11_1000);
+    }
+
+    #[test]
+    fn statistics_clear_the_reserved_bytes() {
+        let statistics = Statistics::new(3, 1_500, 0b101, 1);
+        assert_eq!(
+            statistics,
+            Statistics {
+                light_sleeps: 3,
+                light_sleep_milliseconds: 1_500,
+                held_lock_classes: 0b101,
+                last_wake_reason: 1,
+                reserved: [0; 2],
+            }
+        );
+    }
+
+    #[test]
+    fn wake_sources_are_distinct_bits() {
+        assert_eq!(Wake::TIMER & Wake::PIN, 0);
+        let wake = Wake::default();
+        assert_eq!(
+            (wake.timer_seconds, wake.sources, wake.reserved),
+            (0, 0, [0; 3])
+        );
     }
 }

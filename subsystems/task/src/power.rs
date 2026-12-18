@@ -385,6 +385,12 @@ mod tests {
         super::record_light_sleep(1_000, WakeReason::Timer);
         assert_eq!(super::select_idle_state(u64::MAX, 0), IdleState::Halt);
     }
+
+    #[test]
+    fn disabled_guards_never_hold_a_lock() {
+        assert!(!SleepLock::acquire(LockClass::Display).is_held());
+        assert!(!SleepLock::default().is_held());
+    }
 }
 
 #[cfg(all(test, feature = "power_management"))]

@@ -98,3 +98,27 @@ pub enum WakeReason {
     /// Any other wake source.
     Other = 4,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, PowerController};
+
+    struct Minimal;
+
+    impl PowerController for Minimal {
+        fn capabilities(&self) -> u8 {
+            0
+        }
+    }
+
+    #[test]
+    fn default_actions_are_unsupported() {
+        let mut controller = Minimal;
+        assert_eq!(controller.capabilities(), 0);
+        assert_eq!(controller.power_off(0), Err(Error::Unsupported));
+        assert_eq!(controller.restart(0), Err(Error::Unsupported));
+        assert_eq!(controller.sleep(), Err(Error::Unsupported));
+        assert_eq!(controller.set_wake(10, 1), Err(Error::Unsupported));
+        assert_eq!(controller.wake(), Err(Error::Unsupported));
+    }
+}
