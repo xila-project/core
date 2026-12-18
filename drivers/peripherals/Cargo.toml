@@ -58,6 +58,8 @@ one_wire = ["dep:device", "dep:peripherals", "peripherals/one_wire"]
 # GPIO line nodes over `peripherals::gpio` (adapter, control commands, mount helper).
 gpio = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/gpio"]
 # Edge events on GPIO line nodes: blocking `read` and `poll` on an input line.
+# With this feature, `mount_gpio` needs a controller whose inputs implement
+# `EdgeInput`, in every crate of the build.
 gpio-events = ["gpio", "peripherals/gpio-events"]
 # Human interface emulation node over `peripherals::human_interface` (adapter, control
 # command, mount helper).

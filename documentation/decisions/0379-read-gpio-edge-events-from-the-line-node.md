@@ -23,8 +23,10 @@ The lower half implements `peripherals::gpio::EdgeInput`: `listen` and
 `poll_edge` with a task context. It latches edges and keeps one waker.
 
 The node always gives the lower half a waker that notifies the readiness hub.
-A blocking `read` registers in the hub, as `poll` does. One edge therefore wakes
-all waiters, and a `poll` cannot replace the registration of a `read`. The UART
+Each descriptor with a waiting `read` has its own registration in the hub, and
+`cancel_operation` removes it. Each `poll` has its own registration too. One
+edge therefore wakes all waiters, and no waiter can replace the registration of
+another. The UART
 node ([pull request 1262](https://github.com/xila-project/core/pull/1262)) gives
 the task waker to the driver and allows one waiter for each direction. It does
 not change the readiness that `poll` reports, so it has no second waiter.
@@ -38,14 +40,17 @@ The `gpio-events` Cargo feature gates the trait, the node code and `GET_LEVEL`.
 - An event has no timestamp. A time taken at `read` is not the time of the edge,
   and esp-hal gives no time for an edge.
 - Each edge wakes every waiter of the readiness hub, which checks its own
-  sources again. A signal with a high edge rate costs processor time.
+  sources again. A signal with a high edge rate costs processor time. On the
+  boards, esp-hal disables the pin interrupt after an edge until the node waits
+  again. The reader therefore limits the interrupt rate, and a fast signal
+  cannot occupy the processor with interrupts.
 - A lower half that calls the waker from an interrupt handler runs
   `notify_readiness` there, as the CAN adapter does.
 
 ## Impact on the design priorities
 
-- RAM: a line without edge detection adds one pointer. A line with edge
-  detection allocates its readiness registration.
+- RAM: each descriptor of a peripheral node allocates one pointer. A waiting
+  `read` allocates its registration and one entry in the hub.
 - Flash memory: without `gpio-events`, the node has no edge code.
 
 ## Alternatives that were rejected

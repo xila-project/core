@@ -38,8 +38,6 @@ use peripherals::gpio::{
 use shared::AnyByLayout;
 
 #[cfg(feature = "gpio-events")]
-use core::task::{Context, Poll};
-#[cfg(feature = "gpio-events")]
 use device::gpio::{GET_LEVEL, LevelAbi};
 #[cfg(feature = "gpio-events")]
 use file_system::ReadyEvents;
@@ -101,11 +99,9 @@ impl<C: GpioController + Sync + 'static> GpioHandle<C> {
     fn release(&mut self) {
         self.pin = None;
         #[cfg(feature = "gpio-events")]
-        if self.watch.is_some() {
-            // Wake a waiting read and `poll` to check the line again. Notify
-            // before the drop, which removes the registration of the read.
+        if self.watch.take().is_some() {
+            // Wake the waiting reads and `poll` to check the line again.
             file_system::readiness::notify_readiness();
-            self.watch = None;
         }
     }
 
@@ -156,7 +152,7 @@ impl<C: GpioController + Sync + 'static> GpioHandle<C> {
                     use peripherals::gpio::EdgeInput;
 
                     pin.listen(edges).map_err(|_| Kind::InputOutput)?;
-                    self.watch = Some(events::Watch::new());
+                    self.watch = Some(events::Watch::default());
                 }
                 Pin::Input(pin)
             }
@@ -214,6 +210,8 @@ where
     const HAS_SESSION_END: bool = true;
     #[cfg(feature = "gpio-events")]
     const HAS_READINESS: bool = true;
+    #[cfg(feature = "gpio-events")]
+    const READ_WAITS: bool = true;
 
     fn end_session(&mut self) {
         self.release();
@@ -231,20 +229,6 @@ where
         *first = u8::from(self.level()?);
 
         Ok(1)
-    }
-
-    #[cfg(feature = "gpio-events")]
-    fn poll_read(&mut self, context: &mut Context<'_>, buffer: &mut [u8]) -> Poll<Result<usize>> {
-        // Register before the probe, so that no edge is lost between them.
-        if let Some(watch) = &self.watch
-            && let Err(error) = watch.register(context.waker())
-        {
-            return Poll::Ready(Err(error));
-        }
-        match self.read(buffer) {
-            Err(Kind::WouldBlock) if self.watch.is_some() => Poll::Pending,
-            result => Poll::Ready(result),
-        }
     }
 
     #[cfg(feature = "gpio-events")]

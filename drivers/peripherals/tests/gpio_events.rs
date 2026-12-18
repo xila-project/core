@@ -241,3 +241,76 @@ async fn a_release_wakes_the_waiters() {
     duplicate.close(virtual_file_system).await.unwrap();
     file.close(virtual_file_system).await.unwrap();
 }
+
+#[task::test]
+async fn two_waiting_descriptors_both_wake() {
+    let (controller, virtual_file_system, mut file) = line(None).await;
+    configure(&mut file, INPUT, RISING).await.unwrap();
+    let mut duplicate = file.duplicate().await.unwrap();
+
+    let (first_count, first) = WakeCount::new();
+    let (second_count, second) = WakeCount::new();
+    let mut level = [0xff];
+    let mut other = [0xff];
+    {
+        let mut read = pin!(file.read(&mut level));
+        let mut read_other = pin!(duplicate.read(&mut other));
+        assert!(poll_once(read.as_mut(), &first).is_pending());
+        assert!(poll_once(read_other.as_mut(), &second).is_pending());
+
+        controller.set_input_level(LINE, PinState::High).unwrap();
+        assert_eq!(first_count.count(), 1);
+        assert_eq!(second_count.count(), 1);
+        // One read takes the event, and the other one waits for the next.
+        assert_eq!(poll_once(read_other, &second), Poll::Ready(Ok(1)));
+        assert!(poll_once(read.as_mut(), &first).is_pending());
+
+        controller.set_input_level(LINE, PinState::Low).unwrap();
+        controller.set_input_level(LINE, PinState::High).unwrap();
+        assert_eq!(first_count.count(), 2);
+        assert_eq!(poll_once(read, &first), Poll::Ready(Ok(1)));
+    }
+    duplicate.close(virtual_file_system).await.unwrap();
+    file.close(virtual_file_system).await.unwrap();
+}
+
+#[task::test]
+async fn a_cancelled_read_releases_its_registration() {
+    let (_controller, virtual_file_system, mut file) = line(None).await;
+    configure(&mut file, INPUT, RISING).await.unwrap();
+
+    let (reader_count, reader) = WakeCount::new();
+    // The test holds the counter and the waker.
+    assert_eq!(Arc::strong_count(&reader_count), 2);
+    let mut level = [0xff];
+    {
+        let mut read = pin!(file.read(&mut level));
+        assert!(poll_once(read.as_mut(), &reader).is_pending());
+    }
+    assert_eq!(Arc::strong_count(&reader_count), 2);
+    file.close(virtual_file_system).await.unwrap();
+}
+
+#[task::test]
+async fn a_read_that_does_not_wait_keeps_the_waiting_reader() {
+    let (controller, virtual_file_system, mut file) = line(None).await;
+    configure(&mut file, INPUT, RISING).await.unwrap();
+    let mut duplicate = file.duplicate().await.unwrap();
+
+    let (reader_count, reader) = WakeCount::new();
+    let mut level = [0xff];
+    {
+        let mut read = pin!(file.read(&mut level));
+        assert!(poll_once(read.as_mut(), &reader).is_pending());
+
+        assert_eq!(
+            duplicate.as_synchronous_file_mut().read(&mut [0]),
+            Err(Kind::WouldBlock)
+        );
+        controller.set_input_level(LINE, PinState::High).unwrap();
+        assert_eq!(reader_count.count(), 1);
+        assert_eq!(poll_once(read, &reader), Poll::Ready(Ok(1)));
+    }
+    duplicate.close(virtual_file_system).await.unwrap();
+    file.close(virtual_file_system).await.unwrap();
+}

@@ -142,7 +142,7 @@ where
         }
     }
 
-    fn readiness(&self, interests: file_system::ReadyEvents) -> file_system::ReadyEvents {
+    fn readiness(&mut self, interests: file_system::ReadyEvents) -> file_system::ReadyEvents {
         use file_system::ReadyEvents;
         let mut ready = ReadyEvents::WRITE;
         #[cfg(feature = "buffered-sampling")]
