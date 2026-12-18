@@ -8,9 +8,10 @@ alternatives. [Issue 1096](https://github.com/xila-project/core/issues/1096)
 tracks the steps.
 
 Step 1 ([pull request 1111](https://github.com/xila-project/core/pull/1111))
-implements the policy, locks and statistics in `task::power`. The board
-integration and new power device commands are planned. Board current draw
-remains to be measured.
+implements the policy, locks and statistics in `task::power`. Core defines
+the power device commands, the platform sleep controller contract and the
+graphics sleep lock. Command handling in the platform adapter, executor
+integration and board current measurements remain planned.
 
 ## Terms
 
@@ -226,8 +227,9 @@ milliseconds asleep, `u8` bit set of held lock classes, `u8` last wake reason
 and two reserved bytes. The device adapter encodes the counters from
 `task::power::Statistics`. The Rust type does not define the device payload
 layout. `Wake` is 8 bytes: `u32` seconds until the timer wake
-(`0` for none), `u8` bit set of sources and three reserved bytes. Both are
-plain data (decision 0060).
+(`0` for none), `u8` bit set of sources and three reserved bytes. Source
+bit 0 selects the timer and bit 1 selects a pin source. Encoders set the
+reserved bytes to zero. Both payloads use plain data (decision 0060).
 
 The existing capability bits are `POWER_OFF` (`1 << 0`), `RESTART`
 (`1 << 1`) and `SLEEP` (`1 << 2`). `Capabilities` gains three bits: `LIGHT_SLEEP` (`1 << 3`), `WAKE_TIMER`
@@ -242,8 +244,8 @@ on RISC-V. The Nordic driver re-exports the shared Cortex-M executor
 uses `wfe` after a poll. A task wake or stop request signals it with `sev`.
 The Embassy timer queue arms one hardware alarm for the next deadline.
 
-Power management adds one decision to the idle path. The platform supplies
-the mechanism through a trait in `peripherals::power`:
+The platform idle path will use this trait from `peripherals::power`.
+The same module defines `WakeReason`. The `task::power` module re-exports it.
 
 ```rust
 pub trait SleepController {
@@ -403,19 +405,20 @@ that cannot work across a light sleep holds a sleep lock instead.
 - Screen idle dimming (Cargo feature `screen_idle`) tracks
   `graphics::ScreenState::{Awake, Dimmed, Off}` and controls the
   backlight ([decision 0353](decisions/0353-dim-and-turn-off-the-idle-screen.md)).
-  Panel suspend and the sleep lock are planned. When the state
-  becomes off, graphics suspends the screen device and releases the lock.
-  When input wakes the screen, graphics acquires the lock, resumes the
-  screen device and restores the backlight.
-- A board without `screen_idle` never releases the `Display` lock. Light
-  sleep on a board with a screen needs both features.
+  Graphics releases the lock after it turns off the backlight. When input
+  wakes the screen, graphics acquires the lock before it restores the
+  backlight. A failed restore leaves the screen off and releases the lock.
+- Without `screen_idle`, graphics holds the `Display` lock for its lifetime.
+  Light sleep on a board with a screen needs both features.
+- Panel suspend is planned in [issue 1279](https://github.com/xila-project/core/issues/1279).
+  The screen driver will suspend the panel when the backlight goes off and
+  resume it before graphics restores the backlight.
 - The panel needs time after sleep-out before it shows a frame. Panel
   controllers that follow the MIPI display command set specify up to 120 ms. Screen idle dimming
   already withholds the input that wakes a dark screen, so the delay does not
   cause a blind touch.
-- The screen class gains one command pair for the power state (`GET_POWER_STATE`,
-  `SET_POWER_STATE`). Brightness `0` stays a backlight level and does not put
-  the panel in sleep-in by itself.
+- The planned screen power commands are `GET_POWER_STATE` and
+  `SET_POWER_STATE`. Brightness `0` controls the backlight only.
 
 ### Wi-Fi
 
@@ -495,9 +498,10 @@ at run time, or both.
 | Wi-Fi modem sleep | None: one call in the existing Wi-Fi driver | Active while the radio is on |
 | Battery gauge class | `power_supply` | The board mounts the node of a fuel gauge at boot. The user mounts or unmounts the voltage driver on an ADC node |
 
-With `power_management` off, the build succeeds and adds no code or static
-data: the sleep lock is a zero-sized type, `select_idle_state` is a constant
-and the device commands answer `Unsupported`.
+With `power_management` off, the sleep lock is a zero-sized type and
+`select_idle_state` always returns `IdleState::Halt`. The command identifiers
+and payload layouts are available in both builds. The device returns
+`Unsupported` for the new commands until the adapter implements them.
 
 ## RAM and flash memory
 
@@ -540,8 +544,9 @@ The Nano 33 BLE needs no sleep entry code for light sleep.
 
 1. `task::power`: policy, sleep locks, `select_idle_state`, statistics, host
    tests. No board change.
-2. Power device commands. `SleepController` and the idle hook on the
-   WT32-SC01 Plus, with locks in the Wi-Fi, console and graphics drivers.
+2. Core defines the device commands and `SleepController` and holds the
+   graphics lock. The remaining work is command handling and light sleep
+   entry on the WT32-SC01 Plus, with locks in the Wi-Fi and console drivers.
 3. Remove the periodic wake-ups: network receive wake-up, touch interrupt
    while the screen is off, panel sleep-in.
 4. Deep sleep on the three boards: wake selection, wake reason at boot.
