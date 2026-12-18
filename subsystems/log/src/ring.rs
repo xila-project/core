@@ -308,9 +308,9 @@ pub fn read(reader: &mut Reader, buffer: &mut [u8]) -> usize {
     let buffer = &mut buffer[..length];
     let count = critical_section::with(|_| {
         let (start, end) = ring.bounds();
-        // The offsets wrap: a negative distance means that the reader is
-        // behind the oldest byte.
-        if (start.wrapping_sub(reader.offset) as i32) > 0 {
+        // The offsets wrap. A reader is behind the oldest byte when it is
+        // farther from the end than the ring holds, at any distance.
+        if end.wrapping_sub(reader.offset) > end.wrapping_sub(start) {
             let first = ring.state.first.load(Ordering::Relaxed);
             reader.lost = reader
                 .lost
@@ -418,4 +418,26 @@ pub(crate) unsafe fn snapshot(output: *mut u8, capacity: usize) -> Option<usize>
     }
     fence(Ordering::Acquire);
     (ring.state.generation.load(Ordering::Relaxed) == generation).then_some(length)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reader_more_than_two_gibibytes_behind_is_behind() {
+        static BUFFER: RingBuffer<256> = RingBuffer::new();
+        install(&BUFFER, || Duration::ZERO);
+        record(Level::Error, "test", format_args!("kept"));
+        let mut late = reader();
+        // As if 3 GiB of lines, five of them counted here, came since its
+        // last read.
+        late.offset = late.offset.wrapping_sub(3 << 30);
+        late.sequence = late.sequence.wrapping_sub(5);
+        let mut buffer = [0; LINE_CAPACITY];
+        let count = read(&mut late, &mut buffer);
+        assert_eq!(&buffer[..count], b"(5 log messages lost)\n");
+        let count = read(&mut late, &mut buffer);
+        assert_eq!(&buffer[..count], b"[0.000] error test: kept\n");
+    }
 }
