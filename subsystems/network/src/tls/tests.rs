@@ -82,7 +82,7 @@ mod native {
     };
     use sha2::{Digest, Sha256};
     use std::{
-        cell::RefCell,
+        cell::{Cell, RefCell},
         io::{Read as _, Write as _},
         net::{TcpListener, TcpStream},
         thread,
@@ -257,7 +257,8 @@ mod native {
         }
     }
 
-    struct MemorySocket<'a>(&'a RefCell<ServerConnection>);
+    /// A socket that is the server in memory. While the flag is set, `write` never completes.
+    struct MemorySocket<'a>(&'a RefCell<ServerConnection>, &'a Cell<bool>);
 
     impl embedded_io::ErrorType for MemorySocket<'_> {
         type Error = Kind;
@@ -274,6 +275,9 @@ mod native {
 
     impl embedded_io_async::Write for MemorySocket<'_> {
         async fn write(&mut self, mut bytes: &[u8]) -> Result<usize> {
+            if self.1.get() {
+                core::future::pending::<()>().await;
+            }
             let mut server = self.0.borrow_mut();
             let count = server.read_tls(&mut bytes).unwrap();
             server.process_new_packets().unwrap();
@@ -285,32 +289,49 @@ mod native {
         }
     }
 
+    fn memory_session<'a>(
+        server: &'a RefCell<ServerConnection>,
+        blocked: &'a Cell<bool>,
+        authority: CertificateDer<'static>,
+    ) -> transport::Session<MemorySocket<'a>> {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(authority).unwrap();
+        let configuration = rustls::ClientConfig::builder_with_provider(Arc::new(test_provider()))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        transport::Session::new(
+            MemorySocket(server, blocked),
+            configuration,
+            ServerName::try_from("localhost").unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn memory_fixture() -> (CertificateDer<'static>, ServerConnection) {
+        let fixture = Fixture::new(
+            KeyPair::generate().unwrap(),
+            KeyPair::generate().unwrap(),
+            false,
+            false,
+        );
+        (
+            fixture.authority,
+            ServerConnection::new(fixture.connection).unwrap(),
+        )
+    }
+
     #[test]
-    fn write_resumes_after_draining_buffered_tls_records() {
+    fn write_after_buffered_tls_records_keeps_their_plaintext() {
         task::block_on(async {
-            let fixture = Fixture::new(
-                KeyPair::generate().unwrap(),
-                KeyPair::generate().unwrap(),
-                false,
-                false,
-            );
-            let mut roots = rustls::RootCertStore::empty();
-            roots.add(fixture.authority).unwrap();
-            let configuration =
-                rustls::ClientConfig::builder_with_provider(Arc::new(test_provider()))
-                    .with_protocol_versions(&[&rustls::version::TLS13])
-                    .unwrap()
-                    .with_root_certificates(roots)
-                    .with_no_client_auth();
-            let server = RefCell::new(ServerConnection::new(fixture.connection).unwrap());
-            let mut session = transport::Session::new(
-                MemorySocket(&server),
-                configuration,
-                ServerName::try_from("localhost").unwrap(),
-            )
-            .unwrap();
+            let (authority, connection) = memory_fixture();
+            let server = RefCell::new(connection);
+            let blocked = Cell::new(false);
+            let mut session = memory_session(&server, &blocked, authority);
 
             assert_eq!(session.write(b"ready").await, Ok(5));
+            session.flush().await.unwrap();
             let mut request = [0; 5];
             {
                 let mut server = server.borrow_mut();
@@ -321,22 +342,61 @@ mod native {
                 server.writer().write_all(b"second").unwrap();
             }
 
-            let mut received = [0; 6];
+            let mut received = [0; 16];
             assert_eq!(session.read(&mut received[..1]).await, Ok(1));
             assert_eq!(&received[..1], b"f");
-            assert_eq!(session.write(b"reply").await, Err(Kind::WouldBlock));
-            assert_eq!(session.read(&mut received).await, Ok(4));
-            assert_eq!(&received[..4], b"irst");
-            assert_eq!(session.read(&mut received).await, Ok(6));
-            assert_eq!(&received, b"second");
-
+            // The second record is already received. The write keeps its plaintext.
             assert_eq!(session.write(b"reply").await, Ok(5));
+            session.flush().await.unwrap();
+            let mut count = 0;
+            while count < 10 {
+                count += session.read(&mut received[count..]).await.unwrap();
+            }
+            assert_eq!(&received[..count], b"irstsecond");
+
             server
                 .borrow_mut()
                 .reader()
                 .read_exact(&mut request)
                 .unwrap();
             assert_eq!(&request, b"reply");
+        });
+    }
+
+    #[test]
+    fn a_cancelled_write_does_not_repeat_or_lose_bytes() {
+        task::block_on(async {
+            let (authority, connection) = memory_fixture();
+            let server = RefCell::new(connection);
+            let blocked = Cell::new(false);
+            let mut session = memory_session(&server, &blocked, authority);
+            assert_eq!(session.write(b"ready").await, Ok(5));
+            session.flush().await.unwrap();
+
+            // The socket accepts nothing. The first write only encrypts its bytes.
+            blocked.set(true);
+            assert_eq!(
+                embassy_futures::poll_once(session.write(b"one")),
+                core::task::Poll::Ready(Ok(3))
+            );
+            // The second write waits to send the first record. Cancel it.
+            assert!(embassy_futures::poll_once(session.write(b"two")).is_pending());
+            blocked.set(false);
+            assert_eq!(session.write(b"two").await, Ok(3));
+            session.flush().await.unwrap();
+
+            let mut received = [0; 11];
+            let mut server = server.borrow_mut();
+            let mut reader = server.reader();
+            let mut count = 0;
+            while count < 11 {
+                match reader.read(&mut received[count..]) {
+                    Ok(0) => break,
+                    Ok(read) => count += read,
+                    Err(_) => break,
+                }
+            }
+            assert_eq!(&received[..count], b"readyonetwo");
         });
     }
 
