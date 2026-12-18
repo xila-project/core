@@ -30,6 +30,7 @@ fn configuration(direction: u8, pull: u8, drive_mode: u8, initial_level: u8) -> 
         pull,
         drive_mode,
         initial_level,
+        edge: 0,
         reserved: 0,
     }
 }
@@ -222,7 +223,7 @@ fn capabilities_are_reported_through_control() {
             pull_up: 1,
             pull_down: 1,
             open_drain: 1,
-            reserved: 0,
+            edge: u8::from(cfg!(feature = "gpio-events")),
         }
     );
 }

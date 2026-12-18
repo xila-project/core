@@ -188,3 +188,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0373](0373-hold-model-states-in-the-loader.md)               | Hold model states in the loader                                     | Accepted                   | 2026-12-14 |
 | [0377](0377-share-usb-device-class-registration.md) | Share USB device class registration | Accepted | 2026-12-15 |
 | [0378](0378-release-a-gpio-line-with-its-last-descriptor.md) | Release a GPIO line with its last descriptor | Accepted | 2026-12-18 |
+| [0379](0379-read-gpio-edge-events-from-the-line-node.md) | Read GPIO edge events from the line node | Accepted | 2026-12-18 |

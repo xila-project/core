@@ -396,6 +396,8 @@ for features in iana-europe iana-arctic iana-europe,iana-america iana-all iana-a
   cargo nextest run --locked -p xila-time-zone --features "$features"
   cargo test --locked -p xila-time-zone --features "$features" --doc
 done
+# The GPIO node and its edge events are not in the workspace feature list above.
+cargo nextest run --locked -p xila-drivers-peripherals --features gpio-events
 # The real-time clock features are not in the workspace feature list above.
 cargo nextest run --locked -p xila-time --features services
 cargo test --locked -p xila-time --features services --doc

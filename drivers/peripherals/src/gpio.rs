@@ -6,6 +6,11 @@
 //! `1`; writes to an input line are unsupported. Reads and writes before the
 //! line is configured fail with `DeviceUnavailable`.
 //!
+//! With the `gpio-events` feature, `CONFIGURE` can select edges on an input line.
+//! `read` then waits for an edge and returns the level that the edge led to, and
+//! `poll` reports the line readable when an edge is pending. See
+//! `device::gpio` for the event contract.
+//!
 //! The configuration belongs to the opening. The line returns to high impedance
 //! when the last descriptor of the opening closes.
 //!
@@ -16,6 +21,7 @@
 //! | `0x00` | `CONFIGURE`       | Write     | `ConfigureAbi`  | `VersionAbi` | Releases the line, then requests it as input/output. |
 //! | `0x01` | `RELEASE`         | Write     | `VersionAbi`    | `VersionAbi` | Releases the line, returning it to high impedance.  |
 //! | `0x02` | `GET_CAPABILITIES`| Read      | `VersionAbi`    | `CapabilitiesAbi` | Reports what the line supports.                  |
+//! | `0x03` | `GET_LEVEL`       | Read      | `VersionAbi`    | `LevelAbi`        | Returns the level without waiting (`gpio-events`). |
 //!
 //! Every struct starts with a `version` field equal to [`ABI_VERSION`] and its
 //! reserved fields must be zero; otherwise the command fails with
@@ -23,6 +29,7 @@
 //! `InvalidArgument`. A controller refusal to take the line (unsupported
 //! option, line already in use) is reported as `InputOutput`.
 
+use embedded_hal::digital::InputPin;
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
 use peripherals::gpio::{
@@ -30,11 +37,37 @@ use peripherals::gpio::{
 };
 use shared::AnyByLayout;
 
+#[cfg(feature = "gpio-events")]
+use core::task::{Context, Poll};
+#[cfg(feature = "gpio-events")]
+use device::gpio::{GET_LEVEL, LevelAbi};
+#[cfg(feature = "gpio-events")]
+use file_system::ReadyEvents;
+
+#[cfg(feature = "gpio-events")]
+mod events;
+
 use crate::PeripheralHandle;
 
 use device::gpio::{
     ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, RELEASE, VersionAbi,
 };
+
+/// Bounds of the input handle of a line node. With the `gpio-events` feature the
+/// handle must also detect edges.
+#[cfg(not(feature = "gpio-events"))]
+pub trait LineInput: InputPin + Send {}
+
+#[cfg(not(feature = "gpio-events"))]
+impl<T: InputPin + Send> LineInput for T {}
+
+/// Bounds of the input handle of a line node. With the `gpio-events` feature the
+/// handle must also detect edges.
+#[cfg(feature = "gpio-events")]
+pub trait LineInput: InputPin + Send + peripherals::gpio::EdgeInput {}
+
+#[cfg(feature = "gpio-events")]
+impl<T: peripherals::gpio::EdgeInput + Send> LineInput for T {}
 
 /// Owned line handle. Dropping a configured handle releases the line through
 /// the controller's own handle drop.
@@ -48,6 +81,9 @@ pub struct GpioHandle<C: GpioController + 'static> {
     controller: &'static C,
     line: LineId,
     pin: Option<Pin<C>>,
+    /// Edge detection of the configured input line.
+    #[cfg(feature = "gpio-events")]
+    watch: Option<events::Watch>,
 }
 
 impl<C: GpioController + Sync + 'static> GpioHandle<C> {
@@ -56,11 +92,46 @@ impl<C: GpioController + Sync + 'static> GpioHandle<C> {
             controller,
             line,
             pin: None,
+            #[cfg(feature = "gpio-events")]
+            watch: None,
         }
     }
 
-    fn configure(&mut self, request: &ConfigureAbi) -> Result<()> {
-        check_abi(request.version, request.reserved == 0)?;
+    /// Returns the line to high impedance.
+    fn release(&mut self) {
+        self.pin = None;
+        #[cfg(feature = "gpio-events")]
+        if self.watch.is_some() {
+            // Wake a waiting read and `poll` to check the line again. Notify
+            // before the drop, which removes the registration of the read.
+            file_system::readiness::notify_readiness();
+            self.watch = None;
+        }
+    }
+
+    fn level(&mut self) -> Result<bool>
+    where
+        C::Input<'static>: LineInput,
+    {
+        use embedded_hal::digital::StatefulOutputPin;
+
+        match self.pin.as_mut().ok_or(Kind::DeviceUnavailable)? {
+            Pin::Input(pin) => pin.is_high().map_err(|_| Kind::InputOutput),
+            Pin::Output(pin) => pin.is_set_high().map_err(|_| Kind::InputOutput),
+        }
+    }
+
+    fn configure(&mut self, request: &ConfigureAbi) -> Result<()>
+    where
+        C::Input<'static>: LineInput,
+    {
+        // A system without edge events rejects `edge`.
+        check_abi(
+            request.version,
+            request.reserved == 0 && (cfg!(feature = "gpio-events") || request.edge == 0),
+        )?;
+        #[cfg(feature = "gpio-events")]
+        let edges = events::edges(request.edge, request.direction)?;
 
         let pull = match request.pull {
             0 => Pull::Disabled,
@@ -71,14 +142,24 @@ impl<C: GpioController + Sync + 'static> GpioHandle<C> {
 
         // Release the current line before requesting it again, or the
         // controller would refuse the new request as already in use.
-        self.pin = None;
+        self.release();
 
         self.pin = Some(match request.direction {
-            0 => Pin::Input(
-                self.controller
+            0 => {
+                #[cfg_attr(not(feature = "gpio-events"), allow(unused_mut))]
+                let mut pin = self
+                    .controller
                     .request_input(self.line, InputConfig::new(pull))
-                    .map_err(|_| Kind::InputOutput)?,
-            ),
+                    .map_err(|_| Kind::InputOutput)?;
+                #[cfg(feature = "gpio-events")]
+                if let Some(edges) = edges {
+                    use peripherals::gpio::EdgeInput;
+
+                    pin.listen(edges).map_err(|_| Kind::InputOutput)?;
+                    self.watch = Some(events::Watch::new());
+                }
+                Pin::Input(pin)
+            }
             1 => {
                 let drive_mode = match request.drive_mode {
                     0 => DriveMode::PushPull,
@@ -119,7 +200,7 @@ impl<C: GpioController + Sync + 'static> GpioHandle<C> {
             pull_up: u8::from(capabilities.pull_up),
             pull_down: u8::from(capabilities.pull_down),
             open_drain: u8::from(capabilities.open_drain),
-            reserved: 0,
+            edge: u8::from(cfg!(feature = "gpio-events") && capabilities.input),
         })
     }
 }
@@ -127,26 +208,56 @@ impl<C: GpioController + Sync + 'static> GpioHandle<C> {
 impl<C> PeripheralHandle for GpioHandle<C>
 where
     C: GpioController + Sync + 'static,
-    C::Input<'static>: Send,
+    C::Input<'static>: LineInput,
     C::Output<'static>: Send,
 {
     const ENDS_SESSION: bool = true;
+    #[cfg(feature = "gpio-events")]
+    const HAS_READINESS: bool = true;
 
     fn end_session(&mut self) {
-        self.pin = None;
+        self.release();
     }
 
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
-        use embedded_hal::digital::{InputPin, StatefulOutputPin};
-
         let first = buffer.first_mut().ok_or(Kind::InvalidArgument)?;
 
-        *first = match self.pin.as_mut().ok_or(Kind::DeviceUnavailable)? {
-            Pin::Input(pin) => u8::from(pin.is_high().map_err(|_| Kind::InputOutput)?),
-            Pin::Output(pin) => u8::from(pin.is_set_high().map_err(|_| Kind::InputOutput)?),
-        };
+        #[cfg(feature = "gpio-events")]
+        if self.watch.is_some() {
+            *first = u8::from(self.take_edge()?.is_high());
+            return Ok(1);
+        }
+
+        *first = u8::from(self.level()?);
 
         Ok(1)
+    }
+
+    #[cfg(feature = "gpio-events")]
+    fn poll_read(&mut self, context: &mut Context<'_>, buffer: &mut [u8]) -> Poll<Result<usize>> {
+        // Register before the probe, so that no edge is lost between them.
+        if let Some(watch) = &self.watch
+            && let Err(error) = watch.register(context.waker())
+        {
+            return Poll::Ready(Err(error));
+        }
+        match self.read(buffer) {
+            Err(Kind::WouldBlock) if self.watch.is_some() => Poll::Pending,
+            result => Poll::Ready(result),
+        }
+    }
+
+    #[cfg(feature = "gpio-events")]
+    fn readiness(&mut self, interests: ReadyEvents) -> ReadyEvents {
+        // Only a line with edge detection can make a read wait.
+        if self.watch.is_none() {
+            return interests;
+        }
+        match self.detect() {
+            Ok(true) => interests & ReadyEvents::READ,
+            Ok(false) => ReadyEvents::empty(),
+            Err(_) => ReadyEvents::ERROR,
+        }
     }
 
     fn write(&mut self, buffer: &[u8]) -> Result<usize> {
@@ -179,12 +290,22 @@ where
             *CONFIGURE::cast_output(output)? = version_abi();
         } else if command == RELEASE::IDENTIFIER {
             check_version(RELEASE::cast_input(input)?)?;
-            self.pin = None;
+            self.release();
             *RELEASE::cast_output(output)? = version_abi();
         } else if command == GET_CAPABILITIES::IDENTIFIER {
             check_version(GET_CAPABILITIES::cast_input(input)?)?;
             *GET_CAPABILITIES::cast_output(output)? = self.capabilities()?;
         } else {
+            #[cfg(feature = "gpio-events")]
+            if command == GET_LEVEL::IDENTIFIER {
+                check_version(GET_LEVEL::cast_input(input)?)?;
+                *GET_LEVEL::cast_output(output)? = LevelAbi {
+                    version: ABI_VERSION,
+                    level: u8::from(self.level()?),
+                    reserved: 0,
+                };
+                return Ok(());
+            }
             return Err(Kind::Unsupported);
         }
 
@@ -224,7 +345,7 @@ pub async fn mount_gpio<C>(
 ) -> io_error::Result<()>
 where
     C: GpioController + Sync + 'static,
-    C::Input<'static>: Send,
+    C::Input<'static>: LineInput,
     C::Output<'static>: Send,
 {
     use file_system::Path;
