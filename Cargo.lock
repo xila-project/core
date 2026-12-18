@@ -3122,6 +3122,7 @@ version = "0.1.0"
 dependencies = [
  "bt-hci",
  "bt-hci-transport",
+ "critical-section",
  "embassy-futures",
  "embassy-sync 0.8.0",
  "embedded-io",
@@ -3132,9 +3133,15 @@ dependencies = [
  "xila-device",
  "xila-file-system",
  "xila-io-error",
+ "xila-little-fs",
+ "xila-log",
  "xila-network",
  "xila-shared",
  "xila-task",
+ "xila-testing-support",
+ "xila-time",
+ "xila-users",
+ "xila-virtual-file-system",
 ]
 
 [[package]]
