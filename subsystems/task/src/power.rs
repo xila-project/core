@@ -253,8 +253,8 @@ mod enabled {
     /// The guard is one byte. A leaked guard keeps the system out of light
     /// sleep until the next boot.
     #[must_use = "the lock is released when the guard is dropped"]
-    #[derive(Debug)]
-    pub struct SleepLock(LockClass);
+    #[derive(Debug, Default)]
+    pub struct SleepLock(Option<LockClass>);
 
     impl SleepLock {
         /// Acquire a sleep lock for `class`.
@@ -267,13 +267,20 @@ mod enabled {
         /// Panics when 255 locks of `class` are already held.
         pub fn acquire(class: LockClass) -> Self {
             POWER.acquire(class);
-            Self(class)
+            Self(Some(class))
+        }
+
+        /// Whether this guard holds a lock. The default guard is empty.
+        pub const fn is_held(&self) -> bool {
+            self.0.is_some()
         }
     }
 
     impl Drop for SleepLock {
         fn drop(&mut self) {
-            POWER.release(self.0);
+            if let Some(class) = self.0 {
+                POWER.release(class);
+            }
         }
     }
 
@@ -327,7 +334,7 @@ mod disabled {
     /// `power_management` feature the system never enters light sleep and
     /// the guard is a zero-sized type.
     #[must_use = "the lock is released when the guard is dropped"]
-    #[derive(Debug)]
+    #[derive(Debug, Default)]
     pub struct SleepLock(());
 
     impl SleepLock {
@@ -336,6 +343,12 @@ mod disabled {
         pub fn acquire(class: LockClass) -> Self {
             let _ = class;
             Self(())
+        }
+
+        /// Whether this guard holds a lock. Always false without power management.
+        #[inline(always)]
+        pub const fn is_held(&self) -> bool {
+            false
         }
     }
 
