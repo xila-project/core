@@ -1,13 +1,13 @@
 //! Generic character-device wrapper around a peripheral handle.
 
-use core::task::{Context as TaskContext, Poll};
+use core::task::{Context as TaskContext, Poll, Waker};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use alloc::boxed::Box;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{
-    BaseOperations, CharacterDevice, Context, ControlCommandIdentifier, MountOperations,
-    ReadyEvents, Size, ready,
+    BaseOperations, CharacterDevice, Context, ControlCommandIdentifier, MountOperations, Operation,
+    ReadyEvents, Size, readiness::ReadinessWaiter, ready,
 };
 use io_error::{Kind, Result};
 use shared::AnyByLayout;
@@ -36,21 +36,13 @@ pub trait PeripheralHandle: Send {
     /// Releases session state when the last descriptor of the opening closes.
     fn end_session(&mut self) {}
 
+    /// Set to true when a [`Self::read`] that returns `Kind::WouldBlock` waits:
+    /// the handle then calls `notify_readiness` after the change that ends the
+    /// wait. Without it, the caller receives the error.
+    const READ_WAITS: bool = false;
+
     /// Read available bytes into `buffer`. `Ok(0)` means end of stream.
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize>;
-
-    /// Read for a descriptor that can wait. Return `Pending` only when the
-    /// waker of `context` is registered for the next change. A non-blocking
-    /// descriptor polls once and reports `Pending` as `WouldBlock`. The default
-    /// makes one `read` attempt. A handle that can return `Pending` must set
-    /// `HAS_READINESS`.
-    fn poll_read(
-        &mut self,
-        _context: &mut TaskContext<'_>,
-        buffer: &mut [u8],
-    ) -> Poll<Result<usize>> {
-        Poll::Ready(self.read(buffer))
-    }
 
     /// Write bytes from `buffer` and return the number accepted.
     fn write(&mut self, buffer: &[u8]) -> Result<usize>;
@@ -77,9 +69,13 @@ pub trait PeripheralHandle: Send {
     }
 }
 
-/// Marker stored in the `Context` of each descriptor of an opening: the one
-/// that acquired the device and its duplicates.
-struct Opening;
+/// Stored in the `Context` of each descriptor of an opening: the one that
+/// acquired the device and its duplicates.
+#[derive(Default)]
+struct Opening {
+    /// Registration of the waiting read of this descriptor in the readiness hub.
+    waiter: Option<core::pin::Pin<Box<ReadinessWaiter>>>,
+}
 
 /// The contexts that share an opening. It does not depend on the handle type, so
 /// that its code exists once in the firmware.
@@ -100,7 +96,7 @@ impl Holders {
             return Context::new_empty();
         }
         self.count.fetch_add(1, Ordering::AcqRel);
-        Context::new(Some(Opening))
+        Context::new(Some(Opening::default()))
     }
 
     /// Removes `context` from the opening. Returns `true` when it was the last
@@ -125,6 +121,17 @@ impl Holders {
     }
 }
 
+/// Registers the waiting read of the descriptor of `context`.
+fn register(context: &mut Context, waker: &Waker) -> Result<()> {
+    context
+        .get_private_data_mutable_of_type::<Opening>()
+        .ok_or(Kind::InvalidArgument)?
+        .waiter
+        .get_or_insert_with(|| Box::pin(ReadinessWaiter::default()))
+        .as_ref()
+        .register(waker)
+}
+
 /// Character device exposing a [`PeripheralHandle`] through the VFS polling contract.
 ///
 /// Opening is exclusive: while one opening is held, another `open` returns
@@ -132,7 +139,8 @@ impl Holders {
 /// opening. The `close` of the last context of the opening ends the session and
 /// frees the device. Write, flush and control never return `Pending`; they run
 /// once through `ready` and return `WouldBlock` if the handle is in use. Read
-/// returns `Pending` only for a handle that waits in `poll_read`.
+/// returns `Pending` only for a handle with `READ_WAITS`. Each descriptor then
+/// has its own registration, which `cancel_operation` removes.
 /// Reads and writes ignore the absolute position because the device is a stream.
 pub struct PeripheralDevice<H> {
     holders: Holders,
@@ -196,7 +204,7 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
             self.holders.count.store(0, Ordering::Release);
             return Err(error);
         }
-        context.set_private_data(Box::new(Opening));
+        context.set_private_data(Box::default() as Box<Opening>);
         Ok(())
     }
 
@@ -209,20 +217,42 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
 
     fn read(
         &self,
-        _: &mut Context,
+        context: &mut Context,
         cx: &mut TaskContext<'_>,
         buffer: &mut [u8],
         _absolute_position: Size,
     ) -> Poll<Result<usize>> {
-        match self.with_handle(|handle| Ok(handle.poll_read(cx, buffer))) {
-            Ok(result) => result,
-            // A read that waits must not fail on a short contention of the
-            // handle. It tries again.
-            Err(Kind::WouldBlock) if H::HAS_READINESS => {
-                cx.waker().wake_by_ref();
-                Poll::Pending
+        let mut registered = false;
+        loop {
+            match self.with_handle(|handle| Ok(handle.read(buffer))) {
+                Ok(Err(Kind::WouldBlock)) if H::READ_WAITS => {
+                    if registered {
+                        return Poll::Pending;
+                    }
+                    // Register, then probe again, so that no change is lost.
+                    if let Err(error) = register(context, cx.waker()) {
+                        return Poll::Ready(Err(error));
+                    }
+                    registered = true;
+                }
+                // A read that waits must not fail on a short contention of the
+                // handle. It tries again.
+                Err(Kind::WouldBlock) if H::READ_WAITS => {
+                    cx.waker().wake_by_ref();
+                    return Poll::Pending;
+                }
+                Ok(result) => return Poll::Ready(result),
+                Err(error) => return Poll::Ready(Err(error)),
             }
-            Err(error) => Poll::Ready(Err(error)),
+        }
+    }
+
+    fn cancel_operation(&self, context: &mut Context, operation: Operation) {
+        if H::READ_WAITS
+            && operation == Operation::Read
+            && let Some(opening) = context.get_private_data_mutable_of_type::<Opening>()
+        {
+            opening.waiter = None;
         }
     }
 
@@ -281,7 +311,6 @@ impl<H: PeripheralHandle> CharacterDevice for PeripheralDevice<H> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::task::Waker;
 
     #[derive(Default)]
     struct Sink {

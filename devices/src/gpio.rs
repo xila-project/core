@@ -24,10 +24,11 @@
 //! `CONFIGURE` with a non-zero `edge` starts the detection on an input line.
 //! `read` then returns one byte for each detection: `1` after a rising edge and
 //! `0` after a falling edge. A blocking `read` waits for an edge. A
-//! non-blocking `read` fails with `ResourceBusy` when no edge is pending. `poll`
+//! non-blocking `read` fails with `WouldBlock` when no edge is pending. `poll`
 //! reports the line readable when an edge is pending. The line keeps no queue:
 //! edges that occur before the next `read` give one event, with the direction of
-//! the newest edge. An event has no timestamp. `GET_LEVEL` returns the level
+//! the newest edge. With both edges, the direction can be the level that the
+//! line has when the system takes the event. An event has no timestamp. `GET_LEVEL` returns the level
 //! without waiting.
 //!
 //! A system without edge events rejects a non-zero `edge` with

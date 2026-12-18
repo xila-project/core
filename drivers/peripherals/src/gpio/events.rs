@@ -1,38 +1,23 @@
 //! Edge events of a GPIO line node.
 //!
 //! The lower half latches edges and keeps one waker. The node always gives it a
-//! waker that notifies the readiness hub. A blocking read and every `poll`
-//! register in the hub, so one edge wakes all of them and no waiter can replace
-//! the registration of another.
+//! waker that notifies the readiness hub. Each waiting descriptor and every
+//! `poll` have their own registration in the hub, so one edge wakes all of them
+//! and no waiter can replace the registration of another.
 
-use alloc::boxed::Box;
 use core::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 
-use file_system::readiness::{ReadinessWaiter, notify_readiness};
+use file_system::readiness::notify_readiness;
 use io_error::{Kind, Result};
 use peripherals::gpio::{EdgeInput, Edges, GpioController, PinState};
 
 use super::{GpioHandle, LineInput, Pin};
 
 /// Edge detection state of an input line.
+#[derive(Default)]
 pub(super) struct Watch {
-    /// Registration of the waiting read in the readiness hub.
-    waiter: core::pin::Pin<Box<ReadinessWaiter>>,
     /// Level after a detected edge that no read returned yet.
     level: Option<PinState>,
-}
-
-impl Watch {
-    pub(super) fn new() -> Self {
-        Self {
-            waiter: Box::pin(ReadinessWaiter::default()),
-            level: None,
-        }
-    }
-
-    pub(super) fn register(&self, waker: &Waker) -> Result<()> {
-        self.waiter.as_ref().register(waker)
-    }
 }
 
 /// Decodes `ConfigureAbi::edge`. Only an input line detects edges.

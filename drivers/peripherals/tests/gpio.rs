@@ -5,6 +5,8 @@ use core::task::{self, Poll, Waker};
 use device::gpio::{
     ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, RELEASE, VersionAbi,
 };
+#[cfg(not(feature = "gpio-events"))]
+use device::gpio::{GET_LEVEL, LevelAbi};
 use drivers_peripherals::{PeripheralDevice, PeripheralHandle, gpio::GpioHandle};
 use file_system::{BaseOperations, Context, ControlCommand};
 use io_error::Kind;
@@ -155,6 +157,33 @@ fn invalid_fields_are_rejected() {
     assert_eq!(
         configure(&mut handle, reserved_set),
         Err(Kind::InvalidArgument)
+    );
+}
+
+#[cfg(not(feature = "gpio-events"))]
+#[test]
+fn edge_events_need_their_feature() {
+    let controller = controller(CAPABILITIES);
+    let mut handle = GpioHandle::new(controller, LineId::new(0));
+
+    let request = ConfigureAbi {
+        edge: 1,
+        ..configuration(0, 0, 0, 0)
+    };
+    assert_eq!(configure(&mut handle, request), Err(Kind::InvalidArgument));
+
+    let input = VersionAbi {
+        version: ABI_VERSION,
+        reserved: 0,
+    };
+    let mut output = LevelAbi::default();
+    assert_eq!(
+        handle.control(
+            GET_LEVEL::IDENTIFIER,
+            AnyByLayout::from(&input),
+            AnyByLayout::from_mutable(&mut output),
+        ),
+        Err(Kind::Unsupported)
     );
 }
 
