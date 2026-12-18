@@ -163,7 +163,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0347](0347-transfer-files-over-the-console.md)               | Transfer files over the console                                     | Accepted                   | 2026-12-06 |
 | [0348](0348-factory-reset-and-password-recovery.md)          | Factory reset and recovery of a lost password                       | Accepted                   | 2026-12-06 |
 | [0349](0349-write-a-minimal-multicast-dns-responder.md)      | Write a minimal multicast DNS responder                             | Accepted                   | 2026-12-06 |
-| [0350](0350-power-management.md)                              | Select sleep states in the executor idle path with sleep locks      | Proposed                   | 2026-12-06 |
+| [0350](0350-power-management.md)                              | Select sleep states in the executor idle path with sleep locks      | Accepted                   | 2026-12-18 |
 | [0351](0351-supervise-executors-with-a-hardware-watchdog.md)  | Supervise the executors with a hardware watchdog                   | Accepted                   | 2026-12-06 |
 | [0352](0352-synchronous-path-resolution.md)                 | Resolve paths and check permissions in plain functions              | Accepted                   | 2026-12-07 |
 | [0353](0353-dim-and-turn-off-the-idle-screen.md)              | Dim and turn off the screen backlight when idle                     | Accepted                   | 2026-12-06 |

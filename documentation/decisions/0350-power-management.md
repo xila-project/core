@@ -1,7 +1,7 @@
 # 0350. Select sleep states in the executor idle path with sleep locks
 
-- Status: Proposed
-- Date: 2026-12-06
+- Status: Accepted
+- Date: 2026-12-18
 - Source: [Core #1096](https://github.com/xila-project/core/issues/1096)
 - Crates: `task`, `lifecycle`, `device`, `peripherals`, `drivers_peripherals`, `graphics`, `network`
 - Review trigger: A measured board shows that light sleep saves less than its RAM and flash cost, or a radio library can keep an association during light sleep.
