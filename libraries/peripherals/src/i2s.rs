@@ -22,10 +22,10 @@
 //!   sent.
 //!
 //! No operation waits until the queued samples are sent (core#1295). A
-//! producer that needs its last samples on the wire writes
-//! [`Capabilities::transmit_buffer_bytes`] bytes of silence after them. The
-//! last samples are then in full blocks, which the controller sends before
-//! it can underrun.
+//! producer that needs its last samples on the wire writes whole frames of
+//! silence after them, at least [`Capabilities::transmit_buffer_bytes`]
+//! bytes in total (rounded up to whole frames). The last samples are then in
+//! full blocks, which the controller sends before it can underrun.
 
 /// Frame format on the wire.
 #[repr(u8)]

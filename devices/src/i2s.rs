@@ -25,9 +25,10 @@
 //!
 //! `flush` returns at once and does not send queued samples. No command
 //! waits until they are sent (core#1295). To get the last samples on the
-//! wire, write `transmit_buffer_bytes` bytes of silence after them: the last
-//! samples are then in full blocks, which the controller sends before it can
-//! underrun.
+//! wire, write whole frames of silence after them, at least
+//! `transmit_buffer_bytes` bytes in total (rounded up to whole frames): the
+//! last samples are then in full blocks, which the controller sends before it
+//! can underrun.
 //!
 //! # Control commands (kind `b'I'`)
 //!

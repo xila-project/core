@@ -42,8 +42,9 @@ holds accepted samples until their block is full, it can wait for more than
 one full block before the first transfer, and it can discard a partly filled
 block at an underrun or at stop. The contract has no drain operation
 ([Core #1295](https://github.com/xila-project/core/issues/1295)). A producer
-that needs its last samples on the wire writes one buffer of silence after
-them, as the mixer output adapter of Core #1264 plans to do. A drain operation
+that needs its last samples on the wire writes whole frames of silence after
+them, at least one buffer in total (rounded up to whole frames), as the mixer
+output adapter of Core #1264 plans to do. A drain operation
 needs code in every lower half and a test of the end of the queue on
 hardware, and no application needs it yet.
 
@@ -64,10 +65,11 @@ controller to the speaker or to an I2S node, not to both.
 - RAM: the node holds the controller only. The controller reserves its
   buffers at start and frees them at stop and at close. On the WT32-SC01
   Plus, the feature with the Espressif adapter adds 248 bytes of static RAM,
-  and a started stream reserves 4,144 bytes of DMA memory.
+  and a started stream reserves 4,080 bytes of DMA memory (a 4,032-byte
+  buffer and four 12-byte descriptors).
 - Flash memory: with the feature off, no code. On the WT32-SC01 Plus, the
-  feature with the Espressif adapter adds 19,232 bytes to the application
-  image (measured on 2026-12-15).
+  feature with the Espressif adapter adds about 20 KB to the application
+  image (measured on 2026-12-18, table in xila-project/platforms#534).
 - CPU time: one copy for each sample through the VFS, none for a producer
   that uses `write_with`.
 - Security and stability: reads and writes transfer whole frames only, and
