@@ -30,6 +30,10 @@ CONSOLE_FEATURE_SETS = {
     "console_protocol": ["--features", "console_protocol"],
     "console_protocol_debugging": ["--features", "console_protocol_debugging"],
 }
+SERVICES_FEATURE_SETS = {
+    "default": [],
+    "services": ["--features", "services"],
+}
 CAPTURE_FEATURE_SETS = {
     "graphics": FEATURE_SETS["graphics"],
     "graphics_capture": ["--features", "graphics_capture"],
@@ -226,12 +230,15 @@ def main() -> int:
     mode.add_argument("--update-baseline", action="store_true")
     mode.add_argument("--console-protocol", action="store_true")
     mode.add_argument("--graphics-capture", action="store_true")
+    mode.add_argument("--services", action="store_true")
     arguments = parser.parse_args()
     comparison = None
     if arguments.console_protocol:
         comparison = CONSOLE_FEATURE_SETS
     elif arguments.graphics_capture:
         comparison = CAPTURE_FEATURE_SETS
+    elif arguments.services:
+        comparison = SERVICES_FEATURE_SETS
     check_baseline = not arguments.update_baseline and comparison is None
     if check_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
         check_baseline_update(base, os.environ.get("SIZE_PROBE_PULL_REQUEST_BODY", ""))

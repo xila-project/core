@@ -1828,6 +1828,7 @@ dependencies = [
  "xila-memory",
  "xila-memory-file-system",
  "xila-network",
+ "xila-services",
  "xila-shared",
  "xila-task",
  "xila-time",
@@ -2077,6 +2078,22 @@ dependencies = [
 [[package]]
 name = "xila-peripherals"
 version = "0.1.0"
+
+[[package]]
+name = "xila-services"
+version = "0.1.0"
+dependencies = [
+ "miniserde",
+ "xila-executable",
+ "xila-file-system",
+ "xila-io-error",
+ "xila-lifecycle",
+ "xila-log",
+ "xila-shared",
+ "xila-task",
+ "xila-users",
+ "xila-virtual-file-system",
+]
 
 [[package]]
 name = "xila-shared"
