@@ -3,9 +3,10 @@
 //! A read gives the lines of the log ring buffer, from the oldest line that the
 //! ring held at the open. Zero bytes mean that the reader has every line. A
 //! later read on the same file gives the lines that came after, so a reader
-//! follows the log with repeated reads. If the ring dropped lines that the
-//! reader did not read, the line `(N log messages lost)` comes first. `write`
-//! fails with `Unsupported`.
+//! follows the log with repeated reads. One read returns at most 192 bytes,
+//! also with a larger buffer. If the ring dropped lines that the reader did not
+//! read, the line `(N log messages lost)` comes first. `write` fails with
+//! `Unsupported`.
 //!
 //! A level is one byte: 0 is off, then 1 error, 2 warning, 3 information,
 //! 4 debug and 5 trace.
