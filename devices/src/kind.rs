@@ -20,10 +20,10 @@
 //! | `b'L'`    | `0x4C` | Bluetooth LE        | `device::bluetooth` / `bluetooth`       |
 //! | `b'a'`    | `0x61` | ADC                 | `device::adc` / `drivers_peripherals::adc`|
 //! | `b'c'`    | `0x63` | CAN                 | `device::can` / `drivers_peripherals::can` |
-//! | `b'l'`    | `0x6C` | Log                 | `device::log` / `drivers_core`           |
 //! | `b'g'`    | `0x67` | GPIO                | `device::gpio` / `drivers_peripherals::gpio` |
 //! | `b'h'`    | `0x68` | Human interface emulation | `device::human_interface` / `drivers_peripherals::human_interface` |
 //! | `b'i'`    | `0x69` | I2C                 | `device::i2c` / `drivers_peripherals::i2c`|
+//! | `b'l'`    | `0x6C` | Log                 | `device::log` / `drivers_core`           |
 //! | `b'n'`    | `0x6E` | Network interface   | `network`                                |
 //! | `b'o'`    | `0x6F` | 1-Wire               | `device::one_wire` / `drivers_peripherals::one_wire` |
 //! | `b'p'`    | `0x70` | PWM                 | `device::pwm` / `drivers_peripherals::pwm`|
