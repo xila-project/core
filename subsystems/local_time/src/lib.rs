@@ -69,11 +69,9 @@ use embassy_sync::{
     blocking_mutex::{Mutex as BlockingMutex, raw::CriticalSectionRawMutex},
     mutex::Mutex,
 };
-use file_system::{
-    AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special, Statistics,
-};
+use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special};
 use task::TaskIdentifier;
-use users::{GroupIdentifier, UserIdentifier};
+use users::UserIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 
 pub use time_zone::{self, ParseError, TimeZone};
@@ -230,21 +228,6 @@ pub const fn utc() -> TimeZone {
     TimeZone::utc()
 }
 
-/// Whether only root can have written a file: it belongs to root, others may
-/// not write it, and its group may only if it is root's group.
-fn is_written_by_root_only(statistics: &Statistics) -> bool {
-    statistics.user == UserIdentifier::ROOT
-        && !statistics
-            .permissions
-            .get_others()
-            .contains(Permission::Write)
-        && (statistics.group == GroupIdentifier::ROOT
-            || !statistics
-                .permissions
-                .get_group()
-                .contains(Permission::Write))
-}
-
 /// Read the stored setting, without a fallback.
 ///
 /// Fails with `NotFound` when there is no file, `PermissionDenied` when the
@@ -265,7 +248,7 @@ pub async fn read(
 
     let result = async {
         let statistics = file.get_statistics().await?;
-        if statistics.kind != Kind::File || !is_written_by_root_only(&statistics) {
+        if statistics.kind != Kind::File || !statistics.is_written_by_root_only() {
             return Err(io_error::Kind::PermissionDenied);
         }
         // One byte more than the limit tells a full file from a larger one.
