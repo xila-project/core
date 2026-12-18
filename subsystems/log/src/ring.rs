@@ -9,9 +9,10 @@
 //!
 //! Each record is one text line, `[12.345] warning target: message`, with the
 //! time since boot in seconds. A line has at most [`LINE_CAPACITY`] bytes: a
-//! longer message ends with `…`. Control characters, line feeds included,
-//! become spaces, so one record is always one line. When the ring is full, the
-//! oldest whole lines go first.
+//! longer message ends with `…`. ASCII control characters except the tab,
+//! line feeds included, become spaces, so one record is always one line. The
+//! C1 control characters (U+0080 to U+009F) stay as they are. When the ring is
+//! full, the oldest whole lines go first.
 //!
 //! Writers take a critical section for the copy into the ring, so messages
 //! from interrupt handlers and from a second core are safe. The formatting
