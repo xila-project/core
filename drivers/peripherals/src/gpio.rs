@@ -6,6 +6,9 @@
 //! `1`; writes to an input line are unsupported. Reads and writes before the
 //! line is configured fail with `DeviceUnavailable`.
 //!
+//! The configuration belongs to the opening. The line returns to high impedance
+//! when the last descriptor of the opening closes.
+//!
 //! # Control commands (kind `b'g'`)
 //!
 //! | Number | Command           | Direction | Input           | Output       | Effect                                              |
@@ -127,6 +130,12 @@ where
     C::Input<'static>: Send,
     C::Output<'static>: Send,
 {
+    const ENDS_SESSION: bool = true;
+
+    fn end_session(&mut self) {
+        self.pin = None;
+    }
+
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
         use embedded_hal::digital::{InputPin, StatefulOutputPin};
 
