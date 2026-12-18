@@ -36,6 +36,9 @@ pub enum Error {
     NotInitialized,
     /// The spawner does not exist, or no registered spawner can run the task.
     NoSpawnerAvailable,
+    /// The caller is neither root nor the task owner.
+    #[cfg(feature = "process_control")]
+    OperationNotPermitted,
 }
 
 impl fmt::Display for Error {
@@ -61,6 +64,8 @@ impl fmt::Display for Error {
             Error::AlreadySet => write!(f, "{}", t!("errors.already_set")),
             Error::NotInitialized => write!(f, "{}", t!("errors.not_initialized")),
             Error::NoSpawnerAvailable => write!(f, "{}", t!("errors.no_spawner_available")),
+            #[cfg(feature = "process_control")]
+            Error::OperationNotPermitted => io_error::Kind::OperationNotPermitted.fmt(f),
         }
     }
 }
@@ -84,6 +89,8 @@ impl From<Error> for io_error::Kind {
                 Self::OutOfMemory
             }
             NotInitialized | NoSpawnerAvailable => Self::DeviceUnavailable,
+            #[cfg(feature = "process_control")]
+            OperationNotPermitted => Self::OperationNotPermitted,
         }
     }
 }
