@@ -16,6 +16,14 @@
 //! those lowercase names (parsing ignores ASCII case), for options such as
 //! `--log-level warning`.
 //!
+//! # Ring buffer and run-time levels
+//!
+//! The `ring_buffer` Cargo feature adds two things. The `ring` module keeps
+//! the most recent lines in RAM, for a later reader and for the crash report
+//! ([`snapshot_tail`]). The console and the ring each have a level that can
+//! change at run time (`set_console_level`, `set_ring_level`). Without the
+//! feature, the [`LoggerTrait`] alone decides what passes.
+//!
 //! - `error`: an operation failed, and something the person or the system
 //!   expected did not happen.
 //! - `warning`: something unexpected happened, and the system recovered or
@@ -54,6 +62,14 @@ use embassy_sync::once_lock::OnceLock;
 use log_external::Log;
 use log_external::Metadata;
 pub use log_external::{debug, error, info as information, trace, warn as warning};
+
+#[cfg(feature = "ring_buffer")]
+mod levels;
+#[cfg(feature = "ring_buffer")]
+pub mod ring;
+
+#[cfg(feature = "ring_buffer")]
+pub use levels::{console_level, ring_level, set_console_level, set_ring_level};
 
 const BOLD: &str = "\x1b[0;1m";
 const RED: &str = "\x1b[0;41m";
@@ -312,13 +328,36 @@ pub trait LoggerTrait: Send + Sync {
 
 struct Logger(&'static dyn LoggerTrait);
 
+impl Logger {
+    /// Whether the console, which is the installed logger, takes `level`.
+    #[cfg(not(feature = "ring_buffer"))]
+    fn console_enabled(&self, level: Level) -> bool {
+        self.0.enabled(level)
+    }
+
+    #[cfg(feature = "ring_buffer")]
+    fn console_enabled(&self, level: Level) -> bool {
+        console_level().enables(level)
+    }
+}
+
 impl Log for Logger {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        self.0.enabled(Level::from(metadata.level()))
+        let level = Level::from(metadata.level());
+        #[cfg(feature = "ring_buffer")]
+        if ring::is_installed() && ring_level().enables(level) {
+            return true;
+        }
+        self.console_enabled(level)
     }
 
     fn log(&self, record: &log_external::Record) {
-        if !self.enabled(record.metadata()) {
+        let level = Level::from(record.level());
+        #[cfg(feature = "ring_buffer")]
+        if ring_level().enables(level) {
+            ring::record(level, record.target(), *record.args());
+        }
+        if !self.console_enabled(level) {
             return;
         }
         self.0.log(&Record::from_log_external(record));
@@ -332,7 +371,11 @@ impl Log for Logger {
 static LOGGER_INSTANCE: OnceLock<Logger> = OnceLock::new();
 
 pub fn initialize(logger: &'static dyn LoggerTrait) -> Result<(), log_external::SetLoggerError> {
-    let log = LOGGER_INSTANCE.get_or_init(|| Logger(logger));
+    let log = LOGGER_INSTANCE.get_or_init(|| {
+        #[cfg(feature = "ring_buffer")]
+        levels::set_console_default(logger);
+        Logger(logger)
+    });
 
     if install(log).is_err() {
         logger.log(&Record {
@@ -345,15 +388,15 @@ pub fn initialize(logger: &'static dyn LoggerTrait) -> Result<(), log_external::
     Ok(())
 }
 
-/// Register `log` as the global logger and enable every level.
+/// Register `log` as the global logger and set the maximum level.
 #[cfg(target_has_atomic = "ptr")]
 fn install(log: &'static Logger) -> Result<(), log_external::SetLoggerError> {
     let result = log_external::set_logger(log);
-    log_external::set_max_level(log_external::LevelFilter::Trace);
+    apply_initial_ceiling();
     result
 }
 
-/// Register `log` as the global logger and enable every level.
+/// Register `log` as the global logger and set the maximum level.
 ///
 /// Without pointer compare-and-swap, `log` only offers racy setters. One
 /// critical section serializes every call made through this crate.
@@ -361,16 +404,37 @@ fn install(log: &'static Logger) -> Result<(), log_external::SetLoggerError> {
 fn install(log: &'static Logger) -> Result<(), log_external::SetLoggerError> {
     critical_section::with(|_| {
         // SAFETY: the critical section excludes every other `initialize`
-        // call, the only place Xila sets the logger and maximum level. Firmware
-        // and HAL crates must not call `log::set_logger_racy` or
-        // `log::set_max_level_racy` themselves outside this critical section.
-        // Logging concurrently with these setters is allowed by `log`.
-        unsafe {
-            let result = log_external::set_logger_racy(log);
-            log_external::set_max_level_racy(log_external::LevelFilter::Trace);
-            result
-        }
+        // call, the only place Xila sets the logger. Firmware and HAL crates
+        // must not call `log::set_logger_racy` or `log::set_max_level_racy`
+        // themselves outside this critical section. Logging concurrently with
+        // these setters is allowed by `log`.
+        let result = unsafe { log_external::set_logger_racy(log) };
+        apply_initial_ceiling();
+        result
     })
+}
+
+/// Without the ring buffer, the logger alone decides what passes.
+#[cfg(not(feature = "ring_buffer"))]
+fn apply_initial_ceiling() {
+    set_max_level(log_external::LevelFilter::Trace);
+}
+
+#[cfg(feature = "ring_buffer")]
+fn apply_initial_ceiling() {
+    levels::apply_ceiling();
+}
+
+/// Sets the maximum level of the `log` crate.
+fn set_max_level(filter: log_external::LevelFilter) {
+    #[cfg(target_has_atomic = "ptr")]
+    log_external::set_max_level(filter);
+    #[cfg(not(target_has_atomic = "ptr"))]
+    critical_section::with(|_| {
+        // SAFETY: the critical section excludes every other call of this
+        // function and of `install`.
+        unsafe { log_external::set_max_level_racy(filter) }
+    });
 }
 
 pub fn is_initialized() -> bool {
@@ -378,21 +442,29 @@ pub fn is_initialized() -> bool {
 }
 
 /// Copy the most recent complete log lines into the caller's buffer without
-/// blocking. Returns zero when no ring buffer is installed or a write is in
-/// progress.
-pub fn snapshot_tail(output: &mut [u8]) -> usize {
+/// blocking. Returns `None` when a write to the ring buffer is in progress.
+/// Returns zero bytes without the `ring_buffer` feature or without an installed
+/// ring.
+pub fn snapshot_tail(output: &mut [u8]) -> Option<usize> {
     // SAFETY: The slice is valid for writes for its lifetime.
     unsafe { snapshot_tail_raw(output.as_mut_ptr(), output.len()) }
 }
 
 /// Raw variant of [`snapshot_tail`] for callers that must not create a Rust
 /// reference to the destination, for example the retained crash slot of
-/// another core. It runs in the panic path, so the ring buffer
-/// implementation must stay lock-free and non-blocking.
+/// another core. It runs in the panic path, so it takes no lock and does not
+/// block.
 ///
 /// # Safety
 /// `output..output.add(capacity)` must be valid for writes.
-pub unsafe fn snapshot_tail_raw(_output: *mut u8, _capacity: usize) -> usize {
-    // The log ring buffer is tracked in xila-project/core#840.
-    0
+pub unsafe fn snapshot_tail_raw(output: *mut u8, capacity: usize) -> Option<usize> {
+    #[cfg(feature = "ring_buffer")]
+    // SAFETY: the caller guarantees the destination.
+    return unsafe { ring::snapshot(output, capacity) };
+
+    #[cfg(not(feature = "ring_buffer"))]
+    {
+        let _ = (output, capacity);
+        Some(0)
+    }
 }

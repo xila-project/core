@@ -7,13 +7,27 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A ring buffer of recent lines in RAM, run-time levels for the console and the
+# ring, and the log lines of the crash report.
+ring_buffer = ["dep:critical-section", "dep:portable-atomic"]
+
 [dependencies]
+critical-section = { workspace = true, optional = true }
 embassy-sync = { workspace = true }
 log_external = { package = "log", version = "0.4" }
+portable-atomic = { workspace = true, optional = true }
 
 # `log` only provides its safe setters with pointer compare-and-swap.
 [target.'cfg(not(target_has_atomic = "ptr"))'.dependencies]
 critical-section = { workspace = true }
+
+[dev-dependencies]
+critical-section = { workspace = true, features = ["std"] }
+
+[[test]]
+name = "ring"
+required-features = ["ring_buffer"]
 
 [lib]
 name = "log"
