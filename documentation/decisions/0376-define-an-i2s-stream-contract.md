@@ -36,6 +36,22 @@ feature of `xila-peripherals` and `xila-drivers-peripherals`:
   samples.
 - `drivers_peripherals::i2s` mounts a controller at `/devices/i2s/<name>`.
 
+A DMA controller sends samples in transfer blocks of a fixed size, one
+descriptor each. The contract allows what such hardware does: the controller
+holds accepted samples until their block is full, it can wait for more than
+one full block before the first transfer, and it can discard a partly filled
+block at an underrun or at stop. The contract has no drain operation
+([Core #1295](https://github.com/xila-project/core/issues/1295)). A producer
+that needs its last samples on the wire writes one buffer of silence after
+them, as the mixer output adapter of Core #1264 plans to do. A drain operation
+needs code in every lower half and a test of the end of the queue on
+hardware, and no application needs it yet.
+
+A lent region can end in the middle of a frame, because the buffer size need
+not be a multiple of the frame size. A producer splits such a frame across
+two regions. A rule that each region holds whole frames would force each
+lower half to size its DMA ring for each frame size.
+
 The audio mixer stays a separate device. Its output will run on the I2S lower
 half: a generic mixer output adapter encodes each mixed block through
 `write_with`, and Platforms keeps one I2S DMA driver for each chip. This move

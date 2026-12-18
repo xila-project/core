@@ -13,12 +13,21 @@
 //! its direction is stopped returns `InvalidState`.
 //!
 //! [`START`] reserves the buffers and starts the configured directions.
-//! Transmission begins with the first write. When the transmit buffer becomes
-//! empty, the controller sends no more samples and counts one underrun. The
-//! next write starts transmission again. When the application does not read in
-//! time, the controller discards received samples and counts one overrun.
-//! [`STOP`] stops both directions, discards queued samples and frees the
-//! buffers.
+//! Transmission begins when writes have queued enough samples for the first
+//! transfer. A controller can send in blocks of a fixed size, for example one
+//! DMA descriptor, and wait for more than one full block. When the transmit
+//! buffer becomes empty, the controller sends no more samples and counts one
+//! underrun. It can discard samples of a partly filled block at that moment.
+//! The next writes start transmission again. When the application does not
+//! read in time, the controller discards received samples and counts one
+//! overrun. [`STOP`] stops both directions, discards queued samples, also
+//! accepted samples that were not sent, and frees the buffers.
+//!
+//! `flush` returns at once and does not send queued samples. No command
+//! waits until they are sent (core#1295). To get the last samples on the
+//! wire, write `transmit_buffer_bytes` bytes of silence after them: the last
+//! samples are then in full blocks, which the controller sends before it can
+//! underrun.
 //!
 //! # Control commands (kind `b'I'`)
 //!
@@ -85,8 +94,9 @@ shared::plain_data! {
     /// - `slot_bits`: bit clocks for each slot on the wire, at least
     ///   `sample_bits`. Zero selects `sample_bits`.
     /// - `channels`: slots in each frame, 1 to 16. One channel sends the same
-    ///   sample in both slots of a stereo frame. More than two channels selects
-    ///   time-division multiplexing (TDM).
+    ///   sample in both slots of a stereo frame and receives the first (left)
+    ///   slot. More than two channels selects time-division multiplexing
+    ///   (TDM).
     /// - `directions`: a combination of `DIRECTION_*` bits, not zero.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ConfigurationAbi {

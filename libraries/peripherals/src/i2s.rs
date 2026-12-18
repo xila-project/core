@@ -9,6 +9,23 @@
 //!
 //! Every method is one synchronous attempt and must return without waiting
 //! for the hardware.
+//!
+//! # Transfer blocks
+//!
+//! A controller can send samples in transfer blocks of a fixed size, usually
+//! one DMA descriptor. Such a controller:
+//!
+//! - holds accepted samples until their block is full;
+//! - can wait for more than one full block before its first transfer;
+//! - can discard a partly filled block at an underrun or at [`I2sController::stop`].
+//!   [`I2sController::write_with`] accepted those samples, but they are never
+//!   sent.
+//!
+//! No operation waits until the queued samples are sent (core#1295). A
+//! producer that needs its last samples on the wire writes
+//! [`Capabilities::transmit_buffer_bytes`] bytes of silence after them. The
+//! last samples are then in full blocks, which the controller sends before
+//! it can underrun.
 
 /// Frame format on the wire.
 #[repr(u8)]
@@ -66,7 +83,8 @@ pub struct Configuration {
     /// Bit clocks for each slot on the wire, at least `sample_bits`.
     pub slot_bits: u8,
     /// Slots in each frame, 1 to 16. One channel sends the same sample in
-    /// both slots of a stereo frame. More than two channels selects TDM.
+    /// both slots of a stereo frame and receives the first (left) slot. More
+    /// than two channels selects TDM.
     pub channels: u8,
     pub directions: Directions,
 }
@@ -206,12 +224,15 @@ pub trait I2sController {
     fn configure(&mut self, configuration: Configuration) -> Result<(), Error>;
 
     /// Reserves the buffers, starts the configured directions and resets the
-    /// counters. Transmission begins with the first write. Returns
-    /// [`Error::Busy`] while a direction runs.
+    /// counters. Transmission begins when writes have queued enough samples
+    /// for the first transfer, which can take more than one block (see
+    /// [Transfer blocks](crate::i2s#transfer-blocks)). Returns [`Error::Busy`] while
+    /// a direction runs.
     fn start(&mut self) -> Result<(), Error>;
 
-    /// Stops both directions, discards queued samples and frees the buffers.
-    /// Stopping a stopped stream succeeds.
+    /// Stops both directions, discards queued samples, also accepted samples
+    /// that were not sent, and frees the buffers. Stopping a stopped stream
+    /// succeeds.
     fn stop(&mut self) -> Result<(), Error>;
 
     fn status(&self) -> Status;
@@ -229,7 +250,19 @@ pub trait I2sController {
     /// region and returns the bytes written. The controller stops when
     /// `fill` returns less than the region length or when no space is left,
     /// and returns the total. Starts transmission after a start or an
-    /// underrun. Returns [`Error::NotStarted`] while transmit is stopped.
+    /// underrun, when enough samples are queued. Returns
+    /// [`Error::NotStarted`] while transmit is stopped.
+    ///
+    /// The buffer size need not be a multiple of the frame size, so a region
+    /// can end in the middle of a frame. A producer that writes whole frames
+    /// writes the first bytes of the frame at the end of that region, returns
+    /// the region length and writes the remaining bytes at the start of the
+    /// next region. A producer that returns less stops the transfer, and the
+    /// next call offers the same short region again.
+    ///
+    /// The controller can call `fill` with interrupts masked and with its
+    /// state borrowed. `fill` must return quickly and must not call the
+    /// controller.
     fn write_with(&mut self, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<usize, Error>;
 
     /// Lends received samples to `drain`, one contiguous region at a time,
@@ -237,6 +270,9 @@ pub trait I2sController {
     /// controller stops when `drain` returns less than the region length or
     /// when no samples are left, and returns the total. Returns
     /// [`Error::NotStarted`] while receive is stopped.
+    ///
+    /// A region can end in the middle of a frame, as for
+    /// [`Self::write_with`]. `drain` has the same rules as `fill`.
     fn read_with(&mut self, drain: &mut dyn FnMut(&[u8]) -> usize) -> Result<usize, Error>;
 
     /// Sets a callback for changes that can make a transfer ready: free
