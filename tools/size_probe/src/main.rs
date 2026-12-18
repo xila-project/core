@@ -160,6 +160,9 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
         }
     }
 
+    #[cfg(feature = "services")]
+    let _ = black_box(drive(xila::services::start(inputs.executable, inputs.task)));
+
     let _ = black_box(drive(executable::execute(
         inputs.executable,
         inputs.path,

@@ -30,6 +30,9 @@ Run `mise run size:probe -- --graphics-capture` to compare RGB565 graphics
 with the capture path enabled and disabled. The probe reads every band of
 an image from the graphics manager.
 
+Run `mise run size:probe -- --services` to compare the `services` feature
+with the default build. The probe spawns the services supervisor.
+
 These comparisons do not update the baseline or use its growth limits.
 
 The report counts `.text + .rodata + .data` as flash and `.data + .bss` as
