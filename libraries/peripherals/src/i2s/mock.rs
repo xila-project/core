@@ -387,4 +387,48 @@ mod tests {
         assert_eq!(mock.read_with(&mut |_| 0), Err(Error::NotStarted));
         assert_eq!(LINE.receive(&[1]), 0);
     }
+
+    #[test]
+    fn a_new_line_is_stopped_and_empty() {
+        let line = I2sMockLine::<8>::default();
+        assert_eq!(line.transmitted(&mut [0; 4]), 0);
+        assert_eq!(line.receive(&[1]), 0);
+    }
+
+    #[test]
+    fn state_queries_and_readiness_callback() {
+        use core::cell::Cell;
+
+        static LINE: I2sMockLine<8> = I2sMockLine::new();
+        static CALLS: Mutex<CriticalSectionRawMutex, Cell<usize>> = Mutex::new(Cell::new(0));
+        fn count() {
+            CALLS.lock(|calls| calls.set(calls.get() + 1));
+        }
+        fn calls() -> usize {
+            CALLS.lock(Cell::get)
+        }
+
+        let mut mock = I2sMock::new(&LINE);
+        mock.set_readiness_callback(count);
+        let configuration = Configuration {
+            directions: Directions::RECEIVE,
+            sample_rate: 8_000,
+            ..Configuration::default()
+        };
+        mock.configure(configuration).unwrap();
+        assert_eq!(mock.configuration(), configuration);
+        assert_eq!(mock.writable(), 0);
+        assert_eq!(mock.readable(), 0);
+
+        mock.start().unwrap();
+        assert_eq!(mock.start(), Err(Error::Busy));
+        assert_eq!(mock.writable(), 0);
+        assert_eq!(LINE.receive(&[1, 2]), 2);
+        assert_eq!(mock.status().overruns, 0);
+        assert_eq!(calls(), 1);
+
+        mock.stop().unwrap();
+        assert_eq!(calls(), 2);
+        assert_eq!(mock.readable(), 0);
+    }
 }
