@@ -1,4 +1,4 @@
-# 0378. Check the owner before signaling a task
+# 0382. Check the owner before signaling a task
 
 - Status: Accepted
 - Date: 2026-12-18
