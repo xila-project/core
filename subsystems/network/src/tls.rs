@@ -204,7 +204,16 @@ impl Service {
     }
 }
 
-/// An authenticated TLS byte stream. Drop it after cancelling a write.
+/// An authenticated TLS byte stream.
+///
+/// A `write` encrypts the bytes and keeps the record. The next `write` or
+/// `flush` sends it, so call `flush` to send the last record. `read`, `write` and
+/// `flush` are cancel safe.
+///
+/// A `write` that meets records that the peer already sent keeps their plaintext for
+/// later reads. This plaintext is bounded by the incoming buffer (about 16.6 KB beyond the
+/// buffers of the TLS slot). It grows by one allocation for each record, so many small
+/// records on a fragmented heap can make the `write` fail with `OutOfMemory`.
 pub struct Connection {
     session: transport::Session<Socket>,
 }

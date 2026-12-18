@@ -8,17 +8,30 @@
 //! - `SET_FREQUENCY` (write): new frequency, `0 < hz <= max_frequency_hz`. The
 //!   controller must accept the frequency, otherwise the request fails with
 //!   `Unsupported` and the previous frequency stays.
-//! - `WRITE_READ` (write): write then read in one transaction with repeated
-//!   START, against the selected address. Lengths are at most
-//!   [`MAX_TRANSFER_LENGTH`] and at least one of them must be non-zero.
+//! - `TRANSACTION` (write): send up to [`MAX_TRANSACTION_SEGMENTS`] segments
+//!   and [`MAX_TRANSACTION_LENGTH`] total data bytes to the selected address.
+//!   Adjacent segments in the same direction share an address phase. Each
+//!   direction change sends a repeated START. One STOP ends the transaction.
+//!   A single empty write probes the address when the controller supports it.
+//!   A failed transaction can leave earlier bus operations in effect. Read
+//!   data is valid only when the command succeeds.
 
 use file_system::define_command;
 
 /// Version carried in the first field of every command input and output.
 pub const ABI_VERSION: u16 = 1;
 
-/// Largest write or read length of one `WRITE_READ` transfer.
-pub const MAX_TRANSFER_LENGTH: usize = 64;
+/// Maximum number of segments in one `TRANSACTION`.
+pub const MAX_TRANSACTION_SEGMENTS: usize = 8;
+
+/// Maximum total number of data bytes sent and received in one `TRANSACTION`.
+pub const MAX_TRANSACTION_LENGTH: usize = 128;
+
+/// Direction value for a write segment.
+pub const TRANSACTION_WRITE: u8 = 0;
+
+/// Direction value for a read segment.
+pub const TRANSACTION_READ: u8 = 1;
 
 shared::plain_data! {
     #[repr(C)]
@@ -58,52 +71,6 @@ shared::plain_data! {
     }
 }
 
-shared::plain_data! {
-    #[repr(C)]
-    /// Input of `WRITE_READ`. Only the first `write_length` bytes of `write` are sent.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct WriteReadInput {
-        pub version: u16,
-        pub write_length: u8,
-        pub read_length: u8,
-        pub write: [u8; MAX_TRANSFER_LENGTH],
-    }
-}
-
-impl Default for WriteReadInput {
-    fn default() -> Self {
-        Self {
-            version: ABI_VERSION,
-            write_length: 0,
-            read_length: 0,
-            write: [0; MAX_TRANSFER_LENGTH],
-        }
-    }
-}
-
-shared::plain_data! {
-    #[repr(C)]
-    /// Output of `WRITE_READ`. The first `read_length` bytes of `read` are valid.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct WriteReadOutput {
-        pub version: u16,
-        pub read_length: u8,
-        pub reserved: u8,
-        pub read: [u8; MAX_TRANSFER_LENGTH],
-    }
-}
-
-impl Default for WriteReadOutput {
-    fn default() -> Self {
-        Self {
-            version: ABI_VERSION,
-            read_length: 0,
-            reserved: 0,
-            read: [0; MAX_TRANSFER_LENGTH],
-        }
-    }
-}
-
 define_command!(
     SELECT_ADDRESS,
     Write,
@@ -128,11 +95,108 @@ define_command!(
     SetFrequencyInput,
     ()
 );
+shared::plain_data! {
+    #[repr(C)]
+    /// One segment in a transaction.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TransactionSegment {
+        /// [`TRANSACTION_WRITE`] or [`TRANSACTION_READ`].
+        pub direction: u8,
+        /// Number of bytes in this segment. A single zero-length write
+        /// probes the selected address, if the controller supports probing.
+        pub length: u8,
+    }
+}
+
+shared::plain_data! {
+    #[repr(C)]
+    /// Input of `TRANSACTION`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct TransactionInput {
+        pub version: u16,
+        /// Number of entries used in `segments`. Must be at least one.
+        pub segment_count: u8,
+        pub reserved: u8,
+        pub segments: [TransactionSegment; MAX_TRANSACTION_SEGMENTS],
+        /// Write data packed in segment order, without space for read segments.
+        pub write: [u8; MAX_TRANSACTION_LENGTH],
+    }
+}
+
+impl Default for TransactionInput {
+    fn default() -> Self {
+        Self {
+            version: ABI_VERSION,
+            segment_count: 0,
+            reserved: 0,
+            segments: [TransactionSegment::default(); MAX_TRANSACTION_SEGMENTS],
+            write: [0; MAX_TRANSACTION_LENGTH],
+        }
+    }
+}
+
+shared::plain_data! {
+    #[repr(C)]
+    /// Output of `TRANSACTION`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct TransactionOutput {
+        pub version: u16,
+        pub read_length: u8,
+        pub reserved: u8,
+        /// The first `read_length` bytes contain read data in segment order.
+        pub read: [u8; MAX_TRANSACTION_LENGTH],
+    }
+}
+
+impl Default for TransactionOutput {
+    fn default() -> Self {
+        Self {
+            version: ABI_VERSION,
+            read_length: 0,
+            reserved: 0,
+            read: [0; MAX_TRANSACTION_LENGTH],
+        }
+    }
+}
+
+// Command 3 was WRITE_READ. Keep its identifier unused.
 define_command!(
-    WRITE_READ,
+    TRANSACTION,
     Write,
     crate::kind::I2C,
-    3,
-    WriteReadInput,
-    WriteReadOutput
+    4,
+    TransactionInput,
+    TransactionOutput
 );
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ABI_VERSION, MAX_TRANSACTION_LENGTH, TransactionInput, TransactionOutput,
+        TransactionSegment,
+    };
+
+    #[test]
+    fn default_transaction_input_is_empty_and_versioned() {
+        let input = TransactionInput::default();
+        assert_eq!(input.version, ABI_VERSION);
+        assert_eq!(input.segment_count, 0);
+        assert_eq!(input.reserved, 0);
+        assert!(
+            input
+                .segments
+                .iter()
+                .all(|segment| *segment == TransactionSegment::default())
+        );
+        assert_eq!(input.write, [0; MAX_TRANSACTION_LENGTH]);
+    }
+
+    #[test]
+    fn default_transaction_output_is_empty_and_versioned() {
+        let output = TransactionOutput::default();
+        assert_eq!(output.version, ABI_VERSION);
+        assert_eq!(output.read_length, 0);
+        assert_eq!(output.reserved, 0);
+        assert_eq!(output.read, [0; MAX_TRANSACTION_LENGTH]);
+    }
+}

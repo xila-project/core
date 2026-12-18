@@ -47,6 +47,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aligned"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee4508988c62edf04abd8d92897fca0c2995d907ce1dfeaf369dac3716a40685"
+dependencies = [
+ "as-slice",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -94,6 +103,15 @@ dependencies = [
  "anstyle",
  "once_cell_polyfill",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "as-slice"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "516b6b4f0e40d50dcda9365d53964ec74560ad4284da2e7fc97122cd83174516"
+dependencies = [
+ "stable_deref_trait",
 ]
 
 [[package]]
@@ -234,6 +252,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "block-device-driver"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44c051592f59fe68053524b4c4935249b806f72c1f544cfb7abe4f57c3be258e"
+dependencies = [
+ "aligned",
+]
+
+[[package]]
 name = "bt-hci"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -241,7 +268,7 @@ checksum = "f63b3d6f0ef006d9b87a075705d6c142b03681ad34090659647f0e227c1c667f"
 dependencies = [
  "bt-hci-transport",
  "btuuid",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embedded-io",
  "embedded-io-async",
  "futures-intrusive",
@@ -808,6 +835,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc2d050bdc5c21e0862a89256ed8029ae6c290a93aecefc73084b3002cdebb01"
 
 [[package]]
+name = "embassy-net-driver-channel"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ffddaae579de56c144873a31fb8425261d121aff6c7b7a8e94d2ae5201bd330"
+dependencies = [
+ "embassy-sync 0.9.0",
+ "xarxa-driver",
+]
+
+[[package]]
 name = "embassy-sync"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -819,6 +856,20 @@ dependencies = [
  "futures-core",
  "futures-sink",
  "heapless",
+]
+
+[[package]]
+name = "embassy-sync"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23c06913a13bb2873162c05f7177f2f59c4835808a829c7c7315588463ae1c53"
+dependencies = [
+ "critical-section",
+ "embedded-io-async",
+ "futures-core",
+ "futures-sink",
+ "heapless",
+ "mutex-traits",
 ]
 
 [[package]]
@@ -859,6 +910,31 @@ dependencies = [
  "embassy-executor-timer-queue",
  "heapless",
 ]
+
+[[package]]
+name = "embassy-usb"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14dc878959dadda5217b9694da5cf9d8aae9cb135684984abaef499f50db5a2b"
+dependencies = [
+ "aligned",
+ "bitflags 2.13.2",
+ "block-device-driver",
+ "document-features",
+ "embassy-futures",
+ "embassy-net-driver-channel",
+ "embassy-sync 0.9.0",
+ "embassy-usb-driver",
+ "embedded-io-async",
+ "heapless",
+ "portable-atomic",
+]
+
+[[package]]
+name = "embassy-usb-driver"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "709b49b63e9d407dec4a3fb227d212f0469d885ecf0496fb7a2dc1dbbdd678c7"
 
 [[package]]
 name = "embedded-can"
@@ -1121,9 +1197,9 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
  "libc",
@@ -1465,6 +1541,12 @@ dependencies = [
  "mini-internal",
  "zmij",
 ]
+
+[[package]]
+name = "mutex-traits"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3929f2b5633d29cf7b6624992e5f3c1e9334f1193423e12d17be4faf678cde3f"
 
 [[package]]
 name = "nanoaudio"
@@ -1830,9 +1912,9 @@ dependencies = [
 
 [[package]]
 name = "r-efi"
-version = "6.0.0"
+version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rand_core"
@@ -1842,9 +1924,9 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "rcgen"
-version = "0.14.10"
+version = "0.14.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8774e05a7d0de114588e6a28fe7e71694b82614ed569d86d8b389dfbc98b8ad8"
+checksum = "583c44c2a24fa99b42f798a62fb22a13ec819d1d381d58a424453ebfda8e724e"
 dependencies = [
  "ring",
  "rustls-pki-types",
@@ -2111,9 +2193,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -2312,7 +2394,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -2561,7 +2643,7 @@ checksum = "19a566cc37ceaff5cc2a6ff8cc02debd1ee6b95d59ced8830d005da8b080cbe9"
 dependencies = [
  "bt-hci",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embassy-time",
  "embedded-io",
  "futures",
@@ -2932,6 +3014,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xarxa-driver"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62f8d7643968c61ee94501a2ca16fe40d24354aeaa17168422000567056f9a15"
+dependencies = [
+ "document-features",
+]
+
+[[package]]
 name = "xila"
 version = "0.1.0"
 dependencies = [
@@ -2969,7 +3060,7 @@ version = "0.1.0"
 dependencies = [
  "cbindgen",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embassy-time",
  "portable-atomic",
  "portable-atomic-util",
@@ -3019,7 +3110,7 @@ name = "xila-audio"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "nanoaudio",
  "portable-atomic",
  "xila-device",
@@ -3034,7 +3125,7 @@ version = "0.1.0"
 dependencies = [
  "base16ct",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embedded-i18n",
  "miniserde",
  "pbkdf2",
@@ -3058,7 +3149,7 @@ version = "0.1.0"
 dependencies = [
  "bt-hci",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embassy-time",
  "embedded-io",
  "heapless",
@@ -3096,7 +3187,7 @@ name = "xila-c-support"
 version = "0.1.0"
 dependencies = [
  "cc",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "tinyrlibc",
  "xila-log",
  "xila-memory",
@@ -3112,7 +3203,7 @@ version = "0.1.0"
 name = "xila-crash"
 version = "0.1.0"
 dependencies = [
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "xila-file-system",
  "xila-io-error",
  "xila-little-fs",
@@ -3147,7 +3238,7 @@ dependencies = [
  "bt-hci",
  "bt-hci-transport",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embedded-io",
  "heapless",
  "portable-atomic",
@@ -3178,7 +3269,7 @@ name = "xila-drivers-peripherals"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embedded-hal 1.0.0",
  "embedded-io",
  "nb 1.1.0",
@@ -3235,7 +3326,7 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "critical-section",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embedded-io-async",
  "mbrman",
  "xila-drivers-core",
@@ -3249,7 +3340,7 @@ name = "xila-firmware-update"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "xila-device",
  "xila-file-system",
  "xila-io-error",
@@ -3267,7 +3358,7 @@ name = "xila-graphics"
 version = "0.1.0"
 dependencies = [
  "cc",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embedded-i18n",
  "lvgl-rust",
  "lvgl-rust-sys",
@@ -3338,7 +3429,7 @@ dependencies = [
 name = "xila-little-fs"
 version = "0.1.0"
 dependencies = [
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "littlefs2-sys",
  "portable-atomic-util",
  "xila-c-support",
@@ -3357,7 +3448,7 @@ name = "xila-local-time"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "miniserde",
  "xila-file-system",
  "xila-io-error",
@@ -3377,7 +3468,7 @@ name = "xila-log"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "log",
 ]
 
@@ -3394,7 +3485,7 @@ dependencies = [
 name = "xila-memory-file-system"
 version = "0.1.0"
 dependencies = [
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "portable-atomic-util",
  "xila-file-system",
  "xila-io-error",
@@ -3421,11 +3512,11 @@ dependencies = [
  "bitflags 2.13.2",
  "ed25519-dalek",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embassy-time",
  "embedded-io",
  "embedded-io-async",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "hmac",
  "miniserde",
  "p256",
@@ -3468,7 +3559,8 @@ name = "xila-peripherals"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync",
+ "embassy-sync 0.8.0",
+ "embassy-usb",
  "embedded-can",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
@@ -3494,7 +3586,7 @@ dependencies = [
  "corosensei",
  "critical-section",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "xila-task",
 ]
 
@@ -3512,7 +3604,7 @@ dependencies = [
  "critical-section",
  "embassy-executor",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embassy-time",
  "embassy-time-driver",
  "embassy-time-queue-utils",
@@ -3567,7 +3659,7 @@ dependencies = [
 name = "xila-testing-support"
 version = "0.1.0"
 dependencies = [
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "xila-file-system",
  "xila-io-error",
  "xila-log",
@@ -3582,7 +3674,7 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embassy-time",
  "embedded-i18n",
  "xila-io-error",
@@ -3605,7 +3697,7 @@ dependencies = [
 name = "xila-users"
 version = "0.1.0"
 dependencies = [
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embedded-i18n",
  "xila-drivers-core",
  "xila-io-error",
@@ -3620,7 +3712,7 @@ version = "0.1.0"
 name = "xila-virtual-file-system"
 version = "0.1.0"
 dependencies = [
- "embassy-sync",
+ "embassy-sync 0.8.0",
  "embedded-io-async",
  "portable-atomic",
  "portable-atomic-util",

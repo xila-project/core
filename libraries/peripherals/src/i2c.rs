@@ -116,8 +116,10 @@ impl embedded_hal::i2c::Error for Error {
 /// Controller that hands out exclusive bus handles.
 ///
 /// The handle implements the embedded-hal blocking `I2c` for both address widths. Its
-/// `transaction` runs all operations atomically with repeated START between them. A handle
-/// reserves the bus until it is dropped, so a second transaction cannot interleave.
+/// `transaction` runs all operations atomically. Adjacent operations in the same direction
+/// share one address phase. A direction change sends a repeated START. A single empty write
+/// probes the address on controllers that support probing. A handle reserves the bus until
+/// it is dropped, so a second transaction cannot interleave.
 pub trait I2cController {
     type Bus<'a>: embedded_hal::i2c::I2c<SevenBitAddress, Error = Error>
         + embedded_hal::i2c::I2c<TenBitAddress, Error = Error>
@@ -151,6 +153,7 @@ mod tests {
     struct RegisterSlave {
         registers: [u8; 8],
         pointer: usize,
+        expect_pointer: bool,
     }
 
     impl RegisterSlave {
@@ -158,18 +161,25 @@ mod tests {
             Self {
                 registers,
                 pointer: 0,
+                expect_pointer: false,
             }
         }
     }
 
     impl I2cSlave for RegisterSlave {
-        fn write(&mut self, data: &[u8]) -> bool {
-            let mut rest = data;
-            if let Some((&pointer, values)) = rest.split_first() {
+        fn start(&mut self, read: bool, _: bool) {
+            self.expect_pointer = !read;
+        }
+
+        fn write(&mut self, mut data: &[u8]) -> bool {
+            if self.expect_pointer
+                && let Some((&pointer, values)) = data.split_first()
+            {
                 self.pointer = usize::from(pointer) % self.registers.len();
-                rest = values;
+                data = values;
+                self.expect_pointer = false;
             }
-            for &value in rest {
+            for &value in data {
                 self.registers[self.pointer] = value;
                 self.pointer = (self.pointer + 1) % self.registers.len();
             }
@@ -187,7 +197,7 @@ mod tests {
     struct NackingSlave;
 
     impl I2cSlave for NackingSlave {
-        fn write(&mut self, _data: &[u8]) -> bool {
+        fn write(&mut self, _: &[u8]) -> bool {
             false
         }
 
@@ -273,7 +283,7 @@ mod tests {
             address(0x42),
             &mut [
                 Operation::Write(&[3, 0x5A]),
-                Operation::Write(&[4, 0x5B]),
+                Operation::Write(&[0x5B]),
                 Operation::Read(&mut buffer),
             ],
         )
@@ -323,6 +333,28 @@ mod tests {
         let mut i2c = controller.open(BusConfig::new(100_000)).unwrap();
         let error = i2c.write(address(0x42), &[1]).unwrap_err();
         assert_eq!(error, Error::NoAcknowledge(NoAcknowledge::Data));
+    }
+
+    #[test]
+    fn empty_operations_keep_one_start_and_one_stop() {
+        let mut slave = RegisterSlave::new([1, 2, 3, 4, 5, 6, 7, 8]);
+        let controller = MockI2cController::<2>::new(CAPABILITIES);
+        controller
+            .attach(Address::SevenBit(0x42), &mut slave)
+            .unwrap();
+        let mut i2c = controller.open(BusConfig::new(100_000)).unwrap();
+        let mut empty: [u8; 0] = [];
+        let mut buffer = [0u8; 1];
+        i2c.transaction(
+            address(0x42),
+            &mut [
+                Operation::Write(&[]),
+                Operation::Read(&mut empty),
+                Operation::Read(&mut buffer),
+            ],
+        )
+        .unwrap();
+        assert_eq!(buffer, [1]);
     }
 
     #[test]
