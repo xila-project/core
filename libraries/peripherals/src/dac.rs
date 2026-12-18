@@ -50,9 +50,14 @@ pub trait DacController: Sync {
 
     /// Sets the raw output code. Values above full scale return
     /// [`Error::InvalidValue`] and leave the output unchanged.
+    ///
+    /// Calling this after [`disable`](Self::disable) re-enables the channel.
     fn set_value(&self, value: u16) -> Result<(), Error>;
 
-    /// Disables the output channel.
+    /// Disables the output channel. The pad stops driving a voltage and returns
+    /// to high impedance (on the ESP32, the DAC channel is powered down and the
+    /// pad keeps its analog configuration without an output driver). The channel
+    /// can be re-enabled by the next [`set_value`](Self::set_value).
     fn disable(&self) -> Result<(), Error>;
 }
 

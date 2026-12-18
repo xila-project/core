@@ -9,7 +9,7 @@
 //! | Number | Command | Direction | Input | Output | Effect |
 //! |---|---|---|---|---|---|
 //! | `0x00` | `GET_INFO` | Read | `VersionAbi` | `InfoAbi` | Returns the output resolution. |
-//! | `0x01` | `DISABLE` | Write | `VersionAbi` | `VersionAbi` | Disables the output channel. |
+//! | `0x01` | `DISABLE` | Write | `VersionAbi` | `VersionAbi` | Disables the output channel: the pad stops driving a voltage and returns to high impedance. A later plain write re-enables the channel. |
 //!
 //! Every structure starts with [`ABI_VERSION`]. Reserved fields must be zero.
 //! A wrong version, non-zero reserved field, or output code above full scale is
