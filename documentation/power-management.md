@@ -10,8 +10,9 @@ tracks the steps.
 Step 1 ([pull request 1111](https://github.com/xila-project/core/pull/1111))
 implements the policy, locks and statistics in `task::power`. Core defines
 the power device commands, the platform sleep controller contract and the
-graphics sleep lock. Command handling in the platform adapter, executor
-integration and board current measurements remain planned.
+graphics sleep lock. The shared power device adapter handles the sleep
+policy, statistics and wake commands. Executor integration and board current
+measurements remain planned.
 
 ## Terms
 
@@ -212,7 +213,12 @@ The existing system power device uses kind `b'P'`. Its adapter,
 | `0x02` | `RESTART` | Write | `u8` exit status | `()` |
 | `0x03` | `SLEEP` | Write | `()` | `()` |
 
-The new commands use the next command numbers.
+The adapter serves the following commands when the board enables
+`xila-drivers-peripherals/power_management`. It reads and changes the
+system-wide policy in `task::power`. `SET_SLEEP_POLICY` returns
+`InvalidArgument` for values other than `0` and `1` and leaves the policy
+unchanged. The adapter forwards the wake commands to the board controller.
+A controller that uses the default wake methods returns `Unsupported`.
 
 | Number | Command | Direction | Input | Output | Effect |
 |---|---|---|---|---|---|
@@ -488,7 +494,8 @@ at run time, or both.
 | Part | Cargo feature | Run time |
 |---|---|---|
 | Sleep policy, sleep locks, statistics, light sleep | `power_management` (Core façade `xila/power_management`, crate feature `task/power_management`). Board drivers: `power-management` in Platforms | Compiled in, disabled at boot. The user enables it with `SET_SLEEP_POLICY` or the stored setting |
-| Deep sleep | The existing `power` driver feature of the board. The wake commands need `power_management` | Runs only on a lifecycle request from a user with write access to `/devices/power` |
+| Sleep policy, statistics and wake commands | `xila-drivers-peripherals/power_management` | The adapter reads the task state and forwards wake commands to the board controller |
+| Deep sleep | The existing `power` driver feature of the board | Runs only on a lifecycle request from a user with write access to `/devices/power` |
 | Timer wake source | Part of `power_management` | Light sleep: armed by the policy. Deep sleep: selected with `SET_WAKE` |
 | Touch and button wake sources | Part of the board driver under `power-management` | Selected with `SET_WAKE`. Light sleep arms the touch source while the screen is off |
 | Header pin wake source | The `gpio` feature and `power_management` | The user arms it on the GPIO device node |
@@ -500,8 +507,10 @@ at run time, or both.
 
 With `power_management` off, the sleep lock is a zero-sized type and
 `select_idle_state` always returns `IdleState::Halt`. The command identifiers
-and payload layouts are available in both builds. The device returns
-`Unsupported` for the new commands until the adapter implements them.
+and payload layouts are available in both builds. With the adapter's
+`power_management` feature off, it returns `Unsupported` for commands
+`0x04` to `0x08`. `GET_CAPABILITIES` returns the board controller's bits
+in both builds.
 
 ## RAM and flash memory
 
@@ -516,7 +525,7 @@ in the pull request of each step.
 |---|---|---|
 | Policy, sleep locks, statistics (`task::power`) | 24 bytes of `.bss` | 702 bytes of `.text`, 94 bytes of `.rodata` |
 | One sleep lock guard in a driver | 1 byte | About 30 bytes for each acquire and release |
-| Power device commands | 8 bytes for the wake selection | 300-500 bytes |
+| Power device commands | The board controller stores the wake selection | Depends on the board controller and how the adapter is compiled |
 | Device power trait and open-count calls | 1 byte for each device node | 100-200 bytes, plus the code of each driver |
 | Espressif light and deep sleep (esp-hal `LowPower`) | The sleep entry code runs from RAM, because the flash is not available during the transition. Estimate: 2-4 KiB of internal RAM | 4-8 KiB |
 | Nordic System OFF and pin sense | None | Under 300 bytes |
@@ -544,9 +553,9 @@ The Nano 33 BLE needs no sleep entry code for light sleep.
 
 1. `task::power`: policy, sleep locks, `select_idle_state`, statistics, host
    tests. No board change.
-2. Core defines the device commands and `SleepController` and holds the
-   graphics lock. The remaining work is command handling and light sleep
-   entry on the WT32-SC01 Plus, with locks in the Wi-Fi and console drivers.
+2. Core defines and serves the device commands, defines `SleepController`
+   and holds the graphics lock. The remaining work is light sleep entry on
+   the WT32-SC01 Plus, with locks in the Wi-Fi and console drivers.
 3. Remove the periodic wake-ups: network receive wake-up, touch interrupt
    while the screen is off, panel sleep-in.
 4. Deep sleep on the three boards: wake selection, wake reason at boot.
