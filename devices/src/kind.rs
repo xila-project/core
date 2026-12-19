@@ -55,6 +55,7 @@ pub const FIRMWARE_UPDATE: u8 = b'F';
 pub const HASH: u8 = b'H';
 
 /// Inter-IC Sound sample stream (`b'I'`).
+#[cfg(feature = "i2s")]
 pub const I2S: u8 = b'I';
 
 /// Bluetooth Low Energy host.
@@ -129,6 +130,7 @@ pub const ALL: &[u8] = &[
     EXECUTABLE,
     FIRMWARE_UPDATE,
     HASH,
+    #[cfg(feature = "i2s")]
     I2S,
     BLUETOOTH,
     NEURAL_NETWORK,

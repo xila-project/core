@@ -21,7 +21,7 @@ run with 256 KB of RAM.
 ## Decision
 
 Add the I2S class in the usual layers (record 0034), behind the `i2s` Cargo
-feature of `xila-peripherals` and `xila-drivers-peripherals`:
+feature of `xila-device`, `xila-peripherals` and `xila-drivers-peripherals`:
 
 - `device::i2s` holds the kind `b'I'`, the control commands and their
   versioned payloads: capabilities, configuration (standard, role, sample

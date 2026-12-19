@@ -15,6 +15,7 @@ shared = { workspace = true }
 [features]
 default = []
 dac = []
+i2s = []
 usb-device = []
 
 [lib]
