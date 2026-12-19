@@ -2,7 +2,7 @@ use users::{GroupIdentifier, UserIdentifier};
 
 use crate::{Attributes, Kind, Size, Time};
 
-use super::{Inode, Permissions};
+use super::{Inode, Permission, Permissions};
 
 /// Statistics of a file.
 ///
@@ -83,5 +83,50 @@ impl Statistics {
             *attributes.get_user()?,
             *attributes.get_group()?,
         ))
+    }
+
+    /// Whether only root can have written the entry: it belongs to root, others
+    /// may not write it, and its group may only if the group is root's group.
+    ///
+    /// Root-owned configuration files and the programs that the system starts
+    /// as root must pass this check.
+    pub fn is_written_by_root_only(&self) -> bool {
+        self.user == UserIdentifier::ROOT
+            && !self.permissions.get_others().contains(Permission::Write)
+            && (self.group == GroupIdentifier::ROOT
+                || !self.permissions.get_group().contains(Permission::Write))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn statistics(user: u16, group: u16, permissions: u16) -> Statistics {
+        Statistics::new(
+            0,
+            1,
+            10,
+            Time::new(0),
+            Time::new(0),
+            Time::new(0),
+            Time::new(0),
+            Kind::File,
+            Permissions::from_octal(permissions).unwrap(),
+            UserIdentifier::new(user),
+            GroupIdentifier::new(group),
+        )
+    }
+
+    #[test]
+    fn only_root_may_have_written_the_entry() {
+        assert!(statistics(0, 0, 0o644).is_written_by_root_only());
+        assert!(statistics(0, 0, 0o600).is_written_by_root_only());
+        // The group may write only when it is root's group.
+        assert!(statistics(0, 0, 0o664).is_written_by_root_only());
+        assert!(!statistics(0, 0, 0o646).is_written_by_root_only());
+        assert!(!statistics(0, 1000, 0o664).is_written_by_root_only());
+        // Not owned by root.
+        assert!(!statistics(1000, 0, 0o644).is_written_by_root_only());
     }
 }

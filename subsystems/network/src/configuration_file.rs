@@ -5,26 +5,10 @@
 //! written is not read.
 
 use alloc::{string::String, vec};
-use file_system::{AccessFlags, Kind, Permission, Statistics};
+use file_system::{AccessFlags, Kind};
 use io_error::Result;
 use task::TaskIdentifier;
-use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, VirtualFileSystem};
-
-/// Whether only root can have written a file: it belongs to root, others may
-/// not write it, and its group may only if it is root's group.
-fn is_written_by_root_only(statistics: &Statistics) -> bool {
-    statistics.user == UserIdentifier::ROOT
-        && !statistics
-            .permissions
-            .get_others()
-            .contains(Permission::Write)
-        && (statistics.group == GroupIdentifier::ROOT
-            || !statistics
-                .permissions
-                .get_group()
-                .contains(Permission::Write))
-}
 
 /// Read a configuration file as text. Return `None` when the file does not
 /// exist. A file of more than `maximum_size` bytes is `FileTooLarge`, one that
@@ -45,7 +29,7 @@ pub(crate) async fn read_text(
 
     let result = async {
         let statistics = file.get_statistics().await?;
-        if statistics.kind != Kind::File || !is_written_by_root_only(&statistics) {
+        if statistics.kind != Kind::File || !statistics.is_written_by_root_only() {
             return Err(io_error::Kind::PermissionDenied);
         }
         // The buffer is allocated once, on the heap, outside the task stack.
@@ -68,38 +52,4 @@ pub(crate) async fn read_text(
 
     let closed = file.close(virtual_file_system).await;
     result.and_then(|text| closed.map(|()| Some(text)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use file_system::{Kind, Permissions, Time};
-
-    fn statistics(user: u16, group: u16, permissions: u16) -> Statistics {
-        Statistics::new(
-            0,
-            1,
-            10,
-            Time::new(0),
-            Time::new(0),
-            Time::new(0),
-            Time::new(0),
-            Kind::File,
-            Permissions::from_octal(permissions).unwrap(),
-            UserIdentifier::new(user),
-            GroupIdentifier::new(group),
-        )
-    }
-
-    #[test]
-    fn only_root_may_have_written_the_configuration_file() {
-        assert!(is_written_by_root_only(&statistics(0, 0, 0o644)));
-        assert!(is_written_by_root_only(&statistics(0, 0, 0o600)));
-        // The group may write only when it is root's group.
-        assert!(is_written_by_root_only(&statistics(0, 0, 0o664)));
-        assert!(!is_written_by_root_only(&statistics(0, 0, 0o646)));
-        assert!(!is_written_by_root_only(&statistics(0, 1000, 0o664)));
-        // Not owned by root.
-        assert!(!is_written_by_root_only(&statistics(1000, 0, 0o644)));
-    }
 }
