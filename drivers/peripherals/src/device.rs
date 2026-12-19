@@ -381,4 +381,44 @@ mod tests {
         );
         assert_eq!(device.with_handle(|handle| Ok(handle.written)), Ok(4));
     }
+
+    #[test]
+    fn clone_context_without_an_opening_returns_an_empty_context() {
+        let device = PeripheralDevice::new(Sink::default());
+        let context = Context::new_empty();
+
+        let mut cloned = device.clone_context(&context).unwrap();
+
+        // The clone carries no share of the opening: closing it changes nothing.
+        device.close(&mut cloned).unwrap();
+        device.open(&mut Context::new_empty()).unwrap();
+    }
+
+    #[test]
+    fn open_fails_and_resets_the_count_when_the_handle_is_busy() {
+        let device = PeripheralDevice::new(Sink::default());
+        let mut owner = Context::new_empty();
+        device.open(&mut owner).unwrap();
+
+        device
+            .with_handle(|handle| {
+                // The last close requests the end of the session, but the handle
+                // is locked, so `finish_session` cannot run it yet.
+                device.close(&mut owner).unwrap();
+                assert_eq!(handle.ended, 0);
+
+                // The count is back to zero, but the handle is still locked.
+                // The open takes the count, then fails on the lock and must
+                // give the count back.
+                let mut other = Context::new_empty();
+                assert_eq!(device.open(&mut other), Err(Kind::WouldBlock));
+                Ok(())
+            })
+            .unwrap();
+
+        // The failed open gave the count back: the device is free.
+        // The pending session end runs when the handle is released.
+        assert_eq!(device.with_handle(|handle| Ok(handle.ended)), Ok(1));
+        device.open(&mut Context::new_empty()).unwrap();
+    }
 }
