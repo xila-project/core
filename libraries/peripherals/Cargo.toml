@@ -36,6 +36,8 @@ gpio = ["dep:embedded-hal"]
 # computer), backed by USB or Bluetooth Low Energy on the target.
 human-interface = []
 i2c = ["dep:embedded-hal", "dep:embedded-hal-async"]
+# Xila-owned Inter-IC Sound (I2S) sample stream contract.
+i2s = []
 spi = ["dep:embedded-hal", "dep:embedded-hal-async"]
 one_wire = [
   "dep:critical-section",
@@ -60,6 +62,7 @@ mock = [
   "gpio",
   "human-interface",
   "i2c",
+  "i2s",
   "one_wire",
   "power",
   "pwm",
