@@ -31,7 +31,7 @@ pub trait PeripheralHandle: Send {
 
     /// Whether the handle has session state that [`Self::end_session`] releases.
     /// Handles without it do not pay for the call.
-    const ENDS_SESSION: bool = false;
+    const HAS_SESSION_END: bool = false;
 
     /// Releases session state when the last descriptor of the opening closes.
     fn end_session(&mut self) {}
@@ -152,7 +152,7 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
     }
 
     fn end_pending_session(&self, handle: &mut H) {
-        if H::ENDS_SESSION && self.holders.ending.swap(false, Ordering::AcqRel) {
+        if H::HAS_SESSION_END && self.holders.ending.swap(false, Ordering::AcqRel) {
             handle.end_session();
         }
     }
@@ -160,7 +160,7 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
     /// Ends the session that a last close requested. When another operation
     /// holds the handle, that operation calls this after it releases the handle.
     fn finish_session(&self) {
-        while H::ENDS_SESSION && self.holders.ending.load(Ordering::Acquire) {
+        while H::HAS_SESSION_END && self.holders.ending.load(Ordering::Acquire) {
             let Ok(mut handle) = self.handle.try_lock() else {
                 return;
             };
@@ -267,7 +267,7 @@ mod tests {
     }
 
     impl PeripheralHandle for Sink {
-        const ENDS_SESSION: bool = true;
+        const HAS_SESSION_END: bool = true;
 
         fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
             buffer.fill(0);

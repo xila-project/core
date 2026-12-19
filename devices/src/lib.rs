@@ -10,6 +10,8 @@ pub mod gpio;
 pub mod hash;
 pub mod human_interface;
 pub mod i2c;
+#[cfg(feature = "i2s")]
+pub mod i2s;
 pub mod kind;
 pub mod mqtt;
 pub mod neural_network;

@@ -3355,6 +3355,7 @@ dependencies = [
  "critical-section",
  "embassy-sync 0.8.0",
  "log",
+ "portable-atomic",
 ]
 
 [[package]]

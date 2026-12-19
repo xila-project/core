@@ -130,7 +130,7 @@ where
     C::Input<'static>: Send,
     C::Output<'static>: Send,
 {
-    const ENDS_SESSION: bool = true;
+    const HAS_SESSION_END: bool = true;
 
     fn end_session(&mut self) {
         self.pin = None;

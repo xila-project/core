@@ -388,6 +388,9 @@ cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,headle
 cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,screen_idle,pointer_wheel -E 'binary(screen_idle) | test(screen_idle)'
 cargo nextest run --locked -p xila-network --features transport_layer_security_recovery tls::tests
 cargo nextest run --locked -p xila-network --features mqtt mqtt::tests
+# The log ring buffer is opt-in.
+cargo nextest run --locked -p xila-log --features ring_buffer
+cargo test --locked -p xila-log --features ring_buffer --doc
 cargo nextest run --locked -p xila-crash -p xila-task --features xila-crash/persistence,xila-task/crash
 cargo nextest run --locked -p xila-task --features watchdog --lib watchdog::
 cargo nextest run --locked -p xila-task --features process_control --lib
@@ -407,7 +410,7 @@ done
 cargo nextest run --locked -p xila-time --features services
 cargo test --locked -p xila-time --features services --doc
 # Exercise the optional peripheral device nodes.
-cargo nextest run --locked -p xila-drivers-peripherals --features can,real-time-clock,external-real-time-clock,one_wire,watchdog
+cargo nextest run --locked -p xila-drivers-peripherals --features can,i2s,real-time-clock,external-real-time-clock,one_wire,watchdog
 cargo nextest run --locked -p xila-peripherals --features real-time-clock,mock
 # Lint and test account management and recovery with a shared build.
 cargo clippy --locked -p xila-authentication -p xila-users --features xila-authentication/user_management,xila-authentication/recovery --all-targets -- -D warnings
