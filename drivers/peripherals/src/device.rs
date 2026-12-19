@@ -33,7 +33,9 @@ pub trait PeripheralHandle: Send {
     /// Handles without it do not pay for the call.
     const HAS_SESSION_END: bool = false;
 
-    /// Releases session state when the last descriptor of the opening closes.
+    /// Releases session state after the last descriptor of the opening closes.
+    /// The device can call it later, after the operation that holds the handle
+    /// releases it.
     fn end_session(&mut self) {}
 
     /// Read available bytes into `buffer`. `Ok(0)` means end of stream.

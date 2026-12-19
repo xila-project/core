@@ -93,8 +93,8 @@ controller to the speaker or to an I2S node, not to both.
   `mount_i2s`.
 - `PeripheralHandle` gets `end_session` and `HAS_SESSION_END`, so a node can
   free resources when its opening closes. Other handles get no code for it.
-  When another operation holds the handle at that moment, close skips the
-  call and the next opening frees the resources
+  When another operation holds the handle at that moment, the device calls
+  `end_session` after that operation releases the handle
   ([Core #1296](https://github.com/xila-project/core/issues/1296)).
 - PDM and codec register setup stay out of the class. A codec driver is a
   separate device on the I2C class.
