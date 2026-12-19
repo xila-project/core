@@ -2202,7 +2202,7 @@ fn naming(_: Anchor) -> bool {
 #[cfg(feature = "file_browser_actions")]
 fn notify_parent(lv: &Lvgl, anchor: Anchor) {
     if let Some(root) = anchor.with(|state| state.parts.root) {
-        // A full queue loses the signal. The action stays until the client takes it.
+        // A full queue loses the signal. The action stays, and a long press sends it again.
         let _ = lv.post(send_ready, root);
     }
 }
@@ -2258,8 +2258,11 @@ fn dispatch_action(lv: &Lvgl, anchor: Anchor, code: EventCode, identifier: u32) 
     match code {
         EventCode::LONG_PRESSED => {
             if anchor.with(|state| {
-                if state.input != Input::Path || state.action.is_some() {
+                if state.input != Input::Path {
                     return false;
+                }
+                if state.action.is_some() {
+                    return true;
                 }
                 let Some(entry) = state.model.page.entries.get(state.first + row as usize) else {
                     return false;

@@ -227,6 +227,34 @@ mod tests {
         assert!(fixture.action().is_none());
         assert_eq!(fixture.directory(), "/files");
 
+        // A full post queue loses the signal. The next long press sends it again.
+        manager
+            .with_lvgl_sync(|lv| {
+                for _ in 0..4 {
+                    lv.post(|_: &mut lvgl_rust::Lvgl, ()| {}, ()).unwrap();
+                }
+                // SAFETY: the graphics lock is held and the browser is live.
+                let root = unsafe { fixture.browser.as_ref().root() }.get(lv)?.as_ptr();
+                // SAFETY: the root has a list with a first row, as `FIRST_ROW` describes.
+                unsafe {
+                    let row = lvgl::lv_obj_get_child(
+                        lvgl::lv_obj_get_child(root, FIRST_ROW[0]),
+                        FIRST_ROW[1],
+                    );
+                    lvgl::lv_obj_send_event(
+                        row,
+                        lvgl::lv_event_code_t_LV_EVENT_LONG_PRESSED,
+                        null_mut(),
+                    );
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert!(!fixture.ready());
+        fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_LONG_PRESSED);
+        assert!(fixture.ready());
+        assert!(matches!(fixture.action(), Some(BrowseAction::Entry(_))));
+
         // The confirm button and the keyboard of the field accept a name.
         for (object, code) in [
             (&CONFIRM, lvgl::lv_event_code_t_LV_EVENT_CLICKED),
