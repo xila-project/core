@@ -85,6 +85,7 @@ pub(crate) async fn mount_character_device(
 #[cfg(any(
     feature = "adc",
     feature = "can",
+    feature = "dac",
     feature = "gpio",
     feature = "human-interface",
     feature = "one_wire",
@@ -103,6 +104,7 @@ pub(crate) fn device_path(directory: &Path, name: &str) -> Result<file_system::P
 #[cfg(any(
     feature = "adc",
     feature = "can",
+    feature = "dac",
     feature = "gpio",
     feature = "human-interface",
     feature = "one_wire",

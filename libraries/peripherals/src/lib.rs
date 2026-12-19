@@ -6,6 +6,9 @@ pub mod adc;
 #[cfg(feature = "can")]
 pub mod can;
 
+#[cfg(feature = "dac")]
+pub mod dac;
+
 #[cfg(feature = "gpio")]
 pub mod gpio;
 
