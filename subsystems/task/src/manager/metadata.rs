@@ -46,17 +46,18 @@ pub struct TaskAuthority<'a> {
 }
 
 impl TaskAuthority<'_> {
-    fn validate(&self, inner: &Inner) -> Result<UserIdentifier> {
+    pub(super) fn validate<'a>(&self, inner: &'a Inner) -> Result<&'a Metadata> {
         let metadata = Manager::get_task(inner, self.task)?;
         if metadata.generation != self.generation {
             return Err(Error::InvalidTaskIdentifier);
         }
-        Ok(metadata.user)
+        Ok(metadata)
     }
 
     /// Read current credentials; exit or ID reuse revokes the authority.
     pub fn user(&self) -> Result<UserIdentifier> {
-        self.manager.with(|inner| self.validate(inner))
+        self.manager
+            .with(|inner| self.validate(inner).map(|metadata| metadata.user))
     }
 }
 
@@ -73,6 +74,44 @@ impl Manager {
             manager: self,
             task,
             generation,
+        })
+    }
+}
+
+#[cfg(feature = "process_control")]
+impl TaskAuthority<'_> {
+    /// Return the numeric identifier of this registration.
+    pub fn identifier(&self) -> TaskIdentifier {
+        self.task
+    }
+
+    /// Copy the owner and name of this registration under one lock.
+    pub fn owner_and_name(&self) -> Result<(UserIdentifier, String)> {
+        self.manager.with(|inner| {
+            let metadata = self.validate(inner)?;
+            Ok((metadata.user, metadata.name.clone()))
+        })
+    }
+}
+
+#[cfg(feature = "process_control")]
+impl Manager {
+    /// Return the next registered task in numeric identifier order.
+    /// Pass `None` to start at the first task. A returned handle remains
+    /// bound to the same registration after the numeric identifier is reused.
+    pub fn next_task(&self, after: Option<TaskIdentifier>) -> Option<TaskAuthority<'_>> {
+        self.with(|inner| {
+            let index = after.map_or(0, |identifier| {
+                inner
+                    .tasks
+                    .partition_point(|task| task.identifier <= identifier)
+            });
+            let task = inner.tasks.get(index)?;
+            Some(TaskAuthority {
+                manager: self,
+                task: task.identifier,
+                generation: task.generation,
+            })
         })
     }
 }

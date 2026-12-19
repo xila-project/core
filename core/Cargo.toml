@@ -116,6 +116,7 @@ graphics_glyphs_polish = ["graphics", "graphics/glyphs_polish"]
 graphics_glyphs_cyrillic = ["graphics", "graphics/glyphs_cyrillic"]
 # Portable task and executor CPU activity counters (`task::metrics`).
 task_metrics = ["task/metrics"]
+process_control = ["task/process_control"]
 # Sleep policy and sleep locks (`task::power`). The policy starts disabled and
 # the user enables it at run time.
 power_management = ["task/power_management"]

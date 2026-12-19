@@ -1824,3 +1824,64 @@ async fn send_signal_wakes_task_waiting_without_deadline() {
         .unwrap();
     handle.join().await;
 }
+
+#[test(task_path = crate)]
+async fn terminating_signals_are_visible_with_other_signals_pending() {
+    let manager = initialize();
+    let task = manager.get_current_task_identifier().await;
+    manager.send_signal(task, Signal::Hangup).unwrap();
+    assert!(!manager.termination_requested(task));
+    manager.send_signal(task, Signal::Kill).unwrap();
+    assert!(manager.termination_requested(task));
+    assert_eq!(manager.peek_signal(task), Ok(Some(Signal::Hangup)));
+}
+
+#[cfg(feature = "process_control")]
+#[test(task_path = crate)]
+async fn checked_signals_require_root_or_the_current_owner() {
+    let manager = initialize();
+    let caller = manager.get_current_task_identifier().await;
+    let owner = UserIdentifier::new(1);
+    let target = manager.register(caller, "Target").unwrap();
+    let handle = manager.authority(target).unwrap();
+    manager.set_user(target, owner).unwrap();
+
+    manager.set_user(caller, UserIdentifier::new(2)).unwrap();
+    assert_eq!(
+        handle.send_signal(Signal::Termination).await,
+        Err(Error::OperationNotPermitted)
+    );
+    assert_eq!(manager.peek_signal(target), Ok(None));
+
+    manager.set_user(caller, owner).unwrap();
+    handle.send_signal(Signal::Termination).await.unwrap();
+    assert_eq!(manager.pop_signal(target), Ok(Some(Signal::Termination)));
+
+    manager.set_user(caller, UserIdentifier::ROOT).unwrap();
+    handle.send_signal(Signal::Kill).await.unwrap();
+    assert_eq!(manager.pop_signal(target), Ok(Some(Signal::Kill)));
+}
+
+#[cfg(feature = "process_control")]
+#[test(task_path = crate)]
+async fn a_checked_signal_cannot_reach_a_reused_identifier() {
+    let manager = initialize();
+    let root = manager.get_current_task_identifier().await;
+    let target = manager.register(root, "Original").unwrap();
+    let first = manager.next_task(None).unwrap();
+    assert_eq!(first.identifier(), root);
+    let handle = manager.next_task(Some(root)).unwrap();
+    assert_eq!(handle.identifier(), target);
+    assert_eq!(handle.owner_and_name().unwrap().1, "Original");
+    assert!(manager.next_task(Some(target)).is_none());
+
+    drop(manager.unregister(target).unwrap());
+    assert_eq!(manager.register(root, "Replacement").unwrap(), target);
+
+    assert_eq!(
+        handle.send_signal(Signal::Kill).await,
+        Err(Error::InvalidTaskIdentifier)
+    );
+    assert_eq!(handle.owner_and_name(), Err(Error::InvalidTaskIdentifier));
+    assert_eq!(manager.peek_signal(target), Ok(None));
+}

@@ -282,3 +282,15 @@ No platform executor calls `select_idle_state` yet. The module does not count
 idle executors: a firmware with more than one executor must leave the policy
 disabled. See the specification in [pull request 1105](https://github.com/xila-project/core/pull/1105)
 and [issue 1096](https://github.com/xila-project/core/issues/1096).
+
+## Process control
+
+Enable `process_control` to enumerate registered tasks with
+`Manager::next_task` and send checked signals with `TaskAuthority::send_signal`.
+The target handle stays bound to its registration. Only the task owner or
+root can send a checked signal.
+
+`TaskAuthority::stop` queues Termination. After one second it queues Kill
+if the same task is still registered. A program must check for signals to
+respond to either request. Use `Manager::termination_requested` to check
+for Interrupt, Termination or Kill without consuming the signal.
