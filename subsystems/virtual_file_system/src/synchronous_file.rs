@@ -679,3 +679,78 @@ impl Drop for SynchronousFile<'_> {
             });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::boxed::Box;
+    use file_system::{BaseOperations, CharacterDevice, MountOperations};
+
+    /// A character device whose `close` fails, to cover the error path of
+    /// [`SynchronousFile::duplicate`] when the VFS retain fails.
+    struct FailingCloseDevice;
+
+    impl BaseOperations for FailingCloseDevice {
+        fn read(
+            &self,
+            _: &mut Context,
+            _: &mut core::task::Context<'_>,
+            _: &mut [u8],
+            _: Size,
+        ) -> core::task::Poll<Result<usize>> {
+            core::task::Poll::Ready(Ok(0))
+        }
+
+        fn write(
+            &self,
+            _: &mut Context,
+            _: &mut core::task::Context<'_>,
+            buffer: &[u8],
+            _: Size,
+        ) -> core::task::Poll<Result<usize>> {
+            core::task::Poll::Ready(Ok(buffer.len()))
+        }
+
+        fn clone_context(&self, _: &Context) -> Result<Context> {
+            Ok(Context::new_empty())
+        }
+
+        fn close(&self, _: &mut Context) -> Result<()> {
+            Err(Kind::InputOutput)
+        }
+    }
+
+    impl MountOperations for FailingCloseDevice {}
+
+    impl CharacterDevice for FailingCloseDevice {}
+
+    static DEVICE: FailingCloseDevice = FailingCloseDevice;
+
+    #[test]
+    fn duplicate_fails_when_the_device_inode_is_missing() {
+        let task_manager = Box::leak(Box::new(task::Manager::new()));
+        let users_manager = Box::leak(Box::new(users::Manager::new()));
+        let time_manager = Box::leak(Box::new(
+            time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
+        let vfs = Box::leak(Box::new(VirtualFileSystem::new(
+            task_manager,
+            users_manager,
+            time_manager,
+            memory_file_system::FileSystem::new(),
+        )));
+
+        // `SynchronousFile::new` leaves `device_inode` as `None`. The retain
+        // of a character device without an inode fails with `BadDescriptor`,
+        // and the close of the cloned context is attempted and fails too.
+        let file = SynchronousFile::new(
+            vfs,
+            ItemStatic::CharacterDevice(&DEVICE),
+            0,
+            AccessFlags::Read.into(),
+            Context::new_empty(),
+        );
+
+        assert!(matches!(file.duplicate(), Err(Kind::BadDescriptor)));
+    }
+}
