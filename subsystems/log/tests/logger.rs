@@ -51,4 +51,7 @@ fn logger_filters_and_snapshot_without_the_ring() {
     // A second initialize reports the error through the logger.
     log::initialize(&CONSOLE).unwrap();
     assert_eq!(console(), ["Logger has already been initialized"]);
+
+    // The snapshot stays empty after the second initialize too.
+    assert_eq!(log::snapshot_tail(&mut output), Some(0));
 }
