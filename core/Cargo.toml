@@ -42,6 +42,7 @@ bootsplash = { workspace = true, optional = true }
 network = { workspace = true, optional = true }
 time_zone = { workspace = true, optional = true }
 local_time = { workspace = true, optional = true }
+services = { workspace = true, optional = true }
 
 [features]
 default = ["network"]
@@ -77,6 +78,10 @@ transport_layer_security_recovery = [
 bluetooth = ["dep:bluetooth"]
 bootsplash = ["dep:bootsplash"]
 time_zone = ["dep:time_zone", "dep:local_time"]
+# Packaged services: the supervisor that starts the programs described in
+# `/system/services` at boot and restarts them by policy (decision record
+# 0381). Off by default.
+services = ["dep:services"]
 graphics = ["dep:graphics", "executable/graphics"]
 graphics_input_injection = ["graphics", "graphics/input_injection"]
 graphics_user_interface_inspection = [
