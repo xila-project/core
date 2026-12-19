@@ -1011,6 +1011,15 @@ popped:
                 continue;
             }
 
+            // A move source is only ever an in-memory commit attribute, whose
+            // buffer is a full lfs_mdir_t. A tag read from disk points at the
+            // 8-byte diskoff placeholder instead, which is too small for the
+            // lfs_mdir_t fields read below, so the image is corrupt
+            // (xila-project/core#1281).
+            if (buffer == &disk) {
+                return LFS_ERR_CORRUPT;
+            }
+
             // recurse into move
             stack[sp] = (struct lfs_dir_traverse){
                 .dir        = dir,
@@ -1042,6 +1051,12 @@ popped:
             end = fromid+1;
             diff = toid-fromid+diff;
         } else if (lfs_tag_type3(tag) == LFS_FROM_USERATTRS) {
+            // As for moves, an on-disk tag only has the 8-byte diskoff
+            // placeholder as buffer, not an array of lfs_attr
+            // (xila-project/core#1281).
+            if (buffer == &disk) {
+                return LFS_ERR_CORRUPT;
+            }
             for (unsigned i = 0; i < lfs_tag_size(tag); i++) {
                 const struct lfs_attr *a = buffer;
                 res = cb(data, LFS_MKTAG(LFS_TYPE_USERATTR + a[i].type,
