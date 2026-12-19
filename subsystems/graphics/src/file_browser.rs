@@ -918,11 +918,10 @@ fn apply_layout(lv: &mut Lvgl, anchor: Anchor) -> Result<()> {
         match mode {
             FileBrowserMode::SaveFile => t!(c"file_browser.save"),
             FileBrowserMode::Directory => t!(c"file_browser.select_directory"),
+            // The bar shows in this mode only while the user types a new name.
             #[cfg(feature = "file_browser_actions")]
             FileBrowserMode::Browse => symbol::OK,
-            FileBrowserMode::OpenFile => t!(c"file_browser.open"),
-            #[cfg(not(feature = "file_browser_actions"))]
-            FileBrowserMode::Browse => t!(c"file_browser.open"),
+            _ => t!(c"file_browser.open"),
         }
     };
     let cancel_text = if metrics.compact {
@@ -2047,8 +2046,10 @@ fn on_key(lv: &Lvgl, anchor: Anchor, identifier: u32, key: u32) {
         .checked_sub(part::ROW)
         .map(|index| index as usize);
     let field = matches!(identifier, part::PATH | part::NAME);
+    // A row key must not leave the directory while the user types a new name.
     #[cfg(feature = "file_browser_actions")]
-    if anchor.with(|state| state.input) == Some(Input::Name)
+    if row.is_some()
+        && anchor.with(|state| state.input) == Some(Input::Name)
         && matches!(
             key,
             lvgl::lv_key_t_LV_KEY_LEFT
@@ -2188,14 +2189,22 @@ fn finish(lv: &Lvgl, anchor: Anchor) {
     }
 }
 
+/// Send `READY` to the parent after this dispatch, so that a parent handler may change or
+/// delete the browser.
 #[cfg(feature = "file_browser_actions")]
 fn notify_parent(lv: &Lvgl, anchor: Anchor) {
-    if let Some(root) = anchor.with(|state| state.parts.root)
-        && let Ok(root) = root.get(lv)
+    if let Some(root) = anchor.with(|state| state.parts.root) {
+        // A full queue loses the signal. The action stays until the client takes it.
+        let _ = lv.post(send_ready, root);
+    }
+}
+
+#[cfg(feature = "file_browser_actions")]
+fn send_ready(lv: &mut Lvgl, root: Handle<Obj>) {
+    if let Ok(root) = root.get(lv)
         && let Some(parent) = root.parent()
     {
-        // SAFETY: the live parent is protected by the graphics lock. The
-        // receiver of READY must only schedule work for after this dispatch.
+        // SAFETY: the parent is live and the drain holds the graphics lock.
         unsafe {
             lvgl::lv_obj_send_event(
                 parent.as_ptr(),
@@ -2637,14 +2646,9 @@ impl FileBrowser {
     }
 
     /// Enable long presses in Browse mode. The parent receives `READY`
-    /// when an action, name input or picker result is ready. The parent
-    /// must handle it after the browser event returns.
-    ///
-    /// # Safety
-    /// The parent must only queue work on `READY`. Its callback must
-    /// neither change nor delete the browser during the event.
+    /// after an action, a name or a picker result is ready.
     #[cfg(feature = "file_browser_actions")]
-    pub unsafe fn enable_actions(&self, _lv: &Lvgl) {
+    pub fn enable_actions(&self, _lv: &Lvgl) {
         Anchor(NonNull::from(self)).with(|state| state.actions_enabled = true);
     }
 
