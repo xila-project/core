@@ -227,6 +227,68 @@ impl<const N: usize> embedded_io::ErrorType for LoopbackEndpoint<'_, N> {
 }
 
 impl<const N: usize> UartControl for LoopbackEndpoint<'_, N> {
+    fn poll_read(
+        &mut self,
+        context: &mut core::task::Context<'_>,
+        buffer: &mut [u8],
+    ) -> Poll<Result<usize, Error>> {
+        if buffer.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        let mut result = self.try_read(buffer);
+        if matches!(result, Err(Error::WouldBlock)) {
+            self.register_rx_waker(context.waker());
+            result = self.try_read(buffer);
+            if matches!(result, Err(Error::WouldBlock)) {
+                return Poll::Pending;
+            }
+        }
+        self.cancel_read();
+        Poll::Ready(result)
+    }
+
+    fn poll_write(
+        &mut self,
+        context: &mut core::task::Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<Result<usize, Error>> {
+        if buffer.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        let mut result = self.try_write(buffer);
+        if matches!(result, Err(Error::WouldBlock)) {
+            self.register_tx_waker(context.waker());
+            result = self.try_write(buffer);
+            if matches!(result, Err(Error::WouldBlock)) {
+                return Poll::Pending;
+            }
+        }
+        self.cancel_transmit();
+        Poll::Ready(result)
+    }
+
+    fn poll_drain(&mut self, context: &mut core::task::Context<'_>) -> Poll<Result<(), Error>> {
+        self.pair.transfer();
+        if !self.is_drained() {
+            self.register_tx_waker(context.waker());
+            if !self.is_drained() {
+                return Poll::Pending;
+            }
+        }
+        self.cancel_transmit();
+        Poll::Ready(Ok(()))
+    }
+
+    fn cancel_read(&mut self) {
+        let waker = self.pair.ports()[self.side].rx_waker.take();
+        drop(waker);
+    }
+
+    fn cancel_transmit(&mut self) {
+        let waker = self.pair.ports()[self.side].tx_waker.take();
+        drop(waker);
+    }
+
     fn capabilities(&self) -> Capabilities {
         self.pair.capabilities
     }
@@ -325,46 +387,17 @@ impl<const N: usize> embedded_io::WriteReady for LoopbackEndpoint<'_, N> {
 /// injected. The task waker is stored in the port, one per direction.
 impl<const N: usize> embedded_io_async::Read for LoopbackEndpoint<'_, N> {
     async fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
-        if buf.is_empty() {
-            return Ok(0);
-        }
-        core::future::poll_fn(|cx| match self.try_read(buf) {
-            Err(Error::WouldBlock) => {
-                self.register_rx_waker(cx.waker());
-                Poll::Pending
-            }
-            result => Poll::Ready(result),
-        })
-        .await
+        core::future::poll_fn(|context| self.poll_read(context, buf)).await
     }
 }
 
 impl<const N: usize> embedded_io_async::Write for LoopbackEndpoint<'_, N> {
     async fn write(&mut self, buf: &[u8]) -> Result<usize, Self::Error> {
-        if buf.is_empty() {
-            return Ok(0);
-        }
-        core::future::poll_fn(|cx| match self.try_write(buf) {
-            Err(Error::WouldBlock) => {
-                self.register_tx_waker(cx.waker());
-                Poll::Pending
-            }
-            result => Poll::Ready(result),
-        })
-        .await
+        core::future::poll_fn(|context| self.poll_write(context, buf)).await
     }
 
     async fn flush(&mut self) -> Result<(), Self::Error> {
-        core::future::poll_fn(|cx| {
-            self.pair.transfer();
-            if self.is_drained() {
-                Poll::Ready(Ok(()))
-            } else {
-                self.register_tx_waker(cx.waker());
-                Poll::Pending
-            }
-        })
-        .await
+        core::future::poll_fn(|context| self.poll_drain(context)).await
     }
 }
 
@@ -849,5 +882,59 @@ mod tests {
         assert_eq!(embedded_io::Read::read(&mut b, &mut buf).unwrap(), 4);
         assert_eq!(wakes.get(), 1);
         assert!(flush.as_mut().poll(&mut cx).is_ready());
+    }
+
+    #[test]
+    fn cancelling_a_write_preserves_the_receive_waiter_and_queued_bytes() {
+        let read_wakes = Cell::new(0);
+        let write_wakes = Cell::new(0);
+        let read_waker = counting_waker(&read_wakes);
+        let write_waker = counting_waker(&write_wakes);
+        let mut read_context = Context::from_waker(&read_waker);
+        let mut write_context = Context::from_waker(&write_waker);
+
+        let pair = pair();
+        let [mut endpoint, mut peer] = pair.endpoints();
+        assert_eq!(endpoint.write(b"abcd"), Ok(4));
+        assert_eq!(endpoint.write(b"efgh"), Ok(4));
+
+        let mut input = [0];
+        assert_eq!(
+            endpoint.poll_read(&mut read_context, &mut input),
+            Poll::Pending
+        );
+        assert_eq!(endpoint.poll_write(&mut write_context, b"i"), Poll::Pending);
+        endpoint.cancel_transmit();
+
+        assert_eq!(peer.write(b"z"), Ok(1));
+        assert_eq!(read_wakes.get(), 1);
+        assert_eq!(
+            endpoint.poll_read(&mut read_context, &mut input),
+            Poll::Ready(Ok(1))
+        );
+        assert_eq!(&input, b"z");
+
+        let mut output = [0; 4];
+        assert_eq!(peer.read(&mut output), Ok(4));
+        assert_eq!(&output, b"abcd");
+        assert_eq!(write_wakes.get(), 0);
+        assert_eq!(peer.read(&mut output), Ok(4));
+        assert_eq!(&output, b"efgh");
+        assert_eq!(peer.read(&mut output), Err(Error::WouldBlock));
+    }
+
+    #[test]
+    fn polling_empty_buffers_completes_without_registering_a_waker() {
+        let pair = pair();
+        let [mut a, _b] = pair.endpoints();
+        let wakes = Cell::new(0);
+        let waker = counting_waker(&wakes);
+        let mut cx = Context::from_waker(&waker);
+        assert_eq!(a.poll_read(&mut cx, &mut []), Poll::Ready(Ok(0)));
+        assert_eq!(a.poll_write(&mut cx, &[]), Poll::Ready(Ok(0)));
+        assert_eq!(wakes.get(), 0);
+        let ports = a.pair.ports();
+        assert!(ports[a.side].rx_waker.is_none());
+        assert!(ports[a.side].tx_waker.is_none());
     }
 }

@@ -1,7 +1,7 @@
 //! Mount helper for peripheral device nodes.
 
 use alloc::boxed::Box;
-use file_system::{Path, Permissions};
+use file_system::{CharacterDevice, Path, Permissions};
 use io_error::Result;
 use task::TaskIdentifier;
 use virtual_file_system::{ItemStatic, VirtualFileSystem};
@@ -42,7 +42,24 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
     handle: H,
     permissions: Permissions,
 ) -> Result<()> {
-    let device = Box::into_raw(Box::new(PeripheralDevice::new(handle)));
+    mount_character_device(
+        virtual_file_system,
+        task,
+        path,
+        PeripheralDevice::new(handle),
+        permissions,
+    )
+    .await
+}
+
+pub(crate) async fn mount_character_device(
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+    path: impl AsRef<Path>,
+    device: impl CharacterDevice + 'static,
+    permissions: Permissions,
+) -> Result<()> {
+    let device = Box::into_raw(Box::new(device));
     // SAFETY: `device` comes from `Box::into_raw` above and stays allocated until the
     // `Box::from_raw` call below. The mount hands the reference to the virtual file system
     // only when it succeeds.
@@ -57,8 +74,8 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
     if result.is_err() {
         // SAFETY: The virtual file system keeps no reference to the device when the mount
         // fails. It registers the device only after its checks pass and removes the
-        // registration when the creation of the node fails. `PeripheralDevice` uses the default
-        // mount operation, which cannot fail after the registration (core#1087). Dropping the
+        // registration when the creation of the node fails. Callers use the default
+        // mount operation, which cannot fail after registration (core#1087). Dropping the
         // box drops the handle, so a controller releases its hardware.
         drop(unsafe { Box::from_raw(device) });
     }
