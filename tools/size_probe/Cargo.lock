@@ -1906,6 +1906,7 @@ dependencies = [
  "embassy-time-driver",
  "xila",
  "xila-console-protocol",
+ "xila-drivers-core",
 ]
 
 [[package]]
@@ -1915,6 +1916,20 @@ dependencies = [
  "xila-file-system",
  "xila-io-error",
  "xila-shared",
+]
+
+[[package]]
+name = "xila-drivers-core"
+version = "0.1.0"
+dependencies = [
+ "xila-device",
+ "xila-file-system",
+ "xila-io-error",
+ "xila-log",
+ "xila-shared",
+ "xila-task",
+ "xila-users",
+ "xila-virtual-file-system",
 ]
 
 [[package]]
@@ -2029,6 +2044,7 @@ dependencies = [
  "critical-section",
  "embassy-sync",
  "log",
+ "portable-atomic",
 ]
 
 [[package]]

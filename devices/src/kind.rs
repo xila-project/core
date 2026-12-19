@@ -23,6 +23,7 @@
 //! | `b'g'`    | `0x67` | GPIO                | `device::gpio` / `drivers_peripherals::gpio` |
 //! | `b'h'`    | `0x68` | Human interface emulation | `device::human_interface` / `drivers_peripherals::human_interface` |
 //! | `b'i'`    | `0x69` | I2C                 | `device::i2c` / `drivers_peripherals::i2c`|
+//! | `b'l'`    | `0x6C` | Log                 | `device::log` / `drivers_core`           |
 //! | `b'n'`    | `0x6E` | Network interface   | `network`                                |
 //! | `b'o'`    | `0x6F` | 1-Wire               | `device::one_wire` / `drivers_peripherals::one_wire` |
 //! | `b'p'`    | `0x70` | PWM                 | `device::pwm` / `drivers_peripherals::pwm`|
@@ -91,6 +92,9 @@ pub const HUMAN_INTERFACE: u8 = b'h';
 /// Inter-Integrated Circuit bus endpoint (`b'i'`).
 pub const I2C: u8 = b'i';
 
+/// Log ring buffer and run-time levels (`b'l'`).
+pub const LOG: u8 = b'l';
+
 /// Network interface configuration and routing (`b'n'`).
 pub const NETWORK: u8 = b'n';
 
@@ -132,6 +136,7 @@ pub const ALL: &[u8] = &[
     GPIO,
     HUMAN_INTERFACE,
     I2C,
+    LOG,
     NETWORK,
     ONE_WIRE,
     PWM,
