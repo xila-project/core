@@ -97,8 +97,9 @@ impl<B: Bus> OneWireHandle<B> {
 }
 
 impl<B: Bus + Send> PeripheralHandle for OneWireHandle<B> {
-    fn start_session(&mut self) {
+    fn start_session(&mut self) -> Result<()> {
         self.clear_session();
+        Ok(())
     }
 
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
