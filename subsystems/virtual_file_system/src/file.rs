@@ -1,6 +1,8 @@
 use super::VirtualFileSystem;
 use crate::{ItemStatic, SynchronousFile, suspend_on};
-use ::file_system::{AccessFlags, ControlCommand, CreateFlags, Permissions};
+use ::file_system::{
+    AccessFlags, ControlCommand, ControlCommandIdentifier, CreateFlags, Permissions,
+};
 use alloc::{vec, vec::Vec};
 use embedded_io_async::ErrorType;
 use file_system::{Context, Flags, Inode, Path, Position, Size, StateFlags, Statistics};
@@ -426,6 +428,20 @@ impl<'a> File<'a> {
             return self.0.control(command, argument);
         }
         crate::operation::control(&mut self.0, command, argument).await
+    }
+
+    /// Submit an opaque descriptor command with caller-owned payloads. A
+    /// blocking descriptor waits when the command needs hardware progress.
+    pub async fn control_raw(
+        &mut self,
+        command: ControlCommandIdentifier,
+        input: &shared::AnyByLayout,
+        output: &mut shared::AnyByLayout,
+    ) -> Result<()> {
+        if self.nonblocking() {
+            return self.0.control_raw(command, input, output);
+        }
+        crate::operation::control_raw(&mut self.0, command, input, output).await
     }
 
     pub fn get_access(&self) -> Result<AccessFlags> {

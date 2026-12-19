@@ -2075,6 +2075,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-peripherals"
+version = "0.1.0"
+
+[[package]]
 name = "xila-shared"
 version = "0.1.0"
 dependencies = [
@@ -2107,6 +2111,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "xila-io-error",
+ "xila-peripherals",
  "xila-task-macros",
  "xila-users",
 ]

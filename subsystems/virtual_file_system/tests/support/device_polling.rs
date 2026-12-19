@@ -221,3 +221,50 @@ async fn an_explicit_busy_error_is_ready_and_never_retried() {
     );
     assert!(state.waker.lock().unwrap().is_none());
 }
+
+#[task::test]
+async fn control_raw_waits_for_progress_on_a_blocking_descriptor() {
+    let (state, mut file) = device(StateFlags::empty()).await;
+    let mut cx = TaskContext::from_waker(Waker::noop());
+    let input = 5usize;
+    let mut output = 0usize;
+    {
+        let mut control = pin!(file.control_raw(
+            WAIT_COMMAND::IDENTIFIER,
+            AnyByLayout::from(&input),
+            AnyByLayout::from_mutable(&mut output),
+        ));
+        assert!(control.as_mut().poll(&mut cx).is_pending());
+        state.signal(1);
+        assert_eq!(control.as_mut().poll(&mut cx), Poll::Ready(Ok(())));
+    }
+    // The device saw the command on both polls and accumulated the output.
+    assert_eq!(output, 10);
+    assert_eq!(
+        state.cleanup[Operation::Control as usize].load(Ordering::SeqCst),
+        1
+    );
+    assert!(state.waker.lock().unwrap().is_none());
+}
+
+#[task::test]
+async fn control_raw_probes_once_on_a_nonblocking_descriptor() {
+    let (state, mut file) = device(StateFlags::NonBlocking).await;
+    let input = 5usize;
+    let mut output = 0usize;
+    assert_eq!(
+        file.control_raw(
+            WAIT_COMMAND::IDENTIFIER,
+            AnyByLayout::from(&input),
+            AnyByLayout::from_mutable(&mut output),
+        )
+        .await,
+        Err(io_error::Kind::WouldBlock)
+    );
+    assert_eq!(output, 5);
+    assert_eq!(
+        state.cleanup[Operation::Control as usize].load(Ordering::SeqCst),
+        1
+    );
+    assert!(state.waker.lock().unwrap().is_none());
+}

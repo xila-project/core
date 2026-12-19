@@ -6,6 +6,9 @@ pub mod adc;
 #[cfg(feature = "can")]
 pub mod can;
 
+#[cfg(feature = "dac")]
+pub mod dac;
+
 #[cfg(feature = "gpio")]
 pub mod gpio;
 
@@ -32,6 +35,9 @@ pub mod spi;
 
 #[cfg(feature = "uart")]
 pub mod uart;
+
+#[cfg(feature = "usb-device")]
+pub mod usb_device;
 
 #[cfg(feature = "watchdog")]
 pub mod watchdog;

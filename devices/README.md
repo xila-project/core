@@ -8,6 +8,8 @@ It is a dependency-light contract crate that depends only on `file_system` (and 
 
 Platform-independent VFS device adapters live in [drivers](../drivers/README.md) (see the layer model there), hardware-facing controller traits live in [libraries](../libraries/README.md) (such as `peripherals`), and runtime-owned services live in [subsystems](../subsystems/README.md).
 
+The optional `usb-device` feature exposes the read-only status command for nodes under `/devices/usb`. Enable `usb-device` in `xila-drivers-peripherals` to mount the nodes. This also enables the controller and class registration contracts in `xila-peripherals`. A platform registers classes before it starts the USB device. Each class can expose a separate interface to applications.
+
 ## Design decisions
 
 - [0003. Keep screen device contracts independent of LVGL](../documentation/decisions/0003-independent-screen-contract.md)

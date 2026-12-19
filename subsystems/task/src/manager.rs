@@ -19,6 +19,8 @@ mod tests;
 
 pub(crate) use metadata::Metadata;
 pub use metadata::TaskAuthority;
+#[cfg(feature = "process_control")]
+pub use signals::StopOutcome;
 pub use spawner::SpawnerIdentifier;
 
 // Manager module - core Manager structure and initialization

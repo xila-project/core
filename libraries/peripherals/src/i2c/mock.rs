@@ -9,12 +9,18 @@ use embedded_hal::i2c::{ErrorType, Operation, SevenBitAddress, TenBitAddress};
 
 use super::{Address, BusConfig, Capabilities, Error, I2cController, NoAcknowledge};
 
-/// Simulated I2C target. Returns `false` from `write` to NACK the data bytes. Slaves are `Send`
-/// so the controller can sit behind a mutex.
+/// Simulated I2C target. The mock acknowledges the address when a target is attached.
+/// Return `false` from `write` to NACK the data bytes.
 pub trait I2cSlave: Send {
+    /// Called after START or repeated START and the address phase.
+    fn start(&mut self, _read: bool, _repeated: bool) {}
+
     fn write(&mut self, data: &[u8]) -> bool;
 
     fn read(&mut self, buffer: &mut [u8]);
+
+    /// Called when STOP ends the transaction, including after a data NACK.
+    fn stop(&mut self) {}
 }
 
 struct Attachment<'s> {
@@ -109,15 +115,27 @@ impl<const N: usize> MockI2cBus<'_, '_, N> {
             .flatten()
             .find(|attachment| attachment.address == address)
             .ok_or(Error::NoAcknowledge(NoAcknowledge::Address))?;
-        for operation in operations.iter_mut() {
+        let target = &mut attachment.slave;
+        let mut previous_is_read = None;
+        for operation in operations {
+            let read = matches!(operation, Operation::Read(_));
+            if previous_is_read != Some(read) {
+                target.start(read, previous_is_read.is_some());
+                previous_is_read = Some(read);
+            }
             match operation {
-                Operation::Write(data) => {
-                    if !attachment.slave.write(data) {
+                Operation::Write(data) if !data.is_empty() => {
+                    if !target.write(data) {
+                        target.stop();
                         return Err(Error::NoAcknowledge(NoAcknowledge::Data));
                     }
                 }
-                Operation::Read(buffer) => attachment.slave.read(buffer),
+                Operation::Read(buffer) if !buffer.is_empty() => target.read(buffer),
+                _ => {}
             }
+        }
+        if previous_is_read.is_some() {
+            target.stop();
         }
         Ok(())
     }

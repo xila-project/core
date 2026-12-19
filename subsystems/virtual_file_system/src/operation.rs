@@ -4,7 +4,7 @@ use core::{
     future::{Future, poll_fn},
     task::Poll,
 };
-use file_system::{ControlCommand, Operation, Size};
+use file_system::{ControlCommand, ControlCommandIdentifier, Operation, Size};
 use io_error::Result;
 use shared::AnyByLayout;
 
@@ -105,20 +105,27 @@ where
     C: ControlCommand,
     C::Output: Default,
 {
+    let mut output = C::Output::default();
+    control_raw(
+        file,
+        C::IDENTIFIER,
+        AnyByLayout::from(argument),
+        AnyByLayout::from_mutable(&mut output),
+    )
+    .await?;
+    Ok(output)
+}
+
+pub(crate) async fn control_raw(
+    file: &mut SynchronousFile<'_>,
+    command: ControlCommandIdentifier,
+    input: &AnyByLayout,
+    output: &mut AnyByLayout,
+) -> Result<()> {
     let guard = Guard {
         file,
         operation: Operation::Control,
         pending_yield: false,
     };
-    let mut output = C::Output::default();
-    poll_fn(|cx| {
-        guard.file.poll_control(
-            cx,
-            C::IDENTIFIER,
-            AnyByLayout::from(argument),
-            AnyByLayout::from_mutable(&mut output),
-        )
-    })
-    .await?;
-    Ok(output)
+    poll_fn(|context| guard.file.poll_control(context, command, input, output)).await
 }

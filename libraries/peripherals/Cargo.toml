@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 critical-section = { workspace = true, optional = true }
 embassy-sync = { workspace = true, optional = true }
+embassy-usb = { workspace = true, features = ["device"], optional = true }
 embedded-can = { workspace = true, optional = true }
 heapless = { version = "0.9", optional = true }
 nb = { workspace = true, optional = true }
@@ -28,6 +29,8 @@ default = []
 # Xila-owned one-shot ADC contract.
 adc = []
 can = ["dep:embedded-can", "dep:nb"]
+# Xila-owned single-value DAC output contract.
+dac = []
 gpio = ["dep:embedded-hal"]
 # Human interface emulation controller (keyboard, media remote, mouse toward the connected
 # computer), backed by USB or Bluetooth Low Energy on the target.
@@ -45,11 +48,14 @@ pwm = ["dep:embedded-hal"]
 # Real-time clock (wall-clock UTC across resets) lower-half contract.
 real-time-clock = []
 uart = ["dep:embedded-io", "dep:embedded-io-async"]
+# USB device controller and class registration contracts.
+usb-device = ["dep:embassy-usb", "dep:portable-atomic"]
 # Hardware watchdog timer contract, supervised by `task::watchdog`.
 watchdog = []
 mock = [
   "adc",
   "can",
+  "dac",
   "dep:heapless",
   "gpio",
   "human-interface",

@@ -15,10 +15,12 @@
 //! | `b'N'`    | `0x4E` | Neural network      | `device::neural_network` / `drivers_neural_network` |
 //! | `b'P'`    | `0x50` | System power        | `device::power` / `drivers_peripherals::power` |
 //! | `b'T'`    | `0x54` | Terminal / character| `file_system::character_device`          |
+//! | `b'U'`    | `0x55` | USB device          | `device::usb_device`                     |
 //! | `b'W'`    | `0x57` | Watchdog            | `device::watchdog` / `drivers_peripherals::watchdog` |
 //! | `b'L'`    | `0x4C` | Bluetooth LE        | `device::bluetooth` / `bluetooth`       |
 //! | `b'a'`    | `0x61` | ADC                 | `device::adc` / `drivers_peripherals::adc`|
 //! | `b'c'`    | `0x63` | CAN                 | `device::can` / `drivers_peripherals::can` |
+//! | `b'd'`    | `0x64` | DAC                 | `device::dac` / `drivers_peripherals::dac` |
 //! | `b'g'`    | `0x67` | GPIO                | `device::gpio` / `drivers_peripherals::gpio` |
 //! | `b'h'`    | `0x68` | Human interface emulation | `device::human_interface` / `drivers_peripherals::human_interface` |
 //! | `b'i'`    | `0x69` | I2C                 | `device::i2c` / `drivers_peripherals::i2c`|
@@ -67,6 +69,10 @@ pub const POWER: u8 = b'P';
 /// dependency cycle (`device` depends on `file_system`).
 pub const TERMINAL: u8 = b'T';
 
+/// USB device controller status (`b'U'`).
+#[cfg(feature = "usb-device")]
+pub const USB_DEVICE: u8 = b'U';
+
 /// Watchdog status (`b'W'`).
 pub const WATCHDOG: u8 = b'W';
 
@@ -75,6 +81,10 @@ pub const ADC: u8 = b'a';
 
 /// Controller Area Network (`b'c'`).
 pub const CAN: u8 = b'c';
+
+/// Digital-to-analog output (`b'd'`).
+#[cfg(feature = "dac")]
+pub const DAC: u8 = b'd';
 
 /// General-purpose input/output line (`b'g'`).
 pub const GPIO: u8 = b'g';
@@ -119,9 +129,13 @@ pub const ALL: &[u8] = &[
     NEURAL_NETWORK,
     POWER,
     TERMINAL,
+    #[cfg(feature = "usb-device")]
+    USB_DEVICE,
     WATCHDOG,
     ADC,
     CAN,
+    #[cfg(feature = "dac")]
+    DAC,
     GPIO,
     HUMAN_INTERFACE,
     I2C,

@@ -17,7 +17,7 @@ embassy-executor = { workspace = true, default-features = false }
 embassy-futures = { workspace = true }
 portable-atomic = { workspace = true }
 embedded-i18n = { workspace = true }
-peripherals = { workspace = true, optional = true }
+peripherals = { workspace = true, features = ["power"] }
 # std critical sections for test binaries (`test_harness`).
 critical-section = { workspace = true, optional = true, features = ["std"] }
 
@@ -64,8 +64,10 @@ test_harness = [
 profiling = ["dep:libc"]
 # Portable per-task and per-executor CPU activity counters (`task::metrics`).
 metrics = []
+# List tasks and request a stop from a user-facing program.
+process_control = []
 # Executor supervision with a hardware watchdog (`task::watchdog`).
-watchdog = ["dep:peripherals", "peripherals/watchdog"]
+watchdog = ["peripherals/watchdog"]
 # Sleep policy for the executor idle path and sleep locks (`task::power`).
 # Compiled in by the board crate; the policy starts disabled at each boot.
 power_management = []

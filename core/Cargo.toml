@@ -68,6 +68,7 @@ audio = ["dep:audio"]
 neural_network = ["dep:neural_network", "dep:drivers_neural_network"]
 network = ["dep:network", "executable/network"]
 multicast_dns = ["network", "network/multicast_dns"]
+mqtt = ["network", "network/mqtt"]
 transport_layer_security = ["network", "network/transport_layer_security"]
 transport_layer_security_recovery = [
   "transport_layer_security",
@@ -115,6 +116,7 @@ graphics_glyphs_polish = ["graphics", "graphics/glyphs_polish"]
 graphics_glyphs_cyrillic = ["graphics", "graphics/glyphs_cyrillic"]
 # Portable task and executor CPU activity counters (`task::metrics`).
 task_metrics = ["task/metrics"]
+process_control = ["task/process_control"]
 # Sleep policy and sleep locks (`task::power`). The policy starts disabled and
 # the user enables it at run time.
 power_management = ["task/power_management"]

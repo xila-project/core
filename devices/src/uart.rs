@@ -8,6 +8,7 @@
 //! | `0x01` | `SET_CONFIG` | Write     | `ConfigAbi`  | `VersionAbi` | Applies a configuration atomically. |
 //! | `0x02` | `FLUSH_RX`   | Write     | `VersionAbi` | `VersionAbi` | Discards received, unread data.     |
 //! | `0x03` | `FLUSH_TX`   | Write     | `VersionAbi` | `VersionAbi` | Discards queued, untransmitted data.|
+//! | `0x04` | `DRAIN`      | Write     | `VersionAbi` | `VersionAbi` | Waits for queued output to be sent. |
 //!
 //! Every struct starts with a `version` field that must equal [`ABI_VERSION`];
 //! any other value is `InvalidArgument`. Enum fields use the numeric codes
@@ -86,6 +87,15 @@ define_command!(
     Write,
     crate::kind::UART,
     0x03,
+    VersionAbi,
+    VersionAbi
+);
+
+define_command!(
+    DRAIN,
+    Write,
+    crate::kind::UART,
+    0x04,
     VersionAbi,
     VersionAbi
 );

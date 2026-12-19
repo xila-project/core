@@ -14,6 +14,8 @@ mod fundamentals;
 #[doc(hidden)]
 pub mod fuzzing;
 mod manager;
+#[cfg(feature = "mqtt")]
+pub mod mqtt;
 #[cfg(feature = "multicast_dns")]
 pub mod multicast_dns;
 pub mod sntp;

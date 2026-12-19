@@ -12,5 +12,10 @@ io_error.workspace = true
 file_system = { workspace = true }
 shared = { workspace = true }
 
+[features]
+default = []
+dac = []
+usb-device = []
+
 [lib]
 name = "device"

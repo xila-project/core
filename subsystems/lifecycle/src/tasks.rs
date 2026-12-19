@@ -81,15 +81,12 @@ fn discover(
     }
 }
 
-/// Whether the current task was asked to terminate or interrupt.
+/// Whether the current task was asked to stop.
 ///
 /// Signals are not consumed. Tasks without a signal wakeup must poll this at a
 /// bounded interval while blocked.
 pub async fn termination_requested(manager: &Manager, task: TaskIdentifier) -> bool {
-    matches!(
-        manager.peek_signal(task),
-        Ok(Some(Signal::Termination | Signal::Interrupt))
-    )
+    manager.termination_requested(task)
 }
 
 #[cfg(test)]

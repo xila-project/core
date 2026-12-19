@@ -1,3 +1,5 @@
+use core::task::{Context, Poll};
+
 #[cfg(feature = "mock")]
 mod mock;
 
@@ -182,13 +184,39 @@ impl embedded_io::Error for Error {
     }
 }
 
-/// Xila-owned control surface for a UART endpoint. Data transfer, readiness
-/// and draining use the `embedded-io` and `embedded-io-async` traits, which
-/// every endpoint must implement; this trait only adds what those traits lack:
-/// configuration, the non-blocking flag and queue flushes. Blocking behaviour
-/// is the driver's responsibility: a blocking endpoint waits for data or
-/// space, a non-blocking one returns `Error::WouldBlock` instead.
+/// Xila-owned control surface for a UART endpoint.
+///
+/// Device nodes use the polling methods. A driver returning `Pending` arranges
+/// a wake on receive data or errors, transmit space, or transmission completion.
+/// Check for progress again after registration, or use an equivalent protocol
+/// that cannot miss an event. Keep no reference to caller buffers across polls.
+/// Each endpoint allows one receive wait and one transmit wait. A write and a
+/// drain share the transmit wait. The node cancels each wait after use.
 pub trait UartControl: embedded_io::ErrorType<Error = Error> {
+    /// Read at least one available byte into a nonempty buffer.
+    fn poll_read(
+        &mut self,
+        context: &mut Context<'_>,
+        buffer: &mut [u8],
+    ) -> Poll<Result<usize, Error>>;
+
+    /// Accept at least one byte from a nonempty buffer.
+    fn poll_write(
+        &mut self,
+        context: &mut Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<Result<usize, Error>>;
+
+    /// Wait until the transmitter sends the last queued byte, including its
+    /// stop bit. After discard, wait for the transmitter to stop. No timeout.
+    fn poll_drain(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Error>>;
+
+    /// Detach the receive waker without consuming data.
+    fn cancel_read(&mut self) {}
+
+    /// Detach the transmit waker without discarding queued data.
+    fn cancel_transmit(&mut self) {}
+
     fn capabilities(&self) -> Capabilities;
 
     /// Returns the last successfully configured settings.
@@ -205,7 +233,7 @@ pub trait UartControl: embedded_io::ErrorType<Error = Error> {
     /// Discards buffered received data and pending receive errors.
     fn flush_rx(&mut self) -> Result<(), Error>;
 
-    /// Discards output queued but not yet transmitted. Waiting for transmission
-    /// is `embedded_io::Write::flush`.
+    /// Discards queued output. Wake the pending transmit operation when it
+    /// can make progress, including when a requested stop completes.
     fn flush_tx(&mut self) -> Result<(), Error>;
 }
