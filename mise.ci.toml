@@ -298,7 +298,9 @@ if [[ "${XILA_MBX:-0}" == 1 ]]; then
   export CARGO=mbx MBX_CARGO_SHIM_MODE=1
 fi
 # Use host target flags so the build cache can supply the compiler wrapper.
-cargo-llvm-cov llvm-cov --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/file_browser_actions,xila/heap_statistics --coverage-host-only --no-rustc-wrapper --lcov --output-path lcov.info
+# The GPIO edge events and the file browser actions are not in the workspace
+# feature list: enable them here so that their code is covered.
+cargo-llvm-cov llvm-cov --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-drivers-peripherals/gpio-events,xila-graphics/file_browser_actions,xila/heap_statistics --coverage-host-only --no-rustc-wrapper --lcov --output-path lcov.info
 """
 
 [tasks."ci:abi-deep"]
