@@ -905,13 +905,10 @@ fn apply_layout(lv: &mut Lvgl, anchor: Anchor) -> Result<()> {
     }
 
     // The bar of the mode.
-    let browse = mode == FileBrowserMode::Browse;
-    #[cfg(feature = "file_browser_actions")]
-    let browse = browse
-        && anchor
-            .with(|state| state.input != Input::Name)
-            .unwrap_or(true);
-    parts.bar.get_mut(lv)?.set_hidden(browse);
+    parts
+        .bar
+        .get_mut(lv)?
+        .set_hidden(mode == FileBrowserMode::Browse && !naming(anchor));
     let confirm_text = if metrics.compact {
         symbol::OK
     } else {
@@ -2015,7 +2012,7 @@ fn go_up(lv: &Lvgl, anchor: Anchor) {
 /// root cancels a picker.
 fn escape(lv: &Lvgl, anchor: Anchor) {
     #[cfg(feature = "file_browser_actions")]
-    if anchor.with(|state| state.input) == Some(Input::Name) {
+    if naming(anchor) {
         finish_name(lv, anchor, None);
         return;
     }
@@ -2049,7 +2046,7 @@ fn on_key(lv: &Lvgl, anchor: Anchor, identifier: u32, key: u32) {
     // A row key must not leave the directory while the user types a new name.
     #[cfg(feature = "file_browser_actions")]
     if row.is_some()
-        && anchor.with(|state| state.input) == Some(Input::Name)
+        && naming(anchor)
         && matches!(
             key,
             lvgl::lv_key_t_LV_KEY_LEFT
@@ -2189,6 +2186,17 @@ fn finish(lv: &Lvgl, anchor: Anchor) {
     }
 }
 
+/// Whether the user types a new name for an entry.
+#[cfg(feature = "file_browser_actions")]
+fn naming(anchor: Anchor) -> bool {
+    anchor.with(|state| state.input == Input::Name) == Some(true)
+}
+
+#[cfg(not(feature = "file_browser_actions"))]
+fn naming(_: Anchor) -> bool {
+    false
+}
+
 /// Send `READY` to the parent after this dispatch, so that a parent handler may change or
 /// delete the browser.
 #[cfg(feature = "file_browser_actions")]
@@ -2230,7 +2238,7 @@ fn finish_name(lv: &Lvgl, anchor: Anchor, name: Option<String>) {
 
 #[cfg(feature = "file_browser_actions")]
 fn dispatch_action(lv: &Lvgl, anchor: Anchor, code: EventCode, identifier: u32) -> bool {
-    if anchor.with(|state| state.input) == Some(Input::Name) && code == EventCode::CLICKED {
+    if naming(anchor) && code == EventCode::CLICKED {
         match identifier {
             part::CANCEL => finish_name(lv, anchor, None),
             part::CONFIRM => on_ready(lv, anchor, part::PATH),
@@ -2269,7 +2277,7 @@ fn dispatch_action(lv: &Lvgl, anchor: Anchor, code: EventCode, identifier: u32) 
             true
         }
         EventCode::SHORT_CLICKED => {
-            if anchor.with(|state| state.input) != Some(Input::Name) {
+            if !naming(anchor) {
                 on_click(lv, anchor, identifier);
             }
             true
