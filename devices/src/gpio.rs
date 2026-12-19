@@ -13,6 +13,9 @@
 //! `InvalidArgument`. Field values outside their documented range are
 //! `InvalidArgument`. A controller refusal to take the line (unsupported
 //! option, line already in use) is reported as `InputOutput`.
+//!
+//! The configuration belongs to the opening: the line is released when the last
+//! descriptor of the opening closes.
 
 use file_system::define_command;
 

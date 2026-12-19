@@ -1,10 +1,12 @@
 #![cfg(all(target_os = "linux", feature = "gpio"))]
 
+use core::task::{self, Poll, Waker};
+
 use device::gpio::{
     ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, RELEASE, VersionAbi,
 };
-use drivers_peripherals::{PeripheralHandle, gpio::GpioHandle};
-use file_system::ControlCommand;
+use drivers_peripherals::{PeripheralDevice, PeripheralHandle, gpio::GpioHandle};
+use file_system::{BaseOperations, Context, ControlCommand};
 use io_error::Kind;
 use peripherals::gpio::{GpioMock, LineCapabilities, LineId, PinState};
 use shared::AnyByLayout;
@@ -244,4 +246,36 @@ fn unknown_command_is_unsupported() {
         ),
         Err(Kind::Unsupported)
     );
+}
+
+#[test]
+fn closing_the_last_descriptor_releases_the_line() {
+    let controller = controller(CAPABILITIES);
+    let device = PeripheralDevice::new(GpioHandle::new(controller, LineId::new(0)));
+    let mut owner = Context::new_empty();
+    device.open(&mut owner).unwrap();
+    let mut duplicate = device.clone_context(&owner).unwrap();
+
+    let request = configuration(1, 0, 0, 1);
+    let mut output = VersionAbi::default();
+    assert_eq!(
+        device.control(
+            &mut owner,
+            &mut task::Context::from_waker(Waker::noop()),
+            CONFIGURE::IDENTIFIER,
+            AnyByLayout::from(&request),
+            AnyByLayout::from_mutable(&mut output),
+        ),
+        Poll::Ready(Ok(()))
+    );
+
+    device.close(&mut owner).unwrap();
+    let mut other = GpioHandle::new(controller, LineId::new(0));
+    assert_eq!(
+        configure(&mut other, configuration(0, 0, 0, 0)),
+        Err(Kind::InputOutput)
+    );
+
+    device.close(&mut duplicate).unwrap();
+    configure(&mut other, configuration(0, 0, 0, 0)).unwrap();
 }

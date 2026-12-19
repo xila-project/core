@@ -188,3 +188,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0373](0373-hold-model-states-in-the-loader.md)               | Hold model states in the loader                                     | Accepted                   | 2026-12-14 |
 | [0374](0374-use-polling-for-uart-device-nodes.md)             | Use polling for UART device nodes                                   | Accepted                   | 2026-12-15 |
 | [0377](0377-share-usb-device-class-registration.md) | Share USB device class registration | Accepted | 2026-12-15 |
+| [0378](0378-release-a-gpio-line-with-its-last-descriptor.md) | Release a GPIO line with its last descriptor | Accepted | 2026-12-18 |
