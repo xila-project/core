@@ -30,6 +30,8 @@ default = []
 adc = []
 can = ["dep:embedded-can", "dep:nb"]
 gpio = ["dep:embedded-hal"]
+# Edge detection on GPIO input lines (`gpio::EdgeInput`).
+gpio-events = ["gpio"]
 # Human interface emulation controller (keyboard, media remote, mouse toward the connected
 # computer), backed by USB or Bluetooth Low Energy on the target.
 human-interface = []
@@ -55,6 +57,7 @@ mock = [
   "can",
   "dep:heapless",
   "gpio",
+  "gpio-events",
   "human-interface",
   "i2c",
   "one_wire",

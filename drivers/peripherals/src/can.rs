@@ -117,7 +117,7 @@ impl<C: CanController + Send> PeripheralHandle for CanHandle<C> {
         Ok(FRAME_SIZE)
     }
 
-    fn readiness(&self, interests: ReadyEvents) -> ReadyEvents {
+    fn readiness(&mut self, interests: ReadyEvents) -> ReadyEvents {
         let ready = self.controller.readiness();
         let mut events = ReadyEvents::empty();
         events.set(ReadyEvents::READ, ready.read);

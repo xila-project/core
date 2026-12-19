@@ -40,6 +40,7 @@ pub(crate) async fn initialize() -> (TaskIdentifier, &'static VirtualFileSystem)
     (task, virtual_file_system)
 }
 
+#[allow(dead_code, reason = "not every test binary opens a node this way")]
 pub(crate) async fn open<'a>(
     vfs: &'a VirtualFileSystem,
     task: TaskIdentifier,
