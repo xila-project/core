@@ -7,6 +7,8 @@
 //! crate includes the same source files and their tests, so that
 //! `ci:abi-miri` and `ci:abi-miri-cross` run them under Miri.
 
+// This crate includes these sources only to run their tests under Miri.
+#![cfg_attr(not(test), allow(dead_code))]
 #![no_std]
 
 extern crate alloc;
