@@ -48,6 +48,115 @@ fn make_esp32s3_like_manager(
     manager
 }
 
+#[cfg(feature = "heap_statistics")]
+#[test]
+fn snapshots_report_fragmented_regions_and_skip_uninitialized_slots() {
+    let capabilities = CapabilityFlags::DirectMemoryAccess;
+    let manager = RegionManager::new(
+        [
+            RegionDescriptor::new(CapabilityFlags::AlwaysAccessible),
+            RegionDescriptor::new(CapabilityFlags::empty()),
+            RegionDescriptor::new(capabilities).with_dma_alignment(64),
+        ],
+        None,
+    );
+    assert!(AlignedBacking::<128>::leak().init_region(&manager, 0));
+    assert!(AlignedBacking::<512>::leak().init_region(&manager, 2));
+    let global = crate::Manager::new(&manager);
+    let layout = Layout::from_size_align(128, 64).unwrap();
+    let blocks: [_; 4] =
+        core::array::from_fn(|_| unsafe { manager.allocate(capabilities, layout) }.unwrap());
+
+    let first = global.get_heap_region_statistics(0).unwrap();
+    assert_eq!(first.index, 0);
+    assert_eq!(first.free_bytes, 128);
+    let full = global.get_heap_region_statistics(first.index + 1).unwrap();
+    assert_eq!(full.index, 2);
+    assert_eq!(full.capabilities, capabilities);
+    assert_eq!(full.dma_alignment, 64);
+    assert_eq!(
+        (
+            full.free_bytes,
+            full.largest_free_block,
+            full.free_block_count
+        ),
+        (0, 0, 0)
+    );
+    assert!(global.get_heap_region_statistics(3).is_none());
+    assert!(global.get_heap_region_statistics(usize::MAX).is_none());
+
+    for index in [0, 2] {
+        unsafe { manager.deallocate(blocks[index], layout) };
+    }
+    let fragmented = global.get_heap_region_statistics(2).unwrap();
+    assert_eq!(
+        (
+            fragmented.free_bytes,
+            fragmented.largest_free_block,
+            fragmented.free_block_count
+        ),
+        (256, 128, 2)
+    );
+    let large = Layout::from_size_align(256, 64).unwrap();
+    assert!(unsafe { manager.allocate(capabilities, large) }.is_none());
+
+    for index in [1, 3] {
+        unsafe { manager.deallocate(blocks[index], layout) };
+    }
+    let coalesced = global.get_heap_region_statistics(2).unwrap();
+    assert_eq!(
+        (
+            coalesced.free_bytes,
+            coalesced.largest_free_block,
+            coalesced.free_block_count
+        ),
+        (512, 512, 1)
+    );
+}
+
+#[cfg(feature = "heap_statistics")]
+#[test]
+fn largest_free_block_can_be_between_smaller_blocks() {
+    let capabilities = CapabilityFlags::empty();
+    let manager = RegionManager::new([RegionDescriptor::new(capabilities)], None);
+    assert!(AlignedBacking::<512>::leak().init_region(&manager, 0));
+    let layout = Layout::from_size_align(64, 64).unwrap();
+    let blocks: [_; 8] =
+        core::array::from_fn(|_| unsafe { manager.allocate(capabilities, layout) }.unwrap());
+
+    for index in [0, 2, 3, 4, 6] {
+        unsafe { manager.deallocate(blocks[index], layout) };
+    }
+    let snapshot = manager.get_heap_region_statistics(0).unwrap();
+    assert_eq!(snapshot.largest_free_block, 192);
+    assert_eq!(snapshot.free_block_count, 3);
+    assert_eq!(snapshot.free_bytes, 320);
+
+    for index in [1, 5, 7] {
+        unsafe { manager.deallocate(blocks[index], layout) };
+    }
+}
+
+#[cfg(feature = "heap_statistics")]
+#[test]
+fn file_open_layouts_coalesce_after_each_close() {
+    let manager = RegionManager::new([RegionDescriptor::new(CapabilityFlags::empty())], None);
+    assert!(AlignedBacking::<2048>::leak().init_region(&manager, 0));
+    let idle = manager.get_heap_region_statistics(0).unwrap();
+
+    // Blocks retained by a file open in the 32-bit trace from Core issue 1316.
+    let layouts = [160, 260, 28, 4].map(|size| Layout::from_size_align(size, 8).unwrap());
+    for _ in 0..3 {
+        let blocks = layouts
+            .map(|layout| unsafe { manager.allocate(CapabilityFlags::empty(), layout) }.unwrap());
+        assert!(manager.get_heap_region_statistics(0).unwrap().free_bytes < idle.free_bytes);
+        for (block, layout) in blocks.into_iter().zip(layouts).rev() {
+            unsafe { manager.deallocate(block, layout) };
+        }
+        assert_eq!(manager.get_heap_region_statistics(0), Some(idle));
+    }
+}
+
 #[test]
 fn placement_policy_small_internal_large_psram() {
     let internal = AlignedBacking::<{ 16 * 1024 }>::leak();

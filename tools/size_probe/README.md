@@ -33,6 +33,9 @@ Run `mise run size:probe -- --graphics-capture` to compare RGB565 graphics
 with the capture path enabled and disabled. The probe reads every band of
 an image from the graphics manager.
 
+Run `mise run size:probe -- --heap-statistics` to measure the optional
+per-region heap query. The probe reads the heap through the global manager.
+
 These comparisons do not update the baseline or use its growth limits.
 
 The report counts `.text + .rodata + .data` as flash and `.data + .bss` as

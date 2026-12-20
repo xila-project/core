@@ -298,7 +298,7 @@ if [[ "${XILA_MBX:-0}" == 1 ]]; then
   export CARGO=mbx MBX_CARGO_SHIM_MODE=1
 fi
 # Use host target flags so the build cache can supply the compiler wrapper.
-cargo-llvm-cov llvm-cov --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/file_browser_actions --coverage-host-only --no-rustc-wrapper --lcov --output-path lcov.info
+cargo-llvm-cov llvm-cov --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/file_browser_actions,xila/heap_statistics --coverage-host-only --no-rustc-wrapper --lcov --output-path lcov.info
 """
 
 [tasks."ci:abi-deep"]
@@ -383,6 +383,7 @@ run = """
 set -eu
 cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std --doc
+cargo nextest run --locked -p xila-memory --features heap_statistics
 # Exercise the optional grid view and pointer wheel separately.
 cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,headless_screen,file_browser_grid,file_browser_actions,pointer_wheel --test file_browser --test file_browser_controls --test file_browser_encoder --test file_browser_actions
 cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,screen_idle,pointer_wheel -E 'binary(screen_idle) | test(screen_idle)'
