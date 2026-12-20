@@ -366,6 +366,49 @@ mod tests {
     }
 
     #[test]
+    fn a_session_end_on_close_wakes_a_probe_that_found_the_handle_busy() {
+        let _hub = READINESS_HUB_LOCK.lock().unwrap();
+        struct Probing;
+        static DEVICE: PeripheralDevice<Probing> = PeripheralDevice::new(Probing);
+
+        impl PeripheralHandle for Probing {
+            const HAS_READINESS: bool = true;
+            const HAS_SESSION_END: bool = true;
+
+            fn end_session(&mut self) {
+                // The close holds the handle, so the probe finds it busy.
+                assert_eq!(
+                    DEVICE.readiness(ReadyEvents::WRITE),
+                    Ok(Some(ReadyEvents::empty()))
+                );
+            }
+
+            fn read(&mut self, _: &mut [u8]) -> Result<usize> {
+                Ok(0)
+            }
+
+            fn write(&mut self, buffer: &[u8]) -> Result<usize> {
+                Ok(buffer.len())
+            }
+
+            fn readiness(&self, interests: ReadyEvents) -> ReadyEvents {
+                ReadyEvents::WRITE & interests
+            }
+        }
+
+        let count = Arc::new(WakeCount::default());
+        let waker = Waker::from(count.clone());
+        let waiter = core::pin::pin!(file_system::readiness::ReadinessWaiter::default());
+        waiter.as_ref().register(&waker).unwrap();
+        let mut owner = Context::new_empty();
+
+        DEVICE.open(&mut owner).unwrap();
+        DEVICE.close(&mut owner).unwrap();
+
+        assert_eq!(count.0.load(core::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    #[test]
     fn readiness_requests_retry_when_the_handle_is_busy() {
         let _hub = READINESS_HUB_LOCK.lock().unwrap();
         struct ReadySink;
