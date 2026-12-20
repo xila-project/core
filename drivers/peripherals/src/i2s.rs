@@ -82,7 +82,7 @@ impl<C: I2sController + Send> PeripheralHandle for I2sHandle<C> {
 
     /// A stopped direction is ready: its transfer fails at once with
     /// `InvalidState`.
-    fn readiness(&self, interests: ReadyEvents) -> ReadyEvents {
+    fn readiness(&mut self, interests: ReadyEvents) -> ReadyEvents {
         let frame = self.controller.configuration().frame_bytes();
         let running = self.controller.status().running;
         let mut events = ReadyEvents::empty();
