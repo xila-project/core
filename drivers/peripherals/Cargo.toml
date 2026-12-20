@@ -66,6 +66,8 @@ human-interface = [
 ]
 # ADC device node over `peripherals::adc` (adapter, control commands, mount helper).
 adc = ["dep:device", "dep:peripherals", "peripherals/adc"]
+# Batched analog reads: a read fills the caller's buffer with several samples.
+buffered-sampling = ["adc"]
 # CAN device node over peripherals::can.
 can = ["dep:device", "dep:nb", "dep:peripherals", "peripherals/can"]
 # DAC output nodes over `peripherals::dac`.
