@@ -192,3 +192,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0378](0378-release-a-gpio-line-with-its-last-descriptor.md) | Release a GPIO line with its last descriptor | Accepted | 2026-12-18 |
 | [0380](0380-keep-recent-log-lines-in-a-text-ring.md) | Keep recent log lines in a text ring | Accepted | 2026-12-18 |
 | [0382](0382-check-the-owner-before-signaling-a-task.md) | Check the owner before signaling a task | Accepted | 2026-12-18 |
+| [0388](0388-sample-heap-fragmentation-on-request.md) | Sample heap fragmentation on request | Accepted | 2026-12-20 |

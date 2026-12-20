@@ -145,8 +145,24 @@ is 240 B (thumb) and 134 B (RISC-V) of flash for the two-region manager without
 [flash-concurrency]: https://docs.espressif.com/projects/esp-idf/en/stable/esp32p4/api-reference/peripherals/spi_flash/spi_flash_concurrency.html
 [external-ram]: https://docs.espressif.com/projects/esp-idf/en/stable/esp32p4/api-guides/external-ram.html
 
+## Optional heap statistics
+
+Enable `heap_statistics` in `xila-memory` or `xila` to report heap fragmentation.
+The feature is off by default. Call `global_manager().get_heap_region_statistics(0)`
+and pass the returned index plus one to read the next initialized region.
+Allocators without support return `None`.
+
+Each snapshot reports the region's capabilities, direct memory access alignment,
+free bytes, largest free block and free block count. The largest free block is
+a raw size. The allocation layout and placement policy can further limit usable
+space. RegionManager walks one region's free list under its critical section.
+Read it in task context and allow for one visit per free block. Each region is
+sampled separately. The query allocates no memory and keeps no historical
+minimum or other counters.
+
 ## Design decisions
 
 - [0039. Use the system heap for LVGL by default](../../documentation/decisions/0039-lvgl-heap.md)
 - [0045. Select memory regions by capability](../../documentation/decisions/0045-memory-capabilities.md)
 - [0047. Resize heap blocks in place when possible](../../documentation/decisions/0047-in-place-resize.md)
+- [0388. Sample heap fragmentation on request](../../documentation/decisions/0388-sample-heap-fragmentation-on-request.md)

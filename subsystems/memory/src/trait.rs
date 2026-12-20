@@ -119,6 +119,19 @@ pub trait ManagerTrait: Send + Sync {
         self.get_used() + self.get_free()
     }
 
+    /// Returns statistics for the first initialized region at or after `start_index`.
+    ///
+    /// Start at zero and pass the returned index plus one to get the next region.
+    /// Returns `None` if no region remains or the allocator does not support this query.
+    /// Each call takes a separate snapshot.
+    #[cfg(feature = "heap_statistics")]
+    fn get_heap_region_statistics(
+        &self,
+        _start_index: usize,
+    ) -> Option<crate::HeapRegionStatistics> {
+        None
+    }
+
     /// Flushes the instruction cache for a specific memory region.
     ///
     /// This method ensures that any cached instructions in the specified memory

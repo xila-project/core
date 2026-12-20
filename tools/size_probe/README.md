@@ -35,6 +35,9 @@ an image from the graphics manager.
 
 These comparisons do not update the baseline or use its growth limits.
 
+Run `mise run size:probe -- --heap-statistics` to measure the optional
+per-region heap query. The probe reads the heap through the global manager.
+
 The report counts `.text + .rodata + .data` as flash and `.data + .bss` as
 static RAM. These totals exclude other allocated sections such as
 `.ARM.exidx`, `.init_array` and `.got`, as well as linker padding.

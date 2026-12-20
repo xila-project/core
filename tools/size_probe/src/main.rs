@@ -126,6 +126,8 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
     static TASK_MANAGER: task::Manager = task::Manager::new();
     let task_manager = &TASK_MANAGER;
     assert!(HEAP.init_region_from_slice(0, inputs.heap));
+    #[cfg(feature = "heap_statistics")]
+    let _ = black_box(memory::global_manager().get_heap_region_statistics(black_box(0)));
     #[cfg(feature = "log_console")]
     let _ = xila::log::initialize(&Console);
     #[cfg(feature = "log_ring")]

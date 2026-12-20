@@ -1,3 +1,23 @@
+/// Free space in one initialized heap region.
+#[cfg(feature = "heap_statistics")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeapRegionStatistics {
+    /// Zero-based index of the region in the manager.
+    pub index: usize,
+    /// Capabilities that the region advertises.
+    pub capabilities: crate::CapabilityFlags,
+    /// Minimum address and size alignment for direct memory access.
+    pub dma_alignment: usize,
+    /// Total free bytes in this region.
+    pub free_bytes: usize,
+    /// Size of the largest contiguous free block, in bytes. Zero for a full region.
+    ///
+    /// This is a raw span size. An allocation can require more space for alignment or rounding.
+    pub largest_free_block: usize,
+    /// Number of contiguous free blocks. Zero for a full region.
+    pub free_block_count: usize,
+}
+
 /// Heap usage for one initialized memory region.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegionStatistics {

@@ -530,6 +530,31 @@ impl<const N: usize> RegionManager<N> {
 }
 
 impl<const N: usize> ManagerTrait for RegionManager<N> {
+    #[cfg(feature = "heap_statistics")]
+    fn get_heap_region_statistics(
+        &self,
+        start_index: usize,
+    ) -> Option<crate::HeapRegionStatistics> {
+        critical_section::with(|cs| {
+            let inner = self.inner.borrow_ref(cs);
+            let (index, region) = inner
+                .regions
+                .iter()
+                .enumerate()
+                .skip(start_index)
+                .find(|(_, region)| !region.is_empty())?;
+            let (largest_free_block, free_block_count) = region.heap.free_blocks();
+            Some(crate::HeapRegionStatistics {
+                index,
+                capabilities: region.descriptor.capabilities,
+                dma_alignment: region.dma_alignment(),
+                free_bytes: region.heap.free(),
+                largest_free_block,
+                free_block_count,
+            })
+        })
+    }
+
     unsafe fn allocate(
         &self,
         capabilities: CapabilityFlags,

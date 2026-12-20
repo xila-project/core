@@ -230,6 +230,7 @@ def main() -> int:
     mode.add_argument("--update-baseline", action="store_true")
     mode.add_argument("--console-protocol", action="store_true")
     mode.add_argument("--graphics-capture", action="store_true")
+    mode.add_argument("--heap-statistics", action="store_true")
     mode.add_argument("--log-ring", action="store_true")
     arguments = parser.parse_args()
     comparison = None
@@ -239,6 +240,8 @@ def main() -> int:
         comparison = CAPTURE_FEATURE_SETS
     elif arguments.log_ring:
         comparison = LOG_RING_FEATURE_SETS
+    elif arguments.heap_statistics:
+        comparison = {"default": [], "heap_statistics": ["--features", "heap_statistics"]}
     check_baseline = not arguments.update_baseline and comparison is None
     if check_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
         check_baseline_update(base, os.environ.get("SIZE_PROBE_PULL_REQUEST_BODY", ""))
