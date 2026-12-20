@@ -17,3 +17,13 @@ installs the ring and chooses its size:
 static RING: log::ring::RingBuffer<2048> = log::ring::RingBuffer::new();
 log::ring::install(&RING, monotonic_time);
 ```
+
+The `log_device` feature of `xila-drivers-core` gives the `/devices/log` node:
+
+```rust,ignore
+drivers_core::log::mount(&virtual_file_system, task).await?;
+```
+
+Decision record
+[0380](../../documentation/decisions/0380-keep-recent-log-lines-in-a-text-ring.md)
+gives the design and its cost.
