@@ -29,13 +29,14 @@ conversions on demand without a sampling clock.
 `SET_INVERTED` selects active-low polarity. The inactive level follows polarity.
 Both switches are write-only.
 
-Close does not change the levels that the output drives. An enabled, inverted
-output returns to normal polarity with the duty `maximum - duty`. The two writes
-are not latched together, so the output can differ for a short time. A disabled
-output stays disabled and keeps its polarity, because the inactive level follows
-the polarity. The next opening must send `SET_ENABLED` to start it. If the
-polarity restore fails, the next opening tries it again and fails when the
-restore fails.
+Close does not change the output. The output keeps its polarity, duty and
+enable state, so it can stay inverted, disabled or both. A program cannot read
+the switches. After each opening, send `SET_INVERTED` and `SET_ENABLED` before
+you rely on the polarity and the enable state.
+
+A read returns the last duty that this node set, or 0 if it set none. The mount
+does not read the duty that the hardware holds.
+
 `APPLY` latches raw duty and frequency together. A controller without this
 hardware operation returns `Unsupported`. A shared timer number identifies
 outputs on the same controller that share frequency.
