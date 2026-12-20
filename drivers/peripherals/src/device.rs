@@ -26,6 +26,11 @@ pub trait PeripheralHandle: Send {
     /// Set to true when `readiness` provides a precise probe.
     const HAS_READINESS: bool = false;
 
+    /// A successful control can change the set of ready events.
+    fn changes_readiness(_command: ControlCommandIdentifier) -> bool {
+        false
+    }
+
     /// Clears session state when a new exclusive opening starts.
     fn start_session(&mut self) {}
 
@@ -147,10 +152,15 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
         let result = operation(&mut handle);
         drop(handle);
         self.finish_session();
+        self.notify_retry();
+        result
+    }
+
+    /// Wakes the readiness probes that found the handle busy.
+    fn notify_retry(&self) {
         if H::HAS_READINESS && self.readiness_retry.swap(false, Ordering::AcqRel) {
             file_system::readiness::notify_readiness();
         }
-        result
     }
 
     fn end_pending_session(&self, handle: &mut H) {
@@ -167,6 +177,8 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
                 return;
             };
             self.end_pending_session(&mut handle);
+            drop(handle);
+            self.notify_retry();
         }
     }
 }
@@ -227,7 +239,13 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
         input: &AnyByLayout,
         output: &mut AnyByLayout,
     ) -> Poll<Result<()>> {
-        ready(|| self.with_handle(|handle| handle.control(command, input, output)))
+        ready(|| {
+            let result = self.with_handle(|handle| handle.control(command, input, output));
+            if result.is_ok() && H::changes_readiness(command) {
+                file_system::readiness::notify_readiness();
+            }
+            result
+        })
     }
 
     fn clone_context(&self, context: &Context) -> Result<Context> {
@@ -258,9 +276,29 @@ impl<H: PeripheralHandle> CharacterDevice for PeripheralDevice<H> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_types,
+    reason = "host-only unit tests serialize the process-wide readiness hub with std::sync::Mutex"
+)]
 mod tests {
+    extern crate std;
+
     use super::*;
     use core::task::Waker;
+    use std::sync::{Arc, Mutex};
+
+    /// The readiness hub is process-wide, so tests that register waiters or
+    /// trigger notifications must not run at the same time.
+    static READINESS_HUB_LOCK: Mutex<()> = Mutex::new(());
+
+    #[derive(Default)]
+    struct WakeCount(core::sync::atomic::AtomicUsize);
+
+    impl std::task::Wake for WakeCount {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        }
+    }
 
     #[derive(Default)]
     struct Sink {
@@ -328,7 +366,51 @@ mod tests {
     }
 
     #[test]
+    fn a_session_end_on_close_wakes_a_probe_that_found_the_handle_busy() {
+        let _hub = READINESS_HUB_LOCK.lock().unwrap();
+        struct Probing;
+        static DEVICE: PeripheralDevice<Probing> = PeripheralDevice::new(Probing);
+
+        impl PeripheralHandle for Probing {
+            const HAS_READINESS: bool = true;
+            const HAS_SESSION_END: bool = true;
+
+            fn end_session(&mut self) {
+                // The close holds the handle, so the probe finds it busy.
+                assert_eq!(
+                    DEVICE.readiness(ReadyEvents::WRITE),
+                    Ok(Some(ReadyEvents::empty()))
+                );
+            }
+
+            fn read(&mut self, _: &mut [u8]) -> Result<usize> {
+                Ok(0)
+            }
+
+            fn write(&mut self, buffer: &[u8]) -> Result<usize> {
+                Ok(buffer.len())
+            }
+
+            fn readiness(&self, interests: ReadyEvents) -> ReadyEvents {
+                ReadyEvents::WRITE & interests
+            }
+        }
+
+        let count = Arc::new(WakeCount::default());
+        let waker = Waker::from(count.clone());
+        let waiter = core::pin::pin!(file_system::readiness::ReadinessWaiter::default());
+        waiter.as_ref().register(&waker).unwrap();
+        let mut owner = Context::new_empty();
+
+        DEVICE.open(&mut owner).unwrap();
+        DEVICE.close(&mut owner).unwrap();
+
+        assert_eq!(count.0.load(core::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    #[test]
     fn readiness_requests_retry_when_the_handle_is_busy() {
+        let _hub = READINESS_HUB_LOCK.lock().unwrap();
         struct ReadySink;
 
         impl PeripheralHandle for ReadySink {
@@ -422,5 +504,86 @@ mod tests {
         // The pending session end runs when the handle is released.
         assert_eq!(device.with_handle(|handle| Ok(handle.ended)), Ok(1));
         device.open(&mut Context::new_empty()).unwrap();
+    }
+
+    const NOTIFYING_COMMAND: ControlCommandIdentifier =
+        ControlCommandIdentifier::new_write::<u8, u8>(b't', 0x07);
+    const REJECTED_COMMAND: ControlCommandIdentifier =
+        ControlCommandIdentifier::new_write::<u8, u8>(b't', 0x08);
+
+    struct Notifying {
+        accepted: u8,
+    }
+
+    impl PeripheralHandle for Notifying {
+        const HAS_READINESS: bool = true;
+
+        fn changes_readiness(command: ControlCommandIdentifier) -> bool {
+            command == NOTIFYING_COMMAND
+        }
+
+        fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
+            buffer.fill(0);
+            Ok(buffer.len())
+        }
+
+        fn write(&mut self, buffer: &[u8]) -> Result<usize> {
+            Ok(buffer.len())
+        }
+
+        fn control(
+            &mut self,
+            command: ControlCommandIdentifier,
+            _input: &AnyByLayout,
+            _output: &mut AnyByLayout,
+        ) -> Result<()> {
+            if command == NOTIFYING_COMMAND {
+                self.accepted += 1;
+                Ok(())
+            } else {
+                Err(Kind::Unsupported)
+            }
+        }
+    }
+
+    #[test]
+    fn a_successful_control_that_changes_readiness_wakes_waiters() {
+        let _hub = READINESS_HUB_LOCK.lock().unwrap();
+        let device = PeripheralDevice::new(Notifying { accepted: 0 });
+        let mut context = Context::new_empty();
+        let mut cx = core::task::Context::from_waker(Waker::noop());
+        let count = Arc::new(WakeCount::default());
+        let waker = Waker::from(count.clone());
+        let waiter = core::pin::pin!(file_system::readiness::ReadinessWaiter::default());
+        waiter.as_ref().register(&waker).unwrap();
+
+        let input = 1u8;
+        let mut output = 0u8;
+        assert_eq!(
+            device.control(
+                &mut context,
+                &mut cx,
+                NOTIFYING_COMMAND,
+                AnyByLayout::from(&input),
+                AnyByLayout::from_mutable(&mut output)
+            ),
+            Poll::Ready(Ok(()))
+        );
+        assert_eq!(count.0.load(core::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(device.with_handle(|handle| Ok(handle.accepted)), Ok(1));
+
+        // A rejected control does not notify, even on the same handle.
+        assert_eq!(
+            device.control(
+                &mut context,
+                &mut cx,
+                REJECTED_COMMAND,
+                AnyByLayout::from(&input),
+                AnyByLayout::from_mutable(&mut output)
+            ),
+            Poll::Ready(Err(Kind::Unsupported))
+        );
+        assert_eq!(count.0.load(core::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(device.with_handle(|handle| Ok(handle.accepted)), Ok(1));
     }
 }
