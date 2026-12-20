@@ -91,17 +91,22 @@ define_command!(
     MillivoltsAbi
 );
 
-/// Capability bits returned by [`GET_CAPABILITIES`].
-///
-/// `MILLIVOLTS` is set when `READ_MILLIVOLTS` works: the controller has
-/// calibration or a fixed reference voltage. The flag follows the current
-/// settings, so `CONFIGURE` can change it. Without the flag, `READ_MILLIVOLTS`
-/// returns `Unsupported`.
+// Capability bits in the `flags` that `GET_CAPABILITIES` returns.
+
+/// `CONFIGURE` can change the resolution.
 pub const RESOLUTION: u16 = 1;
+/// `CONFIGURE` can change the reference voltage.
 pub const REFERENCE: u16 = 2;
+/// `CONFIGURE` can change the attenuation.
 pub const ATTENUATION: u16 = 4;
+/// `READ_MILLIVOLTS` works, because the controller has calibration or a fixed
+/// reference voltage. The bit follows the current settings, so `CONFIGURE` can
+/// change it. Without the bit, `READ_MILLIVOLTS` returns `Unsupported`.
 pub const MILLIVOLTS: u16 = 8;
+/// `RESERVE_CHANNEL` and `RELEASE_CHANNEL` work. The adapter always sets it.
 pub const RESERVATION: u16 = 16;
+/// `SET_SAMPLING` accepts more than one sample per read. The adapter sets it
+/// when the `buffered-sampling` Cargo feature is on.
 pub const BUFFERED_SAMPLING: u16 = 32;
 
 /// Leave the attenuation unchanged. Zero selects zero decibels.

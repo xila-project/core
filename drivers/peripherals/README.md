@@ -19,5 +19,6 @@ A read returns one little-endian 16-bit code. Enable `buffered-sampling` and
 use `SET_SAMPLING` to read up to 16 consecutive codes per call. Close resets
 the limit to one. The caller supplies the buffer. A short buffer or a later
 conversion error ends the batch after the last complete sample. An empty
-queue returns `WouldBlock`. The next read reports a deferred conversion error. A queued source signals readiness on arrival.
-One-shot sources take successive conversions on demand without a sampling clock.
+queue returns `WouldBlock`. The next read reports a deferred conversion error.
+A queued source signals readiness on arrival. One-shot sources take successive
+conversions on demand without a sampling clock.
