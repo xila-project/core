@@ -120,6 +120,9 @@ mod tests {
         assert!(core::mem::size_of::<super::MockOutput<'_, 2>>() <= 2 * size_of::<usize>());
     }
 }
+#[cfg(feature = "gpio-events")]
+use core::task::{Context, Poll};
+
 #[cfg(feature = "mock")]
 mod mock;
 
@@ -205,6 +208,37 @@ pub struct LineCapabilities {
     pub pull_up: bool,
     pub pull_down: bool,
     pub open_drain: bool,
+}
+
+/// Edges that an input line detects.
+#[cfg(feature = "gpio-events")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edges {
+    Rising,
+    Falling,
+    Both,
+}
+
+/// Edge detection on a requested input line.
+///
+/// The implementation latches detections: one `Ready` reports all the selected
+/// edges since the previous `Ready` or since `listen`. No edge queue exists.
+/// Dropping the line stops the detection.
+#[cfg(feature = "gpio-events")]
+pub trait EdgeInput: embedded_hal::digital::InputPin {
+    /// Starts the detection of `edges`.
+    ///
+    /// Call this once for each requested line. An implementation can fail a
+    /// second call.
+    fn listen(&mut self, edges: Edges) -> Result<(), Self::Error>;
+
+    /// Returns the level that the newest detected edge led to: high after a
+    /// rising edge, low after a falling edge.
+    ///
+    /// When no edge is latched, keep the waker of `context`, replace the earlier
+    /// one and wake it at the next detection. The implementation can call the
+    /// waker from an interrupt handler.
+    fn poll_edge(&mut self, context: &mut Context<'_>) -> Poll<Result<PinState, Self::Error>>;
 }
 
 pub trait GpioController {

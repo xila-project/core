@@ -1,3 +1,5 @@
+use core::task::{Context, Poll, Waker};
+
 use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex,
     mutex::{Mutex, MutexGuard},
@@ -6,7 +8,7 @@ use embassy_sync::{
 use embedded_hal::digital::{ErrorKind, ErrorType, InputPin, OutputPin, StatefulOutputPin};
 
 use super::{DriveMode, GpioController, InputConfig, LineCapabilities, LineId, OutputConfig};
-use super::{PinState, Pull};
+use super::{EdgeInput, Edges, PinState, Pull};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MockError {
@@ -21,11 +23,13 @@ impl embedded_hal::digital::Error for MockError {
     }
 }
 
-#[derive(Clone, Copy)]
 struct MockLineState {
     reserved: bool,
     output: bool,
     level: PinState,
+    edges: Option<Edges>,
+    latched: Option<PinState>,
+    waker: Option<Waker>,
 }
 
 impl MockLineState {
@@ -34,6 +38,9 @@ impl MockLineState {
             reserved: false,
             output: false,
             level: PinState::Low,
+            edges: None,
+            latched: None,
+            waker: None,
         }
     }
 }
@@ -60,7 +67,25 @@ impl<const N: usize> GpioMock<N> {
         if lines[index].reserved && lines[index].output {
             return Err(MockError::Unsupported);
         }
-        lines[index].level = level;
+        let state = &mut lines[index];
+        let edge = state.level != level
+            && match state.edges {
+                Some(Edges::Rising) => level.is_high(),
+                Some(Edges::Falling) => !level.is_high(),
+                Some(Edges::Both) => true,
+                None => false,
+            };
+        state.level = level;
+        let waker = if edge {
+            state.latched = Some(level);
+            state.waker.take()
+        } else {
+            None
+        };
+        drop(lines);
+        if let Some(waker) = waker {
+            waker.wake();
+        }
         Ok(())
     }
 
@@ -90,7 +115,12 @@ impl<const N: usize> GpioMock<N> {
 
     fn release(&self, line: LineId) {
         if let Ok(index) = self.index(line) {
-            self.lines()[index].reserved = false;
+            let mut lines = self.lines();
+            let state = &mut lines[index];
+            state.reserved = false;
+            state.edges = None;
+            state.latched = None;
+            state.waker = None;
         }
     }
 }
@@ -180,6 +210,28 @@ impl<const N: usize> InputPin for MockInput<'_, N> {
 
     fn is_low(&mut self) -> Result<bool, Self::Error> {
         self.is_high().map(|high| !high)
+    }
+}
+
+impl<const N: usize> EdgeInput for MockInput<'_, N> {
+    fn listen(&mut self, edges: Edges) -> Result<(), Self::Error> {
+        let index = self.controller.index(self.line)?;
+        let mut lines = self.controller.lines();
+        lines[index].edges = Some(edges);
+        lines[index].latched = None;
+        Ok(())
+    }
+
+    fn poll_edge(&mut self, context: &mut Context<'_>) -> Poll<Result<PinState, Self::Error>> {
+        let index = self.controller.index(self.line)?;
+        let mut lines = self.controller.lines();
+        match lines[index].latched.take() {
+            Some(level) => Poll::Ready(Ok(level)),
+            None => {
+                lines[index].waker = Some(context.waker().clone());
+                Poll::Pending
+            }
+        }
     }
 }
 
