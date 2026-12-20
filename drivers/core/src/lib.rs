@@ -7,6 +7,9 @@ mod null;
 
 pub use null::NullDevice;
 
+#[cfg(feature = "log_device")]
+pub mod log;
+
 #[cfg(feature = "hash")]
 mod hash;
 #[cfg(feature = "hash")]

@@ -10,7 +10,7 @@ Platform-independent VFS device adapters live in [drivers](../drivers/README.md)
 
 The optional `usb-device` feature exposes the read-only status command for nodes under `/devices/usb`. Enable `usb-device` in `xila-drivers-peripherals` to mount the nodes. This also enables the controller and class registration contracts in `xila-peripherals`. A platform registers classes before it starts the USB device. Each class can expose a separate interface to applications.
 
-The optional `i2s` feature exposes the I2S stream commands (`device::i2s`) and the `b'I'` command kind.
+The optional `i2s` feature exposes the I2S stream commands (`device::i2s`) and the `b'I'` command kind. Enable `i2s` in `xila-drivers-peripherals` to mount I2S nodes under `/devices/i2s`.
 
 ## Design decisions
 
