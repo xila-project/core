@@ -2,6 +2,10 @@
 
 #[path = "../../../src/call/error.rs"]
 mod error;
+#[allow(
+    dead_code,
+    reason = "`xila-graphics` uses the items that the included adapters and their tests do not"
+)]
 #[path = "../../../src/call/marshal.rs"]
 pub mod marshal;
 #[allow(
