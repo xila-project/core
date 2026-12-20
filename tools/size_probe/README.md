@@ -26,6 +26,9 @@ Run `mise run size:probe -- --console-protocol` to compare the
 `console_protocol` and `console_protocol_debugging` features with the default
 build. The probe decodes runtime input and encodes the resulting messages.
 
+Run `mise run size:probe -- --log-ring` to compare a logger without and with
+the log ring buffer (2,048 bytes), `/devices/log` and the crash report tail.
+
 Run `mise run size:probe -- --graphics-capture` to compare RGB565 graphics
 with the capture path enabled and disabled. The probe reads every band of
 an image from the graphics manager.
