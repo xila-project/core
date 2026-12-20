@@ -351,3 +351,39 @@ async fn close_restores_the_polarity_and_keeps_the_output_levels() {
     assert_eq!(u16::from_le_bytes(bytes), MAX_DUTY - 300);
     file.close(vfs).await.unwrap();
 }
+
+#[task::test]
+async fn a_failed_restore_fails_the_next_open_until_it_succeeds() {
+    use device::pwm::{PwmSwitchAbi, SET_INVERTED};
+    let (task, vfs) = initialize().await;
+    let mock = leaked_mock();
+    let channel = ChannelId::new(0);
+    mount_pwm(vfs, task, "failed0", mock, channel)
+        .await
+        .unwrap();
+    let on = PwmSwitchAbi {
+        version: 1,
+        value: 1,
+        reserved: 0,
+    };
+
+    let mut file = open(vfs, task, "/devices/pwm/failed0").await.unwrap();
+    file.write(&300u16.to_le_bytes()).await.unwrap();
+    file.control(SET_INVERTED, &on).await.unwrap();
+    mock.fail_switches(true);
+    file.close(vfs).await.unwrap();
+
+    assert_eq!(
+        open(vfs, task, "/devices/pwm/failed0").await.err(),
+        Some(Kind::InputOutput)
+    );
+    // The output stays as the program left it.
+    assert_eq!(mock.inverted(channel), Ok(true));
+    assert_eq!(mock.duty_cycle(channel), Ok(300));
+
+    mock.fail_switches(false);
+    let file = open(vfs, task, "/devices/pwm/failed0").await.unwrap();
+    assert_eq!(mock.inverted(channel), Ok(false));
+    assert_eq!(mock.duty_cycle(channel), Ok(MAX_DUTY - 300));
+    file.close(vfs).await.unwrap();
+}

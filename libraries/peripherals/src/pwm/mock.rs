@@ -1,3 +1,5 @@
+use portable_atomic::{AtomicBool, Ordering};
+
 use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex,
     mutex::{Mutex, MutexGuard},
@@ -21,6 +23,7 @@ struct ChannelState {
 pub struct PwmMock<const N: usize> {
     capabilities: Capabilities,
     channels: Mutex<CriticalSectionRawMutex, [ChannelState; N]>,
+    fail_switches: AtomicBool,
 }
 
 impl<const N: usize> PwmMock<N> {
@@ -46,7 +49,23 @@ impl<const N: usize> PwmMock<N> {
                     frequency_hz: min_frequency_hz,
                 }; N],
             ),
+            fail_switches: AtomicBool::new(false),
         }
+    }
+
+    /// Makes `set_enabled` and `set_inverted` fail with [`Error::Other`] and
+    /// change nothing, until a call with `false`.
+    pub fn fail_switches(&self, fail: bool) {
+        self.fail_switches.store(fail, Ordering::Relaxed);
+    }
+
+    /// The channel that `set_enabled` and `set_inverted` change.
+    fn switchable(&self, channel: ChannelId) -> Result<usize, Error> {
+        let index = self.index(channel)?;
+        if self.fail_switches.load(Ordering::Relaxed) {
+            return Err(Error::Other);
+        }
+        Ok(index)
     }
 
     /// Returns the last duty recorded on `channel`.
@@ -117,12 +136,12 @@ impl<const N: usize> PwmController for PwmMock<N> {
     }
 
     fn set_enabled(&self, channel: ChannelId, enabled: bool) -> Result<(), Error> {
-        self.lock()[self.index(channel)?].enabled = enabled;
+        self.lock()[self.switchable(channel)?].enabled = enabled;
         Ok(())
     }
 
     fn set_inverted(&self, channel: ChannelId, inverted: bool) -> Result<(), Error> {
-        self.lock()[self.index(channel)?].inverted = inverted;
+        self.lock()[self.switchable(channel)?].inverted = inverted;
         Ok(())
     }
 
@@ -329,6 +348,20 @@ mod tests {
         );
         assert_eq!(mock.enabled(ChannelId::new(2)), Err(Error::InvalidChannel));
         assert_eq!(mock.inverted(ChannelId::new(2)), Err(Error::InvalidChannel));
+    }
+
+    #[test]
+    fn failed_switches_change_nothing_until_cleared() {
+        let mock = mock();
+        let channel = ChannelId::new(0);
+        mock.fail_switches(true);
+        assert_eq!(mock.set_enabled(channel, false), Err(Error::Other));
+        assert_eq!(mock.set_inverted(channel, true), Err(Error::Other));
+        assert_eq!(mock.enabled(channel), Ok(true));
+        assert_eq!(mock.inverted(channel), Ok(false));
+        mock.fail_switches(false);
+        mock.set_enabled(channel, false).unwrap();
+        assert_eq!(mock.enabled(channel), Ok(false));
     }
 
     #[test]
