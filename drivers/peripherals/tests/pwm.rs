@@ -14,7 +14,9 @@ use device::pwm::{
 use drivers_peripherals::pwm::mount_pwm;
 use embedded_hal::pwm::{ErrorType, SetDutyCycle};
 use io_error::Kind;
-use peripherals::pwm::{Capabilities, ChannelId, Error, MockPwmChannel, PwmController, PwmMock};
+use peripherals::pwm::{
+    Capabilities, ChannelCapabilities, ChannelId, Error, MockPwmChannel, PwmController, PwmMock,
+};
 use portable_atomic::{AtomicUsize, Ordering};
 use support::{initialize, open};
 
@@ -333,6 +335,10 @@ impl PwmController for CountingPwm {
 
     fn capabilities(&self) -> Capabilities {
         self.mock.capabilities()
+    }
+
+    fn channel_capabilities(&self, channel: ChannelId) -> ChannelCapabilities {
+        self.mock.channel_capabilities(channel)
     }
 
     fn open(&self, channel: ChannelId) -> Result<Self::Channel<'_>, Error> {

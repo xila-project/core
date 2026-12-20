@@ -99,8 +99,8 @@ pub trait PwmController {
     }
 
     /// Latch both values at the same period boundary or change neither.
-    /// Check duty against the maximum at `_frequency_hz` before changing either
-    /// value. Return [`Error::InvalidDuty`] if the duty exceeds that limit.
+    /// Check duty against [`Capabilities::max_duty_cycle`] before changing either
+    /// value. Return [`Error::InvalidDuty`] if the duty exceeds it.
     /// Two successive register writes do not satisfy this contract.
     fn apply(&self, _channel: ChannelId, _frequency_hz: u32, _duty: u16) -> Result<(), Error> {
         Err(Error::Unsupported)

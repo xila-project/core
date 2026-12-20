@@ -35,8 +35,9 @@ reasons:
 - A disabled output keeps its polarity, because its inactive level follows the
   polarity. The restore therefore gave the next opening no guarantee.
 - The restore needed session hooks, a path for a failed restore and a fallible
-  session start. Their removal saves 488 bytes of flash memory on the Nano 33
-  BLE firmware (measured on 2026-12-20). Static RAM does not change.
+  session start. Their removal saves 480 bytes (`buffered-sampling` on) to 488
+  bytes (off) of flash memory on the Nano 33 BLE firmware (measured on
+  2026-12-20). Static RAM does not change.
 
 ## Consequences
 
