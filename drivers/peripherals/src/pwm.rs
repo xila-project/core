@@ -98,18 +98,21 @@ where
         let _ = self.start_session();
     }
 
+    /// Restores normal polarity without a change of the output level pattern.
+    /// A disabled output keeps its enable state and its polarity, because the
+    /// inactive level follows the polarity (decision record 0384).
     fn start_session(&mut self) -> Result<()> {
-        if self.inverted {
-            self.controller
-                .set_inverted(self.id, false)
-                .map_err(map_error)?;
+        if self.inverted && !self.disabled {
+            // The complement drives the same levels with normal polarity.
+            let duty = self.channel.max_duty_cycle().saturating_sub(self.duty);
+            self.channel.set_duty_cycle(duty).map_err(map_error)?;
+            if let Err(error) = self.controller.set_inverted(self.id, false) {
+                // Best effort: the next opening tries the restore again.
+                let _ = self.channel.set_duty_cycle(self.duty);
+                return Err(map_error(error));
+            }
+            self.duty = duty;
             self.inverted = false;
-        }
-        if self.disabled {
-            self.controller
-                .set_enabled(self.id, true)
-                .map_err(map_error)?;
-            self.disabled = false;
         }
         Ok(())
     }

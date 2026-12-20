@@ -27,7 +27,15 @@ conversions on demand without a sampling clock.
 
 `SET_ENABLED` disables or restores the output without discarding duty.
 `SET_INVERTED` selects active-low polarity. The inactive level follows polarity.
-Both switches are write-only. Close restores normal polarity and enables the output.
+Both switches are write-only.
+
+Close does not change the levels that the output drives. An enabled, inverted
+output returns to normal polarity with the duty `maximum - duty`. The two writes
+are not latched together, so the output can differ for a short time. A disabled
+output stays disabled and keeps its polarity, because the inactive level follows
+the polarity. The next opening must send `SET_ENABLED` to start it. If the
+polarity restore fails, the next opening tries it again and fails when the
+restore fails.
 `APPLY` latches raw duty and frequency together. A controller without this
 hardware operation returns `Unsupported`. A shared timer number identifies
 outputs on the same controller that share frequency.

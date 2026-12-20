@@ -291,6 +291,63 @@ async fn channel_controls_and_atomic_update_are_independent() {
     file.read(&mut bytes).await.unwrap();
     assert_eq!(u16::from_le_bytes(bytes), 500);
     file.close(vfs).await.unwrap();
-    assert_eq!(mock.enabled(channel), Ok(true));
+}
+
+#[task::test]
+async fn close_leaves_a_disabled_output_disabled() {
+    use device::pwm::{PwmSwitchAbi, SET_ENABLED, SET_INVERTED};
+    let (task, vfs) = initialize().await;
+    let mock = leaked_mock();
+    let channel = ChannelId::new(0);
+    mount_pwm(vfs, task, "disabled0", mock, channel)
+        .await
+        .unwrap();
+    let on = PwmSwitchAbi {
+        version: 1,
+        value: 1,
+        reserved: 0,
+    };
+    let off = PwmSwitchAbi { value: 0, ..on };
+
+    let mut file = open(vfs, task, "/devices/pwm/disabled0").await.unwrap();
+    file.write(&300u16.to_le_bytes()).await.unwrap();
+    file.control(SET_INVERTED, &on).await.unwrap();
+    file.control(SET_ENABLED, &off).await.unwrap();
+    file.close(vfs).await.unwrap();
+
+    // Nothing changes: the inactive level follows the polarity.
+    let file = open(vfs, task, "/devices/pwm/disabled0").await.unwrap();
+    assert_eq!(mock.enabled(channel), Ok(false));
+    assert_eq!(mock.inverted(channel), Ok(true));
+    assert_eq!(mock.duty_cycle(channel), Ok(300));
+    file.close(vfs).await.unwrap();
+}
+
+#[task::test]
+async fn close_restores_the_polarity_and_keeps_the_output_levels() {
+    use device::pwm::{PwmSwitchAbi, SET_INVERTED};
+    let (task, vfs) = initialize().await;
+    let mock = leaked_mock();
+    let channel = ChannelId::new(0);
+    mount_pwm(vfs, task, "inverted0", mock, channel)
+        .await
+        .unwrap();
+    let on = PwmSwitchAbi {
+        version: 1,
+        value: 1,
+        reserved: 0,
+    };
+
+    let mut file = open(vfs, task, "/devices/pwm/inverted0").await.unwrap();
+    file.write(&300u16.to_le_bytes()).await.unwrap();
+    file.control(SET_INVERTED, &on).await.unwrap();
+    file.close(vfs).await.unwrap();
+
     assert_eq!(mock.inverted(channel), Ok(false));
+    assert_eq!(mock.duty_cycle(channel), Ok(MAX_DUTY - 300));
+    let mut file = open(vfs, task, "/devices/pwm/inverted0").await.unwrap();
+    let mut bytes = [0; 2];
+    file.read(&mut bytes).await.unwrap();
+    assert_eq!(u16::from_le_bytes(bytes), MAX_DUTY - 300);
+    file.close(vfs).await.unwrap();
 }
