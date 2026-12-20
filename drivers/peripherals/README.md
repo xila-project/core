@@ -1,7 +1,7 @@
 # Peripheral device nodes
 
-Enable `adc` for analog inputs. The node accepts version 1 commands. Use
-`GET_CAPABILITIES` before a change.
+Enable `adc` for analog inputs and `pwm` for pulse-width modulation.
+Both nodes accept version 1 commands. Use `GET_CAPABILITIES` before a change.
 
 ## Analog inputs
 
@@ -22,3 +22,21 @@ conversion error ends the batch after the last complete sample. An empty
 queue returns `WouldBlock`. The next read reports a deferred conversion error.
 A queued source signals readiness on arrival. One-shot sources take successive
 conversions on demand without a sampling clock.
+
+## Pulse-width modulation
+
+`SET_ENABLED` disables or restores the output without discarding duty.
+`SET_INVERTED` selects active-low polarity. The inactive level follows polarity.
+Both switches are write-only.
+
+Close does not change the output. The output keeps its polarity, duty and
+enable state, so it can stay inverted, disabled or both. A program cannot read
+the switches. After each opening, send `SET_INVERTED` and `SET_ENABLED` before
+you rely on the polarity and the enable state.
+
+A read returns the last duty that this node set, or 0 if it set none. The mount
+does not read the duty that the hardware holds.
+
+`APPLY` latches raw duty and frequency together. A controller without this
+hardware operation returns `Unsupported`. A shared timer number identifies
+outputs on the same controller that share frequency.

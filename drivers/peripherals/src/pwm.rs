@@ -13,6 +13,10 @@
 //! | `0x00` | `GET_INFO`         | Read      | `PwmVersionAbi`    | `PwmInfoAbi`  | Returns channel count, max duty and period.   |
 //! | `0x01` | `SET_FREQUENCY`    | Write     | `PwmFrequencyAbi`  | `PwmInfoAbi`  | Sets the channel period in hertz.             |
 //! | `0x02` | `SET_DUTY_PERMILLE`| Write     | `PwmDutyPermilleAbi`| `PwmInfoAbi` | Sets duty as 0..=1000 per mille of max duty.  |
+//! | `0x03` | `GET_CAPABILITIES` | Read | `PwmVersionAbi` | `PwmCapabilitiesAbi` | Reports controls and timer sharing. |
+//! | `0x04` | `SET_ENABLED` | Write | `PwmSwitchAbi` | `PwmVersionAbi` | Enables the output. Write only. |
+//! | `0x05` | `SET_INVERTED` | Write | `PwmSwitchAbi` | `PwmVersionAbi` | Inverts polarity. Write only. |
+//! | `0x06` | `APPLY` | Write | `PwmUpdateAbi` | `PwmInfoAbi` | Latches frequency and duty together. |
 //!
 //! Every struct starts with a `version` field equal to [`ABI_VERSION`] and
 //! carries zeroed `reserved` fields. A wrong version, a non-zero reserved field
@@ -28,7 +32,8 @@ use shared::AnyByLayout;
 use crate::PeripheralHandle;
 
 use device::pwm::{
-    ABI_VERSION, GET_INFO, PERMILLE_FULL_SCALE, PwmInfoAbi, SET_DUTY_PERMILLE, SET_FREQUENCY,
+    self, ABI_VERSION, APPLY, GET_CAPABILITIES, GET_INFO, PERMILLE_FULL_SCALE, PwmInfoAbi,
+    PwmVersionAbi, SET_DUTY_PERMILLE, SET_ENABLED, SET_FREQUENCY, SET_INVERTED,
 };
 
 /// One opened PWM channel adapted to [`PeripheralHandle`].
@@ -36,6 +41,7 @@ use device::pwm::{
 /// The channel stays reserved for the life of the handle. `duty` records the
 /// last value written through this handle, which is what plain reads return;
 /// it starts at zero and the hardware is not touched when the handle is created.
+/// Close does not change the output (decision record 0384).
 pub struct PwmHandle<'a, C: PwmController> {
     controller: &'a C,
     id: ChannelId,
@@ -108,6 +114,67 @@ where
             let request = GET_INFO::cast_input(input)?;
             check_header(request.version, request.reserved)?;
             *GET_INFO::cast_output(output)? = self.info()?;
+        } else if command == GET_CAPABILITIES::IDENTIFIER {
+            let request = GET_CAPABILITIES::cast_input(input)?;
+            check_header(request.version, request.reserved)?;
+            let limits = self.controller.capabilities();
+            let controls = self.controller.channel_capabilities(self.id);
+            let mut flags = 0;
+            for (supported, flag) in [
+                (controls.enable, pwm::ENABLE),
+                (controls.polarity, pwm::POLARITY),
+                (controls.atomic_update, pwm::ATOMIC_UPDATE),
+                (controls.shared_timer.is_some(), pwm::SHARED_TIMER),
+            ] {
+                if supported {
+                    flags |= flag;
+                }
+            }
+            *GET_CAPABILITIES::cast_output(output)? = pwm::PwmCapabilitiesAbi {
+                version: ABI_VERSION,
+                flags,
+                timer: controls.shared_timer.unwrap_or(0),
+                minimum_frequency_hz: limits.min_frequency_hz,
+                maximum_frequency_hz: limits.max_frequency_hz,
+            };
+        } else if command == SET_ENABLED::IDENTIFIER || command == SET_INVERTED::IDENTIFIER {
+            let (request, response) = if command == SET_ENABLED::IDENTIFIER {
+                (
+                    SET_ENABLED::cast_input(input)?,
+                    SET_ENABLED::cast_output(output)?,
+                )
+            } else {
+                (
+                    SET_INVERTED::cast_input(input)?,
+                    SET_INVERTED::cast_output(output)?,
+                )
+            };
+            check_header(request.version, request.reserved.into())?;
+            if request.value > 1 {
+                return Err(Kind::InvalidArgument);
+            }
+            let on = request.value == 1;
+            if command == SET_ENABLED::IDENTIFIER {
+                self.controller.set_enabled(self.id, on)
+            } else {
+                self.controller.set_inverted(self.id, on)
+            }
+            .map_err(map_error)?;
+            *response = PwmVersionAbi {
+                version: ABI_VERSION,
+                reserved: 0,
+            };
+        } else if command == APPLY::IDENTIFIER {
+            let request = APPLY::cast_input(input)?;
+            let response = APPLY::cast_output(output)?;
+            if request.version != ABI_VERSION || request.frequency_hz == 0 {
+                return Err(Kind::InvalidArgument);
+            }
+            self.controller
+                .apply(self.id, request.frequency_hz, request.duty)
+                .map_err(map_error)?;
+            self.duty = request.duty;
+            *response = self.info()?;
         } else if command == SET_FREQUENCY::IDENTIFIER {
             let request = SET_FREQUENCY::cast_input(input)?;
             check_header(request.version, request.reserved)?;
