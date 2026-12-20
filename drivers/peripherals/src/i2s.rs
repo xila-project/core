@@ -48,8 +48,9 @@ impl<C: I2sController + Send> PeripheralHandle for I2sHandle<C> {
     const HAS_READINESS: bool = true;
     const HAS_SESSION_END: bool = true;
 
-    fn start_session(&mut self) {
+    fn start_session(&mut self) -> Result<()> {
         let _ = self.controller.stop();
+        Ok(())
     }
 
     fn end_session(&mut self) {
