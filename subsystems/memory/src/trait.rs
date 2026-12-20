@@ -124,6 +124,9 @@ pub trait ManagerTrait: Send + Sync {
     /// Start at zero and pass the returned index plus one to get the next region.
     /// Returns `None` if no region remains or the allocator does not support this query.
     /// Each call takes a separate snapshot.
+    ///
+    /// An implementation can hold a critical section while it visits each free block in the
+    /// selected region. The time in the critical section can grow with the free block count.
     #[cfg(feature = "heap_statistics")]
     fn get_heap_region_statistics(
         &self,

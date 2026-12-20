@@ -76,7 +76,7 @@ depends = ["localization:host-check", "localization:guest-check"]
 
 [tasks."clippy:host"]
 description = "Run Clippy for the Linux host target"
-run = "cargo clippy --workspace --target x86_64-unknown-linux-gnu --features xila/graphics,xila/graphics_rendering_xrgb8888,xila/log_ring_buffer,xila-drivers-core/log_device,xila/file_browser_actions --all-targets -- -D warnings"
+run = "cargo clippy --workspace --target x86_64-unknown-linux-gnu --features xila/graphics,xila/graphics_rendering_xrgb8888,xila/log_ring_buffer,xila-drivers-core/log_device,xila/file_browser_actions,xila/heap_statistics --all-targets -- -D warnings"
 
 [tasks."clippy:guest"]
 description = "Run Clippy for the WASM guest target"

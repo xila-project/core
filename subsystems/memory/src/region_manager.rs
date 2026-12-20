@@ -375,8 +375,8 @@ fn is_valid_heap_range(start: *mut u8, size: usize) -> bool {
 /// (`(0..N).rev()`), falling back across the remaining capable regions if the preferred region
 /// is uninitialized, lacks a requested capability, violates DMA alignment, or is full.
 ///
-/// Allocation and deallocation can access free lists in any managed region. Perform
-/// those operations while all registered regions are accessible.
+/// Allocation, deallocation and heap statistics queries can access free lists in any
+/// managed region. Perform those operations while all registered regions are accessible.
 pub struct RegionManager<const N: usize> {
     inner: Mutex<RefCell<RegionManagerInner<N>>>,
 }

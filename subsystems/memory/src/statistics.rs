@@ -6,7 +6,8 @@ pub struct HeapRegionStatistics {
     pub index: usize,
     /// Capabilities that the region advertises.
     pub capabilities: crate::CapabilityFlags,
-    /// Minimum address and size alignment for direct memory access.
+    /// Minimum address and size alignment for direct memory access, in bytes.
+    /// Applies only if `capabilities` contains [`crate::CapabilityFlags::DirectMemoryAccess`].
     pub dma_alignment: usize,
     /// Total free bytes in this region.
     pub free_bytes: usize,

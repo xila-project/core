@@ -116,6 +116,29 @@ fn snapshots_report_fragmented_regions_and_skip_uninitialized_slots() {
 
 #[cfg(feature = "heap_statistics")]
 #[test]
+fn largest_free_block_can_be_between_smaller_blocks() {
+    let capabilities = CapabilityFlags::empty();
+    let manager = RegionManager::new([RegionDescriptor::new(capabilities)], None);
+    assert!(AlignedBacking::<512>::leak().init_region(&manager, 0));
+    let layout = Layout::from_size_align(64, 64).unwrap();
+    let blocks: [_; 8] =
+        core::array::from_fn(|_| unsafe { manager.allocate(capabilities, layout) }.unwrap());
+
+    for index in [0, 2, 3, 4, 6] {
+        unsafe { manager.deallocate(blocks[index], layout) };
+    }
+    let snapshot = manager.get_heap_region_statistics(0).unwrap();
+    assert_eq!(snapshot.largest_free_block, 192);
+    assert_eq!(snapshot.free_block_count, 3);
+    assert_eq!(snapshot.free_bytes, 320);
+
+    for index in [1, 5, 7] {
+        unsafe { manager.deallocate(blocks[index], layout) };
+    }
+}
+
+#[cfg(feature = "heap_statistics")]
+#[test]
 fn file_open_layouts_coalesce_after_each_close() {
     let manager = RegionManager::new([RegionDescriptor::new(CapabilityFlags::empty())], None);
     assert!(AlignedBacking::<2048>::leak().init_region(&manager, 0));
