@@ -12,8 +12,10 @@ use device::pwm::{
     SET_FREQUENCY,
 };
 use drivers_peripherals::pwm::mount_pwm;
+use embedded_hal::pwm::{ErrorType, SetDutyCycle};
 use io_error::Kind;
-use peripherals::pwm::{ChannelId, PwmController, PwmMock};
+use peripherals::pwm::{Capabilities, ChannelId, Error, MockPwmChannel, PwmController, PwmMock};
+use portable_atomic::{AtomicUsize, Ordering};
 use support::{initialize, open};
 
 const MIN_FREQUENCY_HZ: u32 = 1_000;
@@ -293,97 +295,110 @@ async fn channel_controls_and_atomic_update_are_independent() {
     file.close(vfs).await.unwrap();
 }
 
+/// Counts every call that writes to the output of a [`PwmMock`].
+struct CountingPwm {
+    mock: PwmMock<1>,
+    writes: AtomicUsize,
+}
+
+impl CountingPwm {
+    fn count(&self) -> &PwmMock<1> {
+        self.writes.fetch_add(1, Ordering::Relaxed);
+        &self.mock
+    }
+}
+
+struct CountingChannel<'a> {
+    channel: MockPwmChannel<'a, 1>,
+    writes: &'a AtomicUsize,
+}
+
+impl ErrorType for CountingChannel<'_> {
+    type Error = Error;
+}
+
+impl SetDutyCycle for CountingChannel<'_> {
+    fn max_duty_cycle(&self) -> u16 {
+        self.channel.max_duty_cycle()
+    }
+
+    fn set_duty_cycle(&mut self, duty: u16) -> Result<(), Error> {
+        self.writes.fetch_add(1, Ordering::Relaxed);
+        self.channel.set_duty_cycle(duty)
+    }
+}
+
+impl PwmController for CountingPwm {
+    type Channel<'a> = CountingChannel<'a>;
+
+    fn capabilities(&self) -> Capabilities {
+        self.mock.capabilities()
+    }
+
+    fn open(&self, channel: ChannelId) -> Result<Self::Channel<'_>, Error> {
+        Ok(CountingChannel {
+            channel: self.mock.open(channel)?,
+            writes: &self.writes,
+        })
+    }
+
+    fn set_enabled(&self, channel: ChannelId, enabled: bool) -> Result<(), Error> {
+        self.count().set_enabled(channel, enabled)
+    }
+
+    fn set_inverted(&self, channel: ChannelId, inverted: bool) -> Result<(), Error> {
+        self.count().set_inverted(channel, inverted)
+    }
+
+    fn apply(&self, channel: ChannelId, frequency_hz: u32, duty: u16) -> Result<(), Error> {
+        self.count().apply(channel, frequency_hz, duty)
+    }
+
+    fn set_frequency(&self, channel: ChannelId, frequency_hz: u32) -> Result<(), Error> {
+        self.count().set_frequency(channel, frequency_hz)
+    }
+
+    fn frequency_hz(&self, channel: ChannelId) -> Result<u32, Error> {
+        self.mock.frequency_hz(channel)
+    }
+}
+
 #[task::test]
-async fn close_leaves_a_disabled_output_disabled() {
+async fn close_writes_nothing_to_the_output() {
     use device::pwm::{PwmSwitchAbi, SET_ENABLED, SET_INVERTED};
     let (task, vfs) = initialize().await;
-    let mock = leaked_mock();
+    let controller: &'static CountingPwm = Box::leak(Box::new(CountingPwm {
+        mock: PwmMock::new(MIN_FREQUENCY_HZ, MAX_FREQUENCY_HZ, MAX_DUTY),
+        writes: AtomicUsize::new(0),
+    }));
     let channel = ChannelId::new(0);
-    mount_pwm(vfs, task, "disabled0", mock, channel)
+    mount_pwm(vfs, task, "kept0", controller, channel)
         .await
         .unwrap();
-    let on = PwmSwitchAbi {
+    let switch = |value| PwmSwitchAbi {
         version: 1,
-        value: 1,
-        reserved: 0,
-    };
-    let off = PwmSwitchAbi { value: 0, ..on };
-
-    let mut file = open(vfs, task, "/devices/pwm/disabled0").await.unwrap();
-    file.write(&300u16.to_le_bytes()).await.unwrap();
-    file.control(SET_INVERTED, &on).await.unwrap();
-    file.control(SET_ENABLED, &off).await.unwrap();
-    file.close(vfs).await.unwrap();
-
-    // Nothing changes: the inactive level follows the polarity.
-    let file = open(vfs, task, "/devices/pwm/disabled0").await.unwrap();
-    assert_eq!(mock.enabled(channel), Ok(false));
-    assert_eq!(mock.inverted(channel), Ok(true));
-    assert_eq!(mock.duty_cycle(channel), Ok(300));
-    file.close(vfs).await.unwrap();
-}
-
-#[task::test]
-async fn close_restores_the_polarity_and_keeps_the_output_levels() {
-    use device::pwm::{PwmSwitchAbi, SET_INVERTED};
-    let (task, vfs) = initialize().await;
-    let mock = leaked_mock();
-    let channel = ChannelId::new(0);
-    mount_pwm(vfs, task, "inverted0", mock, channel)
-        .await
-        .unwrap();
-    let on = PwmSwitchAbi {
-        version: 1,
-        value: 1,
+        value,
         reserved: 0,
     };
 
-    let mut file = open(vfs, task, "/devices/pwm/inverted0").await.unwrap();
-    file.write(&300u16.to_le_bytes()).await.unwrap();
-    file.control(SET_INVERTED, &on).await.unwrap();
-    file.close(vfs).await.unwrap();
+    // A disabled, inverted output, then an enabled, inverted output.
+    for (opening, enabled) in [false, true].into_iter().enumerate() {
+        let mut file = open(vfs, task, "/devices/pwm/kept0").await.unwrap();
+        file.write(&300u16.to_le_bytes()).await.unwrap();
+        file.control(SET_INVERTED, &switch(1)).await.unwrap();
+        file.control(SET_ENABLED, &switch(enabled.into()))
+            .await
+            .unwrap();
+        file.close(vfs).await.unwrap();
 
-    assert_eq!(mock.inverted(channel), Ok(false));
-    assert_eq!(mock.duty_cycle(channel), Ok(MAX_DUTY - 300));
-    let mut file = open(vfs, task, "/devices/pwm/inverted0").await.unwrap();
-    let mut bytes = [0; 2];
-    file.read(&mut bytes).await.unwrap();
-    assert_eq!(u16::from_le_bytes(bytes), MAX_DUTY - 300);
-    file.close(vfs).await.unwrap();
-}
+        // The next opening runs any work that the close deferred.
+        let file = open(vfs, task, "/devices/pwm/kept0").await.unwrap();
+        file.close(vfs).await.unwrap();
 
-#[task::test]
-async fn a_failed_restore_fails_the_next_open_until_it_succeeds() {
-    use device::pwm::{PwmSwitchAbi, SET_INVERTED};
-    let (task, vfs) = initialize().await;
-    let mock = leaked_mock();
-    let channel = ChannelId::new(0);
-    mount_pwm(vfs, task, "failed0", mock, channel)
-        .await
-        .unwrap();
-    let on = PwmSwitchAbi {
-        version: 1,
-        value: 1,
-        reserved: 0,
-    };
-
-    let mut file = open(vfs, task, "/devices/pwm/failed0").await.unwrap();
-    file.write(&300u16.to_le_bytes()).await.unwrap();
-    file.control(SET_INVERTED, &on).await.unwrap();
-    mock.fail_switches(true);
-    file.close(vfs).await.unwrap();
-
-    assert_eq!(
-        open(vfs, task, "/devices/pwm/failed0").await.err(),
-        Some(Kind::InputOutput)
-    );
-    // The output stays as the program left it.
-    assert_eq!(mock.inverted(channel), Ok(true));
-    assert_eq!(mock.duty_cycle(channel), Ok(300));
-
-    mock.fail_switches(false);
-    let file = open(vfs, task, "/devices/pwm/failed0").await.unwrap();
-    assert_eq!(mock.inverted(channel), Ok(false));
-    assert_eq!(mock.duty_cycle(channel), Ok(MAX_DUTY - 300));
-    file.close(vfs).await.unwrap();
+        // Only the three writes of each program reach the controller.
+        assert_eq!(controller.writes.load(Ordering::Relaxed), 3 * (opening + 1));
+        assert_eq!(controller.mock.enabled(channel), Ok(enabled));
+        assert_eq!(controller.mock.inverted(channel), Ok(true));
+        assert_eq!(controller.mock.duty_cycle(channel), Ok(300));
+    }
 }

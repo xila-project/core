@@ -32,9 +32,7 @@ pub trait PeripheralHandle: Send {
     }
 
     /// Clears session state when a new exclusive opening starts.
-    fn start_session(&mut self) -> Result<()> {
-        Ok(())
-    }
+    fn start_session(&mut self) {}
 
     /// Whether the handle has session state that [`Self::end_session`] releases.
     /// Handles without it do not pay for the call.
@@ -213,7 +211,10 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
             .count
             .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Kind::ResourceBusy)?;
-        if let Err(error) = self.with_handle(H::start_session) {
+        if let Err(error) = self.with_handle(|handle| {
+            handle.start_session();
+            Ok(())
+        }) {
             self.holders.count.store(0, Ordering::Release);
             return Err(error);
         }
@@ -556,35 +557,6 @@ mod tests {
         // The pending session end runs when the handle is released.
         assert_eq!(device.with_handle(|handle| Ok(handle.ended)), Ok(1));
         device.open(&mut Context::new_empty()).unwrap();
-    }
-
-    #[test]
-    fn open_reports_a_failed_start_session_and_stays_closed() {
-        struct Failing;
-
-        impl PeripheralHandle for Failing {
-            fn start_session(&mut self) -> Result<()> {
-                Err(Kind::InputOutput)
-            }
-
-            fn read(&mut self, _: &mut [u8]) -> Result<usize> {
-                Ok(0)
-            }
-
-            fn write(&mut self, buffer: &[u8]) -> Result<usize> {
-                Ok(buffer.len())
-            }
-        }
-
-        let device = PeripheralDevice::new(Failing);
-        // The failed opening leaves the session closed, not busy: the next
-        // opening reaches `start_session` again.
-        for _ in 0..2 {
-            assert_eq!(
-                device.open(&mut Context::new_empty()),
-                Err(Kind::InputOutput)
-            );
-        }
     }
 
     const NOTIFYING_COMMAND: ControlCommandIdentifier =

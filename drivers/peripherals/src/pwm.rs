@@ -41,13 +41,12 @@ use device::pwm::{
 /// The channel stays reserved for the life of the handle. `duty` records the
 /// last value written through this handle, which is what plain reads return;
 /// it starts at zero and the hardware is not touched when the handle is created.
+/// Close does not change the output (decision record 0384).
 pub struct PwmHandle<'a, C: PwmController> {
     controller: &'a C,
     id: ChannelId,
     channel: C::Channel<'a>,
     duty: u16,
-    inverted: bool,
-    disabled: bool,
 }
 
 impl<'a, C: PwmController> PwmHandle<'a, C> {
@@ -60,8 +59,6 @@ impl<'a, C: PwmController> PwmHandle<'a, C> {
             id,
             channel,
             duty: 0,
-            inverted: false,
-            disabled: false,
         })
     }
 
@@ -91,32 +88,6 @@ where
     C: PwmController + Sync,
     C::Channel<'a>: Send,
 {
-    const HAS_SESSION_END: bool = true;
-
-    fn end_session(&mut self) {
-        // Retry failed cleanup before granting another opening.
-        let _ = self.start_session();
-    }
-
-    /// Restores normal polarity without a change of the output level pattern.
-    /// A disabled output keeps its enable state and its polarity, because the
-    /// inactive level follows the polarity (decision record 0384).
-    fn start_session(&mut self) -> Result<()> {
-        if self.inverted && !self.disabled {
-            // The complement drives the same levels with normal polarity.
-            let duty = self.channel.max_duty_cycle().saturating_sub(self.duty);
-            self.channel.set_duty_cycle(duty).map_err(map_error)?;
-            if let Err(error) = self.controller.set_inverted(self.id, false) {
-                // Best effort: the next opening tries the restore again.
-                let _ = self.channel.set_duty_cycle(self.duty);
-                return Err(map_error(error));
-            }
-            self.duty = duty;
-            self.inverted = false;
-        }
-        Ok(())
-    }
-
     /// Copies the last duty written through this handle as little-endian `u16`.
     /// The buffer must hold at least two bytes.
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
@@ -182,17 +153,13 @@ where
             if request.value > 1 {
                 return Err(Kind::InvalidArgument);
             }
+            let on = request.value == 1;
             if command == SET_ENABLED::IDENTIFIER {
-                self.controller
-                    .set_enabled(self.id, request.value == 1)
-                    .map_err(map_error)?;
-                self.disabled = request.value == 0;
+                self.controller.set_enabled(self.id, on)
             } else {
-                self.controller
-                    .set_inverted(self.id, request.value == 1)
-                    .map_err(map_error)?;
-                self.inverted = request.value == 1;
+                self.controller.set_inverted(self.id, on)
             }
+            .map_err(map_error)?;
             *response = PwmVersionAbi {
                 version: ABI_VERSION,
                 reserved: 0,
