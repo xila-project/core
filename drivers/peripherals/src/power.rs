@@ -158,6 +158,8 @@ mod tests {
                 .0
         }
 
+        // Only the power management tests read the wake configuration.
+        #[cfg(feature = "power_management")]
         fn set_wake(
             &mut self,
             timer_seconds: u32,
@@ -167,6 +169,7 @@ mod tests {
             Ok(())
         }
 
+        #[cfg(feature = "power_management")]
         fn wake(&self) -> core::result::Result<(u32, u8), PowerError> {
             Ok(self.wake)
         }
