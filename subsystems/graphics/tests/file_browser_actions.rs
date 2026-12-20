@@ -1,4 +1,4 @@
-//! Row actions and name entry of an action-enabled file browser.
+//! Row actions, name entry and New Folder of an action-enabled file browser.
 //!
 //! A separate test binary, because one process holds only one graphics manager.
 #![cfg(all(target_os = "linux", feature = "file_browser_actions"))]
@@ -77,6 +77,37 @@ mod tests {
             });
         }
 
+        /// Send the key `key` to a descendant of the browser root.
+        fn press(&self, path: &[i32], mut key: u32) {
+            self.object(path, |object| {
+                // SAFETY: the object is live, the graphics lock is held and `key` outlives the
+                // event.
+                unsafe {
+                    lvgl::lv_obj_send_event(
+                        object,
+                        lvgl::lv_event_code_t_LV_EVENT_KEY,
+                        (&raw mut key).cast(),
+                    )
+                };
+            });
+        }
+
+        fn set_text(&self, path: &[i32], text: &CStr) {
+            self.object(path, |object| {
+                // SAFETY: the object is a live text area and the graphics lock is held.
+                unsafe { lvgl::lv_textarea_set_text(object, text.as_ptr()) };
+            });
+        }
+
+        fn text(&self, path: &[i32]) -> String {
+            self.object(path, |object| {
+                // SAFETY: the object is a live text area and the graphics lock is held.
+                unsafe { CStr::from_ptr(lvgl::lv_textarea_get_text(object)) }
+                    .to_string_lossy()
+                    .into_owned()
+            })
+        }
+
         fn object<R>(&self, path: &[i32], access: impl FnOnce(*mut lvgl::lv_obj_t) -> R) -> R {
             self.manager
                 .with_lvgl_sync(|lv| {
@@ -139,9 +170,11 @@ mod tests {
     }
 
     // Child 0 of the root is the toolbar, child 2 the list and child 3 the bar. Row 0 of the
-    // list follows the top spacer. The toolbar without Home starts with Up, Refresh and path.
+    // list follows the top spacer. The toolbar without Home starts with Up, Refresh, path and
+    // New Folder.
     const UP: [i32; 2] = [0, 0];
     const PATH: [i32; 2] = [0, 2];
+    const NEW_FOLDER: [i32; 2] = [0, 3];
     const FIRST_ROW: [i32; 2] = [2, 1];
     const BAR: [i32; 1] = [3];
     const CANCEL: [i32; 2] = [3, 0];
@@ -203,10 +236,18 @@ mod tests {
             browser,
         };
 
-        // Without actions, a long press reports nothing.
+        // Without actions, a long press reports nothing and a name request is refused.
         fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_LONG_PRESSED);
         assert!(!fixture.ready());
         assert!(fixture.action().is_none());
+        assert!(
+            manager
+                .with_lvgl_sync(|lv| {
+                    // SAFETY: the graphics lock is held and the browser is live.
+                    unsafe { fixture.browser.as_ref() }.request_name(lv, c"item", c"New name")
+                })
+                .is_err()
+        );
 
         manager
             .with_lvgl_sync(|lv| {
@@ -267,8 +308,17 @@ mod tests {
                     unsafe { lvgl::lv_obj_has_flag(bar, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) };
                 assert!(!hidden);
             });
-            // Navigation and rows do nothing during name entry.
+            // Navigation, rows and row keys do nothing during name entry.
             fixture.send(&UP, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
+            fixture.send(&PATH, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
+            for key in [
+                lvgl::lv_key_t_LV_KEY_LEFT,
+                lvgl::lv_key_t_LV_KEY_RIGHT,
+                lvgl::lv_key_t_LV_KEY_BACKSPACE,
+            ] {
+                fixture.press(&FIRST_ROW, key);
+            }
+            fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
             fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_SHORT_CLICKED);
             fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_LONG_PRESSED);
             assert!(!fixture.ready());
@@ -287,8 +337,59 @@ mod tests {
         assert!(fixture.ready());
         assert!(matches!(fixture.action(), Some(BrowseAction::Name(None))));
 
+        // Escape cancels name entry.
+        fixture.request_name(c"item");
+        fixture.press(&PATH, lvgl::lv_key_t_LV_KEY_ESC);
+        assert!(fixture.ready());
+        assert!(matches!(fixture.action(), Some(BrowseAction::Name(None))));
+        assert_eq!(fixture.text(&PATH), "/files");
+
+        // Escape leaves the New Folder entry. A long press reports nothing during the entry.
+        fixture.send(&NEW_FOLDER, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
+        assert_eq!(fixture.text(&PATH), "");
+        fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_LONG_PRESSED);
+        assert!(!fixture.ready());
+        fixture.press(&PATH, lvgl::lv_key_t_LV_KEY_ESC);
+        assert_eq!(fixture.text(&PATH), "/files");
+
+        // The keyboard of the field creates the folder and ends the entry.
+        fixture.send(&NEW_FOLDER, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
+        fixture.set_text(&PATH, c"new");
+        fixture.send(&PATH, lvgl::lv_event_code_t_LV_EVENT_READY);
+        assert_eq!(fixture.text(&PATH), "/files");
+        assert!(vfs.create_directory(caller, &"/files/new").await.is_err());
+
         // A short click still opens a directory.
         fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_SHORT_CLICKED);
         assert_eq!(fixture.directory(), "/files/folder");
+
+        // A refresh shows an entry that the client created.
+        vfs.create_directory(caller, &"/files/folder/inside")
+            .await
+            .unwrap();
+        manager
+            .with_lvgl_sync(|lv| {
+                // SAFETY: the graphics lock is held and the browser is live.
+                unsafe { fixture.browser.as_ref() }.refresh(lv);
+                Ok(())
+            })
+            .unwrap();
+        fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_SHORT_CLICKED);
+        assert_eq!(fixture.directory(), "/files/folder/inside");
+
+        // An action-enabled picker reports its result with `READY`.
+        manager
+            .with_lvgl_sync(|lv| {
+                // SAFETY: the graphics lock is held, and the browser and its parent are live.
+                unsafe {
+                    fixture
+                        .browser
+                        .as_mut()
+                        .reset(lv, FileBrowserMode::OpenFile, "/files")
+                }
+            })
+            .unwrap();
+        fixture.send(&CANCEL, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
+        assert!(fixture.ready());
     }
 }

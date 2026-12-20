@@ -298,7 +298,7 @@ if [[ "${XILA_MBX:-0}" == 1 ]]; then
   export CARGO=mbx MBX_CARGO_SHIM_MODE=1
 fi
 # Use host target flags so the build cache can supply the compiler wrapper.
-cargo-llvm-cov llvm-cov --locked --workspace --features xila/graphics_rendering_xrgb8888 --coverage-host-only --no-rustc-wrapper --lcov --output-path lcov.info
+cargo-llvm-cov llvm-cov --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/file_browser_actions --coverage-host-only --no-rustc-wrapper --lcov --output-path lcov.info
 """
 
 [tasks."ci:abi-deep"]
