@@ -40,6 +40,8 @@ human-interface = []
 i2c = ["dep:embedded-hal", "dep:embedded-hal-async"]
 # Xila-owned Inter-IC Sound (I2S) sample stream contract.
 i2s = []
+# Xila-owned contract for one sensor with fixed-point samples.
+sensor = []
 spi = ["dep:embedded-hal", "dep:embedded-hal-async"]
 one_wire = [
   "dep:critical-section",
@@ -70,6 +72,7 @@ mock = [
   "power",
   "pwm",
   "real-time-clock",
+  "sensor",
   "spi",
   "uart",
   "watchdog",

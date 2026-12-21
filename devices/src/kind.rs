@@ -15,6 +15,7 @@
 //! | `b'I'`    | `0x49` | I2S                 | `device::i2s` / `drivers_peripherals::i2s` |
 //! | `b'N'`    | `0x4E` | Neural network      | `device::neural_network` / `drivers_neural_network` |
 //! | `b'P'`    | `0x50` | System power        | `device::power` / `drivers_peripherals::power` |
+//! | `b'S'`    | `0x53` | Sensor              | `device::sensor` / `drivers_peripherals::sensor` |
 //! | `b'T'`    | `0x54` | Terminal / character| `file_system::character_device`          |
 //! | `b'U'`    | `0x55` | USB device          | `device::usb_device`                     |
 //! | `b'W'`    | `0x57` | Watchdog            | `device::watchdog` / `drivers_peripherals::watchdog` |
@@ -67,6 +68,10 @@ pub const NEURAL_NETWORK: u8 = b'N';
 
 /// System power actions: power off, restart, sleep (`b'P'`).
 pub const POWER: u8 = b'P';
+
+/// Sensor quantities and sampling limits.
+#[cfg(feature = "sensor")]
+pub const SENSOR: u8 = b'S';
 
 /// Terminal capability query and line discipline attributes on character
 /// devices (`b'T'`).
@@ -139,6 +144,8 @@ pub const ALL: &[u8] = &[
     BLUETOOTH,
     NEURAL_NETWORK,
     POWER,
+    #[cfg(feature = "sensor")]
+    SENSOR,
     TERMINAL,
     #[cfg(feature = "usb-device")]
     USB_DEVICE,

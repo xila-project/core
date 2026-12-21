@@ -16,6 +16,7 @@ shared = { workspace = true }
 default = []
 dac = []
 i2s = []
+sensor = []
 usb-device = []
 
 [lib]

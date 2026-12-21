@@ -91,6 +91,7 @@ pub(crate) async fn mount_character_device(
     feature = "i2s",
     feature = "one_wire",
     feature = "pwm",
+    feature = "sensor",
     feature = "uart",
     feature = "usb-device",
 ))]
@@ -112,6 +113,7 @@ pub(crate) fn device_path(directory: &Path, name: &str) -> Result<file_system::P
     feature = "one_wire",
     feature = "pwm",
     feature = "real-time-clock",
+    feature = "sensor",
     feature = "uart",
     feature = "usb-device",
 ))]

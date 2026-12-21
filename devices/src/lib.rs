@@ -21,6 +21,8 @@ pub mod power;
 pub mod pwm;
 pub mod real_time_clock;
 pub mod screen;
+#[cfg(feature = "sensor")]
+pub mod sensor;
 pub mod spi;
 pub mod uart;
 #[cfg(feature = "usb-device")]

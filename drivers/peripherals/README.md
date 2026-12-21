@@ -40,3 +40,38 @@ does not read the duty that the hardware holds.
 `APPLY` latches raw duty and frequency together. A controller without this
 hardware operation returns `Unsupported`. A shared timer number identifies
 outputs on the same controller that share frequency.
+
+## Sensors
+
+Enable `sensor` to use `SensorHandle`. With the default `vfs` feature,
+`mount_sensor` creates one node per sensor at `/devices/sensors/<name>`.
+The feature enables the contract in `xila-device` and the `Sensor` trait in
+`xila-peripherals`. The `mock` feature of `xila-peripherals` provides
+`SensorMock`. It reads a table of fixed values and advances its simulated
+clock by one second per sample.
+
+Open the node for reading. Use `GET_CAPABILITIES` with a version 1
+`QuantityAbi` for each quantity of interest. Set the reserved byte to zero.
+`SELECT_QUANTITY` returns the same information and selects the quantity.
+Both commands report the unit, divisor and sampling limits in millihertz.
+A zero minimum permits sampling on demand. The commands do not set the rate.
+An unsupported quantity returns `Unsupported` and leaves the selection intact.
+
+| Quantity | Unit | Divisor |
+| --- | --- | --- |
+| Temperature | Degree Celsius | 1000 |
+| Relative humidity | Percent | 1000 |
+| Pressure | Pascal | 1000 |
+| Acceleration on X, Y or Z | Metre per second squared | 1000 |
+| Angular velocity about X, Y or Z | Radian per second | 1000 |
+
+A read copies one 16-byte record into the caller's buffer. See
+[`device::sensor`](../../devices/src/sensor.rs) for byte offsets.
+A short buffer returns `InvalidArgument` before sampling. A read before
+selection returns `InvalidState`. A conversion in progress returns
+`WouldBlock` and the caller decides when to read again. A disconnected sensor
+returns `DeviceUnavailable`.
+Writes return `Unsupported`.
+
+A second open returns `ResourceBusy`. Duplicates share the selection.
+After the last close, the next opening starts without a selection.
