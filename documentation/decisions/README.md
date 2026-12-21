@@ -196,4 +196,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0383](0383-bounded-analog-reads.md) | Bound analog reads | Proposed | 2026-12-15 |
 | [0384](0384-report-pulse-width-controls.md) | Report pulse-width controls | Proposed | 2026-12-19 |
 | [0388](0388-sample-heap-fragmentation-on-request.md) | Sample heap fragmentation on request | Accepted | 2026-12-20 |
-| [0389](0389-read-one-sensor-quantity.md) | Read one sensor quantity at a time | Proposed | 2026-12-21 |
+| [0389](0389-read-one-sensor-quantity.md) | Read one sensor quantity at a time | Proposed | 2026-12-18 |

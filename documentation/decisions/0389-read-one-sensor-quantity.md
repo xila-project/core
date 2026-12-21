@@ -1,7 +1,7 @@
 # 0389. Read one sensor quantity at a time
 
 - Status: Proposed
-- Date: 2026-12-21
+- Date: 2026-12-18
 - Source: Recorded ([Issue 1290](https://github.com/xila-project/core/issues/1290))
 - Crates: `device`, `peripherals`, `drivers_peripherals`
 - Review trigger: An application needs simultaneous samples from several axes.
