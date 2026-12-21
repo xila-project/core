@@ -13,6 +13,6 @@
     "glob": "^15.0.3",
     "lv_font_conv": "github:lvgl/lv_font_conv",
     "prettier": "^3.10.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
