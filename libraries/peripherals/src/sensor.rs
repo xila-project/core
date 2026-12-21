@@ -1,16 +1,18 @@
 //! Hardware contract for one sensor. Motion axes follow the sensor frame.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Quantity {
+    /// Degrees Celsius.
     Temperature,
+    /// Percent.
     RelativeHumidity,
+    /// Pascals.
     Pressure,
-    AccelerationX,
-    AccelerationY,
-    AccelerationZ,
-    AngularVelocityX,
-    AngularVelocityY,
-    AngularVelocityZ,
+    /// Metres per second squared on the X, Y and Z axes.
+    Acceleration,
+    /// Radians per second about the X, Y and Z axes.
+    AngularVelocity,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,9 +25,11 @@ pub struct SamplingLimits {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
-    /// Thousandths of a degree Celsius, percent relative humidity, pascal,
-    /// metre per second squared or radian per second.
-    pub value: i32,
+    /// Millionths of the unit for [`Quantity::Acceleration`] and
+    /// [`Quantity::AngularVelocity`]: X, Y and Z from one conversion.
+    /// Thousandths of the unit for other quantities, which use the first value
+    /// only. Return [`Error::Other`] for a measurement outside `i32`.
+    pub values: [i32; 3],
     /// Monotonic time since boot at acquisition.
     pub timestamp_microseconds: u64,
 }
@@ -41,10 +45,22 @@ pub trait Sensor {
     /// Return stable limits for each supported quantity, or None if absent.
     fn limits(&self, quantity: Quantity) -> Option<SamplingLimits>;
 
-    /// Try once without waiting or allocating. Return Busy if conversion is
-    /// in progress and Disconnected if the sensor disappeared. The caller
-    /// requests only quantities that have limits.
+    /// Try once without waiting or allocating. When no result is available,
+    /// start a conversion if none runs and return [`Error::Busy`]. The next
+    /// successful call returns the result of that conversion, which can be
+    /// older than this opening of the node. The caller requests only
+    /// quantities that have limits.
     fn sample(&mut self, quantity: Quantity) -> Result<Sample, Error>;
+
+    /// Return false only if a later change to true invokes the callback.
+    /// Return true when no conversion runs, so that [`Self::sample`] can start
+    /// one, and when [`Self::sample`] has an error to report.
+    fn sample_ready(&self, quantity: Quantity) -> bool;
+
+    /// Set the callback that reports a change of [`Self::sample_ready`].
+    /// Invoke it from task context only. An interrupt handler must defer
+    /// notification because the readiness hub can free waiter storage.
+    fn set_readiness_callback(&mut self, notify: fn());
 }
 
 #[cfg(feature = "mock")]

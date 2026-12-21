@@ -44,34 +44,40 @@ outputs on the same controller that share frequency.
 ## Sensors
 
 Enable `sensor` to use `SensorHandle`. With the default `vfs` feature,
-`mount_sensor` creates one node per sensor at `/devices/sensors/<name>`.
+`mount_sensor` creates one node for each sensor at `/devices/sensors/<name>`.
 The feature enables the contract in `xila-device` and the `Sensor` trait in
 `xila-peripherals`. The `mock` feature of `xila-peripherals` provides
 `SensorMock`. It reads a table of fixed values and advances its simulated
-clock by one second per sample.
+clock by one second for each sample.
 
 Open the node for reading. Use `GET_CAPABILITIES` with a version 1
 `QuantityAbi` for each quantity of interest. Set the reserved byte to zero.
 `SELECT_QUANTITY` returns the same information and selects the quantity.
-Both commands report the unit, divisor and sampling limits in millihertz.
-A zero minimum permits sampling on demand. The commands do not set the rate.
-An unsupported quantity returns `Unsupported` and leaves the selection intact.
+Both commands report the unit, the decimal exponent and the sampling limits
+in millihertz. A zero minimum permits sampling on demand. The commands do not
+set the rate. An unknown or absent quantity returns `Unsupported` and leaves
+the selection intact.
 
-| Quantity | Unit | Divisor |
-| --- | --- | --- |
-| Temperature | Degree Celsius | 1000 |
-| Relative humidity | Percent | 1000 |
-| Pressure | Pascal | 1000 |
-| Acceleration on X, Y or Z | Metre per second squared | 1000 |
-| Angular velocity about X, Y or Z | Radian per second | 1000 |
+| Quantity | Unit | Values | Exponent |
+| --- | --- | --- | --- |
+| Temperature | Degree Celsius | 1 | -3 |
+| Relative humidity | Percent | 1 | -3 |
+| Pressure | Pascal | 1 | -3 |
+| Acceleration | Metre per second squared | X, Y, Z | -6 |
+| Angular velocity | Radian per second | X, Y, Z | -6 |
 
-A read copies one 16-byte record into the caller's buffer. See
-[`device::sensor`](../../devices/src/sensor.rs) for byte offsets.
-A short buffer returns `InvalidArgument` before sampling. A read before
-selection returns `InvalidState`. A conversion in progress returns
-`WouldBlock` and the caller decides when to read again. A disconnected sensor
-returns `DeviceUnavailable`.
-Writes return `Unsupported`.
+A read copies one 24-byte record into the buffer of the caller. See
+[`device::sensor`](../../devices/src/sensor.rs) for byte offsets. A value in
+the unit of the quantity is `value * 10^exponent`. A short buffer returns
+`InvalidArgument` before sampling. A read before selection returns
+`InvalidState`. A disconnected sensor returns `DeviceUnavailable`. Writes
+return `Unsupported`.
 
-A second open returns `ResourceBusy`. Duplicates share the selection.
-After the last close, the next opening starts without a selection.
+A read does not wait. When the sensor has no result, the read starts a
+conversion if none runs and returns `WouldBlock`. Use `poll` to wait for the
+result, then read again. The timestamp gives the age of the result.
+
+A second open returns `ResourceBusy`. Duplicates share the selection. Close
+the node between slow samples, so that other applications can use the sensor.
+After the last close, the next opening starts without a selection. The sensor
+gets no call at the last close (core#1332).
