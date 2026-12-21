@@ -6,6 +6,23 @@ The `network` crate runs the network stack (smoltcp). It owns the interface mana
 
 An interface accepts the generic controls of kind byte `b'n'` (`GET_KIND`, `SET_STATE`, `GET_IP_ADDRESS`, `ADD_ROUTE` and the others). Their payloads are the address and route types of this crate. The manager answers them from the live stack state. A blocking control waits while the interface runner or a socket holds the stack. A nonblocking or synchronous control returns `WouldBlock` in that case.
 
+## Interface polling
+
+A runner task processes the packets of each interface. Between two polls, the runner waits for:
+
+- at most 20 ms when the interface is enabled and its link is up;
+- at most 1 s otherwise.
+
+`SET_STATE` and socket activity wake the runner before the wait ends. The runner reads the link state with `IS_LINK_UP`. When a controller returns `Unsupported`, the link counts as up. Any other error counts as a link that is down.
+
+An enabled interface with a link that is down still processes packets. A disabled interface processes no packets. It does not act on protocol timers, such as a TCP timeout or the end of a DHCP lease, until it is enabled again. Timers of the caller continue. The runner still frees dropped TCP sockets after their 15 s limit.
+
+The 1 s wait has these costs:
+
+- The runner wakes once each second while the interface is disabled or its link is down.
+- No driver signals a link change. The runner can see that the link came up 1 s late, so DHCP and packet reception can start 1 s late.
+- The runner can free a dropped TCP socket up to 1 s after its limit.
+
 ## Device contracts
 
 The portable device contracts are not in this crate. The Wi-Fi control contract is `device::wifi` in the [device layer](../../devices/README.md). A Wi-Fi driver implements it and a caller imports it from `device`. `network` does not re-export it. See [0075](../../documentation/decisions/0075-d6-network-device-contracts.md).
@@ -26,7 +43,7 @@ authenticates it before returning a byte stream. Use the host name from the
 request as the server name. The stream implements `embedded_io_async`. The
 caller limits read and write times and drops the stream when it cancels a
 write. The slot remains in use until the network stack frees the TCP buffers.
-A socket can remain in the stack for up to 15 seconds after drop.
+A socket can remain in the stack for up to 15 seconds after drop, or 16 seconds while the interface is disabled or its link is down.
 
 The service uses TLS 1.3 with AES-128-GCM, SHA-256 and P-256 key exchange. It
 checks certificate time, identity, key usage, chain signatures and the
