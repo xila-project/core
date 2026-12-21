@@ -52,7 +52,7 @@ struct RetiredSocket {
 pub(crate) struct StackInner {
     pub name: String,
     pub is_up: bool,
-    pub enabled: bool,
+    enabled: bool,
     pub interface: smoltcp::iface::Interface,
     pub controller: Box<dyn DirectCharacterDevice>,
     pub sockets: smoltcp::iface::SocketSet<'static>,
@@ -678,7 +678,10 @@ impl StackInner {
     }
 
     pub(crate) fn reap_retired_sockets(&mut self) {
-        let now = crate::get_smoltcp_time(self.time_manager);
+        self.reap_retired_sockets_at(crate::get_smoltcp_time(self.time_manager));
+    }
+
+    fn reap_retired_sockets_at(&mut self, now: smoltcp::time::Instant) {
         self.retired_sockets.retain(|retired| {
             let socket = self
                 .sockets
@@ -692,6 +695,20 @@ impl StackInner {
                 true
             }
         });
+    }
+
+    pub(crate) fn poll_disabled(&mut self) -> Option<Duration> {
+        if self.retired_sockets.is_empty() {
+            return None;
+        }
+        let now = crate::get_smoltcp_time(self.time_manager);
+        self.reap_retired_sockets_at(now);
+        // Keep the shutdown limit while packet processing is suspended.
+        self.retired_sockets
+            .iter()
+            .map(|socket| socket.deadline)
+            .min()
+            .map(|deadline| Duration::from_micros((deadline - now).total_micros()))
     }
 
     pub(crate) fn poll(&mut self, device: &mut impl Device) -> (Option<Duration>, bool) {

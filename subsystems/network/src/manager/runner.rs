@@ -5,7 +5,7 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal}
 use portable_atomic_util::Arc;
 use smoltcp::phy::Device;
 
-/// A signal used to wake the runner when socket activity occurs.
+/// A signal used to wake the runner when an interface or socket changes.
 pub(crate) type WakeSignal = Arc<Signal<CriticalSectionRawMutex, ()>>;
 
 pub(crate) struct StackRunner<T> {
@@ -33,11 +33,14 @@ where
             let (next_poll_in, changed) = self
                 .stack
                 .with_mutable_no_wake(|stack_inner| {
-                    if stack_inner.enabled {
-                        stack_inner.poll(&mut self.device)
+                    if stack_inner.get_state() {
+                        let (delay, changed) = stack_inner.poll(&mut self.device);
+                        (
+                            Some(delay.unwrap_or(MAX_POLL_INTERVAL).min(MAX_POLL_INTERVAL)),
+                            changed,
+                        )
                     } else {
-                        stack_inner.reap_retired_sockets();
-                        (None, false)
+                        (stack_inner.poll_disabled(), false)
                     }
                 })
                 .await;
@@ -45,16 +48,17 @@ where
                 file_system::readiness::notify_readiness();
             }
 
-            let sleep_duration = match next_poll_in {
-                Some(d) if d.is_zero() => {
-                    embassy_futures::yield_now().await;
-                    continue;
+            // The signal retains notifications sent before the wait starts.
+            match next_poll_in {
+                Some(delay) if delay.is_zero() => embassy_futures::yield_now().await,
+                Some(delay) => {
+                    select(self.wake_signal.wait(), task::sleep(delay)).await;
                 }
-                Some(d) => d.min(MAX_POLL_INTERVAL),
-                None => MAX_POLL_INTERVAL,
-            };
-
-            select(task::sleep(sleep_duration), self.wake_signal.wait()).await;
+                None => self.wake_signal.wait().await,
+            }
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

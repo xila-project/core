@@ -62,6 +62,7 @@ impl DirectBaseOperations for NetworkDevice {
                     let state = SET_STATE::cast_input(input)?;
                     let state = bool::try_from(*state).map_err(|_| Kind::InvalidArgument)?;
                     stack.set_state(state);
+                    self.stack.wake_runner();
                 }
                 GET_STATE::IDENTIFIER => {
                     let state: &mut u8 = GET_STATE::cast_output(output)?;
