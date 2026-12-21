@@ -48,13 +48,16 @@ pub trait Sensor {
     /// Try once without waiting or allocating. When no result is available,
     /// start a conversion if none runs and return [`Error::Busy`]. The next
     /// successful call returns the result of that conversion, which can be
-    /// older than this opening of the node. The caller requests only
-    /// quantities that have limits.
+    /// older than this opening of the node. Return only a result of the
+    /// requested quantity. When a conversion of another quantity runs, return
+    /// [`Error::Busy`]. The caller requests only quantities that have limits.
     fn sample(&mut self, quantity: Quantity) -> Result<Sample, Error>;
 
     /// Return false only if a later change to true invokes the callback.
     /// Return true when no conversion runs, so that [`Self::sample`] can start
-    /// one, and when [`Self::sample`] has an error to report.
+    /// one, and when [`Self::sample`] has an error to report. A conversion must
+    /// end within a limited time, also when the sensor does not answer.
+    /// [`Self::sample`] then reports the error.
     fn sample_ready(&self, quantity: Quantity) -> bool;
 
     /// Set the callback that reports a change of [`Self::sample_ready`].

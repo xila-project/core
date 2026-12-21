@@ -224,6 +224,7 @@ async fn a_poll_waits_for_a_conversion() {
         task::{Wake, Waker},
     };
     static RUNNING: AtomicBool = AtomicBool::new(false);
+    static COMPLETE: AtomicBool = AtomicBool::new(false);
     static NOTIFY: OnceLock<fn()> = OnceLock::new();
     /// A sensor that needs a conversion for each sample.
     struct Slow;
@@ -236,17 +237,18 @@ async fn a_poll_waits_for_a_conversion() {
         }
         fn sample(&mut self, _: Quantity) -> Result<Sample, Error> {
             // The first call starts the conversion. The test completes it.
-            if RUNNING.swap(true, Ordering::Relaxed) {
-                RUNNING.store(false, Ordering::Relaxed);
+            if COMPLETE.swap(false, Ordering::Relaxed) {
                 return Ok(Sample {
                     values: [1, 0, 0],
                     timestamp_microseconds: 2,
                 });
             }
+            RUNNING.store(true, Ordering::Relaxed);
             Err(Error::Busy)
         }
-        fn sample_ready(&self, _: Quantity) -> bool {
-            !RUNNING.load(Ordering::Relaxed)
+        fn sample_ready(&self, quantity: Quantity) -> bool {
+            // Only the temperature needs a conversion.
+            quantity != Quantity::Temperature || !RUNNING.load(Ordering::Relaxed)
         }
         fn set_readiness_callback(&mut self, notify: fn()) {
             NOTIFY.set(notify).unwrap();
@@ -288,8 +290,34 @@ async fn a_poll_waits_for_a_conversion() {
         probe.events(ReadyEvents::READ),
         Ok((ReadyEvents::empty(), true))
     );
+    // A new selection can be ready, so it wakes the waiter.
+    file.control(SELECT_QUANTITY, &request(sensor::PRESSURE))
+        .await
+        .unwrap();
+    assert!(signal.0.swap(false, Ordering::AcqRel));
+    assert_eq!(
+        probe.events(ReadyEvents::READ),
+        Ok((ReadyEvents::READ, true))
+    );
+    file.control(SELECT_QUANTITY, &request(sensor::TEMPERATURE))
+        .await
+        .unwrap();
+    waiter
+        .as_ref()
+        .register(&Waker::from(signal.clone()))
+        .unwrap();
+    assert_eq!(
+        probe.events(ReadyEvents::READ),
+        Ok((ReadyEvents::empty(), true))
+    );
+    COMPLETE.store(true, Ordering::Relaxed);
+    RUNNING.store(false, Ordering::Relaxed);
     NOTIFY.get().unwrap()();
     assert!(signal.0.load(Ordering::Acquire));
+    assert_eq!(
+        probe.events(ReadyEvents::READ),
+        Ok((ReadyEvents::READ, true))
+    );
     assert_eq!(file.read(&mut bytes).await, Ok(24));
     file.close(system).await.unwrap();
 }
