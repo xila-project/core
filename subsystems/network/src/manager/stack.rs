@@ -52,7 +52,7 @@ struct RetiredSocket {
 pub(crate) struct StackInner {
     pub name: String,
     pub is_up: bool,
-    enabled: bool,
+    pub enabled: bool,
     pub interface: smoltcp::iface::Interface,
     pub controller: Box<dyn DirectCharacterDevice>,
     pub sockets: smoltcp::iface::SocketSet<'static>,
@@ -677,11 +677,8 @@ impl StackInner {
         }
     }
 
-    /// Free the retired sockets that finished or passed their deadline.
-    /// Return the time until the next deadline.
-    pub(crate) fn reap_retired_sockets(&mut self) -> Option<Duration> {
+    pub(crate) fn reap_retired_sockets(&mut self) {
         let now = crate::get_smoltcp_time(self.time_manager);
-        let mut next: Option<smoltcp::time::Instant> = None;
         self.retired_sockets.retain(|retired| {
             let socket = self
                 .sockets
@@ -692,11 +689,9 @@ impl StackInner {
                 self.sockets.remove(retired.handle);
                 false
             } else {
-                next = Some(next.map_or(retired.deadline, |next| next.min(retired.deadline)));
                 true
             }
         });
-        next.map(|deadline| Duration::from_micros((deadline - now).total_micros()))
     }
 
     pub(crate) fn poll(&mut self, device: &mut impl Device) -> (Option<Duration>, bool) {

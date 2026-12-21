@@ -265,22 +265,6 @@ impl Manager {
         Ok(())
     }
 
-    /// Wake the runner and readiness waiters after the controller changes its link state.
-    ///
-    /// Call this after publishing the new state through `IS_LINK_UP` and releasing
-    /// the controller lock. Return `DeviceUnavailable` if the interface is not mounted.
-    pub async fn notify_link_change(&self, interface_name: &str) -> Result<()> {
-        let stacks = self.stacks.read().await;
-        let stack = Self::find_stack(&stacks, interface_name)
-            .await
-            .ok_or(Kind::DeviceUnavailable)?;
-        drop(stacks);
-
-        stack.wake_runner();
-        file_system::readiness::notify_readiness();
-        Ok(())
-    }
-
     pub async fn resolve(
         &self,
         host: &str,

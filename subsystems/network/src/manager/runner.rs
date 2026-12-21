@@ -15,6 +15,8 @@ pub(crate) struct StackRunner<T> {
 }
 
 const MAX_POLL_INTERVAL: Duration = Duration::from_millis(20);
+/// Poll interval of an interface that is disabled or whose link is down.
+const UNAVAILABLE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 impl<T> StackRunner<T>
 where
@@ -30,34 +32,37 @@ where
 
     pub(crate) async fn run(&mut self) -> ! {
         loop {
-            let (next_poll_in, changed) = self
+            let (next_poll_in, changed, maximum) = self
                 .stack
                 .with_mutable_no_wake(|stack_inner| {
-                    if stack_inner.get_state() {
-                        let (delay, changed) = stack_inner.poll(&mut self.device);
-                        (
-                            Some(delay.unwrap_or(MAX_POLL_INTERVAL).min(MAX_POLL_INTERVAL)),
-                            changed,
-                        )
+                    let (next, changed) = if stack_inner.enabled {
+                        stack_inner.poll(&mut self.device)
                     } else {
-                        // Packet processing is suspended. Only the retirement
-                        // limit of dropped sockets needs a timer.
-                        (stack_inner.reap_retired_sockets(), false)
-                    }
+                        stack_inner.reap_retired_sockets();
+                        (None, false)
+                    };
+                    let maximum = if stack_inner.is_available() {
+                        MAX_POLL_INTERVAL
+                    } else {
+                        UNAVAILABLE_POLL_INTERVAL
+                    };
+                    (next, changed, maximum)
                 })
                 .await;
             if changed {
                 file_system::readiness::notify_readiness();
             }
 
-            // The signal retains notifications sent before the wait starts.
-            match next_poll_in {
-                Some(delay) if delay.is_zero() => embassy_futures::yield_now().await,
-                Some(delay) => {
-                    select(self.wake_signal.wait(), task::sleep(delay)).await;
+            let sleep_duration = match next_poll_in {
+                Some(d) if d.is_zero() => {
+                    embassy_futures::yield_now().await;
+                    continue;
                 }
-                None => self.wake_signal.wait().await,
-            }
+                Some(d) => d.min(maximum),
+                None => maximum,
+            };
+
+            select(task::sleep(sleep_duration), self.wake_signal.wait()).await;
         }
     }
 }
