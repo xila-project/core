@@ -17,8 +17,10 @@ deadline while the interface is disabled.
 The portable device contracts are not in this crate. The Wi-Fi control contract is `device::wifi` in the [device layer](../../devices/README.md). A Wi-Fi driver implements it and a caller imports it from `device`. `network` does not re-export it. See [0075](../../documentation/decisions/0075-d6-network-device-contracts.md).
 
 A driver reports the interface kind and the link state with `GET_KIND`,
-`IS_LINK_UP` and `InterfaceKind`. After a link change, the driver calls
-`Manager::notify_link_change` to wake the runner and readiness waiters.
+`IS_LINK_UP` and `InterfaceKind`. A driver can call
+`Manager::notify_link_change` after a link change. The call wakes the runner and
+the readiness waiters. No driver calls it yet. A disabled interface processes no
+packets after this call.
 
 ## Verified TLS
 

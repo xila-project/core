@@ -245,19 +245,34 @@ async fn disabling_an_open_connection_keeps_its_retirement_deadline() {
         client.with(tcp::Socket::state).await,
         tcp::State::Established
     );
-    drop(client);
+    // The runner waits with no timer. The drop must wake it.
+    let (sender, receiver) = mpsc::channel();
+    let waker = WakeSender::waker(sender);
+    let mut context = Context::from_waker(&waker);
+    {
+        let mut run = pin!(runner.run());
+        assert!(run.as_mut().poll(&mut context).is_pending());
+        assert_eq!(receiver.try_recv(), Err(mpsc::TryRecvError::Empty));
+        drop(client);
+        assert_eq!(receiver.try_recv(), Ok(()));
+    }
 
-    clock.0.store(14_000_000, Ordering::Relaxed);
-    assert_eq!(
-        stack.with_mutable_no_wake(StackInner::poll_disabled).await,
-        Some(Duration::from_secs(1))
-    );
-    assert_eq!(stack.with(|inner| inner.sockets.iter().count()).await, 2);
-
-    clock.0.store(15_000_000, Ordering::Relaxed);
-    assert_eq!(
-        stack.with_mutable_no_wake(StackInner::poll_disabled).await,
-        None
-    );
-    assert_eq!(stack.with(|inner| inner.sockets.iter().count()).await, 1);
+    // 10 ms before the retirement deadline, the runner arms a timer for it.
+    clock.0.store(14_990_000, Ordering::Relaxed);
+    let count = || stack.with(|inner| inner.sockets.iter().count());
+    let reaped = async {
+        task::sleep(Duration::from_millis(50)).await;
+        assert_eq!(count().await, 2);
+        clock.0.store(15_000_000, Ordering::Relaxed);
+        while count().await != 1 {
+            task::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let outcome =
+        embassy_futures::select::select3(runner.run(), reaped, task::sleep(Duration::from_secs(2)))
+            .await;
+    assert!(matches!(
+        outcome,
+        embassy_futures::select::Either3::Second(())
+    ));
 }

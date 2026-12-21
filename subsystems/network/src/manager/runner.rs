@@ -40,7 +40,9 @@ where
                             changed,
                         )
                     } else {
-                        (stack_inner.poll_disabled(), false)
+                        // Packet processing is suspended. Only the retirement
+                        // limit of dropped sockets needs a timer.
+                        (stack_inner.reap_retired_sockets(), false)
                     }
                 })
                 .await;

@@ -677,11 +677,11 @@ impl StackInner {
         }
     }
 
-    pub(crate) fn reap_retired_sockets(&mut self) {
-        self.reap_retired_sockets_at(crate::get_smoltcp_time(self.time_manager));
-    }
-
-    fn reap_retired_sockets_at(&mut self, now: smoltcp::time::Instant) {
+    /// Free the retired sockets that finished or passed their deadline.
+    /// Return the time until the next deadline.
+    pub(crate) fn reap_retired_sockets(&mut self) -> Option<Duration> {
+        let now = crate::get_smoltcp_time(self.time_manager);
+        let mut next: Option<smoltcp::time::Instant> = None;
         self.retired_sockets.retain(|retired| {
             let socket = self
                 .sockets
@@ -692,23 +692,11 @@ impl StackInner {
                 self.sockets.remove(retired.handle);
                 false
             } else {
+                next = Some(next.map_or(retired.deadline, |next| next.min(retired.deadline)));
                 true
             }
         });
-    }
-
-    pub(crate) fn poll_disabled(&mut self) -> Option<Duration> {
-        if self.retired_sockets.is_empty() {
-            return None;
-        }
-        let now = crate::get_smoltcp_time(self.time_manager);
-        self.reap_retired_sockets_at(now);
-        // Keep the shutdown limit while packet processing is suspended.
-        self.retired_sockets
-            .iter()
-            .map(|socket| socket.deadline)
-            .min()
-            .map(|deadline| Duration::from_micros((deadline - now).total_micros()))
+        next.map(|deadline| Duration::from_micros((deadline - now).total_micros()))
     }
 
     pub(crate) fn poll(&mut self, device: &mut impl Device) -> (Option<Duration>, bool) {
