@@ -1,0 +1,72 @@
+//! Hardware contract for one sensor. Motion axes follow the sensor frame.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Quantity {
+    /// Degrees Celsius.
+    Temperature,
+    /// Percent.
+    RelativeHumidity,
+    /// Pascals.
+    Pressure,
+    /// Metres per second squared on the X, Y and Z axes.
+    Acceleration,
+    /// Radians per second about the X, Y and Z axes.
+    AngularVelocity,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SamplingLimits {
+    /// Zero for a sensor that samples on demand.
+    pub minimum_rate_millihertz: u32,
+    /// Maximum rate of distinct samples. Must be positive and at least the minimum.
+    pub maximum_rate_millihertz: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sample {
+    /// Millionths of the unit for [`Quantity::Acceleration`] and
+    /// [`Quantity::AngularVelocity`]: X, Y and Z from one conversion.
+    /// Thousandths of the unit for other quantities, which use the first value
+    /// only. Return [`Error::Other`] for a measurement outside `i32`.
+    pub values: [i32; 3],
+    /// Monotonic time since boot at acquisition.
+    pub timestamp_microseconds: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    Busy,
+    Disconnected,
+    Other,
+}
+
+pub trait Sensor {
+    /// Return stable limits for each supported quantity, or None if absent.
+    fn limits(&self, quantity: Quantity) -> Option<SamplingLimits>;
+
+    /// Try once without waiting or allocating. When no result is available,
+    /// start a conversion if none runs and return [`Error::Busy`]. The next
+    /// successful call returns the result of that conversion, which can be
+    /// older than this opening of the node. Return only a result of the
+    /// requested quantity. When a conversion of another quantity runs, return
+    /// [`Error::Busy`]. The caller requests only quantities that have limits.
+    fn sample(&mut self, quantity: Quantity) -> Result<Sample, Error>;
+
+    /// Return false only if a later change to true invokes the callback.
+    /// Return true when no conversion runs, so that [`Self::sample`] can start
+    /// one, and when [`Self::sample`] has an error to report. A conversion must
+    /// end within a limited time, also when the sensor does not answer.
+    /// [`Self::sample`] then reports the error.
+    fn sample_ready(&self, quantity: Quantity) -> bool;
+
+    /// Set the callback that reports a change of [`Self::sample_ready`].
+    /// Invoke it from task context only. An interrupt handler must defer
+    /// notification because the readiness hub can free waiter storage.
+    fn set_readiness_callback(&mut self, notify: fn());
+}
+
+#[cfg(feature = "mock")]
+mod mock;
+#[cfg(feature = "mock")]
+pub use mock::SensorMock;

@@ -76,6 +76,13 @@ buffered-sampling = ["adc"]
 can = ["dep:device", "dep:nb", "dep:peripherals", "peripherals/can"]
 # DAC output nodes over `peripherals::dac`.
 dac = ["dep:device", "dep:peripherals", "peripherals/dac", "device/dac"]
+# Fixed-point sensor readings and sampling limits.
+sensor = [
+  "dep:device",
+  "dep:peripherals",
+  "peripherals/sensor",
+  "device/sensor",
+]
 # SPI device node over `peripherals::spi` (adapter, control commands, mount helper).
 spi = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/spi"]
 # PWM device node over `peripherals::pwm` (adapter, control commands, mount helper).
