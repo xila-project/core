@@ -6079,7 +6079,8 @@ async fn zero_sized_devices_release_references_on_their_own_mount() {
     }
 }
 
-/// A file system that opens each file and then rejects its time update.
+/// A file system that opens each file, then rejects its time update and its
+/// close.
 mod failing_times_file_system {
     use file_system::{
         AttributeOperations, Attributes, BaseOperations, Context, DirectoryOperations, Entry,
@@ -6122,7 +6123,8 @@ mod failing_times_file_system {
 
         fn close(&self, _: &mut Context) -> Result<()> {
             self.closed.fetch_add(1, Ordering::SeqCst);
-            Ok(())
+            // The open must still report its own error.
+            Err(io_error::Kind::BrokenPipe)
         }
     }
 
