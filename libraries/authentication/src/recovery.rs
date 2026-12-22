@@ -13,10 +13,9 @@
 //!   stay accessible to it.
 //! - [`factory_reset`] erases the personal data: the homes, the shared and
 //!   application data, the application configuration, the system logs, the
-//!   crash reports, the Wi-Fi configuration, the group records and the account
-//!   records. It writes
-//!   the seed marker, so the next boot creates the `sudo` group again, as at
-//!   the first installation. Installed packages and the other system settings
+//!   crash reports, the Wi-Fi configuration, the device transfer marker, the
+//!   group records and the account records. It writes the seed marker, so the
+//!   next boot creates the `sudo` group again, as at the first installation. Installed packages and the other system settings
 //!   stay. Mounted file systems stay.
 //! - [`wait_for_request`] and [`run_prompt`] give the boot-time recovery prompt
 //!   on a console, for boards that select the serial trigger.
@@ -63,6 +62,10 @@ pub const WIFI_CONFIGURATION_PATH: &str = "/configuration/system/wifi";
 
 /// New Wi-Fi configuration that the Espressif driver did not publish yet.
 const WIFI_TEMPORARY_PATH: &str = "/configuration/system/.wifi-new";
+
+/// Marker that lets the `transfer` executable accept a host (decision record
+/// 0347). The next owner of the device must enable transfers again.
+const DEVICE_TRANSFER_MARKER_PATH: &str = "/configuration/system/device_transfer_enabled";
 
 /// Line that requests the recovery prompt on the console during the boot
 /// window of [`wait_for_request`].
@@ -169,6 +172,7 @@ async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), 
     }
     remove_file(context, WIFI_CONFIGURATION_PATH).await?;
     remove_file(context, WIFI_TEMPORARY_PATH).await?;
+    remove_file(context, DEVICE_TRANSFER_MARKER_PATH).await?;
     // Interrupted record writes leave temporary files with password hashes.
     // The directories of `/system/accounts` stay.
     let mut kept = alloc::vec![

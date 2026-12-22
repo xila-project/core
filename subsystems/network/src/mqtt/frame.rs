@@ -224,8 +224,11 @@ pub(super) fn message(quality: u8, retain: bool, topic: &str, payload: &[u8]) ->
     finish_frame(frame)
 }
 
-pub(super) fn disconnected(kind: Option<Kind>) -> Result<Vec<u8>> {
-    let mut frame = start_frame(EVENT_DISCONNECTED, 2)?;
-    frame.extend_from_slice(&kind.map_or(0, Kind::id).to_le_bytes());
-    finish_frame(frame)
+/// The size of the `DISCONNECTED` event frame.
+pub(super) const DISCONNECTED_SIZE: usize = HEADER_SIZE + 2;
+
+/// Build the last event without allocation.
+pub(super) fn disconnected(kind: Option<Kind>) -> [u8; DISCONNECTED_SIZE] {
+    let [low, high] = kind.map_or(0, Kind::id).to_le_bytes();
+    [EVENT_DISCONNECTED, 2, 0, low, high]
 }

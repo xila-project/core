@@ -1,5 +1,3 @@
-use alloc::string::String;
-use core::time::Duration;
 use file_system::{AccessFlags, Path};
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
@@ -86,32 +84,6 @@ impl<'a> Standard<'a> {
 
     pub fn error<'s>(&'s mut self) -> &'s mut File<'a> {
         &mut self.standard_error
-    }
-
-    pub async fn read_line(&mut self, buffer: &mut String) -> io_error::Result<()> {
-        buffer.clear();
-
-        // This function read_until the source until the delimiter '\n' is found.
-        // If the delimiter is not found, expand the buffer
-
-        let mut temp_buffer = [0u8; 1];
-
-        loop {
-            let bytes_read = self.standard_in.read(&mut temp_buffer).await?;
-
-            if bytes_read == 0 {
-                task::sleep(Duration::from_millis(10)).await;
-                continue;
-            }
-
-            if temp_buffer[0] == b'\n' {
-                break;
-            } else {
-                buffer.push(temp_buffer[0] as char);
-            }
-        }
-
-        Ok(())
     }
 
     pub async fn duplicate(&self) -> io_error::Result<Self> {

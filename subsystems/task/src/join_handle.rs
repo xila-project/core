@@ -37,6 +37,14 @@ impl<T> JoinHandle<T> {
         self.0.wait().await
     }
 
+    /// Return the result if the task sent it. Otherwise register the waker of
+    /// `context`, which the task wakes when it sends its result, and return
+    /// `Pending`. A returned result is taken: poll a handle to completion at
+    /// most one time. One waker is kept, so only one task may wait on a handle.
+    pub fn poll_join(&mut self, context: &mut core::task::Context<'_>) -> core::task::Poll<T> {
+        core::pin::pin!(self.0.wait()).poll(context)
+    }
+
     /// Observe completion without consuming the result or waiting.
     pub fn is_finished(&self) -> bool {
         self.0.signaled()

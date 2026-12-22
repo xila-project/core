@@ -1,6 +1,6 @@
 # 0363. Format unsigned units with integers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Source: [Core #1162](https://github.com/xila-project/core/issues/1162)
 - Crates: `xila-shared`, `xila-graphics`

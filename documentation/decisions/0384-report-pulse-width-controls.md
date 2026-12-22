@@ -1,6 +1,6 @@
 # 0384. Report pulse-width controls
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Source: [Core issue 1181](https://github.com/xila-project/core/issues/1181)
 - Review trigger: A board requires an update that its hardware cannot latch, or a program must read the switches.

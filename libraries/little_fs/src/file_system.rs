@@ -226,7 +226,7 @@ impl FileSystem {
             }
 
             let mut internal_attributes = InternalAttributes::new();
-            internal_attributes.kind = Kind::Directory;
+            internal_attributes.kind = Kind::Directory as u8;
             convert_result(littlefs::lfs_setattr(
                 file_system,
                 c"/".as_ptr(),
@@ -478,21 +478,12 @@ impl FileSystemOperations for FileSystem {
 
             let mut internal_attributes = InternalAttributes::new();
 
-            let result = unsafe {
-                littlefs::lfs_getattr(
-                    file_system,
-                    path.as_ptr(),
-                    InternalAttributes::IDENTIFIER,
-                    &mut internal_attributes as *mut _ as *mut _,
-                    size_of::<InternalAttributes>() as u32,
-                )
-            };
-            match convert_result(result) {
-                Ok(_) => {
+            match internal_attributes.read(file_system, &path) {
+                Ok(()) => {
                     internal_attributes.update_attributes(attributes)?;
 
                     if requested.contains(AttributeFlags::Size)
-                        && matches!(internal_attributes.kind, Kind::File | Kind::SymbolicLink)
+                        && matches!(internal_attributes.kind()?, Kind::File | Kind::SymbolicLink)
                     {
                         let mut info = littlefs::lfs_info::default();
 
@@ -562,15 +553,7 @@ impl FileSystemOperations for FileSystem {
             let mut internal_attributes = InternalAttributes::new();
 
             if mask != InternalAttributes::PERSISTED_ATTRIBUTE_FLAGS {
-                convert_result(unsafe {
-                    littlefs::lfs_getattr(
-                        file_system,
-                        path.as_ptr(),
-                        InternalAttributes::IDENTIFIER,
-                        &mut internal_attributes as *mut _ as *mut _,
-                        size_of::<InternalAttributes>() as u32,
-                    )
-                })?;
+                internal_attributes.read(file_system, &path)?;
             }
 
             internal_attributes.update_with_attributes(attributes)?;
