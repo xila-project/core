@@ -35,6 +35,7 @@ impl log::LoggerTrait for StopOnFailedStart {
         if arguments.to_string().contains("/vanished did not start")
             && let Some((manager, task)) = SUPERVISOR.lock().unwrap().take()
         {
+            manager.send_signal(task, Signal::Hangup).unwrap();
             manager.send_signal(task, Signal::Termination).unwrap();
         }
     }

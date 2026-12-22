@@ -8,7 +8,7 @@ use alloc::{boxed::Box, vec::Vec};
 use core::{pin::pin, task::Poll, time::Duration};
 use executable::{ExecutableContext, Launch, Standard};
 use file_system::{Kind, Path};
-use task::{JoinHandle, Manager, TaskIdentifier, signal::Signal};
+use task::{JoinHandle, Manager, TaskIdentifier};
 use virtual_file_system::{Directory, VirtualFileSystem};
 
 /// Spawn the supervisor as a child task of `parent`, with [`TIME_UNIT`].
@@ -106,11 +106,7 @@ pub async fn run(context: &'static ExecutableContext, task: TaskIdentifier, unit
 
 /// Whether the system or the supervisor task was asked to stop.
 fn is_stopping(context: &ExecutableContext, task: TaskIdentifier) -> bool {
-    !lifecycle::SYSTEM.is_running()
-        || matches!(
-            context.task_manager.peek_signal(task),
-            Ok(Some(Signal::Termination | Signal::Interrupt))
-        )
+    !lifecycle::SYSTEM.is_running() || context.task_manager.termination_requested(task)
 }
 
 fn milliseconds(duration: Duration) -> u64 {
