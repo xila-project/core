@@ -2917,6 +2917,7 @@ dependencies = [
  "xila-memory-file-system",
  "xila-network",
  "xila-neural-network",
+ "xila-services",
  "xila-shared",
  "xila-task",
  "xila-time",
@@ -3450,6 +3451,26 @@ dependencies = [
  "nb 1.1.0",
  "one-wire-bus",
  "portable-atomic",
+]
+
+[[package]]
+name = "xila-services"
+version = "0.1.0"
+dependencies = [
+ "miniserde",
+ "xila-drivers-core",
+ "xila-executable",
+ "xila-file-system",
+ "xila-io-error",
+ "xila-lifecycle",
+ "xila-little-fs",
+ "xila-log",
+ "xila-shared",
+ "xila-task",
+ "xila-testing-support",
+ "xila-time",
+ "xila-users",
+ "xila-virtual-file-system",
 ]
 
 [[package]]
