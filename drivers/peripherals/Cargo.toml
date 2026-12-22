@@ -85,8 +85,11 @@ sensor = [
 ]
 # SPI device node over `peripherals::spi` (adapter, control commands, mount helper).
 spi = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/spi"]
-# PWM device node over `peripherals::pwm` (adapter, control commands, mount helper).
+# System power device node.
 power = ["dep:device", "dep:peripherals", "peripherals/power"]
+# Sleep policy, statistics, and wake commands on the system power device.
+power_management = ["power", "dep:task", "task/power_management"]
+# PWM device node over `peripherals::pwm` (adapter, control commands, mount helper).
 pwm = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/pwm"]
 # Real-time clock node over `peripherals::real_time_clock` (adapter, control commands, mount
 # helper).
