@@ -24,7 +24,7 @@ picolibc_sha256 = "64e8c412e1c40fa6eb1a72d2b5cdbcbfe6ceca4cbea454edbad54557ffc74
 meson_version = "1.9.1"
 ninja_version = "1.13.0"
 # Must match the `wasm-bindgen` crate version in Cargo.lock (checked by `tools/ci/test_workflows.py`).
-wasm_bindgen_version = "0.2.129"
+wasm_bindgen_version = "0.2.130"
 
 [task_templates."size:tools"]
 tools.python = "{{ vars.size_probe_python_version }}"
