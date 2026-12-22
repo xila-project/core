@@ -424,10 +424,6 @@ async fn run(
             }
             Attempt::Failed(error) => {
                 failures = failures.saturating_add(1);
-                if client::invalidates_socket(error) {
-                    // The interface may have changed: rebuild the socket.
-                    adapter = None;
-                }
                 if failures >= REPEATED_FAILURE_LOG_THRESHOLD
                     && (failures - REPEATED_FAILURE_LOG_THRESHOLD)
                         .is_multiple_of(FAILURE_LOG_STRIDE)
@@ -575,6 +571,10 @@ async fn attempt(
     if unconfirmed {
         Attempt::Unconfirmed
     } else if queried {
+        if client::invalidates_socket(last_error) {
+            // The interface may have changed: rebuild the socket.
+            *adapter = None;
+        }
         Attempt::Failed(last_error)
     } else if let Some(deadline) = earliest_deadline(states, now) {
         Attempt::Deferred(deadline)
