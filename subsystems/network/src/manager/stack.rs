@@ -764,6 +764,15 @@ impl StackInner {
         Ok(query_handle)
     }
 
+    /// Free the slot of a query that has no result yet. Panic if it is free.
+    pub(crate) fn cancel_dns_query(&mut self, query_handle: dns::QueryHandle) {
+        let socket_handle = self.get_dns_socket_handle();
+        self.sockets
+            .get_mut::<dns::Socket>(socket_handle)
+            .cancel_query(query_handle);
+    }
+
+    /// Read the result of a query. A ready result also frees its slot.
     pub(crate) fn get_dns_query_result(
         &mut self,
         query_handle: dns::QueryHandle,
@@ -773,6 +782,12 @@ impl StackInner {
         let socket = self.sockets.get_mut::<dns::Socket>(socket_handle);
 
         match socket.get_query_result(query_handle) {
+            // The runner does not poll a disabled interface, so the query
+            // would never end.
+            Err(dns::GetQueryResultError::Pending) if !self.enabled => {
+                socket.cancel_query(query_handle);
+                Poll::Ready(Err(ResolveError::NetworkDown))
+            }
             Err(dns::GetQueryResultError::Pending) => {
                 if let Some(waker) = waker {
                     socket.register_query_waker(query_handle, waker);
