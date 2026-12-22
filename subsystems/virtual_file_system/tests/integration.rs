@@ -6078,3 +6078,170 @@ async fn zero_sized_devices_release_references_on_their_own_mount() {
         virtual_file_system.unmount(path, false).await.unwrap();
     }
 }
+
+/// A file system that opens each file and then rejects its time update.
+mod failing_times_file_system {
+    use file_system::{
+        AttributeOperations, Attributes, BaseOperations, Context, DirectoryOperations, Entry,
+        FileOperations, FileSystemOperations, Flags, Kind, MountOperations, Path, Size,
+    };
+    use io_error::Result;
+    use std::sync::{atomic::AtomicUsize, atomic::Ordering};
+
+    #[derive(Default)]
+    pub struct FileSystem {
+        pub closed: AtomicUsize,
+    }
+
+    impl MountOperations for FileSystem {}
+
+    impl BaseOperations for FileSystem {
+        fn read(
+            &self,
+            _: &mut Context,
+            _: &mut core::task::Context<'_>,
+            _: &mut [u8],
+            _: Size,
+        ) -> core::task::Poll<Result<usize>> {
+            unreachable!()
+        }
+
+        fn write(
+            &self,
+            _: &mut Context,
+            _: &mut core::task::Context<'_>,
+            _: &[u8],
+            _: Size,
+        ) -> core::task::Poll<Result<usize>> {
+            unreachable!()
+        }
+
+        fn clone_context(&self, _: &Context) -> Result<Context> {
+            unreachable!()
+        }
+
+        fn close(&self, _: &mut Context) -> Result<()> {
+            self.closed.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    impl AttributeOperations for FileSystem {
+        fn get_attributes(&self, _: &mut Context, _: &mut Attributes) -> Result<()> {
+            unreachable!()
+        }
+
+        fn set_attributes(&self, _: &mut Context, _: &Attributes) -> Result<()> {
+            Err(io_error::Kind::InputOutput)
+        }
+    }
+
+    impl FileOperations for FileSystem {}
+
+    impl DirectoryOperations for FileSystem {
+        fn read(&self, _: &mut Context) -> Result<Option<Entry>> {
+            unreachable!()
+        }
+
+        fn set_position(&self, _: &mut Context, _: Size) -> Result<()> {
+            unreachable!()
+        }
+
+        fn get_position(&self, _: &mut Context) -> Result<Size> {
+            unreachable!()
+        }
+
+        fn rewind(&self, _: &mut Context) -> Result<()> {
+            unreachable!()
+        }
+
+        fn close(&self, _: &mut Context) -> Result<()> {
+            unreachable!()
+        }
+    }
+
+    impl FileSystemOperations for FileSystem {
+        fn lookup_directory(&self, _: &mut Context, _: &Path) -> Result<()> {
+            unreachable!()
+        }
+
+        fn lookup_file(&self, _: &mut Context, _: &Path, _: Flags) -> Result<()> {
+            Ok(())
+        }
+
+        fn create_directory(&self, _: &Path, _: &Attributes) -> Result<()> {
+            unreachable!()
+        }
+
+        fn create_file(&self, _: &Path, _: &Attributes) -> Result<()> {
+            unreachable!()
+        }
+
+        fn remove(&self, _: &Path) -> Result<()> {
+            unreachable!()
+        }
+
+        fn rename(&self, _: &Path, _: &Path) -> Result<()> {
+            unreachable!()
+        }
+
+        fn get_attributes(&self, path: &Path, attributes: &mut Attributes) -> Result<()> {
+            let (kind, inode) = if path.as_str() == "/" {
+                (Kind::Directory, 1)
+            } else {
+                (Kind::File, 2)
+            };
+            *attributes = Attributes::new()
+                .set_mask(attributes.get_mask())
+                .set_kind(kind)
+                .set_inode(inode);
+            Ok(())
+        }
+
+        fn set_attributes(&self, _: &Path, _: &Attributes) -> Result<()> {
+            unreachable!()
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn rejected_open_closes_the_backend_handle() {
+    use std::sync::atomic::Ordering;
+
+    let (task, vfs) = initialize().await;
+    let file_system = Box::leak(Box::new(failing_times_file_system::FileSystem::default()));
+    vfs.create_directory(task, &"/volume").await.unwrap();
+    vfs.mount_static(
+        task,
+        Path::new("/volume"),
+        virtual_file_system::ItemStatic::FileSystem(file_system),
+    )
+    .await
+    .unwrap();
+
+    // Truncate makes the open write the times on the new handle.
+    let result = vfs
+        .open(
+            &"/volume/file",
+            Flags::new(AccessFlags::Write, Some(CreateFlags::Truncate), None),
+            task,
+        )
+        .await;
+
+    assert_eq!(result.err(), Some(io_error::Kind::InputOutput));
+    assert_eq!(file_system.closed.load(Ordering::SeqCst), 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn uninitialize_frees_the_mounted_file_systems() {
+    let (_, vfs) = initialize().await;
+    assert!(vfs.is_mount_point(Path::new("/")).await);
+
+    // SAFETY: `initialize` mounts only file systems that the virtual file
+    // system owns, and no file or directory is open.
+    unsafe { vfs.uninitialize().await };
+
+    assert!(!vfs.is_mount_point(Path::new("/")).await);
+}

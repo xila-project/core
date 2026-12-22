@@ -15,6 +15,8 @@ impl VirtualFileSystem {
     /// Free each mounted file system. This does not flush the backing devices:
     /// for a system shutdown, use [`Self::shutdown_storage`].
     ///
+    /// No file system stays mounted, so a later path operation panics.
+    ///
     /// # Safety
     ///
     /// Each mounted file system must own its memory: mounted with
