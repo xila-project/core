@@ -97,12 +97,14 @@ mod tests {
         let interface = lifecycle.interface();
         assert!(!interface.is_null());
 
+        let run = lifecycle.interface.run;
+
         // SAFETY: the interface belongs to `lifecycle`, and each slot of
         // `slots` holds the address of a function of the type of the array.
-        unsafe { ((*interface).run)(interface, false) };
+        unsafe { run(interface, false) };
         assert_eq!(CALLS.get(), 1);
         // SAFETY: as above.
-        unsafe { ((*interface).run)(interface, true) };
+        unsafe { run(interface, true) };
         assert_eq!(CALLS.get(), 11);
 
         let empty = Lifecycle::new(base, &[0..0, 0..0, 0..0]);
