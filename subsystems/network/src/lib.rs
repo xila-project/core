@@ -158,6 +158,35 @@ mod tests {
         network_manager
     }
 
+    #[task::test]
+    async fn a_failed_mount_leaves_no_runner() {
+        let network = initialize().await;
+        let manager = task_manager();
+        let spawner = task::test_executor::new_thread_executor(manager).await;
+        let root = task::Manager::ROOT_TASK_IDENTIFIER;
+        let (result, children) = manager
+            .spawn_send(
+                root,
+                "Failed mount",
+                Some(spawner),
+                move |task| async move {
+                    let (device, controller) = crate::create_loopback_device();
+                    // The parent directory does not exist, so the device node
+                    // cannot be mounted.
+                    let result = network
+                        .mount_interface(task, "missing/interface", device, controller, None)
+                        .await;
+                    (result, manager.get_children(task).unwrap().len())
+                },
+            )
+            .unwrap()
+            .0
+            .join()
+            .await;
+        assert!(result.is_err());
+        assert_eq!(children, 0);
+    }
+
     pub(crate) fn task_manager() -> &'static task::Manager {
         crate::tests::TEST_TASK_MANAGER
             .try_get()
