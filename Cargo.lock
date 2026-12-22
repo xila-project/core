@@ -2968,7 +2968,7 @@ version = "0.1.0"
 dependencies = [
  "cbindgen",
  "embassy-futures",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "portable-atomic",
  "portable-atomic-util",
@@ -3018,7 +3018,7 @@ name = "xila-audio"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "nanoaudio",
  "portable-atomic",
  "xila-device",
@@ -3033,7 +3033,7 @@ version = "0.1.0"
 dependencies = [
  "base16ct",
  "embassy-futures",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embedded-i18n",
  "miniserde",
  "pbkdf2",
@@ -3057,7 +3057,7 @@ version = "0.1.0"
 dependencies = [
  "bt-hci",
  "embassy-futures",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "embedded-io",
  "heapless",
@@ -3095,7 +3095,7 @@ name = "xila-c-support"
 version = "0.1.0"
 dependencies = [
  "cc",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "tinyrlibc",
  "xila-log",
  "xila-memory",
@@ -3111,7 +3111,7 @@ version = "0.1.0"
 name = "xila-crash"
 version = "0.1.0"
 dependencies = [
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "xila-file-system",
  "xila-io-error",
  "xila-little-fs",
@@ -3147,7 +3147,7 @@ dependencies = [
  "bt-hci-transport",
  "critical-section",
  "embassy-futures",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embedded-io",
  "heapless",
  "portable-atomic",
@@ -3184,7 +3184,7 @@ name = "xila-drivers-peripherals"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embedded-hal 1.0.0",
  "embedded-io",
  "nb 1.1.0",
@@ -3241,7 +3241,7 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "critical-section",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embedded-io-async",
  "mbrman",
  "xila-drivers-core",
@@ -3255,7 +3255,7 @@ name = "xila-firmware-update"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "xila-device",
  "xila-file-system",
  "xila-io-error",
@@ -3273,7 +3273,7 @@ name = "xila-graphics"
 version = "0.1.0"
 dependencies = [
  "cc",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embedded-i18n",
  "lvgl-rust",
  "lvgl-rust-sys",
@@ -3344,7 +3344,7 @@ dependencies = [
 name = "xila-little-fs"
 version = "0.1.0"
 dependencies = [
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "littlefs2-sys",
  "portable-atomic-util",
  "xila-c-support",
@@ -3363,7 +3363,7 @@ name = "xila-local-time"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "miniserde",
  "xila-file-system",
  "xila-io-error",
@@ -3383,7 +3383,7 @@ name = "xila-log"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "log",
  "portable-atomic",
 ]
@@ -3401,7 +3401,7 @@ dependencies = [
 name = "xila-memory-file-system"
 version = "0.1.0"
 dependencies = [
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "portable-atomic-util",
  "xila-file-system",
  "xila-io-error",
@@ -3428,7 +3428,7 @@ dependencies = [
  "bitflags 2.13.2",
  "ed25519-dalek",
  "embassy-futures",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "embedded-io",
  "embedded-io-async",
@@ -3477,7 +3477,7 @@ name = "xila-peripherals"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embassy-usb",
  "embedded-can",
  "embedded-hal 1.0.0",
@@ -3524,7 +3524,7 @@ dependencies = [
  "corosensei",
  "critical-section",
  "embassy-futures",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "xila-task",
 ]
 
@@ -3542,7 +3542,7 @@ dependencies = [
  "critical-section",
  "embassy-executor",
  "embassy-futures",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "embassy-time-driver",
  "embassy-time-queue-utils",
@@ -3612,7 +3612,7 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "embassy-futures",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "embedded-i18n",
  "xila-io-error",
@@ -3635,7 +3635,7 @@ dependencies = [
 name = "xila-users"
 version = "0.1.0"
 dependencies = [
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embedded-i18n",
  "xila-drivers-core",
  "xila-io-error",
@@ -3650,7 +3650,7 @@ version = "0.1.0"
 name = "xila-virtual-file-system"
 version = "0.1.0"
 dependencies = [
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embedded-io-async",
  "portable-atomic",
  "portable-atomic-util",
