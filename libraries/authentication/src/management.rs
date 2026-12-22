@@ -85,7 +85,7 @@ async fn read_account(context: &Context<'_>, name: &str) -> Result<(User, PathOw
     };
     let identifier = user.get_identifier();
     if identifier == UserIdentifier::ROOT
-        || context.users_manager.get_user_identifier(name).await != Ok(identifier)
+        || context.users_manager.get_user_identifier(name) != Ok(identifier)
     {
         return Err(Error::UnknownAccount);
     }
@@ -102,7 +102,7 @@ async fn read_group(context: &Context<'_>, name: &str) -> Result<Group> {
         ) => return Err(Error::UnknownGroup),
         Err(error) => return Err(error),
     };
-    if context.users_manager.get_group_identifier(name).await != Ok(group.get_identifier()) {
+    if context.users_manager.get_group_identifier(name) != Ok(group.get_identifier()) {
         return Err(Error::UnknownGroup);
     }
     Ok(group)
@@ -139,14 +139,13 @@ async fn write_group(context: &Context<'_>, group: &Group) -> Result<()> {
 async fn is_last_sudo_member(context: &Context<'_>, identifier: UserIdentifier) -> bool {
     let manager = context.users_manager;
     let can_log_in = async |member: UserIdentifier| {
-        member != UserIdentifier::ROOT && manager.is_login_disabled(member).await == Ok(false)
+        member != UserIdentifier::ROOT && manager.is_login_disabled(member) == Ok(false)
     };
     if !manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER) || !can_log_in(identifier).await {
         return false;
     }
     for member in manager
         .get_group_users(SUDO_GROUP_IDENTIFIER)
-        .await
         .unwrap_or_default()
     {
         if member != identifier && can_log_in(member).await {
@@ -171,8 +170,8 @@ pub async fn list_accounts(context: &Context<'_>) -> Result<Vec<Account>> {
     let manager = context.users_manager;
     let mut accounts = Vec::new();
     let mut buffer = Vec::new();
-    for identifier in manager.get_users().await {
-        let Ok(name) = manager.get_user_name(identifier).await else {
+    for identifier in manager.get_users() {
+        let Ok(name) = manager.get_user_name(identifier) else {
             continue;
         };
         if identifier == UserIdentifier::ROOT {
@@ -189,7 +188,6 @@ pub async fn list_accounts(context: &Context<'_>) -> Result<Vec<Account>> {
             .map_err(Error::FailedToGetUserIdentifier)?;
         let mut supplementary_groups: Vec<GroupIdentifier> = manager
             .get_user_groups(identifier)
-            .await
             .map_err(Error::FailedToGetUserIdentifier)?
             .into_iter()
             .collect();
@@ -211,10 +209,10 @@ pub async fn list_accounts(context: &Context<'_>) -> Result<Vec<Account>> {
 pub async fn list_groups(context: &Context<'_>) -> Vec<GroupInformation> {
     let manager = context.users_manager;
     let mut groups = Vec::new();
-    for identifier in manager.get_groups().await {
+    for identifier in manager.get_groups() {
         let (Ok(name), Ok(mut members)) = (
-            manager.get_group_name(identifier).await,
-            manager.get_group_users(identifier).await,
+            manager.get_group_name(identifier),
+            manager.get_group_users(identifier),
         ) else {
             continue;
         };
@@ -275,7 +273,7 @@ pub async fn rename_account(
     require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     if !matches!(
-        context.users_manager.get_user_identifier(current_name).await,
+        context.users_manager.get_user_identifier(current_name),
         Ok(identifier) if identifier != UserIdentifier::ROOT
     ) {
         return Err(Error::UnknownAccount);
@@ -331,14 +329,13 @@ pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool
     let primary_group = user.get_primary_group();
     let groups = manager
         .get_user_groups(identifier)
-        .await
         .map_err(Error::FailedToGetUserIdentifier)?;
     let mut buffer = Vec::new();
     for group_identifier in groups {
         if group_identifier == primary_group {
             continue;
         }
-        let Ok(group_name) = manager.get_group_name(group_identifier).await else {
+        let Ok(group_name) = manager.get_group_name(group_identifier) else {
             continue;
         };
         let mut group = match read_group_file(context, &mut buffer, &group_name).await {
@@ -356,7 +353,6 @@ pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool
         if group_identifier != SUDO_GROUP_IDENTIFIER || !user.has_sudo_grant() {
             manager
                 .remove_from_group(identifier, group_identifier)
-                .await
                 .map_err(Error::FailedToRemoveGroupMember)?;
         }
     }
@@ -367,7 +363,6 @@ pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool
         .map_err(Error::FailedToWriteUserFile)?;
     manager
         .remove_user(identifier)
-        .await
         .map_err(Error::FailedToRemoveUser)?;
 
     remove_private_group(context, primary_group, identifier).await
@@ -386,7 +381,7 @@ async fn remove_private_group(
     identifier: UserIdentifier,
 ) -> Result<()> {
     let manager = context.users_manager;
-    let Ok(group_name) = manager.get_group_name(primary_group).await else {
+    let Ok(group_name) = manager.get_group_name(primary_group) else {
         return Ok(());
     };
     let group = match read_group_file(context, &mut Vec::new(), &group_name).await {
@@ -400,7 +395,6 @@ async fn remove_private_group(
         || !group.get_users().is_empty()
         || !manager
             .get_group_users(primary_group)
-            .await
             .unwrap_or_default()
             .is_empty()
     {
@@ -414,7 +408,6 @@ async fn remove_private_group(
         .map_err(Error::FailedToWriteGroupFile)?;
     manager
         .remove_group(primary_group)
-        .await
         .map_err(Error::FailedToRemoveGroup)
 }
 
@@ -519,7 +512,6 @@ pub async fn set_password(context: &Context<'_>, name: &str, password: &str) -> 
     context
         .users_manager
         .set_login_disabled(user.get_identifier(), false)
-        .await
         .map_err(Error::FailedToGetUserIdentifier)
 }
 
@@ -552,7 +544,6 @@ pub async fn disable_login(context: &Context<'_>, name: &str) -> Result<()> {
     context
         .users_manager
         .set_login_disabled(identifier, true)
-        .await
         .map_err(Error::FailedToGetUserIdentifier)
 }
 
@@ -597,7 +588,7 @@ pub async fn delete_group(context: &Context<'_>, name: &str) -> Result<()> {
         return Err(Error::ReservedGroup);
     }
     let manager = context.users_manager;
-    for user in manager.get_users().await {
+    for user in manager.get_users() {
         if manager.get_user_primary_group(user) == Ok(identifier) {
             return Err(Error::PrimaryGroup);
         }
@@ -607,19 +598,13 @@ pub async fn delete_group(context: &Context<'_>, name: &str) -> Result<()> {
         .remove(context.task, &get_group_file_path(name)?)
         .await
         .map_err(Error::FailedToWriteGroupFile)?;
-    for member in manager
-        .get_group_users(identifier)
-        .await
-        .unwrap_or_default()
-    {
+    for member in manager.get_group_users(identifier).unwrap_or_default() {
         manager
             .remove_from_group(member, identifier)
-            .await
             .map_err(Error::FailedToRemoveGroupMember)?;
     }
     manager
         .remove_group(identifier)
-        .await
         .map_err(Error::FailedToRemoveGroup)
 }
 
@@ -660,7 +645,6 @@ pub async fn add_group_member(
     context
         .users_manager
         .add_to_group(identifier, group_identifier)
-        .await
         .map_err(Error::FailedToAddGroup)
 }
 
@@ -704,6 +688,5 @@ pub async fn remove_group_member(
     context
         .users_manager
         .remove_from_group(identifier, group_identifier)
-        .await
         .map_err(Error::FailedToRemoveGroupMember)
 }

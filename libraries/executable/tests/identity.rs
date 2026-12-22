@@ -72,11 +72,8 @@ async fn environment() -> (
     ));
     let tasks = task::test_manager();
     let users = Box::leak(Box::new(users::Manager::new()));
-    users.add_group(GROUP, "staff", &[]).await.unwrap();
-    users
-        .add_user(USER, "user", GROUP, "/users/user")
-        .await
-        .unwrap();
+    users.add_group(GROUP, "staff", &[]).unwrap();
+    users.add_user(USER, "user", GROUP, "/users/user").unwrap();
     let task = tasks.get_current_task_identifier().await;
     let device = file_system::MemoryDevice::<512>::new_static(64 * 1024);
     let file_system =

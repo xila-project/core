@@ -449,12 +449,10 @@ async fn attribute_less_entry_is_removable_by_root_and_by_the_parent_owner() {
         virtual_file_system
             .users_manager()
             .add_group(group, "owners", &[])
-            .await
             .unwrap();
         virtual_file_system
             .users_manager()
             .add_user(user, "owner", group, "/users/owner")
-            .await
             .unwrap();
         // A parent directory owned by the non-root user.
         virtual_file_system
@@ -487,12 +485,10 @@ async fn attribute_less_entry_is_removable_by_root_and_by_the_parent_owner() {
         virtual_file_system
             .users_manager()
             .add_group(group, "owners", &[])
-            .await
             .unwrap();
         virtual_file_system
             .users_manager()
             .add_user(user, "owner", group, "/users/owner")
-            .await
             .unwrap();
         // A normal system has a searchable root directory.
         virtual_file_system

@@ -161,14 +161,12 @@ async fn format_requires_root() {
     let users_manager = virtual_file_system.users_manager();
     let user = UserIdentifier::new(1001);
     let group = GroupIdentifier::new(user.as_u16());
-    users_manager.add_group(group, "alice", &[]).await.unwrap();
+    users_manager.add_group(group, "alice", &[]).unwrap();
     users_manager
         .add_user(user, "alice", group, "/users/alice")
-        .await
         .unwrap();
     users_manager
         .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[user])
-        .await
         .unwrap();
 
     virtual_file_system

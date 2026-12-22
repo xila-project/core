@@ -252,7 +252,6 @@ pub(crate) async fn create_group_locked(
     } else {
         users_manager
             .get_new_group_identifier()
-            .await
             .map_err(Error::FailedToGetNewGroupIdentifier)?
     };
 
@@ -264,14 +263,13 @@ pub(crate) async fn create_group_locked(
 
     if users_manager
         .exists_group(group_identifier)
-        .await
         .map_err(Error::FailedToAddGroup)?
     {
         return Err(Error::FailedToAddGroup(
             users::Error::DuplicateGroupIdentifier,
         ));
     }
-    if users_manager.get_group_identifier(group_name).await.is_ok() {
+    if users_manager.get_group_identifier(group_name).is_ok() {
         return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName));
     }
 
@@ -291,10 +289,7 @@ pub(crate) async fn create_group_locked(
         .await
         .map_err(Error::FailedToWriteGroupFile)?;
 
-    if let Err(error) = users_manager
-        .add_group(group_identifier, group_name, &[])
-        .await
-    {
+    if let Err(error) = users_manager.add_group(group_identifier, group_name, &[]) {
         remove_created_entry(context, &group_file_path).await;
         return Err(Error::FailedToAddGroup(error));
     }
@@ -326,24 +321,21 @@ pub(crate) async fn recover_private_group(
         || requested_user.is_some_and(|requested| requested != user)
         || manager
             .exists_user(user)
-            .await
             .map_err(Error::FailedToCreateUser)?
     {
         return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName));
     }
 
-    match manager.get_group_identifier(name).await {
+    match manager.get_group_identifier(name) {
         Ok(registered)
             if registered == identifier
                 && manager
                     .get_group_users(identifier)
-                    .await
                     .map_err(Error::FailedToAddGroup)?
                     .is_empty() => {}
         Err(users::Error::InvalidGroupIdentifier) => {
             manager
                 .add_group(identifier, name, &[])
-                .await
                 .map_err(Error::FailedToAddGroup)?;
         }
         Ok(_) => return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName)),

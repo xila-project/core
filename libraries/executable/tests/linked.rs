@@ -466,12 +466,10 @@ async fn linked_program_rejects_a_home_it_cannot_access() {
     context
         .users_manager
         .add_group(group, "staff", &[])
-        .await
         .unwrap();
     context
         .users_manager
         .add_user(user, "reader", group, path)
-        .await
         .unwrap();
     vfs.create_directory(parent, &"/users").await.unwrap();
     for ancestor in ["/", "/users"] {
@@ -496,7 +494,6 @@ async fn linked_program_rejects_an_invalid_recorded_home() {
     context
         .users_manager
         .add_user(user, "reader", users::GroupIdentifier::ROOT, "/invalid")
-        .await
         .unwrap();
     context.task_manager.set_user(parent, user).unwrap();
 

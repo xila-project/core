@@ -147,12 +147,10 @@ async fn check_permissions_of_other_users(
     for (user, name) in [(member, "member"), (plain, "plain")] {
         users_manager
             .add_user(user, name, GroupIdentifier::ROOT, "/")
-            .await
             .unwrap();
     }
     users_manager
         .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[member])
-        .await
         .unwrap();
 
     // The formatted file system has no permission for other users.
