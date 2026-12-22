@@ -86,7 +86,7 @@ lvgl-rust = { version = "0.4.0", default-features = false }
 corosensei = { git = "https://github.com/AlixANNERAUD/corosensei.git", rev = "994bad103b32b88319797352f21ade0508e239fc", default-features = false }
 embassy-executor = { version = "0.10", default-features = false }
 embassy-futures = { version = "0.1" }
-embassy-sync = { version = "0.8" }
+embassy-sync = { version = "0.9" }
 bt-hci = { version = "0.10.1", default-features = false }
 embassy-time = { version = "0.5" }
 # Device stack only. The crate that owns the driver sets the `max-interface-count-N` and `max-handler-count-N` features.
