@@ -95,6 +95,7 @@ mod tests {
         let word = size_of::<usize>();
         let lifecycle = Lifecycle::new(base, &[0..0, 0..word, word..2 * word]);
         let interface = lifecycle.interface();
+        assert!(!interface.is_null());
 
         // SAFETY: the interface belongs to `lifecycle`, and each slot of
         // `slots` holds the address of a function of the type of the array.
