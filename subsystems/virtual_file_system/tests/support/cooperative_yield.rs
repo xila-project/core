@@ -720,3 +720,75 @@ fn file_operation_dropped_after_its_yield_leaves_no_state() {
 
     assert!(checked.load(Ordering::Acquire));
 }
+
+/// Run `write` with the writer of a 512-byte pipe. A second task of the same
+/// executor reads the pipe until its end. Return the text that it received.
+fn text_received_through_pipe<F: Future<Output = ()> + 'static>(
+    write: impl FnOnce(&'static VirtualFileSystem, File<'static>) -> F + 'static,
+) -> Vec<u8> {
+    let (executor, task_manager, virtual_file_system) =
+        initialize_single_executor_with_file_system(memory_file_system::FileSystem::new());
+    let (sender, receiver) = std::sync::mpsc::channel();
+
+    executor.run(|spawner, executor| {
+        task_manager.register_spawner(spawner).unwrap();
+        let root = task::Manager::ROOT_TASK_IDENTIFIER;
+        let _ =
+            task::block_on(
+                task_manager.spawn(root, "writer", None, move |driver| async move {
+                    let (mut reader, writer) = virtual_file_system
+                        .create_unnamed_pipe(512, StateFlags::empty())
+                        .await
+                        .unwrap();
+                    let (peer, _) = task_manager
+                        .spawn(driver, "reader", None, move |_| async move {
+                            let mut received = Vec::new();
+                            reader.read_to_end(&mut received, 64).await.unwrap();
+                            reader.close(virtual_file_system).await.unwrap();
+                            sender.send(received).unwrap();
+                        })
+                        .await
+                        .unwrap();
+
+                    write(virtual_file_system, writer).await;
+                    peer.join().await;
+                    executor.stop();
+                }),
+            )
+            .unwrap();
+    });
+
+    receiver.recv().unwrap()
+}
+
+/// A formatted write to a full pipe must return, because the reader is a task
+/// of the same executor. Core issue 1344.
+#[::core::prelude::v1::test]
+fn formatted_write_to_a_full_pipe_does_not_stop_the_executor() {
+    let text = "a".repeat(600);
+    let expected = text.as_bytes()[..512].to_vec();
+
+    let received = text_received_through_pipe(|virtual_file_system, mut writer| async move {
+        use core::fmt::Write;
+        assert_eq!(write!(writer, "{text}"), Err(core::fmt::Error));
+        writer.close(virtual_file_system).await.unwrap();
+    });
+
+    assert_eq!(received, expected);
+}
+
+/// The asynchronous write waits for the reader and delivers the complete text.
+#[::core::prelude::v1::test]
+fn asynchronous_write_to_a_full_pipe_delivers_the_complete_text() {
+    let text: Vec<u8> = (0..600).map(deterministic_byte).collect();
+    let expected = text.clone();
+
+    let received = text_received_through_pipe(|virtual_file_system, mut writer| async move {
+        embedded_io_async::Write::write_all(&mut writer, &text)
+            .await
+            .unwrap();
+        writer.close(virtual_file_system).await.unwrap();
+    });
+
+    assert_eq!(received, expected);
+}

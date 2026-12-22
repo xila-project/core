@@ -1,5 +1,5 @@
 use super::VirtualFileSystem;
-use crate::{ItemStatic, SynchronousFile, suspend_on};
+use crate::{ItemStatic, SynchronousFile};
 use ::file_system::{
     AccessFlags, ControlCommand, ControlCommandIdentifier, CreateFlags, Permissions,
 };
@@ -42,11 +42,25 @@ impl embedded_io_async::Write for File<'_> {
     }
 }
 
+/// Formatted text for a caller that cannot wait.
+///
+/// A write probes the device and never waits, because the task that makes space
+/// can run on the same executor. If the device has no space, the write fails with
+/// [`core::fmt::Error`] and the rest of the text is lost. The device keeps the
+/// part that it already accepted. To write the complete text, format it first,
+/// then await [`embedded_io_async::Write::write_all`].
 impl core::fmt::Write for File<'_> {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        if let Err(e) = suspend_on(self.write(s.as_bytes())) {
-            log::error!("Error writing string to file: {}", e);
-            return Err(core::fmt::Error);
+        let mut remaining = s.as_bytes();
+        while !remaining.is_empty() {
+            match self.0.write(remaining) {
+                Ok(count) if count > 0 => remaining = &remaining[count..],
+                result => {
+                    let error = result.err().unwrap_or(Kind::WriteZero);
+                    log::error!("Error writing string to file: {}", error);
+                    return Err(core::fmt::Error);
+                }
+            }
         }
         Ok(())
     }
