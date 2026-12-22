@@ -1,4 +1,5 @@
 use file_system::{Kind, PathOwned, Permissions};
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 use users::UserIdentifier;
 
@@ -19,7 +20,15 @@ impl VirtualFileSystem {
     /// The home is read from the account, never derived from the current user
     /// name, so renaming a user does not move or lose their home. Recorded
     /// homes are always a single entry directly below `/users`.
-    pub async fn get_user_home(&self, user: UserIdentifier) -> Result<PathOwned> {
+    #[inline(never)]
+    pub fn get_user_home(
+        &self,
+        user: UserIdentifier,
+    ) -> SingleCopy<impl Future<Output = Result<PathOwned>>> {
+        single_copy(self.get_user_home_body(user))
+    }
+
+    async fn get_user_home_body(&self, user: UserIdentifier) -> Result<PathOwned> {
         let home = self.users_manager().get_user_home(user).await?;
         if !users::is_valid_user_home(&home) {
             return Err(io_error::Kind::InvalidPath);
@@ -104,7 +113,16 @@ impl VirtualFileSystem {
     }
 
     /// Provision the home recorded for a registered account.
-    pub async fn ensure_user_home(
+    #[inline(never)]
+    pub fn ensure_user_home(
+        &self,
+        task: TaskIdentifier,
+        user: UserIdentifier,
+    ) -> SingleCopy<impl Future<Output = Result<PathOwned>>> {
+        single_copy(self.ensure_user_home_body(task, user))
+    }
+
+    async fn ensure_user_home_body(
         &self,
         task: TaskIdentifier,
         user: UserIdentifier,

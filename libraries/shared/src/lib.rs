@@ -10,6 +10,8 @@
 extern crate alloc;
 
 mod any;
+/// Futures whose code exists one time in an image.
+pub mod future;
 /// Checks for JSON input limits.
 pub mod json;
 mod plain_data;

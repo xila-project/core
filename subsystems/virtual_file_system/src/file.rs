@@ -7,6 +7,7 @@ use alloc::{vec, vec::Vec};
 use embedded_io_async::ErrorType;
 use file_system::{Context, Flags, Inode, Path, Position, Size, StateFlags, Statistics};
 use io_error::{Kind, Result};
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 
@@ -186,7 +187,24 @@ impl<'a> File<'a> {
             .await
     }
 
-    async fn read_slice_from_path_inner(
+    #[inline(never)]
+    fn read_slice_from_path_inner(
+        virtual_file_system: &VirtualFileSystem,
+        task: TaskIdentifier,
+        path: &Path,
+        buffer: &mut [u8],
+        require_character_device: bool,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(Self::read_slice_from_path_inner_body(
+            virtual_file_system,
+            task,
+            path,
+            buffer,
+            require_character_device,
+        ))
+    }
+
+    async fn read_slice_from_path_inner_body(
         virtual_file_system: &VirtualFileSystem,
         task: TaskIdentifier,
         path: &Path,
@@ -235,7 +253,22 @@ impl<'a> File<'a> {
         Self::read_from_path_inner(virtual_file_system, task, path.as_ref(), buffer).await
     }
 
-    async fn read_from_path_inner(
+    #[inline(never)]
+    fn read_from_path_inner(
+        virtual_file_system: &VirtualFileSystem,
+        task: TaskIdentifier,
+        path: &Path,
+        buffer: &mut Vec<u8>,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(Self::read_from_path_inner_body(
+            virtual_file_system,
+            task,
+            path,
+            buffer,
+        ))
+    }
+
+    async fn read_from_path_inner_body(
         virtual_file_system: &VirtualFileSystem,
         task: TaskIdentifier,
         path: &Path,

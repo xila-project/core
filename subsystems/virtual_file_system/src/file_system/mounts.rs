@@ -9,6 +9,7 @@ use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use file_system::{AttributeFlags, Attributes, FileSystemOperations, Kind, MountOperations, Path};
 use io_error::Result;
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 
 impl VirtualFileSystem {
@@ -273,7 +274,25 @@ impl VirtualFileSystem {
         .await
     }
 
-    async fn mount_static_with_permissions_and_options(
+    #[inline(never)]
+    fn mount_static_with_permissions_and_options(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        item: ItemStatic,
+        permissions: Permissions,
+        options: MountOptions,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(self.mount_static_with_permissions_and_options_body(
+            task,
+            path,
+            item,
+            permissions,
+            options,
+        ))
+    }
+
+    async fn mount_static_with_permissions_and_options_body(
         &self,
         task: TaskIdentifier,
         path: &Path,

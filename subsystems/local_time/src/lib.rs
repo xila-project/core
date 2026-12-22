@@ -70,6 +70,7 @@ use embassy_sync::{
     mutex::Mutex,
 };
 use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special};
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 use users::UserIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
@@ -335,7 +336,17 @@ static SET_LOCK: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 /// other users. The root task writes the file. The new TZ string
 /// is published only once the file is in place. See the crate documentation
 /// for which tasks see the change.
-pub async fn set(
+#[inline(never)]
+pub fn set(
+    task_manager: &task::Manager,
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+    setting: &Setting,
+) -> SingleCopy<impl Future<Output = Result<(), io_error::Kind>>> {
+    single_copy(set_body(task_manager, virtual_file_system, task, setting))
+}
+
+async fn set_body(
     task_manager: &task::Manager,
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
