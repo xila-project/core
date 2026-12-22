@@ -94,9 +94,10 @@ fn only_stop_deletes_the_logo_and_under_the_graphics_lock() {
     graphics::set_ffi_manager(manager);
 
     task::block_on(async {
-        let dropped = bootsplash::Bootsplash::new(manager).await.unwrap();
-        watch_logo(manager).await;
-        drop(dropped);
+        {
+            let _dropped = bootsplash::Bootsplash::new(manager).await.unwrap();
+            watch_logo(manager).await;
+        }
         assert_eq!(DELETION.load(Ordering::SeqCst), NOT_DELETED);
 
         let bootsplash = bootsplash::Bootsplash::new(manager).await.unwrap();

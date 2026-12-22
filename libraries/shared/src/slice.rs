@@ -45,6 +45,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn align_slice_to_accepts_only_whole_aligned_values() {
+        #[repr(align(2))]
+        struct Aligned([u8; 5]);
+        let data = Aligned([1, 1, 2, 2, 3]);
+
+        assert_eq!(
+            align_slice_to::<u16>(&data.0[..4]),
+            Some(&[0x0101, 0x0202][..])
+        );
+        // A rest after the last value, then a start that is not aligned.
+        assert_eq!(align_slice_to::<u16>(&data.0[..3]), None);
+        assert_eq!(align_slice_to::<u16>(&data.0[1..]), None);
+    }
+
+    #[test]
     fn wipe_bytes_clears_the_whole_slice() {
         let mut data = [0xAB_u8; 64];
         wipe_bytes(&mut data);

@@ -171,6 +171,7 @@ fn executor_runs_calls_for_independent_processes() {
     line_points_validate_both_coordinates_before_replacement(manager);
     percentages_use_one_encoding_in_every_word_width(manager);
     grid_layouts_always_have_tracks(manager);
+    indexed_canvas_is_drawn(manager);
 }
 
 fn foreign_free_observer_fails_initialization(manager: &'static Manager) {
@@ -1843,4 +1844,46 @@ fn grid_layouts_always_have_tracks(manager: &'static Manager) {
         RESULT,
     )
     .unwrap();
+}
+
+/// A refresh runs the draw callback, which reads the pixels that follow the
+/// canvas header.
+fn indexed_canvas_is_drawn(manager: &'static Manager) {
+    const PIXELS: Word = 16;
+    const PALETTE: Word = 32;
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let canvas = word(
+        &mut state,
+        &mut memory,
+        Function::IndexedCanvasCreate,
+        &[window, 4, 4],
+    );
+    memory
+        .bytes_mut(PIXELS, 16)
+        .unwrap()
+        .copy_from_slice(&[0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0]);
+    for (index, color) in [0xff0000_u32, 0x0000ff].into_iter().enumerate() {
+        memory
+            .bytes_mut(PALETTE + index as Word * 4, 4)
+            .unwrap()
+            .copy_from_slice(&color.to_le_bytes());
+    }
+    call(
+        &mut state,
+        &mut memory,
+        Function::IndexedCanvasSetPixels,
+        &[canvas, PIXELS, 16, PALETTE, 2],
+        RESULT,
+    )
+    .unwrap();
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: the lock is held, and null selects every display.
+            unsafe { lvgl::lv_refr_now(core::ptr::null_mut()) };
+            Ok(())
+        })
+        .unwrap();
 }

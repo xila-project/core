@@ -65,3 +65,46 @@ unsafe extern "C" fn run_arrays(lifecycle: *const XilaLifecycle, finalize: bool)
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use super::*;
+    use core::cell::Cell;
+
+    std::thread_local! {
+        static CALLS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    unsafe extern "C" fn initialize() {
+        CALLS.set(CALLS.get() + 1);
+    }
+
+    unsafe extern "C" fn finalize() {
+        CALLS.set(CALLS.get() + 10);
+    }
+
+    #[test]
+    fn the_interface_runs_the_arrays_of_the_record() {
+        let slots = [
+            initialize as unsafe extern "C" fn() as usize,
+            finalize as unsafe extern "C" fn() as usize,
+        ];
+        let base = NonNull::from(&slots).cast::<u8>();
+        let word = size_of::<usize>();
+        let lifecycle = Lifecycle::new(base, &[0..0, 0..word, word..2 * word]);
+        let interface = lifecycle.interface();
+
+        // SAFETY: the interface belongs to `lifecycle`, and each slot of
+        // `slots` holds the address of a function of the type of the array.
+        unsafe { ((*interface).run)(interface, false) };
+        assert_eq!(CALLS.get(), 1);
+        // SAFETY: as above.
+        unsafe { ((*interface).run)(interface, true) };
+        assert_eq!(CALLS.get(), 11);
+
+        let empty = Lifecycle::new(base, &[0..0, 0..0, 0..0]);
+        assert!(empty.interface().is_null());
+    }
+}
