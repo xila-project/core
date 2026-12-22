@@ -2,7 +2,7 @@
 //!
 //! The crate provides [`PlainData`] and [`AnyByLayout`] for raw payloads, helpers for
 //! byte slices and UTF-8 text, unit formatting, Unix timestamp decomposition and
-//! macros for polling and for opaque pointer types.
+//! macros for polling.
 
 #![no_std]
 #![warn(missing_docs, unreachable_pub, clippy::wildcard_imports)]
@@ -13,8 +13,6 @@ mod any;
 /// Checks for JSON input limits.
 pub mod json;
 mod plain_data;
-// Only `#[macro_export]` macros, which Rust places at the crate root.
-mod shadow_type;
 /// Helpers for byte slices.
 pub mod slice;
 // Only `#[macro_export]` macros, which Rust places at the crate root.

@@ -18,6 +18,7 @@ pub(crate) fn synchronize(
     if identity.m.pair.contains(&u32::MAX) {
         return;
     }
+    let identity_pointer = core::ptr::from_ref(identity).cast::<littlefs::lfs_lfs_mlist>();
     let mut node = filesystem.mlist;
     while !node.is_null() {
         // SAFETY: LittleFS owns the live mlist while the filesystem lock is held.
@@ -26,7 +27,10 @@ pub(crate) fn synchronize(
         unsafe {
             let current = &*node;
             let next = current.next;
-            if current.type_ == constants::TYPE_REGULAR
+            // The buffer of `identity` already holds `attributes`. The caller
+            // can hold a unique reference to it: do not write it from here.
+            if !core::ptr::eq(node, identity_pointer)
+                && current.type_ == constants::TYPE_REGULAR
                 && current.id == identity.id
                 && current
                     .m

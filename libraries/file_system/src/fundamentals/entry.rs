@@ -74,66 +74,10 @@ impl Entry {
     }
 }
 
-impl AsMut<[u8]> for Entry {
-    fn as_mut(&mut self) -> &mut [u8] {
-        unsafe {
-            core::slice::from_raw_parts_mut(
-                self as *mut Entry as *mut u8,
-                core::mem::size_of::<Entry>(),
-            )
-        }
-    }
-}
-
-impl TryFrom<&mut [u8]> for &mut Entry {
-    type Error = ();
-
-    fn try_from(value: &mut [u8]) -> Result<Self, Self::Error> {
-        if value.len() != core::mem::size_of::<Entry>() {
-            return Err(());
-        }
-        if !(value.as_ptr() as usize).is_multiple_of(core::mem::align_of::<Entry>()) {
-            return Err(());
-        }
-
-        #[allow(clippy::transmute_ptr_to_ref)]
-        Ok(unsafe { core::mem::transmute::<*mut u8, &mut Entry>(value.as_mut_ptr()) })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use alloc::string::String;
-
-    #[test]
-    fn test_entry_as_mut_slice() {
-        let mut entry = Entry::new(42, String::from("test"), Kind::File, 100, Time::new(1234));
-        assert_eq!(entry.modification, Time::new(1234));
-
-        let slice = entry.as_mut();
-        assert_eq!(slice.len(), core::mem::size_of::<Entry>());
-    }
-
-    #[test]
-    fn test_entry_from_slice_invalid_size() {
-        let mut buffer = [0u8; 10]; // Too small
-        let result = <&mut Entry>::try_from(buffer.as_mut_slice());
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_entry_from_slice_valid() {
-        // Create a properly sized and aligned buffer
-        let mut buffer = alloc::vec![0u8; core::mem::size_of::<Entry>()];
-
-        // Ensure proper alignment by using Vec which should be properly aligned for any type
-        let result = <&mut Entry>::try_from(buffer.as_mut_slice());
-
-        // This might fail due to alignment requirements, which is expected behavior
-        // The important thing is that we're testing the code path
-        let _ = result; // We don't assert success since alignment isn't guaranteed
-    }
 
     #[test]
     fn test_entry_size() {

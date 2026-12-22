@@ -4,9 +4,11 @@ use crate::color::ColorRGB888;
 
 use super::{ColorARGB8888, ColorRGBA8888};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct ColorRGB565(u16);
+shared::plain_data! {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    #[repr(transparent)]
+    pub struct ColorRGB565(u16);
+}
 
 impl Debug for ColorRGB565 {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

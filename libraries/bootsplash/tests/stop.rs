@@ -1,4 +1,5 @@
-//! `Bootsplash::stop` deletes the logo while it holds the graphics lock.
+//! `Bootsplash::stop` deletes the logo while it holds the graphics lock. A
+//! drop without `stop` leaves the logo to LVGL.
 #![cfg(target_os = "linux")]
 #![allow(clippy::disallowed_types, reason = "host-only test")]
 
@@ -62,8 +63,28 @@ unsafe extern "C" fn on_delete(_event: *mut lvgl::lv_event_t) {
     );
 }
 
+/// Watch the deletion of the last object on the current screen.
+async fn watch_logo(manager: &'static Manager) {
+    let mut guard = manager.lock().await;
+    let screen = guard
+        .with_lvgl(|access| manager.get_current_screen(access))
+        .unwrap()
+        .unwrap();
+    // SAFETY: the guard keeps the screen and logo live.
+    unsafe {
+        let logo = lvgl::lv_obj_get_child(screen, -1);
+        assert!(!logo.is_null());
+        lvgl::lv_obj_add_event_cb(
+            logo,
+            Some(on_delete),
+            lvgl::lv_event_code_t_LV_EVENT_DELETE,
+            core::ptr::null_mut::<c_void>(),
+        );
+    }
+}
+
 #[test]
-fn stop_deletes_the_logo_under_the_graphics_lock() {
+fn only_stop_deletes_the_logo_and_under_the_graphics_lock() {
     let time = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
     ));
@@ -73,25 +94,13 @@ fn stop_deletes_the_logo_under_the_graphics_lock() {
     graphics::set_ffi_manager(manager);
 
     task::block_on(async {
+        let dropped = bootsplash::Bootsplash::new(manager).await.unwrap();
+        watch_logo(manager).await;
+        drop(dropped);
+        assert_eq!(DELETION.load(Ordering::SeqCst), NOT_DELETED);
+
         let bootsplash = bootsplash::Bootsplash::new(manager).await.unwrap();
-        {
-            let mut guard = manager.lock().await;
-            let screen = guard
-                .with_lvgl(|access| manager.get_current_screen(access))
-                .unwrap()
-                .unwrap();
-            // SAFETY: the guard keeps the screen and logo live.
-            unsafe {
-                let logo = lvgl::lv_obj_get_child(screen, -1);
-                assert!(!logo.is_null());
-                lvgl::lv_obj_add_event_cb(
-                    logo,
-                    Some(on_delete),
-                    lvgl::lv_event_code_t_LV_EVENT_DELETE,
-                    core::ptr::null_mut::<c_void>(),
-                );
-            }
-        }
+        watch_logo(manager).await;
 
         bootsplash.stop(manager).await.unwrap();
     });

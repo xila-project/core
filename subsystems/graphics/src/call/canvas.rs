@@ -130,11 +130,11 @@ impl IndexedCanvas {
 
 unsafe extern "C" fn draw(event: *mut lvgl::lv_event_t) {
     unsafe {
-        let header = &*lvgl::lv_event_get_user_data(event).cast::<IndexedCanvasHeader>();
-        let pixels = core::slice::from_raw_parts(
-            (header as *const IndexedCanvasHeader).add(1).cast::<u8>(),
-            header.length,
-        );
+        let data = lvgl::lv_event_get_user_data(event).cast::<IndexedCanvasHeader>();
+        let header = &*data;
+        // The pixels follow the header. `data` has access to the whole
+        // allocation, `header` to the header only.
+        let pixels = core::slice::from_raw_parts(data.add(1).cast::<u8>(), header.length);
         let object = lvgl::lv_event_get_target(event).cast::<lvgl::lv_obj_t>();
         let mut bounds = lvgl::lv_area_t::default();
         lvgl::lv_obj_get_content_coords(object, &mut bounds);

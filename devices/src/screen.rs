@@ -132,12 +132,6 @@ impl AsRef<[u8]> for Area {
     }
 }
 
-impl AsRef<Area> for [u8; core::mem::size_of::<Area>()] {
-    fn as_ref(&self) -> &Area {
-        unsafe { &*(self as *const _ as *const Area) }
-    }
-}
-
 define_command!(SET_DRAWING_AREA, Write, kind::SCREEN, 0x01, Area, ());
 define_command!(GET_RESOLUTION, Read, kind::SCREEN, 0x02, (), Point);
 // The output is a byte (`0` or `1`), not a `bool`: a payload byte pattern such

@@ -1,10 +1,11 @@
+use crate::PlainData;
+
 /// Reinterpret a byte slice as a slice of `T`.
 ///
 /// Return `None` and log a warning if the start address is not aligned for `T` or if the length is
 /// not a multiple of the size of `T`. Otherwise return the slice without a copy.
-///
-/// The caller must make sure that every bit pattern is a valid `T`.
-pub fn align_slice_to<T>(data: &[u8]) -> Option<&[T]> {
+pub fn align_slice_to<T: PlainData>(data: &[u8]) -> Option<&[T]> {
+    // SAFETY: each bit pattern is a valid `T`, as `PlainData` requires.
     let (prefix, aligned, suffix) = unsafe { data.align_to::<T>() };
 
     if prefix.is_empty() && suffix.is_empty() {

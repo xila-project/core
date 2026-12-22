@@ -40,7 +40,9 @@ impl Lifecycle {
         if self.arrays.iter().all(|array| array.count == 0) {
             ptr::null()
         } else {
-            &self.interface
+            // A pointer to the whole record: `run_arrays` reads more than the
+            // first field.
+            ptr::from_ref(self).cast()
         }
     }
 }
