@@ -424,9 +424,7 @@ async fn run(
             }
             Attempt::Failed(error) => {
                 failures = failures.saturating_add(1);
-                if let Failure::Io(kind) = error
-                    && client::invalidates_socket(kind)
-                {
+                if client::invalidates_socket(error) {
                     // The interface may have changed: rebuild the socket.
                     adapter = None;
                 }
