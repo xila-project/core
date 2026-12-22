@@ -1,4 +1,7 @@
-use core::{ffi::CStr, mem::MaybeUninit};
+use core::{
+    ffi::{CStr, c_char},
+    mem::MaybeUninit,
+};
 
 use crate::{
     attributes::{InternalAttributes, drop_read_cache, entry_is_attribute_less},
@@ -44,7 +47,7 @@ impl Directory {
 
         let mut internal_attributes = InternalAttributes::from_attributes(attributes);
         if !attributes.get_mask().contains(AttributeFlags::Kind) {
-            internal_attributes.kind = Kind::Directory;
+            internal_attributes.kind = Kind::Directory as u8;
         }
 
         // Track whether this call's own entry commit succeeded.
@@ -161,41 +164,37 @@ impl Directory {
         Ok(())
     }
 
+    /// Read the next entry. Skips each entry whose name no path can hold.
     pub(crate) fn read(&mut self, file_system: &mut littlefs::lfs_t) -> Result<Option<Entry>> {
-        let informations = MaybeUninit::<littlefs::lfs_info>::uninit();
+        let mut informations = MaybeUninit::<littlefs::lfs_info>::uninit();
 
-        let mut informations = unsafe { informations.assume_init() };
+        let (informations, name) = loop {
+            let result = unsafe {
+                littlefs::lfs_dir_read(file_system, &mut self.directory, informations.as_mut_ptr())
+            };
 
-        let result = unsafe {
-            littlefs::lfs_dir_read(
-                file_system,
-                &mut self.directory,
-                &mut informations as *mut _,
-            )
+            if result == 0 {
+                return Ok(None);
+            }
+
+            convert_result(result)?;
+
+            // SAFETY: `lfs_dir_read` clears the whole structure before it
+            // fills an entry.
+            let informations = unsafe { informations.assume_init_ref() };
+
+            if let Some(name) = get_entry_name(&informations.name) {
+                break (informations, name.to_string());
+            }
+
+            log::warning!("Skipped a LittleFS entry with an invalid name");
         };
-
-        if result == 0 {
-            return Ok(None);
-        }
-
-        convert_result(result)?;
-
-        let name = unsafe { CStr::from_ptr(informations.name.as_ptr()) };
-        let name = name.to_str().unwrap().to_string();
 
         let entry_path = Self::resolve_entry_path(&self.path, &name)?;
         let mut stored_attributes = InternalAttributes::new();
-        let result = unsafe {
-            littlefs::lfs_getattr(
-                file_system,
-                entry_path.as_ptr(),
-                InternalAttributes::IDENTIFIER,
-                &mut stored_attributes as *mut _ as *mut _,
-                size_of::<InternalAttributes>() as u32,
-            )
-        };
-        let (inode, modification, has_attributes) = match convert_result(result) {
-            Ok(_) => (
+        let result = stored_attributes.read(file_system, &entry_path);
+        let (inode, modification, has_attributes) = match result {
+            Ok(()) => (
                 stored_attributes.inode,
                 stored_attributes.modification,
                 true,
@@ -206,7 +205,7 @@ impl Directory {
 
         let r#type = if informations.type_ == constants::TYPE_DIRECTORY {
             Kind::Directory
-        } else if has_attributes && stored_attributes.kind == Kind::SymbolicLink {
+        } else if has_attributes && stored_attributes.kind()? == Kind::SymbolicLink {
             Kind::SymbolicLink
         } else {
             Kind::File
@@ -266,9 +265,35 @@ impl Directory {
     }
 }
 
+/// The name in `name`, the buffer of a directory entry. `None` if no path can
+/// hold it: it is not UTF-8, it is empty or it contains a separator.
+///
+/// The name comes from storage. LittleFS copies at most the size of the buffer,
+/// so a longer name has no terminator.
+fn get_entry_name(name: &[c_char]) -> Option<&str> {
+    // SAFETY: `c_char` and `u8` have the same size and alignment.
+    let bytes = unsafe { core::slice::from_raw_parts(name.as_ptr().cast::<u8>(), name.len()) };
+    let name = CStr::from_bytes_until_nul(bytes).ok()?.to_str().ok()?;
+
+    (!name.is_empty() && !name.contains('/')).then_some(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entry_names_that_no_path_can_hold_are_rejected() {
+        let name = |bytes: &[u8; 4]| bytes.map(|byte| byte as c_char);
+
+        assert_eq!(get_entry_name(&name(b"abc\0")), Some("abc"));
+        // No terminator: the stored name is longer than the buffer.
+        assert_eq!(get_entry_name(&name(b"abcd")), None);
+        // Not UTF-8.
+        assert_eq!(get_entry_name(&name(b"a\xff\0\0")), None);
+        assert_eq!(get_entry_name(&name(b"\0\0\0\0")), None);
+        assert_eq!(get_entry_name(&name(b"a/b\0")), None);
+    }
 
     #[test]
     fn set_position_rejects_positions_above_32_bits() {

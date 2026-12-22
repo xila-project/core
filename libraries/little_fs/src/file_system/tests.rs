@@ -658,3 +658,126 @@ fn malformed_image_with_on_disk_move_tag_fails_the_commit_with_an_error() {
         Err(io_error::Kind::CorruptData)
     );
 }
+
+/// Store `attributes` as they are, without the checks of the file system.
+fn store_attributes(fs: &FileSystem, path: &core::ffi::CStr, attributes: &[u8]) {
+    fs.operation(|native| {
+        convert_result(unsafe {
+            littlefs::lfs_setattr(
+                native,
+                path.as_ptr(),
+                InternalAttributes::IDENTIFIER,
+                attributes.as_ptr().cast(),
+                attributes.len() as u32,
+            )
+        })
+        .map(drop)
+    })
+    .unwrap();
+}
+
+/// The stored form of the default attributes with the kind byte `kind`, with
+/// room for a longer attribute.
+fn attributes_with_kind(kind: u8) -> [u8; size_of::<InternalAttributes>() + 1] {
+    let mut attributes = InternalAttributes::new();
+    attributes.kind = kind;
+    let mut bytes = [0; size_of::<InternalAttributes>() + 1];
+    // SAFETY: the structure has no padding and the buffer is larger.
+    unsafe {
+        bytes
+            .as_mut_ptr()
+            .cast::<InternalAttributes>()
+            .write_unaligned(attributes);
+    }
+    bytes
+}
+
+/// A card can hold attributes that Xila did not write (core#1342).
+#[test]
+fn invalid_stored_attributes_report_corrupt_data() {
+    const SIZE: usize = size_of::<InternalAttributes>();
+    let fs = initialize();
+    let path = Path::new("/invalid");
+    FileSystemOperations::create_file(&fs, path, &Attributes::new()).unwrap();
+
+    for (kind, size) in [
+        (0, SIZE),
+        (8, SIZE),
+        (u8::MAX, SIZE),
+        // Too short: LittleFS fills the kind with zero.
+        (Kind::File as u8, SIZE - 2),
+        // Too long, and one byte short: the kind is valid.
+        (Kind::File as u8, SIZE + 1),
+        (Kind::File as u8, SIZE - 1),
+    ] {
+        store_attributes(&fs, c"/invalid", &attributes_with_kind(kind)[..size]);
+        let corrupt = Err(io_error::Kind::CorruptData);
+        let case = (kind, size);
+
+        for mask in [AttributeFlags::Kind, AttributeFlags::User] {
+            let mut attributes = Attributes::new().set_mask(mask);
+            assert_eq!(
+                FileSystemOperations::get_attributes(&fs, path, &mut attributes),
+                corrupt,
+                "{case:?}"
+            );
+        }
+        assert_eq!(
+            FileSystemOperations::set_attributes(
+                &fs,
+                path,
+                &Attributes::new().set_user(users::UserIdentifier::new(1))
+            ),
+            corrupt,
+            "{case:?}"
+        );
+
+        let mut directory = Context::new_empty();
+        fs.lookup_directory(&mut directory, Path::ROOT).unwrap();
+        let listing = loop {
+            match DirectoryOperations::read(&fs, &mut directory) {
+                Ok(Some(_)) => {}
+                result => break result.map(drop),
+            }
+        };
+        assert_eq!(listing, corrupt, "{case:?}");
+        DirectoryOperations::close(&fs, &mut directory).unwrap();
+    }
+
+    // An open file reads the attribute into its handle without its size. The
+    // unknown kind must still be rejected when it is used.
+    store_attributes(&fs, c"/invalid", &attributes_with_kind(0)[..SIZE]);
+    let mut file = Context::new_empty();
+    fs.lookup_file(&mut file, path, file_system::AccessFlags::Read.into())
+        .unwrap();
+    let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
+    assert_eq!(
+        AttributeOperations::get_attributes(&fs, &mut file, &mut attributes),
+        Err(io_error::Kind::CorruptData)
+    );
+    BaseOperations::close(&fs, &mut file).unwrap();
+}
+
+/// A card can hold names that are not UTF-8 (core#1342). They must not hide
+/// the other entries.
+#[test]
+fn directory_listing_skips_names_that_are_not_utf_8() {
+    let fs = initialize();
+    fs.operation(|native| {
+        for name in [c"/before", c"/b\xff", c"/c-after"] {
+            convert_result(unsafe { littlefs::lfs_mkdir(native, name.as_ptr()) })?;
+        }
+        Ok(())
+    })
+    .unwrap();
+
+    let mut directory = Context::new_empty();
+    fs.lookup_directory(&mut directory, Path::ROOT).unwrap();
+    let mut names = alloc::vec::Vec::new();
+    while let Some(entry) = DirectoryOperations::read(&fs, &mut directory).unwrap() {
+        names.push(entry.name);
+    }
+    DirectoryOperations::close(&fs, &mut directory).unwrap();
+
+    assert_eq!(names, [".", "..", "before", "c-after"]);
+}
