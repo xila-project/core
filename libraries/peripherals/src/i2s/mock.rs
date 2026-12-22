@@ -405,7 +405,7 @@ mod tests {
             CALLS.lock(|calls| calls.set(calls.get() + 1));
         }
         fn calls() -> usize {
-            CALLS.lock(Cell::get)
+            CALLS.lock(|calls| calls.get())
         }
 
         let mut mock = I2sMock::new(&LINE);
