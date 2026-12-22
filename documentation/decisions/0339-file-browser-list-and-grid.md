@@ -1,6 +1,6 @@
 # 0339. Add a bounded grid view to the shared file browser
 
-- Status: Proposed. Supersedes [0083](0083-shared-file-browser.md).
+- Status: Accepted. Supersedes [0083](0083-shared-file-browser.md).
 - Date: 2026-12-01
 - Source: [Core #1021](https://github.com/xila-project/core/issues/1021)
 - Crates: `xila-graphics`, `xila`

@@ -1,6 +1,6 @@
 # 0341. Scroll under the pointer
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Source: [Core issue 1014](https://github.com/xila-project/core/issues/1014)
 - Crates: `xila-graphics`

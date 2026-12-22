@@ -1,6 +1,6 @@
 # 0383. Bound analog reads
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Source: [Core issue 1181](https://github.com/xila-project/core/issues/1181)
 - Review trigger: A board requires timed acquisition across multiple inputs.
