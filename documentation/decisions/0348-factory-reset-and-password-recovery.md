@@ -41,8 +41,10 @@ holds the account mutation lock.
      lines and the panic message. These can contain user names, network names
      or password bytes. The reset does not erase a report that is still held in
      RAM. The device writes that report after the reset.
-  3. Remove the Wi-Fi configuration (`/configuration/system/wifi`) and its
-     unpublished copy (`/configuration/system/.wifi-new`).
+  3. Remove the Wi-Fi configuration (`/configuration/system/wifi`), its
+     unpublished copy (`/configuration/system/.wifi-new`) and the device
+     transfer marker (`/configuration/system/device_transfer_enabled`,
+     decision [0347](0347-transfer-files-over-the-console.md)).
   4. Remove the temporary account records in `/system/accounts`. They can hold
      password hashes.
   5. Write the seed marker with an atomic replacement.
@@ -159,9 +161,10 @@ leaves the feature off, or chooses only the button trigger.
 - Platforms wires the serial trigger and the button trigger in the board crates.
 - The Wi-Fi configuration paths are owned by the Espressif driver. A new place
   that stores secrets or personal data must be added to `factory_reset`.
-- The device transfer of [Core #1106](https://github.com/xila-project/core/pull/1106)
-  uses the marker `/configuration/system/device_transfer_enabled`. When it
-  lands, `factory_reset` must also remove this marker.
+- The device transfer of decision
+  [0347](0347-transfer-files-over-the-console.md) uses the marker
+  `/configuration/system/device_transfer_enabled`. `factory_reset` removes it,
+  so that the next owner does not get an enabled transfer responder.
 - Reuse the account management operations of
   [Core #1024](https://github.com/xila-project/core/issues/1024) when they land.
 
