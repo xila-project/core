@@ -6,6 +6,18 @@ The `network` crate runs the network stack (smoltcp). It owns the interface mana
 
 An interface accepts the generic controls of kind byte `b'n'` (`GET_KIND`, `SET_STATE`, `GET_IP_ADDRESS`, `ADD_ROUTE` and the others). Their payloads are the address and route types of this crate. The manager answers them from the live stack state. A blocking control waits while the interface runner or a socket holds the stack. A nonblocking or synchronous control returns `WouldBlock` in that case.
 
+## Optional features
+
+These features are off by default. The façade crate `xila` has the same features with the prefix `network_`.
+
+| Feature | Adds |
+| --- | --- |
+| `ip_medium` | Interfaces that carry IP packets without Ethernet frames, such as a TUN device. Without it, such a device stops the program with `unsupported network medium`. |
+| `ipv4_fragmentation` | The reassembly of received IPv4 fragments up to 1,500 bytes. Each interface holds a buffer of 1,500 bytes. Without it, the stack does not reassemble IPv4 fragments, and the checksum of the transport protocol rejects them. |
+| `stack_log` | The debug and trace messages of smoltcp and of the SNTP client for each packet. |
+
+The stack configures no IPv6 address by router advertisement and has no raw sockets.
+
 ## Interface polling
 
 A runner task processes the packets of each interface. Between two polls, the runner waits for:
