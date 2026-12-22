@@ -14,7 +14,7 @@
 //!   [`drivers_neural_network`] (`neural_network`), [`bootsplash`] (`bootsplash`), and
 //!   [`time_zone`] and [`local_time`] (`time_zone`; the IANA zone name tables are
 //!   features of `xila-time-zone` itself, such as `iana-europe` or `iana-all`),
-//!   and [`services`] (`services`).
+//!   and `services` (`services`).
 
 #![no_std]
 
