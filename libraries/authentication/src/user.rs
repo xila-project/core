@@ -254,10 +254,7 @@ fn legacy_user_home(identifier: UserIdentifier) -> String {
 /// file first, so an interrupted rename leaves the previous name inside it.
 pub(crate) fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<User> {
     let text = core::str::from_utf8(buffer).map_err(|_| Error::InvalidUserRecord)?;
-    if !shared::json::has_supported_nesting(text) {
-        return Err(Error::FailedToParseUserFile(miniserde::Error));
-    }
-    let mut user = miniserde::json::from_str::<UserRecord>(text)
+    let mut user = shared::json::from_str::<UserRecord>(text)
         .map_err(Error::FailedToParseUserFile)?
         .into_user()?;
     if user.name != file_name {
@@ -393,7 +390,7 @@ pub async fn set_first_password(
         context,
         &temporary_record_path(user.get_identifier()),
         user_file_path.as_str(),
-        miniserde::json::to_string(&user).as_bytes(),
+        shared::json::to_string(&user).as_bytes(),
     )
     .await?;
     Ok(user.get_identifier())
@@ -576,7 +573,7 @@ async fn save_new_user(
 ) -> Result<()> {
     let created_home = provision_user_home(context, user, recover_home).await?;
     let record = {
-        let user_json = miniserde::json::to_string(&user);
+        let user_json = shared::json::to_string(&user);
         create_record(context, user_file_path, user_json.as_bytes()).await
     };
 
@@ -666,7 +663,7 @@ pub async fn change_user_password(
         context,
         &temporary_record_path(user.get_identifier()),
         user_file_path.as_str(),
-        miniserde::json::to_string(&user).as_bytes(),
+        shared::json::to_string(&user).as_bytes(),
     )
     .await
 }
@@ -769,7 +766,7 @@ pub(crate) async fn change_user_name_locked(
         context,
         &temporary_record_path(identifier),
         new_path.as_str(),
-        miniserde::json::to_string(&user).as_bytes(),
+        shared::json::to_string(&user).as_bytes(),
     )
     .await
     {
@@ -860,7 +857,7 @@ mod tests {
         assert_eq!(user.get_home(), "/users/42");
         assert_eq!(user.get_name(), "bob");
         // Rewriting a version 0 record records the home it already used.
-        let written = miniserde::json::to_string(&user);
+        let written = shared::json::to_string(&user);
         assert!(written.contains(r#""version":1"#), "{written}");
         assert!(written.contains(r#""home":"/users/42""#), "{written}");
         assert_eq!(parse(&written).unwrap().get_home(), "/users/42");
