@@ -1,6 +1,6 @@
 # 0365. Export a weak C formatter from `c_support`
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 - Source: Recorded ([Core #1219](https://github.com/xila-project/core/issues/1219))
 - Crates: `xila-c-support`, `xila-graphics`

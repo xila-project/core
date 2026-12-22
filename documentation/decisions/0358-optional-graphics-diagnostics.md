@@ -1,7 +1,7 @@
 # 0358. Make graphics diagnostics optional
 
 - Date: 2026-12-07
-- Status: Proposed
+- Status: Accepted
 - Issues: [Core #1102](https://github.com/xila-project/core/issues/1102), [Core #1103](https://github.com/xila-project/core/issues/1103)
 
 ## Context

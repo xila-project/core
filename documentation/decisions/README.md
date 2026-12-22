@@ -152,9 +152,9 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0336](0336-require-xtensa-configuration-notes.md)            | Require Xtensa configuration notes                                  | Accepted                   | 2026-11-30 |
 | [0337](0337-fuzz-untrusted-parsers.md)                        | Fuzz the parsers that read untrusted data in a separate workspace   | Accepted                   | 2026-11-30 |
 | [0338](0338-verified-tls-service.md)                          | Verify TLS in the network service                                   | Proposed                   | 2026-11-29 |
-| [0339](0339-file-browser-list-and-grid.md)                  | Add a bounded grid view to the shared file browser                 | Proposed                   | 2026-12-01 |
+| [0339](0339-file-browser-list-and-grid.md)                  | Add a bounded grid view to the shared file browser                 | Accepted                   | 2026-12-01 |
 | [0340](0340-create-first-account-at-login.md)                 | Create the first account at login                                  | Accepted                   | 2026-12-01 |
-| [0341](0341-scroll-under-the-pointer.md)                     | Scroll under the pointer                                           | Proposed                   | 2026-12-01 |
+| [0341](0341-scroll-under-the-pointer.md)                     | Scroll under the pointer                                           | Accepted                   | 2026-12-01 |
 | [0342](0342-model-task-synchronization-on-the-host.md)        | Model task synchronization on the host                              | Accepted                   | 2026-12-02 |
 | [0343](0343-shared-modal-dialog.md)                          | Provide a shared modal dialog                                       | Accepted                   | 2026-12-02 |
 | [0344](0344-link-a-core-size-probe.md)                       | Link a Cortex-M probe to check Core size                            | Accepted                   | 2026-12-02 |
@@ -170,15 +170,15 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0354](0354-synchronous-task-and-account-tables.md)          | Keep the task and account tables in sorted vectors behind a synchronous lock | Accepted          | 2026-12-07 |
 | [0356](0356-alphabet-glyph-sets.md)                          | Build the fonts for the alphabets of the board                     | Accepted                   | 2026-12-07 |
 | [0357](0357-wait-for-window-event-and-signal-wakeup.md)        | Wait for window events and wake tasks on signals                    | Accepted                   | 2026-12-07 |
-| [0358](0358-optional-graphics-diagnostics.md)               | Make graphics diagnostics optional                                  | Proposed                   | 2026-12-07 |
+| [0358](0358-optional-graphics-diagnostics.md)               | Make graphics diagnostics optional                                  | Accepted                   | 2026-12-07 |
 | [0359](0359-serialize-storage-formatting.md)                | Serialize storage formatting with device and mount operations       | Accepted                   | 2026-11-30 |
 | [0360](0360-yield-during-file-system-operations.md)         | Yield to the executor during long file system operations            | Accepted                   | 2026-12-08 |
-| [0361](0361-derive-account-passwords-with-pbkdf2.md)       | Derive account passwords with PBKDF2                                | Proposed                   | 2026-12-08 |
+| [0361](0361-derive-account-passwords-with-pbkdf2.md)       | Derive account passwords with PBKDF2                                | Accepted                   | 2026-12-08 |
 | [0362](0362-share-the-file-open-poll-function.md)           | Share the file open poll function                                  | Accepted                   | 2026-12-08 |
-| [0363](0363-format-unsigned-units-with-integers.md)           | Format unsigned units with integers                                | Proposed                   | 2026-12-08 |
-| [0364](0364-reserve-memory-for-lvgl-and-report-assertions.md) | Keep a memory reserve for LVGL and report its assertions            | Proposed                   | 2026-12-12 |
-| [0365](0365-export-a-weak-c-formatter-from-c-support.md)   | Export a weak C formatter from `c_support`                          | Proposed                   | 2026-12-12 |
-| [0366](0366-provide-c-library-names-from-c-support.md)      | Provide the C library names from `c_support` on targets without a C library | Proposed                   | 2026-12-12 |
+| [0363](0363-format-unsigned-units-with-integers.md)           | Format unsigned units with integers                                | Accepted                   | 2026-12-08 |
+| [0364](0364-reserve-memory-for-lvgl-and-report-assertions.md) | Keep a memory reserve for LVGL and report its assertions            | Accepted                   | 2026-12-12 |
+| [0365](0365-export-a-weak-c-formatter-from-c-support.md)   | Export a weak C formatter from `c_support`                          | Accepted                   | 2026-12-12 |
+| [0366](0366-provide-c-library-names-from-c-support.md)      | Provide the C library names from `c_support` on targets without a C library | Accepted                   | 2026-12-12 |
 | [0367](0367-store-utc-as-seconds-and-nanoseconds.md)       | Store UTC as seconds and nanoseconds and read file timestamps in seconds | Accepted                   | 2026-12-12 |
 | [0368](0368-launch-an-executable-with-one-future.md)         | Launch an executable with one future                               | Accepted                   | 2026-12-12 |
 | [0369](0369-rename-the-function-table-to-xilasystemtable.md) | Rename the application function table to XilaSystemTable             | Accepted                   | 2026-12-12 |
@@ -194,7 +194,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0380](0380-keep-recent-log-lines-in-a-text-ring.md) | Keep recent log lines in a text ring | Accepted | 2026-12-18 |
 | [0381](0381-start-packaged-services-from-one-file-each.md) | Start packaged services from one file each | Accepted | 2026-12-18 |
 | [0382](0382-check-the-owner-before-signaling-a-task.md) | Check the owner before signaling a task | Accepted | 2026-12-18 |
-| [0383](0383-bounded-analog-reads.md) | Bound analog reads | Proposed | 2026-12-15 |
-| [0384](0384-report-pulse-width-controls.md) | Report pulse-width controls | Proposed | 2026-12-19 |
+| [0383](0383-bounded-analog-reads.md) | Bound analog reads | Accepted | 2026-12-15 |
+| [0384](0384-report-pulse-width-controls.md) | Report pulse-width controls | Accepted | 2026-12-19 |
 | [0388](0388-sample-heap-fragmentation-on-request.md) | Sample heap fragmentation on request | Accepted | 2026-12-20 |
 | [0389](0389-read-one-sensor-quantity.md) | Read one sensor quantity at a time | Proposed | 2026-12-18 |

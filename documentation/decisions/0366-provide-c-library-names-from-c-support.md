@@ -1,6 +1,6 @@
 # 0366. Provide the C library names from `c_support` on targets without a C library
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 - Source: Recorded ([Core #1219](https://github.com/xila-project/core/issues/1219))
 - Crates: `xila-c-support`, `xila-little-fs`, `littlefs2-sys`

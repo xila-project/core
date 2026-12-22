@@ -1,6 +1,6 @@
 # 0361. Derive account passwords with PBKDF2
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Source: [Core #1164](https://github.com/xila-project/core/issues/1164)
 - Crates: `xila-authentication`
