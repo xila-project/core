@@ -278,9 +278,9 @@ Without the feature, `SleepLock` is a zero-sized type, `select_idle_state`
 always returns `IdleState::Halt`, and the module adds no code or static data.
 Drivers can therefore hold locks without conditional compilation.
 
-No platform executor calls `select_idle_state` yet. The module does not count
-idle executors: a firmware with more than one executor must leave the policy
-disabled. See the specification in [pull request 1105](https://github.com/xila-project/core/pull/1105)
+The Espressif executor of Platforms calls `select_idle_state` when it is idle.
+The module does not count idle executors: a firmware with more than one
+executor must leave the policy disabled. See the specification in [pull request 1105](https://github.com/xila-project/core/pull/1105)
 and [issue 1096](https://github.com/xila-project/core/issues/1096).
 
 ## Process control
