@@ -356,6 +356,48 @@ fn special_permission_bits_survive_unmount_and_remount() {
     );
 }
 
+/// Run `close` while a second thread holds the mount of `fs`.
+fn close_while_busy(fs: &FileSystem, close: impl FnOnce() -> Result<()>) {
+    let (holding, held) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let holder = scope.spawn(move || {
+            fs.operation(|_| {
+                holding.send(()).unwrap();
+                std::thread::sleep(core::time::Duration::from_millis(50));
+                Ok(())
+            })
+        });
+        held.recv().unwrap();
+        assert_eq!(close(), Ok(()));
+        holder.join().unwrap().unwrap();
+    });
+}
+
+/// A close on a busy mount waits. After an error, the caller frees a handle
+/// that LittleFS still links (core#1343).
+#[test]
+fn close_waits_for_a_busy_mount() {
+    let fs = initialize();
+    let path = Path::new("/busy");
+    FileSystemOperations::create_file(&fs, path, &Attributes::new()).unwrap();
+    let mut file = Context::new_empty();
+    fs.lookup_file(&mut file, path, file_system::AccessFlags::READ_WRITE.into())
+        .unwrap();
+    let mut directory = Context::new_empty();
+    fs.lookup_directory(&mut directory, Path::ROOT).unwrap();
+
+    close_while_busy(&fs, || BaseOperations::close(&fs, &mut file));
+    close_while_busy(&fs, || DirectoryOperations::close(&fs, &mut directory));
+
+    // No handle stays linked, so the next commit does not read freed memory.
+    fs.operation(|native| {
+        assert!(native.mlist.is_null());
+        Ok(())
+    })
+    .unwrap();
+    FileSystemOperations::create_file(&fs, Path::new("/after"), &Attributes::new()).unwrap();
+}
+
 #[test]
 fn options_block_cycles_reaches_c_configuration() {
     let device = Box::leak(Box::new(MemoryDevice::<512>::new(2048 * 512)));

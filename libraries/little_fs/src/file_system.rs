@@ -65,7 +65,8 @@ impl Options {
 ///
 /// Operations on the same mount use a mutex to serialize access to LittleFS.
 /// A synchronous operation returns [`io_error::Kind::WouldBlock`] if the mount
-/// is busy.
+/// is busy. A close of a file or a directory waits instead. Do not close from a
+/// context that preempts a holder of the mount on the same core.
 pub struct FileSystem {
     file_system: Mutex<CriticalSectionRawMutex, MountWrapper<MountedFileSystem>>,
 }
@@ -285,6 +286,23 @@ impl FileSystem {
         self.file_system
             .try_lock()
             .map_err(|_| io_error::Kind::WouldBlock)
+    }
+
+    /// Lock the mount for a close. Waits while another executor holds it.
+    ///
+    /// A close must not fail on a busy mount: its caller then frees the handle,
+    /// and LittleFS keeps a pointer to each open handle. A close cannot await,
+    /// because destructors call it. No holder awaits while it holds the lock,
+    /// so the wait ends after one call into LittleFS.
+    fn wait_for_mount(
+        &self,
+    ) -> MutexGuard<'_, CriticalSectionRawMutex, MountWrapper<MountedFileSystem>> {
+        loop {
+            if let Ok(guard) = self.lock_mount() {
+                return guard;
+            }
+            core::hint::spin_loop();
+        }
     }
 
     fn operation_with_mount<T>(
@@ -728,7 +746,7 @@ impl BaseOperations for FileSystem {
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        let mut guard = self.lock_mount()?;
+        let mut guard = self.wait_for_mount();
         let mount = guard.try_get_mutable()?;
         let file = context
             .get_private_data_of_type::<SharedContext<File>>()
@@ -776,7 +794,7 @@ impl DirectoryOperations for FileSystem {
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        let mut guard = self.lock_mount()?;
+        let mut guard = self.wait_for_mount();
         let mount = guard.try_get_mutable()?;
         let directory = context
             .get_private_data_of_type::<SharedContext<Directory>>()

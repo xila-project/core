@@ -215,6 +215,8 @@ async fn run(managers: &'static Managers, task: TaskIdentifier, data: &[u8]) {
             SECRET_CONTENT,
             "a confined operation changed the secret file"
         );
-        file_system.uninitialize().await;
+        // SAFETY: the only mount is the root that the file system owns, and
+        // each file of this iteration is closed or dropped.
+        unsafe { file_system.uninitialize().await };
     }
 }

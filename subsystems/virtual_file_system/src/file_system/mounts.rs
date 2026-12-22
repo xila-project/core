@@ -12,10 +12,21 @@ use io_error::Result;
 use task::TaskIdentifier;
 
 impl VirtualFileSystem {
-    pub async fn uninitialize(&self) {
+    /// Free each mounted file system. This does not flush the backing devices:
+    /// for a system shutdown, use [`Self::shutdown_storage`].
+    ///
+    /// # Safety
+    ///
+    /// Each mounted file system must own its memory: mounted with
+    /// [`Self::new`], [`Self::mount_file_system`] or
+    /// [`Self::mount_file_system_with_options`], not with a static reference.
+    /// No file and no directory of these file systems can be open, and none
+    /// can be used after this call.
+    pub async unsafe fn uninitialize(&self) {
         let mut file_systems = self.file_systems.write().await;
 
         for internal_file_system in file_systems.drain(..) {
+            // SAFETY: the caller keeps the contract above.
             let _: Box<dyn FileSystemOperations> =
                 unsafe { Box::from_raw(internal_file_system.file_system as *const _ as *mut _) };
         }
@@ -195,36 +206,6 @@ impl VirtualFileSystem {
                 return Err(io_error::Kind::Unsupported);
             }
         }
-
-        Ok(())
-    }
-
-    pub async fn unmount_all(&self) -> Result<()> {
-        let mut file_systems = self.file_systems.write().await;
-        let mut block_devices = self.block_device.write().await;
-        let mut character_devices = self.character_device.write().await;
-
-        for file_system in file_systems.drain(..) {
-            if file_system.is_mounted {
-                file_system.file_system.unmount()?;
-            }
-            let _: Box<dyn FileSystemOperations> =
-                unsafe { Box::from_raw(file_system.file_system as *const _ as *mut _) };
-        }
-
-        for block_device in block_devices.values_mut() {
-            block_device.device.unmount()?;
-            let _: Box<dyn BlockDevice> =
-                unsafe { Box::from_raw(block_device.device as *const _ as *mut _) };
-        }
-        block_devices.clear();
-
-        for character_device in character_devices.values_mut() {
-            character_device.device.unmount()?;
-            let _: Box<dyn CharacterDevice> =
-                unsafe { Box::from_raw(character_device.device as *const _ as *mut _) };
-        }
-        character_devices.clear();
 
         Ok(())
     }
