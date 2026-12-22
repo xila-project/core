@@ -41,10 +41,7 @@ impl Service {
     /// Parse the JSON body of a service file. Return `None` when the body is
     /// not a valid service.
     pub fn from_json(text: &str) -> Option<Self> {
-        if !shared::json::has_supported_nesting(text) {
-            return None;
-        }
-        let file: ServiceFile = miniserde::json::from_str(text).ok()?;
+        let file: ServiceFile = shared::json::from_str(text).ok()?;
         let path = Path::new(&file.executable);
         if !path.is_absolute() || !path.is_valid() {
             return None;

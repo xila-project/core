@@ -115,7 +115,7 @@ async fn write_user(context: &Context<'_>, user: &User, path: &Path) -> Result<(
         context,
         &temporary_record_path(user.get_identifier()),
         path.as_str(),
-        miniserde::json::to_string(user).as_bytes(),
+        shared::json::to_string(user).as_bytes(),
     )
     .await
 }
@@ -126,7 +126,7 @@ async fn write_group(context: &Context<'_>, group: &Group) -> Result<()> {
         context,
         TEMPORARY_GROUP_RECORD_PATH,
         path.as_str(),
-        miniserde::json::to_string(group).as_bytes(),
+        shared::json::to_string(group).as_bytes(),
     )
     .await
     .map_err(|error| match error {

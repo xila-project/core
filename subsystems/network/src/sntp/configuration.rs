@@ -98,11 +98,8 @@ pub(crate) enum ConfigurationError {
 
 /// Parse a configuration file body.
 pub(crate) fn parse(text: &str) -> Result<Configuration, ConfigurationError> {
-    if !shared::json::has_supported_nesting(text) {
-        return Err(ConfigurationError::Syntax);
-    }
     let file: ConfigurationFile =
-        miniserde::json::from_str(text).map_err(|_| ConfigurationError::Syntax)?;
+        shared::json::from_str(text).map_err(|_| ConfigurationError::Syntax)?;
 
     let servers = match file.servers {
         Some(names) if names.is_empty() => return Err(ConfigurationError::EmptyServerList),

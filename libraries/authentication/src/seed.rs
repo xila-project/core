@@ -90,7 +90,7 @@ async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<
             context,
             "/system/accounts/.seed-group.tmp",
             group_path.as_str(),
-            miniserde::json::to_string(&group).as_bytes(),
+            shared::json::to_string(&group).as_bytes(),
         )
         .await?;
         context

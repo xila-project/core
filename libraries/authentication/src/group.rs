@@ -189,10 +189,7 @@ pub(crate) fn parse_group_record(buffer: &[u8]) -> Result<Group> {
     let text = core::str::from_utf8(buffer)
         .map_err(|_| Error::FailedToParseGroupFile(miniserde::Error))?;
 
-    if !shared::json::has_supported_nesting(text) {
-        return Err(Error::FailedToParseGroupFile(miniserde::Error));
-    }
-    let group: Group = miniserde::json::from_str(text).map_err(Error::FailedToParseGroupFile)?;
+    let group: Group = shared::json::from_str(text).map_err(Error::FailedToParseGroupFile)?;
     if !crate::is_record_name(group.get_name()) {
         return Err(Error::FailedToParseGroupFile(miniserde::Error));
     }
@@ -285,7 +282,7 @@ pub(crate) async fn create_group_locked(
         Err(error) => Err(Error::FailedToCreateGroupsDirectory(error))?,
     };
 
-    let group_json = miniserde::json::to_string(&group);
+    let group_json = shared::json::to_string(&group);
 
     create_record(context, &group_file_path, group_json.as_bytes())
         .await

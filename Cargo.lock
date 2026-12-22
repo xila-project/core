@@ -3514,6 +3514,7 @@ dependencies = [
 name = "xila-shared"
 version = "0.1.0"
 dependencies = [
+ "miniserde",
  "xila-log",
 ]
 
