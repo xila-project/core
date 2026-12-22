@@ -1,4 +1,4 @@
-use core::fmt::Debug;
+use core::{ffi::CStr, fmt::Debug};
 
 use alloc::ffi::CString;
 
@@ -68,7 +68,9 @@ pub(crate) struct InternalAttributes {
     pub user: UserIdentifier,
     pub group: GroupIdentifier,
     pub permissions: Permissions,
-    pub kind: Kind,
+    /// The byte of a [`Kind`]. Storage can hold any value: read it with
+    /// [`InternalAttributes::kind`].
+    pub kind: u8,
     // Occupies the existing trailing byte: never persist implicit padding.
     reserved: u8,
 }
@@ -84,7 +86,7 @@ impl Debug for InternalAttributes {
             .field("user", &self.user)
             .field("group", &self.group)
             .field("permissions", &self.permissions)
-            .field("kind", &(self.kind as u8))
+            .field("kind", &self.kind)
             .finish()
     }
 }
@@ -95,6 +97,44 @@ impl InternalAttributes {
     pub(crate) const PERSISTED_ATTRIBUTE_FLAGS: AttributeFlags = AttributeFlags::all()
         .difference(AttributeFlags::Size)
         .difference(AttributeFlags::Links);
+
+    /// Read the stored attributes of the entry at `path`.
+    ///
+    /// The bytes come from storage. An attribute that has another size, or an
+    /// unknown kind, gives [`io_error::Kind::CorruptData`].
+    pub(crate) fn read(&mut self, file_system: &mut littlefs::lfs_t, path: &CStr) -> Result<()> {
+        // `lfs_getattr` returns the stored size, also when it differs from the
+        // size of the buffer: it truncates or fills the rest with zeroes.
+        let size = convert_result(unsafe {
+            littlefs::lfs_getattr(
+                file_system,
+                path.as_ptr(),
+                Self::IDENTIFIER,
+                (self as *mut Self).cast(),
+                size_of::<Self>() as u32,
+            )
+        })?;
+        if size as usize != size_of::<Self>() {
+            return Err(io_error::Kind::CorruptData);
+        }
+        self.kind().map(drop)
+    }
+
+    /// The stored kind, or [`io_error::Kind::CorruptData`] for an unknown byte.
+    pub(crate) fn kind(&self) -> Result<Kind> {
+        // An open file reads the stored bytes into the buffer of its handle
+        // without a check, so each use of the byte converts it here.
+        Ok(match self.kind {
+            value if value == Kind::File as u8 => Kind::File,
+            value if value == Kind::Directory as u8 => Kind::Directory,
+            value if value == Kind::BlockDevice as u8 => Kind::BlockDevice,
+            value if value == Kind::CharacterDevice as u8 => Kind::CharacterDevice,
+            value if value == Kind::Pipe as u8 => Kind::Pipe,
+            value if value == Kind::Socket as u8 => Kind::Socket,
+            value if value == Kind::SymbolicLink as u8 => Kind::SymbolicLink,
+            _ => return Err(io_error::Kind::CorruptData),
+        })
+    }
 
     pub(crate) fn validate_attribute_mask(mask: AttributeFlags) -> Result<()> {
         if mask.difference(Self::PERSISTED_ATTRIBUTE_FLAGS).is_empty() {
@@ -116,7 +156,7 @@ impl InternalAttributes {
             user: UserIdentifier::ROOT,
             group: GroupIdentifier::ROOT,
             permissions: Permissions::NONE,
-            kind: Kind::File,
+            kind: Kind::File as u8,
             reserved: 0,
         }
     }
@@ -171,7 +211,7 @@ impl InternalAttributes {
         }
 
         if let Some(kind) = statistics.get_mutable_kind() {
-            *kind = self.kind;
+            *kind = self.kind()?;
         }
 
         Ok(())
@@ -212,7 +252,7 @@ impl InternalAttributes {
         }
 
         if let Some(kind) = statistics.get_kind() {
-            self.kind = *kind;
+            self.kind = *kind as u8;
         }
 
         Ok(())

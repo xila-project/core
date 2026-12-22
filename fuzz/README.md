@@ -39,8 +39,12 @@ by hand: the generator does not produce them and `fuzz:seeds` does not change
 them. The `graphics_call` seed `grid_axis_without_track` is the crash input of
 [core#1188](https://github.com/xila-project/core/issues/1188). The `little_fs`
 seed `move-tag-on-disk` is the crash input of
-[core#1281](https://github.com/xila-project/core/issues/1281). `fuzz:run` copies the
-seeds into the corpus before each run. No target uses the network.
+[core#1281](https://github.com/xila-project/core/issues/1281). The `little_fs`
+seed `invalid-metadata` is written by hand for
+[core#1342](https://github.com/xila-project/core/issues/1342): it holds an
+attribute with an unknown kind, a short attribute and a name that is not UTF-8.
+`fuzz:seeds` does not change these two seeds. `fuzz:run` copies the seeds into
+the corpus before each run. No target uses the network.
 
 ## Targets
 
