@@ -13,7 +13,8 @@
 //! - **Optional capabilities**: [`audio`] (`audio`), [`neural_network`] and
 //!   [`drivers_neural_network`] (`neural_network`), [`bootsplash`] (`bootsplash`), and
 //!   [`time_zone`] and [`local_time`] (`time_zone`; the IANA zone name tables are
-//!   features of `xila-time-zone` itself, such as `iana-europe` or `iana-all`).
+//!   features of `xila-time-zone` itself, such as `iana-europe` or `iana-all`),
+//!   and `services` (`services`).
 
 #![no_std]
 
@@ -65,6 +66,11 @@ pub use time_zone;
 /// publication to every task as the POSIX `TZ` environment variable.
 #[cfg(feature = "time_zone")]
 pub use local_time;
+
+/// Packaged services (`xila-services`): programs that start at boot from
+/// `/system/services` and restart by policy.
+#[cfg(feature = "services")]
+pub use services;
 
 #[cfg(feature = "graphics")]
 pub use graphics;

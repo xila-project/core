@@ -1,6 +1,6 @@
 # 0364. Keep a memory reserve for LVGL and report its assertions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 - Source: Recorded ([Core #1136](https://github.com/xila-project/core/issues/1136))
 - Crates: `xila-graphics`

@@ -126,6 +126,12 @@ catalog-subsetted Source Han Sans SC glyphs alongside Montserrat. Native-speaker
 and embedded-target review are still pending; Chinese is not yet enabled for
 deployment. See the [Chinese font and validation notes](subsystems/graphics/fonts/README.md).
 
+Japanese (`ja`) catalogs are also available. Before a Japanese build, run
+`bash tools/localization/fetch-japanese-font.sh` to download the Source Han Sans
+JP subset. Continuous integration does not build the Japanese locale
+([issue 652](https://github.com/xila-project/core/issues/652)). See the
+[Japanese build notes](subsystems/graphics/fonts/README.md#japanese-builds).
+
 See [localized build and contribution instructions](tools/localization/README.md) for
 validation commands, translation review and artifact compatibility.
 

@@ -41,8 +41,10 @@ pub struct Manager {
     virtual_file_system: &'static VirtualFileSystem,
     time_manager: &'static time::Manager<'static>,
     pub(crate) random_device: &'static dyn DirectCharacterDevice,
+    // Behind a pointer: a firmware that never calls `configure_tls` does not
+    // pay for the service (core#1320).
     #[cfg(feature = "transport_layer_security")]
-    tls: embassy_sync::once_lock::OnceLock<crate::tls::Service>,
+    tls: embassy_sync::once_lock::OnceLock<alloc::boxed::Box<crate::tls::Service>>,
     pub(crate) stacks: RwLock<CriticalSectionRawMutex, StackList>,
 }
 
@@ -97,8 +99,13 @@ impl Manager {
         slots: core::num::NonZeroUsize,
     ) -> Result<&'static crate::tls::Service> {
         let service = crate::tls::Service::new(self, self.time_manager, policy, slots)?;
-        self.tls.init(service).map_err(|_| Kind::AlreadyExists)?;
-        self.tls.try_get().ok_or(Kind::InvalidState)
+        self.tls
+            .init(alloc::boxed::Box::new(service))
+            .map_err(|_| Kind::AlreadyExists)?;
+        self.tls
+            .try_get()
+            .map(|service| &**service)
+            .ok_or(Kind::InvalidState)
     }
 
     #[cfg(feature = "transport_layer_security")]

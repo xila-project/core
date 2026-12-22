@@ -168,10 +168,10 @@ fn events_use_the_documented_layout() {
         frame::message(1, true, "a/b", b"hi").unwrap(),
         [0x82, 8, 0, 0b101, 3, 0, b'a', b'/', b'b', b'h', b'i']
     );
-    assert_eq!(frame::disconnected(None).unwrap(), [0x83, 2, 0, 0, 0]);
+    assert_eq!(frame::disconnected(None), [0x83, 2, 0, 0, 0]);
     let kind = Kind::TimedOut.id().to_le_bytes();
     assert_eq!(
-        frame::disconnected(Some(Kind::TimedOut)).unwrap(),
+        frame::disconnected(Some(Kind::TimedOut)),
         [0x83, 2, 0, kind[0], kind[1]]
     );
 }

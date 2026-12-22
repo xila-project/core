@@ -1,6 +1,6 @@
 //! The MQTT client device.
 //!
-//! The Cargo feature `mqtt` adds `MqttClientDevice`, a character device. Mount it at
+//! The Cargo feature `mqtt` adds [`MqttClientDevice`], a character device. Mount it at
 //! `/devices/network/mqtt_client`. Each opening of the device is one MQTT session with one
 //! broker. The client is `minimq`. It speaks MQTT 3.1.1 and MQTT 5, sends the keep-alive
 //! packets and runs the QoS 0, 1 and 2 handshakes. See
@@ -13,12 +13,72 @@
 //! command frames and builds event frames. It rejects a frame with an unknown kind or flag, a
 //! version other than `device::mqtt::ABI_VERSION`, a non-zero reserved field, a password
 //! without a user name and a length that differs from the frame size.
+//!
+//! # Sessions
+//!
+//! The first command must be `CONNECT`. The device accepts it at once and connects in the
+//! background. Later commands wait in a queue of one. Another `CONNECT` fails with
+//! `InvalidState`. After the session ends, every `write` fails with `BrokenPipe`. Before the first
+//! `CONNECT`, `read` fails with `NotConnected`.
+//!
+//! A command waits while the buffers or the slots of the client hold publications that the broker
+//! has not acknowledged. The wait ends when the broker acknowledges them. A command that does
+//! not fit an empty buffer ends the session. A frame must be at least eight bytes shorter than
+//! the transmit buffer, so that its packet fits an empty buffer.
+//!
+//! The application writes `DISCONNECT`, or closes the device, to end the session. When the
+//! application closes the device, the session sends the commands that the device accepted, for
+//! at most two seconds after the close, then sends the `DISCONNECT` packet. A connection that is
+//! still under way keeps its limit of fifteen seconds. The name resolution, the connection, the
+//! TLS handshake and the MQTT handshake share that limit, so a close during the connection
+//! takes at most fifteen seconds. It does not wait for acknowledgements.
+//! The application must write `DISCONNECT` and read until `DISCONNECTED` when it needs the
+//! result.
+//!
+//! # Memory
+//!
+//! A session allocates its buffers when it starts. [`Configuration`] sets the receive and
+//! transmit buffers of the client. The receive buffer must hold the largest incoming packet.
+//! The transmit buffer must hold the largest command frame, with eight bytes more, and the
+//! QoS 1 and 2 publications that wait for an acknowledgement. A plain TCP session adds two
+//! socket buffers of 1 KiB. A TLS session adds the buffers of the TLS service. One incoming
+//! message waits in a queue, one more waits for the application to read it, and one more waits
+//! for room in the queue. While they wait, the session does not read from the broker.
+//!
+//! # Errors
+//!
+//! Any failure of the session ends it. The `DISCONNECTED` event holds the error kind. A broker
+//! that rejects the connection or a subscription gives `ProtocolError`. A publication that
+//! cannot fit the buffers gives `MessageTooLarge`. A client identifier longer than 64 bytes
+//! gives `InvalidArgument`.
+//!
+//! # Limits
+//!
+//! - A command has no result of its own. A refused subscription ends the session. The
+//!   application cannot know when the broker acknowledges a QoS 1 or QoS 2 publication
+//!   ([Core #1276](https://github.com/xila-project/core/issues/1276)).
+//! - The device carries no MQTT 5 properties, will message or enhanced authentication.
+//! - TLS needs the Cargo feature `transport_layer_security` and [`MqttClientDevice::with_tls`].
+//!   Without them, a `CONNECT` that asks for TLS ends the session with `Unsupported`. TLS needs
+//!   synchronized network time: before the first synchronization, the session ends with
+//!   `InvalidState`. A broker that uses a private certificate authority needs that authority in
+//!   the trust store. A TLS session keeps one TLS connection slot for its whole life.
+//! - The application must read events. A session that waits for the application stops
+//!   sending the keep-alive packets, and the broker can close it.
+//! - A blocking `write` can wait for ever when the application does not read events. While the
+//!   event queue is full, the session waits for room in it and takes no commands. When the
+//!   command queue is full, the next `write` waits. An application with one task and blocking
+//!   reads and writes must open the device in non-blocking mode and poll it, or read and write
+//!   from two tasks.
 
-// The device that uses the frame codec follows in the next change.
-#[allow(dead_code)]
+mod device;
 mod frame;
+mod session;
+mod stream;
 #[cfg(test)]
 mod tests;
+
+pub use device::MqttClientDevice;
 
 /// Parse one command frame. Returns whether the frame is valid.
 #[cfg(feature = "fuzzing")]
