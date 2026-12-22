@@ -287,8 +287,8 @@ mod tests {
     #[test]
     fn bounded_compare_stops_at_the_limit() {
         // No terminator: the limit ends each array.
-        let abc = [b'a', b'b', b'c'].map(|byte| byte as c_char);
-        let abd = [b'a', b'b', b'd'].map(|byte| byte as c_char);
+        let abc = (*b"abc").map(|byte| byte as c_char);
+        let abd = (*b"abd").map(|byte| byte as c_char);
         // SAFETY: each pointer is valid for the three bytes that the limit allows.
         unsafe {
             assert_eq!(string_compare_bounded(abc.as_ptr(), abc.as_ptr(), 3), 0);

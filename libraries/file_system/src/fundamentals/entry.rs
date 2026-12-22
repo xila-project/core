@@ -77,7 +77,6 @@ impl Entry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::String;
 
     #[test]
     fn test_entry_size() {
