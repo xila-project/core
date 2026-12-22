@@ -74,6 +74,21 @@ fn drive<F: Future>(future: F) -> F::Output {
     }
 }
 
+/// A console that keeps each message opaque to the compiler.
+#[cfg(feature = "log_console")]
+struct Console;
+
+#[cfg(feature = "log_console")]
+impl xila::log::LoggerTrait for Console {
+    fn enabled(&self, level: xila::log::Level) -> bool {
+        level <= xila::log::LevelFilter::Information
+    }
+
+    fn write(&self, arguments: core::fmt::Arguments) {
+        black_box(arguments);
+    }
+}
+
 struct Inputs {
     heap: &'static mut [MaybeUninit<u8>],
     block_device: &'static dyn DirectBlockDevice,
@@ -111,6 +126,19 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
     static TASK_MANAGER: task::Manager = task::Manager::new();
     let task_manager = &TASK_MANAGER;
     assert!(HEAP.init_region_from_slice(0, inputs.heap));
+    #[cfg(feature = "heap_statistics")]
+    let _ = black_box(memory::global_manager().get_heap_region_statistics(black_box(0)));
+    #[cfg(feature = "log_console")]
+    let _ = xila::log::initialize(&Console);
+    #[cfg(feature = "log_ring")]
+    {
+        static RING: xila::log::ring::RingBuffer<2048> = xila::log::ring::RingBuffer::new();
+        xila::log::ring::install(&RING, || core::time::Duration::from_secs(black_box(0)));
+        // The crash report reads the tail.
+        let mut tail = [0; 64];
+        black_box(xila::log::snapshot_tail(black_box(&mut tail)));
+        black_box(tail);
+    }
     let _ = black_box(drive(task_manager.spawn(
         inputs.task,
         "size probe",
@@ -134,6 +162,8 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
             storage,
         )
         .unwrap();
+        #[cfg(feature = "log_ring")]
+        let _ = black_box(drive(drivers_core::log::mount(&file_system, inputs.task)));
         let context = authentication::Context {
             virtual_file_system: &file_system,
             task_manager,

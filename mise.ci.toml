@@ -298,7 +298,9 @@ if [[ "${XILA_MBX:-0}" == 1 ]]; then
   export CARGO=mbx MBX_CARGO_SHIM_MODE=1
 fi
 # Use host target flags so the build cache can supply the compiler wrapper.
-cargo-llvm-cov llvm-cov --locked --workspace --features xila/graphics_rendering_xrgb8888 --coverage-host-only --no-rustc-wrapper --lcov --output-path lcov.info
+# The GPIO edge events, the sensor nodes and the file browser actions are not in
+# the workspace feature list: enable them here so that their code is covered.
+cargo-llvm-cov llvm-cov --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-drivers-peripherals/gpio-events,xila-drivers-peripherals/sensor,xila-graphics/file_browser_actions,xila/heap_statistics --coverage-host-only --no-rustc-wrapper --lcov --output-path lcov.info
 """
 
 [tasks."ci:abi-deep"]
@@ -383,13 +385,14 @@ run = """
 set -eu
 cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std --doc
+cargo nextest run --locked -p xila-memory --features heap_statistics
 # Exercise the optional grid view and pointer wheel separately.
-cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,headless_screen,file_browser_grid,pointer_wheel --test file_browser --test file_browser_controls --test file_browser_encoder
+cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,headless_screen,file_browser_grid,file_browser_actions,pointer_wheel --test file_browser --test file_browser_controls --test file_browser_encoder --test file_browser_actions
 cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,screen_idle,pointer_wheel -E 'binary(screen_idle) | test(screen_idle)'
 cargo nextest run --locked -p xila-network --features transport_layer_security_recovery tls::tests
 cargo nextest run --locked -p xila-network --features mqtt mqtt::tests
-# The log ring buffer is opt-in.
-cargo nextest run --locked -p xila-log --features ring_buffer
+# The log ring buffer and `/devices/log` are opt-in.
+cargo nextest run --locked -p xila-log -p xila-drivers-core --features xila-log/ring_buffer,xila-drivers-core/log_device
 cargo test --locked -p xila-log --features ring_buffer --doc
 cargo nextest run --locked -p xila-crash -p xila-task --features xila-crash/persistence,xila-task/crash
 cargo nextest run --locked -p xila-task --features watchdog --lib watchdog::
@@ -406,12 +409,17 @@ for features in iana-europe iana-arctic iana-europe,iana-america iana-all iana-a
   cargo nextest run --locked -p xila-time-zone --features "$features"
   cargo test --locked -p xila-time-zone --features "$features" --doc
 done
+# The GPIO node and its edge events are not in the workspace feature list above.
+# The run without `gpio-events` checks that the node rejects an edge request.
+cargo nextest run --locked -p xila-drivers-peripherals --features gpio
+cargo nextest run --locked -p xila-drivers-peripherals --features gpio-events
 # The real-time clock features are not in the workspace feature list above.
 cargo nextest run --locked -p xila-time --features services
 cargo test --locked -p xila-time --features services --doc
 # Exercise the optional peripheral device nodes.
-cargo nextest run --locked -p xila-drivers-peripherals --features can,real-time-clock,external-real-time-clock,one_wire,watchdog
+cargo nextest run --locked -p xila-drivers-peripherals --features can,i2s,real-time-clock,external-real-time-clock,sensor,one_wire,watchdog
 cargo nextest run --locked -p xila-peripherals --features real-time-clock,mock
+cargo nextest run --locked -p xila-device --features sensor
 # Lint and test account management and recovery with a shared build.
 cargo clippy --locked -p xila-authentication -p xila-users --features xila-authentication/user_management,xila-authentication/recovery --all-targets -- -D warnings
 cargo nextest run --locked -p xila-authentication -p xila-users --features xila-authentication/user_management,xila-authentication/recovery

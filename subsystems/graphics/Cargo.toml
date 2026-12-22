@@ -72,6 +72,7 @@ file_browser = []
 modal_dialog = []
 screen_idle = []
 file_browser_grid = ["file_browser"]
+file_browser_actions = ["file_browser"]
 rendering_rgb565 = ["lvgl_rust_sys/color_depth_16"]
 rendering_xrgb8888 = ["lvgl_rust_sys/color_depth_32", "software_draw_xrgb8888"]
 # Software renderer formats: each feature adds the blend code of a pixel format

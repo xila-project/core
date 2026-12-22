@@ -27,6 +27,12 @@
 //! bytes in total (rounded up to whole frames). The last samples are then in
 //! full blocks, which the controller sends before it can underrun.
 
+#[cfg(feature = "mock")]
+mod mock;
+
+#[cfg(feature = "mock")]
+pub use mock::{I2sMock, I2sMockLine};
+
 /// Frame format on the wire.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

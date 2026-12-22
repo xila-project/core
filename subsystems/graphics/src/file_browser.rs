@@ -104,6 +104,15 @@ pub enum FileBrowserStatus {
     Cancelled = 2,
 }
 
+/// An input from an action-enabled browser.
+#[cfg(feature = "file_browser_actions")]
+pub enum BrowseAction {
+    /// The absolute path of a row that received a long press.
+    Entry(String),
+    /// The accepted name, or cancellation of the name field.
+    Name(Option<String>),
+}
+
 /// The part of the browser that an event handler belongs to, carried as the handler data.
 mod part {
     pub(super) const ROOT: u32 = 0;
@@ -287,6 +296,8 @@ struct Parts {
 enum Input {
     Path,
     NewFolder,
+    #[cfg(feature = "file_browser_actions")]
+    Name,
 }
 
 /// The data of one browser. [`Anchor::with`] limits mutable borrows to code that does not call LVGL.
@@ -306,6 +317,10 @@ struct State {
     /// Page index of the selected file.
     selected: Option<usize>,
     input: Input,
+    #[cfg(feature = "file_browser_actions")]
+    actions_enabled: bool,
+    #[cfg(feature = "file_browser_actions")]
+    action: Option<BrowseAction>,
     /// Directory that the Home control opens. The Home control exists only when it is set.
     home: Option<String>,
 }
@@ -893,14 +908,17 @@ fn apply_layout(lv: &mut Lvgl, anchor: Anchor) -> Result<()> {
     parts
         .bar
         .get_mut(lv)?
-        .set_hidden(mode == FileBrowserMode::Browse);
+        .set_hidden(mode == FileBrowserMode::Browse && !naming(anchor));
     let confirm_text = if metrics.compact {
         symbol::OK
     } else {
         match mode {
             FileBrowserMode::SaveFile => t!(c"file_browser.save"),
             FileBrowserMode::Directory => t!(c"file_browser.select_directory"),
-            FileBrowserMode::OpenFile | FileBrowserMode::Browse => t!(c"file_browser.open"),
+            // The bar shows in this mode only while the user types a new name.
+            #[cfg(feature = "file_browser_actions")]
+            FileBrowserMode::Browse => symbol::OK,
+            _ => t!(c"file_browser.open"),
         }
     };
     let cancel_text = if metrics.compact {
@@ -1772,9 +1790,19 @@ fn start_new_folder(lv: &Lvgl, anchor: Anchor) {
     }) else {
         return;
     };
+    enter_name(lv, anchor, path, c"", t!(c"file_browser.folder_name"));
+}
+
+fn enter_name(
+    lv: &Lvgl,
+    anchor: Anchor,
+    path: Handle<TextArea>,
+    initial: &CStr,
+    placeholder: &CStr,
+) {
     if let Ok(view) = path.get(lv) {
-        raw::set_text(view, c"");
-        view.set_placeholder_text(Some(t!(c"file_browser.folder_name")));
+        raw::set_text(view, initial);
+        view.set_placeholder_text(Some(placeholder));
         raw::set_hidden(view, false);
         raw::focus(view);
     }
@@ -1783,7 +1811,7 @@ fn start_new_folder(lv: &Lvgl, anchor: Anchor) {
     }
 }
 
-fn stop_new_folder(lv: &Lvgl, anchor: Anchor) {
+fn stop_name_input(lv: &Lvgl, anchor: Anchor) {
     let Some((path, directory, compact_save)) = anchor.with(|state| {
         state.input = Input::Path;
         (
@@ -1983,11 +2011,16 @@ fn go_up(lv: &Lvgl, anchor: Anchor) {
 /// Escape leaves the folder name entry, closes the keyboard, goes up one directory, and at the
 /// root cancels a picker.
 fn escape(lv: &Lvgl, anchor: Anchor) {
+    #[cfg(feature = "file_browser_actions")]
+    if naming(anchor) {
+        finish_name(lv, anchor, None);
+        return;
+    }
     let Some(new_folder) = anchor.with(|state| state.input == Input::NewFolder) else {
         return;
     };
     if new_folder {
-        stop_new_folder(lv, anchor);
+        stop_name_input(lv, anchor);
         return;
     }
     if hide_keyboard(lv, anchor) {
@@ -2010,6 +2043,19 @@ fn on_key(lv: &Lvgl, anchor: Anchor, identifier: u32, key: u32) {
         .checked_sub(part::ROW)
         .map(|index| index as usize);
     let field = matches!(identifier, part::PATH | part::NAME);
+    // A row key must not leave the directory while the user types a new name.
+    #[cfg(feature = "file_browser_actions")]
+    if row.is_some()
+        && naming(anchor)
+        && matches!(
+            key,
+            lvgl::lv_key_t_LV_KEY_LEFT
+                | lvgl::lv_key_t_LV_KEY_RIGHT
+                | lvgl::lv_key_t_LV_KEY_BACKSPACE
+        )
+    {
+        return;
+    }
     match key {
         lvgl::lv_key_t_LV_KEY_ESC => escape(lv, anchor),
         lvgl::lv_key_t_LV_KEY_UP => move_focus(lv, anchor, false),
@@ -2104,13 +2150,15 @@ fn on_ready(lv: &Lvgl, anchor: Anchor, identifier: u32) {
                 return;
             };
             if result.is_ok() {
-                stop_new_folder(lv, anchor);
+                stop_name_input(lv, anchor);
                 reset_position(anchor);
                 let _ = show_page(lv, anchor, None);
             } else {
                 show_result(lv, anchor, result);
             }
         }
+        #[cfg(feature = "file_browser_actions")]
+        (part::PATH, Input::Name) => finish_name(lv, anchor, field_text(lv, path)),
         (part::PATH, Input::Path) => {
             let path = field_text(lv, path).unwrap_or_default();
             activate_path(lv, anchor, &path);
@@ -2138,20 +2186,132 @@ fn finish(lv: &Lvgl, anchor: Anchor) {
     }
 }
 
+/// Whether the user types a new name for an entry.
+#[cfg(feature = "file_browser_actions")]
+fn naming(anchor: Anchor) -> bool {
+    anchor.with(|state| state.input == Input::Name) == Some(true)
+}
+
+#[cfg(not(feature = "file_browser_actions"))]
+fn naming(_: Anchor) -> bool {
+    false
+}
+
+/// Send `READY` to the parent after this dispatch, so that a parent handler may change or
+/// delete the browser.
+#[cfg(feature = "file_browser_actions")]
+fn notify_parent(lv: &Lvgl, anchor: Anchor) {
+    if let Some(root) = anchor.with(|state| state.parts.root) {
+        // A full queue loses the signal. The action stays, and a long press sends it again.
+        let _ = lv.post(send_ready, root);
+    }
+}
+
+#[cfg(feature = "file_browser_actions")]
+fn send_ready(lv: &mut Lvgl, root: Handle<Obj>) {
+    if let Ok(root) = root.get(lv)
+        && let Some(parent) = root.parent()
+    {
+        // SAFETY: the parent is live and the drain holds the graphics lock.
+        unsafe {
+            lvgl::lv_obj_send_event(
+                parent.as_ptr(),
+                lvgl::lv_event_code_t_LV_EVENT_READY,
+                ptr::null_mut(),
+            );
+        }
+    }
+}
+
+#[cfg(feature = "file_browser_actions")]
+fn finish_name(lv: &Lvgl, anchor: Anchor, name: Option<String>) {
+    stop_name_input(lv, anchor);
+    if let Some(bar) = anchor.with(|state| {
+        state.action = Some(BrowseAction::Name(name));
+        state.parts.bar
+    }) && let Ok(bar) = bar.get(lv)
+    {
+        raw::set_hidden(bar, true);
+    }
+    notify_parent(lv, anchor);
+}
+
+#[cfg(feature = "file_browser_actions")]
+fn dispatch_action(lv: &Lvgl, anchor: Anchor, code: EventCode, identifier: u32) -> bool {
+    if naming(anchor) && code == EventCode::CLICKED {
+        match identifier {
+            part::CANCEL => finish_name(lv, anchor, None),
+            part::CONFIRM => on_ready(lv, anchor, part::PATH),
+            part::PATH => on_click(lv, anchor, identifier),
+            _ => {}
+        }
+        return true;
+    }
+    let Some(row) = identifier.checked_sub(part::ROW) else {
+        return false;
+    };
+    if anchor.with(|state| state.actions_enabled && state.model.mode == FileBrowserMode::Browse)
+        != Some(true)
+    {
+        return false;
+    }
+    match code {
+        EventCode::LONG_PRESSED => {
+            if anchor.with(|state| {
+                if state.input != Input::Path {
+                    return false;
+                }
+                if state.action.is_some() {
+                    return true;
+                }
+                let Some(entry) = state.model.page.entries.get(state.first + row as usize) else {
+                    return false;
+                };
+                let Ok(path) = model::normalize(&model::join(&state.model.directory, &entry.name))
+                else {
+                    return false;
+                };
+                state.action = Some(BrowseAction::Entry(path));
+                true
+            }) == Some(true)
+            {
+                notify_parent(lv, anchor);
+            }
+            true
+        }
+        EventCode::SHORT_CLICKED => {
+            if !naming(anchor) {
+                on_click(lv, anchor, identifier);
+            }
+            true
+        }
+        // LVGL sends CLICKED after a long press too.
+        EventCode::CLICKED => true,
+        _ => false,
+    }
+}
+
 /// The handler of every browser part.
 fn dispatch(event: &Event<'_>, identifier: u32) {
     let lv = event.lv();
     let code = event.code();
-    if !matches!(
-        code,
-        EventCode::CLICKED
-            | EventCode::KEY
-            | EventCode::FOCUSED
-            | EventCode::READY
-            | EventCode::CANCEL
-            | EventCode::SCROLL
-            | EventCode::SCROLL_END
-    ) {
+    #[cfg(feature = "file_browser_actions")]
+    let action_event = matches!(code, EventCode::SHORT_CLICKED | EventCode::LONG_PRESSED)
+        && identifier >= part::ROW;
+    #[cfg(not(feature = "file_browser_actions"))]
+    let action_event = false;
+    if !action_event
+        && !matches!(
+            code,
+            EventCode::CLICKED
+                | EventCode::KEY
+                | EventCode::FOCUSED
+                | EventCode::READY
+                | EventCode::CANCEL
+                | EventCode::SCROLL
+                | EventCode::SCROLL_END
+        )
+    {
         return;
     }
     // Handle each event at its target only. Stop key events there: LVGL would also scroll the
@@ -2185,6 +2345,10 @@ fn dispatch(event: &Event<'_>, identifier: u32) {
     if anchor.with(|state| state.model.status) != Some(FileBrowserStatus::Pending) {
         return;
     }
+    #[cfg(feature = "file_browser_actions")]
+    if dispatch_action(lv, anchor, code, identifier) {
+        return;
+    }
     let row = identifier
         .checked_sub(part::ROW)
         .map(|index| index as usize);
@@ -2212,6 +2376,10 @@ fn dispatch(event: &Event<'_>, identifier: u32) {
     }
     if anchor.with(|state| state.model.status) != Some(FileBrowserStatus::Pending) {
         finish(lv, anchor);
+        #[cfg(feature = "file_browser_actions")]
+        if anchor.with(|state| state.actions_enabled) == Some(true) {
+            notify_parent(lv, anchor);
+        }
     }
 }
 
@@ -2272,6 +2440,10 @@ impl FileBrowser {
                 first: 0,
                 selected: None,
                 input: Input::Path,
+                #[cfg(feature = "file_browser_actions")]
+                actions_enabled: false,
+                #[cfg(feature = "file_browser_actions")]
+                action: None,
                 home,
             }));
             Ok::<_, Error>(())
@@ -2350,6 +2522,10 @@ impl FileBrowser {
                 let caller = state.model.caller;
                 state.model = Model::new(caller, mode);
                 state.input = Input::Path;
+                #[cfg(feature = "file_browser_actions")]
+                {
+                    state.action = None;
+                }
                 #[cfg(feature = "file_browser_grid")]
                 {
                     state.grid = LAST_GRID_VIEW.load(Ordering::Relaxed);
@@ -2478,6 +2654,50 @@ impl FileBrowser {
             show_result(lv, anchor, result);
         }
         Ok(())
+    }
+
+    /// Enable long presses in Browse mode. The parent receives `READY`
+    /// after an action, a name or a picker result is ready.
+    #[cfg(feature = "file_browser_actions")]
+    pub fn enable_actions(&self, _lv: &Lvgl) {
+        Anchor(NonNull::from(self)).with(|state| state.actions_enabled = true);
+    }
+
+    /// Take one pending action under the graphics lock.
+    #[cfg(feature = "file_browser_actions")]
+    pub fn take_action(&self, _lv: &Lvgl) -> Option<BrowseAction> {
+        Anchor(NonNull::from(self))
+            .with(|state| state.action.take())
+            .flatten()
+    }
+
+    /// Read a name with the browser's text field and keyboard. Call this
+    /// after enabling actions in Browse mode.
+    #[cfg(feature = "file_browser_actions")]
+    pub fn request_name(&self, lv: &Lvgl, initial: &CStr, placeholder: &CStr) -> Result<()> {
+        let anchor = Anchor(NonNull::from(self));
+        let _busy = anchor.enter().ok_or(Error::InvalidReference)?;
+        let (path, bar) = anchor
+            .with(|state| {
+                if !state.actions_enabled || state.model.mode != FileBrowserMode::Browse {
+                    return Err(Error::InvalidParameter);
+                }
+                state.input = Input::Name;
+                Ok((state.parts.path, state.parts.bar))
+            })
+            .ok_or(Error::InvalidReference)??;
+        raw::set_hidden(bar.get(lv)?, false);
+        enter_name(lv, anchor, path, initial, placeholder);
+        Ok(())
+    }
+
+    /// Reload the current directory after the caller changes it.
+    #[cfg(feature = "file_browser_actions")]
+    pub fn refresh(&self, lv: &Lvgl) {
+        let anchor = Anchor(NonNull::from(self));
+        if let Some(_busy) = anchor.enter() {
+            refresh(lv, anchor);
+        }
     }
 
     pub fn as_object_mutable(&mut self) -> &mut lvgl::lv_obj_t {

@@ -8,7 +8,7 @@
 //!
 //! The base defines no control commands. Each class defines its own commands
 //! with `file_system::define_command!` using a distinct kind byte (for example
-//! `b'u'` for UART, `b'i'` for I2C, `b's'` for SPI and `b'a'` for ADC). Command
+//! `b'u'` for UART, `b'i'` for I2C, `b's'` for SPI, `b'a'` for ADC and `b'I'` for I2S). Command
 //! input and output structs must be versioned, `#[repr(C)]`, and live in the
 //! class module.
 #![no_std]
@@ -29,6 +29,8 @@ pub mod gpio;
 pub mod human_interface;
 #[cfg(feature = "i2c")]
 pub mod i2c;
+#[cfg(feature = "i2s")]
+pub mod i2s;
 #[cfg(feature = "vfs")]
 mod mount;
 #[cfg(feature = "one_wire")]
@@ -39,6 +41,8 @@ pub mod power;
 pub mod pwm;
 #[cfg(feature = "real-time-clock")]
 pub mod real_time_clock;
+#[cfg(feature = "sensor")]
+pub mod sensor;
 #[cfg(feature = "spi")]
 pub mod spi;
 #[cfg(feature = "uart")]

@@ -51,10 +51,16 @@ usb-device = [
 ]
 # I2C device nodes over `peripherals::i2c`.
 i2c = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/i2c"]
+# I2S sample stream nodes over `peripherals::i2s` (adapter, control commands, mount helper).
+i2s = ["dep:device", "dep:peripherals", "peripherals/i2s", "device/i2s"]
 # 1-Wire bus device node over `peripherals::one_wire`.
 one_wire = ["dep:device", "dep:peripherals", "peripherals/one_wire"]
 # GPIO line nodes over `peripherals::gpio` (adapter, control commands, mount helper).
 gpio = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/gpio"]
+# Edge events on GPIO line nodes: blocking `read` and `poll` on an input line.
+# With this feature, `mount_gpio` needs a controller whose inputs implement
+# `EdgeInput`, in every crate of the build.
+gpio-events = ["gpio", "peripherals/gpio-events"]
 # Human interface emulation node over `peripherals::human_interface` (adapter, control
 # command, mount helper).
 human-interface = [
@@ -64,10 +70,19 @@ human-interface = [
 ]
 # ADC device node over `peripherals::adc` (adapter, control commands, mount helper).
 adc = ["dep:device", "dep:peripherals", "peripherals/adc"]
+# Batched analog reads: a read fills the caller's buffer with several samples.
+buffered-sampling = ["adc"]
 # CAN device node over peripherals::can.
 can = ["dep:device", "dep:nb", "dep:peripherals", "peripherals/can"]
 # DAC output nodes over `peripherals::dac`.
 dac = ["dep:device", "dep:peripherals", "peripherals/dac", "device/dac"]
+# Fixed-point sensor readings and sampling limits.
+sensor = [
+  "dep:device",
+  "dep:peripherals",
+  "peripherals/sensor",
+  "device/sensor",
+]
 # SPI device node over `peripherals::spi` (adapter, control commands, mount helper).
 spi = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/spi"]
 # System power device node.

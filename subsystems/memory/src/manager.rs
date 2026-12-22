@@ -170,6 +170,17 @@ impl<'a> Manager<'a> {
     pub fn get_total_size(&self) -> usize {
         self.0.get_total_size()
     }
+
+    /// Returns statistics for the first initialized region at or after `start_index`.
+    ///
+    /// See [`ManagerTrait::get_heap_region_statistics`] for iteration and availability.
+    #[cfg(feature = "heap_statistics")]
+    pub fn get_heap_region_statistics(
+        &self,
+        start_index: usize,
+    ) -> Option<crate::HeapRegionStatistics> {
+        self.0.get_heap_region_statistics(start_index)
+    }
 }
 
 /// Implementation of the standard library's `GlobalAlloc` trait for any wrapped

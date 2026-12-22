@@ -1,10 +1,14 @@
 #![cfg(all(target_os = "linux", feature = "gpio"))]
 
+use core::task::{self, Poll, Waker};
+
 use device::gpio::{
     ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, RELEASE, VersionAbi,
 };
-use drivers_peripherals::{PeripheralHandle, gpio::GpioHandle};
-use file_system::ControlCommand;
+#[cfg(not(feature = "gpio-events"))]
+use device::gpio::{GET_LEVEL, LevelAbi};
+use drivers_peripherals::{PeripheralDevice, PeripheralHandle, gpio::GpioHandle};
+use file_system::{BaseOperations, Context, ControlCommand};
 use io_error::Kind;
 use peripherals::gpio::{GpioMock, LineCapabilities, LineId, PinState};
 use shared::AnyByLayout;
@@ -28,6 +32,7 @@ fn configuration(direction: u8, pull: u8, drive_mode: u8, initial_level: u8) -> 
         pull,
         drive_mode,
         initial_level,
+        edge: 0,
         reserved: 0,
     }
 }
@@ -155,6 +160,33 @@ fn invalid_fields_are_rejected() {
     );
 }
 
+#[cfg(not(feature = "gpio-events"))]
+#[test]
+fn edge_events_need_their_feature() {
+    let controller = controller(CAPABILITIES);
+    let mut handle = GpioHandle::new(controller, LineId::new(0));
+
+    let request = ConfigureAbi {
+        edge: 1,
+        ..configuration(0, 0, 0, 0)
+    };
+    assert_eq!(configure(&mut handle, request), Err(Kind::InvalidArgument));
+
+    let input = VersionAbi {
+        version: ABI_VERSION,
+        reserved: 0,
+    };
+    let mut output = LevelAbi::default();
+    assert_eq!(
+        handle.control(
+            GET_LEVEL::IDENTIFIER,
+            AnyByLayout::from(&input),
+            AnyByLayout::from_mutable(&mut output),
+        ),
+        Err(Kind::Unsupported)
+    );
+}
+
 #[test]
 fn reconfiguring_releases_the_previous_line() {
     let controller = controller(CAPABILITIES);
@@ -220,7 +252,7 @@ fn capabilities_are_reported_through_control() {
             pull_up: 1,
             pull_down: 1,
             open_drain: 1,
-            reserved: 0,
+            edge: u8::from(cfg!(feature = "gpio-events")),
         }
     );
 }
@@ -244,4 +276,36 @@ fn unknown_command_is_unsupported() {
         ),
         Err(Kind::Unsupported)
     );
+}
+
+#[test]
+fn closing_the_last_descriptor_releases_the_line() {
+    let controller = controller(CAPABILITIES);
+    let device = PeripheralDevice::new(GpioHandle::new(controller, LineId::new(0)));
+    let mut owner = Context::new_empty();
+    device.open(&mut owner).unwrap();
+    let mut duplicate = device.clone_context(&owner).unwrap();
+
+    let request = configuration(1, 0, 0, 1);
+    let mut output = VersionAbi::default();
+    assert_eq!(
+        device.control(
+            &mut owner,
+            &mut task::Context::from_waker(Waker::noop()),
+            CONFIGURE::IDENTIFIER,
+            AnyByLayout::from(&request),
+            AnyByLayout::from_mutable(&mut output),
+        ),
+        Poll::Ready(Ok(()))
+    );
+
+    device.close(&mut owner).unwrap();
+    let mut other = GpioHandle::new(controller, LineId::new(0));
+    assert_eq!(
+        configure(&mut other, configuration(0, 0, 0, 0)),
+        Err(Kind::InputOutput)
+    );
+
+    device.close(&mut duplicate).unwrap();
+    configure(&mut other, configuration(0, 0, 0, 0)).unwrap();
 }

@@ -189,4 +189,11 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0374](0374-use-polling-for-uart-device-nodes.md)             | Use polling for UART device nodes                                   | Accepted                   | 2026-12-15 |
 | [0376](0376-define-an-i2s-stream-contract.md)                 | Define an I2S stream contract that lends DMA buffers                | Accepted                   | 2026-12-15 |
 | [0377](0377-share-usb-device-class-registration.md) | Share USB device class registration | Accepted | 2026-12-15 |
+| [0378](0378-release-a-gpio-line-with-its-last-descriptor.md) | Release a GPIO line with its last descriptor | Accepted | 2026-12-18 |
+| [0379](0379-read-gpio-edge-events-from-the-line-node.md) | Read GPIO edge events from the line node | Accepted | 2026-12-18 |
+| [0380](0380-keep-recent-log-lines-in-a-text-ring.md) | Keep recent log lines in a text ring | Accepted | 2026-12-18 |
 | [0382](0382-check-the-owner-before-signaling-a-task.md) | Check the owner before signaling a task | Accepted | 2026-12-18 |
+| [0383](0383-bounded-analog-reads.md) | Bound analog reads | Proposed | 2026-12-15 |
+| [0384](0384-report-pulse-width-controls.md) | Report pulse-width controls | Proposed | 2026-12-19 |
+| [0388](0388-sample-heap-fragmentation-on-request.md) | Sample heap fragmentation on request | Accepted | 2026-12-20 |
+| [0389](0389-read-one-sensor-quantity.md) | Read one sensor quantity at a time | Proposed | 2026-12-18 |

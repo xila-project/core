@@ -23,6 +23,8 @@ pub mod utilities;
 pub use capability::CapabilityFlags;
 pub use manager::{Manager, global_manager};
 pub use region_manager::{RegionDescriptor, RegionManager};
+#[cfg(feature = "heap_statistics")]
+pub use statistics::HeapRegionStatistics;
 pub use statistics::{RegionStatistics, Statistics};
 pub use r#trait::ManagerTrait;
 

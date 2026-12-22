@@ -299,10 +299,12 @@ wraps the poll. Time in light sleep counts as idle time in the task metrics.
 Light sleep saves nothing while a task wakes the executor many times per
 second. Two loops do that today:
 
-- The network runner polls at least every 20 ms (`MAX_POLL_INTERVAL` in
+- The network runner polls an enabled interface with its link up at least
+  every 20 ms (`MAX_POLL_INTERVAL` in
   `subsystems/network/src/manager/runner.rs`), because the device contract
   has no receive wake-up. The runner must wait for the stack's next poll time
-  or for a wake-up from the driver's receive interrupt.
+  or for a wake-up from the driver's receive interrupt. A disabled interface,
+  or an interface with its link down, is polled once each second.
 - The graphics loop runs the LVGL timer handler about every 33 ms, because
   LVGL polls the input devices. While the screen is off, the loop must wait
   for the input interrupt instead of the LVGL period.

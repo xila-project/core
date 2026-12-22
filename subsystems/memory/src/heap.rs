@@ -146,6 +146,23 @@ impl Heap {
         self.size() - self.used
     }
 
+    /// Returns the largest free block size and the number of free blocks.
+    #[cfg(feature = "heap_statistics")]
+    pub(crate) fn free_blocks(&self) -> (usize, usize) {
+        let mut largest = 0;
+        let mut count = 0;
+        let mut next = self.first;
+        while let Some(hole) = next {
+            // SAFETY: Each link points to a live free block owned by this heap. The shared
+            // borrow prevents mutation of the free list during the walk.
+            let hole = unsafe { hole.as_ref() };
+            largest = largest.max(hole.size);
+            count += 1;
+            next = hole.next;
+        }
+        (largest, count)
+    }
+
     /// Allocates a block with the first hole that fits.
     pub(crate) fn allocate(&mut self, layout: Layout) -> Option<NonNull<u8>> {
         let size = footprint(layout)?;

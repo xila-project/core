@@ -33,6 +33,9 @@ pub mod pwm;
 #[cfg(feature = "real-time-clock")]
 pub mod real_time_clock;
 
+#[cfg(feature = "sensor")]
+pub mod sensor;
+
 #[cfg(feature = "spi")]
 pub mod spi;
 

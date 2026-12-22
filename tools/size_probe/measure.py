@@ -30,6 +30,10 @@ CONSOLE_FEATURE_SETS = {
     "console_protocol": ["--features", "console_protocol"],
     "console_protocol_debugging": ["--features", "console_protocol_debugging"],
 }
+LOG_RING_FEATURE_SETS = {
+    "log_console": ["--features", "log_console"],
+    "log_ring": ["--features", "log_ring"],
+}
 CAPTURE_FEATURE_SETS = {
     "graphics": FEATURE_SETS["graphics"],
     "graphics_capture": ["--features", "graphics_capture"],
@@ -226,12 +230,18 @@ def main() -> int:
     mode.add_argument("--update-baseline", action="store_true")
     mode.add_argument("--console-protocol", action="store_true")
     mode.add_argument("--graphics-capture", action="store_true")
+    mode.add_argument("--heap-statistics", action="store_true")
+    mode.add_argument("--log-ring", action="store_true")
     arguments = parser.parse_args()
     comparison = None
     if arguments.console_protocol:
         comparison = CONSOLE_FEATURE_SETS
     elif arguments.graphics_capture:
         comparison = CAPTURE_FEATURE_SETS
+    elif arguments.log_ring:
+        comparison = LOG_RING_FEATURE_SETS
+    elif arguments.heap_statistics:
+        comparison = {"default": [], "heap_statistics": ["--features", "heap_statistics"]}
     check_baseline = not arguments.update_baseline and comparison is None
     if check_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
         check_baseline_update(base, os.environ.get("SIZE_PROBE_PULL_REQUEST_BODY", ""))

@@ -375,8 +375,8 @@ fn is_valid_heap_range(start: *mut u8, size: usize) -> bool {
 /// (`(0..N).rev()`), falling back across the remaining capable regions if the preferred region
 /// is uninitialized, lacks a requested capability, violates DMA alignment, or is full.
 ///
-/// Allocation and deallocation can access free lists in any managed region. Perform
-/// those operations while all registered regions are accessible.
+/// Allocation, deallocation and heap statistics queries can access free lists in any
+/// managed region. Perform those operations while all registered regions are accessible.
 pub struct RegionManager<const N: usize> {
     inner: Mutex<RefCell<RegionManagerInner<N>>>,
 }
@@ -530,6 +530,31 @@ impl<const N: usize> RegionManager<N> {
 }
 
 impl<const N: usize> ManagerTrait for RegionManager<N> {
+    #[cfg(feature = "heap_statistics")]
+    fn get_heap_region_statistics(
+        &self,
+        start_index: usize,
+    ) -> Option<crate::HeapRegionStatistics> {
+        critical_section::with(|cs| {
+            let inner = self.inner.borrow_ref(cs);
+            let (index, region) = inner
+                .regions
+                .iter()
+                .enumerate()
+                .skip(start_index)
+                .find(|(_, region)| !region.is_empty())?;
+            let (largest_free_block, free_block_count) = region.heap.free_blocks();
+            Some(crate::HeapRegionStatistics {
+                index,
+                capabilities: region.descriptor.capabilities,
+                dma_alignment: region.dma_alignment(),
+                free_bytes: region.heap.free(),
+                largest_free_block,
+                free_block_count,
+            })
+        })
+    }
+
     unsafe fn allocate(
         &self,
         capabilities: CapabilityFlags,

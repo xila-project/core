@@ -13,6 +13,7 @@ pub mod i2c;
 #[cfg(feature = "i2s")]
 pub mod i2s;
 pub mod kind;
+pub mod log;
 pub mod mqtt;
 pub mod neural_network;
 pub mod one_wire;
@@ -20,6 +21,8 @@ pub mod power;
 pub mod pwm;
 pub mod real_time_clock;
 pub mod screen;
+#[cfg(feature = "sensor")]
+pub mod sensor;
 pub mod spi;
 pub mod uart;
 #[cfg(feature = "usb-device")]

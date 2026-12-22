@@ -15,6 +15,7 @@
 //! | `b'I'`    | `0x49` | I2S                 | `device::i2s` / `drivers_peripherals::i2s` |
 //! | `b'N'`    | `0x4E` | Neural network      | `device::neural_network` / `drivers_neural_network` |
 //! | `b'P'`    | `0x50` | System power        | `device::power` / `drivers_peripherals::power` |
+//! | `b'S'`    | `0x53` | Sensor              | `device::sensor` / `drivers_peripherals::sensor` |
 //! | `b'T'`    | `0x54` | Terminal / character| `file_system::character_device`          |
 //! | `b'U'`    | `0x55` | USB device          | `device::usb_device`                     |
 //! | `b'W'`    | `0x57` | Watchdog            | `device::watchdog` / `drivers_peripherals::watchdog` |
@@ -25,6 +26,7 @@
 //! | `b'g'`    | `0x67` | GPIO                | `device::gpio` / `drivers_peripherals::gpio` |
 //! | `b'h'`    | `0x68` | Human interface emulation | `device::human_interface` / `drivers_peripherals::human_interface` |
 //! | `b'i'`    | `0x69` | I2C                 | `device::i2c` / `drivers_peripherals::i2c`|
+//! | `b'l'`    | `0x6C` | Log                 | `device::log` / `drivers_core`           |
 //! | `b'n'`    | `0x6E` | Network interface   | `network`                                |
 //! | `b'o'`    | `0x6F` | 1-Wire               | `device::one_wire` / `drivers_peripherals::one_wire` |
 //! | `b'p'`    | `0x70` | PWM                 | `device::pwm` / `drivers_peripherals::pwm`|
@@ -67,6 +69,10 @@ pub const NEURAL_NETWORK: u8 = b'N';
 /// System power actions: power off, restart, sleep (`b'P'`).
 pub const POWER: u8 = b'P';
 
+/// Sensor quantities and sampling limits.
+#[cfg(feature = "sensor")]
+pub const SENSOR: u8 = b'S';
+
 /// Terminal capability query and line discipline attributes on character
 /// devices (`b'T'`).
 ///
@@ -100,6 +106,9 @@ pub const HUMAN_INTERFACE: u8 = b'h';
 
 /// Inter-Integrated Circuit bus endpoint (`b'i'`).
 pub const I2C: u8 = b'i';
+
+/// Log ring buffer and run-time levels (`b'l'`).
+pub const LOG: u8 = b'l';
 
 /// Network interface configuration and routing (`b'n'`).
 pub const NETWORK: u8 = b'n';
@@ -135,6 +144,8 @@ pub const ALL: &[u8] = &[
     BLUETOOTH,
     NEURAL_NETWORK,
     POWER,
+    #[cfg(feature = "sensor")]
+    SENSOR,
     TERMINAL,
     #[cfg(feature = "usb-device")]
     USB_DEVICE,
@@ -146,6 +157,7 @@ pub const ALL: &[u8] = &[
     GPIO,
     HUMAN_INTERFACE,
     I2C,
+    LOG,
     NETWORK,
     ONE_WIRE,
     PWM,

@@ -50,6 +50,7 @@ crash = ["dep:crash", "task/crash", "executable/crash"]
 # lines of the crash report. The board crate installs the ring, and mounts
 # `/devices/log` with the `log_device` feature of `xila-drivers-core`.
 log_ring_buffer = ["log/ring_buffer"]
+heap_statistics = ["memory/heap_statistics"]
 # The storage format operation of the virtual file system:
 # `virtual_file_system::VirtualFileSystem::format_block_device`, which formats
 # a registered block device and mounts a file system on it. Off on boards with
@@ -89,6 +90,7 @@ graphics_user_interface_inspection = [
 ]
 file_browser = ["graphics", "graphics/file_browser", "executable/file_browser"]
 file_browser_grid = ["file_browser", "graphics/file_browser_grid"]
+file_browser_actions = ["file_browser", "graphics/file_browser_actions"]
 modal_dialog = ["graphics", "graphics/modal_dialog"]
 screen_idle = ["graphics", "graphics/screen_idle"]
 graphics_rendering_rgb565 = ["graphics", "graphics/rendering_rgb565"]
