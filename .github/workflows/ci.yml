@@ -254,6 +254,8 @@ jobs:
           SIZE_PROBE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
           SIZE_PROBE_PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
         run: mise run size:probe
+      - name: "Test | Services flash and static RAM"
+        run: mise run size:probe -- --services
 
   xtensa:
     name: Xtensa

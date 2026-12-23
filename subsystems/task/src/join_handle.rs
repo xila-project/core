@@ -50,3 +50,32 @@ impl<T> JoinHandle<T> {
         self.0.signaled()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::JoinHandle;
+    use core::task::{Context, Poll, Waker};
+    use portable_atomic::{AtomicBool, Ordering};
+    use portable_atomic_util::{Arc, task::Wake};
+
+    struct Flag(AtomicBool);
+
+    impl Wake for Flag {
+        fn wake(this: Arc<Self>) {
+            this.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn poll_join_wakes_the_waiter_and_returns_the_result() {
+        let flag = Arc::new(Flag(AtomicBool::new(false)));
+        let waker = Waker::from(flag.clone());
+        let mut context = Context::from_waker(&waker);
+        let (sender, mut receiver) = JoinHandle::new();
+        assert_eq!(receiver.poll_join(&mut context), Poll::Pending);
+        assert!(!flag.0.load(Ordering::Relaxed));
+        sender.signal(7);
+        assert!(flag.0.load(Ordering::Relaxed));
+        assert_eq!(receiver.poll_join(&mut context), Poll::Ready(7));
+    }
+}
