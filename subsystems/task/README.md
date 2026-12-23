@@ -304,5 +304,5 @@ the owner or root can select a task. Call `ForegroundTask::interrupt` from
 a task when the terminal receives Control+C in canonical mode.
 
 A shell selects itself. Each pipeline stage calls `follow_parent_interrupts`.
-An executable can opt in through `Launch::follow_interrupts`. A background
+An executable can opt in through `Launch::with_parent_interrupts`. A background
 job does neither. Signals are cooperative.

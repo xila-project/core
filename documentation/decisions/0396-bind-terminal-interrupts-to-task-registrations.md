@@ -5,6 +5,12 @@
 - Issue: [Applications #572](https://github.com/xila-project/applications/issues/572)
 - Related: [Checked task signals](0382-check-the-owner-before-signaling-a-task.md)
 
+## Context
+
+A command can run without reading standard input. The console must know
+which task to interrupt. The task manager can reuse a numeric identifier
+after a task exits. The owner of a live task can also change.
+
 ## Decision
 
 Use a nonzero task generation for the terminal control. Reserve zero to clear
@@ -17,13 +23,21 @@ own task. A program that runs under another identity does so after the grant.
 This avoids giving the caller permission to send arbitrary signals to that
 identity. A background task does not opt in. Adoption clears the link.
 
+## Alternatives
+
+- A numeric task identifier can select a different task after reuse.
+- A permission check only at selection would accept an owner change.
+  Recheck both the caller and the target before each delivery.
+- A separate reader in the shell could consume passwords or raw data.
+  Leave input processing in the console.
+
 ## Cost
 
 The task manager walks the task table on an interrupt. It allocates no queue.
 The feature adds one Boolean field per task. The Cortex-M Core probe used
-172696 bytes of flash and 140 bytes of static RAM with the feature off.
-With `terminal_interrupt`, it used 174000 bytes and 140 bytes. The probe
-exercises the task methods. It excludes the console and shell.
+172696 bytes of flash with the feature off and 173760 bytes with it on.
+Both builds used 140 bytes of static RAM. The probe exercises the task
+methods. It excludes the console and shell.
 
 ## Limits
 

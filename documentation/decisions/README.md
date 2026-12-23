@@ -204,3 +204,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0393](0393-scale-the-interface-with-the-screen-density.md) | Scale the interface with the screen density | Accepted | 2026-12-23 |
 | [0394](0394-select-the-on-screen-keyboard-layout.md) | Select the layout of the on-screen keyboard | Accepted | 2026-12-23 |
 | [0395](0395-keep-the-posix-current-directory-as-a-path.md) | Keep the POSIX current directory as an unresolved path | Accepted | 2026-12-23 |
+| [0396](0396-bind-terminal-interrupts-to-task-registrations.md) | Bind terminal interrupts to task registrations | Accepted | 2026-12-23 |
