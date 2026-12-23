@@ -316,12 +316,10 @@ async fn identical_metadata_writes_are_skipped_without_changing_errors() {
     virtual_file_system
         .users_manager()
         .add_group(group, "metadata_group", &[])
-        .await
         .unwrap();
     virtual_file_system
         .users_manager()
         .add_user(user, "metadata_user", group, "/users/metadata_user")
-        .await
         .unwrap();
 
     File::write_to_path(virtual_file_system, task, "/file", b"data")
@@ -412,7 +410,6 @@ async fn identical_metadata_writes_are_skipped_without_changing_errors() {
     virtual_file_system
         .users_manager()
         .add_user(other_user, "other_user", group, "/users/other_user")
-        .await
         .unwrap();
     virtual_file_system
         .task_manager()

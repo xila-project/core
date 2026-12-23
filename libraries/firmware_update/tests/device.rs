@@ -140,7 +140,6 @@ async fn vfs_stream_is_exclusive_explicit_and_privileged() {
             GroupIdentifier::ROOT,
             "/users/unprivileged",
         )
-        .await
         .unwrap();
     vfs.task_manager().set_user(task, user).unwrap();
     assert_matches!(

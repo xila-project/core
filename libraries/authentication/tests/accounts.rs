@@ -200,7 +200,7 @@ async fn creating_a_user_provisions_the_recorded_home() {
         .unwrap();
 
     assert_eq!(
-        context.users_manager.get_user_home(alice).await.unwrap(),
+        context.users_manager.get_user_home(alice).unwrap(),
         "/users/alice"
     );
     let group = GroupIdentifier::new(alice.as_u16());
@@ -209,7 +209,7 @@ async fn creating_a_user_provisions_the_recorded_home() {
         Ok(group)
     );
     assert_eq!(
-        context.users_manager.get_group_name(group).await.as_deref(),
+        context.users_manager.get_group_name(group).as_deref(),
         Ok("alice")
     );
     assert!(context.users_manager.is_in_group(alice, group));
@@ -234,10 +234,7 @@ async fn creating_a_user_provisions_the_recorded_home() {
 
     // The recorded home survives a reboot.
     let users_manager = reload(&context).await;
-    assert_eq!(
-        users_manager.get_user_home(alice).await.unwrap(),
-        "/users/alice"
-    );
+    assert_eq!(users_manager.get_user_home(alice).unwrap(), "/users/alice");
 }
 
 #[task::test]
@@ -330,8 +327,8 @@ async fn version_zero_records_fall_back_to_the_identifier_home_without_writing()
 
     let users_manager = reload(&context).await;
     let bob = UserIdentifier::new(42);
-    assert_eq!(users_manager.get_user_name(bob).await.unwrap(), "bob");
-    assert_eq!(users_manager.get_user_home(bob).await.unwrap(), "/users/42");
+    assert_eq!(users_manager.get_user_name(bob).unwrap(), "bob");
+    assert_eq!(users_manager.get_user_home(bob).unwrap(), "/users/42");
     // Loading is read-only: the record is untouched.
     assert_eq!(
         read(&context, "/system/accounts/users/bob")
@@ -362,7 +359,7 @@ async fn version_zero_records_fall_back_to_the_identifier_home_without_writing()
     assert!(record.contains(r#""version":1"#), "{record}");
     assert!(record.contains(r#""home":"/users/42""#), "{record}");
     assert_eq!(
-        reload(&context).await.get_user_home(bob).await.unwrap(),
+        reload(&context).await.get_user_home(bob).unwrap(),
         "/users/42"
     );
     assert_eq!(
@@ -397,18 +394,8 @@ async fn unsupported_records_are_not_loaded() {
         .unwrap();
     }
     let users_manager = reload(&context).await;
-    assert!(
-        !users_manager
-            .exists_user(UserIdentifier::new(50))
-            .await
-            .unwrap()
-    );
-    assert!(
-        !users_manager
-            .exists_user(UserIdentifier::new(51))
-            .await
-            .unwrap()
-    );
+    assert!(!users_manager.exists_user(UserIdentifier::new(50)).unwrap());
+    assert!(!users_manager.exists_user(UserIdentifier::new(51)).unwrap());
     assert_matches!(
         authentication::user::authenticate_user(&context, "future", &password).await,
         Err(Error::UnsupportedUserRecordVersion)
@@ -445,7 +432,7 @@ async fn renaming_keeps_the_recorded_home() {
         .unwrap();
 
     assert_eq!(
-        context.users_manager.get_user_name(alice).await.unwrap(),
+        context.users_manager.get_user_name(alice).unwrap(),
         "alicia"
     );
     assert_eq!(
@@ -482,15 +469,9 @@ async fn renaming_keeps_the_recorded_home() {
     );
 
     let users_manager = reload(&context).await;
-    assert_eq!(users_manager.get_user_name(alice).await.unwrap(), "alicia");
-    assert_eq!(
-        users_manager.get_user_home(alice).await.unwrap(),
-        "/users/alice"
-    );
-    assert_eq!(
-        users_manager.get_user_home(bob).await.unwrap(),
-        "/users/bob"
-    );
+    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alicia");
+    assert_eq!(users_manager.get_user_home(alice).unwrap(), "/users/alice");
+    assert_eq!(users_manager.get_user_home(bob).unwrap(), "/users/bob");
 }
 
 #[task::test]
@@ -512,11 +493,8 @@ async fn an_interrupted_rename_loads_under_the_new_name() {
         .await
         .unwrap();
     let users_manager = reload(&context).await;
-    assert_eq!(users_manager.get_user_name(alice).await.unwrap(), "alicia");
-    assert_eq!(
-        users_manager.get_user_home(alice).await.unwrap(),
-        "/users/alice"
-    );
+    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alicia");
+    assert_eq!(users_manager.get_user_home(alice).unwrap(), "/users/alice");
     let boot = Context {
         users_manager,
         ..context
@@ -574,7 +552,7 @@ async fn a_missing_home_parent_prevents_account_creation() {
         authentication::user::create_user(&context, "carol", &password, Some(identifier)).await,
         Err(Error::FailedToProvisionUserHome(io_error::Kind::NotFound))
     );
-    assert!(!context.users_manager.exists_user(identifier).await.unwrap());
+    assert!(!context.users_manager.exists_user(identifier).unwrap());
     assert!(!exists(&context, "/system/accounts/users/carol").await);
     assert!(!exists(&context, "/users").await);
 }
@@ -609,7 +587,6 @@ async fn a_home_owned_by_someone_else_is_not_reused() {
         !context
             .users_manager
             .exists_user(UserIdentifier::new(1500))
-            .await
             .unwrap()
     );
 }
@@ -647,7 +624,7 @@ async fn a_failed_rewrite_still_commits_the_rename() {
     assert!(record.contains(r#""name":"alice""#), "{record}");
     // The registry follows the moved record, so the new name is not free.
     assert_eq!(
-        context.users_manager.get_user_name(alice).await.unwrap(),
+        context.users_manager.get_user_name(alice).unwrap(),
         "alicia"
     );
     assert_matches!(
@@ -661,7 +638,7 @@ async fn a_failed_rewrite_still_commits_the_rename() {
         alice
     );
     let users_manager = reload(&context).await;
-    assert_eq!(users_manager.get_user_name(alice).await.unwrap(), "alicia");
+    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alicia");
 }
 
 #[task::test]
@@ -703,7 +680,7 @@ async fn a_home_that_is_not_a_directory_is_not_used() {
         authentication::user::create_user(&context, "erin", &password, Some(identifier)).await,
         Err(Error::UserHomeAlreadyUsed)
     );
-    assert!(!context.users_manager.exists_user(identifier).await.unwrap());
+    assert!(!context.users_manager.exists_user(identifier).unwrap());
 }
 
 #[task::test]
@@ -721,7 +698,7 @@ async fn a_symbolic_link_is_not_used_as_a_home() {
         authentication::user::create_user(&context, "carol", &password, Some(identifier)).await,
         Err(Error::UserHomeAlreadyUsed)
     );
-    assert!(!context.users_manager.exists_user(identifier).await.unwrap());
+    assert!(!context.users_manager.exists_user(identifier).unwrap());
     assert!(!exists(&context, "/system/accounts/users/carol").await);
     let mut target = [0; 7];
     assert_eq!(
@@ -770,13 +747,7 @@ async fn a_failed_record_save_leaves_the_home_available_for_retry() {
             Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
         );
         assert_eq!(read(&context, record).await, "existing");
-        assert!(
-            !context
-                .users_manager
-                .exists_user(first_identifier)
-                .await
-                .unwrap()
-        );
+        assert!(!context.users_manager.exists_user(first_identifier).unwrap());
         assert_eq!(exists(&context, home).await, existing_home);
 
         vfs.remove(context.task, record).await.unwrap();
@@ -813,7 +784,6 @@ async fn an_explicit_version_zero_is_read_like_a_missing_version() {
     assert_eq!(
         users_manager
             .get_user_home(UserIdentifier::new(43))
-            .await
             .unwrap(),
         "/users/43"
     );
@@ -865,14 +835,8 @@ async fn renaming_waits_for_a_creation_with_the_same_destination() {
     );
 
     let users_manager = reload(&context).await;
-    assert_eq!(
-        users_manager.get_user_name(original).await.unwrap(),
-        "alice"
-    );
-    assert_eq!(
-        users_manager.get_user_name(created).await.unwrap(),
-        "alicia"
-    );
+    assert_eq!(users_manager.get_user_name(original).unwrap(), "alice");
+    assert_eq!(users_manager.get_user_name(created).unwrap(), "alicia");
 }
 
 #[task::test]
@@ -917,20 +881,8 @@ async fn a_failed_random_read_leaves_no_account() {
     ] {
         assert!(!exists(&context, path).await, "{path}");
     }
-    assert!(
-        context
-            .users_manager
-            .get_user_identifier("alice")
-            .await
-            .is_err()
-    );
-    assert!(
-        context
-            .users_manager
-            .get_group_identifier("alice")
-            .await
-            .is_err()
-    );
+    assert!(context.users_manager.get_user_identifier("alice").is_err());
+    assert!(context.users_manager.get_group_identifier("alice").is_err());
 }
 
 #[task::test]
@@ -1051,13 +1003,7 @@ async fn an_existing_group_record_is_never_overwritten() {
         Err(Error::FailedToWriteGroupFile(io_error::Kind::AlreadyExists))
     );
     assert_eq!(read(&context, path).await, record);
-    assert!(
-        !context
-            .users_manager
-            .exists_group(identifier)
-            .await
-            .unwrap()
-    );
+    assert!(!context.users_manager.exists_group(identifier).unwrap());
 }
 
 #[task::test]
@@ -1253,12 +1199,7 @@ async fn a_renamed_account_recovers_after_each_write() {
         async |boot| {
             // The interrupted rename moved the record or not: the account
             // loads under one of its two names.
-            let name = if boot
-                .users_manager
-                .get_user_identifier("alicia")
-                .await
-                .is_ok()
-            {
+            let name = if boot.users_manager.get_user_identifier("alicia").is_ok() {
                 "alicia"
             } else {
                 "alice"

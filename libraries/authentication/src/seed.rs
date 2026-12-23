@@ -76,11 +76,10 @@ async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<
             return Err(invalid());
         }
     } else {
-        if context.users_manager.get_group_name(group_id).await.is_ok()
+        if context.users_manager.get_group_name(group_id).is_ok()
             || context
                 .users_manager
                 .get_group_identifier(SUDO_GROUP_NAME)
-                .await
                 .is_ok()
         {
             return Err(invalid());
@@ -96,7 +95,6 @@ async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<
         context
             .users_manager
             .add_group(group_id, SUDO_GROUP_NAME, &[])
-            .await
             .map_err(Error::FailedToAddGroup)?;
     }
     Ok(true)

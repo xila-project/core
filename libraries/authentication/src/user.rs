@@ -18,6 +18,7 @@ use alloc::{
 };
 use file_system::{AccessFlags, Path, PathOwned};
 use miniserde::{Deserialize, Serialize};
+use shared::future::{SingleCopy, single_copy};
 use users::{
     GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
@@ -175,16 +176,14 @@ impl User {
 
     /// Register the information from this account record, including supplementary membership.
     pub(crate) async fn register(&self, manager: &users::Manager) -> users::Result<()> {
-        manager
-            .register_user(
-                self.get_identifier(),
-                self.get_name(),
-                self.get_primary_group(),
-                self.get_home(),
-                self.is_login_disabled(),
-                self.sudo,
-            )
-            .await
+        manager.register_user(
+            self.get_identifier(),
+            self.get_name(),
+            self.get_primary_group(),
+            self.get_home(),
+            self.is_login_disabled(),
+            self.sudo,
+        )
     }
 
     /// Returns the user's password hash as a string slice.
@@ -291,11 +290,7 @@ async fn check_login(context: &Context<'_>, user: &User) -> Result<()> {
     let identifier = user.get_identifier();
     // The built-in root identity has no account record.
     if identifier == UserIdentifier::ROOT
-        || context
-            .users_manager
-            .get_user_identifier(user.get_name())
-            .await
-            != Ok(identifier)
+        || context.users_manager.get_user_identifier(user.get_name()) != Ok(identifier)
     {
         return Err(Error::FailedToGetUserIdentifier(
             users::Error::InvalidUserIdentifier,
@@ -361,7 +356,16 @@ pub async fn authenticate_user(
 /// - File system errors (reading, writing user file)
 /// - Salt generation failures
 /// - JSON parsing errors
-pub async fn set_first_password(
+#[inline(never)]
+pub fn set_first_password(
+    context: &Context<'_>,
+    user_name: &str,
+    new_password: &str,
+) -> SingleCopy<impl Future<Output = Result<UserIdentifier>>> {
+    single_copy(set_first_password_body(context, user_name, new_password))
+}
+
+async fn set_first_password_body(
     context: &Context<'_>,
     user_name: &str,
     new_password: &str,
@@ -434,7 +438,16 @@ pub async fn create_user(
 /// This operation checks and creates the account while holding the account
 /// mutation lock, so concurrent first-login requests cannot create two
 /// accounts.
-pub async fn create_first_user(
+#[inline(never)]
+pub fn create_first_user(
+    context: &Context<'_>,
+    user_name: &str,
+    password: &str,
+) -> SingleCopy<impl Future<Output = Result<UserIdentifier>>> {
+    single_copy(create_first_user_body(context, user_name, password))
+}
+
+async fn create_first_user_body(
     context: &Context<'_>,
     user_name: &str,
     password: &str,
@@ -444,16 +457,10 @@ pub async fn create_first_user(
         return Err(Error::EmptyPassword);
     }
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    if context.users_manager.has_persistent_accounts().await || crate::has_accounts(context).await?
-    {
+    if context.users_manager.has_persistent_accounts() || crate::has_accounts(context).await? {
         return Err(Error::AccountAlreadyExists);
     }
-    if context
-        .users_manager
-        .get_group_identifier(SUDO_GROUP_NAME)
-        .await
-        != Ok(SUDO_GROUP_IDENTIFIER)
-    {
+    if context.users_manager.get_group_identifier(SUDO_GROUP_NAME) != Ok(SUDO_GROUP_IDENTIFIER) {
         return Err(Error::FailedToCreateUser(
             users::Error::InvalidGroupIdentifier,
         ));
@@ -476,7 +483,7 @@ pub(crate) async fn create_user_locked(
         return Err(Error::EmptyPassword);
     }
     // - Never hand an existing home to a different account.
-    if users_manager.is_user_home(&home).await {
+    if users_manager.is_user_home(&home) {
         return Err(Error::UserHomeAlreadyUsed);
     }
 
@@ -501,20 +508,18 @@ pub(crate) async fn create_user_locked(
         (None, Some(identifier)) => identifier,
         (None, None) => users_manager
             .get_new_private_user_identifier()
-            .await
             .map_err(Error::FailedToGetNewUserIdentifier)?,
     };
 
     if users_manager
         .exists_user(user_identifier)
-        .await
         .map_err(Error::FailedToCreateUser)?
     {
         return Err(Error::FailedToCreateUser(
             users::Error::DuplicateUserIdentifier,
         ));
     }
-    if users_manager.get_user_identifier(user_name).await.is_ok() {
+    if users_manager.get_user_identifier(user_name).is_ok() {
         return Err(Error::FailedToCreateUser(users::Error::DuplicateUserName));
     }
     let primary_group = GroupIdentifier::new(user_identifier.as_u16());
@@ -558,7 +563,7 @@ pub(crate) async fn create_user_locked(
     if result.is_err()
         && let Some(path) = created_group_file
     {
-        match users_manager.remove_group(primary_group).await {
+        match users_manager.remove_group(primary_group) {
             Ok(()) => remove_created_entry(context, &path).await,
             Err(error) => log::warning!(
                 "Failed to remove a private group after account creation failed: {error}"
@@ -727,12 +732,12 @@ pub(crate) async fn change_user_name_locked(
         read_user_file_at_path(context, &mut Vec::new(), &current_path, current_name).await?;
     let identifier = user.get_identifier();
 
-    if users_manager.get_user_name(identifier).await.as_deref() != Ok(current_name) {
+    if users_manager.get_user_name(identifier).as_deref() != Ok(current_name) {
         return Err(Error::FailedToRenameUser(
             users::Error::InvalidUserIdentifier,
         ));
     }
-    if users_manager.get_user_identifier(new_name).await.is_ok() {
+    if users_manager.get_user_identifier(new_name).is_ok() {
         return Err(Error::FailedToRenameUser(users::Error::DuplicateUserName));
     }
     match virtual_file_system
@@ -751,7 +756,7 @@ pub(crate) async fn change_user_name_locked(
         .await
         .map_err(Error::FailedToWriteUserFile)?;
 
-    if let Err(error) = users_manager.rename_user(identifier, new_name).await {
+    if let Err(error) = users_manager.rename_user(identifier, new_name) {
         if let Err(rollback_error) = virtual_file_system
             .rename(task, &new_path, &current_path)
             .await
@@ -818,7 +823,17 @@ async fn read_user_file_at_path(
 }
 
 // Login reports open and close errors separately.
-async fn read_user_file_for_login(
+#[inline(never)]
+fn read_user_file_for_login(
+    context: &Context<'_>,
+    buffer: &mut Vec<u8>,
+    path: &Path,
+    name: &str,
+) -> SingleCopy<impl Future<Output = Result<User>>> {
+    single_copy(read_user_file_for_login_body(context, buffer, path, name))
+}
+
+async fn read_user_file_for_login_body(
     context: &Context<'_>,
     buffer: &mut Vec<u8>,
     path: &Path,

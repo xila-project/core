@@ -202,22 +202,21 @@ async fn boot_skips_an_oversize_group_and_an_account_with_excess_nesting() {
     clear_messages();
     let loaded = load(&context).await;
     assert_eq!(
-        loaded.get_group_identifier("people").await.unwrap(),
+        loaded.get_group_identifier("people").unwrap(),
         GroupIdentifier::new(1000)
     );
     assert_eq!(
         loaded
             .get_user_name(users::UserIdentifier::new(1001))
-            .await
             .unwrap(),
         "good"
     );
     assert_matches!(
-        loaded.get_group_identifier("extra").await,
+        loaded.get_group_identifier("extra"),
         Err(users::Error::InvalidGroupIdentifier)
     );
     assert_matches!(
-        loaded.get_user_name(users::UserIdentifier::new(1003)).await,
+        loaded.get_user_name(users::UserIdentifier::new(1003)),
         Err(users::Error::InvalidUserIdentifier)
     );
     let logs = messages();
@@ -263,11 +262,10 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     // A clean disk loads without a single skipped record.
     clear_messages();
     let users_manager = load(&context).await;
-    assert_eq!(users_manager.get_user_name(alice).await.unwrap(), "alice");
+    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alice");
     assert_eq!(
         users_manager
             .get_group_name(GroupIdentifier::new(1000))
-            .await
             .unwrap(),
         "people"
     );
@@ -321,7 +319,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     .unwrap();
     clear_messages();
     let users_manager = load(&context).await;
-    assert_eq!(users_manager.get_user_name(alice).await.unwrap(), "alice");
+    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alice");
     let skipped: Vec<_> = messages()
         .into_iter()
         .filter(|message| message.contains("Skipped"))
@@ -368,10 +366,10 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
         users_manager,
         ..context
     };
-    assert_eq!(users_manager.get_user_name(alice).await.unwrap(), "alice");
-    assert_eq!(users_manager.get_user_name(carol).await.unwrap(), "carol");
+    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alice");
+    assert_eq!(users_manager.get_user_name(carol).unwrap(), "carol");
     assert_matches!(
-        users_manager.get_user_identifier("bob").await,
+        users_manager.get_user_identifier("bob"),
         Err(users::Error::InvalidUserIdentifier)
     );
     assert_eq!(
@@ -450,15 +448,13 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
         root_boot
             .users_manager
             .get_user_name(users::UserIdentifier::ROOT)
-            .await
             .unwrap(),
         "root"
     );
     assert_matches!(
         root_boot
             .users_manager
-            .get_user_name(users::UserIdentifier::new(1500))
-            .await,
+            .get_user_name(users::UserIdentifier::new(1500)),
         Err(users::Error::InvalidUserIdentifier)
     );
     assert_matches!(

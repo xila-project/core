@@ -31,8 +31,7 @@ Any solution must satisfy four constraints:
    and synchronous task and account tables ([0354](0354-synchronous-task-and-account-tables.md))
    free of new asynchronous state machines.
 3. Never deadlock callers that drive virtual file system futures with
-   `task::block_on` (for example `SynchronousFile::open`, `core::fmt::Write for File`,
-   and `wasm32` host bindings).
+   `task::block_on` (for example `SynchronousFile::open` and `wasm32` host bindings).
 4. Respect Xila's design priorities: zero added RAM where possible and minimal
    flash growth on 32-bit targets.
 

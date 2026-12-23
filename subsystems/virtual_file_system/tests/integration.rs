@@ -747,7 +747,7 @@ async fn homes_come_from_the_account_record_not_the_current_name() {
         .unwrap();
     let users_manager = vfs.users_manager();
     let group = users::GroupIdentifier::new(1000);
-    users_manager.add_group(group, "people", &[]).await.unwrap();
+    users_manager.add_group(group, "people", &[]).unwrap();
 
     // Root has no account record and a fixed home.
     assert_eq!(
@@ -761,14 +761,13 @@ async fn homes_come_from_the_account_record_not_the_current_name() {
     let alice = users::UserIdentifier::new(1000);
     users_manager
         .add_user(alice, "alice", group, "/users/alice")
-        .await
         .unwrap();
     let home = vfs.ensure_user_home(task, alice).await.unwrap();
     assert_eq!(home.as_str(), "/users/alice");
     assert_eq!(vfs.get_statistics(&home).await.unwrap().user, alice);
 
     // Renaming keeps the recorded home and its contents.
-    users_manager.rename_user(alice, "alicia").await.unwrap();
+    users_manager.rename_user(alice, "alicia").unwrap();
     assert_eq!(
         vfs.ensure_user_home(task, alice).await.unwrap().as_str(),
         "/users/alice"
@@ -789,7 +788,6 @@ async fn homes_come_from_the_account_record_not_the_current_name() {
     let legacy = users::UserIdentifier::new(1001);
     users_manager
         .add_user(legacy, "legacy", group, "/users/1001")
-        .await
         .unwrap();
     assert_eq!(
         vfs.ensure_user_home(task, legacy).await.unwrap().as_str(),
@@ -800,7 +798,6 @@ async fn homes_come_from_the_account_record_not_the_current_name() {
     let escaped = users::UserIdentifier::new(1002);
     users_manager
         .add_user(escaped, "escaped", group, "/system")
-        .await
         .unwrap();
     assert_eq!(
         vfs.ensure_user_home(task, escaped).await,
@@ -820,11 +817,9 @@ async fn global_application_storage_follows_posix_and_user_app_storage_is_separa
     let user = users::UserIdentifier::new(1000);
     vfs.users_manager()
         .add_group(group, "test-user", &[])
-        .await
         .unwrap();
     vfs.users_manager()
         .add_user(user, "test-user", group, "/users/test-user")
-        .await
         .unwrap();
 
     let global_directory = Path::from_str("/data/applications/clock");
@@ -1273,7 +1268,6 @@ async fn unprivileged_user(vfs: &VirtualFileSystem) -> users::UserIdentifier {
             users::GroupIdentifier::ROOT,
             "/users/unprivileged",
         )
-        .await
         .unwrap();
     user
 }
@@ -1424,19 +1418,13 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
     let user_b = users::UserIdentifier::new(1002);
     vfs.users_manager()
         .add_group(group_a, "alice", &[])
-        .await
         .unwrap();
     vfs.users_manager()
         .add_user(user_a, "alice", group_a, "/users/alice")
-        .await
         .unwrap();
-    vfs.users_manager()
-        .add_group(group_b, "bob", &[])
-        .await
-        .unwrap();
+    vfs.users_manager().add_group(group_b, "bob", &[]).unwrap();
     vfs.users_manager()
         .add_user(user_b, "bob", group_b, "/users/bob")
-        .await
         .unwrap();
 
     // Non-root users can create files in /data/shared, /temporary, and /temporary/cache,
@@ -5904,12 +5892,10 @@ mod symlink_confinement_regression_tests {
         virtual_file_system
             .users_manager()
             .add_group(group, "test-group", &[])
-            .await
             .unwrap();
         virtual_file_system
             .users_manager()
             .add_user(user, "test-user", group, "/users/test-user")
-            .await
             .unwrap();
         virtual_file_system
             .task_manager()

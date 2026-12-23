@@ -1,4 +1,5 @@
 use file_system::{AccessFlags, Path};
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 
@@ -32,7 +33,26 @@ impl<'a> Standard<'a> {
         .await
     }
 
-    async fn open_inner(
+    #[inline(never)]
+    fn open_inner(
+        standard_input: &Path,
+        standard_output: &Path,
+        standard_error: &Path,
+        task: TaskIdentifier,
+        virtual_file_system: &'a VirtualFileSystem,
+        context: &'static ExecutableContext,
+    ) -> SingleCopy<impl Future<Output = Result<Self>>> {
+        single_copy(Self::open_inner_body(
+            standard_input,
+            standard_output,
+            standard_error,
+            task,
+            virtual_file_system,
+            context,
+        ))
+    }
+
+    async fn open_inner_body(
         standard_input: &Path,
         standard_output: &Path,
         standard_error: &Path,

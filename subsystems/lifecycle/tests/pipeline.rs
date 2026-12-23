@@ -162,12 +162,9 @@ async fn privileged_request_runs_the_pipeline_and_data_survives() {
     // Unprivileged callers are rejected by the power device permissions.
     let users = vfs.users_manager();
     let group = users::GroupIdentifier::new(1001);
-    users.add_group(group, "users", &[]).await.unwrap();
+    users.add_group(group, "users", &[]).unwrap();
     let user = users::UserIdentifier::new(1001);
-    users
-        .add_user(user, "user", group, "/users/user")
-        .await
-        .unwrap();
+    users.add_user(user, "user", group, "/users/user").unwrap();
     manager.set_user(task, user).unwrap();
     assert_eq!(
         lifecycle::request(vfs, task, Action::PowerOff, 0).await,

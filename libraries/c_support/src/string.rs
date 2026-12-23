@@ -88,7 +88,11 @@ pub unsafe fn string_compare_bounded(
     num: usize,
 ) -> c_int {
     unsafe {
-        if str1.is_null() || str2.is_null() || num == 0 {
+        if num == 0 {
+            return 0;
+        }
+
+        if str1.is_null() || str2.is_null() {
             return if str1.is_null() && str2.is_null() {
                 0
             } else if str1.is_null() {
@@ -98,8 +102,9 @@ pub unsafe fn string_compare_bounded(
             };
         }
 
-        let len1 = min(string_get_length(str1), num);
-        let len2 = min(string_get_length(str2), num);
+        // An array of `num` bytes needs no terminator: do not read past it.
+        let len1 = string_get_length_bounded(str1, num);
+        let len2 = string_get_length_bounded(str2, num);
         let min_len = min(len1, len2);
 
         // Use Rust's slice comparison for the overlapping part
@@ -278,6 +283,21 @@ mod tests {
     use super::*;
     use crate::memory::memory_deallocate;
     use core::ffi::CStr;
+
+    #[test]
+    fn bounded_compare_stops_at_the_limit() {
+        // No terminator: the limit ends each array.
+        let abc = (*b"abc").map(|byte| byte as c_char);
+        let abd = (*b"abd").map(|byte| byte as c_char);
+        // SAFETY: each pointer is valid for the three bytes that the limit allows.
+        unsafe {
+            assert_eq!(string_compare_bounded(abc.as_ptr(), abc.as_ptr(), 3), 0);
+            assert_eq!(string_compare_bounded(abc.as_ptr(), abd.as_ptr(), 3), -1);
+            assert_eq!(string_compare_bounded(abd.as_ptr(), abc.as_ptr(), 3), 1);
+            assert_eq!(string_compare_bounded(abc.as_ptr(), abd.as_ptr(), 2), 0);
+            assert_eq!(string_compare_bounded(abc.as_ptr(), abd.as_ptr(), 0), 0);
+        }
+    }
 
     #[test]
     fn bounded_duplicate_is_always_terminated() {

@@ -167,9 +167,11 @@ impl StackInner {
             Medium::Ethernet => {
                 iface::Config::new(EthernetAddress([0x02, 0x00, 0x00, 0x00, 0x00, 0x01]).into())
             }
+            #[cfg(any(feature = "ip_medium", test))]
             Medium::Ip => iface::Config::new(smoltcp::wire::HardwareAddress::Ip),
             // Another crate of the build may enable a smoltcp medium this
-            // subsystem does not drive, such as IEEE 802.15.4.
+            // subsystem does not drive, such as IEEE 802.15.4, or the IP medium
+            // without the `ip_medium` feature.
             #[allow(unreachable_patterns)]
             _ => unimplemented!("unsupported network medium"),
         };
@@ -735,23 +737,20 @@ impl StackInner {
         }
     }
 
+    /// Start a query for one record type. Return `UnsupportedQuery` for no type or
+    /// for several types, because a query asks for one type only.
     pub(crate) fn start_dns_query(
         &mut self,
         name: &str,
         kind: DnsQueryKind,
     ) -> ResolveResult<dns::QueryHandle> {
-        let query_type = if kind.contains(DnsQueryKind::A) {
-            DnsQueryType::A
-        } else if kind.contains(DnsQueryKind::Aaaa) {
-            DnsQueryType::Aaaa
-        } else if kind.contains(DnsQueryKind::Cname) {
-            DnsQueryType::Cname
-        } else if kind.contains(DnsQueryKind::Ns) {
-            DnsQueryType::Ns
-        } else if kind.contains(DnsQueryKind::Soa) {
-            DnsQueryType::Soa
-        } else {
-            return Err(ResolveError::UnsupportedQuery);
+        let query_type = match kind {
+            DnsQueryKind::A => DnsQueryType::A,
+            DnsQueryKind::Aaaa => DnsQueryType::Aaaa,
+            DnsQueryKind::Cname => DnsQueryType::Cname,
+            DnsQueryKind::Ns => DnsQueryType::Ns,
+            DnsQueryKind::Soa => DnsQueryType::Soa,
+            _ => return Err(ResolveError::UnsupportedQuery),
         };
 
         let socket_handle = self.get_dns_socket_handle();
@@ -764,6 +763,15 @@ impl StackInner {
         Ok(query_handle)
     }
 
+    /// Free the slot of a query that has no result yet. Panic if it is free.
+    pub(crate) fn cancel_dns_query(&mut self, query_handle: dns::QueryHandle) {
+        let socket_handle = self.get_dns_socket_handle();
+        self.sockets
+            .get_mut::<dns::Socket>(socket_handle)
+            .cancel_query(query_handle);
+    }
+
+    /// Read the result of a query. A ready result also frees its slot.
     pub(crate) fn get_dns_query_result(
         &mut self,
         query_handle: dns::QueryHandle,
@@ -773,6 +781,12 @@ impl StackInner {
         let socket = self.sockets.get_mut::<dns::Socket>(socket_handle);
 
         match socket.get_query_result(query_handle) {
+            // The runner does not poll a disabled interface, so the query
+            // would never end.
+            Err(dns::GetQueryResultError::Pending) if !self.enabled => {
+                socket.cancel_query(query_handle);
+                Poll::Ready(Err(ResolveError::NetworkDown))
+            }
             Err(dns::GetQueryResultError::Pending) => {
                 if let Some(waker) = waker {
                     socket.register_query_waker(query_handle, waker);

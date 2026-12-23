@@ -7,6 +7,7 @@ use alloc::{vec, vec::Vec};
 use embedded_io_async::ErrorType;
 use file_system::{Context, Flags, Inode, Path, Position, Size, StateFlags, Statistics};
 use io_error::{Kind, Result};
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 
@@ -14,6 +15,12 @@ use users::{GroupIdentifier, UserIdentifier};
 ///
 /// This structure is used to represent a file in the virtual file system.
 /// This is a wrapper around the virtual file system file identifier.
+///
+/// `File` does not implement `core::fmt::Write`. That trait is synchronous, and
+/// the task that empties a pipe or a console can run on the same executor. A
+/// wait would stop both tasks, and a write without a wait would lose text. To
+/// write formatted text, format it first, then await [`File::write_line`] or
+/// [`embedded_io_async::Write::write_all`].
 #[derive(Debug)]
 pub struct File<'a>(SynchronousFile<'a>);
 
@@ -39,30 +46,6 @@ impl embedded_io_async::Write for File<'_> {
 
     async fn flush(&mut self) -> core::result::Result<(), Self::Error> {
         File::flush(self).await
-    }
-}
-
-/// Formatted text for a caller that cannot wait.
-///
-/// A write probes the device and never waits, because the task that makes space
-/// can run on the same executor. If the device has no space, the write fails with
-/// [`core::fmt::Error`] and the rest of the text is lost. The device keeps the
-/// part that it already accepted. To write the complete text, format it first,
-/// then await [`embedded_io_async::Write::write_all`].
-impl core::fmt::Write for File<'_> {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let mut remaining = s.as_bytes();
-        while !remaining.is_empty() {
-            match self.0.write(remaining) {
-                Ok(count) if count > 0 => remaining = &remaining[count..],
-                result => {
-                    let error = result.err().unwrap_or(Kind::WriteZero);
-                    log::error!("Error writing string to file: {}", error);
-                    return Err(core::fmt::Error);
-                }
-            }
-        }
-        Ok(())
     }
 }
 
@@ -186,7 +169,24 @@ impl<'a> File<'a> {
             .await
     }
 
-    async fn read_slice_from_path_inner(
+    #[inline(never)]
+    fn read_slice_from_path_inner(
+        virtual_file_system: &VirtualFileSystem,
+        task: TaskIdentifier,
+        path: &Path,
+        buffer: &mut [u8],
+        require_character_device: bool,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(Self::read_slice_from_path_inner_body(
+            virtual_file_system,
+            task,
+            path,
+            buffer,
+            require_character_device,
+        ))
+    }
+
+    async fn read_slice_from_path_inner_body(
         virtual_file_system: &VirtualFileSystem,
         task: TaskIdentifier,
         path: &Path,
@@ -235,7 +235,22 @@ impl<'a> File<'a> {
         Self::read_from_path_inner(virtual_file_system, task, path.as_ref(), buffer).await
     }
 
-    async fn read_from_path_inner(
+    #[inline(never)]
+    fn read_from_path_inner(
+        virtual_file_system: &VirtualFileSystem,
+        task: TaskIdentifier,
+        path: &Path,
+        buffer: &mut Vec<u8>,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(Self::read_from_path_inner_body(
+            virtual_file_system,
+            task,
+            path,
+            buffer,
+        ))
+    }
+
+    async fn read_from_path_inner_body(
         virtual_file_system: &VirtualFileSystem,
         task: TaskIdentifier,
         path: &Path,

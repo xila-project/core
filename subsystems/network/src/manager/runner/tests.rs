@@ -17,8 +17,9 @@ use file_system::{
 use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 use shared::AnyByLayout;
 use smoltcp::{
-    phy::{Loopback, Medium},
+    phy::{Device, DeviceCapabilities, FaultInjector, Loopback, Medium},
     socket::{Socket, tcp},
+    time::Instant,
     wire::{IpCidr, Ipv4Address},
 };
 
@@ -105,8 +106,49 @@ impl MountOperations for Controller {}
 
 impl DirectCharacterDevice for Controller {}
 
+/// Keep the stack and its timers running while the link drops every packet.
+struct LinkLoopback {
+    device: FaultInjector<Loopback>,
+    link: &'static Link,
+}
+
+impl Device for LinkLoopback {
+    type RxToken<'a> = <FaultInjector<Loopback> as Device>::RxToken<'a>;
+    type TxToken<'a> = <FaultInjector<Loopback> as Device>::TxToken<'a>;
+
+    fn capabilities(&self) -> DeviceCapabilities {
+        self.device.capabilities()
+    }
+
+    fn receive(&mut self, now: Instant) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
+        self.device.set_drop_chance(self.drop_chance());
+        self.device.receive(now)
+    }
+
+    fn transmit(&mut self, now: Instant) -> Option<Self::TxToken<'_>> {
+        self.device.set_drop_chance(self.drop_chance());
+        self.device.transmit(now)
+    }
+}
+
+impl LinkLoopback {
+    fn drop_chance(&self) -> u8 {
+        if self.link.up.load(Ordering::Relaxed) {
+            0
+        } else {
+            100
+        }
+    }
+}
+
 /// An enabled loopback interface with its link up.
 fn setup() -> (Stack, StackRunner<Loopback>, &'static Link, &'static Clock) {
+    setup_with_device(|_| Loopback::new(Medium::Ip))
+}
+
+fn setup_with_device<D: Device + 'static>(
+    make_device: impl FnOnce(&'static Link) -> D,
+) -> (Stack, StackRunner<D>, &'static Link, &'static Clock) {
     let clock = Box::leak(Box::new(Clock::default()));
     let time_manager = Box::leak(Box::new(time::Manager::with_clock(clock)));
     let signal = WakeSignal::default();
@@ -116,7 +158,7 @@ fn setup() -> (Stack, StackRunner<Loopback>, &'static Link, &'static Clock) {
         signal_on_query: AtomicBool::new(false),
         signal: signal.clone(),
     }));
-    let mut device = Loopback::new(Medium::Ip);
+    let mut device = make_device(link);
     let mut inner = StackInner::new(
         "test",
         &mut device,
@@ -194,14 +236,25 @@ async fn finish_connection(
     runner: &mut StackRunner<Loopback>,
     connection: impl Future<Output = io_error::Result<()>>,
 ) {
-    let mut run = pin!(runner.run());
-    let mut connection = pin!(connection);
+    finish_operation(&mut pin!(runner.run()), connection)
+        .await
+        .unwrap();
+}
+
+async fn finish_operation<T>(
+    run: &mut Pin<&mut impl Future>,
+    operation: impl Future<Output = T>,
+) -> T {
+    let mut operation = pin!(operation);
     let result = poll_fn(|context| {
         assert!(run.as_mut().poll(context).is_pending());
-        connection.as_mut().poll(context)
+        operation.as_mut().poll(context)
     });
     let outcome = select(result, task::sleep(Duration::from_secs(2))).await;
-    assert!(matches!(outcome, Either::First(Ok(()))));
+    let Either::First(result) = outcome else {
+        panic!("TCP operation did not finish within two seconds");
+    };
+    result
 }
 
 #[task::test]
@@ -296,4 +349,178 @@ async fn a_disabled_interface_frees_a_dropped_socket_after_its_deadline() {
     clock.0.store(15_000_000, Ordering::Relaxed);
     polls_during(&mut run, Duration::from_millis(1500)).await;
     assert_eq!(socket_states(&stack).await.len(), 1);
+}
+
+#[task::test]
+async fn tcp_read_times_out_on_link_loss_and_new_connection_works_after_return() {
+    use io_error::Kind;
+
+    let (stack, mut runner, link, clock) = setup_with_device(|link| LinkLoopback {
+        device: FaultInjector::new(Loopback::new(Medium::Ip), 1),
+        link,
+    });
+    let mut listener = socket(&stack);
+    listener
+        .with_mutable(|socket| socket.listen(PORT.into_inner()).unwrap())
+        .await;
+    let mut client = socket(&stack);
+    let mut run = pin!(runner.run());
+    assert_eq!(
+        finish_operation(
+            &mut run,
+            embassy_futures::join::join(
+                listener.accept(Some(ADDRESS), PORT),
+                client.connect(ADDRESS, PORT),
+            ),
+        )
+        .await,
+        (Ok(()), Ok(()))
+    );
+    client
+        .set_timeout(Some(Duration::from_millis(200).into()))
+        .await;
+    // Unacknowledged data starts the established socket's TCP timeout.
+    assert_eq!(client.write(b"request").await, Ok(7));
+    let mut reply = [0; 5];
+    let mut read = pin!(client.read(&mut reply));
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(read.as_mut().poll(&mut context).is_pending());
+
+    link.up.store(false, Ordering::Relaxed);
+    // Poll once while the clock is still at zero so the send attempt starts
+    // the deadline and the test device drops the packet.
+    poll_fn(|context| {
+        assert!(run.as_mut().poll(context).is_pending());
+        assert!(read.as_mut().poll(context).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    clock.0.store(200_000, Ordering::Relaxed);
+    assert_eq!(
+        finish_operation(&mut run, read).await,
+        Err(Kind::ConnectionReset)
+    );
+
+    link.up.store(true, Ordering::Relaxed);
+    let port = Port::from_inner(51021);
+    let mut listener = socket(&stack);
+    listener
+        .with_mutable(|socket| socket.listen(port.into_inner()).unwrap())
+        .await;
+    let mut client = socket(&stack);
+    assert_eq!(
+        finish_operation(
+            &mut run,
+            embassy_futures::join::join(
+                listener.accept(Some(ADDRESS), port),
+                client.connect(ADDRESS, port),
+            ),
+        )
+        .await,
+        (Ok(()), Ok(()))
+    );
+    assert_eq!(listener.write(b"reply").await, Ok(5));
+    let mut reply = [0; 5];
+    assert_eq!(
+        finish_operation(&mut run, client.read(&mut reply)).await,
+        Ok(5)
+    );
+    assert_eq!(&reply, b"reply");
+}
+
+/// Poll `accept` until it waits, then make a connection that it does not see yet.
+async fn connection_before_the_next_poll(
+    stack: &Stack,
+    run: &mut Pin<&mut impl Future>,
+    accept: &mut Pin<&mut impl Future<Output = io_error::Result<()>>>,
+) -> TcpSocket {
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(accept.as_mut().poll(&mut context).is_pending());
+    let mut client = socket(stack);
+    finish_operation(run, client.connect(ADDRESS, PORT))
+        .await
+        .unwrap();
+    // The last segment of the handshake may still be on its way.
+    polls_during(run, Duration::from_millis(50)).await;
+    assert_eq!(
+        socket_states(stack).await,
+        [tcp::State::Established, tcp::State::Established]
+    );
+    client
+}
+
+#[task::test]
+async fn accept_reports_a_connection_that_its_peer_already_reset() {
+    let (stack, mut runner, _, _) = setup();
+    let mut listener = socket(&stack);
+    let mut run = pin!(runner.run());
+    {
+        let mut accept = pin!(listener.accept(Some(ADDRESS), PORT));
+        let mut client = connection_before_the_next_poll(&stack, &mut run, &mut accept).await;
+        client.close_forced().await;
+        polls_during(&mut run, Duration::from_millis(50)).await;
+        assert_eq!(socket_states(&stack).await[0], tcp::State::Closed);
+
+        assert_eq!(
+            finish_operation(&mut run, accept).await,
+            Err(io_error::Kind::ConnectionReset)
+        );
+    }
+
+    // The same socket accepts the next connection.
+    let mut client = socket(&stack);
+    assert_eq!(
+        finish_operation(
+            &mut run,
+            embassy_futures::join::join(
+                listener.accept(Some(ADDRESS), PORT),
+                client.connect(ADDRESS, PORT),
+            ),
+        )
+        .await,
+        (Ok(()), Ok(()))
+    );
+}
+
+#[task::test]
+async fn accept_keeps_a_connection_that_its_peer_closed_after_a_request() {
+    let (stack, mut runner, _, _) = setup();
+    let mut listener = socket(&stack);
+    let mut run = pin!(runner.run());
+    {
+        let mut accept = pin!(listener.accept(Some(ADDRESS), PORT));
+        let mut client = connection_before_the_next_poll(&stack, &mut run, &mut accept).await;
+        assert_eq!(client.write(b"request").await, Ok(7));
+        client.close().await;
+        polls_during(&mut run, Duration::from_millis(50)).await;
+        assert_eq!(socket_states(&stack).await[0], tcp::State::CloseWait);
+
+        assert_eq!(finish_operation(&mut run, accept).await, Ok(()));
+    }
+    let mut request = [0; 8];
+    assert_eq!(listener.read(&mut request).await, Ok(7));
+    assert_eq!(listener.read(&mut request).await, Ok(0));
+}
+
+#[task::test]
+async fn accept_refuses_a_connection_that_both_sides_closed() {
+    let (stack, mut runner, _, _) = setup();
+    let mut listener = socket(&stack);
+    let mut run = pin!(runner.run());
+    let mut client = {
+        let mut accept = pin!(listener.accept(Some(ADDRESS), PORT));
+        let client = connection_before_the_next_poll(&stack, &mut run, &mut accept).await;
+        assert_eq!(finish_operation(&mut run, accept).await, Ok(()));
+        client
+    };
+    listener.close().await;
+    polls_during(&mut run, Duration::from_millis(50)).await;
+    client.close().await;
+    polls_during(&mut run, Duration::from_millis(50)).await;
+    assert_eq!(socket_states(&stack).await[0], tcp::State::TimeWait);
+
+    assert_eq!(
+        listener.accept(Some(ADDRESS), PORT).await,
+        Err(io_error::Kind::ConnectionReset)
+    );
 }

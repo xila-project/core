@@ -631,3 +631,34 @@ async fn a_failed_exchange_drops_the_dns_cache_entry() {
     assert_eq!(dns_cache.len(), 1, "the success cached the resolution");
     server_task.join().await;
 }
+
+/// Without an answer, the next attempt gets a new socket, which can use
+/// another interface.
+#[task::test]
+async fn an_attempt_without_an_answer_drops_the_socket() {
+    let _lock = TEST_MUTEX.lock().await;
+    let network = initialize().await;
+    let time_manager = host_time_manager();
+    let client = Client::new(network, time_manager, None);
+    let (ready, server_task) = spawn_scripted_server([127, 0, 0, 1], |_| Vec::new(), 1).await;
+    ready.wait().await;
+
+    let mut adapter = None;
+    client.ensure_socket(&mut adapter).await.unwrap();
+    assert!(adapter.is_some());
+
+    let result = attempt(
+        &client,
+        network,
+        time_manager,
+        test_configuration(&["127.0.0.1"]),
+        &mut [ServerState::default()],
+        &mut adapter,
+        &mut Vec::new(),
+        &mut None,
+    )
+    .await;
+    assert_matches!(result, Attempt::Failed(Failure::TimedOut), "{result:?}");
+    assert!(adapter.is_none());
+    server_task.join().await;
+}

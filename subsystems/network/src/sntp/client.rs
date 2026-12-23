@@ -491,16 +491,20 @@ fn short_format_to_nanos(value: u32) -> u128 {
     u128::from(value) * 1_000_000_000 / 65_536
 }
 
-/// True when the error means the shared socket should be rebuilt, for example
-/// because the interface went away.
-pub(crate) fn invalidates_socket(error: Kind) -> bool {
+/// True when the shared socket should be rebuilt, for example because the
+/// interface went away. No answer can also mean that: the socket stays on its
+/// interface when another one becomes available.
+pub(crate) fn invalidates_socket(failure: Failure) -> bool {
     matches!(
-        error,
-        Kind::NetworkDown
-            | Kind::NetworkUnreachable
-            | Kind::HostUnreachable
-            | Kind::DeviceUnavailable
-            | Kind::InvalidState
+        failure,
+        Failure::TimedOut
+            | Failure::Io(
+                Kind::NetworkDown
+                    | Kind::NetworkUnreachable
+                    | Kind::HostUnreachable
+                    | Kind::DeviceUnavailable
+                    | Kind::InvalidState
+            )
     )
 }
 
@@ -558,13 +562,15 @@ mod tests {
 
     #[test]
     fn invalidates_socket_only_for_network_failures() {
-        assert!(invalidates_socket(Kind::NetworkDown));
-        assert!(invalidates_socket(Kind::NetworkUnreachable));
-        assert!(invalidates_socket(Kind::HostUnreachable));
-        assert!(invalidates_socket(Kind::DeviceUnavailable));
-        assert!(invalidates_socket(Kind::InvalidState));
-        assert!(!invalidates_socket(Kind::TimedOut));
-        assert!(!invalidates_socket(Kind::InvalidData));
+        assert!(invalidates_socket(Failure::Io(Kind::NetworkDown)));
+        assert!(invalidates_socket(Failure::Io(Kind::NetworkUnreachable)));
+        assert!(invalidates_socket(Failure::Io(Kind::HostUnreachable)));
+        assert!(invalidates_socket(Failure::Io(Kind::DeviceUnavailable)));
+        assert!(invalidates_socket(Failure::Io(Kind::InvalidState)));
+        assert!(invalidates_socket(Failure::TimedOut));
+        // A slow answer arrived, so the socket works.
+        assert!(!invalidates_socket(Failure::Io(Kind::TimedOut)));
+        assert!(!invalidates_socket(Failure::Io(Kind::InvalidData)));
     }
 
     #[test]

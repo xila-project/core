@@ -506,6 +506,24 @@ async fn test_spawn() {
 }
 
 #[test(task_path = crate)]
+async fn spawn_future_holds_the_closure_one_time() {
+    const CLOSURE_SIZE: usize = 1024;
+
+    let manager = initialize();
+    let task = manager.get_current_task_identifier().await;
+    let captured = [0_u8; CLOSURE_SIZE];
+
+    let future = manager.spawn(task, "Large closure", None, async move |_| captured[0]);
+
+    let size = size_of_val(&future);
+    assert!(
+        size < 2 * CLOSURE_SIZE,
+        "the future of `spawn` has {size} bytes for a closure of {CLOSURE_SIZE} bytes"
+    );
+    assert_eq!(future.await.unwrap().0.join().await, 0);
+}
+
+#[test(task_path = crate)]
 async fn test_get_parent() {
     let manager = initialize();
 

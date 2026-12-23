@@ -271,14 +271,10 @@ async fn set_requires_root() {
 
     let user = UserIdentifier::new(1001);
     let group = GroupIdentifier::new(user.as_u16());
-    users.add_group(group, "user", &[]).await.unwrap();
-    users
-        .add_user(user, "user", group, "/users/user")
-        .await
-        .unwrap();
+    users.add_group(group, "user", &[]).unwrap();
+    users.add_user(user, "user", group, "/users/user").unwrap();
     users
         .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[user])
-        .await
         .unwrap();
 
     as_user(task, user, async move |child| {

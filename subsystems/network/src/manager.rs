@@ -1,16 +1,17 @@
 mod context;
 mod device;
+mod query;
 mod runner;
 mod stack;
-
-use core::future::poll_fn;
 
 use alloc::{vec, vec::Vec};
 pub(crate) use context::SocketContext;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock, signal::Signal};
 use file_system::{DirectCharacterDevice, Path};
 use portable_atomic_util::Arc;
+use query::Query;
 use runner::{StackRunner, WakeSignal};
+use shared::future::{SingleCopy, single_copy};
 use smoltcp::{
     phy::Device,
     socket::{icmp, tcp, udp},
@@ -229,23 +230,11 @@ impl Manager {
 
         let mut runner = StackRunner::new(stack.clone(), device, wake_signal);
 
-        self.task_manager
-            .spawn(
-                task,
-                "Network Interface Runner",
-                spawner,
-                move |_| async move {
-                    runner.run().await;
-                },
-            )
-            .await
-            .map_err(io_error::Kind::from)?;
-
         let path = Path::NETWORK_DEVICES
             .join(Path::from_str(name))
             .ok_or(Kind::InvalidArgument)?;
 
-        let device = NetworkDevice::new(stack.clone());
+        let network_device = NetworkDevice::new(stack.clone());
 
         match self
             .virtual_file_system
@@ -264,15 +253,46 @@ impl Manager {
         };
 
         self.virtual_file_system
-            .mount_character_device(task, path, device)
+            .mount_character_device(task, &path, network_device)
             .await?;
+
+        // Start the runner last. It never ends, so a failure of a later step
+        // would leave a task that owns the driver.
+        if let Err(error) = self
+            .task_manager
+            .spawn(
+                task,
+                "Network Interface Runner",
+                spawner,
+                move |_| async move {
+                    runner.run().await;
+                },
+            )
+            .await
+        {
+            if let Err(unmount_error) = self.virtual_file_system.unmount(&path, true).await {
+                log::warning!("Failed to unmount the interface {name}: {unmount_error}");
+            }
+            return Err(error.into());
+        }
 
         stacks.push(stack);
 
         Ok(())
     }
 
-    pub async fn resolve(
+    #[inline(never)]
+    pub fn resolve(
+        &self,
+        host: &str,
+        kind: DnsQueryKind,
+        stop_on_first_match: bool,
+        interface_name: Option<&str>,
+    ) -> SingleCopy<impl Future<Output = ResolveResult<Vec<IpAddress>>>> {
+        single_copy(self.resolve_body(host, kind, stop_on_first_match, interface_name))
+    }
+
+    async fn resolve_body(
         &self,
         host: &str,
         kind: DnsQueryKind,
@@ -283,27 +303,20 @@ impl Manager {
             return Ok(vec![host]);
         }
 
-        let stacks = self.stacks.read().await;
-
-        let stack =
+        // Release the list before the wait: `mount_interface` needs it.
+        let stack = {
+            let stacks = self.stacks.read().await;
             Self::select_stack(&stacks, interface_name)
                 .await
                 .map_err(|error| match error {
                     Kind::DeviceUnavailable => ResolveError::NoInterface,
                     _ => ResolveError::NetworkDown,
-                })?;
+                })?
+        };
 
         let stack = &stack;
         resolve_queries(kind, stop_on_first_match, |query_kind| async move {
-            let handle = stack
-                .with_mutable(|s| s.start_dns_query(host, query_kind))
-                .await?;
-
-            poll_fn(|cx| {
-                stack
-                    .poll_with_mutable(cx, |s, cx| s.get_dns_query_result(handle, Some(cx.waker())))
-            })
-            .await
+            Query::start(stack, host, query_kind).await?.result().await
         })
         .await
     }

@@ -2,7 +2,7 @@
 
 extern crate alloc;
 
-use core::ffi::c_void;
+use core::{ffi::c_void, mem::ManuallyDrop};
 
 use graphics::{
     color::Color,
@@ -225,8 +225,12 @@ unsafe fn start(
     }
 }
 
+/// The boot animation. Remove it with [`Bootsplash::stop`].
+///
+/// A dropped value leaves the logo on its screen, and LVGL deletes it with the
+/// screen. Only `stop` can take the graphics lock that a deletion needs.
 pub struct Bootsplash {
-    logo: Logo,
+    logo: ManuallyDrop<Logo>,
 }
 
 impl Bootsplash {
@@ -256,7 +260,9 @@ impl Bootsplash {
                 Some(intro_completed),
             );
 
-            Ok(Self { logo })
+            Ok(Self {
+                logo: ManuallyDrop::new(logo),
+            })
         }
     }
 
@@ -270,9 +276,8 @@ impl Bootsplash {
             lv_anim_delete(object, Some(cycle_callback));
         }
 
-        // Parameters drop after the body's locals, so the logo would otherwise
-        // be deleted after `_lock` is released.
-        drop(self.logo);
+        // Delete the logo before `_lock` is released.
+        drop(ManuallyDrop::into_inner(self.logo));
 
         Ok(())
     }
