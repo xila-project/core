@@ -6,8 +6,10 @@
 //!   reports `ten_bit` support.
 //! - `GET_FREQUENCY` (read): configured and maximum frequency.
 //! - `SET_FREQUENCY` (write): new frequency, `0 < hz <= max_frequency_hz`. The
-//!   controller must accept the frequency, otherwise the request fails with
-//!   `Unsupported` and the previous frequency stays.
+//!   node opens the bus once with the new frequency. A failed request keeps the
+//!   previous frequency. It returns `Unsupported` for a frequency that the
+//!   controller rejects, `WouldBlock` when another handle holds the bus, and
+//!   `InputOutput` when the bus does not open.
 //! - `TRANSACTION` (write): send up to [`MAX_TRANSACTION_SEGMENTS`] segments
 //!   and [`MAX_TRANSACTION_LENGTH`] total data bytes to the selected address.
 //!   Adjacent segments in the same direction share an address phase. Each
