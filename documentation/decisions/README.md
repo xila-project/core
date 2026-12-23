@@ -201,3 +201,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0389](0389-read-one-sensor-quantity.md) | Read one sensor quantity at a time | Proposed | 2026-12-18 |
 | [0390](0390-wait-for-the-littlefs-mount-in-close.md) | Wait for the LittleFS mount in a close | Proposed | 2026-12-22 |
 | [0392](0392-keep-one-copy-of-shared-asynchronous-code.md) | Keep one copy of shared asynchronous code | Accepted | 2026-12-22 |
+| [0393](0393-scale-the-interface-with-the-screen-density.md) | Scale the interface with the screen density | Accepted | 2026-12-23 |

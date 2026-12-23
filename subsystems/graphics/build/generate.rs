@@ -18,14 +18,53 @@ pub const TERMINAL_FONT_FILE: &str = "unscii-16.woff";
 pub const TERMINAL_FONT_CACHE_DIGEST: &str =
     "73130f3a8f04dde862d57f15e86aeeb287146f1676ff6eddb5fb614c05848493";
 
-const FONTS: &[(u8, &str, &str, bool)] = &[
-    (10, "Montserrat-Regular.ttf", "montserrat", true),
-    (14, "Montserrat-Regular.ttf", "montserrat", true),
-    (18, "Montserrat-Regular.ttf", "montserrat", true),
-    (28, "Montserrat-Regular.ttf", "montserrat", true),
-    (8, TERMINAL_FONT_FILE, "unscii", false),
-    (16, TERMINAL_FONT_FILE, "unscii", false),
-];
+/// The environment variable that sets the sizes of the proportional fonts.
+pub const TEXT_SIZES_VARIABLE: &str = "XILA_FONT_SIZES";
+/// Line sizes of the small, medium, large and extra large font, in pixels.
+pub type TextSizes = [u8; 4];
+pub const DEFAULT_TEXT_SIZES: TextSizes = [10, 14, 18, 28];
+const TEXT_SIZE_LIMITS: Range<u8> = 8..65;
+
+/// Read the text sizes, for example `12,16,20,28`.
+pub fn text_sizes(value: Option<&str>) -> Result<TextSizes, String> {
+    let Some(value) = value.filter(|value| !value.trim().is_empty()) else {
+        return Ok(DEFAULT_TEXT_SIZES);
+    };
+    let sizes = value
+        .split(',')
+        .map(|size| size.trim().parse::<u8>())
+        .collect::<Result<Vec<_>, _>>()
+        .ok()
+        .and_then(|sizes| TextSizes::try_from(sizes).ok())
+        .filter(|sizes| {
+            sizes.iter().all(|size| TEXT_SIZE_LIMITS.contains(size))
+                && sizes.windows(2).all(|pair| pair[0] < pair[1])
+        });
+    sizes.ok_or_else(|| {
+        format!(
+            "{TEXT_SIZES_VARIABLE} must hold four increasing sizes from {} to {}, not {value:?}",
+            TEXT_SIZE_LIMITS.start,
+            TEXT_SIZE_LIMITS.end - 1
+        )
+    })
+}
+
+const TEXT_FONT_FILE: &str = "Montserrat-Regular.ttf";
+
+/// Symbol name, size, file and icons of each font. The names state the role
+/// of the font and not its size, because the build selects the size.
+fn fonts(
+    [small, medium, large, extra_large]: TextSizes,
+) -> [(&'static str, u8, &'static str, bool); 6] {
+    [
+        ("xila_font_small", small, TEXT_FONT_FILE, true),
+        ("xila_font_medium", medium, TEXT_FONT_FILE, true),
+        ("xila_font_large", large, TEXT_FONT_FILE, true),
+        ("xila_font_extra_large", extra_large, TEXT_FONT_FILE, true),
+        ("xila_font_monospace_small", 8, TERMINAL_FONT_FILE, false),
+        ("xila_font_monospace_medium", 16, TERMINAL_FONT_FILE, false),
+    ]
+}
 const ICON_FILE: &str = "FontAwesome5-Solid+Brands+Regular.woff";
 const ICON_RANGES: &[u32] = &[
     61441, 61448, 61451, 61452, 61452, 61453, 61457, 61459, 61461, 61465, 61468, 61473, 61478,
@@ -88,6 +127,7 @@ pub struct Source {
 pub fn sources_with_locale_catalogs(
     root: &Path,
     output: &Path,
+    sizes: TextSizes,
     ranges: &[Range<u32>],
     common: &str,
     symbols: Option<&CatalogSymbols>,
@@ -108,12 +148,12 @@ pub fn sources_with_locale_catalogs(
         })
         .cloned()
         .collect::<Vec<_>>();
-    FONTS
-        .iter()
-        .map(|(size, file, family, icons)| {
+    fonts(sizes)
+        .into_iter()
+        .map(|(name, size, file, icons)| {
             // One glyph set per build, so the symbol names are fixed. The
             // LVGL configuration names the medium font as its default font.
-            let name = format!("font_{family}_{size}");
+            let name = name.to_string();
             let font = root.join("fonts").join(file);
             let mut inputs = vec![font.clone()];
             let mut arguments = [
@@ -154,7 +194,7 @@ pub fn sources_with_locale_catalogs(
                     ]);
                 }
             }
-            if *icons {
+            if icons {
                 let icon = root.join("fonts").join(ICON_FILE);
                 inputs.push(icon.clone());
                 arguments.extend([
@@ -198,6 +238,7 @@ pub fn sources_with_locale_catalogs(
 pub fn sources_with_catalogs(
     root: &Path,
     output: &Path,
+    sizes: TextSizes,
     ranges: &[Range<u32>],
     common: &str,
     symbols: Option<&CatalogSymbols>,
@@ -205,6 +246,7 @@ pub fn sources_with_catalogs(
     sources_with_locale_catalogs(
         root,
         output,
+        sizes,
         ranges,
         common,
         symbols,
@@ -215,10 +257,11 @@ pub fn sources_with_catalogs(
 pub fn sources(
     root: &Path,
     output: &Path,
+    sizes: TextSizes,
     ranges: &[Range<u32>],
     common: &str,
 ) -> io::Result<Vec<Source>> {
-    sources_with_catalogs(root, output, ranges, common, None)
+    sources_with_catalogs(root, output, sizes, ranges, common, None)
 }
 
 pub fn node_path(paths: &std::ffi::OsStr) -> io::Result<PathBuf> {

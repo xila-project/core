@@ -172,10 +172,17 @@ from Source Han Sans; see [`fonts/README.md`](fonts/README.md).
 LVGL draws a missing glyph as a placeholder rectangle
 (`LV_USE_FONT_PLACEHOLDER`).
 
-The fonts have fixed symbol names, such as `font_montserrat_14`.
+`XILA_FONT_SIZES` sets the sizes of the small, medium, large and extra large
+font at build time, in pixels. The default is `10,14,18,28`. Give four
+increasing numbers from 8 to 64. A larger size makes the text readable on a
+panel with a high density and needs more flash memory. The monospace fonts
+keep their sizes of 8 and 16 pixels, because Unscii is a bitmap design.
+
+The fonts have fixed symbol names that state their role, such as
+`xila_font_medium`.
 `include/lv_conf.h` sets that font as `LV_FONT_DEFAULT` and turns off the
-LVGL built-in Montserrat 14. A replacement `lv_conf.h` must do the same, or
-the firmware links a second Montserrat 14 of about 14 KB.
+LVGL built-in font. A replacement `lv_conf.h` must do the same, or
+the firmware links a second font of about 14 KB.
 
 ## Debug input and inspection
 
@@ -506,6 +513,7 @@ revision with Core's configuration; Xila helpers retain their `0xf000+` IDs.
 - [0016. Give windows an LVGL class and an explicit owner](../../documentation/decisions/0016-window-class.md)
 - [0024. Link only the selected font variants](../../documentation/decisions/0024-font-linking.md)
 - [0356. Build the fonts for the alphabets of the board](../../documentation/decisions/0356-alphabet-glyph-sets.md)
+- [0393. Scale the interface with the screen density](../../documentation/decisions/0393-scale-the-interface-with-the-screen-density.md)
 - [0083. Share one bounded file browser component](../../documentation/decisions/0083-shared-file-browser.md)
 - [0038. Bound window events and preserve complete input gestures](../../documentation/decisions/0038-bounded-window-events.md)
 - [0039. Use the system heap for LVGL by default](../../documentation/decisions/0039-lvgl-heap.md)

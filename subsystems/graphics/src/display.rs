@@ -10,7 +10,8 @@ use task::power::{LockClass, SleepLock};
 
 use crate::{Error, Result, color::RenderingColor, draw_buffer::Buffer};
 use device::screen::{
-    Area, GET_BRIGHTNESS, GET_RESOLUTION, Point, SET_BRIGHTNESS, SET_DRAWING_AREA, WAS_RESIZED,
+    Area, GET_BRIGHTNESS, GET_DENSITY, GET_RESOLUTION, Point, SET_BRIGHTNESS, SET_DRAWING_AREA,
+    WAS_RESIZED,
 };
 
 use super::lvgl;
@@ -101,6 +102,27 @@ fn brightness_error(error: io_error::Kind) -> Error {
     }
 }
 
+/// The densities, in dots per inch, that a screen driver can report. A value
+/// outside this range is a driver error: the controls would not be usable.
+const DENSITIES: core::ops::RangeInclusive<u16> = 60..=600;
+
+/// Read the density of the screen, or `None` when the driver does not know it.
+fn read_density(device: &dyn DirectCharacterDevice) -> Option<i32> {
+    let mut density = 0u16;
+    device
+        .control_sync(
+            GET_DENSITY::IDENTIFIER,
+            AnyByLayout::NONE,
+            AnyByLayout::from_mutable(&mut density),
+        )
+        .ok()?;
+    if DENSITIES.contains(&density) {
+        return Some(i32::from(density));
+    }
+    log::warning!("Ignored screen density: {density} dots per inch");
+    None
+}
+
 /// Whether a flush error was logged: only the first one is, so that a failing
 /// screen does not flood the log at the frame rate.
 static FLUSH_ERROR_REPORTED: AtomicBool = AtomicBool::new(false);
@@ -154,6 +176,13 @@ impl Display {
 
         if lvgl_display.is_null() {
             return Err(Error::OutOfMemory);
+        }
+
+        // The theme and the shell scale their controls with the density. A
+        // screen without a density keeps the LVGL default.
+        if let Some(density) = read_density(device) {
+            // SAFETY: the new display is live and the caller holds the lock.
+            unsafe { lvgl::lv_display_set_dpi(lvgl_display, density) };
         }
 
         // Set the buffer(s) and the render mode.

@@ -214,3 +214,7 @@ mod tests {
         assert!(bool::try_from(2u8).is_err());
     }
 }
+
+// Read the pixel density of the panel in dots per inch, or `Unsupported`.
+// The graphics subsystem scales the size of the controls with it.
+define_command!(GET_DENSITY, Read, kind::SCREEN, 0x07, (), u16);
