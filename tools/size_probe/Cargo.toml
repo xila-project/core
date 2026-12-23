@@ -28,6 +28,8 @@ log_ring = [
 ]
 graphics_capture = ["graphics", "xila/graphics_user_interface_inspection"]
 heap_statistics = ["xila/heap_statistics"]
+# The on-screen keyboard and the login that restores its layout.
+keyboard = ["graphics"]
 multicast_dns = ["xila/multicast_dns"]
 services = ["xila/services"]
 

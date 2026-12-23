@@ -207,9 +207,16 @@ is absent when the glyph set has fewer than two accented letters. After one
 accented letter, the keyboard shows the letters again.
 
 The layout follows the language of the build: AZERTY for French and QWERTZ for
-German if the build has the layout, and QWERTY in all other cases.
-`KeyboardLayout::AVAILABLE` lists the layouts of the build, and
-`Manager::set_keyboard_layout` selects one.
+German if the build has the layout, and QWERTY in all other cases. To let the
+user select a layout, an application:
+
+1. shows `KeyboardLayout::AVAILABLE` with `KeyboardLayout::name`, and one more
+   entry for the layout of the language (`None`);
+2. sets `Appearance::keyboard_layout`;
+3. calls `Appearance::apply` and `Appearance::save`.
+
+`appearance::restore_appearance` applies the saved layout at login.
+`Manager::set_keyboard_layout` changes the layout without a saved preference.
 
 The layouts apply only to the system keyboard. A keyboard that an application
 creates keeps the LVGL maps. See decision record 0394.

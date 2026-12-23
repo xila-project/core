@@ -16,6 +16,9 @@ use virtual_file_system::{File, VirtualFileSystem};
 const RECORD_1_SIZE: usize = 11;
 const RECORD_2_SIZE: usize = 12;
 const RECORD_SIZE: usize = 16;
+/// The dark mode bit and the two bits of the keyboard layout. A build without
+/// the layouts accepts the two bits and ignores them.
+const MODE_AND_LAYOUT_MASK: u8 = 0b111;
 pub const PRESET_COUNT: u8 = 6;
 
 /// Lowest brightness a saved appearance can hold, about 10 %, so that a
@@ -48,6 +51,11 @@ pub struct Appearance {
     /// without the `screen_idle` Cargo feature and on screens without
     /// brightness control.
     pub screen_idle: ScreenIdle,
+    /// Layout of the on-screen keyboard, or `None` for the layout of the
+    /// language ([`KeyboardLayout::DEFAULT`](graphics::KeyboardLayout::DEFAULT)).
+    /// A saved layout that the build does not have loads as `None`.
+    #[cfg(feature = "keyboard_layouts")]
+    pub keyboard_layout: Option<graphics::KeyboardLayout>,
 }
 
 impl Default for Appearance {
@@ -58,6 +66,8 @@ impl Default for Appearance {
             secondary: 0,
             brightness: BRIGHTNESS_FULL,
             screen_idle: ScreenIdle::default(),
+            #[cfg(feature = "keyboard_layouts")]
+            keyboard_layout: None,
         }
     }
 }
@@ -100,6 +110,14 @@ impl Appearance {
             .await?;
         #[cfg(feature = "screen_idle")]
         manager.set_screen_idle(guard, self.screen_idle);
+        #[cfg(feature = "keyboard_layouts")]
+        manager
+            .set_keyboard_layout(
+                guard,
+                self.keyboard_layout
+                    .unwrap_or(graphics::KeyboardLayout::DEFAULT),
+            )
+            .await;
         self.apply_brightness(manager).await
     }
 
@@ -120,6 +138,12 @@ impl Appearance {
         let mut bytes = [0; RECORD_SIZE];
         bytes[..4].copy_from_slice(b"XAP3");
         bytes[4] = u8::from(self.is_dark);
+        // Bits 1 and 2 hold the keyboard layout. Zero is the layout of the
+        // language, so that a record without a layout stays valid.
+        #[cfg(feature = "keyboard_layouts")]
+        {
+            bytes[4] |= self.keyboard_layout.map_or(0, |layout| layout.identifier()) << 1;
+        }
         bytes[5] = self.primary;
         bytes[6] = self.secondary;
         bytes[7] = self.brightness;
@@ -146,7 +170,7 @@ impl Appearance {
             ),
             _ => return None,
         };
-        if bytes[4] > 1
+        if bytes[4] > MODE_AND_LAYOUT_MASK
             || bytes[5] >= PRESET_COUNT
             || bytes[6] >= PRESET_COUNT
             || checksum(&bytes[..body]) != u32::from_le_bytes(bytes[body..].try_into().ok()?)
@@ -154,7 +178,7 @@ impl Appearance {
             return None;
         }
         Some(Self {
-            is_dark: bytes[4] != 0,
+            is_dark: bytes[4] & 1 != 0,
             primary: bytes[5],
             secondary: bytes[6],
             // Clamp instead of rejecting: the checksum already guards against
@@ -162,6 +186,8 @@ impl Appearance {
             // after the record was written) must not discard the theme.
             brightness: brightness.clamp(MINIMUM_BRIGHTNESS, BRIGHTNESS_FULL),
             screen_idle,
+            #[cfg(feature = "keyboard_layouts")]
+            keyboard_layout: graphics::KeyboardLayout::from_identifier(bytes[4] >> 1),
         })
     }
 
@@ -402,7 +428,7 @@ mod tests {
                 primary: 3,
                 secondary: 5,
                 brightness: BRIGHTNESS_FULL,
-                screen_idle: ScreenIdle::default(),
+                ..Appearance::default()
             })
         );
         // The tag must match the record length.
@@ -429,7 +455,7 @@ mod tests {
                 primary: 2,
                 secondary: 4,
                 brightness: 100,
-                screen_idle: ScreenIdle::default(),
+                ..Appearance::default()
             })
         );
         // A version 3 tag on a version 2 length is damaged.
@@ -459,6 +485,27 @@ mod tests {
         let mut bytes = Appearance::default().encode();
         bytes[8] ^= 1;
         assert_eq!(Appearance::decode(&bytes), None);
+    }
+
+    #[cfg(feature = "keyboard_layouts")]
+    #[test]
+    fn keyboard_layouts_round_trip_and_older_records_follow_the_language() {
+        let layouts = crate::KeyboardLayout::AVAILABLE;
+        for keyboard_layout in layouts.iter().copied().map(Some).chain([None]) {
+            for is_dark in [false, true] {
+                let appearance = Appearance {
+                    is_dark,
+                    keyboard_layout,
+                    ..Appearance::default()
+                };
+                assert_eq!(Appearance::decode(&appearance.encode()), Some(appearance));
+            }
+        }
+        // A record without a layout has zero in the bits of the layout.
+        let bytes = Appearance::default().encode();
+        assert_eq!(bytes[4], 1);
+        assert_eq!(crate::KeyboardLayout::from_identifier(0), None);
+        assert_eq!(crate::KeyboardLayout::from_identifier(4), None);
     }
 
     #[test]

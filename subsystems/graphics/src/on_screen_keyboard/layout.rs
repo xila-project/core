@@ -51,6 +51,26 @@ impl KeyboardLayout {
         }
     }
 
+    /// The number of the layout in stored preferences, from 1 to 3. It does not
+    /// depend on the Cargo features.
+    pub(crate) const fn identifier(self) -> u8 {
+        match self {
+            Self::Qwerty => 1,
+            #[cfg(feature = "keyboard_azerty")]
+            Self::Azerty => 2,
+            #[cfg(feature = "keyboard_qwertz")]
+            Self::Qwertz => 3,
+        }
+    }
+
+    /// The layout with this number, if this build has it.
+    pub(crate) fn from_identifier(identifier: u8) -> Option<Self> {
+        Self::AVAILABLE
+            .iter()
+            .copied()
+            .find(|layout| layout.identifier() == identifier)
+    }
+
     pub(super) const fn page(self, is_upper: bool) -> &'static Page {
         match (self, is_upper) {
             (Self::Qwerty, false) => &QWERTY_LOWER,
