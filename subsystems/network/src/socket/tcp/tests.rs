@@ -84,6 +84,125 @@ async fn tcp_io_reports_peer_reset() {
     );
 }
 
+/// Wait until the socket is in `state`, and fail the test after two seconds.
+async fn wait_for_state(socket: &TcpSocket, state: tcp::State) {
+    for _ in 0..200 {
+        if socket.with(tcp::Socket::state).await == state {
+            return;
+        }
+        task::sleep(core::time::Duration::from_millis(10)).await;
+    }
+    panic!("the TCP socket did not reach {state:?}");
+}
+
+/// Read one byte, and fail the test if the read does not end in two seconds.
+async fn read_result(socket: &mut TcpSocket) -> Result<usize> {
+    let embassy_futures::select::Either::First(result) = embassy_futures::select::select(
+        socket.read(&mut [0; 1]),
+        task::sleep(core::time::Duration::from_secs(2)),
+    )
+    .await
+    else {
+        panic!("the TCP read did not end");
+    };
+    result
+}
+
+#[task::test]
+async fn a_reset_after_a_half_close_reports_a_reset() {
+    let _lock = TEST_MUTEX.lock().await;
+    let (mut listener, mut client) = connected_tcp_pair(Port::from_inner(51013)).await;
+
+    client.close().await;
+    task::sleep(core::time::Duration::from_millis(100)).await;
+    listener.close_forced().await;
+    let reset = read_result(&mut client).await;
+
+    client.close_forced().await;
+    let after_local_abort = read_result(&mut client).await;
+    assert_eq!(
+        (reset, after_local_abort),
+        (Err(Kind::ConnectionReset), Err(Kind::NotConnected))
+    );
+}
+
+#[task::test]
+async fn a_held_stack_lock_does_not_record_a_connection() {
+    use core::future::Future;
+
+    let _lock = TEST_MUTEX.lock().await;
+    let manager = initialize().await;
+    let mut socket = manager.new_tcp_socket(128, 128, None).await.unwrap();
+    let stack = socket.context.stack.clone();
+
+    {
+        let _stack_lock = stack.lock().await;
+        let read = core::pin::pin!(socket.read(&mut [0; 1]))
+            .poll(&mut Context::from_waker(core::task::Waker::noop()));
+        assert!(read.is_pending());
+        let write = core::pin::pin!(socket.write(b"data"))
+            .poll(&mut Context::from_waker(core::task::Waker::noop()));
+        assert!(write.is_pending());
+    }
+
+    let read = read_result(&mut socket).await;
+    socket.close_forced().await;
+    assert_eq!(read, Err(Kind::NotConnected));
+}
+
+#[task::test]
+async fn a_reset_after_the_peer_closed_reports_the_end_of_the_stream() {
+    let _lock = TEST_MUTEX.lock().await;
+    let (mut listener, mut client) = connected_tcp_pair(Port::from_inner(51015)).await;
+
+    listener.close().await;
+    wait_for_state(&client, tcp::State::CloseWait).await;
+    listener.close_forced().await;
+    wait_for_state(&client, tcp::State::Closed).await;
+    let after_reset = read_result(&mut client).await;
+
+    client.close_forced().await;
+    let after_local_abort = read_result(&mut client).await;
+    assert_eq!((after_reset, after_local_abort), (Ok(0), Ok(0)));
+}
+
+#[task::test]
+async fn a_cancelled_connect_still_reports_a_reset() {
+    use core::future::Future;
+
+    let _lock = TEST_MUTEX.lock().await;
+    let port = Port::from_inner(51014);
+    let manager = initialize().await;
+    let mut listener = manager.new_tcp_socket(128, 128, None).await.unwrap();
+    listener
+        .with_mutable(|s| s.listen(port.into_inner()).unwrap())
+        .await;
+    let mut client = manager.new_tcp_socket(128, 128, None).await.unwrap();
+
+    // One poll starts the handshake, and the drop cancels the connect. Another
+    // test can hold the stack lock, so that the poll starts nothing.
+    while client.with(tcp::Socket::state).await == tcp::State::Closed {
+        let connect = core::pin::pin!(client.connect([127, 0, 0, 1], port));
+        let poll = connect.poll(&mut Context::from_waker(core::task::Waker::noop()));
+        assert!(poll.is_pending());
+    }
+    wait_for_state(&client, tcp::State::Established).await;
+    // A read that waits records the connection.
+    let embassy_futures::select::Either::Second(()) = embassy_futures::select::select(
+        client.read(&mut [0; 1]),
+        task::sleep(core::time::Duration::from_millis(100)),
+    )
+    .await
+    else {
+        panic!("the TCP read did not wait");
+    };
+    listener.close_forced().await;
+    let reset = read_result(&mut client).await;
+
+    client.close_forced().await;
+    assert_eq!(reset, Err(Kind::ConnectionReset));
+}
+
 #[task::test]
 async fn close_then_drop_delivers_queued_data_and_fin() {
     let _lock = TEST_MUTEX.lock().await;
