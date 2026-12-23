@@ -103,6 +103,8 @@ def verify():
         set_fallback(Path("subsystems/graphics/Cargo.toml"), fallback)
         env = dict(os.environ, CARGO_TARGET_DIR=str(target),
                    EMBEDDED_I18N_LOCALE=locale)
+        # The checks expect the default sizes.
+        env.pop("XILA_FONT_SIZES", None)
         output = command([
             "cargo", "rustc", "--manifest-path", "subsystems/graphics/tests/font_link/Cargo.toml",
             "--tests", "--message-format=json", "-vv", "--", "-C",
@@ -123,8 +125,8 @@ def verify():
         assert len(generated) == 6, f"Expected the six fonts of one glyph set, got {len(generated)}"
         archive = out / "libfont_assets.a"
         members = command(["ar", "t", str(archive)], f"{name}-archive").splitlines()
-        assert len(members) == 6 and all("font_" in member for member in members), members
-        assert re.search(r"^Font glyph set r[0-9a-f]{16}: ", build_output, re.M), "Missing glyph set"
+        assert len(members) == 6 and all("-xila_font_" in member for member in members), members
+        assert re.search(r"^Font sizes \[10, 14, 18, 28\], glyph set r[0-9a-f]{16}: ", build_output, re.M), "Missing glyph set"
         selected = members
         native = snapshot(lvgl_outputs(messages))
         nm = command(["nm", "-S", "--size-sort", executable], f"{name}-symbols")
@@ -149,7 +151,7 @@ def verify():
         (report / f"{name}.map").write_text(link_map)
         for member in selected:
             assert member in link_map, f"Missing selected object {member} from linker map"
-        linked_fonts = set(re.findall(r"[\w-]+-font_\w+\.generated\.o", link_map))
+        linked_fonts = set(re.findall(r"[\w-]+-xila_font_\w+\.generated\.o", link_map))
         assert linked_fonts == set(selected), (linked_fonts, selected)
         # Prove that the archive holds only the selected fonts, independently
         # of section GC. Disabling
@@ -162,7 +164,7 @@ def verify():
             includes = re.search(r"cargo:INCLUDE_PATHS=(.*)", metadata).group(1).split(';')
             defines = re.search(r"cargo:DEFINES=(.*)", metadata).group(1)
             cflags = re.search(r"cargo:CFLAGS=(.*)", metadata).group(1)
-            names = [re.search(r"(font_\w+)\.generated\.o$", member).group(1) for member in selected]
+            names = [re.search(r"(xila_font_\w+)\.generated\.o$", member).group(1) for member in selected]
             probe = report / f"{name}-archive-probe.c"
             probe.write_text('#include "lvgl.h"\n'
                 + '\n'.join(f'extern const lv_font_t {symbol};' for symbol in names)

@@ -19,6 +19,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build");
     for variable in [
         "EMBEDDED_I18N_LOCALE",
+        generate::TEXT_SIZES_VARIABLE,
         "PATH",
         "NODE_OPTIONS",
         "NODE_PATH",
@@ -127,6 +128,8 @@ fn main() {
         terminal_font.display()
     );
 
+    let sizes = generate::text_sizes(env::var(generate::TEXT_SIZES_VARIABLE).ok().as_deref())
+        .unwrap_or_else(|error| panic!("{error}"));
     let mut sources = Vec::new();
     let mut generated = 0;
     let mut reused = 0;
@@ -135,12 +138,13 @@ fn main() {
         Some(catalog_font) => generate::sources_with_locale_catalogs(
             &root,
             &output,
+            sizes,
             &active,
             &identity,
             Some(&symbols),
             catalog_font,
         ),
-        None => generate::sources(&root, &output, &active, &identity),
+        None => generate::sources(&root, &output, sizes, &active, &identity),
     }
     .expect("font source plan");
     for source in plan {
@@ -164,7 +168,7 @@ fn main() {
     println!("cargo:warning=Font sources: generated {generated}, reused {reused}");
     // Plain output, kept in the build script log for size reviews.
     println!(
-        "Font glyph set {}: {}",
+        "Font sizes {sizes:?}, glyph set {}: {}",
         generate::variant_id(&active),
         embedded_i18n::format_ranges(&active)
     );

@@ -44,9 +44,9 @@ letters. A board enables a feature only for text outside the locale, such
 as file names or network names in another language.
 
 Each build generates and archives only the six fonts of its glyph set, under
-fixed symbol names (`font_montserrat_14`). The generated sources are cached
+fixed symbol names (`xila_font_medium`). The generated sources are cached
 in `OUT_DIR` under a digest of the glyph set. `include/lv_conf.h` declares
-`font_montserrat_14` as `LV_FONT_DEFAULT` and turns off the LVGL built-in
+`xila_font_medium` as `LV_FONT_DEFAULT` and turns off the LVGL built-in
 Montserrat 14.
 
 A character outside the glyph set shows the LVGL placeholder rectangle
@@ -100,7 +100,7 @@ feature rows is against English before this change.
 ## Consequences
 
 A replacement `lv_conf.h` (Platforms, Applications) must set
-`LV_USE_CUSTOM_FONT_DEFAULT 1`, declare `font_montserrat_14` and turn off
+`LV_USE_CUSTOM_FONT_DEFAULT 1`, declare `xila_font_medium` and turn off
 `LV_FONT_MONTSERRAT_14`, or it keeps the 14 KB duplicate. A foreign name
 with a letter outside the glyph set shows placeholders. Unscii also lacks
 low quotation marks and some Cyrillic glyphs. The

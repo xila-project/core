@@ -193,7 +193,7 @@ mod tests {
                                expected: &[std::path::PathBuf]| {
             let terminal_fonts = plan
                 .iter()
-                .filter(|source| source.name.starts_with("font_unscii_"))
+                .filter(|source| source.name.starts_with("xila_font_monospace_"))
                 .collect::<Vec<_>>();
             assert_eq!(terminal_fonts.len(), 2);
             for source in terminal_fonts {
@@ -207,8 +207,14 @@ mod tests {
 
         for locale in SHIPPED_LOCALES {
             let ranges = effective_ranges(locale, "en", &[]).unwrap();
-            let plan =
-                super::generate::sources(&graphics_root, &out, &ranges, "converter").unwrap();
+            let plan = super::generate::sources(
+                &graphics_root,
+                &out,
+                super::generate::DEFAULT_TEXT_SIZES,
+                &ranges,
+                "converter",
+            )
+            .unwrap();
             terminal_inputs(plan, std::slice::from_ref(&unscii));
         }
 
@@ -227,6 +233,7 @@ mod tests {
             let plan = super::generate::sources_with_locale_catalogs(
                 &graphics_root,
                 &out,
+                super::generate::DEFAULT_TEXT_SIZES,
                 &ranges,
                 "converter",
                 Some(&symbols),

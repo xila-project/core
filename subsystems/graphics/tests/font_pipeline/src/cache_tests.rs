@@ -140,8 +140,22 @@ fn plans_have_fixed_symbols_variant_paths_and_font_scoped_inputs() {
     }
     let english = crate::fonts::effective_ranges("en", "en", &[]).unwrap();
     let french = crate::fonts::effective_ranges("fr", "en", &[]).unwrap();
-    let before = generate::sources(root, &root.join("out"), &english, "converter-v1").unwrap();
-    let same = generate::sources(root, &root.join("out"), &english, "converter-v1").unwrap();
+    let before = generate::sources(
+        root,
+        &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
+        &english,
+        "converter-v1",
+    )
+    .unwrap();
+    let same = generate::sources(
+        root,
+        &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
+        &english,
+        "converter-v1",
+    )
+    .unwrap();
     assert_eq!(before, same);
     assert_eq!(before.len(), 6);
     for (source, size) in before.iter().zip([10, 14, 18, 28, 8, 16]) {
@@ -169,7 +183,14 @@ fn plans_have_fixed_symbols_variant_paths_and_font_scoped_inputs() {
             size != 8 && size != 16
         );
     }
-    let other = generate::sources(root, &root.join("out"), &french, "converter-v1").unwrap();
+    let other = generate::sources(
+        root,
+        &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
+        &french,
+        "converter-v1",
+    )
+    .unwrap();
     assert!(
         before
             .iter()
@@ -182,22 +203,51 @@ fn plans_have_fixed_symbols_variant_paths_and_font_scoped_inputs() {
             .map(|source| source.name.as_str())
             .collect::<Vec<_>>(),
         [
-            "font_montserrat_10",
-            "font_montserrat_14",
-            "font_montserrat_18",
-            "font_montserrat_28",
-            "font_unscii_8",
-            "font_unscii_16",
+            "xila_font_small",
+            "xila_font_medium",
+            "xila_font_large",
+            "xila_font_extra_large",
+            "xila_font_monospace_small",
+            "xila_font_monospace_medium",
         ]
     );
-    let converter = generate::sources(root, &root.join("out"), &english, "converter-v2").unwrap();
+    let sizes = generate::sources(
+        root,
+        &root.join("out"),
+        [12, 16, 20, 28],
+        &english,
+        "converter-v1",
+    )
+    .unwrap();
+    assert!(
+        before[..3]
+            .iter()
+            .zip(&sizes)
+            .all(|(a, b)| a.name == b.name && a.path != b.path)
+    );
+    assert_eq!(before[3..], sizes[3..]);
+    let converter = generate::sources(
+        root,
+        &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
+        &english,
+        "converter-v2",
+    )
+    .unwrap();
     assert!(before.iter().zip(&converter).all(|(a, b)| a.path != b.path));
     fs::write(
         root.join("fonts/FontAwesome5-Solid+Brands+Regular.woff"),
         "new icons",
     )
     .unwrap();
-    let icons = generate::sources(root, &root.join("out"), &english, "converter-v1").unwrap();
+    let icons = generate::sources(
+        root,
+        &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
+        &english,
+        "converter-v1",
+    )
+    .unwrap();
     assert!(
         before[..4]
             .iter()
@@ -206,7 +256,14 @@ fn plans_have_fixed_symbols_variant_paths_and_font_scoped_inputs() {
     );
     assert_eq!(before[4..], icons[4..]);
     fs::write(root.join("fonts/unscii-16.woff"), "new unscii").unwrap();
-    let unscii = generate::sources(root, &root.join("out"), &english, "converter-v1").unwrap();
+    let unscii = generate::sources(
+        root,
+        &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
+        &english,
+        "converter-v1",
+    )
+    .unwrap();
     assert_eq!(icons[..4], unscii[..4]);
     assert!(
         icons[4..]
@@ -238,6 +295,7 @@ fn chinese_plans_subset_catalogs_and_cache_font_and_symbol_changes() {
     let before = generate::sources_with_catalogs(
         root,
         &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
         &ranges,
         "converter",
         Some(&symbols),
@@ -270,6 +328,7 @@ fn chinese_plans_subset_catalogs_and_cache_font_and_symbol_changes() {
         generate::sources_with_catalogs(
             root,
             &root.join("out"),
+            generate::DEFAULT_TEXT_SIZES,
             &ranges,
             "converter",
             Some(&symbols)
@@ -280,6 +339,7 @@ fn chinese_plans_subset_catalogs_and_cache_font_and_symbol_changes() {
     let changed = generate::sources_with_catalogs(
         root,
         &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
         &ranges,
         "converter",
         Some(&symbols),
@@ -299,6 +359,7 @@ fn chinese_plans_subset_catalogs_and_cache_font_and_symbol_changes() {
     let changed_font = generate::sources_with_catalogs(
         root,
         &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
         &ranges,
         "converter",
         Some(&symbols),
@@ -354,6 +415,7 @@ fn japanese_plans_subset_kana_and_kanji_with_jp_glyphs_in_every_font() {
     let sources = generate::sources_with_locale_catalogs(
         root,
         &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
         &ranges,
         "converter",
         Some(&symbols),
@@ -423,6 +485,7 @@ fn japanese_font_can_be_supplied_from_a_consumer_checkout() {
     let sources = generate::sources_with_locale_catalogs(
         root,
         &root.join("out"),
+        generate::DEFAULT_TEXT_SIZES,
         &crate::fonts::effective_ranges("ja", "en", &[]).unwrap(),
         "converter",
         Some(&symbols),
@@ -434,4 +497,30 @@ fn japanese_font_can_be_supplied_from_a_consumer_checkout() {
             .iter()
             .all(|source| source.inputs.contains(&supplied))
     );
+}
+
+#[test]
+fn text_sizes_are_four_increasing_numbers() {
+    assert_eq!(generate::text_sizes(None), Ok(generate::DEFAULT_TEXT_SIZES));
+    assert_eq!(
+        generate::text_sizes(Some(" ")),
+        Ok(generate::DEFAULT_TEXT_SIZES)
+    );
+    assert_eq!(
+        generate::text_sizes(Some("12, 16,20,28")),
+        Ok([12, 16, 20, 28])
+    );
+    for value in [
+        "12",
+        "12,16,20",
+        "12,16,20,28,32",
+        "12,16,16,28",
+        "20,16,12,8",
+        "7,14,18,28",
+        "10,14,18,65",
+        "10,14,18,300",
+        "a,b,c,d",
+    ] {
+        assert!(generate::text_sizes(Some(value)).is_err(), "{value}");
+    }
 }

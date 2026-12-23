@@ -24,6 +24,7 @@ pub mod logo;
 pub mod lvgl;
 #[cfg(feature = "modal_dialog")]
 pub mod modal_dialog;
+pub mod page;
 #[cfg(feature = "user_interface_inspection")]
 pub mod screenshot;
 pub mod symbol;
