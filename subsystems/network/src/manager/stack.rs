@@ -735,23 +735,20 @@ impl StackInner {
         }
     }
 
+    /// Start a query for one record type. Return `UnsupportedQuery` for no type or
+    /// for several types, because a query asks for one type only.
     pub(crate) fn start_dns_query(
         &mut self,
         name: &str,
         kind: DnsQueryKind,
     ) -> ResolveResult<dns::QueryHandle> {
-        let query_type = if kind.contains(DnsQueryKind::A) {
-            DnsQueryType::A
-        } else if kind.contains(DnsQueryKind::Aaaa) {
-            DnsQueryType::Aaaa
-        } else if kind.contains(DnsQueryKind::Cname) {
-            DnsQueryType::Cname
-        } else if kind.contains(DnsQueryKind::Ns) {
-            DnsQueryType::Ns
-        } else if kind.contains(DnsQueryKind::Soa) {
-            DnsQueryType::Soa
-        } else {
-            return Err(ResolveError::UnsupportedQuery);
+        let query_type = match kind {
+            DnsQueryKind::A => DnsQueryType::A,
+            DnsQueryKind::Aaaa => DnsQueryType::Aaaa,
+            DnsQueryKind::Cname => DnsQueryType::Cname,
+            DnsQueryKind::Ns => DnsQueryType::Ns,
+            DnsQueryKind::Soa => DnsQueryType::Soa,
+            _ => return Err(ResolveError::UnsupportedQuery),
         };
 
         let socket_handle = self.get_dns_socket_handle();

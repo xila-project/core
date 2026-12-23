@@ -132,6 +132,28 @@ mod tests {
     }
 
     #[task::test]
+    async fn a_query_asks_for_one_record_type() {
+        let stack = silent_stack();
+        for kind in [
+            DnsQueryKind::empty(),
+            DnsQueryKind::A | DnsQueryKind::Aaaa,
+            DnsQueryKind::Cname | DnsQueryKind::Ns,
+            DnsQueryKind::all(),
+        ] {
+            let query = Query::start(&stack, "xila.example", kind).await;
+            assert_eq!(
+                query.err(),
+                Some(ResolveError::UnsupportedQuery),
+                "{kind:?}"
+            );
+        }
+        for kind in DnsQueryKind::all().iter() {
+            let query = Query::start(&stack, "xila.example", kind).await;
+            assert!(query.is_ok(), "{kind:?}");
+        }
+    }
+
+    #[task::test]
     async fn a_query_ends_when_its_interface_is_disabled() {
         let stack = silent_stack();
         let disable = async {

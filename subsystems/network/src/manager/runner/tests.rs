@@ -427,3 +427,100 @@ async fn tcp_read_times_out_on_link_loss_and_new_connection_works_after_return()
     );
     assert_eq!(&reply, b"reply");
 }
+
+/// Poll `accept` until it waits, then make a connection that it does not see yet.
+async fn connection_before_the_next_poll(
+    stack: &Stack,
+    run: &mut Pin<&mut impl Future>,
+    accept: &mut Pin<&mut impl Future<Output = io_error::Result<()>>>,
+) -> TcpSocket {
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(accept.as_mut().poll(&mut context).is_pending());
+    let mut client = socket(stack);
+    finish_operation(run, client.connect(ADDRESS, PORT))
+        .await
+        .unwrap();
+    // The last segment of the handshake may still be on its way.
+    polls_during(run, Duration::from_millis(50)).await;
+    assert_eq!(
+        socket_states(stack).await,
+        [tcp::State::Established, tcp::State::Established]
+    );
+    client
+}
+
+#[task::test]
+async fn accept_reports_a_connection_that_its_peer_already_reset() {
+    let (stack, mut runner, _, _) = setup();
+    let mut listener = socket(&stack);
+    let mut run = pin!(runner.run());
+    {
+        let mut accept = pin!(listener.accept(Some(ADDRESS), PORT));
+        let mut client = connection_before_the_next_poll(&stack, &mut run, &mut accept).await;
+        client.close_forced().await;
+        polls_during(&mut run, Duration::from_millis(50)).await;
+        assert_eq!(socket_states(&stack).await[0], tcp::State::Closed);
+
+        assert_eq!(
+            finish_operation(&mut run, accept).await,
+            Err(io_error::Kind::ConnectionReset)
+        );
+    }
+
+    // The same socket accepts the next connection.
+    let mut client = socket(&stack);
+    assert_eq!(
+        finish_operation(
+            &mut run,
+            embassy_futures::join::join(
+                listener.accept(Some(ADDRESS), PORT),
+                client.connect(ADDRESS, PORT),
+            ),
+        )
+        .await,
+        (Ok(()), Ok(()))
+    );
+}
+
+#[task::test]
+async fn accept_keeps_a_connection_that_its_peer_closed_after_a_request() {
+    let (stack, mut runner, _, _) = setup();
+    let mut listener = socket(&stack);
+    let mut run = pin!(runner.run());
+    {
+        let mut accept = pin!(listener.accept(Some(ADDRESS), PORT));
+        let mut client = connection_before_the_next_poll(&stack, &mut run, &mut accept).await;
+        assert_eq!(client.write(b"request").await, Ok(7));
+        client.close().await;
+        polls_during(&mut run, Duration::from_millis(50)).await;
+        assert_eq!(socket_states(&stack).await[0], tcp::State::CloseWait);
+
+        assert_eq!(finish_operation(&mut run, accept).await, Ok(()));
+    }
+    let mut request = [0; 8];
+    assert_eq!(listener.read(&mut request).await, Ok(7));
+    assert_eq!(listener.read(&mut request).await, Ok(0));
+}
+
+#[task::test]
+async fn accept_refuses_a_connection_that_both_sides_closed() {
+    let (stack, mut runner, _, _) = setup();
+    let mut listener = socket(&stack);
+    let mut run = pin!(runner.run());
+    let mut client = {
+        let mut accept = pin!(listener.accept(Some(ADDRESS), PORT));
+        let client = connection_before_the_next_poll(&stack, &mut run, &mut accept).await;
+        assert_eq!(finish_operation(&mut run, accept).await, Ok(()));
+        client
+    };
+    listener.close().await;
+    polls_during(&mut run, Duration::from_millis(50)).await;
+    client.close().await;
+    polls_during(&mut run, Duration::from_millis(50)).await;
+    assert_eq!(socket_states(&stack).await[0], tcp::State::TimeWait);
+
+    assert_eq!(
+        listener.accept(Some(ADDRESS), PORT).await,
+        Err(io_error::Kind::ConnectionReset)
+    );
+}

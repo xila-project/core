@@ -337,6 +337,9 @@ pub unsafe extern "C" fn xila_tcp_connect(
         let network = input(network)?;
         let endpoint = input(address)?.endpoint()?;
         network.require(XILA_NETWORK_CONNECT)?;
+        // A timer needs the waker of an executor task. Outside a coroutine there is none,
+        // but `block_on` polls without a pause there, so the clock is enough.
+        let in_coroutine = crate::is_in_coroutine();
         // The socket exists only inside the future until the connection is made, so a
         // process cancelled while it connects drops the future and the socket with it.
         let connected = suspend_on_cancellable(async {
@@ -344,22 +347,19 @@ pub unsafe extern "C" fn xila_tcp_connect(
             let result = if timeout_ms == 0 {
                 inner.connect(endpoint.address, endpoint.port).await
             } else {
+                use core::{pin::Pin, task::Poll};
                 use embassy_futures::select::{Either, select};
-                let start = time::MonotonicClock::now(&time::EmbassyClock);
+                let deadline = task::deadline_after_nanoseconds(u64::from(timeout_ms) * 1_000_000);
+                let mut limit = embassy_time::Timer::at(deadline);
                 match select(
                     inner.connect(endpoint.address, endpoint.port),
-                    // A plain deadline check: embassy-time timers need an Embassy executor
-                    // waker, which the non-coroutine `block_on` fallback does not provide.
-                    // Re-waking yields cleanly inside a coroutine and keeps the deadline
-                    // live under executors that sleep until woken.
                     core::future::poll_fn(|context| {
-                        if time::MonotonicClock::now(&time::EmbassyClock).saturating_sub(start)
-                            >= core::time::Duration::from_millis(u64::from(timeout_ms))
-                        {
-                            core::task::Poll::Ready(())
+                        if in_coroutine {
+                            Pin::new(&mut limit).poll(context)
+                        } else if embassy_time::Instant::now() >= deadline {
+                            Poll::Ready(())
                         } else {
-                            context.waker().wake_by_ref();
-                            core::task::Poll::Pending
+                            Poll::Pending
                         }
                     }),
                 )
