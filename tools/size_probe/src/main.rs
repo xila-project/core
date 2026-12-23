@@ -110,6 +110,8 @@ struct Inputs {
     console_input: &'static [u8],
     #[cfg(feature = "graphics")]
     screen: &'static dyn xila::file_system::DirectCharacterDevice,
+    #[cfg(feature = "keyboard")]
+    file_system: &'static virtual_file_system::VirtualFileSystem,
 }
 
 #[cfg(feature = "graphics")]
@@ -227,6 +229,19 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
         )));
         #[cfg(feature = "graphics_capture")]
         drive(probe_capture(&manager));
+        #[cfg(feature = "keyboard")]
+        {
+            drive(manager.enable_on_screen_keyboard());
+            // The login restores the layout with the appearance of the user.
+            drive(xila::graphics::appearance::restore_appearance(
+                &manager,
+                inputs.file_system,
+                inputs.task,
+            ));
+            let _ = black_box(drive(
+                manager.r#loop(|duration| async move { _ = black_box(duration) }),
+            ));
+        }
         drop(manager);
         let _ = black_box(xila::graphics::call::execute(
             graphics_call.state,

@@ -39,6 +39,16 @@ CAPTURE_FEATURE_SETS = {
     "graphics": FEATURE_SETS["graphics"],
     "graphics_capture": ["--features", "graphics_capture"],
 }
+KEYBOARD_FEATURE_SETS = {
+    name: ["--features", ",".join(["keyboard", *(f"xila/graphics_{name}" for name in features)])]
+    for name, features in {
+        "keyboard": [],
+        "glyphs": ["glyphs_french", "glyphs_german"],
+        "accents": ["glyphs_french", "glyphs_german", "keyboard_accents"],
+        "azerty": ["glyphs_german", "keyboard_azerty"],
+        "azerty_qwertz": ["keyboard_azerty", "keyboard_qwertz"],
+    }.items()
+}
 SECTIONS = (".text", ".rodata", ".data", ".bss")
 FLASH_LIMIT = 1024
 BASELINE_INSTRUCTIONS = (
@@ -254,6 +264,7 @@ def main() -> int:
     mode.add_argument("--console-protocol", action="store_true")
     mode.add_argument("--graphics-capture", action="store_true")
     mode.add_argument("--heap-statistics", action="store_true")
+    mode.add_argument("--keyboard", action="store_true")
     mode.add_argument("--log-ring", action="store_true")
     mode.add_argument("--services", action="store_true")
     arguments = parser.parse_args()
@@ -262,6 +273,8 @@ def main() -> int:
         comparison = CONSOLE_FEATURE_SETS
     elif arguments.graphics_capture:
         comparison = CAPTURE_FEATURE_SETS
+    elif arguments.keyboard:
+        comparison = KEYBOARD_FEATURE_SETS
     elif arguments.log_ring:
         comparison = LOG_RING_FEATURE_SETS
     elif arguments.heap_statistics:
