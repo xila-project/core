@@ -105,9 +105,9 @@ fn brightness_error(error: io_error::Kind) -> Error {
 /// screen does not flood the log at the frame rate.
 static FLUSH_ERROR_REPORTED: AtomicBool = AtomicBool::new(false);
 
-/// Whether an invalid `WAS_RESIZED` payload was logged: only the first one is,
+/// Whether a failed resize check was logged: only the first failure is,
 /// because the check runs at the frame rate.
-static INVALID_RESIZE_REPORTED: AtomicBool = AtomicBool::new(false);
+static RESIZE_ERROR_REPORTED: AtomicBool = AtomicBool::new(false);
 
 impl Drop for Display {
     fn drop(&mut self) {
@@ -144,7 +144,7 @@ impl Display {
                 AnyByLayout::NONE,
                 AnyByLayout::from_mutable(&mut resolution),
             )
-            .expect("Error getting resolution");
+            .map_err(|_| Error::DeviceFailure)?;
 
         // Create the display.
         // SAFETY: the caller holds the lock and LVGL is initialized.
@@ -217,45 +217,23 @@ impl Display {
 
     /// Resize the LVGL display when the screen device reports a change.
     ///
+    /// A driver fault must not stop the whole system: the display keeps its
+    /// size, and the first fault is logged.
+    ///
     /// # Safety
     ///
     /// Hold the graphics lock.
     pub(crate) unsafe fn check_for_resizing(&self) {
-        let mut was_resize = 0u8;
-
-        self.device()
-            .control_sync(
-                WAS_RESIZED::IDENTIFIER,
-                AnyByLayout::NONE,
-                AnyByLayout::from_mutable(&mut was_resize),
-            )
-            .expect("Error checking if display was resized");
-
-        // The payload is a flag byte written by the driver. A driver fault
-        // must not stop the whole system, so an unknown byte counts as "not
-        // resized" and is logged once.
-        match bool::try_from(was_resize) {
-            Ok(true) => {}
-            Ok(false) => return,
-            Err(_) => {
-                if !INVALID_RESIZE_REPORTED.swap(true, Ordering::Relaxed) {
-                    log::error!(
-                        "Invalid WAS_RESIZED payload {was_resize:#04x}, treated as not resized"
-                    );
+        let resolution = match self.new_resolution() {
+            Ok(Some(resolution)) => resolution,
+            Ok(None) => return,
+            Err(error) => {
+                if !RESIZE_ERROR_REPORTED.swap(true, Ordering::Relaxed) {
+                    log::error!("Display resize check failed, the size stays: {error}");
                 }
                 return;
             }
-        }
-
-        let mut resolution = Point::new(0, 0);
-
-        self.device()
-            .control_sync(
-                GET_RESOLUTION::IDENTIFIER,
-                AnyByLayout::NONE,
-                AnyByLayout::from_mutable(&mut resolution),
-            )
-            .expect("Error getting resolution");
+        };
 
         // SAFETY: the caller holds the lock and this display is live.
         unsafe {
@@ -265,6 +243,29 @@ impl Display {
                 resolution.get_y() as i32,
             );
         }
+    }
+
+    /// The resolution of the screen, when the driver reports a change.
+    fn new_resolution(&self) -> io_error::Result<Option<Point>> {
+        let mut was_resized = 0u8;
+        self.device().control_sync(
+            WAS_RESIZED::IDENTIFIER,
+            AnyByLayout::NONE,
+            AnyByLayout::from_mutable(&mut was_resized),
+        )?;
+
+        // The payload is a flag byte written by the driver.
+        if !bool::try_from(was_resized).map_err(|_| io_error::Kind::InvalidData)? {
+            return Ok(None);
+        }
+
+        let mut resolution = Point::new(0, 0);
+        self.device().control_sync(
+            GET_RESOLUTION::IDENTIFIER,
+            AnyByLayout::NONE,
+            AnyByLayout::from_mutable(&mut resolution),
+        )?;
+        Ok(Some(resolution))
     }
 
     fn device(&self) -> &'static dyn DirectCharacterDevice {
@@ -349,7 +350,82 @@ impl Display {
 
 #[cfg(test)]
 mod tests {
-    use super::checked_buffer_size_bytes;
+    use super::*;
+    use core::task::{Context, Poll};
+    use file_system::{ControlCommandIdentifier, DirectBaseOperations, MountOperations, Size};
+    use portable_atomic::AtomicU8;
+
+    const NO_ERROR: u8 = 0;
+    const RESIZE_CHECK_FAILS: u8 = 1;
+    const INVALID_FLAG: u8 = 2;
+    const RESOLUTION_FAILS: u8 = 3;
+
+    struct FaultyScreen(AtomicU8);
+    impl MountOperations for FaultyScreen {}
+    impl DirectCharacterDevice for FaultyScreen {}
+    impl DirectBaseOperations for FaultyScreen {
+        fn read(
+            &self,
+            _: &mut Context<'_>,
+            _: &mut [u8],
+            _: Size,
+        ) -> Poll<io_error::Result<usize>> {
+            Poll::Ready(Ok(0))
+        }
+        fn write(
+            &self,
+            _: &mut Context<'_>,
+            bytes: &[u8],
+            _: Size,
+        ) -> Poll<io_error::Result<usize>> {
+            Poll::Ready(Ok(bytes.len()))
+        }
+        fn control(
+            &self,
+            _: &mut Context<'_>,
+            command: ControlCommandIdentifier,
+            _: &AnyByLayout,
+            output: &mut AnyByLayout,
+        ) -> Poll<io_error::Result<()>> {
+            let fault = self.0.load(Ordering::Relaxed);
+            Poll::Ready(match command {
+                GET_RESOLUTION::IDENTIFIER if fault == RESOLUTION_FAILS => {
+                    Err(io_error::Kind::InputOutput)
+                }
+                GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
+                    .map(|resolution| *resolution = Point::new(32, 32)),
+                WAS_RESIZED::IDENTIFIER if fault == RESIZE_CHECK_FAILS => {
+                    Err(io_error::Kind::InputOutput)
+                }
+                WAS_RESIZED::IDENTIFIER => WAS_RESIZED::cast_output(output)
+                    .map(|resized| *resized = if fault == INVALID_FLAG { 2 } else { 1 }),
+                _ => Err(io_error::Kind::Unsupported),
+            })
+        }
+    }
+
+    #[test]
+    fn a_driver_fault_does_not_panic() {
+        static SCREEN: FaultyScreen = FaultyScreen(AtomicU8::new(RESOLUTION_FAILS));
+        let _graphics = crate::manager::lock_for_test();
+        // SAFETY: the test holds the graphics lock.
+        unsafe { lvgl::lv_init() };
+        // SAFETY: LVGL is initialized and the lock is held until the display drops.
+        let failed = unsafe { Display::new(&SCREEN, 1024, false) };
+        assert!(matches!(failed, Err(Error::DeviceFailure)));
+
+        SCREEN.0.store(NO_ERROR, Ordering::Relaxed);
+        // SAFETY: as above.
+        let display = unsafe { Display::new(&SCREEN, 1024, false) }.unwrap();
+        for fault in [RESIZE_CHECK_FAILS, INVALID_FLAG, RESOLUTION_FAILS] {
+            SCREEN.0.store(fault, Ordering::Relaxed);
+            // SAFETY: the lock is held.
+            unsafe { display.check_for_resizing() };
+            // SAFETY: the lock is held and the display is live.
+            let width = unsafe { lvgl::lv_display_get_horizontal_resolution(display.display) };
+            assert_eq!(width, 32);
+        }
+    }
 
     #[test]
     fn lvgl_buffer_size_is_in_bytes_for_supported_color_depths() {
