@@ -105,10 +105,10 @@ async fn a_seeded_service_account_keeps_its_identifier_but_cannot_log_in() {
         initialize_seeded(&boot).await.unwrap();
         let identifier = UserIdentifier::new(1001);
         assert_eq!(
-            users_manager.get_user_identifier("clock").await.unwrap(),
+            users_manager.get_user_identifier("clock").unwrap(),
             identifier
         );
-        assert!(users_manager.is_login_disabled(identifier).await.unwrap());
+        assert!(users_manager.is_login_disabled(identifier).unwrap());
         for password in ["", "!", "another password"] {
             let result = authentication::user::authenticate_user(&boot, "clock", password).await;
             assert_matches!(result, Err(Error::LoginDisabled));
@@ -154,7 +154,7 @@ async fn hashes_near_the_disabled_marker_remain_login_enabled() {
         };
         initialize_seeded(&boot).await.unwrap();
         let identifier = UserIdentifier::new(1001);
-        assert_eq!(users_manager.is_login_disabled(identifier).await, Ok(false));
+        assert_eq!(users_manager.is_login_disabled(identifier), Ok(false));
         assert_matches!(
             authentication::user::authenticate_user(&boot, "clock", "password").await,
             Err(Error::InvalidPassword)
@@ -168,10 +168,7 @@ async fn first_install_creates_only_the_sudo_group() {
     initialize_seeded(&context).await.unwrap();
     assert!(!authentication::has_accounts(&context).await.unwrap());
     assert_eq!(
-        context
-            .users_manager
-            .get_group_identifier(SUDO_GROUP_NAME)
-            .await,
+        context.users_manager.get_group_identifier(SUDO_GROUP_NAME),
         Ok(SUDO_GROUP_IDENTIFIER)
     );
     let directory = virtual_file_system::Directory::open(
@@ -266,14 +263,11 @@ async fn rejected_sudo_record_does_not_stop_account_loading_during_seeding() {
 
         initialize_seeded(&context).await.unwrap();
         assert_eq!(
-            context.users_manager.get_user_identifier("saved").await,
+            context.users_manager.get_user_identifier("saved"),
             Ok(UserIdentifier::new(1000))
         );
         assert_matches!(
-            context
-                .users_manager
-                .get_group_identifier(SUDO_GROUP_NAME)
-                .await,
+            context.users_manager.get_group_identifier(SUDO_GROUP_NAME),
             Err(users::Error::InvalidGroupIdentifier)
         );
 
@@ -373,7 +367,6 @@ async fn an_unreadable_account_record_is_a_storage_error() {
     context
         .users_manager
         .add_user(reader, "reader", GroupIdentifier::ROOT, "/users/reader")
-        .await
         .unwrap();
     context.task_manager.set_user(context.task, reader).unwrap();
 
@@ -422,10 +415,7 @@ async fn first_seeded_boot_registers_a_provisioned_sudo_account() {
     initialize_seeded(&boot).await.unwrap();
 
     assert!(authentication::has_accounts(&boot).await.unwrap());
-    assert_eq!(
-        users_manager.get_user_identifier("chosen").await,
-        Ok(identifier)
-    );
+    assert_eq!(users_manager.get_user_identifier("chosen"), Ok(identifier));
     assert!(users_manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER));
     assert_matches!(
         authentication::user::authenticate_user(&boot, "chosen", &password).await,
@@ -445,7 +435,6 @@ async fn first_account_has_a_private_group_and_persistent_sudo_membership() {
             GroupIdentifier::ROOT,
             "/users/service",
         )
-        .await
         .unwrap();
     let password = random_password(&context).await;
     let identifier = authentication::user::create_first_user(&context, "chosen", &password)
@@ -466,7 +455,7 @@ async fn first_account_has_a_private_group_and_persistent_sudo_membership() {
             Ok(private_group)
         );
         assert_eq!(
-            manager.get_group_name(private_group).await.as_deref(),
+            manager.get_group_name(private_group).as_deref(),
             Ok("chosen")
         );
         assert!(manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER));
@@ -651,7 +640,7 @@ async fn first_login_recovers_after_each_account_creation_write() {
         if authentication::has_accounts(&boot).await.unwrap() {
             published_account = true;
         } else {
-            let group = boot.users_manager.get_group_identifier("chosen").await;
+            let group = boot.users_manager.get_group_identifier("chosen");
             let home = boot
                 .virtual_file_system
                 .get_statistics(&"/users/chosen")
@@ -750,9 +739,7 @@ async fn the_seeded_sudo_group_recovers_after_each_write() {
             .await
             .unwrap_or_else(|error| panic!("retry after write {cut}/{writes}: {error:?}"));
         assert_eq!(
-            boot.users_manager
-                .get_group_identifier(SUDO_GROUP_NAME)
-                .await,
+            boot.users_manager.get_group_identifier(SUDO_GROUP_NAME),
             Ok(SUDO_GROUP_IDENTIFIER)
         );
         assert!(

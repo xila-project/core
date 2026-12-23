@@ -90,20 +90,26 @@ impl Manager {
     /// Spawn on the calling executor. An explicit foreign executor is rejected;
     /// use `spawn_send` to start work on another executor.
     /// Desktop and browser synchronous adapters may use the spawner registered on this thread.
-    pub async fn spawn<FunctionType, FutureType, ReturnType>(
+    #[expect(
+        clippy::manual_async_fn,
+        reason = "an `async fn` keeps `function` two times in its future (Core #1225)"
+    )]
+    pub fn spawn<FunctionType, FutureType, ReturnType>(
         &'static self,
         parent_task: TaskIdentifier,
         name: &str,
         spawner: Option<usize>,
         function: FunctionType,
-    ) -> Result<(JoinHandle<ReturnType>, TaskIdentifier)>
+    ) -> impl Future<Output = Result<(JoinHandle<ReturnType>, TaskIdentifier)>>
     where
         FunctionType: FnOnce(TaskIdentifier) -> FutureType + 'static,
         FutureType: Future<Output = ReturnType> + 'static,
         ReturnType: 'static,
     {
-        let local = Self::local_spawner().await?;
-        self.spawn_on(local, parent_task, name, spawner, function)
+        async move {
+            let local = Self::local_spawner().await?;
+            self.spawn_on(local, parent_task, name, spawner, function)
+        }
     }
 
     /// Bootstrap or spawn using a caller-owned local spawner. Its !Send type

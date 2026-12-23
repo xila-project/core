@@ -26,11 +26,9 @@ async fn imports_rotates_and_protects_reports() {
     let user = UserIdentifier::new(1);
     users
         .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[])
-        .await
         .unwrap();
     users
         .add_user(user, "test", GroupIdentifier::ROOT, "/users/test")
-        .await
         .unwrap();
     let time = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
@@ -95,10 +93,7 @@ async fn imports_rotates_and_protects_reports() {
         .await
         .unwrap();
     reader.join().await;
-    users
-        .add_to_group(user, SUDO_GROUP_IDENTIFIER)
-        .await
-        .unwrap();
+    users.add_to_group(user, SUDO_GROUP_IDENTIFIER).unwrap();
     let (reader, _) = task_manager
         .spawn(root, "Reader", None, move |reader| async move {
             task_manager.set_user(reader, user).unwrap();
@@ -128,7 +123,6 @@ async fn imports_a_retained_record_once_after_a_reset() {
     let users: &'static users::Manager = Box::leak(Box::new(users::Manager::new()));
     users
         .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[])
-        .await
         .unwrap();
     let time = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),

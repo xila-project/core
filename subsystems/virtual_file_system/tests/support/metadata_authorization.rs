@@ -12,7 +12,6 @@ async fn fixture() -> (TaskIdentifier, &'static VirtualFileSystem, UserIdentifie
     let user = UserIdentifier::new(1001);
     vfs.users_manager()
         .add_user(user, "owner", GroupIdentifier::ROOT, "/users/owner")
-        .await
         .unwrap();
     File::write_to_path(vfs, task, "/file", b"data")
         .await

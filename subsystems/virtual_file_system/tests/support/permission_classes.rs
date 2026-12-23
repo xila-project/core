@@ -32,17 +32,17 @@ impl Fixture {
             .await
             .unwrap();
         let users = vfs.users_manager();
-        users.add_group(STAFF, "staff", &[]).await.unwrap();
-        users.add_group(EVERYONE, "everyone", &[]).await.unwrap();
+        users.add_group(STAFF, "staff", &[]).unwrap();
+        users.add_group(EVERYONE, "everyone", &[]).unwrap();
         for (user, name, group) in [
             (OWNER, "owner", EVERYONE),
             (MEMBER, "member", EVERYONE),
             (PRIMARY_MEMBER, "primary", STAFF),
             (STRANGER, "stranger", EVERYONE),
         ] {
-            users.add_user(user, name, group, "/").await.unwrap();
+            users.add_user(user, name, group, "/").unwrap();
         }
-        users.add_to_group(MEMBER, STAFF).await.unwrap();
+        users.add_to_group(MEMBER, STAFF).unwrap();
         Self { task, vfs }
     }
 
@@ -407,7 +407,6 @@ async fn the_next_check_sees_a_membership_change() {
         .vfs
         .users_manager()
         .add_to_group(STRANGER, STAFF)
-        .await
         .unwrap();
     assert_eq!(
         fixture.open(STRANGER, path, AccessFlags::Read).await,
@@ -425,14 +424,7 @@ async fn a_group_without_a_record_selects_the_other_class() {
     fixture.create("/file", false, OWNER, 0o060).await;
     fixture.act_as(ROOT).await;
     let unknown = GroupIdentifier::new(4242);
-    assert!(
-        !fixture
-            .vfs
-            .users_manager()
-            .exists_group(unknown)
-            .await
-            .unwrap()
-    );
+    assert!(!fixture.vfs.users_manager().exists_group(unknown).unwrap());
     fixture
         .vfs
         .set_ownership(fixture.task, "/file", None, Some(unknown))

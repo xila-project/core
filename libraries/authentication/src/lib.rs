@@ -233,7 +233,6 @@ async fn load_groups(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> 
 
         users_manager
             .add_group(group.get_identifier(), group.get_name(), group.get_users())
-            .await
             .map_err(Error::FailedToAddGroup)?;
     }
 

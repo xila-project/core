@@ -434,7 +434,7 @@ async fn no_power_cut_leaves_old_files_without_their_account() {
             }
         } else {
             assert_eq!(
-                boot.users_manager.get_user_identifier("alice").await,
+                boot.users_manager.get_user_identifier("alice"),
                 Ok(alice),
                 "write {cut}/{writes}"
             );

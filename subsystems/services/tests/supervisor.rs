@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use executable::{ExecutableContext, ExecutableTrait, MainFuture, Standard, mount_executables};
-use file_system::{AccessFlags, CreateFlags, Flags, Permissions};
+use file_system::{AccessFlags, CreateFlags, Flags, Path, Permissions};
 use services::{MAXIMUM_RESTARTS, MAXIMUM_SERVICES, Service};
 use task::{TaskIdentifier, signal::Signal};
 use virtual_file_system::{File, VirtualFileSystem};
@@ -21,6 +21,7 @@ static FAILING_RUNS: AtomicUsize = AtomicUsize::new(0);
 static SUCCEEDING_RUNS: AtomicUsize = AtomicUsize::new(0);
 static REFUSED_RUNS: AtomicUsize = AtomicUsize::new(0);
 static LIMITED_RUNS: AtomicUsize = AtomicUsize::new(0);
+static LINKED_RUNS: AtomicUsize = AtomicUsize::new(0);
 static WAITING_RUNS: AtomicUsize = AtomicUsize::new(0);
 static WAITING_ENDED: AtomicBool = AtomicBool::new(false);
 static SUPERVISOR: Mutex<Option<(&task::Manager, TaskIdentifier)>> = Mutex::new(None);
@@ -64,6 +65,7 @@ counted!(
 counted!(Succeeding, SUCCEEDING_RUNS, Ok(()));
 counted!(Refused, REFUSED_RUNS, Ok(()));
 counted!(Limited, LIMITED_RUNS, Ok(()));
+counted!(Linked, LINKED_RUNS, Ok(()));
 
 /// Runs until it is asked to terminate.
 struct Waiting;
@@ -298,4 +300,45 @@ async fn a_stop_during_a_start_ends_the_back_off() {
     let start = Instant::now();
     supervise(context, task, Duration::from_secs(10)).await;
     assert!(start.elapsed() < Duration::from_secs(5)); // Not the back-off of 10 seconds.
+}
+
+#[task::test]
+async fn a_symbolic_link_in_the_program_path_is_refused() {
+    let (context, vfs, task) = environment().await;
+    let program = "/system/executables/linked";
+    mount_executables!(context, vfs, task, &[(&program, Linked)])
+        .await
+        .unwrap();
+    for (target, link) in [
+        (program, "/system/program"),
+        ("/system/executables", "/system/directory"),
+    ] {
+        vfs.create_symlink(task, Path::from_str(target), Path::from_str(link))
+            .await
+            .unwrap();
+    }
+    write(
+        vfs,
+        task,
+        &[
+            // Started: the reference run.
+            (
+                "direct.json",
+                r#"{"executable":"/system/executables/linked","restart":"never"}"#,
+            ),
+            // Not started: the program is a symbolic link.
+            (
+                "program.json",
+                r#"{"executable":"/system/program","restart":"never"}"#,
+            ),
+            // Not started: a directory of the path is a symbolic link.
+            (
+                "directory.json",
+                r#"{"executable":"/system/directory/linked","restart":"never"}"#,
+            ),
+        ],
+    )
+    .await;
+    supervise(context, task, UNIT).await;
+    assert_eq!(LINKED_RUNS.load(Ordering::Relaxed), 1);
 }
