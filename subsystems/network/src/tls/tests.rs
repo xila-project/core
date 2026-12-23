@@ -677,5 +677,11 @@ mod native {
         let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
         write_bucket(file_system, &anchor, &signing_key, true).await;
         exchange(service, &fixture, "localhost").await.unwrap();
+
+        let key = || KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+        let fixture = Fixture::new(key(), key(), false, false);
+        let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
+        write_bucket(file_system, &anchor, &signing_key, true).await;
+        exchange(service, &fixture, "localhost").await.unwrap();
     }
 }
