@@ -310,6 +310,42 @@ async fn cancelled_waits_release_wakers_and_keep_queued_bytes() {
 }
 
 #[task::test]
+async fn the_node_stays_exclusive_until_the_last_duplicate_closes() {
+    let (task, vfs) = initialize().await;
+    let [endpoint, _peer] = loopback_pair();
+    mount_uart(vfs, task, "shared", endpoint).await.unwrap();
+    let path = "/devices/uart/shared";
+
+    for original_closes_first in [true, false] {
+        let original = open(vfs, task, path).await.unwrap();
+        let duplicate = original.duplicate().await.unwrap();
+        let second_duplicate = duplicate.duplicate().await.unwrap();
+        assert_eq!(open(vfs, task, path).await.err(), Some(Kind::ResourceBusy));
+
+        let mut files = [original, duplicate, second_duplicate];
+        if !original_closes_first {
+            files.reverse();
+        }
+        let [first, second, mut last] = files;
+
+        for file in [first, second] {
+            file.close(vfs).await.unwrap();
+            assert_eq!(open(vfs, task, path).await.err(), Some(Kind::ResourceBusy));
+        }
+        // The descriptor that remains still does input and output.
+        assert_eq!(last.write(b"x").await, Ok(1));
+        last.close(vfs).await.unwrap();
+    }
+
+    open(vfs, task, path)
+        .await
+        .unwrap()
+        .close(vfs)
+        .await
+        .unwrap();
+}
+
+#[task::test]
 async fn a_duplicate_cannot_replace_the_receive_waiter() {
     let (task, vfs) = initialize().await;
     let pair = Box::leak(Box::new(LoopbackUart::<4>::new(capabilities())));

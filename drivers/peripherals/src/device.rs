@@ -84,34 +84,39 @@ struct Opening {
     waiter: Option<core::pin::Pin<Box<ReadinessWaiter>>>,
 }
 
-/// The contexts that share an opening. It does not depend on the handle type, so
-/// that its code exists once in the firmware.
-struct Holders {
-    /// Number of contexts that share the opening, `0` when the device is free.
+/// The number of contexts that share an opening. It does not depend on the
+/// handle type, so that its code exists once in the firmware.
+pub(crate) struct Holders {
+    /// `0` when the device is free.
     count: AtomicUsize,
-    /// Set by the last close until `end_session` has run.
-    ending: AtomicBool,
 }
 
 impl Holders {
-    /// Value of `count` while the last close requests the end of the session.
+    /// Value of `count` while the last release requests the end of the session.
     const ENDING: usize = usize::MAX;
 
-    /// Gives a duplicate of `context` a share of its opening.
-    fn join(&self, context: &Context) -> Context {
-        if context.get_private_data_of_type::<Opening>().is_none() {
-            return Context::new_empty();
+    pub(crate) const fn new() -> Self {
+        Self {
+            count: AtomicUsize::new(0),
         }
-        self.count.fetch_add(1, Ordering::AcqRel);
-        Context::new(Some(Opening::default()))
     }
 
-    /// Removes `context` from the opening. Returns `true` when it was the last
-    /// one: the device is then free and the session must end.
-    fn leave(&self, context: &mut Context) -> bool {
-        if context.take_private_data_of_type::<Opening>().is_none() {
-            return false;
-        }
+    /// Takes the free device for the first context of an opening.
+    pub(crate) fn acquire(&self) -> Result<()> {
+        self.count
+            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Kind::ResourceBusy)?;
+        Ok(())
+    }
+
+    /// Adds the context of a duplicate to the opening.
+    pub(crate) fn share(&self) {
+        self.count.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Removes one context from the opening. Returns `true` when it was the last
+    /// one: the device is then free. `ending` is set before the device is free.
+    pub(crate) fn release(&self, ending: Option<&AtomicBool>) -> bool {
         let previous = self
             .count
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
@@ -122,9 +127,26 @@ impl Holders {
         }
         // Publish the request before the device is free, so that it runs
         // before the next session starts.
-        self.ending.store(true, Ordering::Release);
+        if let Some(ending) = ending {
+            ending.store(true, Ordering::Release);
+        }
         self.count.store(0, Ordering::Release);
         true
+    }
+
+    /// Gives a duplicate of `context` a share of its opening.
+    fn join(&self, context: &Context) -> Context {
+        if context.get_private_data_of_type::<Opening>().is_none() {
+            return Context::new_empty();
+        }
+        self.share();
+        Context::new(Some(Opening::default()))
+    }
+
+    /// Removes `context` from the opening. Returns `true` when it was the last
+    /// one: the session must then end.
+    fn leave(&self, context: &mut Context, ending: &AtomicBool) -> bool {
+        context.take_private_data_of_type::<Opening>().is_some() && self.release(Some(ending))
     }
 }
 
@@ -151,6 +173,8 @@ fn register(context: &mut Context, waker: &Waker) -> Result<()> {
 /// Reads and writes ignore the absolute position because the device is a stream.
 pub struct PeripheralDevice<H> {
     holders: Holders,
+    /// Set by the last close until `end_session` has run.
+    ending: AtomicBool,
     readiness_retry: AtomicBool,
     handle: Mutex<CriticalSectionRawMutex, H>,
 }
@@ -158,10 +182,8 @@ pub struct PeripheralDevice<H> {
 impl<H: PeripheralHandle> PeripheralDevice<H> {
     pub const fn new(handle: H) -> Self {
         Self {
-            holders: Holders {
-                count: AtomicUsize::new(0),
-                ending: AtomicBool::new(false),
-            },
+            holders: Holders::new(),
+            ending: AtomicBool::new(false),
             readiness_retry: AtomicBool::new(false),
             handle: Mutex::new(handle),
         }
@@ -186,7 +208,7 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
     }
 
     fn end_pending_session(&self, handle: &mut H) {
-        if H::HAS_SESSION_END && self.holders.ending.swap(false, Ordering::AcqRel) {
+        if H::HAS_SESSION_END && self.ending.swap(false, Ordering::AcqRel) {
             handle.end_session();
         }
     }
@@ -194,7 +216,7 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
     /// Ends the session that a last close requested. When another operation
     /// holds the handle, that operation calls this after it releases the handle.
     fn finish_session(&self) {
-        while H::HAS_SESSION_END && self.holders.ending.load(Ordering::Acquire) {
+        while H::HAS_SESSION_END && self.ending.load(Ordering::Acquire) {
             let Ok(mut handle) = self.handle.try_lock() else {
                 return;
             };
@@ -207,10 +229,7 @@ impl<H: PeripheralHandle> PeripheralDevice<H> {
 
 impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
     fn open(&self, context: &mut Context) -> Result<()> {
-        self.holders
-            .count
-            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| Kind::ResourceBusy)?;
+        self.holders.acquire()?;
         if let Err(error) = self.with_handle(|handle| {
             handle.start_session();
             Ok(())
@@ -223,7 +242,7 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        if self.holders.leave(context) {
+        if self.holders.leave(context, &self.ending) {
             self.finish_session();
         }
         Ok(())

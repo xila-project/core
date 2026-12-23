@@ -17,7 +17,7 @@ Espressif returns an error for transmit discard. If flow control holds output in
 
 ## Impact
 
-Each opening or duplicate stores two bytes of UART state in its context allocation. Waiting adds no allocation per operation. The Nano 33 BLE build measures the linked cost of the Core and Nordic adapter in [Platforms pull request 530](https://github.com/xila-project/platforms/pull/530).
+Each opening or duplicate stores one byte of UART state in its context allocation. The node counts the descriptors that share its opening in one `usize`. Waiting adds no allocation per operation. The Nano 33 BLE build measures the linked cost of the Core and Nordic adapter in [Platforms pull request 530](https://github.com/xila-project/platforms/pull/530).
 
 ## Alternatives that were rejected
 
