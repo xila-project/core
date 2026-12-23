@@ -6079,8 +6079,8 @@ async fn zero_sized_devices_release_references_on_their_own_mount() {
     }
 }
 
-/// A file system that opens each file, then rejects its time update and its
-/// close.
+/// A file system that opens each file, then rejects its time update. Its first
+/// close fails too.
 mod failing_times_file_system {
     use file_system::{
         AttributeOperations, Attributes, BaseOperations, Context, DirectoryOperations, Entry,
@@ -6122,9 +6122,11 @@ mod failing_times_file_system {
         }
 
         fn close(&self, _: &mut Context) -> Result<()> {
-            self.closed.fetch_add(1, Ordering::SeqCst);
-            // The open must still report its own error.
-            Err(io_error::Kind::BrokenPipe)
+            // Only the first close fails.
+            if self.closed.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err(io_error::Kind::BrokenPipe);
+            }
+            Ok(())
         }
     }
 
@@ -6222,17 +6224,20 @@ async fn rejected_open_closes_the_backend_handle() {
     .await
     .unwrap();
 
-    // Truncate makes the open write the times on the new handle.
-    let result = vfs
-        .open(
-            &"/volume/file",
-            Flags::new(AccessFlags::Write, Some(CreateFlags::Truncate), None),
-            task,
-        )
-        .await;
+    // The open reports its own error when the close fails and when it succeeds.
+    for closes in 1..=2 {
+        // Truncate makes the open write the times on the new handle.
+        let result = vfs
+            .open(
+                &"/volume/file",
+                Flags::new(AccessFlags::Write, Some(CreateFlags::Truncate), None),
+                task,
+            )
+            .await;
 
-    assert_eq!(result.err(), Some(io_error::Kind::InputOutput));
-    assert_eq!(file_system.closed.load(Ordering::SeqCst), 1);
+        assert_eq!(result.err(), Some(io_error::Kind::InputOutput));
+        assert_eq!(file_system.closed.load(Ordering::SeqCst), closes);
+    }
 }
 
 #[cfg(target_os = "linux")]
