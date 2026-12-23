@@ -73,6 +73,8 @@ pub use manager::{
 };
 #[cfg(feature = "user_interface_inspection")]
 pub use manager::{UI_TREE_MAX_DEPTH, UI_TREE_MAX_ELEMENTS};
+#[cfg(feature = "keyboard_layouts")]
+pub use on_screen_keyboard::KeyboardLayout;
 #[cfg(feature = "screen_idle")]
 pub use screen_idle::ScreenState;
 pub use window::{OwnedWindow, Window};

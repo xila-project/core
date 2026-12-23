@@ -43,6 +43,8 @@ graphics = { workspace = true, features = [
   "modal_dialog",
   "input_injection",
   "user_interface_inspection",
+  "keyboard_azerty",
+  "keyboard_qwertz",
 ] }
 testing_support = { workspace = true }
 little_fs = { workspace = true }
@@ -97,6 +99,13 @@ glyphs_italian = []
 glyphs_portuguese = []
 glyphs_polish = []
 glyphs_cyrillic = []
+# On-screen keyboard: each feature adds the pages of a layout and the choice of
+# the layout. The layouts take the glyph set that they need. The accent page
+# holds the accented letters of the glyph set. See decision record 0394.
+keyboard_layouts = []
+keyboard_accents = ["keyboard_layouts"]
+keyboard_azerty = ["keyboard_accents", "glyphs_french"]
+keyboard_qwertz = ["keyboard_layouts", "glyphs_german"]
 
 [lib]
 name = "graphics"

@@ -14,7 +14,10 @@ answers `<host name>.local` queries.
 `graphics_rendering_rgb565` and `graphics_rendering_xrgb8888` features select
 the corresponding pixel format. The `graphics_glyphs_*` features add the
 alphabet of a language to the fonts for text outside the selected locale.
-See [Glyph sets](../subsystems/graphics/README.md#glyph-sets). Enable
+See [Glyph sets](../subsystems/graphics/README.md#glyph-sets). The
+`graphics_keyboard_*` features add layouts and accented letters to the
+[on-screen keyboard](../subsystems/graphics/README.md#on-screen-keyboard-layouts).
+Enable
 `graphics_input_injection` to send synthetic pointer and keyboard events.
 Enable `graphics_user_interface_inspection` to capture screenshots and read
 the user interface tree. Semantic clicks require both features. The baseline

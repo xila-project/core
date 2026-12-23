@@ -8,6 +8,8 @@ pub mod config;
 pub mod fonts;
 #[path = "../../../build/generate.rs"]
 pub mod generate;
+#[path = "../../../build/keyboard.rs"]
+pub mod keyboard;
 
 #[cfg(test)]
 #[allow(
@@ -153,6 +155,54 @@ mod tests {
                 .unwrap_or_else(|| panic!("core/Cargo.toml does not forward {feature}"));
             assert!(forwarded.contains(&toml::Value::from(format!("graphics/{feature}"))));
         }
+    }
+
+    #[test]
+    fn accent_pages_hold_the_letters_of_the_glyph_set() {
+        use super::keyboard::{ACCENTS, accents};
+
+        let letters = |characters: &[char]| -> String {
+            characters
+                .iter()
+                .filter(|c| !"€°«»".contains(**c))
+                .collect()
+        };
+        let page = |locale| accents(&effective_ranges(locale, "en", &[]).unwrap());
+        assert_eq!(page("en"), None);
+        let [lower, upper] = page("fr").unwrap();
+        assert_eq!(letters(&lower), "àâæçèéêëîïôœùûüÿ");
+        assert_eq!(letters(&upper), "ÀÂÆÇÈÉÊËÎÏÔŒÙÛÜŸ");
+        let [lower, upper] = page("de").unwrap();
+        // The uppercase form of the sharp s is not in the alphabet.
+        assert_eq!(
+            (letters(&lower), letters(&upper)),
+            ("äößü".into(), "ÄÖßÜ".into())
+        );
+
+        for alphabet in ALPHABETS.iter().filter(|a| a.feature != "glyphs_cyrillic") {
+            for letter in alphabet.characters.chars().filter(|c| !c.is_uppercase()) {
+                assert!(ACCENTS.contains(letter), "no key for {letter:?}");
+            }
+        }
+        // Each key has a glyph, also when the uppercase letter has none.
+        let glyphs = with_characters(&effective_ranges("en", "en", &[]).unwrap(), "éñÉ");
+        let [lower, upper] = accents(&glyphs).unwrap();
+        assert_eq!(
+            (letters(&lower), letters(&upper)),
+            ("éñ".into(), "Éñ".into())
+        );
+        assert!(lower.iter().chain(&upper).all(|c| contains(&glyphs, *c)));
+    }
+
+    #[test]
+    fn the_locale_selects_only_a_keyboard_layout_of_the_build() {
+        use super::keyboard::default_layout;
+
+        assert_eq!(default_layout("fr", true, true), "Azerty");
+        assert_eq!(default_layout(" DE_at ", true, true), "Qwertz");
+        assert_eq!(default_layout("fr", false, true), "Qwerty");
+        assert_eq!(default_layout("de", true, false), "Qwerty");
+        assert_eq!(default_layout("en", true, true), "Qwerty");
     }
 
     #[test]

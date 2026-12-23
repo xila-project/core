@@ -789,6 +789,20 @@ impl Manager {
         }
     }
 
+    /// Select the layout of the system on-screen keyboard. This does nothing on
+    /// a board without that keyboard.
+    #[cfg(feature = "keyboard_layouts")]
+    pub async fn set_keyboard_layout(
+        &self,
+        _guard: &mut GraphicsGuard<'_>,
+        layout: crate::KeyboardLayout,
+    ) {
+        if let Some(keyboard) = &self.inner.read().await.on_screen_keyboard {
+            // SAFETY: the caller holds the graphics lock.
+            unsafe { keyboard.set_layout(layout) };
+        }
+    }
+
     pub async fn r#loop<F>(&self, sleep: impl Fn(Duration) -> F + Send + 'static) -> Result<()>
     where
         F: Future<Output = ()> + Send + 'static,

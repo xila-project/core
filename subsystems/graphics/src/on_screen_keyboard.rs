@@ -24,8 +24,19 @@ use crate::lvgl::{
     lv_display_get_event_count, lv_display_get_event_dsc, lv_event_dsc_get_cb, lv_obj_get_display,
 };
 
+// The path also resolves in the test that includes this file.
+#[cfg(feature = "keyboard_layouts")]
+#[path = "on_screen_keyboard/layout.rs"]
+mod layout;
+#[cfg(feature = "keyboard_layouts")]
+pub use layout::KeyboardLayout;
+#[cfg(feature = "keyboard_layouts")]
+use layout::Page;
+
 pub(crate) struct OnScreenKeyboard {
     keyboard: Cell<*mut lv_obj_t>,
+    #[cfg(feature = "keyboard_layouts")]
+    layout: Cell<KeyboardLayout>,
     target: Cell<*mut lv_obj_t>,
     viewport: Cell<*mut lv_obj_t>,
     original_padding: Cell<Option<i32>>,
@@ -35,6 +46,8 @@ impl OnScreenKeyboard {
     pub(crate) fn new() -> Self {
         Self {
             keyboard: Cell::new(ptr::null_mut()),
+            #[cfg(feature = "keyboard_layouts")]
+            layout: Cell::new(KeyboardLayout::DEFAULT),
             target: Cell::new(ptr::null_mut()),
             viewport: Cell::new(ptr::null_mut()),
             original_padding: Cell::new(None),
@@ -154,10 +167,15 @@ impl OnScreenKeyboard {
                     lv_event_code_t_LV_EVENT_DELETE,
                     ptr::from_ref(self).cast_mut().cast(),
                 );
+                #[cfg(feature = "keyboard_layouts")]
+                self.replace_key_handler(keyboard);
                 keyboard
             } else {
                 keyboard
             };
+            // Each opening shows the letters, also after the accent page.
+            #[cfg(feature = "keyboard_layouts")]
+            self.show_letters(keyboard);
             let height = lv_display_get_horizontal_resolution(display) / 3;
             lv_obj_set_size(keyboard, lv_pct(100), height);
             lv_keyboard_set_textarea(keyboard, target);
@@ -185,6 +203,48 @@ impl OnScreenKeyboard {
             if self.target.get() == target {
                 lv_obj_scroll_to_view_recursive(target, false);
             }
+        }
+    }
+
+    /// Select the arrangement of the letters, also on a visible keyboard.
+    ///
+    /// # Safety
+    ///
+    /// The caller holds the graphics lock.
+    #[cfg(feature = "keyboard_layouts")]
+    pub(crate) unsafe fn set_layout(&self, layout: KeyboardLayout) {
+        self.layout.set(layout);
+        let keyboard = self.keyboard.get();
+        if !keyboard.is_null() {
+            // SAFETY: the caller holds the lock and the cell holds a live object.
+            unsafe { self.show_letters(keyboard) };
+        }
+    }
+
+    #[cfg(feature = "keyboard_layouts")]
+    unsafe fn replace_key_handler(&self, keyboard: *mut lv_obj_t) {
+        unsafe {
+            lvgl::lv_obj_remove_event_cb(keyboard, Some(lvgl::lv_keyboard_def_event_cb));
+            lv_obj_add_event_cb(
+                keyboard,
+                Some(key_pressed),
+                lvgl::lv_event_code_t_LV_EVENT_VALUE_CHANGED,
+                ptr::from_ref(self).cast_mut().cast(),
+            );
+        }
+    }
+
+    /// Show the letters for the LVGL mode of the keyboard. The other modes keep
+    /// their LVGL page.
+    #[cfg(feature = "keyboard_layouts")]
+    unsafe fn show_letters(&self, keyboard: *mut lv_obj_t) {
+        unsafe {
+            let is_upper = match lvgl::lv_keyboard_get_mode(keyboard) {
+                lvgl::lv_keyboard_mode_t_LV_KEYBOARD_MODE_TEXT_LOWER => false,
+                lvgl::lv_keyboard_mode_t_LV_KEYBOARD_MODE_TEXT_UPPER => true,
+                _ => return,
+            };
+            show_page(keyboard, self.layout.get().page(is_upper));
         }
     }
 
@@ -268,6 +328,59 @@ unsafe extern "C" fn textarea_event(event: *mut lv_event_t) {
             | lvgl::lv_event_code_t_LV_EVENT_CANCEL
             | lvgl::lv_event_code_t_LV_EVENT_DELETE => state.dismiss(target),
             _ => {}
+        }
+    }
+}
+
+#[cfg(feature = "keyboard_layouts")]
+unsafe fn show_page(keyboard: *mut lv_obj_t, page: &'static Page) {
+    // SAFETY: the caller holds the lock and gives a live keyboard. LVGL keeps
+    // the pointer to the map, which is static, and copies the controls.
+    unsafe {
+        lvgl::lv_buttonmatrix_set_map(keyboard, page.map.as_ptr());
+        lvgl::lv_buttonmatrix_set_ctrl_map(keyboard, page.controls.as_ptr());
+    }
+}
+
+/// Handle the accent keys, and let LVGL handle the other keys.
+#[cfg(feature = "keyboard_layouts")]
+unsafe extern "C" fn key_pressed(event: *mut lv_event_t) {
+    unsafe {
+        let state = &*lv_event_get_user_data(event).cast::<OnScreenKeyboard>();
+        let keyboard = lv_event_get_current_target_obj(event);
+        let map = lvgl::lv_buttonmatrix_get_map(keyboard);
+
+        #[cfg(keyboard_accents)]
+        {
+            let key = lvgl::lv_buttonmatrix_get_selected_button(keyboard);
+            let text = lvgl::lv_buttonmatrix_get_button_text(keyboard, key);
+            if text.is_null() {
+                return;
+            }
+            let is_upper = lvgl::lv_keyboard_get_mode(keyboard)
+                == lvgl::lv_keyboard_mode_t_LV_KEYBOARD_MODE_TEXT_UPPER;
+            let accents = Page::accents(is_upper);
+            if Page::opens_accents(core::ffi::CStr::from_ptr(text)) {
+                show_page(keyboard, accents);
+                return;
+            }
+            if map == accents.map.as_ptr() && Page::is_accent(key) {
+                // One accent, then the letters again. The text is a literal, so it
+                // stays valid. The text area is last: its handler can delete objects.
+                let target = lv_keyboard_get_textarea(keyboard);
+                state.show_letters(keyboard);
+                if !target.is_null() {
+                    lvgl::lv_textarea_add_text(target, text);
+                }
+                return;
+            }
+        }
+
+        lvgl::lv_keyboard_def_event_cb(event);
+        // LVGL shows its own map when a key changes the mode. The handler of a
+        // text area can delete the keyboard, so read the cell again.
+        if state.keyboard.get() == keyboard && lvgl::lv_buttonmatrix_get_map(keyboard) != map {
+            state.show_letters(keyboard);
         }
     }
 }
