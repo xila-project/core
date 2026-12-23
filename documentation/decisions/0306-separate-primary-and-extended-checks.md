@@ -15,7 +15,9 @@ stable required branch-protection status (Core #480; split in Core #510, merged
 
 ## Decision
 
-Run routine checks in the primary workflow and collect their results in the required status. Run extended checks on a schedule or by manual request.
+Run routine checks in the primary workflow. The branch rule "Protect main" requires each of its jobs, except host coverage. Run extended checks on a schedule or by manual request.
+
+Until 2026-12-23, one more job, `required`, collected the results, and the branch rule required only that job. It ran for 4 seconds, but it entered the queue after all other jobs and waited 24 minutes (median of the runs measured on 2026-12-23). The cost of the removal is that the rule names each job: a change of a job name, or of a matrix value, needs a change of the rule. A policy test compares the job names of `ci.yml` with the list of the rule.
 
 Run host coverage in a parallel primary job on pull requests and pushes to
 `main` ([Core #1036](https://github.com/xila-project/core/issues/1036)).
@@ -27,7 +29,7 @@ required workflow status.
 ## Impact on the design priorities
 
 RAM, flash memory and runtime processor time were not measured. Routine changes
-receive a common branch protection result. Separate workflows let maintainers run
+do not wait for an aggregate job. Separate workflows let maintainers run
 extended checks independently. Validation: all 40 tasks validated, actionlint on
 all workflows, formatting and extractor tests pass (Core #510).
 
@@ -37,7 +39,7 @@ Run extended checks and publication in every primary run. That would bind checks
 
 ## Consequences
 
-A successful primary run gives the result of the primary checks. Extended results come from their own run.
+The required checks of a pull request give the result of the primary checks. Extended results come from their own run.
 
 ## References
 

@@ -1,5 +1,9 @@
 name: Fuzz
 
+# A pull request runs every target for 15 seconds, in one job. The night run
+# also runs every target for 600 seconds, in groups. It saves the build of the
+# dependencies on `main`, which is the cache that pull requests can read.
+
 on:
   pull_request:
     paths:
@@ -13,8 +17,9 @@ on:
       - ".cargo/**"
       - ".github/workflows/fuzz.yml"
   schedule:
-    # Weekly, Monday 05:00 UTC: the long runs.
-    - cron: "0 5 * * 1"
+    # Every night, 00:10 UTC. The jobs end before "Extended validation" starts
+    # at 03:00 UTC.
+    - cron: "10 0 * * *"
   workflow_dispatch:
 
 permissions:
@@ -22,73 +27,112 @@ permissions:
 
 env:
   CARGO_BUILD_WARNINGS: deny
+  CARGO_TERM_COLOR: always
+  MISE_ENV: ci
+  FUZZ_JOBS: "4"
 
 jobs:
-  fuzz:
-    name: Fuzz ${{ matrix.target }}
+  short:
+    name: Fuzz every target
     runs-on: ubuntu-latest
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.target }}
+      group: ${{ github.workflow }}-${{ github.ref }}-short
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    # One job per target, each with its own timeout: a weekly run of 1800
-    # seconds per target finishes well inside it.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 60 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - account_records
-          - console_protocol
-          - crash_record
-          - debug_protocol
-          - dns_response
-          - graphics_call
-          - http_framing
-          - http_response
-          - little_fs
-          - local_time_configuration
-          - mbr
-          - mqtt_command
-          - multicast_dns_configuration
-          - multicast_dns_message
-          - native_loader
-          - path
-          - sntp_configuration
-          - time_zone
-          - vfs_path
+    timeout-minutes: 45
     env:
-      MISE_ENV: ci
-      CARGO_TERM_COLOR: always
-      # Pull requests run each target briefly; the weekly schedule runs long.
-      FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '120' || '1800' }}
-      FUZZ_JOBS: "4"
-      FUZZ_TARGET: ${{ matrix.target }}
-      # Keep the libFuzzer build inside the cached target directory.
+      FUZZ_SECONDS: "15"
+      # Keep the libFuzzer build in the cached directory.
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/fuzz
     steps:
       - name: "Setup | Checkout sources"
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: "Setup | Rust toolchain and build cache"
+      # The mr-boxington cache does not save on a schedule, so this workflow
+      # caches the target directory itself.
+      - name: "Setup | Rust toolchain"
         uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           toolchain-task: ci:toolchain-nightly
-          cache-mode: target
-          cache-generation: v1-fuzz-${{ matrix.target }}
-          save-on-workflow-dispatch: ${{ github.ref == 'refs/heads/main' }}
+          cache-enabled: "false"
+      - name: "Setup | Restore the fuzz build"
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: target/fuzz
+          key: fuzz-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'fuzz/Cargo.toml', 'fuzz/Cargo.lock') }}
+          restore-keys: fuzz-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: "Setup | Locked npm dependencies"
-        if: matrix.target == 'graphics_call'
         run: mise run deps:npm
       - name: "Setup | Native packages"
         timeout-minutes: 15
         run: mise run ci:packages-linker
-      - name: "Fuzz | Run the target"
+      - name: "Build | Every fuzz target"
+        env:
+          FUZZ_BUILD_ONLY: "1"
+        run: mise run fuzz:run
+      - name: "Report | Save the fuzz build"
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: target/fuzz
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: "Fuzz | Run every target"
         run: mise run fuzz:run
       - name: "Report | Upload crash artifacts"
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: fuzz-crash-${{ matrix.target }}
-          path: fuzz/artifacts/${{ matrix.target }}/
+          name: fuzz-crash-short
+          path: fuzz/artifacts/
+          if-no-files-found: warn
+
+  long:
+    name: Fuzz long, group ${{ matrix.group }}
+    # The long runs start after the short job has saved the build. They also
+    # run when a target failed in the short job.
+    needs: short
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    # A group of four targets fuzzes for 40 minutes, after its build.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # Five jobs, so the night run does not take every runner.
+        group: [0, 1, 2, 3, 4]
+    env:
+      FUZZ_SECONDS: "600"
+      FUZZ_GROUP: ${{ matrix.group }}
+      FUZZ_GROUPS: "5"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/fuzz
+    steps:
+      - name: "Setup | Checkout sources"
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: "Setup | Rust toolchain"
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
+        with:
+          toolchain-task: ci:toolchain-nightly
+          cache-enabled: "false"
+      - name: "Setup | Restore the fuzz build"
+        uses: actions/cache/restore@v6
+        with:
+          path: target/fuzz
+          key: fuzz-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'fuzz/Cargo.toml', 'fuzz/Cargo.lock') }}
+          restore-keys: fuzz-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: "Setup | Locked npm dependencies"
+        run: mise run deps:npm
+      - name: "Setup | Native packages"
+        timeout-minutes: 15
+        run: mise run ci:packages-linker
+      - name: "Fuzz | Run the targets of the group"
+        run: mise run fuzz:run
+      - name: "Report | Upload crash artifacts"
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-crash-group-${{ matrix.group }}
+          path: fuzz/artifacts/
           if-no-files-found: warn

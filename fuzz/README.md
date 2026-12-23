@@ -16,10 +16,16 @@ enables.
 
 ```sh
 mise run fuzz:run                          # every target for 120 seconds each
+FUZZ_SECONDS=15 FUZZ_JOBS=4 mise run fuzz:run     # the pull request run
 FUZZ_TARGET=native_loader FUZZ_SECONDS=1800 mise run fuzz:run
 FUZZ_JOBS=4 mise run fuzz:run              # 4 parallel workers per target
+FUZZ_GROUP=0 FUZZ_GROUPS=5 mise run fuzz:run  # every fifth target, from the first
+FUZZ_BUILD_ONLY=1 mise run fuzz:run        # build the targets, do not run them
 mise run fuzz:seeds                        # write fuzz/seeds/ again
 ```
+
+A target that fails does not stop the other targets. The task fails at the end and
+names the targets that failed.
 
 The `graphics_call` target builds LVGL and its fonts: run `mise run deps:npm`
 first. The task needs `clang`, as the Core host build does.
@@ -28,6 +34,30 @@ Corpora, build output and crash files stay in `fuzz/corpus`, `fuzz/target` and
 `fuzz/artifacts`, which Git ignores. Set `CARGO_TARGET_DIR` and `FUZZ_CORPUS`
 to keep them outside the repository. To reproduce a crash, run the target on
 the crash file: `cargo fuzz run <target> fuzz/artifacts/<target>/<file>`.
+
+## Continuous integration
+
+The `Fuzz` workflow runs the targets at two times:
+
+| Event | Jobs | Time for each target |
+| --- | --- | --- |
+| Pull request that changes Core code | one job | 15 seconds |
+| Every night at 00:10 UTC | the pull request job, then five jobs | 15 seconds, then 600 seconds |
+
+A short run finds a shallow bug. A bug that a target needs more than 15 seconds
+to find appears in the next night run, not in the pull request. The night run
+tests `main`, so it can report the bug after the merge. To test a change to a
+parser for longer before the merge, run the target locally or start the
+workflow by hand on the branch.
+
+Each night job takes every fifth file of `fuzz_targets/`, so a new target needs
+no change to the workflow. A policy test checks that the groups cover every
+target and that the job time limit still covers the largest group.
+
+A pull request can read only the caches that `main` saved. The cache key comes
+from `mise.toml`, `fuzz/Cargo.toml` and `fuzz/Cargo.lock`. The night run saves
+`target/fuzz` when no cache has that key. Until then, a pull request that changes
+one of these files restores the newest earlier cache and builds what differs.
 
 ## Seeds
 
