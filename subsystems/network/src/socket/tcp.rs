@@ -57,6 +57,10 @@ impl TcpSocket {
             .await
     }
 
+    /// Listen on `port` if the socket is closed, then wait for a connection.
+    ///
+    /// Return `ConnectionReset` if the connection ended before this call saw it. A new
+    /// call on the closed socket listens again.
     pub async fn accept(
         &mut self,
         address: Option<impl Into<IpAddress>>,
@@ -88,10 +92,13 @@ impl TcpSocket {
                     s.register_send_waker(cx.waker());
                     Poll::Pending
                 }
-                _ => Poll::Ready(()),
+                tcp::State::Closed | tcp::State::TimeWait => {
+                    Poll::Ready(Err(Kind::ConnectionReset))
+                }
+                _ => Poll::Ready(Ok(())),
             })
         })
-        .await;
+        .await?;
         self.context.was_connected = true;
         Ok(())
     }
