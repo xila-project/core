@@ -110,6 +110,38 @@ xila-sdk-0.1-<target>/
   share/xila/example/hexdump  the hexdump utility (hex + ASCII dump and its -r reverse)
 ```
 
+## Building an immutable library
+
+The SDK includes an experimental linker for libraries without dependencies
+on all targets except Xtensa. It requires Python 3.12 or later and
+`ld.lld`. Compile position-independent objects. Export functions with the
+C calling convention. Pass writable state as an argument. The library must
+have no writable storage, lifecycle arrays, relocations or thread-local data.
+Keep the application startup objects and the C runtime in the application.
+
+Run these commands from the extracted x86-64 SDK directory. The two
+examples export the same function from C and from Rust.
+
+```sh
+clang --target=x86_64-unknown-none-elf -fPIC -Os -nostdinc -isystem include \
+  -isystem "$(clang -print-resource-dir)/include" \
+  -c share/xila/example/library/version.c -o version.o
+python3 bin/shared_library.py --export library_version --output libversion.so.1 version.o
+cargo build --offline --locked --manifest-path rust/xila-sys/Cargo.toml --target-dir build
+rustc --edition=2024 --crate-type=lib --emit=obj -C panic=abort -C relocation-model=pic \
+  -C opt-level=z --extern xila_sys=build/debug/libxila_sys.rlib \
+  share/xila/example/library/version.rs -o version-rust.o
+python3 bin/shared_library.py --export library_version --output librustversion.so.1 version-rust.o
+```
+
+Repeat `--export` for each public function. Use a library name of the form
+`libname.so.1`. The version is 1. The linker produces two files. Link a
+consumer against `libname.so.1.link`, which retains ELF symbol names.
+Keep `libname.so.1` for loading. It has a compact export table and a zero
+entry point. The static executable loader rejects both library files.
+See [Core #690](https://github.com/xila-project/core/issues/690) for the
+status of application binding and the POSIX interface.
+
 ## Building an application
 
 Needs `clang`, `lld` and CMake 3.20 or newer (the shipped examples set
