@@ -202,3 +202,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0390](0390-wait-for-the-littlefs-mount-in-close.md) | Wait for the LittleFS mount in a close | Proposed | 2026-12-22 |
 | [0392](0392-keep-one-copy-of-shared-asynchronous-code.md) | Keep one copy of shared asynchronous code | Accepted | 2026-12-22 |
 | [0393](0393-scale-the-interface-with-the-screen-density.md) | Scale the interface with the screen density | Accepted | 2026-12-23 |
+| [0395](0395-keep-the-posix-current-directory-as-a-path.md) | Keep the POSIX current directory as an unresolved path | Accepted | 2026-12-23 |
