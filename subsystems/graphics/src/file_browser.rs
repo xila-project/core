@@ -2657,7 +2657,8 @@ impl FileBrowser {
     }
 
     /// Enable long presses in Browse mode. The parent receives `READY`
-    /// after an action, a name or a picker result is ready.
+    /// after an action, a name or a picker result is ready. It can receive a `READY` when
+    /// [`take_action`](Self::take_action) returns `None`. The parent must ignore it.
     #[cfg(feature = "file_browser_actions")]
     pub fn enable_actions(&self, _lv: &Lvgl) {
         Anchor(NonNull::from(self)).with(|state| state.actions_enabled = true);

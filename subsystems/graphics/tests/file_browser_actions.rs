@@ -17,8 +17,8 @@ mod tests {
         Flags, MountOperations, Size,
     };
     use graphics::{
-        EventKind, FileBrowser, FileBrowserMode, Manager, OwnedWindow, file_browser::BrowseAction,
-        lvgl,
+        EventKind, FileBrowser, FileBrowserMode, FileBrowserStatus, Manager, OwnedWindow,
+        file_browser::BrowseAction, lvgl,
     };
     use lvgl_rust::Component;
     use shared::AnyByLayout;
@@ -268,12 +268,20 @@ mod tests {
         assert!(fixture.action().is_none());
         assert_eq!(fixture.directory(), "/files");
 
+        // A long press while an action is pending keeps the first action and sends `READY`
+        // again. The client can then receive a `READY` with no action, which it ignores.
+        fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_LONG_PRESSED);
+        assert!(fixture.ready());
+        fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_LONG_PRESSED);
+        assert!(fixture.ready());
+        assert!(matches!(fixture.action(), Some(BrowseAction::Entry(_))));
+        assert!(fixture.action().is_none());
+
         // A full post queue loses the signal. The next long press sends it again.
         manager
             .with_lvgl_sync(|lv| {
-                for _ in 0..4 {
-                    lv.post(|_: &mut lvgl_rust::Lvgl, ()| {}, ()).unwrap();
-                }
+                // Fill the queue until it refuses a post, whatever its number of slots is.
+                while lv.post(|_: &mut lvgl_rust::Lvgl, ()| {}, ()).is_ok() {}
                 // SAFETY: the graphics lock is held and the browser is live.
                 let root = unsafe { fixture.browser.as_ref().root() }.get(lv)?.as_ptr();
                 // SAFETY: the root has a list with a first row, as `FIRST_ROW` describes.
@@ -357,7 +365,10 @@ mod tests {
         fixture.set_text(&PATH, c"new");
         fixture.send(&PATH, lvgl::lv_event_code_t_LV_EVENT_READY);
         assert_eq!(fixture.text(&PATH), "/files");
-        assert!(vfs.create_directory(caller, &"/files/new").await.is_err());
+        assert!(matches!(
+            vfs.create_directory(caller, &"/files/new").await,
+            Err(io_error::Kind::AlreadyExists)
+        ));
 
         // A short click still opens a directory.
         fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_SHORT_CLICKED);
@@ -391,5 +402,12 @@ mod tests {
             .unwrap();
         fixture.send(&CANCEL, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
         assert!(fixture.ready());
+        // A picker reports its result in its status, not as an action.
+        // SAFETY: the browser is live and no other thread changes it.
+        assert_eq!(
+            unsafe { fixture.browser.as_ref() }.status(),
+            FileBrowserStatus::Cancelled
+        );
+        assert!(fixture.action().is_none());
     }
 }
