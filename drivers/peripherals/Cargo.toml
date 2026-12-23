@@ -23,6 +23,8 @@ task = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 
 [dev-dependencies]
+# `tests/mount.rs` needs it without a device class feature.
+device = { workspace = true }
 testing_support = { workspace = true }
 memory = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }

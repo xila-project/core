@@ -414,15 +414,16 @@ for features in iana-europe iana-arctic iana-europe,iana-america iana-all iana-a
   cargo nextest run --locked -p xila-time-zone --features "$features"
   cargo test --locked -p xila-time-zone --features "$features" --doc
 done
-# The GPIO node and its edge events are not in the workspace feature list above.
-# The run without `gpio-events` checks that the node rejects an edge request.
-cargo nextest run --locked -p xila-drivers-peripherals --features gpio
-cargo nextest run --locked -p xila-drivers-peripherals --features gpio-events
+# Most peripheral classes are not in the workspace feature list above. Test them
+# all in one run. The first run keeps two features off: without `gpio-events`
+# the GPIO node rejects an edge request, and without `buffered-sampling` an ADC
+# read returns one sample.
+cargo nextest run --locked -p xila-drivers-peripherals --features gpio,adc
+cargo nextest run --locked -p xila-drivers-peripherals --all-features
 # The real-time clock features are not in the workspace feature list above.
 cargo nextest run --locked -p xila-time --features services
 cargo test --locked -p xila-time --features services --doc
-# Exercise the optional peripheral device nodes.
-cargo nextest run --locked -p xila-drivers-peripherals --features can,i2s,real-time-clock,external-real-time-clock,sensor,one_wire,watchdog
+# Exercise the optional peripheral contracts and device types.
 cargo nextest run --locked -p xila-peripherals --features real-time-clock,mock
 cargo nextest run --locked -p xila-device --features sensor
 # Lint and test account management and recovery with a shared build.

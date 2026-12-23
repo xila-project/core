@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(all(target_os = "linux", feature = "vfs"))]
 
 //! Proof: a test-only loopback byte device is mounted as `/devices/uart/test0`
 //! and driven only through the VFS `File` API.
