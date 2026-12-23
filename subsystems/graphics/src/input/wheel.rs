@@ -62,7 +62,7 @@ pub(super) unsafe fn scroll(input_device: *mut lvgl::lv_indev_t, data: &InputDat
                 };
                 if remaining > 0 {
                     let distance = distance.clamp(-remaining, remaining);
-                    if data.state == State::Pressed
+                    if *data.get_touch() == State::Pressed
                         || lvgl::lv_indev_get_state(input_device)
                             == lvgl::lv_indev_state_t_LV_INDEV_STATE_PRESSED
                     {

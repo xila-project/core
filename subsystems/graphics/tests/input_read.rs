@@ -128,6 +128,29 @@ fn pointer_press_and_release_in_one_read_register_a_click() {
     assert!(POINTER.0.lock().unwrap().is_empty());
 }
 
+/// A driver writes any bytes. Each value must stay valid.
+#[test]
+fn input_payload_accepts_every_byte_pattern() {
+    fn plain<T: shared::PlainData>() {}
+    plain::<InputData>();
+
+    let mut data = InputData::default();
+    data.as_mut().fill(0xff);
+    assert_eq!(*data.get_touch(), State::Released);
+    assert!(data.get_continue());
+    assert_eq!(data.get_key(), Key::Character(0xff));
+
+    for key in [
+        Key::Character(0),
+        Key::Character(b'\n'),
+        Key::Enter,
+        Key::End,
+    ] {
+        data.set_key(key);
+        assert_eq!(data.get_key(), key);
+    }
+}
+
 #[test]
 fn wheel_payload_keeps_its_layout_and_leaves_lvgl_rotation_clear() {
     assert_eq!(size_of::<InputData>(), 10);
@@ -276,10 +299,8 @@ fn pointer_wheel_during_a_press_cancels_the_click_if_it_scrolls() {
             ..InputData::default()
         };
         let results = [1, -1].map(|wheel_delta| {
-            let pressed = InputData {
-                state: State::Pressed,
-                ..pointer
-            };
+            let mut pressed = pointer;
+            pressed.set_state(State::Pressed);
             WHEEL.0.lock().unwrap().extend([
                 pressed,
                 InputData {
