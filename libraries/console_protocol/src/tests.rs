@@ -85,6 +85,12 @@ fn every_message_survives_a_round_trip() {
         Message::WriteBegin {
             path,
             size: u64::MAX,
+            mode: Some(0o777),
+        },
+        Message::WriteBegin {
+            path,
+            size: 0,
+            mode: None,
         },
         Message::WriteData { data: &data },
         Message::WriteData { data: &[] },
@@ -156,6 +162,27 @@ fn trailing_bytes_and_unknown_kinds_are_rejected() {
         Message::decode(&[0x81, 1, 2, 0, 2]),
         Err(Error::InvalidMessage)
     );
+}
+
+#[test]
+fn a_write_mode_has_only_permission_bits() {
+    let mut line = [0; MAXIMUM_LINE];
+    for mode in [0o1000, 0o4755, u16::MAX] {
+        let message = Message::WriteBegin {
+            path: "/a",
+            size: 0,
+            mode: Some(mode),
+        };
+        assert_eq!(
+            encode_frame(&message, &mut line),
+            Err(Error::InvalidMessage)
+        );
+    }
+    // Kind, path `/a`, size 0 and the mode 0o1000.
+    let mut body = [0; 15];
+    body[..5].copy_from_slice(&[0x05, 2, 0, b'/', b'a']);
+    body[13..].copy_from_slice(&0o1000u16.to_le_bytes());
+    assert_eq!(Message::decode(&body), Err(Error::InvalidMessage));
 }
 
 #[test]

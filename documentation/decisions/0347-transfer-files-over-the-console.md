@@ -93,6 +93,13 @@ The host sends one request and waits for its answer (stop and wait).
 | `Run` | `Done`, the console output of the executable, then `Exited` with its status |
 | `End` | `Done`, then the shell prompt returns |
 
+`WriteBegin` can carry the permission bits of the file, at most `0o777`.
+A responder must apply them to the temporary file before it accepts data.
+Without them, the responder selects the bits. With them, a push of a new
+program can keep its execute bits (Core #1132). No responder applies the
+bits until the change in Applications. The protocol version is 3 with this
+field.
+
 The responder creates `<path>.transfer` exclusively for each write. If the
 file already exists, the responder rejects the write. The responder checks
 the size and the SHA-256 digest at `WriteEnd`, then replaces the target

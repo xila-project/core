@@ -25,7 +25,7 @@ pub use crc::crc32;
 pub use message::{EntryKind, FailureCode, Message, Services};
 
 /// Protocol version that [`Message::Hello`] and [`Message::Welcome`] carry.
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 
 /// Characters that start a frame on a line.
 pub const FRAME_PREFIX: &[u8] = b"~XC";
