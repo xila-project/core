@@ -244,7 +244,7 @@ cargo test --locked -p xila-native-loader --features gdb-jit
 """
 
 [tasks."fuzz:run"]
-description = "Run the fuzz targets in fuzz/ for FUZZ_SECONDS seconds each (default 120) with FUZZ_JOBS parallel workers (default 1); FUZZ_TARGET runs one target"
+description = "Run the fuzz targets in fuzz/ for FUZZ_SECONDS seconds each (default 120) with FUZZ_JOBS parallel workers (default 1); FUZZ_TARGET runs one target, FUZZ_GROUP of FUZZ_GROUPS runs one share of the targets, FUZZ_BUILD_ONLY only builds"
 # libFuzzer and AddressSanitizer need the nightly compiler. Only this task and
 # the fuzz/ workspace use it: the crates keep Rust 1.100 as their MSRV.
 tools.rust = { version = "{{ vars.nightly_version }}", profile = "minimal" }
@@ -257,13 +257,28 @@ cd fuzz
 seconds=${FUZZ_SECONDS:-120}
 jobs=${FUZZ_JOBS:-1}
 corpus=${FUZZ_CORPUS:-corpus}
+# Group FUZZ_GROUP of FUZZ_GROUPS takes every FUZZ_GROUPS-th file of
+# fuzz_targets/, so the groups cover a new target without a list to edit.
+group=${FUZZ_GROUP:-0}
+groups=${FUZZ_GROUPS:-1}
+if [ "$group" -ge "$groups" ]; then
+  echo "error: FUZZ_GROUP=$group needs FUZZ_GROUPS above it, not $groups" >&2
+  exit 1
+fi
 # The cc crate already adds AddressSanitizer to C code such as LittleFS.
 # These flags add the coverage counters that guide libFuzzer. They need clang:
 # GCC does not support them.
 export CC=clang
 c_flags=${CFLAGS:-}
+index=0
+failed=""
 for target_file in fuzz_targets/*.rs; do
   target=$(basename "$target_file" .rs)
+  share=$((index % groups))
+  index=$((index + 1))
+  if [ "$share" -ne "$group" ]; then
+    continue
+  fi
   if [ -n "${FUZZ_TARGET:-}" ] && [ "$FUZZ_TARGET" != "$target" ]; then
     continue
   fi
@@ -275,6 +290,12 @@ for target_file in fuzz_targets/*.rs; do
   if [ "$target" = graphics_call ]; then
     features="--features graphics"
     export CFLAGS="$c_flags"
+  fi
+  if [ -n "${FUZZ_BUILD_ONLY:-}" ]; then
+    echo "== building $target"
+    # shellcheck disable=SC2086
+    cargo fuzz build $features "$target"
+    continue
   fi
   mkdir -p "$corpus/$target"
   if [ -d "seeds/$target" ]; then
@@ -298,10 +319,15 @@ for target_file in fuzz_targets/*.rs; do
       mv "$log" "$corpus/$target-$log"
     fi
   done
+  # The other targets still run after a failure.
   if [ "$status" -ne 0 ]; then
-    exit "$status"
+    failed="$failed $target"
   fi
 done
+if [ -n "$failed" ]; then
+  echo "error: fuzz targets failed:$failed" >&2
+  exit 1
+fi
 """
 
 [tasks."fuzz:seeds"]

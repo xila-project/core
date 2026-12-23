@@ -329,6 +329,60 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertNotIn("XILA_MBX", quality)
         self.assertNotIn("mr-boxington-action", quality)
 
+    def test_fuzz_night_groups_cover_every_target(self):
+        targets = sorted(path.stem for path in (ROOT / "fuzz/fuzz_targets").glob("*.rs"))
+        long = job("fuzz.yml", "long")
+        groups = re.search(r'FUZZ_GROUPS: "(\d+)"', long)[1]
+        matrix = re.search(r"(?m)^        group: \[(.*?)\]", long)[1].split(", ")
+        script = configured_tasks("ci")["fuzz:run"]["run"]
+        shares = []
+        with tempfile.TemporaryDirectory() as directory:
+            # A `cargo` that records the target of each `cargo fuzz build`.
+            cargo = pathlib.Path(directory, "cargo")
+            cargo.write_text('#!/bin/sh\nfor target; do :; done\necho "$target" >>"$BUILT"\n')
+            cargo.chmod(0o755)
+            for group in matrix:
+                built = pathlib.Path(directory, f"group-{group}")
+                env = os.environ | {
+                    "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}",
+                    "BUILT": str(built),
+                    "FUZZ_BUILD_ONLY": "1",
+                    "FUZZ_GROUP": group,
+                    "FUZZ_GROUPS": groups,
+                    "FUZZ_TARGET": "",
+                }
+                subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True, capture_output=True)
+                shares.append(built.read_text().split() if built.exists() else [])
+        self.assertEqual(
+            sorted(sum(shares, [])), targets,
+            "the night groups of fuzz.yml must run every file of fuzz/fuzz_targets once",
+        )
+        seconds = int(re.search(r'FUZZ_SECONDS: "(\d+)"', long)[1])
+        limit = int(re.search(r"(?m)^    timeout-minutes: (\d+)$", long)[1])
+        # Leave 40 minutes for the setup and the build.
+        self.assertLessEqual(max(map(len, shares)) * seconds / 60 + 40, limit)
+
+    def test_fuzzing_is_short_on_pull_requests_and_long_each_night(self):
+        workflow = (ROOT / ".github/workflows/fuzz.yml").read_text()
+        self.assertRegex(workflow, r'cron: "\d+ \d+ \* \* \*"')
+        short, long = job("fuzz.yml", "short"), job("fuzz.yml", "long")
+        self.assertIn('FUZZ_SECONDS: "15"', short)
+        self.assertNotIn("matrix", short)
+        self.assertNotRegex(short, r"FUZZ_(TARGET|GROUP)")
+        self.assertIn('FUZZ_SECONDS: "600"', long)
+        self.assertIn("github.event_name != 'pull_request'", long)
+
+        # A pull request reads only the caches of `main`. Save one there, before
+        # the run, so that a crash does not lose the build.
+        save = re.search(r'- name: "Report \| Save the fuzz build"\n(.*?)(?=\n      - name: )', short, re.S)[1]
+        self.assertIn("github.event_name != 'pull_request'", save)
+        self.assertIn("github.ref == 'refs/heads/main'", save)
+        self.assertLess(short.index("Save the fuzz build"), short.index("Run every target"))
+        self.assertNotIn("actions/cache/save", long)
+        keys = [re.findall(r"(?m)^          (?:restore-)?keys?: (fuzz-.*)$", text) for text in [short, long]]
+        self.assertEqual(len(keys[0]), 2)
+        self.assertEqual(keys[0], keys[1])
+
     def test_workflow_lint_includes_shellcheck_on_local_and_ci_runs(self):
         tasks = ci_config()["tasks"]
         self.assertIn("aqua:koalaman/shellcheck", tasks["ci:lint-workflows"]["tools"])
