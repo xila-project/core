@@ -2,7 +2,8 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    # An edit of the title or the description must not restart the jobs.
+    types: [opened, synchronize, reopened]
   push:
     branches: [main]
   merge_group:
@@ -207,6 +208,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      # The size probe reads the present description of the pull request.
+      pull-requests: read
     env:
       MISE_ENV: ci
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -252,7 +255,8 @@ jobs:
           # the first parent is the base it was merged with. The event's
           # base commit can be newer and missing from the checkout.
           SIZE_PROBE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
-          SIZE_PROBE_PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
+          SIZE_PROBE_PULL_REQUEST: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: mise run size:probe
       - name: "Test | Services flash and static RAM"
         run: mise run size:probe -- --services

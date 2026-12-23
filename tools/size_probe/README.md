@@ -54,7 +54,9 @@ for local use. For an intentional change, take the new baseline from the CI
 job summary, commit `tools/size_probe/baseline.json`, and add a line
 `Size baseline update: <reason>` to the pull request body. Write the actual
 reason after the marker. CI requires this line when the baseline differs
-from the pull request base. A reviewer must also read the diff of
+from the pull request base. An edit of the description does not start CI
+again. The size probe reads the present description, so add the line and then
+run the failed Bare metal job again. A reviewer must also read the diff of
 `.github/workflows/ci.yml` and `tools/size_probe/measure.py` in any pull
 request that changes `baseline.json`, because a pull request can edit the
 guard itself.

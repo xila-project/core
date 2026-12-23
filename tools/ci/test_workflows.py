@@ -2,6 +2,7 @@
 
 import os
 import functools
+import importlib.util
 import json
 import pathlib
 import re
@@ -11,6 +12,7 @@ import tempfile
 import textwrap
 import tomllib
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ACTIVE_WORKFLOWS = [
@@ -444,6 +446,37 @@ class WorkflowPolicy(unittest.TestCase):
         for line in ci.splitlines():
             self.assertNotRegex(line, r'^      - (uses|run|env):')
         self.assertIn('name: required', ci)
+
+    def test_a_description_edit_is_read_without_a_restart_of_ci(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("types: [opened, synchronize, reopened]\n", ci)
+        bare_metal = job("ci.yml", "bare-metal")
+        self.assertIn("pull-requests: read", bare_metal)
+        self.assertNotIn("github.event.pull_request.body", bare_metal)
+
+        specification = importlib.util.spec_from_file_location(
+            "measure", ROOT / "tools/size_probe/measure.py"
+        )
+        measure = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(measure)
+
+        def check(changed, description):
+            diff = subprocess.CompletedProcess([], int(changed))
+            with (
+                mock.patch.object(measure.subprocess, "run", return_value=diff),
+                mock.patch.object(
+                    measure, "pull_request_description", return_value=description
+                ) as read,
+            ):
+                measure.check_baseline_update("base")
+            return read.called
+
+        # The description is read only when the baseline changed.
+        self.assertFalse(check(False, ""))
+        self.assertTrue(check(True, "Size baseline update: a new feature"))
+        for description in ["", "Size baseline update: <reason>"]:
+            with self.assertRaises(SystemExit):
+                check(True, description)
 
     def test_primary_ci_jobs_are_parallel_and_required_aggregates_results(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
