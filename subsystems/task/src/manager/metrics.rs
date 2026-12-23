@@ -7,9 +7,10 @@ impl Manager {
     /// The returned counts include all registered tasks and distinct executors
     /// with a spawner registration. Each slice receives the lesser of its
     /// length and its corresponding count. Tasks are ordered by task identifier.
-    /// Executors are ordered by their lowest spawner registration. Entries
-    /// after the written prefix are unchanged. Pass an empty slice to count
-    /// records without reading their counters.
+    /// Executors are ordered by their lowest spawner registration. After a
+    /// successful sample, only the written prefix of each slice is valid.
+    /// Later entries are unchanged and can hold records from an earlier sample.
+    /// Pass an empty slice to count records without reading their counters.
     ///
     /// See [`crate::metrics`] for how to compute loads from successive samples.
     /// Call from a task or thread context. Platform critical sections can
@@ -19,8 +20,9 @@ impl Manager {
     ///
     /// Returns [`MetricsError::Unavailable`] without the `metrics` feature,
     /// without reading the clock, locks or slices. Returns
-    /// [`MetricsError::Busy`] if a writer prevents a consistent read. A busy
-    /// result can leave partial output. Use the records only on success.
+    /// [`MetricsError::Busy`] if a writer prevents a consistent read. After a
+    /// busy result, the contents of both slices are unspecified. They can
+    /// contain both new and stale records. Use the records only on success.
     #[cfg_attr(not(feature = "metrics"), inline(always))]
     pub fn sample_metrics(
         &self,

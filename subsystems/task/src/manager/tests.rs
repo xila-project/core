@@ -1471,11 +1471,18 @@ async fn metrics_sample_only_the_prefix_without_allocating() {
 
     let mut tasks = [TaskMetrics::default(); 1];
     let mut executors = [ExecutorMetricsSlot::default(); 2];
+    // A failed sample can write records, so it has its own slices.
+    let mut busy_tasks = [TaskMetrics::default(); 1];
+    let mut busy_executors = [ExecutorMetricsSlot::default(); 2];
     allocation::start();
     let sample = manager.sample_metrics(&mut executors, &mut tasks);
     let count_only = manager.sample_metrics(&mut [], &mut []);
+    // A caller inside the critical section gets `Busy`, not a panic, and the
+    // failure does not allocate.
+    let busy = manager.with(|_| manager.sample_metrics(&mut busy_executors, &mut busy_tasks));
     let accounting = allocation::finish();
 
+    assert_eq!(busy, Err(MetricsError::Busy));
     let sample = sample.unwrap();
     let count_only = count_only.unwrap();
     assert_eq!(accounting, (0, 0));
@@ -1487,14 +1494,6 @@ async fn metrics_sample_only_the_prefix_without_allocating() {
     assert!(executors[0].metrics().is_some());
     assert!(executors[1].metrics().is_none());
     assert!(count_only.timestamp_nanoseconds >= sample.timestamp_nanoseconds);
-
-    // A caller inside the critical section gets `Busy`, not a panic.
-    manager.with(|_| {
-        assert_eq!(
-            manager.sample_metrics(&mut executors, &mut tasks),
-            Err(MetricsError::Busy)
-        );
-    });
     worker.join().await;
 }
 
