@@ -186,6 +186,34 @@ The fonts have fixed symbol names that state their role, such as
 LVGL built-in font. A replacement `lv_conf.h` must do the same, or
 the firmware links a second font of about 14 KB.
 
+## On-screen keyboard layouts
+
+`Manager::enable_on_screen_keyboard` opens a QWERTY keyboard for a text area.
+These Cargo features add the other layouts and the accented letters. With all
+of them off, they add no code and no data. The `xila` crate forwards each
+feature as `graphics_<feature>`.
+
+| Cargo feature | Content | Also enables |
+|---|---|---|
+| `keyboard_azerty` | The AZERTY layout | `keyboard_accents`, `glyphs_french` |
+| `keyboard_qwertz` | The QWERTZ layout, with `ä ö ü ß` on the letter pages | `keyboard_layouts`, `glyphs_german` |
+| `keyboard_accents` | A key that opens the page of accented letters, on each layout | `keyboard_layouts` |
+| `keyboard_layouts` | The choice of the layout. The features above enable it | |
+
+The build makes the accent page from the [glyph set](#glyph-sets), so the page
+never has a character without a glyph. To type another Latin language, enable
+`keyboard_accents` and build with its locale or its `glyphs_*` feature. The page
+is absent when the glyph set has fewer than two accented letters. After one
+accented letter, the keyboard shows the letters again.
+
+The layout follows the language of the build: AZERTY for French and QWERTZ for
+German if the build has the layout, and QWERTY in all other cases.
+`KeyboardLayout::AVAILABLE` lists the layouts of the build, and
+`Manager::set_keyboard_layout` selects one.
+
+The layouts apply only to the system keyboard. A keyboard that an application
+creates keeps the LVGL maps. See decision record 0394.
+
 ## Debug input and inspection
 
 Enable `input_injection` in `xila-graphics` or `graphics_input_injection`
@@ -516,6 +544,7 @@ revision with Core's configuration; Xila helpers retain their `0xf000+` IDs.
 - [0024. Link only the selected font variants](../../documentation/decisions/0024-font-linking.md)
 - [0356. Build the fonts for the alphabets of the board](../../documentation/decisions/0356-alphabet-glyph-sets.md)
 - [0393. Scale the interface with the screen density](../../documentation/decisions/0393-scale-the-interface-with-the-screen-density.md)
+- [0394. Select the layout of the on-screen keyboard](../../documentation/decisions/0394-select-the-on-screen-keyboard-layout.md)
 - [0083. Share one bounded file browser component](../../documentation/decisions/0083-shared-file-browser.md)
 - [0038. Bound window events and preserve complete input gestures](../../documentation/decisions/0038-bounded-window-events.md)
 - [0039. Use the system heap for LVGL by default](../../documentation/decisions/0039-lvgl-heap.md)

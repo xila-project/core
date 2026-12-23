@@ -130,6 +130,11 @@ graphics_glyphs_italian = ["graphics", "graphics/glyphs_italian"]
 graphics_glyphs_portuguese = ["graphics", "graphics/glyphs_portuguese"]
 graphics_glyphs_polish = ["graphics", "graphics/glyphs_polish"]
 graphics_glyphs_cyrillic = ["graphics", "graphics/glyphs_cyrillic"]
+# On-screen keyboard layouts and the page of accented letters.
+graphics_keyboard_layouts = ["graphics", "graphics/keyboard_layouts"]
+graphics_keyboard_accents = ["graphics", "graphics/keyboard_accents"]
+graphics_keyboard_azerty = ["graphics", "graphics/keyboard_azerty"]
+graphics_keyboard_qwertz = ["graphics", "graphics/keyboard_qwertz"]
 # Portable task and executor CPU activity counters (`task::metrics`).
 task_metrics = ["task/metrics"]
 process_control = ["task/process_control"]

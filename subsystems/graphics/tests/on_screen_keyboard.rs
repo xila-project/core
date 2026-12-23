@@ -3,9 +3,10 @@
 testing_support::instantiate_global_allocator!();
 
 // LVGL owns process-global state. Keep this test in its own test binary.
+#[allow(dead_code, reason = "on_screen_keyboard_layouts.rs tests the layouts")]
 #[path = "../src/on_screen_keyboard.rs"]
 mod on_screen_keyboard;
-use graphics::lvgl;
+use graphics::{lvgl, symbol};
 
 #[test]
 fn keyboard_opens_on_click_and_detaches_before_deletion() {

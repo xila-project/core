@@ -8,6 +8,8 @@ mod config;
 mod fonts;
 #[path = "build/generate.rs"]
 mod generate;
+#[path = "build/keyboard.rs"]
+mod keyboard;
 
 use std::{
     env, fs,
@@ -103,6 +105,7 @@ fn main() {
         &symbols.other,
     );
     symbols.other.clear();
+    emit_keyboard(&out, &locale, &active);
     let configured_converter = env::var_os("XILA_LV_FONT_CONV_DIR").map(PathBuf::from);
     let converter_dir = generate::converter_directory(&root, configured_converter.as_deref());
     let converter = converter_dir.join("lv_font_conv.js");
@@ -173,6 +176,23 @@ fn main() {
         embedded_i18n::format_ranges(&active)
     );
     compile_font_archive(&out, &sources);
+}
+
+/// Write the default layout and the accent pages of the on-screen keyboard.
+fn emit_keyboard(out: &Path, locale: &str, glyphs: &[std::ops::Range<u32>]) {
+    println!("cargo:rustc-check-cfg=cfg(keyboard_accents)");
+    let enabled = |feature| env::var_os(format!("CARGO_FEATURE_KEYBOARD_{feature}")).is_some();
+    if !enabled("LAYOUTS") {
+        return;
+    }
+    let accents = keyboard::accents(glyphs).filter(|_| enabled("ACCENTS"));
+    if accents.is_some() {
+        println!("cargo:rustc-cfg=keyboard_accents");
+    }
+    let layout = keyboard::default_layout(locale, enabled("AZERTY"), enabled("QWERTZ"));
+    let path = out.join("keyboard.rs");
+    fs::write(&path, keyboard::source(layout, accents.as_ref()))
+        .unwrap_or_else(|error| panic!("Could not write {}: {error}", path.display()));
 }
 
 fn compile_font_archive(out: &Path, sources: &[PathBuf]) {
