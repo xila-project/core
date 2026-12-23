@@ -402,7 +402,9 @@ set -eu
 target="${CARGO_TARGET_DIR:-target}"
 mkdir -p "$target"
 touch "$target/host-tests.start"
-cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std
+# The authentication power-cut tests run one time, later, with `user_management`
+# and `recovery`. These features only add items, so a second run here proves no more.
+cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std -E 'not (package(xila-authentication) & test(recovers_after_each))'
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std --doc
 cargo nextest run --locked -p xila-memory --features heap_statistics
 # Exercise the optional grid view and pointer wheel separately.
