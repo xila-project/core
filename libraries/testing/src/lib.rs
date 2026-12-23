@@ -192,9 +192,6 @@ pub async fn initialize(graphics_enabled: bool, network_enabled: bool) -> Standa
     .unwrap();
 
     task_manager
-        .set_environment_variable(task, "Paths", "/")
-        .unwrap();
-    task_manager
         .set_environment_variable(task, "Host", "xila")
         .unwrap();
 
