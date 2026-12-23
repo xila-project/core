@@ -88,7 +88,6 @@ The first version has these limits:
 - A TLS session keeps one TLS connection slot for its whole life. The firmware shares the slots of the HTTPS client, so long TLS sessions can block HTTPS requests ([Platforms #519](https://github.com/xila-project/platforms/issues/519)).
 - The session does not read from the broker while an event waits for the application. The broker can close a session that the application does not read.
 - A blocking `write` can wait for ever when the application does not read events. While the event queue is full, the session waits for room in it and takes no commands. When the command queue is full, the next `write` waits. An application with one task and blocking reads and writes must open the device in non-blocking mode and poll it, or read and write from two tasks.
-- The TLS path is not tested end to end ([Core #1277](https://github.com/xila-project/core/issues/1277)).
 
 ## References
 
