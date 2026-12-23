@@ -145,60 +145,90 @@ impl TcpSocket {
         Ok(())
     }
 
+    /// Read received data. Return `Ok(0)` after the peer closes its side, also
+    /// when the connection is reset or [`close_forced`](Self::close_forced) runs
+    /// after that.
+    ///
+    /// When the peer did not close its side, return `ConnectionReset` if the
+    /// connection ends, and `NotConnected` without a connection or after
+    /// `close_forced`. A time limit of [`set_timeout`](Self::set_timeout) that
+    /// expires also reports `ConnectionReset`, because the socket does not
+    /// record why it closed.
     pub async fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
         poll_fn(|cx| {
-            self.poll_with_mutable(cx, |s, cx| match s.recv_slice(buffer) {
-                Ok(0) if buffer.is_empty() => Poll::Ready(Ok(0)),
-                Ok(0) if !s.may_recv() => Poll::Ready(Ok(0)),
-                Ok(0) => {
-                    s.register_recv_waker(cx.waker());
-                    Poll::Pending
+            // A cancelled `accept` or `connect` does not record its connection,
+            // so a transfer records it. A held stack lock does not show one.
+            let mut connected = false;
+            let result = self.poll_with_mutable(cx, |s, cx| {
+                let received = s.recv_slice(buffer);
+                connected = !matches!(received, Err(tcp::RecvError::InvalidState));
+                match received {
+                    Ok(0) if buffer.is_empty() => Poll::Ready(Ok(0)),
+                    Ok(0) if !s.may_recv() => Poll::Ready(Ok(0)),
+                    Ok(0) => {
+                        s.register_recv_waker(cx.waker());
+                        Poll::Pending
+                    }
+                    Ok(n) => Poll::Ready(Ok(n)),
+                    Err(tcp::RecvError::Finished) => Poll::Ready(Ok(0)),
+                    Err(tcp::RecvError::InvalidState) => {
+                        Poll::Ready(Err(if self.context.was_connected {
+                            Kind::ConnectionReset
+                        } else {
+                            Kind::NotConnected
+                        }))
+                    }
                 }
-                Ok(n) => Poll::Ready(Ok(n)),
-                Err(tcp::RecvError::Finished) => Poll::Ready(Ok(0)),
-                Err(tcp::RecvError::InvalidState) => {
-                    Poll::Ready(Err(if self.context.was_connected && !self.context.closed {
-                        Kind::ConnectionReset
-                    } else {
-                        Kind::NotConnected
-                    }))
-                }
-            })
+            });
+            self.context.was_connected |= connected;
+            result
         })
         .await
     }
 
+    /// Queue data to send and return the number of queued bytes.
+    ///
+    /// Return `BrokenPipe` after this side closes. Return `ConnectionReset`
+    /// when the connection ends without a close, also when a time limit of
+    /// [`set_timeout`](Self::set_timeout) expires.
     pub async fn write(&mut self, buffer: &[u8]) -> Result<usize> {
         if buffer.is_empty() {
             return Ok(0);
         }
 
         poll_fn(|cx| {
-            self.poll_with_mutable(cx, |s, cx| match s.send_slice(buffer) {
-                Ok(0) => {
-                    s.register_send_waker(cx.waker());
-                    Poll::Pending
+            let mut connected = false;
+            let result = self.poll_with_mutable(cx, |s, cx| {
+                let sent = s.send_slice(buffer);
+                connected = sent.is_ok();
+                match sent {
+                    Ok(0) => {
+                        s.register_send_waker(cx.waker());
+                        Poll::Pending
+                    }
+                    Ok(n) => Poll::Ready(Ok(n)),
+                    Err(tcp::SendError::InvalidState) => {
+                        let send_closed = self.context.closed
+                            || matches!(
+                                s.state(),
+                                tcp::State::FinWait1
+                                    | tcp::State::FinWait2
+                                    | tcp::State::Closing
+                                    | tcp::State::LastAck
+                                    | tcp::State::TimeWait
+                            );
+                        Poll::Ready(Err(if send_closed {
+                            Kind::BrokenPipe
+                        } else if self.context.was_connected {
+                            Kind::ConnectionReset
+                        } else {
+                            Kind::NotConnected
+                        }))
+                    }
                 }
-                Ok(n) => Poll::Ready(Ok(n)),
-                Err(tcp::SendError::InvalidState) => {
-                    let send_closed = self.context.closed
-                        || matches!(
-                            s.state(),
-                            tcp::State::FinWait1
-                                | tcp::State::FinWait2
-                                | tcp::State::Closing
-                                | tcp::State::LastAck
-                                | tcp::State::TimeWait
-                        );
-                    Poll::Ready(Err(if send_closed {
-                        Kind::BrokenPipe
-                    } else if self.context.was_connected {
-                        Kind::ConnectionReset
-                    } else {
-                        Kind::NotConnected
-                    }))
-                }
-            })
+            });
+            self.context.was_connected |= connected;
+            result
         })
         .await
     }
@@ -231,6 +261,8 @@ impl TcpSocket {
 
     pub async fn close_forced(&mut self) {
         self.context.closed = true;
+        // A later read reports `NotConnected`, not a reset by the peer.
+        self.context.was_connected = false;
         self.with_mutable(tcp::Socket::abort).await
     }
 
