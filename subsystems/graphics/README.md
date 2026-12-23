@@ -130,8 +130,8 @@ input payload layout.
 
 ## Glyph sets
 
-The build generates six fonts (Montserrat 10, 14, 18 and 28, Unscii 8 and
-16) for one glyph set. The glyph set is the union of:
+The build generates six fonts (Montserrat in the four sizes of
+`XILA_FONT_SIZES`, Unscii 8 and 16) for one glyph set. The glyph set is the union of:
 
 - printable ASCII and the shared punctuation: no-break space, `« » ° ‘ ’ ‚ “ ” „ • … €`, U+2013 and U+2014 (dashes);
 - the alphabet of the selected locale (`EMBEDDED_I18N_LOCALE`) and of each
@@ -176,7 +176,9 @@ LVGL draws a missing glyph as a placeholder rectangle
 font at build time, in pixels. The default is `10,14,18,28`. Give four
 increasing numbers from 8 to 64. A larger size makes the text readable on a
 panel with a high density and needs more flash memory. The monospace fonts
-keep their sizes of 8 and 16 pixels, because Unscii is a bitmap design.
+keep their sizes of 8 and 16 pixels, because Unscii is a bitmap design. With a
+Chinese or Japanese locale, a large size can exceed the font format of LVGL. The
+build then stops and asks for `LV_FONT_FMT_TXT_LARGE`.
 
 The fonts have fixed symbol names that state their role, such as
 `xila_font_medium`.

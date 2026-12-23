@@ -163,6 +163,32 @@ fn the_driver_sets_the_density_of_the_display() {
 }
 
 #[test]
+fn a_page_uses_the_density_of_its_display() {
+    static SCREEN: TestScreen = TestScreen::new(NO_ERROR);
+    let _graphics = crate::manager::lock_for_test();
+    // SAFETY: the test holds the graphics lock.
+    unsafe { lvgl::lv_init() };
+    SCREEN.density.store(320, Ordering::Relaxed);
+    for (side, wide) in [(1198, false), (1200, true)] {
+        SCREEN.side.store(side, Ordering::Relaxed);
+        // SAFETY: LVGL is initialized and the lock is held until the display
+        // drops at the end of the iteration.
+        let _display = unsafe { Display::new(&SCREEN, 1200, false) }.unwrap();
+        // SAFETY: the lock is held. The object belongs to the screen of the
+        // live display, which deletes it.
+        unsafe {
+            assert_eq!(crate::page::is_wide(), wide);
+            let object = lvgl::lv_obj_create(lvgl::lv_screen_active());
+            crate::page::set_up(object);
+            let part = lvgl::lv_part_t_LV_PART_MAIN;
+            assert_eq!(lvgl::lv_obj_get_style_pad_left(object, part), 24);
+            assert_eq!(lvgl::lv_obj_get_style_pad_bottom(object, part), 24);
+            assert_eq!(lvgl::lv_obj_get_style_pad_row(object, part), 16);
+        }
+    }
+}
+
+#[test]
 fn lvgl_buffer_size_is_in_bytes_for_supported_color_depths() {
     assert_eq!(checked_buffer_size_bytes(800, 2), Some(1600));
     assert_eq!(checked_buffer_size_bytes(800, 4), Some(3200));

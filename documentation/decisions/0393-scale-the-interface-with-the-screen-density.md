@@ -29,8 +29,8 @@ Each application also selected its own margins, in physical pixels.
   font at build time. The default stays `10,14,18,28`. The font symbols state
   the role (`xila_font_medium`) and not the size.
 - `graphics::page` holds the shared margin, gap and widths of a page in
-  density-independent pixels. Native applications use it in place of their
-  own numbers.
+  density-independent pixels. Native applications are to use it in place of
+  their own numbers.
 
 A board selects font sizes that agree with its density. The two settings are
 separate, because the density is known by the driver at run time and the fonts
@@ -54,8 +54,8 @@ at the start and no RAM.
 
 - Scale the fonts at run time. It needs a font engine or a scaled draw of
   each glyph. The cost is CPU time for each redraw and lower edge quality.
-- Build all sizes and select them at run time. Each extra size costs 6 to 34
-  kilobytes of flash memory.
+- Build all sizes and select them at run time. Each extra size from 10 to 28
+  pixels costs 6 to 34 kilobytes of flash memory.
 - Set the density in `lv_conf.h` for each board. The boards share one
   configuration file, and the panel driver already knows its panel.
 - Calculate the font sizes from the density at build time. The fonts are built
@@ -64,5 +64,7 @@ at the start and no RAM.
 ## Consequences
 
 - A custom `lv_conf.h` must name `xila_font_medium` as the default font.
-- Controls grow on a panel that reports more than 130 dots per inch. An
-  application with fixed pixel sizes can need changes there.
+- Controls grow on a panel that reports more than 130 dots per inch and shrink
+  below that value. An application with fixed pixel sizes can need changes.
+- The build stops when a large size with a Chinese or Japanese locale exceeds
+  the font format of LVGL. `LV_FONT_FMT_TXT_LARGE` removes that limit.

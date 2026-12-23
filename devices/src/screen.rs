@@ -1,8 +1,9 @@
 //! Screen device control contract (`device::kind::SCREEN`).
 //!
 //! Screen devices expose resolution queries, resize notifications, drawing-area
-//! selection before pixel writes, optional screenshot capture and optional
-//! backlight brightness control via `File::control`.
+//! selection before pixel writes, the optional pixel density, optional
+//! screenshot capture and optional backlight brightness control via
+//! `File::control`.
 //!
 //! # Brightness
 //!
@@ -199,6 +200,10 @@ define_command!(GET_BRIGHTNESS, Read, kind::SCREEN, 0x05, (), u8);
 // Set the backlight brightness level, or `Unsupported`.
 define_command!(SET_BRIGHTNESS, Write, kind::SCREEN, 0x06, u8, ());
 
+// Read the pixel density of the panel in dots per inch, or `Unsupported`.
+// The graphics subsystem scales the size of the controls with it.
+define_command!(GET_DENSITY, Read, kind::SCREEN, 0x07, (), u16);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,7 +219,3 @@ mod tests {
         assert!(bool::try_from(2u8).is_err());
     }
 }
-
-// Read the pixel density of the panel in dots per inch, or `Unsupported`.
-// The graphics subsystem scales the size of the controls with it.
-define_command!(GET_DENSITY, Read, kind::SCREEN, 0x07, (), u16);
