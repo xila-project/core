@@ -175,7 +175,49 @@ test("French typography skips straight quotes inside backtick code spans", () =>
     frenchTypographyIssues('Exécuter "echo" puis `echo "x"`'),
     [],
   );
-  assert.notDeepEqual(frenchTypographyIssues("Exécuter `echo quoi? ici`"), []);
+});
+
+test("French typography treats a backtick code span as one word", () => {
+  assert.deepEqual(frenchTypographyIssues("Utilisez `key: value`"), []);
+  assert.deepEqual(frenchTypographyIssues("Exécuter `echo quoi? ici`"), []);
+  // The punctuation after a span follows the French rules.
+  assert.notDeepEqual(frenchTypographyIssues("Exécuter `echo`: ici"), []);
+  // An unclosed backtick does not start a span.
+  assert.notDeepEqual(frenchTypographyIssues("Utilisez `key: value"), []);
+});
+
+test("French typography checks punctuation before closing punctuation", () => {
+  for (const value of [
+    "(facultatif?)",
+    "[oui/non?]",
+    "Vraiment?, dit-il",
+    "Quoi?.",
+    "Voir\u00a0: ici!)",
+    // A raw marker character counts as a placeholder.
+    "Erreur\uE000?",
+  ]) {
+    assert.ok(
+      frenchTypographyIssues(value).some((issue) =>
+        issue.startsWith("missing"),
+      ),
+      value,
+    );
+  }
+  for (const value of [
+    "{h}:{m}:{s}",
+    "std::fs",
+    "C:\\dossier",
+    "page.php?nom=a",
+    "(facultatif\u00a0?)",
+  ]) {
+    assert.deepEqual(frenchTypographyIssues(value), [], value);
+  }
+});
+
+test("French typography stays linear on a long word", () => {
+  const start = performance.now();
+  frenchTypographyIssues("a.".repeat(50000));
+  assert.ok(performance.now() - start < 500);
 });
 
 test("French typography skips URLs and checks the surrounding prose", () => {
