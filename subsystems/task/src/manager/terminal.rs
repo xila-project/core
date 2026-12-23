@@ -102,14 +102,14 @@ impl Manager {
 impl ForegroundTask {
     /// Deliver in task context. Never wake the executor under the table lock.
     pub fn interrupt(self) -> Result<()> {
-        let mut after = None;
+        let mut cursor = 0;
         loop {
             let next = self.manager.with(|inner| {
                 let target = inner.registration(self.target)?;
                 inner.registration(self.caller)?.check_signal(target)?;
-                let start = after.map_or(0, |last| {
-                    inner.tasks.partition_point(|task| task.identifier <= last)
-                });
+                let start = inner
+                    .tasks
+                    .partition_point(|task| usize::from(task.identifier) < cursor);
                 let Some(index) = inner.tasks[start..].iter().position(|task| {
                     task.generation == self.target
                         || (self.caller == self.target && inner.follows(task, target))
@@ -123,7 +123,8 @@ impl ForegroundTask {
             let Some((identifier, internal)) = next else {
                 return Ok(());
             };
-            after = Some(identifier);
+            // A task identifier has half the width of usize.
+            cursor = usize::from(identifier) + 1;
             wake(internal);
         }
     }
