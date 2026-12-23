@@ -843,3 +843,140 @@ async fn commands_written_before_a_close_are_sent() {
     })
     .await;
 }
+
+/// The scripted broker behind a TLS server.
+#[cfg(all(
+    feature = "transport_layer_security",
+    not(any(target_os = "none", target_family = "wasm"))
+))]
+#[expect(clippy::disallowed_types, reason = "rustls takes an alloc::sync::Arc")]
+mod tls {
+    use std::io::{ErrorKind, Read as _, Write as _};
+
+    use alloc::sync::Arc;
+    use rustls::{ServerConfig, ServerConnection};
+
+    use super::*;
+    use crate::tls::tests::native::TrustedServer;
+
+    struct Broker {
+        socket: TcpSocket,
+        server: ServerConnection,
+        received: Vec<u8>,
+    }
+
+    impl Broker {
+        fn new(socket: TcpSocket, configuration: Arc<ServerConfig>) -> Self {
+            Self {
+                socket,
+                server: ServerConnection::new(configuration).unwrap(),
+                received: Vec::new(),
+            }
+        }
+
+        async fn flush(&mut self) {
+            while self.server.wants_write() {
+                let mut records = Vec::new();
+                self.server.write_tls(&mut records).unwrap();
+                send(&mut self.socket, &records).await;
+            }
+        }
+
+        /// Read records until the client sent `length` bytes of plain text.
+        async fn fill(&mut self, length: usize) {
+            while self.received.len() < length {
+                self.flush().await;
+                let mut records = [0; 512];
+                let count = self.socket.read(&mut records).await.unwrap();
+                assert_ne!(count, 0, "the client closed the connection");
+                let mut records = &records[..count];
+                while !records.is_empty() {
+                    self.server.read_tls(&mut records).unwrap();
+                    self.server.process_new_packets().unwrap();
+                    let mut plain = [0; 128];
+                    loop {
+                        match self.server.reader().read(&mut plain) {
+                            Ok(0) => break,
+                            Ok(count) => self.received.extend_from_slice(&plain[..count]),
+                            Err(error) => {
+                                assert_eq!(error.kind(), ErrorKind::WouldBlock);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /// Read one MQTT control packet. Its remaining length is at most 127 bytes.
+        async fn packet(&mut self) -> Vec<u8> {
+            self.fill(2).await;
+            let length = 2 + usize::from(self.received[1]);
+            self.fill(length).await;
+            self.received.drain(..length).collect()
+        }
+
+        async fn send(&mut self, bytes: &[u8]) {
+            self.server.writer().write_all(bytes).unwrap();
+            self.flush().await;
+        }
+    }
+
+    #[task::test]
+    async fn a_session_over_tls_publishes_and_receives() {
+        within(async {
+            const PORT: u16 = 51230;
+            let manager = initialize().await;
+            let server = TrustedServer::install(manager).await;
+            let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT)
+                .with_tls(server.service);
+            let mut context = open(&device);
+            let mut listener = listen(PORT).await;
+
+            let command = connect(4, 0b11, 0, PORT, "xila");
+            assert_eq!(
+                write(&device, &mut context, &command).await,
+                Ok(command.len())
+            );
+            accept(&mut listener, PORT).await;
+            let mut broker = Broker::new(listener, server.configuration.clone());
+            assert_eq!(
+                broker.packet().await,
+                [
+                    0x10, 0x10, 0, 4, b'M', b'Q', b'T', b'T', 4, 0x02, 0, 0, 0, 4, b'x', b'i',
+                    b'l', b'a'
+                ]
+            );
+            broker.send(&[0x20, 0x02, 0x00, 0x00]).await;
+            assert_eq!(event(&device, &mut context, 64).await, [0x81, 1, 0, 0]);
+
+            write(&device, &mut context, &publish(0b1, "e", b"z"))
+                .await
+                .unwrap();
+            let publication = broker.packet().await;
+            assert_eq!(publication[..5], [0x32, 6, 0, 1, b'e']);
+            assert_eq!(publication[7], b'z');
+            broker
+                .send(&[0x40, 2, publication[5], publication[6]])
+                .await;
+
+            broker
+                .send(&[0x30, 7, 0, 3, b'a', b'/', b'b', b'h', b'i'])
+                .await;
+            assert_eq!(
+                event(&device, &mut context, 64).await,
+                [0x82, 8, 0, 0, 3, 0, b'a', b'/', b'b', b'h', b'i']
+            );
+
+            write(&device, &mut context, &build(0x05, b""))
+                .await
+                .unwrap();
+            assert_eq!(broker.packet().await, [0xe0, 0]);
+            assert_eq!(event(&device, &mut context, 64).await, [0x83, 2, 0, 0, 0]);
+            device.close(&mut context).unwrap();
+            broker.socket.close_forced().await;
+            server.remove(manager).await;
+        })
+        .await;
+    }
+}

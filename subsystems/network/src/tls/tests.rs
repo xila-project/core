@@ -69,11 +69,12 @@ fn tls_rejects_clock_rollback_above_the_build_date() {
 }
 
 #[cfg(not(any(target_os = "none", target_family = "wasm")))]
-mod native {
+pub(crate) mod native {
     use super::super::handshake::{MAXIMUM_CERTIFICATE_BYTES, MAXIMUM_CERTIFICATES};
     use super::*;
     use alloc::{format, vec};
     use ed25519_dalek::{Signer, SigningKey};
+    use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
     use file_system::Path;
     use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair, KeyUsagePurpose};
     use rustls::{
@@ -102,6 +103,86 @@ mod native {
         Standard,
         Padded(usize),
         TooManyCertificates,
+    }
+
+    /// Held by each test that changes the trust store of the shared network manager.
+    static TRUST_STORE: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
+
+    /// A service that trusts a new test server, for the tests of other network clients.
+    #[cfg(feature = "mqtt")]
+    pub(crate) struct TrustedServer {
+        pub(crate) configuration: Arc<ServerConfig>,
+        pub(crate) service: &'static Service,
+        bucket: alloc::string::String,
+        created: alloc::vec::Vec<&'static str>,
+        _guard: embassy_sync::mutex::MutexGuard<'static, CriticalSectionRawMutex, ()>,
+    }
+
+    #[cfg(feature = "mqtt")]
+    impl TrustedServer {
+        pub(crate) async fn install(manager: &'static crate::Manager) -> Self {
+            let guard = TRUST_STORE.lock().await;
+            let file_system = manager.tls_file_system();
+            let signing_key = SigningKey::from_bytes(&[33; 32]);
+            let policy = TrustPolicy::new(signing_key.verifying_key().to_bytes(), None).unwrap();
+            let clock = crate::sntp::support::host_time_manager();
+            set_clock(
+                clock,
+                time::ClockSource::Network,
+                u64::try_from(clock.realtime_now().unwrap().as_nanos() / 1_000_000_000).unwrap(),
+            );
+            let service = alloc::boxed::Box::leak(alloc::boxed::Box::new(
+                Service::new(manager, clock, policy, NonZeroUsize::MIN).unwrap(),
+            ));
+            let fixture = Fixture::new(
+                KeyPair::generate().unwrap(),
+                KeyPair::generate().unwrap(),
+                false,
+                false,
+            );
+            let mut created = alloc::vec::Vec::new();
+            for path in ["/system/trust", anchors::DIRECTORY] {
+                match file_system
+                    .create_directory(ROOT_TASK, &Path::from_str(path))
+                    .await
+                {
+                    Ok(()) => created.push(path),
+                    Err(error) => assert_eq!(error, Kind::AlreadyExists),
+                }
+                file_system
+                    .set_permissions(
+                        ROOT_TASK,
+                        Path::from_str(path),
+                        file_system::Permissions::from_octal(0o755).unwrap(),
+                    )
+                    .await
+                    .unwrap();
+            }
+            let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
+            let hash = write_bucket(file_system, &anchor, &signing_key, true).await;
+            Self {
+                configuration: fixture.connection,
+                service,
+                bucket: bucket_path(&hash),
+                created,
+                _guard: guard,
+            }
+        }
+
+        /// Give the trust store back in its previous state.
+        pub(crate) async fn remove(self, manager: &crate::Manager) {
+            let file_system = manager.tls_file_system();
+            file_system
+                .remove(ROOT_TASK, &Path::from_str(&self.bucket))
+                .await
+                .unwrap();
+            for path in self.created.iter().rev() {
+                file_system
+                    .remove(ROOT_TASK, &Path::from_str(path))
+                    .await
+                    .unwrap();
+            }
+        }
     }
 
     struct Fixture {
@@ -148,7 +229,8 @@ mod native {
             let intermediate_certificate = intermediate.signed_by(&key, &issuer).unwrap();
             let issuer = Issuer::new(intermediate, key);
 
-            let mut leaf = CertificateParams::new(["localhost".into()]).unwrap();
+            let mut leaf =
+                CertificateParams::new(["localhost".into(), "127.0.0.1".into()]).unwrap();
             leaf.key_usages = leaf_usage;
             leaf.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
             if expired {
@@ -510,6 +592,7 @@ mod native {
     #[task::test]
     async fn authenticates_before_exposing_local_tls_connections() {
         let manager = crate::tests::initialize().await;
+        let _trust_store = TRUST_STORE.lock().await;
         let file_system = manager.tls_file_system();
         let signing_key = SigningKey::from_bytes(&[33; 32]);
         let policy = TrustPolicy::new(signing_key.verifying_key().to_bytes(), None).unwrap();
@@ -674,6 +757,12 @@ mod native {
         let key = KeyPair::try_from(&PrivatePkcs8KeyDer::from(der.as_bytes())).unwrap();
         let leaf_key = KeyPair::try_from(&PrivatePkcs8KeyDer::from(der.as_bytes())).unwrap();
         let fixture = Fixture::new(key, leaf_key, false, false);
+        let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
+        write_bucket(file_system, &anchor, &signing_key, true).await;
+        exchange(service, &fixture, "localhost").await.unwrap();
+
+        let key = || KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+        let fixture = Fixture::new(key(), key(), false, false);
         let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
         write_bucket(file_system, &anchor, &signing_key, true).await;
         exchange(service, &fixture, "localhost").await.unwrap();

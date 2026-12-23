@@ -107,3 +107,73 @@ pub(super) const ALGORITHMS: WebPkiSupportedAlgorithms = WebPkiSupportedAlgorith
         (SignatureScheme::RSA_PKCS1_SHA512, &[RSA_PKCS1_SHA512]),
     ],
 };
+
+#[cfg(all(test, not(any(target_os = "none", target_family = "wasm"))))]
+mod tests {
+    use super::*;
+    use alloc::vec::Vec;
+    use rcgen::{KeyPair, PublicKeyData, SigningKey};
+    use rsa::{
+        pkcs8::EncodePrivateKey,
+        signature::{RandomizedSigner, SignatureEncoding},
+    };
+    use rustls::pki_types::PrivatePkcs8KeyDer;
+
+    const MESSAGE: &[u8] = b"signed message";
+
+    /// The algorithm accepts the signature of the message, and nothing else.
+    fn check(algorithm: &dyn SignatureVerificationAlgorithm, key: &KeyPair, signature: Vec<u8>) {
+        let public_key = key.der_bytes();
+        let verify = |message: &[u8], signature: &[u8]| {
+            algorithm.verify_signature(public_key, message, signature)
+        };
+        assert!(verify(MESSAGE, &signature).is_ok(), "{algorithm:?}");
+        assert!(verify(b"other message", &signature).is_err());
+        assert!(verify(MESSAGE, &signature[..signature.len() - 1]).is_err());
+        let mut changed = signature;
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(verify(MESSAGE, &changed).is_err());
+    }
+
+    #[test]
+    fn ecdsa_rejects_wrong_signatures() {
+        for (algorithm, parameters) in [
+            (P256_SHA256, &rcgen::PKCS_ECDSA_P256_SHA256),
+            (P384_SHA384, &rcgen::PKCS_ECDSA_P384_SHA384),
+        ] {
+            let key = KeyPair::generate_for(parameters).unwrap();
+            check(algorithm, &key, key.sign(MESSAGE).unwrap());
+            // The signature of another key.
+            let other = KeyPair::generate_for(parameters).unwrap();
+            let signature = other.sign(MESSAGE).unwrap();
+            assert!(
+                algorithm
+                    .verify_signature(key.der_bytes(), MESSAGE, &signature)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn rsa_rejects_wrong_signatures() {
+        let mut random = rand_core::UnwrapErr(getrandom::SysRng);
+        let private_key = rsa::PrivateKey::new(&mut random, 2048).unwrap();
+        let der = private_key.to_pkcs8_der().unwrap();
+        let key = KeyPair::try_from(&PrivatePkcs8KeyDer::from(der.as_bytes())).unwrap();
+
+        macro_rules! check_scheme {
+            ($algorithm:ident, $scheme:ident, $hash:ident) => {
+                let signature = rsa::$scheme::SigningKey::<$hash>::new(private_key.clone())
+                    .sign_with_rng(&mut random, MESSAGE)
+                    .to_bytes();
+                check($algorithm, &key, signature.into_vec());
+            };
+        }
+        check_scheme!(RSA_PKCS1_SHA256, pkcs1v15, Sha256);
+        check_scheme!(RSA_PKCS1_SHA384, pkcs1v15, Sha384);
+        check_scheme!(RSA_PKCS1_SHA512, pkcs1v15, Sha512);
+        check_scheme!(RSA_PSS_SHA256, pss, Sha256);
+        check_scheme!(RSA_PSS_SHA384, pss, Sha384);
+        check_scheme!(RSA_PSS_SHA512, pss, Sha512);
+    }
+}

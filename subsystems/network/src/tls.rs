@@ -28,7 +28,7 @@ mod signatures;
 mod transport;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 const RECEIVE_CAPACITY: usize = 16_384 + 256 + 5;
 const TRANSMIT_CAPACITY: usize = 3072;
