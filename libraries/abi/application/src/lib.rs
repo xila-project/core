@@ -1,10 +1,10 @@
 //! Host implementation of the native application C ABI.
 //!
-//! Core's native ELF handler installs the time manager from its executable
-//! context and discovers the entropy character device at
-//! `/devices/random/source` before launch. The first successful installation of
-//! each service is retained for the system. Native applications can run
-//! without an entropy device, in which case nonempty random fills return
+//! Core's native ELF handler installs the time manager and the virtual file
+//! system from its executable context before launch. The first installation of
+//! each is retained for the system. Each nonempty random fill looks up
+//! the character device at `/devices/random/source`. Native applications can run
+//! without this device, in which case nonempty random fills return
 //! [`Status::Unavailable`].
 //!
 //! A native process is the Core task that runs a native entry on a stackful

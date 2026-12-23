@@ -81,7 +81,7 @@ impl FormatHandler for NativeFormat {
                 return Err(task::Error::InvalidSpawnerIdentifier.into());
             }
             abi_application::initialize(context.time_manager);
-            abi_application::initialize_random(context.virtual_file_system).await;
+            abi_application::initialize_random(context.virtual_file_system);
 
             // Allocate the stack, fallibly, before the executable image: running out of
             // stack memory must not leave an installed image to unwind.

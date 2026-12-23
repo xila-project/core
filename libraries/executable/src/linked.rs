@@ -184,7 +184,7 @@ pub unsafe fn run_linked(
     Box::pin(async move {
         let context = standard.context;
         abi_application::initialize(context.time_manager);
-        abi_application::initialize_random(context.virtual_file_system).await;
+        abi_application::initialize_random(context.virtual_file_system);
 
         let home = match options.home {
             LinkedHome::None => None,

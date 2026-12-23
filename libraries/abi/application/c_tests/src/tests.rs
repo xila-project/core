@@ -408,7 +408,7 @@ async fn install_entropy() -> &'static virtual_file_system::VirtualFileSystem {
         .unwrap();
         assert!(VFS.set(vfs).is_ok());
     }
-    initialize_random(VFS.get().unwrap()).await;
+    initialize_random(VFS.get().unwrap());
     VFS.get().unwrap()
 }
 
