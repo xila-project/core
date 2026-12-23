@@ -262,6 +262,8 @@ pub(super) fn dispatch_line_set_points(
     if count > 128 {
         return Err(Error::ResourceLimit);
     }
+    // The handle is checked before the points, as in the other calls.
+    let line = state.object(handle, Some(Kind::Line))?;
     let byte_count = count.checked_mul(8).ok_or(Error::InvalidMemory)?;
     // Packed records: x (i32), y (i32).
     let records = memory.bytes(pointer, byte_count)?;
@@ -285,7 +287,6 @@ pub(super) fn dispatch_line_set_points(
     {
         return Err(Error::InvalidValue);
     }
-    let line = state.object(handle, Some(Kind::Line))?;
     let mut points = Vec::new();
     points
         .try_reserve_exact(count)

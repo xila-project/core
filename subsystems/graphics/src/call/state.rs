@@ -24,7 +24,7 @@ use core::{
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use lvgl_rust::{self as safe, WidgetExt};
 
-// Temporary per-process limit until the resource policy is set in xila-project/core#1045.
+// Temporary per-process limit until the resource policy is set in xila-project/core#1052.
 const MAX_BUTTON_MAP_BYTES_PER_PROCESS: usize = 16 * 1024;
 
 pub(crate) const MAX_GRID_TRACKS_PER_VM: usize = 512;
@@ -996,6 +996,16 @@ impl State {
                     })
                     .count()
             })
+    }
+
+    /// The bytes that the button maps of this process charge against their limit.
+    #[doc(hidden)]
+    pub fn button_map_bytes(&self) -> usize {
+        let _lock = self.manager.map(Manager::synchronous_lock);
+        self.side.as_ref().map_or(0, |side| {
+            // SAFETY: graphics lock held when manager is present.
+            unsafe { side.as_ref().contents.as_ref_unchecked() }.button_map_bytes
+        })
     }
 
     #[doc(hidden)]

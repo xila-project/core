@@ -168,6 +168,7 @@ fn executor_runs_calls_for_independent_processes() {
     formatted_text_is_a_terminated_string(manager);
     guest_text_must_be_utf8(manager);
     button_maps_charge_replacement_and_refund_on_delete(manager);
+    button_maps_have_an_exact_limit_for_each_process(manager);
     line_points_validate_both_coordinates_before_replacement(manager);
     percentages_use_one_encoding_in_every_word_width(manager);
     grid_layouts_always_have_tracks(manager);
@@ -259,6 +260,81 @@ fn button_maps_charge_replacement_and_refund_on_delete(manager: &'static Manager
     set(&mut state, &mut memory, first, TABLE).unwrap();
 }
 
+fn button_maps_have_an_exact_limit_for_each_process(manager: &'static Manager) {
+    const FULL: Word = 16;
+    const ONE_BYTE_MORE: Word = 64;
+    const EMPTY_MAP: Word = 112;
+    const TEXT: Word = 128;
+    // A map of `STRINGS` strings holds `STRINGS + 1` native pointers, the strings and a
+    // final NUL. These strings give a map of exactly half of the 16 KiB limit.
+    const STRINGS: usize = 8;
+    const HALF: usize = 8 * 1024;
+    const LIMIT: usize = 2 * HALF;
+    let text_bytes = HALF - (STRINGS + 1) * size_of::<usize>() - 1;
+
+    let mut bytes = [0; 1152];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    memory.bytes_mut(TEXT, 1022).unwrap().fill(b'a');
+    for index in 0..STRINGS {
+        // Each string is a tail of the same text. Its length includes the NUL.
+        let length = text_bytes / STRINGS + usize::from(index < text_bytes % STRINGS);
+        for (table, length) in [
+            (FULL, length),
+            (ONE_BYTE_MORE, length + usize::from(index == 0)),
+        ] {
+            let address = (TEXT + 1022 - (length - 1)) as u32;
+            memory
+                .bytes_mut(table + (index * 4) as Word, 4)
+                .unwrap()
+                .copy_from_slice(&address.to_le_bytes());
+        }
+    }
+
+    let matrices = |state: &mut State, memory: &mut LinearMemory<'_>| {
+        let window = word(state, memory, Function::WindowCreate, &[]);
+        let parent = word(state, memory, Function::ObjectCreate, &[window]);
+        let matrices = [window, parent, parent]
+            .map(|parent| word(state, memory, Function::ButtonmatrixCreate, &[parent]));
+        (parent, matrices)
+    };
+    let set = |state: &mut State, memory: &mut LinearMemory<'_>, matrix, table| {
+        call(
+            state,
+            memory,
+            Function::ButtonmatrixSetMap,
+            &[matrix, table],
+            RESULT,
+        )
+    };
+
+    let mut state = State::new(Some(manager));
+    let (parent, [first, second, third]) = matrices(&mut state, &mut memory);
+    set(&mut state, &mut memory, first, FULL).unwrap();
+    assert_eq!(state.button_map_bytes(), HALF);
+    assert_eq!(
+        set(&mut state, &mut memory, second, ONE_BYTE_MORE),
+        Err(Error::ResourceLimit)
+    );
+    set(&mut state, &mut memory, second, FULL).unwrap();
+    assert_eq!(state.button_map_bytes(), LIMIT);
+    assert_eq!(
+        set(&mut state, &mut memory, third, EMPTY_MAP),
+        Err(Error::ResourceLimit)
+    );
+
+    // Another process has its own limit.
+    let mut other = State::new(Some(manager));
+    let (_, [other_first, other_second, _]) = matrices(&mut other, &mut memory);
+    set(&mut other, &mut memory, other_first, FULL).unwrap();
+    set(&mut other, &mut memory, other_second, FULL).unwrap();
+    assert_eq!(other.button_map_bytes(), LIMIT);
+    assert_eq!(state.button_map_bytes(), LIMIT);
+
+    // The deletion of a parent refunds the maps of its children.
+    word(&mut state, &mut memory, Function::ObjectDelete, &[parent]);
+    assert_eq!(state.button_map_bytes(), HALF);
+}
+
 fn line_points_validate_both_coordinates_before_replacement(manager: &'static Manager) {
     const POINTS: Word = 16;
     let max = lvgl::LV_COORD_MAX as i32;
@@ -284,6 +360,32 @@ fn line_points_validate_both_coordinates_before_replacement(manager: &'static Ma
     };
 
     set(&mut state, &mut memory, [-max, 12, max, 12]).unwrap();
+    // A handle that is not a line is reported before a point that is out of range.
+    assert_eq!(
+        call(
+            &mut state,
+            &mut memory,
+            Function::LineSetPoints,
+            &[window, POINTS, 2],
+            RESULT,
+        ),
+        Err(Error::InvalidHandle)
+    );
+    memory
+        .bytes_mut(POINTS, 4)
+        .unwrap()
+        .copy_from_slice(&i32::MAX.to_le_bytes());
+    assert_eq!(
+        call(
+            &mut state,
+            &mut memory,
+            Function::LineSetPoints,
+            &[window, POINTS, 2],
+            RESULT,
+        ),
+        Err(Error::InvalidHandle)
+    );
+
     for invalid in [max + 1, -max - 1, i32::MIN, i32::MAX, unsafe {
         lvgl::lv_pct(50)
     }] {
