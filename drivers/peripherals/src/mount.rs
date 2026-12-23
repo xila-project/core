@@ -45,21 +45,22 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
     mount_character_device(
         virtual_file_system,
         task,
-        path,
-        PeripheralDevice::new(handle),
+        path.as_ref(),
+        Box::new(PeripheralDevice::new(handle)),
         permissions,
     )
     .await
 }
 
+/// Not generic: a firmware with several peripheral classes has one copy (Core #1333).
 pub(crate) async fn mount_character_device(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
-    path: impl AsRef<Path>,
-    device: impl CharacterDevice + 'static,
+    path: &Path,
+    device: Box<dyn CharacterDevice>,
     permissions: Permissions,
 ) -> Result<()> {
-    let device = Box::into_raw(Box::new(device));
+    let device = Box::into_raw(device);
     // SAFETY: `device` comes from `Box::into_raw` above and stays allocated until the
     // `Box::from_raw` call below. The mount hands the reference to the virtual file system
     // only when it succeeds.

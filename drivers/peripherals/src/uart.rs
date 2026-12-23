@@ -423,8 +423,8 @@ where
     crate::mount::mount_character_device(
         virtual_file_system,
         task,
-        path,
-        handle,
+        path.as_ref(),
+        alloc::boxed::Box::new(handle),
         file_system::Permissions::DEVICE_DEFAULT,
     )
     .await
