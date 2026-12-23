@@ -4,6 +4,10 @@ rust_version = "1.100.0"
 size_probe_clang_version = "22.1.8"
 size_probe_clang_sha256 = "df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384"
 size_probe_python_version = "3.13.18"
+# espup picks the Xtensa LLVM, and so the libclang of bindgen, from its own table
+# (`ci:toolchain-xtensa` passes --skip-version-parse). espup 0.19.0 installs
+# esp-22.1.4_20260825 for Rust 1.100.0.0. After a change of espup_version or
+# rust_version, read the LLVM version in the log of the Xtensa CI job.
 espup_version = "0.19.0"
 esp_gcc_version = "16.1.0_20260609"
 nightly_version = "nightly-2026-10-12"

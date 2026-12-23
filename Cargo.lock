@@ -3352,6 +3352,7 @@ dependencies = [
  "xila-file-system",
  "xila-io-error",
  "xila-log",
+ "xila-memory",
  "xila-shared",
  "xila-task",
  "xila-testing-support",

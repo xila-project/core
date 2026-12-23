@@ -189,7 +189,7 @@ class WorkflowPolicy(unittest.TestCase):
         tasks = ci_config()["tasks"]
         groups = {
             ("ci.yml", "host"): ["ci:host-clippy", "ci:host-clippy-tls-recovery", "ci:host-wasm-clippy", "ci:host-tests", "ci:firmware", "ci:bare-metal", "ci:bare-metal-no-cas", "ci:native-loader-targets", "ci:profiling-task-tests", "ci:host-font-tests"],
-            ("ci.yml", "wasm"): ["ci:wasm-clippy", "ci:wasm-audio-check", "ci:wasm-task-tests"],
+            ("ci.yml", "wasm"): ["ci:wasm-clippy", "ci:wasm-audio-check", "ci:wasm-link-check", "ci:wasm-task-tests"],
             ("extended.yml", "abi-deep"): ["ci:abi-coverage", "ci:abi-miri", "ci:abi-miri-cross"],
         }
         for (workflow, group), leaves in groups.items():
@@ -339,7 +339,7 @@ class WorkflowPolicy(unittest.TestCase):
             "ci:host", "ci:wasm", "ci:localization", "ci:coverage",
             "clippy:host", "clippy:guest", "docs:host", "docs:guest",
             "ci:host-clippy", "ci:host-clippy-tls-recovery", "ci:host-wasm-clippy", "ci:host-tests",
-            "ci:host-font-tests", "ci:wasm-clippy", "ci:wasm-audio-check", "ci:wasm-task-tests",
+            "ci:host-font-tests", "ci:wasm-clippy", "ci:wasm-audio-check", "ci:wasm-link-check", "ci:wasm-task-tests",
         ]:
             with self.subTest(task=name):
                 rust = tasks[name]["tools"]["rust"]
@@ -593,6 +593,12 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertRegex(pins["esp_gcc_version"], r"^\d+\.\d+\.\d+_\d{8}$")
         self.assertEqual(task["tools"]["github:esp-rs/espup"], pins["espup_version"])
         self.assertIn('--toolchain-version "{{ vars.rust_version }}.0"', task["run"])
+        # Without the flag, espup asks the GitHub API for the version again.
+        self.assertIn("--skip-version-parse", task["run"])
+        # The later steps of the job find GCC and libclang through these files.
+        self.assertIn('>> "$GITHUB_PATH"', task["run"])
+        self.assertIn("LIBCLANG_PATH=%s", task["run"])
+        self.assertIn('>> "$GITHUB_ENV"', task["run"])
         self.assertIn('--crosstool-toolchain-version "{{ vars.esp_gcc_version }}"', task["run"])
         # The build cache key follows the Xtensa compiler, and the Xtensa builds
         # go through the cache when the job enables it.
