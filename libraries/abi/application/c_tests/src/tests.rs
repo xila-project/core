@@ -446,23 +446,14 @@ fn sdk_startup_dispatches_through_supplied_api() {
     assert_eq!(result, 42);
 }
 
-#[task::test]
-async fn real_vfs_and_c_client() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let tasks = Box::leak(Box::new(task::Manager::new()));
-    let users = Box::leak(Box::new(users::Manager::new()));
-    let task = tasks.get_current_task_identifier().await;
-    let device = file_system::MemoryDevice::<512>::new_static(1024 * 512);
-    let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
-    let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
-    ));
-    abi_application::initialize(time);
-    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
-        .await
-        .unwrap();
+/// A network manager with a loopback interface at 127.0.0.1/8. The runner of the
+/// interface has its own executor.
+async fn loopback_network(
+    tasks: &'static task::Manager,
+    vfs: &'static virtual_file_system::VirtualFileSystem,
+    time: &'static time::Manager<'static>,
+    task: task::TaskIdentifier,
+) -> &'static network::Manager {
     let network: &'static network::Manager = Box::leak(Box::new(network::Manager::new(
         tasks,
         vfs,
@@ -501,6 +492,27 @@ async fn real_vfs_and_c_client() {
         .await
         .unwrap();
     interface.close(vfs).await.unwrap();
+    network
+}
+
+#[task::test]
+async fn real_vfs_and_c_client() {
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let tasks = Box::leak(Box::new(task::Manager::new()));
+    let users = Box::leak(Box::new(users::Manager::new()));
+    let task = tasks.get_current_task_identifier().await;
+    let device = file_system::MemoryDevice::<512>::new_static(1024 * 512);
+    let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
+    let vfs = Box::leak(Box::new(
+        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
+    ));
+    abi_application::initialize(time);
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
+        .await
+        .unwrap();
+    let network = loopback_network(tasks, vfs, time, task).await;
     assert!(matches!(
         Network::new(network, 8),
         Err(Status::InvalidArgument)
@@ -755,6 +767,62 @@ async fn real_vfs_and_c_client() {
         xila_directory_close(child);
         xila_directory_close(directory);
     }
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[task::test]
+async fn timed_connect_lets_the_executor_idle_until_its_limit() {
+    use core::{pin::pin, time::Duration};
+
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let tasks = task::test_manager();
+    let users = Box::leak(Box::new(users::Manager::new()));
+    let task = tasks.get_current_task_identifier().await;
+    let device = file_system::MemoryDevice::<512>::new_static(1024 * 512);
+    let filesystem =
+        little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
+    let vfs = Box::leak(Box::new(
+        virtual_file_system::initialize(tasks, users, time, filesystem).unwrap(),
+    ));
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
+        .await
+        .unwrap();
+    let network = loopback_network(tasks, vfs, time, task).await;
+    let authority = Network::new(network, XILA_NETWORK_CONNECT).unwrap();
+
+    // No host has this address, so the connection stays in progress.
+    let mut address = NetworkAddress {
+        family: XILA_ADDRESS_IPV4,
+        bytes: [0; 16],
+        port: 52010,
+        reserved: 0,
+        scope_id: 0,
+    };
+    address.bytes[..4].copy_from_slice(&[127, 0, 0, 2]);
+
+    let start = std::time::Instant::now();
+    let mut connect = pin!(unsafe {
+        stackful::Coroutine::new(stackful::Stack::new(64 * 1024), move || {
+            let mut connection = ptr::null_mut();
+            xila_tcp_connect(&authority, &address, 200, &mut connection) as i32
+        })
+    });
+    let mut polls = 0;
+    let status = core::future::poll_fn(|context| {
+        polls += 1;
+        connect.as_mut().poll(context)
+    })
+    .await;
+
+    assert_eq!(status, Status::TimedOut as i32);
+    assert!(start.elapsed() >= Duration::from_millis(200));
+    // The start, the limit, and a few wake-ups of the socket.
+    assert!(polls <= 10, "{polls} polls in 200 ms");
 }
 
 #[cfg(all(
