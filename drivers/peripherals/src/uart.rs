@@ -20,8 +20,10 @@ use io_error::{Kind, Result};
 use peripherals::uart::{
     Config, DataBits, Error as UartError, FlowControl, Parity, StopBits, UartControl,
 };
-use portable_atomic::{AtomicBool, AtomicU8, Ordering};
+use portable_atomic::{AtomicU8, Ordering};
 use shared::AnyByLayout;
+
+use crate::device::Holders;
 
 use device::uart::{
     ABI_VERSION, ConfigAbi, DRAIN, FLOW_CONTROL_NONE, FLOW_CONTROL_RTS_CTS, FLOW_CONTROL_XON_XOFF,
@@ -31,38 +33,44 @@ use device::uart::{
 const RECEIVE: u8 = 1;
 const TRANSMIT: u8 = 2;
 
+/// Stored in the `Context` of each descriptor of an opening.
 struct Opening {
-    owner: bool,
+    /// The directions in which this descriptor waits.
     waiting: u8,
 }
 
 impl Opening {
-    fn install(context: &mut Context, owner: bool) {
-        *context = Context::new(Some(Self { owner, waiting: 0 }));
+    fn install(context: &mut Context) {
+        *context = Context::new(Some(Self { waiting: 0 }));
     }
 }
 
 struct Session {
-    opened: AtomicBool,
+    holders: Holders,
     cancelled: AtomicU8,
 }
 
 impl Session {
     fn open(&self, context: &mut Context) -> Result<()> {
-        self.opened
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| Kind::ResourceBusy)?;
-        Opening::install(context, true);
+        self.holders.acquire()?;
+        Opening::install(context);
         Ok(())
+    }
+
+    /// Gives a duplicate of `context` a share of its opening.
+    fn duplicate(&self, context: &Context) -> Context {
+        let mut duplicate = Context::new_empty();
+        if context.get_private_data_of_type::<Opening>().is_some() {
+            self.holders.share();
+            Opening::install(&mut duplicate);
+        }
+        duplicate
     }
 
     fn close(&self, context: &mut Context) {
         if let Some(opening) = context.take_private_data_of_type::<Opening>() {
             self.cancelled.fetch_or(opening.waiting, Ordering::AcqRel);
-            if opening.owner {
-                // Keep the reservation through the last duplicate in core#1265.
-                self.opened.store(false, Ordering::Release);
-            }
+            self.holders.release(None);
         }
     }
 
@@ -100,6 +108,8 @@ impl<U: UartControl> Endpoint<U> {
 }
 
 /// UART character device with one exclusive opening and one wait per direction.
+/// The duplicates of a descriptor share its opening. The device is free after
+/// the last of them closes.
 pub struct UartHandle<U> {
     session: Session,
     endpoint: Mutex<CriticalSectionRawMutex, Endpoint<U>>,
@@ -110,7 +120,7 @@ impl<U: UartControl> UartHandle<U> {
         uart.set_nonblocking(true).map_err(map_error)?;
         Ok(Self {
             session: Session {
-                opened: AtomicBool::new(false),
+                holders: Holders::new(),
                 cancelled: AtomicU8::new(0),
             },
             endpoint: Mutex::new(Endpoint { uart, waiting: 0 }),
@@ -194,10 +204,8 @@ impl<U: UartControl + Send> BaseOperations for UartHandle<U> {
         Ok(())
     }
 
-    fn clone_context(&self, _: &Context) -> Result<Context> {
-        let mut context = Context::new_empty();
-        Opening::install(&mut context, false);
-        Ok(context)
+    fn clone_context(&self, context: &Context) -> Result<Context> {
+        Ok(self.session.duplicate(context))
     }
 
     fn cancel_operation(&self, context: &mut Context, operation: Operation) {
@@ -451,9 +459,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn short_endpoint_contention_retries_blocking_operations() {
-        let pair = LoopbackUart::<1>::new(Capabilities {
+    fn pair() -> LoopbackUart<1> {
+        LoopbackUart::<1>::new(Capabilities {
             min_baud_rate: 115_200,
             max_baud_rate: 115_200,
             data_five: false,
@@ -465,7 +472,12 @@ mod tests {
             parity_odd: false,
             rts_cts: false,
             xon_xoff: false,
-        });
+        })
+    }
+
+    #[test]
+    fn short_endpoint_contention_retries_blocking_operations() {
+        let pair = pair();
         let [uart, _] = pair.endpoints();
         let node = UartHandle::new(uart).unwrap();
         let mut opening = Context::new_empty();
@@ -485,5 +497,23 @@ mod tests {
         );
         drop(lock);
         assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn a_duplicate_of_a_context_without_an_opening_holds_nothing() {
+        let pair = pair();
+        let [uart, _] = pair.endpoints();
+        let node = UartHandle::new(uart).unwrap();
+        let mut opening = Context::new_empty();
+        node.open(&mut opening).unwrap();
+
+        let mut duplicate = node.clone_context(&Context::new_empty()).unwrap();
+        node.close(&mut duplicate).unwrap();
+        assert_eq!(
+            node.open(&mut Context::new_empty()),
+            Err(Kind::ResourceBusy)
+        );
+        node.close(&mut opening).unwrap();
+        node.open(&mut Context::new_empty()).unwrap();
     }
 }
