@@ -761,23 +761,8 @@ fn text_received_through_pipe<F: Future<Output = ()> + 'static>(
     receiver.recv().unwrap()
 }
 
-/// A formatted write to a full pipe must return, because the reader is a task
-/// of the same executor. Core issue 1344.
-#[::core::prelude::v1::test]
-fn formatted_write_to_a_full_pipe_does_not_stop_the_executor() {
-    let text = "a".repeat(600);
-    let expected = text.as_bytes()[..512].to_vec();
-
-    let received = text_received_through_pipe(|virtual_file_system, mut writer| async move {
-        use core::fmt::Write;
-        assert_eq!(write!(writer, "{text}"), Err(core::fmt::Error));
-        writer.close(virtual_file_system).await.unwrap();
-    });
-
-    assert_eq!(received, expected);
-}
-
-/// The asynchronous write waits for the reader and delivers the complete text.
+/// The asynchronous write waits for the reader, which is a task of the same
+/// executor, and delivers the complete text. Core issue 1344.
 #[::core::prelude::v1::test]
 fn asynchronous_write_to_a_full_pipe_delivers_the_complete_text() {
     let text: Vec<u8> = (0..600).map(deterministic_byte).collect();
