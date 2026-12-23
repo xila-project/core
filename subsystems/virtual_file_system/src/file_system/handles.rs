@@ -6,8 +6,8 @@ use ::file_system::{CreateFlags, Permission, Permissions};
 use alloc::boxed::Box;
 use core::{future::Future, pin::Pin, ptr};
 use file_system::{
-    AccessFlags, AttributeFlags, Attributes, Context, Flags, Inode, Kind, Path, StateFlags,
-    Statistics,
+    AccessFlags, AttributeFlags, Attributes, BaseOperations, Context, Flags, Inode, Kind, Path,
+    StateFlags, Statistics,
 };
 use io_error::Result;
 use shared::future::{SingleCopy, single_copy};
@@ -512,8 +512,18 @@ impl VirtualFileSystem {
                 // the truncation on sync or close.
                 if truncate && mode.contains(AccessFlags::Write) {
                     let target_file_system = file_systems[resolved.mount_index].file_system;
-                    if let Ok(time) = time {
-                        Self::set_handle_times(target_file_system, &mut context, time)?;
+                    if let Ok(time) = time
+                        && let Err(error) =
+                            Self::set_handle_times(target_file_system, &mut context, time)
+                    {
+                        // Close before the context drops: a backend can keep a
+                        // pointer to the handle until then.
+                        if let Err(close_error) =
+                            BaseOperations::close(target_file_system, &mut context)
+                        {
+                            log::warning!("Failed to close a rejected open: {close_error}");
+                        }
+                        return Err(error);
                     }
                 }
 

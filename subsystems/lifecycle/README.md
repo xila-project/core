@@ -78,8 +78,7 @@ through an executable or device.
   Implement their stop hooks before using this pipeline to remove board power.
 - No guarantee is made for power loss or brownout: that needs power-safe
   storage, not a graceful teardown.
-- `VirtualFileSystem::uninitialize` and `unmount_all` are not shutdown entry
-  points.
+- `VirtualFileSystem::uninitialize` is not a shutdown entry point.
 
 ## Design decisions
 

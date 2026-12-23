@@ -63,12 +63,9 @@ impl<T> InodeMap<T> {
     }
 
     /// Iterate over the values in ascending inode order.
+    #[cfg(any(feature = "storage-format", test))]
     pub(super) fn values_mut(&mut self) -> impl Iterator<Item = &mut T> {
         self.0.iter_mut().map(|(_, value)| value)
-    }
-
-    pub(super) fn clear(&mut self) {
-        self.0.clear();
     }
 }
 
@@ -1929,10 +1926,6 @@ mod tests {
         *map.get_mut(&5).unwrap() = 50;
         assert_eq!(map.get_mut(&5), Some(&mut 50));
         assert_eq!(map.get_mut(&4), None);
-
-        map.clear();
-        assert_eq!(map.values_mut().count(), 0);
-        assert_eq!(map.allocate_inode(), Some(1));
     }
 
     #[test]
