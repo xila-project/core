@@ -311,7 +311,7 @@ impl VirtualFileSystem {
         let mut exists =
             match Self::target_attributes(&file_systems, &mut resolved, &mut attributes) {
                 Ok(()) => true,
-                Err(io_error::Kind::NotFound) => false,
+                Err(io_error::Kind::NotFound) if open.contains(CreateFlags::Create) => false,
                 Err(io_error::Kind::MissingAttribute) if open.contains(CreateFlags::Create) => {
                     replace_attribute_less = true;
                     false
@@ -363,9 +363,6 @@ impl VirtualFileSystem {
             }
         }
         if !exists {
-            if !open.contains(CreateFlags::Create) {
-                return Err(io_error::Kind::NotFound);
-            }
             if requested_path.as_str().len() > 1 && requested_path.as_str().ends_with('/') {
                 return Err(io_error::Kind::NotADirectory);
             }
