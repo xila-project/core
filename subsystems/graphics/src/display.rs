@@ -105,9 +105,9 @@ fn brightness_error(error: io_error::Kind) -> Error {
 /// screen does not flood the log at the frame rate.
 static FLUSH_ERROR_REPORTED: AtomicBool = AtomicBool::new(false);
 
-/// Whether an invalid `WAS_RESIZED` payload was logged: only the first one is,
+/// Whether a failed resize check was logged: only the first failure is,
 /// because the check runs at the frame rate.
-static INVALID_RESIZE_REPORTED: AtomicBool = AtomicBool::new(false);
+static RESIZE_ERROR_REPORTED: AtomicBool = AtomicBool::new(false);
 
 impl Drop for Display {
     fn drop(&mut self) {
@@ -144,7 +144,7 @@ impl Display {
                 AnyByLayout::NONE,
                 AnyByLayout::from_mutable(&mut resolution),
             )
-            .expect("Error getting resolution");
+            .map_err(|_| Error::DeviceFailure)?;
 
         // Create the display.
         // SAFETY: the caller holds the lock and LVGL is initialized.
@@ -217,45 +217,23 @@ impl Display {
 
     /// Resize the LVGL display when the screen device reports a change.
     ///
+    /// A driver fault must not stop the whole system: the display keeps its
+    /// size, and the first fault is logged.
+    ///
     /// # Safety
     ///
     /// Hold the graphics lock.
     pub(crate) unsafe fn check_for_resizing(&self) {
-        let mut was_resize = 0u8;
-
-        self.device()
-            .control_sync(
-                WAS_RESIZED::IDENTIFIER,
-                AnyByLayout::NONE,
-                AnyByLayout::from_mutable(&mut was_resize),
-            )
-            .expect("Error checking if display was resized");
-
-        // The payload is a flag byte written by the driver. A driver fault
-        // must not stop the whole system, so an unknown byte counts as "not
-        // resized" and is logged once.
-        match bool::try_from(was_resize) {
-            Ok(true) => {}
-            Ok(false) => return,
-            Err(_) => {
-                if !INVALID_RESIZE_REPORTED.swap(true, Ordering::Relaxed) {
-                    log::error!(
-                        "Invalid WAS_RESIZED payload {was_resize:#04x}, treated as not resized"
-                    );
+        let resolution = match self.new_resolution() {
+            Ok(Some(resolution)) => resolution,
+            Ok(None) => return,
+            Err(error) => {
+                if !RESIZE_ERROR_REPORTED.swap(true, Ordering::Relaxed) {
+                    log::error!("Display resize check failed, the size stays: {error}");
                 }
                 return;
             }
-        }
-
-        let mut resolution = Point::new(0, 0);
-
-        self.device()
-            .control_sync(
-                GET_RESOLUTION::IDENTIFIER,
-                AnyByLayout::NONE,
-                AnyByLayout::from_mutable(&mut resolution),
-            )
-            .expect("Error getting resolution");
+        };
 
         // SAFETY: the caller holds the lock and this display is live.
         unsafe {
@@ -265,6 +243,29 @@ impl Display {
                 resolution.get_y() as i32,
             );
         }
+    }
+
+    /// The resolution of the screen, when the driver reports a change.
+    fn new_resolution(&self) -> io_error::Result<Option<Point>> {
+        let mut was_resized = 0u8;
+        self.device().control_sync(
+            WAS_RESIZED::IDENTIFIER,
+            AnyByLayout::NONE,
+            AnyByLayout::from_mutable(&mut was_resized),
+        )?;
+
+        // The payload is a flag byte written by the driver.
+        if !bool::try_from(was_resized).map_err(|_| io_error::Kind::InvalidData)? {
+            return Ok(None);
+        }
+
+        let mut resolution = Point::new(0, 0);
+        self.device().control_sync(
+            GET_RESOLUTION::IDENTIFIER,
+            AnyByLayout::NONE,
+            AnyByLayout::from_mutable(&mut resolution),
+        )?;
+        Ok(Some(resolution))
     }
 
     fn device(&self) -> &'static dyn DirectCharacterDevice {
@@ -348,18 +349,4 @@ impl Display {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::checked_buffer_size_bytes;
-
-    #[test]
-    fn lvgl_buffer_size_is_in_bytes_for_supported_color_depths() {
-        assert_eq!(checked_buffer_size_bytes(800, 2), Some(1600));
-        assert_eq!(checked_buffer_size_bytes(800, 4), Some(3200));
-    }
-
-    #[test]
-    fn lvgl_buffer_size_rejects_overflow() {
-        assert_eq!(checked_buffer_size_bytes(usize::MAX, 4), None);
-        assert_eq!(checked_buffer_size_bytes(u32::MAX as usize, 2), None);
-    }
-}
+mod tests;
