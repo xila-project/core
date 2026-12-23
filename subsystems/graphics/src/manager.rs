@@ -791,6 +791,9 @@ impl Manager {
 
     /// Select the layout of the system on-screen keyboard. This does nothing on
     /// a board without that keyboard.
+    ///
+    /// To keep the choice of a user, set
+    /// [`Appearance::keyboard_layout`](crate::appearance::Appearance) and save it.
     #[cfg(feature = "keyboard_layouts")]
     pub async fn set_keyboard_layout(
         &self,

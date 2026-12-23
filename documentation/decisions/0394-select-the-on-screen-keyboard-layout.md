@@ -36,7 +36,10 @@ show a placeholder rectangle on a key.
   shared table of LVGL. A callback handles the accent keys and calls the LVGL
   callback for the other keys.
 - The language of the build selects the default layout.
-  `Manager::set_keyboard_layout` selects another one.
+  `Manager::set_keyboard_layout` selects another one. The user can keep a
+  choice: `Appearance::keyboard_layout` holds it in two unused bits of the
+  appearance record, and the login applies it. Older records stay valid and
+  follow the language.
 
 ## Impact on the design priorities
 
@@ -77,9 +80,16 @@ show a placeholder rectangle on a key.
   more RAM while it is open, and a user does not see that it exists.
 - Select the layout from the locale without a Cargo feature: a French build
   for a board without a touch screen would pay for the pages.
+- A separate file for the choice: it needs a second record with its load and
+  save code. The appearance record already has free bits, and Settings
+  already saves it.
 
 ## Consequences
 
+- A build without the layout features accepts a record that has a layout, and
+  ignores the layout. Its next save removes the choice.
+- A firmware older than this record rejects an appearance record with a
+  layout and uses the default appearance.
 - With all six Latin glyph sets, the accent page has four rows of eleven keys.
   On a screen of 320x240 pixels, such a key is about 26 pixels wide and 18
   pixels high at 130 dots per inch, and about 24 by 15 pixels at 217 dots per
