@@ -397,12 +397,17 @@ depends = ["ci:packages-host-sdk"]
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
+# All commands must use one LVGL build of the test profile. The check at the end
+# counts the builds that are newer than this file.
+target="${CARGO_TARGET_DIR:-target}"
+mkdir -p "$target"
+touch "$target/host-tests.start"
 cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std --doc
 cargo nextest run --locked -p xila-memory --features heap_statistics
 # Exercise the optional grid view and pointer wheel separately.
-cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,headless_screen,file_browser_grid,file_browser_actions,pointer_wheel --test file_browser --test file_browser_controls --test file_browser_encoder --test file_browser_actions
-cargo nextest run --locked -p xila-graphics --features rendering_xrgb8888,screen_idle,pointer_wheel -E 'binary(screen_idle) | test(screen_idle)'
+cargo nextest run --locked -p xila-graphics -p xila-feature-unification --features xila-graphics/rendering_xrgb8888,xila-graphics/headless_screen,xila-graphics/file_browser_grid,xila-graphics/file_browser_actions,xila-graphics/pointer_wheel --test file_browser --test file_browser_controls --test file_browser_encoder --test file_browser_actions
+cargo nextest run --locked -p xila-graphics -p xila-feature-unification --features xila-graphics/rendering_xrgb8888,xila-graphics/screen_idle,xila-graphics/pointer_wheel -E 'binary(screen_idle) | test(screen_idle)'
 cargo nextest run --locked -p xila-network --features transport_layer_security_recovery tls::
 cargo nextest run --locked -p xila-network --features mqtt,transport_layer_security mqtt::tests
 # The log ring buffer and `/devices/log` are opt-in.
@@ -443,6 +448,14 @@ cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila
 mise run test:native-loader
 mise run sdk:rust-example
 mise run test:graphics-pool
+lvgl="$target/debug/build/lvgl-rust-sys"
+test -n "$(find -H "$lvgl" -name bindings.rs)"
+builds=$(find -H "$lvgl" -name bindings.rs -newer "$target/host-tests.start" | wc -l)
+if [ "$builds" -gt 1 ]; then
+  echo "LVGL compiled $builds times: a command selects other features for its build dependencies." >&2
+  echo "Add '-p xila-feature-unification' to it, or update tools/feature_unification/Cargo.toml." >&2
+  exit 1
+fi
 """
 
 [tasks."test:graphics-pool"]

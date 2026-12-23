@@ -3236,6 +3236,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-feature-unification"
+version = "0.0.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "xila-file-system"
 version = "0.1.0"
 dependencies = [
