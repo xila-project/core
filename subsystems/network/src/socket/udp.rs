@@ -284,6 +284,8 @@ impl UdpSocket {
             .stack
             .with(|stack| match stack.interface.hardware_addr() {
                 smoltcp::wire::HardwareAddress::Ethernet(address) => Some(address.0),
+                // Without another smoltcp medium, Ethernet is the only variant.
+                #[allow(unreachable_patterns)]
                 _ => None,
             })
             .await

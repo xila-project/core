@@ -167,9 +167,11 @@ impl StackInner {
             Medium::Ethernet => {
                 iface::Config::new(EthernetAddress([0x02, 0x00, 0x00, 0x00, 0x00, 0x01]).into())
             }
+            #[cfg(any(feature = "ip_medium", test))]
             Medium::Ip => iface::Config::new(smoltcp::wire::HardwareAddress::Ip),
             // Another crate of the build may enable a smoltcp medium this
-            // subsystem does not drive, such as IEEE 802.15.4.
+            // subsystem does not drive, such as IEEE 802.15.4, or the IP medium
+            // without the `ip_medium` feature.
             #[allow(unreachable_patterns)]
             _ => unimplemented!("unsupported network medium"),
         };

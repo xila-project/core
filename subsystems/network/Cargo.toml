@@ -26,13 +26,10 @@ embassy-futures = { workspace = true }
 smoltcp = { workspace = true, features = [
   "async",
   "alloc",
-  "log",
   "medium-ethernet",
-  "medium-ip",
   "packetmeta-id",
   "proto-ipv4",
   "proto-ipv6",
-  "socket-raw",
   "socket-udp",
   "socket-tcp",
   "socket-dns",
@@ -40,14 +37,12 @@ smoltcp = { workspace = true, features = [
   "socket-dhcpv4",
   "proto-dhcpv4",
   "proto-dns",
-  "proto-ipv6-slaac",
-  "proto-ipv4-fragmentation",
   "multicast",
   "auto-icmp-echo-reply",
 ] }
 miniserde = { workspace = true }
 portable-atomic = { workspace = true }
-sntpc = { version = "0.11", default-features = false, features = ["log"] }
+sntpc = { version = "0.11", default-features = false }
 
 aes-gcm = { version = "0.11", default-features = false, features = [
   "aes",
@@ -83,6 +78,15 @@ multicast_dns = []
 # The MQTT client device (`mqtt::MqttClientDevice`). TLS connections need
 # `transport_layer_security` as well.
 mqtt = ["dep:embedded-io", "dep:embedded-io-async", "dep:minimq", "dep:zeroize"]
+# Interfaces that carry IP packets without Ethernet frames, such as a TUN
+# device. Every board interface carries Ethernet frames.
+ip_medium = ["smoltcp/medium-ip"]
+# Reassemble received IPv4 fragments and fragment packets larger than the
+# maximum transmission unit. Each interface then holds a 1,500-byte buffer.
+ipv4_fragmentation = ["smoltcp/proto-ipv4-fragmentation"]
+# The debug and trace messages of smoltcp and of the SNTP client, for each
+# packet.
+stack_log = ["smoltcp/log", "sntpc/log"]
 transport_layer_security = [
   "dep:aes-gcm",
   "dep:ed25519-dalek",
@@ -102,6 +106,8 @@ transport_layer_security_recovery = ["transport_layer_security"]
 testing_support = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 little_fs = { workspace = true }
+# The runner tests use a loopback device without Ethernet frames.
+smoltcp = { workspace = true, features = ["medium-ip"] }
 
 [lib]
 name = "network"
