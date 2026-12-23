@@ -1,0 +1,27 @@
+# Cargo selects dependency features for the packages of one command. A `-p`
+# command can select fewer features than the workspace test build. LVGL then
+# compiles again, because its build dependencies change. Add `-p` with this
+# package to such a command (xila-project/core#1404).
+#
+# Name only features of the build dependencies of `lvgl-rust-sys`. Do not add a
+# dependency on a Xila package: each test command must keep its own features.
+# No package depends on this one, so it is not in a firmware.
+[package]
+name = "xila-feature-unification"
+version = "0.0.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+test = false
+
+[build-dependencies]
+bitflags = { version = "2", default-features = false, features = ["std"] }
+syn = { version = "2", default-features = false, features = ["fold"] }
+
+# The package has no code that uses them: the dependencies only name features.
+[lints.cargo]
+unused_dependencies = "allow"

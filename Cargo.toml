@@ -1,3 +1,9 @@
+# Without this value, Cargo gives debug information to a build dependency that a
+# normal dependency also uses. The result then changes with the `-p` selection,
+# and LVGL compiles again (xila-project/core#1404).
+[profile.dev.build-override]
+debug = false
+
 [profile.release-wasm]
 inherits = "release"
 opt-level = 's'
@@ -159,6 +165,7 @@ members = [
 
   "devices",
   "subsystems/graphics/bindings_generator",
+  "tools/feature_unification",
 ]
 
 # Fail every build on a dependency that no target uses (xila-project/workspace#60).
