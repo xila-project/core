@@ -32,9 +32,13 @@ existing queue and its close and release reservation.
 ## Consequences
 
 The contract uses zero additional retained RAM. It permits up to 1,024
-additional flash bytes on the Core Cortex-M size probe. The probe measured
-777,204 bytes of graphics flash before the change and 777,036 bytes after.
-Both builds used 1,252 bytes of static RAM.
+additional flash bytes on the Core Cortex-M size probe. The CI size gate
+measured the change on 2 December 2026, on a GitHub `ubuntu-latest` x86_64
+runner ([run 46949593922](https://github.com/xila-project/core/actions/runs/46949593922),
+base `20493b28`, head `ea822875`). The graphics flash went from 777,204 to
+777,020 bytes (-184). The default flash stayed at 188,056 bytes. The static RAM
+did not change (172 bytes default, 1,252 bytes graphics). Another host can
+give other figures, so compare only figures from one host.
 
 WebAssembly applications must rebuild against the new catalog and replace the old event
 and text length calls. The [graphics interface](../../subsystems/graphics/README.md#call-executor)
