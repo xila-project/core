@@ -15,6 +15,15 @@ inherits = "release"
 debug = "full"
 strip = false
 
+# The power-cut tests of xila-authentication hash hundreds of passwords with the
+# production cost. Optimise the hash in test builds only. PBKDF2 is generic, so
+# its loop is compiled in xila-authentication (xila-project/core#1404).
+[profile.test.package.sha2]
+opt-level = 3
+
+[profile.test.package.xila-authentication]
+opt-level = 3
+
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
