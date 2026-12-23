@@ -60,6 +60,14 @@ class XtensaNoteTests(unittest.TestCase):
             self.verify(archive + note_output(1, 0))
 
 
+class XtensaHardwareAtomicTests(unittest.TestCase):
+    def test_ignores_literals_that_decode_as_the_instruction(self):
+        literal = "00000000 <rewind>:\n  14:\t08e002\ts32c1i\ta0, a0, 32\n"
+        write = "00000020 <getc>:\n  21:\t130c80\twsr.scompare1\ta8\n"
+        self.assertIsNone(build.XTENSA_HARDWARE_ATOMIC.search(literal + write))
+        self.assertIsNotNone(build.XTENSA_HARDWARE_ATOMIC.search(write + literal))
+
+
 @unittest.skipUnless(shutil.which(f"{TARGET}-gcc"), "needs the Xtensa SDK compiler")
 class XtensaImageTests(unittest.TestCase):
     def test_real_images_and_archive(self):
@@ -87,3 +95,18 @@ class XtensaImageTests(unittest.TestCase):
             subprocess.run([f"{TARGET}-ar", "rcs", archive, *objects], check=True)
             with self.assertRaisesRegex(SystemExit, r"call0.o\): incompatible Xtensa"):
                 build.verify_xtensa_configuration(archive, TARGET)
+
+    def test_rejects_hardware_atomics(self):
+        with tempfile.TemporaryDirectory(prefix="xila-test-xtensa-") as directory:
+            source = Path(directory) / "atomic.c"
+            source.write_text("int add(int *value) { return __atomic_fetch_add(value, 1, 5); }\n")
+            for option, rejected in [("-mlongcalls", True), ("-mdisable-hardware-atomics", False)]:
+                with self.subTest(option=option):
+                    object_file = source.with_suffix(".o")
+                    subprocess.run([f"{TARGET}-gcc", "-Os", option, "-c", source,
+                                    "-o", object_file], check=True)
+                    if rejected:
+                        with self.assertRaisesRegex(SystemExit, "atomic.o: add uses S32C1I"):
+                            build.reject_xtensa_hardware_atomics([object_file], TARGET)
+                    else:
+                        build.reject_xtensa_hardware_atomics([object_file], TARGET)

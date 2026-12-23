@@ -64,6 +64,14 @@ because the note gives no CPU model or optional instruction requirements.
 The Xtensa Rust compiler omits this note, so the loader rejects Rust guest
 images. The `xila-sys/link` feature has no Xtensa target configuration.
 
+The SDK libraries for the ESP32-S3 do not use `S32C1I`, the atomic instruction
+of this chip, because PSRAM does not support it and the native heap can place a
+`FILE` in PSRAM. Picolibc is built with `atomic-ungetc=false`. The stream lock
+protects the `ungetc` buffer. A program that calls `getc_unlocked`,
+`getwc_unlocked`, `ungetc_unlocked` or `ungetwc_unlocked` must hold that lock
+(`flockfile`) when it shares the stream between threads. `build.py build` fails
+if an SDK library contains the instruction.
+
 ## Layout
 
 ```text
