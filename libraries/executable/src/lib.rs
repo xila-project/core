@@ -477,6 +477,12 @@ fn execute_inner_body<'a>(
                         .replace_environment_variables(task, environment);
                 }
 
+                #[cfg(feature = "terminal_interrupt")]
+                if launch.follow_interrupts
+                    && task_instance.follow_parent_interrupts().await.is_err()
+                {
+                    return -1;
+                }
                 match main(context, standard, inputs).await {
                     Ok(_) => 0_isize,
                     Err(error) => -(error.get() as isize),

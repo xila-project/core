@@ -138,6 +138,7 @@ graphics_keyboard_qwertz = ["graphics", "graphics/keyboard_qwertz"]
 # Portable task and executor CPU activity counters (`task::metrics`).
 task_metrics = ["task/metrics"]
 process_control = ["task/process_control"]
+terminal_interrupt = ["task/terminal_interrupt", "executable/terminal_interrupt"]
 # Sleep policy and sleep locks (`task::power`). The policy starts disabled and
 # the user enables it at run time.
 power_management = ["task/power_management"]

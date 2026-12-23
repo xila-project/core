@@ -30,6 +30,7 @@ graphics_capture = ["graphics", "xila/graphics_user_interface_inspection"]
 heap_statistics = ["xila/heap_statistics"]
 multicast_dns = ["xila/multicast_dns"]
 services = ["xila/services"]
+terminal_interrupt = ["xila/terminal_interrupt"]
 
 [profile.release-embedded]
 inherits = "release"

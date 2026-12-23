@@ -79,6 +79,8 @@ impl Manager {
             user,
             group,
             identity_granted,
+            #[cfg(feature = "terminal_interrupt")]
+            follow_interrupts: false,
             environment_variables: parent_environment_variables,
             signals: SignalAccumulator::new(),
             spawner_identifier: usize::MAX, // No spawner until enqueued
@@ -110,6 +112,10 @@ impl Manager {
             for task in &mut inner.tasks {
                 if task.parent == identifier {
                     task.parent = Self::ROOT_TASK_IDENTIFIER;
+                    #[cfg(feature = "terminal_interrupt")]
+                    {
+                        task.follow_interrupts = false;
+                    }
                 }
             }
 

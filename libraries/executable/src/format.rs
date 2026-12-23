@@ -121,6 +121,9 @@ pub struct Launch {
     pub identity: Option<Identity>,
     /// The network rights of the program. None by default (see [`Launch::with_network`]).
     pub network: NetworkRights,
+    /// Join the terminal command after the program receives its identity.
+    #[cfg(feature = "terminal_interrupt")]
+    pub follow_interrupts: bool,
 }
 
 impl Launch {

@@ -294,3 +294,15 @@ root can send a checked signal.
 if the same task is still registered. A program must check for signals to
 respond to either request. Use `Manager::termination_requested` to check
 for Interrupt, Termination or Kill without consuming the signal.
+
+## Terminal interrupts
+
+Enable `terminal_interrupt` for terminal control. Pass the generation from
+`TaskAuthority::generation` to `SET_FOREGROUND_TASK`. Pass zero to clear it.
+The driver calls `Manager::foreground_task` with the control context. Only
+the owner or root can select a task. Call `ForegroundTask::interrupt` from
+a task when the terminal receives Control+C in canonical mode.
+
+A shell selects itself. Each pipeline stage calls `follow_parent_interrupts`.
+An executable can opt in through `Launch::follow_interrupts`. A background
+job does neither. Signals are cooperative.

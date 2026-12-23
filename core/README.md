@@ -34,3 +34,6 @@ The minimum supported Rust version is 1.100. Development and CI use Rust
 - [0073. Resolve the default task test path at the call site](../documentation/decisions/0073-d4-task-test-path.md)
 - [0076. Keep internal dependencies on individual Core crates](../documentation/decisions/0076-d7-facade-boundary.md)
 - [0077. Keep facade imports explicit](../documentation/decisions/0077-d8-no-prelude.md)
+
+Enable `terminal_interrupt` to select a foreground task and interrupt a
+command from a terminal. See [task control](../subsystems/task/README.md#terminal-interrupts).
