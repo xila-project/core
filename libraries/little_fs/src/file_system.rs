@@ -271,7 +271,7 @@ impl FileSystem {
     /// # Panics
     ///
     /// A panic from the closure propagates to the caller.
-    pub fn operation<T>(
+    pub(crate) fn operation<T>(
         &self,
         operation: impl FnOnce(&mut littlefs::lfs_t) -> Result<T>,
     ) -> Result<T> {
@@ -323,7 +323,7 @@ impl FileSystem {
     /// # Panics
     ///
     /// A panic from the closure propagates to the caller.
-    pub fn operation_with_context<I: 'static, T>(
+    pub(crate) fn operation_with_context<I: 'static, T>(
         &self,
         context: &mut Context,
         operation: impl FnOnce(&mut littlefs::lfs_t, &mut I) -> Result<T>,

@@ -40,7 +40,9 @@ impl Lifecycle {
         if self.arrays.iter().all(|array| array.count == 0) {
             ptr::null()
         } else {
-            &self.interface
+            // A pointer to the whole record: `run_arrays` reads more than the
+            // first field.
+            ptr::from_ref(self).cast()
         }
     }
 }
@@ -61,5 +63,51 @@ unsafe extern "C" fn run_arrays(lifecycle: *const XilaLifecycle, finalize: bool)
                 unsafe { array.call(index) };
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use super::*;
+    use core::cell::Cell;
+
+    std::thread_local! {
+        static CALLS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    unsafe extern "C" fn initialize() {
+        CALLS.set(CALLS.get() + 1);
+    }
+
+    unsafe extern "C" fn finalize() {
+        CALLS.set(CALLS.get() + 10);
+    }
+
+    #[test]
+    fn the_interface_runs_the_arrays_of_the_record() {
+        let slots = [
+            initialize as unsafe extern "C" fn() as usize,
+            finalize as unsafe extern "C" fn() as usize,
+        ];
+        let base = NonNull::from(&slots).cast::<u8>();
+        let word = size_of::<usize>();
+        let lifecycle = Lifecycle::new(base, &[0..0, 0..word, word..2 * word]);
+        let interface = lifecycle.interface();
+        assert!(!interface.is_null());
+
+        let run = lifecycle.interface.run;
+
+        // SAFETY: the interface belongs to `lifecycle`, and each slot of
+        // `slots` holds the address of a function of the type of the array.
+        unsafe { run(interface, false) };
+        assert_eq!(CALLS.get(), 1);
+        // SAFETY: as above.
+        unsafe { run(interface, true) };
+        assert_eq!(CALLS.get(), 11);
+
+        let empty = Lifecycle::new(base, &[0..0, 0..0, 0..0]);
+        assert!(empty.interface().is_null());
     }
 }
