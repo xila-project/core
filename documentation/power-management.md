@@ -11,8 +11,9 @@ Step 1 ([pull request 1111](https://github.com/xila-project/core/pull/1111))
 implements the policy, locks and statistics in `task::power`. Core defines
 the power device commands, the platform sleep controller contract and the
 graphics sleep lock. The shared power device adapter handles the sleep
-policy, statistics and wake commands. Executor integration and board current
-measurements remain planned.
+policy, statistics and wake commands. Platforms integrates light sleep into
+its Espressif executor for the ESP32-S3. Board current measurements remain
+planned.
 
 ## Terms
 
@@ -250,7 +251,7 @@ on RISC-V. The Nordic driver re-exports the shared Cortex-M executor
 uses `wfe` after a poll. A task wake or stop request signals it with `sev`.
 The Embassy timer queue arms one hardware alarm for the next deadline.
 
-The platform idle path will use this trait from `peripherals::power`.
+The Espressif idle path in Platforms uses this trait from `peripherals::power`.
 The same module defines `WakeReason`. The `task::power` module re-exports it.
 
 ```rust
@@ -556,8 +557,8 @@ The Nano 33 BLE needs no sleep entry code for light sleep.
 1. `task::power`: policy, sleep locks, `select_idle_state`, statistics, host
    tests. No board change.
 2. Core defines and serves the device commands, defines `SleepController`
-   and holds the graphics lock. The remaining work is light sleep entry on
-   the WT32-SC01 Plus, with locks in the Wi-Fi and console drivers.
+   and holds the graphics lock. Platforms adds light sleep entry on the
+   WT32-SC01 Plus, with locks in the Wi-Fi, console and speaker drivers.
 3. Remove the periodic wake-ups: network receive wake-up, touch interrupt
    while the screen is off, panel sleep-in.
 4. Deep sleep on the three boards: wake selection, wake reason at boot.
