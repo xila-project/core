@@ -265,7 +265,12 @@ shell = "bash -c"
 depends = ["ci:packages-host"]
 run = """
 set -euo pipefail
-read -r -a locales <<< "${CI_LOCALES:-en fr es de pt-BR it pl zh-CN}"
+read -r -a locales <<< "${CI_LOCALES:-en fr es de pt-BR it pl zh-CN ja}"
+# The repository does not contain the Japanese font. The graphics build reads it
+# from `subsystems/graphics/fonts/`.
+if [[ " ${locales[*]} " == *" ja "* ]]; then
+  bash tools/localization/fetch-japanese-font.sh
+fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_ROOT:-target/localization}"
 for locale in "${locales[@]}"; do
   echo "::group::Localization ($locale)"
