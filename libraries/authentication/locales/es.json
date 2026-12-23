@@ -48,6 +48,7 @@
     "failed_to_remove_group": "No se pudo eliminar el grupo: {arg0}",
     "failed_to_remove_group_member": "No se pudo quitar el miembro del grupo: {arg0}",
     "invalid_group_name": "Nombre de grupo no válido",
-    "failed_to_remove_user_home": "No se pudo eliminar el directorio personal: {arg0}"
+    "failed_to_remove_user_home": "No se pudo eliminar el directorio personal: {arg0}",
+    "home_removal_incomplete": "El directorio personal aún no se ha eliminado por completo. Elimine la cuenta de nuevo."
   }
 }

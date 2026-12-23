@@ -48,6 +48,7 @@
     "failed_to_remove_group": "Impossible de supprimer le groupe : {arg0}",
     "failed_to_remove_group_member": "Impossible de retirer le membre du groupe : {arg0}",
     "invalid_group_name": "Nom de groupe invalide",
-    "failed_to_remove_user_home": "Échec de la suppression du répertoire personnel : {arg0}"
+    "failed_to_remove_user_home": "Échec de la suppression du répertoire personnel : {arg0}",
+    "home_removal_incomplete": "Le répertoire personnel n’est pas encore entièrement supprimé. Supprimez à nouveau le compte."
   }
 }

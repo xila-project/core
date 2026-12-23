@@ -48,6 +48,7 @@
     "failed_to_remove_group": "Impossibile rimuovere il gruppo: {arg0}",
     "failed_to_remove_group_member": "Impossibile rimuovere il membro del gruppo: {arg0}",
     "invalid_group_name": "Nome del gruppo non valido",
-    "failed_to_remove_user_home": "Impossibile rimuovere la directory home: {arg0}"
+    "failed_to_remove_user_home": "Impossibile rimuovere la directory home: {arg0}",
+    "home_removal_incomplete": "La directory home non è ancora stata rimossa del tutto. Elimina di nuovo l’account."
   }
 }

@@ -74,8 +74,14 @@ async fn mount(
 
 /// A disk with the `sudo` group, an `alice` account in `sudo` and a `bob` account.
 async fn fixture() -> (Context<'static>, UserIdentifier, UserIdentifier, String) {
+    fixture_with_capacity(512 * 1024).await
+}
+
+async fn fixture_with_capacity(
+    capacity: usize,
+) -> (Context<'static>, UserIdentifier, UserIdentifier, String) {
     let file_system = little_fs::FileSystem::new_format(
-        MemoryDevice::<512>::new_static(512 * 1024),
+        MemoryDevice::<512>::new_static(capacity),
         little_fs::Options::new(256),
     )
     .unwrap();
@@ -304,6 +310,34 @@ async fn deleting_an_account_can_remove_its_home() {
     delete_account(&context, "bob", true).await.unwrap();
     assert!(!exists(&context, "/users/bob").await);
     assert_eq!(read(&context, target).await, "saved");
+}
+
+#[task::test]
+async fn a_large_home_is_removed_by_a_second_attempt() {
+    let (context, _, _, _) = fixture_with_capacity(4 * 1024 * 1024).await;
+    let vfs = context.virtual_file_system;
+    let task = context.task;
+    // More entries than one attempt visits. Small directories keep the test fast.
+    for directory in 0..41 {
+        let directory = std::format!("/users/bob/{directory}");
+        Directory::create(vfs, task, directory.as_str())
+            .await
+            .unwrap();
+        for file in 0..100 {
+            let path = std::format!("{directory}/{file}");
+            File::write_to_path(vfs, task, path.as_str(), b"")
+                .await
+                .unwrap();
+        }
+    }
+
+    assert_matches!(
+        delete_account(&context, "bob", true).await,
+        Err(Error::HomeRemovalIncomplete)
+    );
+    assert!(exists(&context, "/users/bob").await);
+    delete_account(&context, "bob", true).await.unwrap();
+    assert!(!exists(&context, "/users/bob").await);
 }
 
 #[task::test]
