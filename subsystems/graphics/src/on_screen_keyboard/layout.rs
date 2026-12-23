@@ -250,3 +250,60 @@ impl Page {
         (index as usize) < ACCENT_COUNT
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The texts of the keys, without the line ends and the end mark.
+    fn keys(page: &Page) -> impl Iterator<Item = &'static CStr> {
+        page.map
+            .iter()
+            .map(|&text| unsafe { CStr::from_ptr(text) })
+            .filter(|&text| text != c"\n" && text != c"")
+    }
+
+    /// The compiler makes the tables, so this test makes them again and
+    /// compares the role and the width of each key with its text.
+    #[test]
+    fn each_key_has_the_control_of_its_text() {
+        let first = core::hint::black_box(10);
+        assert_eq!(letter_controls(first, 9, 7), QWERTY_CONTROLS);
+        #[cfg(feature = "keyboard_azerty")]
+        assert_eq!(letter_controls(first, 10, 7), AZERTY_CONTROLS);
+        #[cfg(feature = "keyboard_qwertz")]
+        assert_eq!(letter_controls(first + 1, 11, 8), QWERTZ_CONTROLS);
+
+        for &layout in KeyboardLayout::AVAILABLE {
+            for is_upper in [false, true] {
+                let page = layout.page(is_upper);
+                assert_eq!(keys(page).count(), page.controls.len());
+                for (key, &control) in keys(page).zip(page.controls) {
+                    let mut characters = key.to_str().unwrap().chars();
+                    let is_letter = characters.next().is_some_and(char::is_alphabetic)
+                        && characters.next().is_none();
+                    let is_mode = [SPECIAL_KEY, UPPER_KEY, LOWER_KEY].contains(&key);
+                    if is_mode {
+                        assert_eq!(control & (COLORED | ONCE), COLORED | ONCE, "{key:?}");
+                    } else if [BACKSPACE, ENTER].contains(&key) {
+                        assert_eq!(control, COLORED | 7, "{key:?}");
+                    } else if is_letter {
+                        assert_eq!(control & (COLORED | ONCE), TYPED, "{key:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_layout_has_its_own_name() {
+        for (index, layout) in KeyboardLayout::AVAILABLE.iter().enumerate() {
+            assert!(!layout.name().is_empty());
+            assert!(
+                KeyboardLayout::AVAILABLE[..index]
+                    .iter()
+                    .all(|other| other.name() != layout.name())
+            );
+        }
+    }
+}
