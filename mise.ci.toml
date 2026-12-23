@@ -97,6 +97,9 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
 fi
 """
 
+# espup needs rustup. The task does not install it: the ubuntu-latest runner
+# provides it. A local run replaces an existing `esp` toolchain of rustup and
+# writes ~/.espup/esp-clang.
 [tasks."ci:toolchain-xtensa"]
 description = "Install the pinned ESP32-S3 Rust, GCC and libclang toolchain"
 tools."github:esp-rs/espup" = "{{ vars.espup_version }}"

@@ -560,6 +560,12 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertRegex(pins["esp_gcc_version"], r"^\d+\.\d+\.\d+_\d{8}$")
         self.assertEqual(task["tools"]["github:esp-rs/espup"], pins["espup_version"])
         self.assertIn('--toolchain-version "{{ vars.rust_version }}.0"', task["run"])
+        # Without the flag, espup asks the GitHub API for the version again.
+        self.assertIn("--skip-version-parse", task["run"])
+        # The later steps of the job find GCC and libclang through these files.
+        self.assertIn('>> "$GITHUB_PATH"', task["run"])
+        self.assertIn("LIBCLANG_PATH=%s", task["run"])
+        self.assertIn('>> "$GITHUB_ENV"', task["run"])
         self.assertIn('--crosstool-toolchain-version "{{ vars.esp_gcc_version }}"', task["run"])
         # The build cache key follows the Xtensa compiler, and the Xtensa builds
         # go through the cache when the job enables it.
