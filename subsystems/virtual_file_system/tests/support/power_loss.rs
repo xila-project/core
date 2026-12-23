@@ -528,6 +528,160 @@ async fn attribute_less_entry_is_removable_by_root_and_by_the_parent_owner() {
     panic!("no cut produced an attribute-less entry");
 }
 
+/// A device with the file `path` that a power cut during its creation left
+/// without attributes.
+async fn device_with_cut_file(path: &str) -> &'static FaultDevice {
+    for cut in 0..=2 {
+        let device = FaultDevice::new();
+        little_fs::FileSystem::format(device, options()).unwrap();
+        let (task, virtual_file_system, _) = spawn(device).await;
+        device.fail_after(cut);
+        device.reset_progs();
+        if let Ok(file) =
+            File::open(virtual_file_system, task, path, exclusive_create_flags()).await
+        {
+            let _ = file.close(virtual_file_system).await;
+        }
+        device.allow_all();
+        let (_, virtual_file_system, _) = spawn(device).await;
+        if matches!(
+            virtual_file_system.get_statistics(&Path::new(path)).await,
+            Err(Kind::MissingAttribute)
+        ) {
+            return device;
+        }
+    }
+    panic!("no cut produced an attribute-less entry");
+}
+
+#[task::test]
+async fn create_replaces_an_attribute_less_file_after_a_power_cut() {
+    let device = device_with_cut_file("/cut").await;
+    let (task, virtual_file_system, _) = spawn(device).await;
+
+    File::write_to_path(virtual_file_system, task, "/cut", b"new")
+        .await
+        .unwrap();
+
+    let mut content = vec::Vec::new();
+    File::read_from_path(virtual_file_system, task, "/cut", &mut content)
+        .await
+        .unwrap();
+    assert_eq!(content, b"new");
+    assert!(matches!(
+        classify(
+            virtual_file_system,
+            "/cut",
+            file_system::Kind::File,
+            Permissions::FILE_DEFAULT,
+        )
+        .await,
+        CutState::Complete
+    ));
+}
+
+#[task::test]
+async fn create_replaces_an_attribute_less_file_only_with_parent_write_permission() {
+    let user = users::UserIdentifier::new(1000);
+    let group = users::GroupIdentifier::new(1000);
+    let device = device_with_cut_file("/cut").await;
+    let (task, virtual_file_system, task_manager) = spawn(device).await;
+    virtual_file_system
+        .users_manager()
+        .add_group(group, "owners", &[])
+        .unwrap();
+    virtual_file_system
+        .users_manager()
+        .add_user(user, "owner", group, "/users/owner")
+        .unwrap();
+    // Only root can write in the root directory, and all users can search it.
+    virtual_file_system
+        .set_permissions(task, &Path::new("/"), Permissions::DIRECTORY_DEFAULT)
+        .await
+        .unwrap();
+    let flags = Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None);
+
+    task_manager.set_user(task, user).unwrap();
+    assert_matches!(
+        File::open(virtual_file_system, task, "/cut", flags).await,
+        Err(Kind::PermissionDenied)
+    );
+    assert_matches!(
+        virtual_file_system.get_statistics(&Path::new("/cut")).await,
+        Err(Kind::MissingAttribute)
+    );
+}
+
+#[task::test]
+async fn create_without_truncate_does_not_give_the_content_of_an_attribute_less_file() {
+    let user = users::UserIdentifier::new(1000);
+    let group = users::GroupIdentifier::new(1000);
+    let device = FaultDevice::new();
+    little_fs::FileSystem::format(device, options()).unwrap();
+    little_fs::FileSystem::new(device, options())
+        .unwrap()
+        .create_entry_without_attributes(Path::new("/old"), Some(b"secret"))
+        .unwrap();
+    let (task, virtual_file_system, task_manager) = spawn(device).await;
+    virtual_file_system
+        .users_manager()
+        .add_group(group, "owners", &[])
+        .unwrap();
+    virtual_file_system
+        .users_manager()
+        .add_user(user, "owner", group, "/users/owner")
+        .unwrap();
+    // All users can create files in the root directory.
+    virtual_file_system
+        .set_permissions(
+            task,
+            &Path::new("/"),
+            Permissions::from_octal(0o777).unwrap(),
+        )
+        .await
+        .unwrap();
+    task_manager.set_user(task, user).unwrap();
+
+    let file = File::open(
+        virtual_file_system,
+        task,
+        "/old",
+        Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None),
+    )
+    .await
+    .unwrap();
+    file.close(virtual_file_system).await.unwrap();
+
+    let statistics = virtual_file_system
+        .get_statistics(&Path::new("/old"))
+        .await
+        .unwrap();
+    assert_eq!(statistics.size, 0);
+    assert_eq!(statistics.user, user);
+}
+
+#[task::test]
+async fn create_keeps_an_attribute_less_directory() {
+    let device = FaultDevice::new();
+    little_fs::FileSystem::format(device, options()).unwrap();
+    little_fs::FileSystem::new(device, options())
+        .unwrap()
+        .create_entry_without_attributes(Path::new("/directory"), None)
+        .unwrap();
+    let (task, virtual_file_system, _) = spawn(device).await;
+
+    assert_matches!(
+        File::open(
+            virtual_file_system,
+            task,
+            "/directory",
+            Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None),
+        )
+        .await,
+        Err(Kind::MissingAttribute)
+    );
+}
+
 #[task::test]
 async fn failed_named_pipe_removal_keeps_its_registration() {
     let device = FaultDevice::new();

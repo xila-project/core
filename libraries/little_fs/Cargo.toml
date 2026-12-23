@@ -9,6 +9,9 @@ workspace = true
 
 [features]
 storage-format = ["file_system/storage-format"]
+# Test hooks for tests in other crates:
+# `FileSystem::create_entry_without_attributes`.
+test_harness = []
 std = ["file_system/std"]
 default = []
 
