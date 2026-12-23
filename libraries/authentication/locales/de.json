@@ -48,6 +48,7 @@
     "failed_to_remove_group": "Gruppe konnte nicht entfernt werden: {arg0}",
     "failed_to_remove_group_member": "Gruppenmitglied konnte nicht entfernt werden: {arg0}",
     "invalid_group_name": "Ungültiger Gruppenname",
-    "failed_to_remove_user_home": "Das Home-Verzeichnis konnte nicht entfernt werden: {arg0}"
+    "failed_to_remove_user_home": "Das Home-Verzeichnis konnte nicht entfernt werden: {arg0}",
+    "home_removal_incomplete": "Das Home-Verzeichnis ist noch nicht vollständig entfernt. Löschen Sie das Konto erneut."
   }
 }

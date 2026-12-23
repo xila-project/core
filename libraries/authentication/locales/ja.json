@@ -48,6 +48,7 @@
     "failed_to_remove_group": "グループを削除できませんでした: {arg0}",
     "failed_to_remove_group_member": "グループからメンバーを削除できませんでした: {arg0}",
     "invalid_group_name": "グループ名が無効です",
-    "failed_to_remove_user_home": "ホームディレクトリを削除できませんでした: {arg0}"
+    "failed_to_remove_user_home": "ホームディレクトリを削除できませんでした: {arg0}",
+    "home_removal_incomplete": "ホームディレクトリはまだ完全には削除されていません。もう一度アカウントを削除してください。"
   }
 }

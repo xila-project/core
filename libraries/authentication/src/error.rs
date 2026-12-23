@@ -131,6 +131,9 @@ pub enum Error {
     /// Failed to remove a home directory
     #[cfg(feature = "user_management")]
     FailedToRemoveUserHome(io_error::Kind),
+    /// One attempt did not remove the complete home directory: try again
+    #[cfg(feature = "user_management")]
+    HomeRemovalIncomplete,
 }
 
 impl Display for Error {
@@ -413,6 +416,10 @@ impl Display for Error {
                     "{}",
                     t!("errors.failed_to_remove_user_home", arg0 = error)
                 )
+            }
+            #[cfg(feature = "user_management")]
+            Self::HomeRemovalIncomplete => {
+                write!(formatter, "{}", t!("errors.home_removal_incomplete"))
             }
         }
     }

@@ -48,6 +48,7 @@
     "failed_to_remove_group": "无法删除组：{arg0}",
     "failed_to_remove_group_member": "无法移除组成员：{arg0}",
     "invalid_group_name": "组名无效",
-    "failed_to_remove_user_home": "无法删除主目录：{arg0}"
+    "failed_to_remove_user_home": "无法删除主目录：{arg0}",
+    "home_removal_incomplete": "主目录尚未完全删除。请再次删除该账户。"
   }
 }

@@ -297,7 +297,10 @@ pub async fn rename_account(
 ///
 /// With `remove_home`, the home is removed first, while the account still
 /// exists, so that an interrupted removal can be retried. If the removal
-/// reaches its work limit, it returns `FailedToRemoveUserHome(ResourceBusy)`.
+/// reaches its work limit, it returns `HomeRemovalIncomplete`: call the
+/// function again. A retry does not help for another error. For example,
+/// `FailedToRemoveUserHome(ResourceBusy)` reports a mount point or a directory
+/// that a task holds open.
 /// If a power cut happens after the account record is removed, the private
 /// group stays. [`delete_group`] removes it, and [`create_account`] with the
 /// same name reuses it.
@@ -310,6 +313,7 @@ pub async fn rename_account(
 /// - `UserHomeAlreadyUsed` - `remove_home` is set and the home is not a
 ///   directory owned by the account. Nothing is changed.
 /// - `FailedToRemoveUserHome` - The home or an entry in it cannot be removed
+/// - `HomeRemovalIncomplete` - The removal reached its work limit
 /// - File system errors when records are written or removed
 pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool) -> Result<()> {
     require_root(context)?;
@@ -480,7 +484,7 @@ async fn remove_home_directory(
             }
         }
     }
-    Err(Error::FailedToRemoveUserHome(io_error::Kind::ResourceBusy))
+    Err(Error::HomeRemovalIncomplete)
 }
 
 /// Set the password of another account without its current password, like

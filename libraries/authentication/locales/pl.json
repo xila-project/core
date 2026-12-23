@@ -48,6 +48,7 @@
     "failed_to_remove_group": "Nie udało się usunąć grupy: {arg0}",
     "failed_to_remove_group_member": "Nie udało się usunąć członka grupy: {arg0}",
     "invalid_group_name": "Nieprawidłowa nazwa grupy",
-    "failed_to_remove_user_home": "Nie udało się usunąć katalogu domowego: {arg0}"
+    "failed_to_remove_user_home": "Nie udało się usunąć katalogu domowego: {arg0}",
+    "home_removal_incomplete": "Katalog domowy nie został jeszcze w całości usunięty. Usuń konto ponownie."
   }
 }
