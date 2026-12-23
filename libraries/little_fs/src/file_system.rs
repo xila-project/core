@@ -279,6 +279,44 @@ impl FileSystem {
         self.operation_with_mount(|mount| operation(&mut mount.native))
     }
 
+    /// Create an entry without Xila attributes: a file with `content`, or a
+    /// directory when `content` is `None`. Firmware that wrote the attributes
+    /// after the entry can leave this state on a disk.
+    #[cfg(feature = "test_harness")]
+    pub fn create_entry_without_attributes(
+        &self,
+        path: &Path,
+        content: Option<&[u8]>,
+    ) -> Result<()> {
+        let path = CString::new(path.as_str()).map_err(|_| io_error::Kind::InvalidArgument)?;
+        self.operation(|file_system| {
+            let Some(content) = content else {
+                return convert_result(unsafe { littlefs::lfs_mkdir(file_system, path.as_ptr()) })
+                    .map(drop);
+            };
+            let mut file = littlefs::lfs_file_t::default();
+            convert_result(unsafe {
+                littlefs::lfs_file_open(
+                    file_system,
+                    &mut file,
+                    path.as_ptr(),
+                    constants::OPEN_READ_WRITE | constants::OPEN_CREATE,
+                )
+            })?;
+            let written = convert_result(unsafe {
+                littlefs::lfs_file_write(
+                    file_system,
+                    &mut file,
+                    content.as_ptr().cast(),
+                    content.len() as u32,
+                )
+            });
+            let closed =
+                convert_result(unsafe { littlefs::lfs_file_close(file_system, &mut file) });
+            written.and(closed).map(drop)
+        })
+    }
+
     #[inline(never)]
     fn lock_mount(
         &self,

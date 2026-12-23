@@ -306,7 +306,7 @@ impl VirtualFileSystem {
         let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
         // An entry left without attributes by a power loss during creation is
         // replaced by a create, after the parent write permission check below,
-        // instead of failing the name until a reformat.
+        // instead of failing the name until somebody removes it.
         let mut replace_attribute_less = false;
         let mut exists =
             match Self::target_attributes(&file_systems, &mut resolved, &mut attributes) {
@@ -340,15 +340,32 @@ impl VirtualFileSystem {
                 }
                 _ => {}
             }
-            self.check_target_permissions_with_parent(
+            match self.check_target_permissions_with_parent(
                 &file_systems,
                 &mut resolved,
                 mode.into_permission(),
                 Permission::Execute,
                 user,
                 task,
-            )?;
-        } else if open.contains(CreateFlags::Create) {
+            ) {
+                // The backend reports the kind of an attribute-less file, but
+                // it has no owner to check. A create replaces it, also without
+                // truncate: no caller gets the old content. An attribute-less
+                // directory keeps the error.
+                Err(io_error::Kind::MissingAttribute)
+                    if open.contains(CreateFlags::Create)
+                        && attributes.get_kind() == Some(&Kind::File) =>
+                {
+                    replace_attribute_less = true;
+                    exists = false;
+                }
+                result => result?,
+            }
+        }
+        if !exists {
+            if !open.contains(CreateFlags::Create) {
+                return Err(io_error::Kind::NotFound);
+            }
             if requested_path.as_str().len() > 1 && requested_path.as_str().ends_with('/') {
                 return Err(io_error::Kind::NotADirectory);
             }
@@ -408,8 +425,6 @@ impl VirtualFileSystem {
                 let relative_path = resolved.relative_path(&file_systems)?;
                 target_file_system.create_file(relative_path, &attributes)?;
             }
-        } else {
-            return Err(io_error::Kind::NotFound);
         }
 
         // Preserve previous timestamps while UTC is unavailable; never publish

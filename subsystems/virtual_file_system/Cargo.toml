@@ -38,7 +38,7 @@ storage-format = ["file_system/storage-format", "little_fs/storage-format"]
 testing_support = { workspace = true }
 drivers_core = { workspace = true }
 executable = { workspace = true }
-little_fs = { workspace = true }
+little_fs = { workspace = true, features = ["test_harness"] }
 memory_file_system = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 # Enables this crate's own test hooks for its integration tests.
