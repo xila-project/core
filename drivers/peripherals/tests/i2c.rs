@@ -703,7 +703,7 @@ fn zero_length_transfer_does_not_reach_the_controller() {
     assert_eq!(handle.read(&mut []), Ok(0));
     assert_eq!(OPENS.load(Ordering::SeqCst), 0);
 
-    // A transfer with data opens the bus once.
+    // A transfer with data needs an address: it fails before the bus opens.
     assert_eq!(handle.write(&[0]), Err(Kind::DeviceUnavailable));
     assert_eq!(OPENS.load(Ordering::SeqCst), 0);
 }

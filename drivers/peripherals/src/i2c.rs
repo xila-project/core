@@ -20,9 +20,10 @@
 //! - `GET_FREQUENCY` (read): configured and maximum frequency.
 //! - `SET_FREQUENCY` (write): new frequency, `0 < hz <= max_frequency_hz`. The
 //!   controller must also accept the frequency: the handle opens the bus once with it and
-//!   releases the bus again. A rejected request keeps the previous frequency. A
+//!   releases the bus again. A failed request keeps the previous frequency. A
 //!   controller that accepts only discrete frequencies makes the request fail with
-//!   `Unsupported`.
+//!   `Unsupported`. A bus held by another handle makes it fail with `WouldBlock`,
+//!   and a bus that does not open with `InputOutput`.
 //! - `TRANSACTION` (write): runs the selected address transaction described by
 //!   [`TransactionInput`]. It supports up to [`MAX_TRANSACTION_SEGMENTS`]
 //!   segments and [`MAX_TRANSACTION_LENGTH`] total data bytes. A single empty
