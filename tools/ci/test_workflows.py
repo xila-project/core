@@ -860,6 +860,18 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertTrue(refs)
         self.assertEqual(set(refs), {expected_ref})
 
+    def test_each_workspace_member_declares_an_spdx_licence_expression(self):
+        workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
+        spdx = re.compile(r"[A-Za-z0-9.+-]+(?: (?:AND|OR|WITH) [A-Za-z0-9.+-]+)*")
+        members = [member for pattern in workspace["members"] for member in ROOT.glob(pattern)]
+        self.assertTrue(members)
+        for member in members:
+            with self.subTest(member=member.relative_to(ROOT).as_posix()):
+                package = tomllib.loads((member / "Cargo.toml").read_text())["package"]
+                licence = package.get("license")
+                if licence == {"workspace": True}:
+                    licence = workspace["package"].get("license")
+                self.assertTrue(spdx.fullmatch(licence or ""), licence)
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ authors = ["Alix ANNERAUD <alix@anneraud.fr>"]
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-license = "Apache-2.0"
+license.workspace = true
 description = "An operating system for embedded systems written in Rust."
 
 [lints]

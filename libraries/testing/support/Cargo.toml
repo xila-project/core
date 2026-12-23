@@ -3,6 +3,7 @@ name = "xila-testing-support"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 description = "Reusable test suites and host test helpers for Xila"
 
 [lints]

@@ -3,7 +3,7 @@ name = "xila_http"
 version.workspace = true
 edition = "2024"
 rust-version.workspace = true
-license = "Apache-2.0"
+license.workspace = true
 description = "Bounded no_std HTTP/1 response framing and request writers"
 
 [lints]

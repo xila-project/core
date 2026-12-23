@@ -3,6 +3,7 @@ name = "xila-console-protocol"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 description = "Frames and messages of the Xila console protocol"
 
 [lints]

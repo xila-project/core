@@ -3,6 +3,7 @@ name = "xila-abi-application"
 version.workspace = true
 edition = "2024"
 rust-version.workspace = true
+license.workspace = true
 links = "xila_abi_application"
 
 [lints]

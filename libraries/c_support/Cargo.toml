@@ -3,6 +3,7 @@ name = "xila-c-support"
 version.workspace = true
 edition = "2024"
 rust-version.workspace = true
+license = "Apache-2.0 AND MIT"
 description = "Internal C library functions for the C libraries Xila links (LVGL, LittleFS, WAMR); not a public ABI"
 
 [lints]

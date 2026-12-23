@@ -3,7 +3,7 @@ name = "xila-firmware-update"
 version.workspace = true
 edition = "2024"
 rust-version.workspace = true
-license = "Apache-2.0"
+license.workspace = true
 description = "Bounded firmware update transactions and VFS device adapter"
 
 [lints]
