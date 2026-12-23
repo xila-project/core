@@ -5,6 +5,7 @@ with the stale flags of the original cross file."""
 import os
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -213,6 +214,25 @@ class SetupGuardTests(unittest.TestCase):
         setups = self.meson.setup_commands()
         self.assertEqual(len(setups), 2)
         self.assertIn("--wipe", setups[1])
+
+
+class BundledRustCrates(unittest.TestCase):
+    def test_bundled_manifests_inherit_nothing_from_core(self):
+        manifests = {
+            path: tomllib.loads(data.decode())
+            for path, data in build.rust_sdk_files().items()
+            if path.name == "Cargo.toml"
+        }
+        self.assertTrue(manifests)
+        for path, manifest in manifests.items():
+            with self.subTest(manifest=str(path)):
+                inherited = [
+                    name
+                    for table in (manifest, manifest["package"])
+                    for name, value in table.items()
+                    if isinstance(value, dict) and value.get("workspace") is True
+                ]
+                self.assertEqual(inherited, [])
 
 
 if __name__ == "__main__":

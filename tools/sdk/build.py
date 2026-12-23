@@ -845,6 +845,10 @@ def resource_dir(target):
     return out.stdout.strip()
 
 
+# The fields of `[workspace.package]` that the bundled crates inherit.
+INHERITED_FIELDS = ("version", "edition", "rust-version", "license")
+
+
 def rust_sdk_files():
     """Return the standalone Rust sources, with paths relative to the SDK's rust directory."""
     sources = [RUST_CRATE / name for name in RUST_CRATE_FILES]
@@ -865,7 +869,7 @@ def rust_sdk_files():
     bindings = bindings.replace(f'path = "{checkout_path}"', 'path = "../xila-version"')
     # Resolve the fields the crate inherits from Core's workspace, so the bundled copy builds
     # with the empty `[workspace]` table appended below.
-    for field in ("version", "edition", "rust-version"):
+    for field in INHERITED_FIELDS:
         bindings = re.sub(rf"^{field}\.workspace = true$", f'{field} = "{workspace[field]}"',
                           bindings, flags=re.M)
     files[manifest] = (bindings.rstrip("\n") + "\n\n[workspace]\n").encode()
@@ -876,7 +880,7 @@ def rust_sdk_files():
     version, count = re.subn(r"^\[lints\]\nworkspace = true\n\n?", "", version, flags=re.M)
     if count != 1:
         sys.exit(f"{VERSION_CRATE / 'Cargo.toml'}: expected one inherited [lints] table")
-    for field in ("version", "edition", "rust-version"):
+    for field in INHERITED_FIELDS:
         version = re.sub(rf"^{field}\.workspace = true$", f'{field} = "{workspace[field]}"',
                          version, flags=re.M)
     files[Path("xila-version/Cargo.toml")] = version.encode()
