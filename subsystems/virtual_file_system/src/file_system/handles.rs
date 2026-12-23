@@ -10,6 +10,7 @@ use file_system::{
     Statistics,
 };
 use io_error::Result;
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 
 type OpenWithRootResult<'file> = Result<(File<'file>, Option<Statistics>)>;
@@ -641,7 +642,18 @@ impl VirtualFileSystem {
         self.close_with_reference(item, device_inode, context, false)
     }
 
-    async fn close_with_reference(
+    #[inline(never)]
+    fn close_with_reference(
+        &self,
+        item: &ItemStatic,
+        device_inode: Option<Inode>,
+        context: &mut Context,
+        release: bool,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(self.close_with_reference_body(item, device_inode, context, release))
+    }
+
+    async fn close_with_reference_body(
         &self,
         item: &ItemStatic,
         device_inode: Option<Inode>,

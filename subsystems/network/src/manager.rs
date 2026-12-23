@@ -11,6 +11,7 @@ use file_system::{DirectCharacterDevice, Path};
 use portable_atomic_util::Arc;
 use query::Query;
 use runner::{StackRunner, WakeSignal};
+use shared::future::{SingleCopy, single_copy};
 use smoltcp::{
     phy::Device,
     socket::{icmp, tcp, udp},
@@ -280,7 +281,18 @@ impl Manager {
         Ok(())
     }
 
-    pub async fn resolve(
+    #[inline(never)]
+    pub fn resolve(
+        &self,
+        host: &str,
+        kind: DnsQueryKind,
+        stop_on_first_match: bool,
+        interface_name: Option<&str>,
+    ) -> SingleCopy<impl Future<Output = ResolveResult<Vec<IpAddress>>>> {
+        single_copy(self.resolve_body(host, kind, stop_on_first_match, interface_name))
+    }
+
+    async fn resolve_body(
         &self,
         host: &str,
         kind: DnsQueryKind,

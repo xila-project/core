@@ -18,6 +18,7 @@ use alloc::{
 };
 use file_system::{AccessFlags, Path, PathOwned};
 use miniserde::{Deserialize, Serialize};
+use shared::future::{SingleCopy, single_copy};
 use users::{
     GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
@@ -355,7 +356,16 @@ pub async fn authenticate_user(
 /// - File system errors (reading, writing user file)
 /// - Salt generation failures
 /// - JSON parsing errors
-pub async fn set_first_password(
+#[inline(never)]
+pub fn set_first_password(
+    context: &Context<'_>,
+    user_name: &str,
+    new_password: &str,
+) -> SingleCopy<impl Future<Output = Result<UserIdentifier>>> {
+    single_copy(set_first_password_body(context, user_name, new_password))
+}
+
+async fn set_first_password_body(
     context: &Context<'_>,
     user_name: &str,
     new_password: &str,
@@ -428,7 +438,16 @@ pub async fn create_user(
 /// This operation checks and creates the account while holding the account
 /// mutation lock, so concurrent first-login requests cannot create two
 /// accounts.
-pub async fn create_first_user(
+#[inline(never)]
+pub fn create_first_user(
+    context: &Context<'_>,
+    user_name: &str,
+    password: &str,
+) -> SingleCopy<impl Future<Output = Result<UserIdentifier>>> {
+    single_copy(create_first_user_body(context, user_name, password))
+}
+
+async fn create_first_user_body(
     context: &Context<'_>,
     user_name: &str,
     password: &str,
@@ -804,7 +823,17 @@ async fn read_user_file_at_path(
 }
 
 // Login reports open and close errors separately.
-async fn read_user_file_for_login(
+#[inline(never)]
+fn read_user_file_for_login(
+    context: &Context<'_>,
+    buffer: &mut Vec<u8>,
+    path: &Path,
+    name: &str,
+) -> SingleCopy<impl Future<Output = Result<User>>> {
+    single_copy(read_user_file_for_login_body(context, buffer, path, name))
+}
+
+async fn read_user_file_for_login_body(
     context: &Context<'_>,
     buffer: &mut Vec<u8>,
     path: &Path,

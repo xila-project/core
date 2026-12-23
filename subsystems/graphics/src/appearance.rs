@@ -8,6 +8,7 @@ use crate as graphics;
 use crate::{Error, color::Color, lvgl};
 use device::screen::BRIGHTNESS_FULL;
 use file_system::{AccessFlags, CreateFlags, Flags, Permissions};
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 
 use virtual_file_system::{File, VirtualFileSystem};
@@ -167,7 +168,16 @@ impl Appearance {
     /// Load the appearance of the user of `task`. A missing file gives the
     /// default appearance. A corrupt record gives the default theme at the
     /// current screen brightness; the file stays on disk until the next save.
-    pub async fn load(
+    #[inline(never)]
+    pub fn load(
+        manager: &graphics::Manager,
+        vfs: &VirtualFileSystem,
+        task: TaskIdentifier,
+    ) -> SingleCopy<impl Future<Output = io_error::Result<Self>>> {
+        single_copy(Self::load_body(manager, vfs, task))
+    }
+
+    async fn load_body(
         manager: &graphics::Manager,
         vfs: &VirtualFileSystem,
         task: TaskIdentifier,
@@ -264,7 +274,16 @@ fn checksum(bytes: &[u8]) -> u32 {
 /// windows. This acquires the LVGL lock; callers must not already hold it.
 /// Unreadable preferences leave the existing theme intact. A corrupt record
 /// applies the default theme at the current screen brightness.
-pub async fn restore_appearance(
+#[inline(never)]
+pub fn restore_appearance(
+    manager: &graphics::Manager,
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+) -> SingleCopy<impl Future<Output = ()>> {
+    single_copy(restore_appearance_body(manager, vfs, task))
+}
+
+async fn restore_appearance_body(
     manager: &graphics::Manager,
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,

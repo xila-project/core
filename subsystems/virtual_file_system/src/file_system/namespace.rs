@@ -3,6 +3,7 @@ use super::utilities::LookupRoot;
 use ::file_system::{Permission, Permissions};
 use file_system::{AttributeFlags, Attributes, Kind, Path};
 use io_error::Result;
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 
@@ -44,7 +45,18 @@ impl VirtualFileSystem {
             .await
     }
 
-    pub(super) async fn remove_with_root(
+    #[inline(never)]
+    pub(super) fn remove_with_root(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        root: Option<LookupRoot<'_>>,
+        mode: RemovalMode,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(self.remove_with_root_body(task, path, root, mode))
+    }
+
+    async fn remove_with_root_body(
         &self,
         task: TaskIdentifier,
         path: &Path,
@@ -422,7 +434,22 @@ impl VirtualFileSystem {
         .await
     }
 
-    pub(super) async fn rename_with_root(
+    #[inline(never)]
+    pub(super) fn rename_with_root(
+        &self,
+        task: TaskIdentifier,
+        old_path: &Path,
+        new_path: &Path,
+        old_root: Option<LookupRoot<'_>>,
+        new_root: Option<LookupRoot<'_>>,
+        exclusive: bool,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(
+            self.rename_with_root_body(task, old_path, new_path, old_root, new_root, exclusive),
+        )
+    }
+
+    async fn rename_with_root_body(
         &self,
         task: TaskIdentifier,
         old_path: &Path,

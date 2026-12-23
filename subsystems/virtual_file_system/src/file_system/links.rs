@@ -5,6 +5,7 @@ use alloc::borrow::ToOwned;
 use file_system::BaseOperations;
 use file_system::{AccessFlags, AttributeFlags, Attributes, Context, Flags, Kind, Path};
 use io_error::Result;
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 
 /// Maximum bytes stored in a symbolic-link target.
@@ -39,7 +40,18 @@ impl VirtualFileSystem {
             .await
     }
 
-    async fn create_symlink_with_root(
+    #[inline(never)]
+    fn create_symlink_with_root(
+        &self,
+        task: TaskIdentifier,
+        target: &Path,
+        link: &Path,
+        root: Option<LookupRoot<'_>>,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(self.create_symlink_with_root_body(task, target, link, root))
+    }
+
+    async fn create_symlink_with_root_body(
         &self,
         task: TaskIdentifier,
         target: &Path,
@@ -328,7 +340,18 @@ impl VirtualFileSystem {
             .await
     }
 
-    async fn read_symlink_with_root(
+    #[inline(never)]
+    fn read_symlink_with_root(
+        &self,
+        task: TaskIdentifier,
+        link: &Path,
+        buffer: &mut [u8],
+        root: Option<LookupRoot<'_>>,
+    ) -> SingleCopy<impl Future<Output = Result<usize>>> {
+        single_copy(self.read_symlink_with_root_body(task, link, buffer, root))
+    }
+
+    async fn read_symlink_with_root_body(
         &self,
         task: TaskIdentifier,
         link: &Path,

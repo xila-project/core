@@ -5,6 +5,7 @@ use ::file_system::Permissions;
 use file_system::AttributeOperations;
 use file_system::{AttributeFlags, Attributes, Context, FileSystemOperations, Path, Statistics};
 use io_error::Result;
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 
@@ -56,7 +57,23 @@ impl VirtualFileSystem {
         .await
     }
 
-    pub(super) async fn get_statistics_for_task_with_follow_with_root(
+    #[inline(never)]
+    pub(super) fn get_statistics_for_task_with_follow_with_root(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        follow_final: bool,
+        root: Option<LookupRoot<'_>>,
+    ) -> SingleCopy<impl Future<Output = Result<Statistics>>> {
+        single_copy(self.get_statistics_for_task_with_follow_with_root_body(
+            task,
+            path,
+            follow_final,
+            root,
+        ))
+    }
+
+    async fn get_statistics_for_task_with_follow_with_root_body(
         &self,
         task: TaskIdentifier,
         path: &Path,
@@ -279,7 +296,17 @@ impl VirtualFileSystem {
             .await
     }
 
-    async fn set_permissions_inner(
+    #[inline(never)]
+    fn set_permissions_inner(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        permissions: Permissions,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(self.set_permissions_inner_body(task, path, permissions))
+    }
+
+    async fn set_permissions_inner_body(
         &self,
         task: TaskIdentifier,
         path: &Path,

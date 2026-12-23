@@ -1,5 +1,6 @@
 use ::file_system::{FileSystemOperations, StateFlags};
 use file_system::{Context, Entry, Flags, Path, Size};
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 
 use crate::{ItemStatic, SynchronousDirectory, VirtualFileSystem, suspend_on};
@@ -82,7 +83,15 @@ impl<'a> Directory<'a> {
         self.0.set_position(0)
     }
 
-    pub async fn close(mut self, virtual_file_system: &VirtualFileSystem) -> Result<()> {
+    #[inline(never)]
+    pub fn close(
+        self,
+        virtual_file_system: &VirtualFileSystem,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(self.close_body(virtual_file_system))
+    }
+
+    async fn close_body(mut self, virtual_file_system: &VirtualFileSystem) -> Result<()> {
         let result = virtual_file_system
             .close_retaining(
                 &ItemStatic::Directory(self.0.directory),

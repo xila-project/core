@@ -199,3 +199,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0384](0384-report-pulse-width-controls.md) | Report pulse-width controls | Accepted | 2026-12-19 |
 | [0388](0388-sample-heap-fragmentation-on-request.md) | Sample heap fragmentation on request | Accepted | 2026-12-20 |
 | [0389](0389-read-one-sensor-quantity.md) | Read one sensor quantity at a time | Proposed | 2026-12-18 |
+| [0392](0392-keep-one-copy-of-shared-asynchronous-code.md) | Keep one copy of shared asynchronous code | Accepted | 2026-12-22 |

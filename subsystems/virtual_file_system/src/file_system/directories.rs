@@ -11,6 +11,7 @@ use file_system::{
 };
 use io_error::Result;
 use portable_atomic_util::Arc;
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 use users::UserIdentifier;
 
@@ -319,7 +320,18 @@ impl VirtualFileSystem {
         .await
     }
 
-    async fn open_directory_with_root<'a>(
+    #[inline(never)]
+    fn open_directory_with_root<'a>(
+        &'a self,
+        task: TaskIdentifier,
+        path: &Path,
+        root: Option<LookupRoot<'_>>,
+        follow_final: bool,
+    ) -> SingleCopy<impl Future<Output = Result<Directory<'a>>>> {
+        single_copy(self.open_directory_with_root_body(task, path, root, follow_final))
+    }
+
+    async fn open_directory_with_root_body<'a>(
         &'a self,
         task: TaskIdentifier,
         path: &Path,

@@ -162,6 +162,7 @@ use core::{
     task::{Context, Poll},
 };
 use file_system::{AccessFlags, Kind, Path, Permission, Position, Statistics};
+use shared::future::{SingleCopy, single_copy};
 use task::{JoinHandle, SpawnerIdentifier, TaskIdentifier};
 use users::UserIdentifier;
 use virtual_file_system::File;
@@ -305,6 +306,21 @@ enum ExecutableSource<'a> {
 }
 
 /// Like [`execute_with`], also returning the new task's identifier.
+#[inline(never)]
+fn execute_inner<'a>(
+    context: &'static ExecutableContext,
+    source: ExecutableSource<'a>,
+    inputs: Vec<String>,
+    standard: Standard<'static>,
+    spawner: Option<SpawnerIdentifier>,
+    launch: Launch,
+) -> SingleCopy<impl Future<Output = Result<(JoinHandle<isize>, TaskIdentifier)>> + 'a> {
+    single_copy(execute_inner_body(
+        context, source, inputs, standard, spawner, launch,
+    ))
+}
+
+/// The state machine of [`execute_inner`].
 ///
 /// This is a plain function that returns an `async move` block, not an `async fn`.
 /// The compiler stores the arguments of an `async fn` two times in its state: as
@@ -315,7 +331,7 @@ enum ExecutableSource<'a> {
     clippy::manual_async_fn,
     reason = "an `async fn` would store its arguments two times"
 )]
-fn execute_inner<'a>(
+fn execute_inner_body<'a>(
     context: &'static ExecutableContext,
     source: ExecutableSource<'a>,
     inputs: Vec<String>,

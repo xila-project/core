@@ -92,6 +92,7 @@ use alloc::vec::Vec;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 pub use error::{Error, Result};
 use file_system::{AccessFlags, CreateFlags, Entry, Flags, Kind, Path, Permissions};
+use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 
@@ -165,7 +166,12 @@ pub async fn load_all_users_and_groups(context: &Context<'_>) -> Result<()> {
 ///
 /// Stop at the first well-formed record, including a login-disabled account.
 /// Malformed and unsupported records are skipped. Storage errors are returned.
-pub async fn has_accounts(context: &Context<'_>) -> Result<bool> {
+#[inline(never)]
+pub fn has_accounts(context: &Context<'_>) -> SingleCopy<impl Future<Output = Result<bool>>> {
+    single_copy(has_accounts_body(context))
+}
+
+async fn has_accounts_body(context: &Context<'_>) -> Result<bool> {
     use virtual_file_system::Directory;
 
     let mut directory =
@@ -390,7 +396,17 @@ async fn write_record(
 
 /// Write `contents` to `temporary`, then rename it over `destination`, so the
 /// destination holds either its previous or its new contents.
-async fn atomic_write(
+#[inline(never)]
+fn atomic_write(
+    context: &Context<'_>,
+    temporary: &str,
+    destination: &str,
+    contents: &[u8],
+) -> SingleCopy<impl Future<Output = Result<()>>> {
+    single_copy(atomic_write_body(context, temporary, destination, contents))
+}
+
+async fn atomic_write_body(
     context: &Context<'_>,
     temporary: &str,
     destination: &str,
