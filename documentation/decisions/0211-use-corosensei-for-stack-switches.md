@@ -57,5 +57,5 @@ host timings do not establish timing or interrupt behavior on hardware.
 - [Backend replacement and measurements](https://github.com/xila-project/core/pull/794)
 - [Research prototype, superseded](https://github.com/xila-project/core/pull/729)
 - [Xtensa support problem](https://github.com/xila-project/core/issues/648)
-- [Xtensa hardware validation](https://github.com/xila-project/core/issues/795)
+- [Xtensa hardware validation](https://github.com/xila-project/core/issues/795), closed with no recorded hardware run
 - [Stack and backend contract](https://github.com/xila-project/core/blob/9192cac4/libraries/stackful/README.md)

@@ -284,11 +284,15 @@ ABI use `suspend_on` on supported targets, Xtensa (ESP32, ESP32-S2, ESP32-S3)
 included: the VFS, the application ABI and the native loader enable it there too,
 and CI builds them for the three chips. On the ESP32-S2 these consumers need the
 same `--cfg portable_atomic_unsafe_assume_single_core` as `xila-task`; the firmware
-sets it in its `RUSTFLAGS`, as for the RISC-V chips without CAS. Running them on
-hardware, including switches under interrupt load, is still to do
-([#795](https://github.com/xila-project/core/issues/795)). The synchronous VFS polling
-adapters still return resource-busy on pending device I/O. The application ABI
-waits cooperatively for blocking file I/O when called from a coroutine.
+sets it in its `RUSTFLAGS`, as for the RISC-V chips without CAS.
+
+[Core #795](https://github.com/xila-project/core/issues/795) is closed. It records
+builds and an emulator test. It gives no results for the runtime tests on Xtensa
+hardware, including stack switches under interrupt load.
+
+The synchronous VFS polling adapters still return resource-busy on pending
+device I/O. The application ABI waits cooperatively for blocking file I/O when
+called from a coroutine.
 
 Remaining work for later milestones: native thread creation must construct and
 spawn a driver on the owning executor, set a bounded stack size and resource
