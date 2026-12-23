@@ -3,6 +3,7 @@ name = "xila-local-time"
 version.workspace = true
 edition = "2024"
 rust-version.workspace = true
+license.workspace = true
 description = "The system time zone setting of Xila: storage, start-up and publication as TZ"
 
 [lints]

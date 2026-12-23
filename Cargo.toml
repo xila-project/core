@@ -14,6 +14,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 repository = "https://github.com/xila-project/core"
+license = "Apache-2.0"
 
 [workspace.dependencies]
 native_loader = { package = "xila-native-loader", path = "libraries/native_loader" }

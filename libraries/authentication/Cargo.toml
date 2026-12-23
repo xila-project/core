@@ -6,7 +6,7 @@ rust-version.workspace = true
 description = "User and group authentication module for Xila OS with secure password hashing"
 keywords = ["authentication", "security", "users", "groups", "no-std"]
 categories = ["authentication", "no-std", "os"]
-license = "See main project license"
+license.workspace = true
 documentation = "README.md"
 readme = "README.md"
 

@@ -3,6 +3,7 @@ name = "xila-time-zone"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 description = "POSIX TZ rule parsing and UTC to local civil time conversion without allocation"
 
 [lints]
