@@ -7,6 +7,7 @@
 //! | `0x00` | `IS_A_TERMINAL`           | Read      | `()`                   | `u8`                   | Whether the device is an interactive terminal (`0` or `1`). |
 //! | `0x01` | `GET_TERMINAL_ATTRIBUTES` | Read      | `()`                   | [`TerminalAttributes`] | Returns the current line discipline settings.  |
 //! | `0x02` | `SET_TERMINAL_ATTRIBUTES` | Read      | [`TerminalAttributes`] | `()`                   | Applies new line discipline settings.          |
+//! | `0x03` | `SET_FOREGROUND_TASK` | Read | `u64` | `()` | Select a registration generation. Zero clears it. |
 //!
 //! These commands play the role of POSIX `tcgetattr` and `tcsetattr`.
 //! `SET_TERMINAL_ATTRIBUTES` is declared with the `Read` direction on purpose:
@@ -43,6 +44,10 @@ define_command!(
     TerminalAttributes,
     ()
 );
+
+// Set the foreground registration by generation. Zero clears the selection.
+// The driver validates the caller through the task manager before it stores it.
+define_command!(SET_FOREGROUND_TASK, Read, b'T', 3, u64, ());
 
 bitflags! {
     /// Line discipline switches of a terminal, see [`TerminalAttributes`].

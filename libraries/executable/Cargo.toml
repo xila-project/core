@@ -42,6 +42,7 @@ virtual_file_system = { workspace = true, features = ["test_harness"] }
 [features]
 default = []
 building = []
+terminal_interrupt = ["task/terminal_interrupt"]
 crash = ["stackful?/crash"]
 native-dev = ["dep:abi_application", "dep:native_loader", "dep:stackful"]
 gdb-jit = ["native-dev", "native_loader/gdb-jit"]

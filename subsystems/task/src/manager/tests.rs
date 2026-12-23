@@ -1903,3 +1903,83 @@ async fn a_checked_signal_cannot_reach_a_reused_identifier() {
     assert_eq!(handle.owner_and_name(), Err(Error::InvalidTaskIdentifier));
     assert_eq!(manager.peek_signal(target), Ok(None));
 }
+
+#[cfg(feature = "terminal_interrupt")]
+#[test(task_path = crate)]
+async fn terminal_checks_the_owner_and_rejects_reuse() {
+    let manager = initialize();
+    let caller = manager.get_current_task_identifier().await;
+    let target = manager.register(caller, "Command").unwrap();
+    let generation = manager.authority(target).unwrap().generation();
+    let select = || {
+        core::future::poll_fn(|context| {
+            core::task::Poll::Ready(manager.foreground_task(context, generation))
+        })
+    };
+    manager.set_user(caller, UserIdentifier::new(1)).unwrap();
+    assert!(matches!(select().await, Err(Error::OperationNotPermitted)));
+    manager.set_user(target, UserIdentifier::new(1)).unwrap();
+    let foreground = select().await.unwrap();
+    foreground.interrupt().unwrap();
+    assert_eq!(manager.pop_signal(target), Ok(Some(Signal::Interrupt)));
+    manager.set_user(target, UserIdentifier::ROOT).unwrap();
+    assert_eq!(foreground.interrupt(), Err(Error::OperationNotPermitted));
+    manager.set_user(caller, UserIdentifier::ROOT).unwrap();
+    drop(manager.unregister(target).unwrap());
+    assert_eq!(manager.register(caller, "Replacement").unwrap(), target);
+    assert_eq!(foreground.interrupt(), Err(Error::InvalidTaskIdentifier));
+    assert!(matches!(select().await, Err(Error::InvalidTaskIdentifier)));
+    assert_eq!(manager.peek_signal(target), Ok(None));
+}
+
+#[cfg(feature = "terminal_interrupt")]
+#[test(task_path = crate)]
+async fn only_the_foreground_pipeline_stops_without_reading_input() {
+    let manager = initialize();
+    let shell = manager.get_current_task_identifier().await;
+    let generation = manager.authority(shell).unwrap().generation();
+    let foreground = core::future::poll_fn(|context| {
+        core::task::Poll::Ready(manager.foreground_task(context, generation))
+    })
+    .await
+    .unwrap();
+    manager.set_user(shell, UserIdentifier::new(1)).unwrap();
+    let background = manager.register(shell, "Background").unwrap();
+    let (stage, _) = manager
+        .spawn(shell, "Stage", None, move |stage| async move {
+            manager.follow_parent_interrupts().await.unwrap();
+            let (command, _) = manager
+                .spawn(stage, "Command", None, move |command| async move {
+                    manager
+                        .grant_identity(command, UserIdentifier::ROOT, GroupIdentifier::ROOT)
+                        .unwrap();
+                    manager.follow_parent_interrupts().await.unwrap();
+                    core::future::poll_fn(|_| {
+                        if manager.termination_requested(command) {
+                            core::task::Poll::Ready(())
+                        } else {
+                            core::task::Poll::Pending
+                        }
+                    })
+                    .await;
+                })
+                .await
+                .unwrap();
+            command.join().await;
+            assert!(manager.take_interrupt(stage).unwrap());
+        })
+        .await
+        .unwrap();
+    yield_now().await;
+    yield_now().await;
+    manager.send_signal(shell, Signal::Termination).unwrap();
+    foreground.interrupt().unwrap();
+    use embassy_futures::select::{Either, select};
+    assert!(matches!(
+        select(stage.join(), Manager::sleep(Duration::from_secs(1))).await,
+        Either::First(())
+    ));
+    assert!(manager.take_interrupt(shell).unwrap());
+    assert_eq!(manager.peek_signal(shell), Ok(Some(Signal::Termination)));
+    assert_eq!(manager.peek_signal(background), Ok(None));
+}

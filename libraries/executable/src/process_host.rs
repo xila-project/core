@@ -74,6 +74,8 @@ impl ProcessHost for ExecutableContext {
                 #[cfg(feature = "native-dev")]
                 pinned_home: home,
                 identity: None,
+                #[cfg(feature = "terminal_interrupt")]
+                follow_interrupts: false,
                 // Checked against the parent's rights by `xila_process_spawn`.
                 network: u8::try_from(network)
                     .ok()

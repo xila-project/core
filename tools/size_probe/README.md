@@ -79,3 +79,6 @@ The binary is for link measurements only. The report excludes heap use at
 run time, stack depth, board drivers and board linker layouts. Use the
 Platforms board reports to track firmware images. See
 [Platforms #321](https://github.com/xila-project/platforms/issues/321).
+
+The `terminal_interrupt` feature exercises foreground selection, delivery
+and consumption. Compare it with the default build on the same target.

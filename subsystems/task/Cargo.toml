@@ -67,6 +67,7 @@ profiling = ["dep:libc"]
 metrics = []
 # List tasks and request a stop from a user-facing program.
 process_control = []
+terminal_interrupt = ["process_control"]
 # Executor supervision with a hardware watchdog (`task::watchdog`).
 watchdog = ["peripherals/watchdog"]
 # Sleep policy for the executor idle path and sleep locks (`task::power`).

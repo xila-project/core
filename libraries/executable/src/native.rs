@@ -110,6 +110,26 @@ impl FormatHandler for NativeFormat {
                     network: u32::from(launch.network.bits()),
                 }),
             };
+            #[cfg(feature = "terminal_interrupt")]
+            if launch.follow_interrupts {
+                // SAFETY: the same trusted image and executor restrictions as
+                // for spawn apply. Keep the coroutine on the caller's executor.
+                let program = unsafe { image.start(stack, startup) }.map_err(Error::Native)?;
+                let spawner = manager.get_spawner(request.parent)?;
+                return Ok(manager
+                    .spawn(
+                        request.parent,
+                        &request.name,
+                        Some(spawner),
+                        move |_| async move {
+                            if manager.follow_parent_interrupts().await.is_err() {
+                                return -1;
+                            }
+                            program.await as isize
+                        },
+                    )
+                    .await?);
+            }
             let spawned = unsafe {
                 image.spawn(
                     manager,

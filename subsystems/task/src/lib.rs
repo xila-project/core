@@ -56,6 +56,8 @@ use embassy_time::{Instant, Timer};
 pub use environment_variable::EnvironmentVariable;
 pub use error::{Error, Result};
 pub use join_handle::JoinHandle;
+#[cfg(feature = "terminal_interrupt")]
+pub use manager::ForegroundTask;
 #[cfg(feature = "process_control")]
 pub use manager::StopOutcome;
 pub use manager::{Manager, SpawnerIdentifier, TaskAuthority, TaskSlot};

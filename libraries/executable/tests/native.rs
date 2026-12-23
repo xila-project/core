@@ -260,12 +260,16 @@ async fn executes_c_elf_from_vfs_with_host_services() {
     vfs.mount_character_device(parent, "/devices/random/source", FixtureEntropy)
         .await
         .unwrap();
-    let reader = execute(
+    let launch = executable::Launch::default();
+    #[cfg(feature = "terminal_interrupt")]
+    let launch = launch.with_parent_interrupts();
+    let reader = execute_with(
         context,
         "/program",
         vec!["entropy".into()],
         make_standard().await,
         None,
+        launch,
     )
     .await
     .unwrap();
@@ -282,6 +286,19 @@ async fn executes_c_elf_from_vfs_with_host_services() {
         }
         task::yield_now().await;
     };
+    #[cfg(feature = "terminal_interrupt")]
+    {
+        let generation = tasks.authority(parent).unwrap().generation();
+        let selection = core::future::poll_fn(|context| {
+            Poll::Ready(tasks.foreground_task(context, generation))
+        })
+        .await
+        .unwrap();
+        let child = tasks.next_task(Some(parent)).unwrap().identifier();
+        selection.interrupt().unwrap();
+        assert!(tasks.take_interrupt(parent).unwrap());
+        assert!(tasks.take_interrupt(child).unwrap());
+    }
     read_state.ready.store(true, Ordering::Relaxed);
     waker.wake();
 

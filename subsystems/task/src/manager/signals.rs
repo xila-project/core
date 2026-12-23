@@ -59,7 +59,7 @@ impl Manager {
 /// task is never freed. A wake-up of a task that has exited or that is already
 /// queued does nothing. A task with no recorded identifier, or a manager that
 /// has not polled an Embassy task yet, is not woken.
-fn wake(internal: usize) {
+pub(super) fn wake(internal: usize) {
     let vtable = super::lifecycle::embassy_vtable();
     if internal == 0 || vtable.is_null() {
         return;
@@ -88,6 +88,16 @@ pub enum StopOutcome {
 }
 
 #[cfg(feature = "process_control")]
+impl super::Metadata {
+    pub(super) fn check_signal(&self, target: &Self) -> Result<()> {
+        if self.user != users::UserIdentifier::ROOT && self.user != target.user {
+            return Err(crate::Error::OperationNotPermitted);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "process_control")]
 impl super::TaskAuthority<'_> {
     /// Queue a signal from the current task. Check the caller and target under
     /// the task table lock before changing the pending signals.
@@ -104,9 +114,7 @@ impl super::TaskAuthority<'_> {
                 .find_internal(caller)
                 .ok_or(crate::Error::ThreadNotRegistered)?;
             let target = self.validate(inner)?;
-            if caller.user != users::UserIdentifier::ROOT && caller.user != target.user {
-                return Err(crate::Error::OperationNotPermitted);
-            }
+            caller.check_signal(target)?;
             let target = Manager::get_task_mutable(inner, self.task)?;
             target.signals.send(signal);
             Ok(target.internal_identifier)

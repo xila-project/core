@@ -32,6 +32,7 @@ heap_statistics = ["xila/heap_statistics"]
 keyboard = ["graphics"]
 multicast_dns = ["xila/multicast_dns"]
 services = ["xila/services"]
+terminal_interrupt = ["xila/terminal_interrupt"]
 
 [profile.release-embedded]
 inherits = "release"

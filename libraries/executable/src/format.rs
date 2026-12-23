@@ -121,9 +121,19 @@ pub struct Launch {
     pub identity: Option<Identity>,
     /// The network rights of the program. None by default (see [`Launch::with_network`]).
     pub network: NetworkRights,
+    /// Join the terminal command after the program receives its identity.
+    #[cfg(feature = "terminal_interrupt")]
+    pub(crate) follow_interrupts: bool,
 }
 
 impl Launch {
+    /// Receive the parent's terminal interrupts after the identity grant.
+    #[cfg(feature = "terminal_interrupt")]
+    pub fn with_parent_interrupts(mut self) -> Self {
+        self.follow_interrupts = true;
+        self
+    }
+
     /// Give the program this whole environment instead of a copy of its parent's.
     pub fn with_environment(mut self, environment: Vec<EnvironmentVariable>) -> Self {
         self.environment = Some(environment);

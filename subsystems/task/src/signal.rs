@@ -94,7 +94,7 @@ impl SignalAccumulator {
         self.accumulator |= 1 << signal as u32;
     }
 
-    const fn clear(&mut self, signal: Signal) {
+    pub(crate) const fn clear(&mut self, signal: Signal) {
         self.accumulator &= !(1 << signal as u32);
     }
 

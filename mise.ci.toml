@@ -415,7 +415,7 @@ cargo nextest run --locked -p xila-log -p xila-drivers-core --features xila-log/
 cargo test --locked -p xila-log --features ring_buffer --doc
 cargo nextest run --locked -p xila-crash -p xila-task --features xila-crash/persistence,xila-task/crash
 cargo nextest run --locked -p xila-task --features watchdog --lib watchdog::
-cargo nextest run --locked -p xila-task --features process_control --lib
+cargo nextest run --locked -p xila-task --features terminal_interrupt --lib
 cargo nextest run --locked -p xila-abi-application --no-default-features
 cargo nextest run --locked -p xila-abi-application --features graphics,graphics/rendering_xrgb8888
 cargo test --locked -p xila-abi-application --no-default-features --doc
@@ -779,7 +779,7 @@ depends = ["ci:packages-host"]
 run = """
 set -eu
 for target in thumbv7em-none-eabihf riscv32imac-unknown-none-elf riscv32imafc-unknown-none-elf; do
-  cargo check --locked -p xila-executable --features gdb-jit --target "$target"
+  cargo check --locked -p xila-executable --features gdb-jit,terminal_interrupt --target "$target"
   cargo build --locked --release -p xila-executable --features native-dev --target "$target"
 done
 cargo check --locked -p xila-abi-application --target aarch64-unknown-linux-gnu

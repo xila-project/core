@@ -127,6 +127,15 @@ struct GraphicsCall<'a> {
 fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCall<'_>) {
     static TASK_MANAGER: task::Manager = task::Manager::new();
     let task_manager = &TASK_MANAGER;
+    #[cfg(feature = "terminal_interrupt")]
+    {
+        let context = Context::from_waker(black_box(Waker::noop()));
+        if let Ok(task) = task_manager.foreground_task(&context, black_box(1)) {
+            let _ = black_box(task.interrupt());
+        }
+        let _ = black_box(drive(task_manager.follow_parent_interrupts()));
+        let _ = black_box(task_manager.take_interrupt(inputs.task));
+    }
     assert!(HEAP.init_region_from_slice(0, inputs.heap));
     #[cfg(feature = "heap_statistics")]
     let _ = black_box(memory::global_manager().get_heap_region_statistics(black_box(0)));

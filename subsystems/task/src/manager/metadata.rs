@@ -24,6 +24,8 @@ pub(crate) struct Metadata {
     /// its launcher (see [`Manager::grant_identity`]). Copied into every task
     /// it spawns afterwards and never cleared.
     pub(crate) identity_granted: bool,
+    #[cfg(feature = "terminal_interrupt")]
+    pub(super) follow_interrupts: bool,
     /// Environment variables of the task.
     pub(crate) environment_variables: Vec<EnvironmentVariable>,
     /// Signals

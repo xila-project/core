@@ -10,7 +10,11 @@ mod registration;
 mod relationships;
 mod signals;
 mod spawner;
+#[cfg(feature = "terminal_interrupt")]
+mod terminal;
 mod utilities;
+#[cfg(feature = "terminal_interrupt")]
+pub use terminal::ForegroundTask;
 
 #[cfg(test)]
 mod tests;
