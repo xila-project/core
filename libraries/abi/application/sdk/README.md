@@ -603,7 +603,10 @@ Absolute paths start at the process's home capability. Leading `..` components
 at that root stay at the root. The virtual file system resolves subsequent
 parent components after symbolic links. A lookup that would leave its
 capability fails with `EACCES`. After `chdir`, `getcwd` can include a
-symbolic link and the parent components that follow it.
+symbolic link and the parent components that follow it. A relative path that
+goes above the root also fails with `EACCES`, unless the current directory is
+`/`. See
+[decision 0395](../../../../documentation/decisions/0395-keep-the-posix-current-directory-as-a-path.md).
 
 `stat`, `lstat`, `fstatat` and `fstat` fail with `EOVERFLOW` if a metadata
 value does not fit the target's `struct stat`. The output stays unchanged.
