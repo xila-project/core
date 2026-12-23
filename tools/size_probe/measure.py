@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+import urllib.request
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,21 +48,43 @@ BASELINE_INSTRUCTIONS = (
 )
 
 
-def check_baseline_update(base: str, body: str) -> None:
+def pull_request_description() -> str:
+    """Read the present description of the pull request from the GitHub API.
+
+    The event of a run holds the description of its start. A rerun of the
+    failed job must see a later edit.
+    """
+    number = os.environ.get("SIZE_PROBE_PULL_REQUEST")
+    if not number:
+        return ""
+    url = (
+        f"{os.environ.get('GITHUB_API_URL', 'https://api.github.com')}/repos/"
+        f"{os.environ['GITHUB_REPOSITORY']}/pulls/{number}"
+    )
+    headers = {"Accept": "application/vnd.github+json"}
+    if token := os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {token}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
+        return json.load(response)["body"] or ""
+
+
+def check_baseline_update(base: str) -> None:
     result = subprocess.run(
         ["git", "diff", "--quiet", "--no-ext-diff", base, "HEAD", "--", BASELINE.relative_to(ROOT)],
         cwd=ROOT,
     )
     if result.returncode not in (0, 1):
         result.check_returncode()
+    if result.returncode == 0:
+        return
     marker = "Size baseline update: "
-    if result.returncode == 1 and not any(
+    if not any(
         line.startswith(marker) and line[len(marker):].strip() not in ("", "<reason>")
-        for line in body.splitlines()
+        for line in pull_request_description().splitlines()
     ):
         raise SystemExit(
             "The size baseline changed. Add `Size baseline update: <reason>` "
-            "to the pull request body."
+            "to the pull request body, then run the failed job again."
         )
 
 
@@ -247,7 +270,7 @@ def main() -> int:
         comparison = {"default": [], "services": ["--features", "services"]}
     check_baseline = not arguments.update_baseline and comparison is None
     if check_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
-        check_baseline_update(base, os.environ.get("SIZE_PROBE_PULL_REQUEST_BODY", ""))
+        check_baseline_update(base)
     baseline = read_baseline() if check_baseline else None
     target_directory = ROOT / Path(os.environ.get("CARGO_TARGET_DIR", "target/size-probe"))
     target_directory = target_directory.resolve()
