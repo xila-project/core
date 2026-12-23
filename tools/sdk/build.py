@@ -171,6 +171,9 @@ TARGETS = {
         # multi-megabyte firmware image. Static PIEs link with `-pie --no-dynamic-linker`
         # directly via GNU ld because Xtensa GCC ignores `-static-pie` (core#701).
         "flags": ["-mlongcalls", *xtensa_compiler_flags("xtensa-esp32s3-elf")],
+        # The native heap can place a FILE in PSRAM, where S32C1I is not supported
+        # (core#1217). The stream lock already serializes the ungetc buffer.
+        "picolibc_options": {"atomic-ungetc": "false"},
         "meson_cpu_family": "xtensa",
         "meson_cpu": "esp32s3",
         "processor": "xtensa",
@@ -241,6 +244,7 @@ GNU_TOOLS = {
     "strip": "strip",
     "nm": "nm",
     "objcopy": "objcopy",
+    "objdump": "objdump",
     "readelf": "readelf",
     "readobj": "readelf",
     "size": "size",
@@ -376,6 +380,10 @@ PICOLIBC_OPTIONS = {
 }
 
 
+def picolibc_options(target):
+    return PICOLIBC_OPTIONS | TARGETS[target].get("picolibc_options", {})
+
+
 # Environment variables meson reads only on the first setup of a build directory.
 MESON_ENVIRONMENT = ("CC", "CFLAGS", "LDFLAGS", "CPPFLAGS")
 
@@ -416,7 +424,7 @@ def build_picolibc(source, target, work):
     cross = work / "picolibc.cross"
     stamp = work / "picolibc-setup.stamp"
     write_cross_file(target, cross)
-    options = [f"-D{key}={value}" for key, value in PICOLIBC_OPTIONS.items()]
+    options = [f"-D{key}={value}" for key, value in picolibc_options(target).items()]
     inputs = setup_inputs(source, target, cross, install, options)
     recorded = stamp.read_text().strip() if stamp.exists() else None
     if recorded == inputs and (build / "build.ninja").exists():
@@ -539,6 +547,22 @@ def scan_constructors(libraries, target=HOST_TARGET, *, linked=False):
                   file=sys.stderr)
         sys.exit(1)
     print(f"constructor scan: {len(libraries)} files, no constructor, destructor or init section")
+
+
+# S32C1I compares with SCOMPARE1, so a real use follows a write of that register. The
+# disassembler also decodes literals as S32C1I, but without that write.
+XTENSA_HARDWARE_ATOMIC = re.compile(r"\b[wx]sr\.scompare1\b(?:.*\n){1,8}?.*\bs32c1i\b")
+
+
+def reject_xtensa_hardware_atomics(libraries, target):
+    """Fail if an SDK library uses S32C1I, which PSRAM does not support."""
+    objdump = find_target_tool(target, "objdump")
+    for path in sorted(libraries):
+        output = subprocess.run([objdump, "--disassemble", path],
+                                capture_output=True, text=True, check=True).stdout
+        if match := XTENSA_HARDWARE_ATOMIC.search(output):
+            function = re.findall(r"<([^>]+)>:$", output[:match.start()], re.M)[-1]
+            sys.exit(f"error: {path.name}: {function} uses S32C1I, which PSRAM does not support")
 
 
 def compile_sdk(target, install, work):
@@ -939,7 +963,7 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
         # The Xila version the SDK builds for. The key keeps its name for existing readers.
         "abi": xila_version,
         "picolibc": {"version": pin["version"], "sha256": pin["sha256"],
-                     "options": PICOLIBC_OPTIONS},
+                     "options": picolibc_options(target)},
         "compiler": compiler_version.stdout.splitlines()[0],
         "data_alignment": config["data_alignment"],
         "entry": "_xila_start -> xila_main -> main",
@@ -990,8 +1014,10 @@ def build(args):
     drop_members(install, target)
     crt0, crt0_linked, libraries = compile_sdk(target, install, work)
     name, root = assemble(target, pin, install, crt0, crt0_linked, libraries, work)
-    scan_constructors([root / "lib/crt0.o", root / "lib/crt0_linked.o",
-                       *sorted((root / "lib").glob("*.a"))], target=target)
+    archives = [root / "lib/crt0.o", root / "lib/crt0_linked.o", *sorted((root / "lib").glob("*.a"))]
+    scan_constructors(archives, target=target)
+    if target in XTENSA_CONFIGURATIONS:
+        reject_xtensa_hardware_atomics(archives, target)
     archive = pack(name, root)
     print(f"sdk directory: {root}")
     print(f"sdk archive:   {archive}")
