@@ -98,12 +98,11 @@ async fn set_realtime_manual_requires_root() {
     let task = current_task(task_manager).await;
 
     // A non-root user in its own group is refused.
-    let group = users_manager.get_new_group_identifier().await.unwrap();
-    users_manager.add_group(group, "guests", &[]).await.unwrap();
-    let user = users_manager.get_new_user_identifier().await.unwrap();
+    let group = users_manager.get_new_group_identifier().unwrap();
+    users_manager.add_group(group, "guests", &[]).unwrap();
+    let user = users_manager.get_new_user_identifier().unwrap();
     users_manager
         .add_user(user, "guest", group, "/users/guest")
-        .await
         .unwrap();
     task_manager.set_user(task, user).unwrap();
     assert_eq!(

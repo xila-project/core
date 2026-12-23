@@ -146,11 +146,11 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
         |task| async move { black_box(task) },
     )));
 
-    let _ = black_box(drive(inputs.users_manager.add_group(
+    let _ = black_box(inputs.users_manager.add_group(
         inputs.group,
         inputs.group_name,
         inputs.group_users,
-    )));
+    ));
 
     if let Ok(storage) =
         little_fs::FileSystem::new(inputs.block_device, little_fs::Options::new(256))

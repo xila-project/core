@@ -178,7 +178,6 @@ pub async fn import(
     let group = file_system
         .users_manager()
         .get_group_identifier(SUDO_GROUP_NAME)
-        .await
         .ok()
         .filter(|group| *group == SUDO_GROUP_IDENTIFIER)
         .unwrap_or(GroupIdentifier::ROOT);

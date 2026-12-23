@@ -137,11 +137,7 @@ async fn read(context: &Context<'_>, path: &str) -> String {
 }
 
 async fn group(context: &Context<'_>, name: &str) -> GroupIdentifier {
-    context
-        .users_manager
-        .get_group_identifier(name)
-        .await
-        .unwrap()
+    context.users_manager.get_group_identifier(name).unwrap()
 }
 
 #[task::test]
@@ -256,20 +252,18 @@ async fn deleting_an_account_keeps_its_home_by_default() {
             .contains(r#""users":[]"#)
     );
     let manager = context.users_manager;
-    assert!(!manager.exists_user(bob).await.unwrap());
+    assert!(!manager.exists_user(bob).unwrap());
     assert!(
         !manager
             .exists_group(GroupIdentifier::new(bob.as_u16()))
-            .await
             .unwrap()
     );
     assert!(!manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
     let boot = reload(&context).await;
-    assert!(!boot.users_manager.exists_user(bob).await.unwrap());
+    assert!(!boot.users_manager.exists_user(bob).unwrap());
     assert!(
         boot.users_manager
             .get_group_users(group(&boot, "audio").await)
-            .await
             .unwrap()
             .is_empty()
     );
@@ -364,11 +358,7 @@ async fn the_last_sudo_member_that_can_log_in_is_kept() {
         Err(Error::LastSudoMember)
     );
     let boot = reload(&context).await;
-    let alice = boot
-        .users_manager
-        .get_user_identifier("alice")
-        .await
-        .unwrap();
+    let alice = boot.users_manager.get_user_identifier("alice").unwrap();
     assert!(!boot.users_manager.is_in_group(alice, SUDO_GROUP_IDENTIFIER));
 }
 
@@ -415,17 +405,17 @@ async fn login_can_be_disabled_and_enabled() {
     let (context, _, bob, password) = fixture().await;
     disable_login(&context, "bob").await.unwrap();
     disable_login(&context, "bob").await.unwrap();
-    assert!(context.users_manager.is_login_disabled(bob).await.unwrap());
+    assert!(context.users_manager.is_login_disabled(bob).unwrap());
     assert_matches!(
         authenticate_user(&context, "bob", &password).await,
         Err(Error::LoginDisabled)
     );
     let boot = reload(&context).await;
-    assert!(boot.users_manager.is_login_disabled(bob).await.unwrap());
+    assert!(boot.users_manager.is_login_disabled(bob).unwrap());
 
     let replacement = random_password(&context).await;
     set_password(&context, "bob", &replacement).await.unwrap();
-    assert!(!context.users_manager.is_login_disabled(bob).await.unwrap());
+    assert!(!context.users_manager.is_login_disabled(bob).unwrap());
     assert_eq!(
         authenticate_user(&context, "bob", &replacement)
             .await
@@ -453,7 +443,7 @@ async fn groups_are_created_and_deleted() {
 
     delete_group(&context, "audio").await.unwrap();
     assert!(!exists(&context, "/system/accounts/groups/audio").await);
-    assert!(!context.users_manager.exists_group(audio).await.unwrap());
+    assert!(!context.users_manager.exists_group(audio).unwrap());
     assert!(!context.users_manager.is_in_group(bob, audio));
 
     for (name, expected) in [
@@ -489,10 +479,7 @@ async fn group_members_are_added_and_removed() {
     );
 
     let boot = reload(&context).await;
-    assert_eq!(
-        boot.users_manager.get_group_users(audio).await.unwrap(),
-        [bob]
-    );
+    assert_eq!(boot.users_manager.get_group_users(audio).unwrap(), [bob]);
     assert!(boot.users_manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
 
     remove_group_member(&context, "audio", "bob").await.unwrap();
@@ -675,18 +662,18 @@ async fn account_deletion_recovers_after_each_write() {
         let manager = context.users_manager;
         assert_eq!(
             manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER),
-            manager.exists_user(bob).await.unwrap(),
+            manager.exists_user(bob).unwrap(),
             "in-memory membership after write {cut}/{writes}"
         );
 
         // Remount without flushing or unmounting the interrupted file system.
         device.set_limit(usize::MAX);
         let boot = remount(device).await;
-        if boot.users_manager.exists_user(bob).await.unwrap() {
+        if boot.users_manager.exists_user(bob).unwrap() {
             delete_account(&boot, "bob", true)
                 .await
                 .unwrap_or_else(|error| panic!("retry after write {cut}/{writes}: {error:?}"));
-        } else if boot.users_manager.get_group_identifier("bob").await.is_ok() {
+        } else if boot.users_manager.get_group_identifier("bob").is_ok() {
             orphan_group = true;
             delete_group(&boot, "bob")
                 .await
@@ -694,13 +681,12 @@ async fn account_deletion_recovers_after_each_write() {
         }
         let boot = remount(device).await;
         let manager = boot.users_manager;
-        assert!(!manager.exists_user(bob).await.unwrap(), "{cut}/{writes}");
-        assert!(manager.get_group_identifier("bob").await.is_err());
+        assert!(!manager.exists_user(bob).unwrap(), "{cut}/{writes}");
+        assert!(manager.get_group_identifier("bob").is_err());
         assert!(!exists(&boot, "/users/bob").await, "{cut}/{writes}");
         assert!(
             manager
                 .get_group_users(group(&boot, "audio").await)
-                .await
                 .unwrap()
                 .is_empty()
         );

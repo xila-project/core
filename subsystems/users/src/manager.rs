@@ -99,7 +99,7 @@ impl Manager {
     ///
     /// Return [`Error::TooManyGroups`] if the search reaches the identifier 65535. The search never
     /// returns 65535.
-    pub async fn get_new_group_identifier(&self) -> Result<GroupIdentifier> {
+    pub fn get_new_group_identifier(&self) -> Result<GroupIdentifier> {
         self.read(|inner| {
             let mut identifier = GroupIdentifier::MINIMUM;
 
@@ -122,14 +122,14 @@ impl Manager {
     ///
     /// Return [`Error::TooManyUsers`] if the search reaches the identifier 65535. The search never
     /// returns 65535.
-    pub async fn get_new_user_identifier(&self) -> Result<UserIdentifier> {
+    pub fn get_new_user_identifier(&self) -> Result<UserIdentifier> {
         self.find_user_identifier(false)
     }
 
     /// Return the smallest available user identifier that can also identify a private group.
     ///
     /// Return [`Error::TooManyUsers`] if no identifier is available.
-    pub async fn get_new_private_user_identifier(&self) -> Result<UserIdentifier> {
+    pub fn get_new_private_user_identifier(&self) -> Result<UserIdentifier> {
         self.find_user_identifier(true)
     }
 
@@ -167,7 +167,7 @@ impl Manager {
     /// already uses the identifier or the name. Return [`Error::InvalidGroupIdentifier`] if the
     /// primary group does not exist. The function checks the group before it changes any state,
     /// so an error leaves the manager unchanged.
-    pub async fn add_user(
+    pub fn add_user(
         &self,
         identifier: UserIdentifier,
         name: &str,
@@ -175,14 +175,13 @@ impl Manager {
         home: &str,
     ) -> Result<()> {
         self.add_user_with_login_state(identifier, name, primary_group, home, false)
-            .await
     }
 
     /// Register an account and record whether it accepts logins.
     ///
     /// A disabled account can still own files and run tasks started by the
     /// system. See [`Self::add_user`] for registration errors.
-    pub async fn add_user_with_login_state(
+    pub fn add_user_with_login_state(
         &self,
         identifier: UserIdentifier,
         name: &str,
@@ -197,7 +196,7 @@ impl Manager {
     ///
     /// Return [`Error::InvalidGroupIdentifier`] if a required group is absent.
     /// See [`Self::add_user`] for the other registration errors.
-    pub async fn register_user(
+    pub fn register_user(
         &self,
         identifier: UserIdentifier,
         name: &str,
@@ -217,7 +216,7 @@ impl Manager {
     }
 
     /// Return whether a persistent account has been registered in this manager.
-    pub async fn has_persistent_accounts(&self) -> bool {
+    pub fn has_persistent_accounts(&self) -> bool {
         self.read(|inner| inner.has_persistent_accounts)
     }
 
@@ -288,7 +287,7 @@ impl Manager {
     ///
     /// Return [`Error::DuplicateGroupIdentifier`] or [`Error::DuplicateGroupName`] if a group
     /// already uses the identifier or the name.
-    pub async fn add_group(
+    pub fn add_group(
         &self,
         identifier: GroupIdentifier,
         name: &str,
@@ -344,10 +343,7 @@ impl Manager {
     ///
     /// The set is empty if the user is in no group. The function does not check that the user
     /// exists.
-    pub async fn get_user_groups(
-        &self,
-        identifier: UserIdentifier,
-    ) -> Result<BTreeSet<GroupIdentifier>> {
+    pub fn get_user_groups(&self, identifier: UserIdentifier) -> Result<BTreeSet<GroupIdentifier>> {
         Ok(self.read(|inner| {
             let mut groups = BTreeSet::new();
             for (group_identifier, group) in inner.groups.iter() {
@@ -360,12 +356,12 @@ impl Manager {
     }
 
     /// Return `true` if a group has this identifier.
-    pub async fn exists_group(&self, identifier: GroupIdentifier) -> Result<bool> {
+    pub fn exists_group(&self, identifier: GroupIdentifier) -> Result<bool> {
         Ok(self.read(|inner| inner.groups.contains_key(&identifier)))
     }
 
     /// Return `true` if a user has this identifier.
-    pub async fn exists_user(&self, identifier: UserIdentifier) -> Result<bool> {
+    pub fn exists_user(&self, identifier: UserIdentifier) -> Result<bool> {
         Ok(self.read(|inner| inner.users.contains_key(&identifier)))
     }
 
@@ -377,7 +373,7 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist.
-    pub async fn add_to_group(
+    pub fn add_to_group(
         &self,
         user_identifier: UserIdentifier,
         group_identifier: GroupIdentifier,
@@ -397,7 +393,7 @@ impl Manager {
     /// Remove an empty group.
     ///
     /// Return [`Error::InvalidGroupIdentifier`] if the group is reserved, absent, or has members.
-    pub async fn remove_group(&self, identifier: GroupIdentifier) -> Result<()> {
+    pub fn remove_group(&self, identifier: GroupIdentifier) -> Result<()> {
         if matches!(identifier, GroupIdentifier::ROOT | SUDO_GROUP_IDENTIFIER) {
             return Err(Error::InvalidGroupIdentifier);
         }
@@ -421,7 +417,7 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist.
-    pub async fn get_group_name(&self, identifier: GroupIdentifier) -> Result<String> {
+    pub fn get_group_name(&self, identifier: GroupIdentifier) -> Result<String> {
         self.read(|inner| {
             Ok(inner
                 .groups
@@ -437,7 +433,7 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::InvalidUserIdentifier`] if no user has this name.
-    pub async fn get_user_identifier(&self, name: &str) -> Result<UserIdentifier> {
+    pub fn get_user_identifier(&self, name: &str) -> Result<UserIdentifier> {
         self.read(|inner| {
             Ok(*inner
                 .users
@@ -453,7 +449,7 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::InvalidGroupIdentifier`] if no group has this name.
-    pub async fn get_group_identifier(&self, name: &str) -> Result<GroupIdentifier> {
+    pub fn get_group_identifier(&self, name: &str) -> Result<GroupIdentifier> {
         self.read(|inner| {
             Ok(*inner
                 .groups
@@ -469,10 +465,7 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::InvalidGroupIdentifier`] if the group does not exist.
-    pub async fn get_group_users(
-        &self,
-        identifier: GroupIdentifier,
-    ) -> Result<Vec<UserIdentifier>> {
+    pub fn get_group_users(&self, identifier: GroupIdentifier) -> Result<Vec<UserIdentifier>> {
         self.read(|inner| {
             Ok(inner
                 .groups
@@ -489,7 +482,7 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::InvalidUserIdentifier`] if the user does not exist.
-    pub async fn get_user_name(&self, identifier: UserIdentifier) -> Result<String> {
+    pub fn get_user_name(&self, identifier: UserIdentifier) -> Result<String> {
         self.read(|inner| {
             Ok(inner
                 .users
@@ -503,7 +496,7 @@ impl Manager {
     /// Return whether the account is disabled for logins and elevation.
     ///
     /// Return [`Error::InvalidUserIdentifier`] if the user does not exist.
-    pub async fn is_login_disabled(&self, identifier: UserIdentifier) -> Result<bool> {
+    pub fn is_login_disabled(&self, identifier: UserIdentifier) -> Result<bool> {
         self.read(|inner| {
             Ok(inner
                 .users
@@ -531,7 +524,7 @@ impl Manager {
     }
 
     /// The home recorded in the user's account.
-    pub async fn get_user_home(&self, identifier: UserIdentifier) -> Result<String> {
+    pub fn get_user_home(&self, identifier: UserIdentifier) -> Result<String> {
         self.read(|inner| {
             Ok(inner
                 .users
@@ -543,12 +536,12 @@ impl Manager {
     }
 
     /// Whether a registered account already records `home` as its home.
-    pub async fn is_user_home(&self, home: &str) -> bool {
+    pub fn is_user_home(&self, home: &str) -> bool {
         self.read(|inner| inner.users.values().any(|user| user.home == home))
     }
 
     /// Change a user's name. The recorded home is kept unchanged.
-    pub async fn rename_user(&self, identifier: UserIdentifier, name: &str) -> Result<()> {
+    pub fn rename_user(&self, identifier: UserIdentifier, name: &str) -> Result<()> {
         // Allocate the new name before the critical section. The swap leaves the old
         // name here, so its memory is released after the critical section.
         let mut new_name = name.to_string();

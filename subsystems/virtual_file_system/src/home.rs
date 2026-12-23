@@ -20,7 +20,7 @@ impl VirtualFileSystem {
     /// name, so renaming a user does not move or lose their home. Recorded
     /// homes are always a single entry directly below `/users`.
     pub async fn get_user_home(&self, user: UserIdentifier) -> Result<PathOwned> {
-        let home = self.users_manager().get_user_home(user).await?;
+        let home = self.users_manager().get_user_home(user)?;
         if !users::is_valid_user_home(&home) {
             return Err(io_error::Kind::InvalidPath);
         }
