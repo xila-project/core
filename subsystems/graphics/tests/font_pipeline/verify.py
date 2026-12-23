@@ -103,6 +103,8 @@ def verify():
         set_fallback(Path("subsystems/graphics/Cargo.toml"), fallback)
         env = dict(os.environ, CARGO_TARGET_DIR=str(target),
                    EMBEDDED_I18N_LOCALE=locale)
+        # The checks expect the default sizes.
+        env.pop("XILA_FONT_SIZES", None)
         output = command([
             "cargo", "rustc", "--manifest-path", "subsystems/graphics/tests/font_link/Cargo.toml",
             "--tests", "--message-format=json", "-vv", "--", "-C",
