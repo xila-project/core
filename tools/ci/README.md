@@ -1,10 +1,13 @@
 # CI workflows
 
 `ci.yml` runs the primary quality, host, WASM, ABI, and localization checks.
-The five validation jobs run independently; `Required` is the branch-protection
-status. On PRs, localization checks select affected catalogs and always expand
-to all locales for shared localization/build infrastructure. Main runs all seven
-locales.
+The jobs run independently. The branch rule "Protect main" requires each job by
+its status check name, except `Host coverage`. When you add, rename or remove a
+job, change the required checks of the rule and `REQUIRED_CHECKS` in
+`test_workflows.py`. A required job has no `if:` and no `needs:`, because GitHub
+counts a skipped job as passed. On PRs, localization checks select affected
+catalogs and always expand to all locales for shared localization/build
+infrastructure. Main runs all seven locales.
 
 The `sdk` job (one run per SDK target) builds the native SDK archive with `mise run ci:sdk-build`,
 checks the example image's ELF contract with `ci:sdk-verify` and uploads

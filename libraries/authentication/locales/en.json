@@ -48,6 +48,7 @@
     "failed_to_remove_group": "Failed to remove group: {arg0}",
     "failed_to_remove_group_member": "Failed to remove group member: {arg0}",
     "invalid_group_name": "Invalid group name",
-    "failed_to_remove_user_home": "Failed to remove the home directory: {arg0}"
+    "failed_to_remove_user_home": "Failed to remove the home directory: {arg0}",
+    "home_removal_incomplete": "The home directory is not fully removed yet. Delete the account again."
   }
 }

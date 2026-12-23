@@ -52,9 +52,11 @@ export function flattenCatalog(catalog) {
  *
  * French uses a no-break space (U+00A0) before ":", ";", "!", "?" and "»" and
  * after "«", and typographic apostrophes. U+202F is rejected because the
- * shipped Montserrat and Unscii fonts have no glyph for it. Placeholders such
- * as {arg0:?} and URLs with a scheme followed by // are skipped. Straight
- * quotes and apostrophes inside backtick code spans are also ignored.
+ * shipped Montserrat and Unscii fonts have no glyph for it.
+ *
+ * A placeholder such as {arg0:?}, a backtick code span and a URL with a scheme
+ * followed by // each count as one word. The rules do not apply to their
+ * content.
  */
 export function frenchTypographyIssues(value) {
   let text = value;
@@ -62,25 +64,30 @@ export function frenchTypographyIssues(value) {
     previous = text;
     text = text.replace(/\{[^{}]*\}/g, "\uE000");
   }
-  const prose = text.replace(/\b[a-z][a-z\d+.-]*:\/\/[^\s<>"«»`]+/gi, "x");
-  const outsideCode = prose.replace(/`[^`\r\n]*`/g, "");
+  // The lookbehind keeps the URL search linear on a long word.
+  const prose = text
+    .replace(/`[^`\r\n]*`/g, "\uE000")
+    .replace(/(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/[^\s<>"«»`]+/gi, "x");
   const rules = [
     [
-      /[  ](?=[:;!?»])/,
+      /[ \u202f](?=[:;!?»])/,
       "use U+00A0, not a plain or narrow space, before : ; ! ? or »",
     ],
-    // A colon between two placeholders can be a time separator, as in {h}:{m}.
+    // A letter, a digit and a few signs can follow the punctuation inside a
+    // word, as in 12:30 or "a::b". A colon between two placeholders can be a
+    // time separator, as in {h}:{m}, so this rule also accepts {a}:{b} in a
+    // sentence.
     [
-      /(?!\uE000:\uE000)[^\s;!?][:;!?](?=[\s;!?\uE000]|$)/,
+      /(?!\uE000:\uE000)[^\s;!?][:;!?](?![\p{L}\p{N}_/\\=&:-]|\.[\p{L}\p{N}])/u,
       "missing U+00A0 before : ; ! or ?",
     ],
-    [/«(?! )/, "missing U+00A0 after «"],
-    [/[^ ]»/, "missing U+00A0 before »"],
-    [/'/, "use the typographic apostrophe ’", outsideCode],
-    [/"/, "use « » for quotation marks", outsideCode],
-    [/ /, "U+202F has no glyph in the shipped fonts; use U+00A0"],
+    [/«(?!\u00a0)/, "missing U+00A0 after «"],
+    [/[^\u00a0]»/, "missing U+00A0 before »"],
+    [/'/, "use the typographic apostrophe ’"],
+    [/"/, "use « » for quotation marks"],
+    [/\u202f/, "U+202F has no glyph in the shipped fonts; use U+00A0"],
   ];
   return rules
-    .filter(([pattern, , input = prose]) => pattern.test(input))
+    .filter(([pattern]) => pattern.test(prose))
     .map(([, message]) => message);
 }

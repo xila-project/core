@@ -62,8 +62,10 @@ retry completes an interrupted removal. A home that is not a directory owned
 by the account is never removed. The walk confines descendant lookups to
 the home. Each open and removal leaves the final symbolic link unresolved.
 If the walk needs more than 4,096 directory visits, the operation returns
-`ResourceBusy` with the account still registered. A retry continues with
-the remaining entries. The in-memory `sudo` grant from the account record
+`HomeRemovalIncomplete` with the account still registered. A retry continues
+with the remaining entries. `ResourceBusy` is not used for this limit,
+because a mount point or an open directory in the home also returns it, and
+a retry does not help there (Core #1124). The in-memory `sudo` grant from the account record
 stays in effect until deletion removes that record.
 
 The operations refuse:
