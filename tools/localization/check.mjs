@@ -3,6 +3,9 @@
  * Static localization consistency checks. No runtime dependencies and no
  * remote repository localization access. Optionally compare against a pre-migration Git ref:
  *   node tools/localization/check.mjs --baseline <commit>
+ *
+ * The check reads the repository in the current directory, so another
+ * repository with the same layout can run this copy.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -12,7 +15,6 @@ import { execFileSync } from "node:child_process";
 import extract from "../../translation.extractor.mjs";
 
 const ROOT = process.cwd();
-const APPLICATIONS_ROOT = process.env.XILA_APPLICATIONS_ROOT || ROOT;
 const mappingRoot = path.join(ROOT, "tools/localization/mappings");
 const args = process.argv.slice(2);
 const baselineIndex = args.indexOf("--baseline");
@@ -175,30 +177,16 @@ for (const file of readdirSync(mappingRoot).filter(name => name.endsWith(".json"
 
 // Guest UI tests read JSON catalogs through a helper instead of translate! macros.
 // Check those assertions too, so source-text keys do not silently escape the
-// normal Rust macro extraction pass.
-const guestUiTests = [
-  {
-    application: "clock",
-    file: "executables/wasm/tests/clock.rs",
-    calls: /\btext\(\s*"([^"]+)"\s*\)/g,
-  },
-  {
-    application: "pixel_painter",
-    file: "executables/wasm/tests/pixel_painter.rs",
-    calls: /\bstatus\(\s*manager\s*,\s*"([^"]+)"/g,
-  },
-  {
-    application: "text_editor",
-    file: "executables/wasm/tests/text_editor.rs",
-    calls: /\blocalization::text\(\s*"text_editor"\s*,\s*"([^"]+)"/g,
-  },
-];
+// normal Rust macro extraction pass. A repository with such tests lists them.
+const guestUiTestsPath = path.join(ROOT, "tools/localization/guest_ui_tests.json");
+const guestUiTests = existsSync(guestUiTestsPath)
+  ? JSON.parse(readFileSync(guestUiTestsPath, "utf8"))
+  : [];
 for (const { application, file, calls } of guestUiTests) {
-  const sourcePath = path.join(APPLICATIONS_ROOT, file);
-  const english = catalog(path.join(APPLICATIONS_ROOT, "executables", application, "locales", "en.json"));
-  const source = readFileSync(sourcePath, "utf8");
+  const english = catalog(path.join(ROOT, "executables", application, "locales", "en.json"));
+  const source = readFileSync(path.join(ROOT, file), "utf8");
   let count = 0;
-  for (const match of source.matchAll(calls)) {
+  for (const match of source.matchAll(new RegExp(calls, "g"))) {
     const key = match[1];
     count++;
     if (!KEY.test(key)) failures.push(file + ": nonsemantic guest UI test key " + JSON.stringify(key));
