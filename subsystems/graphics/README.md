@@ -526,7 +526,7 @@ and `free-observer`, without `heap`.
 ### Updating consumers
 
 Consumers with a direct sys dependency must take it from crates.io, as Core does:
-`lvgl_rust_sys = { package = "lvgl-rust-sys", version = "0.3.1" }` from
+`lvgl_rust_sys = { package = "lvgl-rust-sys", version = "0.5.0" }` from
 crates.io. Cargo allows only one package with `links = "lvgl_rust_sys"` in a
 graph, so a consumer cannot keep a Git copy of the bindings once it uses a Core
 that takes them from crates.io. Switch the direct dependency in the same change

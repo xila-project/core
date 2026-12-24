@@ -687,9 +687,9 @@ dependencies = [
 
 [[package]]
 name = "lvgl-rust"
-version = "0.4.0+lvgl.9.6.0"
+version = "0.5.0+lvgl.9.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9da112068c53b0aca740a150a6f8c9602994856b17c4387af92197325e362b0c"
+checksum = "9b95c9bd03df3c04a9392ce720fe615d9edeb5c156d094b534ac81e83479d317"
 dependencies = [
  "critical-section",
  "loom",
@@ -699,9 +699,9 @@ dependencies = [
 
 [[package]]
 name = "lvgl-rust-gen"
-version = "0.3.0"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ba7aaee68764b677e791d986d77ea8d0c620f935469726e122aa2d73c1c60cf"
+checksum = "bbb38b1bf4378bb83721ae430b69bb1cdadf48a17fdf51da03c3574c50e79106"
 dependencies = [
  "prettyplease",
  "proc-macro2",
@@ -713,9 +713,9 @@ dependencies = [
 
 [[package]]
 name = "lvgl-rust-sys"
-version = "0.4.0+lvgl.9.6.0"
+version = "0.5.0+lvgl.9.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "989961cedec09313f221dd0926bccb77192ab05b43e46455e2dd7168dd0adf19"
+checksum = "d1e998751f9b11a35a11d56a1a305366d078419f73f414c3591911478e01aa7a"
 dependencies = [
  "bindgen",
  "cc",
