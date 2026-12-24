@@ -1,0 +1,14 @@
+# Immutable image store
+
+The library uses no heap. No board has a backend yet.
+Run `cargo test --locked -p xila-code-store` for the NOR flash tests.
+
+Give `Store::open` exclusive access to a trusted partition range with stable geometry. Erase its first 8192 bytes before the first use.
+The erase size must divide 4096. The program size must divide 16 and fit one erase block.
+Complete writes in order, with the flash rules of `Backend`. Keep execution addresses valid while the store exists.
+
+Use one owner for store operations. A writer excludes other operations.
+A lease can move to another thread. Keep it until the mapping has no users.
+An address and digest give no permission to execute code.
+
+See [decision 0400](../../documentation/decisions/0400-store-immutable-images.md) for recovery, limits and the format.

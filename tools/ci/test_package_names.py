@@ -25,6 +25,7 @@ EXPECTED_PACKAGE_NAMES = {
     "libraries/abi/application/sdk/rust/hello/Cargo.toml": "xila-rust-hello",
     "libraries/abi/application/sdk/rust/xila-sys/Cargo.toml": "xila-sys",
     "libraries/c_support/Cargo.toml": "xila-c-support",
+    "libraries/code_store/Cargo.toml": "xila-code-store",
     "libraries/audio/Cargo.toml": "xila-audio",
     "libraries/authentication/Cargo.toml": "xila-authentication",
     "libraries/bootsplash/Cargo.toml": "xila-bootsplash",

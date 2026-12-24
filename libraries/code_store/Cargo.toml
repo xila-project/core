@@ -1,0 +1,17 @@
+[package]
+name = "xila-code-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Storage and leases for immutable images"
+
+[lints]
+workspace = true
+
+[lib]
+name = "code_store"
+
+[dependencies]
+portable-atomic.workspace = true
+sha2.workspace = true
