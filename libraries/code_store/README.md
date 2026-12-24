@@ -11,4 +11,4 @@ Use one owner for store operations. A writer excludes other operations.
 A lease can move to another thread. Keep it until the mapping has no users.
 An address and digest give no permission to execute code.
 
-See [decision 0400](../../documentation/decisions/0400-store-immutable-images.md) for recovery, limits and the proposed format.
+See [decision 0400](../../documentation/decisions/0400-store-immutable-images.md) for recovery, limits and the format.

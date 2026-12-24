@@ -1,6 +1,7 @@
 # 0400. Store immutable images outside LittleFS
 
-- Status: Accepted for the decisions from [Core #689](https://github.com/xila-project/core/issues/689) and [Core #1221](https://github.com/xila-project/core/issues/1221)
+- Status: Accepted
+- Source: [Core #689](https://github.com/xila-project/core/issues/689) and [Core #1221](https://github.com/xila-project/core/issues/1221)
 - Date: 2026-12-24
 - Crate: xila-code-store
 - Review trigger: The package journal or a board backend can enforce durability.
@@ -15,7 +16,7 @@ Recover the package journal before launch. Protect reservations, staged, previou
 Retain the previous system generation through a successful trial. Check the image before first use after boot.
 A record cannot authorize native code. Authenticate source identity, target, application binary interface, entry kind, bounds, relocation data, generation and digest policy.
 
-## Proposed host lifecycle and alternatives
+## Host lifecycle and alternatives
 
 1. Reserve the first hole. One writer owns the journal through verification. Parallel writers would need a reservation table.
 2. Stream program units and pad the last with erased bytes. Drop the writer to cancel. Synchronous calls leave no pending writes at suspension.
@@ -27,7 +28,7 @@ A record cannot authorize native code. Authenticate source identity, target, app
 6. Retire explicitly. Refuse new leases. Reuse a slot and its extent only after the last of up to 255 readers releases it.
    Stable slot indices avoid a lookup on release. Erase on reservation to avoid cleanup writes.
 
-## Proposed journal and recovery
+## Journal and recovery
 
 Alternate two 4096-byte banks at the start of the region. Use the remainder for images.
 A log would reduce writes but need garbage collection. Use little-endian integers and IEEE CRC-32 for damage detection.
