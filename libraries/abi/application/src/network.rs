@@ -255,7 +255,7 @@ fn refuse_other_family_poll(
         } else {
             // Read the deadline before arming the timer, so `schedule_wake` never runs
             // inside the critical section.
-            let deadline = listener.reset_deadline.lock(core::cell::Cell::get);
+            let deadline = listener.reset_deadline.lock(|cell| cell.get());
             if embassy_time::Instant::now().as_ticks() >= deadline {
                 // The stack could not send the reset within the limit; listen again
                 // and let the peer see the refusal at its next send, as before.
