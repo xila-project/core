@@ -221,16 +221,22 @@ async fn execute(
     let mut receive = buffer(usize::from(configuration.receive_buffer_size))?;
     // The client encodes the connect packet, with the password, into the transmit buffer.
     let mut transmit = Zeroizing::new(buffer(usize::from(configuration.transmit_buffer_size))?);
-    // The client keeps the credentials for the whole session. Copy only them, so that the
-    // rest of the frame is freed after the connection opens.
-    let mut credentials = Zeroizing::new(Vec::new());
-    if !connect.user_name.is_empty() {
-        credentials
-            .try_reserve_exact(connect.user_name.len() + connect.password.len())
-            .map_err(|_| Kind::OutOfMemory)?;
-        credentials.extend_from_slice(connect.user_name.as_bytes());
-        credentials.extend_from_slice(connect.password);
+    // The client keeps the credentials and the will payload for the whole session. Copy only
+    // them, so that the rest of the frame is freed after the connection opens.
+    #[cfg(feature = "mqtt_last_will")]
+    let will_payload = connect.will.as_ref().map_or(&[][..], |will| will.payload);
+    #[cfg(not(feature = "mqtt_last_will"))]
+    let will_payload: &[u8] = &[];
+    let kept = [connect.user_name.as_bytes(), connect.password, will_payload];
+    let mut secrets = Zeroizing::new(Vec::new());
+    secrets
+        .try_reserve_exact(kept.iter().map(|part| part.len()).sum())
+        .map_err(|_| Kind::OutOfMemory)?;
+    for part in kept {
+        secrets.extend_from_slice(part);
     }
+    let (user_name, rest) = secrets.split_at(connect.user_name.len());
+    let (password, will_payload) = rest.split_at(connect.password.len());
     let protocol = if connect.version == PROTOCOL_5 {
         Protocol::V5
     } else {
@@ -243,8 +249,7 @@ async fn execute(
         .map_err(|_| Kind::InvalidArgument)?
         .keepalive_interval(connect.keep_alive)
         .protocol(protocol);
-    if !credentials.is_empty() {
-        let (user_name, password) = credentials.split_at(connect.user_name.len());
+    if !user_name.is_empty() {
         builder = builder
             .auth(
                 core::str::from_utf8(user_name).map_err(|_| Kind::InvalidArgument)?,
@@ -252,6 +257,20 @@ async fn execute(
             )
             .map_err(|_| Kind::InvalidArgument)?;
     }
+    #[cfg(feature = "mqtt_last_will")]
+    if let Some(will) = &connect.will {
+        let mut message = minimq::Will::new(will.topic, will_payload, &[])
+            .map_err(|_| Kind::InvalidArgument)?
+            .qos(quality_of_service(will.quality));
+        if will.retain {
+            message = message.retained();
+        }
+        builder = builder.will(message).map_err(|_| Kind::InvalidArgument)?;
+    }
+    #[cfg(feature = "mqtt_last_will")]
+    let has_will = connect.will.is_some();
+    #[cfg(not(feature = "mqtt_last_will"))]
+    let (has_will, _) = (false, will_payload);
     let mut session = Session::new(builder);
 
     // One time limit covers name resolution, the connection, the TLS handshake and the MQTT
@@ -270,8 +289,9 @@ async fn execute(
     let resumed = connection.connect_event() == ConnectEvent::Reconnected;
     send_event(shared, frame::connected(resumed)?).await;
 
-    let result = serve(shared, &mut connection).await;
-    if result.is_ok() {
+    let requested = serve(shared, &mut connection).await?;
+    // The broker discards the will when it receives the `DISCONNECT` packet.
+    if requested || !has_will {
         // Best effort: the broker also detects a closed connection.
         let _ = embassy_time::with_timeout(
             embassy_time::Duration::try_from(CLOSE_TIMEOUT).unwrap(),
@@ -279,7 +299,7 @@ async fn execute(
         )
         .await;
     }
-    result
+    Ok(())
 }
 
 /// Queue an event for the application. Drop it when the application closed the device.
@@ -290,11 +310,12 @@ async fn send_event(shared: &Shared, event: Vec<u8>) {
 }
 
 /// Drive the session until the application disconnects or closes the device, or a failure occurs.
+/// Return whether the application wrote `DISCONNECT`.
 ///
 /// A command comes before the incoming packets, so that a broker that never pauses does not
 /// delay the commands. After the application closes the device, the commands that the device
 /// accepted still run, within [`CLOSE_TIMEOUT`].
-async fn serve(shared: &Shared, connection: &mut Connection<'_, '_, Stream>) -> Result<()> {
+async fn serve(shared: &Shared, connection: &mut Connection<'_, '_, Stream>) -> Result<bool> {
     loop {
         let progress = async {
             match connection.poll().await {
@@ -305,7 +326,7 @@ async fn serve(shared: &Shared, connection: &mut Connection<'_, '_, Stream>) -> 
         };
         match select3(shared.commands.receive(), shared.wait_closed(), progress).await {
             Either3::First(command) => match Command::parse(&command)? {
-                Command::Disconnect => return Ok(()),
+                Command::Disconnect => return Ok(true),
                 command => {
                     let closed = {
                         let mut work = pin!(execute_command(shared, connection, command));
@@ -341,19 +362,20 @@ async fn serve(shared: &Shared, connection: &mut Connection<'_, '_, Stream>) -> 
     }
 }
 
-/// Run the commands that wait in the queue after the application closed the device.
+/// Run the commands that wait in the queue after the application closed the device. Return
+/// whether one of them is `DISCONNECT`.
 async fn flush_commands(
     shared: &Shared,
     connection: &mut Connection<'_, '_, Stream>,
-) -> Result<()> {
+) -> Result<bool> {
     let commands = async {
         while let Ok(frame) = shared.commands.try_receive() {
             match Command::parse(&frame)? {
-                Command::Disconnect => break,
+                Command::Disconnect => return Ok(true),
                 command => execute_command(shared, connection, command).await?,
             }
         }
-        Ok(())
+        Ok(false)
     };
     embassy_time::with_timeout(
         embassy_time::Duration::try_from(CLOSE_TIMEOUT).unwrap(),

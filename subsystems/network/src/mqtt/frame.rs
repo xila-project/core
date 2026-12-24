@@ -5,9 +5,15 @@
 use alloc::vec::Vec;
 use device::mqtt::{
     ABI_VERSION, COMMAND_CONNECT, COMMAND_DISCONNECT, COMMAND_PUBLISH, COMMAND_SUBSCRIBE,
-    COMMAND_UNSUBSCRIBE, CONNECT_CLEAN_SESSION, CONNECT_FLAGS, CONNECT_TLS, EVENT_CONNECTED,
-    EVENT_DISCONNECTED, EVENT_MESSAGE, HEADER_SIZE, MAXIMUM_QUALITY, PROTOCOL_3_1_1, PROTOCOL_5,
-    PUBLISH_FLAGS, PUBLISH_QUALITY_MASK, PUBLISH_RETAIN,
+    COMMAND_UNSUBSCRIBE, CONNECT_CLEAN_SESSION, CONNECT_FLAGS, CONNECT_TLS, CONNECT_WILL,
+    CONNECT_WILL_FLAGS, EVENT_CONNECTED, EVENT_DISCONNECTED, EVENT_MESSAGE, HEADER_SIZE,
+    MAXIMUM_QUALITY, PROTOCOL_3_1_1, PROTOCOL_5, PUBLISH_FLAGS, PUBLISH_QUALITY_MASK,
+    PUBLISH_RETAIN,
+};
+#[cfg(feature = "mqtt_last_will")]
+use device::mqtt::{
+    CONNECT_WILL_QUALITY_MASK, CONNECT_WILL_QUALITY_SHIFT, CONNECT_WILL_RETAIN,
+    MAXIMUM_WILL_TOPIC_LENGTH,
 };
 use io_error::{Kind, Result};
 
@@ -22,6 +28,17 @@ pub(super) struct Connect<'a> {
     pub client_identifier: &'a str,
     pub user_name: &'a str,
     pub password: &'a [u8],
+    #[cfg(feature = "mqtt_last_will")]
+    pub will: Option<Will<'a>>,
+}
+
+/// The last will of a `CONNECT` command.
+#[cfg(feature = "mqtt_last_will")]
+pub(super) struct Will<'a> {
+    pub quality: u8,
+    pub retain: bool,
+    pub topic: &'a str,
+    pub payload: &'a [u8],
 }
 
 /// A parsed command. The fields borrow the frame.
@@ -95,6 +112,26 @@ fn quality(value: u8) -> Result<u8> {
     Ok(value)
 }
 
+#[cfg(feature = "mqtt_last_will")]
+impl<'a> Will<'a> {
+    fn read(body: &mut Reader<'a>, flags: u8) -> Result<Self> {
+        let topic = core::str::from_utf8(body.short_bytes()?).map_err(|_| Kind::InvalidArgument)?;
+        // A topic name of a publication cannot hold a wildcard.
+        if topic.is_empty()
+            || topic.len() > MAXIMUM_WILL_TOPIC_LENGTH
+            || topic.contains(['+', '#', '\0'])
+        {
+            return Err(Kind::InvalidArgument);
+        }
+        Ok(Self {
+            quality: quality((flags & CONNECT_WILL_QUALITY_MASK) >> CONNECT_WILL_QUALITY_SHIFT)?,
+            retain: flags & CONNECT_WILL_RETAIN != 0,
+            topic,
+            payload: body.short_bytes()?,
+        })
+    }
+}
+
 impl<'a> Command<'a> {
     /// Parse one complete frame. Reject a length that differs from the frame size.
     pub(super) fn parse(frame: &'a [u8]) -> Result<Self> {
@@ -116,8 +153,13 @@ impl<'a> Command<'a> {
                     return Err(Kind::InvalidArgument);
                 }
                 let flags = body.byte()?;
-                if flags & !CONNECT_FLAGS != 0 {
+                if flags & !CONNECT_FLAGS != 0
+                    || (flags & CONNECT_WILL == 0 && flags & CONNECT_WILL_FLAGS != 0)
+                {
                     return Err(Kind::InvalidArgument);
+                }
+                if flags & CONNECT_WILL != 0 && !cfg!(feature = "mqtt_last_will") {
+                    return Err(Kind::Unsupported);
                 }
                 let keep_alive = body.word()?;
                 let port = body.word()?;
@@ -131,6 +173,13 @@ impl<'a> Command<'a> {
                 let user_name =
                     core::str::from_utf8(body.short_bytes()?).map_err(|_| Kind::InvalidArgument)?;
                 let password = body.short_bytes()?;
+                #[cfg(feature = "mqtt_last_will")]
+                let will = if flags & CONNECT_WILL != 0 {
+                    Some(Will::read(&mut body, flags)?)
+                } else {
+                    None
+                };
+                body.finish()?;
                 // MQTT 3.1.1 allows a password only with a user name.
                 if host.is_empty() || port == 0 || (user_name.is_empty() && !password.is_empty()) {
                     return Err(Kind::InvalidArgument);
@@ -145,6 +194,8 @@ impl<'a> Command<'a> {
                     client_identifier,
                     user_name,
                     password,
+                    #[cfg(feature = "mqtt_last_will")]
+                    will,
                 })
             }
             COMMAND_SUBSCRIBE => {

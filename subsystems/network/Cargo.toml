@@ -73,12 +73,14 @@ webpki = { package = "rustls-webpki", version = "=0.104.0-alpha.9", default-feat
 
 [features]
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
-fuzzing = ["multicast_dns", "mqtt"]
+fuzzing = ["multicast_dns", "mqtt_last_will"]
 # The multicast DNS responder: the board is reachable as `<host name>.local`.
 multicast_dns = []
 # The MQTT client device (`mqtt::MqttClientDevice`). TLS connections need
 # `transport_layer_security` as well.
 mqtt = ["dep:embedded-io", "dep:embedded-io-async", "dep:minimq", "dep:zeroize"]
+# A last will in the `CONNECT` command of the MQTT client device.
+mqtt_last_will = ["mqtt"]
 # The TCP client device for applications (`tcp_client::TcpClientDevice`).
 tcp_client_device = []
 # Interfaces that carry IP packets without Ethernet frames, such as a TUN
