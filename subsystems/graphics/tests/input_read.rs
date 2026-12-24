@@ -354,3 +354,54 @@ fn a_short_drain_leaves_the_next_read_its_full_budget() {
     };
     assert_eq!((after_short, after_first, after_second), (0, 2, 0));
 }
+
+#[test]
+fn each_key_survives_the_byte_form_of_an_event() {
+    let named = [
+        Key::Up,
+        Key::Down,
+        Key::Right,
+        Key::Left,
+        Key::Escape,
+        Key::Delete,
+        Key::Backspace,
+        Key::Enter,
+        Key::Next,
+        Key::Previous,
+        Key::Home,
+        Key::End,
+    ];
+    // A character with the code of a named key stays a character.
+    let characters = (0..=u8::MAX).map(Key::Character);
+    for key in named.into_iter().chain(characters) {
+        let mut event = InputData::new(Point::new(3, 4), State::Pressed, key, true);
+        let mut copy = InputData::default();
+        copy.as_mut().copy_from_slice(event.as_mut());
+        assert_eq!(copy, event);
+        assert_eq!(copy.get_key(), key);
+
+        copy.set_key(Key::Character(b'x'));
+        copy.set_key(key);
+        assert_eq!(copy, event);
+
+        let read = lvgl::lv_indev_data_t::from(copy);
+        assert_eq!(read.key, u32::from(key));
+        assert!(read.continue_reading);
+    }
+}
+
+#[test]
+fn a_buffer_of_the_wrong_size_or_alignment_is_not_an_event() {
+    #[repr(align(4))]
+    struct Aligned([u8; size_of::<InputData>() + 1]);
+
+    let mut buffer = Aligned([0xff; size_of::<InputData>() + 1]);
+    assert!(<&mut InputData>::try_from(&mut buffer.0[..]).is_err());
+    assert!(<&mut InputData>::try_from(&mut buffer.0[1..]).is_err());
+    let event: &mut InputData = (&mut buffer.0[..size_of::<InputData>()])
+        .try_into()
+        .unwrap();
+    // An unknown state is released.
+    assert_eq!(*event.get_touch(), State::Released);
+    assert!(event.get_continue());
+}
