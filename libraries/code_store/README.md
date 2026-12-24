@@ -5,6 +5,8 @@ Run `cargo test --locked -p xila-code-store` for the NOR flash tests and `mise r
 
 Give `Store::open` exclusive access to a trusted partition range with stable geometry. Erase its first 8192 bytes before the first use.
 The erase size must divide 4096. The program size must divide 16 and fit one erase block.
+A reservation changes no flash. `Writer::write` erases each block when its first byte arrives.
+Supply chunks of at most one erase block and yield between calls: each call then erases at most one block.
 Complete writes in order, with the flash rules of `Backend`. Keep execution addresses valid while the store exists.
 
 Use one owner for store operations. A writer excludes other writers and
