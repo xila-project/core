@@ -150,7 +150,8 @@ for (const file of readdirSync(mappingRoot).filter(name => name.endsWith(".json"
         }
       }
     }
-    if (!baseline) continue;
+    // A crate without old keys has no migration to compare.
+    if (!baseline || destinations.length === 0) continue;
     const before = baselineCatalog(file);
     for (const [oldKey, oldValue] of Object.entries(before)) {
       const candidateRoot = pluralRoot(oldKey);
@@ -182,6 +183,7 @@ const guestUiTestsPath = path.join(ROOT, "tools/localization/guest_ui_tests.json
 const guestUiTests = existsSync(guestUiTestsPath)
   ? JSON.parse(readFileSync(guestUiTestsPath, "utf8"))
   : [];
+if (!guestUiTests.length) console.log("No guest UI tests listed.");
 for (const { application, file, calls } of guestUiTests) {
   const english = catalog(path.join(ROOT, "executables", application, "locales", "en.json"));
   const source = readFileSync(path.join(ROOT, file), "utf8");
