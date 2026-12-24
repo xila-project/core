@@ -17,7 +17,7 @@
 //! with [`Error::LastSudoMember`].
 
 use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
-use file_system::{Kind, Path, PathOwned};
+use file_system::{Kind, Path, PathOwned, Permissions};
 use users::{
     GroupIdentifier, UserIdentifier,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
@@ -296,8 +296,9 @@ pub async fn rename_account(
 /// record, then removes the account record, then the private group. A
 /// private group is removed only when it has no other member. Like `userdel`,
 /// the operation keeps a primary group that account creation did not create. The home is
-/// kept unless `remove_home` is set. Files elsewhere keep the user
-/// identifier as owner, and running tasks keep their identity.
+/// kept unless `remove_home` is set. A kept home goes to root with mode `0700`,
+/// because a later account can get the same identifier. Files elsewhere keep
+/// the user identifier as owner, and running tasks keep their identity.
 /// When a path in the home is too long, the removal first moves a directory to
 /// the top of the home.
 ///
@@ -309,7 +310,9 @@ pub async fn rename_account(
 /// that a task holds open.
 /// If a power cut happens after the account record is removed, the private
 /// group stays. [`delete_group`] removes it, and [`create_account`] with the
-/// same name reuses it.
+/// same name reuses it after the kept home is moved. If a power cut happens
+/// after the home goes to root and before the record is removed, call the
+/// function again without `remove_home`.
 ///
 /// # Errors
 ///
@@ -319,6 +322,8 @@ pub async fn rename_account(
 /// - `UserHomeAlreadyUsed` - `remove_home` is set and the home is not a
 ///   directory owned by the account. Nothing is changed.
 /// - `FailedToRemoveUserHome` - The home or an entry in it cannot be removed
+/// - `FailedToProvisionUserHome` - A kept home cannot go to root. The account
+///   stays, without its supplementary groups. Call the function again.
 /// - `HomeRemovalIncomplete` - The removal reached its work limit
 /// - File system errors when records are written or removed
 pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool) -> Result<()> {
@@ -367,6 +372,10 @@ pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool
         }
     }
 
+    // Before the identifier is free for another account.
+    if !remove_home {
+        keep_home_for_root(context, user.get_home(), identifier).await?;
+    }
     virtual_file_system
         .remove(context.task, &path)
         .await
@@ -419,6 +428,40 @@ async fn remove_private_group(
     manager
         .remove_group(primary_group)
         .map_err(Error::FailedToRemoveGroup)
+}
+
+/// Give a kept home to root. Without search permission on the home, nobody
+/// else reaches the files in it, so the files keep their owners.
+async fn keep_home_for_root(
+    context: &Context<'_>,
+    home: &str,
+    identifier: UserIdentifier,
+) -> Result<()> {
+    let virtual_file_system = context.virtual_file_system;
+    let task = context.task;
+    let home = Path::from_str(home);
+    match virtual_file_system
+        .get_link_statistics_for_task(task, &home)
+        .await
+    {
+        Ok(statistics) if statistics.kind == Kind::Directory && statistics.user == identifier => {}
+        Ok(_) | Err(io_error::Kind::NotFound) => return Ok(()),
+        Err(error) => return Err(Error::FailedToProvisionUserHome(error)),
+    }
+    // The owner changes last, so that a retry does both changes again.
+    virtual_file_system
+        .set_permissions(task, home, Permissions::USER_FULL)
+        .await
+        .map_err(Error::FailedToProvisionUserHome)?;
+    virtual_file_system
+        .set_ownership(
+            task,
+            home,
+            Some(UserIdentifier::ROOT),
+            Some(GroupIdentifier::ROOT),
+        )
+        .await
+        .map_err(Error::FailedToProvisionUserHome)
 }
 
 /// Remove a home directory and keep all descendant lookups beneath it.
