@@ -9,6 +9,15 @@ use super::*;
 
 static TEST_MUTEX: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 
+/// Do not count the sockets to detect a removal. The tests share the stack, and
+/// its runner can remove a socket of an earlier test at any time.
+fn has_socket(
+    sockets: &smoltcp::iface::SocketSet<'_>,
+    handle: smoltcp::iface::SocketHandle,
+) -> bool {
+    sockets.iter().any(|(other, _)| other == handle)
+}
+
 async fn connected_tcp_pair(port: Port) -> (TcpSocket, TcpSocket) {
     let manager = initialize().await;
     let mut listener = manager.new_tcp_socket(128, 128, None).await.unwrap();
@@ -210,7 +219,7 @@ async fn close_then_drop_delivers_queued_data_and_fin() {
     let mut listener = manager.new_tcp_socket(1024, 1024, None).await.unwrap();
     listener.with_mutable(|s| s.listen(51010).unwrap()).await;
     let stack = listener.context.stack.clone();
-    let before = stack.with(|s| s.sockets.iter().count()).await;
+    let handle = listener.context.handle;
     let (client, _) = crate::tests::task_manager()
         .spawn_send(
             task::Manager::ROOT_TASK_IDENTIFIER,
@@ -252,22 +261,18 @@ async fn close_then_drop_delivers_queued_data_and_fin() {
     );
     client.join().await;
     drop(listener);
-    // The stack runner reaps dropped sockets asynchronously, so poll the socket
-    // count instead of sleeping a fixed duration: 400 polls of 5 ms bound the
+    // The stack runner reaps dropped sockets asynchronously, so poll for the
+    // listener instead of sleeping a fixed duration: 400 polls of 5 ms bound the
     // wait to about 2 seconds.
-    let expected = before - 1;
-    let mut count = stack.with(|s| s.sockets.iter().count()).await;
+    let mut present = stack.with(|s| has_socket(&s.sockets, handle)).await;
     for _ in 0..400 {
-        if count == expected {
+        if !present {
             break;
         }
         task::sleep(core::time::Duration::from_millis(5)).await;
-        count = stack.with(|s| s.sockets.iter().count()).await;
+        present = stack.with(|s| has_socket(&s.sockets, handle)).await;
     }
-    assert_eq!(
-        count, expected,
-        "dropped socket was not reaped within 2 seconds"
-    );
+    assert!(!present, "dropped socket was not reaped within 2 seconds");
 }
 
 #[task::test]
@@ -277,12 +282,13 @@ async fn dropped_tcp_socket_releases_stack_buffers() {
     for explicit_close in [false, true] {
         let mut socket = manager.new_tcp_socket(4096, 4096, None).await.unwrap();
         let stack = socket.context.stack.clone();
-        let before = stack.with(|s| s.sockets.iter().count()).await;
+        let handle = socket.context.handle;
+        assert!(stack.with(|s| has_socket(&s.sockets, handle)).await);
         if explicit_close {
             socket.close_forced().await;
         }
         drop(socket);
-        assert_eq!(stack.with(|s| s.sockets.iter().count()).await, before - 1);
+        assert!(!stack.with(|s| has_socket(&s.sockets, handle)).await);
     }
 }
 
