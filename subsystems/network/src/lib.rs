@@ -166,7 +166,7 @@ mod tests {
     #[cfg(feature = "mqtt")]
     struct LossyLoopback {
         device: smoltcp::phy::FaultInjector<smoltcp::phy::Loopback>,
-        lost: &'static core::sync::atomic::AtomicBool,
+        lost: &'static portable_atomic::AtomicBool,
     }
 
     #[cfg(feature = "mqtt")]
@@ -211,7 +211,7 @@ mod tests {
     #[cfg(feature = "mqtt")]
     pub(crate) async fn initialize_lossy() -> (
         &'static crate::Manager,
-        &'static core::sync::atomic::AtomicBool,
+        &'static portable_atomic::AtomicBool,
     ) {
         initialize().await;
         let (task_manager, virtual_file_system, time_manager, random_device) =
@@ -222,8 +222,8 @@ mod tests {
             time_manager,
             random_device,
         )));
-        let lost: &'static core::sync::atomic::AtomicBool =
-            Box::leak(Box::new(core::sync::atomic::AtomicBool::new(false)));
+        let lost: &'static portable_atomic::AtomicBool =
+            Box::leak(Box::new(portable_atomic::AtomicBool::new(false)));
         let spawner = task::test_executor::new_thread_executor(task_manager).await;
         let task = task::Manager::ROOT_TASK_IDENTIFIER;
 
