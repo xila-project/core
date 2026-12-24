@@ -1007,8 +1007,28 @@ def pack(name, root):
     return archive
 
 
+def check_riscv_runtime(target):
+    """Probe the helper that can contain absolute references to __clz_tab (Core #918)."""
+    if TARGETS[target]["machine"] != "riscv32":
+        return
+    command = resolve_builtins_command(target)
+    if not shutil.which(command[0]):
+        # A build host can package the SDK without the application toolchain.
+        return
+    linker = find_target_tool(target, "lld")
+    try:
+        runtime = subprocess.check_output(command, text=True).strip()
+        subprocess.run([linker, "-m", "elf32lriscv", "-pie", "--no-dynamic-linker",
+                        "--fatal-warnings", "-u", "__clzsi2", "-e", "__clzsi2",
+                        "-o", os.devnull, runtime], check=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"error: {command[0]} cannot supply libgcc.a for a static PIE on {target}. "
+                 f"Install gcc-riscv64-unknown-elf with the matching RV32 multilib. {error}")
+
+
 def build(args):
     target = args.target
+    check_riscv_runtime(target)
     pin = pins()
     OUTPUT.mkdir(parents=True, exist_ok=True)
     source = fetch_picolibc(pin)

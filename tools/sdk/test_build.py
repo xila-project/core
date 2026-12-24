@@ -216,6 +216,43 @@ class SetupGuardTests(unittest.TestCase):
         self.assertIn("--wipe", setups[1])
 
 
+class RiscvRuntimeTests(unittest.TestCase):
+    def test_incompatible_fallback_stops_before_fetch(self):
+        def fallback_only(name):
+            return name if name == "riscv32-esp-elf-gcc" else None
+
+        for target in (OTHER_TARGET, "riscv32imafc-unknown-none-elf"):
+            with (self.subTest(target=target),
+                  mock.patch.object(build.shutil, "which", fallback_only),
+                  mock.patch.object(build, "find_target_tool", return_value="ld.lld"),
+                  mock.patch.object(subprocess, "check_output", return_value="libgcc.a\n") as query,
+                  mock.patch.object(subprocess, "run",
+                                    side_effect=subprocess.CalledProcessError(1, "ld.lld")) as link,
+                  mock.patch.object(build, "fetch_picolibc") as fetch):
+                with self.assertRaisesRegex(SystemExit, "static PIE.*gcc-riscv64-unknown-elf"):
+                    build.build(mock.Mock(target=target))
+                query.assert_called_once_with(["riscv32-esp-elf-gcc", *build.TARGETS[target]["flags"],
+                                               "-print-libgcc-file-name"], text=True)
+                self.assertIn("__clzsi2", link.call_args.args[0])
+                self.assertIn("-pie", link.call_args.args[0])
+                fetch.assert_not_called()
+
+    def test_primary_runtime_takes_precedence(self):
+        with (mock.patch.object(build.shutil, "which", side_effect=lambda name: name),
+              mock.patch.object(subprocess, "check_output", return_value="runtime.a\n") as query,
+              mock.patch.object(subprocess, "run") as link):
+            build.check_riscv_runtime(OTHER_TARGET)
+            self.assertEqual(query.call_args.args[0][0], "riscv64-unknown-elf-gcc")
+            self.assertEqual(link.call_args.args[0][-1], "runtime.a")
+            self.assertTrue(link.call_args.kwargs["check"])
+
+    def test_packaging_without_a_cross_compiler_needs_no_linker(self):
+        with (mock.patch.object(build.shutil, "which", return_value=None),
+              mock.patch.object(build, "find_target_tool") as find):
+            build.check_riscv_runtime(OTHER_TARGET)
+            find.assert_not_called()
+
+
 class BundledRustCrates(unittest.TestCase):
     def test_bundled_manifests_inherit_nothing_from_core(self):
         manifests = {

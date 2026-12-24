@@ -40,7 +40,13 @@ assets for application builds.
 
 The released RISC-V archives use the bare-metal RISC-V GCC runtime. A local
 build uses Espressif `riscv32-esp-elf-gcc`'s `libgcc.a` only when the
-bare-metal RISC-V GCC is not installed.
+bare-metal RISC-V GCC is not installed. Before building picolibc, the SDK
+builder links `__clzsi2` from the selected runtime as a static PIE. If that
+fails, install `gcc-riscv64-unknown-elf` with the target multilib. Espressif
+GCC 16.1.0 uses absolute references to `__clz_tab` in this helper
+([Core #918](https://github.com/xila-project/core/issues/918)).
+If neither compiler is installed, the builder packages the SDK without this
+check. Supply the runtime when you link the application.
 
 The RISC-V images do no gp relaxation: the link defines no `__global_pointer$`
 (and never passes `--relax-gp`), and `check_elf.py` rejects an image that defines
