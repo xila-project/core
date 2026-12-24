@@ -32,6 +32,7 @@
 //! | `b'p'`    | `0x70` | PWM                 | `device::pwm` / `drivers_peripherals::pwm`|
 //! | `b'r'`    | `0x72` | Real-time clock     | `device::real_time_clock` / `drivers_peripherals::real_time_clock` |
 //! | `b's'`    | `0x73` | SPI                 | `device::spi` / `drivers_peripherals::spi`|
+//! | `b't'`    | `0x74` | TCP client          | `device::tcp_client` / `network`         |
 //! | `b'u'`    | `0x75` | UART                | `device::uart` / `drivers_peripherals::uart` |
 //! | `b'w'`    | `0x77` | Wi-Fi               | `device::wifi`                           |
 
@@ -125,6 +126,9 @@ pub const REAL_TIME_CLOCK: u8 = b'r';
 /// Serial Peripheral Interface endpoint (`b's'`).
 pub const SPI: u8 = b's';
 
+/// TCP client connection (`b't'`).
+pub const TCP_CLIENT: u8 = b't';
+
 /// Universal Asynchronous Receiver-Transmitter endpoint (`b'u'`).
 pub const UART: u8 = b'u';
 
@@ -163,6 +167,7 @@ pub const ALL: &[u8] = &[
     PWM,
     REAL_TIME_CLOCK,
     SPI,
+    TCP_CLIENT,
     UART,
     WIFI,
 ];
