@@ -28,7 +28,9 @@
 //!
 //! The application writes `DISCONNECT`, or closes the device, to end the session. When the
 //! application closes the device, the session sends the commands that the device accepted, for
-//! at most two seconds after the close, then sends the `DISCONNECT` packet. A connection that is
+//! at most two seconds after the close, then sends the `DISCONNECT` packet. A session with a
+//! last will sends that packet only after the `DISCONNECT` command. After a close without this
+//! command, the broker publishes the will. A connection that is
 //! still under way keeps its limit of fifteen seconds. The name resolution, the connection, the
 //! TLS handshake and the MQTT handshake share that limit, so a close during the connection
 //! takes at most fifteen seconds. It does not wait for acknowledgements.
