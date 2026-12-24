@@ -303,8 +303,9 @@ async fn executes_c_elf_from_vfs_with_host_services() {
         }
         task::yield_now().await;
     };
-    let [child] = tasks.get_children(parent).unwrap()[..] else {
-        panic!("the ELF is not the only child");
+    // The root task is its own parent, so it is the first in its list of children.
+    let [_, child] = tasks.get_children(parent).unwrap()[..] else {
+        panic!("the ELF is not the only other child");
     };
     assert_eq!(tasks.get_user(child).unwrap(), service);
     assert_eq!(tasks.get_group(child).unwrap(), group);
