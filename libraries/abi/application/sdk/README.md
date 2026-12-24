@@ -145,7 +145,7 @@ faulty tail call to a typed import. Do not link against another copy.
 Pass the absolute path of the `.link` file to `target_link_libraries` in
 a CMake application. For a library that calls another library, add the
 provider's `.link` file after the object files on the linker command line.
-Keep the ELF section headers. A loader needs them to bind the calls.
+Keep the ELF section headers. The loader binds all calls before execution.
 The static image checker rejects these dynamic dependencies.
 
 See [Core #690](https://github.com/xila-project/core/issues/690) for the

@@ -3424,9 +3424,12 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "xila-abi-application",
+ "xila-file-system",
+ "xila-io-error",
  "xila-stackful",
  "xila-task",
  "xila-version",
+ "xila-virtual-file-system",
 ]
 
 [[package]]

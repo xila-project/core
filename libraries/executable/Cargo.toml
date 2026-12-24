@@ -40,6 +40,7 @@ testing_support = { workspace = true }
 virtual_file_system = { workspace = true, features = ["test_harness"] }
 
 [features]
+shared_libraries = ["native-dev", "native_loader/shared_libraries"]
 default = []
 building = []
 terminal_interrupt = ["task/terminal_interrupt"]

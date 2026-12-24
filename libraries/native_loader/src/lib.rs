@@ -1,8 +1,12 @@
 //! Load trusted, statically linked position-independent native applications.
 #![no_std]
 
-#[cfg(feature = "gdb-jit")]
+#[cfg(any(feature = "gdb-jit", shared_libraries))]
 extern crate alloc;
+#[cfg(shared_libraries)]
+mod library;
+#[cfg(shared_libraries)]
+pub use library::{Failure as LibraryFailure, LibraryStore};
 
 mod elf;
 #[cfg(feature = "fuzzing")]
@@ -60,6 +64,8 @@ pub enum Error {
     /// Legacy DT_INIT or DT_FINI function.
     Constructors,
     DynamicDependency,
+    #[cfg(shared_libraries)]
+    Library(library::Failure),
     UnsupportedDynamicTag(usize),
     InvalidRelocationTable,
     InvalidRelocationTarget,
@@ -134,16 +140,23 @@ pub unsafe trait ExecutableMemory: Sync {
     unsafe fn free(&self, allocation: NonNull<u8>, layout: Layout);
 }
 
-/// An installed image. The input ELF bytes may be discarded after loading.
-pub struct LoadedImage {
+/// The memory of an installed image and what must outlive it.
+struct Mapping {
     memory: &'static dyn ExecutableMemory,
     allocation: NonNull<u8>,
-    execution_base: NonNull<u8>,
     layout: Layout,
-    entry_offset: usize,
-    lifecycle: lifecycle::Lifecycle,
+    #[cfg(shared_libraries)]
+    dependencies: alloc::vec::Vec<library::Lease>,
     #[cfg(feature = "gdb-jit")]
     registration: Option<gdb_jit::Registration>,
+}
+
+/// An installed image. The input ELF bytes may be discarded after loading.
+pub struct LoadedImage {
+    mapping: Mapping,
+    execution_base: NonNull<u8>,
+    entry_offset: usize,
+    lifecycle: lifecycle::Lifecycle,
 }
 
 impl LoadedImage {
@@ -155,6 +168,22 @@ impl LoadedImage {
         max_image_size: usize,
     ) -> Result<Self, Error> {
         let elf = Elf::<Native>::parse(bytes)?;
+        Self::install(
+            elf,
+            memory,
+            max_image_size,
+            #[cfg(shared_libraries)]
+            alloc::vec::Vec::new(),
+        )
+    }
+
+    #[cfg_attr(not(shared_libraries), inline(always))]
+    fn install(
+        elf: Elf<'_, Native>,
+        memory: &'static dyn ExecutableMemory,
+        max_image_size: usize,
+        #[cfg(shared_libraries)] dependencies: alloc::vec::Vec<library::Lease>,
+    ) -> Result<Self, Error> {
         elf.check_abi()?;
         if elf.layout.size() > max_image_size {
             return Err(Error::ImageTooLarge);
@@ -162,14 +191,18 @@ impl LoadedImage {
         let allocation = memory.allocate(elf.layout)?;
         let execution_base = memory.execution_base(allocation);
         let loaded = Self {
-            memory,
-            allocation,
+            mapping: Mapping {
+                memory,
+                allocation,
+                layout: elf.layout,
+                #[cfg(shared_libraries)]
+                dependencies,
+                #[cfg(feature = "gdb-jit")]
+                registration: None,
+            },
             execution_base,
-            layout: elf.layout,
             entry_offset: elf.entry_offset,
             lifecycle: lifecycle::Lifecycle::new(allocation, &elf.arrays),
-            #[cfg(feature = "gdb-jit")]
-            registration: None,
         };
         let data_addr = allocation.as_ptr().addr();
         let exec_addr = execution_base.as_ptr().addr();
@@ -187,19 +220,23 @@ impl LoadedImage {
             unsafe { core::slice::from_raw_parts_mut(allocation.as_ptr(), elf.layout.size()) };
         elf.copy_to(image)?;
         elf.relocate(image, data_bias, execution_bias)?;
+        #[cfg(shared_libraries)]
+        elf.bind(image, |id| {
+            library::resolve(&loaded.mapping.dependencies, id)
+        })?;
         elf.check_array_entries(image, exec_addr)?;
         unsafe { memory.finish_writes(allocation, elf.layout, &mut elf.regions()) }?;
         #[cfg(feature = "gdb-jit")]
         let loaded = {
             let mut loaded = loaded;
-            loaded.registration = gdb_jit::Registration::new(&elf, data_addr, exec_addr);
+            loaded.mapping.registration = gdb_jit::Registration::new(&elf, data_addr, exec_addr);
             loaded
         };
         Ok(loaded)
     }
 
     pub fn base(&self) -> NonNull<u8> {
-        self.allocation
+        self.mapping.allocation
     }
 
     pub fn execution_base(&self) -> NonNull<u8> {
@@ -213,11 +250,11 @@ impl LoadedImage {
     }
 
     pub fn image_size(&self) -> usize {
-        self.layout.size()
+        self.mapping.layout.size()
     }
 }
 
-impl Drop for LoadedImage {
+impl Drop for Mapping {
     fn drop(&mut self) {
         #[cfg(feature = "gdb-jit")]
         drop(self.registration.take());

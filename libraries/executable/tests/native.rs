@@ -8,8 +8,8 @@ use abi_application::ProcessLaunch;
 use executable::{Error, ExecutableContext, Home, NativeFormat, Standard, execute, execute_with};
 use file_system::{
     AccessFlags, BaseOperations, CharacterDevice, Context as DeviceContext, CreateFlags,
-    DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations, Permissions, Position,
-    Size, Special,
+    DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations, Path, Permissions,
+    Position, Size, Special,
 };
 use native_loader::{Error as LoaderError, LoadedImage, Startup};
 use stackful::Stack;
@@ -681,4 +681,302 @@ async fn refused_spawn_releases_the_startup_streams_and_the_image() {
     assert!(spawned.await.is_err(), "the parent is not a task");
     assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
     only_the_test_holds(vfs, kept).await;
+}
+
+/// Build the library chain once for each test: nextest runs the tests in parallel.
+#[cfg(feature = "shared_libraries")]
+fn build_libraries(test: &str) -> impl Fn(&str) -> Vec<u8> {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
+    assert!(
+        Command::new("python3")
+            .arg("../../tools/sdk/library_fixture.py")
+            .arg(&directory)
+            .status()
+            .unwrap()
+            .success()
+    );
+    move |path| std::fs::read(directory.join(path)).unwrap()
+}
+
+#[cfg(feature = "shared_libraries")]
+fn replace(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    let mut changed = bytes.to_vec();
+    let start = bytes.windows(from.len()).position(|s| s == from).unwrap();
+    changed[start..start + from.len()].copy_from_slice(to);
+    changed
+}
+
+#[cfg(feature = "shared_libraries")]
+async fn write_library(
+    files: &'static VirtualFileSystem,
+    parent: task::TaskIdentifier,
+    path: &str,
+    data: &[u8],
+) {
+    let flags = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
+    let mut file = File::open(files, parent, path, flags).await.unwrap();
+    assert_eq!(file.write(data).await.unwrap(), data.len());
+    file.set_permissions(Permissions::EXECUTABLE).await.unwrap();
+    file.close(files).await.unwrap();
+}
+
+#[cfg(feature = "shared_libraries")]
+fn library_store(
+    files: &'static VirtualFileSystem,
+    package: Option<&'static str>,
+    limit: usize,
+) -> &'static native_loader::LibraryStore {
+    // SAFETY: each test controls every file and uses one store per generation.
+    Box::leak(Box::new(unsafe {
+        native_loader::LibraryStore::new(files, &Mmap, "/system", package, limit)
+    }))
+}
+
+#[cfg(feature = "shared_libraries")]
+#[task::test]
+async fn shared_libraries() {
+    use native_loader::LibraryFailure;
+    let read = build_libraries("libraries");
+    let program = read("program");
+    let base = read("libbase.so.1");
+    let middle = read("libmore.so.1");
+    let (_, parent, files, context, kept) = blocked_world().await;
+    let write = async |path: &str, data: &[u8]| write_library(files, parent, path, data).await;
+    let store = |package| library_store(files, package, 65536);
+    for name in ["/system", "/private", "/bad", "/cycle", "/short"] {
+        files.create_directory(parent, &name).await.unwrap();
+    }
+    // A valid copy outside the search path must not satisfy the import.
+    write("/libmore.so.1", &middle).await;
+    write("/private/libmore.so.1", &middle).await;
+    write("/system/libbase.so.1", &base).await;
+    write(
+        "/cycle/libmore.so.1",
+        &replace(&middle, b"libbase.so.1", b"libmore.so.1"),
+    )
+    .await;
+    write("/short/libmore.so.1", &middle[..40]).await;
+    let mut broken = middle.clone();
+    let note = broken.windows(5).position(|s| s == b"XILA\0").unwrap();
+    broken[note + 40..note + 48].fill(0);
+    write("/bad/libmore.so.1", &broken).await;
+    let error = async |path: Option<&'static str>, bytes: &[u8]| {
+        let error = store(path).load(bytes, parent, 65536).await.err().unwrap();
+        assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
+        error
+    };
+    use LoaderError::Library;
+    assert_eq!(
+        error(None, &program).await,
+        Library(LibraryFailure::MissingLibrary)
+    );
+    assert_eq!(
+        error(Some("/bad"), &program).await,
+        LoaderError::InvalidDynamic
+    );
+    assert_eq!(
+        error(Some("/short"), &program).await,
+        LoaderError::Truncated
+    );
+    assert_eq!(
+        error(Some("/cycle"), &program).await,
+        Library(LibraryFailure::Cycle)
+    );
+    assert_eq!(
+        error(Some("/private"), &replace(&program, b"answer", b"absent")).await,
+        Library(LibraryFailure::MissingSymbol)
+    );
+    assert_eq!(
+        error(
+            Some("/private"),
+            &replace(&program, b"libmore.so.1", b"lib/../.so.1")
+        )
+        .await,
+        Library(LibraryFailure::Untrusted)
+    );
+    let libraries = store(Some("/private"));
+    let mut loading = Box::pin(libraries.load(&program, parent, 65536));
+    loop {
+        assert!(
+            core::future::poll_fn(|cx| Poll::Ready(loading.as_mut().poll(cx)))
+                .await
+                .is_pending()
+        );
+        if MAPPINGS.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        task::yield_now().await;
+    }
+    drop(loading);
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
+    #[expect(clippy::async_yields_async, reason = "the test starts two processes")]
+    let start = async || {
+        let image = libraries.load(&program, parent, 65536).await.unwrap();
+        let startup = blocked_startup(files, parent, context).await;
+        // SAFETY: the fixture obeys the ABI and runs on this executor.
+        unsafe { image.start(Stack::new(64 * 1024), startup) }.unwrap()
+    };
+    let first = start().await;
+    let second = start().await;
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 4);
+    assert_eq!(first.await, 42);
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 3);
+    assert_eq!(second.await, 42);
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
+    assert_eq!(start().await.await, 42);
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
+    files
+        .set_permissions(
+            parent,
+            "/private/libmore.so.1",
+            Permissions::from_octal(0o777).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        error(Some("/private"), &program).await,
+        Library(LibraryFailure::Untrusted)
+    );
+    let owner = users::UserIdentifier::new(1001);
+    files
+        .users_manager()
+        .add_user(owner, "owner", users::GroupIdentifier::ROOT, "/users/owner")
+        .unwrap();
+    files
+        .set_permissions(parent, "/private/libmore.so.1", Permissions::EXECUTABLE)
+        .await
+        .unwrap();
+    files
+        .set_ownership(parent, "/private/libmore.so.1", Some(owner), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        error(Some("/private"), &program).await,
+        Library(LibraryFailure::Untrusted)
+    );
+    only_the_test_holds(files, kept).await;
+}
+
+#[cfg(feature = "shared_libraries")]
+#[task::test]
+async fn library_loads_reject_ambiguity_excess_and_foreign_directories() {
+    use LoaderError::Library;
+    use native_loader::LibraryFailure::{AmbiguousSymbol, Limit, MissingLibrary, Untrusted};
+    let read = build_libraries("rejected");
+    let (program, middle) = (read("program"), read("libmore.so.1"));
+    let (_, parent, files, _, kept) = blocked_world().await;
+    let write = async |path: &str, data: &[u8]| write_library(files, parent, path, data).await;
+    for name in ["/system", "/private", "/deep", "/open"] {
+        files.create_directory(parent, &name).await.unwrap();
+    }
+    write("/private/libmore.so.1", &middle).await;
+    write("/private/libtwin.so.1", &read("libtwin.so.1")).await;
+    write("/private/libbase.so.1", &read("libbase.so.1")).await;
+    let name = |index: usize| format!("lib{index:04}.so.1");
+    for index in 0..9 {
+        let library = replace(&middle, b"libmore.so.1", name(index).as_bytes());
+        let library = replace(&library, b"libbase.so.1", name(index + 1).as_bytes());
+        write(&format!("/deep/{}", name(index)), &library).await;
+    }
+    files
+        .create_symlink(parent, Path::new("/private"), Path::new("/link"))
+        .await
+        .unwrap();
+    let error = async |package, limit, bytes: &[u8]| {
+        let store = library_store(files, package, limit);
+        let error = store.load(bytes, parent, 65536).await.err().unwrap();
+        assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
+        error
+    };
+    let private = Some("/private");
+    assert_eq!(
+        error(private, 65536, &read("ambiguous")).await,
+        Library(AmbiguousSymbol)
+    );
+    // The files need more bytes than the limit of one request.
+    assert_eq!(error(private, middle.len(), &program).await, Library(Limit));
+    let deep = replace(&program, b"libmore.so.1", name(0).as_bytes());
+    assert_eq!(error(Some("/deep"), 1 << 20, &deep).await, Library(Limit));
+    assert_eq!(
+        error(Some("/link"), 65536, &program).await,
+        Library(Untrusted)
+    );
+    // A system library cannot use a private library.
+    write("/system/libmore.so.1", &middle).await;
+    write("/open/libbase.so.1", &read("libbase.so.1")).await;
+    assert_eq!(
+        error(Some("/open"), 65536, &program).await,
+        Library(MissingLibrary)
+    );
+    let writable = Permissions::from_octal(0o777).unwrap();
+    files
+        .set_permissions(parent, "/open", writable)
+        .await
+        .unwrap();
+    assert_eq!(
+        error(Some("/open"), 65536, &program).await,
+        Library(Untrusted)
+    );
+    only_the_test_holds(files, kept).await;
+}
+
+/// Two launches load the same libraries at the same time. The first cached mapping stays,
+/// and the cancellation of one launch does not release what the other one uses.
+#[cfg(feature = "shared_libraries")]
+#[task::test]
+async fn concurrent_library_loads_share_one_mapping() {
+    use common::ALLOCATIONS;
+    let read = build_libraries("concurrent");
+    let program = read("program");
+    let (_, parent, files, _, kept) = blocked_world().await;
+    files.create_directory(parent, &"/system").await.unwrap();
+    for name in ["libmore.so.1", "libbase.so.1"] {
+        write_library(files, parent, &format!("/system/{name}"), &read(name)).await;
+    }
+    let store = library_store(files, None, 65536);
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let mut loads = [0, 1].map(|_| Some(Box::pin(store.load(&program, parent, 65536))));
+    let mut images = Vec::new();
+    core::future::poll_fn(|cx| {
+        for slot in &mut loads {
+            if let Some(load) = slot
+                && let Poll::Ready(image) = load.as_mut().poll(cx)
+            {
+                images.push(image.unwrap());
+                *slot = None;
+            }
+        }
+        if loads.iter().all(Option::is_none) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    // Both launches mapped both libraries. One of each pair was released.
+    assert_eq!(ALLOCATIONS.load(Ordering::Relaxed) - before, 6);
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 4);
+    images.clear();
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
+
+    let mut first = Box::pin(store.load(&program, parent, 65536));
+    let mut second = Box::pin(store.load(&program, parent, 65536));
+    core::future::poll_fn(|cx| {
+        // Until both launches mapped libbase and the first one mapped libmore.
+        while ALLOCATIONS.load(Ordering::Relaxed) - before < 9 {
+            assert!(first.as_mut().poll(cx).is_pending());
+            assert!(second.as_mut().poll(cx).is_pending());
+        }
+        Poll::Ready(())
+    })
+    .await;
+    // The duplicate of libbase was released.
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 2);
+    drop(first);
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 1);
+    let image = second.await.unwrap();
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 3);
+    drop(image);
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
+    only_the_test_holds(files, kept).await;
 }

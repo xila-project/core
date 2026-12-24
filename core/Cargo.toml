@@ -66,6 +66,7 @@ storage-format = [
 recovery = ["authentication/recovery"]
 
 executable_building = ["executable/building"]
+shared_libraries = ["native-dev", "executable/shared_libraries"]
 native-dev = ["executable/native-dev"]
 gdb-jit = ["native-dev", "executable/gdb-jit"]
 native-linked = ["executable/native-linked"]

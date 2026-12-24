@@ -128,6 +128,50 @@ writes through `startup->system_table`, like every native application. Run
 `mise run test:native-loader` from the repository root. The 32-bit ELF parser
 is tested on the host through stand-in Arm and RISC-V targets.
 
+## Immutable shared libraries
+
+Enable `shared_libraries` on `xila-native-loader`, `xila-executable` or
+`xila`. It is off by default. `LoadedImage::load` still loads static
+images only. On the executable and facade crates the feature enables
+`native-dev`. On the loader crate the feature has no effect for a target
+that cannot run native images. Use `LibraryStore::load` directly or attach
+the store to `NativeFormat::with_libraries`. Provide a critical section that excludes
+other cores. The store and its memory backend must live for the lifetime
+of the firmware.
+
+Prefer static linking for a single user or small libraries. On Cortex-M4F
+the loader costs 8416 bytes of flash and 48 bytes of static RAM in the
+native size probe. Budget more than 10 KiB of shared code or constants
+for two simultaneous clients. A 4 KiB library needs four clients in the
+measured example. See decision 0398 for the assumptions.
+
+Use one store per immutable installation generation. Keep the system and
+optional private package directory under root control. Use absolute paths
+without symbolic links. The directories must exist. Supply no package
+directory for a package without private libraries. The loader pins the
+directory, checks every component and checks each open file. Only a missing private file permits
+fallback to the system directory. System libraries see only that directory.
+Install updates in a new generation with a new store. Never replace a live
+store's files. A separate store has a separate cache.
+
+A library must have a zero entry, a matching versioned file name and
+`DT_SONAME`, and the SDK export note. The loader binds function jump slots
+in the order of `DT_NEEDED` before it finalizes memory. Keep the dynamic
+symbol section header. Use the SDK link commands in the
+[application guide](../abi/application/sdk/README.md#building-an-immutable-library).
+There is no support for data imports, library constructors or destructors,
+writable library segments, ELF thread-local storage or Xtensa libraries.
+An application owns its writable data and passes it to library functions.
+
+The store limits each load to eight nested libraries and sixteen direct
+dependencies per image. The library byte limit covers file buffers and
+mapped spans for new libraries in one request. It excludes cached mappings,
+allocator overhead, bookkeeping and pending file operations. The application
+has its own image limit. The last user releases a mapping before it releases
+its dependencies. Cancellation drops pending reads and provisional leases.
+
+See [decision 0398](../../documentation/decisions/0398-share-immutable-native-libraries.md).
+
 ## Platform registration
 
 For developer execution directly from a trusted filesystem, enable the

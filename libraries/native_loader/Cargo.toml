@@ -12,13 +12,20 @@ workspace = true
 name = "native_loader"
 
 [features]
-# Read shared libraries and bind the function imports of an image.
-shared_libraries = []
+shared_libraries = [
+  "dep:critical-section",
+  "dep:file_system",
+  "dep:virtual_file_system",
+  "dep:io_error",
+]
 gdb-jit = ["dep:critical-section"]
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
 fuzzing = []
 
 [dependencies]
+file_system = { workspace = true, optional = true }
+virtual_file_system = { workspace = true, optional = true }
+io_error = { workspace = true, optional = true }
 critical-section = { workspace = true, optional = true }
 abi_application.workspace = true
 xila_version.workspace = true

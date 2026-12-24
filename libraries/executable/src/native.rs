@@ -11,6 +11,8 @@ pub struct NativeFormat {
     stack_size: usize,
     file_limit: usize,
     image_limit: usize,
+    #[cfg(feature = "shared_libraries")]
+    libraries: Option<&'static native_loader::LibraryStore>,
 }
 
 impl NativeFormat {
@@ -34,7 +36,16 @@ impl NativeFormat {
             stack_size,
             file_limit,
             image_limit,
+            #[cfg(feature = "shared_libraries")]
+            libraries: None,
         }
+    }
+
+    /// Use one immutable package generation and its system libraries.
+    #[cfg(feature = "shared_libraries")]
+    pub const fn with_libraries(mut self, libraries: &'static native_loader::LibraryStore) -> Self {
+        self.libraries = Some(libraries);
+        self
     }
 
     pub const fn registration(&'static self) -> ExecutableFormat {
@@ -61,6 +72,13 @@ impl NativeFormat {
         }
         if request.file.read(&mut [0]).await? != 0 {
             return Err(Error::NativeFileTooLarge);
+        }
+        #[cfg(feature = "shared_libraries")]
+        if let Some(libraries) = self.libraries {
+            return libraries
+                .load(&bytes, request.parent, self.image_limit)
+                .await
+                .map_err(Error::Native);
         }
         LoadedImage::load(&bytes, self.memory, self.image_limit).map_err(Error::Native)
     }
