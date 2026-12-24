@@ -36,6 +36,16 @@ the user files unless the storage is encrypted, and Xila does not encrypt it.
 Decision record 0348 describes the security model. Boards choose the feature
 and the trigger.
 
+## Records without a kernel
+
+The Cargo feature `offline_records` adds `authentication::offline`. A host
+tool uses `create_account_records` to put one account into a file system
+image. It gives the path and the content of the account record and of the
+private group record. It uses the serialization and the password derivation
+of the running system. The image must also contain the home directory, and
+the `sudo` group or the seed marker for a `sudo` account. Decision record
+0408 describes the choice.
+
 ## Password records
 
 The `hash` field stores `pbkdf2-sha256$<iterations>$<digest>`. The digest
@@ -101,3 +111,4 @@ again.
 - [0340. Create the first account at login](../../documentation/decisions/0340-create-first-account-at-login.md)
 - [0085. Reserve a hash for accounts with login disabled](../../documentation/decisions/0085-reserve-a-hash-for-login-disabled-accounts.md)
 - [0346. Manage accounts and groups as root](../../documentation/decisions/0346-account-management-operations.md)
+- [0408. Make account records without a kernel](../../documentation/decisions/0408-make-account-records-without-a-kernel.md)

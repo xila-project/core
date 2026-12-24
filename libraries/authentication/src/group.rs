@@ -71,6 +71,14 @@ impl Group {
         }
     }
 
+    /// Creates the private group of an account.
+    #[cfg(feature = "offline_records")]
+    pub(crate) fn new_private(identifier: GroupIdentifierInner, name: String) -> Self {
+        let mut group = Self::new(identifier, name, Vec::new());
+        group.private = Some(true);
+        group
+    }
+
     /// Returns the group's unique identifier.
     ///
     /// # Returns

@@ -83,6 +83,8 @@ pub mod group;
 mod hash;
 #[cfg(feature = "user_management")]
 pub mod management;
+#[cfg(feature = "offline_records")]
+pub mod offline;
 #[cfg(feature = "recovery")]
 pub mod recovery;
 pub mod seed;
