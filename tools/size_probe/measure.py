@@ -267,6 +267,7 @@ def main() -> int:
     mode.add_argument("--keyboard", action="store_true")
     mode.add_argument("--log-ring", action="store_true")
     mode.add_argument("--services", action="store_true")
+    mode.add_argument("--tcp-client-device", action="store_true")
     arguments = parser.parse_args()
     comparison = None
     if arguments.console_protocol:
@@ -281,6 +282,8 @@ def main() -> int:
         comparison = {"default": [], "heap_statistics": ["--features", "heap_statistics"]}
     elif arguments.services:
         comparison = {"default": [], "services": ["--features", "services"]}
+    elif arguments.tcp_client_device:
+        comparison = {"default": [], "tcp_client_device": ["--features", "tcp_client_device"]}
     check_baseline = not arguments.update_baseline and comparison is None
     if check_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
         check_baseline_update(base)
