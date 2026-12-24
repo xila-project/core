@@ -10,7 +10,7 @@ use journal::{Journal, Record};
 use portable_atomic::{AtomicU8, Ordering};
 
 const GRANULE: u32 = 4096;
-const SLOTS: usize = 16;
+const SLOTS: usize = u32::BITS as usize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -42,6 +42,11 @@ pub struct Layout {
     pub identifier: u32,
     pub start: u32,
     pub end: u32,
+}
+
+pub enum Check {
+    FirstUse,
+    Always,
 }
 
 pub struct Store<'a> {
@@ -110,13 +115,19 @@ impl<'a> Store<'a> {
     }
 
     /// Compare against the caller's trusted digest. This grants no permission to execute.
-    pub fn acquire(&self, generation: u32, expected: Digest) -> Result<Lease<'_>> {
+    #[inline(never)]
+    pub fn acquire(&self, generation: u32, expected: Digest, check: Check) -> Result<Lease<'_>> {
         let mut journal = self.lock()?;
         let (slot, record) = journal.find(generation)?;
         if record.digest != expected {
             return Err(Error::Digest);
         }
-        expected.check(journal.backend, record.offset, record.length)?;
+        let bit = 1 << slot;
+        if matches!(check, Check::Always) || journal.checked & bit == 0 {
+            journal.checked &= !bit;
+            expected.check(journal.backend, record.offset, record.length)?;
+            journal.checked |= bit;
+        }
         let address = journal.backend.execution_address(record.offset)?;
         address
             .checked_add(record.length as usize)
@@ -140,6 +151,9 @@ impl<'a> Store<'a> {
         let mut journal = self.lock()?;
         let (slot, mut record) = journal.find(generation)?;
         record.retired = true;
+        // Only retired or unused slots can be reserved. The writer excludes
+        // acquisitions until activation, so the bit stays clear through reuse.
+        journal.checked &= !(1 << slot);
         journal.commit(slot, record)
     }
 }

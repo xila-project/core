@@ -5,7 +5,8 @@ pub(super) struct Journal<'a> {
     pub layout: Layout,
     pub sequence: u32,
     pub poisoned: bool,
-    occupied: u16,
+    occupied: u32,
+    pub checked: u32,
 }
 
 pub(super) struct Record {
@@ -79,18 +80,17 @@ impl<'a> Journal<'a> {
             let number = word(&header[20..]);
             if header[..backend.program_size() as usize]
                 .iter()
-                .any(|&byte| byte != 0)
+                .any(|&byte| byte != 0xc2)
                 || word(&header[16..]) != layout.identifier
                 || number == 0
                 || number % 2 != index
-                || &header[26..28] != b"C1"
                 || word(&header[28..]) != checksum(&header[16..28])
             {
                 return Err(Error::Corrupt);
             }
             if number > sequence {
                 sequence = number;
-                occupied = u16::from_le_bytes([header[24], header[25]]);
+                occupied = word(&header[24..]);
             }
         }
         let mut journal = Self {
@@ -98,6 +98,7 @@ impl<'a> Journal<'a> {
             layout,
             sequence,
             occupied,
+            checked: 0,
             poisoned: false,
         };
         for slot in 0..SLOTS {
@@ -179,14 +180,13 @@ impl<'a> Journal<'a> {
         let mut header = [0; 16];
         header[..4].copy_from_slice(&self.layout.identifier.to_le_bytes());
         header[4..8].copy_from_slice(&sequence.to_le_bytes());
-        header[8..10].copy_from_slice(&occupied.to_le_bytes());
-        header[10..12].copy_from_slice(b"C1");
+        header[8..12].copy_from_slice(&occupied.to_le_bytes());
         let check = checksum(&header[..12]);
         header[12..].copy_from_slice(&check.to_le_bytes());
         self.backend.program(bank + 16, &header)?;
         // A failed seal can still have reached flash. Block reuse until reopen.
         let unit = self.backend.program_size() as usize;
-        if let Err(error) = self.backend.program(bank, &[0; 16][..unit]) {
+        if let Err(error) = self.backend.program(bank, &[0xc2; 16][..unit]) {
             self.poisoned = true;
             return Err(error);
         }

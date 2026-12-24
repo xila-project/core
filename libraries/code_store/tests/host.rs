@@ -1,3 +1,4 @@
+use code_store::Check::{Always, FirstUse};
 use code_store::{Backend, Digest, Error, Layout, Result, Store};
 use sha2::{Digest as _, Sha256};
 use std::task::{Context, Poll, Waker};
@@ -32,11 +33,7 @@ impl Flash {
 
     fn step(&mut self) -> Result<()> {
         self.remaining -= 1;
-        if self.remaining == 0 {
-            Err(Error::Storage)
-        } else {
-            Ok(())
-        }
+        (self.remaining != 0).then_some(()).ok_or(Error::Storage)
     }
 
     fn open(&mut self) -> Store<'_> {
@@ -74,7 +71,9 @@ impl Backend for Flash {
     }
 
     fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<()> {
-        self.reads = self.reads.checked_sub(1).ok_or(Error::Storage)?;
+        if offset >= FIRST {
+            self.reads = self.reads.checked_sub(1).ok_or(Error::Storage)?;
+        }
         bytes.copy_from_slice(&self.bytes[offset as usize..][..bytes.len()]);
         Ok(())
     }
@@ -102,7 +101,7 @@ fn restart_after_each_erase_and_program() {
     for stage in 0..3 {
         let run = |flash: &mut Flash| {
             let store = flash.open();
-            let _reader = (stage != 0).then(|| store.acquire(1, digest(OLD)).unwrap());
+            let _reader = (stage != 0).then(|| store.acquire(1, digest(OLD), FirstUse).unwrap());
             match stage {
                 0 => install(&store, OLD),
                 1 => install(&store, NEW),
@@ -122,31 +121,23 @@ fn restart_after_each_erase_and_program() {
             flash.protected = None;
             let published = cut == operations;
             let store = flash.open();
-            let old = store.acquire(1, digest(OLD));
-            let new = store.acquire(2, digest(NEW));
+            let old = store.acquire(1, digest(OLD), FirstUse);
+            let new = store.acquire(2, digest(NEW), FirstUse);
             let has_old = match stage {
                 0 => published,
                 1 => true,
                 _ => !published,
             };
             let has_new = stage == 2 || (stage == 1 && published);
-            assert_eq!(
-                old.as_ref().map(|lease| lease.address).ok(),
-                has_old.then_some(FIRST as usize)
-            );
-            assert_eq!(
-                new.as_ref().map(|lease| lease.address).ok(),
-                has_new.then_some((FIRST + BLOCK) as usize)
-            );
-            drop((old, new));
+            let first = FIRST as usize;
+            assert_eq!(old.ok().map(|l| l.address), has_old.then_some(first));
+            let second = first + BLOCK as usize;
+            assert_eq!(new.ok().map(|l| l.address), has_new.then_some(second));
             if has_old && has_new {
                 assert!(matches!(store.reserve(1), Err(Error::Full)));
             } else if !has_new {
-                let available = if has_old { 2 } else { 3 };
-                assert_eq!(
-                    store.reserve(available * BLOCK).unwrap().offset(),
-                    LAYOUT.end - available * BLOCK
-                );
+                let size = if has_old { 2 * BLOCK } else { 3 * BLOCK };
+                assert_eq!(store.reserve(size).unwrap().offset(), LAYOUT.end - size);
             } else {
                 assert_eq!(store.reserve(BLOCK).unwrap().offset(), FIRST);
             }
@@ -162,23 +153,19 @@ fn two_readers_pin_a_retired_generation() {
     let mut flash = Flash::blank();
     let store = flash.open();
     let old = install(&store, OLD).unwrap();
-    let first = store.acquire(old, digest(OLD)).unwrap();
-    let second = store.acquire(old, digest(OLD)).unwrap();
+    let acquire = || store.acquire(old, digest(OLD), FirstUse);
+    let first = acquire().unwrap();
+    let second = acquire().unwrap();
     let new = install(&store, NEW).unwrap();
     store.retire(old).unwrap();
-    assert!(matches!(
-        store.acquire(old, digest(OLD)),
-        Err(Error::Missing)
-    ));
+    assert_eq!(acquire().err(), Some(Error::Missing));
     assert!(matches!(store.reserve(1), Err(Error::Full)));
     drop(first);
     assert!(matches!(store.reserve(1), Err(Error::Full)));
     drop(second);
     assert_eq!(store.reserve(BLOCK).unwrap().offset(), FIRST);
-    assert_eq!(
-        store.acquire(new, digest(NEW)).unwrap().length,
-        NEW.len() as u32
-    );
+    let lease = store.acquire(new, digest(NEW), FirstUse).unwrap();
+    assert_eq!(lease.length, NEW.len() as u32);
 }
 
 #[test]
@@ -190,7 +177,7 @@ fn fragmented_space_cannot_hold_an_update() {
     store.retire(first).unwrap();
     assert_eq!(install(&store, NEW), Err(Error::Full));
     assert_eq!(store.reserve(1).unwrap().offset(), FIRST);
-    store.acquire(middle, digest(OLD)).unwrap();
+    store.acquire(middle, digest(OLD), FirstUse).unwrap();
 }
 
 #[test]
@@ -198,26 +185,24 @@ fn damaged_image_record_and_header_fail_closed() {
     let mut flash = Flash::blank();
     install(&flash.open(), OLD).unwrap();
     flash.bytes[FIRST as usize] ^= 1;
-    assert!(matches!(
-        flash.open().acquire(1, digest(OLD)),
-        Err(Error::Digest)
-    ));
+    let error = flash.open().acquire(1, digest(OLD), FirstUse).err();
+    assert_eq!(error, Some(Error::Digest));
     let bank = 2 * BLOCK as usize;
     for position in [bank, bank + 24, bank + 32 + 4] {
         let mut damaged = flash.clone();
         damaged.bytes[position] ^= 1;
-        assert!(matches!(
-            Store::open(&mut damaged, LAYOUT),
-            Err(Error::Corrupt)
-        ));
+        assert_eq!(
+            Store::open(&mut damaged, LAYOUT).err(),
+            Some(Error::Corrupt)
+        );
     }
 }
 
 async fn pause() {
     let mut pending = true;
     std::future::poll_fn(|context| {
+        context.waker().wake_by_ref();
         if std::mem::take(&mut pending) {
-            context.waker().wake_by_ref();
             Poll::Pending
         } else {
             Poll::Ready(())
@@ -233,7 +218,7 @@ fn cancel_at_every_suspension() {
         let store = flash.open();
         let old = install(&store, OLD).unwrap();
         let mut update = Box::pin(async {
-            let _lease = store.acquire(old, digest(OLD)).unwrap();
+            let _lease = store.acquire(old, digest(OLD), FirstUse).unwrap();
             let mut writer = store.reserve(NEW.len() as u32).unwrap();
             assert!(matches!(store.reserve(1), Err(Error::Busy)));
             for chunk in NEW.chunks(256) {
@@ -249,7 +234,7 @@ fn cancel_at_every_suspension() {
             break;
         }
         drop(update);
-        store.acquire(old, digest(OLD)).unwrap();
+        store.acquire(old, digest(OLD), FirstUse).unwrap();
         store.retire(old).unwrap();
         assert_eq!(store.reserve(3 * BLOCK).unwrap().offset(), FIRST);
     }
@@ -278,7 +263,7 @@ fn reader_count_cannot_wrap() {
     let mut flash = Flash::blank();
     let store = flash.open();
     let generation = install(&store, OLD).unwrap();
-    let acquire = || store.acquire(generation, digest(OLD));
+    let acquire = || store.acquire(generation, digest(OLD), FirstUse);
     let leases: Vec<_> = (0..255).map(|_| acquire().unwrap()).collect();
     assert!(matches!(acquire(), Err(Error::Busy)));
     std::thread::scope(|scope| {
@@ -296,24 +281,51 @@ fn lost_commit_acknowledgement_requires_recovery() {
         assert_eq!(install(&store, OLD), Err(Error::Storage));
         assert!(matches!(store.reserve(1), Err(Error::Storage)));
     }
-    assert!(matches!(
-        Store::open(
-            &mut flash,
-            Layout {
-                identifier: 4,
-                ..LAYOUT
-            }
-        ),
-        Err(Error::Corrupt)
-    ));
-    flash.open().acquire(1, digest(OLD)).unwrap();
+    let mut wrong = LAYOUT;
+    wrong.identifier += 1;
+    assert_eq!(Store::open(&mut flash, wrong).err(), Some(Error::Corrupt));
+    flash.open().acquire(1, digest(OLD), FirstUse).unwrap();
 }
 
 #[test]
 fn failed_readback_does_not_publish() {
     let mut flash = Flash::blank();
-    flash.reads = 2; // The two bank headers.
+    flash.reads = 0;
     assert_eq!(install(&flash.open(), OLD), Err(Error::Storage));
     flash.reads = usize::MAX;
     assert_eq!(flash.open().reserve(3 * BLOCK).unwrap().offset(), FIRST);
+}
+
+#[test]
+fn remember_only_successful_checks_of_this_generation() {
+    let mut flash = Flash::blank();
+    let expected = digest(OLD);
+    install(&flash.open(), OLD).unwrap();
+    flash.reads = 1;
+    let store = flash.open();
+    let acquire = |check| store.acquire(1, expected, check);
+    acquire(FirstUse).unwrap();
+    acquire(FirstUse).unwrap();
+    assert_eq!(acquire(Always).err(), Some(Error::Storage));
+    assert_eq!(acquire(FirstUse).err(), Some(Error::Storage));
+}
+
+#[test]
+fn reuse_the_last_slot_after_retirement() {
+    let mut flash = Flash::blank();
+    let end = FIRST + 33 * BLOCK;
+    flash.bytes.resize(end as usize, 0xff);
+    flash.reads = 34; // 33 writes and the first acquisition.
+    let store = Store::open(&mut flash, Layout { end, ..LAYOUT }).unwrap();
+    for _ in 0..32 {
+        install(&store, OLD).unwrap();
+    }
+    assert_eq!(install(&store, OLD), Err(Error::Full));
+    let last = store.acquire(32, digest(OLD), FirstUse).unwrap();
+    store.retire(32).unwrap();
+    assert_eq!(install(&store, OLD), Err(Error::Full));
+    drop(last);
+    let new = install(&store, OLD).unwrap();
+    let error = store.acquire(new, digest(OLD), FirstUse).err();
+    assert_eq!(error, Some(Error::Storage));
 }
