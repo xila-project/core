@@ -240,7 +240,7 @@ cargo test --locked -p xila-executable --features native-dev,native-linked,graph
 cargo test --locked -p xila-executable --features gdb-jit,native-linked,graphics,network \
   --test sdk -- registers_sdk_image_symbols --exact
 # The loader's own unit tests, including the 32-bit symbol file checks.
-cargo test --locked -p xila-native-loader --features gdb-jit
+cargo test --locked -p xila-native-loader --features gdb-jit,shared_libraries
 """
 
 [tasks."fuzz:run"]

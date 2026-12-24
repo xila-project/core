@@ -16,7 +16,7 @@ SECTIONS
   .text : ALIGN(16) {
     *(.literal .literal.*)
     KEEP(*(.text._xila_start))
-    *(.text .text.*)
+    *(.text .text.* .plt .plt.*)
   } :text
   .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } :text
   .got.loc : { *(.got.loc) } :text
@@ -32,6 +32,8 @@ SECTIONS
   .rela.dyn : { *(.rela.dyn) } :text
   /* lld always emits .dynsym for -pie, so its explicit :text resets the
      inherited segments even when there are no relocations. */
+  .rel.plt : { *(.rel.plt) } :text
+  .rela.plt : { *(.rela.plt) } :text
   .dynsym : { *(.dynsym) } :text
   .gnu.hash : { *(.gnu.hash) } :text
   .hash : { *(.hash) } :text

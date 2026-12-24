@@ -11,6 +11,11 @@ import tempfile
 from check_elf import (Elf, ET_DYN, PF_W, PF_X, PT_DYNAMIC, PT_LOAD, PT_NOTE,
                        SHT_DYNSYM, SHT_REL, SHT_RELA, XILA_NOTE_NAME, flags_problem)
 
+# The jump slot relocation of each machine and the symbol information of an import.
+IMPORTS = {"x86_64": (7, 0x12), "aarch64": (1026, 0x12), "arm": (22, 0x10), "riscv": (5, 0x12)}
+# The end of the LLD thunk that enters the Arm state: `add r12, pc` and `bx r12`.
+ARM_STATE_THUNK = bytes.fromhex("fc446047")
+
 
 def identifier(name):
     """FNV-1a over the symbol, separator and interface version (decision 0398)."""
@@ -57,9 +62,12 @@ SECTIONS {{
   .gnu.hash : {{ *(.gnu.hash) }} :metadata
   .dynstr : {{ *(.dynstr) }} :metadata
   .rodata : {{ *(.rodata .rodata.* .srodata .srodata.*) }} :metadata
+  .rel.plt : {{ *(.rel.plt) }} :metadata
+  .rela.plt : {{ *(.rela.plt) }} :metadata
+  .got.plt : {{ *(.got.plt) }} :metadata
   .dynamic : {{ *(.dynamic) }} :metadata :dynamic
   . = ALIGN({alignment});
-  .text : {{ *(.text .text.*) }} :code
+  .text : {{ *(.text .text.* .plt .plt.*) }} :code
   /DISCARD/ : {{ *(.ARM.exidx* .ARM.extab* .eh_frame* .comment .note.GNU-stack) }}
 }}
 """
@@ -101,11 +109,26 @@ def verify(image, symbols, version, target, float_abi):
     if any(segment["flags"] & PF_W or segment["memsz"] != segment["filesz"]
            for segment in segments):
         raise ValueError("writable or uninitialized library segment")
-    for section in elf.sections():
+    sections = list(elf.sections())
+    strings = sections[elf.shstrndx]["offset"]
+    for section in sections:
+        start = strings + section["name"]
+        name = image[start:image.index(b"\0", start)]
+        if name in (b".rel.plt", b".rela.plt"):
+            table, = [other for other in sections if other["type"] == SHT_DYNSYM]
+            size, field = (24, 4) if elf.is64 else (16, 12)
+            if any((kind, image[table["offset"] + symbol * size + field]) != IMPORTS[machine]
+                   for kind, symbol in elf.relocations(section)):
+                raise ValueError("library imports a weak, indirect or typed Thumb function")
+        if name in (b".got.plt", b".rel.plt", b".rela.plt"):
+            continue
         # SHF_WRITE and SHF_TLS also catch orphan sections assigned to a read-only segment.
         if section["size"] and (section["type"] in (SHT_REL, SHT_RELA, 14, 15, 16)
                                 or section["type"] != 6 and section["flags"] & 0x401):
             raise ValueError("library contains relocations, lifecycle arrays or writable storage")
+    # Constant data can hold the same bytes, so read the code segment only.
+    if machine == "arm" and ARM_STATE_THUNK in image[code["offset"]:code["offset"] + code["filesz"]]:
+        raise ValueError("a tail call leaves the Thumb state")
     notes, = [segment for segment in segments if segment["type"] == PT_NOTE]
     records = list(elf.notes(notes))
     if (len(records) != 2 or records[0] != (XILA_NOTE_NAME, 1, struct.pack("<I", version))

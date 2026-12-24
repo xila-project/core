@@ -5,6 +5,9 @@ use crate::elf::{
 };
 use crate::stand_in::{Arm32, Riscv32, Riscv32Attributes, Xtensa32, Xtensa32Configured};
 
+#[cfg(shared_libraries)]
+mod linking;
+
 const FILE: usize = 0x200;
 const DYNAMIC: usize = 0x120;
 const RELOC: usize = 0x190;

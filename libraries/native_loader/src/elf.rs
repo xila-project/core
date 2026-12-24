@@ -1,6 +1,10 @@
 use crate::{ELF_MAGIC, Error, Region, Version};
 use core::{alloc::Layout, marker::PhantomData, ops::Range};
 
+#[cfg(shared_libraries)]
+#[cfg_attr(not(test), expect(dead_code, reason = "only the tests bind images"))]
+pub(crate) mod linking;
+
 const SHT_INIT_ARRAY: u32 = 14;
 const SHT_FINI_ARRAY: u32 = 15;
 const SHT_PREINIT_ARRAY: u32 = 16;
@@ -321,11 +325,18 @@ pub(crate) struct Elf<'a, A: Abi> {
     pub(crate) layout: Layout,
     pub(crate) entry_offset: usize,
     pub(crate) arrays: [Range<usize>; 3],
+    #[cfg(shared_libraries)]
+    dynamic: &'a [u8],
     abi: PhantomData<A>,
 }
 
 impl<'a, A: Abi> Elf<'a, A> {
     pub(crate) fn parse(bytes: &'a [u8]) -> Result<Self, Error> {
+        Self::parse_image(bytes, false, false)
+    }
+
+    #[cfg_attr(not(shared_libraries), inline(always))]
+    fn parse_image(bytes: &'a [u8], linked: bool, library: bool) -> Result<Self, Error> {
         if !bytes.starts_with(ELF_MAGIC) {
             return Err(Error::InvalidHeader);
         }
@@ -370,7 +381,12 @@ impl<'a, A: Abi> Elf<'a, A> {
         }
         let headers = subrange(bytes, phoff, count * A::PROGRAM_HEADER).ok_or(Error::Truncated)?;
         let entry = A::word_at(header, 24).ok_or(Error::Truncated)?;
-        let (code, instruction_alignment) = instruction::<A>(entry).ok_or(Error::InvalidEntry)?;
+        let (code, instruction_alignment) = if library && entry == 0 {
+            // Exported instructions still need an aligned mapping without an entry.
+            (0, A::WORD)
+        } else {
+            instruction::<A>(entry).ok_or(Error::InvalidEntry)?
+        };
 
         let mut start = usize::MAX;
         let mut end = 0;
@@ -425,7 +441,7 @@ impl<'a, A: Abi> Elf<'a, A> {
                 _ => {}
             }
         }
-        if !entry_found {
+        if (library && (entry != 0 || start != 0 || entry_found)) || (!library && !entry_found) {
             return Err(Error::InvalidEntry);
         }
         // Preserve the congruence of every segment and Thumb entry after rebasing.
@@ -441,6 +457,8 @@ impl<'a, A: Abi> Elf<'a, A> {
             layout,
             entry_offset: entry - start,
             arrays: [0..0, 0..0, 0..0],
+            #[cfg(shared_libraries)]
+            dynamic: &[],
             abi: PhantomData,
         };
         // A static PIE always has a dynamic section, even without relocations.
@@ -463,7 +481,11 @@ impl<'a, A: Abi> Elf<'a, A> {
             let names_index = u16_at(header, sizes + 10).ok_or(Error::Truncated)?;
             crate::xtensa::check(bytes, sections, names_index, configuration)?;
         }
-        elf.read_dynamic(dynamic, sections)?;
+        #[cfg(shared_libraries)]
+        {
+            elf.dynamic = dynamic;
+        }
+        elf.read_dynamic(dynamic, sections, linked)?;
         Ok(elf)
     }
 
@@ -492,7 +514,12 @@ impl<'a, A: Abi> Elf<'a, A> {
 
     /// Locate the relocation tables and reject everything the loader would
     /// otherwise silently skip, before any memory is allocated.
-    fn read_dynamic(&mut self, dynamic: &'a [u8], sections: &[u8]) -> Result<(), Error> {
+    fn read_dynamic(
+        &mut self,
+        dynamic: &'a [u8],
+        sections: &[u8],
+        linked: bool,
+    ) -> Result<(), Error> {
         let mut rel = Table::default();
         let mut rela = Table::default();
         let mut arrays: [Table; 3] = core::array::from_fn(|_| Table::default());
@@ -505,6 +532,7 @@ impl<'a, A: Abi> Elf<'a, A> {
                     terminated = true;
                     break;
                 }
+                1 | 2 | 3 | 20 | 23 if linked => continue,
                 1 => return Err(Error::DynamicDependency),
                 7 => &mut rela.address,
                 8 => &mut rela.size,

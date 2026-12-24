@@ -12,6 +12,8 @@ workspace = true
 name = "native_loader"
 
 [features]
+# Read shared libraries and bind the function imports of an image.
+shared_libraries = []
 gdb-jit = ["dep:critical-section"]
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
 fuzzing = []
