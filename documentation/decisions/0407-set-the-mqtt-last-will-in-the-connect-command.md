@@ -42,7 +42,16 @@ fails or is stopped.
 
 ## Impact on the design priorities
 
-See the pull request for the measured flash memory of the feature. A session
+Measured on 2026-12-24 with the [size probe](../../tools/size_probe/README.md)
+(`--mqtt`) on `thumbv7em-none-eabihf`, Rust 1.100.0 and Clang 22.1.8.
+
+| Build | Flash (bytes) | Static RAM (bytes) |
+|---|---:|---:|
+| Default features | 172484 | 140 |
+| `mqtt` | 210532 | 140 |
+| `mqtt_last_will` | 211268 | 140 |
+
+The last will adds 736 bytes of flash and no static RAM. A session
 keeps the will payload with the credentials until it ends. The client library
 keeps room for the will topic in each session, with or without this feature.
 
