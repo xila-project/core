@@ -2,7 +2,8 @@ extern crate alloc;
 
 use alloc::{string::String, vec::Vec};
 
-use abi_application::{File, NativeEntry, ProcessLaunch, ProcessOwner, drive_owned};
+use abi_application::{File, NativeEntry, ProcessLaunch, ProcessOwner, XilaLifecycle, drive_owned};
+use core::ptr::NonNull;
 use stackful::Coroutine;
 
 use crate::{Error, LoadedImage};
@@ -20,27 +21,31 @@ pub struct Startup {
     pub process: Option<ProcessLaunch>,
 }
 
-impl LoadedImage {
-    /// Build the coroutine entry of the program and the owner of what it runs on.
+impl Startup {
+    /// Build the coroutine entry of a program whose code is at its final address, and the
+    /// owner of what it runs on.
     ///
     /// # Safety
-    /// Same as [`LoadedImage::spawn`].
-    unsafe fn prepare(
+    /// The loader checked `entry` and the arrays that `lifecycle` returns, and `mapping`
+    /// keeps both valid until its drop. The rest is the same as [`LoadedImage::spawn`].
+    unsafe fn prepare<M: 'static>(
         self,
-        startup: Startup,
-    ) -> Result<(impl FnOnce() -> i32 + 'static, ProcessOwner<Self>), Error> {
+        mapping: M,
+        entry: NonNull<u8>,
+        lifecycle: impl FnOnce(&M) -> *const XilaLifecycle,
+    ) -> Result<(impl FnOnce() -> i32 + 'static, ProcessOwner<M>), Error> {
         // SAFETY: the loader validated the entry point, and the owner keeps the image
         // mapped until the program can no longer run.
-        let entry: NativeEntry = unsafe { core::mem::transmute(self.entry_address().as_ptr()) };
+        let entry: NativeEntry = unsafe { core::mem::transmute(entry.as_ptr()) };
         let Startup {
             arguments,
             standard_input,
             standard_output,
             standard_error,
             process: launch,
-        } = startup;
+        } = self;
         let owner = ProcessOwner::from_startup(
-            self,
+            mapping,
             arguments,
             standard_input,
             standard_output,
@@ -53,16 +58,35 @@ impl LoadedImage {
             owner
                 .state()
                 .as_mut()
-                .set_lifecycle(owner.keep().lifecycle.interface());
-            #[cfg(dynamic_loading)]
-            if let Some(loading) = &owner.keep().loading {
+                .set_lifecycle(lifecycle(owner.keep()));
+            owner.entry(entry, launch)
+        };
+        Ok((run, owner))
+    }
+}
+
+impl LoadedImage {
+    /// # Safety
+    /// Same as [`LoadedImage::spawn`].
+    unsafe fn prepare(
+        self,
+        startup: Startup,
+    ) -> Result<(impl FnOnce() -> i32 + 'static, ProcessOwner<Self>), Error> {
+        let entry = self.entry_address();
+        // SAFETY: the image checked its entry and arrays, and owns the memory of both.
+        let (run, owner) =
+            unsafe { startup.prepare(self, entry, |image| image.lifecycle.interface())? };
+        #[cfg(dynamic_loading)]
+        if let Some(loading) = &owner.keep().loading {
+            // SAFETY: the program does not run yet, and the owner keeps the interface at
+            // this address until the program can no longer run.
+            unsafe {
                 owner
                     .state()
                     .as_mut()
                     .set_loading(core::ptr::from_ref(loading).cast());
             }
-            owner.entry(entry, launch)
-        };
+        }
         Ok((run, owner))
     }
 

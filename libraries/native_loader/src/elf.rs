@@ -637,10 +637,17 @@ impl<'a, A: Abi> Elf<'a, A> {
 
     /// The relocated entries must point into file-backed executable code.
     pub(crate) fn check_array_entries(&self, image: &[u8], execution: usize) -> Result<(), Error> {
+        self.check_arrays(|range| image.get(range), execution)
+    }
+
+    /// `bytes` returns the relocated bytes of a range relative to `start`.
+    fn check_arrays<'b>(
+        &self,
+        bytes: impl Fn(Range<usize>) -> Option<&'b [u8]>,
+        execution: usize,
+    ) -> Result<(), Error> {
         for range in &self.arrays {
-            let array = image
-                .get(range.clone())
-                .ok_or(Error::InvalidLifecycleArray)?;
+            let array = bytes(range.clone()).ok_or(Error::InvalidLifecycleArray)?;
             for entry in array.chunks_exact(A::WORD) {
                 let (code, size) = A::word_at(entry, 0)
                     .filter(|pointer| *pointer != 0)
@@ -822,6 +829,27 @@ impl<'a, A: Abi> Elf<'a, A> {
                 return Err(Error::InvalidSegment);
             }
         }
+        self.each_relocation(|target, explicit| {
+            let offset = target - self.start;
+            let addend = explicit
+                .or_else(|| A::word_at(image, offset))
+                .ok_or(Error::InvalidRelocationTarget)?;
+            let bias = if split {
+                self.split_bias_for(addend, data_bias, execution_bias)?
+            } else {
+                data_bias
+            };
+            A::put_word(image, offset, bias.wrapping_add(addend))
+                .ok_or(Error::InvalidRelocationTarget)
+        })
+    }
+
+    /// Validate each relocation, then pass the virtual address of its target and its
+    /// addend. An addend of `None` is the word at the target.
+    fn each_relocation(
+        &self,
+        mut apply: impl FnMut(usize, Option<usize>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         for (table, explicit) in [(self.rel, false), (self.rela, true)] {
             let stride = if explicit { 3 * A::WORD } else { 2 * A::WORD };
             for entry in table.chunks_exact(stride) {
@@ -845,29 +873,17 @@ impl<'a, A: Abi> Elf<'a, A> {
                 {
                     return Err(Error::InvalidRelocationTarget);
                 }
-                let offset = target - self.start;
-                let in_place = A::word_at(image, offset).ok_or(Error::InvalidRelocationTarget);
-                // Xtensa uses the literal's in-place addend even for RELA.
-                let addend = if explicit {
-                    let addend = word(2 * A::WORD)?;
-                    if A::ARCH == Arch::Xtensa {
-                        if addend != 0 {
-                            return Err(Error::InvalidRelocationAddend);
-                        }
-                        in_place?
-                    } else {
-                        addend
+                let mut addend = None;
+                if explicit {
+                    let value = word(2 * A::WORD)?;
+                    // Xtensa uses the literal's in-place addend even for RELA.
+                    if A::ARCH != Arch::Xtensa {
+                        addend = Some(value);
+                    } else if value != 0 {
+                        return Err(Error::InvalidRelocationAddend);
                     }
-                } else {
-                    in_place?
-                };
-                let bias = if split {
-                    self.split_bias_for(addend, data_bias, execution_bias)?
-                } else {
-                    data_bias
-                };
-                A::put_word(image, offset, bias.wrapping_add(addend))
-                    .ok_or(Error::InvalidRelocationTarget)?;
+                }
+                apply(target, addend)?;
             }
         }
         Ok(())
