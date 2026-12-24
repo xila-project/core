@@ -263,7 +263,7 @@ async fn setup_with(
     let device = file_system::MemoryDevice::<512>::new_static(320 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, fs, 1).unwrap(),
     ));
     let mut context = ExecutableContext::new(tasks, users, vfs, time);
     context.formats = const { &[LOADER.registration()] };

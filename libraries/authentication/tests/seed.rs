@@ -56,7 +56,7 @@ async fn mount(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
     ));
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time, file_system).unwrap(),
+        virtual_file_system::initialize(task_manager, users_manager, time, file_system, 1).unwrap(),
     ));
     let task = task_manager.get_current_task_identifier().await;
     if create_hierarchy {

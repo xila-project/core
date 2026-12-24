@@ -30,7 +30,8 @@ async fn file_writes_do_not_yield_while_the_graphics_guard_is_held() {
     let options = little_fs::Options::new(256);
     little_fs::FileSystem::format(device, options).unwrap();
     let storage = little_fs::FileSystem::new(device, options).unwrap();
-    let file_system = virtual_file_system::initialize(task_manager, users, time, storage).unwrap();
+    let file_system =
+        virtual_file_system::initialize(task_manager, users, time, storage, 1).unwrap();
     let mut file = File::open(
         &file_system,
         caller,

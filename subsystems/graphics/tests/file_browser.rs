@@ -24,7 +24,7 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
     little_fs::FileSystem::format(device, options).unwrap();
     let fs = little_fs::FileSystem::new(device, options).unwrap();
     let vfs: &'static VirtualFileSystem = Box::leak(Box::new(
-        virtual_file_system::initialize(manager, users, time, fs).unwrap(),
+        virtual_file_system::initialize(manager, users, time, fs, 1).unwrap(),
     ));
     vfs.set_permissions(caller, "/", Permissions::from_octal(0o755).unwrap())
         .await
@@ -267,7 +267,7 @@ async fn virtual_file_system_pages_reach_every_entry_once() {
     little_fs::FileSystem::format(device, options).unwrap();
     let fs = little_fs::FileSystem::new(device, options).unwrap();
     let vfs: &'static VirtualFileSystem = Box::leak(Box::new(
-        virtual_file_system::initialize(manager, users, time, fs).unwrap(),
+        virtual_file_system::initialize(manager, users, time, fs, 1).unwrap(),
     ));
     vfs.set_permissions(caller, "/", Permissions::from_octal(0o755).unwrap())
         .await
@@ -474,7 +474,7 @@ mod component_tests {
         little_fs::FileSystem::format(device, options).unwrap();
         let fs = little_fs::FileSystem::new(device, options).unwrap();
         let vfs: &'static virtual_file_system::VirtualFileSystem = Box::leak(Box::new(
-            virtual_file_system::initialize(task_manager, users, time, fs).unwrap(),
+            virtual_file_system::initialize(task_manager, users, time, fs, 1).unwrap(),
         ));
         vfs.set_permissions(
             caller,

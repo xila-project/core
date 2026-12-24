@@ -68,26 +68,42 @@ impl MountOptions {
     }
 }
 
+/// Create the virtual file system over `root_file_system`.
+///
+/// `node_generation` is the upper 32 bits of each device and pipe inode of this
+/// start. A device node or a pipe node on a persistent file system stays after
+/// a restart. The number makes sure that such a node does not name a device or
+/// a pipe of this start. 0 becomes 1, because an inode with the upper half 0
+/// comes from a system without this number.
+///
+/// The number must be different at each start. It does not have to be secret,
+/// so a pseudorandom number is enough. With a constant, the removal of an old
+/// node, or a mount over it, can free the entry of a device of this start. If
+/// the read of the source fails, do not continue without a message.
 pub fn initialize(
     task_manager: &'static task::Manager,
     users_manager: &'static users::Manager,
     time_manager: &'static time::Manager<'static>,
     root_file_system: impl FileSystemOperations + 'static,
+    node_generation: u32,
 ) -> Result<VirtualFileSystem> {
     initialize_with_options(
         task_manager,
         users_manager,
         time_manager,
         root_file_system,
+        node_generation,
         MountOptions::default(),
     )
 }
 
+/// [`initialize`] with mount options for the root file system.
 pub fn initialize_with_options(
     task_manager: &'static task::Manager,
     users_manager: &'static users::Manager,
     time_manager: &'static time::Manager<'static>,
     root_file_system: impl FileSystemOperations + 'static,
+    node_generation: u32,
     options: MountOptions,
 ) -> Result<VirtualFileSystem> {
     Ok(VirtualFileSystem::new_with_options(
@@ -95,6 +111,7 @@ pub fn initialize_with_options(
         users_manager,
         time_manager,
         root_file_system,
+        node_generation,
         options,
     ))
 }
@@ -118,6 +135,9 @@ pub struct VirtualFileSystem {
     pipes: RwLock<CriticalSectionRawMutex, PipeMap>,
     /// Set by [`Self::shutdown_storage`]; never cleared.
     writes_frozen: portable_atomic::AtomicBool,
+    /// The upper half of each new device and pipe inode, never 0 (see
+    /// [`initialize`]).
+    node_generation: u32,
     /// Storage work charged by asynchronous operations that yield to the
     /// executor (see [`crate::cooperative`]). One byte, in the padding after
     /// `writes_frozen`.
@@ -168,6 +188,11 @@ impl VirtualFileSystem {
         self.users_manager
     }
 
+    /// New device and pipe inodes are above this number.
+    fn inode_base(&self) -> ::file_system::Inode {
+        ::file_system::Inode::from(self.node_generation) << 32
+    }
+
     /// The cooperative yield budget (see [`crate::cooperative`]).
     pub(crate) fn yield_budget(&self) -> &crate::cooperative::YieldBudget {
         &self.yield_budget
@@ -193,26 +218,31 @@ impl VirtualFileSystem {
         self.yield_budget.yield_then(1, self.file_systems.write())
     }
 
+    /// Create the virtual file system. See [`initialize`] for `node_generation`.
     pub fn new(
         task_manager: &'static task::Manager,
         users_manager: &'static users::Manager,
         time_manager: &'static time::Manager<'static>,
         root_file_system: impl FileSystemOperations + 'static,
+        node_generation: u32,
     ) -> Self {
         Self::new_with_options(
             task_manager,
             users_manager,
             time_manager,
             root_file_system,
+            node_generation,
             MountOptions::default(),
         )
     }
 
+    /// [`Self::new`] with mount options for the root file system.
     pub fn new_with_options(
         task_manager: &'static task::Manager,
         users_manager: &'static users::Manager,
         time_manager: &'static time::Manager<'static>,
         root_file_system: impl FileSystemOperations + 'static,
+        node_generation: u32,
         options: MountOptions,
     ) -> Self {
         let file_systems = vec![InternalFileSystem {
@@ -236,6 +266,7 @@ impl VirtualFileSystem {
             block_device: RwLock::new(InodeMap::new()),
             pipes: RwLock::new(InodeMap::new()),
             writes_frozen: portable_atomic::AtomicBool::new(false),
+            node_generation: node_generation.max(1),
             yield_budget: crate::cooperative::YieldBudget::new(),
             owed: BlockingMutex::new(RefCell::new(alloc::vec::Vec::new())),
             #[cfg(feature = "storage-format")]

@@ -240,7 +240,7 @@ mod encoder_tests {
         little_fs::FileSystem::format(device, options).unwrap();
         let file_system = little_fs::FileSystem::new(device, options).unwrap();
         let vfs: &'static virtual_file_system::VirtualFileSystem = Box::leak(Box::new(
-            virtual_file_system::initialize(task_manager, users, time, file_system).unwrap(),
+            virtual_file_system::initialize(task_manager, users, time, file_system, 1).unwrap(),
         ));
         vfs.set_permissions(
             caller,

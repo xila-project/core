@@ -150,6 +150,7 @@ async fn spawn(
             users_manager,
             time_manager,
             file_system,
+            1,
             MountOptions::default(),
         )
         .unwrap(),
@@ -799,7 +800,10 @@ async fn failed_node_creation_undoes_the_mount_hook() {
         vfs.mount_static(task, Path::new(path), hook_item(block, hook))
             .await
             .unwrap();
-        assert_eq!(vfs.get_statistics(&Path::new(path)).await.unwrap().inode, 1);
+        assert_eq!(
+            vfs.get_statistics(&Path::new(path)).await.unwrap().inode,
+            (1 << 32) + 1
+        );
     }
 }
 
@@ -870,7 +874,10 @@ async fn failed_named_pipe_mount_leaves_no_entry_or_registration() {
 
     // The failed attempt did not keep an inode: the retry takes the first one.
     vfs.create_named_pipe(&path, 512, task).await.unwrap();
-    assert_eq!(vfs.get_statistics(&Path::new(path)).await.unwrap().inode, 1);
+    assert_eq!(
+        vfs.get_statistics(&Path::new(path)).await.unwrap().inode,
+        (1 << 32) + 1
+    );
     File::open(vfs, task, path, AccessFlags::Read.into())
         .await
         .unwrap()

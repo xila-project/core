@@ -131,8 +131,7 @@ impl VirtualFileSystem {
         if let Some(pipes) = named_pipes.as_mut() {
             pipes.remove(&inode);
         }
-        self.release_device_node(target_file_system, kind, inode)
-            .await;
+        self.release_device_node(kind, inode).await;
 
         Ok(())
     }
@@ -583,8 +582,7 @@ impl VirtualFileSystem {
             target_file_system.rename(old_relative, new_relative)?;
         }
         if let Some((kind, inode)) = replaced {
-            self.release_device_node(target_file_system, kind, inode)
-                .await;
+            self.release_device_node(kind, inode).await;
         }
 
         Ok(())

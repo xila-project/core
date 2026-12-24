@@ -28,7 +28,7 @@ pub(crate) async fn initialize_with_managers() -> (
     let file_system = little_fs::FileSystem::new(device, options).unwrap();
 
     let virtual_file_system = Box::leak(Box::new(
-        virtual_file_system::initialize(task_instance, users_manager, time_manager, file_system)
+        virtual_file_system::initialize(task_instance, users_manager, time_manager, file_system, 1)
             .unwrap(),
     ));
 

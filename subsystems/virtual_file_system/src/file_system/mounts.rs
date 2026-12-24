@@ -8,7 +8,9 @@ use crate::pipe::Pipe;
 use ::file_system::{BlockDevice, CharacterDevice, Permission, Permissions};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
-use file_system::{AttributeFlags, Attributes, FileSystemOperations, Kind, MountOperations, Path};
+use file_system::{
+    AttributeFlags, Attributes, FileSystemOperations, Inode, Kind, MountOperations, Path,
+};
 use io_error::Result;
 use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
@@ -191,12 +193,7 @@ impl VirtualFileSystem {
                     relative_path,
                 )?;
                 drop(block_devices);
-                self.release_device_node(
-                    underlying_file_system.file_system,
-                    Kind::BlockDevice,
-                    inode,
-                )
-                .await;
+                self.release_device_node(Kind::BlockDevice, inode).await;
             }
             Kind::CharacterDevice => {
                 let mut character_devices = self.character_device.write().await;
@@ -215,12 +212,7 @@ impl VirtualFileSystem {
                     relative_path,
                 )?;
                 drop(character_devices);
-                self.release_device_node(
-                    underlying_file_system.file_system,
-                    Kind::CharacterDevice,
-                    inode,
-                )
-                .await;
+                self.release_device_node(Kind::CharacterDevice, inode).await;
             }
             _ => {
                 return Err(io_error::Kind::Unsupported);
@@ -475,7 +467,9 @@ impl VirtualFileSystem {
             ItemStatic::BlockDevice(device) => {
                 let mut devices = self.block_device.write().await;
                 self.settle_block_devices(&mut devices);
-                let inode = devices.allocate_inode().ok_or(io_error::Kind::NoSpace)?;
+                let inode = devices
+                    .allocate_inode(self.inode_base())
+                    .ok_or(io_error::Kind::NoSpace)?;
                 mount(Kind::BlockDevice, inode)?;
                 devices.insert(
                     inode,
@@ -491,10 +485,13 @@ impl VirtualFileSystem {
                 let mut devices = self.character_device.write().await;
                 self.settle_character_devices(&mut devices);
                 let previous = node.as_ref().and_then(|node| node.get_inode().copied());
-                // Keep the inode of the node, if no other device has it.
+                // Keep the inode of the node, if no other device has it. An
+                // inode without a generation can be on more than one old node.
                 let inode = previous
-                    .filter(|inode| *inode != 0 && devices.get_mut(inode).is_none())
-                    .or_else(|| devices.allocate_inode())
+                    .filter(|inode| {
+                        *inode > Inode::from(u32::MAX) && devices.get_mut(inode).is_none()
+                    })
+                    .or_else(|| devices.allocate_inode(self.inode_base()))
                     .ok_or(io_error::Kind::NoSpace)?;
                 mount(Kind::CharacterDevice, inode)?;
                 devices.insert(
@@ -507,7 +504,7 @@ impl VirtualFileSystem {
                 drop(devices);
                 // The node now names this device and no longer the previous one.
                 if let Some(previous) = previous.filter(|previous| *previous != inode) {
-                    self.release_device_node(parent, Kind::CharacterDevice, previous)
+                    self.release_device_node(Kind::CharacterDevice, previous)
                         .await;
                 }
             }
@@ -527,7 +524,9 @@ impl VirtualFileSystem {
             }
             ItemStatic::Pipe(ref pipe) => {
                 let mut pipes = self.pipes.write().await;
-                let inode = pipes.allocate_inode().ok_or(io_error::Kind::NoSpace)?;
+                let inode = pipes
+                    .allocate_inode(self.inode_base())
+                    .ok_or(io_error::Kind::NoSpace)?;
                 mount(Kind::Pipe, inode)?;
                 pipes.insert(inode, InternalPipe { pipe: pipe.clone() });
             }

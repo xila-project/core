@@ -82,7 +82,7 @@ async fn a_start_frees_its_state_and_reports_a_failed_allocation() {
     let file_system =
         little_fs::FileSystem::new_format(device, little_fs::Options::new(64)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, file_system).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, file_system, 1).unwrap(),
     ));
     vfs.mount_character_device(task, "/null", drivers_core::NullDevice)
         .await
