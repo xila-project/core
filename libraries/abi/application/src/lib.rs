@@ -30,22 +30,7 @@ mod network_types;
 mod poll;
 mod process;
 mod registry;
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-))]
+#[cfg(stack_switching)]
 mod runner;
 mod startup;
 #[cfg(feature = "network")]
@@ -139,22 +124,7 @@ pub use heap::{
 pub use system_table::{XILA_SYSTEM_TABLE, XilaSystemTable};
 
 cfg_select! {
-    any(
-        all(
-            any(target_arch = "x86_64", target_arch = "aarch64"),
-            target_os = "linux"
-        ),
-        all(
-            any(
-                target_arch = "x86_64",
-                target_arch = "aarch64",
-                target_arch = "arm",
-                target_arch = "riscv32",
-                target_arch = "xtensa"
-            ),
-            target_os = "none"
-        )
-    ) => {
+    stack_switching => {
         pub use runner::{AnyProcessOwner, NativeEntry, ProcessOwner, drive_owned, start_process};
         use stackful::{is_in_coroutine, suspend_on, suspend_on_cancellable};
         pub use threads::drive_process;

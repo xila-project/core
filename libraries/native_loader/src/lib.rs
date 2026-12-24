@@ -286,39 +286,9 @@ impl Drop for Mapping {
     }
 }
 
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-))]
+#[cfg(stack_switching)]
 mod run;
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-))]
+#[cfg(stack_switching)]
 pub use run::Startup;
 
 #[cfg(all(test, target_arch = "x86_64", target_endian = "little"))]

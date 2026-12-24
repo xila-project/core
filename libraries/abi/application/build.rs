@@ -1,12 +1,15 @@
 mod generate_api;
 mod generate_rust;
 mod generate_status;
+#[path = "../../stackful/stack_switching.rs"]
+mod stack_switching;
 
 use std::{
     env, fs,
     path::{Path, PathBuf},
 };
 fn main() {
+    stack_switching::declare();
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let mut config = cbindgen::Config {

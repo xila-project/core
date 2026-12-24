@@ -9,64 +9,13 @@ embedded_i18n::i18n!("locales");
 mod building;
 mod error;
 mod format;
-#[cfg(all(
-    feature = "native-linked",
-    any(
-        all(
-            any(target_arch = "x86_64", target_arch = "aarch64"),
-            target_os = "linux"
-        ),
-        all(
-            any(
-                target_arch = "x86_64",
-                target_arch = "aarch64",
-                target_arch = "arm",
-                target_arch = "riscv32",
-                target_arch = "xtensa"
-            ),
-            target_os = "none"
-        )
-    )
-))]
+#[cfg(all(feature = "native-linked", stack_switching))]
 mod linked;
-#[cfg(all(
-    feature = "native-dev",
-    any(
-        all(
-            any(target_arch = "x86_64", target_arch = "aarch64"),
-            target_os = "linux"
-        ),
-        all(
-            any(
-                target_arch = "x86_64",
-                target_arch = "aarch64",
-                target_arch = "arm",
-                target_arch = "riscv32",
-                target_arch = "xtensa"
-            ),
-            target_os = "none"
-        )
-    )
-))]
+#[cfg(all(feature = "native-dev", stack_switching))]
 mod native;
 #[cfg(all(
     any(feature = "native-dev", feature = "native-linked"),
-    any(
-        all(
-            any(target_arch = "x86_64", target_arch = "aarch64"),
-            target_os = "linux"
-        ),
-        all(
-            any(
-                target_arch = "x86_64",
-                target_arch = "aarch64",
-                target_arch = "arm",
-                target_arch = "riscv32",
-                target_arch = "xtensa"
-            ),
-            target_os = "none"
-        )
-    )
+    stack_switching
 ))]
 mod process_host;
 mod standard;
@@ -82,69 +31,15 @@ pub use format::{
     ExecutableFormat, FormatHandler, FormatLaunch, FormatRequest, Home, Identity, Launch,
     NetworkRights,
 };
-#[cfg(all(
-    feature = "native-linked",
-    any(
-        all(
-            any(target_arch = "x86_64", target_arch = "aarch64"),
-            target_os = "linux"
-        ),
-        all(
-            any(
-                target_arch = "x86_64",
-                target_arch = "aarch64",
-                target_arch = "arm",
-                target_arch = "riscv32",
-                target_arch = "xtensa"
-            ),
-            target_os = "none"
-        )
-    )
-))]
+#[cfg(all(feature = "native-linked", stack_switching))]
 #[doc(hidden)]
 pub use linked::AtomicBool;
-#[cfg(all(
-    feature = "native-linked",
-    any(
-        all(
-            any(target_arch = "x86_64", target_arch = "aarch64"),
-            target_os = "linux"
-        ),
-        all(
-            any(
-                target_arch = "x86_64",
-                target_arch = "aarch64",
-                target_arch = "arm",
-                target_arch = "riscv32",
-                target_arch = "xtensa"
-            ),
-            target_os = "none"
-        )
-    )
-))]
+#[cfg(all(feature = "native-linked", stack_switching))]
 pub use linked::{
     BUSY_FAILURE, LinkedArguments, LinkedEntry, LinkedHome, LinkedOptions, START_FAILURE,
     linked_entry, run_linked, run_linked_exclusive,
 };
-#[cfg(all(
-    feature = "native-dev",
-    any(
-        all(
-            any(target_arch = "x86_64", target_arch = "aarch64"),
-            target_os = "linux"
-        ),
-        all(
-            any(
-                target_arch = "x86_64",
-                target_arch = "aarch64",
-                target_arch = "arm",
-                target_arch = "riscv32",
-                target_arch = "xtensa"
-            ),
-            target_os = "none"
-        )
-    )
-))]
+#[cfg(all(feature = "native-dev", stack_switching))]
 pub use native::NativeFormat;
 
 pub use standard::Standard;
@@ -281,22 +176,7 @@ enum ExecutableSource<'a> {
     Path(&'a Path),
     #[cfg(all(
         any(feature = "native-dev", feature = "native-linked"),
-        any(
-            all(
-                any(target_arch = "x86_64", target_arch = "aarch64"),
-                target_os = "linux"
-            ),
-            all(
-                any(
-                    target_arch = "x86_64",
-                    target_arch = "aarch64",
-                    target_arch = "arm",
-                    target_arch = "riscv32",
-                    target_arch = "xtensa",
-                ),
-                target_os = "none"
-            )
-        )
+        stack_switching
     ))]
     Opened {
         name: &'a str,
@@ -371,22 +251,7 @@ fn execute_inner_body<'a>(
             }
             #[cfg(all(
                 any(feature = "native-dev", feature = "native-linked"),
-                any(
-                    all(
-                        any(target_arch = "x86_64", target_arch = "aarch64"),
-                        target_os = "linux"
-                    ),
-                    all(
-                        any(
-                            target_arch = "x86_64",
-                            target_arch = "aarch64",
-                            target_arch = "arm",
-                            target_arch = "riscv32",
-                            target_arch = "xtensa",
-                        ),
-                        target_os = "none"
-                    )
-                )
+                stack_switching
             ))]
             ExecutableSource::Opened {
                 name,
