@@ -183,8 +183,9 @@ The platform implements `ExecutableMemory`, including cache synchronization
 and executable permissions appropriate to its hardware
 ([Platforms #115](https://github.com/xila-project/platforms/issues/115)).
 The loader recognizes Xtensa ELF images and builds its coroutine backend for
-Xtensa. Test progress for Xtensa hardware is tracked in
-[Core #795](https://github.com/xila-project/core/issues/795).
+Xtensa. [Core #795](https://github.com/xila-project/core/issues/795) is closed.
+Its emulator test did not run a native program. The issue records no loader
+test result on Xtensa hardware.
 
 Image size is the contiguous virtual span including BSS, gaps and alignment
 padding. The raw-file handler holds the original file buffer until installation
