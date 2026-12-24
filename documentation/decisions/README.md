@@ -209,3 +209,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0399](0399-add-a-tcp-client-device.md) | Add a TCP client device | Accepted | 2026-12-24 |
 | [0400](0400-store-immutable-images.md) | Store immutable images outside LittleFS | Accepted | 2026-12-24 |
 | [0401](0401-run-native-images-from-the-code-store.md) | Run native images from the code store | Accepted | 2026-12-24 |
+| [0403](0403-bound-http-server-framing.md) | Bound HTTP server request heads and responses | Accepted | 2026-12-24 |

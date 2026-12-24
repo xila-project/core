@@ -15,6 +15,7 @@ critical-section = { version = "1.2", features = ["restore-state-bool"] }
 drivers_core = { package = "xila-drivers-core", path = "../../drivers/core", optional = true }
 embassy-time-driver = "0.2"
 xila = { path = "../../core" }
+xila_http = { path = "../../libraries/http", optional = true }
 
 [features]
 native_loader = ["dep:native_loader", "dep:stackful"]
@@ -37,6 +38,7 @@ log_ring = [
 ]
 graphics_capture = ["graphics", "xila/graphics_user_interface_inspection"]
 heap_statistics = ["xila/heap_statistics"]
+http_server = ["dep:xila_http", "xila_http/server"]
 # The on-screen keyboard and the login that restores its layout.
 keyboard = ["graphics"]
 multicast_dns = ["xila/multicast_dns"]

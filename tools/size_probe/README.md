@@ -55,6 +55,10 @@ Run `mise run size:probe -- --native-stored-image` to compare the launch of a
 native program from the code store with the store and the RAM loader, alone and
 together.
 
+Run `mise run size:probe -- --http-server` to measure the `xila_http`
+`server` feature. The probe parses a request with 16 header slots and
+writes a response with one extra field. It does not decode a body.
+
 These comparisons do not update the baseline or use its growth limits.
 
 The report counts `.text + .rodata + .data` as flash and `.data + .bss` as

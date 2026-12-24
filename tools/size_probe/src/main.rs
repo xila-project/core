@@ -268,6 +268,9 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
     #[cfg(feature = "console_protocol")]
     probe_console(inputs.console_input);
 
+    #[cfg(feature = "http_server")]
+    probe_http(inputs.path.as_bytes());
+
     #[cfg(feature = "graphics")]
     {
         let manager = black_box(drive(xila::graphics::initialize_with_input_devices(
@@ -366,4 +369,33 @@ fn measure_store(
     )?;
     black_box(&lease);
     store.retire(generation)
+}
+
+#[cfg(feature = "http_server")]
+fn probe_http(input: &[u8]) {
+    use xila_http::server::{CONTINUE, EMPTY_HEADER, Header, parse_request_head};
+    let mut headers = [EMPTY_HEADER; 16];
+    match parse_request_head(input, 2048, &mut headers) {
+        Ok(Some(request)) => {
+            if request.expect_continue {
+                black_box(CONTINUE);
+            }
+            let mut output = [0; 256];
+            let fields = [Header {
+                name: black_box("Content-Type"),
+                value: black_box(b"text/plain"),
+            }];
+            let _ = black_box(request.response_writer().write(
+                &mut output,
+                black_box(200),
+                &fields,
+                black_box(input),
+            ));
+            black_box(request);
+        }
+        Ok(None) => {}
+        Err(error) => {
+            black_box(error.response());
+        }
+    }
 }
