@@ -43,19 +43,27 @@ Erase the other bank. Copy the occupied records with the change. Write the heade
 Seal with one program unit of `0xc2` at offset zero last. Start at sequence 1 in bank 1. Alternate by parity and reject overflow.
 On a seal error stop operations until reopen. The seal may have reached flash.
 
-Ignore banks with an erased seal area. Check sealed headers and every occupied record in the newest bank.
-Reject damage because older snapshots can reference reused extents. Interrupted reservations need no cleanup. Restart ends all mappings.
-Test cuts between operations. Torn hardware operations, loss of a complete seal and malicious rewrites need separate protection.
+A power cut during an erase or a program can leave any mix of old and new bits. Some parts write zeros before an erase: a cut in the first activation can then need a new erase of both banks. Ignore a bank if its seal is not complete and
+each seal byte keeps the bits of `0xc2`: its erase or its seal program did not finish. Check the header and every occupied record of a sealed bank.
+Use the newest usable bank. Refuse to open the store only if a damaged bank exists and no bank is usable.
+Interrupted reservations need no cleanup. Restart ends all mappings. The tests cut each operation before, after and inside its change.
+
+The store cannot tell a cut from later damage, so it prefers access to the images:
+
+- If the newest bank is damaged, the store uses the previous snapshot. The last activation is then lost, or the last retired generation returns.
+  The next activation can use a generation number again. The digest still refuses an image whose extent holds other bytes.
+- If the seal of the only sealed bank gains bits, the store opens as blank.
+- The package journal must compare the generations after each restart. Malicious rewrites need separate protection.
 
 ## Impact on the design priorities
 
 On 2026-12-24 the Thumb probe used 172608 bytes of flash and 140 of static RAM at the base and with the feature off.
 Increasing the limit from 16 to 32 slots added 8 bytes of flash and 20 bytes of state for the wider mask and extra readers.
-With 32 slots it used 176496 bytes of flash without the check mask and 176552 with it. Static RAM stayed at 140.
-The mask adds 56 bytes of flash and 4 bytes of caller state. The store uses 72 bytes, the writer 24, the verified guard 56 and a lease 16.
+The mask adds 56 bytes of flash and 4 bytes of caller state. The recovery rules did not change the total.
+With all three, the probe uses 176552 bytes of flash. Static RAM stays at 140. The store uses 72 bytes, the writer 24, the verified guard 56 and a lease 12.
 The original 16-slot scan saved 128 bytes of state and 136 bytes of flash against a range index. A scan now takes at most 33 passes.
-The study measured 2964 bytes of text without records. This link adds 3904 bytes of text and 40 of constants.
-Journal read, encode, find, commit, word and checksum symbols total 1282 bytes. Readback shares the hash implementation.
+The study measured 2964 bytes of text without records. This link adds 3920 bytes of text and 24 of constants.
+Readback shares the hash implementation.
 The study included relocation. Peak stack and processor time remain unmeasured.
 
 ## Open questions and recommendations

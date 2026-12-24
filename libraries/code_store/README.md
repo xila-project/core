@@ -1,11 +1,11 @@
 # Immutable image store
 
-Enable `xila/code_store` for the host experiment. The library uses no heap.
-Run `cargo test --locked -p xila-code-store` for the NOR flash tests and `mise run size:probe -- --code-store` for the Cortex-M4F comparison.
+The library uses no heap. No board has a backend yet.
+Run `cargo test --locked -p xila-code-store` for the NOR flash tests.
 
-Give `Store::open` exclusive access to a trusted partition range with stable geometry.
+Give `Store::open` exclusive access to a trusted partition range with stable geometry. Erase its first 8192 bytes before the first use.
 The erase size must divide 4096. The program size must divide 16 and fit one erase block.
-Complete writes in order. Keep execution addresses valid while the store exists.
+Complete writes in order, with the flash rules of `Backend`. Keep execution addresses valid while the store exists.
 
 Use one owner for store operations. A writer excludes other operations.
 A lease can move to another thread. Keep it until the mapping has no users.

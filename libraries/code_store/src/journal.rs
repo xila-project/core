@@ -1,5 +1,7 @@
 use super::{Backend, Digest, Error, GRANULE, Layout, Result, SLOTS};
 
+const SEAL: u8 = 0xc2;
+
 pub(super) struct Journal<'a> {
     pub backend: &'a mut dyn Backend,
     pub layout: Layout,
@@ -69,42 +71,59 @@ impl<'a> Journal<'a> {
         {
             return Err(Error::Geometry);
         }
-        let mut sequence = 0;
-        let mut occupied = 0;
-        for index in 0..2 {
-            let mut header = [0; 32];
-            backend.read(layout.start + index * GRANULE, &mut header)?;
-            if header[..16] == [0xff; 16] {
-                continue;
-            }
-            let number = word(&header[20..]);
-            if header[..backend.program_size() as usize]
-                .iter()
-                .any(|&byte| byte != 0xc2)
-                || word(&header[16..]) != layout.identifier
-                || number == 0
-                || number % 2 != index
-                || word(&header[28..]) != checksum(&header[16..28])
-            {
-                return Err(Error::Corrupt);
-            }
-            if number > sequence {
-                sequence = number;
-                occupied = word(&header[24..]);
-            }
-        }
         let mut journal = Self {
             backend,
             layout,
-            sequence,
-            occupied,
+            sequence: 0,
+            occupied: 0,
             checked: 0,
             poisoned: false,
         };
-        for slot in 0..SLOTS {
-            journal.read(slot)?;
+        let mut newest = (0, 0);
+        let mut damaged = false;
+        for index in 0..2 {
+            match journal.select(index) {
+                Ok(()) => newest = newest.max((journal.sequence, journal.occupied)),
+                Err(Error::Corrupt) => damaged = true,
+                Err(error) => return Err(error),
+            }
+        }
+        (journal.sequence, journal.occupied) = newest;
+        if damaged && journal.sequence == 0 {
+            return Err(Error::Corrupt);
         }
         Ok(journal)
+    }
+
+    /// Use one bank and check each of its records. A bank without a seal has sequence 0.
+    fn select(&mut self, index: u32) -> Result<()> {
+        let mut header = [0; 32];
+        self.backend
+            .read(self.layout.start + index * GRANULE, &mut header)?;
+        (self.sequence, self.occupied) = (0, 0);
+        let seal = &header[..self.backend.program_size() as usize];
+        if seal.iter().any(|&byte| byte != SEAL) {
+            // An unfinished erase or program leaves some bits of the seal at one, and
+            // clears no other bit.
+            return if seal.iter().all(|&byte| byte & SEAL == SEAL) {
+                Ok(())
+            } else {
+                Err(Error::Corrupt)
+            };
+        }
+        self.sequence = word(&header[20..]);
+        self.occupied = word(&header[24..]);
+        if word(&header[16..]) != self.layout.identifier
+            || self.sequence == 0
+            || self.sequence % 2 != index
+            || word(&header[28..]) != checksum(&header[16..28])
+        {
+            return Err(Error::Corrupt);
+        }
+        for slot in 0..SLOTS {
+            self.read(slot)?;
+        }
+        Ok(())
     }
 
     pub fn next(&self) -> Result<u32> {
@@ -186,7 +205,7 @@ impl<'a> Journal<'a> {
         self.backend.program(bank + 16, &header)?;
         // A failed seal can still have reached flash. Block reuse until reopen.
         let unit = self.backend.program_size() as usize;
-        if let Err(error) = self.backend.program(bank, &[0xc2; 16][..unit]) {
+        if let Err(error) = self.backend.program(bank, &[SEAL; 16][..unit]) {
             self.poisoned = true;
             return Err(error);
         }

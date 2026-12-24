@@ -25,8 +25,14 @@ pub enum Error {
 }
 pub type Result<T> = core::result::Result<T, Error>;
 
-/// Exclusive partition access. Each operation completes before it returns.
-/// Erase one block. Program aligned multiples of the program size.
+/// Exclusive partition access with the rules of NOR flash. Each operation completes
+/// before it returns.
+///
+/// - `erase` changes one block. An erased byte reads `0xff`.
+/// - `program` writes aligned multiples of the program size and only clears bits. The
+///   store programs each unit once after an erase.
+/// - The source of `program` can be in mapped flash, as the seal of the journal is. A
+///   backend that stops flash reads during a program must first copy it to internal RAM.
 pub trait Backend {
     fn erase_size(&self) -> u32;
     fn program_size(&self) -> u32;
@@ -141,7 +147,6 @@ impl<'a> Store<'a> {
         Ok(Lease {
             readers,
             address,
-            generation,
             length: record.length,
         })
     }
@@ -162,7 +167,6 @@ impl<'a> Store<'a> {
 pub struct Lease<'a> {
     readers: &'a AtomicU8,
     pub address: usize,
-    pub generation: u32,
     pub length: u32,
 }
 
@@ -185,7 +189,7 @@ impl<'s, 'a> Writer<'s, 'a> {
         self.offset
     }
 
-    /// Supply whole program units except in the last chunk.
+    /// Supply whole program units except in the last chunk. Drop the writer after an error.
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
         let count = u32::try_from(bytes.len()).map_err(|_| Error::Length)?;
         let remaining = self.length - self.written;

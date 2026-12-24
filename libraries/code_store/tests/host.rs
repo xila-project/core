@@ -17,6 +17,8 @@ const NEW: &[u8] = &[0x35; 4099];
 struct Flash {
     bytes: Vec<u8>,
     remaining: usize,
+    /// The bits, by position, that the last operation before the cut still changes.
+    tear: fn(usize) -> u8,
     reads: usize,
     protected: Option<u32>,
 }
@@ -26,14 +28,20 @@ impl Flash {
         Self {
             bytes: vec![0xff; LAYOUT.end as usize],
             remaining: usize::MAX,
+            tear: |_| 0xff,
             reads: usize::MAX,
             protected: None,
         }
     }
 
-    fn step(&mut self) -> Result<()> {
+    fn step(&mut self, offset: usize, size: usize, value: impl Fn(usize) -> u8) -> Result<()> {
         self.remaining -= 1;
-        (self.remaining != 0).then_some(()).ok_or(Error::Storage)
+        let cut = self.remaining == 0;
+        for (index, byte) in self.bytes[offset..][..size].iter_mut().enumerate() {
+            let changed = if cut { (self.tear)(index) } else { 0xff };
+            *byte = *byte & !changed | value(index) & changed;
+        }
+        (!cut).then_some(()).ok_or(Error::Storage)
     }
 
     fn open(&mut self) -> Store<'_> {
@@ -52,8 +60,7 @@ impl Backend for Flash {
     fn erase(&mut self, offset: u32) -> Result<()> {
         assert!(offset >= LAYOUT.start && offset.is_multiple_of(BLOCK));
         assert_ne!(Some(offset), self.protected);
-        self.bytes[offset as usize..(offset + BLOCK) as usize].fill(0xff);
-        self.step()
+        self.step(offset as usize, BLOCK as usize, |_| 0xff)
     }
 
     fn program(&mut self, offset: u32, bytes: &[u8]) -> Result<()> {
@@ -61,11 +68,8 @@ impl Backend for Flash {
         assert!(bytes.len().is_multiple_of(16));
         for (index, unit) in bytes.as_chunks::<16>().0.iter().enumerate() {
             let start = offset as usize + index * 16;
-            for (to, from) in self.bytes[start..].iter_mut().zip(unit) {
-                assert_eq!(*to & from, *from);
-                *to &= from;
-            }
-            self.step()?;
+            assert_eq!(self.bytes[start..][..16], [0xff; 16]);
+            self.step(start, 16, |index| unit[index])?;
         }
         Ok(())
     }
@@ -97,7 +101,23 @@ fn install(store: &Store, bytes: &[u8]) -> Result<u32> {
 
 #[test]
 fn restart_after_each_erase_and_program() {
+    restart(|_| 0xff, true);
+}
+
+#[test]
+fn restart_after_each_torn_erase_and_program() {
+    restart(|index| if index < 4 { 0xff } else { 0 }, false);
+    restart(|index| if index < 8 { 0xff } else { 0 }, false);
+    // One bit of a seal byte, of the header body, and of each byte.
+    restart(|index| u8::from(index == 5), false);
+    restart(|index| u8::from(index == 20), false);
+    restart(|_| 0x40, false);
+}
+
+/// `seals` tells whether the last operation before a cut still completes.
+fn restart(tear: fn(usize) -> u8, seals: bool) {
     let mut seed = Flash::blank();
+    seed.tear = tear;
     for stage in 0..3 {
         let run = |flash: &mut Flash| {
             let store = flash.open();
@@ -119,7 +139,7 @@ fn restart_after_each_erase_and_program() {
             assert_eq!(flash.remaining, 0);
             flash.remaining = usize::MAX;
             flash.protected = None;
-            let published = cut == operations;
+            let published = seals && cut == operations;
             let store = flash.open();
             let old = store.acquire(1, digest(OLD), FirstUse);
             let new = store.acquire(2, digest(NEW), FirstUse);
@@ -140,6 +160,9 @@ fn restart_after_each_erase_and_program() {
                 assert_eq!(store.reserve(size).unwrap().offset(), LAYOUT.end - size);
             } else {
                 assert_eq!(store.reserve(BLOCK).unwrap().offset(), FIRST);
+            }
+            if !published {
+                assert_eq!(run(&mut flash), Ok(stage + 1));
             }
         }
         seed = complete;
@@ -188,13 +211,28 @@ fn damaged_image_record_and_header_fail_closed() {
     let error = flash.open().acquire(1, digest(OLD), FirstUse).err();
     assert_eq!(error, Some(Error::Digest));
     let bank = 2 * BLOCK as usize;
-    for position in [bank, bank + 24, bank + 32 + 4] {
+    let positions = [bank, bank + 24, bank + 32 + 4];
+    for position in positions {
         let mut damaged = flash.clone();
-        damaged.bytes[position] ^= 1;
+        damaged.bytes[position] ^= 2;
         assert_eq!(
             Store::open(&mut damaged, LAYOUT).err(),
             Some(Error::Corrupt)
         );
+    }
+
+    // The second commit retires the image. Another image reuses its extent.
+    let store = flash.open();
+    store.retire(1).unwrap();
+    store.reserve(BLOCK).unwrap().write(&[7; 16]).unwrap();
+    for position in positions {
+        let mut damaged = flash.clone();
+        damaged.bytes[position - BLOCK as usize] ^= 2;
+        let store = damaged.open();
+        let error = store.acquire(1, digest(OLD), FirstUse).err();
+        assert_eq!(error, Some(Error::Digest));
+        assert_eq!(install(&store, NEW), Ok(2));
+        damaged.open().acquire(2, digest(NEW), FirstUse).unwrap();
     }
 }
 
