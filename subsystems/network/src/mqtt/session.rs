@@ -21,9 +21,8 @@ use zeroize::Zeroizing;
 use super::{
     Configuration,
     frame::{self, Command, Connect},
-    stream::Stream,
 };
-use crate::Manager;
+use crate::{Manager, stream::Stream};
 
 /// The number of commands that wait for the worker. Each one holds a heap buffer.
 pub(super) const COMMAND_QUEUE_LENGTH: usize = 1;

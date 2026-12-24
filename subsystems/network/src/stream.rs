@@ -12,7 +12,7 @@ const SOCKET_BUFFER_SIZE: usize = 1024;
 
 /// A plain TCP connection or, with the `transport_layer_security` feature, a
 /// verified TLS connection. One type serves both, so the client code exists once.
-pub(super) enum Stream {
+pub(crate) enum Stream {
     Tcp(TcpSocket),
     #[cfg(feature = "transport_layer_security")]
     // Boxed: a TLS connection is much larger than a TCP socket handle.
@@ -21,7 +21,7 @@ pub(super) enum Stream {
 
 impl Stream {
     /// Resolve the host and connect to it. Try each resolved address in turn.
-    pub(super) async fn connect_tcp(manager: &Manager, host: &str, port: u16) -> Result<Self> {
+    pub(crate) async fn connect_tcp(manager: &Manager, host: &str, port: u16) -> Result<Self> {
         let addresses = manager
             .resolve(host, DnsQueryKind::A | DnsQueryKind::Aaaa, true, None)
             .await
@@ -40,7 +40,7 @@ impl Stream {
     }
 
     #[cfg(feature = "transport_layer_security")]
-    pub(super) async fn connect_tls(
+    pub(crate) async fn connect_tls(
         service: &'static crate::tls::Service,
         host: &str,
         port: u16,
