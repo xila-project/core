@@ -318,7 +318,7 @@ unsafe extern "C" fn window_event_callback(
                 let mut area = lvgl::lv_area_t::default();
                 lvgl::lv_indev_get_point(input, &mut point);
                 lvgl::lv_obj_get_content_coords(target, &mut area);
-                queued.pointer = Some([
+                queued.set_pointer([
                     point.x - area.x1,
                     point.y - area.y1,
                     area.x2 - area.x1 + 1,

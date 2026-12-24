@@ -28,7 +28,7 @@ fn event(code: EventKind, address: usize) -> Event {
 
 fn pointer_move(address: usize, x: i32) -> Event {
     let mut moved = event(EventKind::Pressing, address);
-    moved.pointer = Some([x, 0, 100, 100]);
+    moved.set_pointer([x, 0, 100, 100]);
     moved
 }
 
@@ -103,7 +103,10 @@ fn pointer_moves_for_one_target_keep_the_latest() {
     }
     assert_eq!(queue.len(), 2);
     queue.pop_front();
-    assert_eq!(queue.pop_front().unwrap().pointer, Some([199, 0, 100, 100]));
+    assert_eq!(
+        queue.pop_front().unwrap().pointer(),
+        Some([199, 0, 100, 100])
+    );
     assert_eq!(queue.dropped(), 0);
 }
 
@@ -130,7 +133,7 @@ fn coalescing_moves_the_latest_event_to_the_back_even_when_not_at_the_tail() {
     );
     let mut positions = Vec::new();
     while let Some(event) = queue.pop_front() {
-        positions.push((event.code, event.target as usize, event.pointer));
+        positions.push((event.code, event.target as usize, event.pointer()));
     }
     assert_eq!(
         positions,
@@ -864,7 +867,7 @@ fn two_devices_on_one_widget_share_the_latest_move_and_value() {
         PushOutcome::Coalesced
     );
     let drained: Vec<_> = core::iter::from_fn(|| queue.pop_front())
-        .map(|event| (event.code, event.pointer))
+        .map(|event| (event.code, event.pointer()))
         .collect();
     assert_eq!(
         drained,
@@ -998,23 +1001,23 @@ impl Stream {
     fn sequences(&self) -> Vec<i32> {
         (0..self.queue.len())
             .filter_map(|index| self.queue.get(index))
-            .map(|event| event.pointer.unwrap()[0])
+            .map(|event| event.pointer().unwrap()[0])
             .collect()
     }
 
     fn push(&mut self, code: EventKind, target: usize, press: usize, source: usize) {
         self.sequence += 1;
         let mut queued = event(code, target);
-        queued.pointer = Some([self.sequence, press as i32, 0, 0]);
+        queued.set_pointer([self.sequence, press as i32, 0, 0]);
         let (length, dropped) = (self.queue.len(), self.queue.dropped());
         let state = self.tier_count(Tier::State);
         let outcome = self.queue.push(queued, device(source));
 
-        let back = self
-            .queue
-            .len()
-            .checked_sub(1)
-            .and_then(|index| self.queue.get(index).map(|event| event.pointer.unwrap()[0]));
+        let back = self.queue.len().checked_sub(1).and_then(|index| {
+            self.queue
+                .get(index)
+                .map(|event| event.pointer().unwrap()[0])
+        });
         let (expected_length, expected_dropped) = match outcome {
             PushOutcome::Queued => (length + 1, dropped),
             PushOutcome::Coalesced => (length, dropped),
@@ -1283,7 +1286,7 @@ fn random_bursts_keep_presses_whole_and_in_order() {
     let mut last_sequence = 0;
     let mut accepted = 0;
     for event in &delivered {
-        let [sequence, press, _, _] = event.pointer.unwrap();
+        let [sequence, press, _, _] = event.pointer().unwrap();
         let press = press as usize;
         assert!(sequence > last_sequence, "events were reordered");
         last_sequence = sequence;
@@ -1339,7 +1342,7 @@ fn random_bursts_keep_presses_whole_and_in_order() {
     }
     assert!(accepted > 1_000, "presses must get through");
     for event in &delivered {
-        let press = event.pointer.unwrap()[1] as usize;
+        let press = event.pointer().unwrap()[1] as usize;
         if event.code == EventKind::Pressed && press > 0 {
             let (_, pushed, received, deleted) = presses[press - 1];
             if !deleted {
@@ -1364,7 +1367,7 @@ fn device_of(model: &Device) -> InputDevice {
 fn key_information_is_captured_with_the_event() {
     let mut queue = EventQueue::new();
     queue.send(Event::new(EventKind::Key, object(1), Some(Key::Escape)));
-    assert_eq!(queue.pop_front().unwrap().key, Some(Key::Escape));
+    assert_eq!(queue.pop_front().unwrap().key(), Some(Key::Escape));
 }
 
 #[test]
@@ -1503,16 +1506,16 @@ fn a_press_repeat_without_a_position_keeps_the_pointer_position() {
     // A keypad `Pressing` carries no position.
     queue.send(event(EventKind::Pressing, 1));
     let queued = queue.pop_front().unwrap();
-    assert_eq!(queued.pointer, Some([7, 0, 100, 100]));
+    assert_eq!(queued.pointer(), Some([7, 0, 100, 100]));
     assert!(queue.is_empty());
 
     // A newer position replaces the older one.
     queue.send(pointer_move(1, 7));
     queue.send(pointer_move(1, 9));
-    assert_eq!(queue.pop_front().unwrap().pointer, Some([9, 0, 100, 100]));
+    assert_eq!(queue.pop_front().unwrap().pointer(), Some([9, 0, 100, 100]));
 
     // Nothing to keep: the event stays without position.
     queue.send(event(EventKind::Pressing, 1));
     queue.send(event(EventKind::Pressing, 1));
-    assert_eq!(queue.pop_front().unwrap().pointer, None);
+    assert_eq!(queue.pop_front().unwrap().pointer(), None);
 }

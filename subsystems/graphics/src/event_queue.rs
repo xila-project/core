@@ -4,7 +4,7 @@
 //! grows and never fragments a heap, however many events a burst produces.
 //! Overflow is resolved by the policy documented on [`EventQueue`].
 
-use crate::{Event, EventKind, lvgl};
+use crate::{Event, EventKind, event::Payload, lvgl};
 use core::ptr;
 
 /// Regular event slots. A pending close request uses a separate slot.
@@ -392,8 +392,10 @@ impl EventQueue {
         {
             // A keypad `Pressing` carries no position: it must not erase the
             // position of a pointer drag on the same widget.
-            if event.pointer.is_none() {
-                event.pointer = self.get(index).and_then(|queued| queued.pointer);
+            if event.payload == Payload::Empty
+                && let Some(queued) = self.get(index)
+            {
+                event.payload = queued.payload;
             }
             self.remove(index);
             self.append(event);

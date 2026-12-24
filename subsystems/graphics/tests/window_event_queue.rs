@@ -733,15 +733,15 @@ fn a_keypad_pressing_event_keeps_the_pointer_drag_position() {
         let events: Vec<_> = core::iter::from_fn(|| window.pop_event()).collect();
         let pressed = events
             .iter()
-            .find(|event| event.code == EventKind::Pressed && event.pointer.is_some())
-            .and_then(|event| event.pointer)
+            .find(|event| event.code == EventKind::Pressed && event.pointer().is_some())
+            .and_then(|event| event.pointer())
             .expect("the pointer press carries its position");
         // The keypad's `Pressing` merges with the pointer's last one.
         let last_pressing = events
             .iter()
             .rfind(|event| event.code == EventKind::Pressing && event.is_target(widget))
             .expect("the held key and the drag are still reported");
-        let position = last_pressing.pointer.expect("the drag position is kept");
+        let position = last_pressing.pointer().expect("the drag position is kept");
         assert_eq!(position[0], pressed[0] + 10);
         assert_eq!(position[1], pressed[1] + 5);
 
