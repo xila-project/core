@@ -1160,7 +1160,7 @@ mod stored {
     }
 
     #[test]
-    #[ignore = "link both 32-bit SDK examples with tools/sdk/stored_hello.py first"]
+    #[ignore = "link the 32-bit SDK examples first: mise run sdk:stored-hello"]
     fn stored_sdk_hello() {
         extern crate std;
         fn examples<A: Abi>(target: &str, accessor: usize) {
@@ -1182,8 +1182,21 @@ mod stored {
             }
         }
         examples::<Arm32>("thumbv7em-none-eabihf", 0x10001);
-        // The build script checks the RISC-V attributes against the SDK target.
-        examples::<Riscv32>("riscv32imac-unknown-none-elf", 0x10000);
+        // The script checks the RISC-V attributes against the SDK target.
+        let only = std::env::var("XILA_SDK_TARGET")
+            .ok()
+            .filter(|only| !only.is_empty());
+        let selected = |target| only.as_deref().is_none_or(|only| only == target);
+        let arm = "thumbv7em-none-eabihf";
+        // The RISC-V stand-in accepts the soft float ABI only.
+        let riscv = "riscv32imac-unknown-none-elf";
+        assert!(selected(arm) || selected(riscv), "no example for {only:?}");
+        if selected(arm) {
+            examples::<Arm32>(arm, 0x10001);
+        }
+        if selected(riscv) {
+            examples::<Riscv32>(riscv, 0x10000);
+        }
     }
 
     #[test]

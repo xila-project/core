@@ -231,15 +231,16 @@ C startup allocates the POSIX record and standard streams on the process heap.
 User globals and optional library state such as `environ`, `getopt` and the
 stack protector guard still prevent execution from the store.
 
-To check both SDK examples, build the C SDK for `thumbv7em-none-eabihf` and
-`riscv32imac-unknown-none-elf` first. From the repository root, use the SDK
-nightly with Rust sources for the link step. The test uses example firmware
-addresses. It checks the ELF files without executing target instructions.
+To check the stored SDK examples, build the C SDK for `thumbv7em-none-eabihf` or
+`riscv32imac-unknown-none-elf`. Then run the task with the same target. Without `XILA_SDK_TARGET`, the
+task checks `thumbv7em-none-eabihf` and `riscv32imac-unknown-none-elf`. The
+continuous integration runs it in each of these SDK jobs. The test uses example
+firmware addresses. It checks the ELF files without executing target
+instructions.
 
 ```sh
-export XILA_STORED_HELLO="$PWD/target/stored-hello"
-python3 tools/sdk/stored_hello.py "$XILA_STORED_HELLO"
-cargo test --locked -p xila-native-loader --features stored_image --lib -- stored_sdk_hello --ignored
+XILA_SDK_TARGET=riscv32imac-unknown-none-elf mise run sdk:build
+XILA_SDK_TARGET=riscv32imac-unknown-none-elf mise run sdk:stored-hello
 ```
 
 ## Platform registration

@@ -509,6 +509,10 @@ jobs:
         run: mise run ci:sdk-test
       - name: "Test | SDK example image"
         run: mise run ci:sdk-verify
+      - name: "Test | SDK stored example images"
+        # The loader tests can check these two ELF32 formats on the runner.
+        if: matrix.target == 'thumbv7em-none-eabihf' || matrix.target == 'riscv32imac-unknown-none-elf'
+        run: mise run ci:sdk-stored-hello
       - name: "Report | Upload SDK archive"
         uses: actions/upload-artifact@v7
         with:

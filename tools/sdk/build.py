@@ -24,6 +24,7 @@ requires the target's call ABI and literal mode in each input's .xtensa.info.
 
 import argparse
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -330,7 +331,10 @@ def fetch_picolibc(pin):
     version = pin["version"]
     source = OUTPUT / "src" / f"picolibc-{version}"
     stamp = source / ".xila-process-stdio"
-    if stamp.exists() and stamp.read_text().strip() == pin["sha256"]:
+    # A changed patch must reach a tree that an earlier run already patched.
+    patch = hashlib.sha256(inspect.getsource(process_stdio).encode()).hexdigest()
+    inputs = f"{pin['sha256']} {patch}"
+    if stamp.exists() and stamp.read_text().strip() == inputs:
         return source
     download = OUTPUT / "downloads" / f"picolibc-{version}"
     download.mkdir(parents=True, exist_ok=True)
@@ -348,7 +352,7 @@ def fetch_picolibc(pin):
     if not (source / "meson.build").exists():
         sys.exit(f"error: {archive} did not unpack to {source}")
     process_stdio(source)
-    stamp.write_text(pin["sha256"] + "\n")
+    stamp.write_text(inputs + "\n")
     return source
 
 
@@ -431,6 +435,10 @@ def setup_inputs(source, target, cross, install, options):
     digest = hashlib.sha256()
     digest.update(str(source).encode())
     digest.update(b"\0")
+    # A patched file that returns to the archive keeps an old time, which ninja ignores.
+    patched = source / ".xila-process-stdio"
+    if patched.exists():
+        digest.update(patched.read_bytes())
     digest.update(compiler_identity(target).encode())
     digest.update(b"\0")
     digest.update(cross.read_bytes())

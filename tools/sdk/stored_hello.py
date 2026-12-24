@@ -1,9 +1,9 @@
 """Link the C and Rust hello examples for the stored-image loader test."""
+import argparse
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 
 import build
 from check_elf import Elf
@@ -70,5 +70,10 @@ def link(target, output):
 
 
 if __name__ == "__main__":
-    for target in ("thumbv7em-none-eabihf", "riscv32imac-unknown-none-elf"):
-        link(target, Path(sys.argv[1]).resolve() / target)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--target", help="one 32-bit Arm or RISC-V SDK target")
+    arguments = parser.parse_args()
+    for target in ([arguments.target] if arguments.target else
+                   ["thumbv7em-none-eabihf", "riscv32imac-unknown-none-elf"]):
+        link(target, arguments.output.resolve() / target)
