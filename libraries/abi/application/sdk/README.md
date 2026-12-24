@@ -148,8 +148,24 @@ provider's `.link` file after the object files on the linker command line.
 Keep the ELF section headers. The loader binds all calls before execution.
 The static image checker rejects these dynamic dependencies.
 
-See [Core #690](https://github.com/xila-project/core/issues/690) for the
-status of application binding and the POSIX interface.
+### Open a library at run time
+
+Enable `dynamic_loading` in the firmware and attach a library store to
+the native format. Include `<dlfcn.h>` in the application. The archive
+includes these functions as a separate object. Only applications that
+reference them pull it into the link.
+
+Use `dlopen("libversion.so.1", RTLD_NOW | RTLD_LOCAL)` to load a library
+and bind its dependencies. Paths, lazy binding and global lookup are
+unsupported. Use `dlsym(handle, "library_version")` to find a function
+in that library. Keep the handle open while any thread uses the pointer.
+Each successful open needs one `dlclose`. A process exit releases all
+remaining handles. A failed operation sets an error for the calling
+thread. Read and clear it with `dlerror()`. Error reporting needs one
+available thread key per process.
+
+See `share/xila/example/library/loading.c`. Install `libversion.so.1`
+in the configured directory before you run the example.
 
 ## Building an application
 

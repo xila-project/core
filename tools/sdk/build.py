@@ -195,7 +195,7 @@ COMMON_FLAGS = [
     "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
 ]
 
-POSIX_SOURCES = ["environ", "environment", "errno", "exit_flush", "fd", "file", "heap", "onexit", "path", "process", "stack_protector", "startup", "status", "stderr", "stdin", "stdout",
+POSIX_SOURCES = ["dlfcn", "environ", "environment", "errno", "exit_flush", "fd", "file", "heap", "onexit", "path", "process", "stack_protector", "startup", "status", "stderr", "stdin", "stdout",
                  "time", "poll", "unsupported", "thread", "thread_keys", "thread_sync", "libc_lock", "strtok", "random", "semaphore", "thread_rwlock",
                  "socket", "inet", "netdb"]
 
@@ -1220,8 +1220,8 @@ def verify_c_program(target, sdk, name, source, *options):
     return image
 
 
-def link_packaged_example(target, sdk, name, archive):
-    """Compile and localize an example from the SDK directory."""
+def link_packaged_example(target, sdk, name, archive, source=None):
+    """Compile and localize `source`, by default an example from the SDK directory."""
     manifest = sdk / "sdk.json"
     try:
         metadata = json.loads(manifest.read_text())
@@ -1244,7 +1244,7 @@ def link_packaged_example(target, sdk, name, archive):
     with tempfile.TemporaryDirectory(prefix=".link-example-", dir=archive.parent) as work:
         obj = Path(work) / f"{name}.o"
         run([*compiler_command(target), *COMMON_FLAGS, *include,
-             "-c", sdk / "share/xila/example" / name / f"{name}.c", "-o", obj])
+             "-c", source or sdk / "share/xila/example" / name / f"{name}.c", "-o", obj])
         link_archive(argparse.Namespace(sdk=str(sdk), entry=f"xila_linked_{name}",
                                         output=str(archive), builtins=[],
                                         allow_undefined=[], inputs=[str(obj)]))
@@ -1355,6 +1355,7 @@ def verify_library(target, sdk):
     if TARGETS[target]["machine"] == "riscv32":
         verify_riscv_architecture(library, target)
     if target == HOST_TARGET:
+        verify_c_program(target, sdk, "loading", source)
         run(["cargo", "build", "--locked", "--offline", "--manifest-path",
              sdk / "rust/xila-sys/Cargo.toml", "--target-dir", work / "rust"])
         run(["rustc", "--edition=2024", "--crate-type=lib", "--emit=obj", "-C", "panic=abort",
@@ -1499,9 +1500,10 @@ def main():
     example_parser.add_argument("--target", required=True, choices=sorted(TARGETS))
     example_parser.add_argument("--sdk", required=True, type=Path)
     example_parser.add_argument("--output", required=True, type=Path)
-    example_parser.add_argument("name", choices=("hello", "hexdump"))
+    example_parser.add_argument("--source", type=Path, help="compile this file instead")
+    example_parser.add_argument("name", choices=("hello", "hexdump", "loading"))
     example_parser.set_defaults(function=lambda args: link_packaged_example(
-        args.target, args.sdk, args.name, args.output))
+        args.target, args.sdk, args.name, args.output, args.source))
     args = parser.parse_args()
     if args.command != "rust-example":
         # Put the versioned LLVM directory on PATH for Meson and Clang's linker probes,

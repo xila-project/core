@@ -1,3 +1,6 @@
+#[cfg(dynamic_loading)]
+pub(crate) mod loading;
+
 use crate::{
     Error, ExecutableMemory, LoadedImage, Mapping,
     elf::{
@@ -247,7 +250,23 @@ impl LibraryStore {
         Ok(Some(bytes))
     }
 
-    pub(crate) async fn open(
+    // Eager binding and dlopen must use the same copy of the recursive loader.
+    #[cfg_attr(dynamic_loading, inline(never))]
+    pub(crate) fn open(
+        &'static self,
+        task: TaskIdentifier,
+        name: &str,
+        package: bool,
+        chain: &[&str],
+        remaining: &mut usize,
+    ) -> impl Future<Output = Result<Lease>> {
+        let future = self.open_body(task, name, package, chain, remaining);
+        #[cfg(dynamic_loading)]
+        let future = shared::future::single_copy(future);
+        future
+    }
+
+    async fn open_body(
         &'static self,
         task: TaskIdentifier,
         name: &str,
@@ -342,14 +361,14 @@ impl LibraryStore {
         limit: usize,
     ) -> Result<LoadedImage> {
         let mut remaining = self.limit;
-        self.link(
-            task,
-            Elf::linked(bytes, false)?,
-            true,
-            &[],
-            &mut remaining,
-            limit,
-        )
-        .await
+        let elf = Elf::linked(bytes, false)?;
+        let image = self.link(task, elf, true, &[], &mut remaining, limit);
+        #[cfg(dynamic_loading)]
+        return image.await.map(|mut image| {
+            image.loading = Some(loading::Loading::new(self));
+            image
+        });
+        #[cfg(not(dynamic_loading))]
+        image.await
     }
 }

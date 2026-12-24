@@ -12,6 +12,11 @@ workspace = true
 name = "native_loader"
 
 [features]
+dynamic_loading = [
+  "shared_libraries",
+  "abi_application/dynamic_loading",
+  "dep:shared",
+]
 shared_libraries = [
   "dep:critical-section",
   "dep:file_system",
@@ -23,6 +28,7 @@ gdb-jit = ["dep:critical-section"]
 fuzzing = []
 
 [dependencies]
+shared = { workspace = true, optional = true }
 file_system = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 io_error = { workspace = true, optional = true }

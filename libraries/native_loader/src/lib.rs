@@ -157,6 +157,9 @@ pub struct LoadedImage {
     execution_base: NonNull<u8>,
     entry_offset: usize,
     lifecycle: lifecycle::Lifecycle,
+    /// Handles that the application opened. They outlive the mapping.
+    #[cfg(dynamic_loading)]
+    loading: Option<library::loading::Loading>,
 }
 
 impl LoadedImage {
@@ -203,6 +206,8 @@ impl LoadedImage {
             execution_base,
             entry_offset: elf.entry_offset,
             lifecycle: lifecycle::Lifecycle::new(allocation, &elf.arrays),
+            #[cfg(dynamic_loading)]
+            loading: None,
         };
         let data_addr = allocation.as_ptr().addr();
         let exec_addr = execution_base.as_ptr().addr();
