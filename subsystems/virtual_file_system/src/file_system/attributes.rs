@@ -3,7 +3,9 @@ use super::utilities::{LookupRoot, attributes_equal};
 use crate::ItemStatic;
 use ::file_system::Permissions;
 use file_system::AttributeOperations;
-use file_system::{AttributeFlags, Attributes, Context, FileSystemOperations, Path, Statistics};
+use file_system::{
+    AttributeFlags, Attributes, Context, FileSystemOperations, Kind, Path, Statistics,
+};
 use io_error::Result;
 use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
@@ -32,6 +34,29 @@ impl VirtualFileSystem {
         path: &'a impl AsRef<Path>,
     ) -> impl core::future::Future<Output = Result<Statistics>> + 'a {
         self.get_statistics_for_task_with_follow_with_root(task, path.as_ref(), false, None)
+    }
+
+    /// Whether only root can change what `path` names: root alone can write each
+    /// directory of the path and the entry itself, and none is a symbolic link.
+    ///
+    /// Supply an absolute path without `.` and `..`. The answer stays valid for
+    /// other users, so a caller can resolve the path again.
+    pub async fn is_controlled_by_root(&self, task: TaskIdentifier, path: &Path) -> Result<bool> {
+        let text = path.as_str();
+        // "/", then each directory of the path, then the entry.
+        let ends = text
+            .match_indices('/')
+            .map(|(index, _)| index.max(1))
+            .chain([text.len()]);
+        for end in ends {
+            let statistics = self
+                .get_link_statistics_for_task(task, &Path::new(&text[..end]))
+                .await?;
+            if statistics.kind == Kind::SymbolicLink || !statistics.is_written_by_root_only() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Return metadata for the directory entry itself without following a final symbolic link.

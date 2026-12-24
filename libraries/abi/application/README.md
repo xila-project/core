@@ -163,7 +163,7 @@ when the opening was created for append. Pipes and character streams return
 
 ## Clocks, sleep and randomness
 
-Before a native launch, `NativeFormat` (`native-dev`) and `run_linked`
+Before a native launch, `NativeFormat` (`native-executables`) and `run_linked`
 (`native-linked`) install the time manager and virtual file system from
 `ExecutableContext`. Subsequent launches reuse the first instance of each
 service. Clock reads before installation and unsynchronized realtime reads

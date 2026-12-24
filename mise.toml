@@ -250,6 +250,8 @@ run = """
 set -eu
 cargo nextest run --locked -p xila-executable --features native-dev,native-linked,graphics,network,terminal_interrupt,dynamic_loading
 cargo test --locked -p xila-executable --features native-dev,native-linked,graphics,network --doc
+# Without native-dev, only the programs of installed packages start.
+cargo test --locked -p xila-executable --features native-executables --lib --test installed
 cargo test --locked -p xila-executable --features gdb-jit,native-linked,graphics,network \
   --test sdk -- registers_sdk_image_symbols --exact
 # The loader's own tests: 32-bit classes, symbol files and launches from the code store.

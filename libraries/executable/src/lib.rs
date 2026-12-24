@@ -11,10 +11,10 @@ mod error;
 mod format;
 #[cfg(all(feature = "native-linked", stack_switching))]
 mod linked;
-#[cfg(all(feature = "native-dev", stack_switching))]
+#[cfg(all(feature = "native-executables", stack_switching))]
 mod native;
 #[cfg(all(
-    any(feature = "native-dev", feature = "native-linked"),
+    any(feature = "native-executables", feature = "native-linked"),
     stack_switching
 ))]
 mod process_host;
@@ -39,7 +39,7 @@ pub use linked::{
     BUSY_FAILURE, LinkedArguments, LinkedEntry, LinkedHome, LinkedOptions, START_FAILURE,
     linked_entry, run_linked, run_linked_exclusive,
 };
-#[cfg(all(feature = "native-dev", stack_switching))]
+#[cfg(all(feature = "native-executables", stack_switching))]
 pub use native::NativeFormat;
 
 pub use standard::Standard;
@@ -175,7 +175,7 @@ impl<F: Future<Output = Result<(JoinHandle<isize>, TaskIdentifier)>>> Future for
 enum ExecutableSource<'a> {
     Path(&'a Path),
     #[cfg(all(
-        any(feature = "native-dev", feature = "native-linked"),
+        any(feature = "native-executables", feature = "native-linked"),
         stack_switching
     ))]
     Opened {
@@ -236,6 +236,14 @@ fn execute_inner_body<'a>(
             None => task_instance.get_user(task)?,
         };
 
+        // A native program starts another one from an open file, without a full path.
+        #[cfg(all(feature = "native-executables", not(feature = "native-dev")))]
+        let installed_path = match &source {
+            ExecutableSource::Path(path) => Some(*path),
+            #[allow(unreachable_patterns, reason = "a target can have one variant only")]
+            _ => None,
+        };
+
         let (file_name, mut file, statistics) = match source {
             ExecutableSource::Path(path) => {
                 let virtual_file_system = &context.virtual_file_system;
@@ -250,7 +258,7 @@ fn execute_inner_body<'a>(
                 (name, file, statistics)
             }
             #[cfg(all(
-                any(feature = "native-dev", feature = "native-linked"),
+                any(feature = "native-executables", feature = "native-linked"),
                 stack_switching
             ))]
             ExecutableSource::Opened {
@@ -278,6 +286,18 @@ fn execute_inner_body<'a>(
             if read != 0 {
                 file.set_position(&Position::Start(0)).await?;
             }
+            #[cfg(feature = "native-dev")]
+            let trusted = true;
+            #[cfg(all(feature = "native-executables", not(feature = "native-dev")))]
+            let trusted = magic == format::ELF
+                && match installed_path {
+                    Some(path) => {
+                        format::is_installed(context.virtual_file_system, task, path).await?
+                    }
+                    None => false,
+                };
+            #[cfg(not(feature = "native-executables"))]
+            let trusted = false;
             if read == magic.len()
                 && let Some(handler) = find_format(
                     context.formats,
@@ -286,6 +306,7 @@ fn execute_inner_body<'a>(
                         .permissions
                         .get_special()
                         .get_set_user_identifier(),
+                    trusted,
                 )?
             {
                 // Refuse an identity that the handler does not apply (see `Launch`), instead
@@ -436,21 +457,27 @@ mod format_tests {
 
     #[test]
     fn detects_registered_formats_and_applies_native_policy() {
-        assert!(find_format(&FORMATS, *b"\0asm", false).unwrap().is_some());
-        assert!(find_format(&FORMATS, *b"data", false).unwrap().is_none());
+        assert!(
+            find_format(&FORMATS, *b"\0asm", false, false)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            find_format(&FORMATS, *b"data", false, false)
+                .unwrap()
+                .is_none()
+        );
         assert!(matches!(
-            find_format(&FORMATS, *b"\x7fELF", true),
+            find_format(&FORMATS, *b"\x7fELF", true, true),
             Err(Error::PermissionDenied)
         ));
         assert!(matches!(
-            find_format(&[], *b"\x7fELF", false),
+            find_format(&[], *b"\x7fELF", false, true),
             Err(Error::PermissionDenied)
         ));
-        let native = find_format(&FORMATS, *b"\x7fELF", false);
-        if cfg!(feature = "native-dev") {
-            assert!(native.unwrap().is_some());
-        } else {
-            assert!(matches!(native, Err(Error::PermissionDenied)));
-        }
+        let native = find_format(&FORMATS, *b"\x7fELF", false, false);
+        assert!(matches!(native, Err(Error::PermissionDenied)));
+        let native = find_format(&FORMATS, *b"\x7fELF", false, true);
+        assert!(native.unwrap().is_some());
     }
 }

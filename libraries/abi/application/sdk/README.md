@@ -197,7 +197,8 @@ system include path. The SDK's `<stdlib.h>` wrapper includes picolibc's header
 and binds `getenv` to a symbol the compiler treats as an ordinary function.
 
 Copy `hello.elf` to a filesystem the platform's native format reads (Core's
-`NativeFormat`, the `native-dev` feature) and execute it. `main(int argc, char **argv)`
+`NativeFormat`, the `native-dev` feature) and execute it. Firmware with
+`native-executables` starts a native program only from an installed package. `main(int argc, char **argv)`
 receives the arguments. For a native executable, `argv[0]` is its launch name
 (the executable's basename when launched through `executable::execute`). A linked
 entry with no process capability gets an empty `argv[0]`.

@@ -16,15 +16,15 @@ fn status(error: Error) -> Status {
         // The file is not an image this firmware can run.
         Error::FailedToGetMainFunction => Status::ExecFormat,
         Error::InvalidStackSize => Status::InvalidState,
-        #[cfg(feature = "native-dev")]
+        #[cfg(feature = "native-executables")]
         Error::NativeFileTooLarge => Status::OutOfMemory,
-        #[cfg(feature = "native-dev")]
+        #[cfg(feature = "native-executables")]
         Error::Native(
             native_loader::Error::AllocationFailed | native_loader::Error::ImageTooLarge,
         ) => Status::OutOfMemory,
-        #[cfg(feature = "native-dev")]
+        #[cfg(feature = "native-executables")]
         Error::Native(native_loader::Error::FinalizationFailed) => Status::InputOutput,
-        #[cfg(feature = "native-dev")]
+        #[cfg(feature = "native-executables")]
         Error::Native(_) => Status::ExecFormat,
     }
 }
@@ -66,12 +66,12 @@ impl ProcessHost for ExecutableContext {
                 ..
             } = request;
             let standard = Standard::new(self, standard_input, standard_output, standard_error);
-            #[cfg(not(feature = "native-dev"))]
+            #[cfg(not(feature = "native-executables"))]
             let _ = home;
             let launch = Launch {
                 environment,
                 home: None,
-                #[cfg(feature = "native-dev")]
+                #[cfg(feature = "native-executables")]
                 pinned_home: home,
                 identity: None,
                 #[cfg(feature = "terminal_interrupt")]

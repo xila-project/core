@@ -259,21 +259,13 @@ async fn launch(
     user: UserIdentifier,
 ) -> executable::Result<JoinHandle<isize>> {
     let virtual_file_system = context.virtual_file_system;
-    let text = service.executable.as_str();
-    // "/", then each directory of the path, then the program.
-    let ends = text
-        .match_indices('/')
-        .map(|(index, _)| index.max(1))
-        .chain(core::iter::once(text.len()));
-    for end in ends {
-        let statistics = virtual_file_system
-            .get_link_statistics_for_task(task, &Path::new(&text[..end]))
-            .await?;
-        if statistics.kind == Kind::SymbolicLink || !statistics.is_written_by_root_only() {
-            return Err(executable::Error::PermissionDenied);
-        }
+    let path = Path::new(service.executable.as_str());
+    if !virtual_file_system
+        .is_controlled_by_root(task, path)
+        .await?
+    {
+        return Err(executable::Error::PermissionDenied);
     }
-    let path = Path::new(text);
     let home = Home {
         path: virtual_file_system.get_user_home(user).await?,
         rights: Home::READ_WRITE,

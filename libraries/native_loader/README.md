@@ -276,9 +276,12 @@ XILA_SDK_TARGET=riscv32imac-unknown-none-elf mise run sdk:stored-hello
 
 ## Platform registration
 
-For developer execution directly from a trusted filesystem, enable the
-`native-dev` feature and add a `NativeFormat::registration()` entry to
-`ExecutableContext.formats`. The handler takes an executable-memory backend,
+Enable the `native-executables` feature and add a `NativeFormat::registration()`
+entry to `ExecutableContext.formats`. Core then starts the programs of installed
+packages, at `/applications/bundles/<package>/executables/<program>`, if root alone
+can change them ([decision 0409](../../documentation/decisions/0409-start-installed-native-programs.md)).
+The `native-dev` feature also starts each other ELF file that the user can execute.
+Use it for development only. The handler takes an executable-memory backend,
 a file size limit, an image size limit, and a coroutine stack size. Core
 rejects raw ELF execution by default and refuses native setuid files. The
 platform can register its own `*b"\0asm"` handler for Applications Wasm. Existing
