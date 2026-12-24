@@ -63,7 +63,7 @@ xila_version = { package = "xila-version", path = "../libraries/version" }
 time = { package = "xila-time", path = "../subsystems/time" }
 users = { package = "xila-users", path = "../subsystems/users" }
 virtual_file_system = { package = "xila-virtual-file-system", path = "../subsystems/virtual_file_system" }
-xila_http = { path = "../libraries/http" }
+xila_http = { path = "../libraries/http", features = ["server"] }
 
 [features]
 # The graphics call target builds LVGL and the fonts, which need Node.js and
@@ -88,6 +88,13 @@ bench = false
 [[bin]]
 name = "http_response"
 path = "fuzz_targets/http_response.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http_server"
+path = "fuzz_targets/http_server.rs"
 test = false
 doc = false
 bench = false

@@ -1918,6 +1918,7 @@ dependencies = [
  "xila-drivers-core",
  "xila-native-loader",
  "xila-stackful",
+ "xila_http",
 ]
 
 [[package]]

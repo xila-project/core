@@ -264,6 +264,7 @@ def main() -> int:
     mode.add_argument("--console-protocol", action="store_true")
     mode.add_argument("--graphics-capture", action="store_true")
     mode.add_argument("--heap-statistics", action="store_true")
+    mode.add_argument("--http-server", action="store_true")
     mode.add_argument("--keyboard", action="store_true")
     mode.add_argument("--log-ring", action="store_true")
     mode.add_argument("--services", action="store_true")
@@ -282,6 +283,8 @@ def main() -> int:
         comparison = LOG_RING_FEATURE_SETS
     elif arguments.heap_statistics:
         comparison = {"default": [], "heap_statistics": ["--features", "heap_statistics"]}
+    elif arguments.http_server:
+        comparison = {"default": [], "http_server": ["--features", "http_server"]}
     elif arguments.services:
         comparison = {"default": [], "services": ["--features", "services"]}
     elif arguments.tcp_client_device:

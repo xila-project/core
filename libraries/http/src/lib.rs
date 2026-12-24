@@ -7,6 +7,8 @@ extern crate alloc;
 pub mod framing;
 mod request;
 mod response;
+#[cfg(feature = "server")]
+pub mod server;
 mod url;
 
 #[cfg(feature = "alloc")]

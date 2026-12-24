@@ -76,6 +76,16 @@ fn http(root: &Path) {
         b"http://example.com",
     ]);
     write_all(root, "http_response", response);
+    let requests = [
+        b"\0GET / HTTP/1.1\r\nHost: board\r\n\r\n".as_slice(),
+        b"\0HEAD / HTTP/1.0\r\nConnection: keep-alive\r\n\r\nabc".as_slice(),
+        b"\0POST / HTTP/1.1\r\nHost: board\r\nContent-Length: 3\r\nExpect: 100-continue\r\n\r\nabc"
+            .as_slice(),
+        b"\0POST / HTTP/1.1\r\nHost: board\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+            .as_slice(),
+        b"\0POST / HTTP/1.0\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\n".as_slice(),
+    ];
+    write_all(root, "http_server", requests);
 }
 
 /// One ELF class of the loader.

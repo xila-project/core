@@ -12,6 +12,7 @@ workspace = true
 [features]
 default = []
 alloc = []
+server = []
 
 [dependencies]
 httparse = { version = "1.10", default-features = false }

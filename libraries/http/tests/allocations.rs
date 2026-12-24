@@ -39,6 +39,16 @@ fn parsing_decoding_and_writers_do_not_allocate() {
             .unwrap()
             .add_body(b"")
             .unwrap();
+        #[cfg(feature = "server")]
+        {
+            use xila_http::server::{EMPTY_HEADER, parse_request_head};
+            let mut headers = [EMPTY_HEADER; 1];
+            let head = parse_request_head(&buffer, buffer.len(), &mut headers)
+                .unwrap()
+                .unwrap();
+            let writer = head.response_writer();
+            writer.write(&mut buffer, 200, &[], b"ok").unwrap();
+        }
     }
     let count = COUNT.replace(None).unwrap();
     assert_eq!(count, 0);

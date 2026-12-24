@@ -82,6 +82,7 @@ the corpus before each run. No target uses the network.
 | --- | --- | --- |
 | `http_framing` | `xila_http::framing`: response head and body decoder, whole and in pieces | HTTP server |
 | `http_response` | `HttpResponseParser`, `parse_header`, `get_body`, `Url::parse` | HTTP server |
+| `http_server` | Request head, partial input and response header validation | HTTP client |
 | `dns_response` | smoltcp 0.14 DNS socket, through an interface and one query | DNS server |
 | `sntp_configuration` | SNTP configuration reader (`network` `fuzzing` feature) | Storage |
 | `multicast_dns_configuration` | Multicast DNS configuration reader (`network` `fuzzing` feature) | Storage |
