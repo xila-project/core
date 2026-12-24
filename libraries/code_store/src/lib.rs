@@ -96,7 +96,7 @@ impl<'a> Store<'a> {
     }
 
     /// Hold the only write reservation until activation or drop. Images can be acquired
-    /// in the meantime, but not retired.
+    /// in the meantime, but not retired. This changes no flash.
     pub fn reserve(&self, length: u32) -> Result<Writer<'_, 'a>> {
         let mut journal = self.lock_unreserved()?;
         let generation = journal.next()?;
@@ -129,7 +129,6 @@ impl<'a> Store<'a> {
         if size > journal.layout.end - offset {
             return Err(Error::Full);
         }
-        journal.erase(offset, size)?;
         self.writing.set(true);
         Ok(Writer {
             store: self,
@@ -236,6 +235,9 @@ impl<'s, 'a> Writer<'s, 'a> {
     }
 
     /// Supply whole program units except in the last chunk. Drop the writer after an error.
+    ///
+    /// Each block is erased when its first byte arrives. A chunk of at most one erase
+    /// block causes at most one erase, so the caller can yield before the next one.
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
         let count = u32::try_from(bytes.len()).map_err(|_| Error::Length)?;
         let remaining = self.length - self.written;
@@ -247,6 +249,13 @@ impl<'s, 'a> Writer<'s, 'a> {
         }
         let (whole, last) = bytes.split_at(bytes.len() - tail);
         let offset = self.offset + self.written;
+        // The erase size divides 4096, so it is a power of two.
+        let mask = journal.backend.erase_size() - 1;
+        let mut block = (offset + mask) & !mask;
+        while block < offset + count {
+            journal.backend.erase(block)?;
+            block += mask + 1;
+        }
         if !whole.is_empty() {
             journal.backend.program(offset, whole)?;
         }

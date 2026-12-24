@@ -20,14 +20,19 @@ A record cannot authorize native code. Authenticate source identity, target, app
 
 1. Reserve the first hole. One writer excludes other writers and retirement until activation or drop.
    It borrows the journal only for each call, so acquisitions continue. Parallel writers would need a reservation table.
-2. Stream program units and pad the last with erased bytes. Drop the writer to cancel. Synchronous calls leave no pending writes at suspension.
+2. Stream program units and pad the last with erased bytes. Erase each block when its first byte arrives.
+   A chunk of at most one erase block causes at most one erase, so the installer can yield and reset a watchdog between two erases.
+   On a part with a typical erase of 250 ms for each 4 KiB block, an erase of a complete 256 KiB extent in one call would take 16 s.
+   A separate erase function needs one more counter in the writer and one more loop in each installer. It uses 74 bytes more of flash
+   in the object file of the library for `thumbv7em-none-eabihf` (Rust 1.100.0, `opt-level=z`, 2026-12-24).
+   Drop the writer to cancel. Synchronous calls leave no pending writes at suspension.
 3. Verify length and hash the stored bytes in 256-byte chunks. Hashing the input alone would miss storage faults.
    Firmware suite 1 permits only SHA-256 under [workspace decision 0020](https://github.com/xila-project/workspace/blob/main/documentation/decisions/0020-make-cryptographic-algorithms-replaceable.md).
 4. Activate a separate generation with the next transaction number. Leave name selection and rollback to the package manager.
 5. Acquire by generation and expected digest. Cache one successful check per slot until retirement or reopen.
    Use `Check::Always` to detect later damage. Failed checks invalidate the cached result. Give the mapping owner a lease.
 6. Retire explicitly. Refuse new leases. Reuse a slot and its extent only after the last of up to 255 readers releases it.
-   Stable slot indices avoid a lookup on release. Erase on reservation to avoid cleanup writes.
+   Stable slot indices avoid a lookup on release. Erase during the write to avoid cleanup writes.
 
 ## Journal and recovery
 
@@ -47,7 +52,7 @@ On a seal error stop operations until reopen. The seal may have reached flash.
 A power cut during an erase or a program can leave any mix of old and new bits. Some parts write zeros before an erase: a cut in the first activation can then need a new erase of both banks. Ignore a bank if its seal is not complete and
 each seal byte keeps the bits of `0xc2`: its erase or its seal program did not finish. Check the header and every occupied record of a sealed bank.
 Use the newest usable bank. Refuse to open the store only if a damaged bank exists and no bank is usable.
-Interrupted reservations need no cleanup. Restart ends all mappings. The tests cut each operation before, after and inside its change.
+Interrupted reservations need no cleanup, because a write trusts no earlier erase. Restart ends all mappings. The tests cut each operation before, after and inside its change.
 
 The store cannot tell a cut from later damage, so it prefers access to the images:
 

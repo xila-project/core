@@ -21,6 +21,8 @@ struct Flash {
     tear: fn(usize) -> u8,
     reads: usize,
     protected: Option<u32>,
+    /// An extent block was erased and nothing was programmed since.
+    erased: bool,
 }
 
 impl Flash {
@@ -31,6 +33,7 @@ impl Flash {
             tear: |_| 0xff,
             reads: usize::MAX,
             protected: None,
+            erased: false,
         }
     }
 
@@ -60,12 +63,16 @@ impl Backend for Flash {
     fn erase(&mut self, offset: u32) -> Result<()> {
         assert!(offset >= LAYOUT.start && offset.is_multiple_of(BLOCK));
         assert_ne!(Some(offset), self.protected);
-        self.step(offset as usize, BLOCK as usize, |_| 0xff)
+        self.step(offset as usize, BLOCK as usize, |_| 0xff)?;
+        // The caller gets control between two erases of an extent.
+        assert!(offset < FIRST || !std::mem::replace(&mut self.erased, true));
+        Ok(())
     }
 
     fn program(&mut self, offset: u32, bytes: &[u8]) -> Result<()> {
         assert!(offset >= LAYOUT.start && offset.is_multiple_of(16));
         assert!(bytes.len().is_multiple_of(16));
+        self.erased = false;
         for (index, unit) in bytes.as_chunks::<16>().0.iter().enumerate() {
             let start = offset as usize + index * 16;
             assert_eq!(self.bytes[start..][..16], [0xff; 16]);
@@ -97,7 +104,8 @@ fn digest(bytes: &[u8]) -> Digest {
 
 fn install(store: &Store, bytes: &[u8]) -> Result<u32> {
     let mut writer = store.reserve(bytes.len() as u32)?;
-    for chunk in bytes.chunks(256) {
+    // One chunk of a long image crosses into the second block.
+    for chunk in bytes.chunks(48) {
         writer.write(chunk)?;
     }
     writer.verify(digest(bytes))?.activate()
@@ -122,6 +130,8 @@ fn restart_after_each_torn_erase_and_program() {
 fn restart(tear: fn(usize) -> u8, seals: bool) {
     let mut seed = Flash::blank();
     seed.tear = tear;
+    // A cut erase of a used block leaves a mix of old and erased bits.
+    seed.bytes[FIRST as usize..].fill(0);
     for stage in 0..3 {
         let run = |flash: &mut Flash| {
             let store = flash.open();
