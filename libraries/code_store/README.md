@@ -10,5 +10,6 @@ Complete writes in order, with the flash rules of `Backend`. Keep execution addr
 Use one owner for store operations. A writer excludes other operations.
 A lease can move to another thread. Keep it until the mapping has no users.
 An address and digest give no permission to execute code.
+Implement `Backend::mapped` to run [native programs](../native_loader/README.md#running-from-the-code-store) from the store.
 
 See [decision 0400](../../documentation/decisions/0400-store-immutable-images.md) for recovery, limits and the format.

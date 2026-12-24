@@ -82,6 +82,10 @@ impl Backend for Flash {
         Ok(())
     }
 
+    fn mapped(&self, offset: u32, length: u32) -> Result<&[u8]> {
+        Ok(&self.bytes[offset as usize..][..length as usize])
+    }
+
     fn execution_address(&self, offset: u32) -> Result<usize> {
         Ok(offset as usize)
     }
