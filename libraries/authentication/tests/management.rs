@@ -340,6 +340,46 @@ async fn a_large_home_is_removed_by_a_second_attempt() {
     assert!(!exists(&context, "/users/bob").await);
 }
 
+/// Make nested directories under `top` and one file whose path has the largest
+/// length that the file system accepts.
+async fn fill_to_the_path_limit(context: &Context<'_>, top: &str) {
+    const MAXIMUM_PATH_LENGTH: usize = 4096;
+    let vfs = context.virtual_file_system;
+    let task = context.task;
+    let name = "n".repeat(50);
+    let mut path = std::string::String::from(top);
+    Directory::create(vfs, task, path.as_str()).await.unwrap();
+    while path.len() + 2 * (name.len() + 1) <= MAXIMUM_PATH_LENGTH {
+        path = std::format!("{path}/{name}");
+        Directory::create(vfs, task, path.as_str()).await.unwrap();
+    }
+    let file = "f".repeat(MAXIMUM_PATH_LENGTH - path.len() - 1);
+    path = std::format!("{path}/{file}");
+    File::write_to_path(vfs, task, path.as_str(), b"")
+        .await
+        .unwrap();
+}
+
+#[task::test]
+async fn a_home_with_long_paths_is_removed() {
+    let (context, _, _, _) = fixture_with_capacity(4 * 1024 * 1024).await;
+    let vfs = context.virtual_file_system;
+    // A path at the limit.
+    fill_to_the_path_limit(&context, "/users/bob/at").await;
+    // A tree that a rename of its parent made too long.
+    fill_to_the_path_limit(&context, "/users/bob/over").await;
+    vfs.rename(
+        context.task,
+        &"/users/bob/over",
+        &std::format!("/users/bob/{}", "o".repeat(100)).as_str(),
+    )
+    .await
+    .unwrap();
+
+    delete_account(&context, "bob", true).await.unwrap();
+    assert!(!exists(&context, "/users/bob").await);
+}
+
 #[task::test]
 async fn a_home_owned_by_another_account_is_not_removed() {
     let (context, _, _, _) = fixture().await;
