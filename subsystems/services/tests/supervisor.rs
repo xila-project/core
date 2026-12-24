@@ -2,12 +2,12 @@
 #![allow(clippy::disallowed_types, reason = "host-only test uses std atomics")]
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use executable::{ExecutableContext, ExecutableTrait, MainFuture, Standard, mount_executables};
 use file_system::{AccessFlags, CreateFlags, Flags, Path, Permissions};
-use services::{MAXIMUM_RESTARTS, MAXIMUM_SERVICES, Service};
+use services::{MAXIMUM_BACK_OFF, MAXIMUM_RESTARTS, MAXIMUM_SERVICES, Service};
 use task::{TaskIdentifier, signal::Signal};
 use virtual_file_system::{File, VirtualFileSystem};
 
@@ -22,6 +22,8 @@ static SUCCEEDING_RUNS: AtomicUsize = AtomicUsize::new(0);
 static REFUSED_RUNS: AtomicUsize = AtomicUsize::new(0);
 static LIMITED_RUNS: AtomicUsize = AtomicUsize::new(0);
 static LINKED_RUNS: AtomicUsize = AtomicUsize::new(0);
+static CRASHING_RUNS: AtomicUsize = AtomicUsize::new(0);
+static ENDING_RUNS: AtomicUsize = AtomicUsize::new(0);
 static WAITING_RUNS: AtomicUsize = AtomicUsize::new(0);
 static WAITING_ENDED: AtomicBool = AtomicBool::new(false);
 static SUPERVISOR: Mutex<Option<(&task::Manager, TaskIdentifier)>> = Mutex::new(None);
@@ -66,6 +68,20 @@ counted!(Succeeding, SUCCEEDING_RUNS, Ok(()));
 counted!(Refused, REFUSED_RUNS, Ok(()));
 counted!(Limited, LIMITED_RUNS, Ok(()));
 counted!(Linked, LINKED_RUNS, Ok(()));
+counted!(
+    Crashing,
+    CRASHING_RUNS,
+    Err(core::num::NonZeroUsize::new(1).unwrap())
+);
+counted!(Ending, ENDING_RUNS, Ok(()));
+
+/// A monotonic clock, in milliseconds, that only the test advances.
+struct TestClock(AtomicU64);
+impl time::MonotonicClock for TestClock {
+    fn now(&self) -> Duration {
+        Duration::from_millis(self.0.load(Ordering::Acquire))
+    }
+}
 
 /// Runs until it is asked to terminate.
 struct Waiting;
@@ -89,8 +105,18 @@ async fn environment() -> (
     &'static VirtualFileSystem,
     TaskIdentifier,
 ) {
+    environment_with_clock(&time::EmbassyClock).await
+}
+
+async fn environment_with_clock(
+    clock: &'static dyn time::MonotonicClock,
+) -> (
+    &'static ExecutableContext,
+    &'static VirtualFileSystem,
+    TaskIdentifier,
+) {
     let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        time::Manager::with_monotonic_clock(&testing_support::TimeDevice, clock).unwrap(),
     ));
     let tasks = task::test_manager();
     let users = Box::leak(Box::new(users::Manager::new()));
@@ -341,4 +367,88 @@ async fn a_symbolic_link_in_the_program_path_is_refused() {
     .await;
     supervise(context, task, UNIT).await;
     assert_eq!(LINKED_RUNS.load(Ordering::Relaxed), 1);
+}
+
+/// Wait until `runs` reaches `expected`, then let the supervisor see the end of
+/// that run. Fail after two seconds.
+async fn wait_for_runs(runs: &AtomicUsize, expected: usize) {
+    let start = Instant::now();
+    while runs.load(Ordering::Relaxed) < expected {
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "no run {expected}"
+        );
+        task::Manager::sleep(Duration::from_millis(1)).await;
+    }
+    task::Manager::sleep(Duration::from_millis(5)).await;
+}
+
+#[task::test]
+async fn an_always_service_restarts_without_a_limit_at_most_each_back_off() {
+    static CLOCK: TestClock = TestClock(AtomicU64::new(0));
+    let (context, vfs, task) = environment_with_clock(&CLOCK).await;
+    let program = "/system/executables/crashing";
+    mount_executables!(context, vfs, task, &[(&program, Crashing)])
+        .await
+        .unwrap();
+    let crashing = r#"{"executable":"/system/executables/crashing","restart":"always"}"#;
+    write(vfs, task, &[("crashing.json", crashing)]).await;
+    let manager = context.task_manager;
+    // One millisecond of the test clock is one time unit.
+    let (supervisor, identifier) = manager
+        .spawn(task, "Services", None, async move |task| {
+            services::run(context, task, Duration::from_millis(1)).await
+        })
+        .await
+        .unwrap();
+
+    let advance = |units: u32| CLOCK.0.fetch_add(units.into(), Ordering::Release);
+    // Enough restarts to reach the largest back-off.
+    let runs = 12;
+    assert!(runs > usize::from(MAXIMUM_RESTARTS) + 1);
+    for run in 1..runs {
+        wait_for_runs(&CRASHING_RUNS, run).await;
+        advance(MAXIMUM_BACK_OFF);
+    }
+    wait_for_runs(&CRASHING_RUNS, runs).await;
+
+    // The supervisor sleeps for the back-off, then reads the clock again.
+    advance(MAXIMUM_BACK_OFF - 1);
+    let back_off = Duration::from_millis(u64::from(MAXIMUM_BACK_OFF));
+    task::Manager::sleep(back_off + Duration::from_millis(50)).await;
+    assert_eq!(CRASHING_RUNS.load(Ordering::Relaxed), runs);
+    advance(1);
+    wait_for_runs(&CRASHING_RUNS, runs + 1).await;
+
+    manager
+        .send_signal(identifier, Signal::Termination)
+        .unwrap();
+    supervisor.join().await;
+}
+
+#[task::test]
+async fn a_stop_during_a_back_off_ends_the_supervisor() {
+    let (context, vfs, task) = environment().await;
+    let program = "/system/executables/ending";
+    mount_executables!(context, vfs, task, &[(&program, Ending)])
+        .await
+        .unwrap();
+    let ending = r#"{"executable":"/system/executables/ending","restart":"always"}"#;
+    write(vfs, task, &[("ending.json", ending)]).await;
+    let manager = context.task_manager;
+    let (supervisor, identifier) = manager
+        .spawn(task, "Services", None, async move |task| {
+            services::run(context, task, Duration::from_secs(100)).await
+        })
+        .await
+        .unwrap();
+    wait_for_runs(&ENDING_RUNS, 1).await;
+
+    let start = Instant::now();
+    manager
+        .send_signal(identifier, Signal::Termination)
+        .unwrap();
+    supervisor.join().await;
+    assert!(start.elapsed() < Duration::from_secs(5)); // Not the back-off of 100 seconds.
+    assert_eq!(ENDING_RUNS.load(Ordering::Relaxed), 1);
 }

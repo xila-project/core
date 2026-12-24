@@ -1,7 +1,8 @@
 # 0381. Start packaged services from one file each
 
 - Date: 2026-12-18
-- Status: Accepted
+- Status: Accepted. [0406](0406-restart-an-always-service-without-a-limit.md)
+  replaces the restart limit of the `always` policy.
 - Issue: [Core #1286](https://github.com/xila-project/core/issues/1286)
 - Related: [0224. Deny network access unless a launch grants it](0224-deny-network-access-unless-a-launch-grants-it.md)
 

@@ -40,10 +40,13 @@ pipeline must stop the services before it commits storage. The board must
 mount `/devices/standard_io/null`, `output` and `error`: they are the standard
 streams of the services.
 
-The back-off before restart `n` is `2^(n - 1)` seconds. After 5 consecutive
-restarts, the service stays stopped until the next boot. A run of 60 seconds
-sets the count back to zero. After a lifecycle request or a termination
-signal, the supervisor starts nothing and returns when the services ended.
+The back-off before restart `n` is `2^(n - 1)` seconds, at most 5 minutes. A
+service with `on_failure` stays stopped until the next boot after 5 consecutive
+restarts. A service with `always` has no limit
+([decision record 0406](../../documentation/decisions/0406-restart-an-always-service-without-a-limit.md)).
+A run of 60 seconds sets the count back to zero. After a
+lifecycle request or a termination signal, the supervisor starts nothing and
+returns when the services ended.
 
 ## Limitations
 
