@@ -975,6 +975,7 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
                      "options": picolibc_options(target)},
         "compiler": compiler_version.stdout.splitlines()[0],
         "data_alignment": config["data_alignment"],
+        "float_abi": config["float_abi"],
         "entry": "_xila_start -> xila_main -> main",
         "linked_entry": "xila_linked_start -> xila_main -> main",
     }, indent=2, sort_keys=True) + "\n")

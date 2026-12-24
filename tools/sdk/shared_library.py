@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from check_elf import (Elf, ET_DYN, PF_W, PF_X, PT_DYNAMIC, PT_LOAD, PT_NOTE,
-                       SHT_REL, SHT_RELA, XILA_NOTE_NAME)
+                       SHT_DYNSYM, SHT_REL, SHT_RELA, XILA_NOTE_NAME, flags_problem)
 
 
 def identifier(name):
@@ -65,7 +65,22 @@ SECTIONS {{
 """
 
 
-def verify(image, symbols, version, target):
+def without_types(image):
+    """Clear the symbol types of an Arm import library.
+
+    LLD treats an imported function with address 0 as Arm-state code. It sends a tail
+    call to such a function through a thunk that clears the Thumb bit, and the processor
+    faults. Without a type, LLD branches directly to the Thumb linkage table.
+    """
+    image = bytearray(image)
+    for section in Elf(bytes(image)).sections():
+        if section["type"] == SHT_DYNSYM:
+            for entry in range(section["offset"], section["offset"] + section["size"], 16):
+                image[entry + 12] &= 0xf0
+    return image
+
+
+def verify(image, symbols, version, target, float_abi):
     elf = Elf(image)
     segments = list(elf.segments())
     machine = "arm" if target.startswith("thumb") else target.split("-")[0]
@@ -79,6 +94,8 @@ def verify(image, symbols, version, target):
             or elf.is64 != (machine in ("x86_64", "aarch64"))
             or sorted(kinds) != sorted([PT_LOAD, PT_LOAD, PT_DYNAMIC, PT_NOTE])):
         raise ValueError("invalid shared library layout or target")
+    if problem := flags_problem(elf, float_abi, compressed=True, embedded=False):
+        raise ValueError(problem)
     code, = [segment for segment in segments
              if segment["type"] == PT_LOAD and segment["flags"] & PF_X]
     if any(segment["flags"] & PF_W or segment["memsz"] != segment["filesz"]
@@ -112,6 +129,8 @@ def link(sdk, output, objects, names, linker="ld.lld"):
     target = manifest["target"]
     if target.startswith("xtensa"):
         raise ValueError("Xtensa library literals need separate validation (Core #701)")
+    if target.startswith(("thumbv6m", "thumbv8m.base")):
+        raise ValueError("LLD has no Thumb linkage table for this target")
     if not re.fullmatch(r"lib[A-Za-z0-9_]+\.so\.1", output.name):
         raise ValueError("use a versioned library name such as libsample.so.1")
     major, minor = map(int, manifest["abi"].split("."))
@@ -132,7 +151,9 @@ def link(sdk, output, objects, names, linker="ld.lld"):
         policy.write_text("{ local: *; };")
         subprocess.run([*common, "--version-script", policy, "-T", layout, "-s",
                         "-o", work / "library"], check=True)
-        verify((work / "library").read_bytes(), symbols, version, target)
+        verify((work / "library").read_bytes(), symbols, version, target, manifest["float_abi"])
+        if target.startswith("thumb"):
+            (work / "import").write_bytes(without_types((work / "import").read_bytes()))
         (work / "import").replace(output.with_name(output.name + ".link"))
         (work / "library").replace(output)
 

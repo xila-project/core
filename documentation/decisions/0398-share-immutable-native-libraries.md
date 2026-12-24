@@ -83,6 +83,11 @@ pointer. Do not enable a global namespace or lazy binding.
 
 - On Cortex-M keep the Thumb bit on function pointers and check the
   instruction address without it. Do not reserve a static base register.
+  Clear the type of each function in the import library. LLD 19.1.7 reads an
+  imported function type with address 0 as Arm-state code. It sends a tail
+  call through a thunk that clears the Thumb bit, and the processor faults.
+  Exclude Armv6-M and Armv8-M Baseline, where LLD emits an Arm-state linkage
+  table that faults on each call.
 - On RISC-V keep the firmware global pointer. Reject relaxation against a
   library static base. Retain the architecture attributes.
 - On Xtensa a literal relocation can write text even without `DT_TEXTREL`

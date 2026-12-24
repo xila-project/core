@@ -139,6 +139,8 @@ Repeat `--export` for each public function. Use a library name of the form
 consumer against `libname.so.1.link`, which retains ELF symbol names.
 Keep `libname.so.1` for loading. It has a compact export table and a zero
 entry point. The static executable loader rejects both library files.
+On Cortex-M the `.link` file has no function types, because LLD emits a
+faulty tail call to a typed import. Do not link against another copy.
 See [Core #690](https://github.com/xila-project/core/issues/690) for the
 status of application binding and the POSIX interface.
 
