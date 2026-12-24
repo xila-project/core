@@ -265,6 +265,9 @@ fn cancel_at_every_suspension() {
             assert!(matches!(store.reserve(1), Err(Error::Busy)));
             for chunk in NEW.chunks(256) {
                 pause().await;
+                // Launches continue, but a retirement would change the journal.
+                drop(store.acquire(old, digest(OLD), Always).unwrap());
+                assert_eq!(store.retire(old), Err(Error::Busy));
                 writer.write(chunk).unwrap();
             }
             let staged = writer.verify(digest(NEW)).unwrap();

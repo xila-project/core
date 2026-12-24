@@ -7,7 +7,8 @@ Give `Store::open` exclusive access to a trusted partition range with stable geo
 The erase size must divide 4096. The program size must divide 16 and fit one erase block.
 Complete writes in order, with the flash rules of `Backend`. Keep execution addresses valid while the store exists.
 
-Use one owner for store operations. A writer excludes other operations.
+Use one owner for store operations. A writer excludes other writers and
+retirement. It does not exclude acquisitions, so programs can start during an installation.
 A lease can move to another thread. Keep it until the mapping has no users.
 An address and digest give no permission to execute code.
 Implement `Backend::mapped` to run [native programs](../native_loader/README.md#running-from-the-code-store) from the store.

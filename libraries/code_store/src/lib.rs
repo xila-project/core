@@ -4,7 +4,7 @@
 
 mod digest;
 mod journal;
-use core::cell::{RefCell, RefMut};
+use core::cell::{Cell, RefCell, RefMut};
 pub use digest::Digest;
 use journal::{Journal, Record};
 use portable_atomic::{AtomicU8, Ordering};
@@ -63,6 +63,9 @@ pub enum Check {
 
 pub struct Store<'a> {
     journal: RefCell<Journal<'a>>,
+    /// A writer exists. It borrows the journal only for each call, so that programs of
+    /// other generations can start between two calls.
+    writing: Cell<bool>,
     readers: [AtomicU8; SLOTS],
 }
 
@@ -71,6 +74,7 @@ impl<'a> Store<'a> {
     pub fn open(backend: &'a mut dyn Backend, layout: Layout) -> Result<Self> {
         Ok(Self {
             journal: RefCell::new(Journal::open(backend, layout)?),
+            writing: Cell::new(false),
             readers: [const { AtomicU8::new(0) }; SLOTS],
         })
     }
@@ -83,10 +87,19 @@ impl<'a> Store<'a> {
         Ok(journal)
     }
 
-    /// Hold the only write reservation until activation or drop.
+    /// Exclude a writer, which relies on the sequence number and on its free slot.
+    fn lock_unreserved(&self) -> Result<RefMut<'_, Journal<'a>>> {
+        if self.writing.get() {
+            return Err(Error::Busy);
+        }
+        self.lock()
+    }
+
+    /// Hold the only write reservation until activation or drop. Images can be acquired
+    /// in the meantime, but not retired.
     pub fn reserve(&self, length: u32) -> Result<Writer<'_, 'a>> {
-        let mut journal = self.lock()?;
-        journal.next()?;
+        let mut journal = self.lock_unreserved()?;
+        let generation = journal.next()?;
         let size = length
             .checked_next_multiple_of(GRANULE)
             .filter(|_| length != 0)
@@ -117,8 +130,10 @@ impl<'a> Store<'a> {
             return Err(Error::Full);
         }
         journal.erase(offset, size)?;
+        self.writing.set(true);
         Ok(Writer {
-            journal,
+            store: self,
+            generation,
             slot,
             offset,
             length,
@@ -177,11 +192,11 @@ impl<'a> Store<'a> {
 
     /// Stop new acquisitions. Existing leases still exclude this extent.
     pub fn retire(&self, generation: u32) -> Result<()> {
-        let mut journal = self.lock()?;
+        let mut journal = self.lock_unreserved()?;
         let (slot, mut record) = journal.find(generation)?;
         record.retired = true;
-        // Only retired or unused slots can be reserved. The writer excludes
-        // acquisitions until activation, so the bit stays clear through reuse.
+        // Only retired or unused slots can be reserved, and nothing can acquire them
+        // until activation, so the bit stays clear through reuse.
         journal.checked &= !(1 << slot);
         journal.commit(slot, record)
     }
@@ -201,11 +216,18 @@ impl Drop for Lease<'_> {
 }
 
 pub struct Writer<'s, 'a> {
-    journal: RefMut<'s, Journal<'a>>,
+    store: &'s Store<'a>,
+    generation: u32,
     slot: usize,
     offset: u32,
     length: u32,
     written: u32,
+}
+
+impl Drop for Writer<'_, '_> {
+    fn drop(&mut self) {
+        self.store.writing.set(false);
+    }
 }
 
 impl<'s, 'a> Writer<'s, 'a> {
@@ -217,7 +239,8 @@ impl<'s, 'a> Writer<'s, 'a> {
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
         let count = u32::try_from(bytes.len()).map_err(|_| Error::Length)?;
         let remaining = self.length - self.written;
-        let unit = self.journal.backend.program_size() as usize;
+        let mut journal = self.store.lock()?;
+        let unit = journal.backend.program_size() as usize;
         let tail = bytes.len() % unit;
         if count > remaining || (tail != 0 && count != remaining) {
             return Err(Error::Length);
@@ -225,12 +248,12 @@ impl<'s, 'a> Writer<'s, 'a> {
         let (whole, last) = bytes.split_at(bytes.len() - tail);
         let offset = self.offset + self.written;
         if !whole.is_empty() {
-            self.journal.backend.program(offset, whole)?;
+            journal.backend.program(offset, whole)?;
         }
         if tail != 0 {
             let mut padded = [0xff; 16];
             padded[..tail].copy_from_slice(last);
-            self.journal
+            journal
                 .backend
                 .program(offset + whole.len() as u32, &padded[..unit])?;
         }
@@ -238,11 +261,11 @@ impl<'s, 'a> Writer<'s, 'a> {
         Ok(())
     }
 
-    pub fn verify(mut self, expected: Digest) -> Result<Verified<'s, 'a>> {
+    pub fn verify(self, expected: Digest) -> Result<Verified<'s, 'a>> {
         if self.written != self.length {
             return Err(Error::Length);
         }
-        expected.check(self.journal.backend, self.offset, self.length)?;
+        expected.check(self.store.lock()?.backend, self.offset, self.length)?;
         Ok(Verified(self, expected))
     }
 }
@@ -253,14 +276,14 @@ pub struct Verified<'s, 'a>(Writer<'s, 'a>, Digest);
 impl Verified<'_, '_> {
     /// Save this identifier in the package journal before activation.
     pub fn generation(&self) -> u32 {
-        // reserve checked for exhaustion and holds exclusive journal access.
-        self.0.journal.sequence + 1
+        // The writer excludes other commits since the reservation.
+        self.0.generation
     }
 
     /// Keep previous generations until the caller explicitly retires them.
     pub fn activate(self) -> Result<u32> {
-        let generation = self.generation();
-        let Self(mut writer, digest) = self;
+        let Self(writer, digest) = self;
+        let generation = writer.generation;
         let record = Record {
             generation,
             offset: writer.offset,
@@ -268,7 +291,7 @@ impl Verified<'_, '_> {
             retired: false,
             digest,
         };
-        writer.journal.commit(writer.slot, record)?;
+        writer.store.lock()?.commit(writer.slot, record)?;
         Ok(generation)
     }
 }
