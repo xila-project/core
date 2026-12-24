@@ -44,8 +44,10 @@ It validates extra fields and returns a borrowed body and a separate head.
 | `edge-http` 0.9.0 | 20956 | Accepts conflicting lengths and writes line breaks in field values |
 | `h1-proto` 0.0.1 | 26073 | Fixed limits of 16 KiB and 64 fields |
 
-These programs include `httparse`, which Core already links for the client.
-Thus the first number is higher than the cost in Core below.
+The `xila_http` and `edge-http` programs include `httparse`, which Core
+already links for the client. Thus the first number is higher than the cost
+in Core below. The public parser of `nanofish` alone adds 5500 bytes, without
+body framing or a keep-alive decision.
 Compare `h1-proto` again if an application needs a persistent connection after
 a chunked upload.
 
@@ -70,8 +72,10 @@ can collect larger fragments before each call.
 
 ## Consequences
 
-The application must enforce timeouts and body limits. It must close after
-errors. It can reuse a connection after a complete fixed-length exchange.
+The application must enforce a deadline for the complete request and a limit
+on the received bytes. A limit on decoded bytes is not sufficient, because the
+decoder accepts chunk extensions and trailers without a total limit. The
+application must close after errors. It can reuse a connection after a complete fixed-length exchange.
 The writer requires a known representation length. It cannot upgrade a
 connection or establish a tunnel.
 

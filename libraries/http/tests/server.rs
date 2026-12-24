@@ -75,6 +75,9 @@ fn rejects_ambiguous_or_invalid_framing() {
         b"GET / HTTP/1.1\r\n\r\n".as_slice(),
         b"GET / HTTP/1.1\r\nHost:\r\n\r\n",
         b"GET / HTTP/1.1\nHost: board\n\n",
+        b"POST / HTTP/1.1\r\nHost: board\nX: a\r\n\r\n",
+        b"POST / HTTP/1.1\r\nHost: board\r\nX: a\rContent-Length: 5\r\n\r\n",
+        b"POST / HTTP/1.1\r\nHost: board\r\nContent-Length:\r\n 5\r\n\r\n",
         b"POST / HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n",
     ] {
         assert_eq!(request_error(wire), RequestError::BadRequest);

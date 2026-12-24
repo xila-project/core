@@ -43,8 +43,8 @@ The application owns the connection, timeouts, body limits and buffers.
 
 1. Accumulate bytes in a bounded buffer. Call `server::parse_request_head`
    with the received slice, the byte limit and a slice of `server::EMPTY_HEADER`
-   slots. Each slot takes 16 bytes on a 32-bit target. On `Ok(None)`, append
-   more input. On error, send `error.response()` and close. A full partial
+   slots. Each slot takes 16 bytes on a 32-bit target. The byte limit must
+   not be larger than the input buffer. On `Ok(None)`, append more input. On error, send `error.response()` and close. A full partial
    head or too many fields returns 431.
 2. Check the method, target, authority and body limit. The parser requires
    CRLF and a single nonempty Host for HTTP/1.1. It rejects repeated or
@@ -59,10 +59,15 @@ The application owns the connection, timeouts, body limits and buffers.
    `BodyDecoder`. Preserve later bytes for the next request. The decoder
    discards bytes after the last chunk, so chunked requests always close.
    Close on a decoding error, timeout, truncation or unread body.
+   For a chunked body, limit the received bytes, not only the decoded bytes:
+   the decoder accepts chunk extensions and trailers without a total limit.
+   Set a deadline for the complete request.
 5. Call `writer.write` with a head buffer, a final status, extra fields and
    the body. Send the returned head and body in order. Discard the buffer
    on error. For HEAD supply the GET representation. The writer sends its
    length and omits the body. It also omits bodies for 204, 205 and 304.
+   It writes the framing and refuses `Content-Length`, `Transfer-Encoding`,
+   `Connection`, `Trailer` and `Upgrade` as extra fields.
    Reuse the connection only when `keep_alive` is true and the exchange
    finished successfully.
 
