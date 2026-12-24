@@ -244,6 +244,8 @@ async fn executes_c_elf_from_vfs_with_host_services() {
         .await
         .unwrap();
 
+    // The process keeps the first virtual file system installed for random fills.
+    // Run this test in its own process so no earlier launch installs another one.
     let without_entropy = execute(context, "/program", vec![], make_standard().await, None)
         .await
         .unwrap();
@@ -260,6 +262,12 @@ async fn executes_c_elf_from_vfs_with_host_services() {
     vfs.mount_character_device(parent, "/devices/random/source", FixtureEntropy)
         .await
         .unwrap();
+    // A fill sees the device at once, without a new launch.
+    let mut buffer = [0_u8; 2];
+    // SAFETY: the buffer is writable for its size.
+    let status =
+        unsafe { abi_application::xila_random_fill(buffer.as_mut_ptr().cast(), buffer.len()) };
+    assert_eq!((status, buffer), (abi_application::Status::Ok, [0xa5; 2]));
     let launch = executable::Launch::default();
     #[cfg(feature = "terminal_interrupt")]
     let launch = launch.with_parent_interrupts();

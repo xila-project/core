@@ -1,25 +1,19 @@
 use crate::Status;
 use core::{ffi::c_void, slice};
 use embassy_sync::once_lock::OnceLock;
-use file_system::Kind;
 use task::Manager;
 use virtual_file_system::{File, VirtualFileSystem};
 
 const ENTROPY_PATH: &str = "/devices/random/source";
 static ENTROPY: OnceLock<&'static VirtualFileSystem> = OnceLock::new();
 
-/// Install the runtime's entropy source once if the system VFS has a character
-/// device at `/devices/random/source`. The native executable handler calls this
-/// before launch. If the device is absent, a later launch can retry.
-pub async fn initialize_random(vfs: &'static VirtualFileSystem) {
-    if ENTROPY.try_get().is_none()
-        && vfs
-            .get_statistics_for_task(Manager::ROOT_TASK_IDENTIFIER, &ENTROPY_PATH)
-            .await
-            .is_ok_and(|statistics| statistics.kind == Kind::CharacterDevice)
-    {
-        ENTROPY.get_or_init(|| vfs);
-    }
+/// Keep the first virtual file system for all subsequent random fills.
+/// The native executable handler calls this before launch.
+///
+/// Each nonempty fill looks up the character device at `/devices/random/source`.
+/// The next fill can use a device mounted after launch.
+pub fn initialize_random(vfs: &'static VirtualFileSystem) {
+    ENTROPY.get_or_init(|| vfs);
 }
 
 /// Fill the caller's buffer with random bytes from the host-granted entropy source.

@@ -163,11 +163,11 @@ when the opening was created for append. Pipes and character streams return
 
 ## Clocks, sleep and randomness
 
-Core's `NativeFormat` handler (`native-dev`) installs the time manager from
-`ExecutableContext` and looks for the entropy character device at
-`/devices/random/source` before starting a native ELF. Once installed, each
-service is reused for subsequent launches. Clock reads before installation and
-unsynchronized realtime reads return Unavailable.
+Before a native launch, `NativeFormat` (`native-dev`) and `run_linked`
+(`native-linked`) install the time manager and virtual file system from
+`ExecutableContext`. Subsequent launches reuse the first instance of each
+service. Clock reads before installation and unsynchronized realtime reads
+return Unavailable.
 
 `xila_time_resolution(clock, &nanoseconds)` reports the nominal quantization of
 `XILA_CLOCK_MONOTONIC` or `XILA_CLOCK_REALTIME`; actual precision can be coarser.
@@ -192,10 +192,12 @@ the duration of each fill, using the application's VFS permissions. A pending
 source suspends the coroutine, and short reads are retried until the buffer is
 full. Zero size succeeds without touching the buffer or the source and permits
 a null buffer. Native executables still start when the device is absent, and
-nonempty fills return Unavailable. A later launch can discover a device mounted
-after the first launch. A source that reports no progress returns InputOutput
-and other errors map through the usual status translation. After a failed fill,
-the buffer contents are unspecified and must not be used.
+nonempty fills return Unavailable. Each nonempty fill looks up
+`/devices/random/source` again. If the device is mounted later, the next fill
+can use it without another launch. Allow the same coroutine stack headroom
+for a fill as for `xila_file_open`. A source that reports no progress returns
+InputOutput. Other errors map through the usual status translation. After a
+failed fill, the buffer contents are unspecified and must not be used.
 
 ## Processes and environment
 
