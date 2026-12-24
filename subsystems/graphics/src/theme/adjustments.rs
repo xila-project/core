@@ -208,8 +208,8 @@ unsafe fn adjust(object: *mut lvgl::lv_obj_t, class: *const lvgl::lv_obj_class_t
         // an object that does not look different pressed, that style only makes
         // LVGL redraw the whole object on every press and release: for a window
         // or a card, most of the screen. The copy for the default state already
-        // covers both directions.
-        if matches!(kind, Kind::Container | Kind::Control | Kind::TextInput) {
+        // covers both directions. Text inputs get no pressed style from the theme.
+        if matches!(kind, Kind::Container | Kind::Control) {
             lvgl::lv_obj_remove_theme(object, MAIN | PRESSED);
         }
 
