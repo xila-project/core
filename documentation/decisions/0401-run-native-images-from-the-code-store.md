@@ -64,7 +64,7 @@ Supply `code_store::Backend`. Keep both mappings unchanged from `Store::open` un
 
 ## Consequences
 
-- An open writer holds the journal. Until its activation or drop, `open` and `start` return `Store(Busy)`, also for a checked image.
+- Programs can start during an installation. A writer borrows the journal only for each call. A flag excludes a second writer and a retirement until activation or drop. This costs 4 bytes of store state and 88 bytes of flash, or 160 bytes in the last build of the table.
 - The C startup code and the Rust runtime of the SDK have writable pointers. Programs that link them are rejected until those pointers move to process state. A program with its own `_xila_start` can run.
 - A stored program has no shared libraries: an image that needs one is refused, and `dlopen` reports that dynamic loading is not available.
 - An image runs at one address. The installer needs a separate relocation step to choose another.

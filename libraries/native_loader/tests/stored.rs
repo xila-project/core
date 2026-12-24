@@ -223,6 +223,22 @@ fn a_process_runs_the_lifecycle_arrays_of_the_image() {
 }
 
 #[test]
+fn a_program_starts_during_an_installation() {
+    let host = Host::new();
+    let bytes = build(host.address, &[]);
+    let image = host.open(&bytes).unwrap();
+    let mut writer = host.store.reserve(bytes.len() as u32).unwrap();
+    writer.write(&bytes[..256]).unwrap();
+    let mut program = start(&image, &["a"], None).unwrap();
+    assert!(poll(&mut program).is_pending());
+    StoredImage::open(host.store, 1, digest(&bytes)).unwrap();
+    writer.write(&bytes[256..]).unwrap();
+    let generation = writer.verify(digest(&bytes)).unwrap().activate();
+    assert_eq!(generation, Ok(2));
+    assert_eq!(poll(&mut program), Poll::Ready(i32::from(b'a')));
+}
+
+#[test]
 fn a_running_process_keeps_a_retired_image() {
     let host = Host::new();
     let image = host.program();

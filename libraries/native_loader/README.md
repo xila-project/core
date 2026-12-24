@@ -211,7 +211,7 @@ image without a copy of its code in RAM. It is off by default. The facade featur
 | `ThreadLocalStorage` | The image has native thread-local storage |
 | `StoredPlacement` | The image is linked for another address |
 | `StoredRelocation` | A relocated word does not hold its final value |
-| `Store` | The generation is retired or damaged, the storage failed, or an installation is in progress (`Busy`) |
+| `Store` | The generation is retired or damaged, or the storage failed |
 
 Each process owns a lease on the image. A retired generation starts no new process, and
 its storage stays in use until the last process ends. The backend must map the store for
