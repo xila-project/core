@@ -16,7 +16,7 @@
 //! member that can log in from `sudo`, to delete it, or to disable its login,
 //! with [`Error::LastSudoMember`].
 
-use alloc::{borrow::ToOwned, string::String, vec::Vec};
+use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 use file_system::{Kind, Path, PathOwned};
 use users::{
     GroupIdentifier, UserIdentifier,
@@ -36,6 +36,10 @@ const TEMPORARY_GROUP_RECORD_PATH: &str = "/system/accounts/.group-replace.tmp";
 
 /// Maximum directory visits per home removal attempt.
 const MAXIMUM_HOME_REMOVAL_STEPS: usize = 4096;
+
+/// A directory path of this length, relative to a home, cannot hold an entry
+/// with a path that is too long.
+const SHORT_PATH_LENGTH: usize = 16;
 
 /// Information about an account for an administration interface.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -294,6 +298,8 @@ pub async fn rename_account(
 /// the operation keeps a primary group that account creation did not create. The home is
 /// kept unless `remove_home` is set. Files elsewhere keep the user
 /// identifier as owner, and running tasks keep their identity.
+/// When a path in the home is too long, the removal first moves a directory to
+/// the top of the home.
 ///
 /// With `remove_home`, the home is removed first, while the account still
 /// exists, so that an interrupted removal can be retried. If the removal
@@ -435,13 +441,20 @@ async fn remove_home_directory(
     }
 
     // Reopen after each removal because directory positions can change.
-    // Keep only the current relative path and one open directory.
-    let mut directory = Path::from_str(".").to_owned();
-    for _ in 0..MAXIMUM_HOME_REMOVAL_STEPS {
-        let mut handle = virtual_file_system
+    // Keep only the current relative path and one open directory. The path is
+    // empty for the home, so that it adds nothing to an absolute path.
+    let mut directory = Path::from_str("").to_owned();
+    for step in 0..MAXIMUM_HOME_REMOVAL_STEPS {
+        let mut handle = match virtual_file_system
             .open_directory_beneath_with_lookup(task, &directory, home, false)
             .await
-            .map_err(Error::FailedToRemoveUserHome)?;
+        {
+            Ok(handle) => handle,
+            Err(error) => {
+                shorten_path(context, home, &mut directory, step, error).await?;
+                continue;
+            }
+        };
         let entry = loop {
             match handle.read().await {
                 Ok(Some(entry)) if matches!(entry.name.as_str(), "." | "..") => {}
@@ -453,7 +466,7 @@ async fn remove_home_directory(
         let entry = entry.map_err(Error::FailedToRemoveUserHome)?;
         close.map_err(Error::FailedToRemoveUserHome)?;
         match entry {
-            None if directory.as_str() == "." => {
+            None if directory.is_empty() => {
                 let name = home
                     .strip_prefix(Path::USERS)
                     .ok_or(Error::InvalidUserHome)?;
@@ -471,20 +484,71 @@ async fn remove_home_directory(
             }
             Some(entry) => {
                 let parent_length = directory.get_length();
-                directory = directory
-                    .append(&entry.name)
-                    .ok_or(Error::FailedToRemoveUserHome(io_error::Kind::InvalidPath))?;
+                directory = if parent_length == 0 {
+                    Path::from_str(&entry.name).to_owned()
+                } else {
+                    directory
+                        .append(&entry.name)
+                        .ok_or(Error::FailedToRemoveUserHome(io_error::Kind::InvalidPath))?
+                };
                 if entry.kind != Kind::Directory {
-                    virtual_file_system
+                    match virtual_file_system
                         .remove_beneath_with_mode(task, &directory, home, RemovalMode::NonDirectory)
                         .await
-                        .map_err(Error::FailedToRemoveUserHome)?;
-                    directory.truncate(parent_length);
+                    {
+                        Ok(()) => {
+                            directory.truncate(parent_length);
+                        }
+                        Err(error) => {
+                            shorten_path(context, home, &mut directory, step, error).await?;
+                        }
+                    }
                 }
             }
         }
     }
     Err(Error::HomeRemovalIncomplete)
+}
+
+/// Handle the `error` of a lookup of `entry`. When the path is too long, move
+/// the parent of `entry` to the top of the home. A rename of a parent directory
+/// can make such a tree. `entry` then names the next directory to list.
+async fn shorten_path(
+    context: &Context<'_>,
+    home: &Path,
+    entry: &mut PathOwned,
+    step: usize,
+    error: io_error::Kind,
+) -> Result<()> {
+    let too_long = matches!(
+        error,
+        io_error::Kind::InvalidPath | io_error::Kind::NameTooLong
+    );
+    entry.revert_parent_directory();
+    // A short parent means that the error has another cause, for example an
+    // invalid name. This also prevents a second move of the same directory.
+    if !too_long || entry.get_length() <= SHORT_PATH_LENGTH {
+        return Err(Error::FailedToRemoveUserHome(error));
+    }
+    let short_name = format!("~{step}");
+    match context
+        .virtual_file_system
+        .rename_beneath(context.task, entry, &short_name.as_str(), home, home)
+        .await
+    {
+        Ok(()) => {
+            *entry = Path::from_str("").to_owned();
+            Ok(())
+        }
+        // The name is taken. A later step uses another one.
+        Err(
+            io_error::Kind::AlreadyExists
+            | io_error::Kind::NotADirectory
+            | io_error::Kind::IsADirectory
+            | io_error::Kind::DirectoryNotEmpty,
+        ) => Ok(()),
+        Err(error) => Err(Error::FailedToRemoveUserHome(error)),
+    }
 }
 
 /// Set the password of another account without its current password, like
