@@ -411,6 +411,7 @@ fn console_protocol(root: &Path) {
         Message::WriteBegin {
             path: "/users/alice/file",
             size: 3,
+            mode: Some(0o755),
         },
         Message::WriteData { data: b"abc" },
         Message::Run {

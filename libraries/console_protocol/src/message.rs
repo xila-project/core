@@ -5,6 +5,12 @@
 
 use crate::{Error, MAXIMUM_ARGUMENTS, MAXIMUM_DATA, MAXIMUM_PATH, MAXIMUM_TEXT};
 
+/// Read, write and execute bits of the owner, the group and the other users.
+const PERMISSION_BITS: u16 = 0o777;
+
+/// Wire value of a [`Message::WriteBegin`] without a mode.
+const NO_MODE: u16 = u16::MAX;
+
 /// Kind of a file system entry, as Core's `file_system::Kind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -105,7 +111,14 @@ pub enum Message<'a> {
     /// Read a file. Answer: [`Message::Data`] frames, then [`Message::DataEnd`].
     Read { path: &'a str },
     /// Start to write a file of `size` bytes. Answer: [`Message::Done`].
-    WriteBegin { path: &'a str, size: u64 },
+    ///
+    /// `mode` has the permission bits of the file, at most `0o777`. The responder
+    /// selects them when `mode` is [`None`].
+    WriteBegin {
+        path: &'a str,
+        size: u64,
+        mode: Option<u16>,
+    },
     /// Next bytes of the file. Answer: [`Message::Done`].
     WriteData { data: &'a [u8] },
     /// End the write and check the SHA-256 digest of the file. Answer: [`Message::Done`].
@@ -294,10 +307,14 @@ impl<'a> Message<'a> {
                 writer.bytes(&[kind::READ])?;
                 writer.field(path.as_bytes(), MAXIMUM_PATH)?;
             }
-            Self::WriteBegin { path, size } => {
+            Self::WriteBegin { path, size, mode } => {
+                if mode.is_some_and(|mode| mode > PERMISSION_BITS) {
+                    return Err(Error::InvalidMessage);
+                }
                 writer.bytes(&[kind::WRITE_BEGIN])?;
                 writer.field(path.as_bytes(), MAXIMUM_PATH)?;
                 writer.bytes(&size.to_le_bytes())?;
+                writer.bytes(&mode.unwrap_or(NO_MODE).to_le_bytes())?;
             }
             Self::WriteData { data } => {
                 writer.bytes(&[kind::WRITE_DATA])?;
@@ -387,6 +404,11 @@ impl<'a> Message<'a> {
             kind::WRITE_BEGIN => Self::WriteBegin {
                 path: reader.text(MAXIMUM_PATH)?,
                 size: u64::from_le_bytes(reader.array()?),
+                mode: match u16::from_le_bytes(reader.array()?) {
+                    NO_MODE => None,
+                    mode if mode <= PERMISSION_BITS => Some(mode),
+                    _ => return Err(Error::InvalidMessage),
+                },
             },
             kind::WRITE_DATA => Self::WriteData {
                 data: reader.field(MAXIMUM_DATA)?,
