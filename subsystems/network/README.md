@@ -105,6 +105,14 @@ A `CONNECT` can ask for TLS when the firmware enables `transport_layer_security`
 
 See the design decisions in [0375](../../documentation/decisions/0375-add-an-mqtt-client-device.md).
 
+## TCP client
+
+Enable the `tcp_client_device` Cargo feature to build `tcp_client::TcpClientDevice`. The feature defaults to off and adds no code or static data when disabled. The firmware mounts the device with `TcpClientDevice::mount` after it mounts an interface. The node is `/devices/network/tcp_client`, with read and write access for its owner and group only.
+
+Each opening of the device is at most one plain TCP connection. An application sends the `CONNECT` control command with the host, the port and a time limit, then reads and writes the bytes. The interface is in the documentation of `device::tcp_client`. The memory use and the limits are in the documentation of the `tcp_client` module of this crate.
+
+See the design decisions in [0399](../../documentation/decisions/0399-add-a-tcp-client-device.md).
+
 ## Multicast DNS
 
 Enable the `multicast_dns` Cargo feature so the board answers multicast DNS queries for `<host name>.local` (A and AAAA records). The feature defaults to off and adds no code or static RAM when disabled.

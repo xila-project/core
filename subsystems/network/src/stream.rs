@@ -1,6 +1,6 @@
-//! The byte stream of one MQTT session.
+//! The byte stream of one client connection: an MQTT session or a TCP client device.
 
-#[cfg(feature = "transport_layer_security")]
+#[cfg(all(feature = "mqtt", feature = "transport_layer_security"))]
 use core::time::Duration;
 
 use io_error::{Kind, Result};
@@ -14,7 +14,7 @@ const SOCKET_BUFFER_SIZE: usize = 1024;
 /// verified TLS connection. One type serves both, so the client code exists once.
 pub(crate) enum Stream {
     Tcp(TcpSocket),
-    #[cfg(feature = "transport_layer_security")]
+    #[cfg(all(feature = "mqtt", feature = "transport_layer_security"))]
     // Boxed: a TLS connection is much larger than a TCP socket handle.
     Tls(alloc::boxed::Box<crate::tls::Connection>),
 }
@@ -39,7 +39,7 @@ impl Stream {
         Err(last_error)
     }
 
-    #[cfg(feature = "transport_layer_security")]
+    #[cfg(all(feature = "mqtt", feature = "transport_layer_security"))]
     pub(crate) async fn connect_tls(
         service: &'static crate::tls::Service,
         host: &str,
@@ -53,10 +53,12 @@ impl Stream {
     }
 }
 
+#[cfg(feature = "mqtt")]
 impl embedded_io::ErrorType for Stream {
     type Error = Kind;
 }
 
+#[cfg(feature = "mqtt")]
 impl embedded_io_async::Read for Stream {
     async fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
         match self {
@@ -67,6 +69,7 @@ impl embedded_io_async::Read for Stream {
     }
 }
 
+#[cfg(feature = "mqtt")]
 impl embedded_io_async::Write for Stream {
     async fn write(&mut self, buffer: &[u8]) -> Result<usize> {
         match self {
