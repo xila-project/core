@@ -501,6 +501,21 @@ fn adjustments_cut_what_pointer_scenarios_redraw() {
     }
 }
 
+/// `adjust` removes the pressed style of objects that do not look different
+/// pressed. Text inputs need no such removal: the theme gives them none.
+#[test]
+fn theme_gives_text_inputs_no_pressed_style() {
+    let _graphics = crate::manager::lock_for_test();
+    unsafe {
+        let scene = Scene::new(Theme::Shipped);
+        let pressed = |object| find_theme_style(object, MAIN | PRESSED);
+        // A switch has a pressed style, so the lookup can find one.
+        assert!(!pressed(lvgl::lv_switch_create(scene.screen)).is_null());
+        assert!(pressed(lvgl::lv_textarea_create(scene.screen)).is_null());
+        assert!(pressed(lvgl::lv_spinbox_create(scene.screen)).is_null());
+    }
+}
+
 #[test]
 fn light_mode_overrides_theme_styles_and_can_be_left() {
     let _graphics = crate::manager::lock_for_test();
