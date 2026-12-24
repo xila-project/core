@@ -215,7 +215,11 @@ pub(crate) enum ExecutorMetricsSlotState {
 }
 
 impl ExecutorMetricsSlot {
-    /// Return the counters stored in this slot after a successful sample.
+    /// Return the counters stored in this slot.
+    ///
+    /// After success, use only slots with an index below
+    /// [`MetricsSample::executor_count`]. Ignore all slots after an error.
+    /// In either case, an unused slot can still return `Some` from an earlier sample.
     pub fn metrics(&self) -> Option<&ExecutorMetrics> {
         match &self.0 {
             #[cfg(feature = "metrics")]
