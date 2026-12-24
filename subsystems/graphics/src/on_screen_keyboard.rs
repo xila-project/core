@@ -24,10 +24,12 @@ use crate::lvgl::{
     lv_display_get_event_count, lv_display_get_event_dsc, lv_event_dsc_get_cb, lv_obj_get_display,
 };
 
-// The path also resolves in the test that includes this file.
+// The paths also resolve in the test that includes this file.
 #[cfg(feature = "keyboard_layouts")]
 #[path = "on_screen_keyboard/layout.rs"]
 mod layout;
+#[path = "on_screen_keyboard/symbols.rs"]
+mod symbols;
 #[cfg(feature = "keyboard_layouts")]
 pub use layout::KeyboardLayout;
 #[cfg(feature = "keyboard_layouts")]
@@ -159,6 +161,7 @@ impl OnScreenKeyboard {
                     return;
                 }
                 self.keyboard.set(keyboard);
+                symbols::install(keyboard);
                 lv_obj_align(keyboard, lv_align_t_LV_ALIGN_BOTTOM_MID, 0, 0);
                 lv_obj_remove_flag(keyboard, lv_obj_flag_t_LV_OBJ_FLAG_CLICK_FOCUSABLE);
                 lv_obj_add_event_cb(
