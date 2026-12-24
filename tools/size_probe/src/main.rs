@@ -228,6 +228,23 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
             let _ = black_box(drive(device.mount(&file_system, inputs.task)));
         }
 
+        #[cfg(feature = "mqtt")]
+        {
+            // The mounted node keeps the device and its session task linked.
+            let device = network::mqtt::MqttClientDevice::new(
+                inputs.network,
+                task_manager,
+                network::mqtt::Configuration::DEFAULT,
+            );
+            let _ = black_box(drive(file_system.mount_static(
+                inputs.task,
+                "/devices/mqtt",
+                xila::file_system::ItemStatic::CharacterDevice(alloc::boxed::Box::leak(
+                    alloc::boxed::Box::new(device),
+                )),
+            )));
+        }
+
         #[cfg(feature = "multicast_dns")]
         {
             let file_system: &'static virtual_file_system::VirtualFileSystem =

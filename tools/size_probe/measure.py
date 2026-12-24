@@ -269,6 +269,7 @@ def main() -> int:
     mode.add_argument("--log-ring", action="store_true")
     mode.add_argument("--services", action="store_true")
     mode.add_argument("--tcp-client-device", action="store_true")
+    mode.add_argument("--mqtt", action="store_true")
     mode.add_argument("--native-stored-image", action="store_true")
     mode.add_argument("--code-store", action="store_true")
     arguments = parser.parse_args()
@@ -289,6 +290,12 @@ def main() -> int:
         comparison = {"default": [], "services": ["--features", "services"]}
     elif arguments.tcp_client_device:
         comparison = {"default": [], "tcp_client_device": ["--features", "tcp_client_device"]}
+    elif arguments.mqtt:
+        comparison = {
+            "default": [],
+            "mqtt": ["--features", "mqtt"],
+            "mqtt_last_will": ["--features", "mqtt_last_will"],
+        }
     elif arguments.native_stored_image:
         comparison = {
             "default": [],

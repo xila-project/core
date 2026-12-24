@@ -35,3 +35,4 @@ See [sensor nodes](../drivers/peripherals/README.md#sensors) for the units and s
 - [0376. Define an I2S stream contract that lends DMA buffers](../documentation/decisions/0376-define-an-i2s-stream-contract.md)
 - [0389. Read one sensor quantity at a time](../documentation/decisions/0389-read-one-sensor-quantity.md)
 - [0399. Add a TCP client device](../documentation/decisions/0399-add-a-tcp-client-device.md)
+- [0404. Set the MQTT last will in the connect command](../documentation/decisions/0404-set-the-mqtt-last-will-in-the-connect-command.md)

@@ -103,7 +103,9 @@ An application writes one command frame for each `write` call (`CONNECT`, `SUBSC
 
 A `CONNECT` can ask for TLS when the firmware enables `transport_layer_security` and passes the TLS service to `MqttClientDevice::with_tls`. The server certificate is then verified as for any other TLS connection.
 
-See the design decisions in [0375](../../documentation/decisions/0375-add-an-mqtt-client-device.md).
+The Cargo feature `mqtt_last_will` adds a last will to `CONNECT`. It is off by default.
+
+See the design decisions in [0375](../../documentation/decisions/0375-add-an-mqtt-client-device.md) and [0404](../../documentation/decisions/0404-set-the-mqtt-last-will-in-the-connect-command.md).
 
 ## TCP client
 
