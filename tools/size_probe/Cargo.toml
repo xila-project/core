@@ -33,6 +33,7 @@ keyboard = ["graphics"]
 multicast_dns = ["xila/multicast_dns"]
 services = ["xila/services"]
 terminal_interrupt = ["xila/terminal_interrupt"]
+tcp_client_device = ["xila/tcp_client_device"]
 
 [profile.release-embedded]
 inherits = "release"

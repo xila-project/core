@@ -187,6 +187,13 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
             inputs.password,
         )));
 
+        #[cfg(feature = "tcp_client_device")]
+        {
+            // The mounted node keeps every operation of the device linked.
+            let device = network::tcp_client::TcpClientDevice::new(inputs.network, task_manager);
+            let _ = black_box(drive(device.mount(&file_system, inputs.task)));
+        }
+
         #[cfg(feature = "multicast_dns")]
         {
             let file_system: &'static virtual_file_system::VirtualFileSystem =

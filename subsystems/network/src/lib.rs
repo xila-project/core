@@ -20,6 +20,10 @@ pub mod mqtt;
 pub mod multicast_dns;
 pub mod sntp;
 mod socket;
+#[cfg(any(feature = "mqtt", feature = "tcp_client_device"))]
+mod stream;
+#[cfg(feature = "tcp_client_device")]
+pub mod tcp_client;
 
 pub use device::{
     ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, GET_DHCP_STATE, GET_DNS_SERVER,

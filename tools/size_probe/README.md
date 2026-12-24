@@ -43,6 +43,10 @@ per-region heap query. The probe reads the heap through the global manager.
 Run `mise run size:probe -- --services` to compare the `services` feature
 with the default build. The probe spawns the services supervisor.
 
+Run `mise run size:probe -- --tcp-client-device` to compare the
+`tcp_client_device` feature with the default build. The probe mounts the
+device.
+
 These comparisons do not update the baseline or use its growth limits.
 
 The report counts `.text + .rodata + .data` as flash and `.data + .bss` as

@@ -74,7 +74,6 @@
 mod device;
 mod frame;
 mod session;
-mod stream;
 #[cfg(test)]
 mod tests;
 

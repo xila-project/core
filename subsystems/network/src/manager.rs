@@ -114,7 +114,7 @@ impl Manager {
         self.virtual_file_system
     }
 
-    #[cfg(all(test, feature = "multicast_dns"))]
+    #[cfg(all(test, any(feature = "multicast_dns", feature = "tcp_client_device")))]
     pub(crate) fn virtual_file_system(&self) -> &'static VirtualFileSystem {
         self.virtual_file_system
     }

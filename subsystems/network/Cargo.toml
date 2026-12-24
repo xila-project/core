@@ -79,6 +79,8 @@ multicast_dns = []
 # The MQTT client device (`mqtt::MqttClientDevice`). TLS connections need
 # `transport_layer_security` as well.
 mqtt = ["dep:embedded-io", "dep:embedded-io-async", "dep:minimq", "dep:zeroize"]
+# The TCP client device for applications (`tcp_client::TcpClientDevice`).
+tcp_client_device = []
 # Interfaces that carry IP packets without Ethernet frames, such as a TUN
 # device. Every board interface carries Ethernet frames.
 ip_medium = ["smoltcp/medium-ip"]
