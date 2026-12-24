@@ -127,6 +127,56 @@ impl Fixture {
         self.settle();
     }
 
+    /// Open the keyboard again on a screen with this size and density, and
+    /// check its height and the height of its keys on the accent page.
+    fn check_height(&self, width: i32, height: i32, density: i32, expected: i32) {
+        self.click(symbol::KEYBOARD.to_str().unwrap());
+        run_until(self.manager, "the keyboard closes", || self.is_hidden());
+        self.settle();
+        self.manager
+            .with_lvgl_sync(|_| unsafe {
+                let display = lvgl::lv_display_get_default();
+                lvgl::lv_display_set_resolution(display, width, height);
+                lvgl::lv_display_set_dpi(display, density);
+                Ok(())
+            })
+            .unwrap();
+        task::block_on(self.manager.click_ui(Some("lv_textarea"), None, None, None)).unwrap();
+        run_until(self.manager, "the keyboard opens again", || {
+            !self.is_hidden()
+        });
+        self.settle();
+        self.switch("àâ");
+        self.manager
+            .with_lvgl_sync(|_| unsafe {
+                lvgl::lv_obj_update_layout(self.keyboard);
+                assert_eq!(lvgl::lv_obj_get_height(self.keyboard), expected);
+                let mut key = lvgl::lv_keyboard_get_map_array(self.keyboard);
+                let mut rows = 1;
+                while !CStr::from_ptr(*key).is_empty() {
+                    rows += i32::from(CStr::from_ptr(*key) == c"\n");
+                    key = key.add(1);
+                }
+                let part = lvgl::LV_PART_MAIN;
+                let gaps = lvgl::lv_obj_get_style_pad_top(self.keyboard, part)
+                    + lvgl::lv_obj_get_style_pad_bottom(self.keyboard, part)
+                    + (rows - 1) * lvgl::lv_obj_get_style_pad_row(self.keyboard, part);
+                let font = lvgl::lv_obj_get_style_text_font(self.keyboard, lvgl::LV_PART_ITEMS);
+                let key_height = (expected - gaps) / rows;
+                assert!(
+                    key_height >= lvgl::lv_font_get_line_height(font),
+                    "a key of {key_height} pixels on {rows} rows"
+                );
+                Ok(())
+            })
+            .unwrap();
+        self.switch("abc");
+    }
+
+    fn is_hidden(&self) -> bool {
+        unsafe { lvgl::lv_obj_has_flag(self.keyboard, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) }
+    }
+
     /// Press the keys and compare the text of the field.
     fn types(&self, keys: &[&str], expected: &str) {
         self.manager
@@ -258,6 +308,11 @@ fn each_layout_types_its_letters_and_accents() {
     run_until(fixture.manager, "the keyboard opens again", || !is_hidden());
     fixture.settle();
     fixture.types(&["a"], "a");
+
+    // Four rows of 40 density-independent pixels, at most half of the screen.
+    fixture.check_height(480, 320, 165, 160);
+    fixture.check_height(320, 480, 217, 216);
+    fixture.check_height(320, 240, 130, 120);
 
     // The change applies to a visible keyboard, and not to other keyboards.
     fixture.select(KeyboardLayout::Qwertz);

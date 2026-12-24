@@ -53,7 +53,8 @@ fn keyboard_opens_on_click_and_detaches_before_deletion() {
         let keyboard = lv_obj_get_child(top, -1);
         assert_eq!(lv_obj_get_child_count(top), child_count + 1);
         assert_eq!(lv_keyboard_get_textarea(keyboard), first);
-        assert_eq!(lv_obj_get_height(keyboard), 160);
+        // Four rows of 40 density-independent pixels at 130 dots per inch.
+        assert_eq!(lv_obj_get_height(keyboard), 132);
         let mut field_bounds = lv_area_t::default();
         let mut keyboard_bounds = lv_area_t::default();
         lv_obj_get_coords(first, &mut field_bounds);

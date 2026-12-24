@@ -63,6 +63,7 @@ pub fn default_layout(locale: &str, azerty: bool, qwertz: bool) -> &'static str 
 pub fn source(default_layout: &str, accents: Option<&[Vec<char>; 2]>) -> String {
     let mut source = format!("const DEFAULT: KeyboardLayout = KeyboardLayout::{default_layout};\n");
     let Some([lower, upper]) = accents else {
+        source.push_str("pub(super) const ROWS: i32 = 4;\n");
         return source;
     };
     let mut write = |text: std::fmt::Arguments| source.write_fmt(text).expect("write to a string");
@@ -74,7 +75,13 @@ pub fn source(default_layout: &str, accents: Option<&[Vec<char>; 2]>) -> String 
         "const ACCENT_COUNT: usize = {};\n",
         lower.len()
     ));
-    let columns = lower.len().div_ceil(lower.len().div_ceil(MAXIMUM_COLUMNS));
+    let rows = lower.len().div_ceil(MAXIMUM_COLUMNS);
+    let columns = lower.len().div_ceil(rows);
+    // The letter pages have four rows. An accent page adds the bottom row.
+    write(format_args!(
+        "pub(super) const ROWS: i32 = {};\n",
+        (rows + 1).max(4)
+    ));
     for (name, back, characters) in [
         ("ACCENTS_LOWER", "LOWER_KEY", lower),
         ("ACCENTS_UPPER", "UPPER_KEY", upper),
