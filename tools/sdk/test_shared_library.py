@@ -103,11 +103,34 @@ class LibraryTests(unittest.TestCase):
         image = self.work / "client"
         for thunk in (False, True):
             subprocess.run(["ld.lld", "-shared", client, library, "-o", image], check=True)
-            # The faulty thunk ends with `add r12, pc` and `bx r12`.
-            self.assertEqual(bytes.fromhex("fc446047") in image.read_bytes(), thunk)
+            self.assertEqual(shared_library.ARM_STATE_THUNK in image.read_bytes(), thunk)
+            output = self.work / "libclient.so.1"
+            if thunk:
+                for imports, message in ((shared_library.IMPORTS, "typed"), ({"arm": (22, 0x12)}, "state")):
+                    with (mock.patch.object(shared_library, "IMPORTS", imports),
+                          self.assertRaisesRegex(ValueError, message)):
+                        shared_library.link(self.work, output, [client, library], ["call"])
+            else:
+                shared_library.link(self.work, output, [client, library], ["call"])
             # Restore the function type to prove that the check sees the thunk.
             data = bytearray(library.read_bytes())
             table, = [s for s in Elf(bytes(data)).sections() if s["type"] == 11]
             for entry in range(table["offset"] + 16, table["offset"] + table["size"], 16):
                 data[entry + 12] |= 2
             library.write_bytes(data)
+
+    def test_accepts_constant_data_that_equals_a_thunk(self):
+        self.link("static const volatile unsigned word = 0x476044fc;"
+                  "int first(void){return word;} int second(void){return 2;}", "thumbv7em-none-eabihf")
+        self.assertIn(shared_library.ARM_STATE_THUNK, self.output.read_bytes())
+
+    def test_rejects_imports_that_the_loader_cannot_bind(self):
+        self.link("int first(void){return 1;} int second(void){return 2;}")
+        library = self.output.with_name(self.output.name + ".link")
+        for name, source in {
+            "weak": "__attribute__((weak)) int first(void); int call(void){return first();}",
+            "address": "int first(void); void *call(void){return (void *)first;}",
+        }.items():
+            client = self.compile("client.o", source, "x86_64-unknown-linux-gnu")
+            with self.subTest(name), self.assertRaises(ValueError):
+                shared_library.link(self.work, self.work / "libclient.so.1", [client, library], ["call"])

@@ -35,6 +35,20 @@ fn main() {
     let target = env::var("TARGET").unwrap();
     println!("cargo:rustc-env=NATIVE_LOADER_TARGET={target}");
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    // Native images run only on these targets, which get the task and stack switching
+    // crates in Cargo.toml. The feature has no effect on the others.
+    println!("cargo:rustc-check-cfg=cfg(shared_libraries)");
+    let supported = match env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
+        "linux" => matches!(arch.as_str(), "x86_64" | "aarch64"),
+        "none" => matches!(
+            arch.as_str(),
+            "x86_64" | "aarch64" | "arm" | "riscv32" | "xtensa"
+        ),
+        _ => false,
+    };
+    if supported && env::var_os("CARGO_FEATURE_SHARED_LIBRARIES").is_some() {
+        println!("cargo:rustc-cfg=shared_libraries");
+    }
     if arch == "xtensa" {
         set_xtensa_configuration(&target);
     }

@@ -112,11 +112,12 @@ xila-sdk-0.1-<target>/
 
 ## Building an immutable library
 
-The SDK includes an experimental linker for libraries without dependencies
+The SDK includes an experimental linker for immutable libraries
 on all targets except Xtensa. It requires Python 3.12 or later and
 `ld.lld`. Compile position-independent objects. Export functions with the
 C calling convention. Pass writable state as an argument. The library must
-have no writable storage, lifecycle arrays, relocations or thread-local data.
+have no writable static data, lifecycle arrays or thread-local data.
+Only imported function calls through procedure linkage table slots are supported.
 Keep the application startup objects and the C runtime in the application.
 
 Run these commands from the extracted x86-64 SDK directory. The two
@@ -141,6 +142,12 @@ Keep `libname.so.1` for loading. It has a compact export table and a zero
 entry point. The static executable loader rejects both library files.
 On Cortex-M the `.link` file has no function types, because LLD emits a
 faulty tail call to a typed import. Do not link against another copy.
+Pass the absolute path of the `.link` file to `target_link_libraries` in
+a CMake application. For a library that calls another library, add the
+provider's `.link` file after the object files on the linker command line.
+Keep the ELF section headers. A loader needs them to bind the calls.
+The static image checker rejects these dynamic dependencies.
+
 See [Core #690](https://github.com/xila-project/core/issues/690) for the
 status of application binding and the POSIX interface.
 

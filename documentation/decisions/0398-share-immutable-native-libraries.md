@@ -86,6 +86,8 @@ pointer. Do not enable a global namespace or lazy binding.
   Clear the type of each function in the import library. LLD 19.1.7 reads an
   imported function type with address 0 as Arm-state code. It sends a tail
   call through a thunk that clears the Thumb bit, and the processor faults.
+  Reject a typed import and this thunk in the linker, and a typed import in
+  the loader.
   Exclude Armv6-M and Armv8-M Baseline, where LLD emits an Arm-state linkage
   table that faults on each call.
 - On RISC-V keep the firmware global pointer. Reject relaxation against a

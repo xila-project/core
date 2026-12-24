@@ -908,9 +908,10 @@ class WorkflowPolicy(unittest.TestCase):
                     self.assertIn("python3 tools/ci/install_packages.py ", commands)
                     self.assertNotIn("bootstrap packages apply", commands)
                     self.assertNotIn("apt-get", commands)
-        self.assertIn("ci:packages-host-sdk", tasks["ci:host"]["depends"])
-        for name in ["ci:localization", "ci:coverage"]:
-            self.assertIn("ci:packages-host", tasks[name]["depends"])
+        # The loader tests in the coverage run link libraries with LLD.
+        for name in ["ci:host", "ci:coverage"]:
+            self.assertIn("ci:packages-host-sdk", tasks[name]["depends"])
+        self.assertIn("ci:packages-host", tasks["ci:localization"]["depends"])
         for name in ["ci:wasm", "ci:abi", "ci:abi-deep"]:
             self.assertIn("ci:packages-linker", tasks[name]["depends"])
         for name in ["ci:format-rust", "ci:format-toml", "ci:quality-js", "ci:lint-workflows"]:
