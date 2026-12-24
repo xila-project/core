@@ -242,7 +242,7 @@ fn malformed_commands_are_rejected() {
         // The topic is longer than the body.
         build(0x04, &[0, 9, 0, b'a']),
         connect(3, 0, 0, 1883, "id"),
-        connect(4, 0b100, 0, 1883, "id"),
+        connect(4, 0b100_0000, 0, 1883, "id"),
         // A version of the frame layouts that this device does not know.
         connect_frame(2, 4, 0, 0, 1883, 0, "id", "", ""),
         // A reserved field that is not zero.
