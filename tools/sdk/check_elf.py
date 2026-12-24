@@ -152,12 +152,12 @@ class Elf:
         for index in range(self.shnum):
             base = self.shoff + index * self.shentsize
             if self.is64:
-                name, kind, _f, _a, offset, size, link, _i, _al, entsize = struct.unpack_from(
+                name, kind, flags, _a, offset, size, link, _i, _al, entsize = struct.unpack_from(
                     "<IIQQQQIIQQ", self.data, base)
             else:
-                name, kind, _f, _a, offset, size, link, _i, _al, entsize = struct.unpack_from(
+                name, kind, flags, _a, offset, size, link, _i, _al, entsize = struct.unpack_from(
                     "<IIIIIIIIII", self.data, base)
-            yield dict(name=name, type=kind, offset=offset, size=size, link=link, entsize=entsize)
+            yield dict(name=name, type=kind, offset=offset, size=size, link=link, entsize=entsize, flags=flags)
 
     def defined_symbols(self):
         """Names of the defined symbols in every SHT_SYMTAB and SHT_DYNSYM section."""

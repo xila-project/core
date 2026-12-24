@@ -205,4 +205,5 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0394](0394-select-the-on-screen-keyboard-layout.md) | Select the layout of the on-screen keyboard | Accepted | 2026-12-23 |
 | [0395](0395-keep-the-posix-current-directory-as-a-path.md) | Keep the POSIX current directory as an unresolved path | Accepted | 2026-12-23 |
 | [0396](0396-bind-terminal-interrupts-to-task-registrations.md) | Bind terminal interrupts to task registrations | Accepted | 2026-12-23 |
+| [0398](0398-share-immutable-native-libraries.md) | Share immutable native libraries | Accepted | 2026-12-24 |
 | [0399](0399-add-a-tcp-client-device.md) | Add a TCP client device | Accepted | 2026-12-24 |

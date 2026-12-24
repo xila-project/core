@@ -900,7 +900,8 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
     (root / "include/xila").mkdir(parents=True, exist_ok=True)
     (root / "lib").mkdir(exist_ok=True)
     (root / "cmake").mkdir(exist_ok=True)
-    for example in ("hello", "hexdump"):
+    examples = ("hello", "hexdump") if target in XTENSA_CONFIGURATIONS else ("hello", "hexdump", "library")
+    for example in examples:
         (root / "share/xila/example" / example).mkdir(parents=True, exist_ok=True)
 
     shutil.copytree(install / "include", root / "include", dirs_exist_ok=True)
@@ -916,9 +917,13 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
     shutil.copy(install / "lib/libm.a", root / "lib/libm.a")  # empty: libm is inside libc.a
     linker_script = SPLIT_LINKER_SCRIPT if TARGETS[target].get("split_rodata") else LINKER_SCRIPT
     shutil.copy(linker_script, root / "lib/xila-static-pie.ld")
-    for example in ("hello", "hexdump"):
+    for example in examples:
         for file in (SDK_SOURCE / "sdk/example" / example).iterdir():
             shutil.copy(file, root / "share/xila/example" / example / file.name)
+    if target not in XTENSA_CONFIGURATIONS:
+        (root / "bin").mkdir(exist_ok=True)
+        for tool in ("shared_library.py", "check_elf.py"):
+            shutil.copy(ROOT / "tools/sdk" / tool, root / "bin")
     shutil.copy(SDK_SOURCE / "sdk/README.md", root / "README.md")
     for relative, contents in rust_sdk_files().items():
         destination = root / "rust" / relative
@@ -970,6 +975,7 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
                      "options": picolibc_options(target)},
         "compiler": compiler_version.stdout.splitlines()[0],
         "data_alignment": config["data_alignment"],
+        "float_abi": config["float_abi"],
         "entry": "_xila_start -> xila_main -> main",
         "linked_entry": "xila_linked_start -> xila_main -> main",
     }, indent=2, sort_keys=True) + "\n")
@@ -991,6 +997,8 @@ def pack(name, root):
         with tarfile.open(fileobj=compressor.stdin, mode="w|", format=tarfile.PAX_FORMAT) as tar:
             for path in sorted([root, *root.rglob("*")],
                                key=lambda p: p.relative_to(root.parent).as_posix()):
+                if "__pycache__" in path.parts:
+                    continue
                 info = tar.gettarinfo(path, arcname=path.relative_to(root.parent).as_posix())
                 info.uid = info.gid = 0
                 info.uname = info.gname = ""
@@ -1334,11 +1342,35 @@ def verify_rust_crate(sdk):
     print(f"{archive}: Rust SDK sources match the checkout and build offline")
 
 
+def verify_library(target, sdk):
+    """Build the packaged library with the C compiler and the host Rust bindings."""
+    source = sdk / "share/xila/example/library"
+    work = OUTPUT / target / "example-library"
+    work.mkdir(exist_ok=True)
+    command = [sys.executable, "-B", sdk / "bin/shared_library.py", "--export", "library_version"]
+    run([*compiler_command(target), "-fPIC", "-Os", "-nostdinc", "-isystem", sdk / "include",
+         "-isystem", compiler_include_dir(target), "-c", source / "version.c", "-o", work / "version.o"])
+    library = work / "libversion.so.1"
+    run([*command, "--output", library, work / "version.o"])
+    if TARGETS[target]["machine"] == "riscv32":
+        verify_riscv_architecture(library, target)
+    if target == HOST_TARGET:
+        run(["cargo", "build", "--locked", "--offline", "--manifest-path",
+             sdk / "rust/xila-sys/Cargo.toml", "--target-dir", work / "rust"])
+        run(["rustc", "--edition=2024", "--crate-type=lib", "--emit=obj", "-C", "panic=abort",
+             "-C", "relocation-model=pic", "-C", "opt-level=z", "--extern",
+             f"xila_sys={work}/rust/debug/libxila_sys.rlib", source / "version.rs",
+             "-o", work / "version-rust.o"])
+        run([*command, "--output", work / "librustversion.so.1", work / "version-rust.o"])
+
+
 def verify(args):
     """Verify the archive's Rust crate and the C examples' ELF contract, and report sizes."""
     target = args.target
     sdk = sdk_directory(target)
     verify_rust_crate(sdk)
+    if target not in XTENSA_CONFIGURATIONS:
+        verify_library(target, sdk)
     map_file = OUTPUT / target / "example-hello/hello.map"
     image = verify_c_program(target, sdk, "hello", sdk / "share/xila/example/hello",
                              f"-DCMAKE_EXE_LINKER_FLAGS=-Map={map_file}")
