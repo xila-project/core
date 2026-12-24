@@ -31,8 +31,12 @@ const FIXTURES: [(&str, &str); 2] = [
 const HEXDUMP_ENTRY: &str = "xila_linked_hexdump";
 const HOST_TARGET: &str = "x86_64-unknown-linux-gnu";
 
+#[path = "../stackful/stack_switching.rs"]
+mod stack_switching;
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    stack_switching::declare();
     println!("cargo:rerun-if-changed=tests/linked_c");
     // The tool lookup goes through PATH (and clang's -print-prog-name).
     println!("cargo:rerun-if-env-changed=PATH");

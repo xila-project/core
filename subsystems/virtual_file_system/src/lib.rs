@@ -48,22 +48,7 @@ fn blocking_operation<O>(_flags: Flags, operation: impl FnOnce() -> Result<O>) -
 }
 
 cfg_select! {
-    any(
-        all(
-            any(target_arch = "x86_64", target_arch = "aarch64"),
-            target_os = "linux"
-        ),
-        all(
-            any(
-                target_arch = "x86_64",
-                target_arch = "aarch64",
-                target_arch = "arm",
-                target_arch = "riscv32",
-                target_arch = "xtensa"
-            ),
-            target_os = "none"
-        )
-    ) => {
+    stack_switching => {
         use stackful::{suspend_on, suspend_on_cancellable};
     }
     _ => {

@@ -41,40 +41,10 @@ pub struct Condition {
 // Compare the guest ABI on every target, including the private thread record fields.
 include!(concat!(env!("OUT_DIR"), "/rust_layout.rs"));
 
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa"
-        ),
-        target_os = "none"
-    )
-))]
+#[cfg(stack_switching)]
 mod runtime;
 cfg_select! {
-    any(
-        all(
-            any(target_arch = "x86_64", target_arch = "aarch64"),
-            target_os = "linux"
-        ),
-        all(
-            any(
-                target_arch = "x86_64",
-                target_arch = "aarch64",
-                target_arch = "arm",
-                target_arch = "riscv32",
-                target_arch = "xtensa"
-            ),
-            target_os = "none"
-        )
-    ) => {
+    stack_switching => {
         pub(crate) use runtime::{
             bind_process, bind_registry, bind_startup, current_startup, prepare_exit, registry,
             stop_workers,

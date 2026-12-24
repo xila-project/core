@@ -199,22 +199,7 @@ unsafe fn current<'a>() -> Option<&'a Registry> {
 /// The reference must not be used after the process's host state is released.
 unsafe fn current_process_registry<'a>() -> Option<&'a Registry> {
     cfg_select! {
-        any(
-            all(
-                any(target_arch = "x86_64", target_arch = "aarch64"),
-                target_os = "linux"
-            ),
-            all(
-                any(
-                    target_arch = "x86_64",
-                    target_arch = "aarch64",
-                    target_arch = "arm",
-                    target_arch = "riscv32",
-                    target_arch = "xtensa"
-                ),
-                target_os = "none"
-            )
-        ) => {
+        stack_switching => {
             // SAFETY: the caller's contract is this function's.
             unsafe { crate::threads::registry() }
         }

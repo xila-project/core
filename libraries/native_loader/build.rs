@@ -9,6 +9,9 @@
 //! calling convention, which `-C target-feature` flags do not change.
 use std::{collections::BTreeSet, env};
 
+#[path = "../stackful/stack_switching.rs"]
+mod stack_switching;
+
 /// The floating-point ABI selected by `target`: `soft`, `single` or `double`.
 fn target_float_abi(target: &str) -> &'static str {
     if target.starts_with("riscv32imafd")
@@ -38,14 +41,7 @@ fn main() {
     // Native images run only on these targets, which get the task and stack switching
     // crates in Cargo.toml. These features have no effect on the others.
     println!("cargo:rustc-check-cfg=cfg(shared_libraries, dynamic_loading)");
-    let supported = match env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
-        "linux" => matches!(arch.as_str(), "x86_64" | "aarch64"),
-        "none" => matches!(
-            arch.as_str(),
-            "x86_64" | "aarch64" | "arm" | "riscv32" | "xtensa"
-        ),
-        _ => false,
-    };
+    let supported = stack_switching::declare();
     for (feature, name) in [
         ("CARGO_FEATURE_SHARED_LIBRARIES", "shared_libraries"),
         ("CARGO_FEATURE_DYNAMIC_LOADING", "dynamic_loading"),
