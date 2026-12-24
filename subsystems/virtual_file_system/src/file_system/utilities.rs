@@ -31,9 +31,9 @@ impl<T> InodeMap<T> {
         self.0.binary_search_by_key(&inode, |&(key, _)| key)
     }
 
-    /// Return the lowest inode above 0 that has no entry.
-    pub(super) fn allocate_inode(&self) -> Option<Inode> {
-        let mut candidate: Inode = 1;
+    /// Return the lowest inode above `base` that has no entry.
+    pub(super) fn allocate_inode(&self, base: Inode) -> Option<Inode> {
+        let mut candidate = base.checked_add(1)?;
         for &(inode, _) in &self.0 {
             if inode > candidate {
                 break;
@@ -1941,20 +1941,21 @@ mod tests {
     #[test]
     fn inode_map_allocates_the_lowest_free_inode() {
         let mut map = InodeMap::new();
-        assert_eq!(map.allocate_inode(), Some(1));
+        assert_eq!(map.allocate_inode(0), Some(1));
         for inode in [3, 1, 2] {
             map.insert(inode, inode * 10);
         }
-        assert_eq!(map.allocate_inode(), Some(4));
+        assert_eq!(map.allocate_inode(0), Some(4));
+        assert_eq!(map.allocate_inode(1 << 32), Some((1 << 32) + 1));
 
         assert_eq!(map.remove(&2), Some(20));
         assert_eq!(map.remove(&2), None);
-        assert_eq!(map.allocate_inode(), Some(2));
+        assert_eq!(map.allocate_inode(0), Some(2));
 
         // Inode 0 is never allocated and does not hide inode 1.
         map.insert(0, 0);
         assert_eq!(map.remove(&1), Some(10));
-        assert_eq!(map.allocate_inode(), Some(1));
+        assert_eq!(map.allocate_inode(0), Some(1));
     }
 
     #[test]

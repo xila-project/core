@@ -129,6 +129,7 @@ mod tests {
                 user_manager,
                 time_manager,
                 root_file_system,
+                1,
             )
             .unwrap(),
         ));

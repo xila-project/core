@@ -219,6 +219,7 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
             inputs.users_manager,
             inputs.time_manager,
             storage,
+            1,
         )
         .unwrap();
         #[cfg(feature = "log_ring")]

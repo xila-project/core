@@ -54,7 +54,7 @@ fn initialize_single_executor_with_file_system<F: FileSystemOperations + 'static
     }
 
     let virtual_file_system = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time_manager, file_system)
+        virtual_file_system::initialize(task_manager, users_manager, time_manager, file_system, 1)
             .unwrap(),
     ));
 

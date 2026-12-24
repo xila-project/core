@@ -110,7 +110,7 @@ async fn boot(disk: Option<&'static Disk>) -> System {
     let file_system =
         little_fs::FileSystem::get_or_format(disk, little_fs::Options::new(256)).unwrap();
     let vfs: &'static VirtualFileSystem = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users, time, file_system).unwrap(),
+        virtual_file_system::initialize(task_manager, users, time, file_system, 1).unwrap(),
     ));
     if fresh {
         vfs.create_directory(task, &"/devices").await.unwrap();

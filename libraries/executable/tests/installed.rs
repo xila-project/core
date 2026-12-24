@@ -37,7 +37,7 @@ async fn only_the_programs_of_installed_packages_start() {
     let device = file_system::MemoryDevice::<512>::new_static(256 * 1024);
     let root = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let files = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, root).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, root, 1).unwrap(),
     ));
     files
         .users_manager()
