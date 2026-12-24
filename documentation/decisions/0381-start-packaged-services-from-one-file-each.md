@@ -37,9 +37,9 @@ the next boot. A run of 60 seconds or more sets the count back to zero. A
 program that fails to start counts as a failure. The supervisor returns, and
 frees its memory, when no service can start again.
 
-A service runs with the identity of the supervisor, which is root on the
-current boards. The supervisor therefore starts a program only when root alone
-can have written the program and every directory of its path, and when no
+A service runs as the user of its package (decision
+[0410](0410-run-each-packaged-service-as-its-own-user.md)). The supervisor
+starts a program only when root alone can have written the program and every directory of its path, and when no
 component of the path is a symbolic link. `execute_with` resolves the path
 again after this check; with these conditions no other user can replace the
 program in between. The service files and the configuration files use the
@@ -79,7 +79,7 @@ supervisor starts nothing and waits for the running services to end.
   about 1.5 KB while any service runs.
 - Accepting a program after a check of the program file only. A user who can
   write one of its directories could replace it before `execute_with` opens it,
-  and the program would run as root.
+  and the program would run with the rights of the service.
 
 ## Consequences
 
@@ -87,6 +87,5 @@ The board starts the supervisor after it took the list of its runtime tasks for
 `lifecycle::Supervisor`, and mounts the three standard stream devices. A
 service that crashes the firmware is a crash loop of the board: the board calls
 the boot guard's `mark_stable` only after the services ran for some time, or
-skips `services::start` after consecutive crashes. Left for later: a service
-identity other than root (#1304), start at login, order between services, a
+skips `services::start` after consecutive crashes. Left for later: start at login, order between services, a
 shell command, and service files in packages.

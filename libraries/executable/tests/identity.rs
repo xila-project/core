@@ -49,9 +49,14 @@ impl ExecutableTrait for Identify {
     }
 }
 
-/// A format handler that must never be reached by a launch with an identity.
+/// A format handler that applies the identity of a service only, so another
+/// identity must never reach it.
 struct Refused;
 impl FormatHandler for Refused {
+    fn applies_identity(&self) -> bool {
+        true
+    }
+
     fn launch(&self, _: FormatRequest) -> FormatLaunch<'_> {
         panic!("a format handler was asked to launch with an identity");
     }

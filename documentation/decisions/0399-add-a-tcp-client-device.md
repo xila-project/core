@@ -30,7 +30,8 @@ the application and the socket. The MQTT client and this device share the
 connection code and the stream type.
 
 `TcpClientDevice::mount` gives the node read and write access for the owner and
-the group, and no access for other users (mode 0660). The other network devices
+the group `network.clients`, and no access for other users (mode 0660, decision
+[0410](0410-run-each-packaged-service-as-its-own-user.md)). The other network devices
 use the default device mode, which lets every user read and write them.
 
 ## What a raw connection adds to an HTTP request

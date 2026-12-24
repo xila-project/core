@@ -107,7 +107,7 @@ See the design decisions in [0375](../../documentation/decisions/0375-add-an-mqt
 
 ## TCP client
 
-Enable the `tcp_client_device` Cargo feature to build `tcp_client::TcpClientDevice`. The feature defaults to off and adds no code or static data when disabled. The firmware mounts the device with `TcpClientDevice::mount` after it mounts an interface. The node is `/devices/network/tcp_client`, with read and write access for its owner and group only.
+Enable the `tcp_client_device` Cargo feature to build `tcp_client::TcpClientDevice`. The feature defaults to off and adds no code or static data when disabled. The firmware mounts the device with `TcpClientDevice::mount` after it mounts an interface. The node is `/devices/network/tcp_client`, with read and write access for root and the group `network.clients` only. The packaged services with the `connect` right are the members of this group (decision [0410](../../documentation/decisions/0410-run-each-packaged-service-as-its-own-user.md)).
 
 Each opening of the device is at most one plain TCP connection. An application sends the `CONNECT` control command with the host, the port and a time limit, then reads and writes the bytes. The interface is in the documentation of `device::tcp_client`. The memory use and the limits are in the documentation of the `tcp_client` module of this crate.
 

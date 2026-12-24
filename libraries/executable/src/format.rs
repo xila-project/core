@@ -28,6 +28,11 @@ pub struct Home {
     pub rights: u8,
 }
 
+impl Home {
+    /// The rights `XILA_RIGHT_READ` and `XILA_RIGHT_WRITE` of the native ABI.
+    pub const READ_WRITE: u8 = 3;
+}
+
 /// The user and group a launched program runs as, instead of its parent's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Identity {
@@ -97,9 +102,10 @@ impl core::ops::BitOr for NetworkRights {
 /// environment is a confinement request, so ignoring it would hand the program the
 /// caller's whole environment (fail closed).
 ///
-/// An `identity` is applied to mounted native executables only: the launch of any
-/// registered file format (WebAssembly, native images) with an identity is refused,
-/// so a format handler never has to apply one (fail closed).
+/// An `identity` is applied to mounted native executables. The launch of a registered
+/// file format (WebAssembly, native images) with an identity is refused (fail closed),
+/// except with the identity of a packaged service ([`UserIdentifier::is_service`]) and
+/// a handler that [applies identities](FormatHandler::applies_identity).
 ///
 /// `network` is denied by default: a program gets network authority only from an
 /// explicit [`Launch::with_network`], and only formats with a socket interface apply
@@ -187,6 +193,12 @@ pub struct FormatRequest {
 
 /// Start a registered file format and return the child's exit-status handle and task.
 pub trait FormatHandler: Sync {
+    /// Whether [`Self::launch`] gives `Launch::identity` to the new task before the
+    /// program starts. A handler that returns `false` never gets an identity.
+    fn applies_identity(&self) -> bool {
+        false
+    }
+
     fn launch(&self, request: FormatRequest) -> FormatLaunch<'_>;
 }
 

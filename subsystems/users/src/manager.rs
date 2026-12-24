@@ -194,7 +194,8 @@ impl Manager {
 
     /// Register a persistent account and, if requested, add it to the fixed sudo group.
     ///
-    /// Return [`Error::InvalidGroupIdentifier`] if a required group is absent.
+    /// Return [`Error::InvalidGroupIdentifier`] if a required group is absent, and
+    /// [`Error::DuplicateUserIdentifier`] if the identifier is reserved for a service.
     /// See [`Self::add_user`] for the other registration errors.
     pub fn register_user(
         &self,
@@ -205,6 +206,9 @@ impl Manager {
         login_disabled: bool,
         sudo: bool,
     ) -> Result<()> {
+        if identifier.is_service() {
+            return Err(Error::DuplicateUserIdentifier);
+        }
         self.add_user_inner(
             identifier,
             name,
@@ -213,6 +217,42 @@ impl Manager {
             login_disabled,
             Some(sudo),
         )
+    }
+
+    /// Register the user of a packaged service, with a private group of the same
+    /// name and identifier. Logins are disabled. A second call with the same name
+    /// and identifier changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidUserIdentifier`] if the identifier is not reserved for
+    /// services. See [`Self::add_user`] and [`Self::add_group`] for the other errors.
+    pub fn register_service(
+        &self,
+        identifier: UserIdentifier,
+        name: &str,
+        home: &str,
+    ) -> Result<()> {
+        if !identifier.is_service() {
+            return Err(Error::InvalidUserIdentifier);
+        }
+        if self.get_user_identifier(name) == Ok(identifier) {
+            return Ok(());
+        }
+        let group = GroupIdentifier::new(identifier.as_u16());
+        self.insert_group(group, name, &[])?;
+        self.add_user_with_login_state(identifier, name, group, home, true)
+    }
+
+    /// Add a registered service to [`GroupIdentifier::NETWORK_CLIENTS`]. The first
+    /// call creates the group.
+    pub fn add_network_client(&self, identifier: UserIdentifier) -> Result<()> {
+        let group = GroupIdentifier::NETWORK_CLIENTS;
+        if !self.exists_group(group)? {
+            // The period keeps the name apart from the names of accounts.
+            self.insert_group(group, "network.clients", &[])?;
+        }
+        self.add_to_group(identifier, group)
     }
 
     /// Return whether a persistent account has been registered in this manager.
@@ -286,8 +326,20 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::DuplicateGroupIdentifier`] or [`Error::DuplicateGroupName`] if a group
-    /// already uses the identifier or the name.
+    /// already uses the identifier or the name, or if the identifier is reserved for services.
     pub fn add_group(
+        &self,
+        identifier: GroupIdentifier,
+        name: &str,
+        users: &[UserIdentifier],
+    ) -> Result<()> {
+        if identifier.is_service() {
+            return Err(Error::DuplicateGroupIdentifier);
+        }
+        self.insert_group(identifier, name, users)
+    }
+
+    fn insert_group(
         &self,
         identifier: GroupIdentifier,
         name: &str,

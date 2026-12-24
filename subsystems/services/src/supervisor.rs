@@ -2,14 +2,15 @@
 
 use crate::{
     DIRECTORY, MAXIMUM_BACK_OFF, MAXIMUM_RESTARTS, MAXIMUM_SERVICES, Restart, STABLE_RUN_TIME,
-    STANDARD_ERROR, STANDARD_INPUT, STANDARD_OUTPUT, Service, TIME_UNIT,
+    STANDARD_ERROR, STANDARD_INPUT, STANDARD_OUTPUT, Service, TIME_UNIT, identity,
 };
 use alloc::{boxed::Box, vec::Vec};
 use core::{pin::pin, task::Poll, time::Duration};
-use executable::{ExecutableContext, Launch, Standard};
+use executable::{ExecutableContext, Home, Launch, Standard};
 use file_system::{Kind, Path};
 use task::{JoinHandle, Manager, TaskIdentifier};
-use virtual_file_system::{Directory, VirtualFileSystem};
+use users::{GroupIdentifier, UserIdentifier};
+use virtual_file_system::Directory;
 
 /// Spawn the supervisor as a child task of `parent`, with [`TIME_UNIT`].
 ///
@@ -39,7 +40,7 @@ pub async fn start(
 pub async fn run(context: &'static ExecutableContext, task: TaskIdentifier, unit: Duration) {
     // The futures of `load` and `Entry::start` are large. They are on the heap
     // only while they run, so the resident future of the task stays small.
-    let mut entries = Box::pin(load(context.virtual_file_system, task)).await;
+    let mut entries = Box::pin(load(context, task)).await;
     let unit_milliseconds = milliseconds(unit).max(1);
     let now = || (milliseconds(context.time_manager.monotonic_now()) / unit_milliseconds) as u32;
 
@@ -130,6 +131,8 @@ struct Entry {
     time: u32,
     /// The number of consecutive restarts.
     restarts: u8,
+    /// The user of the service, never root.
+    user: UserIdentifier,
 }
 
 // The supervisor holds one entry for each service: keep it small on the
@@ -140,7 +143,7 @@ const _: () = assert!(core::mem::size_of::<Entry>() <= 44);
 impl Entry {
     async fn start(&mut self, context: &'static ExecutableContext, task: TaskIdentifier, now: u32) {
         self.time = now;
-        match launch(context, task, &self.service).await {
+        match launch(context, task, &self.service, self.user).await {
             Ok(handle) => self.state = State::Running(handle),
             Err(error) => {
                 log::error!(
@@ -189,9 +192,10 @@ fn next_restart(restart: Restart, status: isize, restarts: u8, run_time: u32) ->
     wanted.then_some(restarts.saturating_add(1))
 }
 
-/// Read the service files, in directory order. A file that is not valid is
-/// logged and ignored.
-async fn load(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier) -> Vec<Entry> {
+/// Read the service files, in directory order, and register the user of each
+/// service. A file that is not valid is logged and ignored.
+async fn load(context: &ExecutableContext, task: TaskIdentifier) -> Vec<Entry> {
+    let virtual_file_system = context.virtual_file_system;
     let mut entries = Vec::new();
     let mut directory = match Directory::open(virtual_file_system, task, DIRECTORY).await {
         Ok(directory) => directory,
@@ -224,13 +228,19 @@ async fn load(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier) -> 
             log::warning!("Services: {path} is ignored: more than {MAXIMUM_SERVICES} services");
             break;
         }
-        match Service::read(virtual_file_system, task, &path).await {
-            Ok(service) => entries.push(Entry {
+        let entry = async {
+            let service = Service::read(virtual_file_system, task, &path).await?;
+            let user = identity::resolve(context, task, &item.name, service.network).await?;
+            Ok::<_, io_error::Kind>(Entry {
                 service,
                 state: State::Waiting,
                 time: 0,
                 restarts: 0,
-            }),
+                user,
+            })
+        };
+        match entry.await {
+            Ok(entry) => entries.push(entry),
             Err(error) => log::error!("Services: {path} is ignored: {error}"),
         }
     }
@@ -238,13 +248,15 @@ async fn load(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier) -> 
     entries
 }
 
-/// Start one service. `execute_with` resolves the path again, so the program
-/// and its directories must be written by root only and must not be symbolic
-/// links: then no other user can replace the program after this check.
+/// Start one service as `user`. `execute_with` resolves the path again, so the
+/// program and its directories must be written by root only and must not be
+/// symbolic links: then no other user can replace the program after this check
+/// and get the files and the network rights of the service.
 async fn launch(
     context: &'static ExecutableContext,
     task: TaskIdentifier,
     service: &Service,
+    user: UserIdentifier,
 ) -> executable::Result<JoinHandle<isize>> {
     let virtual_file_system = context.virtual_file_system;
     let text = service.executable.as_str();
@@ -262,6 +274,10 @@ async fn launch(
         }
     }
     let path = Path::new(text);
+    let home = Home {
+        path: virtual_file_system.get_user_home(user).await?,
+        rights: Home::READ_WRITE,
+    };
     let standard = Standard::open(
         &STANDARD_INPUT,
         &STANDARD_OUTPUT,
@@ -277,7 +293,10 @@ async fn launch(
         service.arguments.clone(),
         standard,
         None,
-        Launch::default().with_network(service.network),
+        Launch::default()
+            .with_identity(user, GroupIdentifier::new(user.as_u16()))
+            .with_home(home)
+            .with_network(service.network),
     )
     .await
 }
@@ -314,6 +333,7 @@ mod tests {
             state: State::Waiting,
             time: 0,
             restarts: 0,
+            user: UserIdentifier::SERVICE_MINIMUM,
         };
         // The test sets the time: each run fails at the moment it starts.
         let mut now = 0;
