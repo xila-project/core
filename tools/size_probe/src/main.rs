@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-#[cfg(feature = "multicast_dns")]
+#[cfg(any(feature = "mqtt", feature = "multicast_dns"))]
 extern crate alloc;
 
 use core::arch::asm;
@@ -239,7 +239,7 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
             let _ = black_box(drive(file_system.mount_static(
                 inputs.task,
                 "/devices/mqtt",
-                xila::file_system::ItemStatic::CharacterDevice(alloc::boxed::Box::leak(
+                virtual_file_system::ItemStatic::CharacterDevice(alloc::boxed::Box::leak(
                     alloc::boxed::Box::new(device),
                 )),
             )));
