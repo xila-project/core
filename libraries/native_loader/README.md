@@ -202,10 +202,9 @@ image without a copy of its code in RAM. It is off by default. The facade featur
    the bases `0x42012000` and `0x3c012000`.
 
    For the C or Rust SDK, also pass `--defsym=XILA_CURRENT_STARTUP=<address>`
-   to the linker. Use the function pointer value of `__xila_current_startup`
-   in the target firmware. Keep the low bit set for Thumb. Relink if a firmware
-   update moves the function. The loader reports `StoredRelocation` for a stale
-   address. A RAM image gets the same pointer from the loader before execution.
+   to the linker. Use the [fixed address of the board](#fixed-startup-accessor).
+   Set the low bit for Thumb. The loader reports `StoredRelocation` for another
+   address. A RAM image gets its pointer from the loader before execution.
 2. Install the file with `code_store::Store`.
 3. Call `StoredImage::open` once. It checks the digest and the ELF rules.
 4. Call `StoredImage::start` for each process. Poll the future on a task, or drop it
@@ -225,6 +224,35 @@ data access and for instruction fetch.
 [Decision 0401](../../documentation/decisions/0401-run-native-images-from-the-code-store.md)
 gives the contract for each board. The host test maps the store file at the linked
 address. No board backend exists yet.
+
+### Fixed startup accessor
+
+A stored SDK program holds the address of `native_loader::startup_accessor`. This
+function only jumps to `__xila_current_startup`. It is alone in the input section
+`xila_startup_accessor`, which exists only with the `stored_image` feature.
+
+The linker script of the board must place this section at the same address in each
+firmware build and in each firmware slot. If it does not, the programs still run with
+this firmware, but a build that moves the function refuses them. A change of the address
+in the board layout requires a new link of all stored SDK programs.
+
+For a Cortex-M board with `cortex-m-rt`, add this to the board linker script. Select an
+offset after the vector table:
+
+```ld
+SECTIONS {
+  xila_startup_accessor ORIGIN(FLASH) + 0x200 : { KEEP(*(xila_startup_accessor)) } > FLASH
+} INSERT AFTER .vector_table;
+_stext = ORIGIN(FLASH) + 0x220;
+ASSERT(SIZEOF(xila_startup_accessor) <= 0x20, "The startup accessor exceeds its space");
+```
+
+With `FLASH` at `0x08000000`, link the programs with `XILA_CURRENT_STARTUP=0x08000201`.
+
+On the Espressif chips, the size of the read-only data moves the code in flash. Place the
+section in instruction RAM, before each section of variable size. On Xtensa, place the
+literals (`xila_startup_accessor.literal`) before the function, in a space of constant
+size, so that they do not move it.
 
 The SDK gets the system table and capabilities from the calling coroutine.
 C startup allocates the POSIX record and standard streams on the process heap.

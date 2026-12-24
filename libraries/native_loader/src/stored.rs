@@ -10,6 +10,16 @@ use core::{
     ptr::{self, NonNull},
 };
 
+/// The accessor of stored SDK programs: a jump to `__xila_current_startup`.
+///
+/// A stored program holds this address, so it must be the same in each firmware of a
+/// board. The jump is alone in the section `xila_startup_accessor`. The linker script of
+/// the board gives the section a fixed address. See decision 0411.
+#[unsafe(link_section = "xila_startup_accessor")]
+pub extern "C" fn startup_accessor() -> *const abi_application::XilaStartup {
+    abi_application::__xila_current_startup()
+}
+
 /// A checked image of the store. It holds no lease, so it does not delay the reuse of
 /// a retired generation. Create it once after installation and once after each boot.
 pub struct StoredImage {
@@ -40,7 +50,7 @@ impl StoredImage {
         store
             .inspect(generation, digest, |bytes, address| {
                 let elf = Elf::<Native>::parse(bytes)?;
-                elf.check_startup(abi_application::__xila_current_startup as *const () as usize)?;
+                elf.check_startup(startup_accessor as *const () as usize)?;
                 elf.check_stored(bytes.as_ptr().addr(), address)?;
                 let base = NonNull::new(ptr::with_exposed_provenance_mut::<u8>(elf.start))
                     .ok_or(Error::StoredPlacement)?;

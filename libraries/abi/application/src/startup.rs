@@ -76,6 +76,8 @@ pub struct XilaStartup {
 ///
 /// cbindgen:ignore
 #[unsafe(no_mangle)]
+// Keep the body out of the fixed jump of the code store (`native_loader::startup_accessor`).
+#[inline(never)]
 pub extern "C" fn __xila_current_startup() -> *const XilaStartup {
     crate::threads::current_startup()
 }
