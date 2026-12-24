@@ -45,6 +45,7 @@ local_time = { workspace = true, optional = true }
 services = { workspace = true, optional = true }
 
 [features]
+dynamic_loading = ["shared_libraries", "executable/dynamic_loading"]
 default = ["network"]
 crash = ["dep:crash", "task/crash", "executable/crash"]
 # A ring buffer of recent log lines in RAM, run-time log levels and the log

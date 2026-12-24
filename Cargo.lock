@@ -3426,6 +3426,7 @@ dependencies = [
  "xila-abi-application",
  "xila-file-system",
  "xila-io-error",
+ "xila-shared",
  "xila-stackful",
  "xila-task",
  "xila-version",

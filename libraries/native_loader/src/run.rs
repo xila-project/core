@@ -54,6 +54,13 @@ impl LoadedImage {
                 .state()
                 .as_mut()
                 .set_lifecycle(owner.keep().lifecycle.interface());
+            #[cfg(dynamic_loading)]
+            if let Some(loading) = &owner.keep().loading {
+                owner
+                    .state()
+                    .as_mut()
+                    .set_loading(core::ptr::from_ref(loading).cast());
+            }
             owner.entry(entry, launch)
         };
         Ok((run, owner))

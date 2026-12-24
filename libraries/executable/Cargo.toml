@@ -40,6 +40,7 @@ testing_support = { workspace = true }
 virtual_file_system = { workspace = true, features = ["test_harness"] }
 
 [features]
+dynamic_loading = ["shared_libraries", "native_loader/dynamic_loading"]
 shared_libraries = ["native-dev", "native_loader/shared_libraries"]
 default = []
 building = []

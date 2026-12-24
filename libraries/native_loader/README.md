@@ -170,6 +170,13 @@ allocator overhead, bookkeeping and pending file operations. The application
 has its own image limit. The last user releases a mapping before it releases
 its dependencies. Cancellation drops pending reads and provisional leases.
 
+The separate `dynamic_loading` feature includes `shared_libraries`.
+It defaults to off. Images loaded through a store receive a process
+handle table for the [POSIX interface](../abi/application/sdk/README.md#open-a-library-at-run-time).
+The table holds a lease for each open handle. The process owner drops it
+after all workers stop. A suspended open owns its name and pending files.
+It never borrows the handle table across a suspension.
+
 See [decision 0398](../../documentation/decisions/0398-share-immutable-native-libraries.md).
 
 ## Platform registration

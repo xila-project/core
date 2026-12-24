@@ -637,6 +637,13 @@ and adds nothing, because a program that cannot suspend would block the executor
 
 ## SDK startup
 
+The optional `dynamic_loading` feature lets the native loader append a
+pointer to a process library capability after the startup prefix. The
+host advertises the extra word in `size` only when it grants access.
+A build check keeps this position reserved in the startup block. The
+[SDK interface](sdk/README.md#open-a-library-at-run-time) checks the
+size before it reads the pointer. The feature defaults to off.
+
 Applications written in C normally use the published [SDK](sdk/README.md): picolibc
 and a POSIX layer on top of this ABI, with `main` as the entry point. The text below
 is the layer underneath, for images that do not use the C library.

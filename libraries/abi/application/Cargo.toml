@@ -13,6 +13,7 @@ workspace = true
 name = "abi_application"
 
 [features]
+dynamic_loading = []
 default = []
 network = ["dep:network", "dep:smoltcp", "dep:embassy-futures"]
 graphics = ["dep:graphics", "graphics/file_browser"]

@@ -57,6 +57,7 @@ __attribute__((weak, visibility("hidden"), noinline)) void xila_thread_sync_rese
 __attribute__((weak, visibility("hidden"), noinline)) void xila_thread_keys_reset(void) {}
 __attribute__((weak, visibility("hidden"), noinline)) void xila_libc_lock_reset(void) {}
 __attribute__((weak, visibility("hidden"), noinline)) void xila_strtok_reset(void) {}
+__attribute__((weak, visibility("hidden"), noinline)) void xila_dlfcn_reset(void) {}
 
 /* Weak defaults for the two optional members above: no handler table, no stack guard. */
 __attribute__((weak, visibility("hidden"), noinline)) void xila_run_exit_handlers(int status) {
@@ -104,6 +105,7 @@ static void reset_previous_run(void) {
     xila_thread_keys_reset();
     xila_libc_lock_reset();
     xila_strtok_reset();
+    xila_dlfcn_reset();
     if (&optind != NULL)
         optind = 0;
     if (&opterr != NULL)

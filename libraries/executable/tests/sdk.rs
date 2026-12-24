@@ -1690,6 +1690,30 @@ mod hexdump {
         // share its globals.
         linked_executable!(unsafe LinkedHexdump => linked_hexdump::xila_linked_hexdump, exclusive, stack_size = 64 * 1024, home = LinkedHome::read_write(PathOwned::new("/".into()).unwrap()));
 
+        linked_executable!(unsafe LinkedLoading => linked_hexdump::xila_linked_loading, exclusive, stack_size = 64 * 1024, home = LinkedHome::read_write(PathOwned::new("/".into()).unwrap()));
+
+        /// The error key of `dlfcn.c` belongs to one run of a linked program.
+        #[task::test]
+        async fn linked_program_reports_library_errors_in_each_run() {
+            let (context, parent) = hexdump_setup().await;
+            let files = context.virtual_file_system;
+            files.create_directory(parent, &"/linked").await.unwrap();
+            mount_executables!(
+                context,
+                files,
+                parent,
+                &[(&"/linked/loading", LinkedLoading)]
+            )
+            .await
+            .unwrap();
+            // Without an argument the program creates no key of its own.
+            for (label, arguments) in [("first", &[][..]), ("key", &["key"]), ("last", &[])] {
+                let (status, _, _) =
+                    launch(context, parent, "/linked/loading", label, arguments).await;
+                assert_eq!(status, 0, "{label}");
+            }
+        }
+
         /// The diagnostics name the program as argv[0]: "hexdump.elf" when loaded,
         /// "hexdump" when linked. Normalize that difference before comparing.
         fn normalize_program_name(bytes: &[u8]) -> Vec<u8> {
@@ -1915,4 +1939,115 @@ mod hexdump {
             );
         }
     }
+}
+
+#[cfg(feature = "dynamic_loading")]
+#[task::test]
+async fn runs_dynamic_loading_example() {
+    let sdk = sdk_directory();
+    let source = sdk.join("share/xila/example/library");
+    let program = build_sdk_program(&source, "loading", "integer");
+    let build = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dynamic");
+    std::fs::create_dir_all(&build).unwrap();
+    let library = build.join("libversion.so.1");
+    run(Command::new("clang")
+        .args(["-Os", "-fPIC", "-c", "-I"])
+        .arg(sdk.join("include"))
+        .arg(source.join("version.c"))
+        .arg("-o")
+        .arg(build.join("version.o")));
+    run(Command::new("python3")
+        .arg("-B")
+        .arg(sdk.join("bin/shared_library.py"))
+        .args(["--export", "library_version", "--output"])
+        .arg(&library)
+        .arg(build.join("version.o")));
+    let (context, parent, _) = library_setup().await;
+    let files = context.virtual_file_system;
+    install(
+        files,
+        parent,
+        "/libraries/libversion.so.1",
+        &std::fs::read(library).unwrap(),
+    )
+    .await;
+    install(files, parent, "/loading", &program).await;
+    let (status, _, _) = launch(context, parent, "/loading", "libraries", &[]).await;
+    assert_eq!(status, 0);
+}
+
+/// A context whose native programs use the libraries in the empty directory `/libraries`.
+#[cfg(feature = "dynamic_loading")]
+async fn library_setup() -> (
+    &'static ExecutableContext,
+    TaskIdentifier,
+    &'static native_loader::LibraryStore,
+) {
+    let mut libraries = None;
+    let (context, parent) = setup_with(|context| {
+        // SAFETY: the test owns the only directory and all files until the program exits.
+        let loader = unsafe {
+            let store = &*Box::leak(Box::new(native_loader::LibraryStore::new(
+                context.virtual_file_system,
+                &Mmap,
+                "/libraries",
+                None,
+                65536,
+            )));
+            libraries = Some(store);
+            NativeFormat::new(&Mmap, 128 * 1024, 256 * 1024, 256 * 1024).with_libraries(store)
+        };
+        context.formats = Box::leak(Box::new([Box::leak(Box::new(loader)).registration()]));
+    })
+    .await;
+    let files = context.virtual_file_system;
+    files.create_directory(parent, &"/libraries").await.unwrap();
+    (context, parent, libraries.unwrap())
+}
+
+/// Open a library that needs another one, use it again after its release, and cancel the
+/// program between the two mappings.
+#[cfg(feature = "dynamic_loading")]
+#[task::test]
+async fn dlopen_loads_needed_libraries_and_stops_on_cancellation() {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../abi/application/sdk/test/loading");
+    let program = build_sdk_program(&tests, "needed", "integer");
+    let build = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("needed");
+    run(Command::new("python3")
+        .args(["-B", "../../tools/sdk/library_fixture.py"])
+        .arg(&build));
+    let (context, parent, libraries) = library_setup().await;
+    let files = context.virtual_file_system;
+    for name in ["libmore.so.1", "libbase.so.1"] {
+        let library = std::fs::read(build.join(name)).unwrap();
+        install(files, parent, &format!("/libraries/{name}"), &library).await;
+    }
+    install(files, parent, "/needed", &program).await;
+    let (status, _, _) = launch(context, parent, "/needed", "needed", &[]).await;
+    assert_eq!(status, 0);
+
+    let image = libraries.load(&program, parent, 256 * 1024).await.unwrap();
+    let startup = native_loader::Startup {
+        arguments: vec!["needed".into()],
+        process: Some(abi_application::ProcessLaunch {
+            host: context,
+            environment: None,
+            home: None,
+            network: 0,
+        }),
+        ..Default::default()
+    };
+    // SAFETY: the SDK built the image and it runs on this executor.
+    let program = unsafe { image.start(stackful::Stack::new(128 * 1024), startup) }.unwrap();
+    let mut program = Box::pin(program);
+    core::future::poll_fn(|cx| {
+        // Until `dlopen` mapped libbase beside the program.
+        while MAPPINGS.load(Ordering::Relaxed) < 2 {
+            assert!(program.as_mut().poll(cx).is_pending());
+        }
+        core::task::Poll::Ready(())
+    })
+    .await;
+    drop(program);
+    assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
 }
