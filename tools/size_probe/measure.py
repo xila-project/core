@@ -268,6 +268,8 @@ def main() -> int:
     mode.add_argument("--log-ring", action="store_true")
     mode.add_argument("--services", action="store_true")
     mode.add_argument("--tcp-client-device", action="store_true")
+    mode.add_argument("--native-stored-image", action="store_true")
+    mode.add_argument("--code-store", action="store_true")
     arguments = parser.parse_args()
     comparison = None
     if arguments.console_protocol:
@@ -284,6 +286,16 @@ def main() -> int:
         comparison = {"default": [], "services": ["--features", "services"]}
     elif arguments.tcp_client_device:
         comparison = {"default": [], "tcp_client_device": ["--features", "tcp_client_device"]}
+    elif arguments.native_stored_image:
+        comparison = {
+            "default": [],
+            "code_store": ["--features", "code_store"],
+            "native_loader": ["--features", "native_loader"],
+            "code_store and native_loader": ["--features", "code_store,native_loader"],
+            "native_stored_image": ["--features", "native_stored_image"],
+        }
+    elif arguments.code_store:
+        comparison = {"default": [], "code_store": ["--features", "code_store"]}
     check_baseline = not arguments.update_baseline and comparison is None
     if check_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
         check_baseline_update(base)

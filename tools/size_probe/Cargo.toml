@@ -8,6 +8,8 @@ publish = false
 [workspace]
 
 [dependencies]
+native_loader = { package = "xila-native-loader", path = "../../libraries/native_loader", optional = true }
+stackful = { package = "xila-stackful", path = "../../libraries/stackful", optional = true }
 console_protocol = { package = "xila-console-protocol", path = "../../libraries/console_protocol", optional = true }
 critical-section = { version = "1.2", features = ["restore-state-bool"] }
 drivers_core = { package = "xila-drivers-core", path = "../../drivers/core", optional = true }
@@ -15,6 +17,13 @@ embassy-time-driver = "0.2"
 xila = { path = "../../core" }
 
 [features]
+native_loader = ["dep:native_loader", "dep:stackful"]
+native_stored_image = [
+  "code_store",
+  "native_loader",
+  "xila/native_stored_image",
+]
+code_store = ["xila/code_store"]
 console_protocol = ["dep:console_protocol"]
 console_protocol_debugging = ["console_protocol", "console_protocol/debugging"]
 graphics = ["xila/graphics", "xila/graphics_rendering_rgb565"]

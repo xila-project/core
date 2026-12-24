@@ -90,6 +90,20 @@ impl xila::log::LoggerTrait for Console {
 }
 
 struct Inputs {
+    #[cfg(feature = "native_loader")]
+    program: (&'static [u8], &'static dyn native_loader::ExecutableMemory),
+    #[cfg(feature = "native_stored_image")]
+    installed: (
+        &'static xila::code_store::Store<'static>,
+        u32,
+        xila::code_store::Digest,
+    ),
+    #[cfg(feature = "code_store")]
+    storage: (
+        &'static mut dyn xila::code_store::Backend,
+        &'static [u8],
+        &'static [u8],
+    ),
     heap: &'static mut [MaybeUninit<u8>],
     block_device: &'static dyn DirectBlockDevice,
     time_manager: &'static time::Manager<'static>,
@@ -125,6 +139,26 @@ struct GraphicsCall<'a> {
 // and values supplied at run time, so LTO cannot specialize them as constants.
 #[unsafe(no_mangle)]
 fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCall<'_>) {
+    #[cfg(feature = "code_store")]
+    let _ = black_box(measure_store(inputs.storage));
+    #[cfg(feature = "native_loader")]
+    {
+        let (bytes, memory) = inputs.program;
+        if let Ok(image) = native_loader::LoadedImage::load(bytes, memory, black_box(65536)) {
+            // SAFETY: the probe only links. A platform supplies a trusted image.
+            let _ = unsafe { image.start(stackful::Stack::new(16384), black_box(<_>::default())) }
+                .map(|process| black_box(drive(process)));
+        }
+    }
+    #[cfg(feature = "native_stored_image")]
+    {
+        let (store, generation, digest) = inputs.installed;
+        if let Ok(image) = native_loader::StoredImage::open(store, generation, digest) {
+            // SAFETY: as for the loaded image.
+            let _ = unsafe { image.start(stackful::Stack::new(16384), black_box(<_>::default())) }
+                .map(|process| black_box(drive(process)));
+        }
+    }
     static TASK_MANAGER: task::Manager = task::Manager::new();
     let task_manager = &TASK_MANAGER;
     #[cfg(feature = "terminal_interrupt")]
@@ -301,4 +335,35 @@ fn probe_console(input: &[u8]) {
             black_box(&output[..length]);
         }
     }
+}
+
+#[cfg(feature = "code_store")]
+#[inline(never)]
+fn measure_store(
+    (backend, chunk, expected): (&mut dyn xila::code_store::Backend, &[u8], &[u8]),
+) -> xila::code_store::Result<()> {
+    use xila::code_store::{Check, Digest, Layout, Store};
+    let layout = black_box(Layout {
+        identifier: 1,
+        start: 4096,
+        end: 131072,
+    });
+    let store = Store::open(backend, layout)?;
+    let digest = Digest::decode(black_box(1), expected)?;
+    let mut writer = store.reserve(black_box(4096))?;
+    for _ in 0..16 {
+        writer.write(chunk)?;
+    }
+    let generation = writer.verify(digest)?.activate()?;
+    let lease = store.acquire(
+        generation,
+        digest,
+        if black_box(false) {
+            Check::Always
+        } else {
+            Check::FirstUse
+        },
+    )?;
+    black_box(&lease);
+    store.retire(generation)
 }

@@ -47,6 +47,14 @@ Run `mise run size:probe -- --tcp-client-device` to compare the
 `tcp_client_device` feature with the default build. The probe mounts the
 device.
 
+Run `mise run size:probe -- --code-store` to measure the immutable image store.
+The probe reserves, writes, verifies, activates, leases and retires an image.
+The caller supplies the backend and the store uses the stack.
+
+Run `mise run size:probe -- --native-stored-image` to compare the launch of a
+native program from the code store with the store and the RAM loader, alone and
+together.
+
 These comparisons do not update the baseline or use its growth limits.
 
 The report counts `.text + .rodata + .data` as flash and `.data + .bss` as

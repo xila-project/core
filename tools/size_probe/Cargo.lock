@@ -1816,6 +1816,7 @@ version = "0.1.0"
 dependencies = [
  "embedded-i18n",
  "xila-authentication",
+ "xila-code-store",
  "xila-executable",
  "xila-file-system",
  "xila-graphics",
@@ -1825,6 +1826,7 @@ dependencies = [
  "xila-log",
  "xila-memory",
  "xila-memory-file-system",
+ "xila-native-loader",
  "xila-network",
  "xila-services",
  "xila-shared",
@@ -1894,6 +1896,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-code-store"
+version = "0.1.0"
+dependencies = [
+ "portable-atomic",
+ "sha2",
+]
+
+[[package]]
 name = "xila-console-protocol"
 version = "0.1.0"
 
@@ -1906,6 +1916,8 @@ dependencies = [
  "xila",
  "xila-console-protocol",
  "xila-drivers-core",
+ "xila-native-loader",
+ "xila-stackful",
 ]
 
 [[package]]
@@ -2063,6 +2075,17 @@ dependencies = [
  "xila-file-system",
  "xila-io-error",
  "xila-users",
+]
+
+[[package]]
+name = "xila-native-loader"
+version = "0.1.0"
+dependencies = [
+ "xila-abi-application",
+ "xila-code-store",
+ "xila-stackful",
+ "xila-task",
+ "xila-version",
 ]
 
 [[package]]
