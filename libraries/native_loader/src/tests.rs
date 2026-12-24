@@ -855,6 +855,72 @@ fn checks_the_xila_version_in_either_class() {
     checks_the_xila_version::<Xtensa32>();
 }
 
+const STARTUP_NOTES: usize = 0x240;
+
+/// The fixture with a longer data segment, the version note, then `count` type 4
+/// notes. The first descriptor is at `NOTE + 56` and each one is aligned for `A`.
+fn with_startup_notes<A: Abi>(count: usize) -> [u8; STARTUP_NOTES] {
+    let fields = Fields::of::<A>();
+    let mut elf = [0; STARTUP_NOTES];
+    elf[..FILE].copy_from_slice(&with_note::<A>(xila_version::RUNNING.packed()));
+    for field in [fields.size, fields.memory] {
+        put::<A>(&mut elf, fields.program_field(1, field), 0x120);
+    }
+    let mut end = NOTE + 24;
+    for index in 0..count {
+        // Zero bytes are empty notes. They keep the next descriptor aligned.
+        end = NOTE + 36 + index * 40;
+        for (field, value) in [5u32, 8, 4].into_iter().enumerate() {
+            write(&mut elf, end + 4 * field, &value.to_le_bytes());
+        }
+        write(&mut elf, end + 12, b"XILA");
+        end += 28;
+    }
+    let size = fields.program_field(3, fields.size);
+    put::<A>(&mut elf, size, end - NOTE);
+    elf
+}
+
+fn checks_the_startup_note<A: Abi>() {
+    let fields = Fields::of::<A>();
+    let slot = |file: &[u8]| Elf::<A>::parse(file).and_then(|elf| elf.check_abi());
+    let invalid = Err(Error::InvalidAbiNote);
+    let good = with_startup_notes::<A>(1);
+    assert_eq!(slot(&good), Ok(Some(NOTE + 56)));
+
+    // A descriptor size other than eight bytes, with the bytes to hold it.
+    let mut file = good;
+    write(&mut file, NOTE + 40, &12u32.to_le_bytes());
+    put::<A>(&mut file, fields.program_field(3, fields.size), 68);
+    assert_eq!(slot(&file), invalid, "size");
+
+    assert_eq!(slot(&with_startup_notes::<A>(2)), invalid, "second note");
+
+    // The note and its address move together, so only the alignment is wrong.
+    let mut file = good;
+    file.copy_within(NOTE..NOTE + 64, NOTE + 2);
+    for field in [fields.offset, fields.offset + A::WORD] {
+        put::<A>(&mut file, fields.program_field(3, field), NOTE + 2);
+    }
+    assert_eq!(slot(&file), invalid, "alignment");
+
+    // The address does not name the descriptor, or it overflows.
+    for address in [NOTE + A::WORD, usize::MAX] {
+        let mut file = good;
+        let field = fields.program_field(3, fields.offset + A::WORD);
+        put::<A>(&mut file, field, address);
+        assert_eq!(slot(&file), invalid, "{address:#x}");
+    }
+}
+
+#[test]
+fn checks_the_startup_note_in_either_class() {
+    checks_the_startup_note::<Native>();
+    checks_the_startup_note::<Riscv32>();
+    checks_the_startup_note::<Arm32>();
+    checks_the_startup_note::<Xtensa32>();
+}
+
 #[test]
 fn xtensa_accepts_gnu_ld_dynamic_tags_only_on_xtensa() {
     for tag in [3usize, 0x7000_0000, 0x7000_0001] {
