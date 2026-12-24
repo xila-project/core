@@ -281,12 +281,14 @@ impl VirtualFileSystem {
     /// The node stays on a persistent file system after a restart. This method
     /// writes it only if its inode, owner, group or permissions change, so an
     /// unchanged start writes nothing to the storage. If the path has no node,
-    /// this method creates one.
+    /// this method creates one. For root, it also replaces an empty file, which
+    /// holds no data.
     ///
     /// # Errors
     ///
-    /// [`io_error::Kind::AlreadyExists`] if the path has a mount point or an
-    /// entry that is not the node of a character device.
+    /// [`io_error::Kind::AlreadyExists`] if the path has a mount point or
+    /// another entry: a directory, a link or a file with data or of unknown
+    /// size. The entry does not change.
     /// [`io_error::Kind::PermissionDenied`] if the node belongs to another user
     /// and the user of `task` is not root.
     pub async fn mount_character_device_over_node(
@@ -368,7 +370,13 @@ impl VirtualFileSystem {
             .as_mount_operations()
             .ok_or(io_error::Kind::BadDescriptor)?;
         let parent = parent_file_system.file_system;
-        let mut existing_attributes = Attributes::new().set_mask(AttributeFlags::Kind);
+        // Ask only for what an entry without stored attributes can also answer.
+        let mask = if reuse_node {
+            AttributeFlags::Kind | AttributeFlags::Size
+        } else {
+            AttributeFlags::Kind
+        };
+        let mut existing_attributes = Attributes::new().set_mask(mask);
         // The attributes of a node that this mount uses again.
         let mut node = None;
         let create_entry =
@@ -395,6 +403,17 @@ impl VirtualFileSystem {
                     }
                     node = Some(attributes);
                     false
+                }
+                // An empty file holds no data. Only root replaces it, because
+                // its owner can be unknown.
+                Ok(())
+                    if reuse_node
+                        && user == UserIdentifier::ROOT
+                        && existing_attributes.get_kind() == Some(&Kind::File)
+                        && existing_attributes.get_size() == Some(&0) =>
+                {
+                    parent.remove(relative_path)?;
+                    true
                 }
                 Ok(()) => return Err(io_error::Kind::AlreadyExists),
                 Err(io_error::Kind::NotFound) => true,

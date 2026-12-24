@@ -22,12 +22,17 @@ The mount takes over a node that exists. It writes the node only if the inode,
 owner, group or permissions change. It keeps the inode of the node if no other
 device has it.
 
-An empty file and an entry without attributes hold no data. A power cut can
-leave one, so the executable replaces it.
+For root, the mount replaces an empty file, which holds no data. It does this
+also for a file without attributes, when the size is 0.
 
-Each other entry stays: a file with data, a directory, a link or a mount point.
-The mount writes a warning that names the path and continues with the next
-executable.
+Each other entry stays: a file with data or of unknown size, a directory, a link
+or a mount point. This includes an entry that another tool wrote without the
+attributes of Xila. The mount writes a warning that names the path and continues
+with the next executable.
+
+The mount decides under the lock of the virtual file system. It asks only for
+the kind and the size, which a file system can give for an entry without
+attributes.
 
 ## Impact on the design priorities
 
@@ -45,6 +50,8 @@ executable.
   system.
 - Remove only the node of an earlier start and create it again. It writes to the
   storage at each start.
+- Rename a file of a user to `<name>.kept` and mount. It changes a path that the
+  user or a package selected, and the new name can be taken.
 - Change `mount_character_device` for all callers. Only a mount that knows that
   its path can have an old node needs this behaviour.
 
@@ -52,6 +59,23 @@ executable.
 
 An executable is not available while a file of a user is at its path. The user
 moves or removes the file and restarts the system.
+
+`/applications/executables/command_line_shell` is the root shell of a board.
+While a file of a user is there, `sudo` cannot start a root shell, and `sudo`
+does not run `rm`. The system does not rename or remove the file of the user.
+The ways out are:
+
+- `rm` in the login shell, if root can log in: the login shell is in
+  `/system/executables`, and the directory belongs to root;
+- another LittleFS tool that writes the partition, or a new file system image.
+
+The console transfer session helps only for a login of root, because it has the
+permissions of the logged-in user.
+
+A node of a program that the system no longer mounts stays. Its inode can be the
+inode of another device, and the old path then opens that device
+([Core #1466](https://github.com/xila-project/core/issues/1466)). This was so
+before this decision.
 
 A node does not tell which executable made it. A node of another device at the
 path is taken over, as before when the mount removed it.

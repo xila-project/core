@@ -3,7 +3,7 @@ use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{num::NonZeroUsize, pin::Pin};
 use file_system::{
     CharacterDevice, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
-    DirectCharacterDevice, Kind, MountOperations, Path, Permissions, define_command,
+    DirectCharacterDevice, MountOperations, Path, Permissions, define_command,
 };
 use shared::AnyByLayout;
 use task::TaskIdentifier;
@@ -190,10 +190,10 @@ impl<T: ExecutableTrait> DirectCharacterDevice for ExecutableWrapper<T> {}
 /// Mount one executable at `path`, for [`mount_executables!`].
 ///
 /// The node that an earlier start left at the path is used again, so an
-/// unchanged start writes nothing to the storage. An empty file and an entry
-/// without attributes hold no data (a power loss can leave one): the
-/// executable replaces them. Any other entry can hold data of a user or of a
-/// package. It stays, a warning names it and the executable is not mounted.
+/// unchanged start writes nothing to the storage. An entry that can hold data
+/// of a user or of a package stays: a warning names it, the executable is not
+/// mounted and this function succeeds. See
+/// [`VirtualFileSystem::mount_character_device_over_node`].
 pub async fn mount_executable(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
@@ -201,29 +201,15 @@ pub async fn mount_executable(
     executable: &'static dyn CharacterDevice,
 ) -> io_error::Result<()> {
     match virtual_file_system
-        .get_link_statistics_for_task(task, &path)
-        .await
-    {
-        Ok(statistics) if statistics.kind == Kind::CharacterDevice => {}
-        Err(io_error::Kind::NotFound) => {}
-        Ok(statistics) if statistics.kind == Kind::File && statistics.size == 0 => {
-            virtual_file_system.remove(task, path).await?;
-        }
-        Err(io_error::Kind::MissingAttribute) => {
-            virtual_file_system.remove(task, path).await?;
-        }
-        Ok(statistics) => {
-            log::warning!(
-                "Executable not mounted: keep the {:?} at {path:?}",
-                statistics.kind
-            );
-            return Ok(());
-        }
-        Err(error) => return Err(error),
-    }
-    virtual_file_system
         .mount_character_device_over_node(task, path, executable, Permissions::EXECUTABLE)
         .await
+    {
+        Err(io_error::Kind::AlreadyExists) => {
+            log::warning!("Executable not mounted: keep the entry at {path:?}");
+            Ok(())
+        }
+        result => result,
+    }
 }
 
 /// Mount each executable at its path with [`mount_executable`].
