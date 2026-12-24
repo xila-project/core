@@ -3,6 +3,29 @@
 
 extern void *xila_sdk_state(void);
 
+#ifdef XILA_FIXTURE_WORKERS
+/* Fail as soon as a resume shows the state of another process. */
+static void *worker(void *expected) {
+    for (int i = 0; i < 64; ++i)
+        if (xila_thread_yield() != XILA_STATUS_OK || xila_sdk_state() != expected)
+            return (void *)1;
+    return (void *)2;
+}
+
+int32_t xila_main(const XilaStartup *startup) {
+    void *expected = (void *)startup->arguments, *result = NULL;
+    size_t threads[2];
+    *startup->sdk_state = expected;
+    for (int i = 0; i < 2; ++i)
+        if (xila_thread_spawn(startup->process, 0, worker, expected, &threads[i]) != XILA_STATUS_OK)
+            return -2;
+    for (int i = 0; i < 2; ++i)
+        if (xila_thread_join(threads[i], &result) != XILA_STATUS_OK || result != (void *)2 ||
+            xila_sdk_state() != expected)
+            return -3;
+    return startup->arguments[0].data[0];
+}
+#else
 int32_t xila_main(const XilaStartup *startup) {
     *startup->sdk_state = (void *)startup->arguments;
     if (xila_thread_yield() != XILA_STATUS_OK || xila_sdk_state() != startup->arguments)
@@ -10,6 +33,7 @@ int32_t xila_main(const XilaStartup *startup) {
     int32_t value = startup->arguments[0].data[0];
     return startup->argument_count == 1 ? value : -value;
 }
+#endif
 #else
 #include <xila/application.h>
 

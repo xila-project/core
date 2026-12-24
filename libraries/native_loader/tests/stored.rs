@@ -370,3 +370,35 @@ fn a_damaged_image_is_refused() {
     let host = Host::new();
     assert!(!matches!(host.open(&bytes), Ok(_) | Err(Error::Store(_))));
 }
+
+#[task::test]
+async fn workers_of_three_processes_keep_their_state() {
+    let host = Host::new();
+    let flags = ["-DXILA_FIXTURE_SDK", "-DXILA_FIXTURE_WORKERS"];
+    let image = host.open(&build(host.address, &flags)).unwrap();
+    let mut programs = ["a", "b", "c"].map(|name| {
+        let launch = ProcessLaunch {
+            host: Box::leak(Box::new(WorkerHost(task::test_manager()))),
+            environment: None,
+            home: None,
+            network: 0,
+        };
+        Some(start(&image, &[name], Some(launch)).unwrap())
+    });
+    let mut results = [None; 3];
+    for round in 0..400 {
+        for (index, program) in programs.iter_mut().enumerate() {
+            // Cancel the third process in the middle of the run of the others.
+            if index == 2 && round == 10 {
+                *program = None;
+            }
+            let Some(running) = program else { continue };
+            let poll = std::future::poll_fn(|c| Poll::Ready(running.as_mut().poll(c))).await;
+            if let Poll::Ready(status) = poll {
+                results[index] = Some(status);
+                *program = None;
+            }
+        }
+    }
+    assert_eq!(results, [Some(97), Some(98), None]);
+}
