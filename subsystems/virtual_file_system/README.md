@@ -148,3 +148,4 @@ or binary-size comparison.
 - [0212. Keep native process resources outside suspended call frames](../../documentation/decisions/0212-own-native-resources-outside-call-frames.md)
 - [0218. Confine native lookups to the open directory capability](../../documentation/decisions/0218-confine-native-directory-capabilities.md)
 - [0360. Yield to the executor during long file system operations](../../documentation/decisions/0360-yield-during-file-system-operations.md)
+- [0404. Free the entry of a removed device node](../../documentation/decisions/0404-free-the-entry-of-a-removed-device.md)

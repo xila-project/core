@@ -6,8 +6,8 @@ use ::file_system::{CreateFlags, Permission, Permissions};
 use alloc::boxed::Box;
 use core::{future::Future, pin::Pin, ptr};
 use file_system::{
-    AccessFlags, AttributeFlags, Attributes, BaseOperations, Context, Flags, Inode, Kind, Path,
-    StateFlags, Statistics,
+    AccessFlags, AttributeFlags, Attributes, BaseOperations, Context, FileSystemOperations, Flags,
+    Inode, Kind, Path, StateFlags, Statistics,
 };
 use io_error::Result;
 use shared::future::{SingleCopy, single_copy};
@@ -56,18 +56,28 @@ fn release_file_system(file_systems: &mut FileSystemsArray, address: usize) -> b
         .is_some()
 }
 
+// The node of a device holds one reference, and each open holds one. The entry
+// goes with the last one. Its inode is then free for the next device.
 fn release_block_device(devices: &mut BlockDevicesMap, inode: Inode) -> bool {
-    devices
-        .get_mut(&inode)
-        .map(|device| device.reference_count = device.reference_count.saturating_sub(1))
-        .is_some()
+    let Some(device) = devices.get_mut(&inode) else {
+        return false;
+    };
+    device.reference_count = device.reference_count.saturating_sub(1);
+    if device.reference_count == 0 {
+        devices.remove(&inode);
+    }
+    true
 }
 
 fn release_character_device(devices: &mut CharacterDevicesMap, inode: Inode) -> bool {
-    devices
-        .get_mut(&inode)
-        .map(|device| device.reference_count = device.reference_count.saturating_sub(1))
-        .is_some()
+    let Some(device) = devices.get_mut(&inode) else {
+        return false;
+    };
+    device.reference_count = device.reference_count.saturating_sub(1);
+    if device.reference_count == 0 {
+        devices.remove(&inode);
+    }
+    true
 }
 
 impl VirtualFileSystem {
@@ -90,6 +100,41 @@ impl VirtualFileSystem {
             Owed::CharacterDevice(address) => Some(release_character_device(devices, address)),
             _ => None,
         });
+    }
+
+    /// Release the reference of a device node that left `file_system`. Does
+    /// nothing for the other kinds, and for a file system that stores inodes.
+    pub(super) async fn release_device_node(
+        &self,
+        file_system: &dyn FileSystemOperations,
+        kind: Kind,
+        inode: Inode,
+    ) {
+        // A stored node can be from an earlier start and have the inode of
+        // another device.
+        if file_system
+            .persistent_attributes()
+            .contains(AttributeFlags::Inode)
+        {
+            return;
+        }
+        match kind {
+            Kind::BlockDevice => {
+                let mut devices = self.block_device.write().await;
+                self.settle_block_devices(&mut devices);
+                #[cfg(feature = "storage-format")]
+                if let Some(device) = devices.get_mut(&inode) {
+                    device.node_removed = true;
+                }
+                release_block_device(&mut devices, inode);
+            }
+            Kind::CharacterDevice => {
+                let mut devices = self.character_device.write().await;
+                self.settle_character_devices(&mut devices);
+                release_character_device(&mut devices, inode);
+            }
+            _ => {}
+        }
     }
 
     /// Give back the owed references `release` handles (it returns `Some` for those), keep

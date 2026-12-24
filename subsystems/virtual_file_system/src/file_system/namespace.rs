@@ -131,6 +131,8 @@ impl VirtualFileSystem {
         if let Some(pipes) = named_pipes.as_mut() {
             pipes.remove(&inode);
         }
+        self.release_device_node(target_file_system, kind, inode)
+            .await;
 
         Ok(())
     }
@@ -537,6 +539,24 @@ impl VirtualFileSystem {
             }
         }
 
+        // A rename can replace a device node.
+        let mask = AttributeFlags::Kind | AttributeFlags::Inode;
+        let mut replaced = Attributes::new().set_mask(mask);
+        match Self::target_attributes(&file_systems, &mut new_resolved, &mut replaced) {
+            Ok(()) | Err(io_error::Kind::NotFound | io_error::Kind::MissingAttribute) => {}
+            Err(error) => return Err(error),
+        }
+        let replaced = match (replaced.get_kind(), replaced.get_inode()) {
+            (Some(&kind @ (Kind::BlockDevice | Kind::CharacterDevice)), Some(&inode)) => {
+                let mut source = Attributes::new().set_mask(mask);
+                Self::target_attributes(&file_systems, &mut old_resolved, &mut source)?;
+                // A rename of a node to its own path removes nothing.
+                (source.get_kind() != Some(&kind) || source.get_inode() != Some(&inode))
+                    .then_some((kind, inode))
+            }
+            _ => None,
+        };
+
         let mount = &file_systems[old_resolved.mount_index];
         if old_resolved.path.as_str() != new_resolved.path.as_str()
             && (self.protects_pinned_path(mount, &old_resolved.path)
@@ -561,6 +581,10 @@ impl VirtualFileSystem {
             let old_relative = old_resolved.relative_path(&file_systems)?;
             let new_relative = new_resolved.relative_path(&file_systems)?;
             target_file_system.rename(old_relative, new_relative)?;
+        }
+        if let Some((kind, inode)) = replaced {
+            self.release_device_node(target_file_system, kind, inode)
+                .await;
         }
 
         Ok(())

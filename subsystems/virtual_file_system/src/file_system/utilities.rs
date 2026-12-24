@@ -15,7 +15,8 @@ const MAX_SYMLINKS: usize = 40;
 
 /// Registry of mounted devices or pipes, sorted by inode.
 ///
-/// A device mounts once and its entry stays until it unmounts, so a sorted
+/// A device mounts once and its entry stays while its node or an open file
+/// uses it, so a sorted
 /// vector is sufficient. A `BTreeMap` for each of the three value types costs
 /// about 6 KB of flash on a Cortex-M4 target, because each map instantiates
 /// the node split, merge and rebalance code.
@@ -104,6 +105,9 @@ impl<'a> LookupRoot<'a> {
 pub(super) struct InternalBlockDevice {
     pub(super) reference_count: usize,
     pub(super) device: &'static dyn BlockDevice,
+    /// The node left the name space: each reference is an open file.
+    #[cfg(feature = "storage-format")]
+    pub(super) node_removed: bool,
 }
 
 pub(super) struct InternalCharacterDevice {

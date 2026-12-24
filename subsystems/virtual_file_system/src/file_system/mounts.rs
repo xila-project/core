@@ -187,6 +187,13 @@ impl VirtualFileSystem {
                     underlying_file_system.file_system,
                     relative_path,
                 )?;
+                drop(block_devices);
+                self.release_device_node(
+                    underlying_file_system.file_system,
+                    Kind::BlockDevice,
+                    inode,
+                )
+                .await;
             }
             Kind::CharacterDevice => {
                 let mut character_devices = self.character_device.write().await;
@@ -204,6 +211,13 @@ impl VirtualFileSystem {
                     underlying_file_system.file_system,
                     relative_path,
                 )?;
+                drop(character_devices);
+                self.release_device_node(
+                    underlying_file_system.file_system,
+                    Kind::CharacterDevice,
+                    inode,
+                )
+                .await;
             }
             _ => {
                 return Err(io_error::Kind::Unsupported);
@@ -370,6 +384,7 @@ impl VirtualFileSystem {
         match item {
             ItemStatic::BlockDevice(device) => {
                 let mut devices = self.block_device.write().await;
+                self.settle_block_devices(&mut devices);
                 let inode = devices.allocate_inode().ok_or(io_error::Kind::NoSpace)?;
                 mount(Kind::BlockDevice, inode)?;
                 devices.insert(
@@ -377,11 +392,14 @@ impl VirtualFileSystem {
                     InternalBlockDevice {
                         reference_count: 1,
                         device,
+                        #[cfg(feature = "storage-format")]
+                        node_removed: false,
                     },
                 );
             }
             ItemStatic::CharacterDevice(device) => {
                 let mut devices = self.character_device.write().await;
+                self.settle_character_devices(&mut devices);
                 let inode = devices.allocate_inode().ok_or(io_error::Kind::NoSpace)?;
                 mount(Kind::CharacterDevice, inode)?;
                 devices.insert(

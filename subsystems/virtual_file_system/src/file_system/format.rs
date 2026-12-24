@@ -173,7 +173,7 @@ impl VirtualFileSystem {
             return Err(ErrorKind::StaleHandle);
         }
         if devices.values_mut().any(|registered| {
-            registered.reference_count > 1
+            registered.reference_count > usize::from(!registered.node_removed)
                 && core::ptr::eq(device, core::ptr::from_ref(registered.device).cast::<()>())
         }) {
             return Err(ErrorKind::ResourceBusy);
