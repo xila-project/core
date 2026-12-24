@@ -31,6 +31,8 @@ pub use neural_network;
 pub use authentication;
 #[cfg(feature = "bluetooth")]
 pub use bluetooth;
+#[cfg(feature = "code_store")]
+pub use code_store;
 #[cfg(feature = "crash")]
 pub use crash;
 pub use embedded_i18n as internationalization;
@@ -42,6 +44,8 @@ pub use little_fs;
 pub use log;
 pub use memory;
 pub use memory_file_system;
+#[cfg(feature = "native_stored_image")]
+pub use native_loader;
 #[cfg(feature = "network")]
 pub use network;
 pub use shared;

@@ -179,6 +179,47 @@ It never borrows the handle table across a suspension.
 
 See [decision 0398](../../documentation/decisions/0398-share-immutable-native-libraries.md).
 
+## Running from the code store
+
+The `stored_image` feature runs a program from a [code store](../code_store/README.md)
+image without a copy of its code in RAM. It is off by default. The facade feature is
+`xila/native_stored_image`.
+
+1. Link the program at the addresses of its extent with the
+   [stored linker script](fixtures/stored.ld). Set `EXECUTION_BASE` and `DATA_BASE`,
+   and keep `max-page-size=16`: a larger value can move the start of the image. The
+   [example](fixtures/stored.c) needs no writable static storage. For Cortex-M4F:
+
+   ```sh
+   arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -std=c11 -Os \
+     -fPIC -ffreestanding -nostdlib -shared -fvisibility=hidden \
+     -Wl,-z,notext,-Bsymbolic,--no-dynamic-linker,--build-id=none,-z,max-page-size=16 \
+     -Wl,--defsym=EXECUTION_BASE=0x82000,--defsym=DATA_BASE=0x82000 -T fixtures/stored.ld \
+     -I ../abi/application/include fixtures/stored.c -o stored.elf
+   ```
+
+   For ESP32-S3, use `xtensa-esp32s3-elf-gcc` without the `-m` options, and for example
+   the bases `0x42012000` and `0x3c012000`.
+2. Install the file with `code_store::Store`.
+3. Call `StoredImage::open` once. It checks the digest and the ELF rules.
+4. Call `StoredImage::start` for each process. Poll the future on a task, or drop it
+   to cancel the program.
+
+| Error | Reason |
+|---|---|
+| `WritableStorage` | The image has writable or zero-initialized static storage |
+| `ThreadLocalStorage` | The image has native thread-local storage |
+| `StoredPlacement` | The image is linked for another address |
+| `StoredRelocation` | A relocated word does not hold its final value |
+| `Store` | The generation is retired or damaged, the storage failed, or an installation is in progress (`Busy`) |
+
+Each process owns a lease on the image. A retired generation starts no new process, and
+its storage stays in use until the last process ends. The backend must map the store for
+data access and for instruction fetch.
+[Decision 0401](../../documentation/decisions/0401-run-native-images-from-the-code-store.md)
+gives the contract for each board. The host test maps the store file at the linked
+address. No board backend exists yet.
+
 ## Platform registration
 
 For developer execution directly from a trusted filesystem, enable the
@@ -331,3 +372,4 @@ cargo test --locked -p xila-executable --features gdb-jit --test sdk \
 - [0222. Check RISC-V image extensions against the firmware target](../../documentation/decisions/0222-check-risc-v-image-extensions.md)
 - [0223. Register relocated image symbols through the GDB JIT interface](../../documentation/decisions/0223-register-loaded-symbols-with-gdb.md)
 - [0225. Give each native process its own heap](../../documentation/decisions/0225-give-each-native-process-its-own-heap.md)
+- [0401. Run native images from the code store](../../documentation/decisions/0401-run-native-images-from-the-code-store.md)

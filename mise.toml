@@ -80,7 +80,7 @@ depends = ["localization:host-check", "localization:guest-check"]
 
 [tasks."clippy:host"]
 description = "Run Clippy for the Linux host target"
-run = "cargo clippy --workspace --target x86_64-unknown-linux-gnu --features xila/graphics,xila/graphics_rendering_xrgb8888,xila/log_ring_buffer,xila-drivers-core/log_device,xila/file_browser_actions,xila/heap_statistics,xila-drivers-peripherals/sensor --all-targets -- -D warnings"
+run = "cargo clippy --workspace --target x86_64-unknown-linux-gnu --features xila/graphics,xila/graphics_rendering_xrgb8888,xila/log_ring_buffer,xila-drivers-core/log_device,xila/file_browser_actions,xila/heap_statistics,xila/native_stored_image,xila-drivers-peripherals/sensor --all-targets -- -D warnings"
 
 [tasks."clippy:guest"]
 description = "Run Clippy for the WASM guest target"
@@ -239,8 +239,8 @@ cargo nextest run --locked -p xila-executable --features native-dev,native-linke
 cargo test --locked -p xila-executable --features native-dev,native-linked,graphics,network --doc
 cargo test --locked -p xila-executable --features gdb-jit,native-linked,graphics,network \
   --test sdk -- registers_sdk_image_symbols --exact
-# The loader's own unit tests, including the 32-bit symbol file checks.
-cargo test --locked -p xila-native-loader --features gdb-jit,shared_libraries
+# The loader's own tests: 32-bit classes, symbol files and launches from the code store.
+cargo test --locked -p xila-native-loader --features gdb-jit,shared_libraries,stored_image
 """
 
 [tasks."fuzz:run"]

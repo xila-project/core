@@ -2938,6 +2938,7 @@ dependencies = [
  "xila-authentication",
  "xila-bluetooth",
  "xila-bootsplash",
+ "xila-code-store",
  "xila-crash",
  "xila-drivers-neural-network",
  "xila-executable",
@@ -2950,6 +2951,7 @@ dependencies = [
  "xila-log",
  "xila-memory",
  "xila-memory-file-system",
+ "xila-native-loader",
  "xila-network",
  "xila-neural-network",
  "xila-services",
@@ -3431,12 +3433,17 @@ name = "xila-native-loader"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "libc",
+ "portable-atomic",
+ "sha2",
  "xila-abi-application",
+ "xila-code-store",
  "xila-file-system",
  "xila-io-error",
  "xila-shared",
  "xila-stackful",
  "xila-task",
+ "xila-testing-support",
  "xila-version",
  "xila-virtual-file-system",
 ]

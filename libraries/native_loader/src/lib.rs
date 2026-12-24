@@ -15,6 +15,10 @@ pub mod fuzzing;
 #[cfg(feature = "gdb-jit")]
 mod gdb_jit;
 mod lifecycle;
+#[cfg(feature = "stored_image")]
+mod stored;
+#[cfg(feature = "stored_image")]
+pub use stored::StoredImage;
 #[cfg(any(target_arch = "riscv32", test, feature = "fuzzing"))]
 mod riscv;
 #[cfg(any(test, feature = "fuzzing"))]
@@ -82,6 +86,17 @@ pub enum Error {
     InvalidXtensaInfo,
     /// The Xtensa call ABI or literal mode differs from the firmware.
     IncompatibleXtensaConfiguration,
+    #[cfg(feature = "stored_image")]
+    Store(code_store::Error),
+    /// A stored image is not linked at the address where the store maps it.
+    #[cfg(feature = "stored_image")]
+    StoredPlacement,
+    /// A stored image needs RAM for writable or zero-initialized static storage.
+    #[cfg(feature = "stored_image")]
+    WritableStorage,
+    /// A word of a stored image does not hold its relocated value yet.
+    #[cfg(feature = "stored_image")]
+    StoredRelocation,
 }
 
 /// A loadable region, relative to the beginning of the allocated image.

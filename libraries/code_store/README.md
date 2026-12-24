@@ -1,6 +1,6 @@
 # Immutable image store
 
-The library uses no heap. No board has a backend yet.
+Enable `xila/code_store`. The library uses no heap. No board has a backend yet.
 Run `cargo test --locked -p xila-code-store` for the NOR flash tests.
 
 Give `Store::open` exclusive access to a trusted partition range with stable geometry. Erase its first 8192 bytes before the first use.

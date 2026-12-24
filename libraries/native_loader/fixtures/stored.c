@@ -1,0 +1,63 @@
+#include <xila/application.h>
+
+__attribute__((section(".note.xila.abi"), aligned(4), used))
+static const struct {
+    uint32_t name_size, descriptor_size, type;
+    char name[8];
+    uint32_t version;
+} abi_note = {5, 4, 1, "XILA", (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR};
+
+#ifdef XILA_FIXTURE_WRITABLE
+__attribute__((used)) static volatile int counter = 1;
+#endif
+
+#ifdef XILA_FIXTURE_COUNTER
+/* The image has no writable storage: count in a word of the test, at this address. */
+#define COUNTER (*(volatile size_t *)XILA_FIXTURE_COUNTER)
+__attribute__((constructor)) static void construct(void) { COUNTER += 1; }
+__attribute__((destructor)) static void destruct(void) { COUNTER += 16; }
+__attribute__((section(".note.xila.abi.lifecycle"), aligned(4), used))
+static const struct {
+    uint32_t name_size, descriptor_size, type;
+    char name[8];
+} lifecycle_note = {5, 0, 2, "XILA"};
+#endif
+
+static int32_t same(int32_t value) { return value; }
+static int32_t opposite(int32_t value) { return -value; }
+/* The image holds these relocated addresses. */
+static int32_t (*const volatile results[])(int32_t) = {same, opposite};
+
+/* The address of the system table is on the stack of the program. */
+static void *worker(void *table) {
+    while ((*(const XilaSystemTable *const *)table)->thread_yield() == XILA_STATUS_OK) {
+    }
+    return NULL;
+}
+
+/* Keep a private value across a suspension. Return it, negative with a second argument.
+   With a process capability, wait for a worker that never ends. */
+int32_t _xila_start(const XilaStartup *startup) {
+    const XilaSystemTable *table = startup->system_table;
+    const XilaLifecycle *lifecycle = startup->lifecycle;
+    void *state;
+    size_t thread;
+    if (lifecycle != NULL)
+        lifecycle->run(lifecycle, false);
+    if (table->heap_allocate(startup->heap, 1, &state) != XILA_STATUS_OK)
+        return -1;
+    *(char *)state = startup->arguments[0].data[0];
+    if (startup->process != NULL) {
+        if (table->thread_spawn(startup->process, 0, worker, &table, &thread) == XILA_STATUS_OK)
+            table->thread_join(thread, &state);
+        return -2;
+    }
+    if (table->thread_yield() != XILA_STATUS_OK)
+        return -3;
+    int32_t result = results[startup->argument_count - 1](*(char *)state);
+    if (table->heap_free(startup->heap, state) != XILA_STATUS_OK)
+        return -4;
+    if (lifecycle != NULL)
+        lifecycle->run(lifecycle, true);
+    return result;
+}

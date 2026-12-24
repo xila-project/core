@@ -17,6 +17,8 @@ embedded-i18n = { workspace = true }
 
 
 # - Host
+native_loader = { workspace = true, optional = true }
+code_store = { workspace = true, optional = true }
 audio = { workspace = true, optional = true }
 drivers_neural_network = { workspace = true, optional = true }
 bluetooth = { workspace = true, optional = true }
@@ -47,6 +49,12 @@ services = { workspace = true, optional = true }
 [features]
 dynamic_loading = ["shared_libraries", "executable/dynamic_loading"]
 default = ["network"]
+code_store = ["dep:code_store"]
+native_stored_image = [
+  "code_store",
+  "dep:native_loader",
+  "native_loader/stored_image",
+]
 crash = ["dep:crash", "task/crash", "executable/crash"]
 # A ring buffer of recent log lines in RAM, run-time log levels and the log
 # lines of the crash report. The board crate installs the ring, and mounts

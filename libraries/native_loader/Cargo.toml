@@ -23,6 +23,7 @@ shared_libraries = [
   "dep:virtual_file_system",
   "dep:io_error",
 ]
+stored_image = ["dep:code_store"]
 gdb-jit = ["dep:critical-section"]
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
 fuzzing = []
@@ -32,6 +33,7 @@ shared = { workspace = true, optional = true }
 file_system = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 io_error = { workspace = true, optional = true }
+code_store = { workspace = true, optional = true }
 critical-section = { workspace = true, optional = true }
 abi_application.workspace = true
 xila_version.workspace = true
@@ -39,3 +41,11 @@ xila_version.workspace = true
 [target.'cfg(any(all(any(target_arch = "x86_64", target_arch = "aarch64"), target_os = "linux"), all(any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "arm", target_arch = "riscv32", target_arch = "xtensa"), target_os = "none")))'.dependencies]
 stackful.workspace = true
 task.workspace = true
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dev-dependencies]
+libc = "0.2"
+portable-atomic.workspace = true
+sha2.workspace = true
+testing_support.workspace = true
+task = { workspace = true, features = ["test_harness"] }
+virtual_file_system.workspace = true

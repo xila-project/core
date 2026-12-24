@@ -159,3 +159,34 @@ impl LoadedImage {
         Ok(drive_owned(coroutine, owner.erase()))
     }
 }
+
+#[cfg(feature = "stored_image")]
+impl crate::StoredImage {
+    /// Run the program on the calling task, like [`LoadedImage::start`]. The process
+    /// takes a lease on the image before this function returns. It releases the lease
+    /// last, when the future completes or is dropped. After the retirement of the
+    /// generation this function fails with [`Error::Store`].
+    ///
+    /// # Safety
+    /// The native trust policy of the caller must authorize this generation. The store
+    /// backend must keep the checked bytes unchanged, executable and visible to
+    /// instruction fetch until the last lease is released. The rest is the same as
+    /// [`LoadedImage::start`].
+    pub unsafe fn start(
+        &self,
+        stack: stackful::Stack,
+        startup: Startup,
+    ) -> Result<impl Future<Output = i32> + 'static + use<>, Error> {
+        let program = self.acquire()?;
+        let entry = program.entry;
+        // SAFETY: `StoredImage::open` checked the entry and the arrays at this address,
+        // and the lease in `program` excludes the erasure of both. The caller meets the
+        // requirements of the entry and of the executor.
+        unsafe {
+            let (entry, owner) =
+                startup.prepare(program, entry, |program| program.lifecycle.interface())?;
+            let coroutine = Coroutine::new(stack, entry);
+            Ok(drive_owned(coroutine, owner.erase()))
+        }
+    }
+}
