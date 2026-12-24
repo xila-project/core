@@ -4,16 +4,12 @@
 //! LVGL keeps its keyboard maps in one table, so all keyboards show this page.
 //! The number of rows does not change.
 
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 
 use crate::{
     lvgl::{self, lv_buttonmatrix_ctrl_t, lv_obj_t},
     symbol::{self, BACKSPACE},
 };
-
-const fn text(text: &CStr) -> *const c_char {
-    text.as_ptr()
-}
 
 struct Map([*const c_char; 48]);
 
@@ -22,14 +18,17 @@ unsafe impl Sync for Map {}
 
 #[rustfmt::skip]
 static MAP: Map = Map([
-    text(c"1"), text(c"2"), text(c"3"), text(c"4"), text(c"5"), text(c"6"), text(c"7"),
-    text(c"8"), text(c"9"), text(c"0"), text(c"`"), text(c"~"), BACKSPACE.as_ptr(), text(c"\n"),
-    text(c"abc"), text(c"+"), text(c"&"), text(c"/"), text(c"*"), text(c"="), text(c"%"),
-    text(c"!"), text(c"?"), text(c"#"), text(c"<"), text(c">"), text(c"^"), text(c"\n"),
-    text(c"\\"), text(c"|"), text(c"@"), text(c"$"), text(c"("), text(c")"), text(c"{"),
-    text(c"}"), text(c"["), text(c"]"), text(c";"), text(c"\""), text(c"'"), text(c"\n"),
-    symbol::KEYBOARD.as_ptr(), symbol::LEFT.as_ptr(), text(c" "), symbol::RIGHT.as_ptr(),
-    symbol::OK.as_ptr(), text(c""),
+    c"1".as_ptr(), c"2".as_ptr(), c"3".as_ptr(), c"4".as_ptr(), c"5".as_ptr(),
+    c"6".as_ptr(), c"7".as_ptr(), c"8".as_ptr(), c"9".as_ptr(), c"0".as_ptr(),
+    c"`".as_ptr(), c"~".as_ptr(), BACKSPACE.as_ptr(), c"\n".as_ptr(),
+    c"abc".as_ptr(), c"+".as_ptr(), c"&".as_ptr(), c"/".as_ptr(), c"*".as_ptr(),
+    c"=".as_ptr(), c"%".as_ptr(), c"!".as_ptr(), c"?".as_ptr(), c"#".as_ptr(),
+    c"<".as_ptr(), c">".as_ptr(), c"^".as_ptr(), c"\n".as_ptr(),
+    c"\\".as_ptr(), c"|".as_ptr(), c"@".as_ptr(), c"$".as_ptr(), c"(".as_ptr(),
+    c")".as_ptr(), c"{".as_ptr(), c"}".as_ptr(), c"[".as_ptr(), c"]".as_ptr(),
+    c";".as_ptr(), c"\"".as_ptr(), c"'".as_ptr(), c"\n".as_ptr(),
+    symbol::KEYBOARD.as_ptr(), symbol::LEFT.as_ptr(), c" ".as_ptr(), symbol::RIGHT.as_ptr(),
+    symbol::OK.as_ptr(), c"".as_ptr(),
 ]);
 
 /// A key that types a character. It shows a popover when the keyboard has them.
