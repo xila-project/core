@@ -32,6 +32,22 @@ It validates extra fields and returns a borrowed body and a separate head.
 - A system service would impose a listener and access policy on applications.
 - A routing framework would add code unrelated to HTTP framing.
 - A second chunk decoder would duplicate the client state machine.
+- An existing server crate would cost more flash or accept unsafe input. The
+  table compares one small program for each crate, which parses one request and
+  writes one response. The target and the date are those of the next section.
+
+| Crate | Added flash (bytes) | Reason |
+|---|---:|---|
+| `xila_http` with `server` | 6724 | Selected |
+| `nanofish` 0.18.0 | 17542 | Its framing module is private and it has a fixed limit of 16 fields |
+| `picoserve` 0.21.0 | 20011 | Accepts a bare line feed and does not limit the number of fields |
+| `edge-http` 0.9.0 | 20956 | Accepts conflicting lengths and writes line breaks in field values |
+| `h1-proto` 0.0.1 | 26073 | Fixed limits of 16 KiB and 64 fields |
+
+These programs include `httparse`, which Core already links for the client.
+Thus the first number is higher than the cost in Core below.
+Compare `h1-proto` again if an application needs a persistent connection after
+a chunked upload.
 
 ## Impact on the design priorities
 
