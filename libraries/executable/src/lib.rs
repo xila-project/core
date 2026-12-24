@@ -45,7 +45,7 @@ pub use native::NativeFormat;
 pub use standard::Standard;
 pub use traits::{
     ExecutableContext, ExecutableTrait, ExecutableWrapper, GET_MAIN_FUNCTION, MainFunction,
-    MainFunctionAbi, MainFuture,
+    MainFunctionAbi, MainFuture, mount_executable,
 };
 #[doc(hidden)]
 pub use virtual_file_system as exported_virtual_file_system;

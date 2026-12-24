@@ -2957,6 +2957,8 @@ async fn embedded_boot_writes_nothing_after_a_reset() {
     const EXECUTABLE_PATH: &str = "/system/executables/boot_executable";
     const NULL_DEVICE_PATH: &str = "/devices/standard_io/null";
     const PERSISTENT_EXECUTABLE_PATH: &str = "/applications/executables/persistent.wasm";
+    // Its node stays on the block device, unlike the node at `EXECUTABLE_PATH`.
+    const STORED_EXECUTABLE_PATH: &str = "/applications/executables/boot_executable";
 
     let time_manager = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
@@ -3021,10 +3023,24 @@ async fn embedded_boot_writes_nothing_after_a_reset() {
             context,
             virtual_file_system,
             task,
-            &[(EXECUTABLE_PATH, BootExecutable)]
+            &[
+                (EXECUTABLE_PATH, BootExecutable),
+                (STORED_EXECUTABLE_PATH, BootExecutable),
+            ]
         )
         .await
         .unwrap();
+        if boot > 0 {
+            // The path holds a file of a user. The mount must keep it.
+            mount_executables!(
+                context,
+                virtual_file_system,
+                task,
+                &[(PERSISTENT_EXECUTABLE_PATH, BootExecutable)]
+            )
+            .await
+            .unwrap();
+        }
         let standard = Standard::open(
             &NULL_DEVICE_PATH,
             &NULL_DEVICE_PATH,
@@ -3035,9 +3051,10 @@ async fn embedded_boot_writes_nothing_after_a_reset() {
         )
         .await
         .unwrap();
-        let executable = executable::execute(context, EXECUTABLE_PATH, Vec::new(), standard, None)
-            .await
-            .unwrap();
+        let executable =
+            executable::execute(context, STORED_EXECUTABLE_PATH, Vec::new(), standard, None)
+                .await
+                .unwrap();
         assert_eq!(executable.join().await, 0);
 
         if boot == 0 {

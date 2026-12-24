@@ -1,5 +1,6 @@
 use super::utilities::{
     InternalBlockDevice, InternalCharacterDevice, InternalFileSystem, InternalPipe,
+    attributes_equal,
 };
 use super::{MountOptions, VirtualFileSystem};
 use crate::ItemStatic;
@@ -11,6 +12,7 @@ use file_system::{AttributeFlags, Attributes, FileSystemOperations, Kind, MountO
 use io_error::Result;
 use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
+use users::UserIdentifier;
 
 impl VirtualFileSystem {
     /// Free each mounted file system. This does not flush the backing devices:
@@ -112,6 +114,7 @@ impl VirtualFileSystem {
             item,
             Permissions::DEVICE_DEFAULT,
             options,
+            false,
         )
         .await
     }
@@ -267,6 +270,39 @@ impl VirtualFileSystem {
             item,
             permissions,
             MountOptions::default(),
+            false,
+        )
+        .await
+    }
+
+    /// Mount a character device and use again the node that an earlier mount
+    /// left at the path.
+    ///
+    /// The node stays on a persistent file system after a restart. This method
+    /// writes it only if its inode, owner, group or permissions change, so an
+    /// unchanged start writes nothing to the storage. If the path has no node,
+    /// this method creates one.
+    ///
+    /// # Errors
+    ///
+    /// [`io_error::Kind::AlreadyExists`] if the path has a mount point or an
+    /// entry that is not the node of a character device.
+    /// [`io_error::Kind::PermissionDenied`] if the node belongs to another user
+    /// and the user of `task` is not root.
+    pub async fn mount_character_device_over_node(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        device: &'static dyn CharacterDevice,
+        permissions: Permissions,
+    ) -> Result<()> {
+        self.mount_static_with_permissions_and_options(
+            task,
+            path,
+            ItemStatic::CharacterDevice(device),
+            permissions,
+            MountOptions::default(),
+            true,
         )
         .await
     }
@@ -279,6 +315,7 @@ impl VirtualFileSystem {
         item: ItemStatic,
         permissions: Permissions,
         options: MountOptions,
+        reuse_node: bool,
     ) -> SingleCopy<impl Future<Output = Result<()>>> {
         single_copy(self.mount_static_with_permissions_and_options_body(
             task,
@@ -286,6 +323,7 @@ impl VirtualFileSystem {
             item,
             permissions,
             options,
+            reuse_node,
         ))
     }
 
@@ -296,6 +334,7 @@ impl VirtualFileSystem {
         item: ItemStatic,
         permissions: Permissions,
         options: MountOptions,
+        reuse_node: bool,
     ) -> Result<()> {
         if !path.is_valid() || !path.is_absolute() || path.is_root() {
             return Err(io_error::Kind::InvalidPath);
@@ -330,12 +369,31 @@ impl VirtualFileSystem {
             .ok_or(io_error::Kind::BadDescriptor)?;
         let parent = parent_file_system.file_system;
         let mut existing_attributes = Attributes::new().set_mask(AttributeFlags::Kind);
+        // The attributes of a node that this mount uses again.
+        let mut node = None;
         let create_entry =
             match Self::get_attributes(parent, relative_path, &mut existing_attributes) {
                 Ok(())
                     if matches!(item, ItemStatic::FileSystem(_))
                         && existing_attributes.get_kind() == Some(&Kind::Directory) =>
                 {
+                    false
+                }
+                Ok(())
+                    if reuse_node
+                        && existing_attributes.get_kind() == Some(&Kind::CharacterDevice) =>
+                {
+                    let mask = AttributeFlags::Inode
+                        | AttributeFlags::User
+                        | AttributeFlags::Group
+                        | AttributeFlags::Permissions;
+                    let mut attributes =
+                        Attributes::new().set_mask(mask.intersection(parent.writable_attributes()));
+                    Self::get_attributes(parent, relative_path, &mut attributes)?;
+                    if user != UserIdentifier::ROOT && attributes.get_user() != Some(&user) {
+                        return Err(io_error::Kind::PermissionDenied);
+                    }
+                    node = Some(attributes);
                     false
                 }
                 Ok(()) => return Err(io_error::Kind::AlreadyExists),
@@ -347,6 +405,24 @@ impl VirtualFileSystem {
         // then has no suspension point between the hook, node and registration.
         let mount = |kind, inode| -> Result<()> {
             operations.mount()?;
+            if let Some(node) = &node {
+                let attributes = Attributes::new()
+                    .set_user(user)
+                    .set_group(group)
+                    .set_permissions(permissions)
+                    .set_inode(inode)
+                    .set_mask(node.get_mask());
+                // No write to the storage if the node is already correct.
+                if attributes_equal(node, &attributes) {
+                    return Ok(());
+                }
+                let result =
+                    FileSystemOperations::set_attributes(parent, relative_path, &attributes);
+                if result.is_err() {
+                    undo_mount(operations, path);
+                }
+                return result;
+            }
             if !create_entry {
                 return Ok(());
             }
@@ -371,12 +447,7 @@ impl VirtualFileSystem {
                 parent.create_file(relative_path, &attributes)
             };
             if result.is_err() {
-                // Node creation can fail after a successful mount hook.
-                // Restore the backend if it supports unmounting.
-                match operations.unmount() {
-                    Ok(()) | Err(io_error::Kind::Unsupported) => {}
-                    Err(error) => log::error!("Cannot undo mount at {path:?}: {error:?}"),
-                }
+                undo_mount(operations, path);
             }
             result
         };
@@ -400,7 +471,12 @@ impl VirtualFileSystem {
             ItemStatic::CharacterDevice(device) => {
                 let mut devices = self.character_device.write().await;
                 self.settle_character_devices(&mut devices);
-                let inode = devices.allocate_inode().ok_or(io_error::Kind::NoSpace)?;
+                let previous = node.as_ref().and_then(|node| node.get_inode().copied());
+                // Keep the inode of the node, if no other device has it.
+                let inode = previous
+                    .filter(|inode| *inode != 0 && devices.get_mut(inode).is_none())
+                    .or_else(|| devices.allocate_inode())
+                    .ok_or(io_error::Kind::NoSpace)?;
                 mount(Kind::CharacterDevice, inode)?;
                 devices.insert(
                     inode,
@@ -409,6 +485,12 @@ impl VirtualFileSystem {
                         device,
                     },
                 );
+                drop(devices);
+                // The node now names this device and no longer the previous one.
+                if let Some(previous) = previous.filter(|previous| *previous != inode) {
+                    self.release_device_node(parent, Kind::CharacterDevice, previous)
+                        .await;
+                }
             }
             ItemStatic::FileSystem(file_system) => {
                 mount(Kind::Directory, 0)?;
@@ -487,5 +569,13 @@ impl VirtualFileSystem {
             ItemStatic::Pipe(portable_atomic_util::Arc::new(Pipe::new(size))),
         )
         .await
+    }
+}
+
+/// Restore the backend after a mount whose node cannot be written.
+fn undo_mount(operations: &dyn MountOperations, path: &Path) {
+    match operations.unmount() {
+        Ok(()) | Err(io_error::Kind::Unsupported) => {}
+        Err(error) => log::error!("Cannot undo mount at {path:?}: {error:?}"),
     }
 }

@@ -2,10 +2,12 @@ use crate::Standard;
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{num::NonZeroUsize, pin::Pin};
 use file_system::{
-    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations, define_command,
+    CharacterDevice, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
+    DirectCharacterDevice, Kind, MountOperations, Path, Permissions, define_command,
 };
 use shared::AnyByLayout;
+use task::TaskIdentifier;
+use virtual_file_system::VirtualFileSystem;
 
 pub type MainFunction = Option<
     Box<dyn Fn(&'static ExecutableContext, Standard<'static>, Vec<String>) -> MainFuture + 'static>,
@@ -126,6 +128,11 @@ impl<T: ExecutableTrait> ExecutableWrapper<T> {
     pub fn new(executable: T, context: &'static ExecutableContext) -> Self {
         Self(executable, context)
     }
+
+    /// Give the wrapper a static lifetime, to mount it as a character device.
+    pub fn leak(self) -> &'static dyn CharacterDevice {
+        Box::leak(Box::new(self))
+    }
 }
 
 impl<T: ExecutableTrait> MountOperations for ExecutableWrapper<T> {}
@@ -180,23 +187,62 @@ impl<T: ExecutableTrait> DirectBaseOperations for ExecutableWrapper<T> {
 
 impl<T: ExecutableTrait> DirectCharacterDevice for ExecutableWrapper<T> {}
 
+/// Mount one executable at `path`, for [`mount_executables!`].
+///
+/// The node that an earlier start left at the path is used again, so an
+/// unchanged start writes nothing to the storage. An empty file and an entry
+/// without attributes hold no data (a power loss can leave one): the
+/// executable replaces them. Any other entry can hold data of a user or of a
+/// package. It stays, a warning names it and the executable is not mounted.
+pub async fn mount_executable(
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+    path: &Path,
+    executable: &'static dyn CharacterDevice,
+) -> io_error::Result<()> {
+    match virtual_file_system
+        .get_link_statistics_for_task(task, &path)
+        .await
+    {
+        Ok(statistics) if statistics.kind == Kind::CharacterDevice => {}
+        Err(io_error::Kind::NotFound) => {}
+        Ok(statistics) if statistics.kind == Kind::File && statistics.size == 0 => {
+            virtual_file_system.remove(task, path).await?;
+        }
+        Err(io_error::Kind::MissingAttribute) => {
+            virtual_file_system.remove(task, path).await?;
+        }
+        Ok(statistics) => {
+            log::warning!(
+                "Executable not mounted: keep the {:?} at {path:?}",
+                statistics.kind
+            );
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    }
+    virtual_file_system
+        .mount_character_device_over_node(task, path, executable, Permissions::EXECUTABLE)
+        .await
+}
+
+/// Mount each executable at its path with [`mount_executable`].
 #[macro_export]
 macro_rules! mount_executables {
 
     ( $context:expr, $virtual_file_system:expr, $task:expr, &[ $( $(#[$attribute:meta])* ($path:expr, $executable:expr) ),* $(,)? ] ) => {
 
     async {
-        use $crate::exported_file_system::{Permissions};
-        use $crate::exported_virtual_file_system::ItemStatic;
-
         $(
             $(#[$attribute])*
             {
-                let __executable = $crate::ExecutableWrapper::new($executable, $context);
-
-                let _ = $virtual_file_system.remove($task, $path).await;
-                $virtual_file_system.mount_character_device($task, $path, __executable).await?;
-                $virtual_file_system.set_permissions($task, $path, Permissions::EXECUTABLE).await?;
+                $crate::mount_executable(
+                    &$virtual_file_system,
+                    $task,
+                    ::core::convert::AsRef::<$crate::exported_file_system::Path>::as_ref(&$path),
+                    $crate::ExecutableWrapper::new($executable, $context).leak(),
+                )
+                .await?;
             }
         )*
 
