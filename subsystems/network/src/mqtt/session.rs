@@ -259,7 +259,10 @@ async fn execute(
     let mut connection = embassy_time::with_timeout(
         embassy_time::Duration::try_from(CONNECT_TIMEOUT).unwrap(),
         async {
-            let stream = open_stream(manager, tls, &connect).await?;
+            let mut stream = open_stream(manager, tls, &connect).await?;
+            // The client library sends no ping while the application publishes often, and
+            // waits without a limit for an acknowledgement. The socket finds a lost network.
+            stream.set_keep_alive(connect.keep_alive).await;
             session.connect(stream).await.map_err(error_kind)
         },
     )

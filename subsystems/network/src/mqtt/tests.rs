@@ -612,6 +612,61 @@ async fn the_session_sends_keep_alive_packets() {
 }
 
 #[task::test]
+async fn a_session_ends_when_the_network_is_lost() {
+    within(async {
+        let (manager, lost) = crate::tests::initialize_lossy().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let reset = Kind::ConnectionReset.id().to_le_bytes();
+
+        for (port, publishes) in [(51240, true), (51241, false)] {
+            let mut context = open(&device);
+            let mut listener = manager.new_tcp_socket(1024, 1024, None).await.unwrap();
+            listener
+                .with_mutable(|socket| socket.listen(port).unwrap())
+                .await;
+            // A keep-alive of 2 seconds gives the socket a limit of 3 seconds.
+            write(&device, &mut context, &connect(4, 1, 2, port, "x"))
+                .await
+                .unwrap();
+            accept(&mut listener, port).await;
+            packet(&mut listener).await;
+            send(&mut listener, &[0x20, 2, 0, 0]).await;
+            event(&device, &mut context, 64).await;
+
+            if publishes {
+                // The broker sends no MQTT packet for longer than the limit. Its TCP
+                // stack answers the probes, so the session stays open.
+                task::sleep(Duration::from_secs(5)).await;
+                assert_eq!(packet(&mut listener).await, [0xc0, 0]);
+                write(&device, &mut context, &publish(0, "d", b"1"))
+                    .await
+                    .unwrap();
+                assert_eq!(packet(&mut listener).await, [0x30, 4, 0, 1, b'd', b'1']);
+            }
+
+            lost.store(true, core::sync::atomic::Ordering::Relaxed);
+            if publishes {
+                // More often than the keep-alive time, so the client sends no ping.
+                while write(&device, &mut context, &publish(0, "d", b"1"))
+                    .await
+                    .is_ok()
+                {
+                    task::sleep(Duration::from_millis(500)).await;
+                }
+            }
+            assert_eq!(
+                event(&device, &mut context, 64).await,
+                [0x83, 2, 0, reset[0], reset[1]]
+            );
+            device.close(&mut context).unwrap();
+            listener.close_forced().await;
+            lost.store(false, core::sync::atomic::Ordering::Relaxed);
+        }
+    })
+    .await;
+}
+
+#[task::test]
 async fn a_tls_request_without_the_service_fails() {
     within(async {
         let manager = initialize().await;
@@ -933,7 +988,8 @@ mod tls {
             let mut context = open(&device);
             let mut listener = listen(PORT).await;
 
-            let command = connect(4, 0b11, 0, PORT, "xila");
+            // A keep-alive time sets the limit on the socket under the TLS connection.
+            let command = connect(4, 0b11, 60, PORT, "xila");
             assert_eq!(
                 write(&device, &mut context, &command).await,
                 Ok(command.len())
@@ -943,7 +999,7 @@ mod tls {
             assert_eq!(
                 broker.packet().await,
                 [
-                    0x10, 0x10, 0, 4, b'M', b'Q', b'T', b'T', 4, 0x02, 0, 0, 0, 4, b'x', b'i',
+                    0x10, 0x10, 0, 4, b'M', b'Q', b'T', b'T', 4, 0x02, 0, 60, 0, 4, b'x', b'i',
                     b'l', b'a'
                 ]
             );

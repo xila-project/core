@@ -236,6 +236,14 @@ impl TcpSocket {
     pub async fn flush(&mut self) -> Result<()> {
         poll_fn(|cx| {
             self.poll_with_mutable(cx, |s, cx| {
+                // A time limit aborted the connection. The reset may never leave a
+                // lost network, so do not wait for it.
+                if !self.context.closed
+                    && s.state() == tcp::State::Closed
+                    && s.remote_endpoint().is_some()
+                {
+                    return Poll::Ready(Err(Kind::ConnectionReset));
+                }
                 let data_pending = (s.send_queue() > 0) && s.state() != tcp::State::Closed;
                 let fin_pending = matches!(
                     s.state(),

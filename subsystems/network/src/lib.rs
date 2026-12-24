@@ -162,6 +162,110 @@ mod tests {
         network_manager
     }
 
+    /// A loopback link that drops each packet while the flag is set.
+    #[cfg(feature = "mqtt")]
+    struct LossyLoopback {
+        device: smoltcp::phy::FaultInjector<smoltcp::phy::Loopback>,
+        lost: &'static core::sync::atomic::AtomicBool,
+    }
+
+    #[cfg(feature = "mqtt")]
+    impl LossyLoopback {
+        fn update(&mut self) {
+            let lost = self.lost.load(core::sync::atomic::Ordering::Relaxed);
+            self.device.set_drop_chance(if lost { 100 } else { 0 });
+        }
+    }
+
+    #[cfg(feature = "mqtt")]
+    impl smoltcp::phy::Device for LossyLoopback {
+        type RxToken<'a> =
+            <smoltcp::phy::FaultInjector<smoltcp::phy::Loopback> as smoltcp::phy::Device>::RxToken<
+                'a,
+            >;
+        type TxToken<'a> =
+            <smoltcp::phy::FaultInjector<smoltcp::phy::Loopback> as smoltcp::phy::Device>::TxToken<
+                'a,
+            >;
+
+        fn capabilities(&self) -> smoltcp::phy::DeviceCapabilities {
+            self.device.capabilities()
+        }
+
+        fn receive(
+            &mut self,
+            now: smoltcp::time::Instant,
+        ) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
+            self.update();
+            self.device.receive(now)
+        }
+
+        fn transmit(&mut self, now: smoltcp::time::Instant) -> Option<Self::TxToken<'_>> {
+            self.update();
+            self.device.transmit(now)
+        }
+    }
+
+    /// A second manager whose only interface is a loopback link that a test can lose.
+    /// Call it from one test only.
+    #[cfg(feature = "mqtt")]
+    pub(crate) async fn initialize_lossy() -> (
+        &'static crate::Manager,
+        &'static core::sync::atomic::AtomicBool,
+    ) {
+        initialize().await;
+        let (task_manager, virtual_file_system, time_manager, random_device) =
+            crate::test_manager().test_parts();
+        let network_manager: &'static crate::Manager = Box::leak(Box::new(crate::Manager::new(
+            task_manager,
+            virtual_file_system,
+            time_manager,
+            random_device,
+        )));
+        let lost: &'static core::sync::atomic::AtomicBool =
+            Box::leak(Box::new(core::sync::atomic::AtomicBool::new(false)));
+        let spawner = task::test_executor::new_thread_executor(task_manager).await;
+        let task = task::Manager::ROOT_TASK_IDENTIFIER;
+
+        task_manager
+            .spawn_send(task, "Mount lossy", Some(spawner), move |_| async move {
+                let (_, controller_device) = crate::create_loopback_device();
+                let device = LossyLoopback {
+                    device: smoltcp::phy::FaultInjector::new(
+                        smoltcp::phy::Loopback::new(smoltcp::phy::Medium::Ip),
+                        1,
+                    ),
+                    lost,
+                };
+                network_manager
+                    .mount_interface(task, "lossy0", device, controller_device, None)
+                    .await
+            })
+            .unwrap()
+            .0
+            .join()
+            .await
+            .unwrap();
+
+        let mut file = File::open(
+            virtual_file_system,
+            task,
+            "/devices/network/lossy0",
+            AccessFlags::Write.into(),
+        )
+        .await
+        .unwrap();
+        file.control(
+            ADD_IP_ADDRESS,
+            &IpCidrAbi::from(IpCidr::new_ipv4([127, 0, 0, 1], 8)),
+        )
+        .await
+        .unwrap();
+        file.close(virtual_file_system).await.unwrap();
+
+        (network_manager, lost)
+    }
+
     #[task::test]
     async fn a_failed_mount_leaves_no_runner() {
         let network = initialize().await;

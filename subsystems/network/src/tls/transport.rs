@@ -68,6 +68,11 @@ impl<T: Transport> Session<T> {
         })
     }
 
+    #[cfg(feature = "mqtt")]
+    pub(super) fn transport_mut(&mut self) -> &mut T {
+        &mut self.transport
+    }
+
     pub(super) async fn open(
         &mut self,
         verifier: &super::certificate::Verifier,

@@ -54,6 +54,33 @@ impl Stream {
 }
 
 #[cfg(feature = "mqtt")]
+impl Stream {
+    /// End the connection when the peer sends nothing for one and a half times
+    /// `keep_alive` seconds, the limit that an MQTT broker applies to its clients.
+    /// Zero sets no limit.
+    ///
+    /// The limit comes with TCP probes each half of `keep_alive`. Without them, a
+    /// quiet connection with a living peer also reaches the limit.
+    pub(crate) async fn set_keep_alive(&mut self, keep_alive: u16) {
+        if keep_alive == 0 {
+            return;
+        }
+        let socket = match self {
+            Self::Tcp(socket) => socket,
+            #[cfg(feature = "transport_layer_security")]
+            Self::Tls(connection) => connection.socket_mut(),
+        };
+        let milliseconds = u64::from(keep_alive) * 500;
+        socket
+            .set_keep_alive(Some(crate::Duration::from_milliseconds(milliseconds)))
+            .await;
+        socket
+            .set_timeout(Some(crate::Duration::from_milliseconds(3 * milliseconds)))
+            .await;
+    }
+}
+
+#[cfg(feature = "mqtt")]
 impl embedded_io::ErrorType for Stream {
     type Error = Kind;
 }
