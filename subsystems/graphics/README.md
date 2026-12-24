@@ -166,6 +166,29 @@ Unscii also lacks U+FFFD, the replacement character. For this reason,
 `shared::utf8::utf8_chunks` yields `?` for invalid UTF-8. A U+FFFD that is
 part of valid text shows as the placeholder rectangle.
 
+### Terminal coverage of other languages
+
+A build also accepts the other locales that `embedded-i18n` knows. The terminal
+font is Unscii without the GNU Unifont fill, so it can lack letters of such a
+locale. This table states which letters the font file holds. It does not state
+that a build accepts the locale or requests each letter. It also does not state
+that the text of a language renders correctly, for example from right to left.
+The build stops with `Unsupported font locale` for Finnish, Icelandic,
+Slovenian, Croatian, Estonian, Latvian, Lithuanian and Catalan. A Romanian
+build requests `ș` and `ț` only when a catalog uses them.
+
+| Letters | In the terminal font |
+|---|---|
+| Latin letters of Czech, Danish, Dutch, Finnish, Hungarian, Icelandic, Norwegian, Swedish, Slovak, Slovenian, Croatian, Romanian, Turkish, Estonian, Latvian, Lithuanian and Catalan | All |
+| Greek | All, except `ΐ` and `ΰ` |
+| Hebrew letters U+05D0 to U+05EA | All |
+| Vietnamese | All letters U+1EA0 to U+1EF9, and `ơ` and `ư`, are missing |
+| Arabic | Some letters and the vowel marks are missing |
+| Devanagari (Hindi), Thai and Hangul (Korean) | None |
+
+Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian use
+`glyphs_cyrillic`. The list above gives their missing glyphs.
+
 Chinese and Japanese builds take only the characters of their catalogs
 from Source Han Sans; see [`fonts/README.md`](fonts/README.md).
 
