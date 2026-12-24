@@ -39,6 +39,12 @@ pub trait Backend {
     fn erase(&mut self, offset: u32) -> Result<()>;
     fn program(&mut self, offset: u32, bytes: &[u8]) -> Result<()>;
     fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<()>;
+    /// The bytes that `read` returns, at their address for data access. The mapping
+    /// stays for the life of the store and shows each completed erase and program.
+    /// A backend that cannot map its storage returns an error.
+    fn mapped(&self, offset: u32, length: u32) -> Result<&[u8]>;
+    /// The address of the same bytes for instruction fetch, constant for the life of
+    /// the store.
     fn execution_address(&self, offset: u32) -> Result<usize>;
 }
 
@@ -149,6 +155,24 @@ impl<'a> Store<'a> {
             address,
             length: record.length,
         })
+    }
+
+    /// Check a generation completely, then pass its mapped bytes and its address for
+    /// instruction fetch to `inspect`.
+    pub fn inspect<T>(
+        &self,
+        generation: u32,
+        expected: Digest,
+        inspect: impl FnOnce(&[u8], usize) -> T,
+    ) -> Result<T> {
+        let lease = self.acquire(generation, expected, Check::Always)?;
+        let mut journal = self.lock()?;
+        let (_, record) = journal.find(generation)?;
+        let bytes = journal.backend.mapped(record.offset, record.length)?;
+        if bytes.len() != lease.length as usize {
+            return Err(Error::Length);
+        }
+        Ok(inspect(bytes, lease.address))
     }
 
     /// Stop new acquisitions. Existing leases still exclude this extent.

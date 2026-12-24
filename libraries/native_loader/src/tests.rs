@@ -1050,3 +1050,121 @@ fn writes_compact_symbol_files_for_32_bit_images() {
     compact_symbol_file_32_bit::<Riscv32>();
     compact_symbol_file_32_bit::<Xtensa32>();
 }
+
+#[cfg(feature = "stored_image")]
+mod stored {
+    use super::*;
+    use crate::elf::{SHF_ALLOC, section_header_size};
+
+    const DATA: usize = 0x3c01_0000;
+    const EXECUTION: usize = 0x4201_0000;
+    const STORED: usize = FILE + 128;
+
+    /// [`fixture`] with read-only data, linked at the two addresses of the store. The
+    /// second section header covers the word at `SLOT`.
+    fn image<A: Abi>(data: usize, execution: usize) -> [u8; STORED] {
+        let fields = Fields::of::<A>();
+        let mut file = [0; STORED];
+        file[..FILE].copy_from_slice(&fixture::<A>(A::ARCH != Arch::Arm));
+        let entry = execution + (0x100 | usize::from(A::THUMB_ONLY));
+        put::<A>(&mut file, 24, entry);
+        for (index, address) in [(0, execution), (1, data + DYNAMIC), (2, data + DYNAMIC)] {
+            let field = fields.program_field(index, fields.offset + A::WORD);
+            put::<A>(&mut file, field, address);
+        }
+        put::<A>(&mut file, fields.program_field(1, fields.memory), 0xc0);
+        let flags = if A::WORD == 8 { 4 } else { 24 };
+        file[fields.program_field(1, flags)] = 4;
+        put::<A>(&mut file, DYNAMIC + A::WORD, data + RELOC);
+        put::<A>(&mut file, RELOC, data + SLOT);
+        if A::ARCH != Arch::Arm {
+            let addend = if A::ARCH == Arch::Xtensa { 0 } else { entry };
+            put::<A>(&mut file, RELOC + 2 * A::WORD, addend);
+        }
+        put::<A>(&mut file, SLOT, entry);
+        put::<A>(&mut file, 24 + 2 * A::WORD, FILE);
+        let header = section_header_size::<A>();
+        write(&mut file, fields.flags + 10, &(header as u16).to_le_bytes());
+        write(&mut file, fields.flags + 12, &2u16.to_le_bytes());
+        let section = [SHF_ALLOC, data + SLOT, SLOT, A::WORD];
+        for (index, value) in section.into_iter().enumerate() {
+            put::<A>(&mut file, FILE + header + 8 + index * A::WORD, value);
+        }
+        write(&mut file, FILE + header + 4, &1u32.to_le_bytes());
+        file
+    }
+
+    fn check<A: Abi>(file: &[u8], data: usize, execution: usize) -> Result<(), Error> {
+        Elf::<A>::parse(file)?.check_stored(data, execution)
+    }
+
+    fn rules<A: Abi>(data: usize, wrong_word: Result<(), Error>) {
+        let fields = Fields::of::<A>();
+        let good = image::<A>(data, EXECUTION);
+        check::<A>(&good, data, EXECUTION).unwrap();
+        // With a larger alignment, the image can start below its lowest segment.
+        let mut aligned = good;
+        for index in 0..2 {
+            put::<A>(
+                &mut aligned,
+                fields.program_field(index, fields.memory + 8),
+                4096,
+            );
+        }
+        check::<A>(&aligned, data, EXECUTION).unwrap();
+        let placement = Err(Error::StoredPlacement);
+        let split = match A::ARCH {
+            Arch::Xtensa => placement,
+            _ => Err(Error::UnsupportedSplitAddressSpace),
+        };
+        assert_eq!(check::<A>(&good, data, EXECUTION + 16), split);
+        assert_eq!(check::<A>(&good, data + 16, EXECUTION + 16), placement);
+
+        let writable = Err(Error::WritableStorage);
+        let flags = fields.program_field(1, if A::WORD == 8 { 4 } else { 24 });
+        let section = FILE + section_header_size::<A>();
+        for (offset, value, expected) in [
+            (flags, 6, writable),
+            (fields.program_field(1, fields.memory), 0xc4, writable),
+            (section + 8, 3, writable), // SHF_WRITE.
+            (section + 4, 8, writable), // SHT_NOBITS.
+            (section + 9, 4, Err(Error::ThreadLocalStorage)),
+            (SLOT + 2, 0x77, wrong_word),
+            (RELOC + A::WORD, 1, Err(Error::UnsupportedRelocation(1))),
+        ] {
+            let mut file = good;
+            file[offset] = value;
+            assert_eq!(check::<A>(&file, data, EXECUTION), expected, "{offset:#x}");
+        }
+
+        for offset in 0..STORED {
+            for value in [0, 1, 0x7f, 0x80, 0xff] {
+                let mut file = good;
+                file[offset] = value;
+                let _ = check::<A>(&file, data, EXECUTION);
+            }
+        }
+
+        // The word at `SLOT` as an array of initialization functions.
+        let mut file = good;
+        file[section + 4] = 14;
+        check::<A>(&file, data, EXECUTION).unwrap();
+        // The array and its relocation agree on an address without code.
+        let target = data + SLOT;
+        put::<A>(&mut file, SLOT, target);
+        if A::ARCH != Arch::Arm && A::ARCH != Arch::Xtensa {
+            put::<A>(&mut file, RELOC + 2 * A::WORD, target);
+        }
+        let invalid = Err(Error::InvalidLifecycleEntry);
+        assert_eq!(check::<A>(&file, data, EXECUTION), invalid);
+    }
+
+    #[test]
+    fn checks_the_rules_of_a_stored_image() {
+        rules::<Native>(EXECUTION, Err(Error::StoredRelocation));
+        rules::<Riscv32>(EXECUTION, Err(Error::StoredRelocation));
+        // The word in place is the addend. Only a split bus limits its value.
+        rules::<Arm32>(EXECUTION, Ok(()));
+        rules::<Xtensa32>(DATA, Err(Error::InvalidRelocationAddend));
+    }
+}

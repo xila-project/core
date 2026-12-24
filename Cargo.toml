@@ -32,6 +32,7 @@ repository = "https://github.com/xila-project/core"
 license = "Apache-2.0"
 
 [workspace.dependencies]
+code_store = { package = "xila-code-store", path = "libraries/code_store" }
 native_loader = { package = "xila-native-loader", path = "libraries/native_loader" }
 xila_version = { package = "xila-version", path = "libraries/version" }
 stackful = { package = "xila-stackful", path = "libraries/stackful" }

@@ -7,7 +7,13 @@ pub(crate) mod linking;
 const SHT_INIT_ARRAY: u32 = 14;
 const SHT_FINI_ARRAY: u32 = 15;
 const SHT_PREINIT_ARRAY: u32 = 16;
+#[cfg(feature = "stored_image")]
+const SHT_NOBITS: u32 = 8;
+#[cfg(feature = "stored_image")]
+const SHF_WRITE: usize = 1;
 pub(crate) const SHF_ALLOC: usize = 2;
+#[cfg(feature = "stored_image")]
+const SHF_TLS: usize = 0x400;
 
 const PREINITIALIZE: usize = 0;
 const INITIALIZE: usize = 1;
@@ -646,7 +652,8 @@ impl<'a, A: Abi> Elf<'a, A> {
         bytes: impl Fn(Range<usize>) -> Option<&'b [u8]>,
         execution: usize,
     ) -> Result<(), Error> {
-        for range in &self.arrays {
+        // An empty array has no address, and `start` can lie outside each segment.
+        for range in self.arrays.iter().filter(|range| !range.is_empty()) {
             let array = bytes(range.clone()).ok_or(Error::InvalidLifecycleArray)?;
             for entry in array.chunks_exact(A::WORD) {
                 let (code, size) = A::word_at(entry, 0)
@@ -758,6 +765,72 @@ impl<'a, A: Abi> Elf<'a, A> {
         let header = self.bytes.get(..A::HEADER)?;
         let sections = sections::<A>(self.bytes, header, 28 + 3 * A::WORD).ok()?;
         Some((self.bytes, sections))
+    }
+
+    /// Check an image that runs from its file bytes. The store maps them at `data`
+    /// for reads and at `execution` for instruction fetch. Each word must already
+    /// have the value that [`Self::relocate`] would write, because nothing can.
+    #[cfg(feature = "stored_image")]
+    pub(crate) fn check_stored(&self, data: usize, execution: usize) -> Result<(), Error> {
+        let split = data != execution;
+        if split && A::ARCH != Arch::Xtensa {
+            return Err(Error::UnsupportedSplitAddressSpace);
+        }
+        for program in self.loads() {
+            if program.flags & PF_W != 0 || program.file_size != program.memory_size {
+                return Err(Error::WritableStorage);
+            }
+            let base = if program.flags & PF_X != 0 {
+                execution
+            } else {
+                data
+            };
+            if base.checked_add(program.offset) != Some(program.address) {
+                return Err(Error::StoredPlacement);
+            }
+        }
+        // A read-only segment can still hold a section that the program writes.
+        for section in sections::<A>(self.bytes, self.bytes, 28 + 3 * A::WORD)?
+            .chunks_exact(section_header_size::<A>())
+        {
+            let word = |offset| A::word_at(section, offset).ok_or(Error::InvalidSectionHeaders);
+            let flags = word(8)?;
+            if flags & SHF_ALLOC == 0 || word(8 + 3 * A::WORD)? == 0 {
+                continue;
+            }
+            if flags & SHF_TLS != 0 {
+                return Err(Error::ThreadLocalStorage);
+            }
+            if flags & SHF_WRITE != 0 || u32_at(section, 4) == Some(SHT_NOBITS) {
+                return Err(Error::WritableStorage);
+            }
+        }
+        // The image is linked at its final addresses, so the relocation bias is zero.
+        self.each_relocation(|target, explicit| {
+            let value = self
+                .file_range(target, A::WORD)
+                .and_then(|bytes| A::word_at(bytes, 0))
+                .ok_or(Error::InvalidRelocationTarget)?;
+            if split {
+                self.split_bias_for(value, 0, 0)?;
+            }
+            // An addend in place is the final value.
+            if explicit.is_some_and(|addend| addend != value) {
+                return Err(Error::StoredRelocation);
+            }
+            Ok(())
+        })?;
+        self.check_arrays(
+            |range| {
+                let address = self.start + range.start;
+                // The instruction bus cannot read the array on a split-bus target.
+                if split && self.executable_at(address, range.len()) {
+                    return None;
+                }
+                self.file_range(address, range.len())
+            },
+            self.start,
+        )
     }
 
     pub(crate) fn copy_to(&self, image: &mut [u8]) -> Result<(), Error> {

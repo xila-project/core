@@ -1,6 +1,6 @@
 # Immutable image store
 
-The library uses no heap. No board has a backend yet.
+Enable `xila/code_store`. The library uses no heap. No board has a backend yet.
 Run `cargo test --locked -p xila-code-store` for the NOR flash tests.
 
 Give `Store::open` exclusive access to a trusted partition range with stable geometry. Erase its first 8192 bytes before the first use.
@@ -10,5 +10,6 @@ Complete writes in order, with the flash rules of `Backend`. Keep execution addr
 Use one owner for store operations. A writer excludes other operations.
 A lease can move to another thread. Keep it until the mapping has no users.
 An address and digest give no permission to execute code.
+Implement `Backend::mapped` to run [native programs](../native_loader/README.md#running-from-the-code-store) from the store.
 
 See [decision 0400](../../documentation/decisions/0400-store-immutable-images.md) for recovery, limits and the format.

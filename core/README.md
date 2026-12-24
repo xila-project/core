@@ -25,6 +25,11 @@ still includes networking through
 `executable`; disabling graphics does not make the full façade a minimal MCU
 runtime. Use the individual libraries for smaller configurations.
 
+Enable `code_store` to reserve and lease immutable images. See the
+[code store](../libraries/code_store/README.md) for the host experiment.
+Enable `native_stored_image` to also run native programs from these images. See
+[Running from the code store](../libraries/native_loader/README.md#running-from-the-code-store).
+
 The minimum supported Rust version is 1.100. Development and CI use Rust
 1.100.0. Host checks do not establish support on any particular MCU.
 
