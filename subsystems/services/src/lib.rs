@@ -22,15 +22,19 @@ pub const MAXIMUM_FILE_SIZE: usize = 512;
 /// The largest number of services. The supervisor ignores more files.
 pub const MAXIMUM_SERVICES: usize = 8;
 
-/// The largest number of consecutive restarts of one service.
+/// The largest number of consecutive restarts of one service with the
+/// `on_failure` policy. The `always` policy has no limit.
 pub const MAXIMUM_RESTARTS: u8 = 5;
+
+/// The largest back-off, in time units.
+pub const MAXIMUM_BACK_OFF: u32 = 300;
 
 /// The run time, in time units, after which the restart count of a service
 /// goes back to zero.
 pub const STABLE_RUN_TIME: u32 = 60;
 
 /// The time unit of [`start`]: the back-off before restart `n` is `2^(n - 1)`
-/// units.
+/// units, at most [`MAXIMUM_BACK_OFF`].
 pub const TIME_UNIT: Duration = Duration::from_secs(1);
 
 // The standard input, output and error of every service.

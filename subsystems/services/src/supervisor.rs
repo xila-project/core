@@ -1,8 +1,8 @@
 //! The supervisor task: it starts the services and restarts them by policy.
 
 use crate::{
-    DIRECTORY, MAXIMUM_RESTARTS, MAXIMUM_SERVICES, Restart, STABLE_RUN_TIME, STANDARD_ERROR,
-    STANDARD_INPUT, STANDARD_OUTPUT, Service, TIME_UNIT,
+    DIRECTORY, MAXIMUM_BACK_OFF, MAXIMUM_RESTARTS, MAXIMUM_SERVICES, Restart, STABLE_RUN_TIME,
+    STANDARD_ERROR, STANDARD_INPUT, STANDARD_OUTPUT, Service, TIME_UNIT,
 };
 use alloc::{boxed::Box, vec::Vec};
 use core::{pin::pin, task::Poll, time::Duration};
@@ -30,7 +30,8 @@ pub async fn start(
 }
 
 /// Read the service files and supervise the services from `task`, the current
-/// task, until no service can start again.
+/// task, until no service can start again. A service with the `always` policy
+/// can always start again.
 ///
 /// `unit` is the time unit of the back-off and of [`STABLE_RUN_TIME`]. After a
 /// lifecycle request or a termination signal to `task`, the supervisor starts
@@ -156,7 +157,8 @@ impl Entry {
         match next_restart(self.service.restart, status, self.restarts, run_time) {
             Some(restarts) => {
                 self.restarts = restarts;
-                self.time = now.saturating_add(1 << (restarts - 1));
+                let back_off = 1u32 << (restarts - 1).min(31);
+                self.time = now.saturating_add(back_off.min(MAXIMUM_BACK_OFF));
                 self.state = State::Waiting;
             }
             None => {
@@ -171,19 +173,20 @@ impl Entry {
 }
 
 /// The number of consecutive restarts once a service ended with `status`
-/// after `run_time` units, or `None` when it must not start again.
+/// after `run_time` units, or `None` when it must not start again. The number
+/// saturates: an `always` service restarts for as long as the system runs.
 fn next_restart(restart: Restart, status: isize, restarts: u8, run_time: u32) -> Option<u8> {
-    let wanted = match restart {
-        Restart::Never => false,
-        Restart::OnFailure => status != 0,
-        Restart::Always => true,
-    };
     let restarts = if run_time >= STABLE_RUN_TIME {
         0
     } else {
         restarts
     };
-    (wanted && restarts < MAXIMUM_RESTARTS).then_some(restarts + 1)
+    let wanted = match restart {
+        Restart::Never => false,
+        Restart::OnFailure => status != 0 && restarts < MAXIMUM_RESTARTS,
+        Restart::Always => true,
+    };
+    wanted.then_some(restarts.saturating_add(1))
 }
 
 /// Read the service files, in directory order. A file that is not valid is
@@ -284,13 +287,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_policy_decides_bounded_restarts() {
+    fn the_policy_decides_the_restarts() {
         assert_eq!(next_restart(Restart::Never, 1, 0, 0), None);
         assert_eq!(next_restart(Restart::OnFailure, 0, 0, 0), None);
         assert_eq!(next_restart(Restart::OnFailure, -1, 0, 0), Some(1));
         assert_eq!(next_restart(Restart::Always, 0, 2, 0), Some(3));
         let (maximum, stable) = (MAXIMUM_RESTARTS, STABLE_RUN_TIME);
-        assert_eq!(next_restart(Restart::Always, 0, maximum, stable - 1), None);
-        assert_eq!(next_restart(Restart::Always, 0, maximum, stable), Some(1));
+        let on_failure = Restart::OnFailure;
+        assert_eq!(next_restart(on_failure, 1, maximum, stable - 1), None);
+        assert_eq!(next_restart(on_failure, 1, maximum, stable), Some(1));
+        let beyond = Some(maximum + 1);
+        assert_eq!(next_restart(Restart::Always, 0, maximum, 0), beyond);
+        let saturated = Some(u8::MAX);
+        assert_eq!(next_restart(Restart::Always, 1, u8::MAX, 0), saturated);
+    }
+
+    #[test]
+    fn the_back_off_stops_at_its_limit_and_a_stable_run_resets_it() {
+        let mut entry = Entry {
+            service: Service {
+                executable: Default::default(),
+                arguments: Vec::new(),
+                restart: Restart::Always,
+                network: executable::NetworkRights::NONE,
+            },
+            state: State::Waiting,
+            time: 0,
+            restarts: 0,
+        };
+        // The test sets the time: each run fails at the moment it starts.
+        let mut now = 0;
+        for expected in [1, 2, 4, 8, 16, 32, 64, 128, 256]
+            .into_iter()
+            .chain([MAXIMUM_BACK_OFF; 300])
+        {
+            entry.end(1, now);
+            assert!(matches!(entry.state, State::Waiting));
+            assert_eq!(entry.time - now, expected);
+            now = entry.time;
+        }
+        entry.end(1, now + STABLE_RUN_TIME);
+        assert_eq!(entry.time - now, STABLE_RUN_TIME + 1);
     }
 }
