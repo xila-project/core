@@ -236,6 +236,9 @@ firmware build and in each firmware slot. If it does not, the programs still run
 this firmware, but a build that moves the function refuses them. A change of the address
 in the board layout requires a new link of all stored SDK programs.
 
+If the slots run at different flash addresses, place the section in RAM at a fixed
+address. This costs its size in RAM.
+
 For a Cortex-M board with `cortex-m-rt`, add this to the board linker script. Select an
 offset after the vector table:
 

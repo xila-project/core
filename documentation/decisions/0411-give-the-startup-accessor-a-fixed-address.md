@@ -13,7 +13,7 @@ A stored SDK program holds the address of the firmware function that returns its
 ## Decision
 
 - `native_loader::startup_accessor` jumps to `__xila_current_startup`. It is the only function in the section `xila_startup_accessor`. Stored programs hold its address, and `StoredImage::open` compares with it.
-- The linker script of the board gives the section a fixed address. This address is part of the board layout, like the position of the code store. All firmware slots use the same address.
+- The linker script of the board gives the section a fixed address. This address is part of the board layout, like the position of the code store. All firmware slots use the same address. If the slots run at different flash addresses, place the section in RAM at a fixed address. This costs its size in RAM.
 - The function exists only with the `stored_image` feature. The RAM loader and the linked programs continue to use `__xila_current_startup` directly.
 - The function is ordinary Rust code. No assembly is necessary, because only its start address must not change. The board script limits its size.
 

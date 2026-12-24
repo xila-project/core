@@ -203,7 +203,8 @@ fn the_startup_accessor_is_alone_in_its_section() {
     let start = (&raw const __start_xila_startup_accessor).addr();
     let end = (&raw const __stop_xila_startup_accessor).addr();
     assert_eq!(native_loader::startup_accessor as *const () as usize, start);
-    assert!(end - start <= 32);
+    // A build with coverage adds counters to the jump.
+    assert!(end - start <= 64);
 }
 
 type Program = Pin<Box<dyn Future<Output = i32>>>;
