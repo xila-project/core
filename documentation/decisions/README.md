@@ -207,3 +207,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0396](0396-bind-terminal-interrupts-to-task-registrations.md) | Bind terminal interrupts to task registrations | Accepted | 2026-12-23 |
 | [0398](0398-share-immutable-native-libraries.md) | Share immutable native libraries | Accepted | 2026-12-24 |
 | [0399](0399-add-a-tcp-client-device.md) | Add a TCP client device | Accepted | 2026-12-24 |
+| [0400](0400-store-immutable-images.md) | Store immutable images outside LittleFS | Proposed | 2026-12-24 |

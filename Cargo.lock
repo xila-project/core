@@ -3104,6 +3104,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-code-store"
+version = "0.1.0"
+dependencies = [
+ "portable-atomic",
+ "sha2",
+]
+
+[[package]]
 name = "xila-console-protocol"
 version = "0.1.0"
 

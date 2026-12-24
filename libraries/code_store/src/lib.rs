@@ -1,0 +1,232 @@
+//! Immutable images in a bounded flash region. See decision 0400.
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod digest;
+mod journal;
+use core::cell::{RefCell, RefMut};
+pub use digest::Digest;
+use journal::{Journal, Record};
+use portable_atomic::{AtomicU8, Ordering};
+
+const GRANULE: u32 = 4096;
+const SLOTS: usize = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Geometry,
+    Corrupt,
+    Digest,
+    Storage,
+    Busy,
+    Full,
+    Missing,
+    Length,
+}
+pub type Result<T> = core::result::Result<T, Error>;
+
+/// Exclusive partition access. Each operation completes before it returns.
+/// Erase one block. Program aligned multiples of the program size.
+pub trait Backend {
+    fn erase_size(&self) -> u32;
+    fn program_size(&self) -> u32;
+    fn erase(&mut self, offset: u32) -> Result<()>;
+    fn program(&mut self, offset: u32, bytes: &[u8]) -> Result<()>;
+    fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<()>;
+    fn execution_address(&self, offset: u32) -> Result<usize>;
+}
+
+/// Trusted board geometry. All offsets are relative to the partition.
+#[derive(Clone, Copy)]
+pub struct Layout {
+    pub identifier: u32,
+    pub start: u32,
+    pub end: u32,
+}
+
+pub struct Store<'a> {
+    journal: RefCell<Journal<'a>>,
+    readers: [AtomicU8; SLOTS],
+}
+
+impl<'a> Store<'a> {
+    /// Open the journal before the package manager reconciles generations.
+    pub fn open(backend: &'a mut dyn Backend, layout: Layout) -> Result<Self> {
+        Ok(Self {
+            journal: RefCell::new(Journal::open(backend, layout)?),
+            readers: [const { AtomicU8::new(0) }; SLOTS],
+        })
+    }
+
+    fn lock(&self) -> Result<RefMut<'_, Journal<'a>>> {
+        let journal = self.journal.try_borrow_mut().map_err(|_| Error::Busy)?;
+        if journal.poisoned {
+            return Err(Error::Storage);
+        }
+        Ok(journal)
+    }
+
+    /// Hold the only write reservation until activation or drop.
+    pub fn reserve(&self, length: u32) -> Result<Writer<'_, 'a>> {
+        let mut journal = self.lock()?;
+        journal.next()?;
+        let size = length
+            .checked_next_multiple_of(GRANULE)
+            .filter(|_| length != 0)
+            .ok_or(Error::Length)?;
+        let mut offset = journal.layout.start + 2 * GRANULE;
+        let mut free = None;
+        // Slots stay at fixed indices while readers exist. Restart the scan
+        // when an extent moves the candidate past a slot already checked.
+        loop {
+            let before = offset;
+            for (slot, readers) in self.readers.iter().enumerate() {
+                let Some(record) = journal.read(slot)? else {
+                    free.get_or_insert(slot);
+                    continue;
+                };
+                if record.retired && readers.load(Ordering::Acquire) == 0 {
+                    free.get_or_insert(slot);
+                } else if record.offset < offset.saturating_add(size) && offset < record.end() {
+                    offset = record.end();
+                }
+            }
+            if offset == before {
+                break;
+            }
+        }
+        let slot = free.ok_or(Error::Full)?;
+        if size > journal.layout.end - offset {
+            return Err(Error::Full);
+        }
+        journal.erase(offset, size)?;
+        Ok(Writer {
+            journal,
+            slot,
+            offset,
+            length,
+            written: 0,
+        })
+    }
+
+    /// Compare against the caller's trusted digest. This grants no permission to execute.
+    pub fn acquire(&self, generation: u32, expected: Digest) -> Result<Lease<'_>> {
+        let mut journal = self.lock()?;
+        let (slot, record) = journal.find(generation)?;
+        if record.digest != expected {
+            return Err(Error::Digest);
+        }
+        expected.check(journal.backend, record.offset, record.length)?;
+        let address = journal.backend.execution_address(record.offset)?;
+        address
+            .checked_add(record.length as usize)
+            .ok_or(Error::Geometry)?;
+        let readers = &self.readers[slot];
+        // Only this thread can acquire. Other threads can release leases.
+        if readers.load(Ordering::Relaxed) == u8::MAX {
+            return Err(Error::Busy);
+        }
+        readers.fetch_add(1, Ordering::Relaxed);
+        Ok(Lease {
+            readers,
+            address,
+            generation,
+            length: record.length,
+        })
+    }
+
+    /// Stop new acquisitions. Existing leases still exclude this extent.
+    pub fn retire(&self, generation: u32) -> Result<()> {
+        let mut journal = self.lock()?;
+        let (slot, mut record) = journal.find(generation)?;
+        record.retired = true;
+        journal.commit(slot, record)
+    }
+}
+
+/// A mapping owner must keep this guard until the last use of the address.
+pub struct Lease<'a> {
+    readers: &'a AtomicU8,
+    pub address: usize,
+    pub generation: u32,
+    pub length: u32,
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        self.readers.fetch_sub(1, Ordering::Release);
+    }
+}
+
+pub struct Writer<'s, 'a> {
+    journal: RefMut<'s, Journal<'a>>,
+    slot: usize,
+    offset: u32,
+    length: u32,
+    written: u32,
+}
+
+impl<'s, 'a> Writer<'s, 'a> {
+    pub fn offset(&self) -> u32 {
+        self.offset
+    }
+
+    /// Supply whole program units except in the last chunk.
+    pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        let count = u32::try_from(bytes.len()).map_err(|_| Error::Length)?;
+        let remaining = self.length - self.written;
+        let unit = self.journal.backend.program_size() as usize;
+        let tail = bytes.len() % unit;
+        if count > remaining || (tail != 0 && count != remaining) {
+            return Err(Error::Length);
+        }
+        let (whole, last) = bytes.split_at(bytes.len() - tail);
+        let offset = self.offset + self.written;
+        if !whole.is_empty() {
+            self.journal.backend.program(offset, whole)?;
+        }
+        if tail != 0 {
+            let mut padded = [0xff; 16];
+            padded[..tail].copy_from_slice(last);
+            self.journal
+                .backend
+                .program(offset + whole.len() as u32, &padded[..unit])?;
+        }
+        self.written += count;
+        Ok(())
+    }
+
+    pub fn verify(mut self, expected: Digest) -> Result<Verified<'s, 'a>> {
+        if self.written != self.length {
+            return Err(Error::Length);
+        }
+        expected.check(self.journal.backend, self.offset, self.length)?;
+        Ok(Verified(self, expected))
+    }
+}
+
+/// Dropping this guard discards the staged generation.
+pub struct Verified<'s, 'a>(Writer<'s, 'a>, Digest);
+
+impl Verified<'_, '_> {
+    /// Save this identifier in the package journal before activation.
+    pub fn generation(&self) -> u32 {
+        // reserve checked for exhaustion and holds exclusive journal access.
+        self.0.journal.sequence + 1
+    }
+
+    /// Keep previous generations until the caller explicitly retires them.
+    pub fn activate(self) -> Result<u32> {
+        let generation = self.generation();
+        let Self(mut writer, digest) = self;
+        let record = Record {
+            generation,
+            offset: writer.offset,
+            length: writer.length,
+            retired: false,
+            digest,
+        };
+        writer.journal.commit(writer.slot, record)?;
+        Ok(generation)
+    }
+}
