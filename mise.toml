@@ -228,6 +228,19 @@ case "${XILA_SDK_TARGET:-x86_64-unknown-linux-gnu}" in
 esac
 """
 
+[tasks."sdk:stored-hello"]
+description = "Link the stored C and Rust hello examples (all targets or XILA_SDK_TARGET) and check them with the loader"
+tools.uv = "{{ vars.uv_version }}"
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
+run = """
+set -eu
+rustup toolchain install {{ vars.nightly_version }} --profile minimal --component rust-src
+export XILA_STORED_HELLO="$PWD/target/stored-hello"
+uv run --no-project python tools/sdk/stored_hello.py \
+  "$XILA_STORED_HELLO" ${XILA_SDK_TARGET:+--target="$XILA_SDK_TARGET"}
+cargo test --locked -p xila-native-loader --features stored_image --lib -- stored_sdk_hello --ignored
+"""
+
 [tasks."test:native-loader"]
 description = "Test ELF validation, executable dispatch, native C startup and the SDK's C library on Linux x86-64"
 depends = ["sdk:build"]

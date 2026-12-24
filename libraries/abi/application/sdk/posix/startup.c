@@ -1,11 +1,13 @@
 /* Process startup and exit.
  *
- * crt0's _xila_start installs the system table and calls xila_main, which lives here so
+ * The startup code calls xila_main, which lives here so
  * that an image links the POSIX layer only when it uses it. Only the thread
  * calling exit continues during terminal cleanup. Main returns through its
  * saved frame; a worker returns the status through the host process API. */
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdio-bufio.h>
+#include <stdio-posix.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -27,9 +29,52 @@ __attribute__((weak, visibility("hidden"), noinline)) int xila_environ_initializ
     return 0;
 }
 
-static jmp_buf *exit_target;
-static int exit_status;
-static bool finalization_started;
+/* Each strong stream reference selects one archive member. The weak
+   references here let programs omit unused streams and their buffers. */
+extern const struct xila_stream xila_stdin __attribute__((weak));
+extern const struct xila_stream xila_stdout __attribute__((weak));
+extern const struct xila_stream xila_stderr __attribute__((weak));
+
+FILE *xila_standard_stream(const struct xila_stream *stream) {
+    return xila_process.streams[stream->number];
+}
+
+struct runtime {
+    struct xila_process_state state;
+    struct __file_bufio files[];
+};
+
+static int initialize_state(const XilaStartup *startup) {
+    const struct xila_stream *streams[] = {&xila_stdin, &xila_stdout, &xila_stderr};
+    size_t count = 0, bytes = sizeof(struct runtime);
+    for (unsigned index = 0; index < 3; ++index) {
+        if (streams[index]) {
+            ++count;
+            bytes += sizeof(struct __file_bufio) + streams[index]->size;
+        }
+    }
+    void *memory;
+    if (!startup->sdk_state || !startup->heap ||
+        xila_heap_allocate(startup->heap, bytes, &memory) != XILA_STATUS_OK)
+        return -1;
+    *startup->sdk_state = memory;
+    struct runtime *runtime = memory;
+    struct xila_process_state *state = &runtime->state;
+    *state = (struct xila_process_state){.libc_lock.mutex.recursive = true};
+    struct __file_bufio *file = runtime->files;
+    char *buffer = (char *)(file + count);
+    for (unsigned index = 0; index < 3; ++index) {
+        if (!streams[index])
+            continue;
+        size_t size = streams[index]->size;
+        *file = (struct __file_bufio)FDEV_SETUP_POSIX(index, buffer, size,
+            index == 0 ? __SRD : __SWR, index == 1 ? __BLBF : 0);
+        state->streams[index] = &file->xfile.cfile.file;
+        ++file;
+        buffer += size;
+    }
+    return 0;
+}
 
 static void run_lifecycle(bool finalize) {
     const XilaStartup *startup = xila_process.startup;
@@ -45,17 +90,11 @@ static void run_lifecycle(bool finalize) {
    cancellation, which runs no cleanup: the host freed that run's process heap with the
    abandoned coroutine, so every static that can still point into it must be reset before
    this run touches it. */
-__attribute__((weak, visibility("hidden"), noinline)) void xila_stdin_reset(void) {}
-__attribute__((weak, visibility("hidden"), noinline)) void xila_stdout_reset(void) {}
-__attribute__((weak, visibility("hidden"), noinline)) void xila_stderr_reset(void) {}
-__attribute__((weak, visibility("hidden"), noinline)) void xila_stdio_list_reset(void) {}
 __attribute__((weak, visibility("hidden"), noinline)) void xila_environ_reset(void) {}
-__attribute__((weak, visibility("hidden"), noinline)) void xila_env_cache_reset(void) {}
 __attribute__((weak, visibility("hidden"), noinline)) void xila_onexit_reset(void) {}
 __attribute__((weak, visibility("hidden"), noinline)) void xila_process_reset(void) {}
 __attribute__((weak, visibility("hidden"), noinline)) void xila_thread_sync_reset(void) {}
 __attribute__((weak, visibility("hidden"), noinline)) void xila_thread_keys_reset(void) {}
-__attribute__((weak, visibility("hidden"), noinline)) void xila_libc_lock_reset(void) {}
 __attribute__((weak, visibility("hidden"), noinline)) void xila_strtok_reset(void) {}
 __attribute__((weak, visibility("hidden"), noinline)) void xila_dlfcn_reset(void) {}
 
@@ -90,20 +129,11 @@ extern char *optarg __attribute__((weak));
 /* Drop every trace of a previous run of the same program, whichever way it ended: a
    normal exit already cleaned up, but a cancellation left stale pointers behind. */
 static void reset_previous_run(void) {
-    exit_target = NULL;
-    exit_status = 0;
-    finalization_started = false;
-    xila_stdin_reset();
-    xila_stdout_reset();
-    xila_stderr_reset();
-    xila_stdio_list_reset();
     xila_environ_reset();
-    xila_env_cache_reset();
     xila_onexit_reset();
     xila_process_reset();
     xila_thread_sync_reset();
     xila_thread_keys_reset();
-    xila_libc_lock_reset();
     xila_strtok_reset();
     xila_dlfcn_reset();
     if (&optind != NULL)
@@ -174,20 +204,22 @@ __attribute__((visibility("hidden"))) bool xila_posix_owns_lifecycle(void) {
 int32_t xila_main(const XilaStartup *startup) {
     /* A relaunch of the same linked program starts from pristine runtime state, even when
        the previous run was cancelled mid-call and cleaned up nothing. */
+    if (initialize_state(startup) != 0)
+        return -1;
     reset_previous_run();
     int argc = 0;
     char **argv = NULL;
     if (xila_posix_initialize(startup, &argc, &argv) != 0)
         return -1;
     jmp_buf target;
-    exit_target = &target;
+    xila_process.exit_target = &target;
     if (setjmp(target) == 0) {
         run_lifecycle(false);
         int status = main(argc, argv);
         exit(status);
     }
-    exit_target = NULL;
-    int status = exit_status;
+    xila_process.exit_target = NULL;
+    int status = xila_process.exit_status;
     xila_posix_shutdown();
     xila_process.startup = NULL;
     xila_process.process = NULL;
@@ -200,8 +232,8 @@ void exit(int status) {
     if (!live) {
         xila_run_exit_handlers(status);
         (void)xila_thread_has_workers(&live);
-        if (!live && !finalization_started) {
-            finalization_started = true;
+        if (!live && !xila_process.finalization_started) {
+            xila_process.finalization_started = true;
             run_lifecycle(true);
             (void)xila_thread_has_workers(&live);
         }
@@ -225,9 +257,9 @@ void _exit(int status) {
         (void)xila_process_exit(xila_process.process, status);
         __builtin_trap();
     }
-    exit_status = status;
-    if (exit_target != NULL)
-        longjmp(*exit_target, 1);
+    xila_process.exit_status = status;
+    if (xila_process.exit_target != NULL)
+        longjmp(*xila_process.exit_target, 1);
     /* Outside an application there is nowhere to go back to. */
     __builtin_trap();
 }

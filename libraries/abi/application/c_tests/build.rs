@@ -12,6 +12,7 @@ fn main() {
         .file("src/sdk.c")
         .file("../sdk/stubs.c")
         .file("../sdk/crt0.c")
+        .define("XILA_SDK_LINKED", None)
         .include("../sdk")
         .include(std::env::var("DEP_XILA_ABI_APPLICATION_INCLUDE").unwrap())
         .flag("-std=c11")

@@ -13,8 +13,6 @@
 
 #define XILA_FD_INITIAL 8
 
-struct xila_process xila_process;
-
 /* Weak no-op defaults for the socket entry points, so the calls in this file and the rest
    of the layer always target a defined symbol (never a weak undefined one, whose call
    relocation a PIE host link rejects once it is resolved to the absolute 0): socket.c
@@ -73,11 +71,6 @@ static int grow(size_t wanted) {
 }
 
 int xila_fd_initialize(const XilaStartup *startup) {
-    /* A previous run of the same linked program may have been cancelled while suspended:
-       it ran no shutdown, so `fds` can still name heap memory the host freed with the
-       abandoned coroutine, and `realloc` below would read through it. Zero the whole
-       process state before anything reads it. */
-    xila_process = (struct xila_process){0};
     xila_process.startup = startup;
     xila_process.process = startup->process;
     if (startup->heap == NULL)

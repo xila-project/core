@@ -36,6 +36,7 @@ unsafe extern "C" {
     ) -> i32;
     fn startup_test_main(startup: *const XilaStartup) -> i32;
     fn sdk_test_versions();
+    fn sdk_test_unavailable();
     fn sdk_test_startup(startup: *const XilaStartup) -> i32;
     fn startup_heap_main(startup: *const XilaStartup) -> i32;
     fn startup_empty_main(startup: *const XilaStartup) -> i32;
@@ -430,20 +431,29 @@ fn process_heap_reclaims_c_allocations_on_return() {
     assert_eq!(delta.net_bytes(), 0);
 }
 
-#[test]
-fn sdk_startup_dispatches_through_supplied_api() {
-    let result = unsafe {
-        run_main(
-            sdk_test_startup,
-            &mut Heap::new(),
-            &[],
-            None,
-            None,
-            None,
-            None,
-        )
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[task::test]
+async fn sdk_startup_dispatches_through_supplied_api() {
+    unsafe { sdk_test_unavailable() };
+    // SAFETY: the C entry returns normally and the driver owns its stack.
+    let coroutine = unsafe {
+        stackful::Coroutine::new(stackful::Stack::new(64 * 1024), || {
+            run_main(
+                sdk_test_startup,
+                &mut Heap::new(),
+                &[],
+                None,
+                None,
+                None,
+                None,
+            )
+        })
     };
-    assert_eq!(result, 42);
+    assert_eq!(drive_process(coroutine).await, 42);
+    unsafe { sdk_test_unavailable() };
 }
 
 /// A network manager with a loopback interface at 127.0.0.1/8. The runner of the

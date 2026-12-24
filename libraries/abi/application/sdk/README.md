@@ -90,7 +90,7 @@ xila-sdk-0.1-<target>/
                             pthread.h, semaphore.h
     posix/stdlib.h          wrapper for the SDK's getenv declaration
   lib/
-    crt0.o                  _xila_start: checks the startup, installs the system table
+    crt0.o                  _xila_start: checks the startup and calls xila_main
     crt0_linked.o           xila_linked_start, for a program linked into the firmware
                             (link-archive): same checks, no ABI note, no _xila_start
     libxila.a               indirect-call stubs for every XilaSystemTable slot, and the graphics
@@ -275,7 +275,7 @@ base, or needs an extension that the firmware target lacks (for example `f` on
 `.xtensa.info` note in each input object and archive member.
 
 Every libc, POSIX, crt0 and application global or static of the program becomes local,
-so `main`, `malloc`, `printf`, `exit`, `stdout`, `xila_process`, `xila_sdk_system_table`, ...
+so `main`, `malloc`, `printf`, `exit`, `environ` and `optind`
 never collide with the host firmware's symbols, with bare-metal `compiler_builtins`,
 or with another linked program's. Two archives built this way link into one firmware
 without a single colliding symbol, and `nm <lib.a>` shows the entry as the only global
@@ -284,23 +284,18 @@ without a single colliding symbol, and `nm <lib.a>` shows the entry as the only 
 `crt0_linked.o` is `crt0.c` compiled with `-DXILA_SDK_LINKED` and the same `-fPIE` as every
 other SDK object: it emits no `.note.xila.abi` and no `_xila_start`, and defines
 `int32_t xila_linked_start(const XilaStartup *startup)` with the same check of the
-startup size, the system table and the version as `_xila_start`, installing `xila_sdk_system_table` and
-`xila_sdk_process` around the call to `xila_main` (the POSIX layer, which calls your
-`main`) and restoring them to the fallback table and NULL on return.
+startup size, the system table and the version as `_xila_start`. It checks that
+`__xila_current_startup()` returns the supplied startup block before it calls
+`xila_main`. Linked stubs return `XILA_STATUS_UNAVAILABLE` outside a process.
 
 ### Relaunching a linked program
 
-`xila_linked_start` resets the SDK and POSIX runtime state on every launch: the descriptor
-table, the standard streams and their locks and buffers, the stdio file list, the
-environment tables and cache, the exit-handler table, the spawned-child list, the
-once-call list, the key-destructor table, the global libc lock, the `strtok` state and
-picolibc's `getopt` globals (`optind`, `opterr`, `optopt`, `optarg`) all go back to their
-pristine initial values before `xila_main` runs. This holds whichever way the previous run
-ended: a normal return or exit already cleaned up, but a cancellation (the run future
-dropped while the program was suspended) runs no cleanup, and the host frees the process
-heap with the abandoned coroutine, so the reset is what keeps the next run from touching
-freed memory. Each module provides its reset hook, and a weak no-op default in
-`startup.c`/`fd.c` covers the modules that are not linked, so they cost no code.
+The POSIX layer allocates a fresh record on the process heap before `main`.
+It holds the descriptor table pointer, standard streams, file list, libc lock,
+environment cache and exit state. Each linked standard stream adds one file
+object and its buffer. The host releases this memory even after cancellation.
+Optional modules reset their own globals at launch. These include the
+environment table, exit handlers, child list, thread keys and `getopt` state.
 
 Known picolibc limits: file-static heap state inside picolibc's `hcreate`/`hsearch` hash
 table and `getpwent`/`getgrent` stream iterators is not exposed for reset, so avoid those

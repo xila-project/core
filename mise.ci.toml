@@ -779,6 +779,10 @@ run = "mise run sdk:build"
 description = "Check the SDK examples' (hello, hexdump, probe, threads, ssp) ELF contract, the hexdump linked archive, and report the hello and hexdump sizes for XILA_SDK_TARGET"
 run = "mise run sdk:verify"
 
+[tasks."ci:sdk-stored-hello"]
+description = "Check that the SDK examples of XILA_SDK_TARGET run from the code store"
+run = "mise run sdk:stored-hello"
+
 [tasks."ci:sdk-test"]
 description = "Run the SDK tools' Python tests (unittest discover over tools/sdk)"
 run = "mise run sdk:test"

@@ -616,7 +616,7 @@ object: position-independent code links into both the firmware's image and PIE h
 binaries (Linux tests, Rust test binaries), which non-PIC code cannot. Two different
 localized programs therefore never collide and can run concurrently in the plain form.
 Two concurrent launches of the *same* program, however, share that program's
-`.data`/`.bss` (`xila_sdk_system_table`, `xila_process`, `stdout`, ...), so declare a C program
+`.data`/`.bss` (for example, `environ` and `optind`), so declare a C program
 with the `exclusive` form of `linked_executable!` (or run it with
 `run_linked_exclusive` over an `ExclusiveSlot`): a second concurrent launch fails
 immediately with `BUSY_FAILURE` (16, `EBUSY`) without touching the entry, and the slot is
@@ -637,12 +637,11 @@ and adds nothing, because a program that cannot suspend would block the executor
 
 ## SDK startup
 
-The optional `dynamic_loading` feature lets the native loader append a
-pointer to a process library capability after the startup prefix. The
-host advertises the extra word in `size` only when it grants access.
-A build check keeps this position reserved in the startup block. The
-[SDK interface](sdk/README.md#open-a-library-at-run-time) checks the
-size before it reads the pointer. The feature defaults to off.
+The host sets `XilaStartup.loading` to the process library capability when
+it grants [dynamic loading](sdk/README.md#open-a-library-at-run-time).
+Otherwise the pointer is null. The `dynamic_loading` feature defaults to off.
+The next field, `sdk_state`, points to a null-initialized cell shared by the
+threads of this process. The C runtime stores its process heap record there.
 
 Applications written in C normally use the published [SDK](sdk/README.md): picolibc
 and a POSIX layer on top of this ABI, with `main` as the entry point. The text below
@@ -652,9 +651,10 @@ A separately linked C image defines `int32_t xila_main(const XilaStartup *)` and
 links `sdk/crt0.c` and `sdk/stubs.c`, using `-Iinclude/xila -Isdk` and including
 `stubs.h`. crt0 also carries the `XILA` ABI note the loader requires. The host calls `_xila_start` once per image. crt0 checks the startup
 and table sizes and that the running Xila version is compatible with the one
-it was built for, installs the image-local table pointer,
-then calls `xila_main`. Before startup and after `xila_main` returns, all stubs
-return `XILA_STATUS_UNAVAILABLE`. Once the entry returns, the host ends all remaining workers. Invalid startup returns -1. The [native loader](../../native_loader/README.md) maps
+it was built for, then calls `xila_main`. The stubs read the system table
+from the current process through `__xila_current_startup`. On targets with
+stack switching, use the process driver to bind this context.
+Once the entry returns, the host ends all remaining workers. Invalid startup returns -1. The [native loader](../../native_loader/README.md) maps
 such an image and calls `_xila_start`.
 Built-in callers use their startup pointer directly so concurrent executions can
 borrow different capabilities.

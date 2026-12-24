@@ -16,20 +16,41 @@ __attribute__((section(".note.xila.abi.lifecycle"), aligned(4), used)) static co
 } xila_lifecycle_note = {5, 0, 2, "XILA"};
 #endif
 
-/* One instance per loaded image. The host calls _xila_start once per image; a linked
-   program's host calls xila_linked_start once per running instance. The firmware's link
-   localizes every other symbol of a linked program (llvm-objcopy), so these globals are
-   private to it. */
+#ifdef XILA_SDK_LINKED
+extern const XilaStartup *__xila_current_startup(void);
+#else
+extern const XilaStartup *(*const __xila_startup_slot)(void) __attribute__((visibility("hidden")));
+#define __xila_current_startup __xila_startup_slot
+#endif
+
 extern const XilaSystemTable xila_sdk_fallback_system_table;
-const XilaSystemTable *xila_sdk_system_table = &xila_sdk_fallback_system_table;
-const XilaProcess *xila_sdk_process = NULL;
+
+void *xila_sdk_state(void) {
+    return *__xila_current_startup()->sdk_state;
+}
+
+const XilaSystemTable *xila_sdk_current_table(void) {
+    const XilaStartup *startup = __xila_current_startup();
+#ifdef XILA_SDK_LINKED
+    /* Only firmware can call a stub outside a running program. Let the
+       standalone link discard the fallback table and all its relocations. */
+    if (!startup)
+        return &xila_sdk_fallback_system_table;
+#endif
+    return startup->system_table;
+}
+
+const XilaProcess *xila_sdk_current_process(void) {
+    const XilaStartup *startup = __xila_current_startup();
+    return startup ? startup->process : NULL;
+}
 
 extern int32_t xila_main(const XilaStartup *startup);
 
 #ifndef XILA_SDK_LINKED
 
 /* C++ objects use this identifier when they register an exit handler. */
-__attribute__((weak, visibility("hidden"))) void *__dso_handle = &__dso_handle;
+__attribute__((weak, visibility("hidden"))) void *const __dso_handle = (void *)&__dso_handle;
 
 /* The POSIX startup overrides this when it owns the lifecycle. */
 __attribute__((weak, visibility("hidden"), noinline)) bool xila_posix_owns_lifecycle(void) {
@@ -43,10 +64,6 @@ int32_t _xila_start(const XilaStartup *startup) {
         return -1;
     }
 
-    /* Install the table before calling the application. Code that runs before _xila_start sees
-       the fallback table. */
-    xila_sdk_system_table = startup->system_table;
-    xila_sdk_process = startup->process;
     const XilaLifecycle *lifecycle = startup->lifecycle;
     if (lifecycle != NULL && xila_posix_owns_lifecycle())
         lifecycle = NULL;
@@ -59,8 +76,6 @@ int32_t _xila_start(const XilaStartup *startup) {
         if (!live)
             lifecycle->run(lifecycle, true);
     }
-    xila_sdk_process = NULL;
-    xila_sdk_system_table = &xila_sdk_fallback_system_table;
     return result;
 }
 
@@ -70,11 +85,6 @@ int32_t _xila_start(const XilaStartup *startup) {
    no _xila_start. The host calls xila_linked_start once per running instance, with the
    same startup and version compatibility check as _xila_start. */
 int32_t xila_linked_start(const XilaStartup *startup) {
-    /* A previous run of this program may have been cancelled while suspended: it ran no
-       cleanup, so the table pointers can still name that run's startup block. Reset them
-       before anything can read them. */
-    xila_sdk_system_table = &xila_sdk_fallback_system_table;
-    xila_sdk_process = NULL;
     if (startup == NULL || startup->size < sizeof(*startup) || startup->system_table == NULL ||
         startup->system_table->size < sizeof(XilaSystemTable) ||
         !xila_version_compatible((XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR,
@@ -82,14 +92,9 @@ int32_t xila_linked_start(const XilaStartup *startup) {
         return -1;
     }
 
-    /* Install the table before calling the application. Code that runs before
-       xila_linked_start sees the fallback table. */
-    xila_sdk_system_table = startup->system_table;
-    xila_sdk_process = startup->process;
-    int32_t result = xila_main(startup);
-    xila_sdk_process = NULL;
-    xila_sdk_system_table = &xila_sdk_fallback_system_table;
-    return result;
+    if (__xila_current_startup() != startup)
+        return -1;
+    return xila_main(startup);
 }
 
 #endif /* XILA_SDK_LINKED */

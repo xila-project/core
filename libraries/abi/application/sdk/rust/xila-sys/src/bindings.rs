@@ -600,6 +600,11 @@ pub struct XilaStartup {
     pub network: *const Network,
     /// Lifecycle functions of a loaded image, or null if none are present.
     pub lifecycle: *const XilaLifecycle,
+    /// Dynamic library capability, or null when loading is unavailable.
+    pub loading: *const c_void,
+    /// Address of a null-initialized pointer reserved for the C runtime.
+    /// All threads of the process share this cell until the process ends.
+    pub sdk_state: *mut *mut c_void,
 }
 /// A native worker entry. Null is rejected.
 pub type ThreadEntry = Option<unsafe extern "C" fn(*mut c_void) -> *mut c_void>;

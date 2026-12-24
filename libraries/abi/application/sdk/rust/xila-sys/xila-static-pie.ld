@@ -24,7 +24,15 @@ SECTIONS
      outside the ABI note segment. */
   .note.gnu.build-id : { *(.note.gnu.build-id) } :text
   .note.gnu.property : { *(.note.gnu.property) } :text
-  .note.xila.abi : ALIGN(4) { KEEP(*(.note.xila.abi .note.xila.abi.lifecycle)) } :text :abi
+  /* Align the descriptor after its 20-byte header even without a lifecycle note. */
+  .note.xila.abi ALIGN(8) + 4 : {
+    KEEP(*(.note.xila.abi))
+    /* XILA type 4. The first word calls the host. The second pads ELF32. */
+    LONG(5) LONG(8) LONG(4) LONG(0x414c4958) LONG(0)
+    PROVIDE_HIDDEN(__xila_startup_slot = .);
+    QUAD(0)
+    KEEP(*(.note.xila.abi.lifecycle))
+  } :text :abi
   /* Any other note (.note.package, custom notes) would otherwise follow the ABI
      note and inherit its segments; the explicit :text keeps it out of :abi. */
   .note.other : { *(.note .note.*) } :text

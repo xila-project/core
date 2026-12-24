@@ -70,5 +70,5 @@ fn load_as<A: Abi>(bytes: &[u8], max_image_size: usize, split: bool) -> Result<u
     elf.relocate(&mut image, DATA_BIAS, execution_bias)?;
     elf.check_array_entries(&image, execution_bias)?;
     let _ = elf.regions().count();
-    abi.map(|()| image.len())
+    abi.map(|_| image.len())
 }

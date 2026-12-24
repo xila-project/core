@@ -4,7 +4,11 @@ use crate::{
     registry::Registry,
 };
 use alloc::{string::String, vec::Vec};
-use core::{ffi::c_char, mem::offset_of, ptr, ptr::NonNull};
+use core::{
+    ffi::{c_char, c_void},
+    ptr,
+    ptr::NonNull,
+};
 use task::TaskIdentifier;
 
 /// UTF-8 bytes, not NUL-terminated. A null data pointer is valid only at length zero.
@@ -51,15 +55,12 @@ pub struct XilaStartup {
     pub network: *const Network,
     /// Lifecycle functions of a loaded image, or null if none are present.
     pub lifecycle: *const XilaLifecycle,
+    /// Dynamic library capability, or null when loading is unavailable.
+    pub loading: *const c_void,
+    /// Address of a null-initialized pointer reserved for the C runtime.
+    /// All threads of the process share this cell until the process ends.
+    pub sdk_state: *mut *mut c_void,
 }
-
-// The word after `lifecycle` belongs to the library capability of `dynamic_loading`
-// (`HostState::loading`), and SDK programs identify it by `size`. Before you append a
-// field, add that word to `XilaStartup` in every build. These checks fail until then.
-const _: () =
-    assert!(size_of::<XilaStartup>() == offset_of!(XilaStartup, lifecycle) + size_of::<usize>());
-#[cfg(feature = "dynamic_loading")]
-const _: () = assert!(offset_of!(HostState, loading) == size_of::<XilaStartup>());
 
 /// The startup block of the program that the calling coroutine runs, or null.
 ///
@@ -70,9 +71,8 @@ const _: () = assert!(offset_of!(HostState, loading) == size_of::<XilaStartup>()
 /// It returns null in a thread that is not part of a running program. On a target without
 /// stack switching one program runs at a time, and the pointer is valid during its entry.
 ///
-/// This is the contract between the firmware and a linked Rust application (`xila-sys` with
-/// its `linked` feature). A standalone image receives its startup block as an argument, so
-/// the C header does not declare it.
+/// Linked programs call this function directly. The native loader binds its
+/// address in the SDK note of a standalone program.
 ///
 /// cbindgen:ignore
 #[unsafe(no_mangle)]
@@ -125,13 +125,9 @@ pub(crate) struct Resources {
 /// of the handles the program opened itself. The program's frames own none of it, so
 /// [`HostState::release`] can close it all without running any of the program's code,
 /// whether the program returned, exited or was cancelled.
-#[cfg_attr(feature = "dynamic_loading", repr(C))]
 pub struct HostState {
     startup: XilaStartup,
-    // Optional tail of the size-prefixed startup block. Keep the public prefix
-    // identical for existing applications and for the bindings generator.
-    #[cfg(feature = "dynamic_loading")]
-    loading: *const core::ffi::c_void,
+    sdk_state: *mut c_void,
     process: Option<Process>,
     pub(crate) resources: Resources,
 }
@@ -193,22 +189,23 @@ impl HostState {
                 },
                 network: ptr::null(),
                 lifecycle: ptr::null(),
+                loading: ptr::null(),
+                sdk_state: ptr::null_mut(),
             },
-            #[cfg(feature = "dynamic_loading")]
-            loading: ptr::null(),
+            sdk_state: ptr::null_mut(),
             process: None,
             resources,
         }
     }
 
-    /// Append the library loading capability to the startup block.
+    /// Set the library loading capability in the startup block.
     ///
     /// # Safety
     /// The capability must implement the SDK calling convention and remain
     /// alive until the main coroutine and its workers have stopped.
     #[cfg(feature = "dynamic_loading")]
     pub unsafe fn set_loading(&mut self, loading: *const core::ffi::c_void) {
-        self.loading = loading;
+        self.startup.loading = loading;
     }
 
     /// Attach lifecycle functions before the entry runs.
@@ -434,11 +431,9 @@ pub(crate) unsafe fn enter(
             },
             network: network_pointer(resources),
             lifecycle: (*state).startup.lifecycle,
+            loading: (*state).startup.loading,
+            sdk_state: &raw mut (*state).sdk_state,
         };
-        #[cfg(feature = "dynamic_loading")]
-        if !(*state).loading.is_null() {
-            (*state).startup.size += size_of::<usize>() as u32;
-        }
         &raw const (*state).startup
     };
     let process = unsafe { (*startup).process };

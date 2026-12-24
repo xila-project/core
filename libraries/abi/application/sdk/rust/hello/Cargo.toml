@@ -8,10 +8,11 @@ publish = false
 [workspace]
 
 [features]
+default = ["xila-sys/link"]
 lifecycle-test = []
 
 [dependencies]
-xila-sys = { path = "../xila-sys", features = ["link"] }
+xila-sys = { path = "../xila-sys", features = ["runtime"] }
 
 [profile.dev]
 panic = "abort"

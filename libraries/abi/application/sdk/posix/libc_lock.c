@@ -5,17 +5,8 @@
 
 #include "internal.h"
 
-struct __lock {
-    XilaMutex mutex;
-};
-
-struct __lock __lock___libc_recursive_mutex = {.mutex = {.recursive = true}};
-
-/* Back to the pristine unlocked state, for a relaunch of the same linked program after a
-   previous run was cancelled while holding the global libc lock. startup.c calls this
-   hook through a weak no-op default, so the symbol is always defined. */
-__attribute__((visibility("hidden"))) void xila_libc_lock_reset(void) {
-    __lock___libc_recursive_mutex = (struct __lock){.mutex = {.recursive = true}};
+struct __lock *xila_libc_lock(void) {
+    return &xila_process.libc_lock;
 }
 
 static void lock_init(_LOCK_T *lock, bool recursive) {
@@ -23,7 +14,7 @@ static void lock_init(_LOCK_T *lock, bool recursive) {
     if (*lock == NULL) {
         /* The picolibc hook cannot return an allocation error. Keep the lock
            private and functional by using the recursive libc lock. */
-        *lock = &__lock___libc_recursive_mutex;
+        *lock = xila_libc_lock();
     } else {
         (void)xila_mutex_init(&(*lock)->mutex, recursive ? XILA_MUTEX_RECURSIVE : 0);
     }
@@ -33,7 +24,7 @@ void __retarget_lock_init(_LOCK_T *lock) { lock_init(lock, false); }
 void __retarget_lock_init_recursive(_LOCK_T *lock) { lock_init(lock, true); }
 
 void __retarget_lock_close(_LOCK_T lock) {
-    if (lock != &__lock___libc_recursive_mutex) {
+    if (lock != xila_libc_lock()) {
         if (xila_mutex_destroy(&lock->mutex) != XILA_STATUS_OK)
             __builtin_trap();
         xila_heap_release(lock);

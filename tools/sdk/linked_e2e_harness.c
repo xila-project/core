@@ -292,6 +292,7 @@ struct run {
     XilaProcess process;
     XilaFile in, out, err;
     XilaStartup startup;
+    void *sdk_state;
     void *region;
     int in_pipe[2], out_pipe[2], err_pipe[2];
 };
@@ -325,6 +326,7 @@ static void run_init(struct run *run, const char *env_value) {
     run->err = (XilaFile){.fd = run->err_pipe[1]};
     run->startup = (XilaStartup){
         .size = sizeof(XilaStartup),
+        .sdk_state = &run->sdk_state,
         .system_table = &system_table,
         .heap = &run->heap,
         .process = &run->process,

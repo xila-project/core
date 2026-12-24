@@ -50,12 +50,12 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
         int32_t _xila_start(const XilaStartup *startup);\n\n\
         /* The running process's capability, borrowed from the startup block for the entry\n   \
         call; null outside it. The generated graphics functions pass it to the host. */\n\
-        extern const XilaProcess *xila_sdk_process;\n\n"
+        const XilaProcess *xila_sdk_current_process(void);\n#define xila_sdk_process xila_sdk_current_process()\n\n"
     );
     let mut stubs = format!(
         "{generated}\
         #include \"stubs.h\"\n\n\
-        extern const XilaSystemTable *xila_sdk_system_table;\n"
+        extern const XilaSystemTable *xila_sdk_current_table(void);\n#define xila_sdk_system_table xila_sdk_current_table()\n"
     );
     let mut fallback = String::from(
         "\nconst XilaSystemTable xila_sdk_fallback_system_table = {\n    \

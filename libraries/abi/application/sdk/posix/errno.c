@@ -8,7 +8,6 @@ _Static_assert(sizeof(int) == sizeof(int32_t) && _Alignof(int) == _Alignof(int32
                "XilaThreadLibc.error must have the layout of int");
 
 int *__xila_errno_location(void) {
-    static int fallback;
     XilaThreadLibc *state = xila_libc_state();
-    return state != NULL ? (int *)&state->error : &fallback;
+    return state != NULL ? (int *)&state->error : &xila_process.fallback_error;
 }

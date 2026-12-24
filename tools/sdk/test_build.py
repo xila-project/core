@@ -2,8 +2,10 @@
 `meson setup`, so an interrupted setup is redone with --wipe instead of being reconfigured
 with the stale flags of the original cross file."""
 
+import hashlib
 import os
 import subprocess
+import tarfile
 import tempfile
 import tomllib
 import unittest
@@ -214,6 +216,34 @@ class SetupGuardTests(unittest.TestCase):
         setups = self.meson.setup_commands()
         self.assertEqual(len(setups), 2)
         self.assertIn("--wipe", setups[1])
+
+
+class PicolibcPatchTests(unittest.TestCase):
+    def test_a_changed_patch_reaches_an_existing_tree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            release = output / "release/picolibc-1"
+            release.mkdir(parents=True)
+            (release / "meson.build").write_text("")
+            download = output / "downloads/picolibc-1"
+            download.mkdir(parents=True)
+            archive = download / "picolibc-1.tar.xz"
+            with tarfile.open(archive, "w:xz") as tar:
+                tar.add(release, "picolibc-1")
+            pin = {"version": "1", "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
+            calls = []
+
+            def first(source):
+                calls.append("first")
+
+            def second(source):
+                calls.append("second")
+
+            with mock.patch.object(build, "OUTPUT", output):
+                for patch in (first, first, second):
+                    with mock.patch.object(build, "process_stdio", patch):
+                        build.fetch_picolibc(pin)
+            self.assertEqual(calls, ["first", "second"])
 
 
 class RiscvRuntimeTests(unittest.TestCase):
