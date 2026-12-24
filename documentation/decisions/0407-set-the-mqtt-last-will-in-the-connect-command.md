@@ -1,4 +1,4 @@
-# 0404. Set the MQTT last will in the connect command
+# 0407. Set the MQTT last will in the connect command
 
 - Status: Accepted
 - Date: 2026-12-24

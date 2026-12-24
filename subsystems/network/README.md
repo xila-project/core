@@ -105,7 +105,7 @@ A `CONNECT` can ask for TLS when the firmware enables `transport_layer_security`
 
 The Cargo feature `mqtt_last_will` adds a last will to `CONNECT`. It is off by default.
 
-See the design decisions in [0375](../../documentation/decisions/0375-add-an-mqtt-client-device.md) and [0404](../../documentation/decisions/0404-set-the-mqtt-last-will-in-the-connect-command.md).
+See the design decisions in [0375](../../documentation/decisions/0375-add-an-mqtt-client-device.md) and [0407](../../documentation/decisions/0407-set-the-mqtt-last-will-in-the-connect-command.md).
 
 ## TCP client
 
