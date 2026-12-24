@@ -2,7 +2,6 @@ use crate::{ELF_MAGIC, Error, Region, Version};
 use core::{alloc::Layout, marker::PhantomData, ops::Range};
 
 #[cfg(shared_libraries)]
-#[cfg_attr(not(test), expect(dead_code, reason = "only the tests bind images"))]
 pub(crate) mod linking;
 
 const SHT_INIT_ARRAY: u32 = 14;

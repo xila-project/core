@@ -13,6 +13,8 @@ use native_loader::{Error as LoaderError, ExecutableMemory, Region};
 
 pub const PAGE: usize = 4096;
 pub static MAPPINGS: AtomicUsize = AtomicUsize::new(0);
+/// Every mapping that a load requested, also the released ones.
+pub static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
 
 pub struct Mmap;
 
@@ -37,6 +39,7 @@ unsafe impl ExecutableMemory for Mmap {
             return Err(LoaderError::AllocationFailed);
         }
         MAPPINGS.fetch_add(1, Ordering::Relaxed);
+        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
         let pointer = NonNull::<u8>::new(pointer.cast()).unwrap();
         // Verify the loader clears BSS even when the allocator returns dirty memory.
         unsafe { pointer.as_ptr().write_bytes(0xa5, layout.size()) };

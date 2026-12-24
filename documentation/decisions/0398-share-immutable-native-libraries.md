@@ -136,3 +136,27 @@ Split arrays avoid padding. Static linking can cost less for small programs
 or a single user. Keep that option and measure the final firmware before
 enabling shared libraries on a board. This decision describes the target
 contract. Each implementation must document the subset it accepts.
+
+### When sharing saves memory
+
+For two simultaneous clients, plan on more than 10 KiB of shared payload.
+A 4 KiB payload needs four clients. Prefer static linking below these
+values unless the loader is already present for another library.
+
+On 2026-12-24 the Cortex-M4F size probe with static image loading used
+177148 bytes of flash and 140 bytes of static RAM. Keeping the library
+loader and one store raised these values to 185564 and 188. This costs
+8416 bytes of flash and 48 bytes of static RAM.
+
+Compile one Thumb function that reads a constant array of N bytes with
+`-Oz -fPIC`. Link a client that calls the function with the object and
+then with its shared library. For N of 1024, 4096, 8192 and 16384, the
+mapped spans were N + 240 bytes per static client, N + 192 once per
+library and 392 per shared client. Add one 48-byte cache entry and
+44 bytes per client for the dependency vector and its four slots. The
+library name stays in the mapping. For U concurrent clients, sharing
+saves memory when `U * (N - 196) > N + 8704`. Two clients need more than
+9096 bytes. The 10 KiB guideline leaves a small margin. This estimate
+weights RAM and flash equally. It excludes allocator rounding, temporary
+file buffers, stacks and installation storage. Measure the actual
+application and the peak load memory before selecting a board.
