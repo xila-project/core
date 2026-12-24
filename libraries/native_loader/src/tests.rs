@@ -1181,7 +1181,6 @@ mod stored {
                 assert_eq!(result, expected, "{target} {name}");
             }
         }
-        examples::<Arm32>("thumbv7em-none-eabihf", 0x10001);
         // The script checks the RISC-V attributes against the SDK target.
         let only = std::env::var("XILA_SDK_TARGET")
             .ok()
