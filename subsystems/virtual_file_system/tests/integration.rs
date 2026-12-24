@@ -7209,3 +7209,81 @@ async fn a_mount_over_a_node_keeps_each_entry_that_can_hold_data() {
         file_system::Kind::SymbolicLink
     );
 }
+
+/// Start a virtual file system over `device`, as after a reset. The nodes of
+/// devices and pipes of an earlier start stay on the device.
+#[cfg(target_os = "linux")]
+fn restart(device: &'static CountingBlockDevice) -> &'static VirtualFileSystem {
+    let time_manager = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let root = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
+    Box::leak(Box::new(
+        virtual_file_system::initialize(
+            task::get_instance(),
+            Box::leak(Box::new(users::Manager::new())),
+            time_manager,
+            root,
+        )
+        .unwrap(),
+    ))
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn removal_of_an_old_pipe_node_keeps_the_pipes_of_this_start() {
+    let task = task::get_instance().get_current_task_identifier().await;
+    let device = CountingBlockDevice::new_static();
+    little_fs::FileSystem::format(device, little_fs::Options::new(256)).unwrap();
+    restart(device)
+        .create_named_pipe(&"/old_pipe", 64, task)
+        .await
+        .unwrap();
+
+    let virtual_file_system = restart(device);
+    virtual_file_system
+        .create_named_pipe(&"/new_pipe", 64, task)
+        .await
+        .unwrap();
+    virtual_file_system
+        .remove(task, "/old_pipe")
+        .await
+        .unwrap();
+
+    let pipe = File::open(
+        virtual_file_system,
+        task,
+        "/new_pipe",
+        AccessFlags::READ_WRITE.into(),
+    )
+    .await;
+    assert!(pipe.is_ok(), "the new pipe is gone: {:?}", pipe.err());
+    pipe.unwrap().close(virtual_file_system).await.unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn a_node_of_an_old_device_does_not_open_another_device() {
+    let task = task::get_instance().get_current_task_identifier().await;
+    let device = CountingBlockDevice::new_static();
+    little_fs::FileSystem::format(device, little_fs::Options::new(256)).unwrap();
+    restart(device)
+        .mount_character_device(task, "/old_device", drivers_core::NullDevice)
+        .await
+        .unwrap();
+
+    let virtual_file_system = restart(device);
+    virtual_file_system
+        .mount_character_device(task, "/new_device", LoopbackCharacterDevice::new())
+        .await
+        .unwrap();
+
+    let old = File::open(
+        virtual_file_system,
+        task,
+        "/old_device",
+        AccessFlags::Read.into(),
+    )
+    .await;
+    assert_matches!(old.map(|_| "opened a device"), Err(io_error::Kind::StaleHandle));
+}
