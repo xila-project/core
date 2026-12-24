@@ -15,8 +15,18 @@ SECTIONS {
   .text : { *(.literal .literal.* .text .text.*) } :text
   /* Continue at the same file offset through the data address. */
   . = ALIGN(16) - EXECUTION_BASE + DATA_BASE;
-  .rodata : { *(.rodata .rodata.*) } :rodata
-  .note.xila.abi : ALIGN(4) { KEEP(*(.note.xila.abi .note.xila.abi.lifecycle)) } :rodata :abi
+  .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } :rodata
+  /* Align the descriptor after its 20-byte header even without a lifecycle note. */
+  .note.xila.abi ALIGN(8) + 4 : {
+    KEEP(*(.note.xila.abi))
+    /* XILA type 4. The first word calls the host. The second pads ELF32. */
+    LONG(5) LONG(8) LONG(DEFINED(XILA_CURRENT_STARTUP) ? 4 : 0) LONG(0x414c4958) LONG(0)
+    PROVIDE_HIDDEN(__xila_startup_slot = .);
+    QUAD(DEFINED(XILA_CURRENT_STARTUP) ? XILA_CURRENT_STARTUP : 0)
+    KEEP(*(.note.xila.abi.lifecycle))
+  } :rodata :abi
+  ASSERT(!DEFINED(__xila_startup_slot) || DEFINED(XILA_CURRENT_STARTUP),
+         "Set XILA_CURRENT_STARTUP to the firmware address of __xila_current_startup")
   /* The linker writes the final addresses. Nothing writes them later. */
   .data.rel.ro (READONLY) : { *(.data.rel.ro .data.rel.ro.*) } :rodata
   .got (READONLY) : { *(.got .got.*) } :rodata
@@ -28,9 +38,11 @@ SECTIONS {
   .rela.dyn : { *(.rela.*) } :rodata
   .dynsym : { *(.dynsym) } :rodata
   .dynstr : { *(.dynstr) } :rodata
-  .hash : { *(.hash .gnu.hash) } :rodata
+  .hash : { *(.hash) } :rodata
+  .gnu.hash : { *(.gnu.hash) } :rodata
   .dynamic (READONLY) : { *(.dynamic) } :rodata :dynamic
   /* Keep the writable flag here, so that the loader names the reason. */
-  .data : { *(.data .data.* .bss .bss.* COMMON) } :rodata
+  .data : { *(.data .data.* .sdata .sdata.*) } :rodata
+  .bss : { *(.bss .bss.* .sbss .sbss.* COMMON) } :rodata
   /DISCARD/ : { *(.comment .note.GNU-stack .eh_frame* .ARM.exidx* .xt.*) }
 }

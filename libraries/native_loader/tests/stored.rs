@@ -105,7 +105,25 @@ fn build(address: usize, flags: &[&str]) -> Vec<u8> {
     // Each store has its own addresses.
     let name = format!("stored.{}.{address:x}", std::process::id());
     let output = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let status = Command::new("cc")
+    let mut compiler = Command::new("cc");
+    if flags.contains(&"-DXILA_FIXTURE_SDK") {
+        let sdk = std::path::Path::new(fixtures).join("../../abi/application");
+        let address = abi_application::__xila_current_startup as *const () as usize;
+        compiler
+            .arg(format!("-Wl,--defsym=XILA_CURRENT_STARTUP={address}"))
+            .args([
+                "-ffunction-sections",
+                "-fdata-sections",
+                "-Wl,--gc-sections",
+            ])
+            .arg("-I")
+            .arg(sdk.join("include/xila"))
+            .arg("-I")
+            .arg(sdk.join("sdk"))
+            .arg(sdk.join("sdk/crt0.c"))
+            .arg(sdk.join("sdk/stubs.c"));
+    }
+    let status = compiler
         .args("-std=c11 -Wall -Wextra -Werror -O2 -fPIC -ffreestanding -nostdlib".split(' '))
         .args("-shared -fvisibility=hidden -fno-stack-protector -Wl,-z,notext".split(' '))
         .arg("-Wl,-Bsymbolic,--no-dynamic-linker,--build-id=none,-z,max-page-size=16")
@@ -200,7 +218,9 @@ fn poll(program: &mut Program) -> Poll<i32> {
 #[test]
 fn two_processes_of_one_image_have_separate_state() {
     let host = Host::new();
-    let image = host.program();
+    let image = host
+        .open(&build(host.address, &["-DXILA_FIXTURE_SDK"]))
+        .unwrap();
     let mut first = start(&image, &["a"], None).unwrap();
     let mut second = start(&image, &["b", "opposite"], None).unwrap();
     assert!(poll(&mut first).is_pending());
@@ -304,6 +324,19 @@ async fn a_suspended_worker_keeps_the_image_until_it_stops() {
     assert!(!host.is_free());
     drop(program);
     assert!(host.is_free());
+}
+
+#[test]
+fn an_sdk_image_for_another_firmware_is_refused() {
+    let host = Host::new();
+    let mut bytes = build(host.address, &["-DXILA_FIXTURE_SDK"]);
+    let header = b"\x05\0\0\0\x08\0\0\0\x04\0\0\0XILA\0\0\0\0";
+    let note = bytes
+        .windows(header.len())
+        .position(|window| window == header)
+        .unwrap();
+    bytes[note + header.len()] ^= 4;
+    assert_eq!(host.open(&bytes).err(), Some(Error::StoredRelocation));
 }
 
 #[test]

@@ -20,7 +20,7 @@
 //! A C program localized with `llvm-objcopy` (see the SDK's `link-archive` command) gets
 //! private `.data`/`.bss` per program, so two different programs never collide. Two
 //! concurrent launches of the *same* C program, however, share that program's globals
-//! (`xila_sdk_system_table`, `xila_process`, `stdout`, ...), so such a program runs exclusively:
+//! (for example, `environ` and `optind`), so such a program runs exclusively:
 //! [`run_linked_exclusive`] runs one instance at a time and fails a second concurrent
 //! launch with [`BUSY_FAILURE`].
 //!

@@ -1,3 +1,16 @@
+#ifdef XILA_FIXTURE_SDK
+#include "stubs.h"
+
+extern void *xila_sdk_state(void);
+
+int32_t xila_main(const XilaStartup *startup) {
+    *startup->sdk_state = (void *)startup->arguments;
+    if (xila_thread_yield() != XILA_STATUS_OK || xila_sdk_state() != startup->arguments)
+        return -1;
+    int32_t value = startup->arguments[0].data[0];
+    return startup->argument_count == 1 ? value : -value;
+}
+#else
 #include <xila/application.h>
 
 __attribute__((section(".note.xila.abi"), aligned(4), used))
@@ -61,3 +74,4 @@ int32_t _xila_start(const XilaStartup *startup) {
         lifecycle->run(lifecycle, true);
     return result;
 }
+#endif

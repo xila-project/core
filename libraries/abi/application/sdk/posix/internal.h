@@ -3,6 +3,8 @@
 #define XILA_POSIX_INTERNAL_H
 
 #include <errno.h>
+#include <setjmp.h>
+#include <stdio.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
@@ -29,18 +31,29 @@ struct xila_fd {
     uint8_t flags;
 };
 
-/* Process state. Small and zero-initialized: the descriptor table lives on the process heap. */
-struct xila_process {
+struct __lock {
+    XilaMutex mutex;
+};
+
+/* The process heap owns this record and the streams that follow it. */
+struct xila_process_state {
     const XilaStartup *startup;
-    /* startup->process, copied to static storage at startup so the stack smash handler
-       does not read it back from a stack that may have been overwritten. */
     const XilaProcess *process;
     struct xila_fd *fds;
     uint16_t fd_count;
-    char *cwd; /* NULL means "/" */
+    bool finalization_started;
+    char *cwd;
+    jmp_buf *exit_target;
+    int exit_status;
+    struct env_value *values;
+    struct __lock libc_lock;
+    FILE *files;
+    FILE *streams[3];
+    int fallback_error;
 };
 
-extern struct xila_process xila_process;
+void *xila_sdk_state(void) __attribute__((pure));
+#define xila_process (*(struct xila_process_state *)xila_sdk_state())
 
 /* The identifier of a process's main thread. Workers get larger ones. */
 #define XILA_MAIN_THREAD 1

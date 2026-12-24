@@ -6,11 +6,6 @@ struct loading {
     uintptr_t (*call)(const struct loading *, uintptr_t, const unsigned char *, size_t);
 };
 
-struct extended_startup {
-    XilaStartup startup;
-    const struct loading *loading;
-};
-
 static size_t error_key;
 static bool initialized;
 
@@ -35,11 +30,11 @@ char *dlerror(void) {
 
 static uintptr_t call(void *handle, const char *name, char *error) {
     const XilaStartup *startup = xila_process.startup;
-    if (!startup || startup->size < sizeof(struct extended_startup)) {
+    if (!startup || startup->size < sizeof(*startup)) {
         fail("Dynamic loading unavailable");
         return 0;
     }
-    const struct loading *loading = ((const struct extended_startup *)startup)->loading;
+    const struct loading *loading = startup->loading;
     if (!loading) {
         fail("Dynamic loading unavailable");
         return 0;

@@ -289,13 +289,47 @@ def compiler_include_dir(target):
     return f"{resource_dir(target)}/include"
 
 
+def process_stdio(source):
+    """Route the pinned picolibc's global stream and lock accesses through the SDK."""
+    def replace(name, old, new):
+        path = source / "libc" / name
+        text = path.read_text()
+        if old not in text:
+            sys.exit(f"error: update the SDK process state patch for {name}: missing {old}")
+        path.write_text(text.replace(old, new))
+
+    # The SDK supplies the standard streams. The dummy host defines its own.
+    replace("../libos/meson.build", "subdir('dummyhost')", "")
+    replace("include/stdio.h", "#define __PICOLIBC_STDIO_GLOBALS",
+            "struct xila_stream { unsigned number, size; };\n"
+            "FILE *xila_standard_stream(const struct xila_stream *stream);")
+    for stream in ("stdin", "stdout", "stderr"):
+        declaration = f"const struct xila_stream xila_{stream}"
+        replace("include/stdio.h", f"FILE * const {stream};", f"{declaration};")
+        replace("include/stdio.h", f"#define {stream:<18}{stream}",
+                f"#define {stream} xila_standard_stream(&xila_{stream})")
+        for file in ("stdio/bufio.c", "stdio/fread.c", "stdio/fflush.c"):
+            if (stream == "stderr" and file != "stdio/fflush.c" or
+                    stream == "stdin" and file == "stdio/fflush.c"):
+                continue
+            replace(file, f"FILE * const {stream} __weak;", f"{declaration} __weak;")
+            replace(file, f"&{stream}", f"&xila_{stream}")
+    replace("stdio/local-stdio.h", "extern FILE *__stdio_file_list;",
+            "FILE **xila_file_list(void);\n#define __stdio_file_list (*xila_file_list())")
+    # The SDK replaces this archive member after the build.
+    replace("stdio/bufio_exit_flush.c", "FILE *__stdio_file_list;", "")
+    replace("include/sys/lock.h", "&__lock___libc_recursive_mutex", "xila_libc_lock()")
+    replace("include/sys/lock.h", "struct __capability(\"mutex\") __lock;",
+            "struct __capability(\"mutex\") __lock;\nstruct __lock *xila_libc_lock(void);")
+
+
 def fetch_picolibc(pin):
     """Download the pinned release and unpack it into its own directory. The archive is
     untrusted data until its SHA-256 matches the pin; nothing in it is executed except
     picolibc's own meson build."""
     version = pin["version"]
     source = OUTPUT / "src" / f"picolibc-{version}"
-    stamp = source / ".xila-verified"
+    stamp = source / ".xila-process-stdio"
     if stamp.exists() and stamp.read_text().strip() == pin["sha256"]:
         return source
     download = OUTPUT / "downloads" / f"picolibc-{version}"
@@ -313,6 +347,7 @@ def fetch_picolibc(pin):
         tar.extractall(source.parent, filter="data")
     if not (source / "meson.build").exists():
         sys.exit(f"error: {archive} did not unpack to {source}")
+    process_stdio(source)
     stamp.write_text(pin["sha256"] + "\n")
     return source
 
@@ -458,7 +493,7 @@ def build_picolibc(source, target, work):
 #   libc_stdio_bufio_exit_flush.c.o: registers the exit-time stdio flush with atexit() from
 #     a constructor, and its flush unlinks every stream from the list as it goes, so a
 #     program that called fflush(NULL) lost its later writes at exit. The POSIX layer
-#     defines _bufio_exit_flush and __stdio_file_list itself (posix/exit_flush.c), with a
+#     defines _bufio_exit_flush and xila_file_list (posix/exit_flush.c), with a
 #     flush that only walks the list.
 #   libc_stdlib_exitprocs.c.o: picolibc's atexit table, run from a .fini_array_onexit entry
 #     that only a C runtime which walks the fini array would call. The POSIX layer provides
@@ -495,7 +530,7 @@ def drop_members(install, target):
     """Remove DROPPED_MEMBERS from the installed libc.a (ar d), when present: a member
     can be absent on a target or already removed by an earlier run on the same installed
     copy. The constructor scan fails the build if anything else with a constructor remains,
-    and the link fails if a second __stdio_file_list appears."""
+    and the SDK owns the process file list."""
     ar = find_target_tool(target, "ar")
     archive = install / "lib/libc.a"
     members = subprocess.run([ar, "t", archive], capture_output=True, text=True, check=True)
@@ -1448,10 +1483,12 @@ def rust_example(args):
         image = output / target / "release/xila-rust-hello"
         verify_image(image, target)
         elf = Elf(image.read_bytes())
-        # The fat-LTO hello exercises linking and loading without .rel.dyn/.rela.dyn.
-        if any(section["size"] and section["type"] in (SHT_REL, SHT_RELA)
-               for section in elf.sections()):
-            sys.exit(f"{image}: the zero-relocation regression fixture has relocations")
+        # Some targets use a GOT entry for the external startup slot.
+        # The SDK example needs at most one relative relocation for that word.
+        relocations = sum(1 for section in elf.sections() if section["type"] in (SHT_REL, SHT_RELA)
+                          for _ in elf.relocations(section))
+        if relocations > 1:
+            sys.exit(f"{image}: unexpected relocations in the Rust example")
         check_data_alignment(image, elf, TARGETS[target]["data_alignment"])
         run([find_tool("llvm-size"), image])
         print(f"ELF file: {image.stat().st_size} bytes")

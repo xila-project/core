@@ -680,7 +680,9 @@ impl<'a, A: Abi> Elf<'a, A> {
         })
     }
 
-    pub(crate) fn check_abi(&self) -> Result<(), Error> {
+    /// Return the image offset of the optional SDK startup accessor.
+    pub(crate) fn check_abi(&self) -> Result<Option<usize>, Error> {
+        let mut slot = None;
         let mut version = None;
         let mut lifecycle = false;
         for note in programs::<A>(self.headers).filter(|program| program.kind == PT_NOTE) {
@@ -715,6 +717,23 @@ impl<'a, A: Abi> Elf<'a, A> {
                         (2, _) if desc_size != 0 || core::mem::replace(&mut lifecycle, true) => {
                             return Err(Error::InvalidAbiNote);
                         }
+                        (4, _) => {
+                            // The descriptor must be the same bytes in a loadable segment.
+                            let offset = note.file_size - rest.len() - desc.len();
+                            let address = note
+                                .address
+                                .checked_add(offset)
+                                .ok_or(Error::InvalidAbiNote)?;
+                            if desc_size != 8
+                                || slot.is_some()
+                                || !address.is_multiple_of(A::WORD)
+                                || self.file_range(address, 8).map(<[u8]>::as_ptr)
+                                    != Some(desc.as_ptr())
+                            {
+                                return Err(Error::InvalidAbiNote);
+                            }
+                            slot = Some(address - self.start);
+                        }
                         _ => {}
                     }
                 }
@@ -730,6 +749,19 @@ impl<'a, A: Abi> Elf<'a, A> {
         let running = xila_version::RUNNING;
         if !xila_version::compatible(declared, running) {
             return Err(Error::IncompatibleXilaVersion { declared, running });
+        }
+        Ok(slot)
+    }
+
+    #[cfg(feature = "stored_image")]
+    pub(crate) fn check_startup(&self, accessor: usize) -> Result<(), Error> {
+        if let Some(offset) = self.check_abi()?
+            && self
+                .file_range(self.start + offset, A::WORD)
+                .and_then(|bytes| A::word_at(bytes, 0))
+                != Some(accessor)
+        {
+            return Err(Error::StoredRelocation);
         }
         Ok(())
     }

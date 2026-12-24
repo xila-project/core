@@ -12,7 +12,8 @@ int32_t _xila_start(const XilaStartup *startup);
 
 /* The running process's capability, borrowed from the startup block for the entry
    call; null outside it. The generated graphics functions pass it to the host. */
-extern const XilaProcess *xila_sdk_process;
+const XilaProcess *xila_sdk_current_process(void);
+#define xila_sdk_process xila_sdk_current_process()
 
 XilaStatus xila_directory_open(XilaDirectory const * parent, char const * path, size_t path_length, uint32_t rights, XilaDirectory * * directory);
 XilaStatus xila_directory_close(XilaDirectory * directory);

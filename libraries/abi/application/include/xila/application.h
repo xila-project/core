@@ -815,6 +815,15 @@ typedef struct XilaStartup {
    * Lifecycle functions of a loaded image, or null if none are present.
    */
   const struct XilaLifecycle *lifecycle;
+  /**
+   * Dynamic library capability, or null when loading is unavailable.
+   */
+  const void *loading;
+  /**
+   * Address of a null-initialized pointer reserved for the C runtime.
+   * All threads of the process share this cell until the process ends.
+   */
+  void **sdk_state;
 } XilaStartup;
 
 #endif  /* XILA_APPLICATION_H */

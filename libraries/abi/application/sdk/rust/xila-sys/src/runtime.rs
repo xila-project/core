@@ -1,17 +1,9 @@
-//! Entry and process-heap support for native Rust applications.
-//!
-//! Two modes exist, selected by a Cargo feature:
-//!
-//! - Standalone (`runtime`, `link`): the loader calls `_xila_start` and the runtime keeps the
-//!   startup data in one static, because an image runs one process.
-//! - Linked (`linked`): the application is part of the firmware. Several applications can run
-//!   at once on one executor, so no static holds the startup data: [`startup`] asks the host
-//!   for the one of the calling process (`__xila_current_startup`). In this mode the firmware's
-//!   own `#[global_allocator]` and panic handler apply: `ProcessAllocator` and `panic_abort` are
-//!   not compiled, because installing the process heap as the global allocator would make every
-//!   firmware allocation outside a process return null, and a panic runs the firmware's handler.
+//! The host binds startup data to the process around every resume.
+//! A linked application calls the host directly. A loaded application calls
+//! the same function through a read-only word in its ABI note.
+//! Linked applications use the firmware allocator and panic handler.
 
-// The runtime uses only load/store, which are also available on Cortex-M0.
+// Tests use only atomic loads and stores.
 #![allow(clippy::disallowed_types)]
 #[cfg(not(feature = "linked"))]
 use core::alloc::{GlobalAlloc, Layout};
@@ -20,7 +12,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 #[cfg(any(test, not(feature = "linked")))]
 use core::ptr;
-#[cfg(any(test, not(feature = "linked")))]
+#[cfg(test)]
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use xila_version::Version;
@@ -33,7 +25,9 @@ use crate::{XilaStartup, XilaSystemTable};
 /// The Xila version this crate was generated for, packed as `(major << 16) | minor`.
 const VERSION: u32 = Version::new(XILA_VERSION_MAJOR as u16, XILA_VERSION_MINOR as u16).packed();
 #[cfg(all(not(test), not(feature = "linked")))]
-static STARTUP: AtomicPtr<XilaStartup> = AtomicPtr::new(ptr::null_mut());
+unsafe extern "C" {
+    static __xila_startup_slot: unsafe extern "C" fn() -> *const XilaStartup;
+}
 
 // In a test build the crate may be compiled with `linked` (Cargo unifies features across the
 // workspace), where the host symbol is absent: back it with a test-only static instead.
@@ -63,7 +57,8 @@ fn current() -> *const XilaStartup {
         test => TEST_STARTUP.load(Ordering::Acquire),
         // SAFETY: the host function only reads a pointer it owns.
         feature = "linked" => unsafe { __xila_current_startup() },
-        _ => STARTUP.load(Ordering::Acquire),
+        // SAFETY: the loader bound the accessor before starting the process.
+        _ => unsafe { __xila_startup_slot() },
     }
 }
 
@@ -128,7 +123,7 @@ macro_rules! entry {
 
         /// # Safety
         /// The host must supply the startup data described by Xila's native ABI
-        /// and call this entry once per loaded image.
+        /// and call this entry once per process.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn _xila_start(startup: *const $crate::XilaStartup) -> i32 {
             unsafe { $crate::runtime::start(startup, $main) }
@@ -167,7 +162,7 @@ macro_rules! entry {
 }
 
 /// # Safety
-/// The loader calls this once per image. Non-null startup and table pointers
+/// The loader calls this once per process. Non-null startup and table pointers
 /// must be aligned and readable through their size fields and cover the bytes
 /// they advertise. A table that passes validation must be immutable and valid
 /// for the lifetime of the image. The host keeps startup and all granted
@@ -190,11 +185,6 @@ pub unsafe fn start(
         return -1;
     }
 
-    // Linked mode keeps no copy: the host binds the startup data to the process. A test
-    // build keeps it in the test-only static, which also backs the test-only
-    // `__xila_current_startup` under `linked`.
-    #[cfg(all(not(test), not(feature = "linked")))]
-    STARTUP.store(startup.cast_mut(), Ordering::Release);
     #[cfg(test)]
     TEST_STARTUP.store(startup.cast_mut(), Ordering::Release);
     #[cfg(not(feature = "linked"))]
@@ -212,8 +202,6 @@ pub unsafe fn start(
             unsafe { (lifecycle.run)(lifecycle, true) };
         }
     }
-    #[cfg(all(not(test), not(feature = "linked")))]
-    STARTUP.store(ptr::null_mut(), Ordering::Release);
     #[cfg(test)]
     TEST_STARTUP.store(ptr::null_mut(), Ordering::Release);
     result
@@ -229,13 +217,13 @@ const fn compatible(declared: u32, running: u32) -> bool {
 
 /// Return the host's startup data during entry.
 pub fn startup() -> Option<&'static XilaStartup> {
-    // SAFETY: start installs validated startup data for the duration of entry.
+    // SAFETY: the host binds validated startup data for the duration of entry.
     unsafe { current().as_ref() }
 }
 
 /// Return the installed system table during entry.
 pub fn system_table() -> Option<&'static XilaSystemTable> {
-    // SAFETY: start installs validated startup data for the duration of entry.
+    // SAFETY: the host binds validated startup data for the duration of entry.
     // The host's immutable table remains valid for the lifetime of the image.
     let startup = unsafe { current().as_ref() }?;
     unsafe { startup.system_table.as_ref() }

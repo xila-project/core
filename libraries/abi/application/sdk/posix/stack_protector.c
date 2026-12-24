@@ -32,15 +32,15 @@ NO_PROTECTOR __attribute__((visibility("hidden"))) void xila_stack_guard_seed(vo
    frames of a smashed stack hold attacker-controlled return addresses and a jmp_buf that
    _exit()'s longjmp would trust lives in xila_main's frame on that very stack.
    Like abort(), nothing is flushed (stream buffers may be corrupt) and no handler runs.
-   The process ends through the process capability, whose pointer is kept in static
-   storage. The capability itself, the startup block and the host's process resources
+   The process ends through the process capability, whose pointer is on the process
+   heap. The capability itself, the startup block and the host's process resources
    are host-owned and live off the coroutine stacks, as does each worker thread's own
    state, so an overflow that stays inside a stack cannot reach them. */
 NO_PROTECTOR __attribute__((noreturn)) void __stack_chk_fail(void) {
     static const char message[] = "*** stack smashing detected ***\n";
     /* Straight to the host's standard error, through the descriptor table on the heap. */
     (void)write(2, message, sizeof message - 1);
-    /* The pointer is copied to static storage at startup so it is not read from the
+    /* The pointer is copied to the process heap at startup so it is not read from the
        startup block. What it points to, that block and the stderr stream behind
        write(2) belong to the host and are not on any coroutine stack. */
     const XilaProcess *process = xila_process.process;

@@ -40,7 +40,7 @@ impl StoredImage {
         store
             .inspect(generation, digest, |bytes, address| {
                 let elf = Elf::<Native>::parse(bytes)?;
-                elf.check_abi()?;
+                elf.check_startup(abi_application::__xila_current_startup as *const () as usize)?;
                 elf.check_stored(bytes.as_ptr().addr(), address)?;
                 let base = NonNull::new(ptr::with_exposed_provenance_mut::<u8>(elf.start))
                     .ok_or(Error::StoredPlacement)?;

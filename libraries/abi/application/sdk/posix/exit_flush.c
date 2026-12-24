@@ -20,17 +20,12 @@
 #error "picolibc must be built with stdio-exit-flush"
 #endif
 
-FILE *__stdio_file_list;
-
-/* Back to the pristine empty list, for a relaunch of the same linked program after a
-   previous run was cancelled: every FILE fopen allocated for it lived on that run's heap,
-   which the host freed with the abandoned coroutine. startup.c calls this hook through a weak no-op default. */
-__attribute__((visibility("hidden"))) void xila_stdio_list_reset(void) {
-    __stdio_file_list = NULL;
+FILE **xila_file_list(void) {
+    return &xila_process.files;
 }
 
 void _bufio_exit_flush(void) {
-    for (FILE *file = __stdio_file_list; file != NULL;) {
+    for (FILE *file = xila_process.files; file != NULL;) {
         FILE *next = ((struct __file_bufio *)file)->next;
         (void)fflush(file);
         file = next;
@@ -39,8 +34,8 @@ void _bufio_exit_flush(void) {
 
 /* Match picolibc's weak references so images using neither stream still
  * omit their FILE objects and buffers. */
-extern FILE *const stdout __attribute__((weak));
-extern FILE *const stderr __attribute__((weak));
+extern const struct xila_stream xila_stdout __attribute__((weak));
+extern const struct xila_stream xila_stderr __attribute__((weak));
 
 /* Only a descriptor-backed buffered stream names a descriptor: one whose functions take
    a pointer (__BFPTR) holds a pointer in the same field. */
@@ -65,20 +60,20 @@ static void flush_available(FILE *file) {
 }
 
 void xila_stdio_exit_with_stopped_threads(void) {
-    for (FILE *file = __stdio_file_list; file != NULL; file = ((struct __file_bufio *)file)->next)
+    for (FILE *file = xila_process.files; file != NULL; file = ((struct __file_bufio *)file)->next)
         keep_stream_descriptor(file);
-    if (&stdout)
+    if (&xila_stdout)
         keep_stream_descriptor(stdout);
-    if (&stderr)
+    if (&xila_stderr)
         keep_stream_descriptor(stderr);
 
     /* Close raw descriptors first, so pipe readers can see EOF. Keep the
        descriptors backing FILE buffers open until their final writes. */
     xila_fd_close_before_exit_flush();
-    for (FILE *file = __stdio_file_list; file != NULL; file = ((struct __file_bufio *)file)->next)
+    for (FILE *file = xila_process.files; file != NULL; file = ((struct __file_bufio *)file)->next)
         flush_available(file);
-    if (&stdout)
+    if (&xila_stdout)
         flush_available(stdout);
-    if (&stderr)
+    if (&xila_stderr)
         flush_available(stderr);
 }

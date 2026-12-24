@@ -200,6 +200,12 @@ image without a copy of its code in RAM. It is off by default. The facade featur
 
    For ESP32-S3, use `xtensa-esp32s3-elf-gcc` without the `-m` options, and for example
    the bases `0x42012000` and `0x3c012000`.
+
+   For the C or Rust SDK, also pass `--defsym=XILA_CURRENT_STARTUP=<address>`
+   to the linker. Use the function pointer value of `__xila_current_startup`
+   in the target firmware. Keep the low bit set for Thumb. Relink if a firmware
+   update moves the function. The loader reports `StoredRelocation` for a stale
+   address. A RAM image gets the same pointer from the loader before execution.
 2. Install the file with `code_store::Store`.
 3. Call `StoredImage::open` once. It checks the digest and the ELF rules.
 4. Call `StoredImage::start` for each process. Poll the future on a task, or drop it
@@ -219,6 +225,22 @@ data access and for instruction fetch.
 [Decision 0401](../../documentation/decisions/0401-run-native-images-from-the-code-store.md)
 gives the contract for each board. The host test maps the store file at the linked
 address. No board backend exists yet.
+
+The SDK gets the system table and capabilities from the calling coroutine.
+C startup allocates the POSIX record and standard streams on the process heap.
+User globals and optional library state such as `environ`, `getopt` and the
+stack protector guard still prevent execution from the store.
+
+To check both SDK examples, build the C SDK for `thumbv7em-none-eabihf` and
+`riscv32imac-unknown-none-elf` first. From the repository root, use the SDK
+nightly with Rust sources for the link step. The test uses example firmware
+addresses. It checks the ELF files without executing target instructions.
+
+```sh
+export XILA_STORED_HELLO="$PWD/target/stored-hello"
+python3 tools/sdk/stored_hello.py "$XILA_STORED_HELLO"
+cargo test --locked -p xila-native-loader --features stored_image --lib -- stored_sdk_hello --ignored
+```
 
 ## Platform registration
 

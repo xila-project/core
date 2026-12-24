@@ -487,18 +487,17 @@ int main(void) { return 0; }
                                 f"{name}: {colliding} is global: {symbols[colliding]}")
             # crt0's globals are localized too; xila_main comes from the POSIX archive and
             # is localized like everything else (undefined only when the archive lacks it).
-            for crt0_symbol in ("xila_sdk_system_table", "xila_sdk_process", "xila_sdk_fallback_system_table"):
+            for crt0_symbol in ("xila_sdk_current_table", "xila_sdk_current_process", "xila_sdk_fallback_system_table"):
                 self.assertTrue(symbols[crt0_symbol].islower(), f"{name}: {crt0_symbol}")
             self.assertIn(symbols.get("xila_main", "U"), ("U", "t"), f"{name}: xila_main")
-            # No weak undefined (`w`) symbol survives, and no strong undefined (`U`) one
-            # either: nothing can bind to a host symbol such as glibc's `stderr`.
+            # Only the firmware startup accessor remains undefined.
             weak, strong = nm_undefined(output)
             self.assertEqual(weak, [], f"{name}: weak undefined left: {weak}")
-            self.assertEqual(strong, [], f"{name}: strong undefined left: {strong}")
+            self.assertEqual(strong, ["__xila_current_startup"])
             # Verify the build.py archive helper agrees with the direct checks above.
             self.assertEqual(
                 build.nm_archive_symbols(output, tool("llvm-nm")),
-                ({entry: "T"}, [], []),
+                ({entry: "T"}, [], ["__xila_current_startup"]),
             )
 
     def test_the_two_archives_link_into_one_binary_without_collisions(self):
@@ -508,13 +507,13 @@ int main(void) { return 0; }
         host = self.root / "host.c"
         host.write_text(
             '#include <stdio.h>\n#include "application.h"\n'
+            'static XilaStartup startup;\nconst XilaStartup *__xila_current_startup(void) { return &startup; }\n'
             + "".join(f"extern int {entry}(const XilaStartup *);\n"
                       for entry, _o, _b, _op in self.entries.values())
             + "int main(void) {\n"
               "  XilaSystemTable system_table = {0};\n"
               "  system_table.size = sizeof(XilaSystemTable);\n"
               "  system_table.version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR;\n"
-              "  XilaStartup startup = {0};\n"
               "  startup.size = sizeof(XilaStartup);\n"
               "  startup.system_table = &system_table;\n"
             + "".join(f'  printf("{name}=%d\\n", {entry}(&startup));\n'
@@ -551,10 +550,10 @@ int main(void) { return (&stderr == NULL && xila_missing_hook == NULL) ? 0 : 1; 
         self.weak_archive = self.root / "libweak.a"
         self.link("xila_weak_entry", self.weak_archive, [self.root / "prog_weak.o"])
 
-    def test_the_archive_keeps_no_weak_or_strong_undefined_symbol(self):
+    def test_only_the_startup_accessor_remains_undefined(self):
         weak, strong = nm_undefined(self.weak_archive)
         self.assertEqual(weak, [], f"weak undefined left: {weak}")
-        self.assertEqual(strong, [], f"strong undefined left: {strong}")
+        self.assertEqual(strong, ["__xila_current_startup"])
         # The weak symbols are local absolute zeros now: the archive reads them as null.
         symbols = nm_symbols(self.weak_archive)
         self.assertEqual(symbols.get("stderr"), "a")
@@ -564,12 +563,12 @@ int main(void) { return (&stderr == NULL && xila_missing_hook == NULL) ? 0 : 1; 
         host = self.root / "host.c"
         host.write_text(
             '#include <stdio.h>\n#include "application.h"\n'
+            'static XilaStartup startup;\nconst XilaStartup *__xila_current_startup(void) { return &startup; }\n'
             "extern int xila_weak_entry(const XilaStartup *);\n"
             "int main(void) {\n"
             "  XilaSystemTable system_table = {0};\n"
             "  system_table.size = sizeof(XilaSystemTable);\n"
             "  system_table.version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR;\n"
-            "  XilaStartup startup = {0};\n"
             "  startup.size = sizeof(XilaStartup);\n"
             "  startup.system_table = &system_table;\n"
             '  fprintf(stderr, "host stderr ok\\n");\n'
@@ -599,12 +598,12 @@ int main(void) { return (&stderr == NULL && xila_missing_hook == NULL) ? 0 : 1; 
                       [self.root / "prog_strong.o"])
         self.assertIn("missing_strong", str(raised.exception))
         self.assertIn("--allow-undefined", str(raised.exception))
-        # Allowed explicitly, the archive keeps exactly that one undefined symbol.
+        # Allowed explicitly, the archive also keeps this symbol.
         self.link("xila_strong_entry", self.root / "libstrong.a",
                   [self.root / "prog_strong.o"], allow_undefined=["missing_strong"])
         weak, strong = nm_undefined(self.root / "libstrong.a")
         self.assertEqual(weak, [])
-        self.assertEqual(strong, ["missing_strong"])
+        self.assertEqual(strong, ["__xila_current_startup", "missing_strong"])
 
     def test_rejects_weak_undefined_function_with_direct_call_relocation(self):
         source = self.root / "prog_weak_call.c"
@@ -671,13 +670,13 @@ class RealSdkLinkedProgramTest(FakeSdkTestCase):
         self.compile_sdk_object(app, app_object)
         archive = self.root / "libapp.a"
         self.link(self.ENTRY, archive, [app_object])
-        # The archive exposes only its entry and leaves nothing undefined.
+        # The archive exposes its entry and imports the startup accessor.
         symbols = nm_symbols(archive)
         global_defined = {s: k for s, k in symbols.items() if k.isupper() and k != "U"}
         self.assertEqual(global_defined, {self.ENTRY: "T"})
         weak, strong = nm_undefined(archive)
         self.assertEqual(weak, [])
-        self.assertEqual(strong, [])
+        self.assertEqual(strong, ["__xila_current_startup"])
 
         # Link into a default PIE host binary (no -no-pie), like a Rust test binary; the
         # harness itself uses glibc's printf/fprintf, so a weak `stderr` left in the

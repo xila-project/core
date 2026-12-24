@@ -811,7 +811,7 @@ fn checks_the_xila_version<A: Abi>() {
     let running = xila_version::RUNNING;
     let check = |declared: Version| {
         let file = with_note::<A>(declared.packed());
-        Elf::<A>::parse(&file)?.check_abi()
+        Elf::<A>::parse(&file)?.check_abi().map(|_| ())
     };
     assert_eq!(check(running), Ok(()));
     // Before 1.0 an older minor is refused as well; from 1.0 it runs.
@@ -1157,6 +1157,33 @@ mod stored {
         }
         let invalid = Err(Error::InvalidLifecycleEntry);
         assert_eq!(check::<A>(&file, data, EXECUTION), invalid);
+    }
+
+    #[test]
+    #[ignore = "link both 32-bit SDK examples with tools/sdk/stored_hello.py first"]
+    fn stored_sdk_hello() {
+        extern crate std;
+        fn examples<A: Abi>(target: &str, accessor: usize) {
+            let directory =
+                std::path::PathBuf::from(std::env::var_os("XILA_STORED_HELLO").unwrap())
+                    .join(target);
+            for name in ["c.elf", "rust.elf", "writable.elf"] {
+                let bytes = std::fs::read(directory.join(name)).unwrap();
+                let elf = Elf::<A>::parse(&bytes).unwrap();
+                elf.check_startup(accessor).unwrap();
+                assert_eq!(elf.check_startup(0), Err(Error::StoredRelocation));
+                let result = elf.check_stored(0x82000, 0x82000);
+                let expected = if name == "writable.elf" {
+                    Err(Error::WritableStorage)
+                } else {
+                    Ok(())
+                };
+                assert_eq!(result, expected, "{target} {name}");
+            }
+        }
+        examples::<Arm32>("thumbv7em-none-eabihf", 0x10001);
+        // The build script checks the RISC-V attributes against the SDK target.
+        examples::<Riscv32>("riscv32imac-unknown-none-elf", 0x10000);
     }
 
     #[test]

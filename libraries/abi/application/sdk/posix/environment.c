@@ -12,22 +12,12 @@ struct env_value {
     char value[]; /* NUL-terminated value, then NUL-terminated name */
 };
 
-static struct env_value *values;
-
-/* Drop the getenv cache, for a relaunch of the same linked program after a previous run:
-   the cached values were allocated on that run's heap, which the host freed. startup.c
-   calls this hook through a weak no-op default, so an image that never calls getenv does
-   not link this file. */
-__attribute__((visibility("hidden"))) void xila_env_cache_reset(void) {
-    values = NULL;
-}
-
 static const char *value_name(const struct env_value *entry) {
     return entry->value + entry->length + 1;
 }
 
 static struct env_value **find_value(const char *name) {
-    struct env_value **link = &values;
+    struct env_value **link = &xila_process.values;
     while (*link != NULL && strcmp(value_name(*link), name) != 0)
         link = &(*link)->next;
     return link;

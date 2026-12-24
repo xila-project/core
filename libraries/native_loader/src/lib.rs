@@ -202,7 +202,7 @@ impl LoadedImage {
         max_image_size: usize,
         #[cfg(shared_libraries)] dependencies: alloc::vec::Vec<library::Lease>,
     ) -> Result<Self, Error> {
-        elf.check_abi()?;
+        let startup_slot = elf.check_abi()?;
         if elf.layout.size() > max_image_size {
             return Err(Error::ImageTooLarge);
         }
@@ -244,6 +244,10 @@ impl LoadedImage {
         elf.bind(image, |id| {
             library::resolve(&loaded.mapping.dependencies, id)
         })?;
+        if let Some(offset) = startup_slot {
+            let accessor = abi_application::__xila_current_startup as *const () as usize;
+            image[offset..offset + size_of::<usize>()].copy_from_slice(&accessor.to_ne_bytes());
+        }
         elf.check_array_entries(image, exec_addr)?;
         unsafe { memory.finish_writes(allocation, elf.layout, &mut elf.regions()) }?;
         #[cfg(feature = "gdb-jit")]

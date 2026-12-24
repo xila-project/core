@@ -14,13 +14,15 @@ int32_t xila_main(const XilaStartup *startup) {
     return 42;
 }
 
+extern int32_t xila_linked_start(const XilaStartup *startup);
+
+void sdk_test_unavailable(void) {
+    assert(xila_file_flush(NULL) == XILA_STATUS_UNAVAILABLE);
+}
+
 int32_t sdk_test_startup(const XilaStartup *startup) {
-    assert(xila_file_flush(NULL) == XILA_STATUS_UNAVAILABLE);
-    assert(_xila_start(NULL) == -1);
-    assert(xila_file_flush(NULL) == XILA_STATUS_UNAVAILABLE);
-    int32_t result = _xila_start(startup);
-    assert(xila_file_flush(NULL) == XILA_STATUS_UNAVAILABLE);
-    return result;
+    assert(xila_linked_start(NULL) == -1);
+    return xila_linked_start(startup);
 }
 
 void sdk_test_versions(void) {

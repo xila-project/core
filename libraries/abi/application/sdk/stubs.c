@@ -1,7 +1,8 @@
 /* Generated from XilaSystemTable. Do not edit. */
 #include "stubs.h"
 
-extern const XilaSystemTable *xila_sdk_system_table;
+extern const XilaSystemTable *xila_sdk_current_table(void);
+#define xila_sdk_system_table xila_sdk_current_table()
 
 static XilaStatus unavailable_directory_open(XilaDirectory const * parent, char const * path, size_t path_length, uint32_t rights, XilaDirectory * * directory) {
     (void)parent;
