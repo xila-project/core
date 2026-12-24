@@ -61,9 +61,9 @@ The store cannot tell a cut from later damage, so it prefers access to the image
 On 2026-12-24 the Thumb probe used 172608 bytes of flash and 140 of static RAM at the base and with the feature off.
 Increasing the limit from 16 to 32 slots added 8 bytes of flash and 20 bytes of state for the wider mask and extra readers.
 The mask adds 56 bytes of flash and 4 bytes of caller state. The recovery rules did not change the total.
-With all three, the probe uses 176552 bytes of flash. Static RAM stays at 140. The store uses 76 bytes, the writer 24, the verified guard 56 and a lease 12.
+With all three, the probe uses 176640 bytes of flash. Static RAM stays at 140. The store uses 76 bytes, the writer 24, the verified guard 56 and a lease 12.
 The original 16-slot scan saved 128 bytes of state and 136 bytes of flash against a range index. A scan now takes at most 33 passes.
-The study measured 2964 bytes of text without records. This link adds 3920 bytes of text and 24 of constants.
+The study measured 2964 bytes of text without records. This link adds 4008 bytes of text and 24 of constants.
 Readback shares the hash implementation.
 The study included relocation. Peak stack and processor time remain unmeasured.
 

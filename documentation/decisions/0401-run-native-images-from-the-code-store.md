@@ -38,12 +38,12 @@ Measured on 2026-12-24 with the size probe on `thumbv7em-none-eabihf` and Rust 1
 | Build | Flash (bytes) | Static RAM (bytes) |
 |---|---:|---:|
 | Base, and feature off | 172608 | 140 |
-| Code store | 176552 | 140 |
-| RAM loader (213068 before this change) | 213084 | 180 |
-| Code store and RAM loader | 217028 | 180 |
-| Code store, RAM loader and stored launch | 219452 | 180 |
+| Code store | 176640 | 140 |
+| RAM loader | 213124 | 180 |
+| Code store and RAM loader | 217156 | 180 |
+| Code store, RAM loader and stored launch | 219604 | 180 |
 
-The stored launch adds 2424 bytes of flash and no static RAM to the store and the RAM loader. The shared launch code changes the size of the RAM loader by 16 bytes. The three rows with a loader include the process runtime.
+The stored launch adds 2448 bytes of flash and no static RAM to the store and the RAM loader. When it was added, the shared launch code changed the size of the RAM loader by 16 bytes. The three rows with a loader include the process runtime.
 
 `fixtures/stored.c` needs a RAM image of 484 bytes with the loader of 0205 and none from the store. This link uses the command of `fixtures/build.sh` with GCC for Cortex-M4F, `-Os` and `XILA_DATA_ALIGN=16`. The process record decreases from 504 to 496 bytes. Each running process saves 492 bytes. A checked image costs 76 bytes once, for all its processes. The saving grows with the size of the image. Processor time is not measured.
 
