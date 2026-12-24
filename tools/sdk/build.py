@@ -1469,24 +1469,33 @@ def check_data_alignment(image, elf, alignment):
                  f" (the text end {end:#x} rounded up to {alignment} bytes)")
 
 
+def rust_example_cargo():
+    """The Cargo command and environment of the Rust example.
+
+    Its `build-std` needs the pinned nightly: a stable Cargo ignores it without an error.
+    """
+    nightly = tomllib.loads((ROOT / "mise.toml").read_text())["vars"]["nightly_version"]
+    # Core's target rustflags take precedence over the example's build.rustflags.
+    # Pass the example's flags explicitly to override the host's mold driver option.
+    config = tomllib.loads((SDK_SOURCE / "sdk/rust/hello/.cargo/config.toml").read_text())
+    env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS="\x1f".join(config["build"]["rustflags"]))
+    return ["rustup", "run", nightly, "cargo"], env
+
+
 def rust_example(args):
     """Build an independent PIC sysroot for each selected Rust guest and verify its image."""
     from check_elf import Elf, SHT_REL, SHT_RELA
 
-    nightly = tomllib.loads((ROOT / "mise.toml").read_text())["vars"]["nightly_version"]
+    cargo, env = rust_example_cargo()
     example = SDK_SOURCE / "sdk/rust/hello"
     output = OUTPUT / "rust-hello"
-    # Core's target rustflags take precedence over the example's build.rustflags.
-    # Pass the example's flags explicitly to override the host's mold driver option.
-    config = tomllib.loads((example / ".cargo/config.toml").read_text())
-    env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS="\x1f".join(config["build"]["rustflags"]))
     selected = (
         (args.target,)
         if args.target
         else [name for name, cfg in TARGETS.items() if cfg.get("rust_example", True)]
     )
     for target in selected:
-        run(["rustup", "run", nightly, "cargo", "build", "--locked", "--release",
+        run([*cargo, "build", "--locked", "--release",
              "--target", target, "--target-dir", output], cwd=example, env=env)
         image = output / target / "release/xila-rust-hello"
         verify_image(image, target)
@@ -1503,7 +1512,7 @@ def rust_example(args):
 
     if HOST_TARGET in selected:
         lifecycle_output = OUTPUT / "rust-lifecycle"
-        run(["rustup", "run", nightly, "cargo", "build", "--locked", "--release",
+        run([*cargo, "build", "--locked", "--release",
              "--target", HOST_TARGET, "--target-dir", lifecycle_output,
              "--features", "lifecycle-test"], cwd=example, env=env)
         image = lifecycle_output / HOST_TARGET / "release/xila-rust-hello"

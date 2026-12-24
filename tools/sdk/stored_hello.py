@@ -1,6 +1,5 @@
 """Link the C and Rust hello examples for the stored-image loader test."""
 import argparse
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -37,11 +36,11 @@ def link(target, output):
                  "--defsym=XILA_CURRENT_STARTUP=" + address, "-T", script]
 
     # Use the runtime without the default RAM linker script.
-    cargo = os.environ.get("CARGO", "cargo")
-    subprocess.run([cargo, "rustc", "--release", "--locked", "--no-default-features",
+    cargo, env = build.rust_example_cargo()
+    subprocess.run([*cargo, "rustc", "--release", "--locked", "--no-default-features",
                     "--target", target, "--target-dir", output, "--",
                     *(f"-Clink-arg={arg}" for arg in arguments)],
-                   cwd=build.SDK_SOURCE / "sdk/rust/hello", check=True)
+                   cwd=build.SDK_SOURCE / "sdk/rust/hello", env=env, check=True)
     release = output / target / "release"
     shutil.copyfile(release / "xila-rust-hello", output / "rust.elf")
     finish(output / "rust.elf")

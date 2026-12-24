@@ -236,7 +236,7 @@ run = """
 set -eu
 rustup toolchain install {{ vars.nightly_version }} --profile minimal --component rust-src
 export XILA_STORED_HELLO="$PWD/target/stored-hello"
-rustup run {{ vars.nightly_version }} uv run --no-project python tools/sdk/stored_hello.py \
+uv run --no-project python tools/sdk/stored_hello.py \
   "$XILA_STORED_HELLO" ${XILA_SDK_TARGET:+--target="$XILA_SDK_TARGET"}
 cargo test --locked -p xila-native-loader --features stored_image --lib -- stored_sdk_hello --ignored
 """
