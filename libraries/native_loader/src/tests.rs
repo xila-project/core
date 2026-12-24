@@ -570,6 +570,14 @@ fn bounds_the_program_header_count<A: Abi>() {
         file[fields.flags + 8] = count;
         assert!(matches!(Elf::<A>::parse(&file), Err(Error::InvalidHeader)));
     }
+
+    // A table of 32 headers after the file: the three of the fixture and PT_NULL.
+    let mut file = fixture::<A>(true).to_vec();
+    file.extend_from_within(fields.header..fields.header + 3 * fields.program);
+    file.resize(FILE + 32 * fields.program, 0);
+    put::<A>(&mut file, 24 + A::WORD, FILE);
+    write(&mut file, fields.flags + 8, &32u16.to_le_bytes());
+    Elf::<A>::parse(&file).unwrap();
 }
 
 #[test]
