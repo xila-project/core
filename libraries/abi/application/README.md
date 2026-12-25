@@ -592,7 +592,8 @@ directory capability. `LinkedHome::User` (the default) opens the directory recor
 user's account. If the directory cannot be found (it is missing or is a dangling symbolic
 link), the host logs a warning with the account identifier and starts the program without a
 home capability. An invalid account home or any other directory open error stops
-the launch. `LinkedHome::None` grants no capability. `LinkedHome::Path` grants a specified
+the launch. `LinkedHome::UserReadOnly` opens the same directory with read rights only.
+`LinkedHome::None` grants no capability. `LinkedHome::Path` grants a specified
 directory and requires a successful open.
 
 Several linked programs can run on one executor at the same time, so a program must not keep

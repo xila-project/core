@@ -43,6 +43,10 @@ pub use portable_atomic::AtomicBool;
 
 use crate::{Home, MainFuture, NetworkRights, Standard};
 
+/// The rights of a home directory that the program can only read: the ABI's
+/// `XILA_RIGHT_READ`.
+const READ_ONLY_RIGHTS: u8 = abi_application::XILA_RIGHT_READ as u8;
+
 /// The rights of a home directory that the program can read and write: the ABI's
 /// `XILA_RIGHT_READ | XILA_RIGHT_WRITE`.
 const READ_WRITE_RIGHTS: u8 =
@@ -88,6 +92,11 @@ pub enum LinkedHome {
     /// program starts without a home capability.
     /// An invalid account home or any other directory open error stops the launch.
     User,
+    /// The home that the account of the task's user records, with read rights only.
+    /// If the directory cannot be found (it is missing or is a dangling symbolic link), the
+    /// program starts without a home capability.
+    /// An invalid account home or any other directory open error stops the launch.
+    UserReadOnly,
     /// This directory, with these rights.
     Path(Home),
 }
@@ -194,6 +203,9 @@ pub unsafe fn run_linked(
             }),
             LinkedHome::User => Some(HomeGrant::User {
                 rights: READ_WRITE_RIGHTS,
+            }),
+            LinkedHome::UserReadOnly => Some(HomeGrant::User {
+                rights: READ_ONLY_RIGHTS,
             }),
         };
 
