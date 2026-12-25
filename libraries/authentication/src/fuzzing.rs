@@ -6,7 +6,7 @@ use crate::{Result, group::Group, user::User};
 
 /// Parse the bytes of an account record read from the file `file_name`.
 pub fn parse_user_record(bytes: &[u8], file_name: &str) -> Result<User> {
-    crate::user::parse_user_record(bytes, file_name)
+    crate::user::parse_user_record(bytes, file_name).map(|(user, _)| user)
 }
 
 /// Parse the bytes of a group record.
