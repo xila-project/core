@@ -91,10 +91,10 @@ show a placeholder rectangle on a key.
 - A firmware older than this record rejects an appearance record with a
   layout and uses the default appearance.
 - With all six Latin glyph sets, the accent page has four rows of eleven keys.
-  On a screen of 320x240 pixels, such a key is about 26 pixels wide and 18
-  pixels high at 130 dots per inch, and about 24 by 15 pixels at 217 dots per
-  inch. The keyboard height follows the screen width, while the gaps follow the
-  density ([decision 0393](0393-scale-the-interface-with-the-screen-density.md)).
+  On a screen of 320x240 pixels, such a key is about 26 pixels wide at
+  130 dots per inch, and about 24 pixels at 217 dots per inch.
+  [Decision 0405](0405-size-the-on-screen-keyboard-by-density.md) sets the
+  height of the keyboard.
 - The keyboard has no Cyrillic, Chinese or Japanese page.
 - The private keyboard of the file browser, for boards without the system
   keyboard, keeps the LVGL pages.

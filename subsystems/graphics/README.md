@@ -218,6 +218,9 @@ so all keyboards show this page. It has no Cargo feature.
 ## On-screen keyboard layouts
 
 `Manager::enable_on_screen_keyboard` opens a QWERTY keyboard for a text area.
+Its height is 40 density-independent pixels for each row of the page with the
+most rows, at most half of the height of the screen
+([decision 0405](../../documentation/decisions/0405-size-the-on-screen-keyboard-by-density.md)).
 These Cargo features add the other layouts and the accented letters. With all
 of them off, they add no code and no data. The `xila` crate forwards each
 feature as `graphics_<feature>`.
