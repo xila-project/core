@@ -163,7 +163,6 @@ impl User {
     }
 
     /// Return whether the account record grants supplementary `sudo` membership.
-    #[cfg(feature = "user_management")]
     pub(crate) fn has_sudo_grant(&self) -> bool {
         self.sudo
     }

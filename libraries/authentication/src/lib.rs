@@ -286,6 +286,15 @@ async fn load_users(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> {
             }
         };
 
+        // The grant is in the account record. A lost or damaged `sudo` record
+        // must not stop the accounts that have it from loading.
+        if user.has_sudo_grant() && users_manager.get_group_identifier(SUDO_GROUP_NAME).is_err() {
+            match seed::create_sudo_group(context).await {
+                Ok(()) => log::warning!("Restored a missing or damaged sudo group record"),
+                Err(error) => log::error!("Cannot restore the sudo group record: {error}"),
+            }
+        }
+
         let identifier = user.get_identifier();
         match user.register(users_manager).await {
             Ok(()) => {}
