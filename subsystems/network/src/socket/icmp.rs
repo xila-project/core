@@ -184,6 +184,12 @@ impl IcmpSocket {
     ) -> Result<Duration> {
         use wire::{Icmpv4Packet, Icmpv4Repr, Icmpv6Packet, Icmpv6Repr};
 
+        // smoltcp stops the program for the unspecified address, and the
+        // payload starts with a time of 8 bytes.
+        if remote_address.into_smoltcp().is_unspecified() || payload_size < 8 {
+            return Err(Kind::InvalidArgument);
+        }
+
         let mut echo_payload = vec![0u8; payload_size];
         let start_time = self.context.stack.time_manager().monotonic_now();
 
@@ -413,5 +419,39 @@ mod timeout_tests {
             remaining_timeout(start, StdDuration::from_secs(41), timeout),
             Err(Kind::TimedOut)
         );
+    }
+}
+
+#[cfg(test)]
+mod argument_tests {
+    use super::*;
+    use crate::tests::initialize;
+    use core::time::Duration as StdDuration;
+
+    #[task::test]
+    async fn ping_refuses_arguments_that_stop_the_program() {
+        let socket = initialize()
+            .await
+            .new_icmp_socket(256, 256, 1, 1, Some("loopback0"))
+            .await
+            .unwrap();
+        for (address, payload_size) in [
+            (IpAddress::new_ipv4([0; 4]), 32),
+            (IpAddress::new_ipv6([0; 8]), 32),
+            (IpAddress::new_ipv4([127, 0, 0, 1]), 7),
+        ] {
+            assert_eq!(
+                socket
+                    .ping(
+                        &address,
+                        0,
+                        1,
+                        StdDuration::from_secs(1).into(),
+                        payload_size
+                    )
+                    .await,
+                Err(Kind::InvalidArgument)
+            );
+        }
     }
 }

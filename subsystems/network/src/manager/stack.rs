@@ -55,6 +55,9 @@ pub(crate) struct StackInner {
     pub enabled: bool,
     pub interface: smoltcp::iface::Interface,
     pub controller: Box<dyn DirectCharacterDevice>,
+    /// smoltcp stops the program when it is asked for the hardware address of
+    /// an interface without Ethernet frames, so the stack keeps the medium.
+    ethernet_frames: bool,
     pub sockets: smoltcp::iface::SocketSet<'static>,
     pub dhcp_socket: Option<smoltcp::iface::SocketHandle>,
     pub dns_socket: Option<SocketHandle>,
@@ -192,6 +195,7 @@ impl StackInner {
             enabled: true,
             interface,
             controller: Box::new(controller_device),
+            ethernet_frames: matches!(capabilities.medium, Medium::Ethernet),
             sockets,
             retired_sockets: Vec::new(),
             dhcp_socket: None,
@@ -243,6 +247,10 @@ impl StackInner {
 
     pub(crate) fn add_route(&mut self, route: Route) -> Result<()> {
         let route = route.into_smoltcp();
+        // smoltcp stops the program at the first packet for such a gateway.
+        if !route.via_router.is_unicast() {
+            return Err(Kind::InvalidArgument);
+        }
         if let Some(lease) = &mut self.dhcp_lease
             && lease.owns_route
             && lease.route().is_some_and(|owned| {
@@ -354,8 +362,10 @@ impl StackInner {
         &self.dns_servers
     }
 
-    pub(crate) fn set_dhcp_state(&mut self, enabled: bool) {
+    pub(crate) fn set_dhcp_state(&mut self, enabled: bool) -> Result<()> {
         if enabled {
+            // smoltcp stops the program for DHCP without Ethernet frames.
+            self.require_ethernet_frames()?;
             if self.dhcp_socket.is_none() {
                 let handle = self.sockets.add(dhcpv4::Socket::new());
                 self.dhcp_socket = Some(handle);
@@ -364,6 +374,7 @@ impl StackInner {
             self.sockets.remove(handle);
             self.remove_dhcp_lease();
         }
+        Ok(())
     }
 
     /// Apply a configured DHCP lease, replacing the previous one if it differs.
@@ -378,6 +389,8 @@ impl StackInner {
         router: Option<Ipv4Address>,
         dns_servers: Vec<Ipv4Address>,
     ) {
+        // smoltcp does not check the router of a server.
+        let router = router.filter(|router| wire::IpAddress::Ipv4(*router).is_unicast());
         if let Some(lease) = &self.dhcp_lease
             && lease.address == address
             && lease.router == router
@@ -583,6 +596,12 @@ impl StackInner {
 
     pub(crate) fn add_ip_address(&mut self, cidr: IpCidr) -> Result<()> {
         let cidr = cidr.into_smoltcp();
+        // smoltcp stops the program for a multicast or broadcast address, and
+        // for the unspecified IPv6 address. It accepts 0.0.0.0.
+        let address = cidr.address();
+        if !address.is_unicast() && address != wire::IpAddress::Ipv4(Ipv4Address::UNSPECIFIED) {
+            return Err(Kind::InvalidArgument);
+        }
         if let Some(lease) = &mut self.dhcp_lease
             && lease.owns_address
             && wire::IpCidr::Ipv4(lease.address) == cidr
@@ -624,11 +643,30 @@ impl StackInner {
         cidr.as_ref().map(IpCidr::from_smoltcp)
     }
 
-    pub(crate) fn set_hardware_address(&mut self, address: &MacAddress) {
+    /// The hardware address. `Unsupported` for an interface without Ethernet
+    /// frames, which has none.
+    pub(crate) fn require_ethernet_frames(&self) -> Result<smoltcp::wire::EthernetAddress> {
+        if !self.ethernet_frames {
+            return Err(Kind::Unsupported);
+        }
+        match self.interface.hardware_addr() {
+            smoltcp::wire::HardwareAddress::Ethernet(address) => Ok(address),
+            #[allow(unreachable_patterns)]
+            _ => Err(Kind::Unsupported),
+        }
+    }
+
+    /// smoltcp stops the program for a multicast or broadcast address, and on
+    /// an interface without Ethernet frames.
+    pub(crate) fn set_hardware_address(&mut self, address: &MacAddress) -> Result<()> {
+        self.require_ethernet_frames()?;
+        let address = smoltcp::wire::EthernetAddress(*address);
+        if !address.is_unicast() {
+            return Err(Kind::InvalidArgument);
+        }
         self.interface
-            .set_hardware_addr(smoltcp::wire::HardwareAddress::Ethernet(
-                smoltcp::wire::EthernetAddress(*address),
-            ));
+            .set_hardware_addr(smoltcp::wire::HardwareAddress::Ethernet(address));
+        Ok(())
     }
 
     pub(crate) fn get_maximum_transmission_unit(&self) -> usize {
