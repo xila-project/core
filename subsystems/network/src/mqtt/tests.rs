@@ -1210,7 +1210,7 @@ async fn a_connect_packet_that_does_not_fit_ends_the_session() {
     within(async {
         const PORT: u16 = 51246;
         let manager = initialize().await;
-        let command = connect_frame(1, 5, 1, 0, PORT, 0, "x", "user", "secret");
+        let command = connect_frame(1, 5, 1, 0, PORT, 0, "x", "user", &"s".repeat(6));
         // The frame has the smallest permitted buffer. The packet needs one byte more.
         let configuration = Configuration {
             transmit_buffer_size: command.len() as u16 + 8,
@@ -1336,7 +1336,7 @@ async fn a_will_leaves_less_room_for_a_command() {
     check_largest_commands(51247, &connect_with_will(51247), ACCEPTED, 975).await;
     // Here the limit is only one byte below that of the client library. Thus the test fails when
     // a new version of the library adds a property to the packet.
-    let connect = connect_frame(1, 5, 0b1_1101, 0, 51248, 0, "x", "user", "secret");
+    let connect = connect_frame(1, 5, 0b1_1101, 0, 51248, 0, "x", "user", &"s".repeat(6));
     check_largest_commands(51248, &add_will(connect), ACCEPTED_5, 965).await;
 }
 
