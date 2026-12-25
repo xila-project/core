@@ -380,7 +380,7 @@ The theme has no shadows or gradients, and the mode keeps its rounded corners an
 
 ## Window events
 
-Each window has a fixed event ring with `WINDOW_EVENT_QUEUE_CAPACITY` (16) regular slots and one slot reserved for `CloseRequested`. The ring lives inside the window object and requires no allocation. The window handles widget creation and deletion internally and never queues hover, drawing, hit test, invalidation or layout notifications. The rest falls in four tiers, from the least to the most important:
+Each window has a fixed event ring with `WINDOW_EVENT_QUEUE_CAPACITY` (16) regular slots and one slot reserved for `CloseRequested`. The ring lives inside the window object and requires no allocation. An event holds one payload, a key (`Event::key()`) or a pointer position (`Event::pointer()`), so a slot is 16 bytes on a 32-bit target. The window handles widget creation and deletion internally and never queues hover, drawing, hit test, invalidation or layout notifications. The rest falls in four tiers, from the least to the most important:
 
 | Tier | Events | Coalesced |
 |---|---|---|
@@ -500,7 +500,8 @@ foreign target is absent. Navigation keys keep their LVGL values.
 Character bytes use the range `0x100` through `0x1ff`. Pointer fields
 contain the values captured when the event occurred. A short or invalid
 buffer leaves the event queued. An empty queue returns `End` and leaves
-outputs unchanged.
+outputs unchanged. Each pointer value is in the range of a signed 16-bit
+integer. A larger value takes the nearest limit of the range.
 
 `window_wait_event` (identifier `0xf034`, added in minor version 1) takes
 the window handle and a timeout in milliseconds. A timeout of zero checks

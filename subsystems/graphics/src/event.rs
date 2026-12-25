@@ -18,10 +18,16 @@ use core::{ffi::c_void, ptr::NonNull};
 pub struct Event {
     pub code: EventKind,
     pub(super) target: *mut lvgl::lv_obj_t,
-    pub key: Option<Key>,
-    /// Pointer position relative to the target content, plus content width/height,
-    /// captured at event time rather than when a consumer drains the queue.
-    pub pointer: Option<[i32; 4]>,
+    pub(super) payload: Payload,
+}
+
+/// The data of an event. An event of a key has no pointer position, so one
+/// field holds both and each slot of the window queue stays small.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Payload {
+    Empty,
+    Key(Key),
+    Pointer([i16; 4]),
 }
 
 impl Event {
@@ -91,9 +97,35 @@ impl Event {
         Self {
             code,
             target,
-            key,
-            pointer: None,
+            payload: match key {
+                Some(key) => Payload::Key(key),
+                None => Payload::Empty,
+            },
         }
+    }
+
+    /// The key of a key event.
+    pub fn key(&self) -> Option<Key> {
+        match self.payload {
+            Payload::Key(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// Pointer position relative to the target content, plus content width and
+    /// height, captured at event time rather than when a consumer drains the
+    /// queue. Each value is limited to the range of `i16`.
+    pub fn pointer(&self) -> Option<[i32; 4]> {
+        match self.payload {
+            Payload::Pointer(values) => Some(values.map(i32::from)),
+            _ => None,
+        }
+    }
+
+    /// Replaces the data of the event with a pointer position.
+    pub(super) fn set_pointer(&mut self, values: [i32; 4]) {
+        let limit = |value: i32| value.clamp(i16::MIN.into(), i16::MAX.into()) as i16;
+        self.payload = Payload::Pointer(values.map(limit));
     }
 }
 
@@ -329,7 +361,21 @@ impl From<lvgl::lv_event_code_t> for EventKind {
 #[cfg(test)]
 mod tests {
     use super::{Event, EventKind};
-    use core::ptr;
+    use core::{mem::size_of, ptr};
+
+    #[test]
+    fn a_queue_slot_holds_one_payload() {
+        // 16 bytes on a 32-bit target, 24 bytes on a 64-bit target.
+        assert!(size_of::<Option<Event>>() <= size_of::<usize>() + 16);
+    }
+
+    #[test]
+    fn a_pointer_position_is_limited_to_its_range() {
+        let mut event = Event::new(EventKind::Pressed, ptr::null_mut(), None);
+        event.set_pointer([-40_000, 40_000, 320, 240]);
+        assert_eq!(event.pointer(), Some([-32_768, 32_767, 320, 240]));
+        assert_eq!(event.key(), None);
+    }
 
     #[test]
     fn a_cleared_target_matches_no_candidate() {
