@@ -584,6 +584,56 @@ class WorkflowPolicy(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 check(True, description)
 
+    def test_size_gate_rejects_growth_and_stale_baselines(self):
+        specification = importlib.util.spec_from_file_location(
+            "measure", ROOT / "tools/size_probe/measure.py"
+        )
+        measure = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(measure)
+
+        baseline = {
+            "default": {".text": 10000, ".rodata": 2000, ".data": 100, ".bss": 40}
+        }
+
+        def entry(text=10000, bss=40):
+            return {"default": {".text": text, ".rodata": 2000, ".data": 100, ".bss": bss}}
+
+        # Noise within FLASH_LIMIT in either direction passes.
+        for text in (10000 - measure.FLASH_LIMIT, 10000, 10000 + measure.FLASH_LIMIT):
+            _, failed = measure.table(entry(text=text), baseline)
+            self.assertFalse(failed)
+
+        # Flash growth beyond FLASH_LIMIT fails.
+        too_big = entry(text=10000 + measure.FLASH_LIMIT + 1)
+        _, failed = measure.table(too_big, baseline)
+        self.assertTrue(failed)
+        grown, smaller = measure.limit_failures(too_big, baseline)
+        self.assertEqual(smaller, [])
+        message = measure.failure_message(grown, smaller)
+        self.assertIn(str(12100 + measure.FLASH_LIMIT + 1), message)
+
+        # Flash far below the baseline fails and prints the new value.
+        too_small = entry(text=10000 - measure.FLASH_LIMIT - 1)
+        _, failed = measure.table(too_small, baseline)
+        self.assertTrue(failed)
+        grown, smaller = measure.limit_failures(too_small, baseline)
+        self.assertEqual(grown, [])
+        message = measure.failure_message(grown, smaller)
+        self.assertIn("too large", message)
+        self.assertIn(str(12100 - measure.FLASH_LIMIT - 1), message)
+        self.assertIn("Size baseline update:", message)
+
+        # Static RAM is exact: both growth and shrinkage fail.
+        for bss, expect_grown in ((41, True), (39, False)):
+            current = entry(bss=bss)
+            _, failed = measure.table(current, baseline)
+            self.assertTrue(failed)
+            grown, smaller = measure.limit_failures(current, baseline)
+            self.assertEqual(bool(grown), expect_grown)
+            self.assertEqual(bool(smaller), not expect_grown)
+            message = measure.failure_message(grown, smaller)
+            self.assertIn(str(100 + bss), message)
+
     def test_branch_rule_names_every_job_of_primary_ci(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("workflow_call:", text)
