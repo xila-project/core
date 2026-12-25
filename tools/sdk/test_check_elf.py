@@ -418,7 +418,9 @@ class LoaderRules(unittest.TestCase):
                                               (tags.DT_RELA_ENTRY, 24)])), [])
 
     def test_program_header_counts(self):
-        self.problems(image(extra_segments=[0x6474E551] * 16), "program headers")
+        # The image has three headers of its own.
+        self.assertEqual(check(image(extra_segments=[0x6474E551] * 29)), [])
+        self.problems(image(extra_segments=[0x6474E551] * 30), "program headers")
 
 
 @unittest.skipUnless(sys.platform == "linux" and os.uname().machine == "x86_64",

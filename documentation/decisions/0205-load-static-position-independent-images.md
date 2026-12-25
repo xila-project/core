@@ -43,8 +43,9 @@ Defer runtime symbol binding and execute-in-place flash images. Apply no
 firmware symbol table to an application image: the loader refuses any
 relocation that is not relative (Core #725). Reject images the target cannot
 run before allocating: wrong `e_flags`, an alignment that is not a power of two
-or above 64 KiB, more than 16 program headers, or `ET_DYN` without `PT_DYNAMIC`
-(Core #725). Shared-library dependencies with `DT_NEEDED`, hashed symbol
+or above 64 KiB, more than 32 program headers, or `ET_DYN` without `PT_DYNAMIC`
+(Core #725). The limit of program headers was 16 until Core #1464: a Rust
+program can have 15. Shared-library dependencies with `DT_NEEDED`, hashed symbol
 identifiers or `dlopen` are not implemented (Core #690).
 
 ## Consequences

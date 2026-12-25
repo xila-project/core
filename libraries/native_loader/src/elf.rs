@@ -37,8 +37,10 @@ fn instruction<A: Abi>(address: usize) -> Option<(usize, usize)> {
     };
     ((!A::THUMB_ONLY || thumb) && code.is_multiple_of(alignment)).then_some((code, alignment))
 }
-/// Largest accepted program header table. Real static PIEs carry fewer than ten.
-pub(crate) const MAX_PROGRAM_HEADERS: usize = 16;
+/// Largest accepted program header table. A Rust static PIE can carry 15. The
+/// load compares each pair of `PT_LOAD` segments and scans the table for each
+/// relocation, so the limit also bounds the work for a hostile file.
+pub(crate) const MAX_PROGRAM_HEADERS: usize = 32;
 /// Largest accepted segment alignment, a power of two. It bounds the padding
 /// requested from the platform allocator when an image is linked with the
 /// default (megabyte-sized) page alignment by mistake.

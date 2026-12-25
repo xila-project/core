@@ -8,7 +8,7 @@ instruction literal. The relocation can target an executable segment regardless
 of the presence of `DT_TEXTREL`. The loader rejects interpreters, dynamic
 dependencies, native ELF TLS, and symbol-based relocations.
 
-An image must be an `ET_DYN` file with a `PT_DYNAMIC` segment, at most 16
+An image must be an `ET_DYN` file with a `PT_DYNAMIC` segment, at most 32
 program headers, and power-of-two segment alignments up to 64 KiB. Its
 `e_flags` must match the target: Arm needs EABI version 5 and the target's
 float ABI (hard on `eabihf`), and RISC-V needs the target's float ABI, with

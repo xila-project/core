@@ -262,7 +262,7 @@ fn rejects_malformed_elfs<A: Abi>() {
             Error::InvalidAlignment,
         ),
         // The ELF type, the program header count and an absent dynamic section.
-        (fields.flags + 8, &[17], Error::InvalidHeader),
+        (fields.flags + 8, &[33], Error::InvalidHeader),
         (fields.flags + 8, &[0], Error::InvalidHeader),
         (fields.program_field(2, 0), &[0], Error::InvalidDynamic),
         (RELOC + w, &[1], Error::UnsupportedRelocation(1)),
@@ -570,6 +570,14 @@ fn bounds_the_program_header_count<A: Abi>() {
         file[fields.flags + 8] = count;
         assert!(matches!(Elf::<A>::parse(&file), Err(Error::InvalidHeader)));
     }
+
+    // A table of 32 headers after the file: the three of the fixture and PT_NULL.
+    let mut file = fixture::<A>(true).to_vec();
+    file.extend_from_within(fields.header..fields.header + 3 * fields.program);
+    file.resize(FILE + 32 * fields.program, 0);
+    put::<A>(&mut file, 24 + A::WORD, FILE);
+    write(&mut file, fields.flags + 8, &32u16.to_le_bytes());
+    Elf::<A>::parse(&file).unwrap();
 }
 
 #[test]
