@@ -625,3 +625,23 @@ async fn tables_keep_identifier_order_after_insertions_and_removals() {
         UserIdentifier::new(3)
     );
 }
+
+#[test]
+async fn register_user_keeps_the_root_group_for_root() {
+    let manager = Manager::new();
+    let user = UserIdentifier::new(1000);
+
+    assert_eq!(
+        manager.register_user(
+            user,
+            "alice",
+            GroupIdentifier::ROOT,
+            "/users/alice",
+            false,
+            false
+        ),
+        Err(Error::InvalidGroupIdentifier)
+    );
+    assert!(!manager.exists_user(user).unwrap());
+    assert!(!manager.is_in_group(user, GroupIdentifier::ROOT));
+}

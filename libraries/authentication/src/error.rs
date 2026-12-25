@@ -113,7 +113,7 @@ pub enum Error {
     /// The group is the primary group of an account
     #[cfg(feature = "user_management")]
     PrimaryGroup,
-    /// The group is reserved and cannot be deleted
+    /// The group is reserved
     #[cfg(feature = "user_management")]
     ReservedGroup,
     /// Failed to remove a user from the users manager

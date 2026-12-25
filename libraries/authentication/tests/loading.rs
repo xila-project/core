@@ -161,7 +161,7 @@ async fn record_readers_stop_at_one_byte_over_the_limit() {
 }
 
 #[task::test]
-async fn boot_skips_an_oversize_group_and_an_account_with_excess_nesting() {
+async fn boot_skips_an_oversize_group_and_accounts_that_cannot_load() {
     log::initialize(&CAPTURE).unwrap();
     let context = fixture().await;
     let virtual_file_system = context.virtual_file_system;
@@ -188,6 +188,15 @@ async fn boot_skips_an_oversize_group_and_an_account_with_excess_nesting() {
     File::write_to_path(virtual_file_system, task, user_path, bad_user)
         .await
         .unwrap();
+    // Read before `good`: only root is a member of the root group.
+    File::write_to_path(
+        virtual_file_system,
+        task,
+        "/system/accounts/users/eve",
+        br#"{"identifier":1004,"name":"eve","primary_group":0,"hash":"","salt":""}"#,
+    )
+    .await
+    .unwrap();
     let good_user =
         br#"{"identifier":1001,"name":"good","primary_group":1000,"hash":"","salt":""}"#;
     File::write_to_path(
@@ -219,6 +228,12 @@ async fn boot_skips_an_oversize_group_and_an_account_with_excess_nesting() {
         loaded.get_user_name(users::UserIdentifier::new(1003)),
         Err(users::Error::InvalidUserIdentifier)
     );
+    assert!(!loaded.is_in_group(users::UserIdentifier::new(1004), GroupIdentifier::ROOT));
+    assert!(
+        !loaded
+            .exists_user(users::UserIdentifier::new(1004))
+            .unwrap()
+    );
     let logs = messages();
     assert!(
         logs.iter()
@@ -228,6 +243,11 @@ async fn boot_skips_an_oversize_group_and_an_account_with_excess_nesting() {
     assert!(
         logs.iter()
             .any(|message| message.contains("Skipped an account record")),
+        "{logs:?}"
+    );
+    assert!(
+        logs.iter()
+            .any(|message| message.contains("account record with an invalid group")),
         "{logs:?}"
     );
 
@@ -413,7 +433,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     let root = authentication::user::User::new(
         1500,
         "root".into(),
-        0,
+        1000,
         "/users/root-record".into(),
         String::new(),
         String::new(),

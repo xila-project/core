@@ -194,9 +194,10 @@ impl Manager {
 
     /// Register a persistent account and, if requested, add it to the fixed sudo group.
     ///
-    /// Return [`Error::InvalidGroupIdentifier`] if a required group is absent, and
-    /// [`Error::DuplicateUserIdentifier`] if the identifier is reserved for a service.
-    /// See [`Self::add_user`] for the other registration errors.
+    /// Return [`Error::InvalidGroupIdentifier`] if a required group is absent, or if the primary
+    /// group is the root group and the user is not root: that group can write the system
+    /// directories. Return [`Error::DuplicateUserIdentifier`] if the identifier is reserved for a
+    /// service. See [`Self::add_user`] for the other registration errors.
     pub fn register_user(
         &self,
         identifier: UserIdentifier,
@@ -208,6 +209,9 @@ impl Manager {
     ) -> Result<()> {
         if identifier.is_service() {
             return Err(Error::DuplicateUserIdentifier);
+        }
+        if primary_group == GroupIdentifier::ROOT && identifier != UserIdentifier::ROOT {
+            return Err(Error::InvalidGroupIdentifier);
         }
         self.add_user_inner(
             identifier,

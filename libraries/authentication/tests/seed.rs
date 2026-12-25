@@ -255,8 +255,16 @@ async fn rejected_sudo_record_does_not_stop_account_loading_during_seeding() {
         File::write_to_path(
             vfs,
             task,
+            "/system/accounts/groups/saved",
+            br#"{"identifier":1000,"name":"saved","users":[]}"#,
+        )
+        .await
+        .unwrap();
+        File::write_to_path(
+            vfs,
+            task,
             "/system/accounts/users/saved",
-            br#"{"identifier":1000,"name":"saved","primary_group":0,"hash":"","salt":""}"#,
+            br#"{"identifier":1000,"name":"saved","primary_group":1000,"hash":"","salt":""}"#,
         )
         .await
         .unwrap();
@@ -294,11 +302,19 @@ async fn an_existing_account_does_not_block_group_seeding() {
     let existing = authentication::user::User::new(
         1000,
         "existing".into(),
-        0,
+        1000,
         "/users/existing".into(),
         String::new(),
         String::new(),
     );
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/groups/existing",
+        br#"{"identifier":1000,"name":"existing","users":[]}"#,
+    )
+    .await
+    .unwrap();
     File::write_to_path(
         context.virtual_file_system,
         context.task,
