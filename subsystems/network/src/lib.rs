@@ -25,13 +25,16 @@ mod stream;
 #[cfg(feature = "tcp_client_device")]
 pub mod tcp_client;
 
+/// Whether `Manager::save_configuration` stores a configuration: the
+/// `persistent_configuration` feature.
+pub const STORES_CONFIGURATION: bool = cfg!(feature = "persistent_configuration");
+
 pub use device::{
     ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, GET_DHCP_STATE, GET_DNS_SERVER,
     GET_DNS_SERVER_COUNT, GET_HARDWARE_ADDRESS, GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_KIND,
-    GET_MAXIMUM_BURST_SIZE, GET_MAXIMUM_TRANSMISSION_UNIT, GET_ROUTE, GET_ROUTE_COUNT,
-    GET_SAVE_RESULT, GET_STATE, IS_LINK_UP, LoopbackControllerDevice, OptionalUsizeAbi,
-    REMOVE_DNS_SERVER, REMOVE_IP_ADDRESS, REMOVE_ROUTE, SAVE_CONFIGURATION, SET_DHCP_STATE,
-    SET_HARDWARE_ADDRESS, SET_STATE, create_loopback_device,
+    GET_MAXIMUM_BURST_SIZE, GET_MAXIMUM_TRANSMISSION_UNIT, GET_ROUTE, GET_ROUTE_COUNT, GET_STATE,
+    IS_LINK_UP, LoopbackControllerDevice, OptionalUsizeAbi, REMOVE_DNS_SERVER, REMOVE_IP_ADDRESS,
+    REMOVE_ROUTE, SET_DHCP_STATE, SET_HARDWARE_ADDRESS, SET_STATE, create_loopback_device,
 };
 pub use error::ResolveResult;
 pub use fundamentals::{

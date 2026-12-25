@@ -65,11 +65,6 @@ impl DirectBaseOperations for NetworkDevice {
         // `WouldBlock`.
         let mut stack = poll_pin_ready!(self.stack.lock(), cx);
 
-        #[cfg(feature = "persistent_configuration")]
-        if command == crate::GET_SAVE_RESULT::IDENTIFIER {
-            return stack.persistence.poll_result(cx);
-        }
-
         file_system::ready(|| {
             match command {
                 SET_STATE::IDENTIFIER => {
@@ -170,11 +165,6 @@ impl DirectBaseOperations for NetworkDevice {
                 GET_DHCP_STATE::IDENTIFIER => {
                     let dhcp_enabled: &mut u8 = GET_DHCP_STATE::cast_output(output)?;
                     *dhcp_enabled = stack.get_dhcp_state() as u8;
-                }
-                #[cfg(feature = "persistent_configuration")]
-                crate::SAVE_CONFIGURATION::IDENTIFIER => {
-                    stack.request_save()?;
-                    self.stack.wake_runner();
                 }
                 command => {
                     stack.controller.control_sync(command, input, output)?;

@@ -11,20 +11,23 @@
 A static address was lost at a restart. An industrial network often has no DHCP server.
 
 1. Core keeps one file for each Ethernet or Wi-Fi interface, `/configuration/system/network-<name>.json`, behind the `persistent_configuration` feature.
-2. `SAVE_CONFIGURATION` takes the present configuration. An application needs no access to the file. Only root can write it.
-3. The interface runner writes a temporary file and renames it. A power loss leaves the old or the new content. `GET_SAVE_RESULT` returns the result.
+2. The native function `Manager::save_configuration` stores the present configuration. The user of the task must be root, as for the time zone. Root writes the file.
+3. The function writes a temporary file and renames it. A power loss leaves the old or the new content. It returns the error of the write.
 4. The mount applies the file. A missing or damaged file enables DHCP.
 5. The file holds DHCP, or one IPv4 address, one default gateway and one name server. A save does not keep other entries.
 6. Core is the only owner of the address. A driver does not start DHCP on an interface whose DHCP state is off.
-7. A removed address takes with it the gateways that only its network reaches. The last IPv4 address takes the IPv4 name servers.
+7. A removed address takes with it the gateways that only its network reaches. The last IPv4 address takes each IPv4 route and name server.
 8. A loopback link is of the unknown kind, so it has no stored configuration.
+9. A factory reset removes the files.
 
-## Who can save
+## Threat
 
-A device control has no identity of the caller. `SAVE_CONFIGURATION` needs the interface open for writing, and each user can open it so today. The same user can already change the running address, gateway and name server. The save makes such a change last over a restart. A node that only root can write would stop the Settings application of a normal user.
+A WebAssembly guest sends device controls with the user and the groups of the person who starts it. A guest that runs as a service is root. Each user can open an interface node for writing, so a guest can change the running address, gateway and name server. A restart repairs this.
+
+A save as a device control would let the guest make a wrong address or a hostile name server permanent. The change would stay after a restart and after the removal of the package. A device without a screen on a network without DHCP would be unreachable. A check of the user or a root-only node does not stop a guest that is root. A guest cannot call a native function.
 
 ## Alternatives
 
-- A library function that checks that the caller is root. Settings does not run as root.
+- A device control for the save. See the threat.
 - A second section in the Wi-Fi station profile. It covers Wi-Fi only.
-- One command that waits for the write. A control keeps no state for one caller, so a second command reads the result.
+- Also accept a member of the `sudo` group. It is possible only in a native function. It is not necessary now.

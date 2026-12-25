@@ -1,32 +1,30 @@
 //! The stored configuration of one interface (decision record 0421).
 //!
-//! `SAVE_CONFIGURATION` takes the present configuration. The interface runner
-//! writes it to `/configuration/system/network-<name>.json`, which only root
-//! can write. The mount of the interface applies the file.
+//! `Manager::save_configuration` writes the present configuration to
+//! `/configuration/system/network-<name>.json`, which only root can write.
+//! The mount of the interface applies the file.
 
 use alloc::{
-    boxed::Box,
     format,
     string::{String, ToString},
 };
-use core::{
-    net::Ipv4Addr,
-    task::{Context, Poll},
-};
-use embassy_sync::waitqueue::WakerRegistration;
+use core::net::Ipv4Addr;
 use file_system::{
-    AccessFlags, ControlCommand, CreateFlags, DirectCharacterDevice, Flags, Permission,
-    Permissions, Special,
+    AccessFlags, ControlCommand, CreateFlags, Flags, Permission, Permissions, Special,
 };
 use io_error::{Kind, Result};
 use miniserde::{Deserialize, Serialize, json};
 use shared::AnyByLayout;
 use smoltcp::wire;
 use task::TaskIdentifier;
+use users::UserIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 
-use super::stack::{Stack, StackInner};
-use crate::{GET_KIND, InterfaceKind, IpAddress, IpCidr, Route, configuration_file};
+use super::{Manager, stack::StackInner};
+use crate::{
+    GET_HARDWARE_ADDRESS, GET_KIND, InterfaceKind, IpAddress, IpCidr, MacAddress, Route,
+    configuration_file,
+};
 
 /// The largest file is shorter than 160 bytes.
 const MAXIMUM_SIZE: usize = 256;
@@ -108,47 +106,6 @@ impl Configuration {
     }
 }
 
-/// The request of `SAVE_CONFIGURATION` and its result.
-pub(super) struct SaveState {
-    /// The text that the runner has not yet taken. A later request replaces it.
-    requested: Option<String>,
-    writing: bool,
-    error: Option<Kind>,
-    waiter: WakerRegistration,
-}
-
-impl SaveState {
-    pub(super) const fn new() -> Self {
-        Self {
-            requested: None,
-            writing: false,
-            error: None,
-            waiter: WakerRegistration::new(),
-        }
-    }
-
-    fn take(&mut self) -> Option<String> {
-        let text = self.requested.take();
-        self.writing = text.is_some();
-        text
-    }
-
-    fn finish(&mut self, result: Result<()>) {
-        self.writing = false;
-        self.error = result.err();
-        self.waiter.wake();
-    }
-
-    /// The result of the last write. Ready with success if there was none.
-    pub(super) fn poll_result(&mut self, context: &mut Context<'_>) -> Poll<Result<()>> {
-        if self.writing || self.requested.is_some() {
-            self.waiter.register(context.waker());
-            return Poll::Pending;
-        }
-        Poll::Ready(self.error.map_or(Ok(()), Err))
-    }
-}
-
 impl StackInner {
     /// Only an Ethernet or a Wi-Fi interface has a stored configuration.
     fn has_stored_configuration(&mut self) -> bool {
@@ -200,14 +157,40 @@ impl StackInner {
         })
     }
 
-    /// Take the present configuration, for the runner to write it.
-    pub(super) fn request_save(&mut self) -> Result<()> {
+    /// The content of the file for the present configuration.
+    fn stored_configuration(&mut self) -> Result<String> {
         if !self.has_stored_configuration() {
             return Err(Kind::Unsupported);
         }
         let text = self.present_configuration()?.serialize();
-        self.persistence.requested = Some(text);
-        Ok(())
+        // The mount must accept what the save writes.
+        Configuration::parse(&text)?;
+        Ok(text)
+    }
+
+    /// Use the hardware address of the driver, if it gives one, so that the
+    /// first DHCP request does not leave with the default address.
+    fn take_hardware_address(&mut self) {
+        let mut address = MacAddress::default();
+        let answered = self
+            .controller
+            .control_sync(
+                GET_HARDWARE_ADDRESS::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut address),
+            )
+            .is_ok();
+        let address = wire::EthernetAddress(address);
+        if answered
+            && address.is_unicast()
+            && matches!(
+                self.interface.hardware_addr(),
+                wire::HardwareAddress::Ethernet(_)
+            )
+        {
+            self.interface
+                .set_hardware_addr(wire::HardwareAddress::Ethernet(address));
+        }
     }
 
     /// Remove an address, and with it the gateways that only its network
@@ -217,24 +200,26 @@ impl StackInner {
             return;
         };
         let removed = removed.into_smoltcp();
+        let is_ipv4 = |address: &wire::IpCidr| matches!(address, wire::IpCidr::Ipv4(_));
+        let last_ipv4 = is_ipv4(&removed) && !self.interface.ip_addrs().iter().any(is_ipv4);
         for index in (0..self.get_route_count()).rev() {
             let mut gateway = None;
             self.interface.routes_mut().update(|routes| {
                 gateway = routes.get(index).map(|route| route.via_router);
             });
             if gateway.is_some_and(|gateway| {
-                removed.contains_addr(&gateway)
-                    && !self
-                        .interface
-                        .ip_addrs()
-                        .iter()
-                        .any(|address| address.contains_addr(&gateway))
+                (last_ipv4 && matches!(gateway, wire::IpAddress::Ipv4(_)))
+                    || (removed.contains_addr(&gateway)
+                        && !self
+                            .interface
+                            .ip_addrs()
+                            .iter()
+                            .any(|address| address.contains_addr(&gateway)))
             }) {
                 self.remove_route(index);
             }
         }
-        let is_ipv4 = |address: &wire::IpCidr| matches!(address, wire::IpCidr::Ipv4(_));
-        if is_ipv4(&removed) && !self.interface.ip_addrs().iter().any(is_ipv4) {
+        if last_ipv4 {
             for index in (0..self.dns_servers.len()).rev() {
                 if matches!(self.dns_servers[index], wire::IpAddress::Ipv4(_)) {
                     self.remove_dns_server(index);
@@ -280,6 +265,7 @@ pub(super) async fn restore(
     if !stack.has_stored_configuration() {
         return;
     }
+    stack.take_hardware_address();
     let path = path(&stack.name);
     let stored = configuration_file::read_text(virtual_file_system, task, &path, MAXIMUM_SIZE)
         .await
@@ -338,29 +324,29 @@ async fn write(
         .await
 }
 
-/// Write the requested configuration, if there is one. The runner calls this.
-pub(super) async fn save_if_requested(
-    stack: &Stack,
-    virtual_file_system: &VirtualFileSystem,
-    task: TaskIdentifier,
-) {
-    let request = stack
-        .with_mutable_no_wake(|stack| {
-            let text = stack.persistence.take()?;
-            Some((stack.name.clone(), text))
-        })
-        .await;
-    let Some((name, text)) = request else {
-        return;
-    };
-    // On the heap: the runner is large enough without the file system.
-    let result = Box::pin(write(virtual_file_system, task, &name, &text)).await;
-    if let Err(error) = &result {
-        log::warning!("network: the configuration of {name} is not saved: {error}");
+/// See [`Manager::save_configuration`].
+pub(super) async fn save(manager: &Manager, task: TaskIdentifier, name: &str) -> Result<()> {
+    if manager.task_manager.get_user(task).map_err(Kind::from)? != UserIdentifier::ROOT {
+        return Err(Kind::PermissionDenied);
     }
-    stack
-        .with_mutable_no_wake(|stack| stack.persistence.finish(result))
-        .await;
+    let stack = {
+        let stacks = manager.stacks.read().await;
+        Manager::find_stack(&stacks, name)
+            .await
+            .ok_or(Kind::DeviceUnavailable)?
+    };
+    // Held from the read to the rename: a later save has the later values.
+    let _guard = manager.save_lock.lock().await;
+    let text = stack
+        .with_mutable_no_wake(StackInner::stored_configuration)
+        .await?;
+    write(
+        manager.virtual_file_system,
+        task::Manager::ROOT_TASK_IDENTIFIER,
+        name,
+        &text,
+    )
+    .await
 }
 
 #[cfg(test)]

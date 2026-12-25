@@ -1,12 +1,14 @@
 use alloc::boxed::Box;
+use core::task::{Context, Poll};
 
-use file_system::{ControlCommandIdentifier, DirectBaseOperations, MountOperations};
+use file_system::{
+    ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice, MountOperations,
+};
 use smoltcp::phy::{Loopback, Medium};
 
 use super::*;
 use crate::{
-    ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, GET_SAVE_RESULT, IpAddressAbi, IpCidrAbi, RouteAbi,
-    SAVE_CONFIGURATION, tests::initialize,
+    ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, IpAddressAbi, IpCidrAbi, RouteAbi, tests::initialize,
 };
 
 struct Ethernet;
@@ -106,7 +108,7 @@ fn the_gateway_and_the_name_server_go_with_the_address() {
 fn an_interface_of_another_kind_has_no_stored_configuration() {
     let (_, controller) = crate::create_loopback_device();
     let mut stack = stack("test0", controller);
-    assert_eq!(stack.request_save(), Err(Kind::Unsupported));
+    assert_eq!(stack.stored_configuration(), Err(Kind::Unsupported));
 }
 
 #[task::test]
@@ -154,9 +156,13 @@ async fn a_saved_configuration_is_applied_at_the_next_mount() {
     file.control(ADD_ROUTE, &gateway).await.unwrap();
     let server = IpAddressAbi::from(IpAddress::new_ipv4([1, 1, 1, 1]));
     file.control(ADD_DNS_SERVER, &server).await.unwrap();
-    file.control(SAVE_CONFIGURATION, &()).await.unwrap();
-    file.control(GET_SAVE_RESULT, &()).await.unwrap();
     file.close(virtual_file_system).await.unwrap();
+
+    network.save_configuration(root, "stored0").await.unwrap();
+    assert_eq!(
+        network.save_configuration(root, "absent0").await,
+        Err(Kind::DeviceUnavailable)
+    );
 
     let mut next = stack("stored0", Ethernet);
     restore(&mut next, virtual_file_system, root).await;
@@ -168,4 +174,38 @@ async fn a_saved_configuration_is_applied_at_the_next_mount() {
     let mut next = stack("stored0", Ethernet);
     restore(&mut next, virtual_file_system, root).await;
     assert_eq!(next.present_configuration(), Ok(Configuration::Dhcp));
+}
+
+#[test]
+fn a_value_that_the_mount_rejects_is_not_saved() {
+    let mut stack = stack("test0", Ethernet);
+    stack.apply(&STATIC).unwrap();
+    stack.remove_route(0);
+    stack.add_route(Route::new_default_ipv4([0; 4])).unwrap();
+    assert_eq!(stack.stored_configuration(), Err(Kind::InvalidData));
+}
+
+#[task::test]
+async fn only_root_can_save() {
+    let network = initialize().await;
+    let spawner = task::test_executor::new_thread_executor(network.task_manager).await;
+    let result = network
+        .task_manager
+        .spawn_send(
+            task::Manager::ROOT_TASK_IDENTIFIER,
+            "Save as a user",
+            Some(spawner),
+            move |task| async move {
+                network
+                    .task_manager
+                    .set_user(task, UserIdentifier::new(1000))
+                    .unwrap();
+                network.save_configuration(task, "loopback0").await
+            },
+        )
+        .unwrap()
+        .0
+        .join()
+        .await;
+    assert_eq!(result, Err(Kind::PermissionDenied));
 }

@@ -23,14 +23,14 @@ The stack configures no IPv6 address by router advertisement and has no raw sock
 
 With the `persistent_configuration` feature, Core keeps one file for each Ethernet or Wi-Fi interface, `/configuration/system/network-<name>.json`. Only root can write it. Core is the owner of the address configuration of such an interface.
 
-- `SAVE_CONFIGURATION` takes the present configuration. It is either DHCP, or one IPv4 address with its prefix, at most one default gateway and at most one name server. It returns `InvalidState` without DHCP and without an IPv4 address, and `Unsupported` for another kind of interface.
-- `GET_SAVE_RESULT` waits until the interface runner wrote the file, and returns the error of the write. A nonblocking control returns `WouldBlock` while the write runs.
-- To return to DHCP, enable DHCP and send `SAVE_CONFIGURATION` again.
+- `Manager::save_configuration(task, name)` stores the present configuration. It is either DHCP, or one IPv4 address with its prefix, at most one default gateway and at most one name server. The user of `task` must be root.
+- It is a native function, not a device control. A WebAssembly guest can change the running address, but it cannot make a change permanent.
+- To return to DHCP, enable DHCP and save again.
 - The mount of the interface applies the file. A missing file enables DHCP. A damaged file, or one that another user than root could have written, enables DHCP and adds one line to the log.
-- `REMOVE_IP_ADDRESS` also removes the gateways that only the network of this address reaches. With the last IPv4 address, it removes the IPv4 name servers.
+- `REMOVE_IP_ADDRESS` also removes the gateways that only the network of this address reaches. With the last IPv4 address, it removes each IPv4 route and name server.
 - A driver must not start DHCP on an interface whose DHCP state is off.
-
-`SAVE_CONFIGURATION` needs the interface open for writing, like the other commands that change it. Today each user can open it so.
+- The mount asks the driver for `GET_HARDWARE_ADDRESS`. A driver that does not answer must accept that the first DHCP request can leave with a default address.
+- A factory reset removes the files.
 
 ## Interface polling
 

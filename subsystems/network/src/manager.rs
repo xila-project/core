@@ -51,6 +51,9 @@ pub struct Manager {
     #[cfg(feature = "transport_layer_security")]
     tls: embassy_sync::once_lock::OnceLock<alloc::boxed::Box<crate::tls::Service>>,
     pub(crate) stacks: RwLock<CriticalSectionRawMutex, StackList>,
+    /// Two saves of one interface use the same temporary file.
+    #[cfg(feature = "persistent_configuration")]
+    save_lock: embassy_sync::mutex::Mutex<CriticalSectionRawMutex, ()>,
 }
 
 #[cfg(test)]
@@ -111,6 +114,8 @@ impl Manager {
             #[cfg(feature = "transport_layer_security")]
             tls: embassy_sync::once_lock::OnceLock::new(),
             stacks: RwLock::new(Vec::new()),
+            #[cfg(feature = "persistent_configuration")]
+            save_lock: embassy_sync::mutex::Mutex::new(()),
         }
     }
 
@@ -287,9 +292,6 @@ impl Manager {
             .mount_character_device(task, &path, network_device)
             .await?;
 
-        #[cfg(feature = "persistent_configuration")]
-        let virtual_file_system = self.virtual_file_system;
-
         // Start the runner last. It never ends, so a failure of a later step
         // would leave a task that owns the driver.
         if let Err(error) = self
@@ -298,9 +300,7 @@ impl Manager {
                 task,
                 "Network Interface Runner",
                 spawner,
-                move |_task| async move {
-                    #[cfg(feature = "persistent_configuration")]
-                    runner.save_to(virtual_file_system, _task);
+                move |_| async move {
                     runner.run().await;
                 },
             )
@@ -315,6 +315,31 @@ impl Manager {
         stacks.push(stack);
 
         Ok(())
+    }
+
+    /// Store the present configuration of an interface. The next mount applies
+    /// it. The user of `task` must be root.
+    ///
+    /// This is a native function and not a device control, so that a
+    /// WebAssembly guest cannot make a configuration permanent.
+    ///
+    /// Return `PermissionDenied` for another user, `DeviceUnavailable` for an
+    /// unknown name, `Unsupported` without the `persistent_configuration`
+    /// feature or for an interface that is not Ethernet or Wi-Fi,
+    /// `InvalidState` without DHCP and without an IPv4 address, and
+    /// `InvalidData` for values that the mount would not apply.
+    pub async fn save_configuration(
+        &self,
+        task: TaskIdentifier,
+        interface_name: &str,
+    ) -> Result<()> {
+        #[cfg(feature = "persistent_configuration")]
+        return persistence::save(self, task, interface_name).await;
+        #[cfg(not(feature = "persistent_configuration"))]
+        {
+            let _ = (task, interface_name);
+            Err(Kind::Unsupported)
+        }
     }
 
     #[inline(never)]
