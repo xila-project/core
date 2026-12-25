@@ -16,6 +16,10 @@ use virtual_file_system::File;
 /// If the existing `sudo` group record is too large, cannot be parsed or has
 /// another name or identifier, load the other records and leave the seed marker
 /// for a later boot.
+///
+/// A marker with another content counts as no marker: log a warning, keep the
+/// file and load the records. An error that opens or reads the marker is
+/// returned.
 pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let vfs = context.virtual_file_system;
@@ -24,10 +28,8 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
         Ok(mut file) => {
             let mut data = [0; 32];
             let mut length = 0;
-            loop {
-                if length == data.len() {
-                    return Err(invalid());
-                }
+            // A longer file fills `data`, so it is not equal to the content.
+            while length < data.len() {
                 let read = file
                     .read(&mut data[length..])
                     .await
@@ -38,10 +40,12 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
                 length += read;
             }
             file.close(vfs).await.map_err(Error::FailedToCloseFile)?;
-            if &data[..length] != SEED_PENDING_CONTENT {
-                return Err(invalid());
+            // A wrong marker authorizes nothing. An error would stop the boot.
+            let valid = &data[..length] == SEED_PENDING_CONTENT;
+            if !valid {
+                log::warning!("Ignored a seed marker with a wrong content");
             }
-            true
+            valid
         }
         Err(io_error::Kind::NotFound) => false,
         Err(error) => return Err(Error::FailedToReadUserFile(error)),
@@ -94,9 +98,6 @@ async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<
     Ok(true)
 }
 
-pub(crate) fn invalid() -> Error {
-    Error::FailedToReadUserFile(io_error::Kind::CorruptData)
-}
 async fn exists(context: &Context<'_>, path: &str) -> Result<bool> {
     match context.virtual_file_system.get_statistics(&path).await {
         Ok(_) => Ok(true),

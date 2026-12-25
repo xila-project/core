@@ -127,7 +127,7 @@ pub async fn factory_reset(context: &Context<'_>) -> Result<()> {
     erase_personal_data(context)
         .await
         .map_err(Removal::into_error)?;
-    // An atomic replacement: a partial marker would stop the next boot.
+    // An atomic replacement: a partial marker would authorize no seed.
     atomic_write(
         context,
         "/system/accounts/.seed-marker.tmp",

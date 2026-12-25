@@ -48,7 +48,8 @@ on that boot.
 Boot skips a group record that the users manager refuses, that is not named
 after its file, or that has only one of the `sudo` name and identifier. An error
 would stop the boot of the device, and a copy of a record must not give its
-members a right.
+members a right. For the same reason, a marker with another content counts as
+no marker: boot logs a warning, keeps the file and loads the accounts.
 
 Account and group creation write and flush a temporary file outside both
 record directories. An exclusive rename publishes the completed record while

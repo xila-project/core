@@ -200,9 +200,12 @@ async fn invalid_pending_state_and_conflicting_groups_are_preserved() {
     )
     .await
     .unwrap();
-    assert_matches!(
-        initialize_seeded(&context).await,
-        Err(Error::FailedToReadUserFile(io_error::Kind::CorruptData))
+    initialize_seeded(&context).await.unwrap();
+    assert!(
+        !context
+            .users_manager
+            .exists_group(SUDO_GROUP_IDENTIFIER)
+            .unwrap()
     );
     File::write_to_path(
         context.virtual_file_system,
@@ -846,4 +849,78 @@ async fn a_copy_of_the_sudo_record_gives_no_right() {
             );
         }
     }
+}
+
+#[task::test]
+async fn a_wrong_seed_marker_authorizes_nothing() {
+    for marker in [b"wrong-version".as_slice(), &[b'x'; 64]] {
+        let context = fixture().await;
+        let vfs = context.virtual_file_system;
+        let task = context.task;
+        File::write_to_path(vfs, task, authentication::seed::SEED_PENDING_PATH, marker)
+            .await
+            .unwrap();
+
+        // A new device gets no `sudo` group, so it accepts no first account.
+        initialize_seeded(&context).await.unwrap();
+        let password = random_password(&context).await;
+        assert_matches!(
+            authentication::user::create_first_user(&context, "first", &password).await,
+            Err(Error::FailedToCreateUser(
+                users::Error::InvalidGroupIdentifier
+            ))
+        );
+
+        // A device with accounts loads them.
+        for (path, record) in [
+            (
+                "/system/accounts/groups/saved",
+                br#"{"identifier":1000,"name":"saved","users":[]}"#.as_slice(),
+            ),
+            (
+                "/system/accounts/users/saved",
+                br#"{"identifier":1000,"name":"saved","primary_group":1000,"hash":"","salt":""}"#,
+            ),
+        ] {
+            File::write_to_path(vfs, task, path, record).await.unwrap();
+        }
+        initialize_seeded(&context).await.unwrap();
+        assert_eq!(
+            context.users_manager.get_user_identifier("saved"),
+            Ok(UserIdentifier::new(1000))
+        );
+
+        let mut contents = Vec::new();
+        File::read_from_path(
+            vfs,
+            task,
+            authentication::seed::SEED_PENDING_PATH,
+            &mut contents,
+        )
+        .await
+        .unwrap();
+        assert_eq!(contents, marker);
+    }
+}
+
+#[task::test]
+async fn a_seed_marker_that_cannot_be_read_is_a_storage_error() {
+    let context = fixture().await;
+    // A directory takes the place of the marker file.
+    context
+        .virtual_file_system
+        .remove(context.task, &authentication::seed::SEED_PENDING_PATH)
+        .await
+        .unwrap();
+    virtual_file_system::Directory::create(
+        context.virtual_file_system,
+        context.task,
+        authentication::seed::SEED_PENDING_PATH,
+    )
+    .await
+    .unwrap();
+    assert_matches!(
+        initialize_seeded(&context).await,
+        Err(Error::FailedToReadUserFile(_))
+    );
 }
