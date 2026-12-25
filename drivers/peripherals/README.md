@@ -82,6 +82,11 @@ the node between slow samples, so that other applications can use the sensor.
 After the last close, the next opening starts without a selection. The sensor
 gets no call at the last close (core#1332).
 
+A sensor that converts on its own, without a request for each sample, sets
+`Sensor::HAS_STOP` and implements `Sensor::stop`. The node calls `stop` after
+the last descriptor closes, also when a program ends without a close. See the
+`Sensor` trait for the rules.
+
 ## Power
 
 - `power` enables the system power device adapter. The board controller

@@ -10,7 +10,7 @@ use drivers_peripherals::sensor::mount_sensor;
 use file_system::{AccessFlags, Flags, ReadyEvents, readiness::ReadinessWaiter};
 use io_error::Kind;
 use peripherals::sensor::{Error, Quantity, Sample, SamplingLimits, Sensor, SensorMock};
-use portable_atomic::{AtomicBool, Ordering};
+use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 use support::{initialize, open};
 use virtual_file_system::File;
 
@@ -320,4 +320,87 @@ async fn a_poll_waits_for_a_conversion() {
     );
     assert_eq!(file.read(&mut bytes).await, Ok(24));
     file.close(system).await.unwrap();
+}
+
+#[task::test]
+async fn the_last_close_stops_a_sensor_and_discards_its_result() {
+    static STOPS: AtomicU32 = AtomicU32::new(0);
+    static REACHABLE: AtomicBool = AtomicBool::new(true);
+    /// A sensor in a continuous mode. A result holds the number of the stops
+    /// before its conversion.
+    struct Continuous {
+        result: Option<u32>,
+    }
+    impl Sensor for Continuous {
+        const HAS_STOP: bool = true;
+
+        fn limits(&self, _: Quantity) -> Option<SamplingLimits> {
+            Some(SamplingLimits {
+                minimum_rate_millihertz: 1,
+                maximum_rate_millihertz: 1000,
+            })
+        }
+        fn sample(&mut self, _: Quantity) -> Result<Sample, Error> {
+            let Some(stops) = self.result.take() else {
+                if !REACHABLE.load(Ordering::Relaxed) {
+                    return Err(Error::Disconnected);
+                }
+                self.result = Some(STOPS.load(Ordering::Relaxed));
+                return Err(Error::Busy);
+            };
+            Ok(Sample {
+                values: [stops.cast_signed(), 0, 0],
+                timestamp_microseconds: 0,
+            })
+        }
+        fn sample_ready(&self, _: Quantity) -> bool {
+            true
+        }
+        fn set_readiness_callback(&mut self, _: fn()) {}
+        fn stop(&mut self) {
+            self.result = None;
+            STOPS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    let (task, system) = initialize().await;
+    mount_sensor(system, task, "test", Continuous { result: None })
+        .await
+        .unwrap();
+    let selection = request(sensor::TEMPERATURE);
+    let mut bytes = [0; READING_SIZE];
+
+    // A duplicate keeps the sensor running. The result is not read.
+    let mut first = open(system, task, PATH).await.unwrap();
+    let second = first.duplicate().await.unwrap();
+    first.control(SELECT_QUANTITY, &selection).await.unwrap();
+    assert_eq!(first.read(&mut bytes).await, Err(Kind::WouldBlock));
+    first.close(system).await.unwrap();
+    assert_eq!(STOPS.load(Ordering::Relaxed), 0);
+    second.close(system).await.unwrap();
+    assert_eq!(STOPS.load(Ordering::Relaxed), 1);
+
+    // The next opening does not receive the old result. A drop without a close,
+    // as at the end of a program, also stops the sensor.
+    let mut next = open(system, task, PATH).await.unwrap();
+    next.control(SELECT_QUANTITY, &selection).await.unwrap();
+    assert_eq!(next.read(&mut bytes).await, Err(Kind::WouldBlock));
+    assert_eq!(next.read(&mut bytes).await, Ok(24));
+    assert_eq!(bytes[4..8], 1_i32.to_le_bytes());
+    drop(next);
+    assert_eq!(STOPS.load(Ordering::Relaxed), 2);
+
+    // A sensor that does not answer does not block the close or the next
+    // opening. The read reports the error.
+    REACHABLE.store(false, Ordering::Relaxed);
+    let mut last = open(system, task, PATH).await.unwrap();
+    last.control(SELECT_QUANTITY, &selection).await.unwrap();
+    assert_eq!(last.read(&mut bytes).await, Err(Kind::DeviceUnavailable));
+    last.close(system).await.unwrap();
+    open(system, task, PATH)
+        .await
+        .unwrap()
+        .close(system)
+        .await
+        .unwrap();
 }
