@@ -19,3 +19,9 @@ placeholder, which the move/attribute handling would read past
 so a disk-resident one means the image is corrupt and the traversal now returns
 `LFS_ERR_CORRUPT`.
 
+In both copies, with the Cargo feature `volume_statistics`, `lfs_ctz_traverse`
+calculates the number of blocks of a file from its size when the caller is
+`lfs_fs_size`. Without this patch, `lfs_fs_size` reads one block for each two
+blocks of data on the volume. With it, the call reads the metadata only
+(xila-project/core#1177). The result is the same. The call does not find damage
+in the data blocks of a file.

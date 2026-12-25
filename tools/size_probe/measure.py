@@ -273,6 +273,7 @@ def main() -> int:
     mode.add_argument("--multicast-dns-services", action="store_true")
     mode.add_argument("--native-stored-image", action="store_true")
     mode.add_argument("--code-store", action="store_true")
+    mode.add_argument("--volume-statistics", action="store_true")
     arguments = parser.parse_args()
     comparison = None
     if arguments.console_protocol:
@@ -313,6 +314,8 @@ def main() -> int:
         }
     elif arguments.code_store:
         comparison = {"default": [], "code_store": ["--features", "code_store"]}
+    elif arguments.volume_statistics:
+        comparison = {"default": [], "volume_statistics": ["--features", "volume_statistics"]}
     check_baseline = not arguments.update_baseline and comparison is None
     if check_baseline and (base := os.environ.get("SIZE_PROBE_BASE")):
         check_baseline_update(base)

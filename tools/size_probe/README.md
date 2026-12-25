@@ -65,6 +65,10 @@ Run `mise run size:probe -- --http-server` to measure the `xila_http`
 `server` feature. The probe parses a request with 16 header slots and
 writes a response with one extra field. It does not decode a body.
 
+Run `mise run size:probe -- --volume-statistics` to compare the
+`volume_statistics` feature with the default build. The probe reads the size
+and the free space of the root volume.
+
 These comparisons do not update the baseline or use its growth limits.
 
 The report counts `.text + .rodata + .data` as flash and `.data + .bss` as

@@ -209,6 +209,10 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
         .unwrap();
         #[cfg(feature = "log_ring")]
         let _ = black_box(drive(drivers_core::log::mount(&file_system, inputs.task)));
+        #[cfg(feature = "volume_statistics")]
+        let _ = black_box(drive(
+            file_system.get_volume_statistics(inputs.task, black_box(&"/")),
+        ));
         let context = authentication::Context {
             virtual_file_system: &file_system,
             task_manager,

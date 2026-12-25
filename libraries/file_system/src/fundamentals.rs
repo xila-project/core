@@ -15,6 +15,8 @@ mod permission;
 mod position;
 mod size;
 mod statistics;
+#[cfg(feature = "volume_statistics")]
+mod volume_statistics;
 
 pub use attributes::{AttributeFlags, Attributes};
 pub use control::{ControlCommand, ControlCommandIdentifier, ControlDirectionFlags};
@@ -27,6 +29,8 @@ pub use permission::{Permission, Permissions, Special};
 pub use position::Position;
 pub use size::Size;
 pub use statistics::Statistics;
+#[cfg(feature = "volume_statistics")]
+pub use volume_statistics::VolumeStatistics;
 
 /// Standard block size representation for file system operations.
 ///

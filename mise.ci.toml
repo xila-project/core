@@ -365,6 +365,7 @@ cargo clippy --locked -p xila-network --features multicast_dns,multicast_dns_loo
 cargo clippy --locked -p xila-network --features multicast_dns --all-targets -- -D warnings
 cargo clippy --locked -p xila-network --features multicast_dns_services --all-targets -- -D warnings
 cargo clippy --locked -p xila_http --features server --all-targets -- -D warnings
+cargo clippy --locked -p xila-little-fs -p xila-virtual-file-system --features xila-little-fs/volume_statistics,xila-virtual-file-system/volume_statistics --all-targets -- -D warnings
 cargo clippy --locked -p xila-network --features mqtt_last_will,transport_layer_security --all-targets -- -D warnings
 """
 
@@ -428,6 +429,7 @@ cargo nextest run --locked -p xila-network --features tcp_client_device tcp_clie
 cargo nextest run --locked -p xila-network --features multicast_dns,multicast_dns_lookup multicast_dns:: local_name::
 cargo nextest run --locked -p xila-network --features multicast_dns_services multicast_dns::
 cargo nextest run --locked -p xila_http --features server
+cargo nextest run --locked -p xila-little-fs -p xila-virtual-file-system --features xila-little-fs/volume_statistics,xila-virtual-file-system/volume_statistics volume_statistics
 # The log ring buffer and `/devices/log` are opt-in.
 cargo nextest run --locked -p xila-log -p xila-drivers-core --features xila-log/ring_buffer,xila-drivers-core/log_device
 cargo test --locked -p xila-log --features ring_buffer --doc

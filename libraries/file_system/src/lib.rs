@@ -116,6 +116,8 @@ pub mod __private {
 pub use context::Context;
 
 pub use devices::{DummyFileSystem, MemoryDevice, PartitionDevice};
+#[cfg(feature = "volume_statistics")]
+pub use fundamentals::VolumeStatistics;
 pub use fundamentals::{
     AccessFlags, AttributeFlags, Attributes, Block, Component, Components, ControlCommand,
     ControlCommandIdentifier, ControlDirectionFlags, CreateFlags, EXTENSION_SEPARATOR, Entry,

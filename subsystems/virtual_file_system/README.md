@@ -31,6 +31,40 @@ while a handle to a detached mount is live. It holds the namespace and block
 device locks while it detaches the old file system, formats the device, and
 mounts the new file system. A failed format leaves the old file system detached.
 
+## Volume statistics
+
+The optional `volume_statistics` feature, also available through the `xila`
+crate, reports the size and the free space of a volume:
+
+- `VirtualFileSystem::get_volume_statistics` takes a path and follows links.
+- `VirtualFileSystem::get_volume_statistics_beneath` and
+  `DirectoryCapability::get_volume_statistics` take a path that cannot leave a
+  directory. A host uses them for its guests.
+- `File::get_volume_statistics` takes an open file.
+
+A task can read the values of each volume that it can reach. It must be able to
+search each directory of the path, as for `get_statistics`. It needs no
+permission on the entry itself. A guest reaches only the volumes beneath its
+directory.
+
+The free space is an estimate. Another task can write immediately after the
+call, and the metadata of a new file takes space too. A program must still
+handle `NoSpace` from a write.
+
+| File system | Result |
+| --- | --- |
+| LittleFS | Block size, block count and free blocks |
+| Memory file system, with the device nodes | `Unsupported`: it has no fixed size |
+| Open device or pipe | `Unsupported` |
+| Backend without `FileSystemOperations::get_volume_statistics` | `Unsupported` |
+
+Xila keeps no copy of the values. LittleFS reads all its metadata for each call,
+so call it on a user action and not in a loop. The call yields to the executor
+before the file system starts to count, but not during the count. All tasks of
+the device wait for the count. A host must thus limit the calls before it offers
+them to a guest. The call does not check the volume: damaged metadata can give a
+wrong value. See decision record 0418.
+
 ## Metadata mutation
 
 Path and descriptor mutations share the owner/root authorization policy.
@@ -149,3 +183,4 @@ or binary-size comparison.
 - [0218. Confine native lookups to the open directory capability](../../documentation/decisions/0218-confine-native-directory-capabilities.md)
 - [0360. Yield to the executor during long file system operations](../../documentation/decisions/0360-yield-during-file-system-operations.md)
 - [0404. Free the entry of a removed device node](../../documentation/decisions/0404-free-the-entry-of-a-removed-device.md)
+- [0418. Report the size and the free space of a volume](../../documentation/decisions/0418-report-the-size-and-free-space-of-a-volume.md)

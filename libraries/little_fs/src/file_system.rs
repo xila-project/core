@@ -422,6 +422,26 @@ impl FileSystemOperations for FileSystem {
         Ok(core::ptr::addr_eq(backing, device))
     }
 
+    /// Count the used blocks from the metadata. The time depends on the number
+    /// of files and directories and not on the size of the files.
+    ///
+    /// The blocks that an open file replaces count until its next flush.
+    #[cfg(feature = "volume_statistics")]
+    fn get_volume_statistics(&self) -> Result<file_system::VolumeStatistics> {
+        self.operation(|file_system| {
+            let used = convert_result(unsafe { littlefs::lfs_fs_size(file_system) })?;
+            let block_count = file_system.block_count;
+            Ok(file_system::VolumeStatistics {
+                // SAFETY: a mounted file system owns its configuration.
+                block_size: unsafe { (*file_system.cfg).block_size },
+                block_count: block_count.into(),
+                // An open file can share blocks with its previous content, so
+                // the count can exceed the volume.
+                free_block_count: block_count.saturating_sub(used).into(),
+            })
+        })
+    }
+
     fn supports_confined_namespace(&self) -> bool {
         true
     }
@@ -871,6 +891,13 @@ pub fn mount_disk<D: DirectBlockDevice>(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "volume_statistics"))]
+#[allow(
+    clippy::disallowed_types,
+    reason = "host-only unit test counts device reads"
+)]
+mod volume_statistics_tests;
 
 #[cfg(test)]
 mod symlink_tests {

@@ -82,6 +82,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "multiversion")]
     let builder = builder.flag("-DLFS_MULTIVERSION");
 
+    #[cfg(feature = "volume_statistics")]
+    builder.define("XILA_VOLUME_STATISTICS", None);
+
     builder.compile("lfs-sys");
 
     let bindgen = bindgen::Builder::default()
@@ -175,5 +178,8 @@ fn riscv_compiler_flags(target: &str, target_abi: &str) -> Option<(String, Strin
         }
     };
 
-    Some((format!("-march=rv{width}{extensions}"), format!("-mabi={abi}")))
+    Some((
+        format!("-march=rv{width}{extensions}"),
+        format!("-mabi={abi}"),
+    ))
 }

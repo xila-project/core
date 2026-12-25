@@ -35,6 +35,12 @@ test_harness = []
 # device with a file system kind and mount it. Off on boards with little
 # flash; see the crate README.
 storage-format = ["file_system/storage-format", "little_fs/storage-format"]
+# The size and the free space of a volume:
+# `VirtualFileSystem::get_volume_statistics`. See the crate README.
+volume_statistics = [
+  "file_system/volume_statistics",
+  "little_fs/volume_statistics",
+]
 
 [dev-dependencies]
 testing_support = { workspace = true }

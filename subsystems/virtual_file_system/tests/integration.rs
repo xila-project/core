@@ -52,6 +52,10 @@ mod power_loss;
 #[path = "support/storage_format.rs"]
 mod storage_format;
 
+#[cfg(all(target_os = "linux", feature = "volume_statistics"))]
+#[path = "support/volume_statistics.rs"]
+mod volume_statistics;
+
 async fn initialize() -> (TaskIdentifier, &'static VirtualFileSystem) {
     let time_manager = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
