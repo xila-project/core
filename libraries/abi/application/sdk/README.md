@@ -78,6 +78,15 @@ protects the `ungetc` buffer. A program that calls `getc_unlocked`,
 (`flockfile`) when it shares the stream between threads. `build.py build` fails
 if an SDK library contains the instruction.
 
+The same limit applies to your program. The SDK compiles with
+`-mdisable-hardware-atomics`, so an atomic read-modify-write operation
+(`stdatomic.h`, `__atomic_*` or `__sync_*`) is a call to a function that the SDK
+does not have. The link of a loaded program and `link-archive` then fail with an
+explanation. An 8 byte atomic load or store fails in the same way. Use a
+`pthread` mutex. If you compile objects without the CMake toolchain file, add
+the option yourself: without it, an update in PSRAM can be lost without an
+error ([core#1382](https://github.com/xila-project/core/issues/1382)).
+
 ## Layout
 
 ```text

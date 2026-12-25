@@ -61,6 +61,9 @@ class XtensaNoteTests(unittest.TestCase):
 
 
 class XtensaHardwareAtomicTests(unittest.TestCase):
+    def test_disables_hardware_atomics(self):
+        self.assertIn("-mdisable-hardware-atomics", build.TARGETS[TARGET]["flags"])
+
     def test_ignores_literals_that_decode_as_the_instruction(self):
         literal = "00000000 <rewind>:\n  14:\t08e002\ts32c1i\ta0, a0, 32\n"
         write = "00000020 <getc>:\n  21:\t130c80\twsr.scompare1\ta8\n"
@@ -110,3 +113,30 @@ class XtensaImageTests(unittest.TestCase):
                             build.reject_xtensa_hardware_atomics([object_file], TARGET)
                     else:
                         build.reject_xtensa_hardware_atomics([object_file], TARGET)
+
+    def test_link_explains_an_atomic_operation(self):
+        with tempfile.TemporaryDirectory(prefix="xila-test-xtensa-") as directory:
+            directory = Path(directory)
+            compiler = build.TARGETS[TARGET]["compiler"]
+            linker = build.TARGETS[TARGET]["tool_prefix"] + "ld"
+            sources = {
+                "atomics": build.atomic_warnings_source(),
+                "program": "int entry(int *value) { return __atomic_fetch_add(value, 1, 5); }\n",
+                "plain": "int entry(int *value) { return *value; }\n",
+            }
+            objects = {}
+            for name, text in sources.items():
+                source = directory / f"{name}.c"
+                source.write_text(text)
+                objects[name] = source.with_suffix(".o")
+                subprocess.run([compiler, "-Os", "-mdisable-hardware-atomics", "-c",
+                                source, "-o", objects[name]], check=True)
+            for name, succeeds in (("program", False), ("plain", True)):
+                with self.subTest(name=name):
+                    result = subprocess.run(
+                        [linker, "--fatal-warnings", "-pie", "--no-dynamic-linker",
+                         "-e", "entry", objects["atomics"], objects[name],
+                         "-o", directory / f"{name}.elf"], capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, succeeds, result.stderr)
+                    self.assertEqual(build.ATOMIC_EXPLANATION in result.stderr, not succeeds)
+
