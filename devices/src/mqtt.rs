@@ -18,9 +18,9 @@
 //! | Kind | Command | Body |
 //! |---|---|---|
 //! | [`COMMAND_CONNECT`] | connect | version `u16` ([`ABI_VERSION`]), protocol `u8` ([`PROTOCOL_3_1_1`] or [`PROTOCOL_5`]), flags `u8`, keep-alive seconds `u16`, port `u16`, reserved `u16` (zero), host, client identifier, user name, password (each with a one byte length); with [`CONNECT_WILL`], also the will topic and the will payload (each with a one byte length) |
-//! | [`COMMAND_SUBSCRIBE`] | subscribe | maximum QoS `u8`, topic filter (rest of the body) |
-//! | [`COMMAND_UNSUBSCRIBE`] | unsubscribe | topic filter (rest of the body) |
-//! | [`COMMAND_PUBLISH`] | publish | flags `u8`, topic length `u16`, topic, payload (rest of the body) |
+//! | [`COMMAND_SUBSCRIBE`] | subscribe | identifier `u16`, maximum QoS `u8`, topic filter (rest of the body) |
+//! | [`COMMAND_UNSUBSCRIBE`] | unsubscribe | identifier `u16`, topic filter (rest of the body) |
+//! | [`COMMAND_PUBLISH`] | publish | identifier `u16`, flags `u8`, topic length `u16`, topic, payload (rest of the body) |
 //! | [`COMMAND_DISCONNECT`] | disconnect | none |
 //!
 //! Connect flags: [`CONNECT_CLEAN_SESSION`], [`CONNECT_TLS`],
@@ -35,7 +35,38 @@
 //! |---|---|---|
 //! | [`EVENT_CONNECTED`] | connected | `1` if the broker resumed a session, otherwise `0` |
 //! | [`EVENT_MESSAGE`] | message | flags `u8` (as for publish), topic length `u16`, topic, payload (rest of the body) |
+//! | [`EVENT_COMPLETED`] | completed | identifier `u16` of the command |
 //! | [`EVENT_DISCONNECTED`] | disconnected | I/O error kind `u16`, or `0` after a disconnect command |
+//!
+//! ## Results of the commands
+//!
+//! The application selects the identifier of a command. The device returns it
+//! in one [`EVENT_COMPLETED`]. With [`NO_IDENTIFIER`], the command has no
+//! result. The device does not check that an identifier is unique. The results
+//! can arrive in another order than the commands.
+//!
+//! | Command | The completed event tells that |
+//! |---|---|
+//! | subscribe, unsubscribe | the broker accepted the command |
+//! | publish, QoS 1 | the broker has the message (`PUBACK`) |
+//! | publish, QoS 2 | the broker has the message and the handshake is complete (`PUBCOMP`) |
+//! | publish, QoS 0 | the client sent the message; the broker can have lost it |
+//!
+//! The broker can grant a lower QoS than a subscription asks. The subscription
+//! is then completed too.
+//!
+//! A session with [`PROTOCOL_3_1_1`] and without [`CONNECT_CLEAN_SESSION`] has
+//! no QoS 2 publications, also when the broker did not resume it. The `write`
+//! fails with `Unsupported`, and the session continues. The broker could take
+//! the message for one of an earlier connection, discard it and acknowledge
+//! it. Use QoS 1 or a clean session.
+//!
+//! There is no event for a failure. A command that the broker refuses ends the
+//! session, and so does a lost connection. When [`EVENT_DISCONNECTED`] arrives,
+//! each command without a result has an unknown state: the broker can have the
+//! message or not. The application publishes it again in a new session. An
+//! application that needs the results waits for them before the disconnect
+//! command, because the session does not wait for acknowledgements at its end.
 //!
 //! ## Last will
 //!
@@ -67,6 +98,10 @@ pub const COMMAND_DISCONNECT: u8 = 0x05;
 pub const EVENT_CONNECTED: u8 = 0x81;
 pub const EVENT_MESSAGE: u8 = 0x82;
 pub const EVENT_DISCONNECTED: u8 = 0x83;
+pub const EVENT_COMPLETED: u8 = 0x84;
+
+/// The identifier of a command that needs no [`EVENT_COMPLETED`].
+pub const NO_IDENTIFIER: u16 = 0;
 
 /// The protocol value of MQTT 3.1.1 in the connect command.
 pub const PROTOCOL_3_1_1: u8 = 4;

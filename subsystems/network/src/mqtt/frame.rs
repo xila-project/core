@@ -6,8 +6,8 @@ use alloc::vec::Vec;
 use device::mqtt::{
     ABI_VERSION, COMMAND_CONNECT, COMMAND_DISCONNECT, COMMAND_PUBLISH, COMMAND_SUBSCRIBE,
     COMMAND_UNSUBSCRIBE, CONNECT_CLEAN_SESSION, CONNECT_FLAGS, CONNECT_TLS, CONNECT_WILL,
-    CONNECT_WILL_FLAGS, EVENT_CONNECTED, EVENT_DISCONNECTED, EVENT_MESSAGE, HEADER_SIZE,
-    MAXIMUM_QUALITY, PROTOCOL_3_1_1, PROTOCOL_5, PUBLISH_FLAGS, PUBLISH_QUALITY_MASK,
+    CONNECT_WILL_FLAGS, EVENT_COMPLETED, EVENT_CONNECTED, EVENT_DISCONNECTED, EVENT_MESSAGE,
+    HEADER_SIZE, MAXIMUM_QUALITY, PROTOCOL_3_1_1, PROTOCOL_5, PUBLISH_FLAGS, PUBLISH_QUALITY_MASK,
     PUBLISH_RETAIN,
 };
 #[cfg(feature = "mqtt_last_will")]
@@ -45,13 +45,16 @@ pub(super) struct Will<'a> {
 pub(super) enum Command<'a> {
     Connect(Connect<'a>),
     Subscribe {
+        identifier: u16,
         quality: u8,
         filter: &'a str,
     },
     Unsubscribe {
+        identifier: u16,
         filter: &'a str,
     },
     Publish {
+        identifier: u16,
         quality: u8,
         retain: bool,
         topic: &'a str,
@@ -199,23 +202,30 @@ impl<'a> Command<'a> {
                 })
             }
             COMMAND_SUBSCRIBE => {
+                let identifier = body.word()?;
                 let quality = quality(body.byte()?)?;
                 let filter =
                     core::str::from_utf8(body.rest()).map_err(|_| Kind::InvalidArgument)?;
                 if filter.is_empty() {
                     return Err(Kind::InvalidArgument);
                 }
-                Self::Subscribe { quality, filter }
+                Self::Subscribe {
+                    identifier,
+                    quality,
+                    filter,
+                }
             }
             COMMAND_UNSUBSCRIBE => {
+                let identifier = body.word()?;
                 let filter =
                     core::str::from_utf8(body.rest()).map_err(|_| Kind::InvalidArgument)?;
                 if filter.is_empty() {
                     return Err(Kind::InvalidArgument);
                 }
-                Self::Unsubscribe { filter }
+                Self::Unsubscribe { identifier, filter }
             }
             COMMAND_PUBLISH => {
+                let identifier = body.word()?;
                 let flags = body.byte()?;
                 if flags & !PUBLISH_FLAGS != 0 {
                     return Err(Kind::InvalidArgument);
@@ -226,6 +236,7 @@ impl<'a> Command<'a> {
                     return Err(Kind::InvalidArgument);
                 }
                 Self::Publish {
+                    identifier,
                     quality: quality(flags & PUBLISH_QUALITY_MASK)?,
                     retain: flags & PUBLISH_RETAIN != 0,
                     topic,
@@ -262,6 +273,12 @@ fn finish_frame(mut frame: Vec<u8>) -> Result<Vec<u8>> {
 pub(super) fn connected(session_present: bool) -> Result<Vec<u8>> {
     let mut frame = start_frame(EVENT_CONNECTED, 1)?;
     frame.push(u8::from(session_present));
+    finish_frame(frame)
+}
+
+pub(super) fn completed(identifier: u16) -> Result<Vec<u8>> {
+    let mut frame = start_frame(EVENT_COMPLETED, 2)?;
+    frame.extend_from_slice(&identifier.to_le_bytes());
     finish_frame(frame)
 }
 

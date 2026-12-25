@@ -9,11 +9,14 @@ use alloc::vec::Vec;
 use core::{future::Future, future::poll_fn, time::Duration};
 
 use embassy_futures::select::{Either, select};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use file_system::{BaseOperations, Context};
 use io_error::Kind;
+use minimq::{Buffers, ConfigBuilder, Protocol, Session};
 
 use super::{
     frame::{self, Command},
+    session::{Shared, serve},
     *,
 };
 use crate::{
@@ -73,17 +76,27 @@ fn connect(protocol: u8, flags: u8, keep_alive: u16, port: u16, identifier: &str
 }
 
 fn subscribe(quality: u8, filter: &str) -> Vec<u8> {
-    let mut body = Vec::from([quality]);
+    let mut body = Vec::from([0, 0, quality]);
     body.extend_from_slice(filter.as_bytes());
     build(0x02, &body)
 }
 
+fn unsubscribe(filter: &str) -> Vec<u8> {
+    build(0x03, &[&[0, 0], filter.as_bytes()].concat())
+}
+
 fn publish(flags: u8, topic: &str, payload: &[u8]) -> Vec<u8> {
-    let mut body = Vec::from([flags]);
+    let mut body = Vec::from([0, 0, flags]);
     body.extend_from_slice(&u16::try_from(topic.len()).unwrap().to_le_bytes());
     body.extend_from_slice(topic.as_bytes());
     body.extend_from_slice(payload);
     build(0x04, &body)
+}
+
+/// `command`, with an identifier: the device returns its result.
+fn identified(identifier: u16, mut command: Vec<u8>) -> Vec<u8> {
+    command[3..5].copy_from_slice(&identifier.to_le_bytes());
+    command
 }
 
 fn open(device: &MqttClientDevice) -> Context {
@@ -195,10 +208,11 @@ fn commands_are_parsed() {
         ("127.0.0.1", "id", "")
     );
 
-    let publish = publish(0b101, "a/b", b"xy");
+    let publish = identified(0x0102, publish(0b101, "a/b", b"xy"));
     assert!(matches!(
         Command::parse(&publish).unwrap(),
         Command::Publish {
+            identifier: 0x0102,
             quality: 1,
             retain: true,
             topic: "a/b",
@@ -208,13 +222,17 @@ fn commands_are_parsed() {
     assert!(matches!(
         Command::parse(&subscribe(2, "a/#")).unwrap(),
         Command::Subscribe {
+            identifier: 0,
             quality: 2,
             filter: "a/#"
         }
     ));
     assert!(matches!(
-        Command::parse(&build(0x03, b"a/#")).unwrap(),
-        Command::Unsubscribe { filter: "a/#" }
+        Command::parse(&identified(3, unsubscribe("a/#"))).unwrap(),
+        Command::Unsubscribe {
+            identifier: 3,
+            filter: "a/#"
+        }
     ));
     assert!(matches!(
         Command::parse(&build(0x05, b"")).unwrap(),
@@ -224,7 +242,7 @@ fn commands_are_parsed() {
 
 #[test]
 fn malformed_commands_are_rejected() {
-    let bad: [Vec<u8>; 18] = [
+    let bad: [Vec<u8>; 19] = [
         Vec::new(),
         std::vec![0x05, 0],
         // The body is longer than the length field.
@@ -235,12 +253,14 @@ fn malformed_commands_are_rejected() {
         build(0x05, b"x"),
         subscribe(3, "a"),
         subscribe(1, ""),
-        build(0x03, b""),
+        unsubscribe(""),
+        // The body ends inside the identifier.
+        build(0x03, b"a"),
         publish(0b11, "a", b""),
         publish(0b1000, "a", b""),
         publish(0, "", b""),
         // The topic is longer than the body.
-        build(0x04, &[0, 9, 0, b'a']),
+        build(0x04, &[0, 0, 0, 9, 0, b'a']),
         connect(3, 0, 0, 1883, "id"),
         connect(4, 0b100_0000, 0, 1883, "id"),
         // A version of the frame layouts that this device does not know.
@@ -284,6 +304,7 @@ fn events_use_the_documented_layout() {
         frame::message(1, true, "a/b", b"hi").unwrap(),
         [0x82, 8, 0, 0b101, 3, 0, b'a', b'/', b'b', b'h', b'i']
     );
+    assert_eq!(frame::completed(0x0102).unwrap(), [0x84, 2, 0, 2, 1]);
     assert_eq!(frame::disconnected(None), [0x83, 2, 0, 0, 0]);
     let kind = Kind::TimedOut.id().to_le_bytes();
     assert_eq!(
@@ -360,7 +381,7 @@ async fn an_mqtt_3_1_1_session_publishes_and_receives() {
         )
         .await;
 
-        write(&device, &mut context, &build(0x03, b"a/b"))
+        write(&device, &mut context, &unsubscribe("a/b"))
             .await
             .unwrap();
         let packet_unsubscribe = packet(&mut listener).await;
@@ -750,6 +771,258 @@ async fn a_duplicated_opening_keeps_the_session_until_the_last_close() {
         listener.close_forced().await;
     })
     .await;
+}
+
+/// Open a session with a broker that accepts it.
+async fn session(
+    device: &MqttClientDevice,
+    context: &mut Context,
+    protocol: u8,
+    port: u16,
+) -> TcpSocket {
+    let mut listener = listen(port).await;
+    let command = connect(protocol, 1, 0, port, "x");
+    write(device, context, &command).await.unwrap();
+    accept(&mut listener, port).await;
+    packet(&mut listener).await;
+    // The answer of MQTT 5 has an empty list of properties.
+    let accepted: &[u8] = if protocol == 5 {
+        &[0x20, 3, 0, 0, 0]
+    } else {
+        &[0x20, 2, 0, 0]
+    };
+    send(&mut listener, accepted).await;
+    assert_eq!(event(device, context, 64).await[0], 0x81);
+    listener
+}
+
+/// Check that the device has no event now.
+async fn no_event(device: &MqttClientDevice, context: &mut Context) {
+    let mut buffer = [0; 8];
+    let waiting = select(
+        read(device, context, &mut buffer),
+        task::sleep(Duration::from_millis(300)),
+    )
+    .await;
+    assert!(matches!(waiting, Either::Second(_)), "an early event");
+}
+
+#[task::test]
+async fn a_command_with_an_identifier_has_a_result() {
+    within(async {
+        const PORT: u16 = 51214;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = session(&device, &mut context, 4, PORT).await;
+
+        for (command, answer) in [(subscribe(1, "a"), 0x90), (unsubscribe("a"), 0xb0)] {
+            let command = identified(7, command);
+            write(&device, &mut context, &command).await.unwrap();
+            let sent = packet(&mut listener).await;
+            no_event(&device, &mut context).await;
+            let code: &[u8] = if answer == 0x90 { &[1] } else { &[] };
+            let header = [answer, 2 + code.len() as u8, sent[2], sent[3]];
+            send(&mut listener, &[&header, code].concat()).await;
+            assert_eq!(event(&device, &mut context, 64).await, [0x84, 2, 0, 7, 0]);
+        }
+
+        // The broker acknowledges the second publication first.
+        let mut packets = Vec::new();
+        for identifier in [8, 0x0109] {
+            let command = identified(identifier, publish(0b1, "n", b"1"));
+            write(&device, &mut context, &command).await.unwrap();
+            packets.push(publish_identifier(&packet(&mut listener).await));
+        }
+        no_event(&device, &mut context).await;
+        for (index, expected) in [(1, [9, 1]), (0, [8, 0])] {
+            let [high, low] = packets[index];
+            send(&mut listener, &[0x40, 2, high, low]).await;
+            let completed = event(&device, &mut context, 64).await;
+            assert_eq!(completed, [0x84, 2, 0, expected[0], expected[1]]);
+        }
+
+        // A QoS 2 publication is complete after the second answer of the broker.
+        let command = identified(10, publish(0b10, "n", b"1"));
+        write(&device, &mut context, &command).await.unwrap();
+        let [high, low] = publish_identifier(&packet(&mut listener).await);
+        send(&mut listener, &[0x50, 2, high, low]).await;
+        assert_eq!(packet(&mut listener).await, [0x62, 2, high, low]);
+        no_event(&device, &mut context).await;
+        send(&mut listener, &[0x70, 2, high, low]).await;
+        assert_eq!(event(&device, &mut context, 64).await, [0x84, 2, 0, 10, 0]);
+
+        // The broker does not acknowledge a QoS 0 publication.
+        let command = identified(11, publish(0, "n", b"1"));
+        write(&device, &mut context, &command).await.unwrap();
+        assert_eq!(event(&device, &mut context, 64).await, [0x84, 2, 0, 11, 0]);
+
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_ninth_publication_waits_for_the_first_result() {
+    within(async {
+        const PORT: u16 = 51215;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = session(&device, &mut context, 4, PORT).await;
+        for identifier in 1..=9 {
+            let command = identified(identifier, publish(0b1, "n", b"1"));
+            write(&device, &mut context, &command).await.unwrap();
+        }
+        for identifier in 1..=9 {
+            let [high, low] = publish_identifier(&packet(&mut listener).await);
+            send(&mut listener, &[0x40, 2, high, low]).await;
+            let completed = event(&device, &mut context, 64).await;
+            assert_eq!(completed, [0x84, 2, 0, identifier, 0]);
+        }
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_refused_publication_ends_the_session_without_its_result() {
+    within(async {
+        const PORT: u16 = 51216;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = session(&device, &mut context, 5, PORT).await;
+        let command = identified(1, publish(0b1, "n", b"1"));
+        write(&device, &mut context, &command).await.unwrap();
+        let [high, low] = publish_identifier(&packet(&mut listener).await);
+        // The reason code 0x87: not authorized.
+        send(&mut listener, &[0x40, 3, high, low, 0x87]).await;
+        let kind = Kind::ProtocolError.id().to_le_bytes();
+        assert_eq!(
+            event(&device, &mut context, 64).await,
+            [0x83, 2, 0, kind[0], kind[1]]
+        );
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_session_that_can_resume_refuses_quality_2_and_continues() {
+    within(async {
+        const PORT: u16 = 51217;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+        // No clean session: the broker can resume an old one, but has none.
+        let command = connect(4, 0, 0, PORT, "x");
+        write(&device, &mut context, &command).await.unwrap();
+        accept(&mut listener, PORT).await;
+        packet(&mut listener).await;
+        send(&mut listener, &[0x20, 2, 0, 0]).await;
+        assert_eq!(event(&device, &mut context, 64).await, [0x81, 1, 0, 0]);
+
+        let command = identified(2, publish(0b10, "n", b"1"));
+        assert_eq!(
+            write(&device, &mut context, &command).await,
+            Err(Kind::Unsupported)
+        );
+        let command = identified(1, publish(0b1, "n", b"1"));
+        write(&device, &mut context, &command).await.unwrap();
+        let [high, low] = publish_identifier(&packet(&mut listener).await);
+        send(&mut listener, &[0x40, 2, high, low]).await;
+        assert_eq!(event(&device, &mut context, 64).await, [0x84, 2, 0, 1, 0]);
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+/// A connection that accepts a session and acknowledges one publication. The acknowledgement
+/// arrives when the keep-alive packet is due. The flush of that packet does not end, until a
+/// command interrupts it.
+struct SlowConnection<'a> {
+    incoming: &'static [u8],
+    stalls: bool,
+    stalled: &'a Signal<CriticalSectionRawMutex, ()>,
+}
+
+impl embedded_io::ErrorType for SlowConnection<'_> {
+    type Error = Kind;
+}
+
+impl embedded_io_async::Read for SlowConnection<'_> {
+    async fn read(&mut self, buffer: &mut [u8]) -> io_error::Result<usize> {
+        const PACKET: usize = 4;
+        if self.incoming.is_empty() {
+            core::future::pending::<()>().await;
+        }
+        if self.incoming.len() == PACKET {
+            // The client sends the keep-alive packet after half a second.
+            std::thread::sleep(Duration::from_millis(600));
+            self.stalls = true;
+        }
+        let rest = (self.incoming.len() - 1) % PACKET + 1;
+        let length = buffer.len().min(rest);
+        let (head, tail) = self.incoming.split_at(length);
+        buffer[..length].copy_from_slice(head);
+        self.incoming = tail;
+        Ok(length)
+    }
+}
+
+impl embedded_io_async::Write for SlowConnection<'_> {
+    async fn write(&mut self, buffer: &[u8]) -> io_error::Result<usize> {
+        Ok(buffer.len())
+    }
+
+    async fn flush(&mut self) -> io_error::Result<()> {
+        if core::mem::take(&mut self.stalls) {
+            self.stalled.signal(());
+            core::future::pending::<()>().await;
+        }
+        Ok(())
+    }
+}
+
+#[task::test]
+async fn a_command_that_interrupts_the_session_does_not_delay_a_result() {
+    let stalled = Signal::new();
+    let (mut receive, mut transmit) = ([0; 128], [0; 128]);
+    let configuration = ConfigBuilder::new(Buffers::new(&mut receive, &mut transmit))
+        .client_id("x")
+        .unwrap()
+        .keepalive_interval(1)
+        .protocol(Protocol::V3_1_1 {
+            clean_session: true,
+        });
+    let mut session = Session::new(configuration);
+    let connection = SlowConnection {
+        incoming: &[0x20, 2, 0, 0, 0x40, 2, 0, 1],
+        stalls: false,
+        stalled: &stalled,
+    };
+    let mut connection = session.connect(connection).await.unwrap();
+
+    let shared = Shared::new();
+    let command = identified(7, publish(0b1, "n", b"1"));
+    shared.commands.try_send(command).unwrap();
+    let application = async {
+        stalled.wait().await;
+        shared.commands.send(publish(0, "n", b"2")).await;
+        let limit = task::sleep(Duration::from_millis(200));
+        select(shared.events.receive(), limit).await
+    };
+    let result = select(serve(&shared, &mut connection), application).await;
+    let Either::Second(Either::First(event)) = result else {
+        panic!("no result after the command");
+    };
+    assert_eq!(event, [0x84, 2, 0, 7, 0]);
 }
 
 /// The packet identifier of a QoS 1 `PUBLISH` packet whose topic is one byte long.

@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::{cell::RefCell, pin::pin, time::Duration};
 
-use device::mqtt::PROTOCOL_5;
+use device::mqtt::{NO_IDENTIFIER, PROTOCOL_5};
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
@@ -12,8 +12,8 @@ use embassy_sync::{
 };
 use io_error::{Kind, Result};
 use minimq::{
-    Buffers, ConfigBuilder, ConnectEvent, Connection, Error, InboundPublish, Protocol, PubError,
-    Publication, QoS, ResourceError, Session, SubscriptionOptions, TopicFilter,
+    Buffers, ConfigBuilder, ConnectEvent, Connection, Error, InboundPublish, Io, Op, Protocol,
+    PubError, Publication, QoS, ResourceError, Session, SubscriptionOptions, TopicFilter,
 };
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use zeroize::Zeroizing;
@@ -28,12 +28,18 @@ use crate::{Manager, stream::Stream};
 pub(super) const COMMAND_QUEUE_LENGTH: usize = 1;
 /// The number of events that wait for the application. Each one holds a heap buffer.
 pub(super) const EVENT_QUEUE_LENGTH: usize = 1;
+/// The number of packets that wait for an acknowledgement. The client library has the same
+/// limit, but does not export it.
+const MAXIMUM_PENDING: usize = 8;
 /// The time limit for name resolution, the connection, the TLS handshake and the MQTT
 /// handshake together.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// The time limit for the commands that remain when the application closes the device, and
 /// for the final `DISCONNECT` packet.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The identifiers of the commands that wait for an acknowledgement of the broker.
+type Pending = [Option<(u16, Op)>; MAXIMUM_PENDING];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -63,6 +69,10 @@ impl Event {
 
 pub(super) struct State {
     pub phase: Phase,
+    /// The broker can resume the session. It then keeps the packet identifiers of unfinished
+    /// QoS 2 publications, but the client library starts at 1 again. The broker can take a new
+    /// message for an old one, discard it and acknowledge it, so the device refuses QoS 2.
+    pub can_resume: bool,
     /// The event frame that the application reads, and the number of bytes read.
     pub partial: Option<(Event, usize)>,
     /// The worker has sent the end marker. The stream ends after `partial`.
@@ -92,6 +102,7 @@ impl Shared {
             closed: AtomicBool::new(false),
             state: Mutex::new(RefCell::new(State {
                 phase: Phase::Idle,
+                can_resume: false,
                 partial: None,
                 end_of_stream: false,
                 disconnected: None,
@@ -318,8 +329,14 @@ async fn send_event(shared: &Shared, event: Vec<u8>) {
 /// A command comes before the incoming packets, so that a broker that never pauses does not
 /// delay the commands. After the application closes the device, the commands that the device
 /// accepted still run, within [`CLOSE_TIMEOUT`].
-async fn serve(shared: &Shared, connection: &mut Connection<'_, '_, Stream>) -> Result<bool> {
+pub(super) async fn serve(
+    shared: &Shared,
+    connection: &mut Connection<'_, '_, impl Io<Error = Kind>>,
+) -> Result<bool> {
+    let mut pending = Pending::default();
     loop {
+        // A command can interrupt `poll` after it processed an acknowledgement.
+        report_completed(shared, connection, &mut pending).await?;
         let progress = async {
             match connection.poll().await {
                 Ok(Some(message)) => message_frame(&message).map(Some),
@@ -332,7 +349,8 @@ async fn serve(shared: &Shared, connection: &mut Connection<'_, '_, Stream>) -> 
                 Command::Disconnect => return Ok(true),
                 command => {
                     let closed = {
-                        let mut work = pin!(execute_command(shared, connection, command));
+                        let mut work =
+                            pin!(execute_command(shared, connection, &mut pending, command));
                         match select(&mut work, shared.wait_closed()).await {
                             Either::First(result) => {
                                 result?;
@@ -351,11 +369,13 @@ async fn serve(shared: &Shared, connection: &mut Connection<'_, '_, Stream>) -> 
                         }
                     };
                     if closed {
-                        return flush_commands(shared, connection).await;
+                        return flush_commands(shared, connection, &mut pending).await;
                     }
                 }
             },
-            Either3::Second(()) => return flush_commands(shared, connection).await,
+            Either3::Second(()) => {
+                return flush_commands(shared, connection, &mut pending).await;
+            }
             Either3::Third(progress) => {
                 if let Some(event) = progress? {
                     send_event(shared, event).await;
@@ -369,13 +389,14 @@ async fn serve(shared: &Shared, connection: &mut Connection<'_, '_, Stream>) -> 
 /// whether one of them is `DISCONNECT`.
 async fn flush_commands(
     shared: &Shared,
-    connection: &mut Connection<'_, '_, Stream>,
+    connection: &mut Connection<'_, '_, impl Io<Error = Kind>>,
+    pending: &mut Pending,
 ) -> Result<bool> {
     let commands = async {
         while let Ok(frame) = shared.commands.try_receive() {
             match Command::parse(&frame)? {
                 Command::Disconnect => return Ok(true),
-                command => execute_command(shared, connection, command).await?,
+                command => execute_command(shared, connection, pending, command).await?,
             }
         }
         Ok(false)
@@ -388,10 +409,32 @@ async fn flush_commands(
     .map_err(|_| Kind::Interrupted)?
 }
 
-/// Wait for the session to make progress. Forward the message that arrives meanwhile.
+/// Send the result of each command that the broker acknowledged.
+///
+/// An acknowledgement that refuses a command also completes it in the client library, which
+/// then returns an error without the name of the command. Thus the session ends without a call
+/// of this function after an error.
+async fn report_completed(
+    shared: &Shared,
+    connection: &Connection<'_, '_, impl Io<Error = Kind>>,
+    pending: &mut Pending,
+) -> Result<()> {
+    for slot in pending {
+        if let Some((identifier, _)) =
+            slot.take_if(|(_, operation)| connection.is_complete(operation))
+        {
+            send_event(shared, frame::completed(identifier)?).await;
+        }
+    }
+    Ok(())
+}
+
+/// Wait for the session to make progress. Forward the message and the results that arrive
+/// meanwhile.
 async fn forward_progress(
     shared: &Shared,
-    connection: &mut Connection<'_, '_, Stream>,
+    connection: &mut Connection<'_, '_, impl Io<Error = Kind>>,
+    pending: &mut Pending,
 ) -> Result<()> {
     let event = match connection.poll().await {
         Ok(Some(message)) => Some(message_frame(&message)?),
@@ -401,7 +444,7 @@ async fn forward_progress(
     if let Some(event) = event {
         send_event(shared, event).await;
     }
-    Ok(())
+    report_completed(shared, connection, pending).await
 }
 
 /// Whether the client refused a request because it has no room for it now. An
@@ -414,20 +457,29 @@ fn is_full(error: &Error<Kind>) -> bool {
     )
 }
 
+/// Send one command. Return its identifier and, if the broker acknowledges it, its operation.
 async fn attempt(
-    connection: &mut Connection<'_, '_, Stream>,
+    connection: &mut Connection<'_, '_, impl Io<Error = Kind>>,
     command: &Command<'_>,
-) -> core::result::Result<(), Error<Kind>> {
+) -> core::result::Result<(u16, Option<Op>), Error<Kind>> {
     match *command {
-        Command::Subscribe { quality, filter } => {
+        Command::Subscribe {
+            identifier,
+            quality,
+            filter,
+        } => {
             let options = SubscriptionOptions::default().maximum_qos(quality_of_service(quality));
             connection
                 .subscribe(&[TopicFilter::new(filter).options(options)], &[])
                 .await
-                .map(drop)
+                .map(|operation| (identifier, Some(operation)))
         }
-        Command::Unsubscribe { filter } => connection.unsubscribe(&[filter], &[]).await.map(drop),
+        Command::Unsubscribe { identifier, filter } => connection
+            .unsubscribe(&[filter], &[])
+            .await
+            .map(|operation| (identifier, Some(operation))),
         Command::Publish {
+            identifier,
             quality,
             retain,
             topic,
@@ -441,7 +493,7 @@ async fn attempt(
             connection
                 .publish(publication)
                 .await
-                .map(drop)
+                .map(|operation| (identifier, operation))
                 .map_err(|error| match error {
                     PubError::Session(error) => error,
                     // A byte payload fails only when the buffer has too little room for it.
@@ -457,15 +509,29 @@ async fn attempt(
 /// does not fit when nothing waits for an acknowledgement ends the session.
 async fn execute_command(
     shared: &Shared,
-    connection: &mut Connection<'_, '_, Stream>,
+    connection: &mut Connection<'_, '_, impl Io<Error = Kind>>,
+    pending: &mut Pending,
     command: Command<'_>,
 ) -> Result<()> {
-    loop {
+    let (identifier, operation) = loop {
         match attempt(connection, &command).await {
             Err(error) if is_full(&error) && !connection.session().is_publish_quiescent() => {
-                forward_progress(shared, connection).await?;
+                forward_progress(shared, connection, pending).await?;
             }
-            result => return result.map_err(error_kind),
+            result => break result.map_err(error_kind)?,
         }
+    };
+    if identifier == NO_IDENTIFIER {
+        return Ok(());
     }
+    let Some(operation) = operation else {
+        // The broker does not acknowledge a QoS 0 publication.
+        send_event(shared, frame::completed(identifier)?).await;
+        return Ok(());
+    };
+    // Each other entry waits for the broker after this call, so one is free.
+    report_completed(shared, connection, pending).await?;
+    let slot = pending.iter_mut().find(|slot| slot.is_none());
+    *slot.ok_or(Kind::InvalidState)? = Some((identifier, operation));
+    Ok(())
 }
