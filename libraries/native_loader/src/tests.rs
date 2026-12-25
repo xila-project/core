@@ -1357,7 +1357,7 @@ mod stored {
             let directory =
                 std::path::PathBuf::from(std::env::var_os("XILA_STORED_HELLO").unwrap())
                     .join(target);
-            for name in ["c.elf", "rust.elf", "writable.elf"] {
+            for name in ["c.elf", "rust.elf", "hexdump.elf", "writable.elf"] {
                 let bytes = std::fs::read(directory.join(name)).unwrap();
                 let elf = Elf::<A>::parse(&bytes).unwrap();
                 use crate::elf::stream::{Relocations, prefix};

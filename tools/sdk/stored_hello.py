@@ -1,4 +1,4 @@
-"""Link the C and Rust hello examples for the stored-image loader test."""
+"""Link the C and Rust hello examples and the C option parser for the stored-image loader test."""
 import argparse
 from pathlib import Path
 import shutil
@@ -42,14 +42,17 @@ def link(target, output):
     shutil.copyfile(release / "xila-rust-hello", output / "rust.elf")
     finish(output / "rust.elf")
 
-    build.run([*build.compiler_command(target), *build.COMMON_FLAGS, "-nostdinc",
-               "-isystem", sdk / "include/posix", "-isystem", sdk / "include",
-               "-isystem", build.compiler_include_dir(target), "-c",
-               sdk / "share/xila/example/hello/hello.c", "-o", output / "hello.o"])
+    for example in ("hello", "hexdump"):
+        build.run([*build.compiler_command(target), *build.COMMON_FLAGS, "-nostdinc",
+                   "-isystem", sdk / "include/posix", "-isystem", sdk / "include",
+                   "-isystem", build.compiler_include_dir(target), "-c",
+                   sdk / f"share/xila/example/{example}/{example}.c",
+                   "-o", output / f"{example}.o"])
     # The Rust build supplies the same target's compiler helpers.
     runtime, = release.rglob("libcompiler_builtins-*.rlib")
-    for name in ("c", "writable"):
+    for name in ("c", "writable", "hexdump"):
         image = output / f"{name}.elf"
+        example = "hexdump" if name == "hexdump" else "hello"
         extra = []
         if name == "writable":
             source = output / "static.c"
@@ -57,11 +60,11 @@ def link(target, output):
             build.run([*build.compiler_command(target), "-c", source, "-o", output / "static.o"])
             extra = ["-u", "counter", output / "static.o"]
         build.run([build.find_tool("ld.lld"), *arguments, sdk / "lib/crt0.o",
-                   output / "hello.o", *extra, "-L", sdk / "lib", "-lxila_posix",
+                   output / f"{example}.o", *extra, "-L", sdk / "lib", "-lxila_posix",
                    "-lxila", "-lc", runtime, "-o", image])
         finish(image)
     if target.startswith("riscv"):
-        for name in ("c.elf", "rust.elf"):
+        for name in ("c.elf", "rust.elf", "hexdump.elf"):
             build.verify_riscv_architecture(output / name, target)
 
 

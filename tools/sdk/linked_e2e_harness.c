@@ -1,6 +1,6 @@
 /* Host harness for the real-SDK linked-archive end-to-end test (test_link_archive.py,
    RealSdkLinkedProgramTest): runs one localized POSIX C program
-   three times in one process, with a fresh poisoned-after-use heap per run, emulating the
+   in overlapping and sequential launches, with a fresh poisoned-after-use heap per run, emulating the
    firmware's ProcessOwner (which frees the process heap when a run ends or is cancelled).
    Run 2 is "cancelled" mid-pipe-read: its thread is abandoned and its heap poisoned with
    mprotect(PROT_NONE), so any stale .data pointer into it faults loudly. */
@@ -55,6 +55,8 @@ static XilaStatus h_file_close(XilaFile *file) {
     return XILA_STATUS_OK;
 }
 
+static __thread const XilaStartup *current_startup;
+
 static XilaStatus h_heap_allocate(XilaHeap *heap, size_t size, void **allocation) {
     size_t need = 16 + ((size + 15) & ~(size_t)15);
     if (heap->used + need > heap->size)
@@ -82,8 +84,11 @@ static XilaStatus h_heap_reallocate(XilaHeap *heap, void *pointer, size_t size,
 }
 
 static XilaStatus h_heap_free(XilaHeap *heap, void *pointer) {
-    (void)heap;
-    (void)pointer; /* bump allocator: the whole region is poisoned at the end of the run */
+    (void)heap; /* bump allocator: the whole region is poisoned at the end of the run */
+    if (pointer != NULL && pointer == *current_startup->sdk_state) {
+        fprintf(stderr, "FAIL the program released the process record of the host\n");
+        abort();
+    }
     return XILA_STATUS_OK;
 }
 
@@ -160,7 +165,6 @@ static XilaStatus h_env_entry(const XilaProcess *process, size_t index, char *bu
 
 /* ---- threads and locks ---- */
 static __thread XilaThreadLibc libc_state;
-static __thread const XilaStartup *current_startup;
 
 const XilaStartup *__xila_current_startup(void) { return current_startup; }
 
@@ -412,7 +416,48 @@ static void expect_str(const char *what, const char *got, size_t got_length, con
     }
 }
 
+/* Without memory for the process record, startup must fail before main. */
+static int check_allocation_failure(void) {
+    struct run run;
+    run_init(&run, "none");
+    run.heap.size = 0;
+    struct thread_args args = {.run = &run};
+    run_thread(&args);
+    if (args.status == -1 && run.sdk_state == NULL && run.heap.used == 0)
+        return 0;
+    fprintf(stderr, "FAIL startup without memory: status %d\n", args.status);
+    return 1;
+}
+
+static int check_parsers(void) {
+    struct run first, second;
+    run_init(&first, "first");
+    run_init(&second, "second");
+    first.startup.arguments = &(XilaString){.data = "-ab", .length = 3};
+    second.startup.arguments = &(XilaString){.data = "--name=two", .length = 10};
+
+    struct thread_args paused = {.run = &first};
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, run_thread, &paused) != 0)
+        return 1;
+    char ready;
+    size_t length;
+    if (!wait_for_bytes(first.err_pipe[0], 1, &ready, 1, &length) || ready != 'R')
+        return 1;
+    struct thread_args other = {.run = &second};
+    run_thread(&other);
+    run_poison(&second);
+    if (write(first.in_pipe[1], "R", 1) != 1 || pthread_join(thread, NULL) != 0)
+        return 1;
+    run_poison(&first);
+    if (paused.status || other.status)
+        fprintf(stderr, "FAIL option parsers: %d and %d\n", paused.status, other.status);
+    return paused.status || other.status;
+}
+
 int main(void) {
+    if (check_allocation_failure() || check_parsers())
+        return 1;
     char out[4096], err[4096];
     size_t out_len, err_len;
 

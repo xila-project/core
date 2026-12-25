@@ -634,7 +634,7 @@ def host_sdk_directory():
 class RealSdkLinkedProgramTest(FakeSdkTestCase):
     """End to end against the real built host SDK: compile the POSIX C fixture with -fPIE,
     localize it with link-archive, link the archive into a default PIE host binary (the
-    harness, which also uses glibc's stderr) and run the entry three times sequentially:
+    harness, which also uses glibc's stderr). Interleave two option parsers, then check
     a normal return, a run cancelled mid-pipe-read whose heap is then poisoned, and a
     normal return again. Skipped when no host SDK was built (run `build.py build` first)."""
 
@@ -662,6 +662,22 @@ class RealSdkLinkedProgramTest(FakeSdkTestCase):
                         f"-isystem{resource}/include",
                         f"-I{include / 'xila'}", f"-I{include}"],
                        check=True, capture_output=True, text=True)
+
+    def test_the_option_headers_accept_each_order_and_keep_their_names_private(self):
+        use = "int main(void) { optarg = 0; return optind + opterr + optopt; }\n"
+        programs = {
+            "unistd_first": "#include <unistd.h>\n#include <getopt.h>\n" + use,
+            "getopt_first": "#include <getopt.h>\n#include <sys/unistd.h>\n#include <unistd.h>\n" + use,
+            "reentrant": "#include <unistd.h>\n#define __need_getopt_newlib\n#include <getopt.h>\n"
+                         "struct getopt_data data;\n" + use,
+            # <unistd.h> alone must not take the names of <getopt.h>.
+            "names": "#include <unistd.h>\nstruct option { int value; };\nenum { NO_ARG };\n" + use,
+        }
+        for name, text in programs.items():
+            with self.subTest(name):
+                source = self.root / f"{name}.c"
+                source.write_text(text)
+                self.compile_sdk_object(source, self.root / f"{name}.o")
 
     def test_linked_posix_program_survives_sequential_and_cancelled_runs(self):
         app = self.root / "app.c"
