@@ -44,22 +44,23 @@ or a local variable.
 ## Impact on the design priorities
 
 Sizes of the stored examples on 25 December 2026, with Clang 22 and `-Os`.
-Flash is the stripped ELF file with the linker script of the stored loader tests.
+Flash is the stripped ELF file with the `stored.ld` linker script, linked at zero.
 RAM is the writable data of the image plus the process record, without the streams.
 
 | Target | Program | Flash before | Flash after | RAM before | RAM after |
 |---|---|---:|---:|---:|---:|
-| `thumbv7em-none-eabihf` | hexdump, with the parser | 20,260 B | 20,032 B | 28 + 72 B | 0 + 96 B |
-| `thumbv7em-none-eabihf` | hello, without the parser | 16,660 B | 16,632 B | 0 + 72 B | 0 + 72 B |
-| `riscv32imac-unknown-none-elf` | hexdump, with the parser | 22,752 B | 22,576 B | 28 + 72 B | 0 + 96 B |
-| `riscv32imac-unknown-none-elf` | hello, without the parser | 19,092 B | 19,080 B | 0 + 72 B | 0 + 72 B |
+| `thumbv7em-none-eabihf` | hexdump, with the parser | 20,260 B | 20,036 B | 28 + 72 B | 0 + 96 B |
+| `thumbv7em-none-eabihf` | hello, without the parser | 16,664 B | 16,644 B | 0 + 72 B | 0 + 72 B |
+| `riscv32imac-unknown-none-elf` | hexdump, with the parser | 22,748 B | 22,592 B | 28 + 72 B | 0 + 96 B |
+| `riscv32imac-unknown-none-elf` | hello, without the parser | 19,100 B | 19,096 B | 0 + 72 B | 0 + 72 B |
 
 The parser record takes 28 bytes. It fills 4 bytes of padding, so the process record
 grows by 24 bytes. Each access to a public variable is now a function call.
 
 ## Consequences
 
-- The stored loader accepts hexdump. A loader test in the continuous integration links it
+- The stored loader and the [installer](0424-relocate-native-images-during-installation.md)
+  accept hexdump. A loader test in the continuous integration links it
   for both targets, and fails if the program gets writable storage.
 - A program with its own writable globals still cannot run from the store.
 - `environ` and the other optional modules with global state do not change.
