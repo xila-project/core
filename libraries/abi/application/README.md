@@ -634,7 +634,7 @@ object: position-independent code links into both the firmware's image and PIE h
 binaries (Linux tests, Rust test binaries), which non-PIC code cannot. Two different
 localized programs therefore never collide and can run concurrently in the plain form.
 Two concurrent launches of the *same* program, however, share that program's
-`.data`/`.bss` (for example, `environ` and `optind`), so declare a C program
+`.data`/`.bss` (for example, `environ`), so declare a C program
 with the `exclusive` form of `linked_executable!` (or run it with
 `run_linked_exclusive` over an `ExclusiveSlot`): a second concurrent launch fails
 immediately with `BUSY_FAILURE` (16, `EBUSY`) without touching the entry, and the slot is

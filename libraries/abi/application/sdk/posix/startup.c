@@ -12,7 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "internal.h"
+#include "getopt_state.h"
 
 extern int main(int argc, char **argv);
 
@@ -44,9 +44,13 @@ struct runtime {
     struct __file_bufio files[];
 };
 
+/* Null when the program does not link the option parser (getopt.c). */
+extern const struct getopt_data xila_getopt_defaults __attribute__((weak));
+
 static int initialize_state(const XilaStartup *startup) {
     const struct xila_stream *streams[] = {&xila_stdin, &xila_stdout, &xila_stderr};
-    size_t count = 0, bytes = sizeof(struct runtime);
+    size_t count = 0;
+    size_t bytes = &xila_getopt_defaults ? sizeof(struct parser_runtime) : sizeof(struct runtime);
     for (unsigned index = 0; index < 3; ++index) {
         if (streams[index]) {
             ++count;
@@ -58,10 +62,16 @@ static int initialize_state(const XilaStartup *startup) {
         xila_heap_allocate(startup->heap, bytes, &memory) != XILA_STATUS_OK)
         return -1;
     *startup->sdk_state = memory;
-    struct runtime *runtime = memory;
-    struct xila_process_state *state = &runtime->state;
+    struct xila_process_state *state = memory;
     *state = (struct xila_process_state){.libc_lock.mutex.recursive = true};
-    struct __file_bufio *file = runtime->files;
+    struct __file_bufio *file;
+    if (&xila_getopt_defaults) {
+        struct parser_runtime *runtime = memory;
+        runtime->parser = xila_getopt_defaults;
+        file = runtime->files;
+    } else {
+        file = ((struct runtime *)memory)->files;
+    }
     char *buffer = (char *)(file + count);
     for (unsigned index = 0; index < 3; ++index) {
         if (!streams[index])
@@ -118,14 +128,6 @@ __attribute__((weak, noinline)) char *_user_strerror(int errnum, int internal, i
 __attribute__((weak, noinline)) int arc4random_fork_detect(void) { return 0; }
 __attribute__((weak, noinline)) void arc4random_abort(void) {}
 
-/* Picolibc's getopt keeps its parser cursor and flags in these globals across linked
-   launches. Weak data references go through the GOT in PIE builds (so unlinked getopt
-   resolves to null and costs no code) and reset getopt on every launch when linked. */
-extern int optind __attribute__((weak));
-extern int opterr __attribute__((weak));
-extern int optopt __attribute__((weak));
-extern char *optarg __attribute__((weak));
-
 /* Drop every trace of a previous run of the same program, whichever way it ended: a
    normal exit already cleaned up, but a cancellation left stale pointers behind. */
 static void reset_previous_run(void) {
@@ -136,14 +138,6 @@ static void reset_previous_run(void) {
     xila_thread_keys_reset();
     xila_strtok_reset();
     xila_dlfcn_reset();
-    if (&optind != NULL)
-        optind = 0;
-    if (&opterr != NULL)
-        opterr = 1;
-    if (&optopt != NULL)
-        optopt = 0;
-    if (&optarg != NULL)
-        optarg = NULL;
 }
 
 /* One argv block on the process heap: pointer array, then the NUL-terminated copies. */

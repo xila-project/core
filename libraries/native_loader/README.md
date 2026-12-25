@@ -293,8 +293,8 @@ literals (`xila_startup_accessor.literal`) before the function, in a space of co
 size, so that they do not move it.
 
 The SDK gets the system table and capabilities from the calling coroutine.
-C startup allocates the POSIX record and standard streams on the process heap.
-User globals and optional library state such as `environ`, `getopt` and the
+C startup allocates the POSIX record, the state of `getopt` and the standard streams on
+the process heap. User globals and optional library state such as `environ` and the
 stack protector guard still prevent execution from the store.
 
 To check the stored SDK examples, build the C SDK for `thumbv7em-none-eabihf` or

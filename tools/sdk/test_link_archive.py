@@ -634,7 +634,7 @@ def host_sdk_directory():
 class RealSdkLinkedProgramTest(FakeSdkTestCase):
     """End to end against the real built host SDK: compile the POSIX C fixture with -fPIE,
     localize it with link-archive, link the archive into a default PIE host binary (the
-    harness, which also uses glibc's stderr) and run the entry three times sequentially:
+    harness, which also uses glibc's stderr). Interleave two option parsers, then check
     a normal return, a run cancelled mid-pipe-read whose heap is then poisoned, and a
     normal return again. Skipped when no host SDK was built (run `build.py build` first)."""
 
@@ -652,8 +652,9 @@ class RealSdkLinkedProgramTest(FakeSdkTestCase):
             [tool("clang"), "--target=x86_64-unknown-none-elf", "-print-resource-dir"],
             capture_output=True, text=True, check=True).stdout.strip()
         include = SDK_SOURCE / "include"
+        standard = "-std=gnu++17" if source.suffix == ".cpp" else "-std=gnu11"
         subprocess.run([tool("clang"), "--target=x86_64-unknown-none-elf", "-c", str(source),
-                        "-o", str(output), "-std=gnu11", "-Os", "-fPIE",
+                        "-o", str(output), standard, "-Os", "-fPIE",
                         "-ffunction-sections", "-fdata-sections", "-fno-stack-protector",
                         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
                         "-D_GNU_SOURCE", "-nostdinc",
@@ -662,6 +663,29 @@ class RealSdkLinkedProgramTest(FakeSdkTestCase):
                         f"-isystem{resource}/include",
                         f"-I{include / 'xila'}", f"-I{include}"],
                        check=True, capture_output=True, text=True)
+
+    def test_the_option_headers_accept_each_order_and_keep_their_names_private(self):
+        use = "int main(void) { optarg = 0; return optind + opterr + optopt; }\n"
+        programs = {
+            "unistd_first": "#include <unistd.h>\n#include <getopt.h>\n" + use,
+            "getopt_first": "#include <getopt.h>\n#include <sys/unistd.h>\n#include <unistd.h>\n" + use,
+            "reentrant": "#include <unistd.h>\n#define __need_getopt_newlib\n#include <getopt.h>\n"
+                         "struct getopt_data data;\n" + use,
+            # <unistd.h> alone must not take the names of <getopt.h>.
+            "names": "#include <unistd.h>\nstruct option { int value; };\nenum { NO_ARG };\n" + use,
+        }
+        # Old programs also declare the variables, in a file or in a function.
+        declarations = "extern char *optarg;\nextern int optind, opterr, optopt;\n"
+        for header in ("unistd.h", "getopt.h"):
+            include = f"#include <{header}>\n"
+            programs[f"file_{header[:-2]}"] = include + declarations + use
+            programs[f"function_{header[:-2]}"] = include + use.replace("{ ", "{ " + declarations, 1)
+        for name, text in programs.items():
+            for suffix in ("c", "cpp"):
+                with self.subTest(name, language=suffix):
+                    source = self.root / f"{name}.{suffix}"
+                    source.write_text(text)
+                    self.compile_sdk_object(source, self.root / f"{name}.o")
 
     def test_linked_posix_program_survives_sequential_and_cancelled_runs(self):
         app = self.root / "app.c"

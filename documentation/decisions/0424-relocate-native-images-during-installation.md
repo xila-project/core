@@ -63,8 +63,10 @@ more word. A separate signed list would change 57 and 73 words for C and
 a conversion before signing. The ELF table needs no extra package field.
 
 The Arm SDK `hexdump` link had 117 relative relocations and a 1360-byte
-prefix. It fits the table limit. Its 28 bytes of writable `getopt` state
-still prevent installation. The linker checks the prefix size before signing.
+prefix. It fits the table limit. The linker checks the prefix size before signing.
+[0425](0425-keep-option-parser-state-in-each-native-process.md) then removed its only
+writable data. The link now has 114 relocations and a 1344-byte prefix, and the
+installation checks accept it.
 
 Before the section header and digest error changes, the fixed writer
 and stored open used 10330 bytes of Thumb flash. The
