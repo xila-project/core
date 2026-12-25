@@ -9,6 +9,11 @@ on:
       core_ref:
         required: false
         type: string
+      applications_ref:
+        description: Applications revision; a release gives the commit that it locks
+        required: false
+        type: string
+        default: main
     secrets:
       CODECOV_TOKEN:
         required: false
@@ -21,6 +26,10 @@ permissions:
   contents: read
 
 env:
+  # The nightly run has no input and uses `main`, so it shows after one day that
+  # Core and Applications differ. Then correct the cause, or move the pin in
+  # `ci.yml` and `coverage.yml`.
+  APPLICATIONS_REVISION: ${{ inputs.applications_ref || 'main' }}
   CARGO_BUILD_WARNINGS: deny
   CARGO_TERM_COLOR: always
 
@@ -42,11 +51,11 @@ jobs:
           repository: xila-project/core
           ref: ${{ inputs.core_ref || github.sha }}
           persist-credentials: false
-      - name: "Setup | Checkout pinned applications"
+      - name: "Setup | Checkout applications"
         uses: actions/checkout@v7
         with:
           repository: xila-project/applications
-          ref: ab833003a467b290b3b902f364361d6543d91c07
+          ref: ${{ env.APPLICATIONS_REVISION }}
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
@@ -86,11 +95,11 @@ jobs:
           repository: xila-project/core
           ref: ${{ inputs.core_ref || github.sha }}
           persist-credentials: false
-      - name: "Setup | Checkout pinned applications"
+      - name: "Setup | Checkout applications"
         uses: actions/checkout@v7
         with:
           repository: xila-project/applications
-          ref: ab833003a467b290b3b902f364361d6543d91c07
+          ref: ${{ env.APPLICATIONS_REVISION }}
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"

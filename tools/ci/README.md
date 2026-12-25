@@ -40,6 +40,14 @@ manually. Version-tag image publication calls this workflow on the tag commit an
 requires its exact SHA to pass. Main image publication waits for successful
 primary CI and image smoke tests, but not extended validation.
 
+Each workflow that builds Applications sources has one `APPLICATIONS_REVISION` value.
+`ci.yml` and `coverage.yml` pin the same commit, so that a change in Applications does not
+block a pull request of Core. The nightly run of `extended.yml` uses `main`, so it shows
+after one day that the two repositories differ. When it fails for this reason, correct the
+cause or move the pin in `ci.yml` and `coverage.yml` to a commit that passed the continuous
+integration of Applications. A workflow that calls `extended.yml` for a release must give
+the Applications commit of the release in the input `applications_ref`.
+
 `runtime.yml` never publishes PR images. `pages.yml` rebuilds documentation,
 deterministic filesystem images, and all locale demos after each push to `main`.
 The benchmark and cache-benchmark workflows have been removed.
