@@ -826,6 +826,70 @@ async fn clear_temporary_keeps_an_entry_that_it_cannot_remove() {
 
 #[cfg(target_os = "linux")]
 #[test]
+async fn clear_temporary_fails_only_when_temporary_cannot_be_opened() {
+    let (task, vfs) = initialize().await;
+    vfs.create_directory(task, &Path::TEMPORARY).await.unwrap();
+    vfs.set_permissions(
+        task,
+        Path::TEMPORARY,
+        file_system::Permissions::SHARED_DIRECTORY,
+    )
+    .await
+    .unwrap();
+    let private = Path::from_str("/temporary/private");
+    vfs.create_directory(task, &private).await.unwrap();
+    vfs.set_permissions(task, private, file_system::Permissions::USER_FULL)
+        .await
+        .unwrap();
+    let user = users::UserIdentifier::new(1000);
+
+    // Another user can neither open nor remove the directory of root.
+    vfs.task_manager().set_user(task, user).unwrap();
+    virtual_file_system::hierarchy::clear_temporary(vfs, task)
+        .await
+        .unwrap();
+    vfs.task_manager()
+        .set_user(task, users::UserIdentifier::ROOT)
+        .unwrap();
+    assert!(vfs.get_statistics(&private).await.is_ok());
+
+    vfs.set_permissions(task, Path::TEMPORARY, file_system::Permissions::USER_FULL)
+        .await
+        .unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
+    assert!(
+        virtual_file_system::hierarchy::clear_temporary(vfs, task)
+            .await
+            .is_err()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn clear_temporary_keeps_a_deep_directory_that_it_cannot_move() {
+    let (task, vfs) = initialize().await;
+    let first = format!("/temporary/{}", "a".repeat(150));
+    let second = format!("{first}/{}", "b".repeat(150));
+    let card = format!("{second}/card");
+    for path in ["/temporary", &first, &second, &card] {
+        vfs.create_directory(task, &Path::from_str(path))
+            .await
+            .unwrap();
+    }
+    // A directory that holds a mount point cannot be moved.
+    let memory = memory_file_system::FileSystem::new();
+    vfs.mount_file_system(memory, Path::from_str(&card), task)
+        .await
+        .unwrap();
+
+    virtual_file_system::hierarchy::clear_temporary(vfs, task)
+        .await
+        .unwrap();
+    assert!(vfs.get_statistics(&Path::from_str(&card)).await.is_ok());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 async fn hierarchy_reports_non_directory_conflicts() {
     let (task, virtual_file_system) = initialize().await;
     let _file = File::open(

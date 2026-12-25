@@ -229,9 +229,9 @@ async fn clear_directory_contents(
         loop {
             let entry = match directory.read().await {
                 Ok(Some(entry)) => entry,
-                Ok(None) => break,
-                Err(error) => {
-                    warn_if_not_cleared(Err(error));
+                // The end of the directory, or a read error.
+                end => {
+                    warn_if_not_cleared(end.map(drop));
                     break;
                 }
             };
