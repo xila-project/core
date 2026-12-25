@@ -78,8 +78,10 @@ These comparisons do not update the baseline or use its growth limits.
 The report counts `.text + .rodata + .data` as flash and `.data + .bss` as
 static RAM. These totals exclude other allocated sections such as
 `.ARM.exidx`, `.init_array` and `.got`, as well as linker padding.
-Each feature set can grow by up to 1,024 bytes of flash and zero
-bytes of static RAM against the checked-in baseline.
+Each feature set can grow by up to 1,024 bytes of flash and must stay within
+1,024 bytes below the flash baseline. Static RAM must match the checked-in
+baseline with no growth and no decrease, because a baseline that is too large
+hides later growth.
 
 The committed `tools/size_probe/baseline.json` records the sizes that the
 Bare metal job measures on the GitHub hosted runner. The job summary prints

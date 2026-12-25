@@ -50,9 +50,14 @@ KEYBOARD_FEATURE_SETS = {
     }.items()
 }
 SECTIONS = (".text", ".rodata", ".data", ".bss")
+# Measured .text variance across build environments is at most 424 bytes
+# (tools/size_probe/README.md, Core #1065), while .rodata, .data and .bss are
+# exact. The same 1,024-byte limit applies below the baseline so a stale
+# baseline cannot hide later growth.
 FLASH_LIMIT = 1024
 BASELINE_INSTRUCTIONS = (
-    "If the growth is intentional, run `mise run size:update-baseline`, commit "
+    "If the change is intentional, copy the new JSON from the job summary "
+    "(or run `mise run size:update-baseline` locally) into "
     "`tools/size_probe/baseline.json`, and add `Size baseline update: <reason>` "
     "to the pull request body."
 )
@@ -237,17 +242,65 @@ def totals(sections: dict[str, int]) -> tuple[int, int]:
     return text + read_only + data, data + zeroed
 
 
+def limit_failures(current: dict, baseline: dict) -> tuple[list[str], list[str]]:
+    """Return human-readable growth and too-large-baseline failures."""
+    grown = []
+    smaller = []
+    for name, sizes in current.items():
+        old_flash, old_ram = totals(baseline[name])
+        flash, ram = totals(sizes)
+        if flash - old_flash > FLASH_LIMIT:
+            grown.append(
+                f"{name} flash grew from {old_flash} to {flash} bytes ({flash - old_flash:+} bytes)"
+            )
+        elif old_flash - flash > FLASH_LIMIT:
+            smaller.append(
+                f"{name} flash is {old_flash - flash} bytes below the baseline "
+                f"(baseline {old_flash}, current {flash} bytes)"
+            )
+        if ram > old_ram:
+            grown.append(
+                f"{name} static RAM grew from {old_ram} to {ram} bytes ({ram - old_ram:+} bytes)"
+            )
+        elif ram < old_ram:
+            smaller.append(
+                f"{name} static RAM is {old_ram - ram} bytes below the baseline "
+                f"(baseline {old_ram}, current {ram} bytes)"
+            )
+    return grown, smaller
+
+
+def failure_message(grown: list[str], smaller: list[str]) -> str:
+    """Format the failure message for the size gate."""
+    lines = []
+    if grown:
+        lines.append(
+            f"Size gate failed. The limit is {FLASH_LIMIT} bytes of flash growth and "
+            "no static RAM growth per feature set."
+        )
+        lines.extend(f"- {entry}" for entry in grown)
+    if smaller:
+        lines.append(
+            "Size baseline is too large and hides later growth. Flash must be within "
+            f"{FLASH_LIMIT} bytes below the baseline and static RAM must match the baseline."
+        )
+        lines.extend(f"- {entry}" for entry in smaller)
+    if lines:
+        lines.append(BASELINE_INSTRUCTIONS)
+    return "\n".join(lines)
+
+
 def table(current: dict, baseline: dict) -> tuple[str, bool]:
     rows = [
         "| Feature set | Region | Baseline (bytes) | Current (bytes) | Difference (bytes) |",
         "| --- | --- | ---: | ---: | ---: |",
     ]
-    failed = False
+    grown, smaller = limit_failures(current, baseline)
+    failed = bool(grown or smaller)
     for name, sizes in current.items():
         previous = baseline[name]
         old_flash, old_ram = totals(previous)
         flash, ram = totals(sizes)
-        failed |= flash - old_flash > FLASH_LIMIT or ram > old_ram
         for region, old, new in [
             *((section, previous[section], sizes[section]) for section in SECTIONS),
             ("Flash", old_flash, flash),
@@ -358,11 +411,8 @@ def main() -> int:
                 f"```json\n{json.dumps(content, indent=2)}\n```\n"
             )
     if failed:
-        print(
-            f"Size gate failed. The limit is {FLASH_LIMIT} bytes of flash growth and "
-            f"no static RAM growth per feature set. {BASELINE_INSTRUCTIONS}",
-            file=sys.stderr,
-        )
+        grown, smaller = limit_failures(current, baseline)
+        print(failure_message(grown, smaller), file=sys.stderr)
         return 1
     return 0
 
