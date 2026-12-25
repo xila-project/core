@@ -283,7 +283,7 @@ pub enum ChartType {
     Scatter,
 }
 pub type Style = *mut core::ffi::c_void;
-#[repr(C)]
+/// Opaque type; omitted `repr(C)` keeps C headers free of zero-length arrays.
 pub struct Font {
     _private: [u8; 0],
 }
@@ -465,7 +465,6 @@ pub enum ObjectPointTransformFlag {
     Inverse = 0x02,
     InverseRecursive = 0x03,
 }
-#[repr(C)]
 pub struct Group {
     _private: [u8; 0],
 }
@@ -484,7 +483,6 @@ pub enum BaseDir {
     Neutral = 0x20,
     Weak = 0x21,
 }
-#[repr(C)]
 pub struct Display {
     _private: [u8; 0],
 }
@@ -515,7 +513,6 @@ pub enum ScaleMode {
     RoundOuter = 0x10,
     Last,
 }
-#[repr(C)]
 pub struct ScaleSection {
     _private: [u8; 0],
 }
@@ -555,7 +552,6 @@ pub enum SpanMode {
     Break,
     Last,
 }
-#[repr(C)]
 pub struct ChartCursor {
     _private: [u8; 0],
 }
@@ -566,7 +562,6 @@ pub union StyleValue {
     pub ptr: *const core::ffi::c_void,
     pub color: Color,
 }
-#[repr(C)]
 pub struct Layer {
     _private: [u8; 0],
 }

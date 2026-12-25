@@ -26,6 +26,43 @@ fn guest_state_constants_follow_lvgl_exports() {
 }
 
 #[test]
+fn guest_chart_types_match_lvgl_exports() {
+    let file = syn::parse_file(graphics_bindgen::guest::TYPES_SOURCE).unwrap();
+    let chart_type = file
+        .items
+        .iter()
+        .find_map(|item| match item {
+            syn::Item::Enum(item) if item.ident == "ChartType" => Some(item),
+            _ => None,
+        })
+        .expect("ChartType enum in guest_types.rs");
+    let expected = [
+        ("None", lvgl_rust_sys::lv_chart_type_t_LV_CHART_TYPE_NONE),
+        ("Line", lvgl_rust_sys::lv_chart_type_t_LV_CHART_TYPE_LINE),
+        ("Curve", lvgl_rust_sys::lv_chart_type_t_LV_CHART_TYPE_CURVE),
+        ("Bar", lvgl_rust_sys::lv_chart_type_t_LV_CHART_TYPE_BAR),
+        (
+            "Stacked",
+            lvgl_rust_sys::lv_chart_type_t_LV_CHART_TYPE_STACKED,
+        ),
+        (
+            "Scatter",
+            lvgl_rust_sys::lv_chart_type_t_LV_CHART_TYPE_SCATTER,
+        ),
+    ];
+    let variants: Vec<_> = chart_type.variants.iter().collect();
+    assert_eq!(variants.len(), expected.len());
+    for (index, (variant, (name, lvgl_value))) in variants.into_iter().zip(expected).enumerate() {
+        assert_eq!(variant.ident, name);
+        assert!(
+            variant.discriminant.is_none(),
+            "ChartType::{name} should stay sequentially numbered"
+        );
+        assert_eq!(index as u32, lvgl_value);
+    }
+}
+
+#[test]
 fn discovery_keeps_unsupported_signatures_without_identifiers() {
     let catalog = CallCatalog::parse(
         r#"
