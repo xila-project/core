@@ -87,6 +87,7 @@ the corpus before each run. No target uses the network.
 | `sntp_configuration` | SNTP configuration reader (`network` `fuzzing` feature) | Storage |
 | `multicast_dns_configuration` | Multicast DNS configuration reader (`network` `fuzzing` feature) | Storage |
 | `mqtt_command` | MQTT client device command frame parser (`network` `fuzzing` feature) | Guest applications |
+| `multicast_dns_answer` | Reader of the answer to a `.local` lookup (`network` `fuzzing` feature) | Network |
 | `multicast_dns_message` | Multicast DNS packet reader and answer writer (`network` `fuzzing` feature) | Network |
 | `native_loader` | native ELF loader for the native, Arm, RISC-V and Xtensa classes (`native_loader` `fuzzing` feature) | Storage, package |
 | `time_zone` | POSIX TZ string parser and the conversions on the parsed zone | Configuration, `TZ` variable |

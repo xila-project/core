@@ -7,14 +7,53 @@
 //! probes as conflicts without the tie-break procedure (section 8.2).
 //! It handles known answers within one query packet. DNS service discovery,
 //! reverse lookups and caching of other hosts' records are outside its scope.
+//! The separate feature `multicast_dns_lookup` asks for the addresses of other
+//! hosts, in [`Manager::resolve`](crate::Manager::resolve).
 //! See [Core #1128](https://github.com/xila-project/core/issues/1128) for the
 //! remaining address responder work.
 //!
 //! See [0349](../../../documentation/decisions/0349-write-a-minimal-multicast-dns-responder.md)
 //! for the implementation decision and size measurements.
 
+use core::net::{Ipv4Addr, Ipv6Addr};
+
+use smoltcp::wire::IpAddress;
+
+#[cfg(feature = "multicast_dns")]
 pub(crate) mod configuration;
+// The lookup of other hosts (`manager::local_name`) uses a part of this module.
+#[cfg_attr(not(feature = "multicast_dns"), allow(dead_code))]
 pub(crate) mod message;
+#[cfg(feature = "multicast_dns")]
 mod service;
 
+#[cfg(feature = "multicast_dns")]
 pub use service::Service;
+
+/// The port of multicast DNS.
+pub(crate) const PORT: u16 = 5353;
+
+/// The IPv4 group of multicast DNS.
+pub(crate) const IPV4_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
+
+/// The IPv6 group of multicast DNS.
+pub(crate) const IPV6_GROUP: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
+
+/// The hop limit of every message (RFC 6762 section 11).
+pub(crate) const HOP_LIMIT: u8 = 255;
+
+/// The multicast groups that `addresses` can reach, each with a source address.
+pub(crate) fn groups(
+    addresses: &message::Addresses,
+) -> impl Iterator<Item = (IpAddress, IpAddress)> {
+    [
+        addresses
+            .first_ipv4()
+            .map(|address| (IPV4_GROUP.into(), address.into())),
+        addresses
+            .first_ipv6()
+            .map(|address| (IPV6_GROUP.into(), address.into())),
+    ]
+    .into_iter()
+    .flatten()
+}

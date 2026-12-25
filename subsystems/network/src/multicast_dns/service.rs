@@ -8,7 +8,6 @@
 use alloc::{boxed::Box, format, string::String};
 use core::{
     future::{Future, poll_fn},
-    net::{Ipv4Addr, Ipv6Addr},
     pin::Pin,
     task::Poll,
     time::Duration,
@@ -23,23 +22,13 @@ use smoltcp::{
 use task::{Manager as TaskManager, TaskIdentifier};
 
 use super::{
+    HOP_LIMIT, IPV4_GROUP, IPV6_GROUP, PORT,
     configuration::{self, Configuration, MAXIMUM_HOST_NAME_LENGTH},
+    groups,
     message::{self, Addresses, Event, MAXIMUM_MESSAGE_SIZE, Name},
 };
 use crate::{Manager, Port, UdpSocket};
 use io_error::Result;
-
-/// The port of multicast DNS.
-const PORT: u16 = 5353;
-
-/// The IPv4 group of multicast DNS.
-const IPV4_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
-
-/// The IPv6 group of multicast DNS.
-const IPV6_GROUP: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
-
-/// The hop limit of every message (RFC 6762 section 11).
-const HOP_LIMIT: u8 = 255;
 
 /// The receive buffer: three queries of up to 768 bytes in total. A query
 /// larger than the buffer is dropped.
@@ -474,19 +463,6 @@ fn multicast_allowed(last: Option<Duration>, now: Duration, probe: bool) -> bool
     last.is_none_or(|last| now.saturating_sub(last) >= interval)
 }
 
-fn groups(addresses: &Addresses) -> impl Iterator<Item = (IpAddress, IpAddress)> {
-    [
-        addresses
-            .first_ipv4()
-            .map(|address| (IPV4_GROUP.into(), address.into())),
-        addresses
-            .first_ipv6()
-            .map(|address| (IPV6_GROUP.into(), address.into())),
-    ]
-    .into_iter()
-    .flatten()
-}
-
 fn group_endpoint(peer: IpAddress) -> IpEndpoint {
     let group = match peer {
         IpAddress::Ipv4(_) => IpAddress::from(IPV4_GROUP),
@@ -571,6 +547,7 @@ mod tests {
     use super::*;
     use crate::{UdpMetadata, sntp::support::host_time_manager, tests::initialize};
     use alloc::vec::Vec;
+    use core::net::Ipv4Addr;
     use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
     use smoltcp::phy::PacketMeta;
 

@@ -23,8 +23,7 @@ use miniserde::Deserialize;
 use task::TaskIdentifier;
 use virtual_file_system::VirtualFileSystem;
 
-/// The longest host name label: the DNS limit.
-pub(crate) const MAXIMUM_HOST_NAME_LENGTH: usize = 63;
+pub(crate) use super::message::MAXIMUM_HOST_NAME_LENGTH;
 
 /// The longest configuration file read, in bytes.
 pub(crate) const MAXIMUM_CONFIGURATION_SIZE: usize = 512;

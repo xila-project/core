@@ -295,6 +295,7 @@ def main() -> int:
             "default": [],
             "mqtt": ["--features", "mqtt"],
             "mqtt_last_will": ["--features", "mqtt_last_will"],
+            "multicast_dns_lookup": ["--features", "multicast_dns_lookup"],
         }
     elif arguments.native_stored_image:
         comparison = {

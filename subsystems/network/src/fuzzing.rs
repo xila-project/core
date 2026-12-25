@@ -41,6 +41,20 @@ pub fn parse_mqtt_command(frame: &[u8]) -> bool {
     crate::mqtt::parse_command(frame)
 }
 
+/// Read a packet as the answer to a lookup of `homeassistant.local`. The low
+/// bits of `control` select the record types of the query.
+pub fn read_multicast_dns_answer(packet: &[u8], control: u8) {
+    let kind = match control % 3 {
+        0 => crate::DnsQueryKind::A,
+        1 => crate::DnsQueryKind::A | crate::DnsQueryKind::Aaaa,
+        _ => crate::DnsQueryKind::Aaaa,
+    };
+    if let Some(addresses) = crate::multicast_dns::message::query::read_answer(packet, kind) {
+        assert!((1..=8).contains(&addresses.len()));
+        assert!(addresses.is_sorted_by_key(|address| matches!(address, crate::IpAddress::IPv6(_))));
+    }
+}
+
 /// Parse a multicast DNS packet and, when it asks for the test name, encode
 /// both multicast and legacy unicast answers into a bounded buffer.
 pub fn read_multicast_dns_message(packet: &[u8], probing: bool) {

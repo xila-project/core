@@ -191,6 +191,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "multicast_dns_answer"
+path = "fuzz_targets/multicast_dns_answer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "multicast_dns_message"
 path = "fuzz_targets/multicast_dns_message.rs"
 test = false

@@ -137,3 +137,16 @@ Both keys are optional. If the file is absent, the service uses the defaults. An
 `host_name` is one label of up to 63 ASCII letters, digits or hyphens, with a letter or digit at each end. When absent, the label defaults to `xila-` and the last six lowercase hexadecimal digits of the interface hardware address. The service uses three random bytes if the interface has no hardware address. It appends `-` and four hexadecimal digits if it detects a name conflict during probing.
 
 See the implementation decision and size measurements. [Decision 0349](../../documentation/decisions/0349-write-a-minimal-multicast-dns-responder.md)
+
+### Names of other hosts
+
+Enable the `multicast_dns_lookup` Cargo feature so that `Manager::resolve` finds a host of the local network by its `.local` name, for example `homeassistant.local`. The feature defaults to off and adds no code or static RAM when disabled. It needs about 5 KB of flash. It does not need the responder. Without the feature, these names go to the DNS servers, and most servers do not know them.
+
+A lookup asks in one message for the addresses of the families that the interface has. It sends the message to the multicast group of each address family that the interface has. It asks at 0, 1 and 3 seconds. The first valid answer ends the lookup. The result has at most four addresses of each family, IPv4 first. Without an answer in five seconds, the lookup fails with `ResolveError::TimedOut`. A lookup uses the named interface or the first available one. Until its result, it needs about 1.4 KB of heap memory for a short name and at most 1.9 KB. It stores no answers. The board does not find its own `.local` name.
+
+Multicast DNS has no authentication. The lookup drops messages from other networks and messages that do not match the query. But a host of the local network can still answer first with an address that it chooses. The effect depends on the connection:
+
+- With TLS, the certificate must be valid for the `.local` name and must come from a trusted authority. Public authorities issue no certificates for these names, so the board needs the certificate of a private authority. If not, the connection fails before the client sends its credentials. An attacker can only prevent the connection.
+- Without TLS, an MQTT client sends its user name and its password to the address of the attacker. The attacker can read them and can send false messages. Use TLS, or a fixed IP address on a network that you trust.
+
+See the design decision in [0417](../../documentation/decisions/0417-resolve-local-names-with-a-one-shot-query.md).
