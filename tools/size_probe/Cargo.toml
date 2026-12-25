@@ -65,3 +65,7 @@ opt-level = 2
 [patch.crates-io]
 # Use the same vendored LittleFS binding as the Core workspace.
 littlefs2-sys = { path = "../../libraries/littlefs2_sys" }
+# Temporary: one silent host stops the address requests for all hosts in smoltcp 0.14.0.
+# This commit is the open correction smoltcp-rs/smoltcp#1246. Remove the entry with the
+# release that contains it (decision 0422).
+smoltcp = { git = "https://github.com/smoltcp-rs/smoltcp", rev = "278d3b404d3737c8a145637eba73a162c9244eb5" }
