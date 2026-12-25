@@ -26,13 +26,16 @@ ACTIVE_WORKFLOWS = [
 
 
 # The required status checks of the branch rule "Protect main" of
-# xila-project/core, and the jobs of ci.yml that the rule does not require.
-REQUIRED_CHECKS = [
+# xila-project/core. A pull request runs the first list. The merge queue runs
+# both lists.
+PULL_REQUEST_CHECKS = [
     "Quality",
-    "Concurrency models",
-    "Verification",
     "Host",
     "Bare metal",
+]
+QUEUE_CHECKS = [
+    "Concurrency models",
+    "Verification",
     "Xtensa",
     "WASM",
     "ABI (memory_32)",
@@ -46,7 +49,11 @@ REQUIRED_CHECKS = [
     "SDK (xtensa-esp32s3-elf)",
     "Build Core documentation",
 ]
-OPTIONAL_CHECKS = ["Host coverage"]
+# The only condition that a required job can have. GitHub counts a skipped job as
+# passed. This condition is false only for a pull request, where the merge queue
+# still has to run the job.
+QUEUE_CONDITION = "github.event_name != 'pull_request'"
+QUEUE_GATE = "Gate | The merge queue is active"
 
 
 def check_names(key, body):
@@ -315,7 +322,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_build_cache_payloads_cover_all_cargo_target_layouts(self):
         builds = {
-            "ci.yml": {"host": "target", "wasm": "target", "abi": "target", "localization": "objects", "xtensa": "objects"},
+            "ci.yml": {"host": "target", "wasm": "target", "abi-memory-32": "target", "localization": "objects", "xtensa": "objects"},
             "extended.yml": {"coverage": "objects", "abi-deep": "objects"},
             "pages.yml": {"build": "objects"},
         }
@@ -337,15 +344,15 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertIn("CARGO_TARGET_DIR: ${{ github.workspace }}/target", job("ci.yml", "host"))
 
     def test_abi_target_cache_uses_translation_workspace(self):
-        self.assertIn("working-directory: .application-src/executables/wasm/tests/translation", job("ci.yml", "abi"))
+        self.assertIn("working-directory: .application-src/executables/wasm/tests/translation", job("ci.yml", "abi-memory-32"))
 
     def test_cache_restore_is_read_only_on_prs_and_matrix_modes_are_separate(self):
-        for workflow in ["ci.yml", "extended.yml", "pages.yml"]:
+        for workflow in ["ci.yml", "coverage.yml", "extended.yml", "pages.yml"]:
             text = (ROOT / ".github/workflows" / workflow).read_text()
             for option in ["save-on-pull-request", "save-on-protected-branch", "save-on-workflow-dispatch"]:
                 self.assertNotRegex(text, rf"{option}:\s*['\"]?true")
-        for workflow, name in [("ci.yml", "abi"), ("extended.yml", "abi-deep")]:
-            self.assertRegex(job(workflow, name), r"cache-generation:.*matrix.memory")
+        for workflow, name in [("ci.yml", "abi-memory-32"), ("extended.yml", "abi-deep")]:
+            self.assertRegex(job(workflow, name), r"cache-generation:.*(matrix.memory|env.CI_ABI_MEMORY)")
 
     def test_extended_and_pages_caches_can_be_seeded_by_trusted_main_dispatch(self):
         for workflow, names in {"extended.yml": ["coverage", "abi-deep"], "pages.yml": ["build"]}.items():
@@ -354,7 +361,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_mbx_key_toolchain_matches_build_toolchain(self):
         for workflow, names in {
-            "ci.yml": ["host", "wasm", "abi", "localization"],
+            "ci.yml": ["host", "wasm", "abi-memory-32", "localization"],
             "extended.yml": ["coverage"],
             "pages.yml": ["build"],
         }.items():
@@ -581,34 +588,132 @@ class WorkflowPolicy(unittest.TestCase):
         text = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("workflow_call:", text)
         workflow = yaml.safe_load(text)
+        # A list, because two jobs with one name report one check.
         checks = [(name, body) for key, body in workflow["jobs"].items() for name in check_names(key, body)]
         self.assertEqual(
-            sorted(name for name, _ in checks), sorted(REQUIRED_CHECKS + OPTIONAL_CHECKS),
+            sorted(name for name, _ in checks), sorted(PULL_REQUEST_CHECKS + QUEUE_CHECKS),
             "the jobs of ci.yml changed: change the required status checks of the branch rule"
-            ' "Protect main" of xila-project/core too, then REQUIRED_CHECKS or OPTIONAL_CHECKS',
+            ' "Protect main" of xila-project/core too, then PULL_REQUEST_CHECKS or QUEUE_CHECKS',
         )
+        # YAML reads the key `on` as `True`. A filtered pull request never
+        # reports the required checks. Without `merge_group`, the queue waits for
+        # checks that never start.
+        events = workflow[True]
+        self.assertEqual(set(events), {"pull_request", "merge_group", "workflow_dispatch", "workflow_call"})
+        self.assertEqual(set(events["pull_request"]), {"types"})
+        self.assertEqual(events["merge_group"], {"types": ["checks_requested"]})
         # GitHub counts a skipped job as passed, so a required job must always
-        # run: no condition, and no other job that it waits for.
+        # run in the queue: no other job that it waits for, no other condition,
+        # and no failure that it hides.
         for name, body in checks:
-            if name in REQUIRED_CHECKS:
-                with self.subTest(check=name):
+            with self.subTest(check=name):
+                self.assertNotIn("needs", body)
+                self.assertNotIn("continue-on-error", body)
+                if name in PULL_REQUEST_CHECKS:
                     self.assertNotIn("if", body)
-                    self.assertNotIn("needs", body)
-        # A filtered pull request never reports the required checks. YAML reads
-        # the key `on` as `True`.
-        self.assertEqual(set(workflow[True]["pull_request"]), {"types"})
+                else:
+                    self.assertEqual(body["if"], QUEUE_CONDITION)
+                    # A skipped matrix job reports its name without the values,
+                    # and the pull request waits for the expanded names.
+                    self.assertNotIn("strategy", body)
+            for step in body["steps"]:
+                with self.subTest(check=name, step=step["name"]):
+                    self.assertNotIn("continue-on-error", step)
+                    # A step that reads the event or the branch can check nothing
+                    # in the queue. Only the gate and a save of a cache read them.
+                    if step["name"] != QUEUE_GATE and not step.get("uses", "").startswith("actions/cache/save@"):
+                        self.assertNotIn("github.", step.get("if", ""))
+
+    def run_step(self, workflow, job_key, step_name, answers, **environment):
+        """Run the script of a step with a `gh` that gives one answer for each call."""
+        steps = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())["jobs"][job_key]["steps"]
+        script = next(step["run"] for step in steps if step["name"] == step_name)
+        with tempfile.TemporaryDirectory() as directory:
+            directory = pathlib.Path(directory)
+            for number, answer in enumerate(answers, 1):
+                (directory / f"answer-{number}").write_text(answer)
+            # An empty or missing answer is an error of the interface.
+            (directory / "gh").write_text(
+                '#!/bin/sh\necho call >> "$ANSWERS/calls"\ncat "$ANSWERS/answer-$(wc -l < "$ANSWERS/calls")" | grep .\n'
+            )
+            (directory / "sleep").write_text("#!/bin/sh\n")
+            for name in ["gh", "sleep"]:
+                (directory / name).chmod(0o755)
+            output = directory / "output"
+            result = subprocess.run(
+                ["bash", "-c", script], capture_output=True, text=True,
+                env=os.environ | {
+                    "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}", "ANSWERS": str(directory),
+                    "GITHUB_REPOSITORY": "xila-project/core", "GITHUB_OUTPUT": str(output),
+                } | environment,
+            )
+            calls = len((directory / "calls").read_text().splitlines())
+            return result, calls, output.read_text() if output.exists() else ""
+
+    def test_quality_fails_when_the_merge_queue_is_not_active(self):
+        quality = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["quality"]
+        gate = next(step for step in quality["steps"] if step["name"] == QUEUE_GATE)
+        self.assertEqual(gate["if"], "github.event_name == 'pull_request'")
+        for answers, code, calls, text in [
+            (["true"], 0, 1, ""),
+            (["false"], 1, 1, "has no merge queue"),
+            (["", "true"], 0, 2, "one more time"),
+            (["", "false"], 1, 2, "has no merge queue"),
+            (["", ""], 1, 2, "Run this job again"),
+        ]:
+            with self.subTest(answers=answers):
+                result, count, _ = self.run_step("ci.yml", "quality", QUEUE_GATE, answers)
+                self.assertEqual((result.returncode, count), (code, calls), result.stderr)
+                self.assertIn(text, result.stdout)
+
+    def test_a_commit_that_bypassed_the_queue_gets_a_full_run(self):
+        steps = yaml.safe_load((ROOT / ".github/workflows/main-validation.yml").read_text())["jobs"]["start"]["steps"]
+        self.assertEqual(steps[1]["if"], "github.event_name != 'push' || steps.queue.outputs.count == '0'")
+        for answers, count in [(["1"], "1"), (["0"], "0"), (["", "2"], "2"), (["", ""], "0")]:
+            with self.subTest(answers=answers):
+                result, _, output = self.run_step(
+                    "main-validation.yml", "start", steps[0]["name"], answers, GITHUB_SHA="0" * 40
+                )
+                self.assertEqual((result.returncode, output), (0, f"count={count}\n"), result.stderr)
+
+    def test_main_is_not_checked_again_and_still_fills_the_caches(self):
+        coverage = yaml.safe_load((ROOT / ".github/workflows/coverage.yml").read_text())
+        self.assertEqual(coverage[True], {"pull_request": None, "push": {"branches": ["main"]}})
+        self.assertNotIn("if", coverage["jobs"]["coverage"])
+
+        start = (ROOT / ".github/workflows/main-validation.yml").read_text()
+        self.assertRegex(start, r'cron: "\d+ \d+ \* \* \*"')
+        self.assertIn("gh workflow run ci.yml --repo \"$GITHUB_REPOSITORY\" --ref main", start)
+
+        # A cache of a queue branch is lost: only a run on `main` saves.
+        for key, body in yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"].items():
+            for step in body["steps"]:
+                with self.subTest(job=key, step=step["name"]):
+                    uses = step.get("uses", "")
+                    self.assertFalse(uses.startswith("actions/cache@"))
+                    if uses.startswith("actions/cache/save@"):
+                        self.assertIn("github.ref == 'refs/heads/main'", step["if"])
+                    if "/setup-rust@" in uses:
+                        self.assertEqual(
+                            step["with"]["save-on-workflow-dispatch"], "${{ github.ref == 'refs/heads/main' }}"
+                        )
 
     def test_sdk_job_builds_every_target_through_pinned_tasks_and_uploads_archives(self):
-        sdk = job("ci.yml", "sdk")
-        for target in [
-            "x86_64-unknown-linux-gnu",
-            "aarch64-unknown-linux-gnu",
-            "thumbv7em-none-eabihf",
-            "riscv32imac-unknown-none-elf",
-            "riscv32imafc-unknown-none-elf",
-            "xtensa-esp32s3-elf",
-        ]:
-            self.assertIn(f"target: {target}", sdk)
+        sdk = job("ci.yml", "sdk-x86-64")
+        jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+        packages = {
+            "x86_64-unknown-linux-gnu": "ci:packages-sdk",
+            "aarch64-unknown-linux-gnu": "ci:packages-sdk",
+            "thumbv7em-none-eabihf": "ci:packages-sdk-arm",
+            "riscv32imac-unknown-none-elf": "ci:packages-sdk-riscv",
+            "riscv32imafc-unknown-none-elf": "ci:packages-sdk-riscv",
+            "xtensa-esp32s3-elf": "ci:packages-sdk-xtensa",
+        }
+        sdk_jobs = [body for key, body in jobs.items() if key.startswith("sdk-")]
+        self.assertEqual({body["env"]["XILA_SDK_TARGET"]: body["env"]["SDK_PACKAGES"] for body in sdk_jobs}, packages)
+        for body in sdk_jobs:
+            self.assertEqual(body["name"], f"SDK ({body['env']['XILA_SDK_TARGET']})")
+            self.assertEqual(body["steps"], sdk_jobs[0]["steps"])
         self.assertNotIn("apt-get", sdk)
         steps = re.findall(r"run: (?:mise run )?(\S+)", sdk)
         self.assertEqual(steps, ['"$SDK_PACKAGES"', "ci:sdk-build", "ci:sdk-test", "ci:sdk-verify",
@@ -630,7 +735,6 @@ class WorkflowPolicy(unittest.TestCase):
             self.assertEqual(packages[package]["env"], "sdk")
         self.assertEqual(packages["apt:gcc-arm-none-eabi"]["env"], "sdk-arm")
         self.assertEqual(packages["apt:gcc-riscv64-unknown-elf"]["env"], "sdk-riscv")
-        self.assertIn("packages: ci:packages-sdk-riscv", sdk)
         # The SDK links picolibc and only takes libgcc.a from the Arm compiler package. mise cannot
         # skip recommended packages, which would add newlib to every Arm SDK job (about a 607 MB
         # download instead of about 70.6 MB). The apt setting is system-wide and permanent, so it must
@@ -700,12 +804,13 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertEqual(build_run.count("rustup run esp cargo"), 1)
         self.assertIn("rustup run esp mbx", build_run)
 
-    def test_primary_abi_matrix_checks_both_memory_modes_on_every_event(self):
-        abi = job("ci.yml", "abi")
-        self.assertIn("memory_32", abi)
-        self.assertIn("memory_64", abi)
-        self.assertNotIn("github.event_name == 'pull_request'", abi)
-        self.assertIn("ci:abi", abi)
+    def test_primary_abi_jobs_check_both_memory_modes(self):
+        jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+        for memory in ["memory_32", "memory_64"]:
+            abi = jobs[f"abi-{memory.replace('_', '-')}"]
+            self.assertEqual(abi["name"], f"ABI ({memory})")
+            self.assertEqual(abi["env"]["CI_ABI_MEMORY"], memory)
+            self.assertIn("mise run ci:abi", [step.get("run") for step in abi["steps"]])
 
     def test_localization_job_selects_catalogs_and_runs_all_locales_for_shared_changes(self):
         localization = job("ci.yml", "localization")
@@ -771,10 +876,9 @@ class WorkflowPolicy(unittest.TestCase):
 
 
 
-    def test_pages_waits_for_main_ci_and_builds_without_incremental_restoration(self):
+    def test_pages_follows_main_and_builds_without_incremental_restoration(self):
         pages = (ROOT / ".github/workflows/pages.yml").read_text()
-        self.assertIn('workflows: ["CI"]', pages)
-        self.assertIn("workflow_run:", pages)
+        self.assertEqual(yaml.safe_load(pages)[True], {"push": {"branches": ["main"]}, "workflow_dispatch": None})
         self.assertNotIn("xila-project/platforms/.github/workflows/demo.yml@", pages)
         self.assertNotIn("platform-demonstrations", pages)
         self.assertNotIn("pages/demonstrations/", pages)
@@ -815,7 +919,7 @@ class WorkflowPolicy(unittest.TestCase):
         task_tools = {name: task.get("tools", {}) for name, task in ci["tasks"].items()}
         self.assertIn("rustfmt", task_tools["ci:format-rust"]["rust"]["components"])
         self.assertEqual(task_tools["ci:format-toml"]["taplo"], "0.10.0")
-        self.assertEqual(task_tools["ci:lint-workflows"]["aqua:rhysd/actionlint"], "1.7.7")
+        self.assertEqual(task_tools["ci:lint-workflows"]["aqua:rhysd/actionlint"], "1.7.12")
         self.assertIn("clippy", task_tools["ci:host"]["rust"]["components"])
 
     def test_mise_configuration_pins_project_toolchains_and_core_tasks(self):
@@ -928,7 +1032,7 @@ class WorkflowPolicy(unittest.TestCase):
             "host": "ci:packages-host-sdk",
             "bare-metal": "ci:packages-host",
             "wasm": "ci:packages-linker",
-            "abi": "ci:packages-linker",
+            "abi-memory-32": "ci:packages-linker",
             "localization": "ci:packages-host",
         }
         for name, task in expected.items():
@@ -941,7 +1045,7 @@ class WorkflowPolicy(unittest.TestCase):
                 self.assertIn(f"run: mise run {task}", body)
                 first_build = next(index for index, step in enumerate(names) if not step.startswith("Setup | "))
                 self.assertLess(names.index("Setup | Native packages"), first_build)
-        sdk_packages = re.search(r'- name: "Setup \| SDK build packages"\n(.*?)\n      - name: ', job("ci.yml", "sdk"), re.S)[1]
+        sdk_packages = re.search(r'- name: "Setup \| SDK build packages"\n(.*?)\n      - name: ', job("ci.yml", "sdk-x86-64"), re.S)[1]
         # The Arm SDK runs the bounded helper twice, so its step allows both budgets.
         self.assertIn("timeout-minutes: 25", sdk_packages)
 
@@ -987,7 +1091,7 @@ class WorkflowPolicy(unittest.TestCase):
     def test_setup_rust_pins_current_workspace_revision_across_workflows(self):
         expected_ref = "3b8f009688cb47f14a85048f8174f4cc225a47c5"
         refs = []
-        for workflow in ["ci.yml", "extended.yml", "pages.yml"]:
+        for workflow in ["ci.yml", "coverage.yml", "extended.yml", "pages.yml"]:
             text = (ROOT / ".github/workflows" / workflow).read_text()
             refs.extend(re.findall(r"xila-project/workspace/\.github/actions/setup-rust@([0-9a-f]{40})", text))
         self.assertTrue(refs)
