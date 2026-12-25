@@ -12,17 +12,19 @@ use graphics::{lvgl, symbol};
 fn keyboard_opens_on_click_and_detaches_before_deletion() {
     let _lvgl = testing_support::lock_lvgl();
     use lvgl::{
-        lv_align_t_LV_ALIGN_BOTTOM_MID, lv_area_t, lv_deinit, lv_display_create,
-        lv_display_get_layer_top, lv_display_get_screen_active, lv_event_code_t_LV_EVENT_CLICKED,
-        lv_event_code_t_LV_EVENT_DEFOCUSED, lv_event_code_t_LV_EVENT_READY, lv_group_create,
-        lv_group_get_focused, lv_group_set_default, lv_init, lv_keyboard_get_textarea,
-        lv_obj_align, lv_obj_create, lv_obj_delete, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
-        lv_obj_get_child, lv_obj_get_child_count, lv_obj_get_coords, lv_obj_get_height,
-        lv_obj_has_flag, lv_obj_send_event, lv_obj_set_size, lv_pct, lv_screen_load,
-        lv_textarea_create,
+        lv_align_t_LV_ALIGN_BOTTOM_MID, lv_area_t, lv_buttonmatrix_set_selected_button, lv_deinit,
+        lv_display_create, lv_display_get_layer_top, lv_display_get_screen_active,
+        lv_event_code_t_LV_EVENT_CLICKED, lv_event_code_t_LV_EVENT_DEFOCUSED,
+        lv_event_code_t_LV_EVENT_READY, lv_event_code_t_LV_EVENT_VALUE_CHANGED, lv_group_create,
+        lv_group_get_focused, lv_group_set_default, lv_init, lv_keyboard_get_button_text,
+        lv_keyboard_get_textarea, lv_keyboard_mode_t_LV_KEYBOARD_MODE_SPECIAL,
+        lv_keyboard_set_mode, lv_obj_align, lv_obj_create, lv_obj_delete,
+        lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN, lv_obj_get_child, lv_obj_get_child_count,
+        lv_obj_get_coords, lv_obj_get_height, lv_obj_has_flag, lv_obj_send_event, lv_obj_set_size,
+        lv_pct, lv_screen_load, lv_textarea_create, lv_textarea_get_text, lv_textarea_set_text,
     };
     use on_screen_keyboard::OnScreenKeyboard;
-    use std::ptr;
+    use std::{ffi::CStr, ptr};
 
     unsafe {
         lv_init();
@@ -70,6 +72,26 @@ fn keyboard_opens_on_click_and_detaches_before_deletion() {
         lv_obj_send_event(second, lv_event_code_t_LV_EVENT_CLICKED, ptr::null_mut());
         keyboard_state.update(display);
         assert_eq!(lv_keyboard_get_textarea(keyboard), second);
+
+        // The symbol page types the characters that a shell command needs.
+        lv_keyboard_set_mode(keyboard, lv_keyboard_mode_t_LV_KEYBOARD_MODE_SPECIAL);
+        for expected in [c"`", c"~", c"^", c"|"] {
+            let key = (0..)
+                .map_while(|index| {
+                    let text = lv_keyboard_get_button_text(keyboard, index);
+                    (!text.is_null()).then(|| (index, CStr::from_ptr(text)))
+                })
+                .find_map(|(index, text)| (text == expected).then_some(index))
+                .unwrap_or_else(|| panic!("no key {expected:?}"));
+            lv_textarea_set_text(second, c"".as_ptr());
+            lv_buttonmatrix_set_selected_button(keyboard, key);
+            lv_obj_send_event(
+                keyboard,
+                lv_event_code_t_LV_EVENT_VALUE_CHANGED,
+                ptr::null_mut(),
+            );
+            assert_eq!(CStr::from_ptr(lv_textarea_get_text(second)), expected);
+        }
 
         lv_obj_delete(window);
         assert!(lv_keyboard_get_textarea(keyboard).is_null());

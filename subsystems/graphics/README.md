@@ -209,6 +209,12 @@ The fonts have fixed symbol names that state their role, such as
 LVGL built-in font. A replacement `lv_conf.h` must do the same, or
 the firmware links a second font of about 14 KB.
 
+## On-screen keyboard symbols
+
+The page of digits and signs (`1#`) also has the backquote, the tilde, the caret
+and the pipe. A shell command needs them. LVGL keeps one table of keyboard maps,
+so all keyboards show this page. It has no Cargo feature.
+
 ## On-screen keyboard layouts
 
 `Manager::enable_on_screen_keyboard` opens a QWERTY keyboard for a text area.
