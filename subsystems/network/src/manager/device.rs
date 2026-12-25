@@ -1,5 +1,5 @@
 use crate::{
-    ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, GET_DHCP_STATE, GET_DNS_SERVER,
+    ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, CHECK_DHCP_LEASE, GET_DHCP_STATE, GET_DNS_SERVER,
     GET_DNS_SERVER_COUNT, GET_HARDWARE_ADDRESS, GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT,
     GET_MAXIMUM_BURST_SIZE, GET_MAXIMUM_TRANSMISSION_UNIT, GET_ROUTE, GET_ROUTE_COUNT, GET_STATE,
     IS_LINK_UP, IpAddress, IpAddressAbi, IpCidr, IpCidrAbi, MacAddress, OptionalUsizeAbi,
@@ -162,6 +162,7 @@ impl DirectBaseOperations for NetworkDevice {
                         bool::try_from(*dhcp_enabled).map_err(|_| Kind::InvalidArgument)?;
                     stack.set_dhcp_state(dhcp_enabled)?;
                 }
+                CHECK_DHCP_LEASE::IDENTIFIER => stack.check_dhcp_lease()?,
                 GET_DHCP_STATE::IDENTIFIER => {
                     let dhcp_enabled: &mut u8 = GET_DHCP_STATE::cast_output(output)?;
                     *dhcp_enabled = stack.get_dhcp_state() as u8;
