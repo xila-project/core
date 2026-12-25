@@ -58,25 +58,29 @@ pub fn read_multicast_dns_answer(packet: &[u8], control: u8) {
 /// Parse a multicast DNS packet and, when it asks for the test name, encode
 /// both multicast and legacy unicast answers into a bounded buffer.
 pub fn read_multicast_dns_message(packet: &[u8], probing: bool) {
+    use crate::multicast_dns::{Announcement, message::services::Services};
+
+    let services = Services::new(&[Announcement {
+        service_type: "_http._tcp",
+        port: 80,
+        text: &["path=/"],
+    }])
+    .expect("the test service is valid");
     let name = crate::multicast_dns::message::Name::new("xila-010203");
     let mut addresses = crate::multicast_dns::message::Addresses::new();
     addresses.push(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 7)));
     addresses.push(IpAddr::V6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 7)));
 
-    if let crate::multicast_dns::message::Event::Question(question) =
-        crate::multicast_dns::message::read(packet, &name, &addresses, probing)
+    let event = crate::multicast_dns::message::read(packet, &name, &addresses, probing);
+    if let crate::multicast_dns::message::Event::Question(question) = services
+        .read(packet, &name, probing, event)
+        .unwrap_or(event)
     {
-        let mut buffer = [0u8; crate::multicast_dns::message::MAXIMUM_MESSAGE_SIZE];
+        let mut buffer = alloc::vec![0u8; services.message_size("xila-010203".len())];
         for legacy in [false, true] {
-            if let Some(length) = crate::multicast_dns::message::write_answer(
-                &mut buffer,
-                &name,
-                &addresses,
-                &question,
-                legacy,
-            ) {
-                assert!(length <= buffer.len());
-            }
+            services
+                .write_answer(&mut buffer, &name, &addresses, &question, legacy)
+                .expect("the buffer fits every answer");
         }
     }
 }

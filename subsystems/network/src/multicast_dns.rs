@@ -5,8 +5,9 @@
 //! queries without the periodic multicast refresh from RFC 6762 section 5.4.
 //! It sends no negative NSEC records (section 6.1) and treats competing
 //! probes as conflicts without the tie-break procedure (section 8.2).
-//! It handles known answers within one query packet. DNS service discovery,
-//! reverse lookups and caching of other hosts' records are outside its scope.
+//! It handles known answers within one query packet. Reverse lookups and
+//! caching of other hosts' records are outside its scope. The feature
+//! `multicast_dns_services` announces services (RFC 6763, decision 0420).
 //! The separate feature `multicast_dns_lookup` asks for the addresses of other
 //! hosts, in [`Manager::resolve`](crate::Manager::resolve).
 //! See [Core #1128](https://github.com/xila-project/core/issues/1128) for the
@@ -27,6 +28,8 @@ pub(crate) mod message;
 #[cfg(feature = "multicast_dns")]
 mod service;
 
+#[cfg(feature = "multicast_dns_services")]
+pub use message::services::Announcement;
 #[cfg(feature = "multicast_dns")]
 pub use service::Service;
 

@@ -150,3 +150,19 @@ Multicast DNS has no authentication. The lookup drops messages from other networ
 - Without TLS, an MQTT client sends its user name and its password to the address of the attacker. The attacker can read them and can send false messages. Use TLS, or a fixed IP address on a network that you trust.
 
 See the design decision in [0417](../../documentation/decisions/0417-resolve-local-names-with-a-one-shot-query.md).
+
+### Service announcements
+
+Enable the `multicast_dns_services` Cargo feature so that the responder also announces the network services of the board (DNS-SD, RFC 6763). A tool on the local network then finds the board without its host name, for example with `avahi-browse --resolve _http._tcp`. The feature defaults to off and adds no code or static RAM when disabled. It needs about 3.3 KB of flash. In heap memory, it needs 464 bytes to receive the longer messages, and about 0.4 KB for each service with a short text.
+
+The board gives the list of its services at startup:
+
+```rust,ignore
+multicast_dns::Service::new(task_manager, network, time, virtual_file_system)
+    .with_announcements(&[Announcement { service_type: "_http._tcp", port: 80, text: &["path=/"] }])?
+    .start(task).await?;
+```
+
+The name of each service instance is the host name label. The list has one service for each type, and all records must fit a message of 1,232 bytes with the longest host name. This is enough for about four services with a short text. If they do not fit, `with_announcements` fails with `InvalidArgument`. The responder does not check that a program listens on the port.
+
+Each host of the local network can read these records. Do not put a secret, a serial number or a user name in the text. Do not put the firmware version there either: it shows which boards have a known defect. Multicast DNS has no authentication: another host can announce the same service type, answer with a false address for this board, or claim its name so that the board selects a new one. A client must authenticate the board before it sends a secret, for example with TLS. See the design decision in [0420](../../documentation/decisions/0420-announce-services-with-dns-sd.md).

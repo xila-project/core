@@ -669,9 +669,14 @@ fn multicast_dns_message(root: &Path) {
     conflict.extend_from_slice(
         b"\x0bxila-010203\x05local\x00\x00\x01\x80\x01\x00\x00\x00\x78\x00\x04\xc0\x00\x02\x63",
     );
+    // A question for the type with a known instance, and one for the instance.
+    let mut services = vec![0u8, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0];
+    services.extend_from_slice(b"\x05_http\x04_tcp\x05local\x00\x00\x0c\x00\x01");
+    services.extend_from_slice(b"\x0bxila-010203\xc0\x0c\x00\x21\x00\x01");
+    services.extend_from_slice(b"\xc0\x0c\x00\x0c\x00\x01\x00\x00\x00\x78\x00\x02\xc0\x22");
     write_all(
         root,
         "multicast_dns_message",
-        [query.as_slice(), probe.as_slice(), conflict.as_slice()],
+        [&query[..], &probe[..], &conflict[..], &services[..]],
     );
 }

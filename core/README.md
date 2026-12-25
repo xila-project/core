@@ -11,7 +11,7 @@ The services re-exported unconditionally are available with
 remain opt-in. `multicast_dns` forwards to `network/multicast_dns` so a board
 answers `<host name>.local` queries. `multicast_dns_lookup` forwards to
 `network/multicast_dns_lookup` so a board finds other hosts by their `.local`
-names.
+names. `multicast_dns_services` announces services.
 `graphics` forwards to the executable's graphics support, and the
 `graphics_rendering_rgb565` and `graphics_rendering_xrgb8888` features select
 the corresponding pixel format. The `graphics_glyphs_*` features add the

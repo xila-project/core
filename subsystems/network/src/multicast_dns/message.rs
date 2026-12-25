@@ -19,6 +19,9 @@ pub(crate) mod query;
 /// The longest label of a host name: the DNS limit.
 pub(crate) const MAXIMUM_HOST_NAME_LENGTH: usize = 63;
 
+#[cfg(feature = "multicast_dns_services")]
+pub(crate) mod services;
+
 /// The size of a message header.
 const HEADER_SIZE: usize = 12;
 
@@ -140,7 +143,7 @@ pub(crate) enum Event {
 }
 
 /// A question about the host name, with what the answer needs to know.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Question {
     /// The message identifier. An answer to a multicast query uses zero.
     pub identifier: u16,
@@ -160,12 +163,18 @@ pub(crate) struct Question {
     pub known_ipv4: bool,
     /// Same as `known_ipv4` for IPv6.
     pub known_ipv6: bool,
+    /// The questions about the services of this board.
+    #[cfg(feature = "multicast_dns_services")]
+    pub services: services::Question,
 }
 
-/// A name under `local`. The responder has one label before `local`.
+/// A name under `local`. The host name has one label before `local`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Name<'a> {
     host: &'a [u8],
+    /// The service type between the host label and `local`, or nothing.
+    #[cfg(feature = "multicast_dns_services")]
+    service: &'a [u8],
 }
 
 impl<'a> Name<'a> {
@@ -173,13 +182,20 @@ impl<'a> Name<'a> {
     pub(crate) fn new(host: &'a str) -> Self {
         Self {
             host: host.as_bytes(),
+            #[cfg(feature = "multicast_dns_services")]
+            service: &[],
         }
     }
 
     fn labels(&self) -> impl Iterator<Item = &'a [u8]> {
-        self.host
-            .split(|byte| *byte == b'.')
-            .chain(core::iter::once(TOP_LABEL))
+        let labels = self.host.split(|byte| *byte == b'.');
+        #[cfg(feature = "multicast_dns_services")]
+        let labels = labels.chain(
+            self.service
+                .split(|byte| *byte == b'.')
+                .filter(|label| !label.is_empty()),
+        );
+        labels.chain(core::iter::once(TOP_LABEL))
     }
 
     /// Whether the name that starts at `start` in `packet` is this name,
@@ -192,6 +208,10 @@ impl<'a> Name<'a> {
         let mut expected = self.labels();
         let mut matches = true;
         loop {
+            // Do not follow a different name to its end. Many questions can point to one long name.
+            if let (false, Some(end)) = (matches, end) {
+                return Some((false, end));
+            }
             let length = *packet.get(position)?;
             match length & 0xC0 {
                 0x00 => {
@@ -417,6 +437,8 @@ fn read_inner(
         first_type,
         known_ipv4: covers(IpAddr::is_ipv4),
         known_ipv6: covers(IpAddr::is_ipv6),
+        #[cfg(feature = "multicast_dns_services")]
+        services: services::Question::default(),
     }))
 }
 
@@ -500,6 +522,7 @@ impl<'a> Writer<'a> {
 /// Write a probe (RFC 6762 section 8.1): a question of type ANY for the name,
 /// with the proposed records in the authority section. Return the size of the
 /// message, or `None` when the buffer is too small.
+#[cfg_attr(feature = "multicast_dns_services", allow(dead_code))]
 pub(crate) fn write_probe(
     buffer: &mut [u8],
     name: &Name<'_>,
@@ -522,6 +545,7 @@ pub(crate) fn write_probe(
 /// Write an unsolicited answer with all addresses (RFC 6762 section 8.3). The
 /// name is written once, in the first record, and the other records point to
 /// it.
+#[cfg_attr(feature = "multicast_dns_services", allow(dead_code))]
 pub(crate) fn write_announcement(
     buffer: &mut [u8],
     name: &Name<'_>,
@@ -831,6 +855,8 @@ mod tests {
                 first_type: TYPE_ANY,
                 known_ipv4: false,
                 known_ipv6: false,
+                #[cfg(feature = "multicast_dns_services")]
+                services: services::Question::default(),
             })
         );
         let mut other = Addresses::new();
