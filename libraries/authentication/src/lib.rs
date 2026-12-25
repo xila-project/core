@@ -94,6 +94,7 @@ pub use error::{Error, Result};
 use file_system::{AccessFlags, CreateFlags, Entry, Flags, Kind, Path, Permissions};
 use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
+use users::names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME};
 use virtual_file_system::{File, VirtualFileSystem};
 
 // Keep the file system and users manager in step across asynchronous operations.
@@ -139,9 +140,12 @@ pub struct Context<'a> {
 ///
 /// This function can return errors in the following cases:
 /// - Failed to read users or groups directory
-/// - Failed to add users or groups to the Users manager
+/// - The Users manager fails for a reason that is not the record
 ///
 /// The scan skips records that it cannot read or parse and logs a warning.
+/// It also skips a group record that is not named after its file, that has only
+/// one of the `sudo` name and identifier, or that has a reserved identifier or
+/// the identifier or name of a group that it registered before.
 /// For a duplicate user identifier, it keeps the registered account, logs
 /// an error with the identifier, and continues the scan.
 ///
@@ -231,9 +235,31 @@ async fn load_groups(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> 
             }
         };
 
-        users_manager
-            .add_group(group.get_identifier(), group.get_name(), group.get_users())
-            .map_err(Error::FailedToAddGroup)?;
+        let identifier = group.get_identifier();
+        // The writers name a record file after its group, and `create_group` keeps the
+        // `sudo` name and identifier together. Another record, for example a copy, must
+        // not take the place of the original.
+        if group.get_name() != group_entry.name
+            || (group.get_name() == SUDO_GROUP_NAME) != (identifier == SUDO_GROUP_IDENTIFIER)
+        {
+            log::warning!(
+                "Skipped the group record of identifier {}: its name does not match",
+                identifier.as_u16()
+            );
+            continue;
+        }
+        match users_manager.add_group(identifier, group.get_name(), group.get_users()) {
+            Ok(()) => {}
+            // An error here would stop the boot of the device. The name is not
+            // logged: it can be personal data.
+            Err(
+                error @ (users::Error::DuplicateGroupIdentifier | users::Error::DuplicateGroupName),
+            ) => log::warning!(
+                "Skipped the group record of identifier {}: {error}",
+                identifier.as_u16()
+            ),
+            Err(error) => return Err(Error::FailedToAddGroup(error)),
+        }
     }
 
     Ok(())

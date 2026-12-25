@@ -8,7 +8,10 @@ use file_system::{DirectBaseOperations, DirectCharacterDevice, Kind, MountOperat
 use log::LoggerTrait;
 use std::fmt;
 use std::sync::Mutex;
-use users::GroupIdentifier;
+use users::{
+    GroupIdentifier,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 use virtual_file_system::{Directory, File, ItemStatic};
 testing_support::instantiate_global_allocator!();
 
@@ -545,6 +548,93 @@ async fn root_record_cannot_authenticate_or_change_password() {
         assert_matches!(
             result,
             Err(authentication::Error::FailedToGetUserIdentifier(_))
+        );
+    }
+}
+
+#[task::test]
+async fn boot_skips_group_records_that_cannot_be_registered() {
+    log::initialize(&CAPTURE).unwrap();
+    let context = fixture().await;
+    authentication::group::create_group(&context, SUDO_GROUP_NAME, Some(SUDO_GROUP_IDENTIFIER))
+        .await
+        .unwrap();
+    let password = random_password(&context).await;
+    let alice = authentication::user::create_first_user(&context, "alice", &password)
+        .await
+        .unwrap();
+    let bob = authentication::user::create_user(&context, "bob", &password, None)
+        .await
+        .unwrap();
+
+    // The primary group of `carol` is the identifier of a record that is skipped.
+    let service = GroupIdentifier::NETWORK_CLIENTS.as_u16();
+    let carol = format!(
+        r#"{{"identifier":1500,"name":"carol","primary_group":{service},"hash":"","salt":""}}"#
+    );
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/carol",
+        carol.as_bytes(),
+    )
+    .await
+    .unwrap();
+
+    // Records are read in the order of their file names. A record is named after its
+    // file, except in the copies.
+    for (count, (file, identifier, name)) in [
+        ("root", 0, "root"),
+        ("service", service, "service"),
+        ("admins", SUDO_GROUP_IDENTIFIER.as_u16(), "admins"),
+        ("other", bob.as_u16(), "other"),
+        ("a-copy", SUDO_GROUP_IDENTIFIER.as_u16(), SUDO_GROUP_NAME),
+        ("zz-copy", 2000, "bob"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let record = format!(r#"{{"identifier":{identifier},"name":"{name}","users":[]}}"#);
+        File::write_to_path(
+            context.virtual_file_system,
+            context.task,
+            format!("/system/accounts/groups/{file}").as_str(),
+            record.as_bytes(),
+        )
+        .await
+        .unwrap();
+
+        clear_messages();
+        let boot = Context {
+            users_manager: load(&context).await,
+            ..context
+        };
+        let logs = messages();
+        let skipped = logs
+            .iter()
+            .filter(|message| message.contains("Skipped the group record"))
+            .count();
+        assert_eq!(skipped, count + 1, "{file}: {logs:?}");
+        // `alice` is the administrator. The built-in root identity has no password.
+        for (name, user) in [("alice", alice), ("bob", bob)] {
+            assert_eq!(
+                authentication::user::authenticate_user(&boot, name, &password)
+                    .await
+                    .unwrap(),
+                user,
+                "{file}"
+            );
+        }
+        let manager = boot.users_manager;
+        assert!(manager.is_in_group(alice, SUDO_GROUP_IDENTIFIER), "{file}");
+        assert_eq!(
+            manager.get_group_name(GroupIdentifier::ROOT).unwrap(),
+            "root"
+        );
+        assert!(
+            !manager
+                .exists_user(users::UserIdentifier::new(1500))
+                .unwrap()
         );
     }
 }

@@ -13,8 +13,9 @@ use virtual_file_system::File;
 /// An unmarked disk never authorizes account creation or password replacement.
 ///
 /// The seed creates the `sudo` group. It does not create an account.
-/// If the existing `sudo` group record is too large or cannot be parsed,
-/// load the other records and leave the seed marker for a later boot.
+/// If the existing `sudo` group record is too large, cannot be parsed or has
+/// another name or identifier, load the other records and leave the seed marker
+/// for a later boot.
 pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let vfs = context.virtual_file_system;
@@ -73,17 +74,10 @@ async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<
             Err(error) => return Err(error),
         };
         if group.get_identifier() != group_id || group.get_name() != SUDO_GROUP_NAME {
-            return Err(invalid());
+            log::warning!("Seed installation remains pending: the sudo record has a conflict");
+            return Ok(false);
         }
     } else {
-        if context.users_manager.get_group_name(group_id).is_ok()
-            || context
-                .users_manager
-                .get_group_identifier(SUDO_GROUP_NAME)
-                .is_ok()
-        {
-            return Err(invalid());
-        }
         let group = crate::group::Group::new(group_id.as_u16(), SUDO_GROUP_NAME.into(), Vec::new());
         crate::atomic_write(
             context,
