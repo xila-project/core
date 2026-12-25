@@ -9,7 +9,6 @@ mod tests {
     use core::{
         ffi::CStr,
         ptr::{NonNull, null_mut},
-        sync::atomic::{AtomicBool, AtomicI32, Ordering},
         task::{Context, Poll},
     };
     use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
@@ -22,6 +21,7 @@ mod tests {
         file_browser::BrowseAction, lvgl,
     };
     use lvgl_rust::Component;
+    use portable_atomic::{AtomicBool, AtomicI32, Ordering};
     use shared::AnyByLayout;
 
     struct Screen;
