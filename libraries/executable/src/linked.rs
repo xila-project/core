@@ -203,9 +203,11 @@ pub unsafe fn run_linked(
             }),
             LinkedHome::User => Some(HomeGrant::User {
                 rights: READ_WRITE_RIGHTS,
+                optional: false,
             }),
             LinkedHome::UserReadOnly => Some(HomeGrant::User {
                 rights: READ_ONLY_RIGHTS,
+                optional: false,
             }),
         };
 

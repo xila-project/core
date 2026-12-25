@@ -581,8 +581,8 @@ whether the program returned or called `exit`.
   the home. The host can grant a different directory
   (`executable::Launch::with_home`), and a parent process selects the home of its child
   in the spawn request. A program without a home gets no filesystem authority, and its
-  path calls fail with `EACCES`. This occurs if the home directory of the user does not
-  exist, or if the parent grants none. The program does not get the current directory of
+  path calls fail with `EACCES`. This occurs if the host cannot open the home directory
+  of the user, or if the parent grants none. The program does not get the current directory of
   the shell: a relative path starts at the home
   ([core#1528](https://github.com/xila-project/core/issues/1528)).
 * **Descriptors.** Slots 0-2 are the startup streams; `close(0)` detaches without

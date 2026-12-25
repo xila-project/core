@@ -108,8 +108,9 @@ impl core::ops::BitOr for NetworkRights {
 /// Optional parameters of a launch beyond the program's arguments and streams.
 ///
 /// By default, a native program gets the home directory that the account of its user
-/// records, with read and write rights, as a program linked into the firmware does. It
-/// starts without a home if that directory does not exist.
+/// records, with read and write rights. If the host cannot open that directory, it logs a
+/// warning and the program starts without a home. An error of the home from
+/// [`Launch::with_home`] stops the launch.
 ///
 /// A handler applies the home capability only if its format supports one. It must
 /// apply `environment` in every case and fail the launch if it cannot: an explicit
@@ -153,6 +154,7 @@ impl Default for Launch {
             #[cfg(feature = "native-executables")]
             pinned_home: Some(abi_application::HomeGrant::User {
                 rights: Home::READ_WRITE,
+                optional: true,
             }),
             identity: None,
             network: NetworkRights::NONE,
