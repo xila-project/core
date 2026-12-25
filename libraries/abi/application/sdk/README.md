@@ -669,7 +669,7 @@ whether the program returned or called `exit`.
 
 Provided: `open`, `openat`, `creat`, `close`, `read`, `write`, `pread`, `pwrite`
 (positional I/O with the cursor preserved), `lseek`, `fsync`, `fdatasync`, `ftruncate`, `fstat`, `stat`, `lstat`,
-`fstatat`, `mkdir`, `mkdirat`, `unlink`, `unlinkat`, `rmdir`, `rename`, `renameat`,
+`fstatat`, `statvfs`, `fstatvfs`, `mkdir`, `mkdirat`, `unlink`, `unlinkat`, `rmdir`, `rename`, `renameat`,
 `opendir`, `readdir`, `rewinddir`, `closedir` (no `.` or `..` entries), `getcwd`,
 `chdir`, `isatty`, `clock_gettime`, `clock_getres` (`CLOCK_REALTIME`,
 `CLOCK_MONOTONIC`), `nanosleep`, `sleep`, `usleep` (not interruptible: there are no
@@ -687,6 +687,13 @@ goes above the root also fails with `EACCES`, unless the current directory is
 
 `stat`, `lstat`, `fstatat` and `fstat` fail with `EOVERFLOW` if a metadata
 value does not fit the target's `struct stat`. The output stays unchanged.
+
+`statvfs` and `fstatvfs` report the block size, the number of blocks and the
+free blocks. The free space is an estimate, so handle `ENOSPC` from each write.
+`f_files`, `f_ffree`, `f_favail`, `f_fsid` and `f_flag` are zero because the
+host does not report them. The calls fail with `ENOTSUP` for a device, a pipe, a
+socket, a volume without a fixed size, and on firmware without the
+`volume_statistics` feature.
 
 The descriptor table allocates the lowest free fd for `dup`, `open` and
 `pipe`. `dup2` replaces a specific fd. File duplicates share their VFS cursor,

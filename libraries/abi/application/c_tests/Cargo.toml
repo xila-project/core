@@ -11,7 +11,10 @@ workspace = true
 
 [dependencies]
 io_error.workspace = true
-abi_application = { workspace = true, features = ["network"] }
+abi_application = { workspace = true, features = [
+  "network",
+  "volume_statistics",
+] }
 network.workspace = true
 
 [build-dependencies]
@@ -22,7 +25,7 @@ testing_support = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 file_system = { workspace = true, features = ["test_harness"] }
 virtual_file_system = { workspace = true, features = ["test_harness"] }
-little_fs.workspace = true
+little_fs = { workspace = true, features = ["volume_statistics"] }
 time.workspace = true
 users.workspace = true
 portable-atomic.workspace = true

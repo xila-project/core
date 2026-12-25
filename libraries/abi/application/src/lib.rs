@@ -58,6 +58,8 @@ mod guest_bindings {
 }
 mod time;
 mod version;
+#[cfg(feature = "volume_statistics")]
+mod volume_statistics;
 pub use threads::{
     Condition, Mutex, ThreadEntry, ThreadLibc, XILA_MUTEX_RECURSIVE, XILA_MUTEX_TRY,
     XILA_THREAD_KEYS_MAX, XILA_THREAD_STACK_MAX, XILA_THREAD_STACK_MIN, xila_condition_destroy,
@@ -89,9 +91,9 @@ pub use iterator::{
     xila_directory_iterator_open, xila_directory_iterator_rewind,
 };
 pub use metadata::{
-    Statistics, XILA_KIND_BLOCK_DEVICE, XILA_KIND_CHARACTER_DEVICE, XILA_KIND_DIRECTORY,
-    XILA_KIND_FILE, XILA_KIND_PIPE, XILA_KIND_SOCKET, XILA_KIND_SYMLINK, XILA_STATISTICS_NO_FOLLOW,
-    xila_directory_get_statistics, xila_file_get_statistics,
+    Statistics, VolumeStatistics, XILA_KIND_BLOCK_DEVICE, XILA_KIND_CHARACTER_DEVICE,
+    XILA_KIND_DIRECTORY, XILA_KIND_FILE, XILA_KIND_PIPE, XILA_KIND_SOCKET, XILA_KIND_SYMLINK,
+    XILA_STATISTICS_NO_FOLLOW, xila_directory_get_statistics, xila_file_get_statistics,
 };
 pub use poll::{
     PollEntry, XILA_POLL_DIRECTORY, XILA_POLL_ERR, XILA_POLL_FILE, XILA_POLL_HUP, XILA_POLL_IGNORE,

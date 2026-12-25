@@ -78,6 +78,8 @@ OutOfMemory.
 - `xila_file_read`, `xila_file_write`: direct buffer I/O.
 - `xila_file_seek`, `xila_file_flush`: cursor and persistence operations.
 - `xila_file_get_statistics`, `xila_directory_get_statistics`: readable metadata.
+- `xila_file_get_volume_statistics`, `xila_directory_get_volume_statistics`: size and
+  free space of a volume (see [Volume statistics](#volume-statistics)).
 - `xila_directory_iterator_open`, `xila_directory_iterator_next`,
   `xila_directory_iterator_rewind`, `xila_directory_iterator_close`: owned listings.
 - `xila_directory_create`, `xila_directory_remove`, `xila_directory_rename`: namespace changes.
@@ -94,6 +96,21 @@ OutOfMemory.
 The host constructs capabilities with `Directory::new` and wraps existing streams
 with `File::new`. `into_raw` transfers ownership and unsafe `from_raw` reclaims it
 exactly once.
+
+## Volume statistics
+
+`xila_directory_get_volume_statistics` and `xila_file_get_volume_statistics` fill an
+`XilaVolumeStatistics` with the block size, the number of blocks and the free blocks.
+Set its `size` before each call. They are the last two slots (82 and 83).
+
+The directory needs the READ right, and a path cannot leave it, so a program reads the
+values only of volumes that it can reach. Any open file can be asked.
+
+The free space is an estimate. The host keeps no copy, and LittleFS reads all its
+metadata for each call. The caller waits for that time, so do not call these functions
+in a loop. A device, a pipe and a volume without a fixed size return
+`XILA_STATUS_UNSUPPORTED`, never zero. The same status tells that the firmware does not
+have the `volume_statistics` feature.
 
 ## Readiness and descriptor operations
 

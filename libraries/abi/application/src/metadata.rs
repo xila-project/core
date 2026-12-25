@@ -28,6 +28,21 @@ pub struct Statistics {
     pub status_change_nanoseconds: i64,
 }
 
+/// Size and free space of a volume at the time of the call.
+///
+/// The free space is an estimate: another program can write immediately after the call,
+/// and metadata takes space too. Handle XILA_STATUS_NO_SPACE from each write.
+/// Versioned output: initialize size to sizeof(XilaVolumeStatistics) before each call.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VolumeStatistics {
+    pub size: u32,
+    /// Size of one block in bytes.
+    pub block_size: u32,
+    pub block_count: u64,
+    pub free_block_count: u64,
+}
+
 /// Map the internal kind to its published value; never rely on enum order.
 pub(crate) const fn kind_value(kind: file_system::Kind) -> u32 {
     use file_system::Kind;

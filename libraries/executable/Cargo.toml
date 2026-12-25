@@ -73,6 +73,8 @@ file_browser = [
   "abi_application?/graphics",
 ]
 network = ["dep:network", "abi_application?/network"]
+# Let native programs read the size and the free space of a volume.
+volume_statistics = ["abi_application?/volume_statistics"]
 
 [lib]
 name = "executable"

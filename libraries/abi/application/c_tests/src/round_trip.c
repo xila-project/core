@@ -23,6 +23,7 @@ int application_c_file_system(const XilaSystemTable *system_table, const XilaDir
     XilaDirectory *write_only = NULL;
     XilaDirectoryIterator *iterator = NULL;
     XilaStatistics stats = {.size = sizeof stats};
+    XilaVolumeStatistics volume = {.size = sizeof volume};
     struct { XilaStatistics stats; uint64_t tail; } extended = {{.size = sizeof extended}, UINT64_C(0x12345678)};
     size_t length = 99;
     uint32_t kind = 99;
@@ -59,6 +60,17 @@ int application_c_file_system(const XilaSystemTable *system_table, const XilaDir
     CHECK(system_table->file_set_size(file, 2) == XILA_STATUS_OK);
     CHECK(system_table->file_seek(file, 0, XILA_SEEK_CURRENT, &position) == XILA_STATUS_OK && position == 6);
     CHECK(system_table->file_get_statistics(file, &stats) == XILA_STATUS_OK && stats.file_size == 2);
+    CHECK(system_table->directory_get_volume_statistics(write_only, "", 0, &volume) == XILA_STATUS_PERMISSION_DENIED);
+    CHECK(system_table->directory_get_volume_statistics(read_only, "", 0, NULL) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->directory_get_volume_statistics(directory, "missing", 7, &volume) == XILA_STATUS_NOT_FOUND);
+    CHECK(system_table->directory_get_volume_statistics(read_only, "", 0, &volume) == XILA_STATUS_OK);
+    CHECK(volume.size == sizeof volume && volume.block_size == 512 && volume.block_count == 1024);
+    CHECK(volume.free_block_count > 0 && volume.free_block_count < volume.block_count);
+    position = volume.free_block_count;
+    volume.free_block_count = 0;
+    CHECK(system_table->file_get_volume_statistics(file, &volume) == XILA_STATUS_OK && volume.free_block_count == position);
+    volume.size = 4;
+    CHECK(system_table->file_get_volume_statistics(file, &volume) == XILA_STATUS_INVALID_ARGUMENT);
     CHECK(system_table->file_set_size(file, 8) == XILA_STATUS_OK);
     CHECK(system_table->file_get_statistics(file, &stats) == XILA_STATUS_OK && stats.file_size == 8);
     CHECK(system_table->file_seek(file, 0, XILA_SEEK_START, NULL) == XILA_STATUS_OK);

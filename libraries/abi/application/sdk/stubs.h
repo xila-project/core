@@ -97,6 +97,8 @@ XilaStatus xila_file_is_terminal(XilaFile * file, bool * terminal);
 XilaStatus xila_pipe_create(XilaProcess const * process, uint32_t flags, XilaFile * * reader, XilaFile * * writer);
 XilaStatus xila_graphics_call(XilaProcess const * process, uint32_t function, size_t const * arguments, uint32_t argument_count, void * result);
 XilaStatus xila_process_child_id(XilaChild const * child, uint32_t * id);
+XilaStatus xila_file_get_volume_statistics(XilaFile * file, XilaVolumeStatistics * output);
+XilaStatus xila_directory_get_volume_statistics(XilaDirectory const * directory, char const * path, size_t length, XilaVolumeStatistics * output);
 
 #ifdef __cplusplus
 }

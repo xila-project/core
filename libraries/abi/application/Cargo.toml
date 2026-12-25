@@ -18,6 +18,9 @@ default = []
 network = ["dep:network", "dep:smoltcp", "dep:embassy-futures"]
 graphics = ["dep:graphics", "graphics/file_browser"]
 linked-stack-high-water-mark = ["stackful/stack-high-water-mark"]
+# `xila_file_get_volume_statistics` and `xila_directory_get_volume_statistics`.
+# Without it, the two slots return `XILA_STATUS_UNSUPPORTED`.
+volume_statistics = ["virtual_file_system/volume_statistics"]
 
 [dependencies]
 portable-atomic.workspace = true
