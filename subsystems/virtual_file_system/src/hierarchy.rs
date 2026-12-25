@@ -114,18 +114,11 @@ pub async fn create_default_hierarchy(
         }
     }
 
-    set_permissions_if_different(
-        virtual_file_system,
-        task,
-        Path::DEVICES,
-        Permissions::ALL_FULL,
-    )
-    .await?;
-
     // Refuse the network devices to the services without the right `connect`.
     // The class of the group applies to them, also if the other users have more
     // permissions (decision record 0429). Set the mode first: a new directory
-    // gives write permission to its group.
+    // gives write permission to its group. The owner has all permissions, so it
+    // must be root.
     set_permissions_if_different(
         virtual_file_system,
         task,
@@ -138,17 +131,17 @@ pub async fn create_default_hierarchy(
         ),
     )
     .await?;
-    if virtual_file_system
+    let network_devices = virtual_file_system
         .get_statistics_for_task(task, &Path::NETWORK_DEVICES)
-        .await?
-        .group
-        != GroupIdentifier::OFFLINE_SERVICES
+        .await?;
+    if network_devices.user != UserIdentifier::ROOT
+        || network_devices.group != GroupIdentifier::OFFLINE_SERVICES
     {
         virtual_file_system
             .set_ownership(
                 task,
                 Path::NETWORK_DEVICES,
-                None,
+                Some(UserIdentifier::ROOT),
                 Some(GroupIdentifier::OFFLINE_SERVICES),
             )
             .await?;
@@ -161,7 +154,14 @@ pub async fn create_default_hierarchy(
             .await?;
     }
 
-    for path in [Path::SHARED_DATA, Path::TEMPORARY, Path::TEMPORARY_CACHE] {
+    // Each user can create entries in these directories. Only the owner of an
+    // entry can remove or rename it (decision record 0043).
+    for path in [
+        Path::DEVICES,
+        Path::SHARED_DATA,
+        Path::TEMPORARY,
+        Path::TEMPORARY_CACHE,
+    ] {
         set_permissions_if_different(
             virtual_file_system,
             task,

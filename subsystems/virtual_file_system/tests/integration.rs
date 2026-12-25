@@ -1977,6 +1977,66 @@ async fn shared_and_temporary_directories_allow_user_writes_and_enforce_sticky_b
     }
 }
 
+/// The present boards mount a memory file system at `/devices`. Another system can
+/// keep this directory in its root file system.
+#[cfg(target_os = "linux")]
+#[test]
+async fn a_user_cannot_replace_a_default_device_directory() {
+    use file_system::Permissions;
+    use users::{GroupIdentifier, UserIdentifier};
+
+    for is_mounted in [false, true] {
+        let (task, vfs) = initialize().await;
+        if is_mounted {
+            vfs.mount_file_system(memory_file_system::FileSystem::new(), "/devices", task)
+                .await
+                .unwrap();
+        }
+        virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
+            .await
+            .unwrap();
+        let devices = vfs.get_statistics(&"/devices").await.unwrap();
+        assert_eq!(devices.user, UserIdentifier::ROOT);
+        assert_eq!(devices.permissions, Permissions::SHARED_DIRECTORY);
+
+        let service = UserIdentifier::SERVICE_MINIMUM;
+        vfs.users_manager()
+            .register_service(service, "service.test", "/users/service.test")
+            .unwrap();
+        vfs.task_manager().set_user(task, service).unwrap();
+        for directory in ["/devices/network", "/devices/audio"] {
+            assert_eq!(
+                vfs.rename(task, &directory, &"/devices/other").await,
+                Err(io_error::Kind::PermissionDenied)
+            );
+            assert_eq!(
+                vfs.remove(task, directory).await,
+                Err(io_error::Kind::PermissionDenied)
+            );
+        }
+        // A user can still create an entry, then rename and remove it.
+        vfs.create_directory(task, &"/devices/own").await.unwrap();
+        vfs.rename(task, &"/devices/own", &"/devices/renamed")
+            .await
+            .unwrap();
+        vfs.remove(task, "/devices/renamed").await.unwrap();
+        vfs.task_manager()
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+
+        // The next start corrects a different owner.
+        vfs.set_ownership(task, "/devices/network", Some(service), None)
+            .await
+            .unwrap();
+        virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
+            .await
+            .unwrap();
+        let network = vfs.get_statistics(&"/devices/network").await.unwrap();
+        assert_eq!(network.user, UserIdentifier::ROOT);
+        assert_eq!(network.group, GroupIdentifier::OFFLINE_SERVICES);
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[path = "support/path_io.rs"]
 mod path_io;
