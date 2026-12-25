@@ -198,7 +198,7 @@ COMMON_FLAGS = [
     "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
 ]
 
-POSIX_SOURCES = ["dlfcn", "environ", "environment", "errno", "exit_flush", "fd", "file", "heap", "onexit", "path", "process", "stack_protector", "startup", "status", "stderr", "stdin", "stdout",
+POSIX_SOURCES = ["dlfcn", "environ", "environment", "errno", "exit_flush", "fd", "file", "getopt", "heap", "onexit", "path", "process", "stack_protector", "startup", "status", "stderr", "stdin", "stdout",
                  "time", "poll", "unsupported", "thread", "thread_keys", "thread_sync", "libc_lock", "strtok", "random", "semaphore", "thread_rwlock",
                  "socket", "inet", "netdb"]
 
@@ -293,7 +293,7 @@ def compiler_include_dir(target):
 
 
 def process_stdio(source):
-    """Route the pinned picolibc's global stream and lock accesses through the SDK."""
+    """Adapt the pinned picolibc streams, locks and option parser to the SDK."""
     def replace(name, old, new):
         path = source / "libc" / name
         text = path.read_text()
@@ -324,6 +324,17 @@ def process_stdio(source):
     replace("include/sys/lock.h", "&__lock___libc_recursive_mutex", "xila_libc_lock()")
     replace("include/sys/lock.h", "struct __capability(\"mutex\") __lock;",
             "struct __capability(\"mutex\") __lock;\nstruct __lock *xila_libc_lock(void);")
+
+    # Keep only the reentrant parser. The SDK supplies the three public
+    # entry points. Even a partial link must omit the old writable globals.
+    parser = source / "libc/stdlib/getopt.c"
+    text = parser.read_text()
+    for start, end in (("/* globally-defined variables */", "/* functions */"),
+                       ("/* read_globals:", "/* getopt_internal:"),
+                       ("\nint\ngetopt(", "\nint\n__getopt_r(")):
+        first = text.index(start)
+        text = text[:first] + text[text.index(end, first):]
+    parser.write_text(text)
 
 
 def fetch_picolibc(pin):

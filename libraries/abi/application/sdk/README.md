@@ -322,7 +322,7 @@ base, or needs an extension that the firmware target lacks (for example `f` on
 `.xtensa.info` note in each input object and archive member.
 
 Every libc, POSIX, crt0 and application global or static of the program becomes local,
-so `main`, `malloc`, `printf`, `exit`, `environ` and `optind`
+so `main`, `malloc`, `printf`, `exit`, `environ` and `getopt`
 never collide with the host firmware's symbols, with bare-metal `compiler_builtins`,
 or with another linked program's. Two archives built this way link into one firmware
 without a single colliding symbol, and `nm <lib.a>` shows the entry as the only global
@@ -342,7 +342,23 @@ It holds the descriptor table pointer, standard streams, file list, libc lock,
 environment cache and exit state. Each linked standard stream adds one file
 object and its buffer. The host releases this memory even after cancellation.
 Optional modules reset their own globals at launch. These include the
-environment table, exit handlers, child list, thread keys and `getopt` state.
+environment table, exit handlers, child list and thread keys.
+
+The option parser shares one cursor across the threads of a process.
+Each process that links `getopt`, `getopt_long`, `getopt_long_only` or their public
+variables gets its own record in the process heap. The record takes 28 bytes on
+32-bit targets before alignment. The SDK headers expose `optarg`, `optind`,
+`opterr` and `optopt` as lvalue macros. Before the first call `optarg` is null,
+`optind` is 1, `opterr` is 1 and `optopt` is `'?'`. Set `optind` to zero to restart
+a parse at any point.
+
+The macros have three limits:
+
+- Include `<getopt.h>` or `<unistd.h>`. A program that declares `extern int optind;`
+  itself does not compile with one of these headers, and does not link without them.
+- A structure member or a local variable cannot have one of these four names. Remove
+  the macro with `#undef` after the headers if a program needs the name.
+- Compile old objects again: the four symbols do not exist in the library.
 
 Known picolibc limits: file-static heap state inside picolibc's `hcreate`/`hsearch` hash
 table and `getpwent`/`getgrent` stream iterators is not exposed for reset, so avoid those
