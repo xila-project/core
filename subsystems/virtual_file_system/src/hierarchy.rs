@@ -8,6 +8,11 @@ use users::{GroupIdentifier, ROOT_HOME, UserIdentifier};
 use crate::{Directory, VirtualFileSystem};
 use io_error::Result;
 
+/// `clear_temporary` moves a directory up when its path is longer than this. The
+/// paths of its entries then stay far below the limit of a path, and the list of
+/// pending entries stays small.
+const LONG_PATH_LENGTH: usize = 256;
+
 pub fn ignore_already_exists_error<T>(result: Result<T>) -> Result<()> {
     match result {
         Ok(_) | Err(io_error::Kind::AlreadyExists) => Ok(()),
@@ -144,6 +149,10 @@ pub async fn create_default_hierarchy(
 
 /// Remove every entry below `/temporary`, preserving the directory itself and
 /// the subdirectories of the default hierarchy.
+///
+/// Every user can write below `/temporary`, and the firmware stops when this
+/// function fails. An entry that cannot be removed is kept with a warning. Only
+/// a `/temporary` that cannot be opened is an error.
 pub async fn clear_temporary(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
@@ -172,32 +181,81 @@ async fn clear_directory_contents(
     // not the entire tree or a chain of recursively polled futures.
     let mut pending = Vec::new();
     pending.push((path.to_owned(), false));
+    let mut moved = 0;
 
-    while let Some((directory_path, remove)) = pending.pop() {
+    while let Some((mut directory_path, remove)) = pending.pop() {
         if remove {
-            virtual_file_system.remove(task, &directory_path).await?;
+            warn_if_not_cleared(virtual_file_system.remove(task, &directory_path).await);
             continue;
         }
 
-        let mut directory = Directory::open(virtual_file_system, task, &directory_path).await?;
-        if directory_path.as_str() != path.as_str() && !kept.contains(&directory_path.as_str()) {
+        // A rename can make a tree deeper than a path can be long.
+        if directory_path.get_length() > LONG_PATH_LENGTH {
+            let result = loop {
+                // A relative name can always follow the path.
+                let target = path
+                    .append(&alloc::format!("~{moved}"))
+                    .ok_or(io_error::Kind::InvalidPath)?;
+                moved += 1;
+                match virtual_file_system
+                    .rename_exclusive(task, &directory_path, &target)
+                    .await
+                {
+                    Ok(()) => {
+                        directory_path = target;
+                        break Ok(());
+                    }
+                    // The name is taken. Try the next number.
+                    Err(io_error::Kind::AlreadyExists) => {}
+                    Err(error) => break Err(error),
+                }
+            };
+            warn_if_not_cleared(result);
+        }
+
+        let is_root = directory_path.as_str() == path.as_str();
+        if !is_root && !kept.contains(&directory_path.as_str()) {
+            // This also removes an empty directory that cannot be opened.
             pending.push((directory_path.clone(), true));
         }
-        while let Some(entry) = directory.read().await? {
+        let mut directory = match Directory::open(virtual_file_system, task, &directory_path).await
+        {
+            Ok(directory) => directory,
+            Err(error) if is_root => return Err(error),
+            Err(error) => {
+                warn_if_not_cleared(Err(error));
+                continue;
+            }
+        };
+        loop {
+            let entry = match directory.read().await {
+                Ok(Some(entry)) => entry,
+                // The end of the directory, or a read error.
+                end => {
+                    warn_if_not_cleared(end.map(drop));
+                    break;
+                }
+            };
             // Following either entry would revisit directories or escape the root.
             if entry.name == "." || entry.name == ".." {
                 continue;
             }
-            let entry_path = entry
-                .join_path(&directory_path)
-                .ok_or(io_error::Kind::InvalidPath)?;
-            pending.push((entry_path, entry.kind != Kind::Directory));
+            if let Some(entry_path) = entry.join_path(&directory_path) {
+                pending.push((entry_path, entry.kind != Kind::Directory));
+            }
         }
         // Never mutate a directory while its entries are being enumerated.
-        directory.close(virtual_file_system).await?;
+        warn_if_not_cleared(directory.close(virtual_file_system).await);
     }
 
     Ok(())
+}
+
+/// The log does not contain the path, because it can contain names of users.
+fn warn_if_not_cleared(result: Result<()>) {
+    if let Err(error) = result {
+        log::warning!("Cannot clear a temporary entry: {error}");
+    }
 }
 
 pub async fn clean_devices_in_directory(
