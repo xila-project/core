@@ -583,11 +583,13 @@ async fn attempt(
     }
 }
 
+// The offset is an integer: a floating-point number in one message links about
+// 10 KB of conversion code on a 32-bit target.
 fn log_success(outcome: &Outcome) {
     log::information!(
-        "SNTP: UTC synchronized from {} (offset {:+} ms, round trip {} ms, accuracy {} ms)",
+        "SNTP: UTC synchronized from {} (offset {:+} us, round trip {} ms, accuracy {} ms)",
         outcome.server,
-        outcome.applied.server_offset_micros as f64 / 1_000.0,
+        outcome.applied.server_offset_micros,
         outcome.applied.round_trip.as_millis(),
         outcome.applied.accuracy.as_millis()
     );
