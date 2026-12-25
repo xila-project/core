@@ -17,7 +17,7 @@
 #include "internal.h"
 
 static const XilaDirectory *root(void) {
-    return xila_process.startup != NULL ? xila_process.startup->home : NULL;
+    return xila_process.startup != NULL ? xila_process.startup->root : NULL;
 }
 
 const char *xila_cwd(void) { return xila_process.cwd != NULL ? xila_process.cwd : "/"; }

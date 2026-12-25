@@ -18,7 +18,7 @@ pub struct Startup {
     pub standard_output: Option<File>,
     pub standard_error: Option<File>,
     /// Makes the program a process: it gets a process capability, its explicit
-    /// environment if any and its home directory. Without it the program is
+    /// environment if any and its root directory. Without it the program is
     /// started like a linked one, with none of these, and cannot exit early.
     pub process: Option<ProcessLaunch>,
 }

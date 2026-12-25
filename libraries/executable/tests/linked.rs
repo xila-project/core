@@ -76,7 +76,7 @@ unsafe fn open_home(startup: &XilaStartup, name: &str, flags: u32) -> *mut Nativ
     let mut file = ptr::null_mut();
     let status = unsafe {
         abi_application::xila_file_open(
-            startup.home,
+            startup.root,
             name.as_ptr().cast(),
             name.len(),
             flags,
@@ -399,20 +399,20 @@ async fn read_all(vfs: &'static VirtualFileSystem, parent: TaskIdentifier, path:
 /// Return success only when startup has no home capability.
 unsafe extern "C" fn check_no_home(startup: *const XilaStartup) -> i32 {
     // SAFETY: The host passes a live startup block to the entry.
-    i32::from(!unsafe { (*startup).home }.is_null())
+    i32::from(!unsafe { (*startup).root }.is_null())
 }
 
 /// Checks that a read-only home capability allows reading an existing file and refuses
 /// creating or modifying files.
 unsafe extern "C" fn check_read_only_home(startup: *const XilaStartup) -> i32 {
     let startup = unsafe { &*startup };
-    if startup.home.is_null() {
+    if startup.root.is_null() {
         return 1;
     }
     unsafe {
         let mut file = ptr::null_mut();
         if abi_application::xila_file_open(
-            startup.home,
+            startup.root,
             c"data.txt".as_ptr(),
             8,
             abi_application::XILA_OPEN_READ,
@@ -435,7 +435,7 @@ unsafe extern "C" fn check_read_only_home(startup: *const XilaStartup) -> i32 {
         }
         let mut created = ptr::null_mut();
         if abi_application::xila_file_open(
-            startup.home,
+            startup.root,
             c"new.txt".as_ptr(),
             7,
             abi_application::XILA_OPEN_WRITE | abi_application::XILA_OPEN_CREATE,
@@ -446,7 +446,7 @@ unsafe extern "C" fn check_read_only_home(startup: *const XilaStartup) -> i32 {
         }
         let mut writable = ptr::null_mut();
         if abi_application::xila_file_open(
-            startup.home,
+            startup.root,
             c"data.txt".as_ptr(),
             8,
             abi_application::XILA_OPEN_WRITE,
@@ -709,7 +709,7 @@ unsafe fn blocked_run(
     unsafe {
         let mut file = ptr::null_mut();
         let status = abi_application::xila_file_open(
-            startup.home,
+            startup.root,
             c"probe".as_ptr(),
             5,
             abi_application::XILA_OPEN_READ | abi_application::XILA_OPEN_WRITE,

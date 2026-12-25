@@ -363,7 +363,7 @@ Callers loading trusted bytes directly can use `LoadedImage::load` and
 supplied capabilities. The file handler passes the standard streams and
 arguments, a process capability (`XilaStartup.process`, which lets the program
 spawn, wait, exit and use its environment: see the ABI README) and, for a
-program that a native process spawned, its explicit environment and home
+program that a native process spawned, its explicit environment and root
 directory. Set `Startup.process` to make a program a process; without it the
 program is started like a linked one, with no process capability. A spawned
 program's environment replaces the copy its task made of its parent's before
@@ -389,7 +389,7 @@ then it and the allocation are freed. Dropping the task future of `LoadedImage::
 (or the future of `LoadedImage::start`, which runs the program on the calling task)
 while the program is suspended cancels it. Stackful discards its frames, frees its
 stack and drops the cancellable futures it was suspended on; the loader then closes
-every handle the program still held, its startup streams and its home directory,
+every handle the program still held, its startup streams and its root directory,
 deletes its graphics objects (and with them the task identity file pickers act with),
 frees its arguments and unmaps its image. A program that never started, a spawn the task
 manager refused and an allocation that failed release the same things. Nothing is

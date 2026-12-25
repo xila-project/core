@@ -8,7 +8,8 @@
 
 use code_store::{Error as StoreError, Layout, Store};
 use executable::{
-    Error, ExecutableContext, Home, Launch, Standard, StoredNativeFormat, execute, execute_with,
+    Error, ExecutableContext, Launch, RootDirectory, Standard, StoredNativeFormat, execute,
+    execute_with,
 };
 use file_system::{AccessFlags, PathOwned, Permissions, Special};
 use native_loader::{Error as Loader, Installation, StoredRecord, prefix_size};
@@ -205,11 +206,11 @@ async fn runs_a_packaged_service_as_its_own_user() {
         assert_eq!(program.join().await, STATUS);
     }
     // An explicit home is necessary for the program.
-    let home = Home {
+    let home = RootDirectory {
         path: PathOwned::new("/users/service.example".into()).unwrap(),
-        rights: Home::READ_WRITE,
+        rights: RootDirectory::READ_WRITE,
     };
-    let program = start(service, Launch::default().with_home(home))
+    let program = start(service, Launch::default().with_root(home))
         .await
         .unwrap();
     assert_eq!(program.join().await, -1);

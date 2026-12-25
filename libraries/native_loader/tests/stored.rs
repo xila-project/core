@@ -189,7 +189,7 @@ impl ProcessHost for WorkerHost {
         self.0
     }
     fn virtual_file_system(&self) -> &'static virtual_file_system::VirtualFileSystem {
-        unreachable!("the process has no home directory")
+        unreachable!("the process has no root directory")
     }
     fn spawn(&'static self, _: SpawnRequest) -> SpawnFuture {
         Box::pin(async { Err(Status::Unsupported) })
@@ -204,7 +204,7 @@ async fn a_suspended_worker_keeps_the_image_until_it_stops() {
     let process = ProcessLaunch {
         host: Box::leak(Box::new(WorkerHost(task::test_manager()))),
         environment: None,
-        home: None,
+        root: None,
         network: 0,
     };
     let mut program = start(&image, &["a"], Some(process)).unwrap();
@@ -295,7 +295,7 @@ async fn workers_of_three_processes_keep_their_state() {
         let launch = ProcessLaunch {
             host: Box::leak(Box::new(WorkerHost(task::test_manager()))),
             environment: None,
-            home: None,
+            root: None,
             network: 0,
         };
         Some(start(&image, &[name], Some(launch)).unwrap())

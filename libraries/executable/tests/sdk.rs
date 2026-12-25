@@ -23,7 +23,8 @@ use std::{
 use common::{FixtureEntropy, MAPPINGS, Mmap};
 use core::sync::atomic::Ordering;
 use executable::{
-    ExecutableContext, Home, Launch, NativeFormat, NetworkRights, Standard, execute, execute_with,
+    ExecutableContext, Launch, NativeFormat, NetworkRights, RootDirectory, Standard, execute,
+    execute_with,
 };
 use file_system::{AccessFlags, CreateFlags, Flags, PathOwned, Permissions};
 use task::TaskIdentifier;
@@ -193,7 +194,7 @@ async fn start_with(
         .unwrap();
     // Every launch carries its own home: the root of the filesystem, read and write.
     let launch = Launch::default()
-        .with_home(Home {
+        .with_root(RootDirectory {
             path: PathOwned::new("/".into()).unwrap(),
             rights: XILA_RIGHT_READ | XILA_RIGHT_WRITE,
         })
@@ -362,7 +363,7 @@ async fn registers_sdk_image_symbols() {
             process: Some(abi_application::ProcessLaunch {
                 host: context,
                 environment: None,
-                home: None,
+                root: None,
                 network: 0,
             }),
             ..Default::default()
@@ -1508,7 +1509,7 @@ mod hexdump {
     ) -> (isize, Vec<u8>, Vec<u8>) {
         let vfs = context.virtual_file_system;
         let standard = hexdump_standard(context, parent, label, input).await;
-        let launch = Launch::default().with_home(Home {
+        let launch = Launch::default().with_root(RootDirectory {
             path: PathOwned::new("/".into()).unwrap(),
             rights: XILA_RIGHT_READ | XILA_RIGHT_WRITE,
         });
@@ -2048,7 +2049,7 @@ async fn dlopen_loads_needed_libraries_and_stops_on_cancellation() {
         process: Some(abi_application::ProcessLaunch {
             host: context,
             environment: None,
-            home: None,
+            root: None,
             network: 0,
         }),
         ..Default::default()

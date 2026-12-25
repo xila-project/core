@@ -5,7 +5,9 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{process::Command, sync::Mutex};
 
 use abi_application::ProcessLaunch;
-use executable::{Error, ExecutableContext, Home, NativeFormat, Standard, execute, execute_with};
+use executable::{
+    Error, ExecutableContext, NativeFormat, RootDirectory, Standard, execute, execute_with,
+};
 use file_system::{
     AccessFlags, BaseOperations, CharacterDevice, Context as DeviceContext, CreateFlags,
     DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations, Path, Permissions,
@@ -451,7 +453,7 @@ async fn native_process_spawns_waits_and_exits_through_the_host() {
         sink.duplicate().await.unwrap(),
         sink.duplicate().await.unwrap(),
     );
-    let launch = executable::Launch::default().with_home(Home {
+    let launch = executable::Launch::default().with_root(RootDirectory {
         path: file_system::PathOwned::new("/".into()).unwrap(),
         rights: 3,
     });
@@ -652,7 +654,7 @@ async fn blocked_startup(
         process: Some(ProcessLaunch {
             host: context,
             environment: None,
-            home: None,
+            root: None,
             network: 0,
         }),
         ..Default::default()
