@@ -25,6 +25,10 @@ mod stream;
 #[cfg(feature = "tcp_client_device")]
 pub mod tcp_client;
 
+/// Whether `Manager::save_configuration` stores a configuration: the
+/// `persistent_configuration` feature.
+pub const STORES_CONFIGURATION: bool = cfg!(feature = "persistent_configuration");
+
 pub use device::{
     ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, GET_DHCP_STATE, GET_DNS_SERVER,
     GET_DNS_SERVER_COUNT, GET_HARDWARE_ADDRESS, GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_KIND,

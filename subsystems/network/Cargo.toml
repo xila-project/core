@@ -90,6 +90,9 @@ tcp_client_device = []
 # Interfaces that carry IP packets without Ethernet frames, such as a TUN
 # device. Every board interface carries Ethernet frames.
 ip_medium = ["smoltcp/medium-ip"]
+# Keep the configuration of each Ethernet and Wi-Fi interface in a file and
+# apply it at the mount.
+persistent_configuration = []
 # Reassemble received IPv4 fragments and fragment packets larger than the
 # maximum transmission unit. Each interface then holds a 1,500-byte buffer.
 ipv4_fragmentation = ["smoltcp/proto-ipv4-fragmentation"]

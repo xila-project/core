@@ -2,6 +2,8 @@ mod context;
 mod device;
 #[cfg(feature = "multicast_dns_lookup")]
 mod local_name;
+#[cfg(feature = "persistent_configuration")]
+mod persistence;
 mod query;
 mod runner;
 mod stack;
@@ -49,6 +51,9 @@ pub struct Manager {
     #[cfg(feature = "transport_layer_security")]
     tls: embassy_sync::once_lock::OnceLock<alloc::boxed::Box<crate::tls::Service>>,
     pub(crate) stacks: RwLock<CriticalSectionRawMutex, StackList>,
+    /// Two saves of one interface use the same temporary file.
+    #[cfg(feature = "persistent_configuration")]
+    save_lock: embassy_sync::mutex::Mutex<CriticalSectionRawMutex, ()>,
 }
 
 #[cfg(test)]
@@ -109,6 +114,8 @@ impl Manager {
             #[cfg(feature = "transport_layer_security")]
             tls: embassy_sync::once_lock::OnceLock::new(),
             stacks: RwLock::new(Vec::new()),
+            #[cfg(feature = "persistent_configuration")]
+            save_lock: embassy_sync::mutex::Mutex::new(()),
         }
     }
 
@@ -234,7 +241,8 @@ impl Manager {
         let random_seed = self.generate_seed()?;
         let now = get_smoltcp_time(self.time_manager);
 
-        let stack_inner = StackInner::new(
+        #[allow(unused_mut)]
+        let mut stack_inner = StackInner::new(
             name,
             &mut device,
             controller_device,
@@ -242,6 +250,14 @@ impl Manager {
             now,
             self.time_manager,
         );
+
+        #[cfg(feature = "persistent_configuration")]
+        alloc::boxed::Box::pin(persistence::restore(
+            &mut stack_inner,
+            self.virtual_file_system,
+            task,
+        ))
+        .await;
 
         // Create a wake signal for runner/stack communication
         let wake_signal: WakeSignal = Arc::new(Signal::new());
@@ -299,6 +315,33 @@ impl Manager {
         stacks.push(stack);
 
         Ok(())
+    }
+
+    /// Store the present configuration of an interface. The next mount applies
+    /// it. The user of `task` must be root.
+    ///
+    /// This is a native function and not a device control, so that a
+    /// WebAssembly guest cannot start a save. The function stores the present
+    /// values, whoever set them, for example a guest before the save. Set or
+    /// show the values immediately before the call.
+    ///
+    /// Return `PermissionDenied` for another user, `DeviceUnavailable` for an
+    /// unknown name, `Unsupported` without the `persistent_configuration`
+    /// feature or for an interface that is not Ethernet or Wi-Fi,
+    /// `InvalidState` without DHCP and without an IPv4 address, and
+    /// `InvalidData` for values that the mount would not apply.
+    pub async fn save_configuration(
+        &self,
+        task: TaskIdentifier,
+        interface_name: &str,
+    ) -> Result<()> {
+        #[cfg(feature = "persistent_configuration")]
+        return persistence::save(self, task, interface_name).await;
+        #[cfg(not(feature = "persistent_configuration"))]
+        {
+            let _ = (task, interface_name);
+            Err(Kind::Unsupported)
+        }
     }
 
     #[inline(never)]

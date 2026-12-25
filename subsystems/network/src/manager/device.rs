@@ -114,6 +114,9 @@ impl DirectBaseOperations for NetworkDevice {
                 }
                 REMOVE_IP_ADDRESS::IDENTIFIER => {
                     let ip_address_index: &usize = REMOVE_IP_ADDRESS::cast_input(input)?;
+                    #[cfg(feature = "persistent_configuration")]
+                    stack.remove_configured_address(*ip_address_index);
+                    #[cfg(not(feature = "persistent_configuration"))]
                     stack.remove_ip_address(*ip_address_index);
                 }
                 GET_ROUTE_COUNT::IDENTIFIER => {
@@ -477,7 +480,7 @@ mod tests {
         assert_eq!(dns_server_count_output, 1);
         assert_eq!(dns_server_output, dns_server);
         assert_eq!(dhcp_state_output, 1);
-        assert_eq!(kind_output, crate::InterfaceKind::Ethernet as u8);
+        assert_eq!(kind_output, crate::InterfaceKind::Unknown as u8);
     }
 
     #[test]
@@ -495,7 +498,7 @@ mod tests {
             ),
             Ok(())
         );
-        assert_eq!(kind, crate::InterfaceKind::Ethernet as u8);
+        assert_eq!(kind, crate::InterfaceKind::Unknown as u8);
 
         // A command the manager does not handle is passed on to the driver,
         // and the driver's error comes back.

@@ -24,7 +24,7 @@ mod cut_device;
 use cut_device::CutDevice;
 
 /// Personal data that a factory reset removes, with the files of the accounts.
-const PERSONAL_FILES: [&str; 11] = [
+const PERSONAL_FILES: [&str; 13] = [
     "/data/shared/photo",
     "/data/applications/state",
     "/data/system/logs/boot",
@@ -33,6 +33,8 @@ const PERSONAL_FILES: [&str; 11] = [
     "/configuration/applications/token",
     recovery::WIFI_CONFIGURATION_PATH,
     "/configuration/system/.wifi-new",
+    "/configuration/system/network-wlan0.json",
+    "/configuration/system/network-wlan0.json.new",
     "/configuration/system/device_transfer_enabled",
     "/system/accounts/.record-create.tmp",
     "/system/accounts/.user-1000.tmp",

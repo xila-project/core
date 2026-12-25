@@ -95,6 +95,10 @@ tcp_client_device = ["network", "network/tcp_client_device"]
 # Optional parts of the network stack, off by default: see the README of
 # `subsystems/network`.
 network_ip_medium = ["network", "network/ip_medium"]
+network_persistent_configuration = [
+  "network",
+  "network/persistent_configuration",
+]
 network_ipv4_fragmentation = ["network", "network/ipv4_fragmentation"]
 network_stack_log = ["network", "network/stack_log"]
 transport_layer_security = ["network", "network/transport_layer_security"]

@@ -13,10 +13,11 @@
 //!   stay accessible to it.
 //! - [`factory_reset`] erases the personal data: the homes, the shared and
 //!   application data, the application configuration, the system logs, the
-//!   crash reports, the Wi-Fi configuration, the device transfer marker, the
-//!   group records and the account records. It writes the seed marker, so the
-//!   next boot creates the `sudo` group again, as at the first installation. Installed packages and the other system settings
-//!   stay. Mounted file systems stay.
+//!   crash reports, the Wi-Fi and network configurations, the device transfer
+//!   marker, the group records and the account records. It writes the seed
+//!   marker, so the next boot creates the `sudo` group again, as at the first
+//!   installation. Installed packages and the other system settings stay.
+//!   Mounted file systems stay.
 //! - [`wait_for_request`] and [`run_prompt`] give the boot-time recovery prompt
 //!   on a console, for boards that select the serial trigger.
 //!
@@ -62,6 +63,15 @@ pub const WIFI_CONFIGURATION_PATH: &str = "/configuration/system/wifi";
 
 /// New Wi-Fi configuration that the Espressif driver did not publish yet.
 const WIFI_TEMPORARY_PATH: &str = "/configuration/system/.wifi-new";
+
+/// Directory of the system configuration files.
+const SYSTEM_CONFIGURATION_PATH: &str = "/configuration/system";
+
+/// Whether `name` is a stored network configuration, which can hold a static
+/// address (decision record 0421).
+fn is_network_configuration(name: &str) -> bool {
+    name.starts_with("network-") && (name.ends_with(".json") || name.ends_with(".json.new"))
+}
 
 /// Marker that lets the `transfer` executable accept a host (decision record
 /// 0347). The next owner of the device must enable transfers again.
@@ -173,6 +183,16 @@ async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), 
     remove_file(context, WIFI_CONFIGURATION_PATH).await?;
     remove_file(context, WIFI_TEMPORARY_PATH).await?;
     remove_file(context, DEVICE_TRANSFER_MARKER_PATH).await?;
+    while let Some((name, _)) = first_entry(
+        context,
+        SYSTEM_CONFIGURATION_PATH,
+        &[],
+        is_network_configuration,
+    )
+    .await?
+    {
+        remove_file(context, &join(SYSTEM_CONFIGURATION_PATH, &name)).await?;
+    }
     // Interrupted record writes leave temporary files with password hashes.
     // The directories of `/system/accounts` stay.
     let mut kept = alloc::vec![
@@ -455,7 +475,7 @@ async fn empty_directory(
     let mut removed = 0;
     let mut stack: Vec<String> = alloc::vec![String::from(root)];
     while let Some(directory) = stack.last() {
-        let path = match first_entry(context, directory, kept).await? {
+        let path = match first_entry(context, directory, kept, |_| true).await? {
             Some((name, Kind::Directory)) => {
                 let path = join(directory, &name);
                 if is_mounted(context, &path).await {
@@ -513,6 +533,7 @@ async fn first_entry(
     context: &Context<'_>,
     directory: &str,
     kept: &[String],
+    wanted: fn(&str) -> bool,
 ) -> core::result::Result<Option<(String, Kind)>, Removal> {
     let virtual_file_system = context.virtual_file_system;
     let mut handle = match Directory::open(virtual_file_system, context.task, directory).await {
@@ -525,6 +546,7 @@ async fn first_entry(
             Ok(Some(entry)) => {
                 let name = entry.name.as_str();
                 if matches!(name, "." | "..")
+                    || !wanted(name)
                     || kept
                         .iter()
                         .any(|path| name_below(path, directory) == Some(name))

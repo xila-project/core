@@ -14,9 +14,23 @@ These features are off by default. The façade crate `xila` has the same feature
 | --- | --- |
 | `ip_medium` | Interfaces that carry IP packets without Ethernet frames, such as a TUN device. Without it, such a device stops the program with `unsupported network medium`. |
 | `ipv4_fragmentation` | The reassembly of received IPv4 fragments up to 1,500 bytes. Each interface holds a buffer of 1,500 bytes. Without it, the stack does not reassemble IPv4 fragments, and the checksum of the transport protocol rejects them. |
+| `persistent_configuration` | A stored address configuration for each Ethernet and Wi-Fi interface. See [Stored configuration](#stored-configuration). |
 | `stack_log` | The debug and trace messages of smoltcp and of the SNTP client for each packet. |
 
 The stack configures no IPv6 address by router advertisement and has no raw sockets.
+
+## Stored configuration
+
+With the `persistent_configuration` feature, Core keeps one file for each Ethernet or Wi-Fi interface, `/configuration/system/network-<name>.json`. Only root can write it. Core is the owner of the address configuration of such an interface.
+
+- `Manager::save_configuration(task, name)` stores the present configuration. It is either DHCP, or one IPv4 address with its prefix, at most one default gateway and at most one name server. The user of `task` must be root.
+- It is a native function, not a device control, so a WebAssembly guest cannot start a save. The function stores the present values, whoever set them. A guest can change them before root saves. The caller must set or show the values immediately before the save.
+- To return to DHCP, enable DHCP and save again.
+- The mount of the interface applies the file. A missing file enables DHCP. A damaged file, or one that another user than root could have written, enables DHCP and adds one line to the log.
+- `REMOVE_IP_ADDRESS` also removes the gateways that only the network of this address reaches. With the last IPv4 address, it removes each IPv4 route and name server.
+- A driver must not start DHCP on an interface whose DHCP state is off.
+- The mount asks the driver for `GET_HARDWARE_ADDRESS`. A driver that does not answer must accept that the first DHCP request can leave with a default address.
+- A factory reset removes the files.
 
 ## Interface polling
 

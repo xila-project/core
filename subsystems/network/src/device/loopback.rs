@@ -38,7 +38,9 @@ impl DirectBaseOperations for LoopbackControllerDevice {
         file_system::ready(|| match command {
             GET_KIND::IDENTIFIER => {
                 let kind = GET_KIND::cast_output(output)?;
-                *kind = InterfaceKind::Ethernet as u8;
+                // Not Ethernet: a loopback link has no DHCP server and no stored
+                // configuration.
+                *kind = InterfaceKind::Unknown as u8;
                 Ok(())
             }
             _ => Err(Kind::Unsupported),
