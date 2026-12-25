@@ -17,7 +17,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // but not string.h
     let lfs_h =
         std::fs::read_to_string(format!("{littlefs_path}/lfs.h")).expect("Reading lfs.h succeeds");
-    println!("cargo::rerun-if-changed={littlefs_path}/lfs.h");
+    // Without the C files in this list, Cargo and the build cache keep an old
+    // object after a change of the patched sources.
+    for file in ["lfs.h", "lfs.c", "lfs_util.h", "lfs_util.c"] {
+        println!("cargo::rerun-if-changed={littlefs_path}/{file}");
+    }
     let out_lfs_h = out_path.join("lfs.h");
     std::fs::write(
         &out_lfs_h,
@@ -175,5 +179,8 @@ fn riscv_compiler_flags(target: &str, target_abi: &str) -> Option<(String, Strin
         }
     };
 
-    Some((format!("-march=rv{width}{extensions}"), format!("-mabi={abi}")))
+    Some((
+        format!("-march=rv{width}{extensions}"),
+        format!("-mabi={abi}"),
+    ))
 }
