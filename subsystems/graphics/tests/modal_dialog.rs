@@ -148,6 +148,16 @@ fn results_focus_and_layout_follow_dialog_lifecycle() {
                 lv_indev_set_group(device, original.as_ptr());
 
                 let mut dialog = Dialog::create(session, parent, options(c"Delete this file?"))?;
+                // A new message keeps the dialog and its buttons.
+                let message_box = get_message_box(parent);
+                let footer = lv_msgbox_get_footer(message_box);
+                let button = lv_obj_get_child(footer, 0);
+                let label = lv_obj_get_child(lv_msgbox_get_content(message_box), 0);
+                dialog.set_message(session, c"3 files remain");
+                assert_eq!(dialog.get_status(session), DialogStatus::Pending);
+                assert_eq!(lv_obj_get_child(footer, 0), button);
+                assert_eq!(CStr::from_ptr(lv_label_get_text(label)), c"3 files remain");
+
                 for index in 0..3 {
                     assert_eq!(dialog.get_status(session), DialogStatus::Pending);
                     assert_ne!(lv_indev_get_group(device), original.as_ptr());
@@ -165,6 +175,9 @@ fn results_focus_and_layout_follow_dialog_lifecycle() {
 
                 let close = lv_obj_get_child(lv_msgbox_get_header(get_message_box(parent)), -1);
                 click(close);
+                assert_eq!(dialog.get_status(session), DialogStatus::Cancelled);
+                // A closed dialog has no message to change.
+                dialog.set_message(session, c"Late");
                 assert_eq!(dialog.get_status(session), DialogStatus::Cancelled);
 
                 for mut key in [lv_key_t_LV_KEY_ESC, lv_key_t_LV_KEY_BACKSPACE] {

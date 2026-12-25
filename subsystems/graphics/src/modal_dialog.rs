@@ -167,6 +167,21 @@ impl Dialog {
         self.0.status()
     }
 
+    /// Replace the message of a pending dialog, for example with the progress of an operation.
+    /// The buttons keep their focus and a press on them. A closed dialog does not change.
+    pub fn set_message(&mut self, _session: &mut Lvgl, message: &CStr) {
+        let backdrop = self.0.backdrop.get();
+        if backdrop.is_null() || self.0.status() != DialogStatus::Pending {
+            return;
+        }
+        // SAFETY: the session holds the lock. The backdrop of a pending dialog holds the message
+        // box, and `lv_msgbox_add_text` made the first child of its content a label.
+        unsafe {
+            let content = lvgl::lv_msgbox_get_content(lvgl::lv_obj_get_child(backdrop, 0));
+            lvgl::lv_label_set_text(lvgl::lv_obj_get_child(content, 0), message.as_ptr());
+        }
+    }
+
     /// Wait for one result. Call this outside the graphics lock.
     pub async fn wait(&mut self) -> DialogStatus {
         poll_fn(|context| {
