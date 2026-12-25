@@ -751,8 +751,17 @@ fn invalid_stored_attributes_report_corrupt_data() {
         // Too long, and one byte short: the kind is valid.
         (Kind::File as u8, SIZE + 1),
         (Kind::File as u8, SIZE - 1),
+        // The version zero.
+        (Kind::File as u8, 0),
     ] {
-        store_attributes(&fs, c"/invalid", &attributes_with_kind(kind)[..size]);
+        let mut stored = attributes_with_kind(kind);
+        let size = if size == 0 {
+            stored[SIZE - 1] = 0;
+            SIZE
+        } else {
+            size
+        };
+        store_attributes(&fs, c"/invalid", &stored[..size]);
         let corrupt = Err(io_error::Kind::CorruptData);
         let case = (kind, size);
 
@@ -798,6 +807,95 @@ fn invalid_stored_attributes_report_corrupt_data() {
         Err(io_error::Kind::CorruptData)
     );
     BaseOperations::close(&fs, &mut file).unwrap();
+}
+
+/// The format of the storage. A change breaks the volumes that exist.
+#[test]
+fn stored_attributes_have_version_1_and_little_endian_integers() {
+    let fs = initialize();
+    let path = Path::new("/golden");
+    let attributes = Attributes::new()
+        .set_inode(0x0102_0304_0506_0708)
+        .set_creation(file_system::Time::new(2))
+        .set_modification(file_system::Time::new(3))
+        .set_access(file_system::Time::new(4))
+        .set_status(file_system::Time::new(5))
+        .set_user(users::UserIdentifier::new(0x0607))
+        .set_group(users::GroupIdentifier::new(0x0809))
+        .set_permissions(file_system::Permissions::from_octal(0o751).unwrap())
+        .set_kind(Kind::File);
+    FileSystemOperations::create_file(&fs, path, &attributes).unwrap();
+
+    let mut expected = [0; 48];
+    for (offset, value) in [
+        (0, 0x0102_0304_0506_0708),
+        (8, 2),
+        (16, 3),
+        (24, 4),
+        (32, 5_u64),
+    ] {
+        expected[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    let permissions = file_system::Permissions::from_octal(0o751).unwrap();
+    expected[40..42].copy_from_slice(&0x0607_u16.to_le_bytes());
+    expected[42..44].copy_from_slice(&0x0809_u16.to_le_bytes());
+    expected[44..46].copy_from_slice(&permissions.as_u16().to_le_bytes());
+    expected[46..].copy_from_slice(&[Kind::File as u8, 1]);
+    assert_eq!(load_attributes(&fs, c"/golden"), (48, expected));
+}
+
+#[test]
+fn a_longer_record_of_a_later_version_is_read_by_its_known_part() {
+    let fs = initialize();
+    let path = Path::new("/later");
+    FileSystemOperations::create_file(&fs, path, &Attributes::new()).unwrap();
+    let mut later = attributes_with_kind(Kind::File as u8);
+    later[47] = 2;
+
+    let user = Attributes::new().set_user(users::UserIdentifier::new(7));
+    let read_user = || {
+        let mut attributes = Attributes::new().set_mask(AttributeFlags::User);
+        FileSystemOperations::get_attributes(&fs, path, &mut attributes).unwrap();
+        attributes.get_user().copied()
+    };
+
+    // A change of the path writes the known part with the present version.
+    store_attributes(&fs, c"/later", &later);
+    assert_eq!(read_user(), Some(users::UserIdentifier::ROOT));
+    FileSystemOperations::set_attributes(&fs, path, &user).unwrap();
+    assert_eq!(read_user(), Some(users::UserIdentifier::new(7)));
+    let (size, stored) = load_attributes(&fs, c"/later");
+    assert_eq!((size, stored[47]), (48, 1));
+
+    // A write through an open file does the same.
+    store_attributes(&fs, c"/later", &later);
+    fs.operation(|native| {
+        let mut file = crate::File::lookup(native, path, file_system::AccessFlags::Write.into())?;
+        file.write(native, b"data", 0)?;
+        file.close(native)
+    })
+    .unwrap();
+    let (size, stored) = load_attributes(&fs, c"/later");
+    assert_eq!((size, stored[47]), (48, 1));
+}
+
+/// The stored size and the first 48 bytes of the attributes.
+fn load_attributes(fs: &FileSystem, path: &core::ffi::CStr) -> (u32, [u8; 48]) {
+    let mut bytes = [0; 48];
+    let size = fs
+        .operation(|native| {
+            convert_result(unsafe {
+                littlefs::lfs_getattr(
+                    native,
+                    path.as_ptr(),
+                    InternalAttributes::IDENTIFIER,
+                    bytes.as_mut_ptr().cast(),
+                    48,
+                )
+            })
+        })
+        .unwrap();
+    (size, bytes)
 }
 
 /// A card can hold names that are not UTF-8 (core#1342). They must not hide

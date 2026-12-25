@@ -430,3 +430,26 @@ fn list_the_active_images_by_generation() {
     install(&store, OLD).unwrap();
     assert_eq!(list(&store), [(2, new), (4, old)]);
 }
+
+#[test]
+fn a_record_with_another_version_or_a_reserved_byte_fails_closed() {
+    let mut flash = Flash::blank();
+    install(&flash.open(), OLD).unwrap();
+    let record = 2 * BLOCK as usize + 32;
+    assert_eq!(flash.bytes[record + 13], 1);
+    for offset in [13, 14, 53, 59] {
+        let mut other = flash.clone();
+        other.bytes[record + offset] ^= 2;
+        // A correct CRC-32: only the changed byte can refuse the record.
+        let mut check = !0_u32;
+        for &byte in &other.bytes[record..record + 60] {
+            check ^= u32::from(byte);
+            for _ in 0..8 {
+                check = (check >> 1) ^ (0xedb8_8320 & (check & 1).wrapping_neg());
+            }
+        }
+        other.bytes[record + 60..record + 64].copy_from_slice(&(!check).to_le_bytes());
+        let error = Store::open(&mut other, LAYOUT).err();
+        assert_eq!(error, Some(Error::Corrupt), "{offset}");
+    }
+}

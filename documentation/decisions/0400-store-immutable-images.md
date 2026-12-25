@@ -48,7 +48,7 @@ A log would reduce writes but need garbage collection. Use little-endian integer
   occupied mask at 24 and CRC-32 of bytes 16-27 at 28.
 - Slot N starts at 32 + 64 times N. Store 32-bit generation, offset and length at 0, 4 and 8.
   Store retirement flag at 12, suite at 15, digest at 16, 32-bit bank sequence at 48, slot number at 52 and CRC-32 of bytes 0-59 at 60.
-  Write zeroes in unused record bytes.
+  Write zeroes in unused record bytes. [0438](0438-version-the-stored-records.md) adds a version at 13 and checks the unused bytes.
 
 Erase the other bank. Copy the occupied records with the change. Write the header body.
 Seal with one program unit of `0xc2` at offset zero last. Start at sequence 1 in bank 1. Alternate by parity and reject overflow.

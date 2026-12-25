@@ -1,6 +1,8 @@
 use super::{Backend, Digest, Error, GRANULE, Layout, Result, SLOTS};
 
 const SEAL: u8 = 0xc2;
+/// The version of a slot record. Zero is not a version.
+const VERSION: u8 = 1;
 
 pub(super) struct Journal<'a> {
     pub backend: &'a mut dyn Backend,
@@ -31,6 +33,7 @@ impl Record {
         bytes[4..8].copy_from_slice(&self.offset.to_le_bytes());
         bytes[8..12].copy_from_slice(&self.length.to_le_bytes());
         bytes[12] = self.retired.into();
+        bytes[13] = VERSION;
         self.digest.encode(&mut bytes[15..]);
         bytes[48..52].copy_from_slice(&sequence.to_le_bytes());
         bytes[52] = slot as u8;
@@ -153,6 +156,8 @@ impl<'a> Journal<'a> {
             || generation == 0
             || generation > self.sequence
             || bytes[12] > 1
+            || bytes[13..15] != [VERSION, 0]
+            || bytes[53..60] != [0; 7]
             || !offset.is_multiple_of(GRANULE)
             || offset < self.layout.start + 2 * GRANULE
             || length == 0
