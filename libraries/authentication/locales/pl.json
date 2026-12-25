@@ -43,7 +43,7 @@
     "unknown_group": "Żadna grupa nie ma tej nazwy",
     "last_sudo_member": "Ostatniego członka sudo, który może się zalogować, nie można usunąć ani wyłączyć",
     "primary_group": "Grupa jest grupą podstawową konta",
-    "reserved_group": "Ta grupa jest zarezerwowana i nie można jej usunąć",
+    "reserved_group": "Ta grupa jest zarezerwowana",
     "failed_to_remove_user": "Nie udało się usunąć użytkownika: {arg0}",
     "failed_to_remove_group": "Nie udało się usunąć grupy: {arg0}",
     "failed_to_remove_group_member": "Nie udało się usunąć członka grupy: {arg0}",

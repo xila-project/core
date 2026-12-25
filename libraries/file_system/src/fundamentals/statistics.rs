@@ -89,7 +89,9 @@ impl Statistics {
     /// may not write it, and its group may only if the group is root's group.
     ///
     /// Root-owned configuration files and the programs that the system starts
-    /// as root must pass this check.
+    /// as root must pass this check. A group write bit of root's group gives no
+    /// other account access, because account records and account commands cannot
+    /// add another user to that group.
     pub fn is_written_by_root_only(&self) -> bool {
         self.user == UserIdentifier::ROOT
             && !self.permissions.get_others().contains(Permission::Write)

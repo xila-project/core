@@ -687,7 +687,7 @@ pub async fn create_group(
 ///
 /// - `PermissionDenied` - The caller is not root
 /// - `UnknownGroup` - No group record has this name
-/// - `ReservedGroup` - The group is `sudo`
+/// - `ReservedGroup` - The group is the root group or `sudo`
 /// - `PrimaryGroup` - The group is the primary group of an account
 /// - File system errors
 pub async fn delete_group(context: &Context<'_>, name: &str) -> Result<()> {
@@ -729,6 +729,7 @@ pub async fn delete_group(context: &Context<'_>, name: &str) -> Result<()> {
 ///
 /// - `PermissionDenied` - The caller is not root
 /// - `UnknownAccount`, `UnknownGroup` - The account or the group does not exist
+/// - `ReservedGroup` - The group is the root group
 /// - File system errors
 pub async fn add_group_member(
     context: &Context<'_>,
@@ -741,6 +742,9 @@ pub async fn add_group_member(
     let mut group = read_group(context, group_name).await?;
     let identifier = user.get_identifier();
     let group_identifier = group.get_identifier();
+    if group_identifier == GroupIdentifier::ROOT {
+        return Err(Error::ReservedGroup);
+    }
     if group_identifier == user.get_primary_group() {
         return Ok(());
     }

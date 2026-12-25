@@ -800,3 +800,27 @@ async fn account_deletion_recovers_after_each_write() {
     assert!(orphan_group);
     eprintln!("Verified {} LittleFS power-cut points", writes + 1);
 }
+
+#[task::test]
+async fn the_root_group_accepts_no_member() {
+    let (context, _, bob, _) = fixture().await;
+    // Xila writes no record for the root group. An image or root can.
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/groups/root",
+        br#"{"identifier":0,"name":"root","users":[]}"#,
+    )
+    .await
+    .unwrap();
+
+    assert_matches!(
+        add_group_member(&context, "root", "bob").await,
+        Err(Error::ReservedGroup)
+    );
+    assert!(
+        !context
+            .users_manager
+            .is_in_group(bob, GroupIdentifier::ROOT)
+    );
+}
