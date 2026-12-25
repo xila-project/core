@@ -10,9 +10,9 @@ pub enum Error {
     FailedToGetMainFunction,
     InvalidStackSize,
     PermissionDenied,
-    #[cfg(feature = "native-dev")]
+    #[cfg(feature = "native-executables")]
     Native(native_loader::Error),
-    #[cfg(feature = "native-dev")]
+    #[cfg(feature = "native-executables")]
     NativeFileTooLarge,
 }
 
@@ -25,9 +25,9 @@ impl Display for Error {
                 write!(formatter, "{}", t!("errors.failed_to_get_main_function"))
             }
             Error::InvalidStackSize => write!(formatter, "{}", t!("errors.invalid_stack_size")),
-            #[cfg(feature = "native-dev")]
+            #[cfg(feature = "native-executables")]
             Error::Native(error) => write!(formatter, "{} ({error:?})", t!("errors.native_load")),
-            #[cfg(feature = "native-dev")]
+            #[cfg(feature = "native-executables")]
             Error::NativeFileTooLarge => {
                 write!(formatter, "{}", t!("errors.native_file_too_large"))
             }

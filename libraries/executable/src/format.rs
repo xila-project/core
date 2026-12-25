@@ -119,7 +119,7 @@ pub struct Launch {
     pub environment: Option<Vec<EnvironmentVariable>>,
     /// Home directory capability for programs that take one (native executables).
     pub home: Option<Home>,
-    #[cfg(feature = "native-dev")]
+    #[cfg(feature = "native-executables")]
     pub(crate) pinned_home: Option<abi_application::HomeGrant>,
     /// The user and group of the new task, replacing the ones it inherits from its
     /// parent. Deciding who may run a program as another user is the caller's job
@@ -205,18 +205,48 @@ pub trait FormatHandler: Sync {
 pub type FormatLaunch<'a> =
     Pin<Box<dyn Future<Output = Result<(JoinHandle<isize>, TaskIdentifier)>> + 'a>>;
 
+/// Whether `path` names a program of an installed package, which only root can
+/// change: `/applications/bundles/<package>/executables/<program>`.
+///
+/// The owner and the mode of the file are not sufficient. A memory card has its own
+/// metadata, so a card from another computer can hold a program that belongs to root.
+#[cfg(all(feature = "native-executables", not(feature = "native-dev")))]
+pub(crate) async fn is_installed(
+    virtual_file_system: &virtual_file_system::VirtualFileSystem,
+    task: TaskIdentifier,
+    path: &file_system::Path,
+) -> Result<bool> {
+    let mut names = path
+        .as_str()
+        .strip_prefix(file_system::Path::APPLICATION_BUNDLES.as_str())
+        .unwrap_or_default()
+        .split('/');
+    // A hidden directory holds a package that is not completely installed.
+    let visible =
+        |name: Option<&str>| name.is_some_and(|name| !matches!(name.as_bytes(), [] | [b'.', ..]));
+    Ok(names.next() == Some("")
+        && visible(names.next())
+        && names.next() == Some("executables")
+        && visible(names.next())
+        && names.next().is_none()
+        && virtual_file_system
+            .is_controlled_by_root(task, path)
+            .await?)
+}
+
+/// Select the handler of a file format. `trusted` says that the kernel may run the
+/// native code of the file.
 pub(crate) fn find_format(
     formats: &[ExecutableFormat],
     magic: [u8; 4],
     setuid: bool,
+    trusted: bool,
 ) -> Result<Option<&'static dyn FormatHandler>> {
     let handler = formats
         .iter()
         .find(|format| format.magic == magic)
         .map(|format| format.handler);
-    if (magic == ELF && (!cfg!(feature = "native-dev") || handler.is_none()))
-        || (handler.is_some() && setuid)
-    {
+    if (magic == ELF && (!trusted || handler.is_none())) || (handler.is_some() && setuid) {
         return Err(Error::PermissionDenied);
     }
     Ok(handler)

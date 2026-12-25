@@ -75,8 +75,11 @@ storage-format = [
 recovery = ["authentication/recovery"]
 
 executable_building = ["executable/building"]
-shared_libraries = ["native-dev", "executable/shared_libraries"]
-native-dev = ["executable/native-dev"]
+shared_libraries = ["native-executables", "executable/shared_libraries"]
+# Start the native programs of installed packages (decision record 0409).
+native-executables = ["executable/native-executables"]
+# Also start each other ELF file that the user can execute. For developers only.
+native-dev = ["native-executables", "executable/native-dev"]
 gdb-jit = ["native-dev", "executable/gdb-jit"]
 native-linked = ["executable/native-linked"]
 linked-stack-high-water-mark = ["executable/linked-stack-high-water-mark"]

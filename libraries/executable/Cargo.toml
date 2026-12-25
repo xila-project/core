@@ -42,12 +42,19 @@ virtual_file_system = { workspace = true, features = ["test_harness"] }
 
 [features]
 dynamic_loading = ["shared_libraries", "native_loader/dynamic_loading"]
-shared_libraries = ["native-dev", "native_loader/shared_libraries"]
+shared_libraries = ["native-executables", "native_loader/shared_libraries"]
 default = []
 building = []
 terminal_interrupt = ["task/terminal_interrupt"]
 crash = ["stackful?/crash"]
-native-dev = ["dep:abi_application", "dep:native_loader", "dep:stackful"]
+# Start the native programs that root installed as packages.
+native-executables = [
+  "dep:abi_application",
+  "dep:native_loader",
+  "dep:stackful",
+]
+# Also start each other ELF file that the user can execute. For developers only.
+native-dev = ["native-executables"]
 gdb-jit = ["native-dev", "native_loader/gdb-jit"]
 native-linked = ["dep:abi_application", "dep:stackful", "dep:portable-atomic"]
 linked-stack-high-water-mark = [

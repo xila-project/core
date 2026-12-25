@@ -202,19 +202,13 @@ impl LibraryStore {
             .pin_directory(task, Path::new(directory))
             .await
             .map_err(|_| DENIED)?;
-        for end in directory
-            .match_indices('/')
-            .map(|(i, _)| i.max(1))
-            .chain([directory.len()])
+        if !self
+            .files
+            .is_controlled_by_root(task, Path::new(directory))
+            .await
+            .map_err(|_| DENIED)?
         {
-            let statistics = self
-                .files
-                .get_link_statistics_for_task(task, &Path::new(&directory[..end]))
-                .await
-                .map_err(|_| DENIED)?;
-            if statistics.kind != Kind::Directory || !statistics.is_written_by_root_only() {
-                return Err(DENIED);
-            }
+            return Err(DENIED);
         }
         let mut file = match root
             .open_file(task, Path::new(name), AccessFlags::Read.into(), false)
