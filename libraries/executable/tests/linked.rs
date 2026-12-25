@@ -402,6 +402,100 @@ unsafe extern "C" fn check_no_home(startup: *const XilaStartup) -> i32 {
     i32::from(!unsafe { (*startup).home }.is_null())
 }
 
+/// Checks that a read-only home capability allows reading an existing file and refuses
+/// creating or modifying files.
+unsafe extern "C" fn check_read_only_home(startup: *const XilaStartup) -> i32 {
+    let startup = unsafe { &*startup };
+    if startup.home.is_null() {
+        return 1;
+    }
+    unsafe {
+        let mut file = ptr::null_mut();
+        if abi_application::xila_file_open(
+            startup.home,
+            c"data.txt".as_ptr(),
+            8,
+            abi_application::XILA_OPEN_READ,
+            &mut file,
+        ) != abi_application::Status::Ok
+        {
+            return 2;
+        }
+        let mut buffer = [0u8; 16];
+        let mut count = 0;
+        let read_status = abi_application::xila_file_read(
+            file,
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+            &mut count,
+        );
+        abi_application::xila_file_close(file);
+        if read_status != abi_application::Status::Ok || &buffer[..count] != b"hello" {
+            return 3;
+        }
+        let mut created = ptr::null_mut();
+        if abi_application::xila_file_open(
+            startup.home,
+            c"new.txt".as_ptr(),
+            7,
+            abi_application::XILA_OPEN_WRITE | abi_application::XILA_OPEN_CREATE,
+            &mut created,
+        ) != abi_application::Status::PermissionDenied
+        {
+            return 4;
+        }
+        let mut writable = ptr::null_mut();
+        if abi_application::xila_file_open(
+            startup.home,
+            c"data.txt".as_ptr(),
+            8,
+            abi_application::XILA_OPEN_WRITE,
+            &mut writable,
+        ) != abi_application::Status::PermissionDenied
+        {
+            return 5;
+        }
+    }
+    0
+}
+
+#[task::test]
+async fn linked_program_with_read_only_user_home_cannot_write() {
+    let (context, parent) = setup().await;
+    let vfs = context.virtual_file_system;
+    vfs.create_directory(parent, &"/users").await.unwrap();
+    vfs.create_directory(parent, &users::ROOT_HOME)
+        .await
+        .unwrap();
+    let create = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
+    let data_path = format!("{}/data.txt", users::ROOT_HOME);
+    let mut file = File::open(vfs, parent, data_path.as_str(), create)
+        .await
+        .unwrap();
+    file.write(b"hello").await.unwrap();
+    file.close(vfs).await.unwrap();
+    let standard = streams(context, parent, "read-only-home").await;
+    // SAFETY: The entry reads only its home capability and returns without unwinding.
+    let result = unsafe {
+        run_linked(
+            check_read_only_home,
+            LinkedOptions::new()
+                .stack_size(STACK)
+                .home(LinkedHome::UserReadOnly),
+            standard,
+            vec![],
+        )
+    }
+    .await;
+    assert_eq!(result, Ok(()));
+    assert_eq!(read_all(vfs, parent, data_path.as_str()).await, "hello");
+    assert!(
+        vfs.get_statistics(&format!("{}/new.txt", users::ROOT_HOME).as_str())
+            .await
+            .is_err()
+    );
+}
+
 #[task::test]
 async fn linked_program_starts_without_a_missing_home() {
     let (context, parent) = setup().await;
