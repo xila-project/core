@@ -75,14 +75,12 @@ impl Configuration {
     }
 
     /// Return `InvalidData` for text that the stack cannot apply as a whole.
-    /// The stack stops the program for an address that is not unicast.
+    /// Each address must be unicast, as for the network commands.
     fn parse(text: &str) -> Result<Self> {
         let unicast = |text: &str| {
             text.parse::<Ipv4Addr>()
                 .ok()
-                .filter(|address| {
-                    !(address.is_unspecified() || address.is_broadcast() || address.is_multicast())
-                })
+                .filter(|address| wire::IpAddress::Ipv4(*address).is_unicast())
                 .map(|address| address.octets())
                 .ok_or(Kind::InvalidData)
         };
@@ -109,6 +107,10 @@ impl Configuration {
 impl StackInner {
     /// Only an Ethernet or a Wi-Fi interface has a stored configuration.
     fn has_stored_configuration(&mut self) -> bool {
+        // A TUN device can report the Ethernet kind.
+        if self.require_ethernet_frames().is_err() {
+            return false;
+        }
         let mut kind = 0u8;
         self.controller
             .control_sync(
@@ -180,16 +182,8 @@ impl StackInner {
                 AnyByLayout::from_mutable(&mut address),
             )
             .is_ok();
-        let address = wire::EthernetAddress(address);
-        if answered
-            && address.is_unicast()
-            && matches!(
-                self.interface.hardware_addr(),
-                wire::HardwareAddress::Ethernet(_)
-            )
-        {
-            self.interface
-                .set_hardware_addr(wire::HardwareAddress::Ethernet(address));
+        if answered && let Err(error) = self.set_hardware_address(&address) {
+            log::warning!("network: the hardware address of the driver is not used: {error}");
         }
     }
 
@@ -231,7 +225,7 @@ impl StackInner {
     /// Apply a configuration to a new stack.
     fn apply(&mut self, configuration: &Configuration) -> Result<()> {
         match *configuration {
-            Configuration::Dhcp => self.set_dhcp_state(true),
+            Configuration::Dhcp => self.set_dhcp_state(true)?,
             Configuration::Static {
                 address,
                 prefix,
