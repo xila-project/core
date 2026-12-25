@@ -20,7 +20,8 @@ with the same name and numeric identifier. That group owns the account's new
 files. An existing group with the same name or requested identifier prevents
 creation unless the group belongs to an interrupted creation of the same
 account. Automatic allocation selects an identifier available for both the
-account and the group.
+account and the group, and that owns no entry in `/users`. An account that did
+not load keeps its home, so a new account must not get its identifier.
 
 The seed creates only the `sudo` group, with identifier 27 as on Debian.
 The group grants supplementary membership for elevation through `sudo`.

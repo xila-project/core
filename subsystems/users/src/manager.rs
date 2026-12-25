@@ -123,21 +123,34 @@ impl Manager {
     /// Return [`Error::TooManyUsers`] if the search reaches the identifier 65535. The search never
     /// returns 65535.
     pub fn get_new_user_identifier(&self) -> Result<UserIdentifier> {
-        self.find_user_identifier(false)
+        self.find_user_identifier(false, &[])
     }
 
     /// Return the smallest available user identifier that can also identify a private group.
     ///
     /// Return [`Error::TooManyUsers`] if no identifier is available.
     pub fn get_new_private_user_identifier(&self) -> Result<UserIdentifier> {
-        self.find_user_identifier(true)
+        self.find_user_identifier(true, &[])
     }
 
-    fn find_user_identifier(&self, private_group: bool) -> Result<UserIdentifier> {
+    /// [`Self::get_new_private_user_identifier`] without the identifiers in `reserved`.
+    pub fn get_new_private_user_identifier_except(
+        &self,
+        reserved: &[UserIdentifier],
+    ) -> Result<UserIdentifier> {
+        self.find_user_identifier(true, reserved)
+    }
+
+    fn find_user_identifier(
+        &self,
+        private_group: bool,
+        reserved: &[UserIdentifier],
+    ) -> Result<UserIdentifier> {
         self.read(|inner| {
             let mut identifier = UserIdentifier::MINIMUM;
 
             while inner.users.contains_key(&identifier)
+                || reserved.contains(&identifier)
                 || (private_group && {
                     let group = GroupIdentifier::new(identifier.as_u16());
                     group == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&group)

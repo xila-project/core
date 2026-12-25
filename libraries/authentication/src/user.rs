@@ -508,7 +508,7 @@ pub(crate) async fn create_user_locked(
         (Some(group), _) => UserIdentifier::new(group.as_u16()),
         (None, Some(identifier)) => identifier,
         (None, None) => users_manager
-            .get_new_private_user_identifier()
+            .get_new_private_user_identifier_except(&home_owners(context).await?)
             .map_err(Error::FailedToGetNewUserIdentifier)?,
     };
 
@@ -572,6 +572,44 @@ pub(crate) async fn create_user_locked(
         }
     }
     result.map(|()| user_identifier)
+}
+
+/// The users that own an entry in `/users`.
+///
+/// An account that did not load is not in the users manager. A new account must
+/// not get its identifier: it would own the files of that account.
+async fn home_owners(context: &Context<'_>) -> Result<Vec<UserIdentifier>> {
+    let virtual_file_system = context.virtual_file_system;
+    let task = context.task;
+    let mut directory = match Directory::open(virtual_file_system, task, Path::USERS).await {
+        Ok(directory) => directory,
+        Err(io_error::Kind::NotFound) => return Ok(Vec::new()),
+        Err(error) => return Err(Error::FailedToProvisionUserHome(error)),
+    };
+    let mut owners = Vec::new();
+    let result = async {
+        while let Some(entry) = directory.read().await? {
+            let Some(path) = Path::USERS.append(&entry.name) else {
+                continue;
+            };
+            match virtual_file_system
+                .get_link_statistics_for_task(task, &path)
+                .await
+            {
+                Ok(statistics) => owners.push(statistics.user),
+                // An entry without an owner gives no identifier.
+                Err(io_error::Kind::NotFound | io_error::Kind::MissingAttribute) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+    .await;
+    let closed = directory.close(virtual_file_system).await;
+    result
+        .and(closed)
+        .map_err(Error::FailedToProvisionUserHome)?;
+    Ok(owners)
 }
 
 async fn save_new_user(
