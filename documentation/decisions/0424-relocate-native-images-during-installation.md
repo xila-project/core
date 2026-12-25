@@ -49,6 +49,7 @@ and check the installed origin before selecting a claim after restart. Retire
 the matching generation with its stored digest before deleting its claim.
 Keep the previous system image through a successful trial. Leases prevent reuse until each process ends.
 A full store delays the update.
+[0427](0427-start-installed-programs-from-store-records.md) replaces this claim and the trial rule.
 
 The end of the stream can still reveal a bad digest or writable section.
 Remember permanent refusals for the same authenticated file and firmware.

@@ -24,6 +24,9 @@ native_stored_image = [
   "native_loader",
   "xila/native_stored_image",
 ]
+# The launch of installed programs through `execute`, from RAM and from the code store.
+native_executables = ["xila/native-executables"]
+native_stored_executables = ["code_store", "xila/native-stored-executables"]
 install_native_image = ["native_stored_image", "xila/install_native_image"]
 code_store = ["xila/code_store"]
 console_protocol = ["dep:console_protocol"]

@@ -30,6 +30,7 @@ runtime. Use the individual libraries for smaller configurations.
 Enable `code_store` to reserve and lease immutable images. See the
 [code store](../libraries/code_store/README.md) for the host experiment.
 Enable `native_stored_image` to run native programs from these images.
+Enable `native-stored-executables` to start installed programs from these images.
 Enable `install_native_image` to relocate an immutable program into a free extent. See
 [Running from the code store](../libraries/native_loader/README.md#running-from-the-code-store).
 

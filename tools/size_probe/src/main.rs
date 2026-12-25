@@ -90,6 +90,10 @@ impl xila::log::LoggerTrait for Console {
 struct Inputs {
     #[cfg(feature = "native_loader")]
     program: (&'static [u8], &'static dyn native_loader::ExecutableMemory),
+    #[cfg(feature = "native_executables")]
+    native: &'static executable::NativeFormat,
+    #[cfg(feature = "native_stored_executables")]
+    stored: Option<&'static xila::code_store::Store<'static>>,
     #[cfg(feature = "native_stored_image")]
     installed: (
         &'static xila::code_store::Store<'static>,
@@ -158,6 +162,16 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
             let _ = unsafe { image.start(stackful::Stack::new(16384), black_box(<_>::default())) }
                 .map(|process| black_box(drive(process)));
         }
+    }
+    // A board registers these formats. `execute` reads them from the context.
+    #[cfg(feature = "native_executables")]
+    let _ = black_box(inputs.native.registration());
+    #[cfg(feature = "native_stored_executables")]
+    {
+        // SAFETY: the probe only links.
+        let format = unsafe { executable::StoredNativeFormat::new(inputs.stored, 16384) };
+        let format: &dyn executable::FormatHandler = &format;
+        let _ = black_box(format);
     }
     static TASK_MANAGER: task::Manager = task::Manager::new();
     let task_manager = &TASK_MANAGER;

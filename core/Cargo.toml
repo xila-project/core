@@ -90,6 +90,12 @@ executable_building = ["executable/building"]
 shared_libraries = ["native-executables", "executable/shared_libraries"]
 # Start the native programs of installed packages (decision record 0409).
 native-executables = ["executable/native-executables"]
+# Start them from the code store, without a copy in RAM (decision record 0427).
+native-stored-executables = [
+  "native-executables",
+  "install_native_image",
+  "executable/native-stored-executables",
+]
 # Also start each other ELF file that the user can execute. For developers only.
 native-dev = ["native-executables", "executable/native-dev"]
 gdb-jit = ["native-dev", "executable/gdb-jit"]

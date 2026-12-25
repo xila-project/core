@@ -319,7 +319,8 @@ cargo-llvm-cov llvm-cov --no-report --locked -p xila-drivers-peripherals --all-f
 # tests of this package need the built software development kit.
 cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-dev,shared_libraries --test native --coverage-host-only --no-rustc-wrapper
 # Without native-dev, only the programs of installed packages start.
-cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-executables --lib --test installed --coverage-host-only --no-rustc-wrapper
+cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-stored-executables --lib --test installed --test stored --coverage-host-only --no-rustc-wrapper
+cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-executables --test installed --coverage-host-only --no-rustc-wrapper
 cargo-llvm-cov llvm-cov report --locked --coverage-host-only --lcov --output-path lcov.info
 """
 
@@ -740,7 +741,7 @@ esp_cargo() {
     rustup run esp cargo "$@"
   fi
 }
-esp_cargo build --locked -Zbuild-std=core,alloc --target xtensa-esp32s3-none-elf -p xila-little-fs -p xila-graphics -p xila-stackful -p xila-virtual-file-system -p xila-native-loader -p xila-abi-application -p xila-executable -p xila-time-zone --features xila-time-zone/iana-all,xila-time-zone/iana-legacy-aliases,xila-native-loader/stored_image,xila-graphics/rendering_rgb565,xila-abi-application/network,xila-abi-application/graphics,xila-executable/gdb-jit,xila-executable/graphics
+esp_cargo build --locked -Zbuild-std=core,alloc --target xtensa-esp32s3-none-elf -p xila-little-fs -p xila-graphics -p xila-stackful -p xila-virtual-file-system -p xila-native-loader -p xila-abi-application -p xila-executable -p xila-time-zone --features xila-time-zone/iana-all,xila-time-zone/iana-legacy-aliases,xila-native-loader/stored_image,xila-graphics/rendering_rgb565,xila-abi-application/network,xila-abi-application/graphics,xila-executable/gdb-jit,xila-executable/native-stored-executables,xila-executable/graphics
 out_directories=$(
   esp_cargo check --locked -Zbuild-std=core,alloc --target xtensa-esp32s3-none-elf -p xila-little-fs -p xila-graphics --features xila-graphics/rendering_rgb565 --message-format=json \
     | grep '"reason":"build-script-executed"' | grep -o '"out_dir":"[^"]*"' | cut -d '"' -f 4 | sort -u

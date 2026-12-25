@@ -4,6 +4,7 @@
     "invalid_stack_size": "Taille de pile invalide",
     "native_load": "Impossible de charger l’exécutable natif",
     "native_file_too_large": "Le fichier exécutable natif dépasse la taille maximale",
-    "permission_denied": "Permission refusée"
+    "permission_denied": "Permission refusée",
+    "stored_program": "Le programme installé est absent ou endommagé. Réinstallez son paquet"
   }
 }

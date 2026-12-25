@@ -206,7 +206,9 @@ image without a copy of its code in RAM. It is off by default. The facade featur
    Set the low bit for Thumb. The loader reports `StoredRelocation` for another
    address. A RAM image gets its pointer from the loader before execution.
 2. Install the file with `code_store::Store`.
-3. Call `StoredImage::open` once. It checks the digest and the ELF rules.
+3. Call `StoredImage::open`. It checks the digest and the ELF rules. Keep the result for
+   the next launches. The [handler of installed programs](#start-an-installed-program)
+   is an exception: it opens the image at each start.
 4. Call `StoredImage::start` for each process. Poll the future on a task, or drop it
    to cancel the program.
 
@@ -245,8 +247,9 @@ to zero. Sign the ELF file after stripping it.
    the source, flash readback and the mapped ELF, including section permissions.
    Drop the installation on any error. Record a permanent refusal against the
    authenticated file and firmware to avoid retries on every package command.
-6. Save the verified generation and the returned digest in a protected claim
-   before `activate`. Use these values for `StoredImage::open` after restart.
+6. Call `activate`. Write the generation and the returned digest as a `StoredRecord`
+   in the staged bundle, then commit the bundle. After a power cut, retire each native
+   image that no committed record names.
 
 Keep the section headers. The loader uses them to detect writable sections
 and incomplete relocation tables. Treat `SourceDigest` and invalid ELF or ABI
@@ -258,6 +261,37 @@ Only relative relocations with symbol index zero are supported. Each target
 must be word-aligned, follow the prefix and precede the next target.
 See [decision 0424](../../documentation/decisions/0424-relocate-native-images-during-installation.md)
 for recovery and resource limits.
+
+### Start an installed program
+
+Enable `xila/native-stored-executables` and add a `StoredNativeFormat::registration()`
+entry to `ExecutableContext.formats`. The program file in the bundle is then not an ELF
+file. It is a `StoredRecord` of 42 bytes, which names the image:
+
+| Bytes | Field |
+|---|---|
+| 0 to 3 | `7f 58 43 53` (`\x7fXCS`) |
+| 4 | Format version, 1 |
+| 5 to 8 | Generation, little-endian |
+| 9 | Digest suite, 1 for SHA-256 |
+| 10 to 41 | Digest of the stored image, not of the signed ELF file |
+
+`execute` applies the [rules for ELF files](#platform-registration) to a record: only
+root can change the file and its path, and set-user-ID is refused. `native-dev` removes
+the rule for the path. The feature does not need a `NativeFormat`. Without one, the RAM
+loader is not linked and `execute` refuses ELF files.
+
+| Error of `execute` | Reason |
+|---|---|
+| `PermissionDenied` | The rules refuse the file, or no handler is registered |
+| `StoredProgram` | The record or the image is missing or damaged, or the image does not match the firmware address. Install the package again |
+| `Native(Store(Storage))` | The store did not open, or the storage failed |
+| `Native` with another error | The image is not valid for this firmware, or memory is not sufficient |
+
+Each start reads the complete image one time to check its digest, then checks the ELF
+rules. No data of the image stays in RAM.
+[Decision 0427](../../documentation/decisions/0427-start-installed-programs-from-store-records.md)
+gives the reasons and the measurements.
 
 ### Fixed startup accessor
 

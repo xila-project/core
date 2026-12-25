@@ -7,7 +7,17 @@ use virtual_file_system::File;
 
 use crate::{Error, Result, Standard};
 
-pub(crate) const ELF: [u8; 4] = *b"\x7fELF";
+const ELF: [u8; 4] = *b"\x7fELF";
+
+/// Whether a file with this magic starts native code, which runs with full trust. The
+/// policy does not come from the handler, so no handler can omit it.
+pub(crate) fn is_native(magic: [u8; 4]) -> bool {
+    #[cfg(feature = "native-stored-executables")]
+    if magic == native_loader::StoredRecord::MAGIC {
+        return true;
+    }
+    magic == ELF
+}
 
 /// Platform registration for a four-byte file magic. The context searches
 /// registrations in order. Mounted executables continue to use their control command.
@@ -246,7 +256,7 @@ pub(crate) fn find_format(
         .iter()
         .find(|format| format.magic == magic)
         .map(|format| format.handler);
-    if (magic == ELF && (!trusted || handler.is_none())) || (handler.is_some() && setuid) {
+    if (is_native(magic) && (!trusted || handler.is_none())) || (handler.is_some() && setuid) {
         return Err(Error::PermissionDenied);
     }
     Ok(handler)

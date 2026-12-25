@@ -4,6 +4,7 @@
     "invalid_stack_size": "Dimensione dello stack non valida",
     "native_load": "Impossibile caricare l’eseguibile nativo",
     "native_file_too_large": "Il file eseguibile nativo supera il limite di dimensione",
-    "permission_denied": "Accesso negato"
+    "permission_denied": "Accesso negato",
+    "stored_program": "Il programma installato manca o è danneggiato. Installare di nuovo il pacchetto"
   }
 }

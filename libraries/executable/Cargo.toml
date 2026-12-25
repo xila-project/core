@@ -26,6 +26,7 @@ graphics = { workspace = true, optional = true }
 network = { workspace = true, optional = true }
 time = { workspace = true }
 native_loader = { workspace = true, optional = true }
+code_store = { workspace = true, optional = true }
 
 # The targets of the `stack_switching` cfg: `libraries/stackful/stack_switching.rs`.
 [target.'cfg(any(all(any(target_arch = "x86_64", target_arch = "aarch64"), target_os = "linux"), all(any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "arm", target_arch = "riscv32", target_arch = "xtensa"), target_os = "none")))'.dependencies]
@@ -52,6 +53,13 @@ native-executables = [
   "dep:abi_application",
   "dep:native_loader",
   "dep:stackful",
+]
+# Start them from the code store, without a copy in RAM.
+native-stored-executables = [
+  "native-executables",
+  "dep:code_store",
+  # The loader accepts a relocated image only with this feature.
+  "native_loader/install_stored_image",
 ]
 # Also start each other ELF file that the user can execute. For developers only.
 native-dev = ["native-executables"]
@@ -88,6 +96,7 @@ strict = true
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dev-dependencies]
 libc = "0.2"
 little_fs = { workspace = true, features = ["volume_statistics"] }
+sha2.workspace = true
 object = { version = "0.41", default-features = false, features = [
   "read_core",
   "elf",

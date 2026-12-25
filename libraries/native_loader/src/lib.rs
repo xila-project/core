@@ -22,7 +22,7 @@ mod lifecycle;
 #[cfg(feature = "stored_image")]
 mod stored;
 #[cfg(feature = "stored_image")]
-pub use stored::{StoredImage, startup_accessor};
+pub use stored::{StoredImage, StoredRecord, startup_accessor};
 #[cfg(any(target_arch = "riscv32", test, feature = "fuzzing"))]
 mod riscv;
 #[cfg(any(test, feature = "fuzzing"))]

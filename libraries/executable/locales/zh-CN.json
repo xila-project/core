@@ -4,6 +4,7 @@
     "invalid_stack_size": "栈大小无效",
     "native_load": "无法加载原生可执行文件",
     "native_file_too_large": "原生可执行文件超出大小限制",
-    "permission_denied": "权限不足"
+    "permission_denied": "权限不足",
+    "stored_program": "已安装的程序缺失或已损坏。请重新安装其软件包"
   }
 }
