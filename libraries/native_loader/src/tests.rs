@@ -262,7 +262,7 @@ fn rejects_malformed_elfs<A: Abi>() {
             Error::InvalidAlignment,
         ),
         // The ELF type, the program header count and an absent dynamic section.
-        (fields.flags + 8, &[17], Error::InvalidHeader),
+        (fields.flags + 8, &[33], Error::InvalidHeader),
         (fields.flags + 8, &[0], Error::InvalidHeader),
         (fields.program_field(2, 0), &[0], Error::InvalidDynamic),
         (RELOC + w, &[1], Error::UnsupportedRelocation(1)),
