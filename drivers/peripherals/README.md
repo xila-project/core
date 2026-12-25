@@ -79,8 +79,8 @@ result, then read again. The timestamp gives the age of the result.
 
 A second open returns `ResourceBusy`. Duplicates share the selection. Close
 the node between slow samples, so that other applications can use the sensor.
-After the last close, the next opening starts without a selection. The sensor
-gets no call at the last close (core#1332).
+After the last close, the next opening starts without a selection. Without
+`Sensor::HAS_STOP`, the sensor gets no call at the last close.
 
 A sensor that converts on its own, without a request for each sample, sets
 `Sensor::HAS_STOP` and implements `Sensor::stop`. The node calls `stop` after

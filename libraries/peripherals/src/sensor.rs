@@ -81,8 +81,9 @@ pub trait Sensor {
     /// readiness callback if it was false.
     ///
     /// A close has no receiver for an error. A driver that cannot stop the
-    /// sensor still discards the results. It stops the sensor at a later call,
-    /// or [`Self::sample`] reports the error.
+    /// sensor, for example because another device uses the shared bus, still
+    /// discards the results. It stops the sensor at a later call, or
+    /// [`Self::sample`] reports the error. The sensor uses power until then.
     fn stop(&mut self) {}
 }
 
