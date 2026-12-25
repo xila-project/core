@@ -75,10 +75,8 @@ fn drive<F: Future>(future: F) -> F::Output {
 }
 
 /// A console that keeps each message opaque to the compiler.
-#[cfg(feature = "log_console")]
 struct Console;
 
-#[cfg(feature = "log_console")]
 impl xila::log::LoggerTrait for Console {
     fn enabled(&self, level: xila::log::Level) -> bool {
         level <= xila::log::LevelFilter::Information
@@ -173,7 +171,7 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
     assert!(HEAP.init_region_from_slice(0, inputs.heap));
     #[cfg(feature = "heap_statistics")]
     let _ = black_box(memory::global_manager().get_heap_region_statistics(black_box(0)));
-    #[cfg(feature = "log_console")]
+    // Without a logger, the linker removes each log call and its message.
     let _ = xila::log::initialize(&Console);
     #[cfg(feature = "log_ring")]
     {

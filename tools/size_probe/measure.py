@@ -32,7 +32,7 @@ CONSOLE_FEATURE_SETS = {
     "console_protocol_debugging": ["--features", "console_protocol_debugging"],
 }
 LOG_RING_FEATURE_SETS = {
-    "log_console": ["--features", "log_console"],
+    "default": [],
     "log_ring": ["--features", "log_ring"],
 }
 CAPTURE_FEATURE_SETS = {

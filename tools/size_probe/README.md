@@ -26,8 +26,8 @@ Run `mise run size:probe -- --console-protocol` to compare the
 `console_protocol` and `console_protocol_debugging` features with the default
 build. The probe decodes runtime input and encodes the resulting messages.
 
-Run `mise run size:probe -- --log-ring` to compare a logger without and with
-the log ring buffer (2,048 bytes), `/devices/log` and the crash report tail.
+Run `mise run size:probe -- --log-ring` to compare the default build with the
+log ring buffer (2,048 bytes), `/devices/log` and the crash report tail.
 
 Run `mise run size:probe -- --graphics-capture` to compare RGB565 graphics
 with the capture path enabled and disabled. The probe reads every band of
@@ -100,6 +100,11 @@ to 675,396 bytes, while `.rodata`, `.data` and `.bss` stayed identical. This
 variance is why flash has a 1,024-byte tolerance. The cause is not
 identified yet; see
 [Core #1065](https://github.com/xila-project/core/issues/1065).
+
+The probe installs a console logger in each build, as a firmware does. Without
+a logger, the linker removes each log call and its message. The sizes thus
+include the log calls and messages that the probe reaches. They do not include
+the console driver of a board.
 
 The binary is for link measurements only. The report excludes heap use at
 run time, stack depth, board drivers and board linker layouts. Use the
