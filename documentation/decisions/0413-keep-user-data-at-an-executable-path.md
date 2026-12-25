@@ -21,6 +21,9 @@ node stays on a persistent file system after a restart.
 The mount takes over a node that exists. It writes the node only if the inode,
 owner, group or permissions change. It keeps the inode of the node if no other
 device has it.
+If the node gets a new inode, the mount gives back the reference of the node to
+its previous device, as a removal does
+([0404](0404-free-the-entry-of-a-removed-device.md)).
 
 For root, the mount replaces an empty file, which holds no data. It does this
 also for a file without attributes, when the size is 0.

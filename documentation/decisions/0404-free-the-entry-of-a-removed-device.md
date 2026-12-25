@@ -12,11 +12,11 @@ The virtual file system keeps a table of character devices and a table of block 
 
 ## Decision
 
-The reference count of an entry counts the node and each open file. A removal, an unmount or a rename that replaces the node gives back the reference of the node. The table drops the entry when the count reaches zero. The inode is then free for the next device.
+The reference count of an entry counts the node and each open file. A removal, an unmount, a rename or a mount that replaces the node gives back the reference of the node. The table drops the entry when the count reaches zero. The inode is then free for the next device.
 
 The node gives back its reference only if its file system does not store inodes (`FileSystemOperations::persistent_attributes`). A stored node can be from an earlier start and have the inode of another device. So:
 
-| The node is on | Removal, unmount or rename over the node |
+| The node is on | Removal, unmount, rename or mount over the node |
 |---|---|
 | A file system that does not store inodes, for example the memory file system on `/devices` | The entry goes with the last open file |
 | A file system that stores inodes, for example LittleFS | The table keeps the entry until the system stops |
