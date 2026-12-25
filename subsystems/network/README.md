@@ -113,7 +113,7 @@ For the crate choice and memory limits, see
 
 Enable the `mqtt` Cargo feature to build `mqtt::MqttClientDevice`. The feature defaults to off and adds no code or static data when disabled. The firmware mounts the device, for example at `/devices/network/mqtt_client`. Each opening of the device is one MQTT 3.1.1 or MQTT 5 session. The client is the `minimq` crate.
 
-An application writes one command frame for each `write` call (`CONNECT`, `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH`, `DISCONNECT`) and reads event frames (`CONNECTED`, `MESSAGE`, `DISCONNECTED`). The frame layouts are in the documentation of `device::mqtt`. The limits and the memory use are in the documentation of the `mqtt` module of this crate. `MqttClientDevice::new` takes the sizes of the receive and transmit buffers. A session allocates them when it starts, so an idle device uses no buffer memory.
+An application writes one command frame for each `write` call (`CONNECT`, `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH`, `DISCONNECT`) and reads event frames (`CONNECTED`, `MESSAGE`, `COMPLETED`, `DISCONNECTED`). A command can carry an identifier. The device returns it in `COMPLETED` when the broker acknowledged the command. A program that must know that a value reached the broker publishes it with QoS 1 or 2 and waits for this event. The frame layouts are in the documentation of `device::mqtt`. The limits and the memory use are in the documentation of the `mqtt` module of this crate. `MqttClientDevice::new` takes the sizes of the receive and transmit buffers. A session allocates them when it starts, so an idle device uses no buffer memory.
 
 A keep-alive time that is not zero also limits the TCP connection. The session ends with `ConnectionReset` when the broker sends no TCP segment for one and a half times that time. TCP probes each half of the keep-alive time keep a quiet connection with a living broker open. A keep-alive time of zero sets no limit, so a lost network can leave the session open.
 
@@ -121,7 +121,7 @@ A `CONNECT` can ask for TLS when the firmware enables `transport_layer_security`
 
 The Cargo feature `mqtt_last_will` adds a last will to `CONNECT`. It is off by default.
 
-See the design decisions in [0375](../../documentation/decisions/0375-add-an-mqtt-client-device.md) and [0407](../../documentation/decisions/0407-set-the-mqtt-last-will-in-the-connect-command.md).
+See the design decisions in [0375](../../documentation/decisions/0375-add-an-mqtt-client-device.md), [0407](../../documentation/decisions/0407-set-the-mqtt-last-will-in-the-connect-command.md) and [0423](../../documentation/decisions/0423-give-a-result-for-each-mqtt-command.md).
 
 ## TCP client
 

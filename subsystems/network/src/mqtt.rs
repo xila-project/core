@@ -34,8 +34,16 @@
 //! still under way keeps its limit of fifteen seconds. The name resolution, the connection, the
 //! TLS handshake and the MQTT handshake share that limit, so a close during the connection
 //! takes at most fifteen seconds. It does not wait for acknowledgements.
-//! The application must write `DISCONNECT` and read until `DISCONNECTED` when it needs the
-//! result.
+//! The application must write `DISCONNECT` and read until `DISCONNECTED` when it needs the end
+//! state of the session. It must wait for the results of its commands before `DISCONNECT`.
+//!
+//! # Results
+//!
+//! A command can carry an identifier. The device returns it in a `COMPLETED` event when the
+//! broker acknowledged the command, or when a QoS 0 publication left. A command that has no
+//! such event at the end of the session has an unknown state. See `device::mqtt`. A session
+//! keeps at most eight identifiers, because the client library waits for at most eight
+//! acknowledgements.
 //!
 //! # Memory
 //!
@@ -43,7 +51,7 @@
 //! transmit buffers of the client. The receive buffer must hold the largest incoming packet.
 //! The transmit buffer must hold the largest command frame, with eight bytes more, and the
 //! QoS 1 and 2 publications that wait for an acknowledgement. A plain TCP session adds two
-//! socket buffers of 1 KiB. A TLS session adds the buffers of the TLS service. One incoming
+//! socket buffers of 1 KiB. The table of the results has 128 bytes. A TLS session adds the buffers of the TLS service. One incoming
 //! message waits in a queue, one more waits for the application to read it, and one more waits
 //! for room in the queue. While they wait, the session does not read from the broker.
 //!
@@ -56,9 +64,11 @@
 //!
 //! # Limits
 //!
-//! - A command has no result of its own. A refused subscription ends the session. The
-//!   application cannot know when the broker acknowledges a QoS 1 or QoS 2 publication
-//!   ([Core #1276](https://github.com/xila-project/core/issues/1276)).
+//! - A refused command ends the session with `ProtocolError`, and no event names the command.
+//! - An MQTT 3.1.1 session without a clean session has no QoS 2 publications, also when the
+//!   broker did not resume it. `write` fails with `Unsupported`, and the session continues. The
+//!   client library starts its packet identifiers at 1 again for each opening, so the broker can
+//!   discard and acknowledge a new message.
 //! - The device carries no MQTT 5 properties or enhanced authentication.
 //! - The last will needs the Cargo feature `mqtt_last_will`. Without it, a `CONNECT` with a
 //!   will fails with `Unsupported`. See `device::mqtt` for the layout and for the ends of a

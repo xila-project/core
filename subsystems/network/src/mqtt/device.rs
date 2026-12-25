@@ -4,6 +4,7 @@ use alloc::{boxed::Box, vec::Vec};
 use core::sync::atomic::Ordering;
 use core::task::{Context as TaskContext, Poll};
 
+use device::mqtt::{MAXIMUM_QUALITY, PROTOCOL_3_1_1};
 use file_system::{BaseOperations, CharacterDevice, Context, MountOperations, Size};
 use io_error::{Kind, Result};
 use portable_atomic_util::Arc;
@@ -11,7 +12,7 @@ use zeroize::Zeroizing;
 
 use super::{
     Configuration,
-    frame::Command,
+    frame::{Command, Connect},
     session::{self, Event, Phase, Shared, Tls},
 };
 use crate::Manager;
@@ -169,16 +170,33 @@ impl BaseOperations for MqttClientDevice {
         }
         let command = Command::parse(buffer)?;
         let is_connect = matches!(command, Command::Connect(_));
+        let can_resume = matches!(
+            command,
+            Command::Connect(Connect {
+                version: PROTOCOL_3_1_1,
+                clean_session: false,
+                ..
+            })
+        );
+        let is_quality_2 = matches!(
+            command,
+            Command::Publish {
+                quality: MAXIMUM_QUALITY,
+                ..
+            }
+        );
         // One critical section checks the phase and changes it: two writes of `CONNECT` cannot
         // start two workers.
         let action = shared.with_state(|state| match (state.phase, is_connect) {
             (Phase::Idle, true) => {
                 state.phase = Phase::Running;
+                state.can_resume = can_resume;
                 Ok(Action::Start)
             }
             (Phase::Idle, false) => Err(Kind::NotConnected),
             (Phase::Running | Phase::Finished, true) => Err(Kind::InvalidState),
             (Phase::Finished, false) => Err(Kind::BrokenPipe),
+            (Phase::Running, false) if is_quality_2 && state.can_resume => Err(Kind::Unsupported),
             (Phase::Running, false) => Ok(Action::Queue),
         });
         match action? {

@@ -87,7 +87,7 @@ Boards with tight flash memory leave `mqtt` disabled. A guest application opens 
 
 The first version has these limits:
 
-- No result for each command. A refused subscription ends the session with `ProtocolError`. The application cannot know when the broker acknowledges a QoS 1 or QoS 2 publication ([Core #1276](https://github.com/xila-project/core/issues/1276)).
+- No result for each command. Decision [0423](0423-give-a-result-for-each-mqtt-command.md) adds it. A refused subscription ends the session with `ProtocolError`.
 - The device carries no MQTT 5 properties, will message or enhanced authentication, and one opening is one broker.
 - Closing the device sends the accepted commands but does not wait for acknowledgements.
 - TLS needs synchronized network time. Before the first synchronization, a TLS connect ends the session with `InvalidState`. A broker with a private certificate authority needs that authority in the trust store.
