@@ -59,6 +59,21 @@ impl GuestCall {
         format_ident!("xila_graphics_{}", self.function)
     }
 
+    /// Expressions that turn each input argument into one call word.
+    pub fn words(&self) -> Vec<TokenStream> {
+        self.inputs
+            .iter()
+            .map(|input| {
+                let name = &input.name;
+                match input.word {
+                    Word::Bytes => quote! { as_usize(#name) },
+                    Word::Number if is_usize(&input.ty) => quote! { #name },
+                    Word::Number => quote! { #name as usize },
+                }
+            })
+            .collect()
+    }
+
     fn c_variant(&self) -> String {
         let name = self.variant.to_string();
         let mut upper = String::new();
@@ -165,14 +180,7 @@ pub fn rust_functions(calls: &[GuestCall]) -> TokenStream {
             let (name, ty) = (&input.name, &input.ty);
             quote! { #name: #ty }
         });
-        let words = call.inputs.iter().map(|input| {
-            let name = &input.name;
-            match input.word {
-                Word::Bytes => quote! { as_usize(#name) },
-                Word::Number if is_usize(&input.ty) => quote! { #name },
-                Word::Number => quote! { #name as usize },
-            }
-        });
+        let words = call.words();
         let output = match &call.output {
             Some(ty) => quote! { #ty },
             None => quote! { () },
