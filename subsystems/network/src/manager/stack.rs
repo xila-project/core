@@ -68,6 +68,8 @@ pub(crate) struct StackInner {
     pub next_local_port: Port,
     time_manager: &'static time::Manager<'static>,
     retired_sockets: Vec<RetiredSocket>,
+    #[cfg(feature = "persistent_configuration")]
+    pub(super) persistence: super::persistence::SaveState,
 }
 
 #[derive(Clone)]
@@ -202,6 +204,8 @@ impl StackInner {
             dns_socket: None,
             dns_servers: Vec::with_capacity(DNS_MAX_SERVER_COUNT),
             dhcp_lease: None,
+            #[cfg(feature = "persistent_configuration")]
+            persistence: super::persistence::SaveState::new(),
             maximum_transmission_unit: capabilities.max_transmission_unit,
             maximum_burst_size: capabilities.max_burst_size,
             next_local_port: Port::from_inner(next_local_port),

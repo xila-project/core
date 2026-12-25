@@ -14,9 +14,23 @@ These features are off by default. The façade crate `xila` has the same feature
 | --- | --- |
 | `ip_medium` | Interfaces that carry IP packets without Ethernet frames, such as a TUN device. Without it, such a device stops the program with `unsupported network medium`. |
 | `ipv4_fragmentation` | The reassembly of received IPv4 fragments up to 1,500 bytes. Each interface holds a buffer of 1,500 bytes. Without it, the stack does not reassemble IPv4 fragments, and the checksum of the transport protocol rejects them. |
+| `persistent_configuration` | A stored address configuration for each Ethernet and Wi-Fi interface. See [Stored configuration](#stored-configuration). |
 | `stack_log` | The debug and trace messages of smoltcp and of the SNTP client for each packet. |
 
 The stack configures no IPv6 address by router advertisement and has no raw sockets.
+
+## Stored configuration
+
+With the `persistent_configuration` feature, Core keeps one file for each Ethernet or Wi-Fi interface, `/configuration/system/network-<name>.json`. Only root can write it. Core is the owner of the address configuration of such an interface.
+
+- `SAVE_CONFIGURATION` takes the present configuration. It is either DHCP, or one IPv4 address with its prefix, at most one default gateway and at most one name server. It returns `InvalidState` without DHCP and without an IPv4 address, and `Unsupported` for another kind of interface.
+- `GET_SAVE_RESULT` waits until the interface runner wrote the file, and returns the error of the write. A nonblocking control returns `WouldBlock` while the write runs.
+- To return to DHCP, enable DHCP and send `SAVE_CONFIGURATION` again.
+- The mount of the interface applies the file. A missing file enables DHCP. A damaged file, or one that another user than root could have written, enables DHCP and adds one line to the log.
+- `REMOVE_IP_ADDRESS` also removes the gateways that only the network of this address reaches. With the last IPv4 address, it removes the IPv4 name servers.
+- A driver must not start DHCP on an interface whose DHCP state is off.
+
+`SAVE_CONFIGURATION` needs the interface open for writing, like the other commands that change it. Today each user can open it so.
 
 ## Interface polling
 

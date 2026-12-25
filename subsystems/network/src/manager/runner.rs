@@ -12,6 +12,11 @@ pub(crate) struct StackRunner<T> {
     stack: Stack,
     device: T,
     wake_signal: WakeSignal,
+    #[cfg(feature = "persistent_configuration")]
+    file_system: Option<(
+        &'static virtual_file_system::VirtualFileSystem,
+        task::TaskIdentifier,
+    )>,
 }
 
 const MAX_POLL_INTERVAL: Duration = Duration::from_millis(20);
@@ -27,7 +32,19 @@ where
             stack,
             device,
             wake_signal,
+            #[cfg(feature = "persistent_configuration")]
+            file_system: None,
         }
+    }
+
+    /// Where the runner writes the configuration, and as which task.
+    #[cfg(feature = "persistent_configuration")]
+    pub(crate) fn save_to(
+        &mut self,
+        virtual_file_system: &'static virtual_file_system::VirtualFileSystem,
+        task: task::TaskIdentifier,
+    ) {
+        self.file_system = Some((virtual_file_system, task));
     }
 
     pub(crate) async fn run(&mut self) -> ! {
@@ -51,6 +68,11 @@ where
                 .await;
             if changed {
                 file_system::readiness::notify_readiness();
+            }
+
+            #[cfg(feature = "persistent_configuration")]
+            if let Some((virtual_file_system, task)) = self.file_system {
+                super::persistence::save_if_requested(&self.stack, virtual_file_system, task).await;
             }
 
             let sleep_duration = match next_poll_in {

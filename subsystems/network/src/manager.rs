@@ -2,6 +2,8 @@ mod context;
 mod device;
 #[cfg(feature = "multicast_dns_lookup")]
 mod local_name;
+#[cfg(feature = "persistent_configuration")]
+mod persistence;
 mod query;
 mod runner;
 mod stack;
@@ -234,7 +236,8 @@ impl Manager {
         let random_seed = self.generate_seed()?;
         let now = get_smoltcp_time(self.time_manager);
 
-        let stack_inner = StackInner::new(
+        #[allow(unused_mut)]
+        let mut stack_inner = StackInner::new(
             name,
             &mut device,
             controller_device,
@@ -242,6 +245,14 @@ impl Manager {
             now,
             self.time_manager,
         );
+
+        #[cfg(feature = "persistent_configuration")]
+        alloc::boxed::Box::pin(persistence::restore(
+            &mut stack_inner,
+            self.virtual_file_system,
+            task,
+        ))
+        .await;
 
         // Create a wake signal for runner/stack communication
         let wake_signal: WakeSignal = Arc::new(Signal::new());
@@ -276,6 +287,9 @@ impl Manager {
             .mount_character_device(task, &path, network_device)
             .await?;
 
+        #[cfg(feature = "persistent_configuration")]
+        let virtual_file_system = self.virtual_file_system;
+
         // Start the runner last. It never ends, so a failure of a later step
         // would leave a task that owns the driver.
         if let Err(error) = self
@@ -284,7 +298,9 @@ impl Manager {
                 task,
                 "Network Interface Runner",
                 spawner,
-                move |_| async move {
+                move |_task| async move {
+                    #[cfg(feature = "persistent_configuration")]
+                    runner.save_to(virtual_file_system, _task);
                     runner.run().await;
                 },
             )

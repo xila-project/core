@@ -55,6 +55,25 @@ define_command!(
     u8
 );
 
+// Both return `Unsupported` without the `persistent_configuration` feature.
+define_command!(
+    SAVE_CONFIGURATION,
+    Write,
+    device::kind::NETWORK,
+    CommandNumber::SaveConfiguration as u8,
+    (),
+    ()
+);
+// Waits for the write that `SAVE_CONFIGURATION` requested.
+define_command!(
+    GET_SAVE_RESULT,
+    Read,
+    device::kind::NETWORK,
+    CommandNumber::GetSaveResult as u8,
+    (),
+    ()
+);
+
 #[repr(u8)]
 enum CommandNumber {
     SetState,
@@ -79,6 +98,8 @@ enum CommandNumber {
     AddIpAddress,
     RemoveIpAddress,
     GetKind,
+    SaveConfiguration,
+    GetSaveResult,
 }
 
 // Payload convention: a payload must be plain data, so a payload byte pattern
