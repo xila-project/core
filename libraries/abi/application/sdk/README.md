@@ -83,8 +83,8 @@ with `-mdisable-hardware-atomics`. An atomic read-modify-write operation
 (`stdatomic.h`, `__atomic_*` or `__sync_*`) is then a call to a function that
 the SDK does not have. An atomic load or store of a type that is not 1, 2 or 4
 bytes is also such a call. The link of a loaded program and `link-archive` fail
-with an explanation. The link of a loaded program also fails if the program
-never calls the function that contains the operation. Use a `pthread` mutex.
+with an explanation. Both also fail if the program never calls the function
+that contains the operation. Use a `pthread` mutex.
 
 The toolchain file sets the option for C only, and `-DCMAKE_C_FLAGS` replaces
 it. Add the option yourself to each other compilation. `link-archive` rejects

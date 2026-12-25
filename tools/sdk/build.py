@@ -1007,7 +1007,7 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
     shutil.copy(crt0_linked, root / "lib/crt0_linked.o")
     for archive in ("libxila.a", "libxila_posix.a"):
         shutil.copy(libraries / archive, root / "lib" / archive)
-    if config["machine"] == "xtensa":
+    if TARGETS[target]["machine"] == "xtensa":
         shutil.copy(libraries / "atomics.o", root / "lib/atomics.o")
     shutil.copy(install / "lib/libc.a", root / "lib/libc.a")
     shutil.copy(install / "lib/libm.a", root / "lib/libm.a")  # empty: libm is inside libc.a
