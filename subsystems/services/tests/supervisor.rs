@@ -98,6 +98,9 @@ impl time::MonotonicClock for TestClock {
 /// and whether it has the mark of a granted identity.
 static IDENTITIES: Mutex<Vec<(UserIdentifier, bool, bool)>> = Mutex::new(Vec::new());
 
+/// A device that each user can open, such as the HTTP client.
+const NETWORK_DEVICE: &str = "/devices/network/open_client";
+
 /// Checks the files that it can reach, then records its identity.
 struct Identify;
 impl ExecutableTrait for Identify {
@@ -121,6 +124,11 @@ impl ExecutableTrait for Identify {
 
             let clients = GroupIdentifier::NETWORK_CLIENTS;
             let client = context.users_manager.is_in_group(user, clients);
+            match File::open(vfs, task, NETWORK_DEVICE, AccessFlags::Read.into()).await {
+                Ok(device) if client => device.close(vfs).await.unwrap(),
+                Err(io_error::Kind::PermissionDenied) if !client => {}
+                result => panic!("client {client}: {:?}", result.err()),
+            }
             let granted = manager.is_identity_granted(task).unwrap();
             IDENTITIES.lock().unwrap().push((user, client, granted));
             Ok(())
@@ -183,6 +191,7 @@ async fn environment_with_clock(
         services::STANDARD_INPUT,
         services::STANDARD_OUTPUT,
         services::STANDARD_ERROR,
+        NETWORK_DEVICE,
     ] {
         vfs.mount_character_device(task, path, drivers_core::NullDevice)
             .await
@@ -561,4 +570,17 @@ async fn a_package_keeps_its_user_while_its_home_exists() {
     let user = UserIdentifier::SERVICE_MINIMUM;
     let package = (user, true, false);
     assert_eq!(seen, [package, package, package, (user + 1, false, false)]);
+
+    // A person keeps the network devices.
+    let (person, group) = (UserIdentifier::new(1000), GroupIdentifier::new(1000));
+    let users = context.users_manager;
+    users.add_group(group, "person", &[]).unwrap();
+    users
+        .add_user(person, "person", group, "/users/person")
+        .unwrap();
+    context.task_manager.set_user(task, person).unwrap();
+    let device = File::open(vfs, task, NETWORK_DEVICE, AccessFlags::Read.into())
+        .await
+        .unwrap();
+    device.close(vfs).await.unwrap();
 }

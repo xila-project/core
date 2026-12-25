@@ -24,7 +24,7 @@ supervisor reads at most 8 of them (`MAXIMUM_SERVICES`), in directory order.
 | `executable` | yes | The absolute path of the program. |
 | `arguments` | no | The arguments of the program. None by default. |
 | `restart` | no | `never`, `on_failure` (the default: a status other than zero or a failed start) or `always`. |
-| `network` | no | Network rights from `connect`, `listen` and `resolve` (decision record 0224). None by default. For a WebAssembly program, only `connect` has an effect: it opens the TCP client device. |
+| `network` | no | Network rights from `connect`, `listen` and `resolve` (decision record 0224). None by default. A service without `connect` cannot open the devices in `/devices/network`, for example the HTTP and MQTT clients (decision record 0429). For a WebAssembly program, only `connect` has an effect. |
 
 Unknown keys are ignored. The supervisor logs and ignores a file that is
 larger than 512 bytes, not written by root only or not a valid service. The

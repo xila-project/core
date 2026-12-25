@@ -1,7 +1,6 @@
 use alloc::{borrow::ToOwned, vec::Vec};
 
-use ::file_system::Permissions;
-use file_system::{Kind, Path};
+use file_system::{Kind, Path, Permission, Permissions, Special};
 use task::TaskIdentifier;
 use users::{GroupIdentifier, ROOT_HOME, UserIdentifier};
 
@@ -120,6 +119,37 @@ pub async fn create_default_hierarchy(
         task,
         Path::DEVICES,
         Permissions::ALL_FULL,
+    )
+    .await?;
+
+    // Refuse the network devices to the services without the right `connect`.
+    // The class of the group applies to them, also if the other users have more
+    // permissions (decision record 0429).
+    if virtual_file_system
+        .get_statistics_for_task(task, &Path::NETWORK_DEVICES)
+        .await?
+        .group
+        != GroupIdentifier::OFFLINE_SERVICES
+    {
+        virtual_file_system
+            .set_ownership(
+                task,
+                Path::NETWORK_DEVICES,
+                None,
+                Some(GroupIdentifier::OFFLINE_SERVICES),
+            )
+            .await?;
+    }
+    set_permissions_if_different(
+        virtual_file_system,
+        task,
+        Path::NETWORK_DEVICES,
+        Permissions::new(
+            Permission::all(),
+            Permission::empty(),
+            Permission::READ_EXECUTE,
+            Special::NONE,
+        ),
     )
     .await?;
 

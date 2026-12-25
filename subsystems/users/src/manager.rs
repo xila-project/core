@@ -397,10 +397,17 @@ impl Manager {
         group_identifier: GroupIdentifier,
     ) -> bool {
         self.read(|inner| {
-            inner
-                .groups
-                .get(&group_identifier)
-                .is_some_and(|group| group.users.contains(&user_identifier))
+            let contains = |group| {
+                inner
+                    .groups
+                    .get(&group)
+                    .is_some_and(|group| group.users.contains(&user_identifier))
+            };
+            if group_identifier == GroupIdentifier::OFFLINE_SERVICES {
+                user_identifier.is_service() && !contains(GroupIdentifier::NETWORK_CLIENTS)
+            } else {
+                contains(group_identifier)
+            }
         })
     }
 

@@ -396,7 +396,8 @@ async fn a_service_has_a_reserved_user_and_group() {
         manager.register_user(user, "alice", root, "/users/alice", false, false),
         Err(Error::DuplicateUserIdentifier)
     );
-    for reserved in [group, GroupIdentifier::NETWORK_CLIENTS] {
+    let offline = GroupIdentifier::OFFLINE_SERVICES;
+    for reserved in [group, GroupIdentifier::NETWORK_CLIENTS, offline] {
         assert_eq!(
             manager.add_group(reserved, "staff", &[]),
             Err(Error::DuplicateGroupIdentifier)
@@ -408,10 +409,14 @@ async fn a_service_has_a_reserved_user_and_group() {
         Err(Error::InvalidUserIdentifier)
     );
 
+    manager.register_service(user, name, home).unwrap();
+    assert!(manager.is_in_group(user, offline));
     for _ in 0..2 {
         manager.register_service(user, name, home).unwrap();
         manager.add_network_client(user).unwrap();
     }
+    assert!(!manager.is_in_group(user, offline));
+    assert!(!manager.is_in_group(UserIdentifier::new(1000), offline));
     assert_eq!(manager.get_user_primary_group(user), Ok(group));
     assert_eq!(manager.is_login_disabled(user), Ok(true));
     assert!(manager.is_in_group(user, GroupIdentifier::NETWORK_CLIENTS));
