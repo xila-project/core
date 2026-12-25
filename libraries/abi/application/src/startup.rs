@@ -43,7 +43,8 @@ pub struct XilaStartup {
     pub standard_input: *mut File,
     pub standard_output: *mut File,
     pub standard_error: *mut File,
-    pub home: *mut Directory,
+    /// The directory where the paths of the program start. Null gives no files.
+    pub root: *mut Directory,
     pub process: *const Process,
     /// Executable's launch name. Empty for a linked entry without a process.
     pub program_name: XilaString,
@@ -97,7 +98,7 @@ pub(crate) struct Resources {
     pub(crate) standard_input: Option<File>,
     pub(crate) standard_output: Option<File>,
     pub(crate) standard_error: Option<File>,
-    pub(crate) home: Option<Directory>,
+    pub(crate) root: Option<Directory>,
     /// The network capability behind `XilaStartup::network`. It owns no socket: the
     /// sockets the program opened are in `handles`.
     #[cfg(feature = "network")]
@@ -123,7 +124,7 @@ pub(crate) struct Resources {
 /// free to move it, because nothing points into it yet.
 ///
 /// It owns everything the program holds that the kernel or the host must release: the
-/// arguments, the standard streams, the home directory, the graphics objects and a registry
+/// arguments, the standard streams, the root directory, the graphics objects and a registry
 /// of the handles the program opened itself. The program's frames own none of it, so
 /// [`HostState::release`] can close it all without running any of the program's code,
 /// whether the program returned, exited or was cancelled.
@@ -163,7 +164,7 @@ impl HostState {
             standard_input,
             standard_output,
             standard_error,
-            home: None,
+            root: None,
             #[cfg(feature = "network")]
             network: None,
             #[cfg(feature = "graphics")]
@@ -183,7 +184,7 @@ impl HostState {
                 standard_input: ptr::null_mut(),
                 standard_output: ptr::null_mut(),
                 standard_error: ptr::null_mut(),
-                home: ptr::null_mut(),
+                root: ptr::null_mut(),
                 process: ptr::null(),
                 program_name: XilaString {
                     data: ptr::null(),
@@ -243,7 +244,7 @@ impl Resources {
     /// is and taken out afterwards, so a close that suspends and is then cancelled leaves
     /// everything not yet closed in the state, for the host to release. The order is the
     /// reverse of how a program acquires them: the handles it opened, its graphics objects,
-    /// its streams, its home directory, then its strings.
+    /// its streams, its root directory, then its strings.
     ///
     /// # Safety
     /// The pointer addresses live resources, no reference to them is in use and no code of
@@ -276,7 +277,7 @@ impl Resources {
                 }
                 drop(stream.take());
             }
-            drop((*resources).home.take());
+            drop((*resources).root.take());
             #[cfg(feature = "network")]
             {
                 (*resources).network = None;
@@ -291,14 +292,14 @@ impl Resources {
 impl HostState {
     /// How many handles the program has opened and not closed: files, directories,
     /// listings, children and sockets. It counts what a cancellation would close, and
-    /// excludes the standard streams and the home directory, which are not the program's
+    /// excludes the standard streams and the root directory, which are not the program's
     /// to close.
     pub fn open_handles(&self) -> usize {
         self.resources.handles.len()
     }
 
     /// Close and free everything the program still holds: the handles it opened, its
-    /// graphics objects, its standard streams, its home directory and its strings. A
+    /// graphics objects, its standard streams, its root directory and its strings. A
     /// program that returned or exited has released them already, so this does nothing
     /// then; one that was cancelled, or never ran, still holds them.
     ///
@@ -338,7 +339,7 @@ pub unsafe fn run_main(
     standard_input: Option<File>,
     standard_output: Option<File>,
     standard_error: Option<File>,
-    home: Option<Directory>,
+    root: Option<Directory>,
 ) -> i32 {
     let mut state = HostState::from_resources(Resources {
         handles: Registry::new(),
@@ -348,7 +349,7 @@ pub unsafe fn run_main(
         standard_input,
         standard_output,
         standard_error,
-        home,
+        root,
         #[cfg(feature = "network")]
         network: None,
         #[cfg(feature = "graphics")]
@@ -422,8 +423,8 @@ pub(crate) unsafe fn enter(
                 .standard_error
                 .as_mut()
                 .map_or(ptr::null_mut(), ptr::from_mut),
-            home: resources
-                .home
+            root: resources
+                .root
                 .as_mut()
                 .map_or(ptr::null_mut(), ptr::from_mut),
             process: (*state).process.as_ref().map_or(ptr::null(), ptr::from_ref),

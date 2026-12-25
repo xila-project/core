@@ -584,8 +584,9 @@ pub struct Spawn {
     pub standard_input: *const File,
     pub standard_output: *const File,
     pub standard_error: *const File,
-    /// Optional home directory capability the child gets a copy of.
-    pub home: *const Directory,
+    /// The directory where the paths of the child start, usually the `root` of the
+    /// parent. The child gets a copy. Null gives the child no files.
+    pub root: *const Directory,
 }
 /// UTF-8 bytes, not NUL-terminated. A null data pointer is valid only at length zero.
 #[repr(C)]
@@ -617,7 +618,8 @@ pub struct XilaStartup {
     pub standard_input: *mut File,
     pub standard_output: *mut File,
     pub standard_error: *mut File,
-    pub home: *mut Directory,
+    /// The directory where the paths of the program start. Null gives no files.
+    pub root: *mut Directory,
     pub process: *const Process,
     /// Executable's launch name. Empty for a linked entry without a process.
     pub program_name: XilaString,

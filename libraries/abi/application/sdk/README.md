@@ -575,11 +575,11 @@ whether the program returned or called `exit`.
 * **No ambient authority.** Core's ABI takes a directory capability and a pointer plus
   a length for every path. The layer keeps an `int` file-descriptor table and a
   current-directory string, and resolves absolute paths against the *root capability*,
-  which is `XilaStartup.home`. By default, it is the home directory of the user that
+  which is `XilaStartup.root`. By default, it is the home directory of the user that
   starts the program, with read and write rights. Thus, `/notes.txt` in the program is
   `/users/<name>/notes.txt` in the shell, and the program cannot open a file outside
   the home. The host can grant a different directory
-  (`executable::Launch::with_home`), and a parent process selects the home of its child
+  (`executable::Launch::with_root`), and a parent process selects the home of its child
   in the spawn request. A program without a home gets no filesystem authority, and its
   path calls fail with `EACCES`. This occurs if the host cannot open the home directory
   of the user, or if the parent grants none. The program does not get the current directory of

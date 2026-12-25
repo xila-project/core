@@ -19,7 +19,7 @@ int32_t startup_test_main(const XilaStartup *startup) {
     assert(system_table->file_write(startup->standard_output, "startup", 7, &count) == XILA_STATUS_OK);
     assert(count == 7);
     XilaFile *file = NULL;
-    assert(system_table->file_open(startup->home, "startup-home", 12,
+    assert(system_table->file_open(startup->root, "startup-root", 12,
         XILA_OPEN_WRITE | XILA_OPEN_CREATE, &file) == XILA_STATUS_OK);
     assert(system_table->file_close(file) == XILA_STATUS_OK);
     return 23;
@@ -28,7 +28,7 @@ int32_t startup_test_main(const XilaStartup *startup) {
 int32_t startup_empty_main(const XilaStartup *startup) {
     assert(startup->argument_count == 0 && startup->arguments == NULL);
     assert(startup->standard_input == NULL && startup->standard_output == NULL);
-    assert(startup->standard_error == NULL && startup->home == NULL);
+    assert(startup->standard_error == NULL && startup->root == NULL);
     return -7;
 }
 

@@ -1,4 +1,4 @@
-use abi_application::{HomeGrant, ProcessLaunch};
+use abi_application::ProcessLaunch;
 use alloc::{boxed::Box, vec::Vec};
 use native_loader::{ExecutableMemory, LoadedImage, Process, Startup};
 use stackful::{MIN_STACK_SIZE, Stack};
@@ -145,12 +145,7 @@ pub(crate) fn start(
         process: Some(ProcessLaunch {
             host: context,
             environment: launch.environment,
-            home: launch.pinned_home.or_else(|| {
-                launch.home.map(|home| HomeGrant::Path {
-                    path: home.path,
-                    rights: home.rights,
-                })
-            }),
+            root: launch.root,
             network: u32::from(launch.network.bits()),
         }),
     };
