@@ -490,7 +490,7 @@ async fn linked_program_with_read_only_user_home_cannot_write() {
     assert_eq!(result, Ok(()));
     assert_eq!(read_all(vfs, parent, data_path.as_str()).await, "hello");
     assert!(
-        vfs.get_statistics(&format!("{}/new.txt", users::ROOT_HOME))
+        vfs.get_statistics(&format!("{}/new.txt", users::ROOT_HOME).as_str())
             .await
             .is_err()
     );
