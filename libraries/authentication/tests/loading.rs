@@ -638,3 +638,52 @@ async fn boot_skips_group_records_that_cannot_be_registered() {
         );
     }
 }
+
+#[task::test]
+async fn a_lost_or_damaged_sudo_record_does_not_lock_out_an_administrator() {
+    let context = fixture().await;
+    let vfs = context.virtual_file_system;
+    let task = context.task;
+    File::write_to_path(
+        vfs,
+        task,
+        authentication::seed::SEED_PENDING_PATH,
+        authentication::seed::SEED_PENDING_CONTENT,
+    )
+    .await
+    .unwrap();
+    authentication::seed::initialize_seeded(&context)
+        .await
+        .unwrap();
+    let password = random_password(&context).await;
+    let identifier = authentication::user::create_first_user(&context, "chosen", &password)
+        .await
+        .unwrap();
+    let path = "/system/accounts/groups/sudo";
+
+    // The record is lost, then damaged in three ways.
+    for damage in [
+        None,
+        Some((path, &b"{"[..])),
+        Some((path, br#"{"identifier":1001,"name":"sudo","users":[]}"#)),
+        Some((
+            "/system/accounts/groups/admins",
+            br#"{"identifier":27,"name":"admins","users":[]}"#,
+        )),
+    ] {
+        vfs.remove(task, path).await.unwrap();
+        if let Some((damaged, contents)) = damage {
+            File::write_to_path(vfs, task, damaged, contents)
+                .await
+                .unwrap();
+        }
+
+        let loaded = load(&context).await;
+        assert!(loaded.is_in_group(identifier, SUDO_GROUP_IDENTIFIER));
+        let mut record = Vec::new();
+        File::read_from_path(vfs, task, path, &mut record)
+            .await
+            .unwrap();
+        assert!(record.starts_with(br#"{"identifier":27,"name":"sudo""#));
+    }
+}

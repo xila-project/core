@@ -15,7 +15,8 @@ use virtual_file_system::File;
 /// The seed creates the `sudo` group. It does not create an account.
 /// If the existing `sudo` group record is too large, cannot be parsed or has
 /// another name or identifier, load the other records and leave the seed marker
-/// for a later boot.
+/// for a later boot. An account with a `sudo` grant makes the load write the
+/// `sudo` record again.
 ///
 /// A marker with another content counts as no marker: log a warning, keep the
 /// file and load the records. An error that opens or reads the marker is
@@ -82,20 +83,30 @@ async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<
             return Ok(false);
         }
     } else {
-        let group = crate::group::Group::new(group_id.as_u16(), SUDO_GROUP_NAME.into(), Vec::new());
-        crate::atomic_write(
-            context,
-            "/system/accounts/.seed-group.tmp",
-            group_path.as_str(),
-            miniserde::json::to_string(&group).as_bytes(),
-        )
-        .await?;
-        context
-            .users_manager
-            .add_group(group_id, SUDO_GROUP_NAME, &[])
-            .map_err(Error::FailedToAddGroup)?;
+        create_sudo_group(context).await?;
     }
     Ok(true)
+}
+
+/// Register the `sudo` group and write its record. The record holds no member:
+/// each account record stores its own grant.
+///
+/// The group stays registered when the write fails.
+pub(crate) async fn create_sudo_group(context: &Context<'_>) -> Result<()> {
+    let group_id = SUDO_GROUP_IDENTIFIER;
+    context
+        .users_manager
+        .add_group(group_id, SUDO_GROUP_NAME, &[])
+        .map_err(Error::FailedToAddGroup)?;
+    let group = crate::group::Group::new(group_id.as_u16(), SUDO_GROUP_NAME.into(), Vec::new());
+    let path = crate::group::get_group_file_path(SUDO_GROUP_NAME)?;
+    crate::atomic_write(
+        context,
+        "/system/accounts/.seed-group.tmp",
+        path.as_str(),
+        miniserde::json::to_string(&group).as_bytes(),
+    )
+    .await
 }
 
 async fn exists(context: &Context<'_>, path: &str) -> Result<bool> {

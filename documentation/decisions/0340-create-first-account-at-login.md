@@ -51,6 +51,13 @@ would stop the boot of the device, and a copy of a record must not give its
 members a right. For the same reason, a marker with another content counts as
 no marker: boot logs a warning, keeps the file and loads the accounts.
 
+An account record with a grant does not load without the `sudo` group. When such
+a record is read and the group is not registered, boot registers the group and
+writes its record again. A lost or damaged `sudo` record thus does not lock out
+the accounts with a grant. The `sudo` record that Core writes holds no member,
+so no grant is lost. A member that only the damaged record listed loses the
+right.
+
 Account and group creation write and flush a temporary file outside both
 record directories. An exclusive rename publishes the completed record while
 the account mutation lock remains held.
