@@ -191,7 +191,8 @@ impl StackInner {
     }
 
     /// Remove an address, and with it the gateways that only its network
-    /// reaches. With the last IPv4 address, the IPv4 name servers go too.
+    /// reaches. With the last IPv4 address, each IPv4 route and name server
+    /// goes too.
     pub(super) fn remove_configured_address(&mut self, index: usize) {
         let Some(removed) = self.remove_ip_address(index) else {
             return;

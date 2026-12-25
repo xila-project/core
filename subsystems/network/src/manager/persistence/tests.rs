@@ -11,6 +11,8 @@ use crate::{
     ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, IpAddressAbi, IpCidrAbi, RouteAbi, tests::initialize,
 };
 
+const DRIVER_ADDRESS: MacAddress = [2, 0, 0, 0, 0, 9];
+
 struct Ethernet;
 
 impl DirectBaseOperations for Ethernet {
@@ -32,6 +34,10 @@ impl DirectBaseOperations for Ethernet {
         file_system::ready(|| match command {
             GET_KIND::IDENTIFIER => {
                 *GET_KIND::cast_output(output)? = InterfaceKind::Ethernet as u8;
+                Ok(())
+            }
+            GET_HARDWARE_ADDRESS::IDENTIFIER => {
+                *GET_HARDWARE_ADDRESS::cast_output(output)? = DRIVER_ADDRESS;
                 Ok(())
             }
             _ => Err(Kind::Unsupported),
@@ -167,6 +173,7 @@ async fn a_saved_configuration_is_applied_at_the_next_mount() {
     let mut next = stack("stored0", Ethernet);
     restore(&mut next, virtual_file_system, root).await;
     assert_eq!(next.present_configuration(), Ok(STATIC));
+    assert_eq!(next.require_ethernet_frames().unwrap().0, DRIVER_ADDRESS);
 
     write(virtual_file_system, root, "stored0", "damaged")
         .await
@@ -180,8 +187,8 @@ async fn a_saved_configuration_is_applied_at_the_next_mount() {
 fn a_value_that_the_mount_rejects_is_not_saved() {
     let mut stack = stack("test0", Ethernet);
     stack.apply(&STATIC).unwrap();
-    stack.remove_route(0);
-    stack.add_route(Route::new_default_ipv4([0; 4])).unwrap();
+    stack.remove_dns_server(0);
+    stack.add_dns_server(IpAddress::new_ipv4([0; 4])).unwrap();
     assert_eq!(stack.stored_configuration(), Err(Kind::InvalidData));
 }
 

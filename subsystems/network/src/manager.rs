@@ -321,7 +321,9 @@ impl Manager {
     /// it. The user of `task` must be root.
     ///
     /// This is a native function and not a device control, so that a
-    /// WebAssembly guest cannot make a configuration permanent.
+    /// WebAssembly guest cannot start a save. The function stores the present
+    /// values, whoever set them, for example a guest before the save. Set or
+    /// show the values immediately before the call.
     ///
     /// Return `PermissionDenied` for another user, `DeviceUnavailable` for an
     /// unknown name, `Unsupported` without the `persistent_configuration`

@@ -26,6 +26,8 @@ A WebAssembly guest sends device controls with the user and the groups of the pe
 
 A save as a device control would let the guest make a wrong address or a hostile name server permanent. The change would stay after a restart and after the removal of the package. A device without a screen on a network without DHCP would be unreachable. A check of the user or a root-only node does not stop a guest that is root. A guest cannot call a native function.
 
+The save stores the present values, whoever set them. A guest can change them before root saves, for example with a name server that it adds first. The caller must set or show the values immediately before the save.
+
 ## Alternatives
 
 - A device control for the save. See the threat.
