@@ -12,9 +12,9 @@ use embassy_sync::{
     mutex::{Mutex, MutexGuard},
 };
 use file_system::{
-    AttributeFlags, AttributeOperations, Attributes, BaseOperations, Context, DirectBlockDevice,
-    DirectoryOperations, Entry, FileOperations, FileSystemOperations, Flags, Kind, MountOperations,
-    Path, Position, Size, mount::MountWrapper,
+    AttributeFlags, AttributeOperations, Attributes, BaseOperations, Context, CreateFlags,
+    DirectBlockDevice, DirectoryOperations, Entry, FileOperations, FileSystemOperations, Flags,
+    Inode, Kind, MountOperations, Path, Position, Size, mount::MountWrapper,
 };
 use io_error::Result;
 use portable_atomic_util::Arc;
@@ -74,9 +74,97 @@ pub struct FileSystem {
 struct MountedFileSystem {
     native: littlefs::lfs_t,
     recovery_required: bool,
+    /// The last inode that was given. Zero before the first one of this mount.
+    last_inode: Inode,
 }
 
+/// The inode of the root. The inodes of the other entries are above it, so
+/// they differ from the small numbers of the device and pipe nodes.
+const ROOT_INODE: Inode = 1 << 32;
+
+/// The identifier of the root attribute that holds the end of the reserved
+/// inodes, as 8 little-endian bytes.
+const INODE_END_IDENTIFIER: u8 = 2;
+
+/// The inodes that one write reserves. A new mount skips the rest.
+const INODE_GROUP: Inode = 64;
+
 impl MountedFileSystem {
+    /// The attributes of a new entry, with a new inode when the caller gives
+    /// none. Zero is not an inode.
+    fn number(&mut self, attributes: &Attributes) -> Result<Attributes> {
+        let attributes = attributes.clone();
+        if attributes.get_inode().is_some_and(|&inode| inode != 0) {
+            return Ok(attributes);
+        }
+        Ok(attributes.set_inode(self.allocate_inode()?))
+    }
+
+    /// An inode that no other entry of this volume had.
+    ///
+    /// The volume holds the end of the reserved inodes. The mount stores a new
+    /// end before it gives the first inode of a group.
+    fn allocate_inode(&mut self) -> Result<Inode> {
+        if self.last_inode.is_multiple_of(INODE_GROUP) {
+            let start = if self.last_inode == 0 {
+                self.load_inode_end()?
+            } else {
+                self.last_inode
+            };
+            // A value of another origin can be between two ends.
+            let end = start
+                .checked_next_multiple_of(INODE_GROUP)
+                .and_then(|start| Some((start, start.checked_add(INODE_GROUP)?)));
+            let (start, end) = end.ok_or(io_error::Kind::CorruptData)?;
+            let bytes = end.to_le_bytes();
+            convert_result(unsafe {
+                littlefs::lfs_setattr(
+                    &mut self.native,
+                    c"/".as_ptr(),
+                    INODE_END_IDENTIFIER,
+                    bytes.as_ptr().cast(),
+                    bytes.len() as u32,
+                )
+            })?;
+            self.last_inode = start;
+        }
+        self.last_inode += 1;
+        Ok(self.last_inode)
+    }
+
+    fn exists(&mut self, path: &Path) -> Result<bool> {
+        let path = CString::new(path.as_str()).map_err(|_| io_error::Kind::InvalidArgument)?;
+        let mut information = littlefs::lfs_info::default();
+        let status =
+            unsafe { littlefs::lfs_stat(&mut self.native, path.as_ptr(), &mut information) };
+        match convert_result(status) {
+            Ok(_) => Ok(true),
+            Err(io_error::Kind::NotFound) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn load_inode_end(&mut self) -> Result<Inode> {
+        let mut bytes = [0; size_of::<Inode>()];
+        let size = convert_result(unsafe {
+            littlefs::lfs_getattr(
+                &mut self.native,
+                c"/".as_ptr(),
+                INODE_END_IDENTIFIER,
+                bytes.as_mut_ptr().cast(),
+                bytes.len() as u32,
+            )
+        });
+        match size {
+            Ok(size) if size as usize == bytes.len() => {
+                Ok(Inode::from_le_bytes(bytes).max(ROOT_INODE))
+            }
+            Ok(_) => Err(io_error::Kind::CorruptData),
+            Err(io_error::Kind::MissingAttribute) => Ok(ROOT_INODE),
+            Err(error) => Err(error),
+        }
+    }
+
     fn recover(&mut self) -> Result<()> {
         if !self.recovery_required {
             return Ok(());
@@ -204,6 +292,7 @@ impl FileSystem {
         file_system.mount(MountedFileSystem {
             native,
             recovery_required: false,
+            last_inode: 0,
         })?;
 
         Ok(Self {
@@ -228,6 +317,7 @@ impl FileSystem {
 
             let mut internal_attributes = InternalAttributes::new();
             internal_attributes.kind = Kind::Directory as u8;
+            internal_attributes.inode = ROOT_INODE;
             convert_result(littlefs::lfs_setattr(
                 file_system,
                 c"/".as_ptr(),
@@ -512,10 +602,9 @@ impl FileSystemOperations for FileSystem {
     }
 
     fn create_directory(&self, path: &Path, attributes: &Attributes) -> Result<()> {
-        self.operation(|file_system| {
-            Directory::create(file_system, path, attributes)?;
-
-            Ok(())
+        self.operation_with_mount(|mount| {
+            let attributes = mount.number(attributes)?;
+            Directory::create(&mut mount.native, path, &attributes)
         })
     }
 
@@ -530,8 +619,15 @@ impl FileSystemOperations for FileSystem {
     }
 
     fn lookup_file(&self, context: &mut Context, path: &Path, flags: Flags) -> Result<()> {
-        self.operation(|file_system| {
-            let file = File::lookup(file_system, path, flags)?;
+        self.operation_with_mount(|mount| {
+            let mut flags = flags;
+            // Create a missing file here: the open of LittleFS gives no inode.
+            if flags.get_create().contains(CreateFlags::Create) && !mount.exists(path)? {
+                let attributes = mount.number(&Attributes::new())?;
+                File::create(&mut mount.native, path, &attributes)?;
+                flags = flags.set_open(flags.get_create().difference(CreateFlags::Exclusive));
+            }
+            let file = File::lookup(&mut mount.native, path, flags)?;
             context.set_private_data(Box::new(Arc::new(
                 Mutex::<CriticalSectionRawMutex, _>::new(file),
             )));
@@ -540,7 +636,10 @@ impl FileSystemOperations for FileSystem {
     }
 
     fn create_file(&self, path: &Path, attributes: &Attributes) -> Result<()> {
-        self.operation(|file_system| File::create(file_system, path, attributes))
+        self.operation_with_mount(|mount| {
+            let attributes = mount.number(attributes)?;
+            File::create(&mut mount.native, path, &attributes)
+        })
     }
 
     fn get_attributes(&self, path: &Path, attributes: &mut Attributes) -> Result<()> {

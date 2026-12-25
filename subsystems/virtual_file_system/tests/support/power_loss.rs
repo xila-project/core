@@ -209,7 +209,8 @@ async fn power_cut_during_file_create_leaves_absent_complete_or_removable_entry(
     .unwrap();
     file.close(virtual_file_system).await.unwrap();
     let total = probe.progs();
-    assert_eq!(total, 2);
+    // One commit of the total reserves inodes.
+    assert_eq!(total, 3);
 
     for cut in 0..=total {
         let device = FaultDevice::new();
@@ -362,7 +363,8 @@ async fn exclusive_create_replaces_an_attribute_less_entry() {
     .unwrap();
     file.close(virtual_file_system).await.unwrap();
     let total = probe.progs();
-    assert_eq!(total, 2);
+    // One commit of the total reserves inodes.
+    assert_eq!(total, 3);
 
     for cut in 0..=total {
         let device = FaultDevice::new();
