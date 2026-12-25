@@ -153,6 +153,8 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
     #[cfg(feature = "native_stored_image")]
     {
         let (store, generation, digest) = inputs.installed;
+        #[cfg(feature = "install_native_image")]
+        let _ = black_box(measure_installation(store, inputs.program.0, digest));
         if let Ok(image) = native_loader::StoredImage::open(store, generation, digest) {
             // SAFETY: as for the loaded image.
             let _ = unsafe { image.start(stackful::Stack::new(16384), black_box(<_>::default())) }
@@ -424,4 +426,27 @@ fn probe_http(input: &[u8]) {
             black_box(error.response());
         }
     }
+}
+
+#[cfg(feature = "install_native_image")]
+fn measure_installation(
+    store: &xila::code_store::Store<'_>,
+    file: &[u8],
+    digest: xila::code_store::Digest,
+) -> Option<u32> {
+    let count = native_loader::prefix_size(file).ok()?;
+    let (prefix, image) = file.split_at_checked(count)?;
+    let mut storage = [0; 1024];
+    let input = storage.get_mut(..count)?;
+    input.copy_from_slice(prefix);
+    let mut installation =
+        native_loader::Installation::begin(store, file.len() as u32, input).ok()?;
+    let mut buffer = [0; 256];
+    for chunk in image.chunks(buffer.len()) {
+        buffer[..chunk.len()].copy_from_slice(chunk);
+        installation.write(&mut buffer[..chunk.len()]).ok()?;
+    }
+    let (verified, stored) = installation.verify(digest).ok()?;
+    black_box((verified.generation(), stored.fields()));
+    verified.activate().ok()
 }

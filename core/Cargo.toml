@@ -55,6 +55,10 @@ native_stored_image = [
   "dep:native_loader",
   "native_loader/stored_image",
 ]
+install_native_image = [
+  "native_stored_image",
+  "native_loader/install_stored_image",
+]
 crash = ["dep:crash", "task/crash", "executable/crash"]
 # A ring buffer of recent log lines in RAM, run-time log levels and the log
 # lines of the crash report. The board crate installs the ring, and mounts

@@ -24,6 +24,7 @@ shared_libraries = [
   "dep:io_error",
 ]
 stored_image = ["dep:code_store"]
+install_stored_image = ["stored_image", "code_store/prepare_image"]
 gdb-jit = ["dep:critical-section"]
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
 fuzzing = []

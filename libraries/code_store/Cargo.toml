@@ -12,6 +12,9 @@ workspace = true
 [lib]
 name = "code_store"
 
+[features]
+prepare_image = []
+
 [dependencies]
 portable-atomic.workspace = true
 sha2.workspace = true

@@ -24,6 +24,7 @@ native_stored_image = [
   "native_loader",
   "xila/native_stored_image",
 ]
+install_native_image = ["native_stored_image", "xila/install_native_image"]
 code_store = ["xila/code_store"]
 console_protocol = ["dep:console_protocol"]
 console_protocol_debugging = ["console_protocol", "console_protocol/debugging"]

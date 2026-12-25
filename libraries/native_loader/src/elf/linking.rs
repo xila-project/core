@@ -40,7 +40,7 @@ impl<'a, A: Abi> Elf<'a, A> {
         if A::ARCH == Arch::Xtensa {
             return Err(Error::WrongMachine);
         }
-        Self::parse_image(bytes, true, library)
+        Self::parse_image(bytes, bytes.len(), true, library)
     }
 
     fn values(&self, tag: usize) -> impl Iterator<Item = usize> + '_ {

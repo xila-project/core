@@ -5,17 +5,14 @@
    rounds the image base down to the segment alignment. */
 ENTRY(_xila_start)
 PHDRS {
-  text PT_LOAD FILEHDR PHDRS FLAGS(5);
-  rodata PT_LOAD FLAGS(4);
+  rodata PT_LOAD FILEHDR PHDRS FLAGS(4);
+  text PT_LOAD FLAGS(5);
   dynamic PT_DYNAMIC FLAGS(4);
   abi PT_NOTE FLAGS(4);
 }
 SECTIONS {
-  . = EXECUTION_BASE + SIZEOF_HEADERS;
-  .text : { *(.literal .literal.* .text .text.*) } :text
-  /* Continue at the same file offset through the data address. */
-  . = ALIGN(16) - EXECUTION_BASE + DATA_BASE;
-  .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } :rodata
+  /* A forward reader needs the notes and both tables before the first target. */
+  . = DATA_BASE + SIZEOF_HEADERS;
   /* Align the descriptor after its 20-byte header even without a lifecycle note. */
   .note.xila.abi ALIGN(8) + 4 : {
     KEEP(*(.note.xila.abi))
@@ -26,23 +23,27 @@ SECTIONS {
     KEEP(*(.note.xila.abi.lifecycle))
   } :rodata :abi
   ASSERT(!DEFINED(__xila_startup_slot) || DEFINED(XILA_CURRENT_STARTUP),
-         "Set XILA_CURRENT_STARTUP to the address of xila_startup_accessor in the firmware")
-  /* The linker writes the final addresses. Nothing writes them later. */
+         "Set XILA_CURRENT_STARTUP to the firmware accessor or zero for installation")
+  .rel.dyn : { *(.rel.*) } :rodata
+  .rela.dyn : { *(.rela.*) } :rodata
+  .dynamic (READONLY) : { *(.dynamic) } :rodata :dynamic
+  . = ALIGN(16);
+  .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } :rodata
+  /* Only the linker or the installer writes these addresses. */
   .data.rel.ro (READONLY) : { *(.data.rel.ro .data.rel.ro.*) } :rodata
   .got (READONLY) : { *(.got .got.*) } :rodata
   .preinit_array (READONLY) : { KEEP(*(.preinit_array .preinit_array.*)) } :rodata
   .init_array (READONLY) : { KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*) .init_array)) } :rodata
   .fini_array (READONLY) : { KEEP(*(SORT_BY_INIT_PRIORITY(.fini_array.*) .fini_array)) } :rodata
   .got.loc : { *(.got.loc) } :rodata
-  .rel.dyn : { *(.rel.*) } :rodata
-  .rela.dyn : { *(.rela.*) } :rodata
   .dynsym : { *(.dynsym) } :rodata
   .dynstr : { *(.dynstr) } :rodata
   .hash : { *(.hash) } :rodata
   .gnu.hash : { *(.gnu.hash) } :rodata
-  .dynamic (READONLY) : { *(.dynamic) } :rodata :dynamic
   /* Keep the writable flag here, so that the loader names the reason. */
   .data : { *(.data .data.* .sdata .sdata.*) } :rodata
   .bss : { *(.bss .bss.* .sbss .sbss.* COMMON) } :rodata
+  . = ALIGN(16) - DATA_BASE + EXECUTION_BASE;
+  .text : { *(.literal .literal.* .text .text.*) } :text
   /DISCARD/ : { *(.comment .note.GNU-stack .eh_frame* .ARM.exidx* .xt.*) }
 }

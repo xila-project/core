@@ -103,7 +103,11 @@ impl Backend for Flash {
 fn build(address: usize, flags: &[&str]) -> Vec<u8> {
     let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures");
     // Each store has its own addresses.
-    let name = format!("stored.{}.{address:x}", std::process::id());
+    let name = format!(
+        "stored.{}.{:?}.{address:x}",
+        std::process::id(),
+        std::thread::current().id()
+    );
     let output = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let mut compiler = Command::new("cc");
     if flags.contains(&"-DXILA_FIXTURE_SDK") {
@@ -420,4 +424,96 @@ async fn workers_of_three_processes_keep_their_state() {
         }
     }
     assert_eq!(results, [Some(97), Some(98), None]);
+}
+
+#[cfg(feature = "install_stored_image")]
+mod installation {
+    use super::*;
+    use native_loader::{Installation, prefix_size};
+
+    fn install(
+        host: &Host,
+        mut file: Vec<u8>,
+        expected: Digest,
+    ) -> std::result::Result<(u32, Digest), Error> {
+        let size = file.len() as u32;
+        let count = prefix_size(&file[..256])?;
+        let (prefix, image) = file.split_at_mut(count);
+        let mut installation = Installation::begin(host.store, size, prefix)?;
+        for chunk in image.chunks_mut(256) {
+            installation.write(chunk)?;
+        }
+        let (verified, stored) = installation.verify(expected)?;
+        let generation = verified.generation();
+        assert_eq!(verified.activate().unwrap(), generation);
+        Ok((generation, stored))
+    }
+
+    #[test]
+    fn refuses_a_wrong_machine_before_erasing_and_checks_the_signed_digest() {
+        let host = Host::new();
+        let mut file = build(0, &[]);
+        let expected = digest(&file);
+        // SAFETY: the first block is unused. No store operation holds a mapping.
+        unsafe { host.write.add(FIRST).write(0) };
+        file[18] ^= 1;
+        assert_eq!(
+            install(&host, file.clone(), expected),
+            Err(Error::WrongMachine)
+        );
+        // SAFETY: the failed installation released its reservation.
+        assert_eq!(unsafe { host.write.add(FIRST).read() }, 0);
+        file[18] ^= 1;
+        file[9] ^= 1;
+        assert_eq!(
+            install(&host, file, expected),
+            Err(Error::Store(StoreError::Digest))
+        );
+        assert!(host.is_free());
+    }
+
+    #[test]
+    fn upgrade_while_running_then_reopen_the_store() {
+        let host = Host::new();
+        let first = build(0, &[]);
+        let (old, digest_one) = install(&host, first.clone(), digest(&first)).unwrap();
+        let image = StoredImage::open(host.store, old, digest_one).unwrap();
+        let mut running = start(&image, &["a"], None).unwrap();
+        assert!(poll(&mut running).is_pending());
+
+        let second = build(0, &["-DXILA_FIXTURE_UPGRADE"]);
+        let (new, digest_two) = install(&host, second.clone(), digest(&second)).unwrap();
+        assert_eq!(new, 2);
+        let lease = host
+            .store
+            .acquire(new, digest_two, code_store::Check::Always)
+            .unwrap();
+        assert_ne!(lease.address, host.address);
+        drop(lease);
+        assert_eq!(poll(&mut running), Poll::Ready(97));
+        drop(running);
+
+        // Keep the first generation for rollback through the trial boot.
+        // No subsequent operation uses the original store.
+        let flash = Flash {
+            write: host.write,
+            execute: ptr::with_exposed_provenance_mut(host.address - FIRST),
+        };
+        let layout = Layout {
+            identifier: 1,
+            start: 0,
+            end: SIZE as u32,
+        };
+        let store = Box::leak(Box::new(
+            Store::open(Box::leak(Box::new(flash)), layout).unwrap(),
+        ));
+        StoredImage::open(store, old, digest_one).unwrap();
+        let image = StoredImage::open(store, new, digest_two).unwrap();
+        let mut running = start(&image, &["a"], None).unwrap();
+        assert!(poll(&mut running).is_pending());
+        assert_eq!(poll(&mut running), Poll::Ready(98));
+        assert_eq!(store.retire(old, digest(&first)), Err(StoreError::Digest));
+        store.retire(old, digest_one).unwrap();
+        assert_eq!(store.reserve(1).unwrap().offset(), FIRST as u32);
+    }
 }

@@ -48,3 +48,27 @@ impl Digest {
         Ok(())
     }
 }
+
+/// Compute a digest incrementally with the store's firmware policy.
+#[cfg(feature = "prepare_image")]
+#[derive(Default)]
+pub struct ImageHash(Sha256);
+
+#[cfg(feature = "prepare_image")]
+impl ImageHash {
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    pub fn finish(self) -> Digest {
+        Digest(self.0.finalize().into())
+    }
+}
+
+#[cfg(feature = "prepare_image")]
+impl Digest {
+    /// Fields for a protected installation record, in the order of `Digest::decode`.
+    pub fn fields(&self) -> (u8, &[u8]) {
+        (SUITE, &self.0)
+    }
+}

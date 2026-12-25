@@ -9,6 +9,10 @@ mod library;
 pub use library::{Failure as LibraryFailure, LibraryStore};
 
 mod elf;
+#[cfg(feature = "install_stored_image")]
+mod installation;
+#[cfg(feature = "install_stored_image")]
+pub use installation::{Installation, prefix_size};
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub mod fuzzing;

@@ -26,14 +26,11 @@ def finish(path):
 def link(target, output):
     sdk = build.sdk_directory(target)
     output.mkdir(parents=True, exist_ok=True)
-    script = output / "stored.ld"
-    source = build.LOADER_POLICY_DIRECTORY / "fixtures/stored.ld"
-    script.write_text(source.read_text().replace(" (READONLY)", ""))
-    address = "0x10001" if target.startswith("thumb") else "0x10000"
+    script = sdk / "lib/stored.ld"
     arguments = ["-pie", "--no-dynamic-linker", "-Bsymbolic", "--apply-dynamic-relocs",
                  "--gc-sections", "--build-id=none", "-z", "max-page-size=16",
-                 "--defsym=EXECUTION_BASE=0x82000", "--defsym=DATA_BASE=0x82000",
-                 "--defsym=XILA_CURRENT_STARTUP=" + address, "-T", script]
+                 "--defsym=EXECUTION_BASE=0", "--defsym=DATA_BASE=0",
+                 "--defsym=XILA_CURRENT_STARTUP=0", "-T", script]
 
     # Use the runtime without the default RAM linker script.
     cargo, env = build.rust_example_cargo()

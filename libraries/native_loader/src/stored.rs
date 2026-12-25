@@ -39,6 +39,13 @@ pub(crate) struct StoredProgram {
     _lease: Lease<'static>,
 }
 
+pub(crate) fn check_image(bytes: &[u8], execution: usize) -> Result<Elf<'_, Native>, Error> {
+    let elf = Elf::<Native>::parse(bytes)?;
+    elf.check_startup(startup_accessor as *const () as usize)?;
+    elf.check_stored(bytes.as_ptr().addr(), execution)?;
+    Ok(elf)
+}
+
 impl StoredImage {
     /// Check the digest and the ELF rules of the image. Launches do not repeat the ELF
     /// checks. Get the generation and the digest from authenticated metadata.
@@ -49,10 +56,9 @@ impl StoredImage {
     ) -> Result<Self, Error> {
         store
             .inspect(generation, digest, |bytes, address| {
-                let elf = Elf::<Native>::parse(bytes)?;
-                elf.check_startup(startup_accessor as *const () as usize)?;
-                elf.check_stored(bytes.as_ptr().addr(), address)?;
-                let base = NonNull::new(ptr::with_exposed_provenance_mut::<u8>(elf.start))
+                let elf = check_image(bytes, address)?;
+                let start = if elf.start == 0 { address } else { elf.start };
+                let base = NonNull::new(ptr::with_exposed_provenance_mut::<u8>(start))
                     .ok_or(Error::StoredPlacement)?;
                 Ok(Self {
                     store,

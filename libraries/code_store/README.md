@@ -1,6 +1,9 @@
 # Immutable image store
 
-Enable `xila/code_store`. The library uses no heap. No board has a backend yet.
+Enable `xila/code_store`. The library uses no heap. The optional `prepare_image` feature
+exposes incremental image hashes, digest fields and inspection of a reserved or
+verified extent. The native installer uses it to check the placement and the
+mapped bytes before activation.
 Run `cargo test --locked -p xila-code-store` for the NOR flash tests and `mise run size:probe -- --code-store` for the Cortex-M4F comparison.
 
 Give `Store::open` exclusive access to a trusted partition range with stable geometry. Erase its first 8192 bytes before the first use.

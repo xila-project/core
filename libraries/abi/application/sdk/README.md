@@ -116,6 +116,7 @@ xila-sdk-0.1-<target>/
     libxila_posix.a         the POSIX layer; also defines xila_main, which calls main
     libc.a, libm.a          picolibc (libm.a is empty: the math library is inside libc.a)
     xila-static-pie.ld      the loader's linker script
+    stored.ld               immutable programs for the code store, except on Xtensa
   rust/xila-sys/             standalone Rust crate
     Cargo.toml, Cargo.lock
     src/                    raw bindings, optional entry runtime and graphics module
@@ -243,6 +244,30 @@ builds its `hexdump.elf` and its `link-archive` archive (`libhexdump.a`, entry
 `xila_linked_hexdump`) for every target and reports both sizes, and Core's test
 runs the same suite against the loaded ELF and the linked archive
 (`libraries/executable/tests/sdk.rs`, `test:native-loader`).
+
+## Link a program for installation in the code store
+
+For Arm or RISC-V, build a position-independent object without writable static
+storage. Set `SDK` to the SDK directory and `RUNTIME` to the compiler runtime
+archive for the same target. Use the zero bases for a movable program.
+The firmware supplies the startup accessor when it installs the signed file.
+
+```sh
+ld.lld -pie --no-dynamic-linker -Bsymbolic --apply-dynamic-relocs \
+  -z max-page-size=16 --gc-sections --build-id=none \
+  --defsym=EXECUTION_BASE=0 --defsym=DATA_BASE=0 --defsym=XILA_CURRENT_STARTUP=0 \
+  -T "$SDK/lib/stored.ld" "$SDK/lib/crt0.o" hello.o -L"$SDK/lib" \
+  --start-group -lxila_posix -lxila -lc "$RUNTIME" --end-group -o hello.elf &&
+llvm-objcopy --strip-all --set-section-flags .got=alloc,readonly,contents \
+  --set-section-flags .dynamic=alloc,readonly,contents \
+  --set-section-flags .data.rel.ro=alloc,readonly,contents hello.elf
+```
+
+LLD marks these sections writable. Clear this flag only on linker metadata
+and relocated constants. Keep the relocation table and target attributes.
+Sign the resulting ELF file. Use it with the `install_stored_image` feature.
+The table must fit in the first 4096 bytes with the headers, notes and dynamic
+section. The installer accepts one table in increasing target order.
 
 ## Link an SDK example
 

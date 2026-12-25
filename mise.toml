@@ -80,7 +80,7 @@ depends = ["localization:host-check", "localization:guest-check"]
 
 [tasks."clippy:host"]
 description = "Run Clippy for the Linux host target"
-run = "cargo clippy --workspace --target x86_64-unknown-linux-gnu --features xila/graphics,xila/graphics_rendering_xrgb8888,xila/log_ring_buffer,xila-drivers-core/log_device,xila/file_browser_actions,xila/heap_statistics,xila/native_stored_image,xila-drivers-peripherals/sensor --all-targets -- -D warnings"
+run = "cargo clippy --workspace --target x86_64-unknown-linux-gnu --features xila/graphics,xila/graphics_rendering_xrgb8888,xila/log_ring_buffer,xila-drivers-core/log_device,xila/file_browser_actions,xila/heap_statistics,xila/install_native_image,xila-drivers-peripherals/sensor --all-targets -- -D warnings"
 
 [tasks."clippy:guest"]
 description = "Run Clippy for the WASM guest target"
@@ -238,7 +238,7 @@ rustup toolchain install {{ vars.nightly_version }} --profile minimal --componen
 export XILA_STORED_HELLO="$PWD/target/stored-hello"
 uv run --no-project python tools/sdk/stored_hello.py \
   "$XILA_STORED_HELLO" ${XILA_SDK_TARGET:+--target="$XILA_SDK_TARGET"}
-cargo test --locked -p xila-native-loader --features stored_image --lib -- stored_sdk_hello --ignored
+cargo test --locked -p xila-native-loader --features install_stored_image --lib -- stored_sdk_hello --ignored
 """
 
 [tasks."test:native-loader"]
@@ -255,7 +255,7 @@ cargo test --locked -p xila-executable --features native-executables --lib --tes
 cargo test --locked -p xila-executable --features gdb-jit,native-linked,graphics,network \
   --test sdk -- registers_sdk_image_symbols --exact
 # The loader's own tests: 32-bit classes, symbol files and launches from the code store.
-cargo test --locked -p xila-native-loader --features gdb-jit,shared_libraries,stored_image
+cargo test --locked -p xila-native-loader --features gdb-jit,shared_libraries,install_stored_image
 """
 
 [tasks."fuzz:run"]

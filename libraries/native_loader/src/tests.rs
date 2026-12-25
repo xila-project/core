@@ -1233,6 +1233,37 @@ mod stored {
         assert_eq!(check::<A>(&file, data, EXECUTION), invalid);
     }
 
+    #[cfg(feature = "install_stored_image")]
+    #[test]
+    fn refuses_an_unmoved_arm_relative_word() {
+        let mut file = image::<Arm32>(0, 0);
+        let invalid = Err(Error::StoredRelocation);
+        assert_eq!(check::<Arm32>(&file, EXECUTION, EXECUTION), invalid);
+        put::<Arm32>(&mut file, SLOT, EXECUTION + 0x101);
+        check::<Arm32>(&file, EXECUTION, EXECUTION).unwrap();
+        put::<Arm32>(&mut file, SLOT, EXECUTION + STORED);
+        assert_eq!(check::<Arm32>(&file, EXECUTION, EXECUTION), invalid);
+    }
+
+    #[cfg(feature = "install_stored_image")]
+    #[test]
+    fn refuses_a_short_arm_relocation_table() {
+        let mut file = image::<Arm32>(0, 0);
+        put::<Arm32>(&mut file, SLOT, EXECUTION + 0x101);
+        let section = FILE + section_header_size::<Arm32>();
+        put::<Arm32>(&mut file, section + 4, 9); // SHT_REL
+        put::<Arm32>(&mut file, section + 12, RELOC);
+        put::<Arm32>(&mut file, section + 16, RELOC);
+        put::<Arm32>(&mut file, section + 20, 8);
+        check::<Arm32>(&file, EXECUTION, EXECUTION).unwrap();
+        put::<Arm32>(&mut file, section + 20, 16);
+        assert_eq!(
+            check::<Arm32>(&file, EXECUTION, EXECUTION),
+            Err(Error::InvalidRelocationTable)
+        );
+    }
+
+    #[cfg(feature = "install_stored_image")]
     #[test]
     #[ignore = "link the 32-bit SDK examples first: mise run sdk:stored-hello"]
     fn stored_sdk_hello() {
@@ -1244,15 +1275,32 @@ mod stored {
             for name in ["c.elf", "rust.elf", "writable.elf"] {
                 let bytes = std::fs::read(directory.join(name)).unwrap();
                 let elf = Elf::<A>::parse(&bytes).unwrap();
-                elf.check_startup(accessor).unwrap();
-                assert_eq!(elf.check_startup(0), Err(Error::StoredRelocation));
-                let result = elf.check_stored(0x82000, 0x82000);
-                let expected = if name == "writable.elf" {
-                    Err(Error::WritableStorage)
-                } else {
-                    Ok(())
-                };
-                assert_eq!(result, expected, "{target} {name}");
+                use crate::elf::stream::{Relocations, prefix};
+                elf.check_startup(0).unwrap();
+                let slot = elf.check_abi().unwrap().unwrap();
+                for (address, accessor) in [(0x41000, accessor), (0x90f0_3000, accessor + 0x200)] {
+                    let mut relocated = bytes.clone();
+                    let count = prefix::<A>(&bytes[..256]).unwrap();
+                    let (header, body) = relocated.split_at_mut(count);
+                    let (_, mut table) =
+                        Relocations::prepare::<A>(header, bytes.len(), address, accessor).unwrap();
+                    for chunk in body.chunks_mut(256) {
+                        table.apply::<A>(chunk).unwrap();
+                    }
+                    let moved = Elf::<A>::parse(&relocated).unwrap();
+                    moved.check_startup(accessor).unwrap();
+                    assert_eq!(moved.check_startup(0), Err(Error::StoredRelocation));
+                    let result = moved.check_stored(address, address);
+                    if name == "writable.elf" {
+                        assert_eq!(result, Err(Error::WritableStorage));
+                        continue;
+                    }
+                    result.unwrap();
+                    let mut reference = bytes.clone();
+                    elf.relocate(&mut reference, address, address).unwrap();
+                    put::<A>(&mut reference, slot, accessor);
+                    assert_eq!(relocated, reference, "{target} {name}");
+                }
             }
         }
         // The script checks the RISC-V attributes against the SDK target.
