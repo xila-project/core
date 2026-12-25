@@ -59,8 +59,14 @@ impl<C: Sensor + Send> PeripheralHandle for SensorHandle<C> {
         command == SELECT_QUANTITY::IDENTIFIER
     }
 
-    // The lower half gets no call at the last close. The code that ends a
-    // session costs about 340 bytes of flash (core#1332).
+    // The code that ends a session costs about 340 bytes of flash. A sensor
+    // without `stop` does not pay for it.
+    const HAS_SESSION_END: bool = C::HAS_STOP;
+
+    fn end_session(&mut self) {
+        self.controller.stop();
+    }
+
     fn start_session(&mut self) {
         self.selected = None;
     }

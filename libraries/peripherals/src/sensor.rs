@@ -42,13 +42,18 @@ pub enum Error {
 }
 
 pub trait Sensor {
+    /// Set to true when [`Self::stop`] does something, for example for a sensor
+    /// with a continuous mode. The node does not call `stop` without it.
+    const HAS_STOP: bool = false;
+
     /// Return stable limits for each supported quantity, or None if absent.
     fn limits(&self, quantity: Quantity) -> Option<SamplingLimits>;
 
     /// Try once without waiting or allocating. When no result is available,
     /// start a conversion if none runs and return [`Error::Busy`]. The next
-    /// successful call returns the result of that conversion, which can be
-    /// older than this opening of the node. Return only a result of the
+    /// successful call returns the result of that conversion. Without
+    /// [`Self::HAS_STOP`], it can be older than this opening of the node.
+    /// Return only a result of the
     /// requested quantity. When a conversion of another quantity runs, return
     /// [`Error::Busy`]. The caller requests only quantities that have limits.
     fn sample(&mut self, quantity: Quantity) -> Result<Sample, Error>;
@@ -64,6 +69,22 @@ pub trait Sensor {
     /// Invoke it from task context only. An interrupt handler must defer
     /// notification because the readiness hub can free waiter storage.
     fn set_readiness_callback(&mut self, notify: fn());
+
+    /// Stop conversion after the last descriptor of the node closes, also when
+    /// the program ended without a close. The node calls it only with
+    /// [`Self::HAS_STOP`], from task context, and before the next opening. It
+    /// can come after each opening, also when no conversion ran.
+    ///
+    /// Try once without waiting or allocating. Discard the running conversion
+    /// and each result that was not read, so that the next [`Self::sample`]
+    /// cannot return it. [`Self::sample_ready`] is then true: invoke the
+    /// readiness callback if it was false.
+    ///
+    /// A close has no receiver for an error. A driver that cannot stop the
+    /// sensor, for example because another device uses the shared bus, still
+    /// discards the results. It stops the sensor at a later call, or
+    /// [`Self::sample`] reports the error. The sensor uses power until then.
+    fn stop(&mut self) {}
 }
 
 #[cfg(feature = "mock")]

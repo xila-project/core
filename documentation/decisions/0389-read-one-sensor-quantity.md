@@ -109,9 +109,8 @@ and writes directly into caller storage. No read allocates memory.
   samples. A later change can permit more openings without a new ABI.
 - Acceleration and angular velocity need two reads and can come from two
   conversions.
-- The driver gets no call at the last close, so a continuous conversion does
-  not stop. The code that ends a session costs about 340 bytes of flash.
-  [Issue 1332](https://github.com/xila-project/core/issues/1332) tracks it.
+- [0419](0419-stop-a-sensor-after-the-last-close.md) stops a continuous
+  conversion after the last close.
 - [Chip adapters](https://github.com/xila-project/core/issues/1323) and
   [board wiring](https://github.com/xila-project/platforms/issues/612) are
   separate work.

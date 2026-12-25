@@ -56,3 +56,23 @@ impl Sensor for SensorMock<'_> {
     // The mock never has a conversion that runs, so it has nothing to report.
     fn set_readiness_callback(&mut self, _: fn()) {}
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_stop_keeps_the_state_of_the_sensor() {
+        const { assert!(!SensorMock::HAS_STOP) };
+        let connected = AtomicBool::new(true);
+        let channels = [(Quantity::Temperature, [21_500, 0, 0])];
+        let mut sensor = SensorMock::new(&channels, &connected);
+
+        sensor.sample(Quantity::Temperature).unwrap();
+        sensor.stop();
+
+        let sample = sensor.sample(Quantity::Temperature).unwrap();
+        assert_eq!(sample.values, [21_500, 0, 0]);
+        assert_eq!(sample.timestamp_microseconds, 2_000_000);
+    }
+}
