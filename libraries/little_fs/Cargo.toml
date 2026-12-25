@@ -10,6 +10,11 @@ workspace = true
 
 [features]
 storage-format = ["file_system/storage-format"]
+# The size and the free space of a volume.
+volume_statistics = [
+  "file_system/volume_statistics",
+  "littlefs2-sys/volume_statistics",
+]
 # Test hooks for tests in other crates:
 # `FileSystem::create_entry_without_attributes`.
 test_harness = []

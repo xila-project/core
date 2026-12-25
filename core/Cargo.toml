@@ -69,6 +69,13 @@ storage-format = [
   "virtual_file_system/storage-format",
   "little_fs/storage-format",
 ]
+# The size and the free space of a volume:
+# `virtual_file_system::VirtualFileSystem::get_volume_statistics` (decision
+# record 0418). Off on boards with little flash.
+volume_statistics = [
+  "virtual_file_system/volume_statistics",
+  "little_fs/volume_statistics",
+]
 # Factory reset and the boot-time recovery prompt for a lost password:
 # `authentication::recovery` (decision record 0348). The board crate chooses
 # it and the trigger. Off on boards with little flash.

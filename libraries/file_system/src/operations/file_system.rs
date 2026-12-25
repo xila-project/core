@@ -11,6 +11,19 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         Ok(false)
     }
 
+    /// Read the size and the free space of the volume.
+    ///
+    /// A backend without a fixed size, such as a file system in the heap, keeps
+    /// the default implementation. It reports [`io_error::Kind::Unsupported`].
+    /// A backend must not return zero for a value that it does not know.
+    ///
+    /// The call can read all the metadata of the volume without a yield.
+    /// It does not check the volume: damaged metadata can give a wrong count.
+    #[cfg(feature = "volume_statistics")]
+    fn get_volume_statistics(&self) -> Result<crate::VolumeStatistics> {
+        Err(io_error::Kind::Unsupported)
+    }
+
     /// Return whether this backend enforces confined, non-following namespace
     /// semantics for operations beneath a directory root.
     ///

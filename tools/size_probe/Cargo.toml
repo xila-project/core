@@ -50,6 +50,7 @@ multicast_dns_services = ["multicast_dns", "xila/multicast_dns_services"]
 services = ["xila/services"]
 terminal_interrupt = ["xila/terminal_interrupt"]
 tcp_client_device = ["xila/tcp_client_device"]
+volume_statistics = ["xila/volume_statistics"]
 
 [profile.release-embedded]
 inherits = "release"

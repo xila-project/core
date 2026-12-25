@@ -583,6 +583,9 @@ static lfs_ssize_t lfs_file_read_(lfs_t *lfs, lfs_file_t *file,
 static int lfs_file_close_(lfs_t *lfs, lfs_file_t *file);
 static lfs_soff_t lfs_file_size_(lfs_t *lfs, lfs_file_t *file);
 
+#ifdef XILA_VOLUME_STATISTICS
+static int lfs_fs_size_count(void *p, lfs_block_t block);
+#endif
 static lfs_ssize_t lfs_fs_size_(lfs_t *lfs);
 static int lfs_fs_traverse_(lfs_t *lfs,
         int (*cb)(void *data, lfs_block_t block), void *data,
@@ -3011,6 +3014,15 @@ static int lfs_ctz_traverse(lfs_t *lfs,
     }
 
     lfs_off_t index = lfs_ctz_index(lfs, &(lfs_off_t){size-1});
+
+#ifdef XILA_VOLUME_STATISTICS
+    // Xila: the size of a file gives its number of blocks. A count does not
+    // need to read each block of the file.
+    if (cb == lfs_fs_size_count) {
+        *(lfs_size_t*)data += index + 1;
+        return 0;
+    }
+#endif
 
     while (true) {
         int err = cb(data, head);

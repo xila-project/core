@@ -86,6 +86,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "multiversion")]
     let builder = builder.flag("-DLFS_MULTIVERSION");
 
+    #[cfg(feature = "volume_statistics")]
+    builder.define("XILA_VOLUME_STATISTICS", None);
+
     builder.compile("lfs-sys");
 
     let bindgen = bindgen::Builder::default()

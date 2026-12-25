@@ -21,6 +21,8 @@ trace = []
 malloc = []
 software-intrinsics = []
 multiversion = []
+# Calculate the blocks of a file from its size in `lfs_fs_size` (XILA.md).
+volume_statistics = []
 
 # unstable features -- enabling one of the following features may break semantic versioning guarantees
 

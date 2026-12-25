@@ -7,6 +7,8 @@ mod links;
 mod mounts;
 mod namespace;
 mod utilities;
+#[cfg(feature = "volume_statistics")]
+mod volume_statistics;
 
 #[cfg(feature = "storage-format")]
 pub use format::{FormatFunction, FormatOutcome, FormatTarget};

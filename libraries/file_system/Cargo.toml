@@ -24,6 +24,9 @@ drivers_core = { workspace = true }
 
 [features]
 storage-format = []
+# The size and the free space of a volume:
+# `FileSystemOperations::get_volume_statistics`.
+volume_statistics = []
 test_harness = []
 std = []
 default = []
