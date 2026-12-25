@@ -189,6 +189,24 @@ impl<'a> Store<'a> {
         Ok(inspect(bytes, lease.address))
     }
 
+    /// The active image with the lowest generation above `after`, and its recorded
+    /// digest. Start with 0. The only owner of a store can thus retire each image that
+    /// its own records do not name.
+    pub fn next_active(&self, after: u32) -> Result<Option<(u32, Digest)>> {
+        let mut journal = self.lock()?;
+        let mut next: Option<(u32, Digest)> = None;
+        for slot in 0..SLOTS {
+            if let Some(record) = journal.read(slot)?
+                && !record.retired
+                && record.generation > after
+                && next.is_none_or(|(generation, _)| record.generation < generation)
+            {
+                next = Some((record.generation, record.digest));
+            }
+        }
+        Ok(next)
+    }
+
     /// Stop new acquisitions. Existing leases still exclude this extent.
     ///
     /// Compare only the recorded digest, so that a damaged image can also give its

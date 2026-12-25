@@ -385,6 +385,7 @@ fn measure_store(
         },
     )?;
     black_box(&lease);
+    black_box(store.next_active(black_box(0))?);
     store.retire(generation, digest)
 }
 

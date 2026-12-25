@@ -398,3 +398,35 @@ fn retire_a_damaged_image_with_its_recorded_digest() {
     assert_eq!(again, Err(Error::Missing));
     assert_eq!(store.reserve(3 * BLOCK).unwrap().offset(), FIRST);
 }
+
+#[test]
+fn list_the_active_images_by_generation() {
+    let (old, new) = (digest(OLD), digest(NEW));
+    let mut flash = Flash::blank();
+    let list = |store: &Store| {
+        let mut images = Vec::new();
+        while let Some(image) = store
+            .next_active(images.last().map_or(0, |(generation, _)| *generation))
+            .unwrap()
+        {
+            images.push(image);
+        }
+        images
+    };
+    let store = flash.open();
+    assert_eq!(list(&store), []);
+    install(&store, OLD).unwrap();
+    install(&store, NEW).unwrap();
+    store.retire(1, old).unwrap();
+    assert_eq!(list(&store), [(2, new)]);
+
+    // A damaged newest bank returns the retired image.
+    let mut damaged = flash.clone();
+    damaged.bytes[(LAYOUT.start + BLOCK) as usize + 24] ^= 2;
+    assert_eq!(list(&damaged.open()), [(1, old), (2, new)]);
+
+    // The new image uses the first slot again.
+    let store = flash.open();
+    install(&store, OLD).unwrap();
+    assert_eq!(list(&store), [(2, new), (4, old)]);
+}
