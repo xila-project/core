@@ -10,8 +10,10 @@
 //! body. Strings are UTF-8. A string with a one byte length holds up to 255
 //! bytes. One `write` carries exactly one command frame. A `write` that
 //! carries a partial frame, two frames or a frame longer than the transmit
-//! buffer fails. A `read` returns bytes of the event stream. An event frame
-//! can span several `read` calls.
+//! buffer fails. A command that waits for an acknowledgement has less room,
+//! because the device also needs room for the connect packet. A longer one fails
+//! with `MessageTooLarge`, and the session continues. A `read` returns bytes of
+//! the event stream. An event frame can span several `read` calls.
 //!
 //! ## Commands
 //!

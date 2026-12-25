@@ -1086,6 +1086,152 @@ async fn large_publications_wait_for_room_in_the_buffer() {
     .await;
 }
 
+/// Open a session with the default buffers. Write the largest command of each kind that waits for
+/// an acknowledgement: the broker gets it, and the application gets its result. The same command
+/// with one byte more fails, and the session continues. `size` is the largest frame.
+async fn check_largest_commands(port: u16, connect: &[u8], accepted: &[u8], size: usize) {
+    within(async {
+        let version_5 = connect[5] == 5;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(port).await;
+        write(&device, &mut context, connect).await.unwrap();
+        accept(&mut listener, port).await;
+        packet(&mut listener).await;
+        send(&mut listener, accepted).await;
+        assert_eq!(event(&device, &mut context, 64).await[0], 0x81);
+
+        let text = |length| "f".repeat(length);
+        let command = |kind, size: usize| match kind {
+            0 => publish(1, "n", &std::vec![7; size - 9]),
+            1 => subscribe(1, &text(size - 6)),
+            _ => unsubscribe(&text(size - 5)),
+        };
+        for kind in 0..3 {
+            let longer = command(kind, size + 1);
+            assert_eq!(
+                write(&device, &mut context, &longer).await,
+                Err(Kind::MessageTooLarge),
+                "command {kind}"
+            );
+            let largest = identified(7, command(kind, size));
+            assert_eq!(largest.len(), size);
+            write(&device, &mut context, &largest).await.unwrap();
+            let sent = packet(&mut listener).await;
+            let content = &largest[largest.len() - 600..];
+            // The options of a subscription are the last byte.
+            let end = sent.len() - usize::from(kind == 1);
+            assert_eq!(&sent[end - 600..end], content);
+            // The length of these packets has two bytes.
+            let [high, low] = if kind == 0 {
+                publish_identifier(&sent)
+            } else {
+                [sent[3], sent[4]]
+            };
+            let answer: &[u8] = match (kind, version_5) {
+                (0, _) => &[0x40, 2, high, low],
+                (1, false) => &[0x90, 3, high, low, 1],
+                (1, true) => &[0x90, 4, high, low, 0, 1],
+                (_, false) => &[0xb0, 2, high, low],
+                (_, true) => &[0xb0, 4, high, low, 0, 0],
+            };
+            send(&mut listener, answer).await;
+            assert_eq!(event(&device, &mut context, 64).await, [0x84, 2, 0, 7, 0]);
+        }
+        // A session with a will sends the packet only after this command.
+        let disconnect = build(0x05, b"");
+        write(&device, &mut context, &disconnect).await.unwrap();
+        assert_eq!(packet(&mut listener).await[0], 0xe0);
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+const ACCEPTED: &[u8] = &[0x20, 2, 0, 0];
+const ACCEPTED_5: &[u8] = &[0x20, 3, 0, 0, 0];
+
+#[task::test]
+async fn write_refuses_a_command_that_does_not_fit() {
+    let connect = |protocol, port| connect(protocol, 1, 0, port, "x");
+    check_largest_commands(51240, &connect(4, 51240), ACCEPTED, 979).await;
+    check_largest_commands(51241, &connect(5, 51241), ACCEPTED_5, 979).await;
+}
+
+#[task::test]
+async fn long_credentials_leave_less_room_for_a_command() {
+    let (identifier, secret) = ("i".repeat(64), "s".repeat(128));
+    let connect =
+        |protocol, port| connect_frame(1, protocol, 1, 0, port, 0, &identifier, &secret, &secret);
+    check_largest_commands(51242, &connect(4, 51242), ACCEPTED, 660).await;
+    check_largest_commands(51243, &connect(5, 51243), ACCEPTED_5, 660).await;
+}
+
+#[task::test]
+async fn an_assigned_identifier_leaves_less_room_for_a_command() {
+    // The property 0x12 is the client identifier that the broker assigned, with the longest length.
+    let accepted = [&[0x20, 70, 0, 0, 67, 0x12, 0, 64][..], &[b'i'; 64]].concat();
+    let connect = connect(5, 1, 0, 51244, "");
+    check_largest_commands(51244, &connect, &accepted, 916).await;
+}
+
+#[task::test]
+async fn a_broker_without_quality_1_gets_the_largest_subscription() {
+    within(async {
+        const PORT: u16 = 51245;
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+        let command = connect(5, 1, 0, PORT, "x");
+        write(&device, &mut context, &command).await.unwrap();
+        accept(&mut listener, PORT).await;
+        packet(&mut listener).await;
+        // The property 0x24 is the largest QoS.
+        send(&mut listener, &[0x20, 5, 0, 0, 2, 0x24, 0]).await;
+        assert_eq!(event(&device, &mut context, 64).await[0], 0x81);
+        let longer = subscribe(0, &"f".repeat(980 - 6));
+        assert_eq!(
+            write(&device, &mut context, &longer).await,
+            Err(Kind::MessageTooLarge)
+        );
+        let largest = subscribe(0, &"f".repeat(979 - 6));
+        write(&device, &mut context, &largest).await.unwrap();
+        assert_eq!(packet(&mut listener).await[0], 0x82);
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_connect_packet_that_does_not_fit_ends_the_session() {
+    within(async {
+        const PORT: u16 = 51246;
+        let manager = initialize().await;
+        let command = connect_frame(1, 5, 1, 0, PORT, 0, "x", "user", &"s".repeat(6));
+        // The frame has the smallest permitted buffer. The packet needs one byte more.
+        let configuration = Configuration {
+            transmit_buffer_size: command.len() as u16 + 8,
+            ..Configuration::DEFAULT
+        };
+        let device = MqttClientDevice::new(manager, task_manager(), configuration);
+        let mut context = open(&device);
+        let mut listener = listen(PORT).await;
+        write(&device, &mut context, &command).await.unwrap();
+        accept(&mut listener, PORT).await;
+        let kind = Kind::MessageTooLarge.id().to_le_bytes();
+        assert_eq!(
+            event(&device, &mut context, 64).await,
+            [0x83, 2, 0, kind[0], kind[1]]
+        );
+        device.close(&mut context).unwrap();
+        listener.close_forced().await;
+    })
+    .await;
+}
+
 #[task::test]
 async fn a_subscription_waits_while_eight_publications_wait_for_acknowledgements() {
     within(async {
@@ -1174,11 +1320,24 @@ async fn commands_written_before_a_close_are_sent() {
 
 /// A `CONNECT` frame with the retained will `s` = `off` at QoS 1.
 fn connect_with_will(port: u16) -> Vec<u8> {
-    let mut frame = connect(4, 0b1_1101, 0, port, "x");
+    add_will(connect(4, 0b1_1101, 0, port, "x"))
+}
+
+fn add_will(mut frame: Vec<u8>) -> Vec<u8> {
     frame.extend(short(b"s"));
     frame.extend(short(b"off"));
     frame[1] = u8::try_from(frame.len() - 3).unwrap();
     frame
+}
+
+#[cfg(feature = "mqtt_last_will")]
+#[task::test]
+async fn a_will_leaves_less_room_for_a_command() {
+    check_largest_commands(51247, &connect_with_will(51247), ACCEPTED, 975).await;
+    // Here the limit is only one byte below that of the client library. Thus the test fails when
+    // a new version of the library adds a property to the packet.
+    let connect = connect_frame(1, 5, 0b1_1101, 0, 51248, 0, "x", "user", &"s".repeat(6));
+    check_largest_commands(51248, &add_will(connect), ACCEPTED_5, 965).await;
 }
 
 #[cfg(not(feature = "mqtt_last_will"))]
