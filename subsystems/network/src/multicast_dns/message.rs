@@ -13,7 +13,11 @@
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use smoltcp::wire::IpCidr;
 
-use super::configuration::MAXIMUM_HOST_NAME_LENGTH;
+#[cfg(feature = "multicast_dns_lookup")]
+pub(crate) mod query;
+
+/// The longest label of a host name: the DNS limit.
+pub(crate) const MAXIMUM_HOST_NAME_LENGTH: usize = 63;
 
 /// The size of a message header.
 const HEADER_SIZE: usize = 12;
@@ -44,7 +48,7 @@ pub(crate) const TIME_TO_LIVE: u32 = 120;
 /// (RFC 6762 section 6.7).
 const LEGACY_TIME_TO_LIVE: u32 = 10;
 
-/// The label that follows the host name in every name of this responder.
+/// The last label of every name.
 const TOP_LABEL: &[u8] = b"local";
 
 /// The largest message that [`write_probe`], [`write_announcement`] and
@@ -158,17 +162,24 @@ pub(crate) struct Question {
     pub known_ipv6: bool,
 }
 
-/// The host name of this responder: one label under `local`.
+/// A name under `local`. The responder has one label before `local`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Name<'a> {
-    label: &'a [u8],
+    host: &'a [u8],
 }
 
 impl<'a> Name<'a> {
-    pub(crate) fn new(label: &'a str) -> Self {
+    /// The name `<host>.local`.
+    pub(crate) fn new(host: &'a str) -> Self {
         Self {
-            label: label.as_bytes(),
+            host: host.as_bytes(),
         }
+    }
+
+    fn labels(&self) -> impl Iterator<Item = &'a [u8]> {
+        self.host
+            .split(|byte| *byte == b'.')
+            .chain(core::iter::once(TOP_LABEL))
     }
 
     /// Whether the name that starts at `start` in `packet` is this name,
@@ -178,24 +189,20 @@ impl<'a> Name<'a> {
         let mut position = start;
         let mut end = None;
         let mut jumps = 0;
-        let mut index = 0;
+        let mut expected = self.labels();
         let mut matches = true;
         loop {
             let length = *packet.get(position)?;
             match length & 0xC0 {
                 0x00 => {
                     if length == 0 {
-                        matches &= index == 2;
+                        matches &= expected.next().is_none();
                         return Some((matches, end.unwrap_or(position + 1)));
                     }
                     let label = packet.get(position + 1..position + 1 + usize::from(length))?;
-                    let expected: &[u8] = match index {
-                        0 => self.label,
-                        1 => TOP_LABEL,
-                        _ => &[],
-                    };
-                    matches &= label.eq_ignore_ascii_case(expected);
-                    index += 1;
+                    matches &= expected
+                        .next()
+                        .is_some_and(|expected| label.eq_ignore_ascii_case(expected));
                     position += 1 + usize::from(length);
                 }
                 0xC0 => {
@@ -452,11 +459,11 @@ impl<'a> Writer<'a> {
     }
 
     fn name(&mut self, name: &Name<'_>) {
-        // A label of at most 63 bytes, checked when the name is chosen.
-        self.bytes(&[name.label.len() as u8]);
-        self.bytes(name.label);
-        self.bytes(&[TOP_LABEL.len() as u8]);
-        self.bytes(TOP_LABEL);
+        // Each label has at most 63 bytes, checked when the name is chosen.
+        for label in name.labels() {
+            self.bytes(&[label.len() as u8]);
+            self.bytes(label);
+        }
         self.bytes(&[0]);
     }
 

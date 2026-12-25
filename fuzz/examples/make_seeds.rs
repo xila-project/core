@@ -649,6 +649,14 @@ fn dns_response(root: &Path) {
     ];
     write_all(root, "dns_response", seeds.iter().map(Vec::as_slice));
     multicast_dns_message(root);
+    multicast_dns_answer(root);
+}
+
+fn multicast_dns_answer(root: &Path) {
+    let mut answer = vec![0u8, 0x12, 0x34, 0x84, 0, 0, 1, 0, 1, 0, 0, 0, 0];
+    answer.extend_from_slice(b"\x0dhomeassistant\x05local\x00\x00\x01\x00\x01");
+    answer.extend_from_slice(b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x0a\x00\x04\xc0\x00\x02\x07");
+    write_all(root, "multicast_dns_answer", [answer.as_slice()]);
 }
 
 fn multicast_dns_message(root: &Path) {

@@ -16,7 +16,7 @@ pub mod fuzzing;
 mod manager;
 #[cfg(feature = "mqtt")]
 pub mod mqtt;
-#[cfg(feature = "multicast_dns")]
+#[cfg(any(feature = "multicast_dns", feature = "multicast_dns_lookup"))]
 pub mod multicast_dns;
 pub mod sntp;
 mod socket;

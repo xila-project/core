@@ -1,5 +1,7 @@
 mod context;
 mod device;
+#[cfg(feature = "multicast_dns_lookup")]
+mod local_name;
 mod query;
 mod runner;
 mod stack;
@@ -332,6 +334,12 @@ impl Manager {
                 })?
         };
 
+        #[cfg(feature = "multicast_dns_lookup")]
+        if let Some(name) = local_name::strip_local(host) {
+            let identifier = self.random_u32().unwrap_or_default() as u16;
+            return local_name::lookup(&stack, name, kind, identifier).await;
+        }
+
         let stack = &stack;
         resolve_queries(kind, stop_on_first_match, |query_kind| async move {
             Query::start(stack, host, query_kind).await?.result().await
@@ -389,26 +397,14 @@ impl Manager {
 
         let stack = Self::select_stack(&stacks, interface_name).await?;
 
-        let receive_meta_buffer = udp::PacketBuffer::new(
-            vec![udp::PacketMetadata::EMPTY; receive_meta_buffer_size],
-            vec![0u8; receive_buffer_size],
-        );
-        let transmit_meta_buffer = udp::PacketBuffer::new(
-            vec![udp::PacketMetadata::EMPTY; transmit_meta_buffer_size],
-            vec![0u8; transmit_buffer_size],
-        );
-
-        let socket = udp::Socket::new(receive_meta_buffer, transmit_meta_buffer);
-        let handle = stack.with_mutable(|s| s.add_socket(socket)).await;
-
-        let context = SocketContext {
-            handle,
-            stack: stack.clone(),
-            closed: false,
-            was_connected: false,
-            #[cfg(feature = "transport_layer_security")]
-            tls_slot: None,
-        };
+        let context = add_udp_socket(
+            &stack,
+            transmit_buffer_size,
+            receive_buffer_size,
+            receive_meta_buffer_size,
+            transmit_meta_buffer_size,
+        )
+        .await;
 
         Ok(UdpSocket::new(context))
     }
@@ -449,6 +445,36 @@ impl Manager {
         let socket = IcmpSocket::new(context);
 
         Ok(socket)
+    }
+}
+
+/// Add a UDP socket that is not bound to `stack`.
+async fn add_udp_socket(
+    stack: &Stack,
+    transmit_buffer_size: usize,
+    receive_buffer_size: usize,
+    receive_meta_buffer_size: usize,
+    transmit_meta_buffer_size: usize,
+) -> SocketContext {
+    let receive_meta_buffer = udp::PacketBuffer::new(
+        vec![udp::PacketMetadata::EMPTY; receive_meta_buffer_size],
+        vec![0u8; receive_buffer_size],
+    );
+    let transmit_meta_buffer = udp::PacketBuffer::new(
+        vec![udp::PacketMetadata::EMPTY; transmit_meta_buffer_size],
+        vec![0u8; transmit_buffer_size],
+    );
+
+    let socket = udp::Socket::new(receive_meta_buffer, transmit_meta_buffer);
+    let handle = stack.with_mutable(|s| s.add_socket(socket)).await;
+
+    SocketContext {
+        handle,
+        stack: stack.clone(),
+        closed: false,
+        was_connected: false,
+        #[cfg(feature = "transport_layer_security")]
+        tls_slot: None,
     }
 }
 
