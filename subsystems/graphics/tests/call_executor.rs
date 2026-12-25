@@ -18,7 +18,7 @@ use graphics::{
     Manager,
     call::{
         Call, EVENT_CLOSE_REQUESTED, Error, EventCode, Function, LinearMemory, State, Transport,
-        Word, execute,
+        Word, execute, execute_locked, prepare,
     },
     lvgl,
 };
@@ -171,6 +171,7 @@ fn executor_runs_calls_for_independent_processes() {
     button_maps_have_an_exact_limit_for_each_process(manager);
     line_points_validate_both_coordinates_before_replacement(manager);
     percentages_use_one_encoding_in_every_word_width(manager);
+    a_caller_with_the_lock_runs_a_prepared_call(manager);
     grid_layouts_always_have_tracks(manager);
     indexed_canvas_is_drawn(manager);
 }
@@ -427,6 +428,34 @@ fn line_points_validate_both_coordinates_before_replacement(manager: &'static Ma
             Ok(())
         })
         .unwrap();
+}
+
+/// A caller on a cooperative executor checks the call, takes the lock itself,
+/// then runs the call.
+fn a_caller_with_the_lock_runs_a_prepared_call(manager: &'static Manager) {
+    let mut bytes = [0; 16];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut arguments = [0; 7];
+    arguments[0] = 50;
+    let call = Call {
+        function: Function::Percentage.id(),
+        arguments,
+        count: 1,
+        result: RESULT,
+    };
+    let prepared = prepare(&mut memory, &call).unwrap().unwrap();
+    assert_eq!(prepared.function(), Function::Percentage);
+
+    let mut guard = manager.synchronous_lock();
+    assert_eq!(
+        execute_locked(&mut guard, &mut State::new(None), &mut memory, prepared),
+        Err(Error::Unavailable)
+    );
+    assert_eq!(i32_result(&memory), 0);
+    let mut state = State::new(Some(manager));
+    execute_locked(&mut guard, &mut state, &mut memory, prepared).unwrap();
+    drop(guard);
+    assert_eq!(i32_result(&memory), unsafe { lvgl::lv_pct(50) });
 }
 
 /// The percentage call gives the same result for the same signed value in every word width.

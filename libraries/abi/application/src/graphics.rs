@@ -143,15 +143,17 @@ pub unsafe extern "C" fn xila_graphics_call(
         count: argument_count,
         result: result as Word,
     };
-    let function = match prepare(&mut HostMemory, &call) {
-        Ok(Some(function)) => function,
+    let prepared = match prepare(&mut HostMemory, &call) {
+        Ok(Some(prepared)) => prepared,
         Ok(None) => return Status::Ok,
         Err(error) => return status(error),
     };
     let Some(manager) = process.host.graphics_manager() else {
         return Status::Unavailable;
     };
-    if function == graphics::call::Function::WindowWaitEvent && call.arguments[1] as u32 != 0 {
+    if prepared.function() == graphics::call::Function::WindowWaitEvent
+        && call.arguments[1] as u32 != 0
+    {
         return wait_event(process, manager, &call);
     }
 
@@ -167,7 +169,7 @@ pub unsafe extern "C" fn xila_graphics_call(
         let slot = unsafe { &mut (*process.resources).graphics };
         let state = slot.get_or_insert_with(|| Box::new(State::new(Some(manager))));
         state.set_file_system(process.host.virtual_file_system(), process.task);
-        outcome = execute_locked(&mut guard, state, &mut HostMemory, &call);
+        outcome = execute_locked(&mut guard, state, &mut HostMemory, prepared);
     }));
     outcome.map_or_else(status, |()| Status::Ok)
 }

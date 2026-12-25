@@ -58,31 +58,37 @@ include!(concat!(env!("OUT_DIR"), "/call_table.rs"));
 /// The result address is validated before anything runs, so a call never has
 /// effects it cannot report.
 pub fn execute(state: &mut State, transport: &mut dyn Transport, call: &Call) -> Result<()> {
-    let Some(function) = prepare(transport, call)? else {
+    let Some(prepared) = prepare(transport, call)? else {
         return Ok(());
     };
     let manager = state.manager.ok_or(Error::Unavailable)?;
-    execute_in_session(
-        &mut manager.synchronous_lock(),
-        state,
-        transport,
-        call,
-        function,
-    )
+    execute_in_session(&mut manager.synchronous_lock(), state, transport, prepared)
 }
 
-/// Run a call after the caller has acquired the graphics lock.
+/// A call that [`prepare`] accepted. Only `prepare` makes one, so a call is
+/// checked once and never runs without the check.
+#[derive(Debug, Clone, Copy)]
+pub struct Prepared<'call> {
+    call: &'call Call,
+    function: Function,
+}
+
+impl Prepared<'_> {
+    pub fn function(&self) -> Function {
+        self.function
+    }
+}
+
+/// Run a prepared call after the caller has acquired the graphics lock. Give
+/// the transport that [`prepare`] checked the call with.
 pub fn execute_locked(
     guard: &mut crate::GraphicsGuard<'_>,
     state: &mut State,
     transport: &mut dyn Transport,
-    call: &Call,
+    prepared: Prepared<'_>,
 ) -> Result<()> {
-    let Some(function) = prepare(transport, call)? else {
-        return Ok(());
-    };
     state.manager.ok_or(Error::Unavailable)?;
-    execute_in_session(guard, state, transport, call, function)
+    execute_in_session(guard, state, transport, prepared)
 }
 
 /// The `window_wait_event` timeout that waits without a time limit.
@@ -158,8 +164,7 @@ fn execute_in_session(
     guard: &mut crate::GraphicsGuard<'_>,
     state: &mut State,
     transport: &mut dyn Transport,
-    call: &Call,
-    function: Function,
+    Prepared { call, function }: Prepared<'_>,
 ) -> Result<()> {
     guard
         .with_lvgl(|access| {
@@ -176,7 +181,10 @@ fn execute_in_session(
 
 /// Validate the call before looking up a display or waiting for the lock.
 /// The ABI information call completes here and returns `None`.
-pub fn prepare(transport: &mut dyn Transport, call: &Call) -> Result<Option<Function>> {
+pub fn prepare<'call>(
+    transport: &mut dyn Transport,
+    call: &'call Call,
+) -> Result<Option<Prepared<'call>>> {
     let (function, _index, metadata) = lookup(call.function).ok_or(Error::Unsupported)?;
     if u32::from(metadata & 0x0f) != call.count {
         return Err(Error::InvalidArgumentsCount);
@@ -211,12 +219,16 @@ pub fn prepare(transport: &mut dyn Transport, call: &Call) -> Result<Option<Func
         output.complete(transport, 16);
         return Ok(None);
     }
-    Ok(Some(function))
+    Ok(Some(Prepared { call, function }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn checked(transport: &mut dyn Transport, call: &Call) -> Result<Option<Function>> {
+        prepare(transport, call).map(|prepared| prepared.map(|prepared| prepared.function()))
+    }
 
     #[test]
     fn abi_information_uses_full_capacity_and_fixed_result_widths() {
@@ -235,7 +247,7 @@ mod tests {
                 } else {
                     Ok(None)
                 };
-                assert_eq!(prepare(&mut memory, &call), expected);
+                assert_eq!(checked(&mut memory, &call), expected);
                 assert_eq!(
                     memory.bytes(4, 8).unwrap(),
                     &[16, 0, 0, 0, 0xa5, 0xa5, 0xa5, 0xa5]
@@ -268,7 +280,7 @@ mod tests {
                 }
                 call.arguments[1] = 25;
                 call.arguments[2] = 8;
-                assert_eq!(prepare(&mut memory, &call), Err(Error::InvalidMemory));
+                assert_eq!(checked(&mut memory, &call), Err(Error::InvalidMemory));
                 assert_eq!(memory.bytes(8, 4).unwrap(), &[0xa5; 4]);
             }
         }
@@ -285,7 +297,7 @@ mod tests {
                 count: 7,
                 result: 4,
             };
-            assert_eq!(prepare(&mut memory, &call), Err(Error::Unsupported));
+            assert_eq!(checked(&mut memory, &call), Err(Error::Unsupported));
         }
         #[cfg(not(feature = "file_browser"))]
         {
@@ -295,7 +307,7 @@ mod tests {
                 count: 3,
                 result: 4,
             };
-            assert_eq!(prepare(&mut memory, &call), Err(Error::Unsupported));
+            assert_eq!(checked(&mut memory, &call), Err(Error::Unsupported));
         }
         assert_eq!(memory.bytes(1, 31).unwrap(), &[0xa5; 31]);
     }
@@ -312,14 +324,14 @@ mod tests {
                 count: 3,
                 result: 0,
             };
-            assert_eq!(prepare(&mut memory, &call), Err(Error::InvalidValue));
+            assert_eq!(checked(&mut memory, &call), Err(Error::InvalidValue));
             let call = Call {
                 function: Function::ObjectGetWidth.id(),
                 arguments: [value, 0, 0, 0, 0, 0, 0],
                 count: 1,
                 result: 4,
             };
-            assert_eq!(prepare(&mut memory, &call), Err(Error::InvalidValue));
+            assert_eq!(checked(&mut memory, &call), Err(Error::InvalidValue));
         }
         let call = Call {
             function: Function::Percentage.id(),
@@ -327,7 +339,7 @@ mod tests {
             count: 1,
             result: 4,
         };
-        assert_eq!(prepare(&mut memory, &call), Err(Error::InvalidValue));
+        assert_eq!(checked(&mut memory, &call), Err(Error::InvalidValue));
         assert_eq!(memory.bytes(1, 31).unwrap(), &[0xa5; 31]);
     }
 }
