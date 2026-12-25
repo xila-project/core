@@ -46,6 +46,7 @@ mqtt_last_will = ["mqtt", "xila/mqtt_last_will"]
 multicast_dns = ["xila/multicast_dns"]
 # The MQTT client links the name lookup.
 multicast_dns_lookup = ["mqtt", "xila/multicast_dns_lookup"]
+multicast_dns_services = ["multicast_dns", "xila/multicast_dns_services"]
 services = ["xila/services"]
 terminal_interrupt = ["xila/terminal_interrupt"]
 tcp_client_device = ["xila/tcp_client_device"]

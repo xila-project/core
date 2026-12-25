@@ -255,6 +255,14 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
                 inputs.time_manager,
                 file_system,
             );
+            #[cfg(feature = "multicast_dns_services")]
+            let service = service
+                .with_announcements(&[network::multicast_dns::Announcement {
+                    service_type: "_http._tcp",
+                    port: 80,
+                    text: &["path=/"],
+                }])
+                .unwrap();
             let _ = black_box(drive(service.start(inputs.task)));
         }
     }

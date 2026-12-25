@@ -270,6 +270,7 @@ def main() -> int:
     mode.add_argument("--services", action="store_true")
     mode.add_argument("--tcp-client-device", action="store_true")
     mode.add_argument("--mqtt", action="store_true")
+    mode.add_argument("--multicast-dns-services", action="store_true")
     mode.add_argument("--native-stored-image", action="store_true")
     mode.add_argument("--code-store", action="store_true")
     arguments = parser.parse_args()
@@ -296,6 +297,11 @@ def main() -> int:
             "mqtt": ["--features", "mqtt"],
             "mqtt_last_will": ["--features", "mqtt_last_will"],
             "multicast_dns_lookup": ["--features", "multicast_dns_lookup"],
+        }
+    elif arguments.multicast_dns_services:
+        comparison = {
+            "multicast_dns": FEATURE_SETS["multicast_dns"],
+            "multicast_dns_services": ["--features", "multicast_dns_services"],
         }
     elif arguments.native_stored_image:
         comparison = {

@@ -25,19 +25,42 @@ use super::{
     HOP_LIMIT, IPV4_GROUP, IPV6_GROUP, PORT,
     configuration::{self, Configuration, MAXIMUM_HOST_NAME_LENGTH},
     groups,
-    message::{self, Addresses, Event, MAXIMUM_MESSAGE_SIZE, Name},
+    message::{self, Addresses, Event, Name},
 };
 use crate::{Manager, Port, UdpSocket};
 use io_error::Result;
 
-/// The receive buffer: three queries of up to 768 bytes in total. A query
-/// larger than the buffer is dropped.
-const RECEIVE_PAYLOAD_SIZE: usize = 768;
+cfg_select! {
+    feature = "multicast_dns_services" => {
+        use super::message::services::{Announcement, MAXIMUM_SERVICE_MESSAGE_SIZE, Services};
+    }
+    _ => {
+        /// No service, without the `multicast_dns_services` feature.
+        #[derive(Clone, Copy, Default)]
+        struct Services {}
+
+        impl Services {
+            fn message_size(&self, _: usize) -> usize {
+                message::MAXIMUM_MESSAGE_SIZE
+            }
+        }
+    }
+}
+
+/// The receive buffer: three messages of up to this size in total. A larger
+/// message is dropped, also the answer of a host that defends its name.
+const RECEIVE_PAYLOAD_SIZE: usize = if cfg!(feature = "multicast_dns_services") {
+    1232
+} else {
+    768
+};
 const RECEIVE_PACKET_COUNT: usize = 3;
 
 /// Room for one message to each multicast group.
 const TRANSMIT_PACKET_COUNT: usize = 2;
-const TRANSMIT_PAYLOAD_SIZE: usize = TRANSMIT_PACKET_COUNT * MAXIMUM_MESSAGE_SIZE;
+
+/// The bytes that a name conflict adds to the host name label.
+const SUFFIX_LENGTH: usize = 5;
 
 /// Discard queued datagrams if the stack cannot transmit them in this time.
 const TRANSMIT_TIMEOUT: embassy_time::Duration = embassy_time::Duration::from_secs(2);
@@ -62,6 +85,9 @@ const ADDRESS_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 const MINIMUM_MULTICAST_INTERVAL: Duration = Duration::from_secs(1);
 const MINIMUM_PROBE_RESPONSE_INTERVAL: Duration = Duration::from_millis(250);
 
+/// The most unicast answers in one second: the source address can be false.
+const MAXIMUM_UNICAST_ANSWERS: u8 = 10;
+
 /// The time between two checks for an interface address at startup.
 const NETWORK_POLL_INTERVAL: Duration = Duration::from_secs(10);
 
@@ -76,6 +102,7 @@ pub struct Service {
     network: &'static Manager,
     time: &'static time::Manager<'static>,
     virtual_file_system: &'static virtual_file_system::VirtualFileSystem,
+    services: Services,
 }
 
 impl Service {
@@ -90,7 +117,19 @@ impl Service {
             network,
             time,
             virtual_file_system,
+            services: Services::default(),
         }
+    }
+
+    /// Announce the network services of the board with DNS-SD (RFC 6763).
+    /// Return `InvalidArgument` for an invalid service type, port or text, for
+    /// two services of one type, and for records that do not fit one message.
+    #[cfg(feature = "multicast_dns_services")]
+    pub fn with_announcements(self, announcements: &'static [Announcement]) -> Result<Self> {
+        // Another board with the same list must be able to read each message.
+        const { assert!(MAXIMUM_SERVICE_MESSAGE_SIZE <= RECEIVE_PAYLOAD_SIZE) };
+        let services = Services::new(announcements).ok_or(io_error::Kind::InvalidArgument)?;
+        Ok(Self { services, ..self })
     }
 
     /// Read the configuration and, unless it switches the responder off, spawn
@@ -115,8 +154,9 @@ impl Service {
         }
         let network = self.network;
         let time = self.time;
+        let services = self.services;
         let service = move |_| async move {
-            run(network, time, host_name).await;
+            run(network, time, host_name, services).await;
         };
         let name = "Multicast DNS responder";
         match executor {
@@ -137,7 +177,7 @@ fn choose_label(base: &str, suffix: Option<u16>) -> String {
         None => String::from(base),
         Some(suffix) => {
             // The base is ASCII: it is validated, or it is generated.
-            let length = base.len().min(MAXIMUM_HOST_NAME_LENGTH - 5);
+            let length = base.len().min(MAXIMUM_HOST_NAME_LENGTH - SUFFIX_LENGTH);
             format!("{}-{suffix:04x}", &base[..length])
         }
     }
@@ -162,8 +202,12 @@ struct Responder {
     socket: UdpSocket,
     label: String,
     addresses: Addresses,
+    #[cfg_attr(not(feature = "multicast_dns_services"), allow(dead_code))]
+    services: Services,
     /// The monotonic time of the last multicast answer or announcement.
     last_multicast: Option<Duration>,
+    /// The start of the present second, and its number of unicast answers.
+    unicast_answers: (Duration, u8),
     transmit_deadline: Option<Instant>,
     /// The message that is being built, allocated once.
     scratch: Box<[u8]>,
@@ -192,12 +236,16 @@ async fn run(
     network: &'static Manager,
     time: &'static time::Manager<'static>,
     configured: Option<String>,
+    services: Services,
 ) {
+    // `default_base` returns 11 bytes.
+    let length = configured.as_ref().map_or(11, String::len) + SUFFIX_LENGTH;
+    let message_size = services.message_size(length.min(MAXIMUM_HOST_NAME_LENGTH));
     let socket = loop {
         while !network.has_ip_address(None).await {
             task::sleep(NETWORK_POLL_INTERVAL).await;
         }
-        match open_socket(network).await {
+        match open_socket(network, message_size).await {
             Ok(socket) => break socket,
             Err(error) => {
                 log::warning!("multicast DNS: cannot open the socket ({error}); retrying");
@@ -219,9 +267,11 @@ async fn run(
         socket,
         label: choose_label(&base, None),
         addresses: Addresses::new(),
+        services,
         last_multicast: None,
+        unicast_answers: (Duration::ZERO, 0),
         transmit_deadline: None,
-        scratch: alloc::vec![0u8; MAXIMUM_MESSAGE_SIZE].into_boxed_slice(),
+        scratch: alloc::vec![0u8; message_size].into_boxed_slice(),
     };
 
     let mut conflicts = 0u32;
@@ -249,10 +299,10 @@ async fn run(
     }
 }
 
-async fn open_socket(network: &'static Manager) -> Result<UdpSocket> {
+async fn open_socket(network: &'static Manager, message_size: usize) -> Result<UdpSocket> {
     let mut socket = network
         .new_udp_socket(
-            TRANSMIT_PAYLOAD_SIZE,
+            TRANSMIT_PACKET_COUNT * message_size,
             RECEIVE_PAYLOAD_SIZE,
             RECEIVE_PACKET_COUNT,
             TRANSMIT_PACKET_COUNT,
@@ -327,9 +377,12 @@ impl Responder {
     async fn receive(&mut self, probing: bool) -> SessionEnd {
         let name = Name::new(&self.label);
         let addresses = self.addresses;
+        #[cfg(feature = "multicast_dns_services")]
+        let services = self.services;
         let time = self.time;
         let scratch = &mut self.scratch;
         let last_multicast = &mut self.last_multicast;
+        let unicast_answers = &mut self.unicast_answers;
         let transmit_deadline = &mut self.transmit_deadline;
         poll_fn(|context| {
             self.socket
@@ -348,6 +401,8 @@ impl Responder {
                             continue;
                         };
                         let event = message::read(data, &name, &addresses, probing);
+                        #[cfg(feature = "multicast_dns_services")]
+                        let event = services.read(data, &name, probing, event).unwrap_or(event);
                         let legacy = source.endpoint.port != PORT;
                         match event {
                             // Only port 5353 can carry a multicast DNS response.
@@ -361,14 +416,22 @@ impl Responder {
                                     route.destination(legacy || question.unicast);
                                 let now = time.monotonic_now();
                                 let multicast = destination == route.group;
-                                if multicast
-                                    && !multicast_allowed(*last_multicast, now, question.probe)
-                                {
+                                let is_allowed = if multicast {
+                                    multicast_allowed(*last_multicast, now, question.probe)
+                                } else {
+                                    unicast_allowed(unicast_answers, now)
+                                };
+                                if !is_allowed {
                                     continue;
                                 }
-                                let Some(length) = message::write_answer(
+                                #[cfg(feature = "multicast_dns_services")]
+                                let length = services
+                                    .write_answer(scratch, &name, &addresses, &question, legacy);
+                                #[cfg(not(feature = "multicast_dns_services"))]
+                                let length = message::write_answer(
                                     scratch, &name, &addresses, &question, legacy,
-                                ) else {
+                                );
+                                let Some(length) = length else {
                                     continue;
                                 };
                                 if length != 0
@@ -402,10 +465,22 @@ impl Responder {
     async fn send_to_groups(&mut self, announcement: bool) -> bool {
         let name = Name::new(&self.label);
         let addresses = self.addresses;
-        let length = if announcement {
-            message::write_announcement(&mut self.scratch, &name, &addresses)
-        } else {
-            message::write_probe(&mut self.scratch, &name, &addresses)
+        let scratch = &mut self.scratch;
+        let length = cfg_select! {
+            feature = "multicast_dns_services" => {
+                if announcement {
+                    self.services.write_announcement(scratch, &name, &addresses)
+                } else {
+                    self.services.write_probe(scratch, &name, &addresses)
+                }
+            }
+            _ => {
+                if announcement {
+                    message::write_announcement(scratch, &name, &addresses)
+                } else {
+                    message::write_probe(scratch, &name, &addresses)
+                }
+            }
         }
         .expect("the scratch buffer fits every message");
         let scratch = &self.scratch[..length];
@@ -461,6 +536,16 @@ fn multicast_allowed(last: Option<Duration>, now: Duration, probe: bool) -> bool
         MINIMUM_MULTICAST_INTERVAL
     };
     last.is_none_or(|last| now.saturating_sub(last) >= interval)
+}
+
+/// Count a unicast answer. Return whether the responder can send it.
+fn unicast_allowed((start, count): &mut (Duration, u8), now: Duration) -> bool {
+    if now.saturating_sub(*start) >= Duration::from_secs(1) {
+        (*start, *count) = (now, 0);
+    }
+    let is_allowed = *count < MAXIMUM_UNICAST_ANSWERS;
+    *count += u8::from(is_allowed);
+    is_allowed
 }
 
 fn group_endpoint(peer: IpAddress) -> IpEndpoint {
@@ -544,7 +629,7 @@ fn send(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{message::MAXIMUM_MESSAGE_SIZE, *};
     use crate::{UdpMetadata, sntp::support::host_time_manager, tests::initialize};
     use alloc::vec::Vec;
     use core::net::Ipv4Addr;
@@ -600,8 +685,9 @@ mod tests {
             }
             panic!("no answer");
         };
-        let answer = match select(run(network, time, Some(String::from("test-host"))), asking).await
-        {
+        let host_name = Some(String::from("test-host"));
+        let responder = run(network, time, host_name, Services::default());
+        let answer = match select(responder, asking).await {
             Either::Second(answer) => answer,
             Either::First(()) => unreachable!("the responder never stops"),
         };
@@ -621,7 +707,7 @@ mod tests {
     }
 
     async fn test_responder(network: &'static Manager) -> Responder {
-        let socket = open_socket(network).await.unwrap();
+        let socket = open_socket(network, MAXIMUM_MESSAGE_SIZE).await.unwrap();
         let addresses = socket.interface_addresses().await;
         assert!(join_groups(&socket, &addresses).await);
         Responder {
@@ -630,7 +716,9 @@ mod tests {
             socket,
             label: String::from("conflict-host"),
             addresses,
+            services: Services::default(),
             last_multicast: None,
+            unicast_answers: (Duration::ZERO, 0),
             transmit_deadline: None,
             scratch: alloc::vec![0u8; MAXIMUM_MESSAGE_SIZE].into_boxed_slice(),
         }
@@ -705,6 +793,7 @@ mod tests {
         responder.socket.close().await;
     }
 
+    const TRANSMIT_PAYLOAD_SIZE: usize = TRANSMIT_PACKET_COUNT * MAXIMUM_MESSAGE_SIZE;
     const INTERFACE_IPV4: IpAddress = IpAddress::v4(192, 0, 2, 1);
     const ON_LINK_IPV4: IpAddress = IpAddress::v4(192, 0, 2, 2);
 
@@ -808,6 +897,16 @@ mod tests {
             send(&mut socket, &[0; MAXIMUM_MESSAGE_SIZE], destination, source).unwrap();
         }
         assert_eq!(socket.send_queue(), TRANSMIT_PAYLOAD_SIZE);
+    }
+
+    #[test]
+    fn a_flood_of_questions_gets_ten_unicast_answers_in_one_second() {
+        let mut answers = (Duration::ZERO, 0);
+        for (milliseconds, expected) in [(5_000, 10), (5_999, 0), (6_000, 10)] {
+            let now = Duration::from_millis(milliseconds);
+            let sent = (0..300).filter(|_| unicast_allowed(&mut answers, now));
+            assert_eq!(sent.count(), expected);
+        }
     }
 
     #[test]
