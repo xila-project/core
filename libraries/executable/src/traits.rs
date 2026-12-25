@@ -187,7 +187,7 @@ impl<T: ExecutableTrait> DirectBaseOperations for ExecutableWrapper<T> {
 
 impl<T: ExecutableTrait> DirectCharacterDevice for ExecutableWrapper<T> {}
 
-/// Mount one executable at `path`, for [`mount_executables!`].
+/// Mount one executable at `path`, for [`mount_executables!`](crate::mount_executables).
 ///
 /// The node that an earlier start left at the path is used again, so an
 /// unchanged start writes nothing to the storage. An entry that can hold data
