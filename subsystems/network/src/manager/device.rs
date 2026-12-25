@@ -24,6 +24,15 @@ impl NetworkDevice {
     }
 }
 
+/// A refused value stays `InvalidArgument`. Each other failure to add an entry
+/// is `InputOutput`.
+fn add_error(error: Kind) -> Kind {
+    match error {
+        Kind::InvalidArgument => error,
+        _ => Kind::InputOutput,
+    }
+}
+
 impl DirectBaseOperations for NetworkDevice {
     fn read(
         &self,
@@ -80,7 +89,7 @@ impl DirectBaseOperations for NetworkDevice {
                 }
                 SET_HARDWARE_ADDRESS::IDENTIFIER => {
                     let hardware_address: &MacAddress = SET_HARDWARE_ADDRESS::cast_input(input)?;
-                    stack.set_hardware_address(hardware_address);
+                    stack.set_hardware_address(hardware_address)?;
                 }
                 GET_MAXIMUM_TRANSMISSION_UNIT::IDENTIFIER => {
                     let mtu: &mut usize = GET_MAXIMUM_TRANSMISSION_UNIT::cast_output(output)?;
@@ -102,9 +111,7 @@ impl DirectBaseOperations for NetworkDevice {
                 }
                 ADD_IP_ADDRESS::IDENTIFIER => {
                     let indexed = IpCidr::try_from(*ADD_IP_ADDRESS::cast_input(input)?)?;
-                    stack
-                        .add_ip_address(indexed)
-                        .map_err(|_| Kind::InputOutput)?;
+                    stack.add_ip_address(indexed).map_err(add_error)?;
                 }
                 REMOVE_IP_ADDRESS::IDENTIFIER => {
                     let ip_address_index: &usize = REMOVE_IP_ADDRESS::cast_input(input)?;
@@ -120,7 +127,7 @@ impl DirectBaseOperations for NetworkDevice {
                 }
                 ADD_ROUTE::IDENTIFIER => {
                     let route = Route::try_from(*ADD_ROUTE::cast_input(input)?)?;
-                    stack.add_route(route).map_err(|_| Kind::InputOutput)?;
+                    stack.add_route(route).map_err(add_error)?;
                 }
                 REMOVE_ROUTE::IDENTIFIER => {
                     let route_index: &usize = REMOVE_ROUTE::cast_input(input)?;
@@ -686,5 +693,107 @@ mod tests {
         {
             let _: IpCidr = cidr_output.try_into().unwrap();
         }
+    }
+
+    /// The result of one command that writes a value.
+    fn write_command<C: ControlCommand>(
+        device: &NetworkDevice,
+        _: C,
+        input: &C::Input,
+    ) -> Result<()> {
+        control(
+            device,
+            C::IDENTIFIER,
+            AnyByLayout::from(input),
+            AnyByLayout::from_mutable(&mut ()),
+        )
+    }
+
+    fn add_address(device: &NetworkDevice, address: IpAddress) -> Result<()> {
+        let address = match address {
+            IpAddress::IPv4(address) => IpCidr::new_ipv4(address.into_inner(), 24),
+            address @ IpAddress::IPv6(_) => {
+                let IpAddressAbi { address, .. } = address.into();
+                let mut segments = [0u16; 8];
+                for (segment, bytes) in segments.iter_mut().zip(address.chunks_exact(2)) {
+                    *segment = u16::from_be_bytes([bytes[0], bytes[1]]);
+                }
+                IpCidr::new_ipv6(segments, 64)
+            }
+        };
+        write_command(device, ADD_IP_ADDRESS, &IpCidrAbi::from(address))
+    }
+
+    #[test]
+    fn a_multicast_address_is_refused() {
+        let device = test_network_device();
+        for address in [
+            IpAddress::new_ipv4([224, 0, 0, 1]),
+            IpAddress::new_ipv6([0xff02, 0, 0, 0, 0, 0, 0, 1]),
+        ] {
+            assert_eq!(add_address(&device, address), Err(Kind::InvalidArgument));
+        }
+    }
+
+    #[test]
+    fn the_broadcast_address_is_refused() {
+        let device = test_network_device();
+        assert_eq!(
+            add_address(&device, IpAddress::new_ipv4([255; 4])),
+            Err(Kind::InvalidArgument)
+        );
+    }
+
+    #[test]
+    fn only_the_ipv4_unspecified_address_is_accepted() {
+        let device = test_network_device();
+        assert_eq!(
+            add_address(&device, IpAddress::new_ipv6([0; 8])),
+            Err(Kind::InvalidArgument)
+        );
+        assert_eq!(add_address(&device, IpAddress::new_ipv4([0; 4])), Ok(()));
+    }
+
+    #[test]
+    fn a_gateway_that_is_not_unicast_is_refused() {
+        let device = test_network_device();
+        for gateway in [[0; 4], [224, 0, 0, 1], [255; 4]] {
+            let route = RouteAbi::from(Route::new_default_ipv4(gateway));
+            assert_eq!(
+                write_command(&device, ADD_ROUTE, &route),
+                Err(Kind::InvalidArgument)
+            );
+        }
+    }
+
+    #[test]
+    fn a_hardware_address_that_is_not_unicast_is_refused() {
+        let device = test_network_device();
+        for address in [[0x01, 0, 0x5e, 0, 0, 1], [0xff; 6]] {
+            assert_eq!(
+                write_command(&device, SET_HARDWARE_ADDRESS, &address),
+                Err(Kind::InvalidArgument)
+            );
+        }
+    }
+
+    #[test]
+    fn an_interface_without_ethernet_frames_has_no_hardware_address() {
+        let clock = Box::leak(Box::new(
+            time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
+        let (_, controller) = create_loopback_device();
+        let mut stack = StackInner::new(
+            "test0",
+            &mut smoltcp::phy::Loopback::new(smoltcp::phy::Medium::Ip),
+            controller,
+            1,
+            smoltcp::time::Instant::from_millis(0),
+            clock,
+        );
+        assert_eq!(
+            stack.set_hardware_address(&[0x02, 0, 0, 0, 0, 1]),
+            Err(Kind::Unsupported)
+        );
     }
 }

@@ -761,3 +761,11 @@ fn queries_follow_a_renewed_lease_and_stop_after_it_is_removed() {
     scenario.stack.set_dhcp_state(false);
     assert!(scenario.stack.get_dns_servers().is_empty());
 }
+
+#[test]
+fn a_router_that_is_not_unicast_is_not_installed() {
+    let mut scenario = Scenario::new();
+    scenario.apply_lease(LEASED, Some(Ipv4Address::BROADCAST), DOMAIN_NAME_SERVER);
+    assert_eq!(scenario.addresses(), vec![leased_cidr()]);
+    assert!(scenario.default_routes().is_empty());
+}
