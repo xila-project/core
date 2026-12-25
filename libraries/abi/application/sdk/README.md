@@ -78,14 +78,21 @@ protects the `ungetc` buffer. A program that calls `getc_unlocked`,
 (`flockfile`) when it shares the stream between threads. `build.py build` fails
 if an SDK library contains the instruction.
 
-The same limit applies to your program. The SDK compiles with
-`-mdisable-hardware-atomics`, so an atomic read-modify-write operation
-(`stdatomic.h`, `__atomic_*` or `__sync_*`) is a call to a function that the SDK
-does not have. The link of a loaded program and `link-archive` then fail with an
-explanation. An 8 byte atomic load or store fails in the same way. Use a
-`pthread` mutex. If you compile objects without the CMake toolchain file, add
-the option yourself: without it, an update in PSRAM can be lost without an
-error ([core#1382](https://github.com/xila-project/core/issues/1382)).
+The same limit applies to your program. The CMake toolchain file compiles C
+with `-mdisable-hardware-atomics`. An atomic read-modify-write operation
+(`stdatomic.h`, `__atomic_*` or `__sync_*`) is then a call to a function that
+the SDK does not have. An atomic load or store of a type that is not 1, 2 or 4
+bytes is also such a call. The link of a loaded program and `link-archive` fail
+with an explanation. The link of a loaded program also fails if the program
+never calls the function that contains the operation. Use a `pthread` mutex.
+
+The toolchain file sets the option for C only, and `-DCMAKE_C_FLAGS` replaces
+it. Add the option yourself to each other compilation. `link-archive` rejects
+an input that contains `S32C1I`. The link of a loaded program does not find the
+instruction in an object or a prebuilt library that was compiled without the
+option, for example the `libstdc++.a` of the toolchain. An update in PSRAM can
+then be lost without an error
+([core#1382](https://github.com/xila-project/core/issues/1382)).
 
 ## Layout
 
@@ -102,6 +109,8 @@ xila-sdk-0.1-<target>/
     crt0.o                  _xila_start: checks the startup and calls xila_main
     crt0_linked.o           xila_linked_start, for a program linked into the firmware
                             (link-archive): same checks, no ABI note, no _xila_start
+    atomics.o               ESP32-S3 only: makes the linker explain a reference to an
+                            atomic function
     libxila.a               indirect-call stubs for every XilaSystemTable slot, and the graphics
                             functions of xila/graphics.h
     libxila_posix.a         the POSIX layer; also defines xila_main, which calls main

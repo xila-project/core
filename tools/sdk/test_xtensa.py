@@ -122,6 +122,9 @@ class XtensaImageTests(unittest.TestCase):
             sources = {
                 "atomics": build.atomic_warnings_source(),
                 "program": "int entry(int *value) { return __atomic_fetch_add(value, 1, 5); }\n",
+                "structure": "struct block { int words[4]; };\n"
+                             "void entry(_Atomic struct block *shared, struct block *copy) "
+                             "{ *copy = *shared; }\n",
                 "plain": "int entry(int *value) { return *value; }\n",
             }
             objects = {}
@@ -131,7 +134,7 @@ class XtensaImageTests(unittest.TestCase):
                 objects[name] = source.with_suffix(".o")
                 subprocess.run([compiler, "-Os", "-mdisable-hardware-atomics", "-c",
                                 source, "-o", objects[name]], check=True)
-            for name, succeeds in (("program", False), ("plain", True)):
+            for name, succeeds in (("program", False), ("structure", False), ("plain", True)):
                 with self.subTest(name=name):
                     result = subprocess.run(
                         [linker, "--fatal-warnings", "-pie", "--no-dynamic-linker",

@@ -622,6 +622,13 @@ ATOMIC_FUNCTIONS = tuple(
     "__sync_lock_test_and_set", "__sync_lock_release",
 )
 
+# The functions without a size in their name. GCC calls the generic ones for a type that
+# is not 1, 2, 4 or 8 bytes.
+GENERIC_ATOMIC_FUNCTIONS = (
+    "__atomic_load", "__atomic_store", "__atomic_exchange", "__atomic_compare_exchange",
+    "__atomic_is_lock_free", "__atomic_test_and_set",
+)
+
 ATOMIC_EXPLANATION = (
     "Xila native programs for the ESP32-S3 cannot use atomic operations, because PSRAM "
     "does not support the S32C1I instruction. Use a pthread mutex."
@@ -637,7 +644,7 @@ def atomic_warnings_source():
     return "".join(
         f'__attribute__((section(".gnu.warning.{name}"), used))\n'
         f'static const char warning_{index}[] = "{ATOMIC_EXPLANATION}";\n'
-        for index, name in enumerate([*names, "__atomic_test_and_set"])
+        for index, name in enumerate([*names, *GENERIC_ATOMIC_FUNCTIONS])
     )
 
 
@@ -878,6 +885,8 @@ def link_archive(args):
     if sdk_target in XTENSA_CONFIGURATIONS:
         for path in inputs:
             verify_xtensa_configuration(path, sdk_target)
+        # An object that was compiled without -mdisable-hardware-atomics.
+        reject_xtensa_hardware_atomics(inputs, sdk_target)
     builtins = sdk_builtins(sdk, args.builtins)
     allow_undefined = FIRMWARE_DEFINED | set(args.allow_undefined)
     output = Path(args.output)
