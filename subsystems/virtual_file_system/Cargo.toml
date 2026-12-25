@@ -41,6 +41,10 @@ volume_statistics = [
   "file_system/volume_statistics",
   "little_fs/volume_statistics",
 ]
+# The root of the namespace as a directory capability:
+# `DirectoryCapability::namespace`. The host of native programs
+# (`xila-abi-application`) enables it. See the crate README.
+namespace_capability = []
 
 [dev-dependencies]
 testing_support = { workspace = true }
@@ -49,8 +53,12 @@ executable = { workspace = true }
 little_fs = { workspace = true, features = ["test_harness"] }
 memory_file_system = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
-# Enables this crate's own test hooks for its integration tests.
-virtual_file_system = { workspace = true, features = ["test_harness"] }
+# Enables this crate's own test hooks and the namespace capability for its
+# integration tests.
+virtual_file_system = { workspace = true, features = [
+  "namespace_capability",
+  "test_harness",
+] }
 
 [[test]]
 name = "integration"
