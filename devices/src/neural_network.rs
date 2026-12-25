@@ -8,7 +8,7 @@
 //! operations ([`file_system::BaseOperations`]):
 //!
 //! - **Fixed-model devices** (`NeuralNetworkDevice`):
-//!   A platform mounts a fixed model at a designated path (e.g. `/devices/nn/digit_classifier`).
+//!   A platform mounts a fixed model at a designated path (e.g. `/devices/neural_network/digit_classifier`).
 //!   1. Query tensor counts and shapes using [`GET_INPUT_COUNT`], [`GET_INPUT_INFO`],
 //!      [`GET_OUTPUT_COUNT`], and [`GET_OUTPUT_INFO`].
 //!   2. Select the input tensor index using [`SET_INPUT_INDEX`]. Seek the file descriptor to 0
@@ -19,7 +19,7 @@
 //!   5. Closing the file descriptor releases the per-open execution arena.
 //!
 //! - **Runtime model loader devices** (`LoaderDevice`):
-//!   A platform mounts a loader node (e.g. `/devices/nn/cpu`).
+//!   A platform mounts a loader node (e.g. `/devices/neural_network/cpu`).
 //!   1. Open the loader node. The descriptor starts in the *Staging* state.
 //!   2. Write the model binary bytes sequentially from offset 0 using `write()`.
 //!      Writes beyond the loader's maximum model size are rejected with [`io_error::Kind::FileTooLarge`].

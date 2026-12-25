@@ -32,6 +32,7 @@ impl Path {
     pub const AUDIO_DEVICES: &'static Path = Self::from_str("/devices/audio");
     pub const COMPUTE_DEVICES: &'static Path = Self::from_str("/devices/compute");
     pub const GRAPHICS_DEVICES: &'static Path = Self::from_str("/devices/graphics");
+    pub const NEURAL_NETWORK_DEVICES: &'static Path = Self::from_str("/devices/neural_network");
     pub const INPUT_DEVICES: &'static Path = Self::from_str("/devices/input");
     pub const RANDOM_DEVICES: &'static Path = Self::from_str("/devices/random");
     pub const STANDARD_IO_DEVICES: &'static Path = Self::from_str("/devices/standard_io");

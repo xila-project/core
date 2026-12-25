@@ -25,7 +25,7 @@ impl LoadOptions {
 
 /// Lower-half interface for backends capable of dynamic model loading at runtime.
 ///
-/// An implementation of `Loader` is mounted as a VFS device (e.g. `/devices/nn/cpu`).
+/// An implementation of `Loader` is mounted as a VFS device (e.g. `/devices/neural_network/cpu`).
 /// Guest applications open the node, write the model bytes sequentially, and send
 /// the `LOAD` control command to instantiate a [`Backend`].
 pub trait Loader: Send + Sync + 'static {

@@ -15,7 +15,7 @@ directly; implementing the trait adds no allocation or dynamic dispatch.
 
 Platforms can either:
 - Mount fixed, immutable models at boot (e.g. `mount_rom` / `from_rom` or `from_owned_model`), or
-- Mount a dynamic loader node (e.g. `/devices/nn/cpu`) wrapping a [`Loader`] implementation, allowing applications to stage and load their own models at runtime.
+- Mount a dynamic loader node (e.g. `/devices/neural_network/cpu`) wrapping a [`Loader`] implementation, allowing applications to stage and load their own models at runtime.
 
 [`ModelBuffer`] ensures 16-byte alignment as required by TensorFlow Lite FlatBuffers for zero-copy parsing.
 

@@ -48,7 +48,7 @@ impl<B: Backend> NeuralNetworkDevice<B> {
 
 /// A portable VFS character device providing runtime model loading.
 ///
-/// A platform mounts an instance of `LoaderDevice` (for example at `/devices/nn/cpu`).
+/// A platform mounts an instance of `LoaderDevice` (for example at `/devices/neural_network/cpu`).
 /// Handles start in a staging state where model bytes are written sequentially. After
 /// a [`LOAD`] control command is issued, the handle transitions to ready state and
 /// behaves identically to a [`NeuralNetworkDevice`] handle.
