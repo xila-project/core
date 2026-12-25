@@ -311,6 +311,7 @@ def main() -> int:
             "native_loader": ["--features", "native_loader"],
             "code_store and native_loader": ["--features", "code_store,native_loader"],
             "native_stored_image": ["--features", "native_stored_image"],
+            "install_native_image": ["--features", "install_native_image"],
         }
     elif arguments.code_store:
         comparison = {"default": [], "code_store": ["--features", "code_store"]}

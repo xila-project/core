@@ -1017,6 +1017,8 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
         for file in (SDK_SOURCE / "sdk/example" / example).iterdir():
             shutil.copy(file, root / "share/xila/example" / example / file.name)
     if target not in XTENSA_CONFIGURATIONS:
+        stored = LOADER_POLICY_DIRECTORY / "fixtures/stored.ld"
+        (root / "lib/stored.ld").write_text(stored.read_text().replace(" (READONLY)", ""))
         (root / "bin").mkdir(exist_ok=True)
         for tool in ("shared_library.py", "check_elf.py"):
             shutil.copy(ROOT / "tools/sdk" / tool, root / "bin")

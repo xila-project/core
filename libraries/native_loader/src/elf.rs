@@ -3,6 +3,8 @@ use core::{alloc::Layout, marker::PhantomData, ops::Range};
 
 #[cfg(shared_libraries)]
 pub(crate) mod linking;
+#[cfg(feature = "install_stored_image")]
+pub(crate) mod stream;
 
 const SHT_INIT_ARRAY: u32 = 14;
 const SHT_FINI_ARRAY: u32 = 15;
@@ -339,11 +341,19 @@ pub(crate) struct Elf<'a, A: Abi> {
 
 impl<'a, A: Abi> Elf<'a, A> {
     pub(crate) fn parse(bytes: &'a [u8]) -> Result<Self, Error> {
-        Self::parse_image(bytes, false, false)
+        Self::parse_image(bytes, bytes.len(), false, false)
     }
 
-    #[cfg_attr(not(shared_libraries), inline(always))]
-    fn parse_image(bytes: &'a [u8], linked: bool, library: bool) -> Result<Self, Error> {
+    #[cfg_attr(
+        not(any(shared_libraries, feature = "install_stored_image")),
+        inline(always)
+    )]
+    fn parse_image(
+        bytes: &'a [u8],
+        file_size: usize,
+        linked: bool,
+        library: bool,
+    ) -> Result<Self, Error> {
         if !bytes.starts_with(ELF_MAGIC) {
             return Err(Error::InvalidHeader);
         }
@@ -418,7 +428,8 @@ impl<'a, A: Abi> Elf<'a, A> {
                         return Err(Error::InvalidAlignment);
                     }
                     if program.file_size > program.memory_size
-                        || subrange(bytes, program.offset, program.file_size).is_none()
+                        || program.offset > file_size
+                        || program.file_size > file_size - program.offset
                     {
                         return Err(Error::InvalidSegment);
                     }
@@ -481,6 +492,13 @@ impl<'a, A: Abi> Elf<'a, A> {
         {
             return Err(Error::InvalidDynamic);
         }
+        // The installer has only the file prefix. Check sections and attributes on
+        // readback, before the caller can activate the generation.
+        #[cfg(feature = "install_stored_image")]
+        if bytes.len() < file_size {
+            elf.read_dynamic(dynamic, None, false)?;
+            return Ok(elf);
+        }
         let sections = sections::<A>(bytes, header, sizes)?;
         elf.check_attributes(sections)?;
         #[cfg(any(target_arch = "xtensa", test, feature = "fuzzing"))]
@@ -492,7 +510,7 @@ impl<'a, A: Abi> Elf<'a, A> {
         {
             elf.dynamic = dynamic;
         }
-        elf.read_dynamic(dynamic, sections, linked)?;
+        elf.read_dynamic(dynamic, Some(sections), linked)?;
         Ok(elf)
     }
 
@@ -524,7 +542,7 @@ impl<'a, A: Abi> Elf<'a, A> {
     fn read_dynamic(
         &mut self,
         dynamic: &'a [u8],
-        sections: &[u8],
+        sections: Option<&[u8]>,
         linked: bool,
     ) -> Result<(), Error> {
         let mut rel = Table::default();
@@ -580,7 +598,7 @@ impl<'a, A: Abi> Elf<'a, A> {
         }
         self.rel = rel.bytes(self, 2 * A::WORD)?;
         self.rela = rela.bytes(self, 3 * A::WORD)?;
-        self.read_arrays(arrays, sections)
+        sections.map_or(Ok(()), |sections| self.read_arrays(arrays, sections))
     }
 
     fn read_arrays(&mut self, arrays: [Table; 3], sections: &[u8]) -> Result<(), Error> {
@@ -801,15 +819,20 @@ impl<'a, A: Abi> Elf<'a, A> {
         Some((self.bytes, sections))
     }
 
-    /// Check an image that runs from its file bytes. The store maps them at `data`
-    /// for reads and at `execution` for instruction fetch. Each word must already
-    /// have the value that [`Self::relocate`] would write, because nothing can.
     #[cfg(feature = "stored_image")]
-    pub(crate) fn check_stored(&self, data: usize, execution: usize) -> Result<(), Error> {
+    fn check_segments(&self, data: usize, execution: usize) -> Result<usize, Error> {
         let split = data != execution;
         if split && A::ARCH != Arch::Xtensa {
             return Err(Error::UnsupportedSplitAddressSpace);
         }
+        let displacement = if cfg!(feature = "install_stored_image") && self.start == 0 && !split {
+            if !data.is_multiple_of(self.layout.align()) {
+                return Err(Error::StoredPlacement);
+            }
+            data
+        } else {
+            0
+        };
         for program in self.loads() {
             if program.flags & PF_W != 0 || program.file_size != program.memory_size {
                 return Err(Error::WritableStorage);
@@ -819,10 +842,20 @@ impl<'a, A: Abi> Elf<'a, A> {
             } else {
                 data
             };
-            if base.checked_add(program.offset) != Some(program.address) {
+            if (base - displacement).checked_add(program.offset) != Some(program.address) {
                 return Err(Error::StoredPlacement);
             }
         }
+        Ok(displacement)
+    }
+
+    /// Check an image that runs from its file bytes. The store maps them at `data`
+    /// for reads and at `execution` for instruction fetch. Each word must already
+    /// have the value that [`Self::relocate`] would write, because nothing can.
+    #[cfg(feature = "stored_image")]
+    pub(crate) fn check_stored(&self, data: usize, execution: usize) -> Result<(), Error> {
+        let split = data != execution;
+        let displacement = self.check_segments(data, execution)?;
         // A read-only segment can still hold a section that the program writes.
         for section in sections::<A>(self.bytes, self.bytes, 28 + 3 * A::WORD)?
             .chunks_exact(section_header_size::<A>())
@@ -835,25 +868,27 @@ impl<'a, A: Abi> Elf<'a, A> {
             if flags & SHF_TLS != 0 {
                 return Err(Error::ThreadLocalStorage);
             }
-            if flags & SHF_WRITE != 0 || u32_at(section, 4) == Some(SHT_NOBITS) {
+            let kind = u32_at(section, 4);
+            if flags & SHF_WRITE != 0 || kind == Some(SHT_NOBITS) {
                 return Err(Error::WritableStorage);
             }
+            // A shortened dynamic table must not skip the last implicit addend.
+            if displacement != 0 {
+                const SHT_REL: u32 = 9;
+                const SHT_RELA: u32 = 4;
+                let table = match kind {
+                    Some(SHT_REL) => self.rel,
+                    Some(SHT_RELA) => self.rela,
+                    _ => continue,
+                };
+                if word(8 + 3 * A::WORD)? != table.len()
+                    || word(8 + 2 * A::WORD)? != table.as_ptr().addr() - self.bytes.as_ptr().addr()
+                {
+                    return Err(Error::InvalidRelocationTable);
+                }
+            }
         }
-        // The image is linked at its final addresses, so the relocation bias is zero.
-        self.each_relocation(|target, explicit| {
-            let value = self
-                .file_range(target, A::WORD)
-                .and_then(|bytes| A::word_at(bytes, 0))
-                .ok_or(Error::InvalidRelocationTarget)?;
-            if split {
-                self.split_bias_for(value, 0, 0)?;
-            }
-            // An addend in place is the final value.
-            if explicit.is_some_and(|addend| addend != value) {
-                return Err(Error::StoredRelocation);
-            }
-            Ok(())
-        })?;
+        self.check_relocations(displacement, split, false)?;
         self.check_arrays(
             |range| {
                 let address = self.start + range.start;
@@ -863,8 +898,47 @@ impl<'a, A: Abi> Elf<'a, A> {
                 }
                 self.file_range(address, range.len())
             },
-            self.start,
+            self.start + displacement,
         )
+    }
+
+    #[cfg(feature = "stored_image")]
+    fn check_relocations(
+        &self,
+        displacement: usize,
+        split: bool,
+        prefix: bool,
+    ) -> Result<(), Error> {
+        // A zero-based image keeps its link-time headers. Only the target words move.
+        let mut next = self.bytes.len();
+        self.each_relocation(|target, explicit| {
+            if prefix {
+                if target < next || !target.is_multiple_of(A::WORD) {
+                    return Err(Error::InvalidRelocationTarget);
+                }
+                if explicit.is_some_and(|value| value > self.layout.size()) {
+                    return Err(Error::InvalidRelocationAddend);
+                }
+                next = target + A::WORD;
+                return Ok(());
+            }
+            let value = self
+                .file_range(target, A::WORD)
+                .and_then(|bytes| A::word_at(bytes, 0))
+                .ok_or(Error::InvalidRelocationTarget)?;
+            if split {
+                self.split_bias_for(value, 0, 0)?;
+            }
+            let addend = value
+                .checked_sub(displacement)
+                .ok_or(Error::StoredRelocation)?;
+            if (displacement != 0 && addend > self.layout.size())
+                || explicit.is_some_and(|expected| expected != addend)
+            {
+                return Err(Error::StoredRelocation);
+            }
+            Ok(())
+        })
     }
 
     pub(crate) fn copy_to(&self, image: &mut [u8]) -> Result<(), Error> {

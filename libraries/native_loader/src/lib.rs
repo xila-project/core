@@ -9,6 +9,10 @@ mod library;
 pub use library::{Failure as LibraryFailure, LibraryStore};
 
 mod elf;
+#[cfg(feature = "install_stored_image")]
+mod installation;
+#[cfg(feature = "install_stored_image")]
+pub use installation::{Installation, prefix_size};
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub mod fuzzing;
@@ -86,6 +90,9 @@ pub enum Error {
     InvalidXtensaInfo,
     /// The Xtensa call ABI or literal mode differs from the firmware.
     IncompatibleXtensaConfiguration,
+    /// The input file differs from its authenticated digest.
+    #[cfg(feature = "install_stored_image")]
+    SourceDigest,
     #[cfg(feature = "stored_image")]
     Store(code_store::Error),
     /// A stored image is not linked at the address where the store maps it.

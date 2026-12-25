@@ -223,7 +223,41 @@ its storage stays in use until the last process ends. The backend must map the s
 data access and for instruction fetch.
 [Decision 0401](../../documentation/decisions/0401-run-native-images-from-the-code-store.md)
 gives the contract for each board. The host test maps the store file at the linked
-address. No board backend exists yet.
+address.
+
+### Install in a free extent
+
+Enable `install_stored_image` or `xila/install_native_image`. Both are off by
+default. Use [the SDK link command](../abi/application/sdk/README.md#link-a-program-for-installation-in-the-code-store)
+for a program with one address space. Set both bases and the startup accessor
+to zero. Sign the ELF file after stripping it.
+
+1. Authenticate the package, file size, target and native publisher.
+2. Read the first 256 bytes. Call `prefix_size` and complete the prefix in
+   a mutable buffer. Reject a length above the available buffer. The upper
+   limit is 4096 bytes.
+3. Call `Installation::begin` with that prefix. It checks the headers, notes,
+   segments and table before the first erase. It writes the board accessor
+   into the type 4 note. Keep the buffer until verification.
+4. Call `write` with the remaining bytes in order. Use multiples of 16 bytes
+   except for the last chunk. Each call changes the buffer in place.
+5. Call `verify` with the authenticated digest of the original file. It checks
+   the source, flash readback and the mapped ELF, including section permissions.
+   Drop the installation on any error. Record a permanent refusal against the
+   authenticated file and firmware to avoid retries on every package command.
+6. Save the verified generation and the returned digest in a protected claim
+   before `activate`. Use these values for `StoredImage::open` after restart.
+
+Keep the section headers. The loader uses them to detect writable sections
+and incomplete relocation tables. Treat `SourceDigest` and invalid ELF or ABI
+errors as permanent for the same file and firmware. Retry `Store(Digest)`
+after a flash readback failure. Retry `StoredPlacement` at another extent
+when the segment alignment exceeds 4096 bytes.
+
+Only relative relocations with symbol index zero are supported. Each target
+must be word-aligned, follow the prefix and precede the next target.
+See [decision 0424](../../documentation/decisions/0424-relocate-native-images-during-installation.md)
+for recovery and resource limits.
 
 ### Fixed startup accessor
 
@@ -234,7 +268,8 @@ function only jumps to `__xila_current_startup`. It is alone in the input sectio
 The linker script of the board must place this section at the same address in each
 firmware build and in each firmware slot. If it does not, the programs still run with
 this firmware, but a build that moves the function refuses them. A change of the address
-in the board layout requires a new link of all stored SDK programs.
+in the board layout requires a new link for fixed programs. Reinstall movable
+programs from their original signed files.
 
 If the slots run at different flash addresses, place the section in RAM at a fixed
 address. This costs its size in RAM.

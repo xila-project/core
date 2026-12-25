@@ -1233,6 +1233,122 @@ mod stored {
         assert_eq!(check::<A>(&file, data, EXECUTION), invalid);
     }
 
+    #[cfg(feature = "install_stored_image")]
+    #[test]
+    fn refuses_an_unmoved_arm_relative_word() {
+        let mut file = image::<Arm32>(0, 0);
+        let invalid = Err(Error::StoredRelocation);
+        assert_eq!(check::<Arm32>(&file, EXECUTION, EXECUTION), invalid);
+        put::<Arm32>(&mut file, SLOT, EXECUTION + 0x101);
+        check::<Arm32>(&file, EXECUTION, EXECUTION).unwrap();
+        put::<Arm32>(&mut file, SLOT, EXECUTION + STORED);
+        assert_eq!(check::<Arm32>(&file, EXECUTION, EXECUTION), invalid);
+    }
+
+    #[cfg(feature = "install_stored_image")]
+    #[test]
+    fn refuses_a_short_arm_relocation_table() {
+        let mut file = image::<Arm32>(0, 0);
+        put::<Arm32>(&mut file, SLOT, EXECUTION + 0x101);
+        let section = FILE + section_header_size::<Arm32>();
+        put::<Arm32>(&mut file, section + 4, 9); // SHT_REL
+        put::<Arm32>(&mut file, section + 12, RELOC);
+        put::<Arm32>(&mut file, section + 16, RELOC);
+        put::<Arm32>(&mut file, section + 20, 8);
+        check::<Arm32>(&file, EXECUTION, EXECUTION).unwrap();
+        put::<Arm32>(&mut file, section + 20, 16);
+        assert_eq!(
+            check::<Arm32>(&file, EXECUTION, EXECUTION),
+            Err(Error::InvalidRelocationTable)
+        );
+    }
+
+    #[cfg(feature = "install_stored_image")]
+    #[test]
+    fn validates_the_prefix_before_writing() {
+        use crate::elf::stream::Relocations;
+        fn cases<A: Abi>() {
+            const TABLE: usize = 0xe0;
+            const PREFIX: usize = DYNAMIC + 64;
+            let fields = Fields::of::<A>();
+            let mut good = image::<A>(0, 0);
+            let arm = A::ARCH == Arch::Arm;
+            let stride = if arm { 8 } else { 12 };
+            let note = fields.program_field(3, 0);
+            // Put the version note just after the four ELF32 program headers.
+            good[44] = 4;
+            for (index, value) in [4, 0xb4, 0xb4, 0, 24, 24, 4, 4].into_iter().enumerate() {
+                put::<A>(&mut good, note + 4 * index, value);
+            }
+            let version = with_note::<A>(xila_version::RUNNING.packed());
+            write(&mut good, 0xb4, &version[NOTE..NOTE + 24]);
+            for offset in [fields.size, fields.memory] {
+                put::<A>(&mut good, fields.program_field(2, offset), 64);
+            }
+            put::<A>(&mut good, DYNAMIC + 4, TABLE);
+            put::<A>(&mut good, DYNAMIC + 12, 2 * stride);
+            for index in 0..2 {
+                let entry = TABLE + index * stride;
+                good.copy_within(RELOC..RELOC + stride, entry);
+                put::<A>(&mut good, entry, SLOT + 4 * index);
+            }
+            let prepare = |mut file: [u8; STORED]| {
+                Relocations::prepare::<A>(&mut file[..PREFIX], STORED, EXECUTION, 1).err()
+            };
+            assert_eq!(prepare(good), None);
+            let target = Error::InvalidRelocationTarget;
+            for (at, value, error) in [
+                (32, 0, Error::InvalidSectionHeaders),
+                (48, 0, Error::InvalidSectionHeaders),
+                (TABLE, 4, target),
+                (TABLE, TABLE, target),
+                (TABLE, PREFIX - 4, target),
+                (TABLE + stride, SLOT, target),
+                (TABLE + stride, SLOT - 4, target),
+                (TABLE, SLOT + 1, target),
+                (TABLE + stride, STORED, target),
+                (DYNAMIC + 4, RELOC, Error::InvalidRelocationTable),
+                (
+                    fields.program_field(1, fields.memory),
+                    0xc4,
+                    Error::WritableStorage,
+                ),
+            ] {
+                let mut file = good;
+                put::<A>(&mut file, at, value);
+                assert_eq!(prepare(file), Some(error), "{at:#x} = {value:#x}");
+            }
+            if !arm {
+                let mut file = good;
+                put::<A>(&mut file, TABLE + 8, STORED);
+                assert_eq!(prepare(file), Some(Error::InvalidRelocationAddend));
+            }
+            // Describe a second table of the other kind.
+            let mut file = good;
+            let (tag, size) = if arm { (7, 12) } else { (17, 8) };
+            for (index, value) in [tag, TABLE, tag + 1, size, tag + 2, size]
+                .into_iter()
+                .enumerate()
+            {
+                put::<A>(&mut file, DYNAMIC + 24 + index * 4, value);
+            }
+            assert_eq!(prepare(file), Some(Error::InvalidRelocationTable));
+            // Extend the note so its type 4 descriptor aliases the first entry.
+            let mut file = good;
+            put::<A>(&mut file, note + 16, 52);
+            put::<A>(&mut file, note + 20, 52);
+            write(
+                &mut file,
+                TABLE - 20,
+                b"\x05\0\0\0\x08\0\0\0\x04\0\0\0XILA\0\0\0\0",
+            );
+            assert_eq!(prepare(file), Some(Error::InvalidAbiNote));
+        }
+        cases::<Arm32>();
+        cases::<Riscv32>();
+    }
+
+    #[cfg(feature = "install_stored_image")]
     #[test]
     #[ignore = "link the 32-bit SDK examples first: mise run sdk:stored-hello"]
     fn stored_sdk_hello() {
@@ -1244,15 +1360,32 @@ mod stored {
             for name in ["c.elf", "rust.elf", "writable.elf"] {
                 let bytes = std::fs::read(directory.join(name)).unwrap();
                 let elf = Elf::<A>::parse(&bytes).unwrap();
-                elf.check_startup(accessor).unwrap();
-                assert_eq!(elf.check_startup(0), Err(Error::StoredRelocation));
-                let result = elf.check_stored(0x82000, 0x82000);
-                let expected = if name == "writable.elf" {
-                    Err(Error::WritableStorage)
-                } else {
-                    Ok(())
-                };
-                assert_eq!(result, expected, "{target} {name}");
+                use crate::elf::stream::{Relocations, prefix};
+                elf.check_startup(0).unwrap();
+                let slot = elf.check_abi().unwrap().unwrap();
+                for (address, accessor) in [(0x41000, accessor), (0x90f0_3000, accessor + 0x200)] {
+                    let mut relocated = bytes.clone();
+                    let count = prefix::<A>(&bytes[..256]).unwrap();
+                    let (header, body) = relocated.split_at_mut(count);
+                    let (_, mut table) =
+                        Relocations::prepare::<A>(header, bytes.len(), address, accessor).unwrap();
+                    for chunk in body.chunks_mut(256) {
+                        table.apply::<A>(chunk).unwrap();
+                    }
+                    let moved = Elf::<A>::parse(&relocated).unwrap();
+                    moved.check_startup(accessor).unwrap();
+                    assert_eq!(moved.check_startup(0), Err(Error::StoredRelocation));
+                    let result = moved.check_stored(address, address);
+                    if name == "writable.elf" {
+                        assert_eq!(result, Err(Error::WritableStorage));
+                        continue;
+                    }
+                    result.unwrap();
+                    let mut reference = bytes.clone();
+                    elf.relocate(&mut reference, address, address).unwrap();
+                    put::<A>(&mut reference, slot, accessor);
+                    assert_eq!(relocated, reference, "{target} {name}");
+                }
             }
         }
         // The script checks the RISC-V attributes against the SDK target.

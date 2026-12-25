@@ -60,7 +60,11 @@ static const struct {
 } lifecycle_note = {5, 0, 2, "XILA"};
 #endif
 
+#ifdef XILA_FIXTURE_UPGRADE
+static int32_t same(int32_t value) { return value + 1; }
+#else
 static int32_t same(int32_t value) { return value; }
+#endif
 static int32_t opposite(int32_t value) { return -value; }
 /* The image holds these relocated addresses. */
 static int32_t (*const volatile results[])(int32_t) = {same, opposite};

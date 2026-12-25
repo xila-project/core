@@ -311,7 +311,7 @@ fi
 # libraries and the launch from the code store are not in the workspace feature list:
 # enable them here so that their code is covered.
 cargo-llvm-cov llvm-cov clean --workspace
-cargo-llvm-cov llvm-cov --no-report --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-drivers-peripherals/gpio-events,xila-drivers-peripherals/sensor,xila-graphics/file_browser_actions,xila/heap_statistics,xila-network/tcp_client_device,xila-network/persistent_configuration,xila-native-loader/shared_libraries,xila/native_stored_image --coverage-host-only --no-rustc-wrapper
+cargo-llvm-cov llvm-cov --no-report --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-drivers-peripherals/gpio-events,xila-drivers-peripherals/sensor,xila-graphics/file_browser_actions,xila/heap_statistics,xila-network/tcp_client_device,xila-network/persistent_configuration,xila-native-loader/shared_libraries,xila/install_native_image --coverage-host-only --no-rustc-wrapper
 # Most peripheral classes are features that the workspace run leaves off. A second
 # run adds the coverage of all of them without a change to the other packages.
 cargo-llvm-cov llvm-cov --no-report --locked -p xila-drivers-peripherals --all-features --coverage-host-only --no-rustc-wrapper
@@ -811,7 +811,7 @@ set -eu
 for target in thumbv7em-none-eabihf riscv32imac-unknown-none-elf riscv32imafc-unknown-none-elf; do
   cargo check --locked -p xila-executable --features gdb-jit,terminal_interrupt,dynamic_loading --target "$target"
   cargo build --locked --release -p xila-executable --features native-executables --target "$target"
-  cargo check --locked -p xila-native-loader --features stored_image --target "$target"
+  cargo check --locked -p xila-native-loader --features install_stored_image --target "$target"
 done
 cargo check --locked -p xila-abi-application --target aarch64-unknown-linux-gnu
 # Stable lints the bindings and, on Linux, the runtime. `link` needs the nightly,

@@ -59,7 +59,8 @@ The caller supplies the backend and the store uses the stack.
 
 Run `mise run size:probe -- --native-stored-image` to compare the launch of a
 native program from the code store with the store and the RAM loader, alone and
-together.
+together. The last row adds installation from a zero-based ELF file in 256-byte
+chunks. It excludes package policy and the claim file.
 
 Run `mise run size:probe -- --http-server` to measure the `xila_http`
 `server` feature. The probe parses a request with 16 header slots and

@@ -6,6 +6,8 @@ mod digest;
 mod journal;
 use core::cell::{Cell, RefCell, RefMut};
 pub use digest::Digest;
+#[cfg(feature = "prepare_image")]
+pub use digest::ImageHash;
 use journal::{Journal, Record};
 use portable_atomic::{AtomicU8, Ordering};
 
@@ -259,6 +261,31 @@ impl<'s, 'a> Writer<'s, 'a> {
         self.offset
     }
 
+    /// Inspect the reserved extent without keeping a mapping across a write.
+    /// Before the first write only the addresses are useful. The bytes are untrusted.
+    #[cfg(feature = "prepare_image")]
+    pub fn inspect<T>(&self, inspect: impl FnOnce(&[u8], usize) -> T) -> Result<T> {
+        let journal = self.store.lock()?;
+        let (bytes, address) = self.mapping(&journal)?;
+        Ok(inspect(bytes, address))
+    }
+
+    // Share the geometry checks between reservation and verification.
+    #[cfg(feature = "prepare_image")]
+    #[inline(never)]
+    fn mapping<'b>(&self, journal: &'b Journal<'_>) -> Result<(&'b [u8], usize)> {
+        let backend = &journal.backend;
+        let address = backend.execution_address(self.offset)?;
+        address
+            .checked_add(self.length as usize)
+            .ok_or(Error::Geometry)?;
+        let bytes = backend.mapped(self.offset, self.length)?;
+        if bytes.len() != self.length as usize {
+            return Err(Error::Length);
+        }
+        Ok((bytes, address))
+    }
+
     /// Supply whole program units except in the last chunk. Drop the writer after an error.
     ///
     /// Each block is erased when its first byte arrives. A chunk of at most one erase
@@ -308,6 +335,12 @@ impl<'s, 'a> Writer<'s, 'a> {
 pub struct Verified<'s, 'a>(Writer<'s, 'a>, Digest);
 
 impl Verified<'_, '_> {
+    /// Check the mapped image before publishing its record.
+    #[cfg(feature = "prepare_image")]
+    pub fn inspect<T>(&self, inspect: impl FnOnce(&[u8], usize) -> T) -> Result<T> {
+        self.0.inspect(inspect)
+    }
+
     /// Save this identifier in the package journal before activation.
     pub fn generation(&self) -> u32 {
         // The writer excludes other commits since the reservation.
