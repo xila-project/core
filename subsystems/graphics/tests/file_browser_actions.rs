@@ -21,6 +21,7 @@ mod tests {
         file_browser::BrowseAction, lvgl,
     };
     use lvgl_rust::Component;
+    use portable_atomic::{AtomicBool, AtomicI32, Ordering};
     use shared::AnyByLayout;
 
     struct Screen;
@@ -169,6 +170,123 @@ mod tests {
         }
     }
 
+    /// Position and state that the next read of the pointer reports.
+    static X: AtomicI32 = AtomicI32::new(0);
+    static Y: AtomicI32 = AtomicI32::new(0);
+    static TOUCHED: AtomicBool = AtomicBool::new(false);
+    /// State that the next read of the keypad reports.
+    static ENTER: AtomicBool = AtomicBool::new(false);
+
+    fn state(pressed: &AtomicBool) -> lvgl::lv_indev_state_t {
+        if pressed.load(Ordering::Relaxed) {
+            lvgl::lv_indev_state_t_LV_INDEV_STATE_PRESSED
+        } else {
+            lvgl::lv_indev_state_t_LV_INDEV_STATE_RELEASED
+        }
+    }
+
+    unsafe extern "C" fn read_pointer(_: *mut lvgl::lv_indev_t, data: *mut lvgl::lv_indev_data_t) {
+        // SAFETY: LVGL passes a valid data structure to the read callback.
+        unsafe {
+            (*data).point.x = X.load(Ordering::Relaxed);
+            (*data).point.y = Y.load(Ordering::Relaxed);
+            (*data).state = state(&TOUCHED);
+        }
+    }
+
+    unsafe extern "C" fn read_keypad(_: *mut lvgl::lv_indev_t, data: *mut lvgl::lv_indev_data_t) {
+        // SAFETY: LVGL passes a valid data structure to the read callback.
+        unsafe {
+            (*data).key = lvgl::lv_key_t_LV_KEY_ENTER;
+            (*data).state = state(&ENTER);
+        }
+    }
+
+    /// Install an input device and return it. Install it before the browser, which gives its
+    /// focus group to the keypad.
+    fn install(
+        manager: &'static Manager,
+        kind: lvgl::lv_indev_type_t,
+        read: unsafe extern "C" fn(*mut lvgl::lv_indev_t, *mut lvgl::lv_indev_data_t),
+    ) -> *mut lvgl::lv_indev_t {
+        let mut device = null_mut();
+        manager
+            .with_lvgl_sync(|_| {
+                // SAFETY: the graphics lock is held.
+                unsafe {
+                    device = lvgl::lv_indev_create();
+                    lvgl::lv_indev_set_type(device, kind);
+                    lvgl::lv_indev_set_read_cb(device, Some(read));
+                }
+                Ok(())
+            })
+            .unwrap();
+        device
+    }
+
+    impl Fixture {
+        /// Let LVGL read `device`. A long press time of 0 makes a held press a long press.
+        fn read(&self, device: *mut lvgl::lv_indev_t, long: bool) {
+            self.manager
+                .with_lvgl_sync(|_| {
+                    // SAFETY: the graphics lock is held and the device is live.
+                    unsafe {
+                        lvgl::lv_indev_set_long_press_time(device, if long { 0 } else { u16::MAX });
+                        lvgl::lv_indev_read(device);
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
+
+        /// Touch the middle of a row, drag it up by `distance` pixels and release it.
+        fn touch(&self, pointer: *mut lvgl::lv_indev_t, row: &[i32], long: bool, distance: i32) {
+            self.object(row, |row| {
+                let mut area = lvgl::lv_area_t {
+                    x1: 0,
+                    y1: 0,
+                    x2: 0,
+                    y2: 0,
+                };
+                // SAFETY: the row is live and the graphics lock is held.
+                unsafe {
+                    lvgl::lv_obj_update_layout(row);
+                    lvgl::lv_obj_get_coords(row, &mut area);
+                }
+                X.store((area.x1 + area.x2) / 2, Ordering::Relaxed);
+                Y.store((area.y1 + area.y2) / 2, Ordering::Relaxed);
+            });
+            TOUCHED.store(true, Ordering::Relaxed);
+            self.read(pointer, long);
+            for _ in 0..4 {
+                Y.fetch_sub(distance / 4, Ordering::Relaxed);
+                self.read(pointer, long);
+            }
+            TOUCHED.store(false, Ordering::Relaxed);
+            self.read(pointer, long);
+        }
+
+        /// Focus a row, then press and release the select key.
+        fn select(&self, keypad: *mut lvgl::lv_indev_t, row: &[i32], long: bool) {
+            // SAFETY: the row is live and the graphics lock is held.
+            self.object(row, |row| unsafe { lvgl::lv_group_focus_obj(row) });
+            ENTER.store(true, Ordering::Relaxed);
+            self.read(keypad, long);
+            self.read(keypad, long);
+            ENTER.store(false, Ordering::Relaxed);
+            self.read(keypad, long);
+        }
+
+        fn reset(&mut self, mode: FileBrowserMode, directory: &str) {
+            self.manager
+                .with_lvgl_sync(|lv| {
+                    // SAFETY: the graphics lock is held, and the browser and its parent are live.
+                    unsafe { self.browser.as_ref().reset(lv, mode, directory) }
+                })
+                .unwrap();
+        }
+    }
+
     // Child 0 of the root is the toolbar, child 2 the list and child 3 the bar. Row 0 of the
     // list follows the top spacer. The toolbar without Home starts with Up, Refresh, path and
     // New Folder.
@@ -176,6 +294,8 @@ mod tests {
     const PATH: [i32; 2] = [0, 2];
     const NEW_FOLDER: [i32; 2] = [0, 3];
     const FIRST_ROW: [i32; 2] = [2, 1];
+    const SECOND_ROW: [i32; 2] = [2, 2];
+    const LIST: [i32; 1] = [2];
     const BAR: [i32; 1] = [3];
     const CANCEL: [i32; 2] = [3, 0];
     const CONFIRM: [i32; 2] = [3, 1];
@@ -214,6 +334,35 @@ mod tests {
         .await
         .unwrap();
 
+        // A directory with more entries than the list shows, so that a drag scrolls it.
+        vfs.create_directory(caller, &"/open").await.unwrap();
+        vfs.create_directory(caller, &"/open/directory")
+            .await
+            .unwrap();
+        for index in 0..10 {
+            virtual_file_system::File::open(
+                vfs,
+                caller,
+                format!("/open/file{index}").as_str(),
+                Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None),
+            )
+            .await
+            .unwrap()
+            .close(vfs)
+            .await
+            .unwrap();
+        }
+        let pointer = install(
+            manager,
+            lvgl::lv_indev_type_t_LV_INDEV_TYPE_POINTER,
+            read_pointer,
+        );
+        let keypad = install(
+            manager,
+            lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD,
+            read_keypad,
+        );
+
         let window = manager
             .with_lvgl_sync(|lv| manager.create_window(lv))
             .unwrap();
@@ -236,8 +385,9 @@ mod tests {
             browser,
         };
 
-        // Without actions, a long press reports nothing and a name request is refused.
+        // Without actions, rows report nothing and a name request is refused.
         fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_LONG_PRESSED);
+        fixture.send(&SECOND_ROW, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
         assert!(!fixture.ready());
         assert!(fixture.action().is_none());
         assert!(
@@ -352,10 +502,11 @@ mod tests {
         assert!(matches!(fixture.action(), Some(BrowseAction::Name(None))));
         assert_eq!(fixture.text(&PATH), "/files");
 
-        // Escape leaves the New Folder entry. A long press reports nothing during the entry.
+        // Escape leaves the New Folder entry. Rows report nothing during the entry.
         fixture.send(&NEW_FOLDER, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
         assert_eq!(fixture.text(&PATH), "");
         fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_LONG_PRESSED);
+        fixture.send(&SECOND_ROW, lvgl::lv_event_code_t_LV_EVENT_SHORT_CLICKED);
         assert!(!fixture.ready());
         fixture.press(&PATH, lvgl::lv_key_t_LV_KEY_ESC);
         assert_eq!(fixture.text(&PATH), "/files");
@@ -387,6 +538,61 @@ mod tests {
             .unwrap();
         fixture.send(&FIRST_ROW, lvgl::lv_event_code_t_LV_EVENT_SHORT_CLICKED);
         assert_eq!(fixture.directory(), "/files/folder/inside");
+
+        // A tap and the select key on a file report that the client opens it.
+        fixture.reset(FileBrowserMode::Browse, "/open");
+        assert!(!fixture.ready());
+        fixture.touch(pointer, &SECOND_ROW, false, 0);
+        assert!(fixture.ready());
+        assert!(matches!(
+            fixture.action(),
+            Some(BrowseAction::Open(path)) if path == "/open/file0"
+        ));
+        assert!(fixture.action().is_none());
+        assert_eq!(fixture.text(&PATH), "/open/file0");
+        fixture.select(keypad, &SECOND_ROW, false);
+        assert!(fixture.ready());
+        assert!(matches!(fixture.action(), Some(BrowseAction::Open(_))));
+
+        // The release after a long press does not open the file.
+        fixture.touch(pointer, &SECOND_ROW, true, 0);
+        assert!(fixture.ready());
+        assert!(matches!(fixture.action(), Some(BrowseAction::Entry(_))));
+        assert!(fixture.action().is_none());
+        fixture.select(keypad, &SECOND_ROW, true);
+        assert!(fixture.ready());
+        assert!(matches!(fixture.action(), Some(BrowseAction::Entry(_))));
+        assert!(fixture.action().is_none());
+
+        // A name request drops an action that the client did not take.
+        fixture.touch(pointer, &SECOND_ROW, false, 0);
+        fixture.request_name(c"item");
+        assert!(fixture.ready());
+        assert!(fixture.action().is_none());
+        fixture.send(&CANCEL, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
+        assert!(fixture.ready());
+        assert!(matches!(fixture.action(), Some(BrowseAction::Name(None))));
+
+        // A drag scrolls the list and opens nothing.
+        fixture.touch(pointer, &SECOND_ROW, false, 80);
+        // SAFETY: the list is live and the graphics lock is held.
+        assert!(fixture.object(&LIST, |list| unsafe { lvgl::lv_obj_get_scroll_y(list) }) > 0);
+        assert!(!fixture.ready());
+        assert!(fixture.action().is_none());
+
+        // A tap on a directory opens it in the browser.
+        fixture.reset(FileBrowserMode::Browse, "/open");
+        fixture.touch(pointer, &FIRST_ROW, false, 0);
+        assert_eq!(fixture.directory(), "/open/directory");
+        assert!(!fixture.ready());
+        assert!(fixture.action().is_none());
+
+        // A picker selects the file and reports no action.
+        fixture.reset(FileBrowserMode::OpenFile, "/open");
+        fixture.touch(pointer, &SECOND_ROW, false, 0);
+        assert_eq!(fixture.text(&PATH), "/open/file0");
+        assert!(!fixture.ready());
+        assert!(fixture.action().is_none());
 
         // An action-enabled picker reports its result with `READY`.
         manager
