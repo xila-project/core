@@ -35,6 +35,7 @@ fn main() {
         .insert("Status".into(), "XilaStatus".into());
     for (rust, c) in [
         ("Statistics", "XilaStatistics"),
+        ("VolumeStatistics", "XilaVolumeStatistics"),
         ("Heap", "XilaHeap"),
         ("DirectoryIterator", "XilaDirectoryIterator"),
         ("Process", "XilaProcess"),

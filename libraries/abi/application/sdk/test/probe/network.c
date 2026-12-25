@@ -22,6 +22,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 #include <xila/stubs.h>
@@ -129,6 +130,8 @@ static int resolution(void) {
 static int tcp(void) {
     int server = socket(AF_INET, SOCK_STREAM, 0);
     CHECK("server socket", server >= 0);
+    struct statvfs volume;
+    CHECK("a socket has no volume", fstatvfs(server, &volume) == -1 && errno == ENOTSUP);
     CHECK("listen before bind", listen(server, 1) == -1 && errno == EDESTADDRREQ);
     int one = 1;
     CHECK("SO_REUSEADDR", setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)) == 0);

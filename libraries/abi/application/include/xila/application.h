@@ -463,9 +463,26 @@ typedef struct XilaPollEntry {
 } XilaPollEntry;
 
 /**
+ * Size and free space of a volume at the time of the call.
+ *
+ * The free space is an estimate: another program can write immediately after the call,
+ * and metadata takes space too. Handle XILA_STATUS_NO_SPACE from each write.
+ * Versioned output: initialize size to sizeof(XilaVolumeStatistics) before each call.
+ */
+typedef struct XilaVolumeStatistics {
+  uint32_t size;
+  /**
+   * Size of one block in bytes.
+   */
+  uint32_t block_size;
+  uint64_t block_count;
+  uint64_t free_block_count;
+} XilaVolumeStatistics;
+
+/**
  * Native application entry points, in slot order. The header precedes slot zero.
  * Networking slots return Unsupported when the runtime omits networking, and so does
- * the graphics slot when it omits graphics.
+ * the graphics slot when it omits graphics. The volume statistics slots do the same.
  */
 typedef struct XilaSystemTable {
   /**
@@ -768,6 +785,19 @@ typedef struct XilaSystemTable {
    * Read a child's process identifier, the value its `process_id` reports.
    */
   XilaStatus (*process_child_id)(const struct XilaChild *child, uint32_t *id);
+  /**
+   * Read the size and the free space of the volume that holds an open file. A device
+   * or a pipe, and a volume without a fixed size, return Unsupported.
+   */
+  XilaStatus (*file_get_volume_statistics)(struct XilaFile *file,
+                                           struct XilaVolumeStatistics *output);
+  /**
+   * Read the size and the free space of the volume that holds a path. Follows links.
+   */
+  XilaStatus (*directory_get_volume_statistics)(const struct XilaDirectory *directory,
+                                                const char *path,
+                                                size_t length,
+                                                struct XilaVolumeStatistics *output);
 } XilaSystemTable;
 
 /**

@@ -1,22 +1,23 @@
 use crate::{
     Child, Condition, Directory, DirectoryIterator, File, Heap, Mutex, Network, NetworkAddress,
     PollEntry, Process, Spawn, Statistics, Status, Tcp, TcpListener, ThreadEntry, ThreadLibc, Udp,
-    XILA_VERSION_MAJOR, XILA_VERSION_MINOR, xila_condition_destroy, xila_condition_init,
-    xila_condition_notify, xila_condition_wait, xila_directory_close, xila_directory_create,
-    xila_directory_get_statistics, xila_directory_iterator_close, xila_directory_iterator_next,
-    xila_directory_iterator_open, xila_directory_iterator_rewind, xila_directory_open,
-    xila_directory_remove, xila_directory_rename, xila_env_entry, xila_env_get, xila_env_remove,
-    xila_env_set, xila_file_close, xila_file_control, xila_file_duplicate, xila_file_flush,
-    xila_file_get_statistics, xila_file_is_terminal, xila_file_open, xila_file_read,
-    xila_file_read_at, xila_file_seek, xila_file_set_size, xila_file_write, xila_file_write_at,
-    xila_heap_allocate, xila_heap_free, xila_heap_reallocate, xila_mutex_destroy, xila_mutex_init,
-    xila_mutex_lock, xila_mutex_unlock, xila_pipe_create, xila_poll_wait, xila_process_child_close,
-    xila_process_child_id, xila_process_exit, xila_process_id, xila_process_parent_id,
-    xila_process_spawn, xila_process_wait, xila_random_fill, xila_thread_current,
-    xila_thread_detach, xila_thread_exit, xila_thread_has_workers, xila_thread_join,
-    xila_thread_key_create, xila_thread_key_delete, xila_thread_libc, xila_thread_spawn,
-    xila_thread_stop_others, xila_thread_tls_get, xila_thread_tls_set, xila_thread_yield,
-    xila_time_monotonic, xila_time_realtime, xila_time_resolution, xila_time_sleep,
+    VolumeStatistics, XILA_VERSION_MAJOR, XILA_VERSION_MINOR, xila_condition_destroy,
+    xila_condition_init, xila_condition_notify, xila_condition_wait, xila_directory_close,
+    xila_directory_create, xila_directory_get_statistics, xila_directory_iterator_close,
+    xila_directory_iterator_next, xila_directory_iterator_open, xila_directory_iterator_rewind,
+    xila_directory_open, xila_directory_remove, xila_directory_rename, xila_env_entry,
+    xila_env_get, xila_env_remove, xila_env_set, xila_file_close, xila_file_control,
+    xila_file_duplicate, xila_file_flush, xila_file_get_statistics, xila_file_is_terminal,
+    xila_file_open, xila_file_read, xila_file_read_at, xila_file_seek, xila_file_set_size,
+    xila_file_write, xila_file_write_at, xila_heap_allocate, xila_heap_free, xila_heap_reallocate,
+    xila_mutex_destroy, xila_mutex_init, xila_mutex_lock, xila_mutex_unlock, xila_pipe_create,
+    xila_poll_wait, xila_process_child_close, xila_process_child_id, xila_process_exit,
+    xila_process_id, xila_process_parent_id, xila_process_spawn, xila_process_wait,
+    xila_random_fill, xila_thread_current, xila_thread_detach, xila_thread_exit,
+    xila_thread_has_workers, xila_thread_join, xila_thread_key_create, xila_thread_key_delete,
+    xila_thread_libc, xila_thread_spawn, xila_thread_stop_others, xila_thread_tls_get,
+    xila_thread_tls_set, xila_thread_yield, xila_time_monotonic, xila_time_realtime,
+    xila_time_resolution, xila_time_sleep,
 };
 #[cfg(feature = "network")]
 use crate::{
@@ -29,7 +30,7 @@ use core::ffi::{c_char, c_void};
 
 /// Native application entry points, in slot order. The header precedes slot zero.
 /// Networking slots return Unsupported when the runtime omits networking, and so does
-/// the graphics slot when it omits graphics.
+/// the graphics slot when it omits graphics. The volume statistics slots do the same.
 #[repr(C)]
 pub struct XilaSystemTable {
     /// Packed major and minor Xila version: `(major << 16) | minor`.
@@ -358,6 +359,17 @@ pub struct XilaSystemTable {
     ) -> Status,
     /// Read a child's process identifier, the value its `process_id` reports.
     pub process_child_id: unsafe extern "C" fn(child: *const Child, id: *mut u32) -> Status,
+    /// Read the size and the free space of the volume that holds an open file. A device
+    /// or a pipe, and a volume without a fixed size, return Unsupported.
+    pub file_get_volume_statistics:
+        unsafe extern "C" fn(file: *mut File, output: *mut VolumeStatistics) -> Status,
+    /// Read the size and the free space of the volume that holds a path. Follows links.
+    pub directory_get_volume_statistics: unsafe extern "C" fn(
+        directory: *const Directory,
+        path: *const c_char,
+        length: usize,
+        output: *mut VolumeStatistics,
+    ) -> Status,
 }
 
 include!(concat!(env!("OUT_DIR"), "/system_table_layout.rs"));
@@ -369,6 +381,13 @@ include!(concat!(env!("OUT_DIR"), "/disabled_network.rs"));
 use crate::xila_graphics_call;
 #[cfg(not(feature = "graphics"))]
 include!(concat!(env!("OUT_DIR"), "/disabled_graphics.rs"));
+
+#[cfg(feature = "volume_statistics")]
+use crate::volume_statistics::{
+    xila_directory_get_volume_statistics, xila_file_get_volume_statistics,
+};
+#[cfg(not(feature = "volume_statistics"))]
+include!(concat!(env!("OUT_DIR"), "/disabled_volume_statistics.rs"));
 
 /// Shared system table. Native code receives its address through XilaStartup.
 pub static XILA_SYSTEM_TABLE: XilaSystemTable = XilaSystemTable {
@@ -456,4 +475,6 @@ pub static XILA_SYSTEM_TABLE: XilaSystemTable = XilaSystemTable {
     pipe_create: xila_pipe_create,
     graphics_call: xila_graphics_call,
     process_child_id: xila_process_child_id,
+    file_get_volume_statistics: xila_file_get_volume_statistics,
+    directory_get_volume_statistics: xila_directory_get_volume_statistics,
 };

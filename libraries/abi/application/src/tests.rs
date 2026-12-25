@@ -47,6 +47,17 @@ fn disabled_graphics_keeps_its_slot() {
     );
 }
 
+#[cfg(not(feature = "volume_statistics"))]
+#[test]
+fn disabled_volume_statistics_keeps_its_slots() {
+    let mut output = VolumeStatistics::default();
+    assert_eq!(
+        unsafe { (XILA_SYSTEM_TABLE.file_get_volume_statistics)(ptr::null_mut(), &mut output) },
+        Status::Unsupported
+    );
+    assert_eq!(output, VolumeStatistics::default());
+}
+
 #[cfg(not(feature = "network"))]
 #[test]
 fn disabled_network_keeps_its_slots() {

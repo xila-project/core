@@ -884,6 +884,28 @@ XilaStatus xila_process_child_id(XilaChild const * child, uint32_t * id) {
     return xila_sdk_system_table->process_child_id(child, id);
 }
 
+static XilaStatus unavailable_file_get_volume_statistics(XilaFile * file, XilaVolumeStatistics * output) {
+    (void)file;
+    (void)output;
+    return XILA_STATUS_UNAVAILABLE;
+}
+
+XilaStatus xila_file_get_volume_statistics(XilaFile * file, XilaVolumeStatistics * output) {
+    return xila_sdk_system_table->file_get_volume_statistics(file, output);
+}
+
+static XilaStatus unavailable_directory_get_volume_statistics(XilaDirectory const * directory, char const * path, size_t length, XilaVolumeStatistics * output) {
+    (void)directory;
+    (void)path;
+    (void)length;
+    (void)output;
+    return XILA_STATUS_UNAVAILABLE;
+}
+
+XilaStatus xila_directory_get_volume_statistics(XilaDirectory const * directory, char const * path, size_t length, XilaVolumeStatistics * output) {
+    return xila_sdk_system_table->directory_get_volume_statistics(directory, path, length, output);
+}
+
 const XilaSystemTable xila_sdk_fallback_system_table = {
     .version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR,
     .size = sizeof(XilaSystemTable),
@@ -969,4 +991,6 @@ const XilaSystemTable xila_sdk_fallback_system_table = {
     .pipe_create = unavailable_pipe_create,
     .graphics_call = unavailable_graphics_call,
     .process_child_id = unavailable_process_child_id,
+    .file_get_volume_statistics = unavailable_file_get_volume_statistics,
+    .directory_get_volume_statistics = unavailable_directory_get_volume_statistics,
 };

@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/ioctl.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include "internal.h"
@@ -364,6 +365,47 @@ int fstatat(int dirfd, const char *path, struct stat *output, int flags) {
 int stat(const char *path, struct stat *output) { return stat_path(AT_FDCWD, path, output, 0); }
 int lstat(const char *path, struct stat *output) {
     return stat_path(AT_FDCWD, path, output, XILA_STATISTICS_NO_FOLLOW);
+}
+
+/* The host reports no file serial numbers and no volume identifier: those members are
+   zero, as on other systems without a limit of files. */
+static int fill_statvfs(struct statvfs *output, XilaStatus status,
+                        const XilaVolumeStatistics *native) {
+    if (status != XILA_STATUS_OK)
+        return xila_fail(status);
+    memset(output, 0, sizeof(*output));
+    output->f_bsize = native->block_size;
+    output->f_frsize = native->block_size;
+    output->f_blocks = native->block_count;
+    output->f_bfree = native->free_block_count;
+    output->f_bavail = native->free_block_count;
+    output->f_namemax = sizeof(((struct dirent *)0)->d_name) - 1;
+    return 0;
+}
+
+int statvfs(const char *restrict path, struct statvfs *restrict output) {
+    char buffer[XILA_PATH_MAX];
+    struct xila_path resolved;
+    if (xila_path_resolve(AT_FDCWD, path, buffer, &resolved) != 0)
+        return -1;
+    XilaVolumeStatistics native = {.size = sizeof(native)};
+    XilaStatus status = xila_directory_get_volume_statistics(resolved.directory, resolved.relative,
+                                                             resolved.length, &native);
+    return fill_statvfs(output, status, &native);
+}
+
+int fstatvfs(int fd, struct statvfs *output) {
+    struct xila_fd *entry = xila_fd_get(fd);
+    if (entry == NULL)
+        return -1;
+    if (entry->kind == XILA_FD_SOCKET)
+        return xila_fail_errno(ENOTSUP);
+    XilaVolumeStatistics native = {.size = sizeof(native)};
+    XilaStatus status =
+        entry->kind == XILA_FD_FILE
+            ? xila_file_get_volume_statistics(entry->object, &native)
+            : xila_directory_get_volume_statistics(entry->object, "", 0, &native);
+    return fill_statvfs(output, status, &native);
 }
 
 /* ---- namespace ----------------------------------------------------------------- */

@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_void};
 /// Native application entry points, in slot order. The header precedes slot zero.
 /// Networking slots return Unsupported when the runtime omits networking, and so does
-/// the graphics slot when it omits graphics.
+/// the graphics slot when it omits graphics. The volume statistics slots do the same.
 #[repr(C)]
 pub struct XilaSystemTable {
     /// Packed major and minor Xila version: `(major << 16) | minor`.
@@ -374,6 +374,19 @@ pub struct XilaSystemTable {
         child: *const Child,
         id: *mut u32,
     ) -> Status,
+    /// Read the size and the free space of the volume that holds an open file. A device
+    /// or a pipe, and a volume without a fixed size, return Unsupported.
+    pub file_get_volume_statistics: unsafe extern "C" fn(
+        file: *mut File,
+        output: *mut VolumeStatistics,
+    ) -> Status,
+    /// Read the size and the free space of the volume that holds a path. Follows links.
+    pub directory_get_volume_statistics: unsafe extern "C" fn(
+        directory: *const Directory,
+        path: *const c_char,
+        length: usize,
+        output: *mut VolumeStatistics,
+    ) -> Status,
 }
 pub const XILA_RIGHT_READ: u32 = 1;
 pub const XILA_RIGHT_WRITE: u32 = 2;
@@ -441,6 +454,20 @@ pub struct Statistics {
     pub access_nanoseconds: i64,
     pub modification_nanoseconds: i64,
     pub status_change_nanoseconds: i64,
+}
+/// Size and free space of a volume at the time of the call.
+///
+/// The free space is an estimate: another program can write immediately after the call,
+/// and metadata takes space too. Handle XILA_STATUS_NO_SPACE from each write.
+/// Versioned output: initialize size to sizeof(XilaVolumeStatistics) before each call.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VolumeStatistics {
+    pub size: u32,
+    /// Size of one block in bytes.
+    pub block_size: u32,
+    pub block_count: u64,
+    pub free_block_count: u64,
 }
 pub const XILA_NETWORK_CONNECT: u32 = 1;
 pub const XILA_NETWORK_LISTEN: u32 = 2;

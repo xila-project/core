@@ -79,6 +79,7 @@ storage-format = [
 volume_statistics = [
   "virtual_file_system/volume_statistics",
   "little_fs/volume_statistics",
+  "executable/volume_statistics",
 ]
 # Factory reset and the boot-time recovery prompt for a lost password:
 # `authentication::recovery` (decision record 0348). The board crate chooses

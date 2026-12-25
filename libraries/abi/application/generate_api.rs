@@ -25,6 +25,12 @@ const NETWORK_SLOTS: &[&str] = &[
 // This slot remains in the table when the runtime omits graphics.
 const GRAPHICS_SLOTS: &[&str] = &["graphics_call"];
 
+// These slots remain in the table when the runtime omits volume statistics.
+const VOLUME_STATISTICS_SLOTS: &[&str] = &[
+    "file_get_volume_statistics",
+    "directory_get_volume_statistics",
+];
+
 pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
     let source = fs::read_to_string(root.join("src/system_table.rs")).unwrap();
     let syntax = syn::parse_file(&source).unwrap();
@@ -64,9 +70,12 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
     );
     let mut network_slots: BTreeSet<_> = NETWORK_SLOTS.iter().copied().collect();
     let mut graphics_slots: BTreeSet<_> = GRAPHICS_SLOTS.iter().copied().collect();
+    let mut volume_statistics_slots: BTreeSet<_> =
+        VOLUME_STATISTICS_SLOTS.iter().copied().collect();
     let mut slots = String::from("# Zero-based slot\tC symbol\n");
     let mut disabled_network = String::new();
     let mut disabled_graphics = String::new();
+    let mut disabled_volume_statistics = String::new();
     let mut disabled_threads = String::new();
     let mut layout = String::from(
         "const _: () = {\n\
@@ -154,6 +163,8 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
             Some((&mut disabled_network, false))
         } else if graphics_slots.remove(name.as_str()) {
             Some((&mut disabled_graphics, false))
+        } else if volume_statistics_slots.remove(name.as_str()) {
+            Some((&mut disabled_volume_statistics, false))
         } else if ["thread_", "mutex_", "condition_"]
             .iter()
             .any(|prefix| name.starts_with(prefix))
@@ -194,6 +205,10 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
         graphics_slots.is_empty(),
         "Unknown graphics slots: {graphics_slots:?}"
     );
+    assert!(
+        volume_statistics_slots.is_empty(),
+        "Unknown volume statistics slots: {volume_statistics_slots:?}"
+    );
     fallback.push_str("};\n");
     stubs.push_str(&fallback);
     header.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n");
@@ -208,6 +223,7 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig) {
         ("slots.tsv", slots),
         ("disabled_network.rs", disabled_network),
         ("disabled_graphics.rs", disabled_graphics),
+        ("disabled_volume_statistics.rs", disabled_volume_statistics),
         ("disabled_threads.rs", disabled_threads),
         ("system_table_layout.rs", layout),
     ] {
