@@ -29,10 +29,12 @@ Each process has its own cursor. Threads of one process still share that cursor.
 The program never releases the record. The host releases it one time with the process
 heap, even after cancellation.
 
-`<unistd.h>` and `<getopt.h>` define the four names as macros over a small private type.
+`<unistd.h>` and `<getopt.h>` define the four names as macros. Each macro calls its own
+inline accessor, so a program that also declares `extern int optind;` compiles.
 `<unistd.h>` does not add `struct option` or picolibc's parser type to a program.
-Recompile applications that used the old variable symbols. A program cannot declare
-`extern int optind;` itself, or give one of the four names to a structure member.
+Recompile applications that used the old variable symbols. A program must include one of
+the two headers. It cannot give one of the four names to a structure member, a parameter
+or a local variable.
 
 ## Alternatives
 

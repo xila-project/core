@@ -354,11 +354,14 @@ a parse at any point.
 
 The macros have three limits:
 
-- Include `<getopt.h>` or `<unistd.h>`. A program that declares `extern int optind;`
-  itself does not compile with one of these headers, and does not link without them.
-- A structure member or a local variable cannot have one of these four names. Remove
-  the macro with `#undef` after the headers if a program needs the name.
+- Include `<getopt.h>` or `<unistd.h>`. A program can then also declare
+  `extern int optind;` itself. Without these headers, that declaration does not link.
+- A structure member, a parameter or a local variable cannot have one of these four
+  names. Remove the macro with `#undef` after the headers if a program needs the name.
 - Compile old objects again: the four symbols do not exist in the library.
+
+A shared library must not link the parser. The main program allocates the record, and
+the build of the library does not detect the error.
 
 Known picolibc limits: file-static heap state inside picolibc's `hcreate`/`hsearch` hash
 table and `getpwent`/`getgrent` stream iterators is not exposed for reset, so avoid those

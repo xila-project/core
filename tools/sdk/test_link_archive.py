@@ -652,8 +652,9 @@ class RealSdkLinkedProgramTest(FakeSdkTestCase):
             [tool("clang"), "--target=x86_64-unknown-none-elf", "-print-resource-dir"],
             capture_output=True, text=True, check=True).stdout.strip()
         include = SDK_SOURCE / "include"
+        standard = "-std=gnu++17" if source.suffix == ".cpp" else "-std=gnu11"
         subprocess.run([tool("clang"), "--target=x86_64-unknown-none-elf", "-c", str(source),
-                        "-o", str(output), "-std=gnu11", "-Os", "-fPIE",
+                        "-o", str(output), standard, "-Os", "-fPIE",
                         "-ffunction-sections", "-fdata-sections", "-fno-stack-protector",
                         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
                         "-D_GNU_SOURCE", "-nostdinc",
@@ -673,11 +674,18 @@ class RealSdkLinkedProgramTest(FakeSdkTestCase):
             # <unistd.h> alone must not take the names of <getopt.h>.
             "names": "#include <unistd.h>\nstruct option { int value; };\nenum { NO_ARG };\n" + use,
         }
+        # Old programs also declare the variables, in a file or in a function.
+        declarations = "extern char *optarg;\nextern int optind, opterr, optopt;\n"
+        for header in ("unistd.h", "getopt.h"):
+            include = f"#include <{header}>\n"
+            programs[f"file_{header[:-2]}"] = include + declarations + use
+            programs[f"function_{header[:-2]}"] = include + use.replace("{ ", "{ " + declarations, 1)
         for name, text in programs.items():
-            with self.subTest(name):
-                source = self.root / f"{name}.c"
-                source.write_text(text)
-                self.compile_sdk_object(source, self.root / f"{name}.o")
+            for suffix in ("c", "cpp"):
+                with self.subTest(name, language=suffix):
+                    source = self.root / f"{name}.{suffix}"
+                    source.write_text(text)
+                    self.compile_sdk_object(source, self.root / f"{name}.o")
 
     def test_linked_posix_program_survives_sequential_and_cancelled_runs(self):
         app = self.root / "app.c"
