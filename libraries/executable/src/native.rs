@@ -1,7 +1,8 @@
 use abi_application::{HomeGrant, ProcessLaunch};
 use alloc::{boxed::Box, vec::Vec};
-use native_loader::{ExecutableMemory, LoadedImage, Startup};
+use native_loader::{ExecutableMemory, LoadedImage, Process, Startup};
 use stackful::{MIN_STACK_SIZE, Stack};
+use task::{JoinHandle, TaskIdentifier};
 
 use crate::{Error, ExecutableFormat, FormatHandler, FormatLaunch, FormatRequest, Result};
 
@@ -23,7 +24,7 @@ impl NativeFormat {
     /// Every ELF reachable through this handler must be trusted to run in
     /// firmware, implement the current startup ABI, and fit on the chosen
     /// stack. The platform must satisfy the executor and single-core
-    /// restrictions of `LoadedImage::spawn`. Files must be protected against
+    /// restrictions of `LoadedImage::start`. Files must be protected against
     /// untrusted modification for the entire load.
     pub const unsafe fn new(
         memory: &'static dyn ExecutableMemory,
@@ -91,93 +92,88 @@ impl FormatHandler for NativeFormat {
 
     fn launch(&self, mut request: FormatRequest) -> FormatLaunch<'_> {
         Box::pin(async move {
-            if self.stack_size < MIN_STACK_SIZE {
-                return Err(Error::InvalidStackSize);
-            }
-            let context = request.standard.context;
-            let manager = context.task_manager;
-            if let Some(spawner) = request.spawner
-                && spawner != manager.get_spawner(request.parent)?
-            {
-                // Native coroutines must stay on the caller's executor.
-                return Err(task::Error::InvalidSpawnerIdentifier.into());
-            }
-            abi_application::initialize(context.time_manager);
-            abi_application::initialize_random(context.virtual_file_system);
-
-            // Allocate the stack, fallibly, before the executable image: running out of
-            // stack memory must not leave an installed image to unwind.
-            let stack = Stack::try_with_min_size(self.stack_size, MIN_STACK_SIZE)
-                .ok_or(Error::Native(native_loader::Error::AllocationFailed))?;
+            let stack = prepare(&request, self.stack_size)?;
             let image = self.load(&mut request).await?;
-            let (input, output, error) = request.standard.split();
-            let wrap = |file: virtual_file_system::File<'static>| {
-                Some(abi_application::File::new(file.into_synchronous_file()))
-            };
-            let launch = request.launch;
-            let startup = Startup {
-                arguments: request.arguments,
-                standard_input: wrap(input),
-                standard_output: wrap(output),
-                standard_error: wrap(error),
-                process: Some(ProcessLaunch {
-                    host: context,
-                    environment: launch.environment,
-                    home: launch.pinned_home.or_else(|| {
-                        launch.home.map(|home| HomeGrant::Path {
-                            path: home.path,
-                            rights: home.rights,
-                        })
-                    }),
-                    network: u32::from(launch.network.bits()),
-                }),
-            };
-            let identity = launch.identity;
-            let follow_interrupts = cfg_select! {
-                feature = "terminal_interrupt" => launch.follow_interrupts,
-                _ => false,
-            };
-            if follow_interrupts || identity.is_some() {
-                // SAFETY: the same trusted image and executor restrictions as
-                // for spawn apply. Keep the coroutine on the caller's executor.
-                let program = unsafe { image.start(stack, startup) }.map_err(Error::Native)?;
-                let spawner = manager.get_spawner(request.parent)?;
-                return Ok(manager
-                    .spawn(
-                        request.parent,
-                        &request.name,
-                        Some(spawner),
-                        move |task| async move {
-                            // The program must not run with an identity it was not given.
-                            if let Some(identity) = identity
-                                && manager
-                                    .grant_identity(task, identity.user, identity.group)
-                                    .is_err()
-                            {
-                                return -1;
-                            }
-                            #[cfg(feature = "terminal_interrupt")]
-                            if follow_interrupts
-                                && manager.follow_parent_interrupts().await.is_err()
-                            {
-                                return -1;
-                            }
-                            program.await as isize
-                        },
-                    )
-                    .await?);
-            }
-            let spawned = unsafe {
-                image.spawn(
-                    manager,
-                    request.parent,
-                    &request.name,
-                    stack,
-                    startup,
-                    |status| status as isize,
-                )
-            };
-            Ok(spawned.map_err(Error::Native)?.await?)
+            // SAFETY: `new` requires a trusted image that fits on this stack. `start`
+            // keeps the program on the executor of the caller.
+            let process = |stack, startup| unsafe { image.process(stack, startup) };
+            start(request, stack, process)?.await
         })
     }
+}
+
+/// Check a request and allocate the stack of the program.
+///
+/// The stack comes before the image: a lack of memory must not leave an installed image
+/// to unwind.
+pub(crate) fn prepare(request: &FormatRequest, stack_size: usize) -> Result<Stack> {
+    if stack_size < MIN_STACK_SIZE {
+        return Err(Error::InvalidStackSize);
+    }
+    let context = request.standard.context;
+    if let Some(spawner) = request.spawner
+        && spawner != context.task_manager.get_spawner(request.parent)?
+    {
+        // Native coroutines must stay on the caller's executor.
+        return Err(task::Error::InvalidSpawnerIdentifier.into());
+    }
+    abi_application::initialize(context.time_manager);
+    abi_application::initialize_random(context.virtual_file_system);
+    Stack::try_with_min_size(stack_size, MIN_STACK_SIZE)
+        .ok_or(Error::Native(native_loader::Error::AllocationFailed))
+}
+
+/// Give the request to the process that `process` makes, then spawn its task on the
+/// executor of the caller. The image can come from RAM or from the code store.
+pub(crate) fn start(
+    request: FormatRequest,
+    stack: Stack,
+    process: impl FnOnce(Stack, Startup) -> core::result::Result<Process, native_loader::Error>,
+) -> Result<impl Future<Output = Result<(JoinHandle<isize>, TaskIdentifier)>>> {
+    let context = request.standard.context;
+    let manager = context.task_manager;
+    let (name, parent, launch) = (request.name, request.parent, request.launch);
+    let (input, output, error) = request.standard.split();
+    let wrap = |file: virtual_file_system::File<'static>| {
+        Some(abi_application::File::new(file.into_synchronous_file()))
+    };
+    let startup = Startup {
+        arguments: request.arguments,
+        standard_input: wrap(input),
+        standard_output: wrap(output),
+        standard_error: wrap(error),
+        process: Some(ProcessLaunch {
+            host: context,
+            environment: launch.environment,
+            home: launch.pinned_home.or_else(|| {
+                launch.home.map(|home| HomeGrant::Path {
+                    path: home.path,
+                    rights: home.rights,
+                })
+            }),
+            network: u32::from(launch.network.bits()),
+        }),
+    };
+    let process = process(stack, startup).map_err(Error::Native)?;
+    let spawner = manager.get_spawner(parent)?;
+    let identity = launch.identity;
+    #[cfg(feature = "terminal_interrupt")]
+    let follow_interrupts = launch.follow_interrupts;
+    let run = move |task| async move {
+        // The program must not run with an identity it was not given.
+        if let Some(identity) = identity
+            && manager
+                .grant_identity(task, identity.user, identity.group)
+                .is_err()
+        {
+            return -1;
+        }
+        #[cfg(feature = "terminal_interrupt")]
+        if follow_interrupts && manager.follow_parent_interrupts().await.is_err() {
+            return -1;
+        }
+        // Make the large future here: a captured one would be stored three times.
+        process.run().await as isize
+    };
+    Ok(async move { Ok(manager.spawn(parent, &name, Some(spawner), run).await?) })
 }
