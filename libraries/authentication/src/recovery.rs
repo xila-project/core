@@ -61,10 +61,6 @@ const PERSONAL_DATA_PATHS: [&Path; 5] = [
 /// Wi-Fi profile of the Espressif driver. It holds a network password.
 pub const WIFI_CONFIGURATION_PATH: &str = "/configuration/system/wifi.json";
 
-/// Earlier path of the Wi-Fi profile. A device that ran an earlier build can
-/// hold it (decision record 0443, issue #1549).
-const WIFI_PREVIOUS_PATH: &str = "/configuration/system/wifi";
-
 /// New Wi-Fi configuration that the Espressif driver did not publish yet.
 const WIFI_TEMPORARY_PATH: &str = "/configuration/system/.wifi-new";
 
@@ -185,7 +181,6 @@ async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), 
         empty_directory(context, path.as_str(), &mut Vec::new()).await?;
     }
     remove_file(context, WIFI_CONFIGURATION_PATH).await?;
-    remove_file(context, WIFI_PREVIOUS_PATH).await?;
     remove_file(context, WIFI_TEMPORARY_PATH).await?;
     remove_file(context, DEVICE_TRANSFER_MARKER_PATH).await?;
     while let Some((name, _)) = first_entry(
