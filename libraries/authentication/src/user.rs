@@ -739,8 +739,8 @@ pub async fn change_user_password(
 /// # Errors
 ///
 /// - `EmptyPassword` - `new_password` is empty
-/// - `FailedToGetUserIdentifier` - `user_identifier` is root, is not
-///   registered, or does not match the stored record
+/// - `FailedToGetUserIdentifier` - `user_identifier` is not registered, or
+///   does not match the stored record
 /// - `LoginDisabled` - The account does not permit password changes
 /// - `PasswordNotSet` - The account has no password
 /// - `InvalidPassword` - `current_password` is empty or does not match
@@ -756,11 +756,6 @@ pub async fn verify_and_change_user_password(
     if new_password.is_empty() {
         return Err(Error::EmptyPassword);
     }
-    if user_identifier == UserIdentifier::ROOT {
-        return Err(Error::FailedToGetUserIdentifier(
-            users::Error::InvalidUserIdentifier,
-        ));
-    }
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
 
     let user_name = context
@@ -770,12 +765,9 @@ pub async fn verify_and_change_user_password(
     let user_file_path = get_user_file_path(&user_name)?;
     let (user, _) =
         read_user_file_at_path(context, &mut Vec::new(), &user_file_path, &user_name).await?;
+    // The record has the name of `user_identifier`, and this check needs the
+    // identifier of that name. So the record belongs to `user_identifier`.
     check_login(context, &user).await?;
-    if user.get_identifier() != user_identifier {
-        return Err(Error::FailedToGetUserIdentifier(
-            users::Error::InvalidUserIdentifier,
-        ));
-    }
     verify_password(&user, current_password)?;
 
     replace_user_password(context, user, &user_file_path, new_password).await

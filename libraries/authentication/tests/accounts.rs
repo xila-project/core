@@ -1274,6 +1274,28 @@ async fn verify_and_change_user_password_with_wrong_password_changes_nothing() {
         authentication::user::verify_and_change_user_password(
             &context,
             alice,
+            &original_password,
+            ""
+        )
+        .await,
+        Err(Error::EmptyPassword)
+    );
+    // The built-in root identity has no account record.
+    assert!(
+        authentication::user::verify_and_change_user_password(
+            &context,
+            users::UserIdentifier::ROOT,
+            &original_password,
+            &new_password
+        )
+        .await
+        .is_err()
+    );
+    assert!(!exists(&context, "/system/accounts/users/root").await);
+    assert_matches!(
+        authentication::user::verify_and_change_user_password(
+            &context,
+            alice,
             &wrong_password,
             &new_password
         )
