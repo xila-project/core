@@ -15,10 +15,13 @@ focus order. Both views support compact displays. The `xila` crate also exposes
 `file_browser_grid` so a platform can enable it.
 
 Enable `file_browser_actions` for a native application that needs row actions.
-Call `enable_actions` in a graphics session. A long press in Browse mode
-records the absolute entry path and sends `READY` to the parent. Call
-`take_action` after the event. The same interface returns a name from
-`request_name`. The client owns the menu and the file operations.
+Call `enable_actions` in a graphics session. In Browse mode, a long press on a
+row records `BrowseAction::Entry` with the absolute path. A short click or the
+select key on a file records `BrowseAction::Open`. A directory opens in the
+browser. A long press or a drag that scrolls the list does not open a file. The
+browser sends `READY` to the parent. Call `take_action` after the event. The
+same interface returns a name from `request_name`. The client owns the menu and
+the file operations.
 
 ## Modal dialog
 

@@ -109,6 +109,8 @@ pub enum FileBrowserStatus {
 pub enum BrowseAction {
     /// The absolute path of a row that received a long press.
     Entry(String),
+    /// The absolute path of a file that received a short click or the select key.
+    Open(String),
     /// The accepted name, or cancellation of the name field.
     Name(Option<String>),
 }
@@ -1953,6 +1955,8 @@ fn activate_row(lv: &Lvgl, anchor: Anchor, index: usize, pointer: bool) {
             if let Ok(field) = fields.1.get(lv) {
                 raw::set_text(field, &c_string(&path));
             }
+            #[cfg(feature = "file_browser_actions")]
+            report(lv, anchor, BrowseAction::Open(path));
         }
         FileBrowserMode::Directory => {}
     }
@@ -2202,7 +2206,7 @@ fn naming(_: Anchor) -> bool {
 #[cfg(feature = "file_browser_actions")]
 fn notify_parent(lv: &Lvgl, anchor: Anchor) {
     if let Some(root) = anchor.with(|state| state.parts.root) {
-        // A full queue loses the signal. The action stays, and a long press sends it again.
+        // A full queue loses the signal. The action stays, and the next row action sends it again.
         let _ = lv.post(send_ready, root);
     }
 }
@@ -2220,6 +2224,22 @@ fn send_ready(lv: &mut Lvgl, root: Handle<Obj>) {
                 ptr::null_mut(),
             );
         }
+    }
+}
+
+/// Store a row action for the client and send `READY`. A pending action stays, and `READY` goes
+/// out again. A browser without actions, or with a name field, reports nothing.
+#[cfg(feature = "file_browser_actions")]
+fn report(lv: &Lvgl, anchor: Anchor, action: BrowseAction) {
+    if anchor.with(|state| {
+        let enabled = state.actions_enabled && state.input == Input::Path;
+        if enabled && state.action.is_none() {
+            state.action = Some(action);
+        }
+        enabled
+    }) == Some(true)
+    {
+        notify_parent(lv, anchor);
     }
 }
 
@@ -2257,25 +2277,12 @@ fn dispatch_action(lv: &Lvgl, anchor: Anchor, code: EventCode, identifier: u32) 
     }
     match code {
         EventCode::LONG_PRESSED => {
-            if anchor.with(|state| {
-                if state.input != Input::Path {
-                    return false;
-                }
-                if state.action.is_some() {
-                    return true;
-                }
-                let Some(entry) = state.model.page.entries.get(state.first + row as usize) else {
-                    return false;
-                };
-                let Ok(path) = model::normalize(&model::join(&state.model.directory, &entry.name))
-                else {
-                    return false;
-                };
-                state.action = Some(BrowseAction::Entry(path));
-                true
-            }) == Some(true)
-            {
-                notify_parent(lv, anchor);
+            let path = anchor.with(|state| {
+                let entry = state.model.page.entries.get(state.first + row as usize)?;
+                model::normalize(&model::join(&state.model.directory, &entry.name)).ok()
+            });
+            if let Some(path) = path.flatten() {
+                report(lv, anchor, BrowseAction::Entry(path));
             }
             true
         }
@@ -2285,7 +2292,8 @@ fn dispatch_action(lv: &Lvgl, anchor: Anchor, code: EventCode, identifier: u32) 
             }
             true
         }
-        // LVGL sends CLICKED after a long press too.
+        // LVGL sends CLICKED after a long press too, but SHORT_CLICKED only without a long press
+        // or a scroll.
         EventCode::CLICKED => true,
         _ => false,
     }
@@ -2656,9 +2664,10 @@ impl FileBrowser {
         Ok(())
     }
 
-    /// Enable long presses in Browse mode. The parent receives `READY`
-    /// after an action, a name or a picker result is ready. It can receive a `READY` when
-    /// [`take_action`](Self::take_action) returns `None`. The parent must ignore it.
+    /// Enable row actions in Browse mode: a long press on a row, and a short click or the select
+    /// key on a file. The parent receives `READY` after an action, a name or a picker result is
+    /// ready. It can receive a `READY` when [`take_action`](Self::take_action) returns `None`. The
+    /// parent must ignore it.
     #[cfg(feature = "file_browser_actions")]
     pub fn enable_actions(&self, _lv: &Lvgl) {
         Anchor(NonNull::from(self)).with(|state| state.actions_enabled = true);
