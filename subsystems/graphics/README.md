@@ -38,6 +38,9 @@ Use `reset` to reuse the dialog. Use `delete` to release it before the
 parent closes. The parent owns the dialog even after the caller drops
 its reference.
 
+Use `set_message` to change the message of a pending dialog, for example to
+show the progress of an operation. The buttons keep their focus.
+
 Use `InputGroup::create` and `InputGroup::delete` to manage keypad and
 encoder focus groups. The dialog and file browser restore a device's
 previous group while that group is live. A deleted or unmanaged group
