@@ -456,6 +456,72 @@ mod device_mount_failures {
         }
     }
 
+    #[task::test]
+    async fn removed_device_frees_its_inode_after_the_last_close() {
+        let (task, vfs) = initialize().await;
+        // Only a file system that does not store inodes releases an entry.
+        vfs.mount_file_system(memory_file_system::FileSystem::new(), "/devices", task)
+            .await
+            .unwrap();
+        let inode =
+            async |path: &'static str| vfs.get_statistics(&Path::new(path)).await.unwrap().inode;
+        for (first, second, third, item) in [
+            (
+                "/devices/block",
+                "/devices/block_2",
+                "/devices/block_3",
+                ItemStatic::BlockDevice(failing_device(false, false)),
+            ),
+            (
+                "/devices/character",
+                "/devices/character_2",
+                "/devices/character_3",
+                ItemStatic::CharacterDevice(failing_device(false, false)),
+            ),
+        ] {
+            let mount = async |path: &'static str| {
+                vfs.mount_static(task, path, item.clone()).await.unwrap();
+            };
+            let remove = async |path: &'static str| {
+                vfs.remove(task, &Path::new(path)).await.unwrap();
+            };
+
+            // Each removal path, without an open file.
+            mount(first).await;
+            remove(first).await;
+            mount(first).await;
+            assert_eq!(inode(first).await, 1);
+            vfs.unmount(first, false).await.unwrap();
+            mount(first).await;
+            assert_eq!(inode(first).await, 1);
+            mount(second).await;
+            vfs.rename(task, &Path::new(second), &Path::new(first))
+                .await
+                .unwrap();
+            assert_eq!(inode(first).await, 2);
+            vfs.rename(task, &Path::new(first), &Path::new(first))
+                .await
+                .unwrap();
+            mount(second).await;
+            assert_eq!(inode(second).await, 1);
+
+            // An open file keeps the inode of a removed device.
+            let file = File::open(vfs, task, Path::new(first), AccessFlags::Read.into())
+                .await
+                .unwrap();
+            remove(first).await;
+            mount(third).await;
+            assert_eq!(inode(third).await, 3);
+            file.close(vfs).await.unwrap();
+            mount(first).await;
+            assert_eq!(inode(first).await, 2);
+
+            for path in [first, second, third] {
+                remove(path).await;
+            }
+        }
+    }
+
     fn failing_device(fail_mount: bool, fail_unmount: bool) -> &'static Device {
         Box::leak(Box::new(Device {
             fail_mount: fail_mount.into(),
@@ -6237,4 +6303,183 @@ async fn uninitialize_frees_the_mounted_file_systems() {
     unsafe { vfs.uninitialize().await };
 
     assert!(!vfs.is_mount_point(Path::new("/")).await);
+}
+
+#[cfg(target_os = "linux")]
+mod device_entries {
+    use super::{AccessFlags, Context, File, MemoryDevice, Path, VirtualFileSystem};
+    use core::task::{Context as TaskContext, Poll};
+    use file_system::{BaseOperations, CharacterDevice, MountOperations, Size};
+    use io_error::{Kind, Result};
+    use task::TaskIdentifier;
+    use virtual_file_system::ItemStatic;
+
+    struct Device(u8);
+    impl BaseOperations for Device {
+        fn read(
+            &self,
+            _: &mut Context,
+            _: &mut TaskContext<'_>,
+            buffer: &mut [u8],
+            _: Size,
+        ) -> Poll<Result<usize>> {
+            buffer[0] = self.0;
+            Poll::Ready(Ok(1))
+        }
+        fn write(
+            &self,
+            _: &mut Context,
+            _: &mut TaskContext<'_>,
+            _: &[u8],
+            _: Size,
+        ) -> Poll<Result<usize>> {
+            Poll::Ready(Err(Kind::Unsupported))
+        }
+        fn clone_context(&self, _: &Context) -> Result<Context> {
+            Ok(Context::new_empty())
+        }
+    }
+    impl MountOperations for Device {
+        fn unmount(&self) -> Result<()> {
+            Ok(())
+        }
+    }
+    impl CharacterDevice for Device {}
+
+    static DEVICES: [Device; 9] = [
+        Device(0),
+        Device(1),
+        Device(2),
+        Device(3),
+        Device(4),
+        Device(5),
+        Device(6),
+        Device(7),
+        Device(8),
+    ];
+
+    async fn boot(
+        device: &'static MemoryDevice<512>,
+        format: bool,
+    ) -> (TaskIdentifier, &'static VirtualFileSystem) {
+        let tasks = Box::leak(Box::new(task::Manager::new()));
+        let users = Box::leak(Box::new(users::Manager::new()));
+        let time = Box::leak(Box::new(
+            time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
+        let task = tasks.get_current_task_identifier().await;
+        let options = little_fs::Options::new(256);
+        if format {
+            little_fs::FileSystem::format(device, options).unwrap();
+        }
+        let root = little_fs::FileSystem::new(device, options).unwrap();
+        let vfs = Box::leak(Box::new(
+            virtual_file_system::initialize(tasks, users, time, root).unwrap(),
+        ));
+        vfs.mount_file_system(memory_file_system::FileSystem::new(), "/devices", task)
+            .await
+            .unwrap();
+        (task, vfs)
+    }
+
+    async fn mount(
+        vfs: &'static VirtualFileSystem,
+        task: TaskIdentifier,
+        path: &'static str,
+        value: usize,
+    ) {
+        vfs.mount_static(task, path, ItemStatic::CharacterDevice(&DEVICES[value]))
+            .await
+            .unwrap();
+    }
+
+    async fn read(
+        vfs: &'static VirtualFileSystem,
+        task: TaskIdentifier,
+        path: &'static str,
+    ) -> Result<u8> {
+        let mut file =
+            File::open(vfs, task, Path::from_str(path), AccessFlags::Read.into()).await?;
+        let mut buffer = [0];
+        file.read(&mut buffer).await?;
+        file.close(vfs).await?;
+        Ok(buffer[0])
+    }
+
+    // A firmware replaces each node of an earlier start. Here the next start has
+    // one more device, so the old inode is that of a live device.
+    #[task::test]
+    async fn replacing_a_stale_node_keeps_the_live_device() {
+        for operation in ["remove", "unmount", "rename"] {
+            let flash = MemoryDevice::<512>::new_static(1024 * 512);
+            let (task, vfs) = boot(flash, true).await;
+            mount(vfs, task, "/devices/a", 1).await;
+            mount(vfs, task, "/application", 7).await;
+
+            let (task, vfs) = boot(flash, false).await;
+            mount(vfs, task, "/devices/a", 1).await;
+            mount(vfs, task, "/devices/graphical_shell", 2).await;
+            match operation {
+                "remove" => vfs.remove(task, "/application").await.unwrap(),
+                "unmount" => vfs.unmount("/application", false).await.unwrap(),
+                _ => {
+                    mount(vfs, task, "/replacement", 8).await;
+                    vfs.rename(task, &"/replacement", &"/application")
+                        .await
+                        .unwrap();
+                    vfs.remove(task, "/application").await.unwrap();
+                }
+            }
+            let shell = "/devices/graphical_shell";
+            assert_eq!(read(vfs, task, shell).await, Ok(2), "{operation}");
+            mount(vfs, task, "/application", 7).await;
+            assert_eq!(read(vfs, task, shell).await, Ok(2), "{operation}");
+        }
+    }
+
+    #[task::test]
+    async fn forced_unmount_keeps_the_entry_for_each_open_file() {
+        let flash = MemoryDevice::<512>::new_static(1024 * 512);
+        let (task, vfs) = boot(flash, true).await;
+        mount(vfs, task, "/devices/a", 1).await;
+        // Two nodes of one device.
+        mount(vfs, task, "/devices/b", 1).await;
+        let mut file = File::open(
+            vfs,
+            task,
+            Path::from_str("/devices/a"),
+            AccessFlags::Read.into(),
+        )
+        .await
+        .unwrap();
+        let duplicate = file.duplicate().await.unwrap();
+        assert_eq!(
+            vfs.unmount("/devices/a", false).await,
+            Err(Kind::ResourceBusy)
+        );
+        vfs.unmount("/devices/a", true).await.unwrap();
+        mount(vfs, task, "/devices/c", 3).await;
+        let mut buffer = [0];
+        file.read(&mut buffer).await.unwrap();
+        assert_eq!(buffer[0], 1);
+        file.close(vfs).await.unwrap();
+        mount(vfs, task, "/devices/d", 4).await;
+        drop(duplicate);
+        mount(vfs, task, "/devices/e", 5).await;
+        assert_eq!(
+            vfs.get_statistics(&Path::from_str("/devices/e"))
+                .await
+                .unwrap()
+                .inode,
+            1
+        );
+        for (path, value) in [
+            ("/devices/b", 1),
+            ("/devices/c", 3),
+            ("/devices/d", 4),
+            ("/devices/e", 5),
+        ] {
+            assert_eq!(read(vfs, task, path).await, Ok(value));
+        }
+    }
 }

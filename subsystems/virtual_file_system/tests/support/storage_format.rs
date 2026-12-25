@@ -31,10 +31,8 @@ async fn register_card(
     device: &'static MemoryDevice<512>,
 ) {
     for path in ["/devices", "/devices/storage", "/media", MOUNT_PATH] {
-        virtual_file_system
-            .create_directory(task, &path)
-            .await
-            .unwrap();
+        let result = virtual_file_system.create_directory(task, &path).await;
+        assert!(matches!(result, Ok(()) | Err(Kind::AlreadyExists)));
     }
     virtual_file_system
         .mount_static_with_permissions(
@@ -424,4 +422,36 @@ async fn format_retains_backend_while_closed_file_object_exists() {
         allocation::WATCHED_BACKEND.load(Ordering::Relaxed),
         usize::MAX
     );
+}
+
+#[task::test]
+async fn format_refuses_a_device_with_an_open_file_on_a_removed_node() {
+    let (task, virtual_file_system) = initialize().await;
+    virtual_file_system
+        .mount_file_system(memory_file_system::FileSystem::new(), "/devices", task)
+        .await
+        .unwrap();
+    let device = MemoryDevice::<512>::new_static(256 * 1024);
+    register_card(virtual_file_system, task, device).await;
+    let path = Path::from_str(DEVICE_PATH);
+    let file = File::open(virtual_file_system, task, path, AccessFlags::Read.into())
+        .await
+        .unwrap();
+    virtual_file_system.remove(task, path).await.unwrap();
+    virtual_file_system
+        .mount_static(
+            task,
+            path,
+            virtual_file_system::ItemStatic::BlockDevice(device),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        virtual_file_system
+            .format_block_device(task, &path, KIND)
+            .await,
+        Err(Kind::ResourceBusy)
+    );
+    file.close(virtual_file_system).await.unwrap();
 }
