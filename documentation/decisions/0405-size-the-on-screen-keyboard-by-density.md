@@ -4,7 +4,7 @@
 - Date: 2026-12-24
 - Source: [Core #1406](https://github.com/xila-project/core/issues/1406)
 - Crates: `xila-graphics`
-- Review trigger: A board has a small dense screen and a build with all glyph sets.
+- Review trigger: A board has a screen of less than 320 pixels in height and a build with all glyph sets.
 
 ## Context
 
@@ -30,9 +30,11 @@ Divide the accent page in two pages when it has more than three rows. It does no
 
 ## Consequences
 
-The limit of half of the screen has priority. A build with all glyph sets has 5 rows. On a screen of 240 pixels in height, a key of the accent page is about 20 pixels high at 130 dots per inch and about 17 at 217 (calculated). Its text line has 18 pixels.
+The limit of half of the screen has priority. A build with all glyph sets has 5 rows. On a screen of 240 pixels in height, a key of the accent page is about 20 pixels high at 130 dots per inch and 18 at 217 (calculated). Its text line has 18 pixels.
 
-The keyboard is lower than before when its new height is less than one third of the width of the screen. Without a density, this is a screen that is less than 264 pixels high and more than 1.5 times as wide as it is high. At 240 x 135 pixels, the keyboard is 67 pixels high and not 80. A key is then lower than its text, also on the letter pages.
+The WT32-SC01 Plus (480 x 320, 165 dots per inch) has a keyboard of 160 pixels before and after this decision. With all glyph sets, a key of its accent page is 27 pixels high (calculated).
+
+The keyboard is lower than before when its new height is less than one third of the width of the screen. Without a density and with 4 rows, this is a screen of 264 pixels or more in height and about 400 pixels or more in width, or a lower screen that is more than 1.5 times as wide as it is high. At 480 x 272, the keyboard is 132 pixels high and not 160, and a key 29 and not 36. At 1024 x 600, it is 132 and not 341, and a key 29 and not 81 (calculated). At 240 x 135 pixels, the keyboard is 67 pixels high and not 80. A key is then lower than its text, also on the letter pages.
 
 On a screen without a density, LVGL uses 130 dots per inch. The keyboard is then 132 pixels high for 4 rows, if the screen has 264 pixels or more in height. It was one third of the width before, so a wide screen without a density has a lower keyboard now.
 

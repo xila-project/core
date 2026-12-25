@@ -136,8 +136,10 @@ impl Fixture {
         self.manager
             .with_lvgl_sync(|_| unsafe {
                 let display = lvgl::lv_display_get_default();
-                lvgl::lv_display_set_resolution(display, width, height);
+                // The theme calculates its gaps at the resolution event only:
+                // set the density first.
                 lvgl::lv_display_set_dpi(display, density);
+                lvgl::lv_display_set_resolution(display, width, height);
                 Ok(())
             })
             .unwrap();
