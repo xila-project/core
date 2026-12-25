@@ -227,7 +227,7 @@ async fn private_group_allocation_skips_existing_and_reserved_identifiers() {
     }
     let available = SUDO_GROUP_IDENTIFIER.as_u16() + 1;
     assert_eq!(
-        manager.get_new_private_user_identifier(),
+        manager.get_new_private_user_identifier(&[]),
         Ok(UserIdentifier::new(available))
     );
     assert_eq!(

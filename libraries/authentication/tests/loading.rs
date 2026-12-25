@@ -687,3 +687,74 @@ async fn a_lost_or_damaged_sudo_record_does_not_lock_out_an_administrator() {
         assert!(record.starts_with(br#"{"identifier":27,"name":"sudo""#));
     }
 }
+
+#[task::test]
+async fn a_copy_of_an_account_record_does_not_replace_the_original() {
+    let context = fixture().await;
+    authentication::group::create_group(&context, "people", Some(GroupIdentifier::new(1000)))
+        .await
+        .unwrap();
+    let password = random_password(&context).await;
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
+        .await
+        .unwrap();
+    let mut record = Vec::new();
+    File::read_from_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/alice",
+        &mut record,
+    )
+    .await
+    .unwrap();
+    // One copy is read before the original, and one after it.
+    for copy in ["0-alice", "z-alice"] {
+        File::write_to_path(
+            context.virtual_file_system,
+            context.task,
+            format!("/system/accounts/users/{copy}").as_str(),
+            &record,
+        )
+        .await
+        .unwrap();
+    }
+
+    let boot = Context {
+        users_manager: load(&context).await,
+        ..context
+    };
+    assert_eq!(
+        authentication::user::authenticate_user(&boot, "alice", &password)
+            .await
+            .unwrap(),
+        alice
+    );
+    for copy in ["0-alice", "z-alice"] {
+        assert!(boot.users_manager.get_user_identifier(copy).is_err());
+    }
+}
+
+#[task::test]
+async fn a_new_account_does_not_get_the_identifier_of_a_skipped_account() {
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
+        .await
+        .unwrap();
+    // The group record of `alice` is lost, so the account does not load.
+    context
+        .virtual_file_system
+        .remove(context.task, &"/system/accounts/groups/alice")
+        .await
+        .unwrap();
+    let boot = Context {
+        users_manager: load(&context).await,
+        ..context
+    };
+    assert!(!boot.users_manager.exists_user(alice).unwrap());
+
+    let bob = authentication::user::create_user(&boot, "bob", &password, None)
+        .await
+        .unwrap();
+    assert_ne!(bob, alice);
+}

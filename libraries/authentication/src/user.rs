@@ -250,7 +250,8 @@ fn legacy_user_home(identifier: UserIdentifier) -> String {
 ///
 /// The file name is authoritative for the user name: a rename moves the record
 /// file first, so an interrupted rename leaves the previous name inside it.
-pub(crate) fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<User> {
+/// The flag is `true` when the record holds another name than `file_name`.
+pub(crate) fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<(User, bool)> {
     let text = core::str::from_utf8(buffer).map_err(|_| Error::InvalidUserRecord)?;
     if !shared::json::has_supported_nesting(text) {
         return Err(Error::FailedToParseUserFile(miniserde::Error));
@@ -258,10 +259,11 @@ pub(crate) fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<User> 
     let mut user = miniserde::json::from_str::<UserRecord>(text)
         .map_err(Error::FailedToParseUserFile)?
         .into_user()?;
-    if user.name != file_name {
+    let renamed = user.name != file_name;
+    if renamed {
         user.name = file_name.to_string();
     }
-    Ok(user)
+    Ok((user, renamed))
 }
 
 /// Constructs the file system path for a user's data file.
@@ -325,7 +327,7 @@ pub async fn authenticate_user(
 ) -> Result<UserIdentifier> {
     let path = get_user_file_path(user_name)?;
 
-    let user = read_user_file_for_login(context, &mut Vec::new(), &path, user_name).await?;
+    let (user, _) = read_user_file_for_login(context, &mut Vec::new(), &path, user_name).await?;
     check_login(context, &user).await?;
 
     // A seeded account has no password: no input can match it.
@@ -377,7 +379,7 @@ async fn set_first_password_body(
     let task = context.task;
 
     let user_file_path = get_user_file_path(user_name)?;
-    let mut user =
+    let (mut user, _) =
         read_user_file_at_path(context, &mut Vec::new(), &user_file_path, user_name).await?;
     check_login(context, &user).await?;
 
@@ -506,7 +508,7 @@ pub(crate) async fn create_user_locked(
         (Some(group), _) => UserIdentifier::new(group.as_u16()),
         (None, Some(identifier)) => identifier,
         (None, None) => users_manager
-            .get_new_private_user_identifier()
+            .get_new_private_user_identifier(&home_owners(context).await?)
             .map_err(Error::FailedToGetNewUserIdentifier)?,
     };
 
@@ -570,6 +572,42 @@ pub(crate) async fn create_user_locked(
         }
     }
     result.map(|()| user_identifier)
+}
+
+/// The users that own an entry in `/users`.
+///
+/// An account that did not load is not in the users manager. A new account must
+/// not get its identifier: it would own the files of that account.
+async fn home_owners(context: &Context<'_>) -> Result<Vec<UserIdentifier>> {
+    let virtual_file_system = context.virtual_file_system;
+    let task = context.task;
+    let mut directory = Directory::open(virtual_file_system, task, Path::USERS)
+        .await
+        .map_err(Error::FailedToProvisionUserHome)?;
+    let mut owners = Vec::new();
+    let result = async {
+        while let Some(entry) = directory.read().await? {
+            let path = entry
+                .join_path(Path::USERS)
+                .ok_or(io_error::Kind::InvalidPath)?;
+            match virtual_file_system
+                .get_link_statistics_for_task(task, &path)
+                .await
+            {
+                Ok(statistics) => owners.push(statistics.user),
+                // An entry without attributes has no owner.
+                Err(io_error::Kind::MissingAttribute) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+    .await;
+    let closed = directory.close(virtual_file_system).await;
+    result
+        .and(closed)
+        .map_err(Error::FailedToProvisionUserHome)?;
+    Ok(owners)
 }
 
 async fn save_new_user(
@@ -653,7 +691,7 @@ pub async fn change_user_password(
 
     let user_file_path = get_user_file_path(user_name)?;
 
-    let mut user =
+    let (mut user, _) =
         read_user_file_at_path(context, &mut Vec::new(), &user_file_path, user_name).await?;
     check_login(context, &user).await?;
 
@@ -727,7 +765,7 @@ pub(crate) async fn change_user_name_locked(
     let current_path = get_user_file_path(current_name)?;
     let new_path = get_user_file_path(new_name)?;
 
-    let mut user =
+    let (mut user, _) =
         read_user_file_at_path(context, &mut Vec::new(), &current_path, current_name).await?;
     let identifier = user.get_identifier();
 
@@ -801,6 +839,17 @@ pub async fn read_user_file(
     buffer: &mut Vec<u8>,
     file: &str,
 ) -> Result<User> {
+    read_user_record(context, buffer, file)
+        .await
+        .map(|(user, _)| user)
+}
+
+/// [`read_user_file`] with the flag of [`parse_user_record`].
+pub(crate) async fn read_user_record(
+    context: &Context<'_>,
+    buffer: &mut Vec<u8>,
+    file: &str,
+) -> Result<(User, bool)> {
     let path = get_user_file_path(file)?;
     read_user_file_at_path(context, buffer, &path, file).await
 }
@@ -810,7 +859,7 @@ async fn read_user_file_at_path(
     buffer: &mut Vec<u8>,
     path: &Path,
     name: &str,
-) -> Result<User> {
+) -> Result<(User, bool)> {
     read_user_file_for_login(context, buffer, path, name)
         .await
         .map_err(|error| match error {
@@ -828,7 +877,7 @@ fn read_user_file_for_login(
     buffer: &mut Vec<u8>,
     path: &Path,
     name: &str,
-) -> SingleCopy<impl Future<Output = Result<User>>> {
+) -> SingleCopy<impl Future<Output = Result<(User, bool)>>> {
     single_copy(read_user_file_for_login_body(context, buffer, path, name))
 }
 
@@ -837,7 +886,7 @@ async fn read_user_file_for_login_body(
     buffer: &mut Vec<u8>,
     path: &Path,
     name: &str,
-) -> Result<User> {
+) -> Result<(User, bool)> {
     let virtual_file_system = context.virtual_file_system;
     let mut file = File::open(
         virtual_file_system,
@@ -863,7 +912,7 @@ mod tests {
     use super::*;
 
     fn parse(json: &str) -> Result<User> {
-        parse_user_record(json.as_bytes(), "bob")
+        parse_user_record(json.as_bytes(), "bob").map(|(user, _)| user)
     }
 
     #[test]
@@ -923,11 +972,12 @@ mod tests {
 
     #[test]
     fn the_record_file_name_is_authoritative() {
-        let user = parse_user_record(
+        let (user, renamed) = parse_user_record(
             br#"{"version":1,"identifier":42,"name":"alice","primary_group":1000,"home":"/users/alice","hash":"h","salt":"s"}"#,
             "alicia",
         )
         .unwrap();
+        assert!(renamed);
         assert_eq!(user.get_name(), "alicia");
         assert_eq!(user.get_home(), "/users/alice");
     }

@@ -147,7 +147,8 @@ pub struct Context<'a> {
 /// one of the `sudo` name and identifier, or that has a reserved identifier or
 /// the identifier or name of a group that it registered before.
 /// For a duplicate user identifier, it keeps the registered account, logs
-/// an error with the identifier, and continues the scan.
+/// an error with the identifier, and continues the scan. It registers the
+/// records that are named after their file before the others.
 ///
 /// # Examples
 ///
@@ -275,10 +276,25 @@ async fn load_users(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> {
             .await
             .map_err(Error::FailedToReadUsersDirectory)?;
 
-    // Read all users.
-    for user_entry in users_directory.filter(is_record) {
-        let user = match user::read_user_file(context, buffer, &user_entry.name).await {
-            Ok(user) => user,
+    // A record can hold another name than its file: a rename moves the record before
+    // it writes the new name, and a copy keeps the name of the original. Register
+    // those records last, so that a copy cannot take the identifier of the original.
+    let mut records = users_directory
+        .filter(is_record)
+        .map(|entry| entry.name)
+        .fuse();
+    let mut renamed = Vec::new();
+    let mut last = false;
+    while let Some(name) = records.next().or_else(|| {
+        last = true;
+        renamed.pop()
+    }) {
+        let user = match user::read_user_record(context, buffer, &name).await {
+            Ok((_, true)) if !last => {
+                renamed.push(name);
+                continue;
+            }
+            Ok((user, _)) => user,
             Err(error) => {
                 // The name is not logged: it is personal data.
                 log::warning!("Skipped an account record that cannot be loaded: {error}");
