@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-#[cfg(feature = "multicast_dns")]
+#[cfg(any(feature = "mqtt", feature = "multicast_dns"))]
 extern crate alloc;
 
 use core::arch::asm;
@@ -226,6 +226,23 @@ fn probe(inputs: Inputs, #[cfg(feature = "graphics")] graphics_call: GraphicsCal
             // The mounted node keeps every operation of the device linked.
             let device = network::tcp_client::TcpClientDevice::new(inputs.network, task_manager);
             let _ = black_box(drive(device.mount(&file_system, inputs.task)));
+        }
+
+        #[cfg(feature = "mqtt")]
+        {
+            // The mounted node keeps the device and its session task linked.
+            let device = network::mqtt::MqttClientDevice::new(
+                inputs.network,
+                task_manager,
+                network::mqtt::Configuration::DEFAULT,
+            );
+            let _ = black_box(drive(file_system.mount_static(
+                inputs.task,
+                "/devices/mqtt",
+                virtual_file_system::ItemStatic::CharacterDevice(alloc::boxed::Box::leak(
+                    alloc::boxed::Box::new(device),
+                )),
+            )));
         }
 
         #[cfg(feature = "multicast_dns")]

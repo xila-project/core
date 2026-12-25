@@ -242,7 +242,7 @@ fn malformed_commands_are_rejected() {
         // The topic is longer than the body.
         build(0x04, &[0, 9, 0, b'a']),
         connect(3, 0, 0, 1883, "id"),
-        connect(4, 0b100, 0, 1883, "id"),
+        connect(4, 0b100_0000, 0, 1883, "id"),
         // A version of the frame layouts that this device does not know.
         connect_frame(2, 4, 0, 0, 1883, 0, "id", "", ""),
         // A reserved field that is not zero.
@@ -842,6 +842,97 @@ async fn commands_written_before_a_close_are_sent() {
         listener.close_forced().await;
     })
     .await;
+}
+
+/// A `CONNECT` frame with the retained will `s` = `off` at QoS 1.
+fn connect_with_will(port: u16) -> Vec<u8> {
+    let mut frame = connect(4, 0b1_1101, 0, port, "x");
+    frame.extend(short(b"s"));
+    frame.extend(short(b"off"));
+    frame[1] = u8::try_from(frame.len() - 3).unwrap();
+    frame
+}
+
+#[cfg(not(feature = "mqtt_last_will"))]
+#[test]
+fn a_will_needs_the_feature() {
+    assert!(matches!(
+        Command::parse(&connect_with_will(1883)),
+        Err(Kind::Unsupported)
+    ));
+}
+
+/// The application closes the device. With `disconnect`, it writes `DISCONNECT` first.
+#[cfg(feature = "mqtt_last_will")]
+async fn close_a_session_with_a_will(port: u16, disconnect: bool) {
+    let manager = initialize().await;
+    let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+    let mut context = open(&device);
+    let mut listener = listen(port).await;
+
+    write(&device, &mut context, &connect_with_will(port))
+        .await
+        .unwrap();
+    accept(&mut listener, port).await;
+    assert_eq!(
+        packet(&mut listener).await,
+        [
+            0x10, 0x15, 0, 4, b'M', b'Q', b'T', b'T', 4, 0x2e, 0, 0, 0, 1, b'x', 0, 1, b's', 0, 3,
+            b'o', b'f', b'f'
+        ]
+    );
+    send(&mut listener, &[0x20, 2, 0, 0]).await;
+    event(&device, &mut context, 64).await;
+    if disconnect {
+        write(&device, &mut context, &build(0x05, b""))
+            .await
+            .unwrap();
+    }
+    device.close(&mut context).unwrap();
+    if disconnect {
+        assert_eq!(packet(&mut listener).await, [0xe0, 0]);
+    }
+    // The connection ends, and without `DISCONNECT` the broker publishes the will.
+    assert_eq!(listener.read(&mut [0; 8]).await.unwrap(), 0);
+    listener.close_forced().await;
+}
+
+#[cfg(feature = "mqtt_last_will")]
+#[task::test]
+async fn closing_the_device_keeps_the_will() {
+    within(close_a_session_with_a_will(51212, false)).await;
+}
+
+#[cfg(feature = "mqtt_last_will")]
+#[task::test]
+async fn a_disconnect_command_discards_the_will() {
+    within(close_a_session_with_a_will(51213, true)).await;
+}
+
+#[cfg(feature = "mqtt_last_will")]
+#[test]
+fn malformed_wills_are_rejected() {
+    let will = |flags, topic: &[u8], rest: &[u8]| {
+        let mut frame = connect(4, flags, 0, 1883, "x");
+        frame.extend(short(topic));
+        frame.extend_from_slice(rest);
+        frame[1] = u8::try_from(frame.len() - 3).unwrap();
+        frame
+    };
+    assert!(Command::parse(&will(0b100, b"t", &[0])).is_ok());
+    for bad in [
+        // QoS 3, an empty topic, a wildcard, a long topic, no payload, a trailing byte and
+        // a will flag without a will.
+        will(0b11_0100, b"t", &[0]),
+        will(0b100, b"", &[0]),
+        will(0b100, b"a/#", &[0]),
+        will(0b100, &[b't'; 129], &[0]),
+        will(0b100, b"t", &[]),
+        will(0b100, b"t", &[0, 0]),
+        connect(4, 0b1000, 0, 1883, "x"),
+    ] {
+        assert!(matches!(Command::parse(&bad), Err(Kind::InvalidArgument)));
+    }
 }
 
 /// The scripted broker behind a TLS server.

@@ -85,6 +85,7 @@ neural_network = ["dep:neural_network", "dep:drivers_neural_network"]
 network = ["dep:network", "executable/network"]
 multicast_dns = ["network", "network/multicast_dns"]
 mqtt = ["network", "network/mqtt"]
+mqtt_last_will = ["mqtt", "network/mqtt_last_will"]
 tcp_client_device = ["network", "network/tcp_client_device"]
 # Optional parts of the network stack, off by default: see the README of
 # `subsystems/network`.

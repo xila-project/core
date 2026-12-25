@@ -47,6 +47,10 @@ Run `mise run size:probe -- --tcp-client-device` to compare the
 `tcp_client_device` feature with the default build. The probe mounts the
 device.
 
+Run `mise run size:probe -- --mqtt` to compare the default build with the
+`mqtt` feature and with the `mqtt_last_will` feature. The probe mounts the
+device.
+
 Run `mise run size:probe -- --code-store` to measure the immutable image store.
 The probe reserves, writes, verifies, activates, leases and retires an image.
 The caller supplies the backend and the store uses the stack.

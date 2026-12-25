@@ -41,6 +41,8 @@ heap_statistics = ["xila/heap_statistics"]
 http_server = ["dep:xila_http", "xila_http/server"]
 # The on-screen keyboard and the login that restores its layout.
 keyboard = ["graphics"]
+mqtt = ["xila/mqtt"]
+mqtt_last_will = ["mqtt", "xila/mqtt_last_will"]
 multicast_dns = ["xila/multicast_dns"]
 services = ["xila/services"]
 terminal_interrupt = ["xila/terminal_interrupt"]

@@ -28,7 +28,9 @@
 //!
 //! The application writes `DISCONNECT`, or closes the device, to end the session. When the
 //! application closes the device, the session sends the commands that the device accepted, for
-//! at most two seconds after the close, then sends the `DISCONNECT` packet. A connection that is
+//! at most two seconds after the close, then sends the `DISCONNECT` packet. A session with a
+//! last will sends that packet only after the `DISCONNECT` command. After a close without this
+//! command, the broker publishes the will. A connection that is
 //! still under way keeps its limit of fifteen seconds. The name resolution, the connection, the
 //! TLS handshake and the MQTT handshake share that limit, so a close during the connection
 //! takes at most fifteen seconds. It does not wait for acknowledgements.
@@ -57,7 +59,10 @@
 //! - A command has no result of its own. A refused subscription ends the session. The
 //!   application cannot know when the broker acknowledges a QoS 1 or QoS 2 publication
 //!   ([Core #1276](https://github.com/xila-project/core/issues/1276)).
-//! - The device carries no MQTT 5 properties, will message or enhanced authentication.
+//! - The device carries no MQTT 5 properties or enhanced authentication.
+//! - The last will needs the Cargo feature `mqtt_last_will`. Without it, a `CONNECT` with a
+//!   will fails with `Unsupported`. See `device::mqtt` for the layout and for the ends of a
+//!   session that publish the will.
 //! - TLS needs the Cargo feature `transport_layer_security` and [`MqttClientDevice::with_tls`].
 //!   Without them, a `CONNECT` that asks for TLS ends the session with `Unsupported`. TLS needs
 //!   synchronized network time: before the first synchronization, the session ends with
