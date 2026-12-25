@@ -114,17 +114,9 @@ impl Directory {
         Ok(directory)
     }
 
-    pub(crate) fn get_attributes(&self, attributes: &mut Attributes) -> Result<()> {
-        let requested = attributes.get_mask();
-        *attributes = attributes
-            .clone()
-            .set_mask(requested.intersection(file_system::AttributeFlags::Kind));
-
-        if let Some(kind) = attributes.get_mutable_kind() {
-            *kind = file_system::Kind::Directory;
-        }
-
-        Ok(())
+    /// The path that opened the directory. It does not follow a rename.
+    pub(crate) fn path(&self) -> &Path {
+        self.path.as_ref()
     }
 
     pub(crate) fn set_attributes(&self, attributes: &Attributes) -> Result<()> {

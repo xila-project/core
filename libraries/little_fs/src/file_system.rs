@@ -688,10 +688,11 @@ impl AttributeOperations for FileSystem {
         } else if let Some(directory) =
             context.get_private_data_of_type::<SharedContext<Directory>>()
         {
-            directory
+            let directory = directory
                 .try_lock()
-                .map_err(|_| io_error::Kind::WouldBlock)?
-                .get_attributes(attributes)
+                .map_err(|_| io_error::Kind::WouldBlock)?;
+            // The LittleFS handle of a directory has no attributes.
+            FileSystemOperations::get_attributes(self, directory.path(), attributes)
         } else {
             Err(io_error::Kind::InvalidArgument)
         }
