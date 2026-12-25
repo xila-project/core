@@ -1,16 +1,34 @@
 # CI workflows
 
-`ci.yml` runs the primary quality, host, WASM, ABI, and localization checks.
-The jobs run independently. The branch rule "Protect main" requires each job by
-its status check name, except `Host coverage`. When you add, rename or remove a
-job, change the required checks of the rule and `REQUIRED_CHECKS` in
-`test_workflows.py`. A required job has no `if:` and no `needs:`, because GitHub
-counts a skipped job as passed. On PRs, localization checks select affected
-catalogs and always expand to all locales for shared localization/build
-infrastructure. Main runs all seven locales.
+`ci.yml` runs the primary checks. The branch rule "Protect main" requires each
+job by its status check name.
 
-The `sdk` job (one run per SDK target) builds the native SDK archive with `mise run ci:sdk-build`,
-checks the example image's ELF contract with `ci:sdk-verify` and uploads
+| Workflow | Job | Pull request | Merge queue | After the merge |
+| --- | --- | --- | --- | --- |
+| `ci.yml` | `Quality`, `Host`, `Bare metal` | Yes | Yes | No |
+| `ci.yml` | `Concurrency models`, `Verification`, `Xtensa`, `WASM`, `ABI`, `Localization`, `SDK`, `Build Core documentation` | No, reported as skipped | Yes | No |
+| `coverage.yml` | `Host coverage` | Yes, not required | No | Yes, baseline of Codecov |
+| `fuzz.yml` | `Fuzz every target` | When the paths match, not required | No | Each night |
+| `pages.yml` | Documentation site | No | No | Yes |
+| `main-validation.yml` | `Start CI on main` | No | No | Yes, starts `ci.yml` only when the queue did not test the commit |
+
+A job that only the queue runs has the condition
+`if: github.event_name != 'pull_request'`. GitHub counts a skipped job as
+passed, so a required job has no other condition, no `needs:` and no matrix. On a
+pull request, `Quality` fails when the branch rule has no merge queue. When
+you add, rename or remove a job, change the required checks of the rule and the
+lists in `test_workflows.py`. To run every job on a branch before the queue, use
+`gh workflow run ci.yml --ref <branch>`. Do this for a change of the software
+development kit, the Wasm guests, the ABI, the translations or the Xtensa code.
+The queue checks all locales.
+
+A push to `main` does not run `ci.yml` when the queue tested the commit. After a
+merge that bypasses the queue, `main-validation.yml` starts the full run.
+[Decision 0426](../../documentation/decisions/0426-validate-pull-requests-in-a-merge-queue.md)
+has the measurements and the reasons.
+
+The `sdk-*` jobs (one for each SDK target, with the same steps) build the native SDK archive with `mise run ci:sdk-build`,
+check the example image's ELF contract with `ci:sdk-verify` and upload
 `xila-sdk-<xila_version>-<target>.tar.zst` as a workflow artifact; publishing it as a release asset is
 not automated yet. Its packages (`lld`, `llvm`, `cmake`, `zstd`, and the Arm GNU toolchain
 for Cortex-M) come from mise bootstrap packages in the `sdk` and `sdk-arm` environments.
@@ -23,7 +41,7 @@ requires its exact SHA to pass. Main image publication waits for successful
 primary CI and image smoke tests, but not extended validation.
 
 `runtime.yml` never publishes PR images. `pages.yml` rebuilds documentation,
-deterministic filesystem images, and all locale demos after successful main CI.
+deterministic filesystem images, and all locale demos after each push to `main`.
 The benchmark and cache-benchmark workflows have been removed.
 
 ## Caching
@@ -47,12 +65,13 @@ bundle. Each job family and ABI memory mode has a separate cache generation
 (isolating both primary keys and fallback restore prefixes), and
 the action keys name the selected Rust toolchain.
 
-PRs (including forks), tags, schedules, and Pages `workflow_run` builds are
-restore-only; successful default-branch pushes can save. To seed or refresh
-the extended-validation and Pages caches, manually dispatch those workflows
-on `main`: only main-branch dispatches are permitted to save. Their scheduled
-and `workflow_run` executions then reuse those entries; the action does not
-support automatic saving for these event types. Runtime image builds retain
+PRs (including forks), the merge queue, tags and schedules are restore-only. A
+queue branch has its own cache scope, which no other run can read. Successful
+default-branch pushes can save: this applies to coverage and Pages. The jobs of
+`ci.yml` save only in a manual run on `main`. `main-validation.yml` starts that run
+each night, so a cache is at most one day old. After a change of a toolchain or
+of many dependencies, start it by hand: `gh workflow run ci.yml --ref main`. To
+refresh the extended-validation caches, dispatch that workflow on `main`. Runtime image builds retain
 BuildKit/GitHub Actions caching.
 No cache timing or benchmark workflow is added by this migration.
 

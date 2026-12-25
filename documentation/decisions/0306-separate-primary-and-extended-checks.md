@@ -1,6 +1,6 @@
 # 0306. Separate primary and extended checks
 
-- Status: Accepted
+- Status: Accepted. [0426](0426-validate-pull-requests-in-a-merge-queue.md) changes when the primary checks run.
 - Date: 2026-10-23
 - Source: Recorded ([Core #510](https://github.com/xila-project/core/pull/510))
 - Crates: all

@@ -1,0 +1,42 @@
+name: Main validation
+
+# A push to `main` does not run `ci.yml`, because the merge queue tested the same
+# commit. This workflow starts `ci.yml` on `main` in two cases:
+#
+# - The queue did not test the commit: a merge or a push bypassed it.
+# - Each night. Only a run on `main` can save a build cache that the pull requests
+#   and the queue can read, and the cache action does not save on a schedule.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Every night, 02:00 UTC, between "Fuzz" and "Extended validation".
+    - cron: "0 2 * * *"
+
+permissions:
+  actions: write
+
+jobs:
+  start:
+    name: Start CI on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: "Setup | Find the queue run of the commit"
+        id: queue
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          runs() {
+            timeout 60 gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=merge_group&head_sha=$GITHUB_SHA" --jq .total_count
+          }
+          # Without an answer, start the full run: this is the safe result.
+          count=$(runs) || { sleep 10; count=$(runs); } || count=0
+          echo "Queue runs of $GITHUB_SHA: $count"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+      - name: "Validate | Start the full run"
+        if: github.event_name != 'push' || steps.queue.outputs.count == '0'
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main

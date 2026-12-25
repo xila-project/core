@@ -1,13 +1,24 @@
 name: CI
 
+# A pull request runs the jobs without a condition. The merge queue runs every
+# job on the commit that becomes `main`, so a push to `main` does not run them
+# again. See documentation/decisions/0426-validate-pull-requests-in-a-merge-queue.md.
+#
+# The branch rule requires every job. A job of the queue has this condition and
+# no other: `if: github.event_name != 'pull_request'`. On a pull request, GitHub
+# reports it as skipped, which counts as passed and uses no runner. In the queue
+# the condition is always true. Such a job cannot use a matrix, because GitHub
+# reports a skipped matrix job under its name without the values of the matrix.
+
 on:
   pull_request:
     # An edit of the title or the description must not restart the jobs.
     types: [opened, synchronize, reopened]
-  push:
-    branches: [main]
   merge_group:
     types: [checks_requested]
+  # `main-validation.yml` starts a run on `main` each night, and after a merge that
+  # bypassed the queue. Start a run on a branch
+  # to get the result of the jobs of the queue before the queue.
   workflow_dispatch:
   workflow_call:
 
@@ -60,9 +71,33 @@ jobs:
         run: mise run ci:policy-tests
       - name: "Lint | GitHub Actions"
         run: mise run ci:lint-workflows
+      # Without the queue, the skipped jobs count as passed and nothing runs them
+      # before `main`. The token of a fork can also read the rules.
+      - name: "Gate | The merge queue is active"
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          queue() {
+            timeout 60 gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" --jq 'any(.[]; .type == "merge_queue")'
+          }
+          if ! active=$(queue); then
+            echo "::warning::GitHub did not give the branch rule of main. The step asks one more time."
+            sleep 10
+            if ! active=$(queue); then
+              echo "::error::GitHub did not give the branch rule of main, so the merge queue is not confirmed. Run this job again."
+              exit 1
+            fi
+          fi
+          if [[ "$active" != true ]]; then
+            echo "::error::The branch rule of main has no merge queue. The jobs that only the queue runs would not run before the merge."
+            exit 1
+          fi
 
   concurrency:
     name: Concurrency models
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -84,6 +119,7 @@ jobs:
 
   verification:
     name: Verification
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -133,6 +169,7 @@ jobs:
         with:
           cache-mode: target
           cache-generation: v1-ci-host-line-tables
+          save-on-workflow-dispatch: ${{ github.ref == 'refs/heads/main' }}
       - name: "Setup | Locked npm dependencies"
         run: mise run deps:npm
       - name: "Setup | Native packages"
@@ -159,47 +196,6 @@ jobs:
           name: font-pipeline-evidence
           path: target/font-pipeline-evidence/
           if-no-files-found: warn
-
-  coverage:
-    name: Host coverage
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      MISE_ENV: ci
-      CARGO_LLVM_COV_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target
-      XILA_MBX: "1"
-      XILA_APPLICATIONS_MANIFEST: ${{ github.workspace }}/.application-src/Cargo.toml
-      XILA_FONT_CATALOG_ROOTS: ${{ github.workspace }}/.application-src
-    steps:
-      - name: "Setup | Checkout Core"
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - name: "Setup | Checkout pinned applications"
-        uses: actions/checkout@v7
-        with:
-          repository: xila-project/applications
-          ref: ab833003a467b290b3b902f364361d6543d91c07
-          path: .application-src
-          persist-credentials: false
-      - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
-        with:
-          cache-mode: objects
-          cache-generation: v1-extended-coverage
-      - name: "Setup | Locked Node dependencies"
-        run: mise run deps:npm
-      - name: "Test | Host coverage"
-        run: mise run ci:coverage
-      - name: "Report | Upload coverage"
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          slug: Xila-Project/Core
-          files: lcov.info
-          fail_ci_if_error: true
 
   bare-metal:
     name: Bare metal
@@ -232,6 +228,7 @@ jobs:
         with:
           cache-mode: objects
           cache-generation: v1-ci-bare-metal
+          save-on-workflow-dispatch: ${{ github.ref == 'refs/heads/main' }}
       - name: "Setup | Locked npm dependencies"
         run: mise run deps:npm
       - name: "Setup | Native packages"
@@ -244,7 +241,8 @@ jobs:
       - name: "Test | Bare-metal native loader"
         run: mise run ci:native-loader-targets
       - name: "Setup | Cache size probe compiler"
-        uses: actions/cache@v6
+        id: size-probe-compiler
+        uses: actions/cache/restore@v6
         with:
           path: target/size-probe/LLVM-*
           key: size-probe-compiler-${{ runner.arch }}-${{ hashFiles('mise.toml', 'tools/size_probe/measure.py') }}
@@ -259,9 +257,16 @@ jobs:
         run: mise run size:probe
       - name: "Test | Services flash and static RAM"
         run: mise run size:probe -- --services
+      - name: "Setup | Save the size probe compiler"
+        if: github.ref == 'refs/heads/main' && steps.size-probe-compiler.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: target/size-probe/LLVM-*
+          key: ${{ steps.size-probe-compiler.outputs.cache-primary-key }}
 
   xtensa:
     name: Xtensa
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -281,7 +286,8 @@ jobs:
           printf 'value=%s\n' "${pins//$'\n'/-}" >> "$GITHUB_OUTPUT"
       # Change `v1` when `ci:toolchain-xtensa` installs different components.
       - name: "Setup | Xtensa toolchain cache"
-        uses: actions/cache@v6
+        id: xtensa-toolchain
+        uses: actions/cache/restore@v6
         with:
           path: ~/.rustup/toolchains/esp
           key: xtensa-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xtensa-pins.outputs.value }}
@@ -291,13 +297,22 @@ jobs:
           toolchain-task: ci:toolchain-xtensa
           cache-mode: objects
           cache-generation: v1-ci-xtensa
+          save-on-workflow-dispatch: ${{ github.ref == 'refs/heads/main' }}
       - name: "Setup | Locked npm dependencies"
         run: mise run deps:npm
+      # Only `main` saves: no other run can read the cache of a queue branch.
+      - name: "Setup | Save the Xtensa toolchain"
+        if: github.ref == 'refs/heads/main' && steps.xtensa-toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.rustup/toolchains/esp
+          key: ${{ steps.xtensa-toolchain.outputs.cache-primary-key }}
       - name: "Build | Bare-metal ESP32-S3 LittleFS and graphics, Xtensa stackful"
         run: mise run ci:xtensa
 
   wasm:
     name: WASM
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -321,6 +336,7 @@ jobs:
         with:
           cache-mode: target
           cache-generation: v1-ci-wasm
+          save-on-workflow-dispatch: ${{ github.ref == 'refs/heads/main' }}
       - name: "Setup | Locked npm dependencies"
         run: mise run deps:npm
       - name: "Setup | Native packages"
@@ -335,19 +351,16 @@ jobs:
       - name: "Test | Browser task yield"
         run: mise run ci:wasm-task-tests
 
-  abi:
-    name: ABI (${{ matrix.memory }})
+  abi-memory-32:
+    name: ABI (memory_32)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        memory: [memory_32, memory_64]
     env:
       MISE_ENV: ci
-      CI_ABI_MEMORY: ${{ matrix.memory }}
+      CI_ABI_MEMORY: memory_32
       XILA_MBX: "1"
-    steps:
+    steps: &abi-steps
       - name: "Setup | Checkout sources"
         uses: actions/checkout@v7
         with:
@@ -363,7 +376,8 @@ jobs:
         uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-mode: target
-          cache-generation: v1-ci-abi-${{ matrix.memory }}
+          cache-generation: v1-ci-abi-${{ env.CI_ABI_MEMORY }}
+          save-on-workflow-dispatch: ${{ github.ref == 'refs/heads/main' }}
           working-directory: .application-src/executables/wasm/tests/translation
       - name: "Setup | Native packages"
         timeout-minutes: 15
@@ -371,8 +385,20 @@ jobs:
       - name: "Test | ABI compatibility"
         run: mise run ci:abi
 
+  abi-memory-64:
+    name: ABI (memory_64)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MISE_ENV: ci
+      CI_ABI_MEMORY: memory_64
+      XILA_MBX: "1"
+    steps: *abi-steps
+
   localization:
     name: Localization
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -449,6 +475,7 @@ jobs:
         with:
           cache-mode: objects
           cache-generation: v1-ci-localization
+          save-on-workflow-dispatch: ${{ github.ref == 'refs/heads/main' }}
       - name: "Setup | Locked npm dependencies"
         run: mise run deps:npm
         if: steps.locales.outputs.run-check == 'true'
@@ -463,30 +490,16 @@ jobs:
           CARGO_TARGET_ROOT: ${{ github.workspace }}/target/localization
         run: mise run ci:localization
 
-  sdk:
-    name: SDK (${{ matrix.target }})
+  sdk-x86-64:
+    name: SDK (x86_64-unknown-linux-gnu)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-unknown-linux-gnu
-            packages: ci:packages-sdk
-          - target: aarch64-unknown-linux-gnu
-            packages: ci:packages-sdk
-          - target: thumbv7em-none-eabihf
-            packages: ci:packages-sdk-arm
-          - target: riscv32imac-unknown-none-elf
-            packages: ci:packages-sdk-riscv
-          - target: riscv32imafc-unknown-none-elf
-            packages: ci:packages-sdk-riscv
-          - target: xtensa-esp32s3-elf
-            packages: ci:packages-sdk-xtensa
     env:
       MISE_ENV: ci
-      XILA_SDK_TARGET: ${{ matrix.target }}
-    steps:
+      XILA_SDK_TARGET: x86_64-unknown-linux-gnu
+      SDK_PACKAGES: ci:packages-sdk
+    steps: &sdk-steps
       - name: "Setup | Checkout sources"
         uses: actions/checkout@v7
         with:
@@ -499,8 +512,6 @@ jobs:
         # The Arm SDK runs the bounded package helper twice (common, then Arm
         # packages), so leave room for both retry budgets before the job timeout.
         timeout-minutes: 25
-        env:
-          SDK_PACKAGES: ${{ matrix.packages }}
         run: mise run "$SDK_PACKAGES"
       - name: "Build | SDK archive"
         run: mise run ci:sdk-build
@@ -510,17 +521,73 @@ jobs:
         run: mise run ci:sdk-verify
       - name: "Test | SDK stored example images"
         # The loader tests can check these two ELF32 formats on the runner.
-        if: matrix.target == 'thumbv7em-none-eabihf' || matrix.target == 'riscv32imac-unknown-none-elf'
+        if: env.XILA_SDK_TARGET == 'thumbv7em-none-eabihf' || env.XILA_SDK_TARGET == 'riscv32imac-unknown-none-elf'
         run: mise run ci:sdk-stored-hello
       - name: "Report | Upload SDK archive"
         uses: actions/upload-artifact@v7
         with:
-          name: xila-sdk-${{ matrix.target }}
+          name: xila-sdk-${{ env.XILA_SDK_TARGET }}
           path: target/sdk/xila-sdk-*.tar.zst
           if-no-files-found: error
 
+  sdk-aarch64:
+    name: SDK (aarch64-unknown-linux-gnu)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MISE_ENV: ci
+      XILA_SDK_TARGET: aarch64-unknown-linux-gnu
+      SDK_PACKAGES: ci:packages-sdk
+    steps: *sdk-steps
+
+  sdk-thumbv7em:
+    name: SDK (thumbv7em-none-eabihf)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MISE_ENV: ci
+      XILA_SDK_TARGET: thumbv7em-none-eabihf
+      SDK_PACKAGES: ci:packages-sdk-arm
+    steps: *sdk-steps
+
+  sdk-riscv32imac:
+    name: SDK (riscv32imac-unknown-none-elf)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MISE_ENV: ci
+      XILA_SDK_TARGET: riscv32imac-unknown-none-elf
+      SDK_PACKAGES: ci:packages-sdk-riscv
+    steps: *sdk-steps
+
+  sdk-riscv32imafc:
+    name: SDK (riscv32imafc-unknown-none-elf)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MISE_ENV: ci
+      XILA_SDK_TARGET: riscv32imafc-unknown-none-elf
+      SDK_PACKAGES: ci:packages-sdk-riscv
+    steps: *sdk-steps
+
+  sdk-xtensa:
+    name: SDK (xtensa-esp32s3-elf)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MISE_ENV: ci
+      XILA_SDK_TARGET: xtensa-esp32s3-elf
+      SDK_PACKAGES: ci:packages-sdk-xtensa
+    steps: *sdk-steps
+
   build:
     name: Build Core documentation
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -538,6 +605,7 @@ jobs:
         with:
           cache-mode: objects
           cache-generation: v1-ci-documentation
+          save-on-workflow-dispatch: ${{ github.ref == 'refs/heads/main' }}
       - name: "Setup | Locked Node dependencies"
         run: mise run deps:npm
       - name: "Setup | Native packages"
