@@ -4,6 +4,7 @@
     "invalid_stack_size": "無効なスタックサイズ",
     "native_load": "ネイティブ実行ファイルを読み込めませんでした",
     "native_file_too_large": "ネイティブ実行ファイルがサイズ上限を超えています",
-    "permission_denied": "アクセスが拒否されました"
+    "permission_denied": "アクセスが拒否されました",
+    "stored_program": "インストール済みのプログラムが見つからないか、破損しています。パッケージを再インストールしてください"
   }
 }

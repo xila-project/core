@@ -4,6 +4,7 @@
     "invalid_stack_size": "Tamanho de pilha inválido",
     "native_load": "Falha ao carregar o executável nativo",
     "native_file_too_large": "O arquivo executável nativo excede o limite de tamanho",
-    "permission_denied": "Permissão negada"
+    "permission_denied": "Permissão negada",
+    "stored_program": "O programa instalado está ausente ou danificado. Instale o pacote novamente"
   }
 }

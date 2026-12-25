@@ -4,6 +4,7 @@
     "invalid_stack_size": "Nieprawidłowy rozmiar stosu",
     "native_load": "Nie udało się załadować natywnego pliku wykonywalnego",
     "native_file_too_large": "Natywny plik wykonywalny przekracza limit rozmiaru",
-    "permission_denied": "Odmowa dostępu"
+    "permission_denied": "Odmowa dostępu",
+    "stored_program": "Brak zainstalowanego programu lub jest on uszkodzony. Zainstaluj ponownie jego pakiet"
   }
 }

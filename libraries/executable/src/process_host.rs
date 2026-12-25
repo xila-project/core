@@ -26,6 +26,8 @@ fn status(error: Error) -> Status {
         Error::Native(native_loader::Error::FinalizationFailed) => Status::InputOutput,
         #[cfg(feature = "native-executables")]
         Error::Native(_) => Status::ExecFormat,
+        #[cfg(feature = "native-stored-executables")]
+        Error::StoredProgram(_) => Status::ExecFormat,
     }
 }
 

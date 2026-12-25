@@ -14,6 +14,10 @@ pub enum Error {
     Native(native_loader::Error),
     #[cfg(feature = "native-executables")]
     NativeFileTooLarge,
+    /// The record of an installed program, or its image in the code store, is missing or
+    /// damaged. A new installation of the package corrects this.
+    #[cfg(feature = "native-stored-executables")]
+    StoredProgram(native_loader::Error),
 }
 
 impl Display for Error {
@@ -30,6 +34,10 @@ impl Display for Error {
             #[cfg(feature = "native-executables")]
             Error::NativeFileTooLarge => {
                 write!(formatter, "{}", t!("errors.native_file_too_large"))
+            }
+            #[cfg(feature = "native-stored-executables")]
+            Error::StoredProgram(error) => {
+                write!(formatter, "{} ({error:?})", t!("errors.stored_program"))
             }
             Error::PermissionDenied => write!(formatter, "{}", t!("errors.permission_denied")),
         }

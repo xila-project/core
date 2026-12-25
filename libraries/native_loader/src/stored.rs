@@ -20,8 +20,48 @@ pub extern "C" fn startup_accessor() -> *const abi_application::XilaStartup {
     abi_application::__xila_current_startup()
 }
 
+/// The file that an installed program has in its bundle, in place of the ELF file. It
+/// selects one image of the store. See decision 0427 for the format.
+///
+/// The record holds the only trusted digest of the image, so only root may write it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredRecord {
+    pub generation: u32,
+    pub digest: Digest,
+}
+
+impl StoredRecord {
+    pub const MAGIC: [u8; 4] = *b"\x7fXCS";
+    pub const SIZE: usize = 42;
+    const VERSION: u8 = 1;
+
+    pub fn decode(bytes: &[u8; Self::SIZE]) -> Result<Self, Error> {
+        let [m0, m1, m2, m3, version, g0, g1, g2, g3, suite, digest @ ..] = bytes;
+        if [*m0, *m1, *m2, *m3] != Self::MAGIC || *version != Self::VERSION {
+            return Err(Error::InvalidHeader);
+        }
+        Ok(Self {
+            generation: u32::from_le_bytes([*g0, *g1, *g2, *g3]),
+            digest: Digest::decode(*suite, digest).map_err(Error::Store)?,
+        })
+    }
+
+    #[cfg(feature = "install_stored_image")]
+    pub fn encode(&self) -> [u8; Self::SIZE] {
+        let (suite, digest) = self.digest.fields();
+        let mut bytes = [0; Self::SIZE];
+        bytes[..4].copy_from_slice(&Self::MAGIC);
+        bytes[4] = Self::VERSION;
+        bytes[5..9].copy_from_slice(&self.generation.to_le_bytes());
+        bytes[9] = suite;
+        bytes[10..].copy_from_slice(digest);
+        bytes
+    }
+}
+
 /// A checked image of the store. It holds no lease, so it does not delay the reuse of
-/// a retired generation. Create it once after installation and once after each boot.
+/// a retired generation. Keep it for many launches, or create it for each launch and pay
+/// the complete hash each time, as the handler of installed programs does.
 pub struct StoredImage {
     store: &'static Store<'static>,
     generation: u32,

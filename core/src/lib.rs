@@ -46,6 +46,9 @@ pub use memory;
 pub use memory_file_system;
 #[cfg(feature = "native_stored_image")]
 pub use native_loader;
+/// Whether installed programs start from records of the code store. The package installer
+/// must then keep the images that the records name.
+pub const STARTS_STORED_PROGRAMS: bool = cfg!(feature = "native-stored-executables");
 #[cfg(feature = "network")]
 pub use network;
 pub use shared;

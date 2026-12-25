@@ -20,6 +20,8 @@ mod native;
 mod process_host;
 mod standard;
 mod start;
+#[cfg(all(feature = "native-stored-executables", stack_switching))]
+mod stored;
 mod traits;
 
 #[cfg(feature = "building")]
@@ -44,6 +46,8 @@ pub use linked::{
 pub use native::NativeFormat;
 
 pub use standard::Standard;
+#[cfg(all(feature = "native-stored-executables", stack_switching))]
+pub use stored::StoredNativeFormat;
 pub use traits::{
     ExecutableContext, ExecutableTrait, ExecutableWrapper, GET_MAIN_FUNCTION, MainFunction,
     MainFunctionAbi, MainFuture, mount_executable,
@@ -291,7 +295,7 @@ fn execute_inner_body<'a>(
             #[cfg(feature = "native-dev")]
             let trusted = true;
             #[cfg(all(feature = "native-executables", not(feature = "native-dev")))]
-            let trusted = magic == format::ELF
+            let trusted = format::is_native(magic)
                 && match installed_path {
                     Some(path) => {
                         format::is_installed(context.virtual_file_system, task, path).await?

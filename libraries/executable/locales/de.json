@@ -4,6 +4,7 @@
     "invalid_stack_size": "Ungültige Stackgröße",
     "native_load": "Native Anwendung konnte nicht geladen werden",
     "native_file_too_large": "Die native Anwendungsdatei überschreitet das Größenlimit",
-    "permission_denied": "Zugriff verweigert"
+    "permission_denied": "Zugriff verweigert",
+    "stored_program": "Das installierte Programm fehlt oder ist beschädigt. Installieren Sie sein Paket erneut"
   }
 }
