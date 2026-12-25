@@ -841,7 +841,7 @@ async fn clear_temporary_fails_only_when_temporary_cannot_be_opened() {
     vfs.set_permissions(task, private, file_system::Permissions::USER_FULL)
         .await
         .unwrap();
-    let user = users::UserIdentifier::new(1000);
+    let user = unprivileged_user(vfs).await;
 
     // Another user can neither open nor remove the directory of root.
     vfs.task_manager().set_user(task, user).unwrap();
