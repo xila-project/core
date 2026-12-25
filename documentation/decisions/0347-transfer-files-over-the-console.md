@@ -1,9 +1,10 @@
 # 0347. Transfer files over the console
 
-- Date: 2026-12-06
+- Date: 2026-12-06, updated 2026-12-25 (release images and scope of a session)
 - Status: Accepted
 - Updated by: [0370. Share the console protocol](0370-share-the-console-protocol.md)
-- Issue: [Tools #30](https://github.com/xila-project/tools/issues/30)
+- Issue: [Tools #30](https://github.com/xila-project/tools/issues/30),
+  [Core #1248](https://github.com/xila-project/core/issues/1248)
 - Crates: `xila-console-protocol` (Core), the `transfer` executable (Applications), `xila device` (Tools)
 - Review trigger: a board without a serial console needs transfers, a measured
   transfer rate blocks a development workflow, or the TCP transport is added.
@@ -46,11 +47,12 @@ password exchange of its own.
 
 ### Gates
 
-Two gates keep the responder out of release images:
+Two gates control the responder:
 
 1. Build time: a board crate in Platforms mounts the `transfer` executable only
    with its `development_transfer` Cargo feature. The feature is off by default.
-   Without it the firmware has no responder code.
+   Without it the firmware has no responder code. Release files may enable the
+   feature (see [Release images](#release-images)).
 2. Run time: `transfer serve` requires a regular file at
    `/configuration/system/device_transfer_enabled`. The file must be owned by
    root. The group and other users must have no write permission. Root creates
@@ -61,6 +63,43 @@ Two gates keep the responder out of release images:
 The run-time gate was chosen over a shell command that only lasts for one boot,
 so that a development board stays enabled across resets, and over an
 environment variable, which any user could set.
+
+### Scope of a session
+
+A session that root starts has the full scope of root. A member of the `sudo`
+group gets such a session with `sudo transfer serve`. The session can:
+
+- read and write each file, the password hashes included;
+- run each program with each argument, `package install --allow-untrusted`
+  included;
+- replace the trust files.
+
+A session can therefore skip the package signature chain. The responder does
+not limit this scope. The shell login, the check of the `sudo` group and the
+marker protect it.
+
+### Release images
+
+The first version of this record kept the responder out of release images.
+Since 2026-12-25, release files may contain it
+([#1248](https://github.com/xila-project/core/issues/1248)). The run-time gate
+does not change: a fresh image has no marker, so the responder is off until
+root enables it.
+
+- The console is the only path to install a package on a board without a
+  network path. Platforms records
+  [0061](https://github.com/xila-project/platforms/blob/main/documentation/decisions/0061-console-file-transfer-in-plus-images.md)
+  and
+  [0088](https://github.com/xila-project/platforms/blob/main/documentation/decisions/0088-console-file-transfer-in-releases-without-a-network-path.md)
+  name the boards.
+- A person who has the board and its cable can write other firmware, because
+  no board verifies its firmware at boot
+  ([Platforms #350](https://github.com/xila-project/platforms/issues/350)).
+  The responder gives this person no additional access.
+
+A package installation over the console can keep the signature chain when the
+installer reads signed registry files from the board
+([Applications #516](https://github.com/xila-project/applications/issues/516)).
 
 ### Framing
 
@@ -129,15 +168,23 @@ version changes when this is added.
   Peak RAM still needs a 32-bit target measurement.
 - Flash memory: the protocol crate has no dependency and no table: the CRC-32
   is computed bit by bit and the Base64 alphabet is 64 bytes. Boards without
-  the Cargo feature add nothing.
+  the Cargo feature add nothing. The responder adds 58,240 bytes to the
+  WT32-SC01 Plus image (measured 2026-12-14).
 - CPU time: a bit-by-bit CRC-32 of about 500 bytes for each frame. At 115,200
   baud a frame of 512 data bytes takes about 60 ms on the wire, so the console
   speed limits the rate, not the processor.
 - Security: writes, removal and execution need root or the `sudo` group, a
-  console login, the Cargo feature and the run-time marker.
+  console login, the Cargo feature and the run-time marker. A session that
+  root starts has the full scope of root.
 
 ## Alternatives that were rejected
 
+- Release files without the responder. The boards without a network path then
+  have no path to install a package, and the website needs separate files for
+  development.
+- A smaller scope, for example writes only below a staging directory and no
+  `Run`. The development tools use the full scope, and the user already has it
+  in the shell.
 - A service that reads the console device next to the shell. Two readers of
   one console input lose bytes, and the service would need its own
   authentication.
@@ -153,6 +200,9 @@ version changes when this is added.
 
 ## Consequences
 
+- An administrator who enables the marker on a device in service accepts the
+  scope above for each privileged console user. `transfer disable` removes the
+  marker.
 - The host must log in on the console before a transfer. `xila device`
   reports a login prompt instead of a frame.
 - While `run` executes a program, the host shows its output. The host does not
