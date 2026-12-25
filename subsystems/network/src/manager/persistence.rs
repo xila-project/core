@@ -31,7 +31,7 @@ const MAXIMUM_SIZE: usize = 256;
 
 /// The content of the file. A static configuration is one IPv4 address, at
 /// most one default gateway and at most one name server.
-#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Document {
     dhcp: bool,
     address: Option<String>,
@@ -57,7 +57,10 @@ impl Configuration {
         json::to_string(&match *self {
             Self::Dhcp => Document {
                 dhcp: true,
-                ..Document::default()
+                address: None,
+                prefix: None,
+                gateway: None,
+                name_server: None,
             },
             Self::Static {
                 address,
@@ -173,7 +176,7 @@ impl StackInner {
     /// Use the hardware address of the driver, if it gives one, so that the
     /// first DHCP request does not leave with the default address.
     fn take_hardware_address(&mut self) {
-        let mut address = MacAddress::default();
+        let mut address: MacAddress = [0; 6];
         let answered = self
             .controller
             .control_sync(
