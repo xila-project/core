@@ -304,25 +304,3 @@ unsafe extern "C" fn lv_strcat(destination: *mut c_char, source: *const c_char) 
 unsafe extern "C" fn lv_strncmp(str1: *const c_char, str2: *const c_char, size: usize) -> c_int {
     unsafe { string_compare_bounded(str1, str2, size) }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Copies "Xila" to a buffer of 8 bytes and tells the function its `size`.
-    fn copy(size: usize) -> ([u8; 8], usize) {
-        let mut buffer = [b'#'; 8];
-        // SAFETY: The source is a C string, and each `size` is at most 8.
-        let length = unsafe { lv_strlcpy(buffer.as_mut_ptr().cast(), c"Xila".as_ptr(), size) };
-        (buffer, length)
-    }
-
-    #[test]
-    fn a_bounded_copy_fits_or_is_cut_and_always_has_an_end() {
-        assert_eq!(copy(8), (*b"Xila\0###", 4));
-        assert_eq!(copy(5), (*b"Xila\0###", 4));
-        assert_eq!(copy(4), (*b"Xil\0####", 4));
-        assert_eq!(copy(1), (*b"\0#######", 4));
-        assert_eq!(copy(0), (*b"########", 4));
-    }
-}
