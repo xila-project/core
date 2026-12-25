@@ -21,6 +21,7 @@ const UNIT: Duration = Duration::from_millis(20);
 static FAILING_RUNS: AtomicUsize = AtomicUsize::new(0);
 static SUCCEEDING_RUNS: AtomicUsize = AtomicUsize::new(0);
 static REFUSED_RUNS: AtomicUsize = AtomicUsize::new(0);
+static FOREIGN_RUNS: AtomicUsize = AtomicUsize::new(0);
 static LIMITED_RUNS: AtomicUsize = AtomicUsize::new(0);
 static LINKED_RUNS: AtomicUsize = AtomicUsize::new(0);
 static CRASHING_RUNS: AtomicUsize = AtomicUsize::new(0);
@@ -75,6 +76,7 @@ counted!(
 );
 counted!(Succeeding, SUCCEEDING_RUNS, Ok(()));
 counted!(Refused, REFUSED_RUNS, Ok(()));
+counted!(Foreign, FOREIGN_RUNS, Ok(()));
 counted!(Limited, LIMITED_RUNS, Ok(()));
 counted!(Linked, LINKED_RUNS, Ok(()));
 counted!(
@@ -248,7 +250,7 @@ async fn services_start_at_boot_and_restart_by_policy() {
         context,
         vfs,
         task,
-        &[(&"/open/refused", Refused), (&foreign, Refused)]
+        &[(&"/open/refused", Refused), (&foreign, Foreign)]
     )
     .await
     .unwrap();
@@ -256,6 +258,10 @@ async fn services_start_at_boot_and_restart_by_policy() {
     vfs.set_ownership(task, foreign, Some(other_user), None)
         .await
         .unwrap();
+    // The service user may execute it, so only the owner can refuse it.
+    let statistics = vfs.get_statistics(&foreign).await.unwrap();
+    let others = statistics.permissions.get_others();
+    assert!(others.contains(file_system::Permission::Execute));
     write(
         vfs,
         task,
@@ -317,6 +323,7 @@ async fn services_start_at_boot_and_restart_by_policy() {
         1 + usize::from(MAXIMUM_RESTARTS)
     );
     assert_eq!(SUCCEEDING_RUNS.load(Ordering::Relaxed), 1);
+    assert_eq!(FOREIGN_RUNS.load(Ordering::Relaxed), 0);
     assert_eq!(REFUSED_RUNS.load(Ordering::Relaxed), 0);
     // The message gives the reason of the refusal.
     let refusal = format!(
