@@ -383,7 +383,9 @@ async fn run(
             task::sleep(jitter(network, FIRST_QUERY_JITTER)).await;
         }
 
-        match attempt(
+        // The state of an attempt is large, and this task sleeps almost all of
+        // the time. A separate heap block is free again after the attempt.
+        match Box::pin(attempt(
             &client,
             network,
             time,
@@ -392,7 +394,7 @@ async fn run(
             &mut adapter,
             &mut dns_cache,
             &mut pending_step,
-        )
+        ))
         .await
         {
             Attempt::Synchronized(outcome) => {
