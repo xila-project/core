@@ -30,7 +30,6 @@ jobs:
     timeout-minutes: 15
     env:
       MISE_ENV: ci
-      XILA_APPLICATIONS_ROOT: ${{ github.workspace }}/.application-src
     steps:
       - name: "Setup | Checkout sources"
         uses: actions/checkout@v7
