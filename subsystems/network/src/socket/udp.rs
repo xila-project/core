@@ -282,11 +282,11 @@ impl UdpSocket {
     pub(crate) async fn interface_hardware_address(&self) -> Option<[u8; 6]> {
         self.context
             .stack
-            .with(|stack| match stack.interface.hardware_addr() {
-                smoltcp::wire::HardwareAddress::Ethernet(address) => Some(address.0),
-                // Without another smoltcp medium, Ethernet is the only variant.
-                #[allow(unreachable_patterns)]
-                _ => None,
+            .with(|stack| {
+                stack
+                    .require_ethernet_frames()
+                    .ok()
+                    .map(|address| address.0)
             })
             .await
     }

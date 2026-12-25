@@ -55,6 +55,9 @@ pub(crate) struct StackInner {
     pub enabled: bool,
     pub interface: smoltcp::iface::Interface,
     pub controller: Box<dyn DirectCharacterDevice>,
+    /// smoltcp stops the program when it is asked for the hardware address of
+    /// an interface without Ethernet frames, so the stack keeps the medium.
+    ethernet_frames: bool,
     pub sockets: smoltcp::iface::SocketSet<'static>,
     pub dhcp_socket: Option<smoltcp::iface::SocketHandle>,
     pub dns_socket: Option<SocketHandle>,
@@ -192,6 +195,7 @@ impl StackInner {
             enabled: true,
             interface,
             controller: Box::new(controller_device),
+            ethernet_frames: matches!(capabilities.medium, Medium::Ethernet),
             sockets,
             retired_sockets: Vec::new(),
             dhcp_socket: None,
@@ -642,6 +646,9 @@ impl StackInner {
     /// The hardware address. `Unsupported` for an interface without Ethernet
     /// frames, which has none.
     pub(crate) fn require_ethernet_frames(&self) -> Result<smoltcp::wire::EthernetAddress> {
+        if !self.ethernet_frames {
+            return Err(Kind::Unsupported);
+        }
         match self.interface.hardware_addr() {
             smoltcp::wire::HardwareAddress::Ethernet(address) => Ok(address),
             #[allow(unreachable_patterns)]
