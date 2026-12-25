@@ -25,6 +25,7 @@ use file_system::{FileSystemOperations, Path, PathOwned};
 use handles::Owed;
 use io_error::Result;
 use portable_atomic_util::Arc;
+pub(crate) use utilities::MAX_PATH_LENGTH;
 use utilities::{
     BlockDevicesMap, CharacterDevicesMap, FileSystemsArray, InodeMap, InternalFileSystem, PipeMap,
 };
