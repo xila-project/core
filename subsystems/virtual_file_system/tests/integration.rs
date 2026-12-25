@@ -760,7 +760,8 @@ async fn clear_temporary_removes_deep_and_branching_directories() {
 #[test]
 async fn clear_temporary_removes_a_tree_that_a_rename_made_too_long() {
     // The second case uses the first name that a moved directory would get.
-    for top in ["c", "~0"] {
+    // The third case is listed after the moved directories.
+    for top in ["c", "~0", "é"] {
         let (task, vfs) = initialize().await;
         vfs.create_directory(task, &Path::TEMPORARY).await.unwrap();
         let top = format!("/temporary/{top}");
@@ -826,6 +827,150 @@ async fn clear_temporary_keeps_an_entry_that_it_cannot_remove() {
             .await
             .is_err()
     );
+}
+
+/// Return the names in a directory, without `.` and `..`.
+#[cfg(target_os = "linux")]
+async fn names(vfs: &VirtualFileSystem, task: TaskIdentifier, path: &str) -> Vec<String> {
+    let mut directory = virtual_file_system::Directory::open(vfs, task, Path::from_str(path))
+        .await
+        .unwrap();
+    let mut names = Vec::new();
+    while let Some(entry) = directory.read().await.unwrap() {
+        if entry.name != "." && entry.name != ".." {
+            names.push(entry.name);
+        }
+    }
+    directory.close(vfs).await.unwrap();
+    names
+}
+
+/// Create `/temporary` on LittleFS, or mount the memory file system there.
+#[cfg(target_os = "linux")]
+async fn with_temporary(memory: bool) -> (TaskIdentifier, &'static VirtualFileSystem) {
+    let time_manager = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    // 2,000 files do not fit the device of the other tests.
+    let device = MemoryDevice::<512>::new_static(1024 * 4096);
+    let (task, vfs) = initialize_with_device(time_manager, device).await;
+    vfs.create_directory(task, &Path::TEMPORARY).await.unwrap();
+    if memory {
+        let memory = memory_file_system::FileSystem::new();
+        vfs.mount_file_system(memory, &Path::TEMPORARY, task)
+            .await
+            .unwrap();
+    }
+    (task, vfs)
+}
+
+/// Create files. The memory file system holds no file content, so it gets
+/// empty directories.
+#[cfg(target_os = "linux")]
+async fn create_entries(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+    path: &str,
+    count: usize,
+    memory: bool,
+) {
+    for index in 0..count {
+        let entry = format!("{path}/{index:05}");
+        if memory {
+            vfs.create_directory(task, &Path::from_str(&entry))
+                .await
+                .unwrap();
+        } else {
+            File::write_to_path(vfs, task, entry.as_str(), b"")
+                .await
+                .unwrap();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn clear_temporary_uses_limited_memory_for_many_entries() {
+    for memory in [false, true] {
+        let (task, vfs) = with_temporary(memory).await;
+        let mut peaks = [0; 2];
+        for (peak, count) in peaks.iter_mut().zip([20, 2_000]) {
+            create_entries(vfs, task, "/temporary", count, memory).await;
+            allocation::start_peak();
+            virtual_file_system::hierarchy::clear_temporary(vfs, task)
+                .await
+                .unwrap();
+            *peak = allocation::peak();
+            assert!(names(vfs, task, "/temporary").await.is_empty());
+        }
+        // A list of 2,000 paths needs more than 40 KiB.
+        assert!(peaks[1] < peaks[0] + 1024, "memory: {memory}, {peaks:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn clear_temporary_passes_over_entries_that_it_cannot_remove() {
+    for memory in [false, true] {
+        let (task, vfs) = with_temporary(memory).await;
+        for name in ["a", "b", "b/c", "b/d", "b/e", "f", "g", "g/h"] {
+            let path = format!("/temporary/{name}");
+            vfs.create_directory(task, &Path::from_str(&path))
+                .await
+                .unwrap();
+        }
+        create_entries(vfs, task, "/temporary/b", 3, memory).await;
+        create_entries(vfs, task, "/temporary/g/h", 3, memory).await;
+        // Mount points cannot be removed. Other entries stand before, between
+        // and after them.
+        for name in ["a", "b/d", "f"] {
+            let path = format!("/temporary/{name}");
+            vfs.mount_file_system(memory_file_system::FileSystem::new(), &path.as_str(), task)
+                .await
+                .unwrap();
+        }
+        virtual_file_system::hierarchy::clear_temporary(vfs, task)
+            .await
+            .unwrap();
+        let mut top = names(vfs, task, "/temporary").await;
+        top.sort();
+        assert_eq!(top, ["a", "b", "f"], "memory: {memory}");
+        assert_eq!(names(vfs, task, "/temporary/b").await, ["d"]);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn clear_temporary_removes_more_entries_than_the_list_holds() {
+    for memory in [false, true] {
+        let (task, vfs) = with_temporary(memory).await;
+        // A mount point cannot be removed. Both file systems list it first.
+        vfs.create_directory(task, &Path::from_str("/temporary/!card"))
+            .await
+            .unwrap();
+        vfs.mount_file_system(
+            memory_file_system::FileSystem::new(),
+            &"/temporary/!card",
+            task,
+        )
+        .await
+        .unwrap();
+        create_entries(vfs, task, "/temporary", 100, memory).await;
+        // The list is full when the traversal goes down into this directory.
+        vfs.create_directory(task, &Path::from_str("/temporary/last"))
+            .await
+            .unwrap();
+        create_entries(vfs, task, "/temporary/last", 40, memory).await;
+
+        virtual_file_system::hierarchy::clear_temporary(vfs, task)
+            .await
+            .unwrap();
+        assert_eq!(
+            names(vfs, task, "/temporary").await,
+            ["!card"],
+            "memory: {memory}"
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]

@@ -13,6 +13,10 @@ use io_error::Result;
 /// pending entries stays small.
 const LONG_PATH_LENGTH: usize = 256;
 
+/// `clear_temporary` stops to list entries when this number of paths waits for
+/// removal. It lists the remaining entries in another pass.
+const MAXIMUM_PENDING_PATHS: usize = 32;
+
 pub fn ignore_already_exists_error<T>(result: Result<T>) -> Result<()> {
     match result {
         Ok(_) | Err(io_error::Kind::AlreadyExists) => Ok(()),
@@ -171,6 +175,13 @@ pub async fn clear_temporary(
     .await
 }
 
+/// Remove the entries below `path` in passes. Each pass lists a limited number of
+/// entries. A power cut leaves a valid tree, and the next boot continues.
+///
+/// Limit: when the first `MAXIMUM_PENDING_PATHS` entries of a pass cannot be
+/// removed, the entries after them stay until a boot can remove those entries.
+/// In a subdirectory, fewer of them are enough, because the list also holds the
+/// paths that wait in its parents.
 async fn clear_directory_contents(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
@@ -180,12 +191,29 @@ async fn clear_directory_contents(
     // Post-order traversal: only keep pending siblings and ancestor removals,
     // not the entire tree or a chain of recursively polled futures.
     let mut pending = Vec::new();
-    pending.push((path.to_owned(), false));
     let mut moved = 0;
+    let mut incomplete = true;
+    let mut removed = true;
 
-    while let Some((mut directory_path, remove)) = pending.pop() {
+    loop {
+        let Some((directory_path, remove)) = pending.pop() else {
+            // A pass that removes and moves nothing ends the function: the listed
+            // entries cannot be removed. No other program writes at boot.
+            if !(incomplete && removed) {
+                return Ok(());
+            }
+            incomplete = false;
+            removed = false;
+            pending.push((path.to_owned(), false));
+            continue;
+        };
         if remove {
-            warn_if_not_cleared(virtual_file_system.remove(task, &directory_path).await);
+            let result = virtual_file_system.remove(task, &directory_path).await;
+            removed |= result.is_ok();
+            // A directory with entries that wait for the next pass is not empty.
+            if !(incomplete && result == Err(io_error::Kind::DirectoryNotEmpty)) {
+                warn_if_not_cleared(result);
+            }
             continue;
         }
 
@@ -201,15 +229,18 @@ async fn clear_directory_contents(
                     .rename_exclusive(task, &directory_path, &target)
                     .await
                 {
-                    Ok(()) => {
-                        directory_path = target;
-                        break Ok(());
-                    }
                     // The name is taken. Try the next number.
                     Err(io_error::Kind::AlreadyExists) => {}
-                    Err(error) => break Err(error),
+                    result => break result,
                 }
             };
+            if result.is_ok() {
+                // The next pass lists it at its new path, without the parents
+                // that wait for removal here.
+                incomplete = true;
+                removed = true;
+                continue;
+            }
             warn_if_not_cleared(result);
         }
 
@@ -242,13 +273,17 @@ async fn clear_directory_contents(
             }
             if let Some(entry_path) = entry.join_path(&directory_path) {
                 pending.push((entry_path, entry.kind != Kind::Directory));
+                // Each directory adds an entry, so that each pass goes down to
+                // an entry that it can remove.
+                if pending.len() >= MAXIMUM_PENDING_PATHS {
+                    incomplete = true;
+                    break;
+                }
             }
         }
         // Never mutate a directory while its entries are being enumerated.
         warn_if_not_cleared(directory.close(virtual_file_system).await);
     }
-
-    Ok(())
 }
 
 /// The log does not contain the path, because it can contain names of users.
