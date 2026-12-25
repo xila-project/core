@@ -20,8 +20,8 @@ row records `BrowseAction::Entry` with the absolute path. A short click or the
 select key on a file records `BrowseAction::Open`. A directory opens in the
 browser. A long press or a drag that scrolls the list does not open a file. The
 browser sends `READY` to the parent. Call `take_action` after the event. The
-same interface returns a name from `request_name`. The client owns the menu and
-the file operations.
+same interface returns a name from `request_name`, which drops an action that
+the client did not take. The client owns the menu and the file operations.
 
 ## Modal dialog
 

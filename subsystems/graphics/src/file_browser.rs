@@ -2682,7 +2682,8 @@ impl FileBrowser {
     }
 
     /// Read a name with the browser's text field and keyboard. Call this
-    /// after enabling actions in Browse mode.
+    /// after enabling actions in Browse mode. It drops a pending action, which
+    /// is not the answer to this request.
     #[cfg(feature = "file_browser_actions")]
     pub fn request_name(&self, lv: &Lvgl, initial: &CStr, placeholder: &CStr) -> Result<()> {
         let anchor = Anchor(NonNull::from(self));
@@ -2693,6 +2694,7 @@ impl FileBrowser {
                     return Err(Error::InvalidParameter);
                 }
                 state.input = Input::Name;
+                state.action = None;
                 Ok((state.parts.path, state.parts.bar))
             })
             .ok_or(Error::InvalidReference)??;

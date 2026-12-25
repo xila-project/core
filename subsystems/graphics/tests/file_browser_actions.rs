@@ -564,6 +564,15 @@ mod tests {
         assert!(matches!(fixture.action(), Some(BrowseAction::Entry(_))));
         assert!(fixture.action().is_none());
 
+        // A name request drops an action that the client did not take.
+        fixture.touch(pointer, &SECOND_ROW, false, 0);
+        fixture.request_name(c"item");
+        assert!(fixture.ready());
+        assert!(fixture.action().is_none());
+        fixture.send(&CANCEL, lvgl::lv_event_code_t_LV_EVENT_CLICKED);
+        assert!(fixture.ready());
+        assert!(matches!(fixture.action(), Some(BrowseAction::Name(None))));
+
         // A drag scrolls the list and opens nothing.
         fixture.touch(pointer, &SECOND_ROW, false, 80);
         // SAFETY: the list is live and the graphics lock is held.
