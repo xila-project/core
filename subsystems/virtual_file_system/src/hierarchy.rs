@@ -124,7 +124,20 @@ pub async fn create_default_hierarchy(
 
     // Refuse the network devices to the services without the right `connect`.
     // The class of the group applies to them, also if the other users have more
-    // permissions (decision record 0429).
+    // permissions (decision record 0429). Set the mode first: a new directory
+    // gives write permission to its group.
+    set_permissions_if_different(
+        virtual_file_system,
+        task,
+        Path::NETWORK_DEVICES,
+        Permissions::new(
+            Permission::all(),
+            Permission::empty(),
+            Permission::READ_EXECUTE,
+            Special::NONE,
+        ),
+    )
+    .await?;
     if virtual_file_system
         .get_statistics_for_task(task, &Path::NETWORK_DEVICES)
         .await?
@@ -140,18 +153,6 @@ pub async fn create_default_hierarchy(
             )
             .await?;
     }
-    set_permissions_if_different(
-        virtual_file_system,
-        task,
-        Path::NETWORK_DEVICES,
-        Permissions::new(
-            Permission::all(),
-            Permission::empty(),
-            Permission::READ_EXECUTE,
-            Special::NONE,
-        ),
-    )
-    .await?;
 
     // Without per-application identities, global application state is
     // root-only; applications keep data in <home>/applications/.

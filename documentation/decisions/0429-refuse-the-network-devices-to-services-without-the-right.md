@@ -33,7 +33,7 @@ packages without the right `connect`. The group has no record.
 from `network.clients`. So the answer is correct for each order of the services
 of a package, and no code adds or removes a member.
 
-`create_default_hierarchy` sets the group and the mode at the start. It writes
+`create_default_hierarchy` sets the mode and the group at the start. It writes
 only if they are different.
 
 ## Impact on the design priorities
@@ -45,8 +45,8 @@ only if they are different.
 - Security and stability: a service without `connect` cannot use the network,
   also as a WebAssembly program. A native program has no memory protection
   (decision [0048](0048-native-trust.md)), so this stops its errors only.
-- Maintainability: one rule for each network device of each board, also for the
-  devices that Platforms mounts later.
+- Maintainability: one rule for each network device that a board mounts in this
+  directory before the services start.
 
 ## Alternatives that were rejected
 
@@ -67,4 +67,5 @@ only if they are different.
 - A service with only `listen` or `resolve` cannot read the state of an interface
   in `/devices/network`.
 - `connect` still applies to all the services of a package.
+- A change of the rights of a package applies at the next start of the services.
 - `ls` shows the number 65000 for the group of the directory.
