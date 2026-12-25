@@ -19,6 +19,7 @@ mod native;
 ))]
 mod process_host;
 mod standard;
+mod start;
 mod traits;
 
 #[cfg(feature = "building")]
@@ -58,6 +59,7 @@ use core::{
 };
 use file_system::{AccessFlags, Kind, Path, Permission, Position, Statistics};
 use shared::future::{SingleCopy, single_copy};
+use start::Start;
 use task::{JoinHandle, SpawnerIdentifier, TaskIdentifier};
 use users::UserIdentifier;
 use virtual_file_system::File;
@@ -340,41 +342,21 @@ fn execute_inner_body<'a>(
 
         let main = main_function.ok_or(Error::FailedToGetMainFunction)?;
 
+        let start = Start {
+            context,
+            main,
+            standard,
+            inputs,
+            identity,
+            new_user,
+            environment: launch.environment,
+            #[cfg(feature = "terminal_interrupt")]
+            follow_interrupts: launch.follow_interrupts,
+        }
+        .into_block()?;
         let spawned = task_instance
-            .spawn(task, file_name, spawner, async move |task| {
-                // The identity is set before the program starts, on its own task only.
-                // The task was registered a moment ago, so this cannot fail; if it ever
-                // did, the program must not run with an identity it was not given.
-                // The task and its descendants are marked as running with a granted
-                // identity (`task::Manager::is_identity_granted`).
-                if let Some(identity) = identity
-                    && context
-                        .task_manager
-                        .grant_identity(task, identity.user, identity.group)
-                        .is_err()
-                {
-                    return -1;
-                }
-                if let Some(new_user) = new_user {
-                    context.task_manager.set_user(task, new_user).unwrap();
-                }
-                if let Some(environment) = launch.environment {
-                    // The task was registered a moment ago, so replacement cannot fail.
-                    let _ = context
-                        .task_manager
-                        .replace_environment_variables(task, environment);
-                }
-
-                #[cfg(feature = "terminal_interrupt")]
-                if launch.follow_interrupts
-                    && task_instance.follow_parent_interrupts().await.is_err()
-                {
-                    return -1;
-                }
-                match main(context, standard, inputs).await {
-                    Ok(_) => 0_isize,
-                    Err(error) => -(error.get() as isize),
-                }
+            .spawn(task, file_name, spawner, move |task| {
+                start::run(start, task)
             })
             .await?;
 
