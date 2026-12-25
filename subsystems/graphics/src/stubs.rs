@@ -187,6 +187,31 @@ unsafe extern "C" fn lv_strncpy(
     unsafe { string_copy_bounded(destination, source, size) }
 }
 
+/// Copy a string to a buffer of `size` bytes, and cut it if it is too long
+///
+/// The copy always has an end, unless `size` is 0. Returns the length of `source`.
+/// Only LVGL functions that Xila does not use call this function. The linker of
+/// Windows requires it, and the other linkers remove it (xila-project/core#1526).
+///
+/// # Safety
+/// This function is unsafe because it dereferences raw pointers.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn lv_strlcpy(
+    destination: *mut c_char,
+    source: *const c_char,
+    size: usize,
+) -> usize {
+    unsafe {
+        let length = string_get_length(source);
+        if size > 0 {
+            let copied = length.min(size - 1);
+            memory_copy(destination.cast(), source.cast(), copied);
+            *destination.add(copied) = 0;
+        }
+        length
+    }
+}
+
 /// Duplicate a string.
 ///
 /// The copy is released with `lv_free()`, so it comes from LVGL's heap: the system
