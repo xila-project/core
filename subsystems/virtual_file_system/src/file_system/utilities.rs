@@ -75,12 +75,31 @@ pub(super) struct InternalFileSystem {
     /// Whether this filesystem participates in path resolution. Inactive
     /// entries remain here while open contexts still hold its static handle.
     pub(super) is_mounted: bool,
+    /// The value of `Statistics::mount` for the entries of this mount.
+    pub(super) identifier: u8,
     pub(super) mount_point: PathOwned,
     pub(super) access_time_policy: AccessTimePolicy,
     pub(super) file_system: &'static dyn FileSystemOperations,
     /// The format operation owns this allocated backend and can reclaim it when idle.
     #[cfg(feature = "storage-format")]
     pub(super) format_created: bool,
+}
+
+/// The identifier of the first mount, the root.
+pub(super) const ROOT_MOUNT_IDENTIFIER: u8 = 1;
+
+/// The smallest identifier that no file system uses. A file system that was
+/// unmounted uses its identifier only while a handle is open on it: its entry
+/// stays in the table, so repeated mounts must not take a new value each time.
+pub(super) fn free_mount_identifier(file_systems: &[InternalFileSystem]) -> Result<u8> {
+    (ROOT_MOUNT_IDENTIFIER..=u8::MAX)
+        .find(|identifier| {
+            !file_systems.iter().any(|file_system| {
+                file_system.identifier == *identifier
+                    && (file_system.is_mounted || file_system.reference_count > 1)
+            })
+        })
+        .ok_or(io_error::Kind::NoSpace)
 }
 
 #[derive(Clone, Copy)]
@@ -1941,6 +1960,7 @@ mod tests {
                 format_created: false,
                 reference_count: 1,
                 is_mounted: true,
+                identifier: ROOT_MOUNT_IDENTIFIER,
                 mount_point: PathOwned::try_from(path).unwrap(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: Box::leak(Box::new(DummyFileSystem)),
@@ -1975,6 +1995,7 @@ mod tests {
                 format_created: false,
                 reference_count: 1,
                 is_mounted: true,
+                identifier: ROOT_MOUNT_IDENTIFIER,
                 mount_point: PathOwned::new("/".to_string()).unwrap(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: Box::leak(Box::new(DummyFileSystem)),
@@ -1984,6 +2005,7 @@ mod tests {
                 format_created: false,
                 reference_count: 1,
                 is_mounted: true,
+                identifier: ROOT_MOUNT_IDENTIFIER,
                 mount_point: PathOwned::new("/Foo".to_string()).unwrap(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: Box::leak(Box::new(DummyFileSystem)),
@@ -1993,6 +2015,7 @@ mod tests {
                 format_created: false,
                 reference_count: 1,
                 is_mounted: true,
+                identifier: ROOT_MOUNT_IDENTIFIER,
                 mount_point: PathOwned::new("/Foo/Bar".to_string()).unwrap(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: Box::leak(Box::new(DummyFileSystem)),
@@ -2036,6 +2059,7 @@ mod tests {
                 format_created: false,
                 reference_count: 1,
                 is_mounted: true,
+                identifier: ROOT_MOUNT_IDENTIFIER,
                 mount_point: PathOwned::new("/".to_string()).unwrap(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: Box::leak(Box::new(DummyFileSystem)),
@@ -2045,6 +2069,7 @@ mod tests {
                 format_created: false,
                 reference_count: 2,
                 is_mounted: false,
+                identifier: ROOT_MOUNT_IDENTIFIER,
                 mount_point: PathOwned::new("/Foo".to_string()).unwrap(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: old,
@@ -2054,6 +2079,7 @@ mod tests {
                 format_created: false,
                 reference_count: 1,
                 is_mounted: true,
+                identifier: ROOT_MOUNT_IDENTIFIER,
                 mount_point: PathOwned::new("/Foo".to_string()).unwrap(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: replacement,

@@ -490,11 +490,15 @@ impl VirtualFileSystem {
 
         let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
         let inode = *attributes.get_inode().ok_or(io_error::Kind::InputOutput)?;
+        let mount = file_systems[resolved.mount_index].identifier;
         let statistics = if include_statistics && kind != Kind::File {
             // Mounted executables expose their metadata on the namespace entry.
             let mut attributes = Attributes::new().set_mask(AttributeFlags::all());
             Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
-            Some(Statistics::from_attributes(&attributes).ok_or(io_error::Kind::InputOutput)?)
+            Some(
+                Statistics::from_attributes(&attributes, mount)
+                    .ok_or(io_error::Kind::InputOutput)?,
+            )
         } else {
             None
         };
@@ -598,7 +602,7 @@ impl VirtualFileSystem {
             _ => Err(io_error::Kind::Unsupported)?,
         };
 
-        let mut file = file.with_authority(authority);
+        let mut file = file.with_authority(authority).with_mount(mount);
         let statistics = if include_statistics && kind == Kind::File {
             Some(file.get_statistics().await?)
         } else {

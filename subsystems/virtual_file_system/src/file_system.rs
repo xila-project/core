@@ -205,6 +205,7 @@ impl VirtualFileSystem {
         let file_systems = vec![InternalFileSystem {
             reference_count: 1,
             is_mounted: true,
+            identifier: utilities::ROOT_MOUNT_IDENTIFIER,
             mount_point: Path::ROOT.to_owned(),
             #[cfg(feature = "storage-format")]
             format_created: false,

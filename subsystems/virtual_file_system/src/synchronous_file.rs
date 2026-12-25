@@ -27,6 +27,8 @@ pub struct SynchronousFile<'a> {
     cursor: crate::cursor::Cursor,
     pub(crate) flags: Flags,
     pub(crate) context: Context,
+    /// The identifier of the mount that has the entry, for the statistics.
+    pub(crate) mount: u8,
     /// The modification and status times were recorded on this handle since
     /// the last flush: only the first write of more than zero bytes after an
     /// open or a flush touches them, so repeated writes cost no extra metadata.
@@ -62,6 +64,7 @@ impl<'a> SynchronousFile<'a> {
             cursor: crate::cursor::Cursor::new(position, flags.get_state()),
             flags: flags.set_status(StateFlags::empty()),
             context,
+            mount: 0,
             times_touched: false,
             time_error_logged: false,
         }
@@ -423,6 +426,7 @@ impl<'a> SynchronousFile<'a> {
             cursor: self.cursor.duplicate(),
             flags: self.flags,
             context,
+            mount: self.mount,
             // The duplicate shares the native context, whose pending times
             // are already recorded.
             times_touched: self.times_touched,
@@ -438,7 +442,7 @@ impl<'a> SynchronousFile<'a> {
             .ok_or(Kind::Unsupported)?
             .get_attributes(&mut self.context, &mut attributes)?;
 
-        Statistics::from_attributes(&attributes).ok_or(Kind::InputOutput)
+        Statistics::from_attributes(&attributes, self.mount).ok_or(Kind::InputOutput)
     }
 
     /// Resize through an already opened writable file without changing its cursor.

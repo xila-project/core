@@ -447,7 +447,9 @@ pub struct Statistics {
     pub permissions: u32,
     pub owner_user: u32,
     pub owner_group: u32,
-    pub reserved: u32,
+    /// The mount that has the entry, or 0 for an entry on no mount, such as a pipe. Two
+    /// entries are the same only when the mount and the inode are equal.
+    pub mount: u32,
     pub file_size: u64,
     pub link_count: u64,
     pub inode: u64,

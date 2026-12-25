@@ -2011,6 +2011,92 @@ async fn mount_test_filesystem(vfs: &'static VirtualFileSystem, task: TaskIdenti
 
 #[cfg(target_os = "linux")]
 #[test]
+async fn statistics_identify_the_mount_of_an_entry() {
+    let (task, vfs) = initialize().await;
+    let identifier = async |path: &str| {
+        let path = Path::new(path);
+        let mount = vfs
+            .get_statistics_for_task(task, &path)
+            .await
+            .unwrap()
+            .mount;
+        let link = vfs.get_link_statistics_for_task(task, &path);
+        assert_eq!(link.await.unwrap().mount, mount);
+        mount
+    };
+    let root = identifier("/").await;
+    assert_ne!(root, 0);
+
+    for path in ["/first", "/second"] {
+        vfs.create_directory(task, &path).await.unwrap();
+        assert_eq!(identifier(path).await, root);
+        mount_test_filesystem(vfs, task, path).await;
+    }
+    let first = identifier("/first").await;
+    let second = identifier("/second").await;
+    assert!(first != 0 && second != 0);
+    assert!(first != root && second != root && first != second);
+
+    // A path and an open file give the same value.
+    File::write_to_path(vfs, task, "/second/file", b"data")
+        .await
+        .unwrap();
+    assert_eq!(identifier("/second/file").await, second);
+    let mut file = File::open(vfs, task, "/second/file", AccessFlags::Read.into())
+        .await
+        .unwrap();
+    assert_eq!(file.get_statistics().await.unwrap().mount, second);
+    let mut duplicate = file.duplicate().await.unwrap();
+    assert_eq!(duplicate.get_statistics().await.unwrap().mount, second);
+    duplicate.close(vfs).await.unwrap();
+
+    // LittleFS gives no complete statistics for an open directory.
+    vfs.mount_file_system(memory_file_system::FileSystem::new(), "/memory", task)
+        .await
+        .unwrap();
+    let memory = identifier("/memory").await;
+    assert!(![0, root, first, second].contains(&memory));
+    let mut directory = virtual_file_system::Directory::open(vfs, task, "/memory")
+        .await
+        .unwrap();
+    let statistics = directory.as_synchronous_directory_mut().get_statistics();
+    assert_eq!(statistics.unwrap().mount, memory);
+    directory.close(vfs).await.unwrap();
+
+    // The open of a device returns the statistics of its node.
+    vfs.mount_character_device(task, "/memory/null", drivers_core::NullDevice)
+        .await
+        .unwrap();
+    let capability = vfs
+        .pin_directory(task, Path::from_str("/memory"))
+        .await
+        .unwrap();
+    let (device, statistics) = capability
+        .open_executable(task, Path::from_str("null"))
+        .await
+        .unwrap();
+    assert_eq!(statistics.kind, file_system::Kind::CharacterDevice);
+    assert_eq!(statistics.mount, memory);
+    device.close(vfs).await.unwrap();
+
+    // A new mount does not take the identifier of a file system that is in use.
+    vfs.unmount("/second", true).await.unwrap();
+    mount_test_filesystem(vfs, task, "/second").await;
+    let third = identifier("/second").await;
+    assert!(![0, root, first, second].contains(&third));
+    assert_eq!(identifier("/first").await, first);
+    let _ = file.close(vfs).await;
+
+    // A file system without a mount and without a handle gives its identifier back.
+    for _ in 0..2 {
+        vfs.unmount("/second", false).await.unwrap();
+        mount_test_filesystem(vfs, task, "/second").await;
+        assert_eq!(identifier("/second").await, second);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 async fn unmount_preserves_the_underlying_directory_and_contents() {
     let (task, vfs) = initialize().await;
     vfs.create_directory(task, &"/mount").await.unwrap();

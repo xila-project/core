@@ -74,6 +74,11 @@ impl<'a> File<'a> {
         self
     }
 
+    pub(crate) const fn with_mount(mut self, mount: u8) -> Self {
+        self.0.mount = mount;
+        self
+    }
+
     pub(crate) fn with_authority(mut self, authority: task::TaskAuthority<'static>) -> Self {
         self.0.authority = Some(authority);
         self

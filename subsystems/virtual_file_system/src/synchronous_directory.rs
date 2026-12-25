@@ -15,6 +15,8 @@ pub struct SynchronousDirectory<'a> {
     pub(crate) directory: &'static dyn file_system::FileSystemOperations,
     pub(crate) flags: Flags,
     pub(crate) context: Context,
+    /// The identifier of the mount that has the directory, for the statistics.
+    mount: u8,
 }
 
 impl<'a> SynchronousDirectory<'a> {
@@ -23,6 +25,7 @@ impl<'a> SynchronousDirectory<'a> {
         directory: &'static dyn file_system::FileSystemOperations,
         flags: Flags,
         context: Context,
+        mount: u8,
     ) -> Self {
         Self {
             closed: false,
@@ -30,6 +33,7 @@ impl<'a> SynchronousDirectory<'a> {
             directory,
             flags,
             context,
+            mount,
         }
     }
 
@@ -89,7 +93,7 @@ impl<'a> SynchronousDirectory<'a> {
                 &mut attributes,
             )?;
 
-            Statistics::from_attributes(&attributes).ok_or(Kind::InputOutput)
+            Statistics::from_attributes(&attributes, directory.mount).ok_or(Kind::InputOutput)
         })
     }
 

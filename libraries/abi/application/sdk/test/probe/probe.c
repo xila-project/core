@@ -198,7 +198,13 @@ static int paths(void) {
     CHECK("lstat of a link", lstat("/paths/link", &information) == 0 && S_ISLNK(information.st_mode));
     CHECK("lstat of a link with a trailing slash",
           lstat("/paths/link/", &information) == 0 && S_ISDIR(information.st_mode));
-    int fd = open("/paths/link/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    dev_t device = information.st_dev;
+    CHECK("device of a file", device != 0 && stat("/paths/real/marker", &information) == 0 &&
+                                  information.st_dev == device);
+    int fd = open("/paths/real/marker", O_RDONLY);
+    CHECK("device of a descriptor", fd >= 0 && fstat(fd, &information) == 0 &&
+                                        information.st_dev == device && close(fd) == 0);
+    fd = open("/paths/link/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
     CHECK("open link with a trailing slash", fd >= 0 && close(fd) == 0);
     CHECK("open link without a trailing slash",
           open("/paths/link", O_RDONLY | O_DIRECTORY | O_NOFOLLOW) == -1 && errno == ELOOP);

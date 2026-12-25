@@ -23,6 +23,7 @@ impl<'a> Directory<'a> {
         directory: &'static dyn FileSystemOperations,
         flags: Flags,
         context: Context,
+        mount: u8,
     ) -> Self {
         let flags = Flags::new(
             flags.get_access(),
@@ -35,6 +36,7 @@ impl<'a> Directory<'a> {
             directory,
             flags,
             context,
+            mount,
         ))
     }
 

@@ -318,6 +318,8 @@ static int fill_stat(struct stat *output, const XilaStatistics *native) {
     output->st_gid = (gid_t)native->owner_group;
     output->st_size = (off_t)native->file_size;
     output->st_nlink = (nlink_t)native->link_count;
+    /* At most 255, so it fits each target. */
+    output->st_dev = (dev_t)native->mount;
     output->st_ino = (ino_t)native->inode;
     set_time(&output->st_atim, native->access_nanoseconds);
     set_time(&output->st_mtim, native->modification_nanoseconds);
