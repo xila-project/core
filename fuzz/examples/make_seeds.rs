@@ -406,7 +406,10 @@ fn console_protocol(root: &Path) {
         EntryKind, FailureCode, MAXIMUM_LINE, Message, VERSION, debugging::Request, encode_frame,
     };
     let messages = [
-        Message::Hello { version: VERSION },
+        Message::Hello {
+            minimum_version: VERSION,
+            maximum_version: VERSION,
+        },
         Message::List { path: "/" },
         Message::WriteBegin {
             path: "/users/alice/file",

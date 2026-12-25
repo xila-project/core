@@ -1,7 +1,7 @@
 use crate::{
-    EntryKind, Error, Event, FailureCode, LineDecoder, MAXIMUM_ARGUMENTS, MAXIMUM_DATA,
-    MAXIMUM_LINE, MAXIMUM_PATH, Message, Services, VERSION, base64, crc32, decode_frame,
-    encode_frame,
+    EntryKind, Error, Event, FailureCode, HashAlgorithm, LineDecoder, MAXIMUM_ARGUMENTS,
+    MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_PATH, Message, Services, VERSION, base64, crc32,
+    decode_frame, encode_frame, select_version,
 };
 
 fn feed<'d>(decoder: &'d mut LineDecoder, bytes: &[u8]) -> Option<Event<'d>> {
@@ -78,7 +78,10 @@ fn every_message_survives_a_round_trip() {
     let path = core::str::from_utf8(&[b'a'; MAXIMUM_PATH]).unwrap();
     let arguments = core::str::from_utf8(&[b'b'; MAXIMUM_ARGUMENTS]).unwrap();
     for message in [
-        Message::Hello { version: VERSION },
+        Message::Hello {
+            minimum_version: VERSION,
+            maximum_version: VERSION,
+        },
         Message::Statistics { path: "/" },
         Message::List { path: "/users" },
         Message::Read { path: "/a" },
@@ -94,7 +97,10 @@ fn every_message_survives_a_round_trip() {
         },
         Message::WriteData { data: &data },
         Message::WriteData { data: &[] },
-        Message::WriteEnd { digest: [7; 32] },
+        Message::WriteEnd {
+            algorithm: HashAlgorithm::Sha256,
+            digest: [7; 32],
+        },
         Message::Remove { path: "/a" },
         Message::Run { path, arguments },
         Message::End,
@@ -122,8 +128,15 @@ fn every_message_survives_a_round_trip() {
             name: "name",
         },
         Message::Data { data: &data },
-        Message::DataEnd { digest: [9; 32] },
+        Message::DataEnd {
+            algorithm: HashAlgorithm::Sha256,
+            digest: [9; 32],
+        },
         Message::Exited { status: -1 },
+        Message::UnsupportedVersion {
+            minimum_version: 2,
+            maximum_version: VERSION,
+        },
     ] {
         round_trip(message);
     }
@@ -154,14 +167,82 @@ fn fields_over_their_limit_are_rejected() {
 }
 
 #[test]
+fn select_version_picks_the_highest_common_version() {
+    assert_eq!(select_version(4, 4, 4, 4), Some(4));
+    assert_eq!(select_version(2, 5, 4, 7), Some(5));
+    assert_eq!(select_version(4, 7, 2, 5), Some(5));
+    assert_eq!(select_version(1, 10, 3, 6), Some(6));
+    assert_eq!(select_version(3, 6, 1, 10), Some(6));
+    assert_eq!(select_version(1, 3, 4, 6), None);
+    assert_eq!(select_version(4, 6, 1, 3), None);
+    assert_eq!(select_version(5, 4, 4, 5), None);
+    assert_eq!(select_version(4, 5, 5, 4), None);
+}
+
+#[test]
+fn version_ranges_must_be_ordered() {
+    let mut line = [0; MAXIMUM_LINE];
+    for message in [
+        Message::Hello {
+            minimum_version: 5,
+            maximum_version: 4,
+        },
+        Message::UnsupportedVersion {
+            minimum_version: 5,
+            maximum_version: 4,
+        },
+    ] {
+        assert_eq!(
+            encode_frame(&message, &mut line),
+            Err(Error::InvalidMessage)
+        );
+    }
+    assert_eq!(Message::decode(&[0x01, 5, 4]), Err(Error::InvalidMessage));
+    assert_eq!(Message::decode(&[0x89, 5, 4]), Err(Error::InvalidMessage));
+    assert!(
+        !Message::UnsupportedVersion {
+            minimum_version: VERSION,
+            maximum_version: VERSION,
+        }
+        .is_request()
+    );
+}
+
+#[test]
+fn digests_reject_unknown_hash_algorithms() {
+    for kind in [0x07u8, 0x87u8] {
+        for algorithm in [0u8, 2u8, u8::MAX] {
+            let mut body = [0u8; 34];
+            body[0] = kind;
+            body[1] = algorithm;
+            assert_eq!(Message::decode(&body), Err(Error::InvalidMessage));
+        }
+    }
+}
+
+#[test]
 fn trailing_bytes_and_unknown_kinds_are_rejected() {
     assert_eq!(Message::decode(&[0x0A, 0]), Err(Error::InvalidMessage));
+    assert_eq!(
+        Message::decode(&[0x01, 4, 4, 0]),
+        Err(Error::InvalidMessage)
+    );
+    assert_eq!(
+        Message::decode(&[0x89, 4, 4, 0]),
+        Err(Error::InvalidMessage)
+    );
     assert_eq!(Message::decode(&[0x7F]), Err(Error::InvalidMessage));
     assert_eq!(Message::decode(&[]), Err(Error::InvalidMessage));
     assert_eq!(
         Message::decode(&[0x81, 1, 2, 0, 2]),
         Err(Error::InvalidMessage)
     );
+    let mut write_end = [0u8; 35];
+    write_end[0] = 0x07;
+    write_end[1] = HashAlgorithm::Sha256 as u8;
+    assert_eq!(Message::decode(&write_end), Err(Error::InvalidMessage));
+    write_end[0] = 0x87;
+    assert_eq!(Message::decode(&write_end), Err(Error::InvalidMessage));
 }
 
 #[test]

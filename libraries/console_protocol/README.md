@@ -14,4 +14,5 @@ codec. It is off by default. An application must also check which services the
 invoking user can access before it dispatches a request.
 
 See [decision record 0370](../../documentation/decisions/0370-share-the-console-protocol.md)
-for the wire format, authentication and build requirements.
+and [0435](../../documentation/decisions/0435-negotiate-console-protocol-version-and-tag-digests.md)
+for the wire format, version negotiation, authentication and build requirements.
