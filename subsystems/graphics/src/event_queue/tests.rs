@@ -976,6 +976,28 @@ struct Device {
     abandoned: bool,
 }
 
+/// The sequence number and the press number of an event of the randomized
+/// test, in the pointer position. A window event holds each value as an `i16`,
+/// and the test counts higher, so each number takes two values.
+fn tag(sequence: i32, press: usize) -> [i32; 4] {
+    let press = press as i32;
+    [
+        sequence & 0x7FFF,
+        sequence >> 15,
+        press & 0x7FFF,
+        press >> 15,
+    ]
+}
+
+/// The sequence number and the press number that [`tag`] stored.
+fn numbers(event: &Event) -> (i32, usize) {
+    let [sequence, sequence_high, press, press_high] = event.pointer().unwrap();
+    (
+        sequence | (sequence_high << 15),
+        (press | (press_high << 15)) as usize,
+    )
+}
+
 /// A queue fed by the randomized test, which checks every push against
 /// its outcome. Each event carries its sequence number and its press
 /// number (0 outside a device press) in `pointer`.
@@ -1001,23 +1023,23 @@ impl Stream {
     fn sequences(&self) -> Vec<i32> {
         (0..self.queue.len())
             .filter_map(|index| self.queue.get(index))
-            .map(|event| event.pointer().unwrap()[0])
+            .map(|event| numbers(event).0)
             .collect()
     }
 
     fn push(&mut self, code: EventKind, target: usize, press: usize, source: usize) {
         self.sequence += 1;
         let mut queued = event(code, target);
-        queued.set_pointer([self.sequence, press as i32, 0, 0]);
+        queued.set_pointer(tag(self.sequence, press));
         let (length, dropped) = (self.queue.len(), self.queue.dropped());
         let state = self.tier_count(Tier::State);
         let outcome = self.queue.push(queued, device(source));
 
-        let back = self.queue.len().checked_sub(1).and_then(|index| {
-            self.queue
-                .get(index)
-                .map(|event| event.pointer().unwrap()[0])
-        });
+        let back = self
+            .queue
+            .len()
+            .checked_sub(1)
+            .and_then(|index| self.queue.get(index).map(|event| numbers(event).0));
         let (expected_length, expected_dropped) = match outcome {
             PushOutcome::Queued => (length + 1, dropped),
             PushOutcome::Coalesced => (length, dropped),
@@ -1286,8 +1308,7 @@ fn random_bursts_keep_presses_whole_and_in_order() {
     let mut last_sequence = 0;
     let mut accepted = 0;
     for event in &delivered {
-        let [sequence, press, _, _] = event.pointer().unwrap();
-        let press = press as usize;
+        let (sequence, press) = numbers(event);
         assert!(sequence > last_sequence, "events were reordered");
         last_sequence = sequence;
         arrived[sequence as usize - 1] = true;
@@ -1342,7 +1363,7 @@ fn random_bursts_keep_presses_whole_and_in_order() {
     }
     assert!(accepted > 1_000, "presses must get through");
     for event in &delivered {
-        let press = event.pointer().unwrap()[1] as usize;
+        let press = numbers(event).1;
         if event.code == EventKind::Pressed && press > 0 {
             let (_, pushed, received, deleted) = presses[press - 1];
             if !deleted {
