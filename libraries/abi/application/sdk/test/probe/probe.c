@@ -10,6 +10,8 @@
  *   paths            dot-dot after a symbolic link, dot-dot at the root, trailing slashes,
  *                    chdir (the host creates the /paths tree)
  *   statistics       EOVERFLOW when a native metadata value does not fit `struct stat`
+ *   volume           statvfs and fstatvfs; the second argument tells if the host has the
+ *                    volume_statistics feature ("supported") or not ("unsupported")
  *   spawn            posix_spawn, posix_spawnp, file actions, waitpid and wait on children
  *   spawn-child      the program that the spawn scenario starts (not run on its own)
  */
@@ -27,6 +29,7 @@
 #include <sys/ioctl.h>
 #include <spawn.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -400,6 +403,48 @@ static int statistics(void) {
            sizeof(off_t), sizeof(nlink_t), sizeof(ino_t), sizeof(uid_t), sizeof(gid_t),
            sizeof(time_t));
     puts("statistics: ok");
+    return 0;
+}
+
+/* ---- volume statistics ------------------------------------------------------------ */
+static int volume(const char *support) {
+    struct statvfs before, information;
+    int fds[2];
+    int file = open("/volume.txt", O_CREAT | O_TRUNC | O_RDWR, 0666);
+    int directory = open("/", O_RDONLY | O_DIRECTORY);
+    CHECK("open volume objects", file >= 0 && directory >= 0 && pipe(fds) == 0);
+    CHECK("statvfs of a pipe", fstatvfs(fds[0], &information) == -1 && errno == ENOTSUP);
+    CHECK("fstatvfs of a closed descriptor", fstatvfs(255, &information) == -1 && errno == EBADF);
+    if (strcmp(support, "supported") == 0) {
+        CHECK("statvfs /", statvfs("/", &before) == 0);
+        /* The host test formats a volume of 320 KiB. */
+        CHECK("volume size", before.f_bsize == before.f_frsize &&
+                                 (uint64_t)before.f_blocks * before.f_frsize == 320 * 1024);
+        CHECK("free blocks", before.f_bfree > 0 && before.f_bfree < before.f_blocks &&
+                                 before.f_bavail == before.f_bfree);
+        CHECK("statvfs of a missing path", statvfs("/absent", &information) == -1 &&
+                                               errno == ENOENT);
+        CHECK("statvfs of a file", statvfs("/volume.txt", &information) == 0 &&
+                                       information.f_blocks == before.f_blocks);
+        CHECK("fstatvfs of a directory", fstatvfs(directory, &information) == 0 &&
+                                             information.f_bfree == before.f_bfree);
+        char data[4096];
+        memset(data, 'v', sizeof(data));
+        CHECK("write a file", write(file, data, sizeof(data)) == (ssize_t)sizeof(data) &&
+                                  fsync(file) == 0);
+        CHECK("fstatvfs of a file", fstatvfs(file, &information) == 0 &&
+                                        information.f_bfree < before.f_bfree);
+    } else {
+        CHECK("statvfs without the feature", statvfs("/", &before) == -1 && errno == ENOTSUP);
+        CHECK("fstatvfs of a file without the feature",
+              fstatvfs(file, &information) == -1 && errno == ENOTSUP);
+        CHECK("fstatvfs of a directory without the feature",
+              fstatvfs(directory, &information) == -1 && errno == ENOTSUP);
+    }
+    CHECK("close volume objects", close(file) == 0 && close(directory) == 0 &&
+                                      close(fds[0]) == 0 && close(fds[1]) == 0 &&
+                                      unlink("/volume.txt") == 0);
+    puts("volume: ok");
     return 0;
 }
 
@@ -1114,6 +1159,8 @@ int main(int argc, char **argv) {
         return paths();
     if (strcmp(mode, "statistics") == 0)
         return statistics();
+    if (strcmp(mode, "volume") == 0 && argc >= 3)
+        return volume(argv[2]);
     if (strcmp(mode, "environment") == 0)
         return environment(argv[0]);
     if (strcmp(mode, "descriptors") == 0)

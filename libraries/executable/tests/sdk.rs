@@ -603,6 +603,22 @@ async fn runs_sdk_cxx_lifecycle() {
 }
 
 #[task::test]
+async fn reports_the_volume_statistics_to_a_c_program() {
+    let (context, parent) = setup().await;
+    let vfs = context.virtual_file_system;
+    install(vfs, parent, "/probe", &build_posix_probe("probe")).await;
+    let support = if cfg!(feature = "volume_statistics") {
+        "supported"
+    } else {
+        "unsupported"
+    };
+    let (status, stdout, stderr) =
+        launch(context, parent, "/probe", "volume", &["volume", support]).await;
+    assert_eq!(status, 0, "{}", String::from_utf8_lossy(&stderr));
+    assert_eq!(stdout, b"volume: ok\n");
+}
+
+#[task::test]
 async fn runs_sdk_c_program_through_the_posix_layer() {
     let (context, parent) = setup().await;
     let vfs = context.virtual_file_system;

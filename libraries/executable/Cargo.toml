@@ -87,7 +87,7 @@ strict = true
 
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dev-dependencies]
 libc = "0.2"
-little_fs.workspace = true
+little_fs = { workspace = true, features = ["volume_statistics"] }
 object = { version = "0.41", default-features = false, features = [
   "read_core",
   "elf",

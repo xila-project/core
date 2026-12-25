@@ -107,8 +107,8 @@ The directory needs the READ right, and a path cannot leave it, so a program rea
 values only of volumes that it can reach. Any open file can be asked.
 
 The free space is an estimate. The host keeps no copy, and LittleFS reads all its
-metadata for each call. The caller waits for that time, so do not call these functions
-in a loop. A device, a pipe and a volume without a fixed size return
+metadata for each call. All tasks of the device wait for that time, not only the
+caller, so do not call these functions in a loop. A device, a pipe and a volume without a fixed size return
 `XILA_STATUS_UNSUPPORTED`, never zero. The same status tells that the firmware does not
 have the `volume_statistics` feature.
 
