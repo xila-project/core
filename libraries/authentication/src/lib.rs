@@ -169,8 +169,10 @@ pub async fn load_all_users_and_groups(context: &Context<'_>) -> Result<()> {
 
 /// Returns whether the file system contains at least one account record.
 ///
-/// Stop at the first well-formed record, including a login-disabled account.
-/// Malformed and unsupported records are skipped. Storage errors are returned.
+/// Stop at the first regular file in the accounts directory without reading
+/// its content. Damaged and unsupported records count as accounts, so they
+/// never open first-account creation. A missing directory returns `false`.
+/// Other storage errors are returned.
 #[inline(never)]
 pub fn has_accounts(context: &Context<'_>) -> SingleCopy<impl Future<Output = Result<bool>>> {
     single_copy(has_accounts_body(context))
@@ -186,27 +188,12 @@ async fn has_accounts_body(context: &Context<'_>) -> Result<bool> {
             Err(error) => return Err(Error::FailedToReadUsersDirectory(error)),
         };
 
-    let mut buffer = Vec::new();
     let result = loop {
-        let entry = match directory.read().await {
-            Ok(Some(entry)) => entry,
+        match directory.read().await {
+            Ok(Some(entry)) if is_record(&entry) => break Ok(true),
+            Ok(Some(_)) => {}
             Ok(None) => break Ok(false),
             Err(error) => break Err(Error::FailedToReadUsersDirectory(error)),
-        };
-        if !is_record(&entry) {
-            continue;
-        }
-        match user::read_user_file(context, &mut buffer, &entry.name).await {
-            Ok(_) => break Ok(true),
-            Err(
-                Error::FailedToGetUserFilePath
-                | Error::InvalidUserHome
-                | Error::InvalidUserRecord
-                | Error::FailedToReadUserFile(io_error::Kind::FileTooLarge)
-                | Error::FailedToParseUserFile(_)
-                | Error::UnsupportedUserRecordVersion,
-            ) => {}
-            Err(error) => break Err(error),
         }
     };
     directory
