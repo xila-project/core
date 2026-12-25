@@ -1340,6 +1340,107 @@ async fn unprivileged_user(vfs: &VirtualFileSystem) -> users::UserIdentifier {
 
 #[cfg(target_os = "linux")]
 #[test]
+async fn control_by_root_is_checked_on_each_level_of_a_path() {
+    use file_system::Permissions;
+    use users::{GroupIdentifier, UserIdentifier};
+
+    const PROGRAM: &str = "/outer/inner/program";
+    let (task, vfs) = initialize().await;
+    let user = unprivileged_user(vfs).await;
+    let other_group = GroupIdentifier::new(1000);
+    let mode = |mode| Permissions::from_octal(mode).unwrap();
+    let controlled = async |path: &str| vfs.is_controlled_by_root(task, Path::new(path)).await;
+    let own = async |path: &str, user, group| {
+        vfs.set_ownership(task, path, Some(user), Some(group))
+            .await
+            .unwrap()
+    };
+    let permit =
+        async |path: &str, value| vfs.set_permissions(task, path, mode(value)).await.unwrap();
+    vfs.create_directory(task, &"/outer").await.unwrap();
+    vfs.create_directory(task, &"/outer/inner").await.unwrap();
+    File::write_to_path(vfs, task, PROGRAM, b"").await.unwrap();
+    assert_eq!(controlled("/").await, Ok(true));
+
+    for level in ["/", "/outer", "/outer/inner", PROGRAM] {
+        assert_eq!(controlled(PROGRAM).await, Ok(true), "before {level}");
+        own(level, user, GroupIdentifier::ROOT).await;
+        assert_eq!(controlled(PROGRAM).await, Ok(false), "owner of {level}");
+        own(level, UserIdentifier::ROOT, other_group).await;
+        permit(level, 0o775).await;
+        assert_eq!(controlled(PROGRAM).await, Ok(false), "group of {level}");
+        own(level, UserIdentifier::ROOT, GroupIdentifier::ROOT).await;
+        permit(level, 0o757).await;
+        assert_eq!(controlled(PROGRAM).await, Ok(false), "others on {level}");
+        permit(level, 0o755).await;
+    }
+    assert_eq!(controlled(PROGRAM).await, Ok(true));
+
+    assert_eq!(
+        controlled("/outer/missing").await,
+        Err(io_error::Kind::NotFound)
+    );
+    // A path that is not absolute has no answer.
+    for path in ["outer/inner/program", "outer", ""] {
+        let answer = controlled(path).await;
+        assert_eq!(answer, Err(io_error::Kind::InvalidPath), "{path}");
+    }
+}
+
+/// A memory card from another computer can hold a link that only root can write.
+/// The links that the virtual file system makes are writable by all users.
+#[cfg(target_os = "linux")]
+#[test]
+async fn control_by_root_refuses_a_link_that_only_root_can_write() {
+    use file_system::{
+        AttributeOperations, Attributes, BaseOperations, FileSystemOperations, Kind, Permissions,
+    };
+
+    let (task, vfs) = initialize().await;
+    unprivileged_user(vfs).await;
+    let device = MemoryDevice::<512>::new_static(512 * 128);
+    let options = little_fs::Options::new(256);
+    little_fs::FileSystem::format(device, options).unwrap();
+    let card = little_fs::FileSystem::new(device, options).unwrap();
+    let owned = Attributes::new()
+        .set_user(users::UserIdentifier::ROOT)
+        .set_group(users::GroupIdentifier::ROOT)
+        .set_permissions(Permissions::from_octal(0o755).unwrap());
+    card.create_directory(Path::new("/target"), &owned).unwrap();
+    card.create_file(Path::new("/target/program"), &owned)
+        .unwrap();
+    for (link, target) in [("/directory", "target"), ("/program", "target/program")] {
+        let link = Path::new(link);
+        card.create_file(link, &owned).unwrap();
+        let mut context = Context::new_empty();
+        card.lookup_file(&mut context, link, AccessFlags::Write.into())
+            .unwrap();
+        card.write_sync(&mut context, target.as_bytes(), 0).unwrap();
+        let kind = Attributes::new().set_kind(Kind::SymbolicLink);
+        AttributeOperations::set_attributes(&card, &mut context, &kind).unwrap();
+        BaseOperations::close(&card, &mut context).unwrap();
+    }
+    vfs.create_directory(task, &"/card").await.unwrap();
+    vfs.mount_file_system(card, Path::new("/card"), task)
+        .await
+        .unwrap();
+    let controlled = async |path: &str| vfs.is_controlled_by_root(task, Path::new(path)).await;
+
+    assert_eq!(controlled("/card/target/program").await, Ok(true));
+    // Only the kind of the link refuses these paths.
+    for link in ["/card/directory", "/card/program"] {
+        let statistics = vfs.get_link_statistics_for_task(task, &link).await;
+        let statistics = statistics.unwrap();
+        assert_eq!(statistics.kind, Kind::SymbolicLink, "{link}");
+        assert!(statistics.is_written_by_root_only(), "{link}");
+    }
+    for path in ["/card/directory/program", "/card/program"] {
+        assert_eq!(controlled(path).await, Ok(false), "{path}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 async fn owner_permissions_do_not_fall_through_to_group_or_others() {
     use file_system::Permissions;
     let (task, vfs) = initialize().await;

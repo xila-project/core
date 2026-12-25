@@ -29,14 +29,22 @@ static WAITING_RUNS: AtomicUsize = AtomicUsize::new(0);
 static WAITING_ENDED: AtomicBool = AtomicBool::new(false);
 static SUPERVISOR: Mutex<Option<(&task::Manager, TaskIdentifier)>> = Mutex::new(None);
 
-/// Sends a termination to the supervisor when `/vanished` did not start.
-struct StopOnFailedStart;
-impl log::LoggerTrait for StopOnFailedStart {
+/// The messages about the services that did not start.
+static FAILED_STARTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Records the failed starts. Sends a termination to the supervisor when
+/// `/vanished` did not start.
+struct Recorder;
+impl log::LoggerTrait for Recorder {
     fn enabled(&self, _: log::Level) -> bool {
         true
     }
     fn write(&self, arguments: core::fmt::Arguments) {
-        if arguments.to_string().contains("/vanished did not start")
+        let message = arguments.to_string();
+        if message.contains(" did not start") {
+            FAILED_STARTS.lock().unwrap().push(message.clone());
+        }
+        if message.contains("/vanished did not start")
             && let Some((manager, task)) = SUPERVISOR.lock().unwrap().take()
         {
             manager.send_signal(task, Signal::Hangup).unwrap();
@@ -150,6 +158,10 @@ async fn environment_with_clock(
     &'static VirtualFileSystem,
     TaskIdentifier,
 ) {
+    // The tests of one process share the logger.
+    if !log::is_initialized() {
+        log::initialize(&Recorder).unwrap();
+    }
     let time = Box::leak(Box::new(
         time::Manager::with_monotonic_clock(&testing_support::TimeDevice, clock).unwrap(),
     ));
@@ -230,7 +242,18 @@ async fn services_start_at_boot_and_restart_by_policy() {
     vfs.set_permissions(task, "/open", Permissions::from_octal(0o777).unwrap())
         .await
         .unwrap();
-    mount_executables!(context, vfs, task, &[(&"/open/refused", Refused)])
+    // And a program that another user owns.
+    let foreign = "/system/executables/foreign";
+    mount_executables!(
+        context,
+        vfs,
+        task,
+        &[(&"/open/refused", Refused), (&foreign, Refused)]
+    )
+    .await
+    .unwrap();
+    let other_user = users::UserIdentifier::new(1001);
+    vfs.set_ownership(task, foreign, Some(other_user), None)
         .await
         .unwrap();
     write(
@@ -262,6 +285,11 @@ async fn services_start_at_boot_and_restart_by_policy() {
                 "writable_directory.json",
                 r#"{"executable":"/open/refused"}"#,
             ),
+            // Not started: another user owns the program.
+            (
+                "foreign.json",
+                r#"{"executable":"/system/executables/foreign"}"#,
+            ),
             // Not started: the program does not exist. The failed starts
             // count toward the limit, so the supervisor still returns.
             (
@@ -290,6 +318,18 @@ async fn services_start_at_boot_and_restart_by_policy() {
     );
     assert_eq!(SUCCEEDING_RUNS.load(Ordering::Relaxed), 1);
     assert_eq!(REFUSED_RUNS.load(Ordering::Relaxed), 0);
+    // The message gives the reason of the refusal.
+    let refusal = format!(
+        "{foreign} did not start: {}",
+        executable::Error::PermissionDenied
+    );
+    let failed_starts = FAILED_STARTS.lock().unwrap();
+    assert!(
+        failed_starts
+            .iter()
+            .any(|message| message.contains(&refusal)),
+        "{failed_starts:?}"
+    );
 }
 
 #[task::test]
@@ -358,7 +398,6 @@ async fn a_stop_during_a_start_ends_the_back_off() {
     let (context, vfs, task) = environment().await;
     let vanished = r#"{"executable":"/vanished"}"#;
     write(vfs, task, &[("vanished.json", vanished)]).await;
-    log::initialize(&StopOnFailedStart).unwrap();
     let start = Instant::now();
     supervise(context, task, Duration::from_secs(10)).await;
     assert!(start.elapsed() < Duration::from_secs(5)); // Not the back-off of 10 seconds.
