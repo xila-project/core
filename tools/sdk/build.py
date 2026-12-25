@@ -81,7 +81,9 @@ def xtensa_abi_option(target):
 def xtensa_compiler_flags(target):
     _, literals = XTENSA_CONFIGURATIONS[target]
     literal_option = {"0": "--no-absolute-literals", "1": "--absolute-literals"}[literals]
-    return [xtensa_abi_option(target), f"-Wa,{literal_option}"]
+    # The native heap can place an object in PSRAM, where S32C1I is not supported. With
+    # this option, an atomic operation is a call to a function that the SDK does not have.
+    return [xtensa_abi_option(target), f"-Wa,{literal_option}", "-mdisable-hardware-atomics"]
 
 
 # Per-target compiler and linker configuration for the loader's static PIE contract.
@@ -608,6 +610,44 @@ def reject_xtensa_hardware_atomics(libraries, target):
             sys.exit(f"error: {path.name}: {function} uses S32C1I, which PSRAM does not support")
 
 
+# The functions that an atomic operation calls without hardware atomics.
+ATOMIC_FUNCTIONS = tuple(
+    name
+    for operation in ("add", "sub", "and", "or", "xor", "nand")
+    for name in (f"__atomic_fetch_{operation}", f"__atomic_{operation}_fetch",
+                 f"__sync_fetch_and_{operation}", f"__sync_{operation}_and_fetch")
+) + (
+    "__atomic_load", "__atomic_store", "__atomic_exchange", "__atomic_compare_exchange",
+    "__sync_bool_compare_and_swap", "__sync_val_compare_and_swap",
+    "__sync_lock_test_and_set", "__sync_lock_release",
+)
+
+# The functions without a size in their name. GCC calls the generic ones for a type that
+# is not 1, 2, 4 or 8 bytes.
+GENERIC_ATOMIC_FUNCTIONS = (
+    "__atomic_load", "__atomic_store", "__atomic_exchange", "__atomic_compare_exchange",
+    "__atomic_is_lock_free", "__atomic_test_and_set",
+)
+
+ATOMIC_EXPLANATION = (
+    "Xila native programs for the ESP32-S3 cannot use atomic operations, because PSRAM "
+    "does not support the S32C1I instruction. Use a pthread mutex."
+)
+
+
+def atomic_warnings_source():
+    """C source that makes GNU ld explain each reference to an atomic function.
+
+    ld prints the text of a `.gnu.warning.SYMBOL` section for a reference to SYMBOL, and
+    does not copy the section into the image."""
+    names = [f"{name}_{size}" for name in ATOMIC_FUNCTIONS for size in (1, 2, 4, 8)]
+    return "".join(
+        f'__attribute__((section(".gnu.warning.{name}"), used))\n'
+        f'static const char warning_{index}[] = "{ATOMIC_EXPLANATION}";\n'
+        for index, name in enumerate([*names, *GENERIC_ATOMIC_FUNCTIONS])
+    )
+
+
 def compile_sdk(target, install, work):
     objects = work / "obj"
     objects.mkdir(exist_ok=True)
@@ -647,6 +687,12 @@ def compile_sdk(target, install, work):
         staging = libraries / f"{archive}.{os.getpid()}"
         run([ar, "rcsD", staging, *members])
         os.replace(staging, libraries / archive)
+    if TARGETS[target]["machine"] == "xtensa":
+        # Not part of crt0.o: `link-archive` would copy the sections into the archive,
+        # and the firmware link would then report the atomics of the firmware.
+        source = work / "atomics.c"
+        source.write_text(atomic_warnings_source())
+        shutil.copy(compile_one(source, "atomics"), libraries / "atomics.o")
     return crt0, crt0_linked, libraries
 
 
@@ -839,6 +885,8 @@ def link_archive(args):
     if sdk_target in XTENSA_CONFIGURATIONS:
         for path in inputs:
             verify_xtensa_configuration(path, sdk_target)
+        # An object that was compiled without -mdisable-hardware-atomics.
+        reject_xtensa_hardware_atomics(inputs, sdk_target)
     builtins = sdk_builtins(sdk, args.builtins)
     allow_undefined = FIRMWARE_DEFINED | set(args.allow_undefined)
     output = Path(args.output)
@@ -860,7 +908,10 @@ def link_archive(args):
         if unexpected:
             sys.exit("error: the program leaves strong undefined symbols the firmware does "
                      "not provide: " + ", ".join(unexpected) +
-                     " (pass --allow-undefined <symbol> to accept one explicitly)")
+                     " (pass --allow-undefined <symbol> to accept one explicitly)" +
+                     (f"\n{ATOMIC_EXPLANATION}" if sdk_target in XTENSA_CONFIGURATIONS
+                      and any(name.startswith(("__atomic_", "__sync_")) for name in unexpected)
+                      else ""))
         bad_relocs = unsafe_zero_relocations(work / "combined.o", weak, tools["readobj"])
         if bad_relocs:
             details = ", ".join(f"{sym} ({rel})" for sym, rel in bad_relocs)
@@ -956,6 +1007,8 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
     shutil.copy(crt0_linked, root / "lib/crt0_linked.o")
     for archive in ("libxila.a", "libxila_posix.a"):
         shutil.copy(libraries / archive, root / "lib" / archive)
+    if TARGETS[target]["machine"] == "xtensa":
+        shutil.copy(libraries / "atomics.o", root / "lib/atomics.o")
     shutil.copy(install / "lib/libc.a", root / "lib/libc.a")
     shutil.copy(install / "lib/libm.a", root / "lib/libm.a")  # empty: libm is inside libc.a
     linker_script = SPLIT_LINKER_SCRIPT if TARGETS[target].get("split_rodata") else LINKER_SCRIPT
@@ -994,6 +1047,8 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
         "@XILA_CMAKE_PROCESSOR@": config["processor"],
         "@XILA_ARCH_FLAGS@": ";".join(config["flags"]),
         "@XILA_DATA_ALIGNMENT@": str(config["data_alignment"]),
+        "@XILA_EXTRA_OBJECTS@": ("${XILA_SDK_ROOT}/lib/atomics.o "
+                                 if config["machine"] == "xtensa" else ""),
         "@XILA_BUILTINS_COMMAND@": ";".join(builtins_command),
     }
     for key, value in replacements.items():
