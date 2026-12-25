@@ -346,6 +346,33 @@ class WorkflowPolicy(unittest.TestCase):
     def test_abi_target_cache_uses_translation_workspace(self):
         self.assertIn("working-directory: .application-src/executables/wasm/tests/translation", job("ci.yml", "abi-memory-32"))
 
+    def test_each_workflow_has_one_applications_revision(self):
+        revisions = {}
+        for workflow in ACTIVE_WORKFLOWS:
+            text = workflow.read_text()
+            content = yaml.safe_load(text)
+            checkouts = [
+                step["with"].get("ref")
+                for body in content["jobs"].values()
+                for step in body.get("steps", [])
+                if step.get("with", {}).get("repository") == "xila-project/applications"
+            ]
+            if checkouts:
+                with self.subTest(workflow=workflow.name):
+                    self.assertEqual(set(checkouts), {"${{ env.APPLICATIONS_REVISION }}"})
+                    self.assertEqual(text.count("APPLICATIONS_REVISION:"), 1)
+                    revisions[workflow.name] = content["env"]["APPLICATIONS_REVISION"]
+        self.assertEqual(set(revisions), {"ci.yml", "coverage.yml", "extended.yml"})
+        # A change in Applications must not block a pull request of Core.
+        self.assertRegex(revisions["ci.yml"], r"^[0-9a-f]{40}$")
+        self.assertEqual(revisions["coverage.yml"], revisions["ci.yml"])
+        # The nightly run uses `main`. A release gives the commit that it locks.
+        self.assertEqual(revisions["extended.yml"], "${{ inputs.applications_ref || 'main' }}")
+        extended = yaml.safe_load((ROOT / ".github/workflows/extended.yml").read_text())
+        # PyYAML reads the key `on` as the boolean value true.
+        reference = extended[True]["workflow_call"]["inputs"]["applications_ref"]
+        self.assertEqual((reference["required"], reference["default"]), (False, "main"))
+
     def test_cache_restore_is_read_only_on_prs_and_matrix_modes_are_separate(self):
         for workflow in ["ci.yml", "coverage.yml", "extended.yml", "pages.yml"]:
             text = (ROOT / ".github/workflows" / workflow).read_text()
