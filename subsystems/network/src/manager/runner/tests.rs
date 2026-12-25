@@ -327,6 +327,29 @@ async fn a_disabled_interface_processes_no_packets() {
     finish_connection(&mut runner, connect).await;
 }
 
+/// The clock stands still, so the address request for the silent host keeps its rate limit
+/// during the whole test.
+#[task::test]
+async fn a_silent_host_does_not_delay_a_connection_to_another_host() {
+    let (stack, mut runner, _, _) = setup_with_device(|_| Loopback::new(Medium::Ethernet));
+    let mut silent = socket(&stack);
+    let mut silent_connect = pin!(silent.connect([127, 0, 0, 3], PORT));
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(silent_connect.as_mut().poll(&mut context).is_pending());
+    let mut run = pin!(runner.run());
+    polls_during(&mut run, Duration::from_millis(50)).await;
+
+    let listener = socket(&stack);
+    listener
+        .with_mutable(|socket| socket.listen(PORT.into_inner()).unwrap())
+        .await;
+    let mut client = socket(&stack);
+    finish_operation(&mut run, client.connect(ADDRESS, PORT))
+        .await
+        .unwrap();
+    assert!(silent_connect.as_mut().poll(&mut context).is_pending());
+}
+
 #[task::test]
 async fn a_disabled_interface_frees_a_dropped_socket_after_its_deadline() {
     let (stack, mut runner, _, clock) = setup();
