@@ -3,7 +3,9 @@ use crate::elf::{
     Abi, Arch, MAX_ALIGNMENT, MAX_PROGRAM_HEADERS, Native, arm_flags_supported,
     riscv_flags_supported,
 };
-use crate::stand_in::{Arm32, Riscv32, Riscv32Attributes, Xtensa32, Xtensa32Configured};
+use crate::stand_in::{
+    Arm32, Riscv32, Riscv32Attributes, Riscv32SingleFloat, Xtensa32, Xtensa32Configured,
+};
 
 #[cfg(shared_libraries)]
 mod linking;
@@ -641,18 +643,6 @@ fn checks_riscv_flags() {
     assert_eq!(check::<Riscv32>(&file), Err(Error::IncompatibleFlags(4)));
 
     // Hard-float single-precision RISC-V rejects soft-float and double-float images.
-    struct Riscv32SingleFloat;
-    impl Abi for Riscv32SingleFloat {
-        const WORD: usize = 4;
-        const MACHINE: u16 = 243;
-        const RELATIVE: u32 = 3;
-        const ARCH: Arch = Arch::Riscv32;
-        const THUMB_ONLY: bool = false;
-        fn flags_supported(flags: u32) -> bool {
-            riscv_flags_supported(flags, true, 2, false)
-        }
-    }
-
     let mut hard_float = fixture::<Riscv32SingleFloat>(true);
     assert_eq!(
         check::<Riscv32SingleFloat>(&hard_float),
@@ -1394,14 +1384,20 @@ mod stored {
             .filter(|only| !only.is_empty());
         let selected = |target| only.as_deref().is_none_or(|only| only == target);
         let arm = "thumbv7em-none-eabihf";
-        // The RISC-V stand-in accepts the soft float ABI only.
         let riscv = "riscv32imac-unknown-none-elf";
-        assert!(selected(arm) || selected(riscv), "no example for {only:?}");
+        let riscv_single = "riscv32imafc-unknown-none-elf";
+        assert!(
+            selected(arm) || selected(riscv) || selected(riscv_single),
+            "no example for {only:?}"
+        );
         if selected(arm) {
             examples::<Arm32>(arm, 0x10001);
         }
         if selected(riscv) {
             examples::<Riscv32>(riscv, 0x10000);
+        }
+        if selected(riscv_single) {
+            examples::<Riscv32SingleFloat>(riscv_single, 0x10000);
         }
     }
 

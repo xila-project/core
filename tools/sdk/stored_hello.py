@@ -74,5 +74,6 @@ if __name__ == "__main__":
     parser.add_argument("--target", help="one 32-bit Arm or RISC-V SDK target")
     arguments = parser.parse_args()
     for target in ([arguments.target] if arguments.target else
-                   ["thumbv7em-none-eabihf", "riscv32imac-unknown-none-elf"]):
+                   ["thumbv7em-none-eabihf", "riscv32imac-unknown-none-elf",
+                    "riscv32imafc-unknown-none-elf"]):
         link(target, arguments.output.resolve() / target)

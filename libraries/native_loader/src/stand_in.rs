@@ -7,8 +7,14 @@ use crate::elf::{Abi, Arch, arm_flags_supported, riscv_flags_supported};
 
 /// RISC-V without an extension list: it skips the architecture check, so
 /// fixtures without a `.riscv.attributes` section reach the later stages.
-pub(crate) struct Riscv32;
-impl Abi for Riscv32 {
+/// `FLOAT_ABI` uses the `EF_RISCV_FLOAT_ABI` encoding: 0 soft, 2 single.
+pub(crate) struct Riscv32Target<const FLOAT_ABI: u32>;
+/// RISC-V with the soft float ABI (`ilp32` / `riscv32imac`).
+pub(crate) type Riscv32 = Riscv32Target<0>;
+/// RISC-V with the single-precision float ABI (`ilp32f` / `riscv32imafc`).
+#[cfg(test)]
+pub(crate) type Riscv32SingleFloat = Riscv32Target<2>;
+impl<const FLOAT_ABI: u32> Abi for Riscv32Target<FLOAT_ABI> {
     const WORD: usize = 4;
     const MACHINE: u16 = 243;
     const RELATIVE: u32 = 3;
@@ -16,7 +22,7 @@ impl Abi for Riscv32 {
     const RISCV_COMPRESSED: bool = true;
     const THUMB_ONLY: bool = false;
     fn flags_supported(flags: u32) -> bool {
-        riscv_flags_supported(flags, true, 0, false)
+        riscv_flags_supported(flags, true, FLOAT_ABI, false)
     }
 }
 

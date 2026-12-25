@@ -520,8 +520,8 @@ jobs:
       - name: "Test | SDK example image"
         run: mise run ci:sdk-verify
       - name: "Test | SDK stored example images"
-        # The loader tests can check these two ELF32 formats on the runner.
-        if: env.XILA_SDK_TARGET == 'thumbv7em-none-eabihf' || env.XILA_SDK_TARGET == 'riscv32imac-unknown-none-elf'
+        # The loader tests can check these three ELF32 formats on the runner.
+        if: env.XILA_SDK_TARGET == 'thumbv7em-none-eabihf' || env.XILA_SDK_TARGET == 'riscv32imac-unknown-none-elf' || env.XILA_SDK_TARGET == 'riscv32imafc-unknown-none-elf'
         run: mise run ci:sdk-stored-hello
       - name: "Report | Upload SDK archive"
         uses: actions/upload-artifact@v7
