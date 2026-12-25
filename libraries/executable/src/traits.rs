@@ -2,10 +2,12 @@ use crate::Standard;
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{num::NonZeroUsize, pin::Pin};
 use file_system::{
-    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations, define_command,
+    CharacterDevice, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
+    DirectCharacterDevice, MountOperations, Path, Permissions, define_command,
 };
 use shared::AnyByLayout;
+use task::TaskIdentifier;
+use virtual_file_system::VirtualFileSystem;
 
 pub type MainFunction = Option<
     Box<dyn Fn(&'static ExecutableContext, Standard<'static>, Vec<String>) -> MainFuture + 'static>,
@@ -126,6 +128,11 @@ impl<T: ExecutableTrait> ExecutableWrapper<T> {
     pub fn new(executable: T, context: &'static ExecutableContext) -> Self {
         Self(executable, context)
     }
+
+    /// Give the wrapper a static lifetime, to mount it as a character device.
+    pub fn leak(self) -> &'static dyn CharacterDevice {
+        Box::leak(Box::new(self))
+    }
 }
 
 impl<T: ExecutableTrait> MountOperations for ExecutableWrapper<T> {}
@@ -180,23 +187,48 @@ impl<T: ExecutableTrait> DirectBaseOperations for ExecutableWrapper<T> {
 
 impl<T: ExecutableTrait> DirectCharacterDevice for ExecutableWrapper<T> {}
 
+/// Mount one executable at `path`, for [`mount_executables!`](crate::mount_executables).
+///
+/// The node that an earlier start left at the path is used again, so an
+/// unchanged start writes nothing to the storage. An entry that can hold data
+/// of a user or of a package stays: a warning names it, the executable is not
+/// mounted and this function succeeds. See
+/// [`VirtualFileSystem::mount_character_device_over_node`].
+pub async fn mount_executable(
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+    path: &Path,
+    executable: &'static dyn CharacterDevice,
+) -> io_error::Result<()> {
+    match virtual_file_system
+        .mount_character_device_over_node(task, path, executable, Permissions::EXECUTABLE)
+        .await
+    {
+        Err(io_error::Kind::AlreadyExists) => {
+            log::warning!("Executable not mounted: keep the entry at {path:?}");
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+/// Mount each executable at its path with [`mount_executable`].
 #[macro_export]
 macro_rules! mount_executables {
 
     ( $context:expr, $virtual_file_system:expr, $task:expr, &[ $( $(#[$attribute:meta])* ($path:expr, $executable:expr) ),* $(,)? ] ) => {
 
     async {
-        use $crate::exported_file_system::{Permissions};
-        use $crate::exported_virtual_file_system::ItemStatic;
-
         $(
             $(#[$attribute])*
             {
-                let __executable = $crate::ExecutableWrapper::new($executable, $context);
-
-                let _ = $virtual_file_system.remove($task, $path).await;
-                $virtual_file_system.mount_character_device($task, $path, __executable).await?;
-                $virtual_file_system.set_permissions($task, $path, Permissions::EXECUTABLE).await?;
+                $crate::mount_executable(
+                    &$virtual_file_system,
+                    $task,
+                    ::core::convert::AsRef::<$crate::exported_file_system::Path>::as_ref(&$path),
+                    $crate::ExecutableWrapper::new($executable, $context).leak(),
+                )
+                .await?;
             }
         )*
 

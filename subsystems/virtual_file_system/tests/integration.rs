@@ -3058,6 +3058,8 @@ async fn embedded_boot_writes_nothing_after_a_reset() {
     const EXECUTABLE_PATH: &str = "/system/executables/boot_executable";
     const NULL_DEVICE_PATH: &str = "/devices/standard_io/null";
     const PERSISTENT_EXECUTABLE_PATH: &str = "/applications/executables/persistent.wasm";
+    // Its node stays on the block device, unlike the node at `EXECUTABLE_PATH`.
+    const STORED_EXECUTABLE_PATH: &str = "/applications/executables/boot_executable";
 
     let time_manager = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
@@ -3122,10 +3124,24 @@ async fn embedded_boot_writes_nothing_after_a_reset() {
             context,
             virtual_file_system,
             task,
-            &[(EXECUTABLE_PATH, BootExecutable)]
+            &[
+                (EXECUTABLE_PATH, BootExecutable),
+                (STORED_EXECUTABLE_PATH, BootExecutable),
+            ]
         )
         .await
         .unwrap();
+        if boot > 0 {
+            // The path holds a file of a user. The mount must keep it.
+            mount_executables!(
+                context,
+                virtual_file_system,
+                task,
+                &[(PERSISTENT_EXECUTABLE_PATH, BootExecutable)]
+            )
+            .await
+            .unwrap();
+        }
         let standard = Standard::open(
             &NULL_DEVICE_PATH,
             &NULL_DEVICE_PATH,
@@ -3136,9 +3152,10 @@ async fn embedded_boot_writes_nothing_after_a_reset() {
         )
         .await
         .unwrap();
-        let executable = executable::execute(context, EXECUTABLE_PATH, Vec::new(), standard, None)
-            .await
-            .unwrap();
+        let executable =
+            executable::execute(context, STORED_EXECUTABLE_PATH, Vec::new(), standard, None)
+                .await
+                .unwrap();
         assert_eq!(executable.join().await, 0);
 
         if boot == 0 {
@@ -6583,4 +6600,116 @@ mod device_entries {
             assert_eq!(read(vfs, task, path).await, Ok(value));
         }
     }
+
+    #[task::test]
+    async fn a_mount_over_a_live_node_frees_the_previous_entry() {
+        let flash = MemoryDevice::<512>::new_static(1024 * 512);
+        let (task, vfs) = boot(flash, true).await;
+        mount(vfs, task, "/devices/a", 1).await;
+        vfs.mount_character_device_over_node(
+            task,
+            Path::from_str("/devices/a"),
+            &DEVICES[2],
+            file_system::Permissions::EXECUTABLE,
+        )
+        .await
+        .unwrap();
+        mount(vfs, task, "/devices/b", 3).await;
+        let statistics = vfs
+            .get_statistics(&Path::from_str("/devices/b"))
+            .await
+            .unwrap();
+        assert_eq!(statistics.inode, 1);
+        assert_eq!(read(vfs, task, "/devices/a").await, Ok(2));
+        assert_eq!(read(vfs, task, "/devices/b").await, Ok(3));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn a_mount_over_a_node_keeps_each_entry_that_can_hold_data() {
+    let time_manager = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let task_manager = task::get_instance();
+    let task = task_manager.get_current_task_identifier().await;
+    let device = CountingBlockDevice::new_static();
+    little_fs::FileSystem::format(device, little_fs::Options::new(256)).unwrap();
+    // Another tool can write entries without the attributes of Xila.
+    let raw = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
+    raw.create_entry_without_attributes(Path::new("/foreign_data"), Some(b"data"))
+        .unwrap();
+    raw.create_entry_without_attributes(Path::new("/foreign_empty"), Some(b""))
+        .unwrap();
+    raw.create_entry_without_attributes(Path::new("/foreign_directory"), None)
+        .unwrap();
+    drop(raw);
+    let virtual_file_system = Box::leak(Box::new(
+        virtual_file_system::initialize(
+            task_manager,
+            Box::leak(Box::new(users::Manager::new())),
+            time_manager,
+            little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap(),
+        )
+        .unwrap(),
+    ));
+
+    File::write_to_path(virtual_file_system, task, "/data", b"data")
+        .await
+        .unwrap();
+    File::write_to_path(virtual_file_system, task, "/empty", b"")
+        .await
+        .unwrap();
+    virtual_file_system
+        .create_directory(task, &"/directory")
+        .await
+        .unwrap();
+    File::write_to_path(virtual_file_system, task, "/directory/data", b"data")
+        .await
+        .unwrap();
+    virtual_file_system
+        .create_symlink(task, Path::new("/data"), Path::new("/link"))
+        .await
+        .unwrap();
+
+    for (path, is_replaced) in [
+        ("/absent", true),
+        ("/empty", true),
+        ("/foreign_empty", true),
+        ("/data", false),
+        ("/foreign_data", false),
+        ("/directory", false),
+        ("/foreign_directory", false),
+        ("/link", false),
+    ] {
+        let result = virtual_file_system
+            .mount_character_device_over_node(
+                task,
+                Path::from_str(path),
+                &STATIC_SERIAL_DEVICE,
+                file_system::Permissions::EXECUTABLE,
+            )
+            .await;
+        if is_replaced {
+            result.unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        } else {
+            assert_eq!(result, Err(io_error::Kind::AlreadyExists), "{path}");
+        }
+    }
+
+    for path in ["/data", "/directory/data"] {
+        let mut contents = Vec::new();
+        File::read_from_path(virtual_file_system, task, path, &mut contents)
+            .await
+            .unwrap();
+        assert_eq!(contents, b"data", "{path}");
+    }
+    assert_eq!(
+        virtual_file_system
+            .get_link_statistics_for_task(task, &"/link")
+            .await
+            .unwrap()
+            .kind,
+        file_system::Kind::SymbolicLink
+    );
 }
