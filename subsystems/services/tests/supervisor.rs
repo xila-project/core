@@ -9,6 +9,7 @@ use executable::{ExecutableContext, ExecutableTrait, MainFuture, Standard, mount
 use file_system::{AccessFlags, CreateFlags, Flags, Path, Permissions};
 use services::{MAXIMUM_BACK_OFF, MAXIMUM_RESTARTS, MAXIMUM_SERVICES, Service};
 use task::{TaskIdentifier, signal::Signal};
+use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, VirtualFileSystem};
 
 testing_support::instantiate_global_allocator!();
@@ -83,6 +84,40 @@ impl time::MonotonicClock for TestClock {
     }
 }
 
+/// What each run of [`Identify`] saw: its user, whether it is a network client,
+/// and whether it has the mark of a granted identity.
+static IDENTITIES: Mutex<Vec<(UserIdentifier, bool, bool)>> = Mutex::new(Vec::new());
+
+/// Checks the files that it can reach, then records its identity.
+struct Identify;
+impl ExecutableTrait for Identify {
+    fn main(standard: Standard<'static>, _: Vec<String>) -> MainFuture {
+        Box::pin(async move {
+            let context = standard.context;
+            let (manager, vfs) = (context.task_manager, context.virtual_file_system);
+            let task = manager.get_current_task_identifier().await;
+            let user = manager.get_user(task).unwrap();
+            let create = Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None);
+            let home = context.users_manager.get_user_home(user).unwrap();
+            let data = format!("{home}/data");
+            let mut file = File::open(vfs, task, data.as_str(), create).await.unwrap();
+            file.write(b"1").await.unwrap();
+            file.close(vfs).await.unwrap();
+            assert_eq!(vfs.get_statistics(&data.as_str()).await.unwrap().user, user);
+            for path in ["/system/services/new.json", "/users/new", "/users/root/new"] {
+                let denied = File::open(vfs, task, path, create).await;
+                assert_eq!(denied.err(), Some(io_error::Kind::PermissionDenied));
+            }
+
+            let clients = GroupIdentifier::NETWORK_CLIENTS;
+            let client = context.users_manager.is_in_group(user, clients);
+            let granted = manager.is_identity_granted(task).unwrap();
+            IDENTITIES.lock().unwrap().push((user, client, granted));
+            Ok(())
+        })
+    }
+}
+
 /// Runs until it is asked to terminate.
 struct Waiting;
 impl ExecutableTrait for Waiting {
@@ -151,6 +186,7 @@ async fn environment_with_clock(
             (&"/system/executables/waiting", Waiting),
             (&"/system/executables/refused", Refused),
             (&"/system/executables/limited", Limited),
+            (&"/system/executables/identify", Identify),
         ]
     )
     .await
@@ -451,4 +487,32 @@ async fn a_stop_during_a_back_off_ends_the_supervisor() {
     supervisor.join().await;
     assert!(start.elapsed() < Duration::from_secs(5)); // Not the back-off of 100 seconds.
     assert_eq!(ENDING_RUNS.load(Ordering::Relaxed), 1);
+}
+
+#[task::test]
+async fn a_package_keeps_its_user_while_its_home_exists() {
+    let (context, vfs, task) = environment().await;
+    let service = r#"{"executable":"/system/executables/identify"}"#;
+    let client = r#"{"executable":"/system/executables/identify","network":["connect"]}"#;
+    write(vfs, task, &[("dev.example.a.one.json", client)]).await;
+    supervise(context, task, UNIT).await;
+
+    // At the next start, a new package gets another user. A home that root made
+    // for something else gives no user.
+    vfs.create_directory(task, &"/users/service.taken")
+        .await
+        .unwrap();
+    let others = [
+        ("dev.example.a.two.json", service),
+        ("dev.example.b.one.json", service),
+        ("taken.json", service),
+    ];
+    write(vfs, task, &others).await;
+    supervise(context, task, UNIT).await;
+
+    let mut seen = std::mem::take(&mut *IDENTITIES.lock().unwrap());
+    seen.sort();
+    let user = UserIdentifier::SERVICE_MINIMUM;
+    let package = (user, true, false);
+    assert_eq!(seen, [package, package, package, (user + 1, false, false)]);
 }

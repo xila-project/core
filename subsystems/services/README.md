@@ -24,12 +24,23 @@ supervisor reads at most 8 of them (`MAXIMUM_SERVICES`), in directory order.
 | `executable` | yes | The absolute path of the program. |
 | `arguments` | no | The arguments of the program. None by default. |
 | `restart` | no | `never`, `on_failure` (the default: a status other than zero or a failed start) or `always`. |
-| `network` | no | Network rights from `connect`, `listen` and `resolve` (decision record 0224). None by default. They have no effect on WebAssembly programs. |
+| `network` | no | Network rights from `connect`, `listen` and `resolve` (decision record 0224). None by default. For a WebAssembly program, only `connect` has an effect: it opens the TCP client device. |
 
 Unknown keys are ignored. The supervisor logs and ignores a file that is
-larger than 512 bytes, not written by root only or not a valid service. A
-service runs as root, so the program and every directory of its path must be
-written by root only, and none of them may be a symbolic link.
+larger than 512 bytes, not written by root only or not a valid service. The
+program and every directory of its path must be written by root only, and none
+of them may be a symbolic link.
+
+## User of a service
+
+A service never runs as root. The services `<package>.<service>.json` of one
+package have one user, with a number from 60001 to 64999 and no login. The
+service `<service>.json` has its own user. The supervisor creates the home
+`/users/service.<package>` before the first start. The owner of this directory
+is the record of the user, so keep the directory for as long as files of the
+user exist. The program must be executable for all users. The files and the
+devices that a service can open are in
+[decision record 0410](../../documentation/decisions/0410-run-each-packaged-service-as-its-own-user.md).
 
 ## Supervision
 
@@ -51,4 +62,4 @@ returns when the services ended.
 ## Limitations
 
 - A new file takes effect at the next boot.
-- Services start at boot only, as root (core#1304), in no defined order.
+- Services start at boot only, in no defined order.

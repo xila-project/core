@@ -85,6 +85,10 @@ impl NativeFormat {
 }
 
 impl FormatHandler for NativeFormat {
+    fn applies_identity(&self) -> bool {
+        true
+    }
+
     fn launch(&self, mut request: FormatRequest) -> FormatLaunch<'_> {
         Box::pin(async move {
             if self.stack_size < MIN_STACK_SIZE {
@@ -128,8 +132,12 @@ impl FormatHandler for NativeFormat {
                     network: u32::from(launch.network.bits()),
                 }),
             };
-            #[cfg(feature = "terminal_interrupt")]
-            if launch.follow_interrupts {
+            let identity = launch.identity;
+            let follow_interrupts = cfg_select! {
+                feature = "terminal_interrupt" => launch.follow_interrupts,
+                _ => false,
+            };
+            if follow_interrupts || identity.is_some() {
                 // SAFETY: the same trusted image and executor restrictions as
                 // for spawn apply. Keep the coroutine on the caller's executor.
                 let program = unsafe { image.start(stack, startup) }.map_err(Error::Native)?;
@@ -139,8 +147,19 @@ impl FormatHandler for NativeFormat {
                         request.parent,
                         &request.name,
                         Some(spawner),
-                        move |_| async move {
-                            if manager.follow_parent_interrupts().await.is_err() {
+                        move |task| async move {
+                            // The program must not run with an identity it was not given.
+                            if let Some(identity) = identity
+                                && manager
+                                    .grant_identity(task, identity.user, identity.group)
+                                    .is_err()
+                            {
+                                return -1;
+                            }
+                            #[cfg(feature = "terminal_interrupt")]
+                            if follow_interrupts
+                                && manager.follow_parent_interrupts().await.is_err()
+                            {
                                 return -1;
                             }
                             program.await as isize

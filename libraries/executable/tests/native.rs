@@ -268,7 +268,16 @@ async fn executes_c_elf_from_vfs_with_host_services() {
     let status =
         unsafe { abi_application::xila_random_fill(buffer.as_mut_ptr().cast(), buffer.len()) };
     assert_eq!((status, buffer), (abi_application::Status::Ok, [0xa5; 2]));
-    let launch = executable::Launch::default();
+    // An image can run as a service, which must traverse the root directory.
+    vfs.set_permissions(parent, "/", Permissions::from_octal(0o755).unwrap())
+        .await
+        .unwrap();
+    let service = users::UserIdentifier::SERVICE_MINIMUM;
+    let group = users::GroupIdentifier::new(service.as_u16());
+    users
+        .register_service(service, "service.example", "/users/service.example")
+        .unwrap();
+    let launch = executable::Launch::default().with_identity(service, group);
     #[cfg(feature = "terminal_interrupt")]
     let launch = launch.with_parent_interrupts();
     let reader = execute_with(
@@ -294,6 +303,12 @@ async fn executes_c_elf_from_vfs_with_host_services() {
         }
         task::yield_now().await;
     };
+    // The root task is its own parent, so it is the first in its list of children.
+    let [_, child] = tasks.get_children(parent).unwrap()[..] else {
+        panic!("the ELF is not the only other child");
+    };
+    assert_eq!(tasks.get_user(child).unwrap(), service);
+    assert_eq!(tasks.get_group(child).unwrap(), group);
     #[cfg(feature = "terminal_interrupt")]
     {
         let generation = tasks.authority(parent).unwrap().generation();

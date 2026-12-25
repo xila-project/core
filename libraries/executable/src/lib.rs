@@ -288,9 +288,11 @@ fn execute_inner_body<'a>(
                         .get_set_user_identifier(),
                 )?
             {
-                // Format handlers do not apply identities (see `Launch`): refuse instead
+                // Refuse an identity that the handler does not apply (see `Launch`), instead
                 // of running the program with the caller's identity.
-                if identity.is_some() {
+                if identity.is_some_and(|identity| {
+                    !identity.user.is_service() || !handler.applies_identity()
+                }) {
                     return Err(Error::PermissionDenied);
                 }
                 standard.context = context;

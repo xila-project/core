@@ -18,6 +18,10 @@ impl UserIdentifier {
     pub const MINIMUM: Self = Self::new(1);
     /// Largest value of the identifier type. The value is 65535.
     pub const MAXIMUM: Self = Self::new(UserIdentifierInner::MAX);
+    /// Smallest identifier of a packaged service (decision record 0410).
+    pub const SERVICE_MINIMUM: Self = Self::new(60001);
+    /// Largest identifier of a packaged service.
+    pub const SERVICE_MAXIMUM: Self = Self::new(64999);
 
     /// Create an identifier from an integer.
     pub const fn new(identifier: UserIdentifierInner) -> Self {
@@ -27,6 +31,11 @@ impl UserIdentifier {
     /// Return the identifier as an integer.
     pub const fn as_u16(self) -> UserIdentifierInner {
         self.0
+    }
+
+    /// Whether the identifier belongs to packaged services. No account has one.
+    pub const fn is_service(self) -> bool {
+        self.0 >= Self::SERVICE_MINIMUM.0 && self.0 <= Self::SERVICE_MAXIMUM.0
     }
 }
 
@@ -73,6 +82,9 @@ impl GroupIdentifier {
     pub const MINIMUM: Self = Self::new(1);
     /// Largest value of the identifier type. The value is 65535.
     pub const MAXIMUM: Self = Self::new(GroupIdentifierInner::MAX);
+    /// The group that can open a raw network connection, such as the TCP client
+    /// device. Only packaged services with the `connect` right are members.
+    pub const NETWORK_CLIENTS: Self = Self::new(60000);
 
     /// Create an identifier from an integer.
     pub const fn new(identifier: GroupIdentifierInner) -> Self {
@@ -82,6 +94,12 @@ impl GroupIdentifier {
     /// Return the identifier as an integer.
     pub const fn as_u16(self) -> GroupIdentifierInner {
         self.0
+    }
+
+    /// Whether the identifier is [`Self::NETWORK_CLIENTS`] or belongs to packaged
+    /// services. No group record has one.
+    pub const fn is_service(self) -> bool {
+        self.0 >= Self::NETWORK_CLIENTS.0 && self.0 <= UserIdentifier::SERVICE_MAXIMUM.0
     }
 }
 

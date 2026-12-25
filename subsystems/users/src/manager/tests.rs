@@ -384,6 +384,46 @@ async fn add_to_group_is_idempotent_for_a_member() {
 }
 
 #[test]
+async fn a_service_has_a_reserved_user_and_group() {
+    let manager = Manager::new();
+    let user = UserIdentifier::SERVICE_MINIMUM;
+    let group = GroupIdentifier::new(user.as_u16());
+    let (name, home) = ("service.example", "/users/service.example");
+
+    // No account or group record gets a reserved identifier.
+    let root = GroupIdentifier::ROOT;
+    assert_eq!(
+        manager.register_user(user, "alice", root, "/users/alice", false, false),
+        Err(Error::DuplicateUserIdentifier)
+    );
+    for reserved in [group, GroupIdentifier::NETWORK_CLIENTS] {
+        assert_eq!(
+            manager.add_group(reserved, "staff", &[]),
+            Err(Error::DuplicateGroupIdentifier)
+        );
+    }
+    // A service gets no other identifier.
+    assert_eq!(
+        manager.register_service(UserIdentifier::new(1000), name, home),
+        Err(Error::InvalidUserIdentifier)
+    );
+
+    for _ in 0..2 {
+        manager.register_service(user, name, home).unwrap();
+        manager.add_network_client(user).unwrap();
+    }
+    assert_eq!(manager.get_user_primary_group(user), Ok(group));
+    assert_eq!(manager.is_login_disabled(user), Ok(true));
+    assert!(manager.is_in_group(user, GroupIdentifier::NETWORK_CLIENTS));
+
+    // Two packages never share an identifier.
+    assert_eq!(
+        manager.register_service(user, "service.other", "/users/service.other"),
+        Err(Error::DuplicateGroupIdentifier)
+    );
+}
+
+#[test]
 async fn add_to_group_rejects_a_missing_group() {
     let manager = Manager::new();
     assert_eq!(

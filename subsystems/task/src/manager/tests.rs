@@ -1020,6 +1020,14 @@ async fn granted_identity_is_inherited_and_never_cleared() {
     let sibling = manager.register(launcher, "sibling").unwrap();
     assert!([launched, child].contains(&sibling));
     assert!(!manager.is_identity_granted(sibling).unwrap());
+
+    // The identity of a service sets no mark, and it clears none.
+    let service = UserIdentifier::SERVICE_MINIMUM;
+    manager.grant_identity(sibling, service, group).unwrap();
+    assert_eq!(manager.get_user(sibling).unwrap(), service);
+    assert!(!manager.is_identity_granted(sibling).unwrap());
+    manager.grant_identity(grandchild, service, group).unwrap();
+    assert!(manager.is_identity_granted(grandchild).unwrap());
 }
 
 #[test(task_path = crate)]

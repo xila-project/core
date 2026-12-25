@@ -39,6 +39,10 @@ impl Manager {
     /// neither a later identity change nor the exit of an ancestor, so a
     /// descendant keeps it even once it has been reparented to the root task.
     ///
+    /// The identity of a packaged service sets no mark: it has fewer rights than
+    /// the supervisor that grants it, so untrusted code can run with it (decision
+    /// record 0410). A mark that is already there stays.
+    ///
     /// The mark holds against untrusted code, which cannot spawn tasks. Trusted
     /// native code can still spawn a task with an unmarked parent of its choice,
     /// just as it can change any task's identity.
@@ -51,7 +55,7 @@ impl Manager {
         self.with_task(task_identifier, |metadata| {
             metadata.user = user;
             metadata.group = group;
-            metadata.identity_granted = true;
+            metadata.identity_granted |= !user.is_service();
         })
     }
 

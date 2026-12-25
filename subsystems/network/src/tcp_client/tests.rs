@@ -363,6 +363,7 @@ async fn a_mounted_node_works_without_blocking() {
             .await
             .unwrap();
         assert_eq!(statistics.permissions, TcpClientDevice::PERMISSIONS);
+        assert_eq!(statistics.group, users::GroupIdentifier::NETWORK_CLIENTS);
 
         let mut file = File::open(
             virtual_file_system,

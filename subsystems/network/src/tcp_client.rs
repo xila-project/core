@@ -119,7 +119,8 @@ pub struct TcpClientDevice {
 impl TcpClientDevice {
     pub const PATH: &'static Path = Path::from_str("/devices/network/tcp_client");
 
-    /// Read and write access for the owner and the group only.
+    /// Read and write access for the owner (root) and the group
+    /// [`users::GroupIdentifier::NETWORK_CLIENTS`] only.
     pub const PERMISSIONS: Permissions = Permissions::new(
         Permission::READ_WRITE,
         Permission::READ_WRITE,
@@ -147,6 +148,14 @@ impl TcpClientDevice {
                 Self::PATH,
                 ItemStatic::CharacterDevice(Box::leak(Box::new(self))),
                 Self::PERMISSIONS,
+            )
+            .await?;
+        virtual_file_system
+            .set_ownership(
+                task,
+                Self::PATH,
+                None,
+                Some(users::GroupIdentifier::NETWORK_CLIENTS),
             )
             .await
     }

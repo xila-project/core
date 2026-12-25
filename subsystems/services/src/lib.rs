@@ -4,9 +4,11 @@
 
 extern crate alloc;
 
+mod identity;
 mod service;
 mod supervisor;
 
+pub use identity::home;
 pub use service::{Restart, Service};
 pub use supervisor::{run, start};
 
