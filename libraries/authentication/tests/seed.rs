@@ -400,7 +400,7 @@ async fn registered_account_blocks_first_setup_without_its_record() {
 }
 
 #[task::test]
-async fn an_unreadable_account_record_is_a_storage_error() {
+async fn an_unreadable_users_directory_is_a_storage_error() {
     let context = fixture().await;
     initialize_seeded(&context).await.unwrap();
     let password = random_password(&context).await;
@@ -414,6 +414,24 @@ async fn an_unreadable_account_record_is_a_storage_error() {
         .unwrap();
     context.task_manager.set_user(context.task, reader).unwrap();
 
+    // An unreadable record file still counts as an account without reading it.
+    assert!(authentication::has_accounts(&context).await.unwrap());
+
+    context
+        .task_manager
+        .set_user(context.task, UserIdentifier::ROOT)
+        .unwrap();
+    context
+        .virtual_file_system
+        .set_permissions(
+            context.task,
+            "/system/accounts/users",
+            file_system::Permissions::from_octal(0o700).unwrap(),
+        )
+        .await
+        .unwrap();
+    context.task_manager.set_user(context.task, reader).unwrap();
+
     let result = authentication::has_accounts(&context).await;
     context
         .task_manager
@@ -421,7 +439,7 @@ async fn an_unreadable_account_record_is_a_storage_error() {
         .unwrap();
     assert_matches!(
         result,
-        Err(Error::FailedToReadUserFile(
+        Err(Error::FailedToReadUsersDirectory(
             io_error::Kind::PermissionDenied
         ))
     );
@@ -719,7 +737,7 @@ async fn first_login_recovers_after_each_account_creation_write() {
 }
 
 #[task::test]
-async fn incomplete_account_records_do_not_block_first_login() {
+async fn damaged_account_records_block_first_login() {
     let context = fixture().await;
     File::write_to_path(
         context.virtual_file_system,
@@ -730,6 +748,82 @@ async fn incomplete_account_records_do_not_block_first_login() {
     .await
     .unwrap();
     initialize_seeded(&context).await.unwrap();
+    assert!(authentication::has_accounts(&context).await.unwrap());
+    let password = random_password(&context).await;
+    assert_matches!(
+        authentication::user::create_first_user(&context, "chosen", &password).await,
+        Err(Error::AccountAlreadyExists)
+    );
+}
+
+#[task::test]
+async fn unsupported_account_record_version_blocks_first_login() {
+    let context = fixture().await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/future",
+        br#"{"version":99,"identifier":1001,"name":"future","primary_group":1001,"home":"/users/future","hash":"!","salt":""}"#,
+    )
+    .await
+    .unwrap();
+    initialize_seeded(&context).await.unwrap();
+    assert!(authentication::has_accounts(&context).await.unwrap());
+    let password = random_password(&context).await;
+    assert_matches!(
+        authentication::user::create_first_user(&context, "chosen", &password).await,
+        Err(Error::AccountAlreadyExists)
+    );
+}
+
+#[task::test]
+async fn temporary_account_file_does_not_block_first_login() {
+    let context = fixture().await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/.record-create.tmp",
+        b"{",
+    )
+    .await
+    .unwrap();
+    initialize_seeded(&context).await.unwrap();
+    assert!(!authentication::has_accounts(&context).await.unwrap());
+    let password = random_password(&context).await;
+    authentication::user::create_first_user(&context, "chosen", &password)
+        .await
+        .unwrap();
+    assert!(authentication::has_accounts(&context).await.unwrap());
+}
+
+#[task::test]
+async fn empty_users_directory_allows_first_login() {
+    let context = fixture().await;
+    initialize_seeded(&context).await.unwrap();
+    assert!(
+        context
+            .virtual_file_system
+            .get_statistics(&"/system/accounts/users")
+            .await
+            .is_ok()
+    );
+    assert!(!authentication::has_accounts(&context).await.unwrap());
+    let password = random_password(&context).await;
+    authentication::user::create_first_user(&context, "chosen", &password)
+        .await
+        .unwrap();
+    assert!(authentication::has_accounts(&context).await.unwrap());
+}
+
+#[task::test]
+async fn missing_users_directory_allows_first_login() {
+    let context = fixture().await;
+    initialize_seeded(&context).await.unwrap();
+    context
+        .virtual_file_system
+        .remove(context.task, &"/system/accounts/users")
+        .await
+        .unwrap();
     assert!(!authentication::has_accounts(&context).await.unwrap());
     let password = random_password(&context).await;
     authentication::user::create_first_user(&context, "chosen", &password)

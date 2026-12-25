@@ -36,10 +36,14 @@ and saves the new account with a `sudo` grant. The account record stores the gra
 so it is applied only when its account loads successfully. A record without the
 field defaults to no grant. A second call returns `Error::AccountAlreadyExists`.
 
-`authentication::has_accounts` stops at the first well-formed record.
-It skips malformed and unsupported records. Storage errors stop the check
-and prevent first-account setup. Login-disabled accounts still count.
-Only a login needs an account.
+`authentication::has_accounts` stops at the first record file and does not read
+it. Malformed, unsupported and login-disabled records count, so damaged records
+never open the first-account setup. When no record loads, nobody can log in. A
+board with the Cargo feature `recovery` and a trigger can use the recovery of
+decision 0348 ([core#1099](https://github.com/xila-project/core/issues/1099)).
+On another board, install the image again. Storage errors stop the check and
+prevent first-account setup. Limit: boot creates a lost users directory again,
+and an empty directory opens the setup. Only a login needs an account.
 
 Seeded boot registers groups before it loads account records. If the seed
 marker is present, boot creates a missing `sudo` group before it registers
