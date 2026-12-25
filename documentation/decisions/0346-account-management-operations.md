@@ -57,6 +57,9 @@ password. `set_password` enables the login again with a new password.
 `delete_account` removes the account from every group record, then removes
 the account record, then the private group. It keeps a primary group that
 account creation did not create, and a private group with other members.
+Without home removal, a home that the account owns goes to `root:root` with
+mode `0700` before the account record is removed (Core #1113, 2026-12-24).
+The files in it keep their owners, and no other account can search the home.
 With home removal, the home is removed first, while the account exists, so a
 retry completes an interrupted removal. A home that is not a directory owned
 by the account is never removed. The walk confines descendant lookups to
@@ -117,6 +120,8 @@ removed first, because a power cut can leave it without attributes.
   it, and a mistake would grant account changes to every account.
 - Allow `sudo` members without elevation. This would differ from Linux and
   from the root checks of decision 0340.
+- Never give the identifier of a deleted account to a new account. It needs
+  persistent state and reduces the number of identifiers.
 - A separate record field to disable login and keep the password, like
   `usermod --lock`. Decision 0085 rejected a record format change. A new
   password is required to enable the login again.
@@ -128,13 +133,15 @@ removed first, because a power cut can leave it without attributes.
 - [Applications #296](https://github.com/xila-project/applications/issues/296)
   builds the command line and the Settings Users tab on this module.
   It runs the operations through `sudo`.
-- A retained home and files outside a removed home keep their numeric
+- Files outside the home, and files in a kept home, keep their numeric
   user and group owners. A new account with a reused identifier can gain
-  access to them. [Core #1113](https://github.com/xila-project/core/issues/1113)
-  tracks ownership of retained homes.
+  access to files outside a home. It cannot enter a kept home, and an account
+  with the same name cannot be created until an administrator moves or removes
+  the kept home.
 - Running tasks of a deleted account keep their identity until they end.
 - A power cut after the account record is removed leaves the private group.
-  `delete_group` removes it, and `create_account` with the same name reuses it.
+  `delete_group` removes it, and `create_account` with the same name reuses it
+  after the kept home is moved.
 - `user::create_user`, `user::change_user_name` and `group::create_group`
   still do not check the caller. They serve system code such as the first
   login.

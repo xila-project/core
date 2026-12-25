@@ -13,7 +13,7 @@ use authentication::{
 use core::task::{Context as PollContext, Poll};
 use file_system::{
     CharacterDevice, DirectBaseOperations, DirectBlockDevice, MemoryDevice, MountOperations, Path,
-    Size,
+    Permissions, Size,
 };
 use std::sync::Mutex;
 use users::{
@@ -276,6 +276,36 @@ async fn deleting_an_account_keeps_its_home_by_default() {
     assert_matches!(
         delete_account(&context, "bob", false).await,
         Err(Error::UnknownAccount)
+    );
+}
+
+#[task::test]
+async fn a_kept_home_goes_to_root() {
+    let (context, _, _, password) = fixture().await;
+    context
+        .virtual_file_system
+        .set_permissions(
+            context.task,
+            "/users/bob",
+            Permissions::from_octal(0o755).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    delete_account(&context, "bob", false).await.unwrap();
+
+    let home = context
+        .virtual_file_system
+        .get_statistics(&"/users/bob")
+        .await
+        .unwrap();
+    assert_eq!(home.user, UserIdentifier::ROOT);
+    assert_eq!(home.group, GroupIdentifier::ROOT);
+    assert_eq!(home.permissions, Permissions::USER_FULL);
+    // The identifier is free again, so only the owner keeps the home closed.
+    assert_matches!(
+        create_account(&context, "bob", &password, None, false).await,
+        Err(Error::UserHomeAlreadyUsed)
     );
 }
 

@@ -86,7 +86,12 @@ Every operation that changes an account or a group, and `list_accounts`,
 requires that the calling task runs as root. A `sudo` member uses `sudo`.
 The operations refuse to delete, disable or remove from `sudo` the last
 `sudo` member that can log in, because Xila has no root login.
-`delete_account` keeps the home unless the caller requests its removal.
+`delete_account` keeps the home unless the caller requests its removal. A
+kept home goes to root with mode `0700`, so a later account with the same
+identifier cannot read it. An account with the same name cannot be created while
+`/users/<name>` exists: `create_account` returns `UserHomeAlreadyUsed`. Move the
+home first, for example with `sudo mv /users/bob /users/bob.old`. The files keep
+the identifier of the deleted account, so keep the moved directory closed.
 `disable_login` discards the password; `set_password` enables the login
 again.
 
