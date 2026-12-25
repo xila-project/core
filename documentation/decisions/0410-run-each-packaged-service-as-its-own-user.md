@@ -53,8 +53,8 @@ The membership applies to all the services of the package.
 | Its home, also the home capability of a native image | Read and write |
 | Bundles, programs and other files that all users can read | Read |
 | `/data/shared`, `/temporary` | Create files, remove its own |
-| Device nodes with the default mode: buses, sensors, HTTP, HTTPS and MQTT clients | Read and write |
-| TCP client device | Only with `connect` |
+| Device nodes with the default mode: buses and sensors | Read and write |
+| Network devices, for example the HTTP, HTTPS, MQTT and TCP clients | Only with `connect` (decision [0429](0429-refuse-the-network-devices-to-services-without-the-right.md)) |
 | Accounts, Wi-Fi passwords, service files, other homes, power device | None |
 
 **Installation, update and removal.** The manifest and the service file get no new field.
@@ -94,9 +94,6 @@ These limits stay:
   The user stops errors, not a hostile native program. For that, only the
   signature and the approval of the administrator help. A WebAssembly guest also
   stays in its sandbox.
-- A service without network rights can still use the HTTP, HTTPS and MQTT devices.
-  A stricter mode also stops the applications of normal users
-  ([Applications #693](https://github.com/xila-project/applications/issues/693)).
 - A service has no limit for its storage, memory or processor time.
 - If root removes a home before the shared files of its user, a later package can
   get the number and these files.

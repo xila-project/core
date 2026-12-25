@@ -85,6 +85,11 @@ impl GroupIdentifier {
     /// The group that can open a raw network connection, such as the TCP client
     /// device. Only packaged services with the `connect` right are members.
     pub const NETWORK_CLIENTS: Self = Self::new(60000);
+    /// The packaged services that are not in [`Self::NETWORK_CLIENTS`]. The mode of
+    /// a file can refuse them and still admit the accounts. The group has no
+    /// record: [`crate::Manager::is_in_group`] computes its members (decision
+    /// record 0429).
+    pub const OFFLINE_SERVICES: Self = Self::new(65000);
 
     /// Create an identifier from an integer.
     pub const fn new(identifier: GroupIdentifierInner) -> Self {
@@ -96,10 +101,10 @@ impl GroupIdentifier {
         self.0
     }
 
-    /// Whether the identifier is [`Self::NETWORK_CLIENTS`] or belongs to packaged
-    /// services. No group record has one.
+    /// Whether the identifier is reserved for packaged services. No group record
+    /// has one.
     pub const fn is_service(self) -> bool {
-        self.0 >= Self::NETWORK_CLIENTS.0 && self.0 <= UserIdentifier::SERVICE_MAXIMUM.0
+        self.0 >= Self::NETWORK_CLIENTS.0 && self.0 <= Self::OFFLINE_SERVICES.0
     }
 }
 
