@@ -108,7 +108,7 @@ fn build(address: usize, flags: &[&str]) -> Vec<u8> {
     let mut compiler = Command::new("cc");
     if flags.contains(&"-DXILA_FIXTURE_SDK") {
         let sdk = std::path::Path::new(fixtures).join("../../abi/application");
-        let address = abi_application::__xila_current_startup as *const () as usize;
+        let address = native_loader::startup_accessor as *const () as usize;
         compiler
             .arg(format!("-Wl,--defsym=XILA_CURRENT_STARTUP={address}"))
             .args([
@@ -191,6 +191,20 @@ impl Host {
             .reserve(1)
             .is_ok_and(|writer| writer.offset() == FIRST as u32)
     }
+}
+
+/// A board gives the section a fixed address, so the jump must be first and alone in it.
+#[test]
+fn the_startup_accessor_is_alone_in_its_section() {
+    unsafe extern "C" {
+        static __start_xila_startup_accessor: u8;
+        static __stop_xila_startup_accessor: u8;
+    }
+    let start = (&raw const __start_xila_startup_accessor).addr();
+    let end = (&raw const __stop_xila_startup_accessor).addr();
+    assert_eq!(native_loader::startup_accessor as *const () as usize, start);
+    // A build with coverage adds counters to the jump.
+    assert!(end - start <= 64);
 }
 
 type Program = Pin<Box<dyn Future<Output = i32>>>;

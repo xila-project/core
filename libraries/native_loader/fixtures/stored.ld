@@ -26,7 +26,7 @@ SECTIONS {
     KEEP(*(.note.xila.abi.lifecycle))
   } :rodata :abi
   ASSERT(!DEFINED(__xila_startup_slot) || DEFINED(XILA_CURRENT_STARTUP),
-         "Set XILA_CURRENT_STARTUP to the firmware address of __xila_current_startup")
+         "Set XILA_CURRENT_STARTUP to the address of xila_startup_accessor in the firmware")
   /* The linker writes the final addresses. Nothing writes them later. */
   .data.rel.ro (READONLY) : { *(.data.rel.ro .data.rel.ro.*) } :rodata
   .got (READONLY) : { *(.got .got.*) } :rodata
