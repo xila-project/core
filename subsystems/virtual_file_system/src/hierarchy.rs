@@ -192,9 +192,10 @@ async fn clear_directory_contents(
         // A rename can make a tree deeper than a path can be long.
         if directory_path.get_length() > LONG_PATH_LENGTH {
             let result = loop {
-                let Some(target) = path.append(&alloc::format!("~{moved}")) else {
-                    break Err(io_error::Kind::InvalidPath);
-                };
+                // A relative name can always follow the path.
+                let target = path
+                    .append(&alloc::format!("~{moved}"))
+                    .ok_or(io_error::Kind::InvalidPath)?;
                 moved += 1;
                 match virtual_file_system
                     .rename_exclusive(task, &directory_path, &target)
