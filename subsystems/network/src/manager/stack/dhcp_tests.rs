@@ -298,7 +298,7 @@ fn static_cidr() -> IpCidr {
 #[test]
 fn lease_applies_the_address_route_and_dns_servers() {
     let mut scenario = Scenario::new();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     assert_eq!(scenario.addresses(), vec![leased_cidr()]);
@@ -318,11 +318,11 @@ fn disabling_dhcp_removes_the_socket_and_exactly_what_the_lease_added() {
         .stack
         .add_ip_address(crate::IpCidr::from_smoltcp(&static_cidr()))
         .unwrap();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
     assert_eq!(scenario.addresses(), vec![static_cidr(), leased_cidr()]);
 
-    scenario.stack.set_dhcp_state(false);
+    scenario.stack.set_dhcp_state(false).unwrap();
 
     assert!(!scenario.stack.get_dhcp_state());
     assert_eq!(scenario.addresses(), vec![static_cidr()]);
@@ -334,7 +334,7 @@ fn disabling_dhcp_removes_the_socket_and_exactly_what_the_lease_added() {
 #[test]
 fn a_deconfigured_lease_is_removed_and_a_new_one_is_applied_again() {
     let mut scenario = Scenario::new();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
     assert_eq!(scenario.addresses(), vec![leased_cidr()]);
 
@@ -376,7 +376,7 @@ fn static_configuration_is_kept_when_the_lease_comes_and_goes() {
         .add_dns_server(crate::IpAddress::from_smoltcp(&static_server))
         .unwrap();
 
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     // A static default route and a full DNS server list win over the lease.
@@ -385,7 +385,7 @@ fn static_configuration_is_kept_when_the_lease_comes_and_goes() {
     assert_eq!(routes[0].via_router, IpAddress::Ipv4(static_router));
     assert_eq!(scenario.stack.get_dns_servers()[0], static_server);
 
-    scenario.stack.set_dhcp_state(false);
+    scenario.stack.set_dhcp_state(false).unwrap();
 
     assert_eq!(scenario.addresses(), vec![static_cidr()]);
     let routes = scenario.default_routes();
@@ -398,7 +398,7 @@ fn static_configuration_is_kept_when_the_lease_comes_and_goes() {
 fn a_lease_without_a_router_adds_no_route() {
     let mut scenario = Scenario::new();
     scenario.router = None;
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     assert_eq!(scenario.addresses(), vec![leased_cidr()]);
@@ -408,15 +408,15 @@ fn a_lease_without_a_router_adds_no_route() {
 #[test]
 fn enabling_dhcp_twice_keeps_one_socket() {
     let mut scenario = Scenario::new();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     let handle = scenario.stack.dhcp_socket;
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
 
     assert_eq!(scenario.stack.dhcp_socket, handle);
     assert_eq!(scenario.stack.sockets.iter().count(), 1);
 
-    scenario.stack.set_dhcp_state(false);
-    scenario.stack.set_dhcp_state(false);
+    scenario.stack.set_dhcp_state(false).unwrap();
+    scenario.stack.set_dhcp_state(false).unwrap();
     assert!(!scenario.stack.get_dhcp_state());
     assert_eq!(scenario.stack.sockets.iter().count(), 0);
 }
@@ -436,7 +436,7 @@ fn add_static(scenario: &mut Scenario, cidr: IpCidr) {
 fn a_renewed_lease_replaces_the_previous_one_without_accumulating() {
     let mut scenario = Scenario::new();
     add_static(&mut scenario, static_cidr());
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
     assert_eq!(scenario.addresses(), vec![static_cidr(), leased_cidr()]);
 
@@ -456,7 +456,7 @@ fn a_renewed_lease_replaces_the_previous_one_without_accumulating() {
         [IpAddress::Ipv4(RENEWED_DOMAIN_NAME_SERVER)]
     );
 
-    scenario.stack.set_dhcp_state(false);
+    scenario.stack.set_dhcp_state(false).unwrap();
     assert_eq!(scenario.addresses(), vec![static_cidr()]);
     assert!(scenario.default_routes().is_empty());
     assert!(scenario.stack.get_dns_servers().is_empty());
@@ -465,7 +465,7 @@ fn a_renewed_lease_replaces_the_previous_one_without_accumulating() {
 #[test]
 fn an_identical_renewal_changes_nothing() {
     let mut scenario = Scenario::new();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     scenario.apply_lease(LEASED, Some(SERVER), DOMAIN_NAME_SERVER);
@@ -487,7 +487,7 @@ fn a_lease_arriving_with_a_full_address_table_applies_nothing() {
         add_static(&mut scenario, cidr);
     }
 
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     assert_eq!(scenario.addresses(), statics.to_vec());
@@ -519,11 +519,11 @@ fn a_pending_lease_is_dropped_when_dhcp_is_disabled() {
     let mut scenario = Scenario::new();
     add_static(&mut scenario, static_cidr());
     add_static(&mut scenario, other_static_cidr());
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
     assert!(scenario.stack.dhcp_lease.as_ref().unwrap().pending);
 
-    scenario.stack.set_dhcp_state(false);
+    scenario.stack.set_dhcp_state(false).unwrap();
     scenario.stack.remove_ip_address(1);
     scenario.run();
 
@@ -535,7 +535,7 @@ fn a_pending_lease_is_dropped_when_dhcp_is_disabled() {
 fn a_renewal_with_new_parameters_is_applied_through_the_dhcp_socket() {
     let mut scenario = Scenario::new();
     add_static(&mut scenario, static_cidr());
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
     assert_eq!(scenario.addresses(), vec![static_cidr(), leased_cidr()]);
 
@@ -561,7 +561,7 @@ fn a_renewal_with_new_parameters_is_applied_through_the_dhcp_socket() {
 #[test]
 fn an_identical_renewal_through_the_dhcp_socket_changes_nothing() {
     let mut scenario = Scenario::new();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     scenario.renew();
@@ -578,7 +578,7 @@ fn an_identical_renewal_through_the_dhcp_socket_changes_nothing() {
 #[test]
 fn removing_a_lease_entry_by_index_ends_the_lease_ownership_of_it() {
     let mut scenario = Scenario::new();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     // The caller removes each entry the lease added and adds the same one
@@ -598,7 +598,7 @@ fn removing_a_lease_entry_by_index_ends_the_lease_ownership_of_it() {
     scenario.stack.remove_ip_address(0).unwrap();
     add_static(&mut scenario, leased_cidr());
 
-    scenario.stack.set_dhcp_state(false);
+    scenario.stack.set_dhcp_state(false).unwrap();
 
     assert_eq!(scenario.addresses(), vec![leased_cidr()]);
     let routes = scenario.default_routes();
@@ -613,7 +613,7 @@ fn removing_a_lease_entry_by_index_ends_the_lease_ownership_of_it() {
 #[test]
 fn a_removed_lease_entry_is_not_removed_again_when_the_lease_ends() {
     let mut scenario = Scenario::new();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
     scenario.stack.remove_dns_server(0).unwrap();
     scenario.stack.remove_ip_address(0).unwrap();
@@ -629,7 +629,7 @@ fn a_removed_lease_entry_is_not_removed_again_when_the_lease_ends() {
         .dns_servers
         .push(IpAddress::Ipv4(DOMAIN_NAME_SERVER));
 
-    scenario.stack.set_dhcp_state(false);
+    scenario.stack.set_dhcp_state(false).unwrap();
 
     assert_eq!(scenario.addresses(), vec![leased_cidr()]);
     assert_eq!(
@@ -642,7 +642,7 @@ fn a_removed_lease_entry_is_not_removed_again_when_the_lease_ends() {
 #[test]
 fn adding_a_static_entry_equal_to_a_lease_entry_takes_it_over() {
     let mut scenario = Scenario::new();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     add_static(&mut scenario, leased_cidr());
@@ -662,7 +662,7 @@ fn adding_a_static_entry_equal_to_a_lease_entry_takes_it_over() {
     assert_eq!(scenario.stack.get_dns_servers().len(), 1);
     assert_eq!(scenario.default_routes().len(), 1);
 
-    scenario.stack.set_dhcp_state(false);
+    scenario.stack.set_dhcp_state(false).unwrap();
 
     assert_eq!(scenario.addresses(), vec![leased_cidr()]);
     assert_eq!(scenario.default_routes().len(), 1);
@@ -675,7 +675,7 @@ fn adding_a_static_entry_equal_to_a_lease_entry_takes_it_over() {
 #[test]
 fn taking_over_the_lease_route_keeps_the_callers_lifetimes() {
     let mut scenario = Scenario::new();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     let mut route = crate::Route::new_default_ipv4(SERVER.octets());
@@ -692,7 +692,7 @@ fn a_static_address_identical_to_the_leased_one_is_kept_and_not_claimed() {
     let mut scenario = Scenario::new();
     add_static(&mut scenario, static_cidr());
     scenario.offered_address = Ipv4Address::new(192, 168, 50, 5);
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     // No duplicate address, but the route and DNS server still apply.
@@ -703,7 +703,7 @@ fn a_static_address_identical_to_the_leased_one_is_kept_and_not_claimed() {
         [IpAddress::Ipv4(DOMAIN_NAME_SERVER)]
     );
 
-    scenario.stack.set_dhcp_state(false);
+    scenario.stack.set_dhcp_state(false).unwrap();
 
     assert_eq!(scenario.addresses(), vec![static_cidr()]);
     assert!(scenario.default_routes().is_empty());
@@ -716,7 +716,7 @@ fn an_existing_dns_socket_sends_queries_to_the_leased_server() {
     scenario.dns_server = SERVER;
     scenario.stack.get_dns_socket_handle();
 
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
     scenario
         .stack
@@ -735,7 +735,7 @@ fn queries_follow_a_renewed_lease_and_stop_after_it_is_removed() {
     let mut scenario = Scenario::new();
     scenario.dns_server = SERVER;
     scenario.stack.get_dns_socket_handle();
-    scenario.stack.set_dhcp_state(true);
+    scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
 
     // The renewal arrives through the DHCP socket and replaces the server.
@@ -758,7 +758,7 @@ fn queries_follow_a_renewed_lease_and_stop_after_it_is_removed() {
     );
 
     // Without the lease the resolver has no server left to ask.
-    scenario.stack.set_dhcp_state(false);
+    scenario.stack.set_dhcp_state(false).unwrap();
     assert!(scenario.stack.get_dns_servers().is_empty());
 }
 

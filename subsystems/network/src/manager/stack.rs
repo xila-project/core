@@ -358,8 +358,10 @@ impl StackInner {
         &self.dns_servers
     }
 
-    pub(crate) fn set_dhcp_state(&mut self, enabled: bool) {
+    pub(crate) fn set_dhcp_state(&mut self, enabled: bool) -> Result<()> {
         if enabled {
+            // smoltcp stops the program for DHCP without Ethernet frames.
+            self.require_ethernet_frames()?;
             if self.dhcp_socket.is_none() {
                 let handle = self.sockets.add(dhcpv4::Socket::new());
                 self.dhcp_socket = Some(handle);
@@ -368,6 +370,7 @@ impl StackInner {
             self.sockets.remove(handle);
             self.remove_dhcp_lease();
         }
+        Ok(())
     }
 
     /// Apply a configured DHCP lease, replacing the previous one if it differs.
@@ -636,15 +639,20 @@ impl StackInner {
         cidr.as_ref().map(IpCidr::from_smoltcp)
     }
 
+    /// The hardware address. `Unsupported` for an interface without Ethernet
+    /// frames, which has none.
+    pub(crate) fn require_ethernet_frames(&self) -> Result<smoltcp::wire::EthernetAddress> {
+        match self.interface.hardware_addr() {
+            smoltcp::wire::HardwareAddress::Ethernet(address) => Ok(address),
+            #[allow(unreachable_patterns)]
+            _ => Err(Kind::Unsupported),
+        }
+    }
+
     /// smoltcp stops the program for a multicast or broadcast address, and on
     /// an interface without Ethernet frames.
     pub(crate) fn set_hardware_address(&mut self, address: &MacAddress) -> Result<()> {
-        if !matches!(
-            self.interface.hardware_addr(),
-            smoltcp::wire::HardwareAddress::Ethernet(_)
-        ) {
-            return Err(Kind::Unsupported);
-        }
+        self.require_ethernet_frames()?;
         let address = smoltcp::wire::EthernetAddress(*address);
         if !address.is_unicast() {
             return Err(Kind::InvalidArgument);

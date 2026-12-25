@@ -84,8 +84,7 @@ impl DirectBaseOperations for NetworkDevice {
                 GET_HARDWARE_ADDRESS::IDENTIFIER => {
                     let hardware_address: &mut MacAddress =
                         GET_HARDWARE_ADDRESS::cast_output(output)?;
-                    let address = stack.interface.hardware_addr();
-                    hardware_address.copy_from_slice(address.as_bytes());
+                    hardware_address.copy_from_slice(&stack.require_ethernet_frames()?.0);
                 }
                 SET_HARDWARE_ADDRESS::IDENTIFIER => {
                     let hardware_address: &MacAddress = SET_HARDWARE_ADDRESS::cast_input(input)?;
@@ -158,7 +157,7 @@ impl DirectBaseOperations for NetworkDevice {
                     let dhcp_enabled = SET_DHCP_STATE::cast_input(input)?;
                     let dhcp_enabled =
                         bool::try_from(*dhcp_enabled).map_err(|_| Kind::InvalidArgument)?;
-                    stack.set_dhcp_state(dhcp_enabled);
+                    stack.set_dhcp_state(dhcp_enabled)?;
                 }
                 GET_DHCP_STATE::IDENTIFIER => {
                     let dhcp_enabled: &mut u8 = GET_DHCP_STATE::cast_output(output)?;
@@ -778,12 +777,12 @@ mod tests {
     }
 
     #[test]
-    fn an_interface_without_ethernet_frames_has_no_hardware_address() {
+    fn an_interface_without_ethernet_frames_refuses_what_needs_them() {
         let clock = Box::leak(Box::new(
             time::Manager::new(&testing_support::TimeDevice).unwrap(),
         ));
         let (_, controller) = create_loopback_device();
-        let mut stack = StackInner::new(
+        let inner = StackInner::new(
             "test0",
             &mut smoltcp::phy::Loopback::new(smoltcp::phy::Medium::Ip),
             controller,
@@ -791,8 +790,26 @@ mod tests {
             smoltcp::time::Instant::from_millis(0),
             clock,
         );
+        let wake_signal: Arc<Signal<CriticalSectionRawMutex, ()>> = Arc::new(Signal::new());
+        let device = NetworkDevice::new(Stack::new(inner, wake_signal));
+
         assert_eq!(
-            stack.set_hardware_address(&[0x02, 0, 0, 0, 0, 1]),
+            write_command(&device, SET_HARDWARE_ADDRESS, &[0x02, 0, 0, 0, 0, 1]),
+            Err(Kind::Unsupported)
+        );
+        assert_eq!(
+            write_command(&device, SET_DHCP_STATE, &1),
+            Err(Kind::Unsupported)
+        );
+        assert_eq!(write_command(&device, SET_DHCP_STATE, &0), Ok(()));
+        let mut address = MacAddress::default();
+        assert_eq!(
+            control(
+                &device,
+                GET_HARDWARE_ADDRESS::IDENTIFIER,
+                AnyByLayout::from(&()),
+                AnyByLayout::from_mutable(&mut address),
+            ),
             Err(Kind::Unsupported)
         );
     }
