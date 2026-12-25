@@ -487,6 +487,46 @@ async fn native_process_spawns_waits_and_exits_through_the_host() {
     );
 }
 
+/// A launch without options gives the program the home of its user, as for a linked program.
+#[task::test]
+async fn native_program_gets_the_home_of_its_user() {
+    let bytes = build_fixture_from("home.c", "xila-home.elf", "");
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let tasks = task::test_manager();
+    let users = Box::leak(Box::new(users::Manager::new()));
+    let parent = tasks.get_current_task_identifier().await;
+    let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
+    let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
+    let vfs = Box::leak(Box::new(
+        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
+    ));
+    let mut context = ExecutableContext::new(tasks, users, vfs, time);
+    context.formats = const { &[LOADER.registration()] };
+    let context = Box::leak(Box::new(context));
+
+    let create = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
+    let mut program = File::open(vfs, parent, "/home.elf", create).await.unwrap();
+    assert_eq!(program.write(&bytes).await.unwrap(), bytes.len());
+    program.close(vfs).await.unwrap();
+    vfs.set_permissions(parent, "/home.elf", Permissions::EXECUTABLE)
+        .await
+        .unwrap();
+    for directory in ["/users", users::ROOT_HOME] {
+        vfs.create_directory(parent, &directory).await.unwrap();
+    }
+
+    let stream = async || File::open(vfs, parent, "/stream", create).await.unwrap();
+    let standard = Standard::new(context, stream().await, stream().await, stream().await);
+    let handle = execute(context, "/home.elf", vec![], standard, None)
+        .await
+        .unwrap();
+    assert_eq!(handle.join().await, 0);
+    let created = format!("{}/created", users::ROOT_HOME);
+    vfs.get_statistics(&created.as_str()).await.unwrap();
+}
+
 /// A program that never starts must still release its arguments and startup streams
 /// (#775): the host state sits in a `ManuallyDrop` the moment it is built, so only the
 /// allocation's owner can drop it when the coroutine entry never ran. Here the spawn

@@ -107,6 +107,10 @@ impl core::ops::BitOr for NetworkRights {
 
 /// Optional parameters of a launch beyond the program's arguments and streams.
 ///
+/// By default, a native program gets the home directory that the account of its user
+/// records, with read and write rights, as a program linked into the firmware does. It
+/// starts without a home if that directory does not exist.
+///
 /// A handler applies the home capability only if its format supports one. It must
 /// apply `environment` in every case and fail the launch if it cannot: an explicit
 /// environment is a confinement request, so ignoring it would hand the program the
@@ -121,13 +125,12 @@ impl core::ops::BitOr for NetworkRights {
 /// explicit [`Launch::with_network`], and only formats with a socket interface apply
 /// it (native executables, through `XilaStartup.network`). WebAssembly applications
 /// get no sockets, so a grant has no effect on them.
-#[derive(Default)]
 #[non_exhaustive]
 pub struct Launch {
     /// The program's whole environment, replacing the copy its task makes of the
     /// parent's. A later variable overrides an earlier one of the same name.
     pub environment: Option<Vec<EnvironmentVariable>>,
-    /// Home directory capability for programs that take one (native executables).
+    /// The directory that a native program gets in place of the home of its user.
     pub home: Option<Home>,
     #[cfg(feature = "native-executables")]
     pub(crate) pinned_home: Option<abi_application::HomeGrant>,
@@ -140,6 +143,23 @@ pub struct Launch {
     /// Join the terminal command after the program receives its identity.
     #[cfg(feature = "terminal_interrupt")]
     pub(crate) follow_interrupts: bool,
+}
+
+impl Default for Launch {
+    fn default() -> Self {
+        Self {
+            environment: None,
+            home: None,
+            #[cfg(feature = "native-executables")]
+            pinned_home: Some(abi_application::HomeGrant::User {
+                rights: Home::READ_WRITE,
+            }),
+            identity: None,
+            network: NetworkRights::NONE,
+            #[cfg(feature = "terminal_interrupt")]
+            follow_interrupts: false,
+        }
+    }
 }
 
 impl Launch {
@@ -156,9 +176,13 @@ impl Launch {
         self
     }
 
-    /// Give the program this home directory capability.
+    /// Give the program this home directory capability, in place of the home of its user.
     pub fn with_home(mut self, home: Home) -> Self {
         self.home = Some(home);
+        #[cfg(feature = "native-executables")]
+        {
+            self.pinned_home = None;
+        }
         self
     }
 

@@ -4,7 +4,13 @@ Compile C against picolibc and a POSIX layer, or Rust against the raw
 `xila-sys` bindings. Link a static PIE and run it on Xila without rebuilding
 the firmware.
 
-To get the SDK for a Xila release:
+No Xila release contains the SDK archives yet. Until then, use an application template,
+which builds the SDK from Core
+([C](https://github.com/xila-project/native_c_application_template),
+[Rust](https://github.com/xila-project/native_rust_application_template)), or see
+[Building the SDK](#building-the-sdk).
+
+To get the SDK for a Xila release that contains it:
 
 1. Open the `vX.Y.Z` release that matches your Xila installation on the
    [Platforms releases page](https://github.com/xila-project/platforms/releases).
@@ -124,6 +130,7 @@ xila-sdk-0.1-<target>/
     xila-static-pie.ld      copy of the loader's linker script used by build.rs
   rust/xila-version/         bundled Xila version crate
     Cargo.toml, src/lib.rs
+  bin/                      shared_library.py and check_elf.py, except on Xtensa
   cmake/xila-toolchain.cmake
   share/xila/example/hello  the example below
   share/xila/example/hexdump  the hexdump utility (hex + ASCII dump and its -r reverse)
@@ -208,17 +215,27 @@ toolchain file compiles with `-D_GNU_SOURCE -fPIE -ffunction-sections`, links wi
 `ld.lld` directly (`-pie --no-dynamic-linker -Bsymbolic`, the SDK linker script, crt0,
 then `libxila_posix`, `libxila`, `libc` and the compiler runtime as one group) and
 names executables `*.elf`. `CMAKE_EXE_LINKER_FLAGS` takes `ld.lld` flags, without
-`-Wl,`. Constructors, `__thread` variables and `dlopen` are not supported: the loader
-rejects an image with `DT_INIT`, a non-empty `DT_INIT_ARRAY` or `PT_TLS`.
+`-Wl,`. The loader runs constructors and destructors from the lifecycle arrays
+([loader README](../../../native_loader/README.md#constructors-and-destructors)). It
+rejects an image with `DT_INIT`, `DT_FINI` or `PT_TLS`, so `__thread` variables are not
+supported. `link-archive` rejects constructors. For `dlopen`, see
+[Open a library at run time](#open-a-library-at-run-time).
 
 For custom C builds, put `<sdk>/include/posix` before `<sdk>/include` on the
 system include path. The SDK's `<stdlib.h>` wrapper includes picolibc's header
 and binds `getenv` to a symbol the compiler treats as an ordinary function.
 
-Copy `hello.elf` to a filesystem the platform's native format reads (Core's
-`NativeFormat`, the `native-dev` feature) and execute it. Firmware with
-`native-executables` starts a native program only from an installed package. `main(int argc, char **argv)`
-receives the arguments. For a native executable, `argv[0]` is its launch name
+The firmware must include Core's `NativeFormat`. Two features select the files that it
+starts:
+
+- `native-executables` starts a native program only from an installed package. Build,
+  sign and install the package with the commands of the application template.
+- `native-dev` also starts each ELF file that the user can execute. Use it only for
+  development: copy `hello.elf` to the file system and execute it.
+
+On a Linux computer, the native example of Platforms runs the x86-64 or AArch64 image
+([instructions](https://github.com/xila-project/platforms/blob/main/examples/native/README.md#native-programs-of-packages)).
+`main(int argc, char **argv)` receives the arguments. For a native executable, `argv[0]` is its launch name
 (the executable's basename when launched through `executable::execute`). A linked
 entry with no process capability gets an empty `argv[0]`.
 Returning from `main` uses `exit` and performs the cleanup described below.
@@ -557,13 +574,17 @@ whether the program returned or called `exit`.
 
 * **No ambient authority.** Core's ABI takes a directory capability and a pointer plus
   a length for every path. The layer keeps an `int` file-descriptor table and a
-  current-directory string, normalizes paths lexically (`.` and `..` never reach Core;
-  `..` does not look through symbolic links), and resolves absolute paths against the
-  *root capability*, which today is `XilaStartup.home`. The host grants it for each
-  launch (`executable::Launch::with_home`, or the home of a spawn request); a program
-  launched without one gets no filesystem authority and its path calls fail with
-  `EACCES`.
-  When the ABI adds `root` and `cwd` handles (core#717) the layer prefers them.
+  current-directory string, and resolves absolute paths against the *root capability*,
+  which is `XilaStartup.home`. By default, it is the home directory of the user that
+  starts the program, with read and write rights. Thus, `/notes.txt` in the program is
+  `/users/<name>/notes.txt` in the shell, and the program cannot open a file outside
+  the home. The host can grant a different directory
+  (`executable::Launch::with_home`), and a parent process selects the home of its child
+  in the spawn request. A program without a home gets no filesystem authority, and its
+  path calls fail with `EACCES`. This occurs if the home directory of the user does not
+  exist, or if the parent grants none. The program does not get the current directory of
+  the shell: a relative path starts at the home
+  ([core#1528](https://github.com/xila-project/core/issues/1528)).
 * **Descriptors.** Slots 0-2 are the startup streams; `close(0)` detaches without
   closing host-owned objects. The table is on the process heap: eight slots (8 bytes
   each on 32-bit targets) at first, doubling to at most 256.
