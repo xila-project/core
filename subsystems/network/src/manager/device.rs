@@ -714,8 +714,8 @@ mod tests {
             address @ IpAddress::IPv6(_) => {
                 let IpAddressAbi { address, .. } = address.into();
                 let mut segments = [0u16; 8];
-                for (segment, bytes) in segments.iter_mut().zip(address.chunks_exact(2)) {
-                    *segment = u16::from_be_bytes([bytes[0], bytes[1]]);
+                for (segment, bytes) in segments.iter_mut().zip(address.as_chunks::<2>().0) {
+                    *segment = u16::from_be_bytes(*bytes);
                 }
                 IpCidr::new_ipv6(segments, 64)
             }
