@@ -361,6 +361,9 @@ fn a_lease_check_keeps_the_lease_until_a_server_answers() {
     let mut scenario = Scenario::new();
     assert_eq!(scenario.stack.check_dhcp_lease(), Err(Kind::InvalidState));
     scenario.stack.set_dhcp_state(true).unwrap();
+    // Without a lease, there is nothing to remove after the limit.
+    scenario.stack.check_dhcp_lease().unwrap();
+    assert_eq!(scenario.stack.dhcp_check_limit, None);
     scenario.run();
 
     scenario.last_request = None;
