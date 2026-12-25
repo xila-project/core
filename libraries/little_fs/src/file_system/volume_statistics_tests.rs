@@ -4,7 +4,7 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering},
     task::{Context as TaskContext, Poll},
 };
-use file_system::{AccessFlags, DirectBaseOperations, MemoryDevice};
+use file_system::{AccessFlags, DirectBaseOperations, MemoryDevice, SynchronousOperations};
 
 const BLOCK_SIZE: usize = 4096;
 const BLOCK_COUNT: usize = 2048;

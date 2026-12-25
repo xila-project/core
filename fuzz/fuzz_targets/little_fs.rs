@@ -3,8 +3,9 @@
 use std::sync::OnceLock;
 
 use file_system::{
-    AccessFlags, Attributes, BaseOperations, Context, DirectBaseOperations, DirectoryOperations,
-    FileSystemOperations, Kind, MemoryDevice, Path, PathOwned,
+    AccessFlags, Attributes, BaseOperations, Context, DirectSynchronousOperations,
+    DirectoryOperations, FileSystemOperations, Kind, MemoryDevice, Path, PathOwned,
+    SynchronousOperations,
 };
 use libfuzzer_sys::fuzz_target;
 use little_fs::{FileSystem, Options};
@@ -35,7 +36,7 @@ fuzz_target!(|data: &[u8]| {
     let length = data.len().min(DEVICE_SIZE);
     image[..length].copy_from_slice(&data[..length]);
     assert_eq!(
-        DirectBaseOperations::write_sync(device, &image, 0),
+        DirectSynchronousOperations::write_sync(device, &image, 0),
         Ok(DEVICE_SIZE)
     );
 
@@ -52,7 +53,7 @@ fuzz_target!(|data: &[u8]| {
             .lookup_file(&mut context, path, AccessFlags::READ_WRITE.into())
             .is_ok()
         {
-            let _ = BaseOperations::write_sync(&file_system, &mut context, b"fuzz", 0);
+            let _ = SynchronousOperations::write_sync(&file_system, &mut context, b"fuzz", 0);
             let _ = BaseOperations::close(&file_system, &mut context);
         }
         let _ = file_system.rename(path, Path::new("/fuzz-renamed"));
@@ -110,7 +111,7 @@ fn read_file(file_system: &FileSystem, path: &Path) {
     let mut buffer = [0; 1024];
     let mut position = 0;
     for _ in 0..4 {
-        match BaseOperations::read_sync(file_system, &mut context, &mut buffer, position) {
+        match SynchronousOperations::read_sync(file_system, &mut context, &mut buffer, position) {
             Ok(0) | Err(_) => break,
             Ok(length) => position += length as u64,
         }

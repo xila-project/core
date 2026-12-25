@@ -9,7 +9,7 @@ use alloc::{
     string::{String, ToString},
 };
 use core::net::Ipv4Addr;
-use file_system::ControlCommand;
+use file_system::{ControlCommand, DirectSynchronousOperations};
 use io_error::{Kind, Result};
 use miniserde::{Deserialize, Serialize, json};
 use shared::AnyByLayout;

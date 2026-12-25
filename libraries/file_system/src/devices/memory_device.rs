@@ -34,7 +34,7 @@ use io_error::{Kind, Result};
 ///
 /// ```rust
 /// extern crate alloc;
-/// use file_system::{MemoryDevice, DirectBaseOperations, Position};
+/// use file_system::{MemoryDevice, DirectBaseOperations, Position, DirectSynchronousOperations};
 ///
 /// // Create a 1MB memory device with 512-byte blocks
 /// let device = MemoryDevice::<512>::new(1024 * 1024);
@@ -220,6 +220,7 @@ impl<const BLOCK_SIZE: u32> DirectBlockDevice for MemoryDevice<BLOCK_SIZE> {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::DirectSynchronousOperations;
     use crate::implement_block_device_tests;
 
     implement_block_device_tests!(MemoryDevice::<512>::new(4096));
