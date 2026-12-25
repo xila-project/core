@@ -289,7 +289,7 @@ impl Drop for Mapping {
 #[cfg(stack_switching)]
 mod run;
 #[cfg(stack_switching)]
-pub use run::Startup;
+pub use run::{Process, Startup};
 
 #[cfg(all(test, target_arch = "x86_64", target_endian = "little"))]
 mod tests;

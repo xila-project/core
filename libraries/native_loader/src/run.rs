@@ -2,7 +2,9 @@ extern crate alloc;
 
 use alloc::{string::String, vec::Vec};
 
-use abi_application::{File, NativeEntry, ProcessLaunch, ProcessOwner, XilaLifecycle, drive_owned};
+use abi_application::{
+    AnyProcessOwner, File, NativeEntry, ProcessLaunch, ProcessOwner, XilaLifecycle, drive_owned,
+};
 use core::ptr::NonNull;
 use stackful::Coroutine;
 
@@ -19,6 +21,25 @@ pub struct Startup {
     /// environment if any and its home directory. Without it the program is
     /// started like a linked one, with none of these, and cannot exit early.
     pub process: Option<ProcessLaunch>,
+}
+
+/// A program that is ready to run. A drop releases everything that it owns.
+///
+/// A task that must do some work first can hold this value of three words. The future of
+/// [`Process::run`] is much larger, and a closure that captures it stores it more than
+/// one time.
+pub struct Process {
+    // Drop the coroutine before the image that it runs on.
+    coroutine: Coroutine,
+    owner: AnyProcessOwner,
+}
+
+impl Process {
+    /// Run the program on the calling task, which must be on the executor that created
+    /// this value.
+    pub fn run(self) -> impl Future<Output = i32> + 'static {
+        drive_owned(self.coroutine, self.owner)
+    }
 }
 
 impl Startup {
@@ -154,9 +175,27 @@ impl LoadedImage {
         stack: stackful::Stack,
         startup: Startup,
     ) -> Result<impl Future<Output = i32> + 'static, Error> {
-        let (entry, owner) = unsafe { self.prepare(startup)? };
-        let coroutine = unsafe { Coroutine::new(stack, entry) };
-        Ok(drive_owned(coroutine, owner.erase()))
+        // SAFETY: the caller meets the same requirements.
+        unsafe { self.process(stack, startup) }.map(Process::run)
+    }
+
+    /// Prepare the program of [`LoadedImage::start`] without its future.
+    ///
+    /// # Safety
+    /// Same as [`LoadedImage::start`].
+    pub unsafe fn process(
+        self,
+        stack: stackful::Stack,
+        startup: Startup,
+    ) -> Result<Process, Error> {
+        // SAFETY: the caller meets the requirements of the entry and of the executor.
+        unsafe {
+            let (entry, owner) = self.prepare(startup)?;
+            Ok(Process {
+                coroutine: Coroutine::new(stack, entry),
+                owner: owner.erase(),
+            })
+        }
     }
 }
 
@@ -177,6 +216,20 @@ impl crate::StoredImage {
         stack: stackful::Stack,
         startup: Startup,
     ) -> Result<impl Future<Output = i32> + 'static + use<>, Error> {
+        // SAFETY: the caller meets the same requirements.
+        unsafe { self.process(stack, startup) }.map(Process::run)
+    }
+
+    /// Prepare the program of [`StoredImage::start`](crate::StoredImage::start) without
+    /// its future. The process takes the lease before this function returns.
+    ///
+    /// # Safety
+    /// Same as [`StoredImage::start`](crate::StoredImage::start).
+    pub unsafe fn process(
+        &self,
+        stack: stackful::Stack,
+        startup: Startup,
+    ) -> Result<Process, Error> {
         let program = self.acquire()?;
         let entry = program.entry;
         // SAFETY: `StoredImage::open` checked the entry and the arrays at this address,
@@ -185,8 +238,10 @@ impl crate::StoredImage {
         unsafe {
             let (entry, owner) =
                 startup.prepare(program, entry, |program| program.lifecycle.interface())?;
-            let coroutine = Coroutine::new(stack, entry);
-            Ok(drive_owned(coroutine, owner.erase()))
+            Ok(Process {
+                coroutine: Coroutine::new(stack, entry),
+                owner: owner.erase(),
+            })
         }
     }
 }
