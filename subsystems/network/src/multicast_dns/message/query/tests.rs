@@ -41,20 +41,14 @@ fn an_invalid_name_or_query_type_sends_nothing() {
 
 #[test]
 fn a_query_asks_for_the_requested_types_in_one_message() {
-    let message = |kind| {
+    let both = b"\0\x02\0\0\0\0\0\0\x04host\x05local\0\0\x01\0\x01\xc0\x0c\0\x1c\0\x01";
+    let ipv6 = b"\0\x01\0\0\0\0\0\0\x04host\x05local\0\0\x1c\0\x01";
+    for (kind, expected) in [(BOTH, both.as_slice()), (DnsQueryKind::Aaaa, ipv6)] {
         let query = Query::new("host", kind, IDENTIFIER).unwrap();
         let mut buffer = vec![0; query.size];
         query.write(&mut buffer);
-        buffer
-    };
-    assert_eq!(
-        message(BOTH),
-        b"\x12\x34\0\0\0\x02\0\0\0\0\0\0\x04host\x05local\0\0\x01\0\x01\xc0\x0c\0\x1c\0\x01"
-    );
-    assert_eq!(
-        message(DnsQueryKind::Aaaa),
-        b"\x12\x34\0\0\0\x01\0\0\0\0\0\0\x04host\x05local\0\0\x1c\0\x01"
-    );
+        assert_eq!(buffer, [b"\x12\x34\0\0".as_slice(), expected].concat());
+    }
 }
 
 #[test]

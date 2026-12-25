@@ -1,11 +1,8 @@
 //! The lookup of a name that ends with `.local`, with multicast DNS.
 //!
-//! The lookup is a one-shot query (RFC 6762 section 5.1). A temporary UDP
-//! socket asks the multicast groups of both address families at the same time.
-//! The host answers to the port of that socket, so the lookup needs no group
-//! membership, no task and no responder. The first valid answer is the result.
-//! Any host of the local network can give it: multicast DNS has no
-//! authentication. See decision record 0417.
+//! The lookup is a one-shot query (RFC 6762 section 5.1) from a temporary UDP
+//! socket. It needs no group membership, no task and no responder. Any host of
+//! the local network can answer. See decision record 0417.
 
 use alloc::vec::Vec;
 use core::{
@@ -30,6 +27,8 @@ use crate::{
     },
 };
 
+const BOTH: DnsQueryKind = DnsQueryKind::A.union(DnsQueryKind::Aaaa);
+
 /// The time after each query. RFC 6762 section 5.2 asks for at least one second
 /// and then for longer times. Their sum is the time limit of a lookup.
 const WAITS: [Duration; 3] = [
@@ -38,8 +37,7 @@ const WAITS: [Duration; 3] = [
     Duration::from_secs(2),
 ];
 
-/// The receive buffer, the size of a DNS message without extensions. A larger
-/// answer is dropped.
+/// The size of a DNS message without extensions. A larger answer is dropped.
 const RECEIVE_PAYLOAD_SIZE: usize = 512;
 const RECEIVE_PACKET_COUNT: usize = 4;
 
@@ -56,14 +54,24 @@ pub(super) fn strip_local(host: &str) -> Option<&str> {
 }
 
 /// Ask the local network for the addresses of `<name>.local`. Return the IPv4
-/// addresses first. Without an answer in five seconds, return `TimedOut`:
-/// multicast DNS does not say that a name does not exist.
+/// addresses first. A question about both families asks only for those that the
+/// interface has: a connection to the other family waits without an error.
+/// Without an answer in five seconds, return `TimedOut`.
 pub(super) async fn lookup(
     stack: &Stack,
     name: &str,
     kind: DnsQueryKind,
     identifier: u16,
 ) -> ResolveResult<Vec<IpAddress>> {
+    let addresses = stack
+        .with(|stack| Addresses::from(stack.interface.ip_addrs()))
+        .await;
+    let kind = match (addresses.first_ipv4(), addresses.first_ipv6()) {
+        (None, None) => return Err(ResolveError::NetworkDown),
+        (Some(_), None) if kind.contains(BOTH) => DnsQueryKind::A,
+        (None, Some(_)) if kind.contains(BOTH) => DnsQueryKind::Aaaa,
+        _ => kind,
+    };
     let query = Query::new(name, kind, identifier)?;
     // The context removes the socket from the stack when it is dropped, also
     // when the caller cancels the lookup.

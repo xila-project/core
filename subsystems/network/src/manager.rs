@@ -337,7 +337,9 @@ impl Manager {
         #[cfg(feature = "multicast_dns_lookup")]
         if let Some(name) = local_name::strip_local(host) {
             let identifier = self.random_u32().unwrap_or_default() as u16;
-            return local_name::lookup(&stack, name, kind, identifier).await;
+            // On the heap: each program that connects holds this future.
+            let lookup = local_name::lookup(&stack, name, kind, identifier);
+            return alloc::boxed::Box::pin(lookup).await;
         }
 
         let stack = &stack;

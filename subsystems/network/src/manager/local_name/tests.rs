@@ -16,8 +16,8 @@ use crate::{
     },
 };
 
-const BOTH: DnsQueryKind = DnsQueryKind::A.union(DnsQueryKind::Aaaa);
 const IDENTIFIER: u16 = 0x1234;
+const IPV6_HOST: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 7);
 
 fn ipv4_interface() -> IpCidr {
     IpCidr::new(wire::IpAddress::v4(192, 0, 2, 1), 24)
@@ -87,14 +87,16 @@ async fn look_up(
     }
 }
 
-/// The answer of the responder of this crate, for a host with one address.
+/// The answer of the responder of this crate, for a host with one address. It
+/// has this address also if the query does not ask for its family.
 fn responder_answer(query: &[u8], name: &str, address: IpAddr) -> Reply {
     let name = Name::new(name);
     let mut addresses = Addresses::new();
     addresses.push(address);
-    let Event::Question(question) = read(query, &name, &addresses, false) else {
+    let Event::Question(mut question) = read(query, &name, &addresses, false) else {
         panic!("not a question about the name");
     };
+    (question.wants_ipv4, question.wants_ipv6) = (address.is_ipv4(), address.is_ipv6());
     let mut buffer = [0; 512];
     let length = write_answer(&mut buffer, &name, &addresses, &question, true).unwrap();
     (address, buffer[..length].to_vec())
@@ -134,9 +136,8 @@ fn only_port_5353_of_a_local_host_can_answer() {
 async fn a_host_answers_over_ipv4_and_other_answers_do_not_end_the_lookup() {
     let host = Ipv4Addr::new(192, 0, 2, 7);
     let false_host = Ipv4Addr::new(192, 0, 2, 66).into();
-    let mut groups = Vec::new();
     let result = look_up(&[ipv4_interface()], "HomeAssistant", |query, group| {
-        groups.push(group);
+        assert_eq!(group, wire::IpAddress::from(IPV4_GROUP));
         let (_, false_answer) = responder_answer(query, "homeassistant", false_host);
         let mut other_identifier = false_answer.clone();
         other_identifier[0] ^= 1;
@@ -149,24 +150,34 @@ async fn a_host_answers_over_ipv4_and_other_answers_do_not_end_the_lookup() {
     })
     .await;
     assert_eq!(result, Ok(vec![host.octets().into()]));
-    assert_eq!(groups, [wire::IpAddress::from(IPV4_GROUP)]);
 }
 
 #[task::test]
 async fn a_host_answers_over_ipv6() {
-    let host = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 7);
     let addresses = [IpCidr::new(
         wire::IpAddress::v6(0xfe80, 0, 0, 0, 0, 0, 0, 1),
         64,
     )];
-    let mut groups = Vec::new();
     let result = look_up(&addresses, "printer", |query, group| {
-        groups.push(group);
-        vec![responder_answer(query, "printer", host.into())]
+        assert_eq!(group, wire::IpAddress::from(IPV6_GROUP));
+        vec![responder_answer(query, "printer", IPV6_HOST.into())]
+    })
+    .await;
+    assert_eq!(result, Ok(vec![IPV6_HOST.octets().into()]));
+}
+
+#[task::test]
+async fn an_address_that_the_interface_cannot_reach_does_not_end_the_lookup() {
+    let host = Ipv4Addr::new(192, 0, 2, 7);
+    let result = look_up(&[ipv4_interface()], "host", |query, _| {
+        let (_, ipv6_only) = responder_answer(query, "host", IPV6_HOST.into());
+        vec![
+            (host.into(), ipv6_only),
+            responder_answer(query, "host", host.into()),
+        ]
     })
     .await;
     assert_eq!(result, Ok(vec![host.octets().into()]));
-    assert_eq!(groups, [wire::IpAddress::from(IPV6_GROUP)]);
 }
 
 #[task::test]
