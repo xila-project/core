@@ -353,10 +353,11 @@ run = "mise run clippy:host"
 
 [tasks."ci:host-clippy-tls-recovery"]
 extends = "ci:rust-lint"
-description = "Lint host network TLS recovery, MQTT, TCP client device, multicast DNS and HTTP server targets"
+description = "Lint host network TLS recovery, MQTT, TCP client device, multicast DNS, HTTP server and storage format targets"
 depends = ["ci:packages-host"]
 run = """
 set -eu
+cargo clippy --locked -p xila-virtual-file-system --features storage-format --all-targets -- -D warnings
 cargo clippy --locked -p xila-network --features transport_layer_security_recovery --all-targets -- -D warnings
 cargo clippy --locked -p xila-network --features mqtt --all-targets -- -D warnings
 cargo clippy --locked -p xila-network --features tcp_client_device --all-targets -- -D warnings
@@ -417,6 +418,9 @@ touch "$target/host-tests.start"
 cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std -E 'not (package(xila-authentication) & test(recovers_after_each))'
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-graphics/headless_screen,xila-io-error/std --doc
 cargo nextest run --locked -p xila-memory --features heap_statistics
+# The storage format is opt-in. It also changes the removal of device nodes, so run all
+# the tests of the crate.
+cargo nextest run --locked -p xila-virtual-file-system --features storage-format
 # Exercise the optional grid view and pointer wheel separately.
 cargo nextest run --locked -p xila-graphics -p xila-feature-unification --features xila-graphics/rendering_xrgb8888,xila-graphics/headless_screen,xila-graphics/file_browser_grid,xila-graphics/file_browser_actions,xila-graphics/pointer_wheel --test file_browser --test file_browser_controls --test file_browser_encoder --test file_browser_actions
 cargo nextest run --locked -p xila-graphics -p xila-feature-unification --features xila-graphics/rendering_xrgb8888,xila-graphics/screen_idle,xila-graphics/pointer_wheel -E 'binary(screen_idle) | test(screen_idle)'
