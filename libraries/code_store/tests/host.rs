@@ -139,7 +139,7 @@ fn restart(tear: fn(usize) -> u8, seals: bool) {
             match stage {
                 0 => install(&store, OLD),
                 1 => install(&store, NEW),
-                _ => store.retire(1).map(|_| 3),
+                _ => store.retire(1, digest(OLD)).map(|_| 3),
             }
         };
         let mut complete = seed.clone();
@@ -194,7 +194,7 @@ fn two_readers_pin_a_retired_generation() {
     let first = acquire().unwrap();
     let second = acquire().unwrap();
     let new = install(&store, NEW).unwrap();
-    store.retire(old).unwrap();
+    store.retire(old, digest(OLD)).unwrap();
     assert_eq!(acquire().err(), Some(Error::Missing));
     assert!(matches!(store.reserve(1), Err(Error::Full)));
     drop(first);
@@ -211,7 +211,7 @@ fn fragmented_space_cannot_hold_an_update() {
     let store = flash.open();
     let first = install(&store, OLD).unwrap();
     let middle = install(&store, OLD).unwrap();
-    store.retire(first).unwrap();
+    store.retire(first, digest(OLD)).unwrap();
     assert_eq!(install(&store, NEW), Err(Error::Full));
     assert_eq!(store.reserve(1).unwrap().offset(), FIRST);
     store.acquire(middle, digest(OLD), FirstUse).unwrap();
@@ -237,7 +237,7 @@ fn damaged_image_record_and_header_fail_closed() {
 
     // The second commit retires the image. Another image reuses its extent.
     let store = flash.open();
-    store.retire(1).unwrap();
+    store.retire(1, digest(OLD)).unwrap();
     store.reserve(BLOCK).unwrap().write(&[7; 16]).unwrap();
     for position in positions {
         let mut damaged = flash.clone();
@@ -277,7 +277,7 @@ fn cancel_at_every_suspension() {
                 pause().await;
                 // Launches continue, but a retirement would change the journal.
                 drop(store.acquire(old, digest(OLD), Always).unwrap());
-                assert_eq!(store.retire(old), Err(Error::Busy));
+                assert_eq!(store.retire(old, digest(OLD)), Err(Error::Busy));
                 writer.write(chunk).unwrap();
             }
             let staged = writer.verify(digest(NEW)).unwrap();
@@ -290,7 +290,7 @@ fn cancel_at_every_suspension() {
         }
         drop(update);
         store.acquire(old, digest(OLD), FirstUse).unwrap();
-        store.retire(old).unwrap();
+        store.retire(old, digest(OLD)).unwrap();
         assert_eq!(store.reserve(3 * BLOCK).unwrap().offset(), FIRST);
     }
 }
@@ -377,10 +377,24 @@ fn reuse_the_last_slot_after_retirement() {
     }
     assert_eq!(install(&store, OLD), Err(Error::Full));
     let last = store.acquire(32, digest(OLD), FirstUse).unwrap();
-    store.retire(32).unwrap();
+    store.retire(32, digest(OLD)).unwrap();
     assert_eq!(install(&store, OLD), Err(Error::Full));
     drop(last);
     let new = install(&store, OLD).unwrap();
     let error = store.acquire(new, digest(OLD), FirstUse).err();
     assert_eq!(error, Some(Error::Storage));
+}
+
+#[test]
+fn retire_a_damaged_image_with_its_recorded_digest() {
+    let mut flash = Flash::blank();
+    flash.reads = 1; // The check before the activation. A retirement reads no image.
+    let generation = install(&flash.open(), OLD).unwrap();
+    flash.bytes[FIRST as usize] ^= 1;
+    let store = flash.open();
+    assert_eq!(store.retire(generation, digest(NEW)), Err(Error::Digest));
+    store.retire(generation, digest(OLD)).unwrap();
+    let again = store.retire(generation, digest(OLD));
+    assert_eq!(again, Err(Error::Missing));
+    assert_eq!(store.reserve(3 * BLOCK).unwrap().offset(), FIRST);
 }

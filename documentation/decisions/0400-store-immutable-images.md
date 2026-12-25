@@ -31,8 +31,10 @@ A record cannot authorize native code. Authenticate source identity, target, app
 4. Activate a separate generation with the next transaction number. Leave name selection and rollback to the package manager.
 5. Acquire by generation and expected digest. Cache one successful check per slot until retirement or reopen.
    Use `Check::Always` to detect later damage. Failed checks invalidate the cached result. Give the mapping owner a lease.
-6. Retire explicitly. Refuse new leases. Reuse a slot and its extent only after the last of up to 255 readers releases it.
+6. Retire explicitly, by generation and recorded digest. Refuse new leases. Reuse a slot and its extent only after the last of up to 255 readers releases it.
    Stable slot indices avoid a lookup on release. Erase during the write to avoid cleanup writes.
+   Compare the digest of the record and do not hash the image. An owner can thus free the extent of a damaged image. A number that
+   another image uses after a lost activation is refused. A second function without the comparison would permit that error.
 
 ## Journal and recovery
 

@@ -385,7 +385,7 @@ fn measure_store(
         },
     )?;
     black_box(&lease);
-    store.retire(generation)
+    store.retire(generation, digest)
 }
 
 #[cfg(feature = "http_server")]

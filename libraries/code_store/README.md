@@ -11,6 +11,7 @@ Complete writes in order, with the flash rules of `Backend`. Keep execution addr
 
 Use one owner for store operations. A writer excludes other writers and
 retirement. It does not exclude acquisitions, so programs can start during an installation.
+Give `Store::retire` the digest that you recorded. It frees the extent of a damaged image too, but not the image of another owner.
 A lease can move to another thread. Keep it until the mapping has no users.
 An address and digest give no permission to execute code.
 Implement `Backend::mapped` to run [native programs](../native_loader/README.md#running-from-the-code-store) from the store.

@@ -190,9 +190,16 @@ impl<'a> Store<'a> {
     }
 
     /// Stop new acquisitions. Existing leases still exclude this extent.
-    pub fn retire(&self, generation: u32) -> Result<()> {
+    ///
+    /// Compare only the recorded digest, so that a damaged image can also give its
+    /// extent back. The number alone does not identify an image: after a lost
+    /// activation, another one can use it.
+    pub fn retire(&self, generation: u32, expected: Digest) -> Result<()> {
         let mut journal = self.lock_unreserved()?;
         let (slot, mut record) = journal.find(generation)?;
+        if record.digest != expected {
+            return Err(Error::Digest);
+        }
         record.retired = true;
         // Only retired or unused slots can be reserved, and nothing can acquire them
         // until activation, so the bit stays clear through reuse.

@@ -185,6 +185,11 @@ impl Host {
         self.open(&build(self.address, &[])).unwrap()
     }
 
+    fn retire_program(&self) {
+        let digest = digest(&build(self.address, &[]));
+        self.store.retire(1, digest).unwrap();
+    }
+
     /// Whether a new image can use the first extent.
     fn is_free(&self) -> bool {
         self.store
@@ -278,7 +283,7 @@ fn a_running_process_keeps_a_retired_image() {
     let image = host.program();
     let mut program = start(&image, &["a"], None).unwrap();
     assert!(poll(&mut program).is_pending());
-    host.store.retire(1).unwrap();
+    host.retire_program();
     assert!(!host.is_free());
     let missing = Some(Error::Store(StoreError::Missing));
     assert_eq!(start(&image, &["b"], None).err(), missing);
@@ -297,7 +302,7 @@ fn a_cancelled_launch_releases_the_image() {
         for _ in 0..polls {
             assert!(poll(&mut program).is_pending());
         }
-        host.store.retire(1).unwrap();
+        host.retire_program();
         assert!(!host.is_free());
         drop(program);
         assert!(host.is_free());
@@ -334,7 +339,7 @@ async fn a_suspended_worker_keeps_the_image_until_it_stops() {
         let poll = std::future::poll_fn(|context| Poll::Ready(program.as_mut().poll(context)));
         assert!(poll.await.is_pending());
     }
-    host.store.retire(1).unwrap();
+    host.retire_program();
     assert!(!host.is_free());
     drop(program);
     assert!(host.is_free());
