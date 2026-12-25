@@ -1226,3 +1226,217 @@ async fn a_renamed_account_recovers_after_each_write() {
     )
     .await;
 }
+
+#[task::test]
+async fn verify_and_change_user_password_updates_the_password() {
+    let context = fixture().await;
+    let original_password = random_password(&context).await;
+    let new_password = random_password(&context).await;
+    let alice = authentication::user::create_user(&context, "alice", &original_password, None)
+        .await
+        .unwrap();
+    let temporary = format!("/system/accounts/.user-{}.tmp", alice.as_u16());
+
+    authentication::user::verify_and_change_user_password(
+        &context,
+        alice,
+        &original_password,
+        &new_password,
+    )
+    .await
+    .unwrap();
+
+    assert!(!exists(&context, &temporary).await);
+    assert_eq!(
+        authentication::user::authenticate_user(&context, "alice", &new_password)
+            .await
+            .unwrap(),
+        alice
+    );
+    assert_matches!(
+        authentication::user::authenticate_user(&context, "alice", &original_password).await,
+        Err(Error::InvalidPassword)
+    );
+}
+
+#[task::test]
+async fn verify_and_change_user_password_with_wrong_password_changes_nothing() {
+    let context = fixture().await;
+    let original_password = random_password(&context).await;
+    let wrong_password = random_password(&context).await;
+    let new_password = random_password(&context).await;
+    let alice = authentication::user::create_user(&context, "alice", &original_password, None)
+        .await
+        .unwrap();
+    let before = read(&context, "/system/accounts/users/alice").await;
+
+    assert_matches!(
+        authentication::user::verify_and_change_user_password(
+            &context,
+            alice,
+            &wrong_password,
+            &new_password
+        )
+        .await,
+        Err(Error::InvalidPassword)
+    );
+
+    assert_eq!(read(&context, "/system/accounts/users/alice").await, before);
+    assert_eq!(
+        authentication::user::authenticate_user(&context, "alice", &original_password)
+            .await
+            .unwrap(),
+        alice
+    );
+    assert_matches!(
+        authentication::user::authenticate_user(&context, "alice", &new_password).await,
+        Err(Error::InvalidPassword)
+    );
+}
+
+#[task::test]
+async fn verify_and_change_user_password_follows_identifier_after_rename() {
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    let new_password = random_password(&context).await;
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
+        .await
+        .unwrap();
+    let bob = authentication::user::create_user(&context, "bob", &password, None)
+        .await
+        .unwrap();
+
+    // Rename alice to alicia and give the name alice to bob. Both accounts share
+    // the same password, so only resolving by identifier keeps bob unchanged.
+    authentication::user::change_user_name(&context, "alice", "alicia")
+        .await
+        .unwrap();
+    authentication::user::change_user_name(&context, "bob", "alice")
+        .await
+        .unwrap();
+
+    authentication::user::verify_and_change_user_password(
+        &context,
+        alice,
+        &password,
+        &new_password,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        authentication::user::authenticate_user(&context, "alicia", &new_password)
+            .await
+            .unwrap(),
+        alice
+    );
+    assert_matches!(
+        authentication::user::authenticate_user(&context, "alicia", &password).await,
+        Err(Error::InvalidPassword)
+    );
+    assert_eq!(
+        authentication::user::authenticate_user(&context, "alice", &password)
+            .await
+            .unwrap(),
+        bob
+    );
+    assert_matches!(
+        authentication::user::authenticate_user(&context, "alice", &new_password).await,
+        Err(Error::InvalidPassword)
+    );
+}
+
+#[task::test]
+async fn verify_and_change_user_password_refuses_a_record_of_another_identifier() {
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    let new_password = random_password(&context).await;
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
+        .await
+        .unwrap();
+    let bob = authentication::user::create_user(&context, "bob", &password, None)
+        .await
+        .unwrap();
+
+    // Place bob's record at alice's path while the registry maps alice to its identifier.
+    let bob_record = read(&context, "/system/accounts/users/bob").await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/alice",
+        bob_record.as_bytes(),
+    )
+    .await
+    .unwrap();
+
+    assert_matches!(
+        authentication::user::verify_and_change_user_password(
+            &context,
+            alice,
+            &password,
+            &new_password
+        )
+        .await,
+        Err(Error::FailedToGetUserIdentifier(
+            users::Error::InvalidUserIdentifier
+        ))
+    );
+    assert_eq!(
+        read(&context, "/system/accounts/users/alice").await,
+        bob_record
+    );
+    assert_eq!(
+        authentication::user::authenticate_user(&context, "bob", &password)
+            .await
+            .unwrap(),
+        bob
+    );
+}
+
+#[task::test]
+async fn verify_and_change_user_password_fails_after_an_administrator_change() {
+    let random = Box::leak(Box::<PausingRandomDevice>::default());
+    let context = fixture_with_random(random).await;
+
+    let original_password = random_password(&context).await;
+    let administrator_password = random_password(&context).await;
+    let user_password = random_password(&context).await;
+    let alice = authentication::user::create_user(&context, "alice", &original_password, None)
+        .await
+        .unwrap();
+
+    // Pause the administrator change after it reads the record, while it holds ACCOUNT_MUTATIONS.
+    *random.0.lock().unwrap() = true;
+    let mut administrator_change = pin!(authentication::user::change_user_password(
+        &context,
+        "alice",
+        &administrator_password
+    ));
+    pause_at_random(random, administrator_change.as_mut()).await;
+    assert!(!*random.0.lock().unwrap());
+
+    let mut user_change = pin!(authentication::user::verify_and_change_user_password(
+        &context,
+        alice,
+        &original_password,
+        &user_password
+    ));
+    assert_pending(user_change.as_mut()).await;
+
+    administrator_change.await.unwrap();
+    assert_matches!(user_change.await, Err(Error::InvalidPassword));
+    assert_eq!(
+        authentication::user::authenticate_user(&context, "alice", &administrator_password)
+            .await
+            .unwrap(),
+        alice
+    );
+    assert_matches!(
+        authentication::user::authenticate_user(&context, "alice", &original_password).await,
+        Err(Error::InvalidPassword)
+    );
+    assert_matches!(
+        authentication::user::authenticate_user(&context, "alice", &user_password).await,
+        Err(Error::InvalidPassword)
+    );
+}
