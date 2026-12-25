@@ -10,7 +10,8 @@ use alloc::{
 };
 use core::net::Ipv4Addr;
 use file_system::{
-    AccessFlags, ControlCommand, CreateFlags, Flags, Permission, Permissions, Special,
+    AccessFlags, ControlCommand, CreateFlags, DirectSynchronousOperations, Flags, Permission,
+    Permissions, Special,
 };
 use io_error::{Kind, Result};
 use miniserde::{Deserialize, Serialize, json};

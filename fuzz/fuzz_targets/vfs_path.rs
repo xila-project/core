@@ -3,8 +3,8 @@
 use std::sync::OnceLock;
 
 use file_system::{
-    AccessFlags, Attributes, BaseOperations, Context, CreateFlags, DirectBaseOperations,
-    FileSystemOperations, Flags, MemoryDevice, Path,
+    AccessFlags, Attributes, BaseOperations, Context, CreateFlags, DirectSynchronousOperations,
+    FileSystemOperations, Flags, MemoryDevice, Path, SynchronousOperations,
 };
 use libfuzzer_sys::fuzz_target;
 use task::TaskIdentifier;
@@ -55,12 +55,12 @@ fn create_image(device: &'static MemoryDevice<BLOCK_SIZE>) -> Vec<u8> {
             file_system
                 .lookup_file(&mut context, path, AccessFlags::Write.into())
                 .unwrap();
-            BaseOperations::write_sync(&file_system, &mut context, content, 0).unwrap();
+            SynchronousOperations::write_sync(&file_system, &mut context, content, 0).unwrap();
             BaseOperations::close(&file_system, &mut context).unwrap();
         }
     }
     let mut image = vec![0; DEVICE_SIZE];
-    DirectBaseOperations::read_sync(device, &mut image, 0).unwrap();
+    DirectSynchronousOperations::read_sync(device, &mut image, 0).unwrap();
     image
 }
 
@@ -129,7 +129,7 @@ fuzz_target!(|data: &[u8]| {
 
 async fn run(managers: &'static Managers, task: TaskIdentifier, data: &[u8]) {
     {
-        DirectBaseOperations::write_sync(managers.device, &managers.image, 0).unwrap();
+        DirectSynchronousOperations::write_sync(managers.device, &managers.image, 0).unwrap();
         let file_system = virtual_file_system::initialize(
             managers.task,
             managers.users,

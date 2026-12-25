@@ -1,6 +1,7 @@
 extern crate std;
 use super::*;
 use core::task::{Context as TaskContext, Poll, Waker};
+use file_system::SynchronousOperations;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -38,7 +39,7 @@ fn empty_read_waits_for_write_without_self_waking() {
     }
     assert_eq!(count.0.load(Ordering::SeqCst), 0);
     assert_eq!(
-        BaseOperations::write_sync(&pipe, &mut writer, b"a", 0),
+        SynchronousOperations::write_sync(&pipe, &mut writer, b"a", 0),
         Ok(1)
     );
     assert_eq!(count.0.load(Ordering::SeqCst), 1);
@@ -58,7 +59,7 @@ fn full_write_waits_for_space_and_last_reader_close() {
     let (count, waker) = counter();
     let mut cx = TaskContext::from_waker(&waker);
     assert_eq!(
-        BaseOperations::write_sync(&pipe, &mut writer, b"a", 0),
+        SynchronousOperations::write_sync(&pipe, &mut writer, b"a", 0),
         Ok(1)
     );
     assert_eq!(
@@ -66,7 +67,7 @@ fn full_write_waits_for_space_and_last_reader_close() {
         Poll::Pending
     );
     assert_eq!(
-        BaseOperations::read_sync(&pipe, &mut reader, &mut [0], 0),
+        SynchronousOperations::read_sync(&pipe, &mut reader, &mut [0], 0),
         Ok(1)
     );
     assert_eq!(count.0.load(Ordering::SeqCst), 1);
@@ -103,14 +104,14 @@ fn independent_waiters_replacement_cancellation_and_eof() {
     pipe.close(&mut second).unwrap();
     let mut reused = pipe.open_context(AccessFlags::Read).unwrap();
     assert_eq!(
-        BaseOperations::write_sync(&pipe, &mut writer, b"x", 0),
+        SynchronousOperations::write_sync(&pipe, &mut writer, b"x", 0),
         Ok(1)
     );
     assert_eq!(old.0.load(Ordering::SeqCst), 0);
     assert_eq!(new.0.load(Ordering::SeqCst), 1);
     pipe.close(&mut writer).unwrap();
     assert_eq!(
-        BaseOperations::read_sync(&pipe, &mut reused, &mut [0], 0),
+        SynchronousOperations::read_sync(&pipe, &mut reused, &mut [0], 0),
         Ok(1)
     );
     assert_eq!(
@@ -154,7 +155,7 @@ fn data_before_registration_and_zero_length_io_complete_immediately() {
         Poll::Ready(Ok(0))
     );
     assert_eq!(
-        BaseOperations::write_sync(&pipe, &mut writer, b"x", 0),
+        SynchronousOperations::write_sync(&pipe, &mut writer, b"x", 0),
         Ok(1)
     );
     assert_eq!(
@@ -210,9 +211,9 @@ fn wake_and_replaced_cancelled_waker_drop_run_outside_lock() {
         assert!(BaseOperations::read(&*pipe, &mut reader, &mut cx, &mut [0], 0).is_pending());
     }
     assert_eq!(calls.0.load(Ordering::SeqCst), 1); // Replacement dropped old waker.
-    BaseOperations::write_sync(&*pipe, &mut writer, b"x", 0).unwrap();
+    SynchronousOperations::write_sync(&*pipe, &mut writer, b"x", 0).unwrap();
     assert_eq!(calls.0.load(Ordering::SeqCst), 3); // Wake and final drop.
-    BaseOperations::read_sync(&*pipe, &mut reader, &mut [0], 0).unwrap();
+    SynchronousOperations::read_sync(&*pipe, &mut reader, &mut [0], 0).unwrap();
     {
         let waker = make_waker();
         let mut cx = TaskContext::from_waker(&waker);
@@ -232,26 +233,26 @@ fn duplicate_writers_with_same_waker_re_register_after_losing_space_race() {
     let mut second = pipe.clone_context(&first).unwrap();
     let (count, waker) = counter();
     let mut cx = TaskContext::from_waker(&waker);
-    BaseOperations::write_sync(&pipe, &mut first, b"a", 0).unwrap();
+    SynchronousOperations::write_sync(&pipe, &mut first, b"a", 0).unwrap();
     assert!(BaseOperations::write(&pipe, &mut first, &mut cx, b"b", 0).is_pending());
     assert!(BaseOperations::write(&pipe, &mut second, &mut cx, b"c", 0).is_pending());
     assert_eq!(count.0.load(Ordering::SeqCst), 0);
     let mut byte = [0];
-    BaseOperations::read_sync(&pipe, &mut reader, &mut byte, 0).unwrap();
+    SynchronousOperations::read_sync(&pipe, &mut reader, &mut byte, 0).unwrap();
     assert_eq!(count.0.load(Ordering::SeqCst), 2);
     assert_eq!(
         BaseOperations::write(&pipe, &mut first, &mut cx, b"b", 0),
         Poll::Ready(Ok(1))
     );
     assert!(BaseOperations::write(&pipe, &mut second, &mut cx, b"c", 0).is_pending());
-    BaseOperations::read_sync(&pipe, &mut reader, &mut byte, 0).unwrap();
+    SynchronousOperations::read_sync(&pipe, &mut reader, &mut byte, 0).unwrap();
     assert_eq!(&byte, b"b");
     assert_eq!(count.0.load(Ordering::SeqCst), 3);
     assert_eq!(
         BaseOperations::write(&pipe, &mut second, &mut cx, b"c", 0),
         Poll::Ready(Ok(1))
     );
-    BaseOperations::read_sync(&pipe, &mut reader, &mut byte, 0).unwrap();
+    SynchronousOperations::read_sync(&pipe, &mut reader, &mut byte, 0).unwrap();
     assert_eq!(&byte, b"c");
 }
 
@@ -275,9 +276,9 @@ fn close_detaches_live_waiter_before_slot_is_reused() {
     pipe.close(&mut old_reader).unwrap(); // No prior cancellation.
     let mut replacement = pipe.open_context(AccessFlags::Read).unwrap();
     // A write before replacement registration must not wake the old slot.
-    BaseOperations::write_sync(&pipe, &mut writer, b"a", 0).unwrap();
+    SynchronousOperations::write_sync(&pipe, &mut writer, b"a", 0).unwrap();
     assert_eq!(old.0.load(Ordering::SeqCst), 0);
-    BaseOperations::read_sync(&pipe, &mut replacement, &mut [0], 0).unwrap();
+    SynchronousOperations::read_sync(&pipe, &mut replacement, &mut [0], 0).unwrap();
     assert!(
         BaseOperations::read(
             &pipe,
@@ -288,7 +289,7 @@ fn close_detaches_live_waiter_before_slot_is_reused() {
         )
         .is_pending()
     );
-    BaseOperations::write_sync(&pipe, &mut writer, b"b", 0).unwrap();
+    SynchronousOperations::write_sync(&pipe, &mut writer, b"b", 0).unwrap();
     assert_eq!(old.0.load(Ordering::SeqCst), 0);
     assert_eq!(new.0.load(Ordering::SeqCst), 1);
 }

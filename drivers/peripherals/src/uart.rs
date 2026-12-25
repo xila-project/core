@@ -444,6 +444,7 @@ mod tests {
     extern crate std;
     use super::{BaseOperations, Context, TaskContext, UartHandle};
     use core::sync::atomic::{AtomicUsize, Ordering};
+    use file_system::SynchronousOperations;
     use io_error::Kind;
     use peripherals::uart::{Capabilities, LoopbackUart};
     use std::{

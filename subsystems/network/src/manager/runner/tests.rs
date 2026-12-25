@@ -12,7 +12,7 @@ use embassy_futures::{
 };
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations,
+    DirectSynchronousOperations, MountOperations,
 };
 use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 use shared::AnyByLayout;

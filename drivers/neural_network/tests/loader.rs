@@ -11,7 +11,7 @@ use device::neural_network::{
     SET_INPUT_INDEX, SET_OUTPUT_INDEX, TensorInfo,
 };
 use drivers_neural_network::{LoaderDevice, NeuralNetworkDevice};
-use file_system::{BaseOperations, Context, ControlCommand};
+use file_system::{BaseOperations, Context, ControlCommand, SynchronousOperations};
 use io_error::{Kind, Result};
 use neural_network::{Backend, LoadOptions, Loader, ModelBuffer, ModelEncoding};
 use shared::AnyByLayout;

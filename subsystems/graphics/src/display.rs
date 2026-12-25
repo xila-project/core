@@ -1,5 +1,5 @@
 use alloc::boxed::Box;
-use file_system::{ControlCommand, DirectCharacterDevice};
+use file_system::{ControlCommand, DirectCharacterDevice, DirectSynchronousOperations};
 use shared::AnyByLayout;
 
 #[cfg(feature = "screen_idle")]

@@ -3,7 +3,7 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec;
 use embassy_sync::once_lock::OnceLock;
-use file_system::DirectCharacterDevice;
+use file_system::{DirectCharacterDevice, DirectSynchronousOperations};
 use io_error::{Kind, Result};
 use p256::{
     PublicKey, SecretKey,
