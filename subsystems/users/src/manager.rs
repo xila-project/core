@@ -127,14 +127,10 @@ impl Manager {
     }
 
     /// Return the smallest available user identifier that can also identify a private group.
+    /// It is not one of the identifiers in `reserved`.
     ///
     /// Return [`Error::TooManyUsers`] if no identifier is available.
-    pub fn get_new_private_user_identifier(&self) -> Result<UserIdentifier> {
-        self.find_user_identifier(true, &[])
-    }
-
-    /// [`Self::get_new_private_user_identifier`] without the identifiers in `reserved`.
-    pub fn get_new_private_user_identifier_except(
+    pub fn get_new_private_user_identifier(
         &self,
         reserved: &[UserIdentifier],
     ) -> Result<UserIdentifier> {

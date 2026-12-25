@@ -508,7 +508,7 @@ pub(crate) async fn create_user_locked(
         (Some(group), _) => UserIdentifier::new(group.as_u16()),
         (None, Some(identifier)) => identifier,
         (None, None) => users_manager
-            .get_new_private_user_identifier_except(&home_owners(context).await?)
+            .get_new_private_user_identifier(&home_owners(context).await?)
             .map_err(Error::FailedToGetNewUserIdentifier)?,
     };
 
@@ -581,24 +581,22 @@ pub(crate) async fn create_user_locked(
 async fn home_owners(context: &Context<'_>) -> Result<Vec<UserIdentifier>> {
     let virtual_file_system = context.virtual_file_system;
     let task = context.task;
-    let mut directory = match Directory::open(virtual_file_system, task, Path::USERS).await {
-        Ok(directory) => directory,
-        Err(io_error::Kind::NotFound) => return Ok(Vec::new()),
-        Err(error) => return Err(Error::FailedToProvisionUserHome(error)),
-    };
+    let mut directory = Directory::open(virtual_file_system, task, Path::USERS)
+        .await
+        .map_err(Error::FailedToProvisionUserHome)?;
     let mut owners = Vec::new();
     let result = async {
         while let Some(entry) = directory.read().await? {
-            let Some(path) = Path::USERS.append(&entry.name) else {
-                continue;
-            };
+            let path = entry
+                .join_path(Path::USERS)
+                .ok_or(io_error::Kind::InvalidPath)?;
             match virtual_file_system
                 .get_link_statistics_for_task(task, &path)
                 .await
             {
                 Ok(statistics) => owners.push(statistics.user),
-                // An entry without an owner gives no identifier.
-                Err(io_error::Kind::NotFound | io_error::Kind::MissingAttribute) => {}
+                // An entry without attributes has no owner.
+                Err(io_error::Kind::MissingAttribute) => {}
                 Err(error) => return Err(error),
             }
         }
