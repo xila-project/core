@@ -62,7 +62,12 @@ more word. A separate signed list would change 57 and 73 words for C and
 26 and 27 for Rust. It would also add 120 to 308 bytes per file and require
 a conversion before signing. The ELF table needs no extra package field.
 
-The fixed writer and stored open used 10330 bytes of Thumb flash. The
+The Arm SDK `hexdump` link had 117 relative relocations and a 1360-byte
+prefix. It fits the table limit. Its 28 bytes of writable `getopt` state
+still prevent installation. The linker checks the prefix size before signing.
+
+Before the section header and digest error changes, the fixed writer
+and stored open used 10330 bytes of Thumb flash. The
 list used 12424 bytes in total. The ELF implementation used 13376 bytes,
 including changes to shared checks. The extra 952 bytes avoid a second
 signed description of the same relocations. Binding the accessor increased

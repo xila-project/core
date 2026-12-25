@@ -465,9 +465,25 @@ mod installation {
         assert_eq!(unsafe { host.write.add(FIRST).read() }, 0);
         file[18] ^= 1;
         file[9] ^= 1;
+        assert_eq!(install(&host, file, expected), Err(Error::SourceDigest));
+        assert!(host.is_free());
+    }
+
+    #[test]
+    fn distinguishes_flash_damage_from_a_wrong_source_digest() {
+        let host = Host::new();
+        let mut file = build(0, &[]);
+        let expected = digest(&file);
+        let size = file.len() as u32;
+        let count = prefix_size(&file).unwrap();
+        let (prefix, body) = file.split_at_mut(count);
+        let mut installation = Installation::begin(host.store, size, prefix).unwrap();
+        installation.write(body).unwrap();
+        // SAFETY: the writer has released the mapping between operations.
+        unsafe { *host.write.add(FIRST) ^= 1 };
         assert_eq!(
-            install(&host, file, expected),
-            Err(Error::Store(StoreError::Digest))
+            installation.verify(expected).err(),
+            Some(Error::Store(StoreError::Digest))
         );
         assert!(host.is_free());
     }

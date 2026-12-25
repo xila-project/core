@@ -90,6 +90,9 @@ pub enum Error {
     InvalidXtensaInfo,
     /// The Xtensa call ABI or literal mode differs from the firmware.
     IncompatibleXtensaConfiguration,
+    /// The input file differs from its authenticated digest.
+    #[cfg(feature = "install_stored_image")]
+    SourceDigest,
     #[cfg(feature = "stored_image")]
     Store(code_store::Error),
     /// A stored image is not linked at the address where the store maps it.

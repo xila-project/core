@@ -27,6 +27,7 @@ SECTIONS {
   .rel.dyn : { *(.rel.*) } :rodata
   .rela.dyn : { *(.rela.*) } :rodata
   .dynamic (READONLY) : { *(.dynamic) } :rodata :dynamic
+  ASSERT(DATA_BASE != 0 || ALIGN(16) <= 4096, "Too many relocations for installation")
   . = ALIGN(16);
   .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } :rodata
   /* Only the linker or the installer writes these addresses. */

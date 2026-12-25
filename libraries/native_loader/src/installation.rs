@@ -67,8 +67,11 @@ impl<'s, 'a, 'p> Installation<'s, 'a, 'p> {
     /// Verify the signed source digest, readback and the mapped ELF before activation.
     /// Save the returned digest and generation in the protected claim before activation.
     pub fn verify(self, expected: Digest) -> Result<(Verified<'s, 'a>, Digest), Error> {
-        if self.failed || self.original.finish() != expected {
-            return Err(Error::Store(code_store::Error::Digest));
+        if self.failed {
+            return Err(Error::Store(code_store::Error::Storage));
+        }
+        if self.original.finish() != expected {
+            return Err(Error::SourceDigest);
         }
         let digest = self.stored.finish();
         let verified = self.writer.verify(digest).map_err(Error::Store)?;

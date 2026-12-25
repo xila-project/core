@@ -248,6 +248,12 @@ to zero. Sign the ELF file after stripping it.
 6. Save the verified generation and the returned digest in a protected claim
    before `activate`. Use these values for `StoredImage::open` after restart.
 
+Keep the section headers. The loader uses them to detect writable sections
+and incomplete relocation tables. Treat `SourceDigest` and invalid ELF or ABI
+errors as permanent for the same file and firmware. Retry `Store(Digest)`
+after a flash readback failure. Retry `StoredPlacement` at another extent
+when the segment alignment exceeds 4096 bytes.
+
 Only relative relocations with symbol index zero are supported. Each target
 must be word-aligned, follow the prefix and precede the next target.
 See [decision 0424](../../documentation/decisions/0424-relocate-native-images-during-installation.md)

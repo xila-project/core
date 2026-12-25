@@ -45,6 +45,12 @@ impl<'a> Relocations<'a> {
             return Err(Error::InvalidHeader);
         }
         let elf = Elf::<A>::parse_image(bytes, length, false, false)?;
+        // A missing section table hides writable storage and truncated relocations.
+        if A::word_at(bytes, 24 + 2 * A::WORD) == Some(0)
+            || super::u16_at(bytes, A::HEADER - 4) == Some(0)
+        {
+            return Err(Error::InvalidSectionHeaders);
+        }
         if elf.start != 0 || address == 0 {
             return Err(Error::StoredPlacement);
         }

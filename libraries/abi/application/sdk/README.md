@@ -264,10 +264,13 @@ llvm-objcopy --strip-all --set-section-flags .got=alloc,readonly,contents \
 ```
 
 LLD marks these sections writable. Clear this flag only on linker metadata
-and relocated constants. Keep the relocation table and target attributes.
+and relocated constants. Keep the section headers, relocation table and target
+attributes. Use `--strip-all`. The installer rejects `--strip-sections` output.
 Sign the resulting ELF file. Use it with the `install_stored_image` feature.
 The table must fit in the first 4096 bytes with the headers, notes and dynamic
-section. The installer accepts one table in increasing target order.
+section. The linker checks this limit. Allow about 460 pointers on Arm or
+300 on RISC-V. Each relocated pointer in a string or function table uses
+one entry. The installer accepts one table in increasing target order.
 
 ## Link an SDK example
 
