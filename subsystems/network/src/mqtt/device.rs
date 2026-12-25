@@ -19,6 +19,7 @@ use crate::Manager;
 
 /// The most that an MQTT packet adds to the frame that carries its fields: the fixed header,
 /// the packet identifier and the property length. A frame must fit the transmit buffer with it.
+/// A command that waits for an acknowledgement has less room: see [`Connect::reserved_size`].
 const PACKET_OVERHEAD: usize = 8;
 
 /// What `write` does with a command.
@@ -165,11 +166,20 @@ impl BaseOperations for MqttClientDevice {
         _: Size,
     ) -> Poll<Result<usize>> {
         let shared = Self::shared(context)?;
-        if buffer.len() + PACKET_OVERHEAD > usize::from(self.configuration.transmit_buffer_size) {
+        let transmit_buffer_size = usize::from(self.configuration.transmit_buffer_size);
+        if buffer.len() + PACKET_OVERHEAD > transmit_buffer_size {
             return Poll::Ready(Err(Kind::MessageTooLarge));
         }
         let command = Command::parse(buffer)?;
         let is_connect = matches!(command, Command::Connect(_));
+        let room = match &command {
+            // The room is not larger than the buffer, so it fits 16 bits.
+            Command::Connect(connect) => {
+                transmit_buffer_size.saturating_sub(connect.reserved_size()) as u16
+            }
+            _ => 0,
+        };
+        let is_acknowledged = command.is_acknowledged();
         let can_resume = matches!(
             command,
             Command::Connect(Connect {
@@ -191,12 +201,18 @@ impl BaseOperations for MqttClientDevice {
             (Phase::Idle, true) => {
                 state.phase = Phase::Running;
                 state.can_resume = can_resume;
+                state.room = room;
                 Ok(Action::Start)
             }
             (Phase::Idle, false) => Err(Kind::NotConnected),
             (Phase::Running | Phase::Finished, true) => Err(Kind::InvalidState),
             (Phase::Finished, false) => Err(Kind::BrokenPipe),
             (Phase::Running, false) if is_quality_2 && state.can_resume => Err(Kind::Unsupported),
+            (Phase::Running, false)
+                if is_acknowledged && buffer.len() > usize::from(state.room) =>
+            {
+                Err(Kind::MessageTooLarge)
+            }
             (Phase::Running, false) => Ok(Action::Queue),
         });
         match action? {

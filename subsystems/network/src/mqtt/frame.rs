@@ -17,6 +17,14 @@ use device::mqtt::{
 };
 use io_error::{Kind, Result};
 
+/// The most that the other fields of the `CONNECT` packet and those of the packet of the command
+/// need, less the header of the command frame. The client library `minimq` 0.13 needs 18 bytes
+/// (MQTT 3.1.1 without credentials) to 43 bytes (MQTT 5 with a will), and one more for a packet
+/// above 16 KiB. The tests write the largest frames that this limit permits.
+const PACKET_FIELDS: usize = 44;
+/// The longest client identifier of the client library, also when an MQTT 5 broker assigns it.
+const MAXIMUM_IDENTIFIER_LENGTH: usize = 64;
+
 /// A parsed `CONNECT` command. The fields borrow the frame.
 pub(super) struct Connect<'a> {
     pub version: u8,
@@ -30,6 +38,26 @@ pub(super) struct Connect<'a> {
     pub password: &'a [u8],
     #[cfg(feature = "mqtt_last_will")]
     pub will: Option<Will<'a>>,
+}
+
+impl Connect<'_> {
+    /// The part of the transmit buffer that a frame of a command with an acknowledgement cannot
+    /// use. The client library keeps the size of the `CONNECT` packet free.
+    pub(super) fn reserved_size(&self) -> usize {
+        let identifier = if self.version == PROTOCOL_5 && self.client_identifier.is_empty() {
+            MAXIMUM_IDENTIFIER_LENGTH
+        } else {
+            self.client_identifier.len()
+        };
+        #[cfg(feature = "mqtt_last_will")]
+        let will = self
+            .will
+            .as_ref()
+            .map_or(0, |will| will.topic.len() + will.payload.len());
+        #[cfg(not(feature = "mqtt_last_will"))]
+        let will = 0;
+        PACKET_FIELDS + identifier + self.user_name.len() + self.password.len() + will
+    }
 }
 
 /// The last will of a `CONNECT` command.
@@ -136,6 +164,15 @@ impl<'a> Will<'a> {
 }
 
 impl<'a> Command<'a> {
+    /// Whether the broker acknowledges the command. The client keeps it until that moment.
+    pub(super) fn is_acknowledged(&self) -> bool {
+        match self {
+            Self::Subscribe { .. } | Self::Unsubscribe { .. } => true,
+            Self::Publish { quality, .. } => *quality != 0,
+            Self::Connect(_) | Self::Disconnect => false,
+        }
+    }
+
     /// Parse one complete frame. Reject a length that differs from the frame size.
     pub(super) fn parse(frame: &'a [u8]) -> Result<Self> {
         if frame.len() < HEADER_SIZE {

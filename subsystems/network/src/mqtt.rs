@@ -22,9 +22,8 @@
 //! `CONNECT`, `read` fails with `NotConnected`.
 //!
 //! A command waits while the buffers or the slots of the client hold publications that the broker
-//! has not acknowledged. The wait ends when the broker acknowledges them. A command that does
-//! not fit an empty buffer ends the session. A frame must be at least eight bytes shorter than
-//! the transmit buffer, so that its packet fits an empty buffer.
+//! has not acknowledged. The wait ends when the broker acknowledges them. `write` refuses a
+//! command that cannot fit an empty buffer. See "Size of a command".
 //!
 //! The application writes `DISCONNECT`, or closes the device, to end the session. When the
 //! application closes the device, the session sends the commands that the device accepted, for
@@ -36,6 +35,32 @@
 //! takes at most fifteen seconds. It does not wait for acknowledgements.
 //! The application must write `DISCONNECT` and read until `DISCONNECTED` when it needs the end
 //! state of the session. It must wait for the results of its commands before `DISCONNECT`.
+//!
+//! # Size of a command
+//!
+//! `write` fails with `MessageTooLarge` when a frame is not at least eight bytes shorter than the
+//! transmit buffer. Such a QoS 0 publication always fits.
+//!
+//! A QoS 1 or 2 publication, a `SUBSCRIBE` and an `UNSUBSCRIBE` have less room. They stay in the
+//! transmit buffer until the broker acknowledges them, and the client keeps the size of the
+//! `CONNECT` packet free there. `write` fails with `MessageTooLarge` when such a frame is larger
+//! than the transmit buffer less the sum of:
+//!
+//! - 44 bytes;
+//! - the client identifier, or 64 bytes for an empty one with MQTT 5, because the broker assigns
+//!   one;
+//! - the user name, the password, the will topic and the will payload.
+//!
+//! For example, a client identifier of 64 bytes, and a user name and a password of 128 bytes
+//! each, leave 660 bytes for a frame in the default buffer of 1 KiB. The session continues after
+//! the error. Send a long message that needs no acknowledgement with QoS 0.
+//!
+//! The limit is a simple rule for all sessions, not the exact room. The client could send a frame
+//! that is up to 26 bytes longer (MQTT 3.1.1) or 11 bytes longer (MQTT 5). A short client
+//! identifier from the broker adds up to 64 bytes to this difference.
+//!
+//! `write` does not check the maximum packet size of an MQTT 5 broker, because the client library
+//! does not tell it. A longer command ends the session with `MessageTooLarge` in `DISCONNECTED`.
 //!
 //! # Results
 //!
@@ -49,18 +74,19 @@
 //!
 //! A session allocates its buffers when it starts. [`Configuration`] sets the receive and
 //! transmit buffers of the client. The receive buffer must hold the largest incoming packet.
-//! The transmit buffer must hold the largest command frame, with eight bytes more, and the
-//! QoS 1 and 2 publications that wait for an acknowledgement. A plain TCP session adds two
-//! socket buffers of 1 KiB. The table of the results has 128 bytes. A TLS session adds the buffers of the TLS service. One incoming
-//! message waits in a queue, one more waits for the application to read it, and one more waits
-//! for room in the queue. While they wait, the session does not read from the broker.
+//! The transmit buffer must hold the largest command frame, with eight bytes more. It must also
+//! hold the commands that wait for an acknowledgement, with the size of the `CONNECT` packet. A
+//! plain TCP session adds two socket buffers of 1 KiB. The table of the results has 128 bytes. A
+//! TLS session adds the buffers of the TLS service. One incoming message waits in a queue, one
+//! more waits for the application to read it, and one more waits for room in the queue. While
+//! they wait, the session does not read from the broker.
 //!
 //! # Errors
 //!
 //! Any failure of the session ends it. The `DISCONNECTED` event holds the error kind. A broker
-//! that rejects the connection or a subscription gives `ProtocolError`. A publication that
-//! cannot fit the buffers gives `MessageTooLarge`. A client identifier longer than 64 bytes
-//! gives `InvalidArgument`.
+//! that rejects the connection or a subscription gives `ProtocolError`. A `CONNECT`
+//! packet that does not fit the transmit buffer, or a command that is too long for the broker,
+//! gives `MessageTooLarge`. A client identifier longer than 64 bytes gives `InvalidArgument`.
 //!
 //! # Limits
 //!

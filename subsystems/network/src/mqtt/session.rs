@@ -69,6 +69,8 @@ impl Event {
 
 pub(super) struct State {
     pub phase: Phase,
+    /// The largest frame of a command that waits for an acknowledgement.
+    pub room: u16,
     /// The broker can resume the session. It then keeps the packet identifiers of unfinished
     /// QoS 2 publications, but the client library starts at 1 again. The broker can take a new
     /// message for an old one, discard it and acknowledge it, so the device refuses QoS 2.
@@ -102,6 +104,7 @@ impl Shared {
             closed: AtomicBool::new(false),
             state: Mutex::new(RefCell::new(State {
                 phase: Phase::Idle,
+                room: 0,
                 can_resume: false,
                 partial: None,
                 end_of_stream: false,
