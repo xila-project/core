@@ -24,7 +24,9 @@ fi
 
 temporary="$(mktemp "${destination}.XXXXXX")"
 trap 'rm -f "$temporary"' EXIT
-curl --fail --location --silent --show-error --retry 3 "$url" --output "$temporary"
+# curl doubles the delay after each error: seven attempts take about one minute.
+curl --fail --location --silent --show-error --connect-timeout 30 --max-time 300 \
+  --retry 6 --retry-all-errors "$url" --output "$temporary"
 if ! valid_font "$temporary"; then
   echo "Downloaded Japanese font failed OpenType header or pinned Git blob integrity check" >&2
   exit 1
