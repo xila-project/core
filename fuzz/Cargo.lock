@@ -1422,8 +1422,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "smoltcp"
 version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6f8b28ad56c6e35524a37dd492af5d1a47e31e1a4d175cd12f89c075f01980f"
+source = "git+https://github.com/smoltcp-rs/smoltcp?rev=278d3b404d3737c8a145637eba73a162c9244eb5#278d3b404d3737c8a145637eba73a162c9244eb5"
 dependencies = [
  "bitflags 1.3.2",
  "byteorder",

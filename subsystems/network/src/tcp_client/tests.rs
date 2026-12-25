@@ -196,12 +196,10 @@ async fn a_failed_connection_stays_failed() {
         slow.timeout_milliseconds = 100;
         // No listener on this port, and a name that no server knows: the
         // loopback interface has no name server.
-        // The silent host comes last: while the stack searches its hardware address,
-        // smoltcp sends no other address request on this interface.
         for (parameters, expected) in [
+            (slow, Some(Kind::TimedOut)),
             (parameters("127.0.0.1", 52005), Some(Kind::ConnectionReset)),
             (parameters("server.invalid", 52006), None),
-            (slow, Some(Kind::TimedOut)),
         ] {
             let mut context = open(&device);
             let error = connect(&device, &mut context, &parameters)
