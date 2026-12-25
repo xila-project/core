@@ -29,12 +29,10 @@ code_store = ["xila/code_store"]
 console_protocol = ["dep:console_protocol"]
 console_protocol_debugging = ["console_protocol", "console_protocol/debugging"]
 graphics = ["xila/graphics", "xila/graphics_rendering_rgb565"]
-# A logger, without and with the log ring buffer and `/devices/log`.
-log_console = []
+# The log ring buffer and `/devices/log`.
 log_ring = [
   "dep:drivers_core",
   "drivers_core/log_device",
-  "log_console",
   "xila/log_ring_buffer",
 ]
 graphics_capture = ["graphics", "xila/graphics_user_interface_inspection"]

@@ -3,22 +3,22 @@
   "profile": "release-embedded",
   "profiles": {
     "default": {
-      ".text": 173276,
-      ".rodata": 5632,
-      ".data": 120,
-      ".bss": 20
+      ".text": 176484,
+      ".rodata": 12192,
+      ".data": 128,
+      ".bss": 40
     },
     "graphics": {
-      ".text": 497708,
-      ".rodata": 87796,
-      ".data": 208,
-      ".bss": 1052
+      ".text": 503932,
+      ".rodata": 93560,
+      ".data": 216,
+      ".bss": 1072
     },
     "multicast_dns": {
-      ".text": 189876,
-      ".rodata": 6088,
-      ".data": 120,
-      ".bss": 24
+      ".text": 195276,
+      ".rodata": 13712,
+      ".data": 128,
+      ".bss": 44
     }
   }
 }
