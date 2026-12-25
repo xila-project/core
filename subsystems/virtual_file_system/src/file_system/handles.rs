@@ -380,9 +380,7 @@ impl VirtualFileSystem {
         if exists {
             match attributes.get_kind() {
                 Some(Kind::SymbolicLink) => return Err(io_error::Kind::SymlinkLoop),
-                Some(Kind::Directory) if matches!(root, Some(LookupRoot::Pinned(_))) => {
-                    return Err(io_error::Kind::IsADirectory);
-                }
+                Some(Kind::Directory) => return Err(io_error::Kind::IsADirectory),
                 _ => {}
             }
             match self.check_target_permissions_with_parent(
@@ -395,8 +393,7 @@ impl VirtualFileSystem {
             ) {
                 // The backend reports the kind of an attribute-less file, but
                 // it has no owner to check. A create replaces it, also without
-                // truncate: no caller gets the old content. An attribute-less
-                // directory keeps the error.
+                // truncate: no caller gets the old content.
                 Err(io_error::Kind::MissingAttribute)
                     if open.contains(CreateFlags::Create)
                         && attributes.get_kind() == Some(&Kind::File) =>
