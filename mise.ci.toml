@@ -315,9 +315,11 @@ cargo-llvm-cov llvm-cov --no-report --locked --workspace --features xila/graphic
 # Most peripheral classes are features that the workspace run leaves off. A second
 # run adds the coverage of all of them without a change to the other packages.
 cargo-llvm-cov llvm-cov --no-report --locked -p xila-drivers-peripherals --all-features --coverage-host-only --no-rustc-wrapper
-# The execution tests load real shared libraries. The other tests of this package
-# need the built software development kit.
-cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features shared_libraries --test native --coverage-host-only --no-rustc-wrapper
+# The execution tests load real shared libraries. They need native-dev. The other
+# tests of this package need the built software development kit.
+cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-dev,shared_libraries --test native --coverage-host-only --no-rustc-wrapper
+# Without native-dev, only the programs of installed packages start.
+cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-executables --lib --test installed --coverage-host-only --no-rustc-wrapper
 cargo-llvm-cov llvm-cov report --locked --coverage-host-only --lcov --output-path lcov.info
 """
 
