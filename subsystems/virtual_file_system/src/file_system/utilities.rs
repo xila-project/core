@@ -10,7 +10,7 @@ use io_error::Result;
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 
-pub(crate) const MAX_PATH_LENGTH: usize = 4096;
+const MAX_PATH_LENGTH: usize = 4096;
 const MAX_SYMLINKS: usize = 40;
 
 /// Registry of mounted devices or pipes, sorted by inode.

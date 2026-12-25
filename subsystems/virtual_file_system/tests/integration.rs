@@ -755,31 +755,43 @@ async fn clear_temporary_removes_deep_and_branching_directories() {
 #[cfg(target_os = "linux")]
 #[test]
 async fn clear_temporary_removes_a_tree_that_a_rename_made_too_long() {
-    let (task, vfs) = initialize().await;
-    vfs.create_directory(task, &Path::TEMPORARY).await.unwrap();
-    // Two trees, each shorter than the limit of a path.
-    let names = ["a".repeat(250), "b".repeat(250)];
-    let mut deepest = [String::from("/temporary"), String::from("/temporary")];
-    for (path, name) in deepest.iter_mut().zip(&names) {
-        for _ in 0..9 {
-            *path = format!("{path}/{name}");
-            vfs.create_directory(task, &Path::from_str(path))
-                .await
-                .unwrap();
+    // The second case uses the first name that a moved directory would get.
+    for top in ["c", "~0"] {
+        let (task, vfs) = initialize().await;
+        vfs.create_directory(task, &Path::TEMPORARY).await.unwrap();
+        let top = format!("/temporary/{top}");
+        vfs.create_directory(task, &Path::from_str(&top))
+            .await
+            .unwrap();
+        // Two trees, each shorter than the limit of a path.
+        let names = ["a".repeat(250), "b".repeat(250)];
+        let mut deepest = [top, String::from("/temporary")];
+        for (path, name) in deepest.iter_mut().zip(&names) {
+            for _ in 0..9 {
+                *path = format!("{path}/{name}");
+                vfs.create_directory(task, &Path::from_str(path))
+                    .await
+                    .unwrap();
+            }
         }
-    }
-    // One rename makes paths that are longer than the limit.
-    let second = format!("/temporary/{}", names[1]);
-    let moved = format!("{}/{}", deepest[0], names[1]);
-    vfs.rename(task, &Path::from_str(&second), &Path::from_str(&moved))
-        .await
-        .unwrap();
+        // One rename makes paths that are longer than the limit.
+        let second = format!("/temporary/{}", names[1]);
+        let moved = format!("{}/{}", deepest[0], names[1]);
+        vfs.rename(task, &Path::from_str(&second), &Path::from_str(&moved))
+            .await
+            .unwrap();
 
-    virtual_file_system::hierarchy::clear_temporary(vfs, task)
-        .await
-        .unwrap();
-    let first = format!("/temporary/{}", names[0]);
-    assert!(vfs.get_statistics(&Path::from_str(&first)).await.is_err());
+        virtual_file_system::hierarchy::clear_temporary(vfs, task)
+            .await
+            .unwrap();
+        let mut directory = virtual_file_system::Directory::open(vfs, task, Path::TEMPORARY)
+            .await
+            .unwrap();
+        while let Some(entry) = directory.read().await.unwrap() {
+            assert!(entry.name == "." || entry.name == "..", "{}", entry.name);
+        }
+        directory.close(vfs).await.unwrap();
+    }
 }
 
 #[cfg(target_os = "linux")]

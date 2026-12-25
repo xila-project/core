@@ -5,12 +5,13 @@ use file_system::{Kind, Path};
 use task::TaskIdentifier;
 use users::{GroupIdentifier, ROOT_HOME, UserIdentifier};
 
-use crate::file_system::MAX_PATH_LENGTH;
 use crate::{Directory, VirtualFileSystem};
 use io_error::Result;
 
-/// The longest name that the file systems accept.
-const MAX_NAME_LENGTH: usize = 255;
+/// `clear_temporary` moves a directory up when its path is longer than this. The
+/// paths of its entries then stay far below the limit of a path, and the list of
+/// pending entries stays small.
+const LONG_PATH_LENGTH: usize = 256;
 
 pub fn ignore_already_exists_error<T>(result: Result<T>) -> Result<()> {
     match result {
@@ -188,19 +189,27 @@ async fn clear_directory_contents(
             continue;
         }
 
-        // A rename can make a tree deeper than a path can be long. Move such a
-        // directory up before the paths of its entries are too long.
-        if directory_path.get_length() > MAX_PATH_LENGTH - MAX_NAME_LENGTH {
-            if let Some(target) = path.append(&alloc::format!("~{moved}")) {
-                let result = virtual_file_system
+        // A rename can make a tree deeper than a path can be long.
+        if directory_path.get_length() > LONG_PATH_LENGTH {
+            let result = loop {
+                let Some(target) = path.append(&alloc::format!("~{moved}")) else {
+                    break Err(io_error::Kind::InvalidPath);
+                };
+                moved += 1;
+                match virtual_file_system
                     .rename_exclusive(task, &directory_path, &target)
-                    .await;
-                if result.is_ok() {
-                    directory_path = target;
+                    .await
+                {
+                    Ok(()) => {
+                        directory_path = target;
+                        break Ok(());
+                    }
+                    // The name is taken. Try the next number.
+                    Err(io_error::Kind::AlreadyExists) => {}
+                    Err(error) => break Err(error),
                 }
-                warn_if_not_cleared(result);
-            }
-            moved += 1;
+            };
+            warn_if_not_cleared(result);
         }
 
         let is_root = directory_path.as_str() == path.as_str();
