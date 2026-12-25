@@ -35,6 +35,9 @@ A record cannot authorize native code. Authenticate source identity, target, app
    Stable slot indices avoid a lookup on release. Erase during the write to avoid cleanup writes.
    Compare the digest of the record and do not hash the image. An owner can thus free the extent of a damaged image. A number that
    another image uses after a lost activation is refused. A second function without the comparison would permit that error.
+7. Give the active images one at a time, in the order of their generations. The owner can lose its records, for example with a new root
+   file system, and the store can return a retired generation. A single owner then retires each image that its records do not name.
+   The call needs no list and no callback, so the owner can retire an image or yield between two calls.
 
 ## Journal and recovery
 
