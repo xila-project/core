@@ -428,6 +428,61 @@ async fn tcp_read_times_out_on_link_loss_and_new_connection_works_after_return()
     assert_eq!(&reply, b"reply");
 }
 
+#[task::test]
+async fn a_flush_ends_when_the_time_limit_expires_on_a_lost_network() {
+    // Ethernet, so that the reset packet needs a neighbor that no longer answers.
+    let (stack, mut runner, link, clock) = setup_with_device(|link| LinkLoopback {
+        device: FaultInjector::new(Loopback::new(Medium::Ethernet), 1),
+        link,
+    });
+    let listener = socket(&stack);
+    listener
+        .with_mutable(|socket| socket.listen(PORT.into_inner()).unwrap())
+        .await;
+    let mut client = socket(&stack);
+    let mut run = pin!(runner.run());
+    finish_operation(&mut run, client.connect(ADDRESS, PORT))
+        .await
+        .unwrap();
+    client
+        .set_timeout(Some(Duration::from_millis(200).into()))
+        .await;
+    link.up.store(false, Ordering::Relaxed);
+    // The neighbor entry of smoltcp lives 60 seconds.
+    clock.0.store(61_000_000, Ordering::Relaxed);
+    assert_eq!(client.write(b"request").await, Ok(7));
+    polls_during(&mut run, Duration::from_millis(50)).await;
+    clock.0.store(63_000_000, Ordering::Relaxed);
+    stack.wake_runner();
+
+    assert_eq!(
+        finish_operation(&mut run, client.flush()).await,
+        Err(io_error::Kind::ConnectionReset)
+    );
+}
+
+/// The refusal of a peer of the other address family aborts a socket without a
+/// time limit, then waits for the reset.
+#[task::test]
+async fn a_flush_after_an_abort_without_a_time_limit_waits_for_the_reset() {
+    let (stack, mut runner, _, _) = setup();
+    let listener = socket(&stack);
+    listener
+        .with_mutable(|socket| socket.listen(PORT.into_inner()).unwrap())
+        .await;
+    let mut client = socket(&stack);
+    finish_connection(&mut runner, client.connect(ADDRESS, PORT)).await;
+    client.with_mutable(|socket| socket.abort()).await;
+
+    let mut flush = pin!(client.flush());
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(flush.as_mut().poll(&mut context).is_pending());
+    let mut run = pin!(runner.run());
+    assert_eq!(finish_operation(&mut run, flush).await, Ok(()));
+    polls_during(&mut run, Duration::from_millis(50)).await;
+    assert_eq!(socket_states(&stack).await[0], tcp::State::Closed);
+}
+
 /// Poll `accept` until it waits, then make a connection that it does not see yet.
 async fn connection_before_the_next_poll(
     stack: &Stack,

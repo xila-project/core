@@ -218,6 +218,13 @@ pub struct Connection {
     session: transport::Session<Socket>,
 }
 
+#[cfg(feature = "mqtt")]
+impl Connection {
+    pub(crate) fn socket_mut(&mut self) -> &mut TcpSocket {
+        &mut self.session.transport_mut().0
+    }
+}
+
 impl embedded_io::ErrorType for Connection {
     type Error = Kind;
 }

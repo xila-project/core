@@ -75,6 +75,24 @@ pub fn initialize(
 }
 
 impl Manager {
+    /// The managers and devices of this manager, for a second test manager.
+    #[cfg(all(test, feature = "mqtt"))]
+    pub(crate) fn test_parts(
+        &self,
+    ) -> (
+        &'static task::Manager,
+        &'static VirtualFileSystem,
+        &'static time::Manager<'static>,
+        &'static dyn DirectCharacterDevice,
+    ) {
+        (
+            self.task_manager,
+            self.virtual_file_system,
+            self.time_manager,
+            self.random_device,
+        )
+    }
+
     pub fn new(
         task_manager: &'static task::Manager,
         virtual_file_system: &'static VirtualFileSystem,

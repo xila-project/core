@@ -101,6 +101,8 @@ Enable the `mqtt` Cargo feature to build `mqtt::MqttClientDevice`. The feature d
 
 An application writes one command frame for each `write` call (`CONNECT`, `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH`, `DISCONNECT`) and reads event frames (`CONNECTED`, `MESSAGE`, `DISCONNECTED`). The frame layouts are in the documentation of `device::mqtt`. The limits and the memory use are in the documentation of the `mqtt` module of this crate. `MqttClientDevice::new` takes the sizes of the receive and transmit buffers. A session allocates them when it starts, so an idle device uses no buffer memory.
 
+A keep-alive time that is not zero also limits the TCP connection. The session ends with `ConnectionReset` when the broker sends no TCP segment for one and a half times that time. TCP probes each half of the keep-alive time keep a quiet connection with a living broker open. A keep-alive time of zero sets no limit, so a lost network can leave the session open.
+
 A `CONNECT` can ask for TLS when the firmware enables `transport_layer_security` and passes the TLS service to `MqttClientDevice::with_tls`. The server certificate is then verified as for any other TLS connection.
 
 The Cargo feature `mqtt_last_will` adds a last will to `CONNECT`. It is off by default.
