@@ -192,9 +192,7 @@ pub async fn list_accounts(context: &Context<'_>) -> Result<Vec<Account>> {
             .map_err(Error::FailedToGetUserIdentifier)?;
         let mut supplementary_groups: Vec<GroupIdentifier> = manager
             .get_user_groups(identifier)
-            .map_err(Error::FailedToGetUserIdentifier)?
-            .into_iter()
-            .collect();
+            .map_err(Error::FailedToGetUserIdentifier)?;
         supplementary_groups.retain(|group| *group != primary_group);
         accounts.push(Account {
             identifier,

@@ -607,7 +607,7 @@ async fn tables_keep_identifier_order_after_insertions_and_removals() {
         .unwrap();
     manager.remove_group(GroupIdentifier::new(1004)).unwrap();
 
-    let groups: alloc::vec::Vec<_> = manager.get_user_groups(user).unwrap().into_iter().collect();
+    let groups = manager.get_user_groups(user).unwrap();
     assert_eq!(groups, [1001, 1002, 1003].map(GroupIdentifier::new));
     assert!(!manager.exists_group(GroupIdentifier::new(1004)).unwrap());
 
