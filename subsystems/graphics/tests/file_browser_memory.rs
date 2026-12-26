@@ -125,6 +125,7 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
                     Ok(())
                 })
                 .unwrap();
+            task::yield_now().await;
         }
 
         let mut held = [0; 3];
@@ -158,6 +159,8 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
                     Ok(())
                 })
                 .unwrap();
+            // Each browser has its own poll. The poll limit applies to one browser.
+            task::yield_now().await;
         }
 
         assert_eq!(
@@ -207,9 +210,11 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
     };
     // The first cycle fills the caches that LVGL and the handle registry keep.
     cycle();
+    task::yield_now().await;
     let before = MemoryManager::thread_allocations();
     for _ in 0..50 {
         cycle();
+        task::yield_now().await;
     }
     let net = MemoryManager::thread_allocations()
         .since(before)
