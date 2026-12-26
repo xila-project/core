@@ -109,20 +109,20 @@ async fn a_seeded_service_account_keeps_its_identifier_but_cannot_log_in() {
             identifier
         );
         assert!(users_manager.is_login_disabled(identifier).unwrap());
+        let new_password = random_password(&boot).await;
         for password in ["", "!", "another password"] {
             let result = authentication::user::authenticate_user(&boot, "clock", password).await;
             assert_matches!(result, Err(Error::LoginDisabled));
             let result =
-                authentication::user::set_first_password(&boot, "clock", "new password").await;
+                authentication::user::set_first_password(&boot, "clock", &new_password).await;
             assert_matches!(result, Err(Error::LoginDisabled));
         }
         let result =
-            authentication::user::change_user_password(&boot, "clock", "replacement").await;
+            authentication::user::change_user_password(&boot, "clock", &new_password).await;
         assert_matches!(result, Err(Error::LoginDisabled));
         assert!(authentication::has_accounts(&boot).await.unwrap());
-        let password = random_password(&boot).await;
         assert_matches!(
-            authentication::user::create_first_user(&boot, "chosen", &password).await,
+            authentication::user::create_first_user(&boot, "chosen", &new_password).await,
             Err(Error::AccountAlreadyExists)
         );
         users_manager = users::Manager::new();

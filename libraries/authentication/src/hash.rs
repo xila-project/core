@@ -5,7 +5,7 @@ use alloc::{
     string::{String, ToString},
 };
 use base16ct::lower;
-use pbkdf2::pbkdf2_hmac;
+use pbkdf2::hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use shared::slice::wipe_bytes;
 use subtle::ConstantTimeEq;
@@ -20,6 +20,19 @@ const ALGORITHM: &str = "pbkdf2-sha256";
 const ITERATIONS: u16 = 2_000;
 const MAX_ITERATIONS: u16 = 8_192;
 const DERIVED_LENGTH: usize = 32;
+/// Rounds between two yields. With the figures above, they take about 4 ms at
+/// 240 MHz and 16 ms at 64 MHz.
+const ITERATIONS_PER_POLL: u16 = 64;
+
+/// Bytes of a derivation. The drop erases them, also when the future that holds
+/// them is dropped between two polls.
+struct Secret([u8; DERIVED_LENGTH]);
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        wipe_bytes(&mut self.0);
+    }
+}
 
 pub(crate) async fn generate_salt(
     virtual_file_system: &VirtualFileSystem,
@@ -36,18 +49,16 @@ pub(crate) async fn generate_salt(
         .to_string())
 }
 
-pub(crate) fn hash_password(password: &str, salt: &str) -> String {
-    let mut derived = [0; DERIVED_LENGTH];
+pub(crate) async fn hash_password(password: &str, salt: &str) -> String {
+    let derived = derive(password, salt, ITERATIONS).await;
     let mut encoded = [0; DERIVED_LENGTH * 2];
-    derive(password, salt, ITERATIONS, &mut derived);
-    let digest = lower::encode_str(&derived, &mut encoded).unwrap();
+    let digest = lower::encode_str(&derived.0, &mut encoded).unwrap();
     let hash = format!("{ALGORITHM}${ITERATIONS}${digest}");
-    wipe_bytes(&mut derived);
     wipe_bytes(&mut encoded);
     hash
 }
 
-pub(crate) fn password_matches(password: &str, salt: &str, stored: &str) -> bool {
+pub(crate) async fn password_matches(password: &str, salt: &str, stored: &str) -> bool {
     let Some((algorithm, parameters)) = stored.split_once('$') else {
         return false;
     };
@@ -61,7 +72,7 @@ pub(crate) fn password_matches(password: &str, salt: &str, stored: &str) -> bool
     if iterations.starts_with('0') || !iterations.bytes().all(|byte| byte.is_ascii_digit()) {
         return false;
     }
-    // Set a minimum work factor and bound the time spent in the executor.
+    // Set a minimum work factor and bound the processor time.
     let Ok(iterations) = iterations.parse::<u16>() else {
         return false;
     };
@@ -73,27 +84,54 @@ pub(crate) fn password_matches(password: &str, salt: &str, stored: &str) -> bool
         return false;
     }
 
-    let mut derived = [0; DERIVED_LENGTH];
-    derive(password, salt, iterations, &mut derived);
-    let matches = bool::from(derived.ct_eq(&expected));
-    wipe_bytes(&mut derived);
-    matches
+    let derived = derive(password, salt, iterations).await;
+    bool::from(derived.0.ct_eq(&expected))
 }
 
-fn derive(password: &str, salt: &str, iterations: u16, output: &mut [u8; DERIVED_LENGTH]) {
+/// Derives one PBKDF2 output block (RFC 8018, section 5.2) and yields after each
+/// [`ITERATIONS_PER_POLL`] rounds. The `pbkdf2` crate has no function that stops
+/// between two rounds.
+///
+/// The caller must not hold a lock that another task takes with
+/// `task::block_on`, for example the graphics lock.
+async fn derive(password: &str, salt: &str, iterations: u16) -> Secret {
     // Use the same SHA-256 type as the hash device. The generic digest avoids
     // opening a device file for each HMAC and can use a hardware digest later.
-    pbkdf2_hmac::<Sha256>(
-        password.as_bytes(),
-        salt.as_bytes(),
-        u32::from(iterations),
-        output,
-    );
+    // The `zeroize` feature of `sha2` erases the key state when it is dropped.
+    let key = Hmac::<Sha256>::new_from_slice(password.as_bytes())
+        .expect("HMAC accepts a key of any length");
+    let first = key
+        .clone()
+        .chain_update(salt.as_bytes())
+        .chain_update(1_u32.to_be_bytes())
+        .finalize()
+        .into_bytes();
+    let mut round = Secret([0; DERIVED_LENGTH]);
+    round.0.copy_from_slice(&first);
+    let mut derived = Secret(round.0);
+    for iteration in 1..iterations {
+        if iteration % ITERATIONS_PER_POLL == 0 {
+            task::yield_now().await;
+        }
+        let next = key.clone().chain_update(round.0).finalize().into_bytes();
+        round.0.copy_from_slice(&next);
+        for (derived, round) in derived.0.iter_mut().zip(&round.0) {
+            *derived ^= round;
+        }
+    }
+    derived
 }
 
 #[cfg(test)]
 mod tests {
-    use super::password_matches;
+    extern crate std;
+
+    use super::{ITERATIONS, ITERATIONS_PER_POLL};
+    use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+
+    fn password_matches(password: &str, salt: &str, stored: &str) -> bool {
+        task::block_on(super::password_matches(password, salt, stored))
+    }
 
     const SALT: &str = "000102030405060708090a0b0c0d0e0f";
     const DIGEST: &str = "8581bbf3f642a6179929aae2c8cd8c9e9b6c63748356aa4465fd8b29f8821030";
@@ -103,6 +141,34 @@ mod tests {
         let stored = alloc::format!("pbkdf2-sha256$2000${DIGEST}");
         assert!(password_matches("password", SALT, &stored));
         assert!(!password_matches("wrong password", SALT, &stored));
+    }
+
+    #[task::test]
+    async fn another_task_runs_during_the_derivation() {
+        static RUNS: AtomicU16 = AtomicU16::new(0);
+        static FINISHED: AtomicBool = AtomicBool::new(false);
+        let task_manager = task::test_manager();
+        let task = task_manager.get_current_task_identifier().await;
+        let (peer, _) = task_manager
+            .spawn(task, "peer", None, async move |_| {
+                while !FINISHED.load(Ordering::Relaxed) {
+                    RUNS.fetch_add(1, Ordering::Relaxed);
+                    task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+
+        // A wrong password needs the complete derivation too.
+        let password = "password".repeat(2);
+        let stored = alloc::format!("pbkdf2-sha256$2000${DIGEST}");
+        assert!(!super::password_matches(&password, SALT, &stored).await);
+
+        let runs = RUNS.load(Ordering::Relaxed);
+        FINISHED.store(true, Ordering::Relaxed);
+        peer.join().await;
+        // The peer runs one time for each yield. The first one can be too early.
+        assert!(runs >= ITERATIONS / ITERATIONS_PER_POLL - 1, "{runs}");
     }
 
     #[test]

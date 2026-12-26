@@ -42,6 +42,10 @@ The `hash` field stores `pbkdf2-sha256$<iterations>$<digest>`. The digest
 uses lowercase hexadecimal. The `salt` field stores 16 random bytes as
 32 lowercase hexadecimal characters. PBKDF2 uses the ASCII salt as stored.
 
+The derivation yields to the executor after each 64 rounds. Do not hold a lock
+that another task takes with `task::block_on` when you check or set a password,
+for example the graphics lock.
+
 Accounts with SHA-512 credentials from before this change cannot log in.
 Reinstall the storage image, or remove the account records with
 `recovery::reset_accounts` (the `recovery` feature), then create the accounts
@@ -101,3 +105,5 @@ again.
 - [0340. Create the first account at login](../../documentation/decisions/0340-create-first-account-at-login.md)
 - [0085. Reserve a hash for accounts with login disabled](../../documentation/decisions/0085-reserve-a-hash-for-login-disabled-accounts.md)
 - [0346. Manage accounts and groups as root](../../documentation/decisions/0346-account-management-operations.md)
+- [0361. Derive account passwords with PBKDF2](../../documentation/decisions/0361-derive-account-passwords-with-pbkdf2.md)
+- [0452. Yield during the password derivation](../../documentation/decisions/0452-yield-during-the-password-derivation.md)
