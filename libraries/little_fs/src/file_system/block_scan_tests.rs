@@ -269,6 +269,47 @@ mod stepped {
         BaseOperations::close(&file_system, &mut reader).unwrap();
     }
 
+    /// Writes between the steps delay a write for four starts of the scan.
+    #[test]
+    fn block_scan_steps_end_when_another_task_writes() {
+        // More than the free blocks, so no scan of another write is sufficient.
+        const LENGTH: usize = 128 * BLOCK_SIZE;
+
+        let (_, file_system) = initialize(256);
+        for index in 0..7 {
+            write_file(&file_system, &alloc::format!("/{index}"), 1024 * 1024);
+        }
+        write_file(&file_system, "/rest", 180 * BLOCK_SIZE);
+        let mut output = open(&file_system, "/output");
+        let mut log = open(&file_system, "/log");
+        let mut log_size = BLOCK_SIZE / 2;
+        let data = [7; BLOCK_SIZE];
+        file_system
+            .write_sync(&mut log, &data[..log_size], 0)
+            .unwrap();
+
+        for append in [false, true] {
+            empty_window(&file_system);
+            let mut changes = 0;
+            while file_system.prepare_write(&mut output, 0, LENGTH).unwrap() {
+                if append {
+                    // This write programs a block before it allocates one.
+                    file_system
+                        .write_sync(&mut log, &data, log_size as Size)
+                        .unwrap();
+                    log_size += BLOCK_SIZE;
+                } else {
+                    write_file(&file_system, "/other", BLOCK_SIZE / 2);
+                }
+                changes += 1;
+                assert!(changes <= 4, "append {append}: the write does not start");
+            }
+            assert!(changes > 0, "append {append}: no step");
+        }
+        BaseOperations::close(&file_system, &mut log).unwrap();
+        BaseOperations::close(&file_system, &mut output).unwrap();
+    }
+
     #[test]
     fn block_scan_steps_report_a_full_volume_and_keep_the_file() {
         let (_, file_system) = initialize(256);
