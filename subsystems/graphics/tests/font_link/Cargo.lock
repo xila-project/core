@@ -687,9 +687,9 @@ dependencies = [
 
 [[package]]
 name = "lvgl-rust"
-version = "0.5.0+lvgl.9.6.1"
+version = "0.5.1+lvgl.9.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b95c9bd03df3c04a9392ce720fe615d9edeb5c156d094b534ac81e83479d317"
+checksum = "388201f93a394c962582161fd80b7c59d289fa3eeb95d5a1b67a1d149b5a52c3"
 dependencies = [
  "critical-section",
  "loom",
@@ -713,9 +713,9 @@ dependencies = [
 
 [[package]]
 name = "lvgl-rust-sys"
-version = "0.5.0+lvgl.9.6.1"
+version = "0.5.1+lvgl.9.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1e998751f9b11a35a11d56a1a305366d078419f73f414c3591911478e01aa7a"
+checksum = "1ec00ed6d42fdd755681c989a74d91fda1b6c7c99e1da3904886f10e2f5c6218"
 dependencies = [
  "bindgen",
  "cc",
