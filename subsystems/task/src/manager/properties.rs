@@ -268,4 +268,23 @@ impl Manager {
     pub fn get_name(&self, task_identifier: TaskIdentifier) -> Result<String> {
         self.with_task(task_identifier, |task| task.name.clone())
     }
+
+    /// Replace the name of a task. A runtime that runs the program of a package uses
+    /// it after it verified the package. The name is then
+    /// `file_system::PACKAGE_NAME_PREFIX` and the package identifier.
+    ///
+    /// A device can use this name to identify the program that opens it. Do not take
+    /// the name from data of the program, and use the prefix only for a verified
+    /// package.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::InvalidTaskIdentifier`] if the task does not exist.
+    pub fn set_name(&self, task_identifier: TaskIdentifier, name: String) -> Result<()> {
+        // Free the old name after the critical section.
+        self.with_task(task_identifier, |task| {
+            core::mem::replace(&mut task.name, name)
+        })
+        .map(drop)
+    }
 }

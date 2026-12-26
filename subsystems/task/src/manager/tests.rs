@@ -488,6 +488,18 @@ async fn task_identifiers_reuse_the_lowest_free_value_in_order() {
 }
 
 #[test(task_path = crate)]
+async fn a_task_gets_another_name() {
+    let manager = initialize();
+    let task = manager.get_current_task_identifier().await;
+    manager.set_name(task, "package".into()).unwrap();
+    assert_eq!(manager.get_name(task).unwrap(), "package");
+    assert_eq!(
+        manager.set_name(TaskIdentifier::new(999), "package".into()),
+        Err(Error::InvalidTaskIdentifier)
+    );
+}
+
+#[test(task_path = crate)]
 async fn test_spawn() {
     let manager = initialize();
 
