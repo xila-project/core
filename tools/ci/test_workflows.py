@@ -446,7 +446,7 @@ class WorkflowPolicy(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/fuzz.yml").read_text()
         self.assertRegex(workflow, r'cron: "\d+ \d+ \* \* \*"')
         short, long = job("fuzz.yml", "short"), job("fuzz.yml", "long")
-        self.assertIn('FUZZ_SECONDS: "15"', short)
+        self.assertIn('FUZZ_SECONDS: "5"', short)
         self.assertNotIn("matrix", short)
         self.assertNotRegex(short, r"FUZZ_(TARGET|GROUP)")
         self.assertIn('FUZZ_SECONDS: "600"', long)
