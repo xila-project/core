@@ -607,6 +607,22 @@ traffic itself:
   (AddressFamilyUnsupported).
 * Peer addresses are therefore always of the socket's family.
 
+`xila_tcp_unacknowledged` (slot 85) gives the number of sent bytes that the peer did not
+acknowledge yet, at most the 1024 bytes of the send buffer. It also works after
+`xila_tcp_shutdown`. `xila_tcp_close` discards these bytes and sends a reset. A program
+can thus wait before the close, and can give more time to a slow peer while the number
+decreases. The call returns at once. No poll event reports an acknowledgement, so call it
+again after a sleep. `ConnectionReset` means that the connection ended before the peer
+acknowledged all the bytes.
+
+Zero means that the network stack of the peer has all the bytes, not that its program
+read them. A peer can discard the bytes that it did not read when it gets the reset.
+After a shutdown, wait until `xila_tcp_receive` returns zero bytes before the close, when
+the peer closes its side.
+
+One case gives zero for lost bytes: when the device loses the local address of the
+connection, the network stack discards the bytes and ends the connection.
+
 smoltcp gives a packet to the first socket that matches it, so an IPv4 and an
 IPv6 wildcard bind on the same port do not coexist. Traffic for the second goes
 to the first, which drops it.

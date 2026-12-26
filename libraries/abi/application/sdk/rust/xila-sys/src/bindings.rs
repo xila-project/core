@@ -392,6 +392,12 @@ pub struct XilaSystemTable {
     ) -> Status,
     /// Read the total and the free memory of the device, not only of this process.
     pub memory_statistics: unsafe extern "C" fn(output: *mut MemoryStatistics) -> Status,
+    /// Read the number of bytes in the send buffer that the peer did not acknowledge yet.
+    /// Returns ConnectionReset if the connection ended before the peer acknowledged them all.
+    pub tcp_unacknowledged: unsafe extern "C" fn(
+        socket: *const Tcp,
+        count: *mut usize,
+    ) -> Status,
 }
 pub const XILA_RIGHT_READ: u32 = 1;
 pub const XILA_RIGHT_WRITE: u32 = 2;

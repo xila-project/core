@@ -915,6 +915,16 @@ XilaStatus xila_memory_statistics(XilaMemoryStatistics * output) {
     return xila_sdk_system_table->memory_statistics(output);
 }
 
+static XilaStatus unavailable_tcp_unacknowledged(XilaTcp const * socket, size_t * count) {
+    (void)socket;
+    (void)count;
+    return XILA_STATUS_UNAVAILABLE;
+}
+
+XilaStatus xila_tcp_unacknowledged(XilaTcp const * socket, size_t * count) {
+    return xila_sdk_system_table->tcp_unacknowledged(socket, count);
+}
+
 const XilaSystemTable xila_sdk_fallback_system_table = {
     .version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR,
     .size = sizeof(XilaSystemTable),
@@ -1003,4 +1013,5 @@ const XilaSystemTable xila_sdk_fallback_system_table = {
     .file_get_volume_statistics = unavailable_file_get_volume_statistics,
     .directory_get_volume_statistics = unavailable_directory_get_volume_statistics,
     .memory_statistics = unavailable_memory_statistics,
+    .tcp_unacknowledged = unavailable_tcp_unacknowledged,
 };

@@ -121,6 +121,53 @@ static XilaStatus receive_udp(const XilaSystemTable *system_table, XilaUdp *sock
     return XILA_STATUS_TIMED_OUT;
 }
 
+/* Wait until the peer acknowledged all the bytes but `expected`, or until an error. */
+static XilaStatus wait_unacknowledged(const XilaSystemTable *system_table, const XilaTcp *socket, size_t expected) {
+    for (unsigned i = 0; i < 2000; ++i) {
+        size_t count = SIZE_MAX;
+        XilaStatus status = system_table->tcp_unacknowledged(socket, &count);
+        if (status != XILA_STATUS_OK || count == expected) return status;
+        system_table->time_sleep(1000000);
+    }
+    return XILA_STATUS_TIMED_OUT;
+}
+
+/* Send or receive exactly `size` bytes. */
+static bool transfer(const XilaSystemTable *system_table, XilaTcp *socket, bool send, size_t size) {
+    char block[256] = {0};
+    while (size != 0) {
+        size_t part = size < sizeof block ? size : sizeof block, count = 0;
+        XilaStatus status = send ? system_table->tcp_send(socket, block, part, &count)
+                                 : system_table->tcp_receive(socket, block, part, &count);
+        if (status != XILA_STATUS_OK || count == 0) return false;
+        size -= count;
+    }
+    return true;
+}
+
+/* A peer that reads slowly. The buffers of a connection have 1024 bytes in each direction. */
+static int unacknowledged_bytes(const XilaSystemTable *system_table, XilaTcp *client, XilaTcp *server) {
+    size_t count = 99;
+    CHECK(system_table->tcp_unacknowledged(NULL, &count) == XILA_STATUS_INVALID_ARGUMENT && count == 99);
+    CHECK(system_table->tcp_unacknowledged(client, NULL) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->tcp_unacknowledged(client, &count) == XILA_STATUS_OK && count == 0);
+    /* The first 1024 bytes fill the buffer of the peer, which acknowledges them. */
+    CHECK(transfer(system_table, client, true, 2048));
+    CHECK(wait_unacknowledged(system_table, client, 1024) == XILA_STATUS_OK);
+    CHECK(transfer(system_table, server, false, 512));
+    CHECK(wait_unacknowledged(system_table, client, 512) == XILA_STATUS_OK);
+    CHECK(transfer(system_table, server, false, 1536));
+    CHECK(wait_unacknowledged(system_table, client, 0) == XILA_STATUS_OK);
+    /* The bytes are lost when the peer resets the connection. A shutdown does not hide it. */
+    CHECK(transfer(system_table, client, true, 2048));
+    CHECK(system_table->tcp_shutdown(client, XILA_SHUTDOWN_WRITE) == XILA_STATUS_OK);
+    CHECK(wait_unacknowledged(system_table, client, 1024) == XILA_STATUS_OK);
+    CHECK(system_table->tcp_close(server) == XILA_STATUS_OK);
+    CHECK(wait_unacknowledged(system_table, client, SIZE_MAX) == XILA_STATUS_CONNECTION_RESET);
+    CHECK(system_table->tcp_close(client) == XILA_STATUS_OK);
+    return 0;
+}
+
 int application_c_network(const XilaSystemTable *system_table, const XilaNetwork *network, const XilaNetwork *denied,
                           const XilaNetwork *listen_only, bool cooperative) {
     XilaNetworkAddress address = {XILA_ADDRESS_IPV4, {127, 0, 0, 1}, 52001, 0, 0};
@@ -164,6 +211,10 @@ int application_c_network(const XilaSystemTable *system_table, const XilaNetwork
                         ready != 1 || pending.revents != XILA_POLL_HUP)) return 51;
     if (system_table->tcp_receive(server, buffer, sizeof buffer, &count) != XILA_STATUS_OK || count) return 28;
     if (system_table->tcp_close(client) || system_table->tcp_close(server)) return 29;
+    if (system_table->tcp_connect(network, &address, 2000, &client) != XILA_STATUS_OK ||
+        system_table->tcp_accept(listener, &server) != XILA_STATUS_OK) return 58;
+    int line = unacknowledged_bytes(system_table, client, server);
+    if (line) return line;
     if (cooperative) {
         if (system_table->tcp_connect(network, &address, 2000, &client) != XILA_STATUS_OK ||
             system_table->tcp_accept(listener, &server) != XILA_STATUS_OK) return 53;

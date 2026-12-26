@@ -38,8 +38,8 @@ mod startup;
 pub use network::{
     xila_network_close, xila_network_resolve, xila_tcp_accept, xila_tcp_close, xila_tcp_connect,
     xila_tcp_listen, xila_tcp_listener_close, xila_tcp_local_address, xila_tcp_peer_address,
-    xila_tcp_receive, xila_tcp_send, xila_tcp_shutdown, xila_udp_bind, xila_udp_close,
-    xila_udp_receive_from, xila_udp_send_to,
+    xila_tcp_receive, xila_tcp_send, xila_tcp_shutdown, xila_tcp_unacknowledged, xila_udp_bind,
+    xila_udp_close, xila_udp_receive_from, xila_udp_send_to,
 };
 pub use network_types::{
     Network, NetworkAddress, Tcp, TcpListener, Udp, XILA_ADDRESS_IPV4, XILA_ADDRESS_IPV6,

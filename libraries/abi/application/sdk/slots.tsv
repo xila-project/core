@@ -84,3 +84,4 @@
 82	xila_file_get_volume_statistics
 83	xila_directory_get_volume_statistics
 84	xila_memory_statistics
+85	xila_tcp_unacknowledged
