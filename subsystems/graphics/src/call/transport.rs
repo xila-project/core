@@ -190,6 +190,27 @@ impl SizedOutput {
         memory.put(self.required, size);
     }
 
+    /// Write the part of `record` that the buffer holds, and report the complete size.
+    ///
+    /// Fields are only appended to a record, so a caller that knows a shorter
+    /// version gets that version. The buffer must hold the first version.
+    pub(super) fn record(
+        &self,
+        memory: &mut dyn Transport,
+        first_size: usize,
+        record: &[u8],
+    ) -> Result<()> {
+        self.complete(memory, record.len() as u32);
+        if self.capacity < first_size {
+            return Err(Error::BufferTooSmall);
+        }
+        let size = self.capacity.min(record.len());
+        memory
+            .bytes_mut(self.buffer, size)?
+            .copy_from_slice(&record[..size]);
+        Ok(())
+    }
+
     pub(super) fn string(&self, memory: &mut dyn Transport, text: &[u8]) -> Result<()> {
         let size = u32::try_from(text.len() + 1).map_err(|_| Error::ResourceLimit)?;
         let bytes = self.bytes(memory, size)?;
@@ -299,6 +320,26 @@ mod tests {
         assert_eq!(memory.bytes(Word::MAX, 2), Err(Error::InvalidMemory));
         assert_eq!(memory.c_string(0, 4), Err(Error::InvalidMemory));
         assert_eq!(memory.c_string(8, 4), Err(Error::InvalidMemory));
+    }
+
+    #[test]
+    fn a_record_gives_an_older_caller_the_part_that_it_knows() {
+        // The host appended four bytes to a record whose first version has four.
+        let record = [1, 2, 3, 4, 5, 6, 7, 8];
+        for (capacity, written) in [(3, None), (4, Some(4)), (6, Some(6)), (8, Some(8))] {
+            let mut bytes = [0xa5; 24];
+            let mut memory = LinearMemory::new(&mut bytes, 32);
+            let transport: &mut dyn Transport = &mut memory;
+            let output = SizedOutput::new(transport, 8, capacity, 4).unwrap();
+            assert_eq!(
+                output.record(transport, 4, &record),
+                written.map(|_| ()).ok_or(Error::BufferTooSmall)
+            );
+            assert_eq!(transport.read::<u32>(4), Ok(8));
+            let written = written.unwrap_or(0);
+            assert_eq!(bytes[8..8 + written], record[..written]);
+            assert_eq!(bytes[8 + written..], [0xa5; 16][written..]);
+        }
     }
 
     #[test]

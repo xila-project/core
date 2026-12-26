@@ -27,8 +27,8 @@ pub fn check_abi(minimum_minor: u16, required_features: u64) -> Result<()> {
     let size = core::mem::size_of::<AbiInformation>() as u32;
     // SAFETY: both outputs are live, disjoint, and sized for the call.
     unsafe { abi_information((&raw mut information).cast(), size, &mut required) }?;
-    if required != size
-        || information.size != size
+    // A later host reports a longer record. Use the part that this crate knows.
+    if information.size < size
         || information.major != ABI_MAJOR
         || information.minor < minimum_minor
         || information.features & required_features != required_features
@@ -101,8 +101,9 @@ mod tests {
         }
         match function {
             f if f == FunctionCall::AbiInformation as u32 => {
+                // A later host has a longer record than this crate.
                 let information = AbiInformation {
-                    size: size_of::<AbiInformation>() as u32,
+                    size: size_of::<AbiInformation>() as u32 + 8,
                     major: ABI_MAJOR,
                     minor: 1,
                     features: FEATURE_GRAPHICS,

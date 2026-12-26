@@ -336,6 +336,13 @@ int32_t process_parent_main(const XilaStartup *startup) {
     XilaSpawn bad = spawn;
     bad.size = sizeof(bad) - 1;
     CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    /* A program for a later version has a longer record. The host ignores the rest. */
+    struct {
+        XilaSpawn spawn;
+        uint64_t tail;
+    } longer = {.spawn = spawn_of(startup), .tail = UINT64_MAX};
+    longer.spawn.size = sizeof(longer);
+    CHECK(run_child(startup, "negative", &longer.spawn) == -3);
     /* A parent with no network rights cannot give a child any, and unknown bits are invalid. */
     bad = spawn;
     bad.flags = XILA_SPAWN_NETWORK_CONNECT;

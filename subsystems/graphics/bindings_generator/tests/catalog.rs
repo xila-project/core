@@ -25,6 +25,21 @@ fn guest_state_constants_follow_lvgl_exports() {
     );
 }
 
+/// A C compiler can select a smaller type for an enumeration without a fixed width.
+#[test]
+fn guest_enumerations_have_a_fixed_width() {
+    let file = syn::parse_file(graphics_bindgen::guest::TYPES_SOURCE).unwrap();
+    for item in &file.items {
+        if let syn::Item::Enum(item) = item {
+            assert!(
+                item.attrs.contains(&syn::parse_quote!(#[repr(u32)])),
+                "{} needs repr(u32)",
+                item.ident
+            );
+        }
+    }
+}
+
 #[test]
 fn guest_chart_types_match_lvgl_exports() {
     let file = syn::parse_file(graphics_bindgen::guest::TYPES_SOURCE).unwrap();

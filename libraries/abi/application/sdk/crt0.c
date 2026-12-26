@@ -68,13 +68,13 @@ int32_t _xila_start(const XilaStartup *startup) {
     if (lifecycle != NULL && xila_posix_owns_lifecycle())
         lifecycle = NULL;
     if (lifecycle != NULL)
-        lifecycle->run(lifecycle, false);
+        (void)lifecycle->run(lifecycle, 0);
     int32_t result = xila_main(startup);
     if (lifecycle != NULL) {
         bool live = false;
         (void)startup->system_table->thread_has_workers(&live);
         if (!live)
-            lifecycle->run(lifecycle, true);
+            (void)lifecycle->run(lifecycle, XILA_LIFECYCLE_FINALIZE);
     }
     return result;
 }

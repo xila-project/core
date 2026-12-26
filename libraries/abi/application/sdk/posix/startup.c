@@ -63,7 +63,7 @@ static int initialize_state(const XilaStartup *startup) {
         return -1;
     *startup->sdk_state = memory;
     struct xila_process_state *state = memory;
-    *state = (struct xila_process_state){.libc_lock.mutex.recursive = true};
+    *state = (struct xila_process_state){.libc_lock.mutex.flags = XILA_MUTEX_RECURSIVE};
     struct __file_bufio *file;
     if (&xila_getopt_defaults) {
         struct parser_runtime *runtime = memory;
@@ -86,10 +86,10 @@ static int initialize_state(const XilaStartup *startup) {
     return 0;
 }
 
-static void run_lifecycle(bool finalize) {
+static void run_lifecycle(uint32_t flags) {
     const XilaStartup *startup = xila_process.startup;
     if (startup != NULL && startup->size >= sizeof(*startup) && startup->lifecycle != NULL)
-        startup->lifecycle->run(startup->lifecycle, finalize);
+        (void)startup->lifecycle->run(startup->lifecycle, flags);
 }
 
 /* Per-run reset hooks of the POSIX modules. Every module that keeps static state holding
@@ -208,7 +208,7 @@ int32_t xila_main(const XilaStartup *startup) {
     jmp_buf target;
     xila_process.exit_target = &target;
     if (setjmp(target) == 0) {
-        run_lifecycle(false);
+        run_lifecycle(0);
         int status = main(argc, argv);
         exit(status);
     }
@@ -228,7 +228,7 @@ void exit(int status) {
         (void)xila_thread_has_workers(&live);
         if (!live && !xila_process.finalization_started) {
             xila_process.finalization_started = true;
-            run_lifecycle(true);
+            run_lifecycle(XILA_LIFECYCLE_FINALIZE);
             (void)xila_thread_has_workers(&live);
         }
     }

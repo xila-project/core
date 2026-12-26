@@ -1,7 +1,7 @@
 //! Startup capabilities borrowed by a linked native C application.
 use crate::{
-    Directory, File, Heap, Network, Process, ProcessHost, XILA_SYSTEM_TABLE, XilaSystemTable,
-    registry::Registry,
+    Directory, File, Heap, Network, Process, ProcessHost, Status, XILA_SYSTEM_TABLE,
+    XilaSystemTable, registry::Registry,
 };
 use alloc::{string::String, vec::Vec};
 use core::{
@@ -18,10 +18,16 @@ pub struct XilaString {
     pub length: usize,
 }
 
+/// Flag of `XilaLifecycle.run`: run the finalization functions, not the
+/// initialization functions.
+pub const XILA_LIFECYCLE_FINALIZE: u32 = 1;
+
 /// Callback that runs the loaded image's initialization or finalization functions.
 #[repr(C)]
 pub struct XilaLifecycle {
-    pub run: unsafe extern "C" fn(lifecycle: *const XilaLifecycle, finalize: bool),
+    /// Run the functions that `flags` selects: zero or `XILA_LIFECYCLE_FINALIZE`. Another
+    /// flag runs no function and returns InvalidArgument.
+    pub run: unsafe extern "C" fn(lifecycle: *const XilaLifecycle, flags: u32) -> Status,
 }
 
 /// Host-owned startup data, valid only for the duration of the entry call.

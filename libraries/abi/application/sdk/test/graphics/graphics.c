@@ -47,13 +47,13 @@ int main(int argc, char **argv) {
 
     _Static_assert(sizeof(information) == 16, "graphics ABI information size");
     CHECK(xila_graphics_abi_information(NULL, 0, &required) == XILA_STATUS_BUFFER_TOO_SMALL);
-    CHECK(required == sizeof(information));
+    CHECK(required >= sizeof(information));
     CHECK(xila_graphics_abi_information((uint8_t *)&information, sizeof(information),
                                         &information.size) == XILA_STATUS_INVALID_MEMORY);
     CHECK(information.size == 0);
     CHECK(xila_graphics_call(xila_sdk_process, UINT32_MAX, NULL, 0,
                              &required) == XILA_STATUS_UNSUPPORTED);
-    CHECK(required == sizeof(information));
+    CHECK(required >= sizeof(information));
     CALL(xila_graphics_abi_information((uint8_t *)&information, sizeof(information), &required));
     CHECK(information.size == required && information.major == XilaGraphicsABI_MAJOR);
     CHECK((information.features & XilaGraphicsFEATURE_GRAPHICS) != 0);

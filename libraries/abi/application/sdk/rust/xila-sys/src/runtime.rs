@@ -18,7 +18,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use xila_version::Version;
 
 #[cfg(not(feature = "linked"))]
-use crate::{Status, XILA_HEAP_ALIGNMENT};
+use crate::{Status, XILA_HEAP_ALIGNMENT, XILA_LIFECYCLE_FINALIZE};
 use crate::{XILA_VERSION_MAJOR, XILA_VERSION_MINOR};
 use crate::{XilaStartup, XilaSystemTable};
 
@@ -191,7 +191,7 @@ pub unsafe fn start(
     let lifecycle = unsafe { (*startup).lifecycle.as_ref() };
     #[cfg(not(feature = "linked"))]
     if let Some(lifecycle) = lifecycle {
-        unsafe { (lifecycle.run)(lifecycle, false) };
+        let _ = unsafe { (lifecycle.run)(lifecycle, 0) };
     }
     let result = unsafe { main(startup) };
     #[cfg(not(feature = "linked"))]
@@ -199,7 +199,7 @@ pub unsafe fn start(
         let mut live = false;
         unsafe { ((*system_table).thread_has_workers)(&mut live) };
         if !live {
-            unsafe { (lifecycle.run)(lifecycle, true) };
+            let _ = unsafe { (lifecycle.run)(lifecycle, XILA_LIFECYCLE_FINALIZE) };
         }
     }
     #[cfg(test)]

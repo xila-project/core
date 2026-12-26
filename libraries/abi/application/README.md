@@ -101,7 +101,9 @@ exactly once.
 
 `xila_directory_get_volume_statistics` and `xila_file_get_volume_statistics` fill an
 `XilaVolumeStatistics` with the block size, the number of blocks and the free blocks.
-Set its `size` before each call. They are the last two slots (82 and 83).
+Set its `size` before each call. A later version can append fields. The call accepts
+the size of the first version, 24 bytes, writes the part that the declared size holds
+and stores the complete size of the host's structure in `size`. They are the last two slots (82 and 83).
 
 The directory needs the READ right, and a path cannot leave it, so a program reads the
 values only of volumes that it can reach. Any open file can be asked.
@@ -117,8 +119,8 @@ have the `volume_statistics` feature.
 `xila_poll_wait` takes an array of `XilaPollEntry` records. Set each kind and
 handle, and request `XILA_POLL_IN` and/or `XILA_POLL_OUT`. The call returns the
 number of entries with nonzero `revents`. Errors and hangups are reported even
-when neither data event was requested. A null handle or invalid kind produces
-`XILA_POLL_NVAL`. Use `XILA_POLL_IGNORE` to skip an entry. As with the other
+when neither data event was requested. A null handle, an invalid kind or another
+bit in `events` produces `XILA_POLL_NVAL`. Use `XILA_POLL_IGNORE` to skip an entry. As with the other
 native ABI calls, an arbitrary non-null pointer is outside the contract.
 
 Zero timeout probes once. Positive timeouts are relative milliseconds on the
@@ -274,7 +276,7 @@ check and the setuid refusal apply as for any other launch, and the child is an
 ordinary Core task: a child of the caller's task, on the caller's executor, running as
 the **same user and group**. Setuid files are refused for native images.
 
-`XilaSpawn` carries `size` (set it to `sizeof(XilaSpawn)`), `flags` (the child's network rights, a subset of the parent's, zero for none; see [Linked application startup](#linked-application-startup)),
+`XilaSpawn` carries `size` (set it to `sizeof(XilaSpawn)`; the host reads only the fields that this size holds, and a later field that the caller does not have is zero), `flags` (the child's network rights, a subset of the parent's, zero for none; see [Linked application startup](#linked-application-startup)),
 the child's arguments (no implicit program name), an optional explicit environment,
 the three standard streams and an optional home directory. The streams are required,
 because Core's `Standard` has no absent stream; pass a platform null device to give a
@@ -395,6 +397,8 @@ driver, including on targets without native stack switching, return Unsupported.
 `XilaMutex` and `XilaCondition` are caller-owned objects with fixed addresses.
 Zero initialization gives a plain mutex or an empty condition variable. Use
 `xila_mutex_init` with `XILA_MUTEX_RECURSIVE` to select recursive locking.
+The other bits of the `flags` field are reserved. A lock of a mutex that has one
+of them set returns InvalidArgument.
 Only the owner can unlock. A plain self-lock returns Deadlock, and a contended
 `XILA_MUTEX_TRY` returns WouldBlock. Final unlock transfers ownership directly
 to the oldest queued locker. Destroy while locked or waiting returns ResourceBusy.

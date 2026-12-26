@@ -1,3 +1,4 @@
+use crate::metadata::{VOLUME_STATISTICS_FIRST_SIZE, validate_output, write_output};
 use crate::{Directory, File, Status, VolumeStatistics, XILA_RIGHT_READ, suspend_on_cancellable};
 use core::{ffi::c_char, mem::size_of};
 
@@ -8,22 +9,20 @@ unsafe fn store(
     output: *mut VolumeStatistics,
     read: impl FnOnce() -> Result<file_system::VolumeStatistics, Status>,
 ) -> Status {
-    const SIZE: u32 = size_of::<VolumeStatistics>() as u32;
     // SAFETY: the caller initialized the size of a non-null output.
-    if output.is_null() || unsafe { (&raw const (*output).size).read() } < SIZE {
-        return Status::InvalidArgument;
+    if let Err(error) = unsafe { validate_output(output, VOLUME_STATISTICS_FIRST_SIZE) } {
+        return error;
     }
     match read() {
         Ok(value) => {
-            // SAFETY: the declared size holds the structure.
-            unsafe {
-                output.write(VolumeStatistics {
-                    size: SIZE,
-                    block_size: value.block_size,
-                    block_count: value.block_count,
-                    free_block_count: value.free_block_count,
-                });
-            }
+            let value = VolumeStatistics {
+                size: size_of::<VolumeStatistics>() as u32,
+                block_size: value.block_size,
+                block_count: value.block_count,
+                free_block_count: value.free_block_count,
+            };
+            // SAFETY: the output is valid, and the caller guarantees its declared size.
+            unsafe { write_output(output, &value) };
             Status::Ok
         }
         Err(error) => error,

@@ -84,7 +84,7 @@ int32_t _xila_start(const XilaStartup *startup) {
     void *state;
     size_t thread;
     if (lifecycle != NULL)
-        lifecycle->run(lifecycle, false);
+        (void)lifecycle->run(lifecycle, 0);
     if (table->heap_allocate(startup->heap, 1, &state) != XILA_STATUS_OK)
         return -1;
     *(char *)state = startup->arguments[0].data[0];
@@ -99,7 +99,7 @@ int32_t _xila_start(const XilaStartup *startup) {
     if (table->heap_free(startup->heap, state) != XILA_STATUS_OK)
         return -4;
     if (lifecycle != NULL)
-        lifecycle->run(lifecycle, true);
+        (void)lifecycle->run(lifecycle, XILA_LIFECYCLE_FINALIZE);
     return result;
 }
 #endif

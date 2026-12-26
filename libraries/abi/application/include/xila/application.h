@@ -141,6 +141,12 @@
  */
 #define XILA_SPAWN_NETWORK_RESOLVE 4
 
+/**
+ * Flag of `XilaLifecycle.run`: run the finalization functions, not the
+ * initialization functions.
+ */
+#define XILA_LIFECYCLE_FINALIZE 1
+
 #define XILA_THREAD_STACK_MIN 2048
 
 #define XILA_THREAD_STACK_MAX (64 * 1024)
@@ -438,7 +444,10 @@ typedef struct XilaThreadLibc {
 typedef struct XilaMutex {
   size_t owner;
   uint32_t depth;
-  bool recursive;
+  /**
+   * `XILA_MUTEX_RECURSIVE` or zero. Other bits are reserved and must be zero.
+   */
+  uint32_t flags;
   void *waiters;
 } XilaMutex;
 
@@ -454,7 +463,7 @@ typedef struct XilaCondition {
 /**
  * One poll entry. Only IN and OUT are requested. ERR, HUP and NVAL are
  * reported regardless of the request. IGNORE entries always return zero.
- * A null file/directory/socket or unknown kind reports NVAL.
+ * A null file/directory/socket, unknown kind or other bit in events reports NVAL.
  */
 typedef struct XilaPollEntry {
   /**
@@ -808,7 +817,11 @@ typedef struct XilaSystemTable {
  * Callback that runs the loaded image's initialization or finalization functions.
  */
 typedef struct XilaLifecycle {
-  void (*run)(const struct XilaLifecycle *lifecycle, bool finalize);
+  /**
+   * Run the functions that `flags` selects: zero or `XILA_LIFECYCLE_FINALIZE`. Another
+   * flag runs no function and returns InvalidArgument.
+   */
+  XilaStatus (*run)(const struct XilaLifecycle *lifecycle, uint32_t flags);
 } XilaLifecycle;
 
 /**

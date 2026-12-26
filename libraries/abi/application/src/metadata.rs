@@ -85,20 +85,28 @@ impl TryFrom<file_system::Statistics> for Statistics {
     }
 }
 
-const STATISTICS_V1_SIZE: u32 = 72;
+/// Sizes of the first versions. They never change: later fields are appended.
+pub(crate) const STATISTICS_FIRST_SIZE: u32 = 72;
+#[cfg(feature = "volume_statistics")]
+pub(crate) const VOLUME_STATISTICS_FIRST_SIZE: u32 = 24;
 
-pub(crate) unsafe fn validate_output(output: *mut Statistics) -> Result<(), Status> {
-    if output.is_null()
-        || unsafe { core::ptr::addr_of!((*output).size).read() } < STATISTICS_V1_SIZE
-    {
+/// Check that a versioned output holds at least the first version of its structure.
+/// # Safety
+/// A non-null output must be aligned and start with its initialized `u32` size.
+pub(crate) unsafe fn validate_output<T>(output: *mut T, first_size: u32) -> Result<(), Status> {
+    // Read only the size: the caller can have a shorter version of the structure.
+    if output.is_null() || unsafe { output.cast::<u32>().read() } < first_size {
         return Err(Status::InvalidArgument);
     }
     Ok(())
 }
 
-unsafe fn write_output(output: *mut Statistics, value: &Statistics) {
-    let length = (unsafe { core::ptr::addr_of!((*output).size).read() } as usize)
-        .min(size_of::<Statistics>());
+/// Write the part of `value` that the declared size of the output holds.
+/// # Safety
+/// `validate_output` accepted the output, which must be writable for its declared size.
+/// The type has no implicit padding.
+pub(crate) unsafe fn write_output<T>(output: *mut T, value: &T) {
+    let length = (unsafe { output.cast::<u32>().read() } as usize).min(size_of::<T>());
     // The public layout contains no implicit padding; every copied byte is initialized.
     unsafe {
         core::ptr::copy_nonoverlapping(
@@ -124,7 +132,7 @@ pub unsafe extern "C" fn xila_file_get_statistics(
     let file = unsafe { &mut *file };
     let result = (|| {
         unsafe {
-            validate_output(output)?;
+            validate_output(output, STATISTICS_FIRST_SIZE)?;
         }
         // Metadata is not file content: like POSIX fstat, any open file may be queried.
         Statistics::try_from(file.inner.as_synchronous_file_mut().get_statistics()?)
@@ -159,7 +167,7 @@ pub unsafe extern "C" fn xila_directory_get_statistics(
     let directory = unsafe { &*directory };
     let result = (|| {
         unsafe {
-            validate_output(output)?;
+            validate_output(output, STATISTICS_FIRST_SIZE)?;
         }
         // SAFETY: The caller supplies readable path bytes for length.
         let path = unsafe { directory.relative_path(path, length, XILA_RIGHT_READ, false)? };

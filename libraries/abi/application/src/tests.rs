@@ -156,10 +156,11 @@ fn filesystem_validation() {
             Status::InvalidArgument
         );
         assert_eq!(xila_directory_iterator_close(ptr::null_mut()), Status::Ok);
-        assert_eq!(crate::metadata::validate_output(&mut stats), Ok(()));
+        use crate::metadata::{STATISTICS_FIRST_SIZE, validate_output};
+        assert_eq!(validate_output(&mut stats, STATISTICS_FIRST_SIZE), Ok(()));
         stats.size = 71;
         assert_eq!(
-            crate::metadata::validate_output(&mut stats),
+            validate_output(&mut stats, STATISTICS_FIRST_SIZE),
             Err(Status::InvalidArgument)
         );
     }
@@ -173,6 +174,31 @@ fn filesystem_validation() {
         core::mem::size_of::<DirectoryIterator>(),
         core::mem::size_of::<Statistics>()
     );
+}
+#[test]
+fn a_versioned_output_can_be_shorter_or_longer_than_the_structure() {
+    // A later structure: the last word is a field that a first version does not have.
+    #[repr(C)]
+    struct Later {
+        size: u32,
+        first: u32,
+        appended: u32,
+    }
+    let value = Later {
+        size: 12,
+        first: 7,
+        appended: 9,
+    };
+    for (declared, expected) in [(8, [12, 7, 0, 0]), (12, [12, 7, 9, 0]), (16, [12, 7, 9, 0])] {
+        let mut output = [declared, 0, 0, 0_u32];
+        let pointer = output.as_mut_ptr().cast::<Later>();
+        // SAFETY: the array is aligned and larger than each declared size.
+        unsafe {
+            assert_eq!(crate::metadata::validate_output(pointer, 8), Ok(()));
+            crate::metadata::write_output(pointer, &value);
+        }
+        assert_eq!(output, expected);
+    }
 }
 #[test]
 fn kind_values_are_explicit() {
