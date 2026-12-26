@@ -53,6 +53,9 @@ pub enum Error {
     OverlappingSegments,
     InvalidEntry,
     InvalidAbiNote,
+    /// The image has a `XILA` note of this type, which the loader does not know and must
+    /// not ignore.
+    UnknownAbiNote(u32),
     MissingAbiNote,
     /// The image was built for a Xila version that the running one does not run
     /// (see [`xila_version::compatible`]).

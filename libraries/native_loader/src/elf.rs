@@ -27,6 +27,10 @@ const PT_NOTE: u32 = 4;
 const PF_X: u32 = 1;
 const PF_W: u32 = 2;
 
+/// First type of the Xila notes that a loader can ignore. An unknown type below it can
+/// change how the host must start the program, so the loader refuses the image.
+const FIRST_OPTIONAL_NOTE: u32 = 0x8000_0000;
+
 /// What the Xila notes of an image tell the loader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Notes {
@@ -744,8 +748,10 @@ impl<'a, A: Abi> Elf<'a, A> {
                             version = Some(u32::from_ne_bytes(*descriptor));
                         }
                         (1, _) => return Err(Error::InvalidAbiNote),
-                        (2, _) if desc_size != 0 || core::mem::replace(&mut lifecycle, true) => {
-                            return Err(Error::InvalidAbiNote);
+                        (2, _) => {
+                            if desc_size != 0 || core::mem::replace(&mut lifecycle, true) {
+                                return Err(Error::InvalidAbiNote);
+                            }
                         }
                         (4, _) => {
                             // The descriptor must be the same bytes in a loadable segment.
@@ -769,6 +775,11 @@ impl<'a, A: Abi> Elf<'a, A> {
                             stack_size = Some(size.ok_or(Error::InvalidAbiNote)?);
                         }
                         (5, _) => return Err(Error::InvalidAbiNote),
+                        // `exports` checks the export note of a library.
+                        (3, _) => {}
+                        (kind, _) if kind < FIRST_OPTIONAL_NOTE => {
+                            return Err(Error::UnknownAbiNote(kind));
+                        }
                         _ => {}
                     }
                 }

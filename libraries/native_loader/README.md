@@ -135,6 +135,22 @@ A program can declare the usable bytes of its stack in an optional note `XILA\0`
 the default and the maximum, and `with_maximum_stack_size` permits more. See the
 [application guide](../abi/application/sdk/README.md#declare-the-stack-size).
 
+The loader reads these types of `XILA\0` notes:
+
+| Type | Contents |
+|---|---|
+| 1 | Xila version |
+| 2 | The entry supports lifecycle arrays |
+| 3 | Export table of a shared library |
+| 4 | Slot for the address of the startup accessor |
+| 5 | Stack size |
+
+Another type below `0x8000_0000` fails with `Error::UnknownAbiNote`, which gives the
+type. Such a note can change how the host must start the program, and an older firmware
+must not ignore it. The loader ignores an unknown type from `0x8000_0000`. Use this
+range only for a note that a host can ignore without a change of the behaviour of the
+program. The loader ignores notes with other names.
+
 ## Immutable shared libraries
 
 Enable `shared_libraries` on `xila-native-loader`, `xila-executable` or

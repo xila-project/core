@@ -16,8 +16,10 @@ SECTIONS {
   /* Align the descriptor after its 20-byte header even without a lifecycle note. */
   .note.xila.abi ALIGN(8) + 4 : {
     KEEP(*(.note.xila.abi))
-    /* XILA type 4. The first word calls the host. The second pads ELF32. */
-    LONG(5) LONG(8) LONG(DEFINED(XILA_CURRENT_STARTUP) ? 4 : 0) LONG(0x414c4958) LONG(0)
+    /* XILA type 4. The first word calls the host. The second pads ELF32.
+       A program without the SDK has no slot. A script cannot omit the bytes, so the note
+       then has an empty name, and is not a note of Xila. */
+    LONG(5) LONG(8) LONG(4) LONG(DEFINED(XILA_CURRENT_STARTUP) ? 0x414c4958 : 0) LONG(0)
     PROVIDE_HIDDEN(__xila_startup_slot = .);
     QUAD(DEFINED(XILA_CURRENT_STARTUP) ? XILA_CURRENT_STARTUP : 0)
     KEEP(*(.note.xila.abi.lifecycle))

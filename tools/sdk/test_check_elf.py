@@ -501,6 +501,13 @@ class RealImages(unittest.TestCase):
             problems = check(image(notes=note() + notes), "x86_64")
             self.assertTrue(any("stack size" in problem for problem in problems), problems)
 
+    def test_rejects_an_unknown_note_below_the_optional_types(self):
+        for kind in (0, 6, 0x7FFF_FFFF):
+            problems = check(image(notes=note() + note(kind=kind)), "x86_64")
+            self.assertEqual(problems, [f'the "XILA" note has the unknown type {kind}'])
+        for kind in (0x8000_0000, 0xFFFF_FFFF):
+            self.assertEqual(check(image(notes=note() + note(kind=kind)), "x86_64"), [])
+
     def test_rejects_packed_relative_relocations(self):
         problems = check_elf.check(self.link("relr.elf", "-Wl,-z,pack-relative-relocs"), "x86_64")
         self.assertTrue(any("pack-relative-relocs" in p for p in problems), problems)
