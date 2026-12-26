@@ -329,7 +329,11 @@ pub async fn authenticate_user(
 
     let (user, _) = read_user_file_for_login(context, &mut Vec::new(), &path, user_name).await?;
     check_login(context, &user).await?;
+    verify_password(&user, password)?;
+    Ok(user.get_identifier())
+}
 
+fn verify_password(user: &User, password: &str) -> Result<()> {
     // A seeded account has no password: no input can match it.
     if user.has_no_password() {
         return Err(Error::PasswordNotSet);
@@ -338,7 +342,30 @@ pub async fn authenticate_user(
     if password.is_empty() || !password_matches(password, user.get_salt(), user.get_hash()) {
         return Err(Error::InvalidPassword);
     }
-    Ok(user.get_identifier())
+    Ok(())
+}
+
+async fn replace_user_password(
+    context: &Context<'_>,
+    mut user: User,
+    user_file_path: &Path,
+    new_password: &str,
+) -> Result<()> {
+    let salt = generate_salt(context.virtual_file_system, context.task).await?;
+    let hash = hash_password(new_password, &salt);
+
+    user.set_hash(hash);
+    user.set_salt(salt);
+
+    // Replaced atomically: a power loss leaves the old or the new password,
+    // never a truncated record.
+    atomic_write(
+        context,
+        &temporary_record_path(user.get_identifier()),
+        user_file_path.as_str(),
+        miniserde::json::to_string(&user).as_bytes(),
+    )
+    .await
 }
 
 /// Sets the first password of an account that has no password, and returns
@@ -686,31 +713,64 @@ pub async fn change_user_password(
         return Err(Error::EmptyPassword);
     }
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    let virtual_file_system = context.virtual_file_system;
-    let task = context.task;
 
     let user_file_path = get_user_file_path(user_name)?;
 
-    let (mut user, _) =
+    let (user, _) =
         read_user_file_at_path(context, &mut Vec::new(), &user_file_path, user_name).await?;
     check_login(context, &user).await?;
 
-    let salt = generate_salt(virtual_file_system, task).await?;
+    replace_user_password(context, user, &user_file_path, new_password).await
+}
 
-    let hash = hash_password(new_password, &salt);
+/// Checks the current password of an account and sets a new password under
+/// one account mutation lock.
+///
+/// The function resolves the account name from `user_identifier` after it
+/// acquires the lock, so a rename or a replacement cannot redirect the change
+/// to another account. It refuses a record that does not belong to
+/// `user_identifier`. It replaces the record atomically, so an error or a
+/// power cut leaves the previous password or the new password, never a
+/// partial record.
+///
+/// This function does not limit repeated attempts. Callers must limit the
+/// attempts, as `xila-shell-authentication` does.
+///
+/// # Errors
+///
+/// - `EmptyPassword` - `new_password` is empty
+/// - `FailedToGetUserIdentifier` - `user_identifier` is not registered, or
+///   does not match the stored record
+/// - `LoginDisabled` - The account does not permit password changes
+/// - `PasswordNotSet` - The account has no password
+/// - `InvalidPassword` - `current_password` is empty or does not match
+/// - File system errors (opening, reading, writing user file)
+/// - Salt generation failures
+/// - JSON parsing errors
+pub async fn verify_and_change_user_password(
+    context: &Context<'_>,
+    user_identifier: UserIdentifier,
+    current_password: &str,
+    new_password: &str,
+) -> Result<()> {
+    if new_password.is_empty() {
+        return Err(Error::EmptyPassword);
+    }
+    let _mutation = ACCOUNT_MUTATIONS.lock().await;
 
-    user.set_hash(hash);
-    user.set_salt(salt);
+    let user_name = context
+        .users_manager
+        .get_user_name(user_identifier)
+        .map_err(Error::FailedToGetUserIdentifier)?;
+    let user_file_path = get_user_file_path(&user_name)?;
+    let (user, _) =
+        read_user_file_at_path(context, &mut Vec::new(), &user_file_path, &user_name).await?;
+    // The record has the name of `user_identifier`, and this check needs the
+    // identifier of that name. So the record belongs to `user_identifier`.
+    check_login(context, &user).await?;
+    verify_password(&user, current_password)?;
 
-    // Replaced atomically: a power loss leaves the old or the new password,
-    // never a truncated record.
-    atomic_write(
-        context,
-        &temporary_record_path(user.get_identifier()),
-        user_file_path.as_str(),
-        miniserde::json::to_string(&user).as_bytes(),
-    )
-    .await
+    replace_user_password(context, user, &user_file_path, new_password).await
 }
 
 /// Renames a user account.
