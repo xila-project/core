@@ -458,6 +458,10 @@ typedef struct lfs {
         uint8_t *buffer;
     } lookahead;
 
+    // Xila: the list of directories can name the old block of a directory that
+    // moved, so a scan can miss the blocks of its files
+    bool desynced;
+
     const struct lfs_config *cfg;
     lfs_size_t block_count;
     lfs_size_t name_max;

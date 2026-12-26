@@ -48,7 +48,7 @@ use crate::{File, FileSystem, Options};
 /// program's buffer and then fails like a power loss. `fail_read_at` with
 /// `failing_read_length` fails a window of consecutive reads starting at that read,
 /// then the device recovers.
-struct FaultDevice {
+pub(crate) struct FaultDevice {
     inner: MemoryDevice<512>,
     progs: AtomicUsize,
     erases: AtomicUsize,
@@ -62,7 +62,7 @@ struct FaultDevice {
 }
 
 impl FaultDevice {
-    fn new(size: usize) -> &'static Self {
+    pub(crate) fn new(size: usize) -> &'static Self {
         Box::leak(Box::new(Self {
             inner: MemoryDevice::<512>::new(size),
             progs: AtomicUsize::new(0),
@@ -81,7 +81,7 @@ impl FaultDevice {
         self.progs.load(Ordering::SeqCst)
     }
 
-    fn reset_progs(&self) {
+    pub(crate) fn reset_progs(&self) {
         self.progs.store(0, Ordering::SeqCst);
     }
 
@@ -94,7 +94,7 @@ impl FaultDevice {
     }
 
     /// Simulate a power loss after `count` program operations.
-    fn fail_after(&self, count: usize) {
+    pub(crate) fn fail_after(&self, count: usize) {
         self.fail_after.store(count, Ordering::SeqCst);
     }
 
@@ -119,7 +119,7 @@ impl FaultDevice {
         self.failing_read_length.store(len, Ordering::SeqCst);
     }
 
-    fn allow_all(&self) {
+    pub(crate) fn allow_all(&self) {
         self.fail_after.store(usize::MAX, Ordering::SeqCst);
         self.fail_at.store(usize::MAX, Ordering::SeqCst);
         self.torn_at.store(usize::MAX, Ordering::SeqCst);
