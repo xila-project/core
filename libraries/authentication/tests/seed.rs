@@ -502,7 +502,8 @@ async fn first_account_has_a_private_group_and_persistent_sudo_membership() {
     let identifier = authentication::user::create_first_user(&context, "chosen", &password)
         .await
         .unwrap();
-    assert_eq!(identifier, UserIdentifier::new(1));
+    // A new account gets the identifier above the largest one in use.
+    assert_eq!(identifier, UserIdentifier::new(1002));
     let private_group = GroupIdentifier::new(identifier.as_u16());
     let reloaded = users::Manager::new();
     authentication::load_all_users_and_groups(&Context {

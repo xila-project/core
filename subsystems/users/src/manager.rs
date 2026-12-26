@@ -116,18 +116,26 @@ impl Manager {
         })
     }
 
-    /// Return the smallest user identifier, from 1 upward, that no user uses.
+    /// Return a free user identifier above the largest one in use below the service range
+    /// (`60000`). Service identifiers (`60000` to `65000`) and `65535` are ignored. When no
+    /// identifier is free below `60000`, return the smallest free identifier.
+    ///
+    /// Limit: when the deleted account had the largest identifier, the next account still gets it.
     ///
     /// # Errors
     ///
-    /// Return [`Error::TooManyUsers`] if the search reaches the identifier 65535. The search never
+    /// Return [`Error::TooManyUsers`] if no identifier below 65535 is available. The search never
     /// returns 65535.
     pub fn get_new_user_identifier(&self) -> Result<UserIdentifier> {
         self.find_user_identifier(false, &[])
     }
 
-    /// Return the smallest available user identifier that can also identify a private group.
-    /// It is not one of the identifiers in `reserved`.
+    /// Return a free user identifier that can also identify a private group, above the largest
+    /// identifier in use below the service range (`60000`). It ignores the `sudo` group (`27`),
+    /// service identifiers (`60000` to `65000`) and `65535`, and it is not one of the identifiers
+    /// in `reserved`. When no identifier is free below `60000`, return the smallest free one.
+    ///
+    /// Limit: when the deleted account had the largest identifier, the next account still gets it.
     ///
     /// Return [`Error::TooManyUsers`] if no identifier is available.
     pub fn get_new_private_user_identifier(
@@ -143,15 +151,41 @@ impl Manager {
         reserved: &[UserIdentifier],
     ) -> Result<UserIdentifier> {
         self.read(|inner| {
-            let mut identifier = UserIdentifier::MINIMUM;
+            let service_start = GroupIdentifier::NETWORK_CLIENTS.as_u16();
+            let service_end = GroupIdentifier::OFFLINE_SERVICES.as_u16();
+            let is_taken = |identifier: UserIdentifier| {
+                let value = identifier.as_u16();
+                (service_start..=service_end).contains(&value)
+                    || inner.users.contains_key(&identifier)
+                    || reserved.contains(&identifier)
+                    || (private_group && {
+                        let group = GroupIdentifier::new(value);
+                        group == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&group)
+                    })
+            };
 
-            while inner.users.contains_key(&identifier)
-                || reserved.contains(&identifier)
-                || (private_group && {
-                    let group = GroupIdentifier::new(identifier.as_u16());
-                    group == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&group)
-                })
-            {
+            let mut largest = 0u16;
+            for &identifier in inner.users.iter().map(|(id, _)| id).chain(reserved.iter()) {
+                let value = identifier.as_u16();
+                if value < service_start && value > largest {
+                    largest = value;
+                }
+            }
+            if private_group {
+                for (&group, _) in inner.groups.iter() {
+                    let value = group.as_u16();
+                    if group != SUDO_GROUP_IDENTIFIER && value < service_start && value > largest {
+                        largest = value;
+                    }
+                }
+            }
+
+            let mut identifier = if largest + 1 < service_start {
+                UserIdentifier::new(largest + 1)
+            } else {
+                UserIdentifier::MINIMUM
+            };
+            while is_taken(identifier) {
                 identifier += 1;
 
                 // The maximum identifier is reserved: it is the POSIX "no identifier" value.
@@ -173,9 +207,10 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::DuplicateUserIdentifier`] or [`Error::DuplicateUserName`] if a user
-    /// already uses the identifier or the name. Return [`Error::InvalidGroupIdentifier`] if the
-    /// primary group does not exist. The function checks the group before it changes any state,
-    /// so an error leaves the manager unchanged.
+    /// already uses the identifier or the name. Return [`Error::InvalidUserIdentifier`] if the
+    /// identifier is 65535 (the POSIX "no identifier" value). Return [`Error::InvalidGroupIdentifier`]
+    /// if the primary group does not exist. The function checks the identifier and the group before
+    /// it changes any state, so an error leaves the manager unchanged.
     pub fn add_user(
         &self,
         identifier: UserIdentifier,
@@ -282,6 +317,10 @@ impl Manager {
         login_disabled: bool,
         persistent_sudo: Option<bool>,
     ) -> Result<()> {
+        // The maximum identifier is reserved: it is the POSIX "no identifier" value.
+        if identifier == UserIdentifier::MAXIMUM {
+            return Err(Error::InvalidUserIdentifier);
+        }
         let sudo = persistent_sudo.unwrap_or(false);
         // Allocate the record before the critical section. A failed registration leaves
         // it here, so it is also released after the critical section.
@@ -340,12 +379,17 @@ impl Manager {
     ///
     /// Return [`Error::DuplicateGroupIdentifier`] or [`Error::DuplicateGroupName`] if a group
     /// already uses the identifier or the name, or if the identifier is reserved for services.
+    /// Return [`Error::InvalidGroupIdentifier`] if the identifier is 65535 (the POSIX
+    /// "no identifier" value).
     pub fn add_group(
         &self,
         identifier: GroupIdentifier,
         name: &str,
         users: &[UserIdentifier],
     ) -> Result<()> {
+        if identifier == GroupIdentifier::MAXIMUM {
+            return Err(Error::InvalidGroupIdentifier);
+        }
         if identifier.is_service() {
             return Err(Error::DuplicateGroupIdentifier);
         }
