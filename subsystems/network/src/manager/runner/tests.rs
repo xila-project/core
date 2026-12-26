@@ -20,12 +20,15 @@ use smoltcp::{
     phy::{Device, DeviceCapabilities, FaultInjector, Loopback, Medium},
     socket::{Socket, tcp},
     time::Instant,
-    wire::{IpCidr, Ipv4Address},
+    wire::{
+        IpCidr, IpProtocol, Ipv4Address, Ipv4Packet, Ipv4Repr, TcpControl, TcpPacket, TcpRepr,
+        TcpSeqNumber,
+    },
 };
 
 use super::{Duration, Stack, StackRunner, WakeSignal};
 use crate::{
-    IS_LINK_UP, Port, SET_STATE, SocketContext, TcpSocket,
+    IS_LINK_UP, IpListenEndpoint, Port, SET_STATE, SocketContext, TcpSocket,
     manager::{device::NetworkDevice, stack::StackInner},
 };
 
@@ -504,6 +507,113 @@ async fn a_flush_after_an_abort_without_a_time_limit_waits_for_the_reset() {
     assert_eq!(finish_operation(&mut run, flush).await, Ok(()));
     polls_during(&mut run, Duration::from_millis(50)).await;
     assert_eq!(socket_states(&stack).await[0], tcp::State::Closed);
+}
+
+/// Put a segment for the listener in the receive queue of the loopback device.
+/// Its source is not an address of the interface, so no answer to a reply follows.
+fn send_segment(device: &mut Loopback, control: TcpControl, sequence_number: i32) {
+    let source = Ipv4Address::new(127, 0, 0, 2);
+    let destination = Ipv4Address::from(ADDRESS);
+    let tcp = TcpRepr {
+        src_port: 40000,
+        dst_port: PORT.into_inner(),
+        control,
+        seq_number: TcpSeqNumber(sequence_number),
+        ack_number: None,
+        window_len: 128,
+        window_scale: None,
+        max_seg_size: None,
+        sack_permitted: false,
+        sack_ranges: [None; 3],
+        timestamp: None,
+        payload: &[],
+    };
+    let ip = Ipv4Repr {
+        src_addr: source,
+        dst_addr: destination,
+        next_header: IpProtocol::Tcp,
+        payload_len: tcp.buffer_len(),
+        hop_limit: 64,
+    };
+    let checksums = DeviceCapabilities::default().checksum;
+    let token = device.transmit(Instant::ZERO).unwrap();
+    smoltcp::phy::TxToken::consume(token, ip.buffer_len() + tcp.buffer_len(), |buffer| {
+        let mut packet = Ipv4Packet::new_unchecked(buffer);
+        ip.emit(&mut packet, &checksums);
+        tcp.emit(
+            &mut TcpPacket::new_unchecked(packet.payload_mut()),
+            &source.into(),
+            &destination.into(),
+            &checksums,
+        );
+    });
+}
+
+#[task::test]
+async fn a_handshake_without_an_end_does_not_hold_the_listener() {
+    let (stack, mut runner, _, clock) = setup();
+    let mut listener = socket(&stack);
+    listener
+        .listen(IpListenEndpoint::new(None, PORT))
+        .await
+        .unwrap();
+    send_segment(&mut runner.device, TcpControl::Syn, 1);
+    let mut run = pin!(runner.run());
+
+    polls_during(&mut run, Duration::from_millis(50)).await;
+    assert_eq!(socket_states(&stack).await, [tcp::State::SynReceived]);
+    clock.0.store(9_999_000, Ordering::Relaxed);
+    polls_during(&mut run, Duration::from_millis(50)).await;
+    assert_eq!(socket_states(&stack).await, [tcp::State::SynReceived]);
+
+    // The limit starts at the first poll after the SYN, at a clock of zero.
+    clock.0.store(10_000_000, Ordering::Relaxed);
+    polls_during(&mut run, Duration::from_millis(50)).await;
+    assert_eq!(socket_states(&stack).await, [tcp::State::Listen]);
+
+    let mut client = socket(&stack);
+    assert_eq!(
+        finish_operation(
+            &mut run,
+            embassy_futures::join::join(
+                listener.accept(Some(ADDRESS), PORT),
+                client.connect(ADDRESS, PORT),
+            ),
+        )
+        .await,
+        (Ok(()), Ok(()))
+    );
+
+    // The limit does not apply to the established connection.
+    clock.0.store(30_000_000, Ordering::Relaxed);
+    polls_during(&mut run, Duration::from_millis(50)).await;
+    assert_eq!(socket_states(&stack).await, [tcp::State::Established; 2]);
+}
+
+/// A reset ends the handshake, so the next handshake gets the complete limit.
+#[task::test]
+async fn a_reset_handshake_does_not_shorten_the_next_one() {
+    let (stack, mut runner, _, clock) = setup();
+    let mut listener = socket(&stack);
+    listener
+        .listen(IpListenEndpoint::new(None, PORT))
+        .await
+        .unwrap();
+
+    for (time, control, sequence_number, state) in [
+        (0, TcpControl::Syn, 1, tcp::State::SynReceived),
+        (1_000_000, TcpControl::Rst, 2, tcp::State::Listen),
+        (9_000_000, TcpControl::Syn, 100, tcp::State::SynReceived),
+    ] {
+        clock.0.store(time, Ordering::Relaxed);
+        send_segment(&mut runner.device, control, sequence_number);
+        polls_during(&mut pin!(runner.run()), Duration::from_millis(50)).await;
+        assert_eq!(socket_states(&stack).await, [state]);
+    }
+
+    clock.0.store(10_000_000, Ordering::Relaxed);
+    polls_during(&mut pin!(runner.run()), Duration::from_millis(50)).await;
+    assert_eq!(socket_states(&stack).await, [tcp::State::SynReceived]);
 }
 
 /// Poll `accept` until it waits, then make a connection that it does not see yet.
