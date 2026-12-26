@@ -220,8 +220,15 @@ task::test_executor::raise_poll_limit(
   can need much more time for the same poll.
 - A poll that sleeps, or that waits for an erase of flash memory, uses no
   processor time. The limit does not find it.
+- `task::block_on` is a busy loop. If it waits for another thread, the complete
+  wait counts, and the load of the computer changes the time. Use `await` in the
+  test.
 - A poll that never ends does not reach the check at its end. `cargo nextest`
   stops such a test after 5 minutes (`.config/nextest.toml`).
+
+If the environment variable `XILA_TEST_POLL_TIMES` names a file, each test adds
+the time of its longest poll to it, in microseconds. The jobs `Host` and `Host
+coverage` print the longest ones.
 
 The code is in the `test_harness` feature, so a firmware does not contain it.
 

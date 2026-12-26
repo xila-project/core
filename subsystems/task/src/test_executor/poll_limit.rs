@@ -6,10 +6,19 @@
 //!
 //! The clock counts only the time in which the thread runs, so the load of the
 //! computer changes the result only a little. Thus a poll that sleeps is not
-//! found. A poll that never ends is not reported.
+//! found. A poll that never ends is not reported. `task::block_on` is a busy
+//! loop, so a wait in it counts completely.
+//!
+//! If the environment variable `XILA_TEST_POLL_TIMES` names a file, each test
+//! adds one line to it: the time of its longest poll in microseconds, and the
+//! function that made the task.
 
 use core::time::Duration;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::{
+    format,
+    io::Write,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
 
 #[cfg(feature = "test_harness")]
 pub(crate) use measured_future::MeasuredFuture;
@@ -22,6 +31,8 @@ pub const DEFAULT_POLL_LIMIT: Duration = Duration::from_millis(500);
 
 struct State {
     limit: Duration,
+    /// The reason of a higher limit.
+    reason: Option<&'static str>,
     /// The longest poll and the type name of the function that made the task.
     longest: Option<(Duration, &'static str)>,
 }
@@ -32,6 +43,7 @@ impl State {
     const fn new() -> Self {
         Self {
             limit: DEFAULT_POLL_LIMIT,
+            reason: None,
             longest: None,
         }
     }
@@ -43,12 +55,15 @@ fn state() -> MutexGuard<'static, State> {
 
 /// Use a higher limit until the end of the current test.
 ///
-/// `reason` tells the reader of the test why the poll cannot be divided. The
-/// highest limit applies when a test calls this function more than one time.
+/// `reason` says why the poll cannot be divided. A failure of the test shows it.
+/// The highest limit applies when a test calls this function more than one time.
 pub fn raise_poll_limit(limit: Duration, reason: &'static str) {
     assert!(!reason.is_empty(), "a higher poll limit needs a reason");
     let mut state = state();
-    state.limit = state.limit.max(limit);
+    if limit > state.limit {
+        state.limit = limit;
+        state.reason = Some(reason);
+    }
 }
 
 /// Forget the polls and the limit of the previous test.
@@ -59,14 +74,29 @@ pub(crate) fn reset_poll_limit() {
 /// Panic when one poll of the current test was longer than the limit.
 #[doc(hidden)]
 pub fn check_poll_limit() {
-    let State { limit, longest } = core::mem::replace(&mut *state(), State::new());
-    if let Some((time, origin)) = longest
-        && time > limit
-    {
-        panic!(
-            "one poll held the executor for {time:?} of processor time, but the limit is {limit:?}. The task is from {origin}"
-        );
+    let State {
+        limit,
+        reason,
+        longest,
+    } = core::mem::replace(&mut *state(), State::new());
+    let Some((time, origin)) = longest else {
+        return;
+    };
+    if let Some(path) = std::env::var_os("XILA_TEST_POLL_TIMES") {
+        // One write for each line, because tests of other processes use the same file.
+        let line = format!("{} {origin}\n", time.as_micros());
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut file| file.write_all(line.as_bytes()))
+            .expect("write the poll time");
     }
+    assert!(
+        time <= limit,
+        "one poll held the executor for {time:?} of processor time, but the limit is {limit:?} ({}). The task is from {origin}",
+        reason.unwrap_or("the default limit"),
+    );
 }
 
 #[cfg(feature = "test_harness")]
@@ -162,6 +192,13 @@ mod tests {
     async fn a_higher_limit_permits_a_long_poll() {
         raise_poll_limit(DEFAULT_POLL_LIMIT * 4, "this test makes a long poll");
         work(DEFAULT_POLL_LIMIT);
+    }
+
+    #[test(task_path = crate)]
+    #[should_panic(expected = "a reason in the message")]
+    async fn a_failure_shows_the_reason_of_a_higher_limit() {
+        raise_poll_limit(DEFAULT_POLL_LIMIT * 2, "a reason in the message");
+        work(DEFAULT_POLL_LIMIT * 2);
     }
 
     #[test(task_path = crate)]

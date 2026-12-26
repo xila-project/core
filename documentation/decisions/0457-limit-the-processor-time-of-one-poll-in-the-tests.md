@@ -12,7 +12,7 @@ All tasks of an executor run in turns ([0012](0012-cooperative-task-runtime.md))
 
 ## Decision
 
-`#[task::test]` fails when one poll of a task uses more processor time of its thread (`CLOCK_THREAD_CPUTIME_ID`) than `DEFAULT_POLL_LIMIT`. `Manager::spawn` and `Manager::spawn_on` measure each task in a build with the `test_harness` feature. A test can set a higher limit with `raise_poll_limit`, which needs a reason.
+`#[task::test]` fails when one poll of a task uses more processor time of its thread (`CLOCK_THREAD_CPUTIME_ID`) than `DEFAULT_POLL_LIMIT`. `Manager::spawn` and `Manager::spawn_on` measure each task in a build with the `test_harness` feature. A test can set a higher limit with `raise_poll_limit`, which needs a reason. The message of a failure shows this reason.
 
 The limit is 500 ms. The main test run of the workspace gave these numbers on 2026-12-26 (commit `771c69b5`, shared runner, no optimization, 378 tests, 18,546 polls):
 
@@ -24,7 +24,9 @@ The limit is 500 ms. The main test run of the workspace gave these numbers on 20
 | 143 ms | 1 |
 | 1,048 ms | 1 |
 
-The limit is 3.5 times the second longest poll. The coverage build and a busy runner need this distance. Only the longest poll needs a higher limit: it opens a file browser on 500 entries ([Core #1603](https://github.com/xila-project/core/issues/1603)).
+This run did not include the power-cut tests of `xila-authentication`, the tests of optional features and the coverage build. Nobody measured them before this decision, also not on a development computer. The jobs `Host` and `Host coverage` print the longest polls of each run, and [Core #1599](https://github.com/xila-project/core/pull/1599) gives the values of the first run.
+
+The limit is 3.5 times the second longest poll. This distance is for a busy runner and for the coverage build, which is slower. The longest poll was one test that opened 54 file browsers without `await`. The test now yields after each browser. On a development computer, its longest poll then needed 419 ms to 475 ms (four runs): one browser on a directory of 500 entries ([Core #1603](https://github.com/xila-project/core/issues/1603)). This is too near to the limit, so this test has a limit of 1 s.
 
 A poll that never ends does not reach the check. `.config/nextest.toml` stops a test after 5 minutes. The longest test needed 39 s.
 
@@ -36,7 +38,7 @@ A poll that never ends does not reach the check. `.config/nextest.toml` stops a 
 
 ## Impact on the design priorities
 
-- RAM and flash memory: no code and no data in a firmware, because only development dependencies enable `test_harness`.
+- RAM and flash memory: no code and no data in a firmware, because only development dependencies and programs of a computer enable `test_harness`.
 - CPU time: two system calls for each poll in the tests. None in a firmware.
 - Maintainability: one wrapper around the future of a task, and one check at the end of a test.
 
@@ -44,6 +46,7 @@ A poll that never ends does not reach the check. `.config/nextest.toml` stops a 
 
 - The value is for the test computer. The ratio to a board is different for each type of work, so a poll below the limit can still be too long on a board.
 - The limit does not find a poll that sleeps, that waits for an erase of flash memory, or that never ends.
+- `task::block_on` is a busy loop. A wait for another thread in it counts completely.
 - The limit finds only large faults. For example, the 2,000 rounds of the password derivation are below it, because the test build optimizes this crate.
-- `cargo test` runs the tests of one binary in one process. A task that a plain `#[test]` starts at the same time can then count for another test. `cargo nextest` uses one process for each test.
+- `cargo test` runs the tests of one binary in one process. A task that a plain `#[test]` starts at the same time can then count for another test. The same applies to a poll of `new_thread_executor` that starts in an earlier test, because this executor does not stop. The message names the function that made the task. `cargo nextest` uses one process for each test.
 - Applications and Platforms get the limit when they update the Core commit in their lock files.
