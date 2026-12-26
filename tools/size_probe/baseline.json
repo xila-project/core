@@ -3,19 +3,19 @@
   "profile": "release-embedded",
   "profiles": {
     "default": {
-      ".text": 176484,
+      ".text": 176212,
       ".rodata": 12192,
       ".data": 128,
       ".bss": 40
     },
     "graphics": {
-      ".text": 503932,
+      ".text": 503604,
       ".rodata": 93560,
       ".data": 216,
       ".bss": 1072
     },
     "multicast_dns": {
-      ".text": 195276,
+      ".text": 196092,
       ".rodata": 13712,
       ".data": 128,
       ".bss": 44
