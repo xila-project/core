@@ -92,3 +92,13 @@ new block names the new pair, and the list of directories does not contain them
 yet. After a power cut at that time, the record of a pending rename was lost, and
 the file had the old name and the new name. The commit that makes the new pair
 visible now contains the state.
+
+A change of an attribute first completes a pending rename, as
+each other change does (xila-project/core#1611). While a rename is pending, the
+search returns the number of an entry without the moved entry before it. After a
+power cut during a rename, the first change of an attribute thus went to another
+file of the directory.
+
+Limit: after a device error in the repair of a pending rename, the next change can
+do the repair a second time and delete another file (xila-project/core#1620). A new
+mount before the next change prevents this.

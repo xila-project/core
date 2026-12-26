@@ -5,6 +5,7 @@ use super::interrupted_move_tests::{DEVICE_SIZE, commit, copy, options, restore}
 use super::pending_move_tests::{contains, write};
 use super::*;
 use crate::power_loss::FaultDevice;
+use file_system::{AttributeFlags, Permissions};
 
 fn volume() -> (&'static FaultDevice, FileSystem) {
     let device = FaultDevice::new(DEVICE_SIZE);
@@ -68,5 +69,49 @@ fn an_interrupted_rename_leaves_one_name() {
             );
             commit(device, &alloc::format!("/new/{:044}", 0));
         }
+    }
+}
+
+fn permissions(file_system: &FileSystem, path: &str) -> Permissions {
+    let mut attributes = Attributes::new().set_mask(AttributeFlags::Permissions);
+    FileSystemOperations::get_attributes(file_system, Path::from_str(path), &mut attributes)
+        .unwrap();
+    *attributes.get_permissions().unwrap()
+}
+
+/// While a move is pending, the number of an entry in LittleFS is one less than
+/// on the volume. A change with this number goes to the entry before it.
+#[test]
+fn an_attribute_change_after_an_interrupted_rename_changes_the_right_file() {
+    let (device, file_system) = volume();
+    for path in ["/old/a", "/old/b", "/old/c"] {
+        write(&file_system, path, 1).unwrap();
+    }
+    drop(file_system);
+
+    for commits in 0..20 {
+        interrupt_rename(device, ["/old/a", "/new/a"], |file_system, programs| {
+            let case = alloc::format!("{commits} commits, {programs} program operations");
+            let unchanged = permissions(file_system, "/old/b");
+            assert_ne!(unchanged, Permissions::USER_FULL);
+            FileSystemOperations::set_attributes(
+                file_system,
+                Path::from_str("/old/c"),
+                &Attributes::new().set_permissions(Permissions::USER_FULL),
+            )
+            .unwrap();
+            assert_eq!(permissions(file_system, "/old/b"), unchanged, "{case}");
+            assert_eq!(
+                permissions(file_system, "/old/c"),
+                Permissions::USER_FULL,
+                "{case}"
+            );
+            assert_ne!(
+                contains(file_system, "/old/a", 1),
+                contains(file_system, "/new/a", 1),
+                "{case}"
+            );
+        });
+        commit(device, "/old/c");
     }
 }
