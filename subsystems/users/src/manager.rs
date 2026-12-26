@@ -173,9 +173,10 @@ impl Manager {
     /// # Errors
     ///
     /// Return [`Error::DuplicateUserIdentifier`] or [`Error::DuplicateUserName`] if a user
-    /// already uses the identifier or the name. Return [`Error::InvalidGroupIdentifier`] if the
-    /// primary group does not exist. The function checks the group before it changes any state,
-    /// so an error leaves the manager unchanged.
+    /// already uses the identifier or the name. Return [`Error::InvalidUserIdentifier`] if the
+    /// identifier is 65535 (the POSIX "no identifier" value). Return [`Error::InvalidGroupIdentifier`]
+    /// if the primary group does not exist. The function checks the identifier and the group before
+    /// it changes any state, so an error leaves the manager unchanged.
     pub fn add_user(
         &self,
         identifier: UserIdentifier,
@@ -282,6 +283,10 @@ impl Manager {
         login_disabled: bool,
         persistent_sudo: Option<bool>,
     ) -> Result<()> {
+        // The maximum identifier is reserved: it is the POSIX "no identifier" value.
+        if identifier == UserIdentifier::MAXIMUM {
+            return Err(Error::InvalidUserIdentifier);
+        }
         let sudo = persistent_sudo.unwrap_or(false);
         // Allocate the record before the critical section. A failed registration leaves
         // it here, so it is also released after the critical section.
@@ -340,12 +345,17 @@ impl Manager {
     ///
     /// Return [`Error::DuplicateGroupIdentifier`] or [`Error::DuplicateGroupName`] if a group
     /// already uses the identifier or the name, or if the identifier is reserved for services.
+    /// Return [`Error::InvalidGroupIdentifier`] if the identifier is 65535 (the POSIX
+    /// "no identifier" value).
     pub fn add_group(
         &self,
         identifier: GroupIdentifier,
         name: &str,
         users: &[UserIdentifier],
     ) -> Result<()> {
+        if identifier == GroupIdentifier::MAXIMUM {
+            return Err(Error::InvalidGroupIdentifier);
+        }
         if identifier.is_service() {
             return Err(Error::DuplicateGroupIdentifier);
         }

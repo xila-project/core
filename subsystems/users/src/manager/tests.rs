@@ -477,6 +477,60 @@ async fn identifier_allocation_never_returns_the_maximum_identifier() {
 }
 
 #[test]
+async fn maximum_identifier_is_refused_for_users_and_groups() {
+    let manager = Manager::new();
+    let group = GroupIdentifier::new(1000);
+    manager.add_group(group, "staff", &[]).unwrap();
+
+    assert_eq!(
+        manager.add_user(
+            UserIdentifier::MAXIMUM,
+            "alice",
+            GroupIdentifier::ROOT,
+            "/users/alice"
+        ),
+        Err(Error::InvalidUserIdentifier)
+    );
+    assert_eq!(
+        manager.add_user_with_login_state(
+            UserIdentifier::MAXIMUM,
+            "alice",
+            GroupIdentifier::ROOT,
+            "/users/alice",
+            true
+        ),
+        Err(Error::InvalidUserIdentifier)
+    );
+    assert_eq!(
+        manager.register_user(
+            UserIdentifier::MAXIMUM,
+            "alice",
+            group,
+            "/users/alice",
+            false,
+            false
+        ),
+        Err(Error::InvalidUserIdentifier)
+    );
+    assert!(!manager.exists_user(UserIdentifier::MAXIMUM).unwrap());
+    assert_eq!(
+        manager.get_user_identifier("alice"),
+        Err(Error::InvalidUserIdentifier)
+    );
+    assert!(!manager.has_persistent_accounts());
+
+    assert_eq!(
+        manager.add_group(GroupIdentifier::MAXIMUM, "guests", &[]),
+        Err(Error::InvalidGroupIdentifier)
+    );
+    assert!(!manager.exists_group(GroupIdentifier::MAXIMUM).unwrap());
+    assert_eq!(
+        manager.get_group_identifier("guests"),
+        Err(Error::InvalidGroupIdentifier)
+    );
+}
+
+#[test]
 async fn membership_lookup_reports_only_recorded_members() {
     let manager = Manager::new();
     let staff = GroupIdentifier::new(2000);
