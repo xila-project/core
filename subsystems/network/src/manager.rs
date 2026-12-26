@@ -317,7 +317,7 @@ impl Manager {
     /// values, whoever set them, for example a guest before the save. Set or
     /// show the values immediately before the call.
     ///
-    /// Return `PermissionDenied` for another user, `DeviceUnavailable` for an
+    /// Return `OperationNotPermitted` for another user, `DeviceUnavailable` for an
     /// unknown name, `Unsupported` without the `persistent_configuration`
     /// feature or for an interface that is not Ethernet or Wi-Fi,
     /// `InvalidState` without DHCP and without an IPv4 address, and

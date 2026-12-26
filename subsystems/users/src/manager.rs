@@ -431,6 +431,19 @@ impl Manager {
         UserIdentifier::ROOT == identifier
     }
 
+    /// Return `true` if the user is root or a member of the group `sudo`.
+    pub fn is_administrator(&self, identifier: UserIdentifier) -> bool {
+        Self::is_root(identifier)
+            || self.read(|inner| {
+                inner
+                    .groups
+                    .get(&SUDO_GROUP_IDENTIFIER)
+                    .is_some_and(|group| {
+                        group.name == SUDO_GROUP_NAME && group.users.contains(&identifier)
+                    })
+            })
+    }
+
     /// Return `true` if the user is a member of the group. Return `false` if the group does not
     /// exist.
     ///

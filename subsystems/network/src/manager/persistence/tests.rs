@@ -207,7 +207,7 @@ async fn only_root_can_save() {
             move |task| async move {
                 network
                     .task_manager
-                    .set_user(task, UserIdentifier::new(1000))
+                    .set_user(task, users::UserIdentifier::new(1000))
                     .unwrap();
                 network.save_configuration(task, "loopback0").await
             },
@@ -216,5 +216,5 @@ async fn only_root_can_save() {
         .0
         .join()
         .await;
-    assert_eq!(result, Err(Kind::PermissionDenied));
+    assert_eq!(result, Err(Kind::OperationNotPermitted));
 }

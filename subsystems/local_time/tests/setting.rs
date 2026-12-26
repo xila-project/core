@@ -281,7 +281,7 @@ async fn set_requires_root() {
         let setting = Setting::new(None, "JST-9").unwrap();
         assert_eq!(
             local_time::set(vfs.task_manager(), vfs, child, &setting).await,
-            Err(io_error::Kind::PermissionDenied)
+            Err(io_error::Kind::OperationNotPermitted)
         );
         // Everyone can read the setting.
         assert_eq!(local_time::load(vfs, child).await, Setting::utc());

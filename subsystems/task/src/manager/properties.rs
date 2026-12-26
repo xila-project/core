@@ -214,6 +214,23 @@ impl Manager {
         self.with_task(task_identifier, |task| task.user)
     }
 
+    /// Check that a task runs as root.
+    ///
+    /// An operation that changes a protected state in memory or in raw flash
+    /// calls this function first. See decision 0460.
+    ///
+    /// # Errors
+    ///
+    /// Return `OperationNotPermitted` for another user, or
+    /// `InvalidTaskIdentifier` if the task does not exist.
+    pub fn require_root(&self, task: TaskIdentifier) -> Result<()> {
+        if self.get_user(task)? == UserIdentifier::ROOT {
+            Ok(())
+        } else {
+            Err(Error::OperationNotPermitted)
+        }
+    }
+
     /// Get group identifier of the owner of a task.
     pub fn get_group(&self, task_identifier: TaskIdentifier) -> Result<GroupIdentifier> {
         self.with_task(task_identifier, |task| task.group)

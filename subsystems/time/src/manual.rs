@@ -42,12 +42,9 @@ pub async fn set_realtime_manual(
     manager: &Manager<'_>,
     timestamp: Timestamp,
 ) -> Result<(), ManualError> {
-    let user = task_manager
-        .get_user(task)
+    task_manager
+        .require_root(task)
         .map_err(|_| ManualError::PermissionDenied)?;
-    if !users::Manager::is_root(user) {
-        return Err(ManualError::PermissionDenied);
-    }
     let resolution = if timestamp.subsecond_nanoseconds() == 0 {
         Duration::from_secs(1)
     } else {

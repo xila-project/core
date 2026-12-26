@@ -174,6 +174,24 @@ async fn is_root() {
 }
 
 #[test]
+async fn administrators_are_root_and_the_members_of_sudo() {
+    let user = UserIdentifier::new(1000);
+    let manager = Manager::new();
+    assert!(manager.is_administrator(UserIdentifier::ROOT));
+    assert!(!manager.is_administrator(user));
+
+    manager
+        .add_group(GroupIdentifier::new(1001), "audio", &[user])
+        .unwrap();
+    manager
+        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[])
+        .unwrap();
+    assert!(!manager.is_administrator(user));
+    manager.add_to_group(user, SUDO_GROUP_IDENTIFIER).unwrap();
+    assert!(manager.is_administrator(user));
+}
+
+#[test]
 async fn login_state_for_unknown_user_is_rejected() {
     assert_eq!(
         Manager::new().is_login_disabled(UserIdentifier::new(1000)),

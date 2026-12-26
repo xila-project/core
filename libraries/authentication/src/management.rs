@@ -70,11 +70,11 @@ pub struct GroupInformation {
 }
 
 fn require_root(context: &Context<'_>) -> Result<()> {
-    match context.task_manager.get_user(context.task) {
-        Ok(UserIdentifier::ROOT) => Ok(()),
-        Ok(_) => Err(Error::PermissionDenied),
-        Err(error) => Err(Error::FailedToGetCurrentTaskIdentifier(error)),
-    }
+    let result = context.task_manager.require_root(context.task);
+    result.map_err(|error| match error {
+        task::Error::OperationNotPermitted => Error::PermissionDenied,
+        error => Error::FailedToGetCurrentTaskIdentifier(error),
+    })
 }
 
 /// Read the record of a registered account. The caller holds ACCOUNT_MUTATIONS.

@@ -18,7 +18,6 @@ miniserde = { workspace = true }
 shared = { workspace = true }
 task = { workspace = true }
 time_zone = { workspace = true }
-users = { workspace = true }
 virtual_file_system = { workspace = true }
 
 [dev-dependencies]
@@ -27,6 +26,7 @@ task = { workspace = true, features = ["test_harness"] }
 little_fs = { workspace = true }
 testing_support = { workspace = true }
 time = { workspace = true }
+users = { workspace = true }
 
 [[test]]
 name = "setting"

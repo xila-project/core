@@ -131,14 +131,8 @@ pub async fn read(
 
 /// Clear stored kernel reports. The caller must be root.
 pub async fn clear(file_system: &VirtualFileSystem, task: TaskIdentifier) -> Result<()> {
+    file_system.task_manager().require_root(task)?;
     let _lock = STORE.lock().await;
-    let user = file_system
-        .task_manager()
-        .get_user(task)
-        .map_err(|_| io_error::Kind::PermissionDenied)?;
-    if user != UserIdentifier::ROOT {
-        return Err(io_error::Kind::PermissionDenied);
-    }
     let reports = list(file_system, ROOT).await?;
     if let Some(last) = reports.last() {
         // Keep the last identifier across a clear. Publish it before deleting
