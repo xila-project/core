@@ -1,11 +1,12 @@
 //! Images that run from the code store. See decision 0401.
 use crate::{
     Error,
-    elf::{Elf, Native},
+    elf::{Elf, Native, Notes},
     lifecycle::Lifecycle,
 };
 use code_store::{Check, Digest, Lease, Store};
 use core::{
+    num::NonZeroU32,
     ops::Range,
     ptr::{self, NonNull},
 };
@@ -70,6 +71,7 @@ pub struct StoredImage {
     base: NonNull<u8>,
     entry: NonNull<u8>,
     arrays: [Range<usize>; 3],
+    stack_size: Option<NonZeroU32>,
 }
 
 /// What one process keeps until its code can no longer run.
@@ -79,11 +81,14 @@ pub(crate) struct StoredProgram {
     _lease: Lease<'static>,
 }
 
-pub(crate) fn check_image(bytes: &[u8], execution: usize) -> Result<Elf<'_, Native>, Error> {
+pub(crate) fn check_image(
+    bytes: &[u8],
+    execution: usize,
+) -> Result<(Elf<'_, Native>, Notes), Error> {
     let elf = Elf::<Native>::parse(bytes)?;
-    elf.check_startup(startup_accessor as *const () as usize)?;
+    let notes = elf.check_startup(startup_accessor as *const () as usize)?;
     elf.check_stored(bytes.as_ptr().addr(), execution)?;
-    Ok(elf)
+    Ok((elf, notes))
 }
 
 impl StoredImage {
@@ -96,7 +101,7 @@ impl StoredImage {
     ) -> Result<Self, Error> {
         store
             .inspect(generation, digest, |bytes, address| {
-                let elf = check_image(bytes, address)?;
+                let (elf, notes) = check_image(bytes, address)?;
                 let start = if elf.start == 0 { address } else { elf.start };
                 let base = NonNull::new(ptr::with_exposed_provenance_mut::<u8>(start))
                     .ok_or(Error::StoredPlacement)?;
@@ -108,9 +113,16 @@ impl StoredImage {
                     base,
                     entry: base.map_addr(|start| start.saturating_add(elf.entry_offset)),
                     arrays: elf.arrays,
+                    stack_size: notes.stack_size,
                 })
             })
             .map_err(Error::Store)?
+    }
+
+    /// Usable stack bytes that the program declares, or `None` for the default of the
+    /// board. See decision 0454.
+    pub fn stack_size(&self) -> Option<NonZeroU32> {
+        self.stack_size
     }
 
     pub(crate) fn acquire(&self) -> Result<StoredProgram, Error> {

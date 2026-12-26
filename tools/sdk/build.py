@@ -595,6 +595,10 @@ def scan_constructors(libraries, target=HOST_TARGET, *, linked=False):
                 key = (path.name, member, section.group(1))
                 if key not in CONSTRUCTOR_ALLOWLIST:
                     offenders.append(key)
+            if linked and section and section[1] == ".note.xila.abi":
+                sys.exit(f"error: {member} has a note for the loader (XILA_STACK_SIZE or a loader "
+                         "entry), which nothing reads in a linked program: set the stack with "
+                         "LinkedOptions::stack_size in the firmware")
     if offenders:
         reason = ("linked programs cannot use lifecycle sections" if linked
                   else "SDK archives must support linked programs")
@@ -1013,6 +1017,7 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
     shutil.copytree(SDK_SOURCE / "sdk/posix/include", root / "include", dirs_exist_ok=True)
     shutil.copy(SDK_SOURCE / "include/xila/application.h", root / "include/xila/")
     shutil.copy(SDK_SOURCE / "include/xila/graphics.h", root / "include/xila/")
+    shutil.copy(SDK_SOURCE / "include/xila/stack.h", root / "include/xila/")
     shutil.copy(SDK_SOURCE / "sdk/stubs.h", root / "include/xila/")
     shutil.copy(crt0, root / "lib/crt0.o")
     shutil.copy(crt0_linked, root / "lib/crt0_linked.o")

@@ -882,6 +882,7 @@ fn with_startup_notes<A: Abi>(count: usize) -> [u8; STARTUP_NOTES] {
 fn checks_the_startup_note<A: Abi>() {
     let fields = Fields::of::<A>();
     let slot = |file: &[u8]| Elf::<A>::parse(file).and_then(|elf| elf.check_abi());
+    let slot = |file: &[u8]| slot(file).map(|notes| notes.startup_slot);
     let invalid = Err(Error::InvalidAbiNote);
     let good = with_startup_notes::<A>(1);
     assert_eq!(slot(&good), Ok(Some(NOTE + 56)));
@@ -917,6 +918,51 @@ fn checks_the_startup_note_in_either_class() {
     checks_the_startup_note::<Riscv32>();
     checks_the_startup_note::<Arm32>();
     checks_the_startup_note::<Xtensa32>();
+}
+
+/// The fixture with the version note, then one type 5 note for each size.
+fn with_stack_sizes<A: Abi>(sizes: &[u32]) -> [u8; STARTUP_NOTES] {
+    let fields = Fields::of::<A>();
+    let mut elf = with_startup_notes::<A>(0);
+    let mut end = NOTE + 24;
+    for size in sizes {
+        for (field, value) in [5u32, 4, 5].into_iter().enumerate() {
+            write(&mut elf, end + 4 * field, &value.to_le_bytes());
+        }
+        write(&mut elf, end + 12, b"XILA");
+        write(&mut elf, end + 20, &size.to_le_bytes());
+        end += 24;
+    }
+    put::<A>(&mut elf, fields.program_field(3, fields.size), end - NOTE);
+    elf
+}
+
+fn checks_the_stack_size_note<A: Abi>() {
+    let fields = Fields::of::<A>();
+    let size = |file: &[u8]| {
+        let notes = Elf::<A>::parse(file).and_then(|elf| elf.check_abi())?;
+        assert_eq!(notes.startup_slot, None);
+        Ok(notes.stack_size.map(core::num::NonZeroU32::get))
+    };
+    let invalid = Err(Error::InvalidAbiNote);
+    assert_eq!(size(&with_stack_sizes::<A>(&[])), Ok(None));
+    assert_eq!(size(&with_stack_sizes::<A>(&[6144])), Ok(Some(6144)));
+    assert_eq!(size(&with_stack_sizes::<A>(&[0])), invalid, "zero");
+    assert_eq!(size(&with_stack_sizes::<A>(&[1, 1])), invalid, "second");
+
+    // A descriptor of eight bytes, with the bytes to hold it.
+    let mut file = with_stack_sizes::<A>(&[6144]);
+    write(&mut file, NOTE + 28, &8u32.to_le_bytes());
+    put::<A>(&mut file, fields.program_field(3, fields.size), 52);
+    assert_eq!(size(&file), invalid, "descriptor size");
+}
+
+#[test]
+fn checks_the_stack_size_note_in_either_class() {
+    checks_the_stack_size_note::<Native>();
+    checks_the_stack_size_note::<Riscv32>();
+    checks_the_stack_size_note::<Arm32>();
+    checks_the_stack_size_note::<Xtensa32>();
 }
 
 #[test]
@@ -1352,7 +1398,7 @@ mod stored {
                 let elf = Elf::<A>::parse(&bytes).unwrap();
                 use crate::elf::stream::{Relocations, prefix};
                 elf.check_startup(0).unwrap();
-                let slot = elf.check_abi().unwrap().unwrap();
+                let slot = elf.check_abi().unwrap().startup_slot.unwrap();
                 for (address, accessor) in [(0x41000, accessor), (0x90f0_3000, accessor + 0x200)] {
                     let mut relocated = bytes.clone();
                     let count = prefix::<A>(&bytes[..256]).unwrap();

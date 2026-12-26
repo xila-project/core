@@ -35,6 +35,22 @@ pub struct Process {
 }
 
 impl Process {
+    /// # Safety
+    /// Same as `Coroutine::new`. `owner` holds what `entry` runs on.
+    unsafe fn new(
+        stack: stackful::Stack,
+        entry: impl FnOnce() -> i32 + 'static,
+        owner: AnyProcessOwner,
+    ) -> Self {
+        #[cfg(not(feature = "stack-high-water-mark"))]
+        let new_coroutine = Coroutine::new;
+        #[cfg(feature = "stack-high-water-mark")]
+        let new_coroutine = Coroutine::new_measured;
+        // SAFETY: the caller meets the same requirements.
+        let coroutine = unsafe { new_coroutine(stack, entry) };
+        Self { coroutine, owner }
+    }
+
     /// Run the program on the calling task, which must be on the executor that created
     /// this value.
     pub fn run(self) -> impl Future<Output = i32> + 'static {
@@ -191,10 +207,7 @@ impl LoadedImage {
         // SAFETY: the caller meets the requirements of the entry and of the executor.
         unsafe {
             let (entry, owner) = self.prepare(startup)?;
-            Ok(Process {
-                coroutine: Coroutine::new(stack, entry),
-                owner: owner.erase(),
-            })
+            Ok(Process::new(stack, entry, owner.erase()))
         }
     }
 }
@@ -238,10 +251,7 @@ impl crate::StoredImage {
         unsafe {
             let (entry, owner) =
                 startup.prepare(program, entry, |program| program.lifecycle.interface())?;
-            Ok(Process {
-                coroutine: Coroutine::new(stack, entry),
-                owner: owner.erase(),
-            })
+            Ok(Process::new(stack, entry, owner.erase()))
         }
     }
 }

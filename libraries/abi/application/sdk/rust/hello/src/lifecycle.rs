@@ -6,6 +6,8 @@ use core::{
 };
 use xila_sys::{Status, XilaStartup, runtime};
 
+xila_sys::stack_size!(48 * 1024);
+
 pub(super) static INITIALIZED: AtomicU8 = AtomicU8::new(0);
 
 #[used]

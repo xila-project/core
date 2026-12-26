@@ -30,7 +30,7 @@ mod stand_in;
 #[cfg(any(target_arch = "xtensa", test, feature = "fuzzing"))]
 mod xtensa;
 
-use core::{alloc::Layout, ptr::NonNull};
+use core::{alloc::Layout, num::NonZeroU32, ptr::NonNull};
 use elf::{Elf, Native};
 pub use xila_version::Version;
 
@@ -90,6 +90,11 @@ pub enum Error {
     InvalidXtensaInfo,
     /// The Xtensa call ABI or literal mode differs from the firmware.
     IncompatibleXtensaConfiguration,
+    /// The program declares more stack than the board permits.
+    StackTooLarge {
+        declared: u32,
+        maximum: u32,
+    },
     /// The input file differs from its authenticated digest.
     #[cfg(feature = "install_stored_image")]
     SourceDigest,
@@ -179,6 +184,7 @@ pub struct LoadedImage {
     execution_base: NonNull<u8>,
     entry_offset: usize,
     lifecycle: lifecycle::Lifecycle,
+    stack_size: Option<NonZeroU32>,
     /// Handles that the application opened. They outlive the mapping.
     #[cfg(dynamic_loading)]
     loading: Option<library::loading::Loading>,
@@ -209,7 +215,7 @@ impl LoadedImage {
         max_image_size: usize,
         #[cfg(shared_libraries)] dependencies: alloc::vec::Vec<library::Lease>,
     ) -> Result<Self, Error> {
-        let startup_slot = elf.check_abi()?;
+        let notes = elf.check_abi()?;
         if elf.layout.size() > max_image_size {
             return Err(Error::ImageTooLarge);
         }
@@ -228,6 +234,7 @@ impl LoadedImage {
             execution_base,
             entry_offset: elf.entry_offset,
             lifecycle: lifecycle::Lifecycle::new(allocation, &elf.arrays),
+            stack_size: notes.stack_size,
             #[cfg(dynamic_loading)]
             loading: None,
         };
@@ -251,7 +258,7 @@ impl LoadedImage {
         elf.bind(image, |id| {
             library::resolve(&loaded.mapping.dependencies, id)
         })?;
-        if let Some(offset) = startup_slot {
+        if let Some(offset) = notes.startup_slot {
             let accessor = abi_application::__xila_current_startup as *const () as usize;
             image[offset..offset + size_of::<usize>()].copy_from_slice(&accessor.to_ne_bytes());
         }
@@ -282,6 +289,12 @@ impl LoadedImage {
 
     pub fn image_size(&self) -> usize {
         self.mapping.layout.size()
+    }
+
+    /// Usable stack bytes that the program declares, or `None` for the default of the
+    /// board. See decision 0454.
+    pub fn stack_size(&self) -> Option<NonZeroU32> {
+        self.stack_size
     }
 }
 
