@@ -13,6 +13,9 @@ use crate::{error::convert_result, littlefs};
 /// Assigning it to a cache block empties that cache.
 const BLOCK_NULL: littlefs::lfs_block_t = u32::MAX;
 
+/// The version of the stored attributes that this code writes.
+const VERSION: u8 = 1;
+
 /// Empty the read cache. A failed device read leaves the failed block's key in
 /// the cache with stale bytes, and a later lookup can then be served from it
 /// (for example the older twin of a metadata pair, which can show an entry
@@ -57,8 +60,13 @@ pub(crate) fn entry_is_attribute_less(file_system: &mut littlefs::lfs_t, path: &
     }
 }
 
+/// The stored attributes of an entry. The stored record is the memory of this
+/// structure: 48 bytes without padding, with little-endian integers.
+///
+/// A later version can add fields after these bytes. It cannot change these
+/// bytes. This code reads the known part, and a write drops the added fields.
 #[derive(Clone)]
-#[repr(C)] // For stable layout
+#[repr(C)]
 pub(crate) struct InternalAttributes {
     pub inode: Inode,
     pub creation: Time,
@@ -71,9 +79,12 @@ pub(crate) struct InternalAttributes {
     /// The byte of a [`Kind`]. Storage can hold any value: read it with
     /// [`InternalAttributes::kind`].
     pub kind: u8,
-    // Occupies the existing trailing byte: never persist implicit padding.
-    reserved: u8,
+    /// Zero is not a version.
+    version: u8,
 }
+
+const _: () = assert!(cfg!(target_endian = "little"));
+const _: () = assert!(size_of::<InternalAttributes>() == 48);
 
 impl Debug for InternalAttributes {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -100,8 +111,9 @@ impl InternalAttributes {
 
     /// Read the stored attributes of the entry at `path`.
     ///
-    /// The bytes come from storage. An attribute that has another size, or an
-    /// unknown kind, gives [`io_error::Kind::CorruptData`].
+    /// The bytes come from storage. These give [`io_error::Kind::CorruptData`]:
+    /// a shorter attribute, a longer attribute of the present version, the
+    /// version zero and an unknown kind.
     pub(crate) fn read(&mut self, file_system: &mut littlefs::lfs_t, path: &CStr) -> Result<()> {
         // `lfs_getattr` returns the stored size, also when it differs from the
         // size of the buffer: it truncates or fills the rest with zeroes.
@@ -114,16 +126,28 @@ impl InternalAttributes {
                 size_of::<Self>() as u32,
             )
         })?;
-        if size as usize != size_of::<Self>() {
+        let size = size as usize;
+        if size < size_of::<Self>() || (size > size_of::<Self>() && self.version <= VERSION) {
             return Err(io_error::Kind::CorruptData);
         }
+        self.drop_later_version();
         self.kind().map(drop)
     }
 
-    /// The stored kind, or [`io_error::Kind::CorruptData`] for an unknown byte.
+    /// A write stores the known fields only, so it must not state a later
+    /// version. Call this after each load from storage.
+    pub(crate) fn drop_later_version(&mut self) {
+        self.version = self.version.min(VERSION);
+    }
+
+    /// The stored kind, or [`io_error::Kind::CorruptData`] for an unknown byte
+    /// or the version zero.
     pub(crate) fn kind(&self) -> Result<Kind> {
         // An open file reads the stored bytes into the buffer of its handle
         // without a check, so each use of the byte converts it here.
+        if self.version == 0 {
+            return Err(io_error::Kind::CorruptData);
+        }
         Ok(match self.kind {
             value if value == Kind::File as u8 => Kind::File,
             value if value == Kind::Directory as u8 => Kind::Directory,
@@ -157,7 +181,7 @@ impl InternalAttributes {
             group: GroupIdentifier::ROOT,
             permissions: Permissions::NONE,
             kind: Kind::File as u8,
-            reserved: 0,
+            version: VERSION,
         }
     }
 
@@ -218,7 +242,6 @@ impl InternalAttributes {
     }
 
     pub(crate) fn update_with_attributes(&mut self, statistics: &Attributes) -> Result<()> {
-        self.reserved = 0;
         if let Some(inode) = statistics.get_inode() {
             self.inode = *inode;
         }

@@ -89,6 +89,7 @@ impl File {
                 &file.configuration,
             ))?;
         }
+        file.internal_attributes.drop_later_version();
 
         // LittleFS marks a write open with configured attributes dirty so the
         // attributes are rewritten on close. When the open neither creates nor
