@@ -125,17 +125,26 @@ impl<'a> File<'a> {
 
     // - Operations
 
-    pub async fn write(&mut self, buffer: &[u8]) -> Result<usize> {
-        self.write_with_offset(buffer, None).await
+    pub fn write(&mut self, buffer: &[u8]) -> impl Future<Output = Result<usize>> {
+        self.write_with_offset(buffer, None)
     }
 
     /// Transfer at an explicit offset without changing this opening's cursor.
-    pub async fn write_at(&mut self, buffer: &[u8], offset: Size) -> Result<usize> {
-        self.write_with_offset(buffer, Some(offset)).await
+    pub fn write_at(&mut self, buffer: &[u8], offset: Size) -> impl Future<Output = Result<usize>> {
+        self.write_with_offset(buffer, Some(offset))
     }
 
     /// Transfer using an explicit offset, or the opening's cursor when absent.
-    pub async fn write_with_offset(
+    #[inline(never)]
+    pub fn write_with_offset(
+        &mut self,
+        buffer: &[u8],
+        offset: Option<Size>,
+    ) -> SingleCopy<impl Future<Output = Result<usize>>> {
+        single_copy(self.write_with_offset_body(buffer, offset))
+    }
+
+    async fn write_with_offset_body(
         &mut self,
         buffer: &[u8],
         offset: Option<Size>,
@@ -374,17 +383,30 @@ impl<'a> File<'a> {
         Ok(())
     }
 
-    pub async fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
-        self.read_with_offset(buffer, None).await
+    pub fn read(&mut self, buffer: &mut [u8]) -> impl Future<Output = Result<usize>> {
+        self.read_with_offset(buffer, None)
     }
 
     /// Transfer at an explicit offset without changing this opening's cursor.
-    pub async fn read_at(&mut self, buffer: &mut [u8], offset: Size) -> Result<usize> {
-        self.read_with_offset(buffer, Some(offset)).await
+    pub fn read_at(
+        &mut self,
+        buffer: &mut [u8],
+        offset: Size,
+    ) -> impl Future<Output = Result<usize>> {
+        self.read_with_offset(buffer, Some(offset))
     }
 
     /// Transfer using an explicit offset, or the opening's cursor when absent.
-    pub async fn read_with_offset(
+    #[inline(never)]
+    pub fn read_with_offset(
+        &mut self,
+        buffer: &mut [u8],
+        offset: Option<Size>,
+    ) -> SingleCopy<impl Future<Output = Result<usize>>> {
+        single_copy(self.read_with_offset_body(buffer, offset))
+    }
+
+    async fn read_with_offset_body(
         &mut self,
         buffer: &mut [u8],
         offset: Option<Size>,
