@@ -139,6 +139,26 @@ fn other_and_damaged_questions_are_ignored() {
 }
 
 #[test]
+fn a_service_answer_says_that_the_host_has_no_ipv6_address() {
+    let mut addresses = Addresses::new();
+    addresses.push(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 7)));
+    let host = Name::new("host");
+    let packet = query(&[(TYPE, TYPE_POINTER), ("host.local", 28)]);
+    let event = read(&packet, &host, &addresses, false);
+    let Some(Event::Question(question)) = services().read(&packet, &host, false, event) else {
+        panic!("not a question");
+    };
+    let mut buffer = vec![0; services().message_size(4)];
+    let length = services().write_answer(&mut buffer, &host, &addresses, &question, false);
+    // PTR, SRV, TXT, A and NSEC.
+    assert_eq!(buffer[4..12], [0, 0, 0, 5, 0, 0, 0, 0]);
+    let answer = &buffer[..length.unwrap()];
+    // The record ends the message: its bit map has the type A only.
+    assert!(answer.windows(4).any(|window| window == [0, 47, 0x80, 1]));
+    assert!(answer.ends_with(&[0, 1, 0x40]));
+}
+
+#[test]
 fn a_known_instance_is_not_sent_again() {
     for (time_to_live, instance, is_known) in [
         (60, INSTANCE, true),
