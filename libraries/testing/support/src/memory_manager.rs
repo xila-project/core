@@ -197,6 +197,24 @@ mod tests {
     }
 
     #[test]
+    fn thread_peak_keeps_the_maximum_after_a_deallocation() {
+        let manager = MemoryManager::new();
+        let layout = Layout::from_size_align(64, 8).unwrap();
+        MemoryManager::reset_thread_peak();
+        let first = unsafe { manager.allocate(CapabilityFlags::empty(), layout) }.unwrap();
+        let second = unsafe { manager.allocate(CapabilityFlags::empty(), layout) }.unwrap();
+        unsafe { manager.deallocate(second, layout) };
+        assert_eq!(MemoryManager::thread_live_bytes(), 64);
+        assert_eq!(MemoryManager::thread_peak_bytes(), 128);
+
+        MemoryManager::reset_thread_peak();
+        assert_eq!(MemoryManager::thread_peak_bytes(), 0);
+        unsafe { manager.deallocate(first, layout) };
+        assert_eq!(MemoryManager::thread_live_bytes(), -64);
+        assert_eq!(MemoryManager::thread_peak_bytes(), 0);
+    }
+
+    #[test]
     fn cross_thread_deallocation_does_not_underflow() {
         let manager = MemoryManager::new();
         let layout = Layout::from_size_align(64, 8).unwrap();
