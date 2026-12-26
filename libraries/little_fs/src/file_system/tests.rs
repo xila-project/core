@@ -187,6 +187,18 @@ fn an_open_directory_has_the_attributes_of_its_path() {
             assert_eq!(attributes.get_permissions(), expected.get_permissions());
             assert_eq!(attributes.get_kind(), expected.get_kind());
         }
+        // Another task that uses the open directory gives an error, not a wait.
+        let shared = open
+            .get_private_data_of_type::<SharedContext<Directory>>()
+            .unwrap()
+            .clone();
+        let guard = shared.try_lock().unwrap();
+        assert_eq!(
+            AttributeOperations::get_attributes(&fs, &mut open, &mut by_handle),
+            Err(io_error::Kind::WouldBlock)
+        );
+        drop(guard);
+        drop(shared);
         DirectoryOperations::close(&fs, &mut open).unwrap();
     }
 }
