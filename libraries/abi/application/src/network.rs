@@ -294,9 +294,7 @@ async fn new_tcp_socket(network: &Network) -> Result<TcpSocket, Status> {
 async fn listening_socket(network: &Network, address: NetworkAddress) -> Result<TcpSocket, Status> {
     let endpoint = address.endpoint()?;
     let mut socket = new_tcp_socket(network).await?;
-    let listening = socket
-        .with_mutable(|s| s.listen(listen_endpoint(endpoint).into_smoltcp()))
-        .await;
+    let listening = socket.listen(listen_endpoint(endpoint)).await;
     if listening.is_err() {
         socket.close_forced().await;
         return Err(Status::InvalidArgument);

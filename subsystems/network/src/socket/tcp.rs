@@ -3,7 +3,9 @@ use core::{
     task::{Context, Poll},
 };
 
-use crate::{Duration, IpAddress, IpEndpoint, IpListenEndpoint, Port, SocketContext};
+use crate::{
+    Duration, IpAddress, IpEndpoint, IpListenEndpoint, Port, SocketContext, manager::StackInner,
+};
 use embassy_futures::block_on;
 use io_error::{Kind, Result};
 use smoltcp::socket::tcp;
@@ -57,6 +59,27 @@ impl TcpSocket {
             .await
     }
 
+    /// Listen on `endpoint`, with a time limit for each handshake (decision
+    /// record 0455). Do not listen on the smoltcp socket directly, because
+    /// that does not start the limit.
+    pub async fn listen(&mut self, endpoint: IpListenEndpoint) -> Result<()> {
+        let endpoint = endpoint.into_smoltcp();
+        self.context
+            .stack
+            .with_mutable(|stack| {
+                stack.handshake_limit = Some(StackInner::limit_handshake);
+                let socket: &mut tcp::Socket<'static> = stack.sockets.get_mut(self.context.handle);
+                socket.listen(endpoint).map_err(|e| match e {
+                    tcp::ListenError::InvalidState => Kind::InvalidState,
+                    tcp::ListenError::Unaddressable => Kind::InvalidArgument,
+                })
+            })
+            .await?;
+        self.context.closed = false;
+        self.context.was_connected = false;
+        Ok(())
+    }
+
     /// Listen on `port` if the socket is closed, then wait for a connection.
     ///
     /// Return `ConnectionReset` if the connection ended before this call saw it. A new
@@ -66,24 +89,10 @@ impl TcpSocket {
         address: Option<impl Into<IpAddress>>,
         port: impl Into<Port>,
     ) -> Result<()> {
-        let endpoint = IpListenEndpoint::new(address.map(Into::into), port.into()).into_smoltcp();
+        let endpoint = IpListenEndpoint::new(address.map(Into::into), port.into());
 
-        let started_listening = self
-            .with_mutable(|s| -> Result<bool> {
-                if s.state() == tcp::State::Closed {
-                    s.listen(endpoint).map_err(|e| match e {
-                        tcp::ListenError::InvalidState => Kind::InvalidState,
-                        tcp::ListenError::Unaddressable => Kind::InvalidArgument,
-                    })?;
-                    Ok(true)
-                } else {
-                    Ok(false)
-                }
-            })
-            .await?;
-        if started_listening {
-            self.context.closed = false;
-            self.context.was_connected = false;
+        if self.with(|s| s.state() == tcp::State::Closed).await {
+            self.listen(endpoint).await?;
         }
 
         poll_fn(|cx| {
