@@ -1275,7 +1275,7 @@ async fn verify_and_change_user_password_with_wrong_password_changes_nothing() {
             &context,
             alice,
             &original_password,
-            ""
+            &String::new()
         )
         .await,
         Err(Error::EmptyPassword)
