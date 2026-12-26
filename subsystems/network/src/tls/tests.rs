@@ -106,6 +106,21 @@ pub(crate) mod native {
         rustls::crypto::ring::default_provider()
     }
 
+    /// A new 2,048-bit RSA key as PKCS #8.
+    ///
+    /// The search for the two primes takes a random time. Another thread does it, so that
+    /// it does not count for the poll limit of the test.
+    fn rsa_key() -> Vec<u8> {
+        use rsa::pkcs8::EncodePrivateKey;
+        thread::spawn(|| {
+            let mut random = rand_core::UnwrapErr(getrandom::SysRng);
+            let key = rsa::PrivateKey::new(&mut random, 2048).unwrap();
+            key.to_pkcs8_der().unwrap().as_bytes().to_vec()
+        })
+        .join()
+        .unwrap()
+    }
+
     enum Chain {
         Standard,
         Padded(usize),
@@ -564,6 +579,8 @@ pub(crate) mod native {
         }
         .await;
         server.join().unwrap();
+        // `HostSocket` never waits, so the poll limit applies to each connection.
+        task::yield_now().await;
         result
     }
 
@@ -860,12 +877,9 @@ pub(crate) mod native {
             assert_eq!(exchange(service, &fixture, "localhost").await, expected);
         }
 
-        use rsa::pkcs8::EncodePrivateKey;
-        let rsa = rsa::PrivateKey::new(&mut rand_core::UnwrapErr(getrandom::SysRng), 2048).unwrap();
-        let der = rsa.to_pkcs8_der().unwrap();
-        let key = KeyPair::try_from(&PrivatePkcs8KeyDer::from(der.as_bytes())).unwrap();
-        let leaf_key = KeyPair::try_from(&PrivatePkcs8KeyDer::from(der.as_bytes())).unwrap();
-        let fixture = Fixture::new(key, leaf_key, false, false);
+        let der = rsa_key();
+        let key = || KeyPair::try_from(&PrivatePkcs8KeyDer::from(der.as_slice())).unwrap();
+        let fixture = Fixture::new(key(), key(), false, false);
         let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
         write_bucket(file_system, &anchor, &signing_key, true).await;
         exchange(service, &fixture, "localhost").await.unwrap();

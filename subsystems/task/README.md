@@ -234,6 +234,8 @@ task::test_executor::raise_poll_limit(
 - `task::block_on` is a busy loop. If it waits for another thread, the complete
   wait counts, and the load of the computer changes the time. Use `await` in the
   test.
+- The time of some work is random, for example the generation of an RSA key. A
+  higher limit does not help: do this work in another thread and join it.
 - A poll that never ends does not reach the check at its end. `cargo nextest`
   stops such a test after 5 minutes (`.config/nextest.toml`).
 

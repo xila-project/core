@@ -24,9 +24,20 @@ The limit is 500 ms. The main test run of the workspace gave these numbers on 20
 | 143 ms | 1 |
 | 1,048 ms | 1 |
 
-This run did not include the power-cut tests of `xila-authentication`, the tests of optional features and the coverage build. Nobody measured them before this decision, also not on a development computer. The jobs `Host` and `Host coverage` print the longest polls of each run, and [Core #1599](https://github.com/xila-project/core/pull/1599) gives the values of the first run.
+This run did not include the power-cut tests of `xila-authentication`, the tests of optional features and the coverage build. Nobody had measured them before, also not on a development computer. The jobs `Host` and `Host coverage` now print the longest polls of each run. The first run with this report (commit `3d0c67eb`) gave these values. They do not include the tests of the limit itself:
 
-The limit is 3.5 times the second longest poll. This distance is for a busy runner and for the coverage build, which is slower. The longest poll was one test that opened 54 file browsers without `await`. The test now yields after each browser. On a development computer, its longest poll then needed 419 ms to 475 ms (four runs): one browser on a directory of 500 entries ([Core #1603](https://github.com/xila-project/core/issues/1603)). This is too near to the limit, so this test has a limit of 1 s.
+| Test | `Host` | `Host coverage` |
+|---|---|---|
+| File browser on 500 entries | 239 ms | 437 ms |
+| First write of a file after a truncation | 73 ms | 308 ms |
+| Controls of the file browser | 172 ms | 100 ms |
+| Removal of deep temporary directories | 108 ms | 88 ms |
+| Longest power-cut test of `xila-authentication` | Not reached | 30 ms |
+| TLS connections (optional feature) | 1,051 ms | Not in this job |
+
+The TLS test made a 2,048-bit RSA key and several connections in one poll. On a development computer, one key needs 364 ms to 1,126 ms without optimization (eight keys). This time is random, so a higher limit gives random failures. The test now makes the key in another thread and yields after each connection. Its longest poll then needs 56 ms to 61 ms (three runs). The client itself works for 40 ms without a pause in this build, see [Core #1617](https://github.com/xila-project/core/issues/1617).
+
+The limit is 3.5 times the second longest poll. This distance is for a busy runner and for the coverage build. There it is 1.6 times the longest poll with the default limit. The longest poll was one test that opened 54 file browsers without `await`. The test now yields after each browser. On a development computer, its longest poll then needed 419 ms to 475 ms (four runs): one browser on a directory of 500 entries ([Core #1603](https://github.com/xila-project/core/issues/1603)). This is too near to the limit, so this test has a limit of 1 s.
 
 A poll that never ends does not reach the check. `.config/nextest.toml` stops a test after 5 minutes. The longest test needed 39 s.
 
