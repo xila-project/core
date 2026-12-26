@@ -21,7 +21,7 @@ const TYPE_SERVICE: u16 = 33;
 const ENUMERATION: &str = "_services._dns-sd._udp";
 
 /// The most services: one bit of a [`Selection`] for each.
-const MAXIMUM_SERVICES: usize = u8::BITS as usize;
+pub(crate) const MAXIMUM_SERVICES: usize = u8::BITS as usize;
 
 /// Each IPv6 link carries a message of this size in one packet.
 pub(crate) const MAXIMUM_SERVICE_MESSAGE_SIZE: usize = 1232;
@@ -101,6 +101,37 @@ pub(crate) struct Question {
     /// The name and the service of the first question. The answer to a legacy
     /// query repeats them.
     first: Option<(NameKind, usize)>,
+}
+
+impl Question {
+    /// Call `f` for each set of records in this question: 0 for the list of the
+    /// service types, 1 and more for a service.
+    pub(crate) fn for_each(&self, mut f: impl FnMut(usize)) {
+        let [enumerated, browsed, resolved] = self.selection;
+        if enumerated != 0 {
+            f(0);
+        }
+        for index in 0..MAXIMUM_SERVICES {
+            if (browsed | resolved) & 1 << index != 0 {
+                f(1 + index);
+            }
+        }
+    }
+
+    /// Keep the sets of records, numbered as in [`Self::for_each`], that `keep`
+    /// accepts.
+    pub(crate) fn retain(&mut self, keep: impl Fn(usize) -> bool) {
+        let [enumerated, browsed, resolved] = &mut self.selection;
+        if !keep(0) {
+            *enumerated = 0;
+        }
+        for index in 0..MAXIMUM_SERVICES {
+            if !keep(1 + index) {
+                *browsed &= !(1 << index);
+                *resolved &= !(1 << index);
+            }
+        }
+    }
 }
 
 /// The valid services of the board.
@@ -307,7 +338,11 @@ impl Services {
         }
         // The addresses are answers if the message asks for the host too.
         let records = (enumerated.count_ones() + 3 * selected.count_ones()) as u16;
-        let count = addresses.iter().count() as u16;
+        let is_wanted = |address: &core::net::IpAddr| match address {
+            core::net::IpAddr::V4(_) => !question.known_ipv4,
+            core::net::IpAddr::V6(_) => !question.known_ipv6,
+        };
+        let count = addresses.iter().filter(is_wanted).count() as u16;
         let (answers, additional) = match (asks_host, selected) {
             (true, _) => (records + count, 0),
             (false, 0) => (records, 0),
@@ -369,7 +404,7 @@ impl Services {
             }
         }
         if asks_host || selected != 0 {
-            for address in addresses.iter() {
+            for address in addresses.iter().filter(is_wanted) {
                 writer.shared_name(&mut target, host);
                 writer.address_record_body(address, unique_class, time_to_live);
             }

@@ -145,7 +145,7 @@ async fn link(name: &'static str, prefixes: &[Prefix], services: Services) -> Li
             label,
             addresses,
             services,
-            last_multicast: None,
+            multicast_times: MulticastTimes::new(Duration::ZERO),
             unicast_answers: (Duration::ZERO, 0),
             unicast_queued: false,
             transmit_deadline: None,
@@ -162,8 +162,13 @@ fn ipv4_prefix() -> [Prefix; 2] {
 
 /// A question about `test-host.local`.
 fn question(question_type: u8, unicast: bool) -> Vec<u8> {
+    question_for(b"\x09test-host\x05local\0", question_type, unicast)
+}
+
+/// A question about a name in its wire form.
+fn question_for(name: &[u8], question_type: u8, unicast: bool) -> Vec<u8> {
     let mut packet = alloc::vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
-    packet.extend_from_slice(b"\x09test-host\x05local\0");
+    packet.extend_from_slice(name);
     packet.extend_from_slice(&[0, question_type, if unicast { 0x80 } else { 0 }, 1]);
     packet
 }
@@ -255,4 +260,75 @@ async fn a_silent_host_does_not_stop_the_multicast_answers() {
         .listen(Duration::from_millis(1_500), false)
         .await;
     assert_eq!(responses(link.sent).len(), 2, "the announcement");
+}
+
+#[task::test]
+async fn an_answer_on_one_group_does_not_delay_the_other_group() {
+    let local = core::net::Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
+    let prefixes = [
+        Prefix::new_ipv4(OWN, 8),
+        Prefix::new_ipv6(local.segments(), 64),
+    ];
+    let mut link = link("families0", &prefixes, Services::default()).await;
+
+    send_from(&mut link.peer, PEER, group(), &question(1, false)).await;
+    let metadata = UdpMetadata::new(
+        Address::from_smoltcp(&IPV6_GROUP.into()),
+        Port::from_inner(PORT),
+        Some(Address::from_smoltcp(&local.into())),
+        PacketMeta::default(),
+    );
+    link.peer
+        .write_to(&question(1, false), &metadata)
+        .await
+        .unwrap();
+    link.responder
+        .listen(Duration::from_millis(200), false)
+        .await;
+
+    let destinations: Vec<_> = responses(link.sent).into_iter().map(|r| r.0).collect();
+    assert_eq!(destinations.len(), 2);
+    assert!(destinations.contains(&IPV4_GROUP.into()));
+    assert!(destinations.contains(&IPV6_GROUP.into()));
+}
+
+#[task::test]
+async fn a_unicast_question_about_an_old_record_gets_a_multicast_answer() {
+    let mut link = link("refresh0", &ipv4_prefix(), Services::default()).await;
+
+    for _ in 0..2 {
+        send_from(&mut link.peer, PEER, group(), &question(1, true)).await;
+        link.responder
+            .listen(Duration::from_millis(200), false)
+            .await;
+    }
+
+    let destinations: Vec<_> = responses(link.sent).into_iter().map(|r| r.0).collect();
+    let peer = smoltcp::wire::IpAddress::v4(127, 0, 0, 2);
+    assert_eq!(destinations, [IPV4_GROUP.into(), peer]);
+}
+
+#[cfg(feature = "multicast_dns_services")]
+#[task::test]
+async fn a_host_answer_does_not_delay_a_service_answer() {
+    static LIST: [Announcement; 1] = [Announcement {
+        service_type: "_http._tcp",
+        port: 80,
+        text: &[],
+    }];
+    let services = Services::new(&LIST).unwrap();
+    let mut link = link("services0", &ipv4_prefix(), services).await;
+
+    let browse = question_for(b"\x05_http\x04_tcp\x05local\0", 12, false);
+    for message in [question(1, false), browse] {
+        send_from(&mut link.peer, PEER, group(), &message).await;
+        link.responder
+            .listen(Duration::from_millis(100), false)
+            .await;
+    }
+
+    let sent = responses(link.sent);
+    assert_eq!(sent.len(), 2);
+    // PTR, SRV and TXT. The address was in the first answer.
+    assert_eq!(sent[1].1[4..12], [0, 0, 0, 3, 0, 0, 0, 0]);
 }
