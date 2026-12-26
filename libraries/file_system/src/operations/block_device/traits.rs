@@ -1,5 +1,8 @@
 use super::{ERASE, EraseRange, GET_BLOCK_COUNT, GET_BLOCK_SIZE};
-use crate::{BaseOperations, ControlCommand, DirectBaseOperations, MountOperations, Size};
+use crate::{
+    BaseOperations, ControlCommand, DirectBaseOperations, DirectSynchronousOperations,
+    MountOperations, Size,
+};
 use io_error::Result;
 use shared::AnyByLayout;
 

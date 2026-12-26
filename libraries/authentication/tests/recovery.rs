@@ -10,7 +10,9 @@ use core::{
     task::{Context as PollContext, Poll},
     time::Duration,
 };
-use file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations, Size};
+use file_system::{
+    DirectBaseOperations, DirectCharacterDevice, DirectSynchronousOperations, MountOperations, Size,
+};
 use std::sync::Mutex;
 use users::{
     GroupIdentifier, UserIdentifier,

@@ -10,8 +10,8 @@ use std::{fs, path::Path};
 
 use crash::{Architecture, BuildIdentifier, Header, Limits, RecordKind, ResetReason, Writer};
 use file_system::{
-    AccessFlags, Attributes, BaseOperations, Context, DirectBaseOperations, FileSystemOperations,
-    MemoryDevice,
+    AccessFlags, Attributes, BaseOperations, Context, DirectSynchronousOperations,
+    FileSystemOperations, MemoryDevice, SynchronousOperations,
     mbr::{Mbr, PartitionKind, XILA_DISK_SIGNATURE},
 };
 
@@ -497,7 +497,7 @@ fn mbr(root: &Path) {
     Mbr::format_disk_with_signature_and_partition(&disk, XILA_DISK_SIGNATURE, PartitionKind::Xila)
         .unwrap();
     let mut sector = [0; 512];
-    DirectBaseOperations::read_sync(&disk, &mut sector, 0).unwrap();
+    DirectSynchronousOperations::read_sync(&disk, &mut sector, 0).unwrap();
     write(root, "mbr", "xila", &sector);
 }
 
@@ -525,12 +525,12 @@ fn little_fs(root: &Path) {
             file_system
                 .lookup_file(&mut context, path, AccessFlags::READ_WRITE.into())
                 .unwrap();
-            BaseOperations::write_sync(&file_system, &mut context, content, 0).unwrap();
+            SynchronousOperations::write_sync(&file_system, &mut context, content, 0).unwrap();
             BaseOperations::close(&file_system, &mut context).unwrap();
         }
     }
     let mut image = vec![0; DEVICE_SIZE];
-    DirectBaseOperations::read_sync(device, &mut image, 0).unwrap();
+    DirectSynchronousOperations::read_sync(device, &mut image, 0).unwrap();
     write(root, "little_fs", "formatted", &image);
 }
 

@@ -2,7 +2,7 @@ use core::cell::Cell;
 
 #[cfg(feature = "screen_idle")]
 use device::screen::Point;
-use file_system::DirectCharacterDevice;
+use file_system::{DirectCharacterDevice, DirectSynchronousOperations};
 #[cfg(feature = "input_injection")]
 use portable_atomic_util::Arc;
 

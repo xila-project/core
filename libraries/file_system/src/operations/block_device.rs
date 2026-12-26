@@ -38,7 +38,7 @@ pub mod tests {
     use alloc::vec;
 
     use super::{GET_BLOCK_COUNT, GET_BLOCK_SIZE};
-    use crate::{BlockDevice, Context, ControlCommand, Position, Size};
+    use crate::{BlockDevice, Context, ControlCommand, Position, Size, SynchronousOperations};
     use shared::AnyByLayout;
 
     /// Generic test for open and close operations.

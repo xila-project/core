@@ -4,6 +4,7 @@
 //! bridge rather than a busy loop in this callback.
 
 use core::ffi::{c_int, c_void};
+use file_system::DirectSynchronousOperations;
 
 use alloc::slice;
 

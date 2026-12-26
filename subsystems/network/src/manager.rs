@@ -11,7 +11,7 @@ mod stack;
 use alloc::{vec, vec::Vec};
 pub(crate) use context::SocketContext;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock, signal::Signal};
-use file_system::{DirectCharacterDevice, Path};
+use file_system::{DirectCharacterDevice, DirectSynchronousOperations, Path};
 use portable_atomic_util::Arc;
 use query::Query;
 use runner::{StackRunner, WakeSignal};

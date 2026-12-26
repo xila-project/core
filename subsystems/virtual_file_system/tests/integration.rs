@@ -1705,6 +1705,7 @@ async fn control_by_root_is_checked_on_each_level_of_a_path() {
 async fn control_by_root_refuses_a_link_that_only_root_can_write() {
     use file_system::{
         AttributeOperations, Attributes, BaseOperations, FileSystemOperations, Kind, Permissions,
+        SynchronousOperations,
     };
 
     let (task, vfs) = initialize().await;

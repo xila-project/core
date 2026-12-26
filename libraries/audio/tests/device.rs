@@ -3,7 +3,7 @@ use device::audio::{
     Configuration, GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, SET_CONFIGURATION, SET_VOLUME,
     START, STOP, SampleFormat,
 };
-use file_system::{BaseOperations, Context, ControlCommand};
+use file_system::{BaseOperations, Context, ControlCommand, SynchronousOperations};
 use io_error::Kind;
 use shared::AnyByLayout;
 use std::{boxed::Box, pin::Pin};

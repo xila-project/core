@@ -7,7 +7,7 @@ backed by the `mbrman` crate.
 
 use core::fmt;
 
-use crate::{DirectBlockDevice, PartitionDevice, Position, Size};
+use crate::{DirectBlockDevice, DirectSynchronousOperations, PartitionDevice, Position, Size};
 
 mod error;
 mod partition;

@@ -1,6 +1,6 @@
 extern crate std;
 
-use file_system::{AttributeFlags, MemoryDevice, PartitionDevice, Time};
+use file_system::{AttributeFlags, MemoryDevice, PartitionDevice, SynchronousOperations, Time};
 use testing_support::{file_system_tests::FileSystemTestCapabilities, implement_file_system_tests};
 
 use super::*;
@@ -290,7 +290,7 @@ fn handle_chmod_after_flush_is_persisted_and_visible_to_other_handles() {
         fs.lookup_file(context, path, file_system::AccessFlags::READ_WRITE.into())
             .unwrap();
     }
-    BaseOperations::flush_sync(&fs, &mut first).unwrap();
+    SynchronousOperations::flush_sync(&fs, &mut first).unwrap();
     let permissions = file_system::Permissions::USER_READ_WRITE;
     AttributeOperations::set_attributes(
         &fs,
@@ -318,9 +318,9 @@ fn stale_handle_chmod_cannot_overwrite_another_opens_data() {
         fs.lookup_file(context, path, file_system::AccessFlags::READ_WRITE.into())
             .unwrap();
     }
-    BaseOperations::flush_sync(&fs, &mut stale).unwrap();
-    BaseOperations::write_sync(&fs, &mut writer, b"payload", 0).unwrap();
-    BaseOperations::flush_sync(&fs, &mut writer).unwrap();
+    SynchronousOperations::flush_sync(&fs, &mut stale).unwrap();
+    SynchronousOperations::write_sync(&fs, &mut writer, b"payload", 0).unwrap();
+    SynchronousOperations::flush_sync(&fs, &mut writer).unwrap();
     assert_eq!(
         AttributeOperations::set_attributes(
             &fs,
@@ -336,7 +336,7 @@ fn stale_handle_chmod_cannot_overwrite_another_opens_data() {
         .unwrap();
     let mut bytes = [0; 7];
     assert_eq!(
-        BaseOperations::read_sync(&fs, &mut check, &mut bytes, 0).unwrap(),
+        SynchronousOperations::read_sync(&fs, &mut check, &mut bytes, 0).unwrap(),
         7
     );
     assert_eq!(&bytes, b"payload");
@@ -375,7 +375,7 @@ fn filesystem_contents_survive_unmount_and_remount() {
         .unwrap();
     let mut actual = [0; 16];
     assert_eq!(
-        BaseOperations::read_sync(&file_system, &mut context, &mut actual, 0).unwrap(),
+        SynchronousOperations::read_sync(&file_system, &mut context, &mut actual, 0).unwrap(),
         expected.len()
     );
     assert_eq!(&actual, expected);
@@ -531,10 +531,10 @@ fn directory_listing_reports_file_inode_and_modification_time() {
     fs.lookup_file(&mut file, path, file_system::AccessFlags::Write.into())
         .unwrap();
     assert_eq!(
-        BaseOperations::write_sync(&fs, &mut file, payload, 0).unwrap(),
+        SynchronousOperations::write_sync(&fs, &mut file, payload, 0).unwrap(),
         payload.len()
     );
-    BaseOperations::flush_sync(&fs, &mut file).unwrap();
+    SynchronousOperations::flush_sync(&fs, &mut file).unwrap();
     BaseOperations::close(&fs, &mut file).unwrap();
 
     let initial_mtime = file_system::Time::new(1_700_000_100);
@@ -734,7 +734,7 @@ fn malformed_image_with_on_disk_move_tag_fails_the_commit_with_an_error() {
     let device = MemoryDevice::<512>::new_static(DEVICE_SIZE);
     let mut image = alloc::vec![0xff; DEVICE_SIZE];
     image[..MALFORMED_IMAGE.len()].copy_from_slice(MALFORMED_IMAGE);
-    file_system::DirectBaseOperations::write_sync(device, &image, 0).unwrap();
+    file_system::DirectSynchronousOperations::write_sync(device, &image, 0).unwrap();
 
     let options = Options::new(CACHE_SIZE);
     let file_system = FileSystem::new(device, options).unwrap();

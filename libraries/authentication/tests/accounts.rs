@@ -9,8 +9,8 @@ use core::{
     task::{Context as PollContext, Poll},
 };
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, Kind, MountOperations, Path,
-    Permissions, Size,
+    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, DirectSynchronousOperations,
+    Kind, MountOperations, Path, Permissions, Size,
 };
 use std::sync::Mutex;
 use users::{GroupIdentifier, UserIdentifier};

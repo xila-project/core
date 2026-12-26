@@ -6,7 +6,7 @@ use core::{
     time::Duration,
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
-use file_system::DirectCharacterDevice;
+use file_system::{DirectCharacterDevice, DirectSynchronousOperations};
 use io_error::{Kind, ResolveError, Result};
 use portable_atomic_util::Arc;
 use shared::poll_pin_ready;
