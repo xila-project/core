@@ -58,8 +58,8 @@ const PERSONAL_DATA_PATHS: [&Path; 5] = [
     Path::APPLICATION_CONFIGURATION,
 ];
 
-/// Wi-Fi configuration of the Espressif driver. It holds network passwords.
-pub const WIFI_CONFIGURATION_PATH: &str = "/configuration/system/wifi";
+/// Wi-Fi profile of the Espressif driver. It holds a network password.
+pub const WIFI_CONFIGURATION_PATH: &str = "/configuration/system/wifi.json";
 
 /// New Wi-Fi configuration that the Espressif driver did not publish yet.
 const WIFI_TEMPORARY_PATH: &str = "/configuration/system/.wifi-new";

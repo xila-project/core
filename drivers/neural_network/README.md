@@ -20,7 +20,7 @@ Fixed models mounted at boot (via `mount_rom` / `from_rom` or `from_owned_model`
 
 Implement `Loader` for a backend capable of parsing models at runtime, and wrap it with
 `LoaderDevice::new(loader)`. A platform mounts the loader node once (for example at
-`/devices/nn/cpu`). Each open handle maintains independent per-open state:
+`/devices/neural_network/cpu`). Each open handle maintains independent per-open state:
 `Staging { bytes }` transitions to `Ready { backend, device_context }` after a successful `LOAD`.
 
 The Nanoglia implementation lives in Platforms' `drivers/shared`, behind its optional
@@ -50,7 +50,7 @@ Model retention and shared ownership are backend responsibilities.
 
 ### Runtime loading protocol (`LoaderDevice`)
 
-1. Open the loader node (e.g. `/devices/nn/cpu`). The handle starts in the staging state.
+1. Open the loader node (e.g. `/devices/neural_network/cpu`). The handle starts in the staging state.
 2. Write the raw model FlatBuffer bytes sequentially starting from position 0. Writes must be
    contiguous; gaps return `InvalidArgument`. Writes exceeding `maximum_model_size()` are
    rejected with `FileTooLarge`.
