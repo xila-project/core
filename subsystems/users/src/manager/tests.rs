@@ -531,6 +531,177 @@ async fn maximum_identifier_is_refused_for_users_and_groups() {
 }
 
 #[test]
+async fn new_user_identifier_follows_the_largest_in_use_after_deletion() {
+    let manager = Manager::new();
+    for (identifier, name) in [(1, "alice"), (2, "bob"), (3, "charlie")] {
+        manager
+            .add_user(
+                UserIdentifier::new(identifier),
+                name,
+                GroupIdentifier::ROOT,
+                "/users/test",
+            )
+            .unwrap();
+    }
+    manager.write(|inner| {
+        inner.users.remove(&UserIdentifier::new(2));
+    });
+
+    assert_eq!(
+        manager.get_new_user_identifier(),
+        Ok(UserIdentifier::new(4))
+    );
+    assert_eq!(
+        manager.get_new_private_user_identifier(&[]),
+        Ok(UserIdentifier::new(4))
+    );
+    assert_eq!(
+        manager.get_new_private_user_identifier(&[UserIdentifier::new(10)]),
+        Ok(UserIdentifier::new(11))
+    );
+
+    // Deleting the largest identifier still allows the next account to reuse it.
+    manager.write(|inner| {
+        inner.users.remove(&UserIdentifier::new(3));
+    });
+    assert_eq!(
+        manager.get_new_user_identifier(),
+        Ok(UserIdentifier::new(3))
+    );
+}
+
+#[test]
+async fn new_user_identifier_ignores_service_and_sudo_identifiers() {
+    let manager = Manager::new();
+    manager
+        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[])
+        .unwrap();
+    assert_eq!(
+        manager.get_new_private_user_identifier(&[]),
+        Ok(UserIdentifier::MINIMUM)
+    );
+
+    manager
+        .add_user(
+            UserIdentifier::new(2),
+            "bob",
+            GroupIdentifier::ROOT,
+            "/users/bob",
+        )
+        .unwrap();
+    manager
+        .register_service(
+            UserIdentifier::SERVICE_MINIMUM,
+            "service.first",
+            "/users/service.first",
+        )
+        .unwrap();
+    manager
+        .register_service(
+            UserIdentifier::SERVICE_MAXIMUM,
+            "service.last",
+            "/users/service.last",
+        )
+        .unwrap();
+    manager
+        .add_network_client(UserIdentifier::SERVICE_MINIMUM)
+        .unwrap();
+
+    assert_eq!(
+        manager.get_new_user_identifier(),
+        Ok(UserIdentifier::new(3))
+    );
+    assert_eq!(
+        manager.get_new_private_user_identifier(&[]),
+        Ok(UserIdentifier::new(3))
+    );
+    assert_eq!(
+        manager.get_new_private_user_identifier(&[UserIdentifier::SERVICE_MINIMUM]),
+        Ok(UserIdentifier::new(3))
+    );
+}
+
+#[test]
+async fn new_user_identifier_falls_back_to_smallest_free_at_service_boundary() {
+    let service_start = GroupIdentifier::NETWORK_CLIENTS.as_u16();
+    let manager = Manager::new();
+    manager
+        .add_user(
+            UserIdentifier::new(1),
+            "alice",
+            GroupIdentifier::ROOT,
+            "/users/alice",
+        )
+        .unwrap();
+    manager
+        .add_user(
+            UserIdentifier::new(service_start - 1),
+            "last",
+            GroupIdentifier::ROOT,
+            "/users/last",
+        )
+        .unwrap();
+    assert_eq!(
+        manager.get_new_user_identifier(),
+        Ok(UserIdentifier::new(2))
+    );
+
+    let private_manager = Manager::new();
+    private_manager
+        .add_user(
+            UserIdentifier::new(1),
+            "alice",
+            GroupIdentifier::ROOT,
+            "/users/alice",
+        )
+        .unwrap();
+    private_manager
+        .add_group(GroupIdentifier::new(service_start - 1), "last", &[])
+        .unwrap();
+    assert_eq!(
+        private_manager.get_new_private_user_identifier(&[]),
+        Ok(UserIdentifier::new(2))
+    );
+
+    manager.write(|inner| {
+        for identifier in 1..service_start {
+            inner.users.insert(
+                UserIdentifier::new(identifier),
+                InternalUser {
+                    name: String::new(),
+                    primary_group: GroupIdentifier::ROOT,
+                    login_disabled: false,
+                    home: String::new(),
+                },
+            );
+        }
+    });
+    assert_eq!(
+        manager.get_new_user_identifier(),
+        Ok(UserIdentifier::new(
+            GroupIdentifier::OFFLINE_SERVICES.as_u16() + 1
+        ))
+    );
+
+    manager.write(|inner| {
+        for identifier in
+            (GroupIdentifier::OFFLINE_SERVICES.as_u16() + 1)..UserIdentifier::MAXIMUM.as_u16()
+        {
+            inner.users.insert(
+                UserIdentifier::new(identifier),
+                InternalUser {
+                    name: String::new(),
+                    primary_group: GroupIdentifier::ROOT,
+                    login_disabled: false,
+                    home: String::new(),
+                },
+            );
+        }
+    });
+    assert_eq!(manager.get_new_user_identifier(), Err(Error::TooManyUsers));
+}
+
+#[test]
 async fn membership_lookup_reports_only_recorded_members() {
     let manager = Manager::new();
     let staff = GroupIdentifier::new(2000);
