@@ -6,7 +6,7 @@ use crate::{
 };
 use alloc::{boxed::Box, vec::Vec};
 use core::{pin::pin, task::Poll, time::Duration};
-use executable::{ExecutableContext, Home, Launch, Standard};
+use executable::{ExecutableContext, Launch, RootDirectory, Standard};
 use file_system::{Kind, Path};
 use task::{JoinHandle, Manager, TaskIdentifier};
 use users::{GroupIdentifier, UserIdentifier};
@@ -266,9 +266,9 @@ async fn launch(
     {
         return Err(executable::Error::PermissionDenied);
     }
-    let home = Home {
+    let home = RootDirectory {
         path: virtual_file_system.get_user_home(user).await?,
-        rights: Home::READ_WRITE,
+        rights: RootDirectory::READ_WRITE,
     };
     let standard = Standard::open(
         &STANDARD_INPUT,
@@ -287,7 +287,7 @@ async fn launch(
         None,
         Launch::default()
             .with_identity(user, GroupIdentifier::new(user.as_u16()))
-            .with_home(home)
+            .with_root(home)
             .with_network(service.network),
     )
     .await

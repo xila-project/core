@@ -516,7 +516,7 @@ static XilaStatus spawn_child(const char *mode, uint32_t flags, int32_t *status)
     };
     XilaChild *child = NULL;
     XilaStatus result =
-        xila_process_spawn(startup->process, startup->home, "network", 7, &request, &child);
+        xila_process_spawn(startup->process, startup->root, "network", 7, &request, &child);
     if (result != XILA_STATUS_OK)
         return result;
     result = xila_process_wait(startup->process, child, 0, status);

@@ -58,6 +58,20 @@ impl Directory {
         })
     }
 
+    /// The root directory of the system. The file permissions of the task limit it.
+    pub(crate) fn system(
+        vfs: &'static VirtualFileSystem,
+        task: task::TaskIdentifier,
+        rights: u8,
+    ) -> Self {
+        Self {
+            vfs,
+            task,
+            root: Arc::new(DirectoryCapability::namespace(vfs)),
+            rights,
+        }
+    }
+
     /// Grant the same directory to a child, which will use its own task authority.
     pub(crate) fn duplicate(&self) -> Self {
         Self {

@@ -292,14 +292,14 @@ impl ProcessHost for TestHost {
                 standard_input,
                 standard_output,
                 standard_error,
-                home,
+                root,
                 network,
                 ..
             } = request;
             let launch = ProcessLaunch {
                 host: self,
                 environment,
-                home,
+                root,
                 network,
             };
             // The spawn future runs on the spawner's task, which is the child's parent.
@@ -655,7 +655,7 @@ async fn real_vfs_and_c_client() {
         let home_file = virtual_file_system::SynchronousFile::open(
             vfs,
             task,
-            file_system::Path::from_str("/startup-home"),
+            file_system::Path::from_str("/startup-root"),
             file_system::AccessFlags::Read.into(),
         )
         .unwrap();
@@ -1288,7 +1288,7 @@ async fn process_exit_cancels_suspended_pipe_poll() {
     let launch = ProcessLaunch {
         host,
         environment: None,
-        home: None,
+        root: None,
         network: 0,
     };
     let (state, heap) = run_state(Vec::new(), None, None, None);
@@ -1467,7 +1467,7 @@ async fn stackful_processes_spawn_wait_exit_and_inherit_environment() {
     let launch = ProcessLaunch {
         host,
         environment: Some(vec![task::EnvironmentVariable::new("SHARED", "parent")]),
-        home: Some(HomeGrant::Path {
+        root: Some(RootGrant::Path {
             path: PathOwned::new("/".into()).unwrap(),
             rights: 3,
         }),
@@ -1494,7 +1494,7 @@ async fn stackful_processes_spawn_wait_exit_and_inherit_environment() {
     let launch = ProcessLaunch {
         host,
         environment: None,
-        home: None,
+        root: None,
         network: 0,
     };
     let (state, heap) = run_state(Vec::new(), None, None, None);
@@ -1513,7 +1513,7 @@ async fn stackful_processes_spawn_wait_exit_and_inherit_environment() {
     };
     assert_eq!(thread_test.join().await, 0, "failed check in threads.c");
 
-    // The exiting child's stream was closed (flushed) by exit, and the child's home
+    // The exiting child's stream was closed (flushed) by exit, and the child's root
     // capability created a file under the root.
     let mut written = [0u8; 3];
     let mut file = SynchronousFile::open(
@@ -1525,7 +1525,7 @@ async fn stackful_processes_spawn_wait_exit_and_inherit_environment() {
     .unwrap();
     assert_eq!(file.read(&mut written).unwrap(), 3);
     assert_eq!(&written, b"bye");
-    vfs.get_statistics_for_task(task, &Path::from_str("/child-home"))
+    vfs.get_statistics_for_task(task, &Path::from_str("/child-root"))
         .await
         .unwrap();
 }
@@ -1637,7 +1637,7 @@ async fn standard_streams_stay_off_the_coroutine_stack() {
         let launch = ProcessLaunch {
             host,
             environment: None,
-            home: None,
+            root: None,
             network: 0,
         };
         // SAFETY: the bounded entries fit the stack and never unwind, and the closure
@@ -1767,13 +1767,13 @@ mod cancellation {
             host: &'static TestHost,
             entry: Entry,
             standard_input: Option<File>,
-            home: Option<HomeGrant>,
+            root: Option<RootGrant>,
         ) -> Self {
             let (state, heap) = run_state(Vec::new(), standard_input, None, None);
             let launch = ProcessLaunch {
                 host,
                 environment: None,
-                home,
+                root,
                 network: 0,
             };
             // SAFETY: the bounded entries fit the stack and never unwind, and the closure
@@ -1843,8 +1843,8 @@ mod cancellation {
         }
     }
 
-    fn home() -> Option<HomeGrant> {
-        Some(HomeGrant::Path {
+    fn root() -> Option<RootGrant> {
+        Some(RootGrant::Path {
             path: file_system::PathOwned::new("/".into()).unwrap(),
             rights: 3,
         })
@@ -1872,7 +1872,7 @@ mod cancellation {
         unsafe {
             check!(
                 xila_file_open(
-                    startup.home,
+                    startup.root,
                     c"device".as_ptr(),
                     6,
                     XILA_OPEN_READ,
@@ -1881,7 +1881,7 @@ mod cancellation {
             );
             check!(
                 xila_directory_open(
-                    startup.home,
+                    startup.root,
                     c"mnt".as_ptr(),
                     3,
                     XILA_RIGHT_READ,
@@ -1938,7 +1938,7 @@ mod cancellation {
         let mut file = ptr::null_mut();
         let opened = unsafe {
             xila_file_open(
-                startup.home,
+                startup.root,
                 c"device".as_ptr(),
                 6,
                 XILA_OPEN_READ,
@@ -1986,17 +1986,17 @@ mod cancellation {
     /// Open and close one of each handle that needs no process capability, and report
     /// what that allocated. The calls are the same inside and outside a process: only
     /// inside one are the handles registered.
-    unsafe fn exercise(home: *const Directory) -> (usize, usize) {
+    unsafe fn exercise(root: *const Directory) -> (usize, usize) {
         let before = testing_support::MemoryManager::thread_allocations();
         let (mut file, mut directory, mut listing) =
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         unsafe {
             assert_eq!(
-                xila_file_open(home, c"device".as_ptr(), 6, XILA_OPEN_READ, &mut file),
+                xila_file_open(root, c"device".as_ptr(), 6, XILA_OPEN_READ, &mut file),
                 Status::Ok
             );
             assert_eq!(
-                xila_directory_open(home, c"mnt".as_ptr(), 3, XILA_RIGHT_READ, &mut directory),
+                xila_directory_open(root, c"mnt".as_ptr(), 3, XILA_RIGHT_READ, &mut directory),
                 Status::Ok
             );
             assert_eq!(
@@ -2014,8 +2014,8 @@ mod cancellation {
 
     unsafe extern "C" fn measure_in_process(startup: *const XilaStartup) -> i32 {
         // The first round settles anything the calls initialize once.
-        unsafe { exercise((*startup).home) };
-        MEASURED.set(unsafe { exercise((*startup).home) });
+        unsafe { exercise((*startup).root) };
+        MEASURED.set(unsafe { exercise((*startup).root) });
         0
     }
 
@@ -2056,7 +2056,7 @@ mod cancellation {
         let input = VfsFile::open(vfs, task, "/blocked", AccessFlags::Read.into())
             .await
             .unwrap();
-        let mut run = Run::new(world.host, open_then_block, stream(input), home());
+        let mut run = Run::new(world.host, open_then_block, stream(input), root());
         // The process opens a file, a directory, a listing and a pipe, and blocks on a read
         // of its standard input.
         run.poll_until_pending(|run| run.open_handles() == 5).await;
@@ -2094,7 +2094,7 @@ mod cancellation {
         let input = VfsFile::open(vfs, task, "/blocked", AccessFlags::Read.into())
             .await
             .unwrap();
-        let mut run = Run::new(world.host, open_then_block, stream(input), home());
+        let mut run = Run::new(world.host, open_then_block, stream(input), root());
         let kept = keep(&world, "/blocked").await;
         busy(vfs, "/blocked", "(line 321)").await;
         // The coroutine never started: its entry is dropped unrun, with the launch request.
@@ -2144,7 +2144,7 @@ mod cancellation {
             let input = VfsFile::open(vfs, task, "/blocked", AccessFlags::Read.into())
                 .await
                 .unwrap();
-            Run::new(world.host, main_and_worker_block, stream(input), home())
+            Run::new(world.host, main_and_worker_block, stream(input), root())
         };
         // The first round grows the task manager's retained pool.
         let mut warm = start().await;
@@ -2179,14 +2179,14 @@ mod cancellation {
     async fn tracking_handles_allocates_nothing() {
         let world = world().await;
         let World { vfs, task, .. } = world;
-        let mut run = Run::new(world.host, measure_in_process, None, home());
+        let mut run = Run::new(world.host, measure_in_process, None, root());
         assert_eq!(run.finish().await, 0);
         drop(run);
         let inside = MEASURED.get();
 
-        let home = Directory::new(vfs, task, "/", XILA_RIGHT_READ | XILA_RIGHT_WRITE).unwrap();
-        unsafe { exercise(&home) };
-        let outside = unsafe { exercise(&home) };
+        let root = Directory::new(vfs, task, "/", XILA_RIGHT_READ | XILA_RIGHT_WRITE).unwrap();
+        unsafe { exercise(&root) };
+        let outside = unsafe { exercise(&root) };
         assert_eq!(inside, outside);
         assert!(inside.0 > 0, "the calls allocate their objects");
     }
@@ -2197,7 +2197,7 @@ mod cancellation {
         for (entry, expected) in [(open_then_return as Entry, 0), (open_then_exit as Entry, 5)] {
             let world = world().await;
             let World { vfs, .. } = world;
-            let mut run = Run::new(world.host, entry, None, home());
+            let mut run = Run::new(world.host, entry, None, root());
             let kept_device = keep(&world, "/device").await;
             let kept_listing = VfsDirectory::open(vfs, world.task, "/mnt").await.unwrap();
             assert_eq!(run.finish().await, expected);
@@ -2322,7 +2322,7 @@ mod cancellation {
             let world = world().await;
             let World { vfs, .. } = world;
             HELD.set(Some((vfs, world.task)));
-            let mut run = Run::new(world.host, entry, None, home());
+            let mut run = Run::new(world.host, entry, None, root());
             let mut ended = Poll::Pending;
             for _ in 0..100 {
                 ended = run.poll().await;
@@ -2388,7 +2388,7 @@ mod cancellation {
                 world.host,
                 return_while_a_worker_holds_a_directory,
                 None,
-                home(),
+                root(),
             );
             // The worker opens its directory, then main returns while the test holds
             // the namespace lock, which closing that directory would wait for.
@@ -2453,20 +2453,20 @@ mod cancellation {
         for _ in 0..2 {
             // The first rounds grow the task manager's retained pool.
             for entry in [open_then_return, open_then_exit] {
-                let mut run = Run::new(world.host, entry, None, home());
+                let mut run = Run::new(world.host, entry, None, root());
                 let _ = run.finish().await;
             }
             let input = VfsFile::open(vfs, task, "/blocked", AccessFlags::Read.into())
                 .await
                 .unwrap();
-            let mut run = Run::new(world.host, open_then_block, stream(input), home());
+            let mut run = Run::new(world.host, open_then_block, stream(input), root());
             run.poll_until_pending(|run| run.open_handles() == 5).await;
             run.cancel();
         }
         let mut counts = Vec::new();
         for entry in [open_then_return, open_then_exit] {
             let before = testing_support::MemoryManager::thread_allocations();
-            let mut run = Run::new(world.host, entry, None, home());
+            let mut run = Run::new(world.host, entry, None, root());
             let _ = run.finish().await;
             drop(run);
             let delta = testing_support::MemoryManager::thread_allocations().since(before);
@@ -2477,7 +2477,7 @@ mod cancellation {
         let input = VfsFile::open(vfs, task, "/blocked", AccessFlags::Read.into())
             .await
             .unwrap();
-        let mut run = Run::new(world.host, open_then_block, stream(input), home());
+        let mut run = Run::new(world.host, open_then_block, stream(input), root());
         run.poll_until_pending(|run| run.open_handles() == 5).await;
         run.cancel();
         drop(run);
@@ -2498,7 +2498,7 @@ mod cancellation {
         let mut count = 0;
         unsafe {
             if xila_directory_open(
-                startup.home,
+                startup.root,
                 c"mnt".as_ptr(),
                 3,
                 XILA_RIGHT_READ,
@@ -2546,7 +2546,7 @@ mod cancellation {
                 .await
                 .unwrap();
         }
-        let mut run = Run::new(world.host, walk_listing, None, home());
+        let mut run = Run::new(world.host, walk_listing, None, root());
         let mut passes = 0;
         let count = loop {
             match run.poll().await {

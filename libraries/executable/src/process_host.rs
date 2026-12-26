@@ -63,18 +63,17 @@ impl ProcessHost for ExecutableContext {
                 standard_input,
                 standard_output,
                 standard_error,
-                home,
+                root,
                 network,
                 ..
             } = request;
             let standard = Standard::new(self, standard_input, standard_output, standard_error);
             #[cfg(not(feature = "native-executables"))]
-            let _ = home;
+            let _ = root;
             let launch = Launch {
                 environment,
-                home: None,
                 #[cfg(feature = "native-executables")]
-                pinned_home: home,
+                root,
                 identity: None,
                 #[cfg(feature = "terminal_interrupt")]
                 follow_interrupts: false,

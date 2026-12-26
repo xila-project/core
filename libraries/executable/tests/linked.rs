@@ -8,7 +8,7 @@ use std::{future::poll_fn, sync::Mutex};
 
 use abi_application::{File as NativeFile, XilaStartup};
 use executable::{
-    BUSY_FAILURE, ExecutableContext, Launch, LinkedHome, LinkedOptions, START_FAILURE, Standard,
+    BUSY_FAILURE, ExecutableContext, Launch, LinkedOptions, LinkedRoot, START_FAILURE, Standard,
     execute, execute_with, linked_executable, mount_executables, run_linked, run_linked_exclusive,
 };
 use file_system::{
@@ -71,12 +71,12 @@ unsafe fn environment(startup: &XilaStartup, name: &str) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// Open `name` below the home capability.
-unsafe fn open_home(startup: &XilaStartup, name: &str, flags: u32) -> *mut NativeFile {
+/// Open `name` below the root.
+unsafe fn open_in_root(startup: &XilaStartup, name: &str, flags: u32) -> *mut NativeFile {
     let mut file = ptr::null_mut();
     let status = unsafe {
         abi_application::xila_file_open(
-            startup.home,
+            startup.root,
             name.as_ptr().cast(),
             name.len(),
             flags,
@@ -115,18 +115,18 @@ unsafe extern "C" fn c_report(startup: *const XilaStartup) -> i32 {
         say(out, &format!("zone={}\n", environment(startup, "TZ")));
         say(startup.standard_error, "to stderr\n");
 
-        // Write a file in the home directory, then read it back.
-        let note = open_home(
+        // Write a file in the root, then read it back.
+        let note = open_in_root(
             startup,
             "note.txt",
             abi_application::XILA_OPEN_WRITE | abi_application::XILA_OPEN_CREATE,
         );
         if note.is_null() {
-            say(out, "home=unavailable\n");
+            say(out, "root=unavailable\n");
         } else {
-            say(note, "from home");
+            say(note, "from root");
             abi_application::xila_file_close(note);
-            let note = open_home(startup, "note.txt", abi_application::XILA_OPEN_READ);
+            let note = open_in_root(startup, "note.txt", abi_application::XILA_OPEN_READ);
             let mut buffer = [0u8; 32];
             let mut count = 0;
             abi_application::xila_file_read(
@@ -138,7 +138,7 @@ unsafe extern "C" fn c_report(startup: *const XilaStartup) -> i32 {
             abi_application::xila_file_close(note);
             say(
                 out,
-                &format!("home={}\n", String::from_utf8_lossy(&buffer[..count])),
+                &format!("root={}\n", String::from_utf8_lossy(&buffer[..count])),
             );
         }
 
@@ -156,7 +156,7 @@ unsafe extern "C" fn c_report(startup: *const XilaStartup) -> i32 {
     }
 }
 
-linked_executable!(unsafe CReport => c_report, stack_size = STACK, home = LinkedHome::read_write(PathOwned::new("/".into()).unwrap()));
+linked_executable!(unsafe CReport => c_report, stack_size = STACK, root = LinkedRoot::read_write(PathOwned::new("/".into()).unwrap()));
 
 // ---------------------------------------------------------------------------------------
 // Entries written with `xila-sys`, in linked mode.
@@ -396,23 +396,17 @@ async fn read_all(vfs: &'static VirtualFileSystem, parent: TaskIdentifier, path:
 // Tests.
 // ---------------------------------------------------------------------------------------
 
-/// Return success only when startup has no home capability.
-unsafe extern "C" fn check_no_home(startup: *const XilaStartup) -> i32 {
-    // SAFETY: The host passes a live startup block to the entry.
-    i32::from(!unsafe { (*startup).home }.is_null())
-}
-
-/// Checks that a read-only home capability allows reading an existing file and refuses
+/// Checks that a read-only root allows reading an existing file and refuses
 /// creating or modifying files.
-unsafe extern "C" fn check_read_only_home(startup: *const XilaStartup) -> i32 {
+unsafe extern "C" fn check_read_only_root(startup: *const XilaStartup) -> i32 {
     let startup = unsafe { &*startup };
-    if startup.home.is_null() {
+    if startup.root.is_null() {
         return 1;
     }
     unsafe {
         let mut file = ptr::null_mut();
         if abi_application::xila_file_open(
-            startup.home,
+            startup.root,
             c"data.txt".as_ptr(),
             8,
             abi_application::XILA_OPEN_READ,
@@ -435,7 +429,7 @@ unsafe extern "C" fn check_read_only_home(startup: *const XilaStartup) -> i32 {
         }
         let mut created = ptr::null_mut();
         if abi_application::xila_file_open(
-            startup.home,
+            startup.root,
             c"new.txt".as_ptr(),
             7,
             abi_application::XILA_OPEN_WRITE | abi_application::XILA_OPEN_CREATE,
@@ -446,7 +440,7 @@ unsafe extern "C" fn check_read_only_home(startup: *const XilaStartup) -> i32 {
         }
         let mut writable = ptr::null_mut();
         if abi_application::xila_file_open(
-            startup.home,
+            startup.root,
             c"data.txt".as_ptr(),
             8,
             abi_application::XILA_OPEN_WRITE,
@@ -460,138 +454,72 @@ unsafe extern "C" fn check_read_only_home(startup: *const XilaStartup) -> i32 {
 }
 
 #[task::test]
-async fn linked_program_with_read_only_user_home_cannot_write() {
+async fn linked_program_with_a_read_only_root_cannot_write() {
     let (context, parent) = setup().await;
     let vfs = context.virtual_file_system;
-    vfs.create_directory(parent, &"/users").await.unwrap();
-    vfs.create_directory(parent, &users::ROOT_HOME)
+    File::write_to_path(vfs, parent, "/data.txt", b"hello")
         .await
         .unwrap();
-    let create = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
-    let data_path = format!("{}/data.txt", users::ROOT_HOME);
-    let mut file = File::open(vfs, parent, data_path.as_str(), create)
-        .await
-        .unwrap();
-    file.write(b"hello").await.unwrap();
-    file.close(vfs).await.unwrap();
-    let standard = streams(context, parent, "read-only-home").await;
-    // SAFETY: The entry reads only its home capability and returns without unwinding.
-    let result = unsafe {
-        run_linked(
-            check_read_only_home,
-            LinkedOptions::new()
-                .stack_size(STACK)
-                .home(LinkedHome::UserReadOnly),
-            standard,
-            vec![],
-        )
-    }
-    .await;
+    let standard = streams(context, parent, "read-only").await;
+    let options = LinkedOptions::new()
+        .stack_size(STACK)
+        .root(LinkedRoot::SystemReadOnly);
+    // SAFETY: The entry reads only its root and returns without unwinding.
+    let result = unsafe { run_linked(check_read_only_root, options, standard, vec![]) }.await;
     assert_eq!(result, Ok(()));
-    assert_eq!(read_all(vfs, parent, data_path.as_str()).await, "hello");
-    assert!(
-        vfs.get_statistics(&format!("{}/new.txt", users::ROOT_HOME).as_str())
-            .await
-            .is_err()
-    );
+    assert_eq!(read_all(vfs, parent, "/data.txt").await, "hello");
+    assert!(vfs.get_statistics(&"/new.txt").await.is_err());
 }
 
-#[task::test]
-async fn linked_program_starts_without_a_missing_home() {
-    let (context, parent) = setup().await;
-    // The parent of the home exists, as on a device where the account home was never created (#919).
-    context
-        .virtual_file_system
-        .create_directory(parent, &"/users")
-        .await
-        .unwrap();
-    let standard = streams(context, parent, "missing-home").await;
-    // SAFETY: The entry reads only the startup block and returns without unwinding.
-    let result = unsafe {
-        run_linked(
-            check_no_home,
-            LinkedOptions::new().stack_size(STACK),
-            standard,
-            vec![],
-        )
+/// Reads a file through the root of the system.
+unsafe extern "C" fn check_system_root(startup: *const XilaStartup) -> i32 {
+    // SAFETY: The host passes a live startup block to the entry.
+    let startup = unsafe { &*startup };
+    let file = unsafe { open_in_root(startup, "input", abi_application::XILA_OPEN_READ) };
+    if file.is_null() {
+        return 1;
     }
-    .await;
-    assert_eq!(result, Ok(()));
+    unsafe { abi_application::xila_file_close(file) };
+    0
 }
 
-async fn assert_linked_start_failure(standard: Standard<'static>) {
-    // SAFETY: The entry returns immediately without unwinding.
-    let result = unsafe {
-        run_linked(
-            quick,
-            LinkedOptions::new().stack_size(STACK),
-            standard,
-            vec![],
-        )
-    }
-    .await;
-    assert_eq!(result, Err(START_FAILURE));
-}
-
+/// The default root never stops a launch: the home of the account can be absent (#919) or
+/// an invalid path.
 #[task::test]
-async fn linked_program_rejects_a_file_as_its_home() {
+async fn linked_program_starts_without_a_usable_home() {
     let (context, parent) = setup().await;
-    let vfs = context.virtual_file_system;
-    vfs.create_directory(parent, &"/users").await.unwrap();
-    let create = Flags::new(AccessFlags::Read, Some(CreateFlags::Create), None);
-    File::open(vfs, parent, users::ROOT_HOME, create)
-        .await
-        .unwrap()
-        .close(vfs)
-        .await
-        .unwrap();
-
-    assert_linked_start_failure(streams(context, parent, "file-home").await).await;
-}
-
-#[task::test]
-async fn linked_program_rejects_a_home_it_cannot_access() {
-    let (context, parent) = setup().await;
-    let vfs = context.virtual_file_system;
-    let standard = streams(context, parent, "denied-home").await;
-    let user = users::UserIdentifier::new(1000);
-    let group = users::GroupIdentifier::new(1000);
-    let path = "/users/reader";
-    context
-        .users_manager
-        .add_group(group, "staff", &[])
-        .unwrap();
-    context
-        .users_manager
-        .add_user(user, "reader", group, path)
-        .unwrap();
-    vfs.create_directory(parent, &"/users").await.unwrap();
-    for ancestor in ["/", "/users"] {
-        vfs.set_permissions(parent, ancestor, Permissions::from_octal(0o755).unwrap())
+    let (tasks, vfs) = (context.task_manager, context.virtual_file_system);
+    for path in ["/", "/input"] {
+        vfs.set_permissions(parent, path, Permissions::from_octal(0o755).unwrap())
             .await
             .unwrap();
     }
-    vfs.create_directory(parent, &path).await.unwrap();
-    vfs.set_permissions(parent, path, Permissions::USER_FULL)
-        .await
-        .unwrap();
-    context.task_manager.set_user(parent, user).unwrap();
-
-    assert_linked_start_failure(standard).await;
+    for (identifier, home) in [(1000, "/users/absent"), (1001, "/invalid")] {
+        let user = users::UserIdentifier::new(identifier);
+        let name = format!("user{identifier}");
+        context
+            .users_manager
+            .add_user(user, &name, users::GroupIdentifier::ROOT, home)
+            .unwrap();
+        let standard = streams(context, parent, &name).await;
+        let options = LinkedOptions::new().stack_size(STACK);
+        tasks.set_user(parent, user).unwrap();
+        // SAFETY: The entry obeys the startup rules and returns without unwinding.
+        let result = unsafe { run_linked(check_system_root, options, standard, vec![]) }.await;
+        tasks.set_user(parent, users::UserIdentifier::ROOT).unwrap();
+        assert_eq!(result, Ok(()), "{home}");
+    }
 }
 
 #[task::test]
-async fn linked_program_rejects_an_invalid_recorded_home() {
+async fn linked_program_does_not_start_without_its_confining_directory() {
     let (context, parent) = setup().await;
-    let standard = streams(context, parent, "invalid-home").await;
-    let user = users::UserIdentifier::new(1000);
-    context
-        .users_manager
-        .add_user(user, "reader", users::GroupIdentifier::ROOT, "/invalid")
-        .unwrap();
-    context.task_manager.set_user(parent, user).unwrap();
-
-    assert_linked_start_failure(standard).await;
+    let standard = streams(context, parent, "absent-root").await;
+    let root = LinkedRoot::read_write(PathOwned::new("/absent".into()).unwrap());
+    let options = LinkedOptions::new().stack_size(STACK).root(root);
+    // SAFETY: The entry returns immediately without unwinding.
+    let result = unsafe { run_linked(quick, options, standard, vec![]) }.await;
+    assert_eq!(result, Err(START_FAILURE));
 }
 
 #[task::test]
@@ -630,7 +558,7 @@ async fn c_abi_entry_runs_as_a_full_process() {
         assert!(out.contains("same_startup=true\n"), "{out}");
         assert!(out.contains("host=host\n"), "{out}");
         assert!(out.contains("zone=Europe/Paris\n"), "{out}");
-        assert!(out.contains("home=from home\n"), "{out}");
+        assert!(out.contains("root=from root\n"), "{out}");
         assert_eq!(
             read_all(vfs, parent, &format!("/{label}.err")).await,
             "to stderr\n"
@@ -640,8 +568,8 @@ async fn c_abi_entry_runs_as_a_full_process() {
         assert!(!out.contains("after exit"));
     }
     assert_eq!(tasks.get_task_count(), before);
-    // The program wrote its note in the home directory it was granted.
-    assert_eq!(read_all(vfs, parent, "/note.txt").await, "from home");
+    // The program wrote its note in the root that it was granted.
+    assert_eq!(read_all(vfs, parent, "/note.txt").await, "from root");
 }
 
 #[task::test]
@@ -709,7 +637,7 @@ unsafe fn blocked_run(
     unsafe {
         let mut file = ptr::null_mut();
         let status = abi_application::xila_file_open(
-            startup.home,
+            startup.root,
             c"probe".as_ptr(),
             5,
             abi_application::XILA_OPEN_READ | abi_application::XILA_OPEN_WRITE,
@@ -758,14 +686,14 @@ async fn cancelled_program_releases_its_stack_state_and_handles() {
     vfs.set_permissions(parent, "/probe", Permissions::ALL_READ_WRITE)
         .await
         .unwrap();
-    let home = || LinkedHome::read_write(PathOwned::new("/".into()).unwrap());
+    let root = || LinkedRoot::read_write(PathOwned::new("/".into()).unwrap());
     let start = |standard| {
         // SAFETY: `blocked` is a test entry that obeys the startup rules, fits on the
         // stack and returns without unwinding.
         unsafe {
             run_linked(
                 blocked,
-                LinkedOptions::new().stack_size(STACK).home(home()),
+                LinkedOptions::new().stack_size(STACK).root(root()),
                 standard,
                 vec![],
             )
@@ -841,14 +769,14 @@ async fn exclusive_run_fails_busy_while_suspended_and_recovers_after_cancellatio
     vfs.set_permissions(parent, "/probe", Permissions::ALL_READ_WRITE)
         .await
         .unwrap();
-    let home = || LinkedHome::read_write(PathOwned::new("/".into()).unwrap());
+    let root = || LinkedRoot::read_write(PathOwned::new("/".into()).unwrap());
     // SAFETY: `blocked` and `quick` are test entries that obey the startup rules, fit on
     // the stack and return without unwinding.
     let start_blocked = |standard| unsafe {
         run_linked_exclusive(
             &EXCLUSIVE_SLOT,
             blocked_exclusive,
-            LinkedOptions::new().stack_size(STACK).home(home()),
+            LinkedOptions::new().stack_size(STACK).root(root()),
             standard,
             vec![],
         )

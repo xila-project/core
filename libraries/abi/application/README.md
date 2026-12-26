@@ -227,7 +227,7 @@ calls read and write it. The host creates the task, either with
 entry call like the other startup objects and is null for an application that is not
 a process, such as a built-in one run through `run_main`; process calls then return
 InvalidArgument. Every process call takes the capability explicitly, so nothing is
-ambient: a child gets exactly the streams, home directory, arguments and
+ambient: a child gets exactly the streams, root directory, arguments and
 environment its parent passes.
 
 `xila_process_id` and `xila_process_parent_id` return the Core task identifiers as
@@ -247,7 +247,7 @@ usual independent lifetimes.
 The coroutine that calls `xila_process_exit` leaves through `stackful::exit`.
 Its native frames are abandoned without unwinding or running destructors. The
 main coroutine releases the process's resources on return: the handles the program
-opened and did not close, its graphics objects, the granted startup streams, its home
+opened and did not close, its graphics objects, the granted startup streams, its root
 directory and its strings (see [Ownership and cancellation](#ownership-and-cancellation)).
 An explicit process exit from any thread stops its peers and releases the same
 resources. Unstarted workers and workers that finish release their stacks. Suspended
@@ -276,10 +276,10 @@ the **same user and group**. Setuid files are refused for native images.
 
 `XilaSpawn` carries `size` (set it to `sizeof(XilaSpawn)`), `flags` (the child's network rights, a subset of the parent's, zero for none; see [Linked application startup](#linked-application-startup)),
 the child's arguments (no implicit program name), an optional explicit environment,
-the three standard streams and an optional home directory. The streams are required,
+the three standard streams and an optional root (`root`). The streams are required,
 because Core's `Standard` has no absent stream; pass a platform null device to give a
 child nothing. The call duplicates each stream, so the child owns its copies and the
-parent keeps its own, and the child gets a copy of the home capability bound to the
+parent keeps its own, and the child gets a copy of the root capability bound to the
 child's own task. The call suspends the caller while the host reads the file, then
 writes the owned `XilaChild` handle. Failures use the usual statuses: NotFound,
 PermissionDenied, ExecFormat for a file that is no image the host can run, and
@@ -593,7 +593,7 @@ executable::linked_executable!(unsafe pub Greeter => greeter_entry, stack_size =
 `executable::run_linked` (an `unsafe fn`, because the entry is trusted firmware code)
 starts one stackful coroutine per running program. It uses
 `ProcessLaunch`, so the program has the process capability, its arguments and standard
-streams, the environment of its task, its home directory, optional network rights and
+streams, the environment of its task, its root directory, optional network rights and
 `xila_process_exit`.
 
 The host releases what a running program holds when it returns, calls
@@ -609,14 +609,15 @@ panic handler. For the same reasons `xila-sys` does not compile `ProcessAllocato
 `panic_abort` with its `linked` feature.
 
 `LinkedOptions` has three settings. `stack_size` is the usable coroutine stack, 4 KiB by
-default. `network` is the set of network rights, none by default. `home` is the home
-directory capability. `LinkedHome::User` (the default) opens the directory recorded in the
-user's account. If the directory cannot be found (it is missing or is a dangling symbolic
-link), the host logs a warning with the account identifier and starts the program without a
-home capability. An invalid account home or any other directory open error stops
-the launch. `LinkedHome::UserReadOnly` opens the same directory with read rights only.
-`LinkedHome::None` grants no capability. `LinkedHome::Path` grants a specified
-directory and requires a successful open.
+default. `network` is the set of network rights, none by default. `root` is the root
+directory of the program:
+
+- `LinkedRoot::System` (the default) is the root directory of the system, with read and
+  write rights. `LinkedRoot::SystemReadOnly` gives read rights only. This limit does not
+  apply to a program that it starts.
+- `LinkedRoot::Path` confines the program to one directory. If the host cannot open the
+  directory, the program does not start.
+- `LinkedRoot::None` gives no files.
 
 Several linked programs can run on one executor at the same time, so a program must not keep
 its startup block in a global. `__xila_current_startup()` returns the block of the process that
@@ -657,6 +658,30 @@ the previous run's values.
 The adapter exists only on targets with stack switching (Linux on x86-64 and AArch64, and bare
 metal Arm, RISC-V, Xtensa and x86-64). On other targets the `native-linked` feature compiles
 and adds nothing, because a program that cannot suspend would block the executor.
+
+### Root directory and current directory
+
+Each path of a program starts at `XilaStartup.root`. The launch selects this directory:
+
+| Launch | `root` | `HOME` | `Current_directory` |
+|---|---|---|---|
+| Default | The root directory of the system | From the parent. If it is absent, from the account | From the parent. If it is absent, `HOME` |
+| `Launch::with_root`, `LinkedRoot::Path` | The given directory | `/` | `/` |
+| `xila_process_spawn` of a native program | A copy of `XilaSpawn.root` | From the parent or the explicit environment | From the parent or the explicit environment |
+
+With the root directory of the system, a path has the same meaning in the program and in
+the shell. The file permissions of the user are the only limit. A program that must have
+less access than its user must be confined. A path of a confined program cannot leave its
+directory through `..` or an absolute symbolic link. A native child gets a copy of the
+same directory or no files. A child of a different format, such as a WebAssembly module or
+a built-in program, does not use `XilaSpawn.root`. The permissions of the user are its only
+limit.
+
+`Current_directory` is a convention of the shell, not a part of the task. The host only
+sets it for a program that starts without a shell, for example from the graphical
+interface. The software development kit resolves relative paths with it. A caller of
+`xila_process_spawn` that gives a different root must also give a `Current_directory`
+that is correct below that root.
 
 ## SDK startup
 
@@ -739,7 +764,7 @@ That works because **no frame owns a resource across a suspension**. Where each 
 | What the process holds | Owner | Released by |
 |---|---|---|
 | Image and process heap (and the blocks C allocated) | the process allocation, owned by the task future | the loader, with the allocation |
-| Startup streams, home directory, arguments, program name, startup block | `HostState`, in that allocation | `HostState::release` |
+| Startup streams, root directory, arguments, program name, startup block | `HostState`, in that allocation | `HostState::release` |
 | Files, directories, listings, children, sockets the program opened (`File`, `Directory`, `DirectoryIterator`, `Child`, `Tcp`, `TcpListener`, `Udp`) | the process's handle registry, in `HostState` | `HostState::release`, newest first |
 | Graphics objects and the identity file pickers act with (the task) | `Resources.graphics`, in `HostState` | `HostState::release`, then dropping the state |
 | A file the call itself opens (the entropy source), a socket being connected or bound, the duplicated streams and the request of a spawn, the handle a wait holds | the suspended future, passed to `suspend_on_cancellable` | stackful, which drops the future in place on cancellation |
@@ -767,7 +792,7 @@ which closes it again.
 
 **Cost.** The registry uses one pointer per process. Each registered handle has a
 two-pointer link that uses 8 bytes on 32-bit targets. The link is the first field of
-the handle's allocation. The standard streams and home directory carry no link. On Arm
+the handle's allocation. The standard streams and root directory carry no link. On Arm
 and RV32 the registry increases the process state from 384 to 392 bytes.
 
 On `thumbv7em-none-eabihf`, the allocation sizes include the link, the handle and any

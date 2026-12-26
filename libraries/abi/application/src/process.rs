@@ -51,14 +51,17 @@ fn task_status(error: task::Error) -> Status {
     io_error::Kind::from(error).into()
 }
 
-/// A directory capability granted to a child as its home.
-pub enum HomeGrant {
-    /// Open the user's recorded home. An absent directory grants no capability.
-    /// A different error stops the launch, unless the home is `optional`.
-    User { rights: u8, optional: bool },
-    /// The host grants a directory by absolute path.
+/// The directory where the paths of a program start.
+pub enum RootGrant {
+    /// The root directory of the system, with the paths of the shell. The file
+    /// permissions of the user and `rights` are the only limits. If the environment does
+    /// not have them, the host sets `HOME` from the account of the user and
+    /// `Current_directory` to `HOME`.
+    System { rights: u8 },
+    /// Confine the program to a directory, given by absolute path. An open error stops
+    /// the launch. `HOME` and `Current_directory` become `/`, which is this directory.
     Path { path: PathOwned, rights: u8 },
-    /// A parent passes on a directory it already holds.
+    /// A parent passes on a directory it already holds. The environment does not change.
     Open(Directory),
 }
 
@@ -80,7 +83,7 @@ pub struct SpawnRequest {
     pub standard_input: VfsFile<'static>,
     pub standard_output: VfsFile<'static>,
     pub standard_error: VfsFile<'static>,
-    pub home: Option<HomeGrant>,
+    pub root: Option<RootGrant>,
     /// The child's network rights, already checked to be a subset of the parent's.
     /// Zero grants no network.
     pub network: u32,
@@ -120,8 +123,8 @@ pub struct ProcessLaunch {
     pub host: &'static dyn ProcessHost,
     /// Replaces the environment the task copied from its parent.
     pub environment: Option<Vec<EnvironmentVariable>>,
-    /// Becomes the child's home directory capability, bound to the child's task.
-    pub home: Option<HomeGrant>,
+    /// Becomes the root of the paths of the child, bound to the child's task.
+    pub root: Option<RootGrant>,
     /// The network rights the process gets (`XILA_NETWORK_CONNECT`, `_LISTEN`,
     /// `_RESOLVE`). Zero, the default for every launch, grants no network: nothing is
     /// inherited, and a parent can only pass a subset of its own rights to a child.
@@ -137,7 +140,7 @@ impl ProcessLaunch {
     ///
     /// Every resource the process owns is held by `state`, which belongs to the
     /// host side of the task, not to this coroutine's stack: the call keeps only
-    /// pointers to it. The setup future owns the home grant and environment
+    /// pointers to it. The setup future owns the root grant and environment
     /// until the process starts. A cancellation drops that future in place.
     /// Returning from the entry, a failed setup and `xila_process_exit` release
     /// the state's resources once before the process ends. After cancellation,
@@ -156,12 +159,12 @@ impl ProcessLaunch {
         let Self {
             host,
             environment,
-            home,
+            root,
             network,
         } = self;
         let manager = host.task_manager();
         let resources = unsafe { &raw mut (*state.as_ptr()).resources };
-        // The future owns the environment and home grant while it waits.
+        // The future owns the environment and root grant while it waits.
         let identity = suspend_on_cancellable(async {
             let task = manager
                 .try_get_current_task_identifier()
@@ -173,47 +176,50 @@ impl ProcessLaunch {
                     .replace_environment_variables(task, environment)
                     .map_err(task_status)?;
             }
-            let home = match home {
-                Some(HomeGrant::User { rights, optional }) => {
-                    let user = manager.get_user(task).map_err(task_status)?;
+            let root = match root {
+                Some(RootGrant::System { rights }) => {
                     let vfs = host.virtual_file_system();
-                    let home = async {
-                        let path = vfs.get_user_home(user).await.map_err(Status::from)?;
-                        Directory::new_async(vfs, task, path.as_str(), u32::from(rights)).await
-                    };
-                    match home.await {
-                        Ok(directory) => Some(directory),
-                        // Account creation can leave the recorded home absent. See #919.
-                        Err(error) if optional || error == Status::NotFound => {
-                            // Log the account identifier only: the home path holds the account name.
-                            log::warning!(
-                                "No home capability for account {}: status {:#x}",
-                                user.as_u16(),
-                                error as u32
-                            );
-                            None
-                        }
-                        Err(error) => return Err(error),
+                    // The program starts without the variables if the account has no home.
+                    if manager.get_environment_variable(task, "HOME").is_err()
+                        && let Ok(user) = manager.get_user(task)
+                        && let Ok(path) = vfs.get_user_home(user).await
+                    {
+                        let _ = manager.set_environment_variable(task, "HOME", path.as_str());
                     }
+                    // Only a shell gives a current directory. A program that starts from
+                    // the graphical interface starts in the home of its user.
+                    if manager
+                        .get_environment_variable(task, "Current_directory")
+                        .is_err()
+                        && let Ok(home) = manager.get_environment_variable(task, "HOME")
+                    {
+                        let _ = manager.set_environment_variable(
+                            task,
+                            "Current_directory",
+                            home.get_value(),
+                        );
+                    }
+                    Some(Directory::system(vfs, task, rights))
                 }
-                Some(HomeGrant::Open(mut directory)) => {
+                Some(RootGrant::Open(mut directory)) => {
                     directory.task = task;
                     Some(directory)
                 }
-                Some(HomeGrant::Path { path, rights }) => Some(
-                    Directory::new_async(
-                        host.virtual_file_system(),
-                        task,
-                        path.as_str(),
-                        u32::from(rights),
-                    )
-                    .await?,
-                ),
+                Some(RootGrant::Path { path, rights }) => {
+                    // The paths of a confined program start at its own root.
+                    for name in ["HOME", "Current_directory"] {
+                        manager
+                            .set_environment_variable(task, name, "/")
+                            .map_err(task_status)?;
+                    }
+                    let vfs = host.virtual_file_system();
+                    Some(Directory::new_async(vfs, task, path.as_str(), u32::from(rights)).await?)
+                }
                 None => None,
             };
-            Ok::<_, Status>((task, program_name, home))
+            Ok::<_, Status>((task, program_name, root))
         });
-        let Ok((task, program_name, home)) = identity else {
+        let Ok((task, program_name, root)) = identity else {
             // SAFETY: nothing has started that could use the resources.
             unsafe { Resources::release(resources) };
             return START_FAILURE;
@@ -221,7 +227,7 @@ impl ProcessLaunch {
         // SAFETY: the caller guarantees the state is live; nothing else uses it yet.
         unsafe {
             (*resources).program_name = program_name;
-            (*resources).home = home;
+            (*resources).root = root;
             // Only an explicit grant gives the process network authority.
             #[cfg(feature = "network")]
             if network != 0
@@ -296,8 +302,9 @@ pub struct Spawn {
     pub standard_input: *const File,
     pub standard_output: *const File,
     pub standard_error: *const File,
-    /// Optional home directory capability the child gets a copy of.
-    pub home: *const Directory,
+    /// The directory where the paths of the child start, usually the `root` of the
+    /// parent. The child gets a copy. Null gives the child no files.
+    pub root: *const Directory,
 }
 
 /// A task identifier as the ABI reports it: `u16` on 32-bit targets, already `u32` on 64-bit ones.
@@ -613,7 +620,7 @@ unsafe fn environment(
 /// The path names a file below the directory capability, which needs the READ right.
 /// The host checks the execute permission as the calling process's user, and the child
 /// runs as the same user. The child gets an owned duplicate of each standard stream, a
-/// copy of the home capability if any, the given arguments, and a copy of this
+/// copy of the root capability if any, the given arguments, and a copy of this
 /// process's environment unless the request gives an explicit one. Spawning
 /// suspends the caller while the host reads the executable. Failures map to the
 /// usual statuses: `NotFound`, `PermissionDenied`, `ExecFormat` for an image the host
@@ -667,10 +674,10 @@ pub unsafe extern "C" fn xila_process_spawn(
         } else {
             Some(unsafe { environment(spawn.environment, spawn.environment_count)? })
         };
-        // SAFETY: A non-null home points to a live directory for this call, per the caller contract.
-        let home = unsafe { spawn.home.as_ref() };
-        if home.is_some_and(|home| {
-            home.task != process.task || !core::ptr::eq(home.vfs, directory.vfs)
+        // SAFETY: A non-null root points to a live directory for this call, per the caller contract.
+        let root = unsafe { spawn.root.as_ref() };
+        if root.is_some_and(|root| {
+            root.task != process.task || !core::ptr::eq(root.vfs, directory.vfs)
         }) {
             return Err(Status::InvalidArgument);
         }
@@ -698,7 +705,7 @@ pub unsafe extern "C" fn xila_process_spawn(
             let (executable, statistics) =
                 directory.root.open_executable(directory.task, path).await?;
             let name = String::from(path.get_file_name().ok_or(Status::InvalidArgument)?);
-            let home = home.map(|home| HomeGrant::Open(home.duplicate()));
+            let root = root.map(|root| RootGrant::Open(root.duplicate()));
             // One duplication site for the three streams. A failure drops, and so
             // closes, the duplicates already made.
             let mut duplicates = [None, None, None];
@@ -722,7 +729,7 @@ pub unsafe extern "C" fn xila_process_spawn(
                 standard_input,
                 standard_output,
                 standard_error,
-                home,
+                root,
                 network,
             })
             .await

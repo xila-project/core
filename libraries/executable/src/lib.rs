@@ -31,15 +31,15 @@ pub use error::{Error, Result};
 pub use file_system as exported_file_system;
 use format::find_format;
 pub use format::{
-    ExecutableFormat, FormatHandler, FormatLaunch, FormatRequest, Home, Identity, Launch,
-    NetworkRights,
+    ExecutableFormat, FormatHandler, FormatLaunch, FormatRequest, Identity, Launch, NetworkRights,
+    RootDirectory,
 };
 #[cfg(all(feature = "native-linked", stack_switching))]
 #[doc(hidden)]
 pub use linked::AtomicBool;
 #[cfg(all(feature = "native-linked", stack_switching))]
 pub use linked::{
-    BUSY_FAILURE, LinkedArguments, LinkedEntry, LinkedHome, LinkedOptions, START_FAILURE,
+    BUSY_FAILURE, LinkedArguments, LinkedEntry, LinkedOptions, LinkedRoot, START_FAILURE,
     linked_entry, run_linked, run_linked_exclusive,
 };
 #[cfg(all(feature = "native-executables", stack_switching))]
@@ -140,7 +140,7 @@ pub fn execute(
 }
 
 /// Like [`execute`], with launch parameters: an explicit environment for the new task
-/// (any executable) and a home capability (native executables). The new task is a
+/// (any executable) and a confining directory (native executables). The new task is a
 /// child of the calling task and starts with a copy of its environment otherwise.
 pub fn execute_with(
     context: &'static ExecutableContext,
