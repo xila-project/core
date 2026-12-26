@@ -29,7 +29,7 @@ async fn create_writes_owner_permissions_and_times_in_the_creation_commits() {
     )
     .await
     .unwrap();
-    assert!(device.write_count() <= 3);
+    assert_eq!(device.write_count(), 2);
     first.close(virtual_file_system).await.unwrap();
 
     device.reset_write_count();
@@ -41,9 +41,8 @@ async fn create_writes_owner_permissions_and_times_in_the_creation_commits() {
     )
     .await
     .unwrap();
-    // The backend persists the attributes with the new entry itself, in at most
-    // two commits. Rewriting them afterwards would cost one more.
-    assert!(device.write_count() <= 2);
+    // The backend stores the attributes in the commit of the new entry.
+    assert_eq!(device.write_count(), 1);
 
     let statistics = statistics_of(virtual_file_system, "/file").await;
     assert_eq!(statistics.user, users::UserIdentifier::ROOT);

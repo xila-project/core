@@ -708,6 +708,19 @@ lfs_soff_t lfs_file_size(lfs_t *lfs, lfs_file_t *file);
 //
 // Returns a negative error code on failure.
 int lfs_mkdir(lfs_t *lfs, const char *path);
+
+// Xila: create a directory with custom attributes
+//
+// The commit that adds the directory to its parent also stores the
+// attributes, so the directory never exists without them.
+//
+// committing is false when the function returns an error before it changes
+// metadata. When it is true after an error, see lfs_file_save.
+//
+// Returns a negative error code on failure.
+int lfs_mkdir_attributes(lfs_t *lfs, const char *path,
+        const struct lfs_attr *attrs, lfs_size_t attr_count,
+        bool *committing);
 #endif
 
 // Open a directory

@@ -135,6 +135,14 @@ update of LittleFS. `lfs_scan_pairs` and `lfs_scan_files` use the rules of its t
 loops, but the order of the blocks is different. LittleFS 3 (branch `v3-alpha`) has steps in
 `lfs3_fs_gc` with the same rule to start again.
 
+The creation of a directory stores its custom attributes in the same commit
+(xila-project/core#1600). `lfs_mkdir` has no attributes, so a second commit
+stored them, and a power cut between the two commits left a directory without
+attributes. `lfs_mkdir_attributes` is `lfs_mkdir` with an attribute list. The
+attributes go in the commit that adds the directory to its parent. It returns
+`LFS_ERR_NOSPC` before a write when an attribute is larger than `attr_max`. Its
+output `committing` is that of `lfs_file_save`.
+
 `lfs_file_save` creates or replaces a regular file in one commit
 (xila-project/core#1600). It writes the contents through a file handle that has
 no directory entry (a null metadata pair, the state of a file that was removed
@@ -158,4 +166,4 @@ stores no list of free blocks.
   change. The commit can then be on the volume or not, and the state in RAM can
   differ from the volume: Core mounts the volume again and reads the entry.
 
-The change is local. It is not proposed to the upstream project yet.
+Both changes are local. They are not proposed to the upstream project yet.

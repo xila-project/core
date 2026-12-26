@@ -1,9 +1,9 @@
 //! Power-cut sweep through the VFS: a fault-injecting block device stops
 //! writes after every possible number of program operations during a file
 //! create and a directory create, the file system is remounted, and the entry
-//! must be absent, complete with the requested owner and permissions, or
-//! attribute-less and removable through the VFS (as root, as the parent
-//! owner, and replaceable by an exclusive create or a mkdir).
+//! must be absent or complete with the requested owner and permissions. An
+//! entry without attributes from an older volume must stay removable through
+//! the VFS (as root and as the parent owner) and replaceable by a create.
 
 use core::assert_matches;
 
@@ -193,7 +193,7 @@ fn exclusive_create_flags() -> Flags {
 }
 
 #[task::test]
-async fn power_cut_during_file_create_leaves_absent_complete_or_removable_entry() {
+async fn power_cut_during_file_create_leaves_no_entry_or_a_complete_one() {
     // Program operations a VFS file create needs on a freshly mounted device.
     let probe = FaultDevice::new();
     little_fs::FileSystem::format(probe, options()).unwrap();
@@ -210,7 +210,7 @@ async fn power_cut_during_file_create_leaves_absent_complete_or_removable_entry(
     file.close(virtual_file_system).await.unwrap();
     let total = probe.progs();
     // One commit of the total reserves inodes.
-    assert!((2..=3).contains(&total), "{total} commits");
+    assert_eq!(total, 2);
 
     for cut in 0..=total {
         let device = FaultDevice::new();
@@ -245,42 +245,13 @@ async fn power_cut_during_file_create_leaves_absent_complete_or_removable_entry(
                     Err(Kind::AlreadyExists)
                 );
             }
-            CutState::AttributeLess => {
-                // Removable through the VFS as root.
-                virtual_file_system.remove(task, "/cut").await.unwrap();
-                assert!(matches!(
-                    classify(
-                        virtual_file_system,
-                        "/cut",
-                        file_system::Kind::File,
-                        Permissions::FILE_DEFAULT,
-                    )
-                    .await,
-                    CutState::Absent
-                ));
-                // An exclusive re-create of the same name now succeeds and is
-                // complete.
-                let file = File::open(virtual_file_system, task, "/cut", exclusive_create_flags())
-                    .await
-                    .unwrap();
-                file.close(virtual_file_system).await.unwrap();
-                assert!(matches!(
-                    classify(
-                        virtual_file_system,
-                        "/cut",
-                        file_system::Kind::File,
-                        Permissions::FILE_DEFAULT,
-                    )
-                    .await,
-                    CutState::Complete
-                ));
-            }
+            CutState::AttributeLess => panic!("cut {cut}: an entry without attributes"),
         }
     }
 }
 
 #[task::test]
-async fn power_cut_during_directory_create_leaves_absent_complete_or_removable_entry() {
+async fn power_cut_during_directory_create_leaves_no_entry_or_a_complete_one() {
     let probe = FaultDevice::new();
     little_fs::FileSystem::format(probe, options()).unwrap();
     let (task, virtual_file_system, _) = spawn(probe).await;
@@ -323,23 +294,7 @@ async fn power_cut_during_directory_create_leaves_absent_complete_or_removable_e
                     Err(Kind::AlreadyExists)
                 );
             }
-            CutState::AttributeLess => {
-                // A mkdir of the same name replaces the attribute-less entry.
-                virtual_file_system
-                    .create_directory(task, &Path::new("/cut"))
-                    .await
-                    .unwrap();
-                assert!(matches!(
-                    classify(
-                        virtual_file_system,
-                        "/cut",
-                        file_system::Kind::Directory,
-                        Permissions::DIRECTORY_DEFAULT,
-                    )
-                    .await,
-                    CutState::Complete
-                ));
-            }
+            CutState::AttributeLess => panic!("cut {cut}: an entry without attributes"),
         }
     }
 }
@@ -568,6 +523,34 @@ async fn create_keeps_an_attribute_less_directory() {
             Err(Kind::IsADirectory)
         );
     }
+}
+
+#[task::test]
+async fn create_directory_replaces_an_attribute_less_directory() {
+    let device = FaultDevice::new();
+    little_fs::FileSystem::format(device, options()).unwrap();
+    little_fs::FileSystem::new(device, options())
+        .unwrap()
+        .create_entry_without_attributes(Path::new("/directory"), None)
+        .unwrap();
+    let (task, virtual_file_system, _) = spawn(device).await;
+
+    let path = Path::new("/directory");
+    virtual_file_system
+        .create_directory(task, &path)
+        .await
+        .unwrap();
+    let kind = file_system::Kind::Directory;
+    assert!(matches!(
+        classify(
+            virtual_file_system,
+            "/directory",
+            kind,
+            Permissions::DIRECTORY_DEFAULT
+        )
+        .await,
+        CutState::Complete
+    ));
 }
 
 #[task::test]

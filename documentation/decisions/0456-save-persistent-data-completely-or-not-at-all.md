@@ -1,0 +1,52 @@
+# 0456. Save persistent data completely or not at all
+
+- Status: Proposed
+- Date: 2026-12-26
+- Source: Recorded ([Core #1600](https://github.com/xila-project/core/issues/1600))
+- Crates: `littlefs2-sys`, `xila-little-fs`. Later: `xila-file-system`, `xila-virtual-file-system`, `xila-authentication`, `xila-users`.
+- Review trigger: LittleFS gets an upstream call that replaces a file in one commit; a record needs more than 4,096 bytes; a second persistent file system gets records.
+
+## Context
+
+A power cut, a full volume or an error of the device between two steps of a write left a state that no code expected. Each module repaired it in its own way.
+
+- One file. LittleFS committed a new entry without the Xila attributes, and committed the attributes with the contents at the close. A directory needed one commit for the entry and one for the attributes. Eleven places wrote a new file and renamed it, each with its own rules for the stale file, the permissions and the errors.
+- A group of files. An account is a user record, a group record, a grant and a home. A stop between two of them left a state that the load at start had to repair.
+
+## Decision
+
+1. **One commit for one file.** The local LittleFS function `lfs_file_save` writes the contents to new blocks through a handle without a directory entry. One metadata commit then stores the name, the structure and the attributes, for a new and for an existing file. A power cut leaves the previous entry or the complete new one. A new entry gets its inode before that commit ([record 0439](0439-give-each-little-fs-entry-a-persistent-inode.md)): the first new entry of a mount, and then each 64th one, adds one commit that reserves inodes. A power cut after it loses only unused numbers.
+2. **Attributes at creation.** A new file is an exclusive save. The local `lfs_mkdir_attributes` stores the custom attributes in the commit that adds a directory to its parent. No entry without attributes can appear. `lfs_file_opencfg` does not change: no caller creates a file with it.
+3. **Limit.** One save holds at most 4,096 bytes (`MAXIMUM_SAVE_SIZE`). The contents come from one buffer of the caller.
+4. **Open handles.** A save returns `ResourceBusy` while a handle with write access is open on the file. A handle with read access keeps the previous contents until it closes.
+5. **Result.** `Ok` means that the volume holds the new state. An error that comes before the function changes metadata means the previous state, and the mount continues: for example `AlreadyExists`, `ResourceBusy`, a `NoSpace` of the data blocks, and a failed read of the lookup. The LittleFS functions report with the output `committing` that a metadata change started. An error after that point does not tell if the commit reached the volume, and the state of LittleFS in RAM can then differ from the volume. The driver thus mounts the volume a second time and reads the entry through that mount: the answer is `Ok` for the new state, the first error for the previous state, and `InvalidState` when the mount or the read fails. A replacement never changes the kind of an entry.
+6. **After an error during the commit.** The driver replaces its mount before the next operation, also when the answer was `Ok`. It cannot do that while a file or a directory of the volume is open: each operation then returns `InputOutput` until all of them are closed, and data that an open file did not store yet is lost. A program that never closes its handles, for example a service with an open root directory, thus blocks the volume until a restart of the device ([Core #1629](https://github.com/xila-project/core/issues/1629)).
+7. **Interface.** `FileSystem::save_file` of `xila-little-fs` is the first step. `FileSystemOperations::save_file` and `File::save` of the virtual file system follow, with these rules: rights as an open with create and truncate; a new file gets the user and the primary group of the task; a replacement keeps owner, group and creation time; only the owner or root changes the mode; a save by another user than root clears the set-user and set-group bits; a final symbolic link is refused.
+8. **Groups.** A group of files has one record file. Its save or its removal is the only commit point. One function derives each other part from the record and can run again.
+9. **Accounts.** One record for each account, `/system/accounts/users/<identifier>.json`, holds the private group and the `sudo` grant. A shared group keeps its members in its own record. A removal first saves a state that also says if the home stays.
+10. **Before 0.1:** the LittleFS function, `File::save`, the authentication records and the account format with its writers. Packages keep their journal and the service marker. The other modules move later.
+
+## Alternatives that were rejected
+
+- A staged directory with a rename, under a save lock. A rename that empties a directory can use a null pointer in LittleFS ([Core #1576](https://github.com/xila-project/core/issues/1576)). The stage needs a lock above the file system, a repair at mount and 8 KiB of flash memory for its own metadata pair.
+- A new file and a rename in each module (the state before). It needs two or three commits, leaves a stale file after a cut, and each copy had other rules.
+- An open with truncate, a write and a close. The old contents stay until the close, which is one commit. But a new file needs two commits, the first without attributes, and a handle with write access that another task opened before can store the old contents again.
+- A journal for each record. It doubles the writes and needs a replay at start.
+- A handle that fails after a save of its file, in place of `ResourceBusy`. The writer loses data without a signal at its write, and each handle needs a new state.
+
+## Impact on the design priorities
+
+- Flash memory and RAM, size probe `default` on `thumbv7em-none-eabihf`, 2026-12-27: 1,088 bytes of flash memory for the save, 176 bytes for the creation of a directory, and no static RAM. The save needs one cache buffer (`cache_size` bytes) on the heap for the time of the call. It needs no static data.
+- Wear: one commit for contents that LittleFS stores in the directory block (at most the cache size and one eighth of a block), in place of two or three. Larger contents write their blocks and one commit.
+- CPU time: one lookup, one write and one commit. After an error during the commit: one mount and one read of the entry for the check, then a second mount before the next operation. Each mount reads all metadata pairs of the volume.
+- Security: a record with a secret has its owner and its mode in the commit that makes it visible.
+- Maintainability: two local patches in the vendored LittleFS. They are described in `libraries/littlefs2_sys/XILA.md`.
+
+## Consequences
+
+- `File::create` and `Directory::create` of `xila-little-fs` do not remove a half-created entry after an error, because that state cannot occur. The code that repairs entries without attributes from older volumes stays until a later pull request.
+- A caller cannot save a file while another task has it open for writing.
+- A file larger than 4,096 bytes still needs its own method, for example the journal of the package manager.
+- An update of LittleFS must carry the two patches. The power cut tests of `xila-little-fs` find a patch that was lost.
+- An error during the commit costs two mounts: one for the check, with one read of the entry, and one that replaces the mount of the driver before the next operation. Each mount reads all metadata pairs of the volume, and needs two caches and one lookahead buffer on the heap: 768 bytes with a cache of 256 bytes, 1,536 bytes with a cache of 512 bytes. The comparison of a file adds one cache.
+- A save looks for its free blocks in one call. On a large volume with many small files, that scan can take long ([Core #1597](https://github.com/xila-project/core/issues/1597)). The stepped scan of the file write does not apply, because it needs an open file.

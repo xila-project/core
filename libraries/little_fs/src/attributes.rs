@@ -1,7 +1,5 @@
 use core::{ffi::CStr, fmt::Debug};
 
-use alloc::ffi::CString;
-
 use file_system::{AttributeFlags, Attributes, Inode, Kind, Permissions, Time};
 use io_error::Result;
 use users::{GroupIdentifier, UserIdentifier};
@@ -31,33 +29,6 @@ pub(crate) fn drop_read_cache(file_system: &mut littlefs::lfs_t) {
 /// would return them.
 pub(crate) fn drop_file_cache(file: &mut littlefs::lfs_file_t) {
     file.cache.block = BLOCK_NULL;
-}
-
-/// True when the entry exists but carries no Xila attributes: the signature of
-/// an entry whose creation was interrupted between the entry commit and the
-/// attribute commit. The read cache is emptied first, because a stale cache
-/// left by a failed read can serve an older twin of a metadata pair and report
-/// an existing entry as attribute-less. An entry that has attributes is never
-/// one a create call half-created, and an unreadable device reports neither,
-/// which leaves the entry in place for the caller to handle.
-pub(crate) fn entry_is_attribute_less(file_system: &mut littlefs::lfs_t, path: &CString) -> bool {
-    // Local drop, kept because the probe runs inside a create call whose own
-    // error return may not be an I/O error: the operation-level drop would not
-    // fire, and the cleanup remove right after must not read stale bytes.
-    drop_read_cache(file_system);
-    let mut buffer = InternalAttributes::new();
-    unsafe {
-        matches!(
-            convert_result(littlefs::lfs_getattr(
-                file_system,
-                path.as_ptr(),
-                InternalAttributes::IDENTIFIER,
-                &mut buffer as *mut _ as *mut _,
-                size_of::<InternalAttributes>() as u32,
-            )),
-            Err(io_error::Kind::MissingAttribute)
-        )
-    }
 }
 
 /// The stored attributes of an entry. The stored record is the memory of this

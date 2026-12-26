@@ -562,24 +562,6 @@ impl FileSystem {
         result
     }
 
-    /// Creates a file or a directory, with a new inode when the caller gives
-    /// none. Zero is not an inode.
-    #[inline(never)]
-    fn create(
-        &self,
-        path: &Path,
-        attributes: &Attributes,
-        create: fn(&mut littlefs::lfs_t, &Path, &Attributes) -> Result<()>,
-    ) -> Result<()> {
-        self.operation_with_mount(|mount| {
-            let mut attributes = attributes.clone();
-            if attributes.get_inode().is_none_or(|&inode| inode == 0) {
-                attributes = attributes.set_inode(mount.allocate_inode()?);
-            }
-            create(&mut mount.native, path, &attributes)
-        })
-    }
-
     fn drop_read_cache_on_error<T>(file_system: &mut littlefs::lfs_t, result: &Result<T>) {
         // A failed device read can leave stale bytes under the failed block's
         // cache key. Invalidate the cache before another operation uses it.
@@ -756,7 +738,16 @@ impl FileSystemOperations for FileSystem {
     }
 
     fn create_directory(&self, path: &Path, attributes: &Attributes) -> Result<()> {
-        self.create(path, attributes, Directory::create)
+        self.operation_with_mount(|mount| {
+            // A new inode when the caller gives none. Zero is not an inode.
+            let mut attributes = attributes.clone();
+            if attributes.get_inode().is_none_or(|&inode| inode == 0) {
+                attributes = attributes.set_inode(mount.allocate_inode()?);
+            }
+            let entry = Directory::prepare_create(path, &attributes)?;
+            let created = Directory::create(&mut mount.native, &entry);
+            mount.finish(created, |volume| Directory::holds(volume, &entry))
+        })
     }
 
     fn lookup_directory(&self, context: &mut Context, path: &Path) -> Result<()> {

@@ -5,11 +5,10 @@
 //! A LittleFS "commit" is one metadata commit (`lfs_dir_commit`), which lands
 //! as one program operation on the device in these tests. The creation of a
 //! file is one commit: the name, the empty structure and the custom attributes
-//! (`lfs_file_save`). A power loss thus leaves no file or the complete file.
-//! The creation of a directory is `lfs_mkdir`, then one commit for the
-//! attributes: a power loss between the two leaves a directory without
-//! attributes. That state fails closed (`MissingAttribute`) and never reports
-//! a wrong owner or wrong permissions.
+//! (`lfs_file_save`). The creation of a directory stores the attributes in the
+//! commit that adds the directory to its parent (`lfs_mkdir_attributes`). A
+//! power loss thus leaves no entry or the complete entry, and never an entry
+//! without attributes.
 //!
 //! What the fault device models: a power cut at program-operation granularity.
 //! After the cut, every later program and erase fails (the power is gone). The
@@ -548,14 +547,12 @@ fn create_directory_commits_attributes_with_the_entry() {
     let before = device.progs();
     let erases_before = device.erases.load(Ordering::SeqCst);
     file_system::FileSystemOperations::create_directory(&fs, path, &attributes).unwrap();
-    // The first create of a mount reserves inodes with one commit.
-    // `lfs_mkdir` has no attribute configuration: one commit for the directory
-    // entry (plus a metadata relocation erase when the root pair is full) and
-    // one for the attributes. The window between them leaves the directory
-    // without attributes (fail closed), never root with no rights.
+    // The first create of a mount reserves inodes with one commit. Then one
+    // commit for the block pair of the new directory (plus its erase) and one
+    // for the entry in the parent, which also stores the attributes.
     let progs = device.progs() - before;
     let erases = device.erases.load(Ordering::SeqCst) - erases_before;
-    assert_eq!(progs, 4);
+    assert_eq!(progs, 3);
     assert!(erases >= 1);
 
     let mut read = Attributes::new().set_mask(
@@ -673,16 +670,6 @@ fn power_loss_during_directory_create_never_leaves_wrong_attributes() {
                     Some(&Permissions::DIRECTORY_DEFAULT)
                 );
             }
-            Err(io_error::Kind::MissingAttribute) => {
-                // The directory entry exists without attributes: kind is still
-                // reported from the directory entry, and the entry is removable.
-                let mut kind =
-                    Attributes::new().set_mask(AttributeFlags::Kind | AttributeFlags::Inode);
-                file_system::FileSystemOperations::get_attributes(&fs, path, &mut kind).unwrap();
-                assert_eq!(kind.get_kind(), Some(&Kind::Directory));
-                assert_eq!(kind.get_inode(), Some(&0));
-                file_system::FileSystemOperations::remove(&fs, path).unwrap();
-            }
             Err(error) => panic!("unexpected error after power loss: {error:?}"),
         }
         std::mem::forget(fs);
@@ -725,7 +712,7 @@ fn failed_create_reports_the_state_of_the_volume() {
 }
 
 #[test]
-fn failed_directory_create_removes_the_half_created_entry() {
+fn failed_directory_create_reports_the_state_of_the_volume() {
     let path = Path::new("/directory");
 
     let attributes = || {
@@ -747,14 +734,14 @@ fn failed_directory_create_removes_the_half_created_entry() {
         device.reset_progs();
         device.fail_at(failure);
         let result = file_system::FileSystemOperations::create_directory(&fs, path, &attributes());
-        assert!(result.is_err(), "create must fail at program {failure}");
         device.allow_all();
-        let mut kind = Attributes::new().set_mask(AttributeFlags::Kind);
-        assert_eq!(
-            file_system::FileSystemOperations::get_attributes(&fs, path, &mut kind),
-            Err(io_error::Kind::NotFound),
-            "half-created entry must be removed after failure at program {failure}"
-        );
+        match (result, read_owner(path, &fs)) {
+            (Ok(()), Ok(read)) => assert_eq!(read.get_user(), Some(&UserIdentifier::new(7))),
+            (Err(_), Err(io_error::Kind::NotFound)) => {}
+            (result, read) => {
+                panic!("create at program {failure}: {result:?}, but the entry reads {read:?}")
+            }
+        }
         std::mem::forget(fs);
     }
 }

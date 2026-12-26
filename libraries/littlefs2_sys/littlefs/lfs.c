@@ -2762,11 +2762,25 @@ static int lfs_dir_commit(lfs_t *lfs, lfs_mdir_t *dir,
 
 /// Top level directory operations ///
 #ifndef LFS_READONLY
-static int lfs_mkdir_(lfs_t *lfs, const char *path) {
+// Xila: the commit that adds the directory to its parent also stores the
+// custom attributes (XILA.md).
+static int lfs_mkdir_(lfs_t *lfs, const char *path,
+        const struct lfs_attr *attrs, lfs_size_t attr_count,
+        bool *committing) {
+    // an error from here can leave a metadata change partly written
+    *committing = true;
     // deorphan if we haven't yet, needed at most once after poweron
     int err = lfs_fs_forceconsistency(lfs);
     if (err) {
         return err;
+    }
+    // the lookup and the allocation of the pair change no metadata
+    *committing = false;
+
+    for (lfs_size_t i = 0; i < attr_count; i++) {
+        if (attrs[i].size > lfs->attr_max) {
+            return LFS_ERR_NOSPC;
+        }
     }
 
     struct lfs_mlist cwd;
@@ -2800,6 +2814,7 @@ static int lfs_mkdir_(lfs_t *lfs, const char *path) {
         }
     }
 
+    *committing = true;
     // setup dir
     lfs_pair_tole32(pred.tail);
     err = lfs_dir_commit(lfs, &dir, LFS_MKATTRS(
@@ -2847,6 +2862,7 @@ static int lfs_mkdir_(lfs_t *lfs, const char *path) {
             {LFS_MKTAG(LFS_TYPE_CREATE, id, 0), NULL},
             {LFS_MKTAG(LFS_TYPE_DIR, id, nlen), path},
             {LFS_MKTAG(LFS_TYPE_DIRSTRUCT, id, 8), dir.pair},
+            {LFS_MKTAG(LFS_FROM_USERATTRS, id, attr_count), attrs},
             {LFS_MKTAG_IF(!cwd.m.split,
                 LFS_TYPE_SOFTTAIL, 0x3ff, 8), dir.pair}));
     lfs_pair_fromle32(dir.pair);
@@ -6955,9 +6971,28 @@ int lfs_mkdir(lfs_t *lfs, const char *path) {
     }
     LFS_TRACE("lfs_mkdir(%p, \"%s\")", (void*)lfs, path);
 
-    err = lfs_mkdir_(lfs, path);
+    bool committing;
+    err = lfs_mkdir_(lfs, path, NULL, 0, &committing);
 
     LFS_TRACE("lfs_mkdir -> %d", err);
+    LFS_UNLOCK(lfs->cfg);
+    return err;
+}
+
+// Xila: see XILA.md
+int lfs_mkdir_attributes(lfs_t *lfs, const char *path,
+        const struct lfs_attr *attrs, lfs_size_t attr_count,
+        bool *committing) {
+    int err = LFS_LOCK(lfs->cfg);
+    if (err) {
+        return err;
+    }
+    LFS_TRACE("lfs_mkdir_attributes(%p, \"%s\", %p, %"PRIu32")",
+            (void*)lfs, path, (void*)attrs, attr_count);
+
+    err = lfs_mkdir_(lfs, path, attrs, attr_count, committing);
+
+    LFS_TRACE("lfs_mkdir_attributes -> %d", err);
     LFS_UNLOCK(lfs->cfg);
     return err;
 }
