@@ -146,14 +146,33 @@ impl VirtualFileSystem {
     }
 
     /// Create a directory with the specified permissions from the start.
-    pub async fn create_directory_with_permissions(
+    pub fn create_directory_with_permissions(
         &self,
         task: TaskIdentifier,
         path: &impl AsRef<Path>,
         permissions: Permissions,
+    ) -> impl Future<Output = Result<()>> {
+        self.create_directory_path(task, path.as_ref(), permissions)
+    }
+
+    #[inline(never)]
+    fn create_directory_path(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        permissions: Permissions,
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(self.create_directory_path_body(task, path, permissions))
+    }
+
+    async fn create_directory_path_body(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        permissions: Permissions,
     ) -> Result<()> {
         let file_systems = self.write_file_systems().await; // Serialize path resolution with creation.
-        self.create_directory_locked(&file_systems, task, path.as_ref(), None, permissions, None)
+        self.create_directory_locked(&file_systems, task, path, None, permissions, None)
             .map(|_| ())
     }
 
