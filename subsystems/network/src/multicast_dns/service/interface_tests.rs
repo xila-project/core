@@ -224,6 +224,29 @@ async fn a_silent_host_does_not_stop_the_multicast_answers() {
 }
 
 #[task::test]
+async fn a_probe_is_not_answered_behind_a_silent_host() {
+    let mut link = link("probe0", &ipv4_prefix(), Services::default()).await;
+    // The records are recent, so the probe could get a unicast answer.
+    send_from(&mut link.peer, PEER, group(), &question(1, false)).await;
+    link.responder
+        .listen(Duration::from_millis(300), false)
+        .await;
+    ask_and_stay_silent(&mut link).await;
+
+    let mut other = Addresses::new();
+    other.push(core::net::Ipv4Addr::new(192, 0, 2, 99).into());
+    let mut buffer = [0u8; message::MAXIMUM_MESSAGE_SIZE];
+    let length = message::write_probe(&mut buffer, &Name::new("test-host"), &other).unwrap();
+    send_from(&mut link.peer, PEER, group(), &buffer[..length]).await;
+    link.responder
+        .listen(Duration::from_millis(1_500), false)
+        .await;
+
+    let destinations: Vec<_> = responses(link.sent).into_iter().map(|r| r.0).collect();
+    assert_eq!(destinations, [IPV4_GROUP.into(), IPV4_GROUP.into()]);
+}
+
+#[task::test]
 async fn an_answer_on_one_group_does_not_delay_the_other_group() {
     let local = core::net::Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
     let prefixes = [

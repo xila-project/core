@@ -538,7 +538,13 @@ impl Responder {
                                         REFRESH_INTERVAL,
                                         &mut stale,
                                     );
-                                    if write(scratch, &stale).is_some_and(|length| length != 0) {
+                                    // The host that probes decides after 750 ms,
+                                    // so its answer must not wait behind another
+                                    // unicast answer.
+                                    let is_blocked = *unicast_queued && socket.send_queue() != 0;
+                                    if (question.probe && is_blocked)
+                                        || write(scratch, &stale).is_some_and(|length| length != 0)
+                                    {
                                         (destination, local_address) = route.destination(false);
                                     }
                                 }
