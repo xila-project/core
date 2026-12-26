@@ -383,7 +383,9 @@ async fn run(
             task::sleep(jitter(network, FIRST_QUERY_JITTER)).await;
         }
 
-        match attempt(
+        // The state of an attempt is large, and this task sleeps almost all of
+        // the time. A separate heap block is free again after the attempt.
+        match Box::pin(attempt(
             &client,
             network,
             time,
@@ -392,7 +394,7 @@ async fn run(
             &mut adapter,
             &mut dns_cache,
             &mut pending_step,
-        )
+        ))
         .await
         {
             Attempt::Synchronized(outcome) => {
@@ -583,11 +585,13 @@ async fn attempt(
     }
 }
 
+// The offset is an integer: a floating-point number in one message links about
+// 10 KB of conversion code on a 32-bit target.
 fn log_success(outcome: &Outcome) {
     log::information!(
-        "SNTP: UTC synchronized from {} (offset {:+} ms, round trip {} ms, accuracy {} ms)",
+        "SNTP: UTC synchronized from {} (offset {:+} us, round trip {} ms, accuracy {} ms)",
         outcome.server,
-        outcome.applied.server_offset_micros as f64 / 1_000.0,
+        outcome.applied.server_offset_micros,
         outcome.applied.round_trip.as_millis(),
         outcome.applied.accuracy.as_millis()
     );
