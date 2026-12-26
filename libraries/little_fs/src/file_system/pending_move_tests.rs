@@ -2,6 +2,7 @@
 //! pending: LittleFS hides the old entry, and must still find the next one.
 
 use super::*;
+use alloc::vec::Vec;
 use core::ffi::{c_int, c_void};
 use file_system::{AccessFlags, MemoryDevice};
 
@@ -40,14 +41,15 @@ fn contains(file_system: &FileSystem, path: &str, value: u8) -> bool {
 }
 
 /// Find a used block that the lookahead window offers to the next write.
-fn used_block_in_window(file_system: &FileSystem) -> Option<usize> {
+pub(super) fn used_block_in_window(file_system: &FileSystem) -> Option<usize> {
     unsafe extern "C" fn mark(data: *mut c_void, block: littlefs::lfs_block_t) -> c_int {
-        unsafe { (*data.cast::<[bool; BLOCK_COUNT]>())[block as usize] = true };
+        unsafe { (&mut *data.cast::<Vec<bool>>())[block as usize] = true };
         0
     }
-    let mut used = [false; BLOCK_COUNT];
     file_system
         .operation(|native| {
+            let block_count = native.block_count as usize;
+            let mut used = alloc::vec![false; block_count];
             convert_result(unsafe {
                 littlefs::lfs_fs_traverse(native, Some(mark), (&raw mut used).cast())
             })?;
@@ -56,7 +58,7 @@ fn used_block_in_window(file_system: &FileSystem) -> Option<usize> {
                 .filter(
                     |bit| unsafe { *window.buffer.add(*bit as usize / 8) } >> (bit % 8) & 1 == 0,
                 )
-                .map(|bit| (window.start + bit) as usize % BLOCK_COUNT)
+                .map(|bit| (window.start + bit) as usize % block_count)
                 .find(|block| used[*block]))
         })
         .unwrap()

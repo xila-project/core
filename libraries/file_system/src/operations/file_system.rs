@@ -24,6 +24,27 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
         Err(io_error::Kind::Unsupported)
     }
 
+    /// Do one short step of the work that a write of `length` bytes at
+    /// `position` needs before it can start, such as a search for free blocks.
+    ///
+    /// Return `true` while more steps are necessary. The caller lets other
+    /// tasks run between two steps. The steps are optional: a write without
+    /// them, or after other operations, does the remaining work itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io_error::Kind::NoSpace`] if the volume has no space for the
+    /// write. The open file stays usable. The write reports all other errors.
+    #[cfg(feature = "stepped_block_scan")]
+    fn prepare_write(
+        &self,
+        _context: &mut crate::Context,
+        _position: crate::Size,
+        _length: usize,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
     /// Return whether this backend enforces confined, non-following namespace
     /// semantics for operations beneath a directory root.
     ///

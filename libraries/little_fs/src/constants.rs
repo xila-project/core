@@ -40,6 +40,9 @@ pub(crate) const FILE_DIRTY: u32 = littlefs::lfs_open_flags_LFS_F_DIRTY as u32;
 /// The file has data written since the last flush. LittleFS sets this, not
 /// `LFS_F_DIRTY`, on `lfs_file_write`, so pending state must check both.
 pub(crate) const FILE_WRITING: u32 = littlefs::lfs_open_flags_LFS_F_WRITING as u32;
+/// The content is in the metadata of the directory and uses no block.
+#[cfg(feature = "stepped_block_scan")]
+pub(crate) const FILE_INLINE: u32 = littlefs::lfs_open_flags_LFS_F_INLINE as u32;
 /// The file has uncommitted data or metadata (`LFS_F_WRITING | LFS_F_DIRTY`):
 /// the next sync or close commits it.
 pub(crate) const FILE_PENDING: u32 = FILE_DIRTY | FILE_WRITING;

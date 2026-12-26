@@ -368,6 +368,43 @@ impl File {
         Ok(result? as _)
     }
 
+    /// Calculate the number of free blocks that a write can use. The result is
+    /// zero if the write stays in the current block or in the metadata.
+    #[cfg(feature = "stepped_block_scan")]
+    pub(crate) fn blocks_for_write(
+        &self,
+        file_system: &littlefs::lfs_t,
+        position: Size,
+        length: usize,
+    ) -> u32 {
+        let file = &self.file;
+        let end = position.saturating_add(length as Size);
+        if length == 0 || end > i32::MAX as Size {
+            return 0;
+        }
+        let size = Size::from(file.ctz.size);
+        // SAFETY: a mounted file system owns its configuration.
+        let block_size = Size::from(unsafe { (*file_system.cfg).block_size });
+
+        let first = if file.flags & constants::FILE_INLINE != 0 {
+            if end.max(size) <= Size::from(file_system.inline_max) {
+                return 0;
+            }
+            0
+        } else if file.flags & constants::FILE_WRITING != 0 && Size::from(file.pos) == position {
+            let current_block_end = position + block_size - Size::from(file.off);
+            if end <= current_block_end {
+                return 0;
+            }
+            current_block_end
+        } else {
+            // A write after the end also fills the gap.
+            position.min(size)
+        };
+        // One more block for the pointers in the blocks and for the metadata.
+        ((end - first).div_ceil(block_size) + 1) as u32
+    }
+
     pub(crate) fn write(
         &mut self,
         file_system: &mut littlefs::lfs_t,

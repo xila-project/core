@@ -1,0 +1,305 @@
+//! Count the reads of a scan for free blocks, and check the scan in steps.
+
+use super::*;
+use core::{
+    sync::atomic::{AtomicUsize, Ordering},
+    task::{Context as TaskContext, Poll},
+};
+use file_system::{AccessFlags, DirectBaseOperations, MemoryDevice};
+
+const BLOCK_SIZE: usize = 4096;
+const BLOCK_COUNT: usize = 2048;
+
+/// A volume of 8 MiB that counts the reads.
+struct Storage {
+    memory: MemoryDevice<{ BLOCK_SIZE as u32 }>,
+    reads: AtomicUsize,
+}
+
+impl DirectBaseOperations for Storage {
+    fn read(
+        &self,
+        context: &mut TaskContext<'_>,
+        buffer: &mut [u8],
+        position: Size,
+    ) -> Poll<Result<usize>> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        DirectBaseOperations::read(&self.memory, context, buffer, position)
+    }
+
+    fn write(
+        &self,
+        context: &mut TaskContext<'_>,
+        buffer: &[u8],
+        position: Size,
+    ) -> Poll<Result<usize>> {
+        DirectBaseOperations::write(&self.memory, context, buffer, position)
+    }
+
+    fn control(
+        &self,
+        context: &mut TaskContext<'_>,
+        command: file_system::ControlCommandIdentifier,
+        input: &shared::AnyByLayout,
+        output: &mut shared::AnyByLayout,
+    ) -> Poll<Result<()>> {
+        DirectBaseOperations::control(&self.memory, context, command, input, output)
+    }
+}
+
+impl MountOperations for Storage {}
+impl DirectBlockDevice for Storage {}
+
+impl Storage {
+    fn count<T>(&self, operation: impl FnOnce() -> T) -> (usize, T) {
+        let before = self.reads.load(Ordering::Relaxed);
+        let result = operation();
+        (self.reads.load(Ordering::Relaxed) - before, result)
+    }
+}
+
+fn initialize(cache_size: usize) -> (&'static Storage, FileSystem) {
+    let storage = Box::leak(Box::new(Storage {
+        memory: MemoryDevice::new(BLOCK_SIZE * BLOCK_COUNT),
+        reads: AtomicUsize::new(0),
+    }));
+    let file_system = FileSystem::new_format(storage, Options::new(cache_size)).unwrap();
+    (storage, file_system)
+}
+
+fn open(file_system: &FileSystem, path: &str) -> Context {
+    let path = Path::from_str(path);
+    let _ = FileSystemOperations::create_file(file_system, path, &Attributes::new());
+    let mut context = Context::new_empty();
+    file_system
+        .lookup_file(&mut context, path, Flags::from(AccessFlags::Write))
+        .unwrap();
+    context
+}
+
+fn write_file(file_system: &FileSystem, path: &str, size: usize) {
+    let mut context = open(file_system, path);
+    let data = alloc::vec![7; size];
+    assert_eq!(file_system.write_sync(&mut context, &data, 0), Ok(size));
+    BaseOperations::close(file_system, &mut context).unwrap();
+}
+
+/// Forget the known free blocks, as a mount does.
+fn empty_window(file_system: &FileSystem) {
+    file_system
+        .operation(|native| {
+            native.lookahead.next = 0;
+            native.lookahead.size = 0;
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// The number of reads of a scan does not depend on the size of the cache. It
+/// increases by one read for each two blocks of data.
+#[test]
+fn block_scan_reads_one_block_for_each_two_blocks_of_data() {
+    const MEBIBYTE_BLOCKS: usize = 1024 * 1024 / BLOCK_SIZE;
+
+    for cache_size in [256, 512] {
+        let (storage, file_system) = initialize(cache_size);
+        let mut output = open(&file_system, "/output");
+        let mut reads = alloc::vec::Vec::new();
+        for mebibytes in 0..=6 {
+            if mebibytes > 0 {
+                write_file(
+                    &file_system,
+                    &alloc::format!("/{mebibytes}"),
+                    1024 * 1024 - BLOCK_SIZE,
+                );
+            }
+            empty_window(&file_system);
+            let (count, result) =
+                storage.count(|| file_system.write_sync(&mut output, &[7; BLOCK_SIZE], 0));
+            result.unwrap();
+            reads.push(count);
+        }
+        for pair in reads.windows(2) {
+            let difference = pair[1] - pair[0];
+            assert!(
+                (MEBIBYTE_BLOCKS / 2 - 8..MEBIBYTE_BLOCKS / 2 + 64).contains(&difference),
+                "cache {cache_size}: {reads:?}"
+            );
+        }
+        BaseOperations::close(&file_system, &mut output).unwrap();
+    }
+}
+
+#[cfg(feature = "stepped_block_scan")]
+mod stepped {
+    use super::{super::pending_move_tests::used_block_in_window, *};
+
+    fn step(file_system: &FileSystem, output: &mut Context) -> Result<bool> {
+        file_system.prepare_write(output, 0, BLOCK_SIZE)
+    }
+
+    fn finish(file_system: &FileSystem, output: &mut Context) {
+        while step(file_system, output).unwrap() {}
+        file_system
+            .operation(|native| {
+                assert!(native.lookahead.size > 0, "the scan has no result");
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(used_block_in_window(file_system), None);
+    }
+
+    #[test]
+    fn block_scan_steps_are_short_and_the_write_does_not_scan() {
+        let (storage, file_system) = initialize(256);
+        for index in 0..6 {
+            write_file(&file_system, &alloc::format!("/{index}"), 1024 * 1024);
+        }
+        let mut output = open(&file_system, "/output");
+        empty_window(&file_system);
+
+        let mut steps = 0;
+        loop {
+            let (reads, more) = storage.count(|| step(&file_system, &mut output).unwrap());
+            assert!(reads <= 400, "{reads} reads in one step");
+            if !more {
+                break;
+            }
+            steps += 1;
+        }
+        // 1536 blocks of data need 768 reads.
+        assert!(steps >= 768 / 64, "{steps} steps");
+        assert_eq!(used_block_in_window(&file_system), None);
+
+        let (reads, result) =
+            storage.count(|| file_system.write_sync(&mut output, &[7; BLOCK_SIZE], 0));
+        result.unwrap();
+        assert!(reads <= 32, "the write needed {reads} reads");
+        // The current block has space, or the write has no data.
+        assert_eq!(
+            file_system.prepare_write(&mut output, BLOCK_SIZE as Size, 0),
+            Ok(false)
+        );
+        BaseOperations::close(&file_system, &mut output).unwrap();
+    }
+
+    /// Run `change` after each possible number of steps.
+    fn change_between_steps(change: impl Fn(&FileSystem, usize)) {
+        let (_, file_system) = initialize(256);
+        for directory in ["/a", "/b"] {
+            file_system
+                .create_directory(Path::from_str(directory), &Attributes::new())
+                .unwrap();
+        }
+        for directory in ["a", "b"] {
+            for index in 0..3 {
+                let path = alloc::format!("/{directory}/{index}");
+                write_file(&file_system, &path, 400_000);
+            }
+        }
+        let mut output = open(&file_system, "/output");
+        for steps in 0.. {
+            empty_window(&file_system);
+            let mut complete = false;
+            for _ in 0..steps {
+                complete = !step(&file_system, &mut output).unwrap();
+                if complete {
+                    break;
+                }
+            }
+            change(&file_system, steps);
+            finish(&file_system, &mut output);
+            if complete {
+                assert!(steps > 5);
+                break;
+            }
+        }
+        BaseOperations::close(&file_system, &mut output).unwrap();
+    }
+
+    #[test]
+    fn block_scan_steps_find_a_file_that_moves() {
+        change_between_steps(|file_system, steps| {
+            let paths = ["/a/moved", "/b/moved"].map(Path::from_str);
+            if steps == 0 {
+                write_file(file_system, "/a/moved", 100_000);
+            }
+            file_system
+                .rename(paths[steps % 2], paths[(steps + 1) % 2])
+                .unwrap();
+        });
+    }
+
+    #[test]
+    fn block_scan_steps_find_the_data_of_open_files() {
+        let context = core::cell::RefCell::new(None);
+        change_between_steps(|file_system, _| {
+            let mut context = context.borrow_mut();
+            if let Some(mut open) = context.take() {
+                BaseOperations::close(file_system, &mut open).unwrap();
+            } else {
+                let mut new = open(file_system, "/a/open");
+                let data = alloc::vec![7; 100_000];
+                file_system.write_sync(&mut new, &data, 0).unwrap();
+                *context = Some(new);
+            }
+        });
+        core::mem::forget(context);
+    }
+
+    /// A reader keeps the blocks that another opening of the file replaced.
+    #[test]
+    fn block_scan_steps_keep_the_blocks_of_an_old_opening() {
+        let (_, file_system) = initialize(256);
+        write_file(&file_system, "/shared", 100_000);
+        let mut reader = Context::new_empty();
+        file_system
+            .lookup_file(
+                &mut reader,
+                Path::from_str("/shared"),
+                Flags::from(AccessFlags::Read),
+            )
+            .unwrap();
+        write_file(&file_system, "/shared", 100_000);
+
+        let mut output = open(&file_system, "/output");
+        empty_window(&file_system);
+        finish(&file_system, &mut output);
+        BaseOperations::close(&file_system, &mut output).unwrap();
+        BaseOperations::close(&file_system, &mut reader).unwrap();
+    }
+
+    #[test]
+    fn block_scan_steps_report_a_full_volume_and_keep_the_file() {
+        let (_, file_system) = initialize(256);
+        let mut output = open(&file_system, "/output");
+        // Such a write needs at most one new block.
+        let data = [7; BLOCK_SIZE / 2];
+        let mut position = 0;
+        let error = loop {
+            let result = loop {
+                match file_system.prepare_write(&mut output, position, data.len()) {
+                    Ok(true) => (),
+                    result => break result,
+                }
+            };
+            if let Err(error) = result {
+                break error;
+            }
+            position += file_system
+                .write_sync(&mut output, &data, position)
+                .unwrap() as Size;
+        };
+        assert_eq!(error, io_error::Kind::NoSpace);
+        assert!(position > (BLOCK_SIZE * (BLOCK_COUNT - 32)) as Size);
+        BaseOperations::close(&file_system, &mut output).unwrap();
+        let mut attributes = Attributes::new().set_mask(AttributeFlags::Size);
+        FileSystemOperations::get_attributes(
+            &file_system,
+            Path::from_str("/output"),
+            &mut attributes,
+        )
+        .unwrap();
+        assert_eq!(attributes.get_size(), Some(&position));
+    }
+}

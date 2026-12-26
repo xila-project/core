@@ -51,7 +51,8 @@ pub(crate) unsafe extern "C" fn lfs_malloc(size: usize) -> *mut c_void {
         c_support::memory::memory_allocate(
             null_mut(),
             size,
-            1,
+            // The scan in steps uses the lookahead buffer as 16-bit counters.
+            align_of::<u16>(),
             c_support::memory::MEMORY_CAPABILITIES_NONE,
         )
     }

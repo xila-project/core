@@ -26,6 +26,49 @@ enum {
 };
 
 
+#ifdef XILA_STEPPED_BLOCK_SCAN
+// Xila: states of lfs_fs_scan_step
+enum {
+    LFS_SCAN_IDLE = 0,
+    LFS_SCAN_PAIRS,
+    LFS_SCAN_FILES,
+};
+
+// Xila: a map counts the used blocks of each region of the volume
+enum {
+    LFS_SCAN_MAP_NONE = 0,
+    LFS_SCAN_MAP_ACTIVE,
+    LFS_SCAN_MAP_DONE,
+};
+
+// Xila: after more restarts, one write scans without steps
+#define LFS_SCAN_RESTARTS 3
+
+// A program can move a reference to a part of the tree that the scan already
+// passed, so the scan must start again. Only a step sets the count to zero: if
+// other operations did, they could delay a write forever.
+static inline void lfs_scan_restart(lfs_t *lfs) {
+    if (lfs->scan.state != LFS_SCAN_IDLE) {
+        lfs->scan.state = LFS_SCAN_IDLE;
+        lfs->scan.restarts += 1;
+    }
+}
+
+// The scan finds the open files by their number in the list. A change of the
+// list starts this part again.
+static inline void lfs_scan_restart_files(lfs_t *lfs) {
+    if (lfs->scan.state == LFS_SCAN_FILES && lfs->scan.id > 0) {
+        lfs->scan.id = 0;
+        lfs->scan.head = LFS_BLOCK_NULL;
+        lfs->scan.restarts += 1;
+        if (lfs->scan.restarts > LFS_SCAN_RESTARTS) {
+            lfs->scan.state = LFS_SCAN_IDLE;
+        }
+    }
+}
+#endif
+
+
 /// Caching block device operations ///
 
 static inline void lfs_cache_drop(lfs_t *lfs, lfs_cache_t *rcache) {
@@ -178,6 +221,9 @@ static int lfs_bd_flush(lfs_t *lfs,
         lfs_cache_t *pcache, lfs_cache_t *rcache, bool validate) {
     if (pcache->block != LFS_BLOCK_NULL && pcache->block != LFS_BLOCK_INLINE) {
         LFS_ASSERT(pcache->block < lfs->block_count);
+#ifdef XILA_STEPPED_BLOCK_SCAN
+        lfs_scan_restart(lfs);
+#endif
         lfs_size_t diff = lfs_alignup(pcache->size, lfs->cfg->prog_size);
         int err = lfs->cfg->prog(lfs->cfg, pcache->block,
                 pcache->off, pcache->buffer, diff);
@@ -518,6 +564,9 @@ static bool lfs_mlist_isopen(struct lfs_mlist *head,
 #endif
 
 static void lfs_mlist_remove(lfs_t *lfs, struct lfs_mlist *mlist) {
+#ifdef XILA_STEPPED_BLOCK_SCAN
+    lfs_scan_restart_files(lfs);
+#endif
     for (struct lfs_mlist **p = &lfs->mlist; *p; p = &(*p)->next) {
         if (*p == mlist) {
             *p = (*p)->next;
@@ -527,6 +576,9 @@ static void lfs_mlist_remove(lfs_t *lfs, struct lfs_mlist *mlist) {
 }
 
 static void lfs_mlist_append(lfs_t *lfs, struct lfs_mlist *mlist) {
+#ifdef XILA_STEPPED_BLOCK_SCAN
+    lfs_scan_restart_files(lfs);
+#endif
     mlist->next = lfs->mlist;
     lfs->mlist = mlist;
 }
@@ -621,6 +673,9 @@ static void lfs_alloc_ckpoint(lfs_t *lfs) {
 // drop the lookahead buffer, this is done during mounting and failed
 // traversals in order to avoid invalid lookahead state
 static void lfs_alloc_drop(lfs_t *lfs) {
+#ifdef XILA_STEPPED_BLOCK_SCAN
+    lfs_scan_restart(lfs);
+#endif
     lfs->lookahead.size = 0;
     lfs->lookahead.next = 0;
     lfs_alloc_ckpoint(lfs);
@@ -642,6 +697,11 @@ static int lfs_alloc_lookahead(void *p, lfs_block_t block) {
 
 #ifndef LFS_READONLY
 static int lfs_alloc_scan(lfs_t *lfs) {
+#ifdef XILA_STEPPED_BLOCK_SCAN
+    // this scan uses the buffer of the stepped scan
+    lfs_scan_restart(lfs);
+#endif
+
     // move lookahead buffer to the first unused block
     //
     // note we limit the lookahead buffer to at most the amount of blocks
@@ -4395,6 +4455,10 @@ static int lfs_init(lfs_t *lfs, const struct lfs_config *cfg) {
 #ifdef LFS_MIGRATE
     lfs->lfs1 = NULL;
 #endif
+#ifdef XILA_STEPPED_BLOCK_SCAN
+    lfs->scan.state = LFS_SCAN_IDLE;
+    lfs->scan.restarts = 0;
+#endif
 
     return 0;
 
@@ -5221,6 +5285,306 @@ static lfs_ssize_t lfs_fs_size_(lfs_t *lfs) {
 
     return size;
 }
+
+#ifdef XILA_STEPPED_BLOCK_SCAN
+// Xila: lfs_alloc_scan in steps
+//
+// The steps mark the same blocks as lfs_fs_traverse_, but in another order: a
+// pair comes after its files, and the new list of an open file comes before its
+// current list. They keep their position in lfs->scan. The lookahead window
+// stays empty until the last step, so an allocation between two steps does its
+// own complete scan.
+static lfs_size_t lfs_scan_region_size(lfs_t *lfs) {
+    // one counter of 16 bits for each region
+    lfs_size_t regions = lfs->cfg->lookahead_size / 2;
+    return (lfs->block_count + regions - 1) / regions;
+}
+
+static void lfs_scan_mark(lfs_t *lfs, lfs_block_t block) {
+    // a file without a block has a marker in place of the address
+    if (block >= lfs->block_count) {
+        return;
+    }
+
+    if (lfs->scan.map == LFS_SCAN_MAP_ACTIVE) {
+        uint16_t *used = (uint16_t*)lfs->lookahead.buffer
+                + block / lfs_scan_region_size(lfs);
+        if (*used < 0xffff) {
+            *used += 1;
+        }
+        return;
+    }
+
+    lfs_block_t off = ((block - lfs->lookahead.start)
+            + lfs->block_count) % lfs->block_count;
+
+    if (off < 8*lfs->cfg->lookahead_size) {
+        lfs->lookahead.buffer[off / 8] |= 1U << (off % 8);
+    }
+}
+
+// Start a block list and mark its last block. The next blocks are the pointers
+// in the block head, which can still be in pcache.
+static void lfs_scan_list(lfs_t *lfs, lfs_block_t head, lfs_size_t size) {
+    if (size > 0) {
+        lfs->scan.head = head;
+        lfs->scan.index = lfs_ctz_index(lfs, &(lfs_off_t){size-1});
+    }
+}
+
+// Mark the blocks of the current list. Returns 1 if work is used up first.
+static int lfs_scan_walk(lfs_t *lfs, const lfs_cache_t *pcache,
+        lfs_ssize_t *work) {
+    struct lfs_scan *scan = &lfs->scan;
+    while (scan->head != LFS_BLOCK_NULL) {
+        lfs_scan_mark(lfs, scan->head);
+        if (scan->index == 0) {
+            scan->head = LFS_BLOCK_NULL;
+            break;
+        }
+
+        lfs_block_t heads[2];
+        int count = 2 - (scan->index & 1);
+        int err = lfs_bd_read(lfs,
+                pcache, &lfs->rcache, count*sizeof(heads[0]),
+                scan->head, 0, &heads, count*sizeof(heads[0]));
+        if (err) {
+            return err;
+        }
+
+        if (count == 2) {
+            lfs_scan_mark(lfs, lfs_fromle32(heads[0]));
+        }
+        scan->head = lfs_fromle32(heads[count-1]);
+        scan->index -= count;
+
+        *work -= 1;
+        if (*work <= 0) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+static int lfs_scan_pairs(lfs_t *lfs, lfs_ssize_t *work) {
+    struct lfs_scan *scan = &lfs->scan;
+    while (!lfs_pair_isnull(scan->pair)) {
+        lfs_mdir_t dir;
+        int err = lfs_dir_fetch(lfs, &dir, scan->pair);
+        if (err) {
+            return err;
+        }
+
+        *work -= 8;
+        while (scan->id < dir.count) {
+            if (*work <= 0) {
+                return 1;
+            }
+
+            struct lfs_ctz ctz;
+            lfs_stag_t tag = lfs_dir_get(lfs, &dir, LFS_MKTAG(0x700, 0x3ff, 0),
+                    LFS_MKTAG(LFS_TYPE_STRUCT, scan->id, sizeof(ctz)), &ctz);
+            if (tag < 0 && tag != LFS_ERR_NOENT) {
+                return tag;
+            }
+            scan->id += 1;
+            *work -= 8;
+            if (tag < 0) {
+                continue;
+            }
+
+            lfs_ctz_fromle32(&ctz);
+            if (lfs_tag_type3(tag) == LFS_TYPE_CTZSTRUCT) {
+                lfs_scan_list(lfs, ctz.head, ctz.size);
+                err = lfs_scan_walk(lfs, NULL, work);
+                if (err) {
+                    return err;
+                }
+            } else if (lfs_tag_type3(tag) == LFS_TYPE_DIRSTRUCT) {
+                lfs_scan_mark(lfs, ctz.head);
+                lfs_scan_mark(lfs, ctz.size);
+            }
+        }
+
+        // a volume has fewer pairs than blocks, unless the list has a cycle
+        if (scan->pairs == 0) {
+            return LFS_ERR_CORRUPT;
+        }
+        scan->pairs -= 1;
+        scan->pair[0] = dir.tail[0];
+        scan->pair[1] = dir.tail[1];
+        scan->id = 0;
+        lfs_scan_mark(lfs, dir.pair[0]);
+        lfs_scan_mark(lfs, dir.pair[1]);
+        if (*work <= 0) {
+            return 1;
+        }
+    }
+
+    scan->state = LFS_SCAN_FILES;
+    return 0;
+}
+
+static int lfs_scan_files(lfs_t *lfs, lfs_ssize_t *work) {
+    struct lfs_scan *scan = &lfs->scan;
+    // Each file has two lists. The new list comes first, because a flush
+    // between two steps can make it the current list.
+    uint16_t id = 0;
+    for (lfs_file_t *f = (lfs_file_t*)lfs->mlist; f; f = f->next) {
+        if (f->type != LFS_TYPE_REG) {
+            continue;
+        }
+
+        for (int i = 0; i < 2; i++) {
+            if (id++ != scan->id) {
+                continue;
+            }
+
+            scan->id += 1;
+            if (f->flags & LFS_F_INLINE) {
+                continue;
+            }
+
+            if (i == 0 && (f->flags & LFS_F_WRITING)) {
+                lfs_scan_list(lfs, f->block, f->pos);
+            } else if (i == 1
+                    && (f->flags & (LFS_F_DIRTY | LFS_F_DUSTY))) {
+                // a dusty file keeps the blocks that another handle replaced
+                lfs_scan_list(lfs, f->ctz.head, f->ctz.size);
+            }
+
+            int err = lfs_scan_walk(lfs, &f->cache, work);
+            if (err) {
+                return err;
+            }
+        }
+    }
+
+    return 0;
+}
+
+// Start the scan of the window at lookahead.start.
+static void lfs_scan_start(lfs_t *lfs) {
+    lfs->lookahead.next = 0;
+    lfs->lookahead.size = 0;
+    memset(lfs->lookahead.buffer, 0, lfs->cfg->lookahead_size);
+    lfs->scan.pair[0] = 0;
+    lfs->scan.pair[1] = 1;
+    lfs->scan.head = LFS_BLOCK_NULL;
+    lfs->scan.pairs = lfs->block_count;
+    lfs->scan.id = 0;
+    lfs->scan.state = LFS_SCAN_PAIRS;
+}
+
+// Move the window to the next region with a free block.
+//
+// The map can count a block two times, for example a block that an open file
+// shares with its content on disk. It can thus miss a free block, but it is only
+// a hint: no space is an error only after a scan of all the windows.
+static void lfs_scan_skip(lfs_t *lfs) {
+    const uint16_t *used = (const uint16_t*)lfs->lookahead.buffer;
+    lfs_size_t size = lfs_scan_region_size(lfs);
+    lfs_block_t block = lfs->lookahead.start;
+    for (lfs_size_t i = 0; i <= lfs->cfg->lookahead_size / 2; i++) {
+        lfs_block_t first = block - block % size;
+        lfs_block_t end = lfs_min(first + size, lfs->block_count);
+        if (used[first / size] < lfs_min(end - first, 0xffff)) {
+            lfs->lookahead.start = block;
+            break;
+        }
+        block = end % lfs->block_count;
+    }
+}
+
+static int lfs_fs_scan_step_(lfs_t *lfs, lfs_size_t blocks, lfs_size_t work) {
+    // the tree does not show all used blocks until a change repairs the volume
+    if (lfs_gstate_hasmove(&lfs->gdisk) || lfs_gstate_hasorphans(&lfs->gstate)) {
+        return 0;
+    }
+
+    if (lfs->scan.state == LFS_SCAN_IDLE) {
+        // a new scan of a window that no allocation used finds the same blocks
+        lfs_block_t next = lfs->lookahead.next;
+        if (lfs->lookahead.size > 0 && next == 0) {
+            return 0;
+        }
+
+        for (; next < lfs->lookahead.size && blocks > 0; next++) {
+            if (!(lfs->lookahead.buffer[next / 8] & (1U << (next % 8)))) {
+                blocks -= 1;
+            }
+        }
+
+        if (blocks == 0) {
+            return 0;
+        }
+
+        // after some restarts, let the write of the caller scan without steps
+        if (lfs->scan.restarts > LFS_SCAN_RESTARTS) {
+            lfs->scan.restarts = 0;
+            return 0;
+        }
+
+        // no allocation is in progress between two operations
+        lfs_alloc_ckpoint(lfs);
+        lfs->lookahead.start = (lfs->lookahead.start + lfs->lookahead.next)
+                % lfs->block_count;
+        lfs->scan.map = LFS_SCAN_MAP_NONE;
+        lfs_scan_start(lfs);
+    }
+
+    lfs_ssize_t left = work;
+    int err = lfs_scan_walk(lfs, NULL, &left);
+    if (!err && lfs->scan.state == LFS_SCAN_PAIRS) {
+        err = lfs_scan_pairs(lfs, &left);
+    }
+    if (!err) {
+        err = lfs_scan_files(lfs, &left);
+    }
+    if (err) {
+        if (err < 0) {
+            lfs_alloc_drop(lfs);
+            lfs->scan.restarts = 0;
+        }
+        return err;
+    }
+
+    if (lfs->scan.map == LFS_SCAN_MAP_ACTIVE) {
+        lfs_scan_skip(lfs);
+        lfs_alloc_ckpoint(lfs);
+        lfs->scan.map = LFS_SCAN_MAP_DONE;
+        lfs_scan_start(lfs);
+        return 1;
+    }
+
+    lfs->scan.state = LFS_SCAN_IDLE;
+    lfs_block_t size = lfs_min(8*lfs->cfg->lookahead_size,
+            lfs->lookahead.ckpoint);
+    for (lfs_block_t i = 0; i < size; i++) {
+        if (!(lfs->lookahead.buffer[i / 8] & (1U << (i % 8)))) {
+            lfs->lookahead.size = size;
+            lfs->scan.restarts = 0;
+            return 0;
+        }
+    }
+
+    // the window is full, go to the next one, or find the full regions first
+    lfs->lookahead.start = (lfs->lookahead.start + size) % lfs->block_count;
+    lfs->lookahead.ckpoint -= size;
+    if (lfs->lookahead.ckpoint == 0) {
+        lfs_alloc_drop(lfs);
+        lfs->scan.restarts = 0;
+        return LFS_ERR_NOSPC;
+    }
+
+    if (lfs->scan.map == LFS_SCAN_MAP_NONE && lfs->lookahead.ckpoint > size) {
+        lfs->scan.map = LFS_SCAN_MAP_ACTIVE;
+    }
+    lfs_scan_start(lfs);
+    return 1;
+}
+#endif
 
 // explicit garbage collection
 #ifndef LFS_READONLY
@@ -6515,6 +6879,23 @@ int lfs_fs_mkconsistent(lfs_t *lfs) {
     err = lfs_fs_mkconsistent_(lfs);
 
     LFS_TRACE("lfs_fs_mkconsistent -> %d", err);
+    LFS_UNLOCK(lfs->cfg);
+    return err;
+}
+#endif
+
+#ifdef XILA_STEPPED_BLOCK_SCAN
+int lfs_fs_scan_step(lfs_t *lfs, lfs_size_t blocks, lfs_size_t work) {
+    int err = LFS_LOCK(lfs->cfg);
+    if (err) {
+        return err;
+    }
+    LFS_TRACE("lfs_fs_scan_step(%p, %"PRIu32", %"PRIu32")",
+            (void*)lfs, blocks, work);
+
+    err = lfs_fs_scan_step_(lfs, blocks, work);
+
+    LFS_TRACE("lfs_fs_scan_step -> %d", err);
     LFS_UNLOCK(lfs->cfg);
     return err;
 }

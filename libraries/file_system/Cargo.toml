@@ -27,6 +27,8 @@ storage-format = []
 # The size and the free space of a volume:
 # `FileSystemOperations::get_volume_statistics`.
 volume_statistics = []
+# The search for free blocks in steps: `FileSystemOperations::prepare_write`.
+stepped_block_scan = []
 test_harness = []
 std = []
 default = []
