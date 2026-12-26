@@ -9,9 +9,11 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+embassy-futures = { workspace = true }
 io_error.workspace = true
 device = { workspace = true }
 file_system = { workspace = true }
+log = { workspace = true }
 portable-atomic = { workspace = true }
 task = { workspace = true }
 time = { workspace = true }
@@ -21,11 +23,11 @@ virtual_file_system = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 drivers_peripherals = { workspace = true, features = ["power"] }
 little_fs = { workspace = true }
-log = { workspace = true }
 peripherals = { workspace = true, features = ["power"] }
 shared = { workspace = true }
 testing_support = { workspace = true }
 users = { workspace = true }
+virtual_file_system = { workspace = true, features = ["test_harness"] }
 
 [[test]]
 name = "pipeline"

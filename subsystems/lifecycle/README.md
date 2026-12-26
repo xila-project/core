@@ -53,7 +53,7 @@ capabilities, then:
 1. **Quiesce**: `tasks::stop` sends `Signal::Termination` to every descendant
    of the supervisor task except the runtime services it keeps, tracks
    children that outlive their parent, and waits on the monotonic clock until
-   they are gone or the budget elapsed (`Timeout`). Embassy cannot preempt or
+   they are gone or the budget elapsed. Embassy cannot preempt or
    kill a task: an unresponsive task keeps running with its resources, nothing
    is freed underneath it.
 2. **Storage**: `VirtualFileSystem::shutdown_storage` refuses while any file
@@ -64,8 +64,26 @@ capabilities, then:
 4. **Finalize**: `POWER_OFF`, `RESTART` or `SLEEP` on the power device. A
    successful action may not return (process exit, reset).
 
-Any stage error moves to `Failed` and stops the pipeline: a failed commit never
-reaches the power device. `Controller::run_forced` is the separate, dangerous
+Each of the first three stages can use `Supervisor::budget`. The pipeline logs
+each stage error, and continues after a stage that did not end in time. Boards
+use 5 seconds: the longest time limit of one storage operation in Platforms is
+3 seconds (the external flash memory of the STM32F746G-DISCO). The limit can
+lose data:
+
+- **Tasks**: an unresponsive task that has no open file does not prevent the
+  shutdown. One that has an open file does: the storage stage then fails, and
+  the result is `Timeout`. A task that writes directly to a block device does
+  not prevent the shutdown. The power action can stop it between two writes.
+- **Storage**: only the wait for the namespace lock can reach the limit. Writes
+  are then not frozen, and no file system is flushed or unmounted. The data that
+  an open file did not flush is lost. LittleFS keeps the files that were closed
+  or flushed, because a power cut does not damage it.
+- **Drivers**: the drivers that did not stop run until the power action. Data
+  that a driver keeps and saves in this stage can be lost. A platform that saves
+  data in this stage selects a `budget` above the time of the save.
+
+Any other stage error moves to `Failed` and stops the pipeline: a failed commit
+never reaches the power device. `Controller::run_forced` is the separate, dangerous
 path that continues to the final action after a failure; nothing reaches it
 through an executable or device.
 

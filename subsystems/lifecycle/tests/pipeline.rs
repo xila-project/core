@@ -282,8 +282,87 @@ async fn flush_failure_stops_before_the_power_action() {
     assert_eq!(system.powered.load(Ordering::SeqCst), 0);
 }
 
+/// Driver whose stop never ends.
+struct StuckDrivers;
+
+impl lifecycle::Drivers for StuckDrivers {
+    async fn stop(&mut self) -> Result<(), Error> {
+        core::future::pending().await
+    }
+}
+
 #[test]
-async fn unresponsive_task_times_out_without_teardown() {
+async fn storage_and_drivers_that_never_end_do_not_stop_the_power_action() {
+    static STOPPING: AtomicBool = AtomicBool::new(false);
+    static HELD: AtomicBool = AtomicBool::new(false);
+    static RELEASE: AtomicBool = AtomicBool::new(false);
+    async fn wait_for(flag: &AtomicBool) {
+        while !flag.load(Ordering::Acquire) {
+            task::Manager::sleep(Duration::from_millis(1)).await;
+        }
+    }
+
+    let system = boot(None).await;
+    let (task, vfs) = (system.task, system.vfs);
+    File::write_to_path(vfs, task, "/closed", b"on the disk")
+        .await
+        .unwrap();
+    let manager = vfs.task_manager();
+    let spawner = manager.get_spawner(task).unwrap();
+    // The service takes the lock after the supervisor opened the power device.
+    let (service, service_identifier) = manager
+        .spawn(task, "Service", Some(spawner), async move |_| {
+            wait_for(&STOPPING).await;
+            vfs.hold_namespace_lock(async {
+                HELD.store(true, Ordering::Release);
+                wait_for(&RELEASE).await;
+            })
+            .await;
+        })
+        .await
+        .unwrap();
+    manager
+        .spawn(task, "Guest", Some(spawner), async move |guest| {
+            let manager = task::test_manager();
+            while !lifecycle::tasks::termination_requested(manager, guest).await {
+                task::Manager::sleep(Duration::from_millis(1)).await;
+            }
+            STOPPING.store(true, Ordering::Release);
+            wait_for(&HELD).await;
+        })
+        .await
+        .unwrap();
+
+    let controller = Controller::new();
+    controller.request(Action::PowerOff, 7).unwrap();
+    assert_eq!(
+        system
+            .supervisor(&[service_identifier], Duration::from_millis(500))
+            .run(&controller, &mut StuckDrivers)
+            .await,
+        Ok(())
+    );
+    assert!(HELD.load(Ordering::Acquire));
+    assert_eq!(controller.state(), State::Returned);
+    assert_eq!(
+        system.powered.load(Ordering::SeqCst),
+        (Action::PowerOff as u16) << 8 | 7
+    );
+
+    // Without the commit, the disk still has the files that were closed.
+    let restarted = boot(Some(system.disk)).await;
+    let mut buffer = Vec::new();
+    File::read_from_path(restarted.vfs, restarted.task, "/closed", &mut buffer)
+        .await
+        .unwrap();
+    assert_eq!(buffer, b"on the disk");
+
+    RELEASE.store(true, Ordering::Release);
+    service.join().await;
+}
+
+#[test]
+async fn a_task_with_an_open_file_stops_the_pipeline_at_the_storage_stage() {
     static RELEASE: AtomicBool = AtomicBool::new(false);
     let system = boot(None).await;
     let manager = system.vfs.task_manager();
