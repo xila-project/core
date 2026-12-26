@@ -12,7 +12,26 @@ use file_system::{AttributeFlags, Attributes, FileSystemOperations, Kind, MountO
 use io_error::Result;
 use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
-use users::UserIdentifier;
+use users::{GroupIdentifier, UserIdentifier};
+
+/// The access to the node of a mount.
+struct NodeAccess {
+    /// The primary group of the user of the task if absent.
+    group: Option<GroupIdentifier>,
+    permissions: Permissions,
+    /// Use the node that an earlier mount left at the path.
+    reuse_node: bool,
+}
+
+impl NodeAccess {
+    const fn new(permissions: Permissions) -> Self {
+        Self {
+            group: None,
+            permissions,
+            reuse_node: false,
+        }
+    }
+}
 
 impl VirtualFileSystem {
     /// Free each mounted file system. This does not flush the backing devices:
@@ -108,13 +127,12 @@ impl VirtualFileSystem {
         options: MountOptions,
     ) -> Result<()> {
         let item = ItemStatic::FileSystem(Box::leak(Box::new(file_system)));
-        self.mount_static_with_permissions_and_options(
+        self.mount_static_with_access_and_options(
             task,
             path.as_ref(),
             item,
-            Permissions::DEVICE_DEFAULT,
+            NodeAccess::new(Permissions::DEVICE_DEFAULT),
             options,
-            false,
         )
         .await
     }
@@ -264,13 +282,41 @@ impl VirtualFileSystem {
         item: ItemStatic,
         permissions: Permissions,
     ) -> Result<()> {
-        self.mount_static_with_permissions_and_options(
+        self.mount_static_with_access_and_options(
             task,
             path.as_ref(),
             item,
-            permissions,
+            NodeAccess::new(permissions),
             MountOptions::default(),
-            false,
+        )
+        .await
+    }
+
+    /// Publish a mount with its final group and permissions, as
+    /// [`Self::mount_static_with_permissions`] does for the permissions. Without
+    /// `group`, the node has the primary group of the user of `task`.
+    ///
+    /// # Errors
+    ///
+    /// [`io_error::Kind::PermissionDenied`] if `group` is present and the user
+    /// of `task` is not root, as in [`Self::set_ownership`].
+    pub async fn mount_static_with_access(
+        &self,
+        task: TaskIdentifier,
+        path: impl AsRef<Path>,
+        item: ItemStatic,
+        group: Option<GroupIdentifier>,
+        permissions: Permissions,
+    ) -> Result<()> {
+        self.mount_static_with_access_and_options(
+            task,
+            path.as_ref(),
+            item,
+            NodeAccess {
+                group,
+                ..NodeAccess::new(permissions)
+            },
+            MountOptions::default(),
         )
         .await
     }
@@ -298,45 +344,40 @@ impl VirtualFileSystem {
         device: &'static dyn CharacterDevice,
         permissions: Permissions,
     ) -> Result<()> {
-        self.mount_static_with_permissions_and_options(
+        self.mount_static_with_access_and_options(
             task,
             path,
             ItemStatic::CharacterDevice(device),
-            permissions,
+            NodeAccess {
+                reuse_node: true,
+                ..NodeAccess::new(permissions)
+            },
             MountOptions::default(),
-            true,
         )
         .await
     }
 
     #[inline(never)]
-    fn mount_static_with_permissions_and_options(
+    fn mount_static_with_access_and_options(
         &self,
         task: TaskIdentifier,
         path: &Path,
         item: ItemStatic,
-        permissions: Permissions,
+        access: NodeAccess,
         options: MountOptions,
-        reuse_node: bool,
     ) -> SingleCopy<impl Future<Output = Result<()>>> {
-        single_copy(self.mount_static_with_permissions_and_options_body(
-            task,
-            path,
-            item,
-            permissions,
-            options,
-            reuse_node,
-        ))
+        single_copy(
+            self.mount_static_with_access_and_options_body(task, path, item, access, options),
+        )
     }
 
-    async fn mount_static_with_permissions_and_options_body(
+    async fn mount_static_with_access_and_options_body(
         &self,
         task: TaskIdentifier,
         path: &Path,
         item: ItemStatic,
-        permissions: Permissions,
+        access: NodeAccess,
         options: MountOptions,
-        reuse_node: bool,
     ) -> Result<()> {
         if !path.is_valid() || !path.is_absolute() || path.is_root() {
             return Err(io_error::Kind::InvalidPath);
@@ -354,7 +395,16 @@ impl VirtualFileSystem {
         let (parent_file_system, relative_path, _) =
             Self::get_mutable_file_system_from_path(&mut file_systems, path)?; // Get the file system identifier and the relative path
 
-        let (time, user, group) = self.get_time_user_group(task).await?;
+        let NodeAccess {
+            group: node_group,
+            permissions,
+            reuse_node,
+        } = access;
+        let (time, user, mut group) = self.get_time_user_group(task).await?;
+        if let Some(node_group) = node_group {
+            group = node_group;
+            Self::authorize_metadata_change(user, user, &Attributes::new().set_group(group))?;
+        }
 
         self.check_permissions(
             parent_file_system.file_system,

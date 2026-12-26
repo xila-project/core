@@ -312,6 +312,81 @@ mod tests {
         assert_eq!(children, 0);
     }
 
+    /// The mode of the node selects who changes an interface, and the directory
+    /// selects the services that reach it.
+    #[task::test]
+    async fn only_the_group_of_the_node_changes_an_interface() {
+        use io_error::Kind::{BadDescriptor, PermissionDenied};
+        use users::{
+            GroupIdentifier, UserIdentifier,
+            names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+        };
+
+        let files = initialize().await.virtual_file_system();
+        let tasks = task_manager();
+        let member = UserIdentifier::new(1000);
+        let user = UserIdentifier::new(1001);
+        let client = UserIdentifier::SERVICE_MINIMUM;
+        let offline = UserIdentifier::new(client.as_u16() + 1);
+        let users = files.users_manager();
+        for (identifier, name) in [(member, "member"), (user, "user")] {
+            users
+                .add_user(identifier, name, GroupIdentifier::ROOT, "/")
+                .unwrap();
+        }
+        users
+            .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[member])
+            .unwrap();
+        for (identifier, name) in [(client, "client.test"), (offline, "offline.test")] {
+            users.register_service(identifier, name, "/").unwrap();
+        }
+        users.add_network_client(client).unwrap();
+
+        let spawner = task::test_executor::new_thread_executor(tasks).await;
+        tasks
+            .spawn_send(
+                task::Manager::ROOT_TASK_IDENTIFIER,
+                "Interface access",
+                Some(spawner),
+                move |task| async move {
+                    let path = "/devices/network/loopback0";
+                    let node = files.get_statistics(&path).await.unwrap();
+                    assert_eq!(node.user, UserIdentifier::ROOT);
+                    assert_eq!(node.group, SUDO_GROUP_IDENTIFIER);
+                    assert_eq!(node.permissions.as_u16(), 0o664);
+
+                    let open = async |access: AccessFlags| {
+                        File::open(files, task, path, access.into()).await
+                    };
+                    for reader in [user, client] {
+                        tasks.set_user(task, reader).unwrap();
+                        for access in [AccessFlags::Write, AccessFlags::READ_WRITE] {
+                            assert_eq!(open(access).await.err(), Some(PermissionDenied));
+                        }
+                        let mut file = open(AccessFlags::Read).await.unwrap();
+                        assert_eq!(file.control(GET_STATE, &()).await, Ok(1));
+                        let result = file.control(SET_STATE, &1).await;
+                        assert_eq!(result, Err(BadDescriptor));
+                        file.close(files).await.unwrap();
+                    }
+
+                    tasks.set_user(task, offline).unwrap();
+                    let result = open(AccessFlags::Read).await;
+                    assert_eq!(result.err(), Some(PermissionDenied));
+
+                    tasks.set_user(task, member).unwrap();
+                    let mut file = open(AccessFlags::READ_WRITE).await.unwrap();
+                    assert_eq!(file.control(GET_STATE, &()).await, Ok(1));
+                    assert_eq!(file.control(SET_STATE, &1).await, Ok(()));
+                    file.close(files).await.unwrap();
+                },
+            )
+            .unwrap()
+            .0
+            .join()
+            .await;
+    }
+
     pub(crate) fn task_manager() -> &'static task::Manager {
         crate::tests::TEST_TASK_MANAGER
             .try_get()

@@ -8,10 +8,10 @@ mod query;
 mod runner;
 mod stack;
 
-use alloc::{vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 pub(crate) use context::SocketContext;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock, signal::Signal};
-use file_system::{DirectCharacterDevice, Path};
+use file_system::{DirectCharacterDevice, Path, Permission, Permissions, Special};
 use portable_atomic_util::Arc;
 use query::Query;
 use runner::{StackRunner, WakeSignal};
@@ -22,7 +22,8 @@ use smoltcp::{
 };
 pub(crate) use stack::StackInner;
 use task::{SpawnerIdentifier, TaskIdentifier};
-use virtual_file_system::VirtualFileSystem;
+use users::names::SUDO_GROUP_IDENTIFIER;
+use virtual_file_system::{ItemStatic, VirtualFileSystem};
 
 use crate::{
     DnsQueryKind, IcmpSocket, IpAddress, ResolveResult, TcpSocket, UdpSocket,
@@ -38,6 +39,15 @@ pub(crate) fn get_smoltcp_time(time_manager: &time::Manager<'_>) -> smoltcp::tim
 }
 
 type StackList = Vec<Stack>;
+
+/// The access to the node of an interface: its group is `sudo`. The commands
+/// that change the interface need a file that is open for writing.
+const INTERFACE_PERMISSIONS: Permissions = Permissions::new(
+    Permission::READ_WRITE,
+    Permission::READ_WRITE,
+    Permission::Read,
+    Special::NONE,
+);
 
 pub struct Manager {
     task_manager: &'static task::Manager,
@@ -139,7 +149,7 @@ impl Manager {
         self.virtual_file_system
     }
 
-    #[cfg(all(test, any(feature = "multicast_dns", feature = "tcp_client_device")))]
+    #[cfg(test)]
     pub(crate) fn virtual_file_system(&self) -> &'static VirtualFileSystem {
         self.virtual_file_system
     }
@@ -222,6 +232,10 @@ impl Manager {
         }
     }
 
+    /// Mount an interface at `/devices/network/<name>`. The task that mounts it
+    /// must be root, which then owns the node. Each user who can reach the node
+    /// can read the state of the interface. Only root and the members of the
+    /// `sudo` group can change it.
     pub async fn mount_interface(
         &self,
         task: TaskIdentifier,
@@ -287,7 +301,13 @@ impl Manager {
         };
 
         self.virtual_file_system
-            .mount_character_device(task, &path, network_device)
+            .mount_static_with_access(
+                task,
+                &path,
+                ItemStatic::CharacterDevice(Box::leak(Box::new(network_device))),
+                Some(SUDO_GROUP_IDENTIFIER),
+                INTERFACE_PERMISSIONS,
+            )
             .await?;
 
         // Start the runner last. It never ends, so a failure of a later step

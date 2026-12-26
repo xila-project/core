@@ -26,6 +26,10 @@ use peripherals::human_interface::{
     REPORT_IDENTIFIER_KEYBOARD, REPORT_IDENTIFIER_MOUSE,
 };
 use support::{initialize, open};
+use users::{
+    GroupIdentifier, UserIdentifier,
+    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 
 #[derive(Default)]
 struct Recorded {
@@ -256,4 +260,43 @@ async fn mounting_twice_or_with_a_bad_name_is_refused() {
             Some(Kind::InvalidPath)
         );
     }
+}
+
+#[task::test]
+async fn only_the_sudo_group_opens_the_node() {
+    let (task, vfs) = initialize().await;
+    mount_human_interface(vfs, task, "emulation", SharedController::default())
+        .await
+        .unwrap();
+    let node = vfs.get_statistics(&EMULATION_PATH).await.unwrap();
+    assert_eq!(node.user, UserIdentifier::ROOT);
+    assert_eq!(node.group, SUDO_GROUP_IDENTIFIER);
+    assert_eq!(node.permissions.as_u16(), 0o660);
+
+    let member = UserIdentifier::new(1000);
+    let user = UserIdentifier::new(1001);
+    let users = vfs.users_manager();
+    for (identifier, name) in [(member, "member"), (user, "user")] {
+        users
+            .add_user(identifier, name, GroupIdentifier::ROOT, "/")
+            .unwrap();
+    }
+    users
+        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[member])
+        .unwrap();
+    // The formatted file system has no permission for other users.
+    for directory in ["/", "/devices", "/devices/human_interface"] {
+        vfs.set_permissions(task, directory, file_system::Permissions::DIRECTORY_DEFAULT)
+            .await
+            .unwrap();
+    }
+
+    vfs.task_manager().set_user(task, user).unwrap();
+    assert_eq!(
+        open(vfs, task, EMULATION_PATH).await.err(),
+        Some(Kind::PermissionDenied)
+    );
+    vfs.task_manager().set_user(task, member).unwrap();
+    let file = open(vfs, task, EMULATION_PATH).await.unwrap();
+    file.close(vfs).await.unwrap();
 }

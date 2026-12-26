@@ -4,6 +4,7 @@ use alloc::boxed::Box;
 use file_system::{CharacterDevice, Path, Permissions};
 use io_error::Result;
 use task::TaskIdentifier;
+use users::GroupIdentifier;
 use virtual_file_system::{ItemStatic, VirtualFileSystem};
 
 use crate::{PeripheralDevice, PeripheralHandle};
@@ -47,17 +48,21 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
         task,
         path.as_ref(),
         Box::new(PeripheralDevice::new(handle)),
+        None,
         permissions,
     )
     .await
 }
 
+/// Mounts `device` with `group`, or with the primary group of the mounting user.
+///
 /// Not generic: a firmware with several peripheral classes has one copy (Core #1333).
 pub(crate) async fn mount_character_device(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
     path: &Path,
     device: Box<dyn CharacterDevice>,
+    group: Option<GroupIdentifier>,
     permissions: Permissions,
 ) -> Result<()> {
     let device = Box::into_raw(device);
@@ -65,10 +70,11 @@ pub(crate) async fn mount_character_device(
     // `Box::from_raw` call below. The mount hands the reference to the virtual file system
     // only when it succeeds.
     let result = virtual_file_system
-        .mount_static_with_permissions(
+        .mount_static_with_access(
             task,
             path,
             ItemStatic::CharacterDevice(unsafe { &*device }),
+            group,
             permissions,
         )
         .await;

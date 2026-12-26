@@ -22,7 +22,7 @@ A static address was lost at a restart. An industrial network often has no DHCP 
 
 ## Threat
 
-A WebAssembly guest sends device controls with the user and the groups of the person who starts it. A guest that runs as a service is root. Each user can open an interface node for writing, so a guest can change the running address, gateway and name server. A restart repairs this.
+A WebAssembly guest sends device controls with the user and the groups of the person who starts it. A guest that runs as a service is root. The node of an interface has the mode 0664, the owner root and the group `sudo`. Each user can read the state of the interface. A guest can change the running address, gateway and name server only if its user is root or a member of `sudo`. A restart repairs a wrong change.
 
 A save as a device control would let the guest make a wrong address or a hostile name server permanent. The change would stay after a restart and after the removal of the package. A device without a screen on a network without DHCP would be unreachable. A check of the user or a root-only node does not stop a guest that is root. A guest cannot call a native function.
 

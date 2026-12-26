@@ -21,6 +21,7 @@ portable-atomic = { workspace = true }
 rtcc = { workspace = true, optional = true }
 shared = { workspace = true }
 task = { workspace = true, optional = true }
+users = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -42,7 +43,7 @@ critical-section = { workspace = true, features = ["std"] }
 [features]
 default = ["vfs"]
 # Mount helper for the virtual file system.
-vfs = ["dep:task", "dep:virtual_file_system"]
+vfs = ["dep:task", "dep:users", "dep:virtual_file_system"]
 # UART device node adapter. `mount_uart` is available with the `vfs` feature.
 uart = ["dep:device", "dep:peripherals", "dep:embedded-io", "peripherals/uart"]
 # Read-only USB device controller status node.

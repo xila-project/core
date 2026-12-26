@@ -2,6 +2,8 @@
 
 The `network` crate runs the network stack (smoltcp). It owns the interface manager, the sockets, the Simple Network Time Protocol (SNTP) service and the loopback interface. It mounts each interface at `/devices/network/<name>`.
 
+The node of an interface has the mode 0664, the owner root and the group `sudo`. Each user who can reach the node can read the state of the interface. Only root and the members of `sudo` can change it: a control that changes the interface needs a file that is open for writing, and returns `BadDescriptor` on another file. A program that only reads the state must open the node with `AccessFlags::Read`. The mode of the directory refuses the packaged services without the `connect` right (decision [0429](../../documentation/decisions/0429-refuse-the-network-devices-to-services-without-the-right.md)).
+
 ## Interface controls
 
 An interface accepts the generic controls of kind byte `b'n'` (`GET_KIND`, `SET_STATE`, `GET_IP_ADDRESS`, `ADD_ROUTE` and the others). Their payloads are the address and route types of this crate. The manager answers them from the live stack state. A blocking control waits while the interface runner or a socket holds the stack. A nonblocking or synchronous control returns `WouldBlock` in that case.

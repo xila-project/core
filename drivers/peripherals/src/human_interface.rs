@@ -179,7 +179,8 @@ fn map_error(error: ControllerError) -> Kind {
 
 /// Mounts `controller` at `/devices/human_interface/<name>` (for example `emulation`),
 /// creating `/devices` and `/devices/human_interface` when they do not exist. `name` must be
-/// a single path component.
+/// a single path component. The task must run as root, which then owns the node. Only root and
+/// the members of the `sudo` group can open the node.
 #[cfg(feature = "vfs")]
 pub async fn mount_human_interface<C>(
     virtual_file_system: &virtual_file_system::VirtualFileSystem,
@@ -190,7 +191,7 @@ pub async fn mount_human_interface<C>(
 where
     C: HumanInterfaceController + Send + 'static,
 {
-    use file_system::Path;
+    use file_system::{Path, Permission, Permissions, Special};
 
     let path = crate::mount::device_path(Path::HUMAN_INTERFACE_DEVICES, name)?;
     let handle = HumanInterfaceHandle::new(controller);
@@ -202,7 +203,20 @@ where
     )
     .await?;
 
-    crate::mount_peripheral(virtual_file_system, task, path, handle).await
+    crate::mount::mount_character_device(
+        virtual_file_system,
+        task,
+        path.as_ref(),
+        alloc::boxed::Box::new(crate::PeripheralDevice::new(handle)),
+        Some(users::names::SUDO_GROUP_IDENTIFIER),
+        Permissions::new(
+            Permission::READ_WRITE,
+            Permission::READ_WRITE,
+            Permission::empty(),
+            Special::NONE,
+        ),
+    )
+    .await
 }
 
 #[cfg(test)]
