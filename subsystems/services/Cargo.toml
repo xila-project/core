@@ -9,7 +9,14 @@ description = "Programs that Xila starts at boot from /system/services and resta
 [lints]
 workspace = true
 
+[features]
+default = []
+# The output of the services goes to `/devices/log`. The feature `services_log`
+# of `xila` enables it together with the write side of this device.
+log_output = ["dep:device"]
+
 [dependencies]
+device = { workspace = true, optional = true }
 executable = { workspace = true }
 file_system = { workspace = true }
 io_error.workspace = true

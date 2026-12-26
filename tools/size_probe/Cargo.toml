@@ -50,6 +50,8 @@ multicast_dns = ["xila/multicast_dns"]
 multicast_dns_lookup = ["mqtt", "xila/multicast_dns_lookup"]
 multicast_dns_services = ["multicast_dns", "xila/multicast_dns_services"]
 services = ["xila/services"]
+# The messages of the services in the log.
+services_log = ["log_ring", "services", "xila/services_log"]
 terminal_interrupt = ["xila/terminal_interrupt"]
 tcp_client_device = ["xila/tcp_client_device"]
 volume_statistics = ["xila/volume_statistics"]

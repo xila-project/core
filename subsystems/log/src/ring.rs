@@ -122,6 +122,11 @@ pub fn install<const CAPACITY: usize>(
     installed
 }
 
+/// The time since boot, from the clock of the ring. `None` without a ring.
+pub fn now() -> Option<Duration> {
+    RING.try_get().map(|ring| (ring.clock)())
+}
+
 pub(crate) fn is_installed() -> bool {
     RING.try_get().is_some()
 }
@@ -184,6 +189,16 @@ impl Line {
         self.bytes[self.length..self.length + bytes.len()].copy_from_slice(bytes);
         self.length += bytes.len();
     }
+}
+
+/// The bytes of the longest time, `[4294967295.999] `.
+const TIME_CAPACITY: usize = 17;
+
+/// The bytes of a message that always fit in one line of `level` and `target`,
+/// for each time since boot. The ring cuts a longer message.
+pub const fn message_capacity(level: Level, target: &str) -> usize {
+    let source = level.as_str().len() + " ".len() + target.len() + ": ".len();
+    (LINE_CAPACITY - RESERVED - TIME_CAPACITY).saturating_sub(source)
 }
 
 /// Appends one record. Does nothing without a ring.
@@ -424,6 +439,18 @@ pub(crate) unsafe fn snapshot(output: *mut u8, capacity: usize) -> Option<usize>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_of_the_capacity_is_not_cut() {
+        let latest = Duration::new(u32::MAX.into(), 999_999_999);
+        let level = Level::Information;
+        let message = "x".repeat(message_capacity(level, "service.a"));
+        let format = |text: &str| Line::format(latest, level, "service.a", format_args!("{text}"));
+        let line = format(&message);
+        assert!(line.bytes[..line.length].ends_with(b"x\n"));
+        let line = format(&(message + "x"));
+        assert!(line.bytes[..line.length].ends_with("x…\n".as_bytes()));
+    }
 
     #[test]
     fn reader_more_than_two_gibibytes_behind_is_behind() {

@@ -33,6 +33,10 @@ static SUPERVISOR: Mutex<Option<(&task::Manager, TaskIdentifier)>> = Mutex::new(
 /// The messages about the services that did not start.
 static FAILED_STARTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The warnings that the console replaces the log.
+#[cfg(feature = "log_output")]
+static REPLACED_LOGS: AtomicUsize = AtomicUsize::new(0);
+
 /// Records the failed starts. Sends a termination to the supervisor when
 /// `/vanished` did not start.
 struct Recorder;
@@ -42,6 +46,10 @@ impl log::LoggerTrait for Recorder {
     }
     fn write(&self, arguments: core::fmt::Arguments) {
         let message = arguments.to_string();
+        #[cfg(feature = "log_output")]
+        if message.contains("the console replaces the log") {
+            REPLACED_LOGS.fetch_add(1, Ordering::Relaxed);
+        }
         if message.contains(" did not start") {
             FAILED_STARTS.lock().unwrap().push(message.clone());
         }
@@ -583,4 +591,115 @@ async fn a_package_keeps_its_user_while_its_home_exists() {
         .await
         .unwrap();
     device.close(vfs).await.unwrap();
+}
+
+#[cfg(feature = "log_output")]
+mod log_output {
+    use super::*;
+    use device::log::{LOG_PATH, SET_SOURCE};
+    use file_system::{
+        ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
+        MountOperations, Size, ready,
+    };
+    use io_error::Kind;
+
+    /// Writes one line on its output and one on its error output.
+    struct Speaking;
+    impl ExecutableTrait for Speaking {
+        fn main(mut standard: Standard<'static>, _: Vec<String>) -> MainFuture {
+            Box::pin(async move {
+                standard.out().write(b"output\n").await.unwrap();
+                standard.error().write(b"error\n").await.unwrap();
+                Ok(())
+            })
+        }
+    }
+
+    /// Keeps the text that it gets. `refusal` is the answer to `SET_SOURCE`.
+    struct Collector {
+        text: &'static Mutex<String>,
+        refusal: Option<Kind>,
+    }
+    impl DirectBaseOperations for Collector {
+        fn read(
+            &self,
+            _: &mut core::task::Context<'_>,
+            _: &mut [u8],
+            _: Size,
+        ) -> core::task::Poll<io_error::Result<usize>> {
+            ready(|| Ok(0))
+        }
+        fn write(
+            &self,
+            _: &mut core::task::Context<'_>,
+            buffer: &[u8],
+            _: Size,
+        ) -> core::task::Poll<io_error::Result<usize>> {
+            *self.text.lock().unwrap() += core::str::from_utf8(buffer).unwrap();
+            ready(|| Ok(buffer.len()))
+        }
+        fn control(
+            &self,
+            _: &mut core::task::Context<'_>,
+            command: ControlCommandIdentifier,
+            input: &shared::AnyByLayout,
+            _: &mut shared::AnyByLayout,
+        ) -> core::task::Poll<io_error::Result<()>> {
+            ready(|| {
+                assert!(command == SET_SOURCE::IDENTIFIER);
+                if let Some(refusal) = self.refusal {
+                    return Err(refusal);
+                }
+                let source = core::str::from_utf8(SET_SOURCE::cast_input(input)?).unwrap();
+                *self.text.lock().unwrap() += &format!("[{}]", source.trim_end_matches('\0'));
+                Ok(())
+            })
+        }
+    }
+    impl MountOperations for Collector {}
+    impl DirectCharacterDevice for Collector {}
+
+    #[task::test]
+    async fn the_messages_go_to_the_log_if_it_has_a_write_side() {
+        static CONSOLE: Mutex<String> = Mutex::new(String::new());
+        static LOG: Mutex<String> = Mutex::new(String::new());
+        let (context, vfs, task) = environment().await;
+        let program = "/system/executables/speaking";
+        mount_executables!(context, vfs, task, &[(&program, Speaking)])
+            .await
+            .unwrap();
+        let service = r#"{"executable":"/system/executables/speaking"}"#;
+        write(vfs, task, &[("dev.example.a.one.json", service)]).await;
+        for path in [services::STANDARD_OUTPUT, services::STANDARD_ERROR] {
+            let console = Collector {
+                text: &CONSOLE,
+                refusal: None,
+            };
+            vfs.remove(task, path).await.unwrap();
+            vfs.mount_character_device(task, path, console)
+                .await
+                .unwrap();
+        }
+
+        let messages = "output\nerror\n";
+        let from_source = format!("{0}{0}{messages}", "[service.dev.example.a]");
+        for (refusal, in_console, in_log, warnings) in [
+            (Some(Kind::Unsupported), messages, "", 0),
+            (Some(Kind::ResourceBusy), messages, "", 1),
+            (None, "", from_source.as_str(), 0),
+        ] {
+            let log = Collector {
+                text: &LOG,
+                refusal,
+            };
+            vfs.mount_character_device(task, LOG_PATH, log)
+                .await
+                .unwrap();
+            supervise(context, task, UNIT).await;
+            vfs.remove(task, LOG_PATH).await.unwrap();
+            assert_eq!(std::mem::take(&mut *CONSOLE.lock().unwrap()), in_console);
+            assert_eq!(std::mem::take(&mut *LOG.lock().unwrap()), in_log);
+            assert_eq!(REPLACED_LOGS.swap(0, Ordering::Relaxed), warnings);
+        }
+    }
 }

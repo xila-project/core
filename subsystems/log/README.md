@@ -24,6 +24,10 @@ The `log_device` feature of `xila-drivers-core` gives the `/devices/log` node:
 drivers_core::log::mount(&virtual_file_system, task).await?;
 ```
 
+The `services_log` feature of the `xila` crate enables `log_ring_buffer` and
+`log_device`. With `services`, it also adds the write side of this node, which the
+supervisor of the packaged services uses for their output.
+
 Decision record
 [0380](../../documentation/decisions/0380-keep-recent-log-lines-in-a-text-ring.md)
 gives the design and its cost.

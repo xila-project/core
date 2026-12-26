@@ -3,6 +3,9 @@
 //! [`device::log`] describes the contract. [`mount`] gives the node to the
 //! owner for reading and writing and to the `sudo` group for reading only, so
 //! only the owner (`root`) changes a level or clears the ring.
+//!
+//! The `log_writer` feature adds the write side: `SET_SOURCE` binds an opening
+//! to one source, and each line that it gets becomes a record.
 
 use alloc::boxed::Box;
 use device::log::{CLEAR, GET_LEVELS, LOG_PATH, SET_CONSOLE_LEVEL, SET_RING_LEVEL};
@@ -17,6 +20,11 @@ use shared::AnyByLayout;
 use task::TaskIdentifier;
 use users::names::SUDO_GROUP_IDENTIFIER;
 use virtual_file_system::{ItemStatic, VirtualFileSystem};
+
+#[cfg(feature = "log_writer")]
+mod writer;
+#[cfg(feature = "log_writer")]
+use writer::Writer;
 
 /// The device of the log ring. Each open has its own position.
 pub struct LogDevice;
@@ -56,6 +64,10 @@ impl BaseOperations for LogDevice {
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
+        #[cfg(feature = "log_writer")]
+        if let Some(writer) = context.take_private_data_of_type::<Writer>() {
+            writer.close();
+        }
         context.take_private_data_of_type::<Reader>();
         Ok(())
     }
@@ -75,25 +87,38 @@ impl BaseOperations for LogDevice {
         })
     }
 
+    #[cfg_attr(not(feature = "log_writer"), expect(unused_variables))]
     fn write(
         &self,
-        _context: &mut Context,
+        context: &mut Context,
         _cx: &mut core::task::Context<'_>,
-        _: &[u8],
+        buffer: &[u8],
         _: Size,
     ) -> core::task::Poll<Result<usize>> {
-        file_system::ready(|| Err(Kind::Unsupported))
+        file_system::ready(|| {
+            #[cfg(feature = "log_writer")]
+            if let Some(writer) = context.get_private_data_mutable_of_type::<Writer>() {
+                return Ok(writer.write(buffer));
+            }
+            Err(Kind::Unsupported)
+        })
     }
 
+    #[cfg_attr(not(feature = "log_writer"), expect(unused_variables))]
     fn control(
         &self,
-        _context: &mut Context,
+        context: &mut Context,
         _cx: &mut core::task::Context<'_>,
         command: ControlCommandIdentifier,
         input: &AnyByLayout,
         output: &mut AnyByLayout,
     ) -> core::task::Poll<Result<()>> {
         file_system::ready(|| {
+            // A program that is not root can have this opening.
+            #[cfg(feature = "log_writer")]
+            if context.get_private_data_of_type::<Writer>().is_some() {
+                return Err(Kind::PermissionDenied);
+            }
             match command {
                 GET_LEVELS::IDENTIFIER => {
                     let levels = GET_LEVELS::cast_output(output)?;
@@ -107,6 +132,11 @@ impl BaseOperations for LogDevice {
                     log::set_ring_level(level(*SET_RING_LEVEL::cast_input(input)?)?);
                 }
                 CLEAR::IDENTIFIER => ring::clear(),
+                #[cfg(feature = "log_writer")]
+                device::log::SET_SOURCE::IDENTIFIER => {
+                    let writer = Writer::new(device::log::SET_SOURCE::cast_input(input)?)?;
+                    context.set_private_data(Box::new(writer));
+                }
                 _ => return Err(Kind::Unsupported),
             }
             Ok(())
@@ -114,6 +144,10 @@ impl BaseOperations for LogDevice {
     }
 
     fn clone_context(&self, context: &Context) -> Result<Context> {
+        #[cfg(feature = "log_writer")]
+        if let Some(writer) = context.get_private_data_of_type::<Writer>() {
+            return Ok(Context::new(Some(writer.duplicate())));
+        }
         let reader = context
             .get_private_data_of_type::<Reader>()
             .ok_or(Kind::InvalidArgument)?;

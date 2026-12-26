@@ -45,6 +45,7 @@ network = { workspace = true, optional = true }
 time_zone = { workspace = true, optional = true }
 local_time = { workspace = true, optional = true }
 services = { workspace = true, optional = true }
+drivers_core = { workspace = true, optional = true }
 
 [features]
 dynamic_loading = ["shared_libraries", "executable/dynamic_loading"]
@@ -130,7 +131,16 @@ time_zone = ["dep:time_zone", "dep:local_time"]
 # Packaged services: the supervisor that starts the programs described in
 # `/system/services` at boot and restarts them by policy (decision record
 # 0381). Off by default.
-services = ["dep:services"]
+services = ["dep:services", "drivers_core?/log_writer"]
+# `/devices/log`, which the board mounts, and the messages of the packaged
+# services in it (decision record 0444). The code for the messages is there only
+# if `services` is also on.
+services_log = [
+  "log_ring_buffer",
+  "dep:drivers_core",
+  "drivers_core/log_device",
+  "services?/log_output",
+]
 graphics = ["dep:graphics", "executable/graphics"]
 graphics_input_injection = ["graphics", "graphics/input_injection"]
 graphics_user_interface_inspection = [

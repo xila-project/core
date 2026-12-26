@@ -5,6 +5,8 @@
 extern crate alloc;
 
 mod identity;
+#[cfg(feature = "log_output")]
+mod output;
 mod service;
 mod supervisor;
 
@@ -39,7 +41,8 @@ pub const STABLE_RUN_TIME: u32 = 60;
 /// units, at most [`MAXIMUM_BACK_OFF`].
 pub const TIME_UNIT: Duration = Duration::from_secs(1);
 
-// The standard input, output and error of every service.
+// The standard input of every service, and the output and the error output of a
+// service whose messages do not go to `/devices/log`.
 pub const STANDARD_INPUT: &str = "/devices/standard_io/null";
 pub const STANDARD_OUTPUT: &str = "/devices/standard_io/output";
 pub const STANDARD_ERROR: &str = "/devices/standard_io/error";
