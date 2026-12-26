@@ -121,6 +121,9 @@ pub async fn reset_accounts(context: &Context<'_>) -> Result<usize> {
 /// The home of the root account (`/users/root`) is emptied, not removed. The
 /// data directories are emptied, not removed. A mounted file system stays,
 /// with its mount point and the parent directories of the mount point.
+/// A file that takes the place of a directory that the reset empties is removed,
+/// and the next boot creates the directory again. A file in the place of another
+/// directory stays, for example at `/data` or `/configuration/system`.
 /// `/temporary` stays, because the boot clears it.
 ///
 /// # Errors
@@ -201,7 +204,14 @@ async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), 
         String::from(SEED_PENDING_PATH),
     ];
     empty_directory(context, ACCOUNTS_PATH, &mut kept).await?;
-    Ok(())
+    // The marker needs this directory. A file in its place is removed now.
+    virtual_file_system::hierarchy::ignore_already_exists_error(
+        context
+            .virtual_file_system
+            .create_directory(context.task, &ACCOUNTS_PATH)
+            .await,
+    )
+    .map_err(Removal::Remove)
 }
 
 /// Wait up to `window` for [`REQUEST_LINE`] on the console `input`.
@@ -435,20 +445,22 @@ impl Removal {
     }
 }
 
-/// Remove one file. An absent file is not an error.
+/// Remove one file. An absent file is not an error. A path below a file is
+/// absent too.
 async fn remove_file(context: &Context<'_>, path: &str) -> core::result::Result<(), Removal> {
     match context
         .virtual_file_system
         .remove(context.task, Path::from_str(path))
         .await
     {
-        Ok(()) | Err(ErrorKind::NotFound) => Ok(()),
+        Ok(()) | Err(ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(()),
         Err(error) => Err(Removal::Remove(error)),
     }
 }
 
 /// Remove everything below `root` and keep `root`. Returns the number of
-/// removed entries.
+/// removed entries. Remove `root` when it is not a directory: the walk needs a
+/// directory, and a file can hold personal data.
 ///
 /// The paths in `kept` stay with their content. A mounted file system is not
 /// entered. The walk adds to `kept` each mount point and each directory that
@@ -466,7 +478,11 @@ async fn empty_directory(
         .await
     {
         Ok(statistics) if statistics.kind == Kind::Directory => {}
-        Ok(_) | Err(ErrorKind::NotFound) => return Ok(0),
+        Ok(_) => {
+            remove_file(context, root).await?;
+            return Ok(1);
+        }
+        Err(ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(0),
         Err(error) => return Err(Removal::Read(error)),
     }
     if is_mounted(context, root).await {
@@ -538,7 +554,7 @@ async fn first_entry(
     let virtual_file_system = context.virtual_file_system;
     let mut handle = match Directory::open(virtual_file_system, context.task, directory).await {
         Ok(handle) => handle,
-        Err(ErrorKind::NotFound) => return Ok(None),
+        Err(ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(None),
         Err(error) => return Err(Removal::Read(error)),
     };
     let found = loop {

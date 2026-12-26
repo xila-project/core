@@ -43,10 +43,81 @@ async fn set_permissions_if_different(
     Ok(())
 }
 
+/// Each directory of the default hierarchy, with its permissions when they differ
+/// from the permissions of a new directory. A parent is before its children.
+static DIRECTORIES: [(&Path, Option<Permissions>); 35] = {
+    // Without per-application identities, global application state is
+    // root-only; applications keep data in <home>/applications/.
+    const PRIVATE: Option<Permissions> = Some(Permissions::USER_FULL);
+    // Each user can create entries in these directories. Only the owner of an
+    // entry can remove or rename it (decision record 0043).
+    const SHARED: Option<Permissions> = Some(Permissions::SHARED_DIRECTORY);
+    // Refuse the network devices to the services without the right `connect`.
+    // The class of the group applies to them, also if the other users have more
+    // permissions (decision record 0429).
+    const NETWORK: Option<Permissions> = Some(Permissions::new(
+        Permission::all(),
+        Permission::empty(),
+        Permission::READ_EXECUTE,
+        Special::NONE,
+    ));
+    [
+        (Path::SYSTEM, None),
+        (Path::SYSTEM_ACCOUNTS, None),
+        (Path::SYSTEM_ACCOUNT_USERS, None),
+        (Path::SYSTEM_ACCOUNT_GROUPS, None),
+        (Path::SYSTEM_EXECUTABLES, None),
+        (Path::SYSTEM_LIBRARIES, None),
+        (Path::SYSTEM_SERVICES, None),
+        (Path::CONFIGURATION, None),
+        (Path::SYSTEM_CONFIGURATION, None),
+        (Path::PACKAGE_CONFIGURATION, None),
+        (Path::APPLICATION_CONFIGURATION, PRIVATE),
+        (Path::SHARED_CONFIGURATION, None),
+        (Path::DEVICES, SHARED),
+        (Path::AUDIO_DEVICES, None),
+        (Path::COMPUTE_DEVICES, None),
+        (Path::GRAPHICS_DEVICES, None),
+        (Path::INPUT_DEVICES, None),
+        (Path::NETWORK_DEVICES, NETWORK),
+        (Path::RANDOM_DEVICES, None),
+        (Path::STANDARD_IO_DEVICES, None),
+        (Path::STORAGE_DEVICES, None),
+        (Path::TIME_DEVICES, None),
+        (Path::APPLICATIONS, None),
+        (Path::APPLICATION_EXECUTABLES, None),
+        (Path::APPLICATION_LIBRARIES, None),
+        (Path::APPLICATION_BUNDLES, None),
+        (Path::DATA, None),
+        (Path::SYSTEM_DATA, None),
+        (Path::SYSTEM_LOGS, None),
+        (Path::APPLICATION_DATA, PRIVATE),
+        (Path::SHARED_DATA, SHARED),
+        (Path::USERS, None),
+        (Path::TEMPORARY, SHARED),
+        (Path::TEMPORARY_CACHE, SHARED),
+        (Path::TEMPORARY_SESSIONS, None),
+    ]
+};
+
+/// The firmware continues after a file that takes the place of a directory. An
+/// error would stop it at each start.
+fn log_file_conflict(path: &Path) {
+    log::error!(
+        "Cannot use {}: a file takes the place of a directory",
+        path.as_str()
+    );
+}
+
 /// Create the system-owned directory tree. Repeated calls preserve contents.
 ///
-/// An existing `/users/root` must be a directory owned by root. Return
-/// `NotADirectory` for other entry types or `PermissionDenied` for a different owner.
+/// A file that takes the place of a directory stays, with its owner and its
+/// permissions. The function writes an error to the log and creates the other
+/// directories. An operation that needs the directory then fails: without the
+/// account directories, nobody can log in or create an account.
+///
+/// An existing `/users/root` must be owned by root. Return `PermissionDenied`
+/// for a different owner.
 pub async fn create_default_hierarchy(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
@@ -59,129 +130,60 @@ pub async fn create_default_hierarchy(
     )
     .await?;
 
-    let paths = [
-        Path::SYSTEM,
-        Path::SYSTEM_ACCOUNTS,
-        Path::SYSTEM_ACCOUNT_USERS,
-        Path::SYSTEM_ACCOUNT_GROUPS,
-        Path::SYSTEM_EXECUTABLES,
-        Path::SYSTEM_LIBRARIES,
-        Path::SYSTEM_SERVICES,
-        Path::CONFIGURATION,
-        Path::SYSTEM_CONFIGURATION,
-        Path::PACKAGE_CONFIGURATION,
-        Path::APPLICATION_CONFIGURATION,
-        Path::SHARED_CONFIGURATION,
-        Path::DEVICES,
-        Path::AUDIO_DEVICES,
-        Path::COMPUTE_DEVICES,
-        Path::GRAPHICS_DEVICES,
-        Path::INPUT_DEVICES,
-        Path::NETWORK_DEVICES,
-        Path::RANDOM_DEVICES,
-        Path::STANDARD_IO_DEVICES,
-        Path::STORAGE_DEVICES,
-        Path::TIME_DEVICES,
-        Path::APPLICATIONS,
-        Path::APPLICATION_EXECUTABLES,
-        Path::APPLICATION_LIBRARIES,
-        Path::APPLICATION_BUNDLES,
-        Path::DATA,
-        Path::SYSTEM_DATA,
-        Path::SYSTEM_LOGS,
-        Path::APPLICATION_DATA,
-        Path::SHARED_DATA,
-        Path::USERS,
-        Path::TEMPORARY,
-        Path::TEMPORARY_CACHE,
-        Path::TEMPORARY_SESSIONS,
-    ];
-
-    for path in paths {
+    for &(path, permissions) in &DIRECTORIES {
         match virtual_file_system.create_directory(task, &path).await {
-            Ok(()) => {}
-            Err(io_error::Kind::AlreadyExists) => {
-                if virtual_file_system
-                    .get_statistics_for_task(task, &path)
-                    .await?
-                    .kind
-                    != Kind::Directory
-                {
-                    return Err(io_error::Kind::NotADirectory);
-                }
+            Ok(()) | Err(io_error::Kind::AlreadyExists) => {}
+            Err(io_error::Kind::NotADirectory) => {
+                log_file_conflict(path);
+                continue;
             }
             Err(error) => return Err(error),
         }
-    }
-
-    // Refuse the network devices to the services without the right `connect`.
-    // The class of the group applies to them, also if the other users have more
-    // permissions (decision record 0429). Set the mode first: a new directory
-    // gives write permission to its group. The owner has all permissions, so it
-    // must be root.
-    set_permissions_if_different(
-        virtual_file_system,
-        task,
-        Path::NETWORK_DEVICES,
-        Permissions::new(
-            Permission::all(),
-            Permission::empty(),
-            Permission::READ_EXECUTE,
-            Special::NONE,
-        ),
-    )
-    .await?;
-    let network_devices = virtual_file_system
-        .get_statistics_for_task(task, &Path::NETWORK_DEVICES)
-        .await?;
-    if network_devices.user != UserIdentifier::ROOT
-        || network_devices.group != GroupIdentifier::OFFLINE_SERVICES
-    {
-        virtual_file_system
-            .set_ownership(
-                task,
-                Path::NETWORK_DEVICES,
-                Some(UserIdentifier::ROOT),
-                Some(GroupIdentifier::OFFLINE_SERVICES),
-            )
+        let statistics = virtual_file_system
+            .get_statistics_for_task(task, &path)
             .await?;
-    }
-
-    // Without per-application identities, global application state is
-    // root-only; applications keep data in <home>/applications/.
-    for path in [Path::APPLICATION_DATA, Path::APPLICATION_CONFIGURATION] {
-        set_permissions_if_different(virtual_file_system, task, path, Permissions::USER_FULL)
-            .await?;
-    }
-
-    // Each user can create entries in these directories. Only the owner of an
-    // entry can remove or rename it (decision record 0043).
-    for path in [
-        Path::DEVICES,
-        Path::SHARED_DATA,
-        Path::TEMPORARY,
-        Path::TEMPORARY_CACHE,
-    ] {
-        set_permissions_if_different(
-            virtual_file_system,
-            task,
-            path,
-            Permissions::SHARED_DIRECTORY,
-        )
-        .await?;
+        if statistics.kind != Kind::Directory {
+            // Do not change the owner or the permissions of the file.
+            log_file_conflict(path);
+            continue;
+        }
+        if let Some(permissions) = permissions
+            && statistics.permissions != permissions
+        {
+            virtual_file_system
+                .set_permissions(task, path, permissions)
+                .await?;
+        }
+        // After the permissions: a new directory gives write permission to its
+        // group. The owner has all permissions, so it must be root.
+        if path == Path::NETWORK_DEVICES
+            && (statistics.user != UserIdentifier::ROOT
+                || statistics.group != GroupIdentifier::OFFLINE_SERVICES)
+        {
+            virtual_file_system
+                .set_ownership(
+                    task,
+                    path,
+                    Some(UserIdentifier::ROOT),
+                    Some(GroupIdentifier::OFFLINE_SERVICES),
+                )
+                .await?;
+        }
     }
 
     // A power cut during the first start can leave this home empty and without
     // attributes. An error here would stop each later start.
-    virtual_file_system
-        .recover_user_home(
-            task,
-            Path::from_str(ROOT_HOME),
-            UserIdentifier::ROOT,
-            GroupIdentifier::ROOT,
-        )
+    let root_home = Path::from_str(ROOT_HOME);
+    match virtual_file_system
+        .recover_user_home(task, root_home, UserIdentifier::ROOT, GroupIdentifier::ROOT)
         .await
-        .map(|_| ())
+    {
+        Err(io_error::Kind::NotADirectory) => {
+            log_file_conflict(root_home);
+            Ok(())
+        }
+        result => result.map(|_| ()),
+    }
 }
 
 /// Remove every entry below `/temporary`, preserving the directory itself and

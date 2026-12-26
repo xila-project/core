@@ -1098,21 +1098,61 @@ async fn clear_temporary_keeps_a_deep_directory_that_it_cannot_move() {
 
 #[cfg(target_os = "linux")]
 #[test]
-async fn hierarchy_reports_non_directory_conflicts() {
-    let (task, virtual_file_system) = initialize().await;
-    let _file = File::open(
-        virtual_file_system,
-        task,
-        "/system",
-        Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None),
-    )
-    .await
-    .unwrap();
+async fn a_file_in_place_of_a_directory_does_not_stop_the_hierarchy() {
+    for (parents, path) in [
+        (&[][..], "/system"),
+        (&["/system", "/system/accounts"], "/system/accounts/groups"),
+        (&[], "/data"),
+        (&["/data"], "/data/shared"),
+        (&[], "/users"),
+        (&["/users"], users::ROOT_HOME),
+        (&["/devices"], "/devices/network"),
+        (&[], "/temporary"),
+    ] {
+        let (task, virtual_file_system) = initialize().await;
+        for parent in parents {
+            virtual_file_system
+                .create_directory(task, parent)
+                .await
+                .unwrap();
+        }
+        File::write_to_path(virtual_file_system, task, path, b"kept")
+            .await
+            .unwrap();
+        virtual_file_system
+            .set_permissions(task, path, file_system::Permissions::USER_READ_WRITE)
+            .await
+            .unwrap();
+        let before = virtual_file_system.get_statistics(&path).await.unwrap();
 
-    assert_eq!(
-        virtual_file_system::hierarchy::create_default_hierarchy(virtual_file_system, task).await,
-        Err(io_error::Kind::NotADirectory)
-    );
+        virtual_file_system::hierarchy::create_default_hierarchy(virtual_file_system, task)
+            .await
+            .unwrap_or_else(|error| panic!("{path}: {error:?}"));
+
+        // The file stays and gets no other owner or permissions.
+        let after = virtual_file_system.get_statistics(&path).await.unwrap();
+        assert_eq!(
+            (after.kind, after.permissions, after.user, after.group),
+            (before.kind, before.permissions, before.user, before.group),
+            "{path}"
+        );
+        let mut contents = [0; 4];
+        File::read_slice_from_path(virtual_file_system, task, path, &mut contents)
+            .await
+            .unwrap();
+        assert_eq!(&contents, b"kept", "{path}");
+        // The directories after it exist.
+        for directory in ["/devices/standard_io", "/temporary/sessions"] {
+            if directory.starts_with(path) {
+                continue;
+            }
+            let statistics = virtual_file_system
+                .get_statistics(&directory)
+                .await
+                .unwrap();
+            assert_eq!(statistics.kind, file_system::Kind::Directory, "{path}");
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
