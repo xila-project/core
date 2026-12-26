@@ -3,6 +3,8 @@
 
 #[cfg(feature = "bme280-environmental-sensor")]
 pub mod bme280;
+#[cfg(feature = "lsm6dsv16x-motion-sensor")]
+pub mod lsm6dsv16x;
 
 use device::sensor::{self, ABI_VERSION, CapabilitiesAbi, GET_CAPABILITIES, SELECT_QUANTITY};
 use file_system::{ControlCommand, ControlCommandIdentifier, ReadyEvents};
@@ -56,7 +58,7 @@ fn decode(identifier: u8) -> Result<Channel> {
 }
 
 impl<C: Sensor + Send> PeripheralHandle for SensorHandle<C> {
-    const HAS_READINESS: bool = true;
+    const HAS_READINESS: bool = C::HAS_READINESS;
 
     fn changes_readiness(command: ControlCommandIdentifier) -> bool {
         command == SELECT_QUANTITY::IDENTIFIER

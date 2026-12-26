@@ -12,6 +12,8 @@ workspace = true
 bme280-multibus = { workspace = true, optional = true }
 embassy-sync = { workspace = true }
 embassy-time = { workspace = true, optional = true }
+lsm6dsv16x-rs = { workspace = true, optional = true }
+st-mems-bus = { workspace = true, optional = true }
 io_error.workspace = true
 nb = { workspace = true, optional = true }
 device = { workspace = true, optional = true }
@@ -101,6 +103,14 @@ bme280-environmental-sensor = [
   "dep:bme280-multibus",
   "dep:embassy-time",
   "dep:embedded-hal",
+]
+# STMicroelectronics LSM6DSV16X accelerometer and gyroscope on an I2C bus.
+lsm6dsv16x-motion-sensor = [
+  "sensor",
+  "dep:embassy-time",
+  "dep:embedded-hal",
+  "dep:lsm6dsv16x-rs",
+  "dep:st-mems-bus",
 ]
 # SPI device node over `peripherals::spi` (adapter, control commands, mount helper).
 spi = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/spi"]

@@ -404,3 +404,43 @@ async fn the_last_close_stops_a_sensor_and_discards_its_result() {
         .await
         .unwrap();
 }
+
+/// `xila_poll_wait` yields after a result without a precise readiness. A
+/// program that repeats `poll` and `read` then does not stop other tasks.
+#[task::test]
+async fn a_poll_of_a_sensor_without_readiness_is_not_precise() {
+    struct Starting;
+    impl Sensor for Starting {
+        const HAS_READINESS: bool = false;
+        fn limits(&self, _: Quantity) -> Option<SamplingLimits> {
+            Some(SamplingLimits {
+                minimum_rate_millihertz: 0,
+                maximum_rate_millihertz: 1000,
+            })
+        }
+        fn sample(&mut self, _: Quantity) -> Result<Sample, Error> {
+            Err(Error::Busy)
+        }
+        fn sample_ready(&self, _: Quantity) -> bool {
+            unreachable!("the node has no readiness")
+        }
+        fn set_readiness_callback(&mut self, _: fn()) {}
+    }
+
+    let (task, system) = initialize().await;
+    mount_sensor(system, task, "test", Starting).await.unwrap();
+    let mut file = open(system, task, PATH).await.unwrap();
+    file.control(SELECT_QUANTITY, &request(sensor::TEMPERATURE))
+        .await
+        .unwrap();
+    let probe = file.as_synchronous_file_mut().readiness();
+    let mut bytes = [0; READING_SIZE];
+    for _ in 0..2 {
+        assert_eq!(file.read(&mut bytes).await, Err(Kind::WouldBlock));
+        assert_eq!(
+            probe.events(ReadyEvents::READ),
+            Ok((ReadyEvents::READ, false))
+        );
+    }
+    file.close(system).await.unwrap();
+}

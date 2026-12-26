@@ -27,7 +27,9 @@
 //! A read does not wait. It returns `WouldBlock` when the sensor has no result,
 //! and starts a conversion if none runs. The next successful read returns the
 //! result of that conversion. `poll` reports the node as readable when a read
-//! does not return `WouldBlock` or when a read can start a conversion.
+//! does not return `WouldBlock` or when a read can start a conversion. A
+//! sensor that cannot report the end of a conversion is always readable for
+//! `poll`. Sleep after `WouldBlock` before the next read.
 
 use file_system::define_command;
 
