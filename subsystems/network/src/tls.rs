@@ -230,6 +230,9 @@ impl Service {
 ///
 /// A `write` that meets records that the peer already sent keeps their plaintext for
 /// later reads. This plaintext stays in the incoming buffer of the TLS slot.
+///
+/// After an error of the TLS protocol, each `write` returns the same error. A `read`
+/// returns it after the unread plaintext.
 pub struct Connection {
     session: transport::Session<Socket>,
 }

@@ -28,6 +28,8 @@ enum Action {
     Transmit,
     Written(usize),
     Finished(usize),
+    /// The peer closed its direction with `close_notify`. This is not a failure.
+    PeerClosed,
 }
 
 pub(super) struct Session<T> {
@@ -51,6 +53,9 @@ pub(super) struct Session<T> {
     written: usize,
     pending: usize,
     peer_closed: bool,
+    /// The first error of the TLS protocol. The records and the state of Rustls are
+    /// not usable after it, so no later operation processes them.
+    failure: Option<Kind>,
 }
 
 impl<T: Transport> Session<T> {
@@ -74,6 +79,7 @@ impl<T: Transport> Session<T> {
             written: 0,
             pending: 0,
             peer_closed: false,
+            failure: None,
         })
     }
 
@@ -120,6 +126,7 @@ impl<T: Transport> Session<T> {
                 Action::Transmit => self.transmit().await?,
                 Action::Continue => {}
                 Action::Written(_) => return Err(Kind::ProtocolError),
+                Action::PeerClosed => return Err(Kind::ConnectionAborted),
             }
         }
     }
@@ -163,6 +170,9 @@ impl<T: Transport> Session<T> {
     }
 
     async fn transfer(&mut self, mut operation: Operation<'_>) -> Result<usize> {
+        if let Some(error) = self.failure {
+            return Err(error);
+        }
         self.transmit().await?;
         loop {
             match self.advance(&mut operation)? {
@@ -174,6 +184,7 @@ impl<T: Transport> Session<T> {
                 // it. Sending it here would make a cancelled write consume the
                 // plaintext without telling the caller.
                 Action::Written(count) => return Ok(count),
+                Action::PeerClosed => return Err(Kind::ConnectionAborted),
             }
         }
     }
@@ -233,7 +244,7 @@ impl<T: Transport> Session<T> {
     /// A full buffer has a record or a fragmented handshake message that is too long.
     async fn receive(&mut self) -> Result<()> {
         if self.filled == self.incoming.len() {
-            return Err(Kind::ProtocolError);
+            return Err(*self.failure.insert(Kind::ProtocolError));
         }
         let count = self
             .transport
@@ -247,7 +258,7 @@ impl<T: Transport> Session<T> {
         self.inspected += self
             .plaintext_handshake
             .inspect_records(&self.incoming[self.inspected..self.filled])
-            .map_err(tls_error)?;
+            .map_err(|error| *self.failure.insert(tls_error(error)))?;
         Ok(())
     }
 
@@ -319,7 +330,7 @@ impl<T: Transport> Session<T> {
                 self.peer_closed = true;
                 match operation {
                     Operation::Read(_) => Ok(Action::Finished(0)),
-                    _ => Err(Kind::ConnectionAborted),
+                    _ => Ok(Action::PeerClosed),
                 }
             }
             _ => Err(Kind::ProtocolError),
@@ -329,6 +340,7 @@ impl<T: Transport> Session<T> {
         if self.plaintext.is_empty() && !record_in_use {
             self.discard_processed();
         }
+        self.failure = action.as_ref().err().copied();
         action
     }
 }

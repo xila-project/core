@@ -699,10 +699,14 @@ pub(crate) mod native {
                 count += session.read(&mut received[count..]).await.unwrap();
             }
             assert_eq!(&received, b"firstsecond");
+            // The close is not a failure: the client can still write.
             for _ in 0..2 {
                 assert_eq!(session.read(&mut received).await, Ok(0));
                 session.assert_consistent();
+                assert_eq!(session.write(b"reply").await, Ok(5));
             }
+            session.flush().await.unwrap();
+            server.expect(b"replyreply");
         });
     }
 
@@ -793,7 +797,7 @@ pub(crate) mod native {
     }
 
     #[test]
-    fn a_bad_record_keeps_the_unread_plaintext_before_it() {
+    fn a_bad_record_fails_each_operation_after_the_unread_plaintext() {
         task::block_on(async {
             let (authority, server) = memory_fixture();
             let mut session = memory_session(&server, authority).await;
@@ -808,6 +812,30 @@ pub(crate) mod native {
             assert_eq!(session.write(b"reply").await, Err(Kind::ProtocolError));
             assert_eq!(session.read(&mut received[1..]).await, Ok(4));
             assert_eq!(&received[..5], b"first");
+            for _ in 0..2 {
+                let error = Err(Kind::ProtocolError);
+                assert_eq!(session.read(&mut received).await, error);
+                assert_eq!(session.write(b"reply").await, error);
+            }
+        });
+    }
+
+    #[test]
+    fn a_plaintext_handshake_record_fails_each_later_operation() {
+        task::block_on(async {
+            let (authority, server) = memory_fixture();
+            let mut session = memory_session(&server, authority).await;
+            let mut sealer = Sealer::take(&server);
+            let mut records = sealer.seal(ContentType::ApplicationData, b"first", 0);
+            // A ClientHello message without encryption, in the same reception.
+            records.extend([22, 3, 3, 0, 4, 1, 0, 0, 0]);
+            server.records.replace(records);
+
+            for _ in 0..2 {
+                let error = Err(Kind::ProtocolError);
+                assert_eq!(session.read(&mut [0; 16]).await, error);
+                assert_eq!(session.write(b"reply").await, error);
+            }
         });
     }
 
