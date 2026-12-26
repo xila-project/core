@@ -30,6 +30,8 @@ storage-format = []
 volume_statistics = []
 # The opening of a device that must know the program: `CharacterDevice::open_for`.
 device_opener = []
+# The search for free blocks in steps: `FileSystemOperations::prepare_write`.
+stepped_block_scan = []
 test_harness = []
 std = []
 default = []
