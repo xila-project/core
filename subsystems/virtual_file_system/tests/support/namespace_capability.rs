@@ -98,6 +98,41 @@ async fn namespace_root_reports_the_errors_of_a_directory() {
     let path = Path::new("card/new");
     let statistics = root.get_statistics(task, path, true).await.unwrap();
     assert_eq!(statistics.kind, file_system::Kind::Directory);
+    root.remove(task, path, RemovalMode::Directory)
+        .await
+        .unwrap();
+    let result = root.get_statistics(task, path, true).await;
+    assert_eq!(result.err(), Some(Kind::NotFound));
+}
+
+#[test]
+async fn namespace_root_opens_an_executable_through_a_link() {
+    let (task, vfs, root) = fixture().await;
+    let (mut file, statistics) = root
+        .open_executable(task, Path::new("work/link"))
+        .await
+        .unwrap();
+    let mut contents = [0; 4];
+    file.read(&mut contents).await.unwrap();
+    assert_eq!(&contents, b"card");
+    // The statistics are those of the target on the other volume.
+    let target = vfs.get_statistics(&"/card/file").await.unwrap();
+    assert_eq!(statistics.kind, file_system::Kind::File);
+    assert_eq!(statistics.mount, target.mount);
+    assert_eq!(statistics.size, target.size);
+}
+
+#[test]
+async fn namespace_root_of_another_file_system_is_refused() {
+    let (task, _, root) = fixture().await;
+    let (_, _, other) = fixture().await;
+    let file = Path::new("card/file");
+    assert_eq!(
+        root.rename(task, file, &other, Path::new("card/renamed"))
+            .await,
+        Err(Kind::InvalidArgument)
+    );
+    assert_eq!(open(&root, task, "card/file").await, Ok(()));
 }
 
 #[test]
