@@ -17,7 +17,8 @@ pub fn collect(root: &Path, locales: &[&str]) -> io::Result<CatalogSymbols> {
     collect_multiple(&[root], locales)
 }
 
-fn expand_locales(locales: &[&str]) -> BTreeSet<String> {
+/// The catalog names of the locales: each normalized locale and its base language.
+pub fn expand_locales(locales: &[&str]) -> BTreeSet<String> {
     let mut expanded = BTreeSet::new();
     for locale in locales.iter().flat_map(|locales| locales.split(',')) {
         let locale = super::fonts::normalize_locale(locale);
@@ -84,22 +85,25 @@ pub fn collect_multiple(roots: &[&Path], locales: &[&str]) -> io::Result<Catalog
     Ok(symbols)
 }
 
+/// The texts of `embedded_i18n::DateTimeFormatter` for a locale.
+pub fn date_time_texts(locale: &str) -> impl Iterator<Item = &'static str> {
+    let date_time = embedded_i18n::date_time_locale(locale);
+    date_time
+        .months
+        .into_iter()
+        .chain(date_time.months_standalone)
+        .chain(date_time.months_abbreviated)
+        .chain(date_time.weekdays)
+        .chain(date_time.weekdays_abbreviated)
+        .chain([date_time.am, date_time.pm, date_time.date, date_time.time])
+}
+
 /// Include non-ASCII glyphs emitted at runtime by `embedded_i18n::DateTimeFormatter`.
 #[allow(dead_code)]
 pub fn extend_with_date_time(symbols: &mut CatalogSymbols, locales: &[&str]) {
     let mut characters: BTreeSet<char> = symbols.cjk.chars().chain(symbols.other.chars()).collect();
     for locale in expand_locales(locales) {
-        let date_time = embedded_i18n::date_time_locale(&locale);
-        for text in date_time
-            .months
-            .iter()
-            .chain(&date_time.months_standalone)
-            .chain(&date_time.months_abbreviated)
-            .chain(&date_time.weekdays)
-            .chain(&date_time.weekdays_abbreviated)
-            .copied()
-            .chain([date_time.am, date_time.pm, date_time.date, date_time.time])
-        {
+        for text in date_time_texts(&locale) {
             characters.extend(text.chars().filter(|character| *character >= '\u{a0}'));
         }
     }

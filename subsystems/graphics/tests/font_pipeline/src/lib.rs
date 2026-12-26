@@ -19,6 +19,9 @@ pub mod keyboard;
 mod cache_tests;
 
 #[cfg(test)]
+mod coverage_tests;
+
+#[cfg(test)]
 mod tests {
     use super::fonts::{ALPHABETS, effective_ranges, feature_alphabets, with_characters};
 
