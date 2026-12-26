@@ -1369,6 +1369,54 @@ async fn verify_and_change_user_password_follows_identifier_after_rename() {
 }
 
 #[task::test]
+async fn verify_and_change_user_password_keeps_other_changes_out_while_it_yields() {
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    let new_password = random_password(&context).await;
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
+        .await
+        .unwrap();
+
+    let mut change = pin!(authentication::user::verify_and_change_user_password(
+        &context,
+        alice,
+        &password,
+        &new_password,
+    ));
+    let mut rename = pin!(authentication::user::change_user_name(
+        &context, "alice", "alicia"
+    ));
+    // Try the rename at each point where the change yields.
+    let mut yields = 0;
+    poll_fn(|poll_context| {
+        let result = change.as_mut().poll(poll_context);
+        if result.is_pending() {
+            yields += 1;
+            assert!(rename.as_mut().poll(poll_context).is_pending());
+        }
+        result
+    })
+    .await
+    .unwrap();
+    // The check and the new hash each yield 31 times: 2,000 rounds in parts of 64.
+    assert!(yields >= 62, "{yields}");
+
+    // The rename starts after the change, so it keeps the new password.
+    rename.await.unwrap();
+    assert!(!exists(&context, "/system/accounts/users/alice").await);
+    assert_eq!(
+        authentication::user::authenticate_user(&context, "alicia", &new_password)
+            .await
+            .unwrap(),
+        alice
+    );
+    assert_matches!(
+        authentication::user::authenticate_user(&context, "alicia", &password).await,
+        Err(Error::InvalidPassword)
+    );
+}
+
+#[task::test]
 async fn verify_and_change_user_password_refuses_a_record_of_another_identifier() {
     let context = fixture().await;
     let password = random_password(&context).await;

@@ -616,7 +616,7 @@ pub async fn set_password(context: &Context<'_>, name: &str, password: &str) -> 
     let (mut user, path) = read_account(context, name).await?;
     let virtual_file_system = context.virtual_file_system;
     let salt = generate_salt(virtual_file_system, context.task).await?;
-    let hash = hash_password(password, &salt);
+    let hash = hash_password(password, &salt).await;
     user.set_hash(hash);
     user.set_salt(salt);
     write_user(context, &user, &path).await?;
