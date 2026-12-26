@@ -469,7 +469,28 @@ async fn create_first_user_body(
     create_user_locked(context, user_name, password, None, true).await
 }
 
-pub(crate) async fn create_user_locked(
+/// Create an account. The caller holds [`ACCOUNT_MUTATIONS`].
+///
+/// The first account and [`crate::management::create_account`] share one copy of
+/// this code.
+#[inline(never)]
+pub(crate) fn create_user_locked(
+    context: &Context<'_>,
+    user_name: &str,
+    password: &str,
+    user_identifier: Option<UserIdentifier>,
+    sudo: bool,
+) -> SingleCopy<impl Future<Output = Result<UserIdentifier>>> {
+    single_copy(create_user_locked_body(
+        context,
+        user_name,
+        password,
+        user_identifier,
+        sudo,
+    ))
+}
+
+async fn create_user_locked_body(
     context: &Context<'_>,
     user_name: &str,
     password: &str,

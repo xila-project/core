@@ -1,5 +1,4 @@
 use alloc::{
-    collections::BTreeSet,
     string::{String, ToString},
     vec::Vec,
 };
@@ -413,17 +412,15 @@ impl Manager {
 
     /// Return the identifiers of all groups that contain the user.
     ///
-    /// The set is empty if the user is in no group. The function does not check that the user
-    /// exists.
-    pub fn get_user_groups(&self, identifier: UserIdentifier) -> Result<BTreeSet<GroupIdentifier>> {
+    /// The identifiers are in ascending order. The list is empty if the user is in no group. The
+    /// function does not check that the user exists.
+    pub fn get_user_groups(&self, identifier: UserIdentifier) -> Result<Vec<GroupIdentifier>> {
         Ok(self.read(|inner| {
-            let mut groups = BTreeSet::new();
-            for (group_identifier, group) in inner.groups.iter() {
-                if group.users.contains(&identifier) {
-                    groups.insert(*group_identifier);
-                }
-            }
+            let groups = inner.groups.iter();
             groups
+                .filter(|(_, group)| group.users.contains(&identifier))
+                .map(|(group_identifier, _)| *group_identifier)
+                .collect()
         }))
     }
 
