@@ -1091,6 +1091,30 @@ impl Manager {
         Ok(())
     }
 
+    /// Apply the high contrast light or dark palette to every display. It saves
+    /// nothing.
+    #[cfg(feature = "high_contrast")]
+    pub async fn update_high_contrast_theme(&self, is_dark: bool) -> Result<()> {
+        let mut guard = self.lock().await;
+        self.update_high_contrast_theme_locked(&mut guard, is_dark)
+            .await
+    }
+
+    #[cfg(feature = "high_contrast")]
+    pub(crate) async fn update_high_contrast_theme_locked(
+        &self,
+        _guard: &mut GraphicsGuard<'_>,
+        is_dark: bool,
+    ) -> Result<()> {
+        let displays = &self.inner.read().await.displays;
+
+        for display in displays {
+            theme::update_high_contrast(display, is_dark);
+        }
+
+        Ok(())
+    }
+
     /// Select how much the theme may spend on rendering, on every display.
     ///
     /// The mode is [`theme::RenderingMode::Default`] until a platform selects

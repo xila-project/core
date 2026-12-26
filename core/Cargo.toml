@@ -142,6 +142,7 @@ file_browser_grid = ["file_browser", "graphics/file_browser_grid"]
 file_browser_actions = ["file_browser", "graphics/file_browser_actions"]
 modal_dialog = ["graphics", "graphics/modal_dialog"]
 screen_idle = ["graphics", "graphics/screen_idle"]
+graphics_high_contrast = ["graphics", "graphics/high_contrast"]
 graphics_rendering_rgb565 = ["graphics", "graphics/rendering_rgb565"]
 graphics_rendering_xrgb8888 = ["graphics", "graphics/rendering_xrgb8888"]
 # Software renderer formats that Xila does not draw itself, such as images.

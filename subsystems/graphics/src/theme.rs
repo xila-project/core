@@ -6,6 +6,8 @@
 use crate::{Display, Error, Result, color::Color, fonts, lvgl};
 
 mod adjustments;
+#[cfg(feature = "high_contrast")]
+pub(crate) mod high_contrast;
 
 pub use adjustments::{RenderingMode, get_rendering_mode, set_display_rendering_mode};
 
@@ -81,6 +83,11 @@ unsafe fn update_display(
         palette.secondary_fg = contrasting_foreground(secondary_color).into_lvgl_color();
         lvgl::lv_theme_shadcn_set_palette(display, &palette);
     }
+}
+
+#[cfg(feature = "high_contrast")]
+pub(crate) fn update_high_contrast(display: &Display, is_dark: bool) {
+    unsafe { high_contrast::update_display(display.get_lvgl_display(), is_dark) }
 }
 
 fn contrasting_foreground(color: Color) -> Color {

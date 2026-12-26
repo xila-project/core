@@ -428,7 +428,7 @@ cargo nextest run --locked -p xila-memory --features heap_statistics
 cargo nextest run --locked -p xila-virtual-file-system --features storage-format
 # Exercise the optional grid view and pointer wheel separately.
 cargo nextest run --locked -p xila-graphics -p xila-feature-unification --features xila-graphics/rendering_xrgb8888,xila-graphics/headless_screen,xila-graphics/file_browser_grid,xila-graphics/file_browser_actions,xila-graphics/pointer_wheel --test file_browser --test file_browser_controls --test file_browser_encoder --test file_browser_actions
-cargo nextest run --locked -p xila-graphics -p xila-feature-unification --features xila-graphics/rendering_xrgb8888,xila-graphics/screen_idle,xila-graphics/pointer_wheel -E 'binary(screen_idle) | test(screen_idle)'
+cargo nextest run --locked -p xila-graphics -p xila-feature-unification --features xila-graphics/rendering_xrgb8888,xila-graphics/screen_idle,xila-graphics/pointer_wheel,xila-graphics/high_contrast,xila-graphics/keyboard_layouts -E 'binary(screen_idle) | test(screen_idle) | test(high_contrast)'
 cargo nextest run --locked -p xila-network --features transport_layer_security_recovery tls::
 cargo nextest run --locked -p xila-network --features mqtt_last_will,transport_layer_security mqtt::tests
 cargo nextest run --locked -p xila-network --features tcp_client_device tcp_client::tests
