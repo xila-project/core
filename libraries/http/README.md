@@ -66,6 +66,9 @@ The application owns the connection, timeouts, body limits and buffers.
    the body. Send the returned head and body in order. Discard the buffer
    on error. For HEAD supply the GET representation. The writer sends its
    length and omits the body. It also omits bodies for 204, 205 and 304.
+   For a body that is not in one slice, call `writer.write_head` with its length.
+   Send the returned `bytes`, then exactly this number of body bytes if `has_body`
+   is true. Close the connection if you cannot send them all.
    It writes the framing and refuses `Content-Length`, `Transfer-Encoding`,
    `Connection`, `Trailer` and `Upgrade` as extra fields.
    Reuse the connection only when `keep_alive` is true and the exchange
