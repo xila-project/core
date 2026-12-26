@@ -235,7 +235,7 @@ async fn controls_forward_configuration_filters_and_bus_status() {
     })
     .unwrap();
     for identifier in [0x124, 0x123] {
-        peer.transmit(&ClassicFrame::new(StandardId::new(identifier).unwrap(), &[]).unwrap())
+        peer.try_transmit(&ClassicFrame::new(StandardId::new(identifier).unwrap(), &[]).unwrap())
             .unwrap();
     }
     let mut received = [0; FRAME_SIZE];

@@ -27,11 +27,14 @@ fn three_nodes_transfer_frames_and_loopback_stays_local() {
         })
         .unwrap();
     let frame = ClassicFrame::new(StandardId::new(0x125).unwrap(), &[1, 2]).unwrap();
-    sender.transmit(&frame).unwrap();
-    assert_eq!(receiver.receive(), Ok(frame));
+    sender.try_transmit(&frame).unwrap();
+    assert_eq!(receiver.try_receive(), Ok(frame));
     assert_eq!(listener.try_receive(), Ok(frame));
     assert_eq!(sender.try_receive(), Err(nb::Error::WouldBlock));
-    assert_eq!(listener.transmit(&frame), Err(Error::Unsupported));
+    assert_eq!(
+        listener.try_transmit(&frame),
+        Err(Error::Unsupported.into())
+    );
     assert!(!listener.readiness().write);
 
     receiver
@@ -41,7 +44,7 @@ fn three_nodes_transfer_frames_and_loopback_stays_local() {
         })
         .unwrap();
     let remote = ClassicFrame::new_remote(ExtendedId::MAX, 8).unwrap();
-    receiver.transmit(&remote).unwrap();
+    receiver.try_transmit(&remote).unwrap();
     assert_eq!(receiver.try_receive(), Ok(remote));
     assert_eq!(remote.dlc(), 8);
     assert!(remote.data().is_empty());
@@ -88,15 +91,15 @@ fn filter_masks_include_the_identifier_format_and_survive_reconfiguration() {
         wrong_identifier,
         match_extended,
     ] {
-        sender.transmit(&frame).unwrap();
+        sender.try_transmit(&frame).unwrap();
     }
-    assert_eq!(receiver.receive(), Ok(match_standard));
-    assert_eq!(receiver.receive(), Ok(match_extended));
+    assert_eq!(receiver.try_receive(), Ok(match_standard));
+    assert_eq!(receiver.try_receive(), Ok(match_extended));
     assert_eq!(receiver.try_receive(), Err(nb::Error::WouldBlock));
 
     assert_eq!(receiver.set_filters(&[]), Ok(Filtering::Unfiltered));
-    sender.transmit(&wrong_format).unwrap();
-    assert_eq!(receiver.receive(), Ok(wrong_format));
+    sender.try_transmit(&wrong_format).unwrap();
+    assert_eq!(receiver.try_receive(), Ok(wrong_format));
 }
 
 #[test]
@@ -136,11 +139,14 @@ fn receive_overrun_and_bus_off_have_distinct_errors() {
     receiver.open(NORMAL).unwrap();
     let first = ClassicFrame::new(StandardId::ZERO, &[1]).unwrap();
     let second = ClassicFrame::new(StandardId::ZERO, &[2]).unwrap();
-    sender.transmit(&first).unwrap();
-    sender.transmit(&second).unwrap();
+    sender.try_transmit(&first).unwrap();
+    sender.try_transmit(&second).unwrap();
     assert!(receiver.readiness().error);
-    assert_eq!(receiver.receive(), Err(Error::Bus(ErrorKind::Overrun)));
-    assert_eq!(receiver.receive(), Ok(first));
+    assert_eq!(
+        receiver.try_receive(),
+        Err(Error::Bus(ErrorKind::Overrun).into())
+    );
+    assert_eq!(receiver.try_receive(), Ok(first));
     assert_eq!(receiver.try_receive(), Err(nb::Error::WouldBlock));
 
     let status = BusStatus {
@@ -150,11 +156,11 @@ fn receive_overrun_and_bus_off_have_distinct_errors() {
     };
     bus.set_bus_status(0, status).unwrap();
     assert_eq!(sender.bus_status(), Ok(status));
-    assert_eq!(sender.transmit(&first), Err(Error::BusOff));
+    assert_eq!(sender.try_transmit(&first), Err(Error::BusOff.into()));
     assert!(sender.readiness().error);
     assert!(!sender.readiness().write);
     sender.recover_bus_off().unwrap();
     assert_eq!(sender.bus_status().unwrap().state, BusState::ErrorActive);
-    sender.transmit(&first).unwrap();
-    assert_eq!(receiver.receive(), Ok(first));
+    sender.try_transmit(&first).unwrap();
+    assert_eq!(receiver.try_receive(), Ok(first));
 }
