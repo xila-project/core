@@ -292,10 +292,9 @@ fn create_commits_file_and_attributes_together() {
     device.reset_progs();
     let before = device.progs();
     file_system::FileSystemOperations::create_file(&fs, path, &creation_attributes()).unwrap();
-    // Two commits: the entry commit, then the struct plus attributes commit.
-    // The previous implementation needed a third commit to rewrite the
-    // default root/none attributes with the real ones.
-    assert_eq!(device.progs() - before, 2);
+    // Three commits: the reservation of inodes (the first create of a mount),
+    // the entry commit, then the struct plus attributes commit.
+    assert_eq!(device.progs() - before, 3);
 
     let attributes = read_owner(path, &fs).unwrap();
     assert_eq!(attributes.get_user(), Some(&UserIdentifier::new(42)));
@@ -531,13 +530,14 @@ fn create_directory_commits_attributes_with_the_entry() {
     let before = device.progs();
     let erases_before = device.erases.load(Ordering::SeqCst);
     file_system::FileSystemOperations::create_directory(&fs, path, &attributes).unwrap();
+    // The first create of a mount reserves inodes with one commit.
     // `lfs_mkdir` has no attribute configuration: one commit for the directory
     // entry (plus a metadata relocation erase when the root pair is full) and
     // one for the attributes. The window between them leaves the directory
     // without attributes (fail closed), never root with no rights.
     let progs = device.progs() - before;
     let erases = device.erases.load(Ordering::SeqCst) - erases_before;
-    assert_eq!(progs, 3);
+    assert_eq!(progs, 4);
     assert!(erases >= 1);
 
     let mut read = Attributes::new().set_mask(
@@ -564,7 +564,7 @@ fn power_loss_during_create_never_leaves_wrong_attributes() {
     probe.reset_progs();
     file_system::FileSystemOperations::create_file(&fs, path, &creation_attributes()).unwrap();
     let total = probe.progs();
-    assert_eq!(total, 2);
+    assert_eq!(total, 3);
     std::mem::forget(fs);
 
     for allowed in 0..=total {

@@ -622,6 +622,87 @@ fn directory_listing_reports_subdirectory_inode_and_modification_time() {
 }
 
 #[test]
+fn each_new_entry_gets_an_inode_that_stays_and_is_not_used_again() {
+    let device = MemoryDevice::<512>::new_static(512 * 128);
+    let options = Options::new(CACHE_SIZE);
+    FileSystem::format(device, options).unwrap();
+    let inode = |fs: &FileSystem, path: &str| {
+        let mut attributes = Attributes::new().set_mask(AttributeFlags::Inode);
+        FileSystemOperations::get_attributes(fs, Path::new(path), &mut attributes).unwrap();
+        *attributes.get_inode().unwrap()
+    };
+
+    let fs = FileSystem::new(device, options).unwrap();
+    FileSystemOperations::create_file(&fs, Path::new("/first"), &Attributes::new()).unwrap();
+    FileSystemOperations::create_directory(&fs, Path::new("/second"), &Attributes::new()).unwrap();
+    // An open can create the file too.
+    let flags = Flags::new(
+        file_system::AccessFlags::Write,
+        Some(CreateFlags::CREATE_EXCLUSIVE),
+        None,
+    );
+    let mut file = Context::new_empty();
+    fs.lookup_file(&mut file, Path::new("/third"), flags)
+        .unwrap();
+    BaseOperations::close(&fs, &mut file).unwrap();
+
+    let mut inodes = ["/", "/first", "/second", "/third"].map(|path| inode(&fs, path));
+    assert_eq!(inodes[0], 1 << 32);
+    inodes.sort_unstable();
+    assert!(
+        inodes.windows(2).all(|pair| pair[0] < pair[1]),
+        "{inodes:?}"
+    );
+
+    let first = inode(&fs, "/first");
+    let mut file = Context::new_empty();
+    fs.lookup_file(
+        &mut file,
+        Path::new("/first"),
+        file_system::AccessFlags::Write.into(),
+    )
+    .unwrap();
+    BaseOperations::write_sync(&fs, &mut file, b"data", 0).unwrap();
+    BaseOperations::close(&fs, &mut file).unwrap();
+    FileSystemOperations::rename(&fs, Path::new("/first"), Path::new("/renamed")).unwrap();
+    assert_eq!(inode(&fs, "/renamed"), first);
+
+    // A new mount does not give the inode of a removed entry again.
+    let third = inode(&fs, "/third");
+    FileSystemOperations::remove(&fs, Path::new("/third")).unwrap();
+    drop(fs);
+    let fs = FileSystem::new(device, options).unwrap();
+    FileSystemOperations::create_file(&fs, Path::new("/fourth"), &Attributes::new()).unwrap();
+    assert!(inode(&fs, "/fourth") > third);
+}
+
+#[test]
+fn an_open_with_create_numbers_an_existing_file_without_an_inode() {
+    let fs = initialize();
+    let path = Path::new("/old");
+    FileSystemOperations::create_file(&fs, path, &Attributes::new()).unwrap();
+    // The attributes of a file from before the inodes.
+    let stored = attributes_with_kind(Kind::File as u8);
+    store_attributes(&fs, c"/old", &stored[..size_of::<InternalAttributes>()]);
+    let inode = || {
+        let mut attributes = Attributes::new().set_mask(AttributeFlags::Inode);
+        FileSystemOperations::get_attributes(&fs, path, &mut attributes).unwrap();
+        *attributes.get_inode().unwrap()
+    };
+    assert_eq!(inode(), 0);
+
+    let flags = Flags::new(
+        file_system::AccessFlags::Write,
+        Some(CreateFlags::Create),
+        None,
+    );
+    let mut file = Context::new_empty();
+    fs.lookup_file(&mut file, path, flags).unwrap();
+    BaseOperations::close(&fs, &mut file).unwrap();
+    assert!(inode() > 1 << 32);
+}
+
+#[test]
 fn directory_listing_falls_back_to_zero_when_attributes_are_missing() {
     let fs = initialize();
     fs.operation(|native| {
