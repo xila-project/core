@@ -14,6 +14,8 @@ The optional `usb-device` feature exposes the read-only status command for nodes
 
 The optional `i2s` feature exposes the I2S stream commands (`device::i2s`) and the `b'I'` command kind. Enable `i2s` in `xila-drivers-peripherals` to mount I2S nodes under `/devices/i2s`.
 
+The optional `led-strip` feature exposes the addressable LED strip commands (`device::led_strip`) and the `b'R'` kind. See [addressable LED strips](../drivers/peripherals/README.md#addressable-led-strips) for the pixel format and brightness limit.
+
 The optional `sensor` feature exposes the sensor commands and the `b'S'` kind.
 See [sensor nodes](../drivers/peripherals/README.md#sensors) for the units and sampling limits.
 
@@ -36,3 +38,4 @@ See [sensor nodes](../drivers/peripherals/README.md#sensors) for the units and s
 - [0389. Read one sensor quantity at a time](../documentation/decisions/0389-read-one-sensor-quantity.md)
 - [0399. Add a TCP client device](../documentation/decisions/0399-add-a-tcp-client-device.md)
 - [0407. Set the MQTT last will in the connect command](../documentation/decisions/0407-set-the-mqtt-last-will-in-the-connect-command.md)
+- [0453. Add an addressable LED strip device class](../documentation/decisions/0453-add-led-strip-device-class.md)
