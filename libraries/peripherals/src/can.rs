@@ -152,8 +152,8 @@ impl embedded_can::Error for Error {
     }
 }
 
-/// An owned CAN controller. All operations except [`Self::transmit`] and
-/// [`Self::receive`] must return promptly. The controller owns its receive
+/// An owned CAN controller. All operations must return promptly: a caller that
+/// waits uses [`Self::set_readiness_callback`]. The controller owns its receive
 /// queue across calls.
 pub trait CanController {
     /// The vendor frame type can be used directly if it implements [`Frame`].
@@ -183,16 +183,6 @@ pub trait CanController {
 
     /// Receives one frame. A pending queue overrun reports `Bus(Overrun)`.
     fn try_receive(&mut self) -> nb::Result<Self::Frame, Error>;
-
-    /// Waits for transmit space. The default retries the non-blocking operation.
-    fn transmit(&mut self, frame: &Self::Frame) -> Result<(), Error> {
-        nb::block!(self.try_transmit(frame))
-    }
-
-    /// Waits for a frame or receive error. The default retries the non-blocking operation.
-    fn receive(&mut self) -> Result<Self::Frame, Error> {
-        nb::block!(self.try_receive())
-    }
 
     /// Probes readiness without consuming frames or errors.
     fn readiness(&self) -> Readiness;

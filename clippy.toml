@@ -1,3 +1,9 @@
+# This macro waits inside one poll: no other task of the executor runs until it returns.
+# See https://github.com/xila-project/core/issues/1601.
+disallowed-macros = [
+  { path = "nb::block", reason = "It stops the executor. Return `nb::Error::WouldBlock`, and wait for a wakeup." },
+]
+
 disallowed-types = [
   { path = "core::sync::atomic::AtomicBool", reason = "Use `portable_atomic::AtomicBool` so targets without atomic CAS stay supported." },
   { path = "core::sync::atomic::AtomicI8", reason = "Use `portable_atomic::AtomicI8` so targets without atomic CAS stay supported." },
