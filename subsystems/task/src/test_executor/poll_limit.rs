@@ -12,6 +12,9 @@
 //! If the environment variable `XILA_TEST_POLL_TIMES` names a file, each test
 //! adds one line to it: the time of its longest poll in microseconds, and the
 //! function that made the task.
+//!
+//! The environment variable `XILA_TEST_POLL_LIMIT_OFF` removes the limit, for a
+//! build with other times, such as the coverage build.
 
 use core::time::Duration;
 use std::{
@@ -25,29 +28,29 @@ pub(crate) use measured_future::MeasuredFuture;
 
 /// The processor time that one poll can use in a test.
 ///
+/// The value is 3.5 times the longest poll of the tests on a shared runner
+/// (704 ms on 2026-12-26). The same poll needed 239 ms on another runner, so a
+/// smaller margin gives random failures (decision record 0457).
+///
 /// This is a value for the computer that runs the tests, in a build without
 /// optimization. It is not the time of the same poll on a board.
-pub const DEFAULT_POLL_LIMIT: Duration = Duration::from_millis(500);
+pub const DEFAULT_POLL_LIMIT: Duration = Duration::from_millis(2500);
 
+#[derive(Default)]
 struct State {
-    limit: Duration,
+    /// The limit of the current test. `None` permits each poll.
+    limit: Option<Duration>,
     /// The reason of a higher limit.
     reason: Option<&'static str>,
     /// The longest poll and the type name of the function that made the task.
     longest: Option<(Duration, &'static str)>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State::new());
-
-impl State {
-    const fn new() -> Self {
-        Self {
-            limit: DEFAULT_POLL_LIMIT,
-            reason: None,
-            longest: None,
-        }
-    }
-}
+static STATE: Mutex<State> = Mutex::new(State {
+    limit: None,
+    reason: None,
+    longest: None,
+});
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -60,15 +63,20 @@ fn state() -> MutexGuard<'static, State> {
 pub fn raise_poll_limit(limit: Duration, reason: &'static str) {
     assert!(!reason.is_empty(), "a higher poll limit needs a reason");
     let mut state = state();
-    if limit > state.limit {
-        state.limit = limit;
+    if state.limit.is_some_and(|current| limit > current) {
+        state.limit = Some(limit);
         state.reason = Some(reason);
     }
 }
 
 /// Forget the polls and the limit of the previous test.
 pub(crate) fn reset_poll_limit() {
-    *state() = State::new();
+    *state() = State {
+        limit: std::env::var_os("XILA_TEST_POLL_LIMIT_OFF")
+            .is_none()
+            .then_some(DEFAULT_POLL_LIMIT),
+        ..State::default()
+    };
 }
 
 /// Panic when one poll of the current test was longer than the limit.
@@ -78,7 +86,7 @@ pub fn check_poll_limit() {
         limit,
         reason,
         longest,
-    } = core::mem::replace(&mut *state(), State::new());
+    } = core::mem::take(&mut *state());
     let Some((time, origin)) = longest else {
         return;
     };
@@ -92,11 +100,13 @@ pub fn check_poll_limit() {
             .and_then(|mut file| file.write_all(line.as_bytes()))
             .expect("write the poll time");
     }
-    assert!(
-        time <= limit,
-        "one poll held the executor for {time:?} of processor time, but the limit is {limit:?} ({}). The task is from {origin}",
-        reason.unwrap_or("the default limit"),
-    );
+    if let Some(limit) = limit {
+        assert!(
+            time <= limit,
+            "one poll held the executor for {time:?} of processor time, but the limit is {limit:?} ({}). The task is from {origin}",
+            reason.unwrap_or("the default limit"),
+        );
+    }
 }
 
 #[cfg(feature = "test_harness")]
@@ -157,6 +167,14 @@ mod tests {
     use super::*;
     use crate::{test, thread_clock::thread_cpu_nanoseconds, yield_now};
 
+    /// A small limit, so that the tests are fast. They set it themselves, so they also
+    /// pass when the environment removes the default limit.
+    const LIMIT: Duration = Duration::from_millis(100);
+
+    fn use_test_limit() {
+        state().limit = Some(LIMIT);
+    }
+
     /// Hold the executor for this processor time, in one poll.
     fn work(time: Duration) {
         let start = thread_cpu_nanoseconds().unwrap();
@@ -168,18 +186,20 @@ mod tests {
     #[test(task_path = crate)]
     #[should_panic(expected = "a_poll_above_the_limit_fails_the_test")]
     async fn a_poll_above_the_limit_fails_the_test() {
-        work(DEFAULT_POLL_LIMIT);
+        use_test_limit();
+        work(LIMIT);
     }
 
     #[test(task_path = crate)]
     #[should_panic(expected = "one poll held the executor")]
     async fn a_poll_of_another_task_fails_the_test() {
+        use_test_limit();
         crate::test_manager()
             .spawn(
                 crate::Manager::ROOT_TASK_IDENTIFIER,
                 "Worker",
                 None,
-                async |_| work(DEFAULT_POLL_LIMIT),
+                async |_| work(LIMIT),
             )
             .await
             .unwrap()
@@ -190,27 +210,31 @@ mod tests {
 
     #[test(task_path = crate)]
     async fn a_higher_limit_permits_a_long_poll() {
-        raise_poll_limit(DEFAULT_POLL_LIMIT * 4, "this test makes a long poll");
-        work(DEFAULT_POLL_LIMIT);
+        use_test_limit();
+        raise_poll_limit(LIMIT * 4, "this test makes a long poll");
+        work(LIMIT);
     }
 
     #[test(task_path = crate)]
     #[should_panic(expected = "a reason in the message")]
     async fn a_failure_shows_the_reason_of_a_higher_limit() {
-        raise_poll_limit(DEFAULT_POLL_LIMIT * 2, "a reason in the message");
-        work(DEFAULT_POLL_LIMIT * 2);
+        use_test_limit();
+        raise_poll_limit(LIMIT * 2, "a reason in the message");
+        work(LIMIT * 2);
     }
 
     #[test(task_path = crate)]
     async fn the_limit_applies_to_each_poll() {
+        use_test_limit();
         for _ in 0..4 {
-            work(DEFAULT_POLL_LIMIT / 3);
+            work(LIMIT / 3);
             yield_now().await;
         }
     }
 
     #[test(task_path = crate)]
     async fn a_poll_that_sleeps_uses_no_processor_time() {
-        std::thread::sleep(DEFAULT_POLL_LIMIT * 2);
+        use_test_limit();
+        std::thread::sleep(LIMIT * 2);
     }
 }

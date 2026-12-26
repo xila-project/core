@@ -220,7 +220,7 @@ A test that must make a longer poll sets a higher limit with a reason:
 
 ```rust,ignore
 task::test_executor::raise_poll_limit(
-    Duration::from_secs(2),
+    Duration::from_secs(5),
     "the test compresses a full image in one call",
 );
 ```
@@ -242,6 +242,9 @@ task::test_executor::raise_poll_limit(
 If the environment variable `XILA_TEST_POLL_TIMES` names a file, each test adds
 the time of its longest poll to it, in microseconds. The jobs `Host` and `Host
 coverage` print the longest ones.
+
+`XILA_TEST_POLL_LIMIT_OFF` removes the limit. The coverage task sets it, because
+instrumented code has other times.
 
 The code is in the `test_harness` feature, so a firmware does not contain it.
 

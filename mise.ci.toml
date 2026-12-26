@@ -314,6 +314,8 @@ cargo-llvm-cov llvm-cov clean --workspace
 # Print the longest polls of the tests (decision record 0457).
 mkdir -p target
 export XILA_TEST_POLL_TIMES="$PWD/target/poll-times.txt"
+# The instrumented code is slower, so the poll limit does not apply here.
+export XILA_TEST_POLL_LIMIT_OFF=1
 : > "$XILA_TEST_POLL_TIMES"
 trap 'echo "Longest polls (microseconds of processor time):"; sort -rn "$XILA_TEST_POLL_TIMES" | head -n 20' EXIT
 cargo-llvm-cov llvm-cov --no-report --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-drivers-peripherals/gpio-events,xila-drivers-peripherals/sensor,xila-graphics/file_browser_actions,xila/heap_statistics,xila-network/tcp_client_device,xila-network/persistent_configuration,xila-native-loader/shared_libraries,xila/install_native_image --coverage-host-only --no-rustc-wrapper

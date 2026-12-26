@@ -89,6 +89,8 @@ tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal", compone
 ], mr_boxington = true }
 tools."aqua:taiki-e/cargo-llvm-cov" = "{{ vars.llvm_cov_version }}"
 description = "Run host-only workspace coverage"
+# The instrumented code is slower, so the poll limit does not apply here.
+env = { XILA_TEST_POLL_LIMIT_OFF = "1" }
 run = "cargo-llvm-cov llvm-cov --workspace --coverage-host-only"
 
 [tasks."dev:before-commit"]
