@@ -2,9 +2,11 @@ use alloc::boxed::Box;
 use core::task::{Context, Poll};
 
 use file_system::{
-    ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice, MountOperations,
+    AccessFlags, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
+    MountOperations,
 };
 use smoltcp::phy::{Loopback, Medium};
+use virtual_file_system::File;
 
 use super::*;
 use crate::{
@@ -175,7 +177,7 @@ async fn a_saved_configuration_is_applied_at_the_next_mount() {
     assert_eq!(next.present_configuration(), Ok(STATIC));
     assert_eq!(next.require_ethernet_frames().unwrap().0, DRIVER_ADDRESS);
 
-    write(virtual_file_system, root, "stored0", "damaged")
+    configuration_file::replace_text(virtual_file_system, root, &path("stored0"), "damaged")
         .await
         .unwrap();
     let mut next = stack("stored0", Ethernet);

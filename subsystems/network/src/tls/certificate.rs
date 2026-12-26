@@ -1,5 +1,5 @@
 use alloc::{sync::Arc, vec::Vec};
-use core::cell::RefCell;
+use core::{cell::RefCell, time::Duration};
 use ed25519_dalek::VerifyingKey;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use io_error::{Kind, Result};
@@ -46,12 +46,14 @@ impl Verifier {
         self.peer.lock(|peer| peer.borrow().is_some())
     }
 
+    /// Verify the chain up to a trust anchor. Return the start of the validity
+    /// period of the server certificate, in Unix seconds.
     pub(super) async fn authenticate(
         &self,
         file_system: &VirtualFileSystem,
         trust_key: &VerifyingKey,
         #[cfg(feature = "transport_layer_security_recovery")] recovery: &[TrustAnchor<'static>],
-    ) -> Result<()> {
+    ) -> Result<Option<u64>> {
         let peer = self
             .peer
             .lock(|peer| peer.borrow_mut().take())
@@ -60,7 +62,7 @@ impl Verifier {
         if !anchors::store_exists(file_system).await? {
             #[cfg(feature = "transport_layer_security_recovery")]
             if !recovery.is_empty() && verify_path(&leaf, &peer, recovery) {
-                return Ok(());
+                return Ok(not_before(&leaf));
             }
             return Err(Kind::PermissionDenied);
         }
@@ -80,7 +82,7 @@ impl Verifier {
                 Ok(bytes) => {
                     let anchors = anchors::verify_bucket(trust_key, &hash, &bytes)?;
                     if verify_path(&leaf, &peer, &anchors) {
-                        return Ok(());
+                        return Ok(not_before(&leaf));
                     }
                 }
                 Err(Kind::NotFound | Kind::MissingPathComponent | Kind::MissingFinalEntry) => {}
@@ -102,6 +104,24 @@ fn verify_path(leaf: &EndEntityCert<'_>, peer: &Peer, anchors: &[TrustAnchor<'_>
     )
     .build(leaf, peer.time)
     .is_ok()
+}
+
+/// The start of the validity period of a certificate, in Unix seconds. WebPKI
+/// gives this value only in the error for a time before it, so ask for a path
+/// at the Unix epoch. This checks no signature: call `verify_path` first.
+pub(super) fn not_before(leaf: &EndEntityCert<'_>) -> Option<u64> {
+    let result = PathBuilder::new(
+        &[],
+        None,
+        &ExtendedKeyUsage::SERVER_AUTH,
+        signatures::ALGORITHMS.all,
+        &[],
+    )
+    .build(leaf, UnixTime::since_unix_epoch(Duration::ZERO));
+    match result {
+        Err(webpki::Error::CertNotValidYet { not_before, .. }) => Some(not_before.as_secs()),
+        _ => None,
+    }
 }
 
 impl ServerCertVerifier for Verifier {

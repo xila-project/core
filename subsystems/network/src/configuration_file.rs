@@ -1,4 +1,4 @@
-//! Reading a configuration file of a network service.
+//! Reading and replacing a configuration file of a network service.
 //!
 //! The services keep their settings in `/configuration/system/<service>.json`.
 //! Only root may have written such a file. A file that another user could have
@@ -6,6 +6,11 @@
 
 use alloc::{string::String, vec};
 use file_system::{AccessFlags, Kind};
+#[cfg(any(
+    feature = "persistent_configuration",
+    feature = "transport_layer_security"
+))]
+use file_system::{CreateFlags, Flags, Permission, Permissions, Special};
 use io_error::Result;
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
@@ -52,4 +57,50 @@ pub(crate) async fn read_text(
 
     let closed = file.close(virtual_file_system).await;
     result.and_then(|text| closed.map(|()| Some(text)))
+}
+
+/// Replace a file that only root can write. A power loss leaves the old or the
+/// new content.
+#[cfg(any(
+    feature = "persistent_configuration",
+    feature = "transport_layer_security"
+))]
+pub(crate) async fn replace_text(
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+    path: &str,
+    text: &str,
+) -> Result<()> {
+    let temporary = alloc::format!("{path}.new");
+    let mut file = File::open_with_permissions(
+        virtual_file_system,
+        task,
+        temporary.as_str(),
+        Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None),
+        Permissions::new(
+            Permission::READ_WRITE,
+            Permission::Read,
+            Permission::Read,
+            Special::NONE,
+        ),
+    )
+    .await?;
+    let written = async {
+        let mut bytes = text.as_bytes();
+        while !bytes.is_empty() {
+            let length = file.write(bytes).await?;
+            if length == 0 {
+                return Err(io_error::Kind::InputOutput);
+            }
+            bytes = &bytes[length..];
+        }
+        file.flush().await
+    }
+    .await;
+    let closed = file.close(virtual_file_system).await;
+    written?;
+    closed?;
+    virtual_file_system
+        .rename(task, &temporary.as_str(), &path)
+        .await
 }

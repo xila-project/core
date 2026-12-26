@@ -4,6 +4,7 @@
 - Date: 2026-11-29
 - Source: Recorded ([Core #822](https://github.com/xila-project/core/issues/822))
 - Crates: `xila-network`, `xila`
+- Amended by: [0448](0448-keep-a-lower-limit-of-the-time-from-certificates.md), for the lower limit of UTC
 - Review trigger: A maintained TLS implementation provides equivalent certificate validation with a smaller measured footprint.
 
 ## Context

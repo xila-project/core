@@ -73,20 +73,23 @@ impl<T: Transport> Session<T> {
         &mut self.transport
     }
 
+    /// Complete the handshake. Return the start of the validity period of the
+    /// verified server certificate, in Unix seconds.
     pub(super) async fn open(
         &mut self,
         verifier: &super::certificate::Verifier,
         file_system: &virtual_file_system::VirtualFileSystem,
         policy: &super::TrustPolicy,
-    ) -> Result<()> {
+    ) -> Result<Option<u64>> {
         let mut authenticated = false;
+        let mut not_before = None;
         loop {
             let action = self.advance(&mut Operation::Handshake)?;
             if verifier.has_peer() {
                 if authenticated {
                     return Err(Kind::ProtocolError);
                 }
-                verifier
+                not_before = verifier
                     .authenticate(
                         file_system,
                         &policy.key,
@@ -97,7 +100,7 @@ impl<T: Transport> Session<T> {
                 authenticated = true;
             }
             match action {
-                Action::Finished(_) if authenticated => return Ok(()),
+                Action::Finished(_) if authenticated => return Ok(not_before),
                 Action::Finished(_) => return Err(Kind::PermissionDenied),
                 Action::Receive => self.receive().await?,
                 Action::Transmit => self.transmit().await?,
