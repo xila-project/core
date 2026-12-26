@@ -1,23 +1,25 @@
 //! A multicast DNS responder: the board is reachable as `<host name>.local`.
 //!
 //! The responder serves A and AAAA records for one name on one interface.
-//! It sends no negative NSEC records (RFC 6762 section 6.1) and treats
+//! It answers a question for a missing AAAA record with NSEC (RFC 6762
+//! section 6.1). It does not answer a question for a missing A record, nor one
+//! for another type that the name does not have, for example TXT. It treats
 //! competing probes as conflicts without the tie-break procedure
-//! (section 8.2). It checks the addresses of the interface every ten seconds,
-//! so it misses a link that is lost and returns with the same address between
-//! two checks, and does not probe again.
+//! (section 8.2, [Core #1604](https://github.com/xila-project/core/issues/1604)).
+//! It checks the addresses of the interface every ten seconds, so it misses a
+//! link that is lost and returns with the same address between two checks, and
+//! does not probe again.
 //! It handles known answers within one query packet. Reverse lookups and
 //! caching of other hosts' records are outside its scope. The feature
 //! `multicast_dns_services` announces services (RFC 6763, decision 0420).
 //! The separate feature `multicast_dns_lookup` asks for the addresses of other
 //! hosts, in [`Manager::resolve`](crate::Manager::resolve).
-//! See [Core #1128](https://github.com/xila-project/core/issues/1128) for the
-//! remaining address responder work.
-//!
 //! See [0349](../../../documentation/decisions/0349-write-a-minimal-multicast-dns-responder.md)
 //! for the implementation decision and size measurements, and
 //! [0449](../../../documentation/decisions/0449-limit-multicast-dns-answers-for-each-record.md)
-//! for the multicast times and the send queue.
+//! for the multicast times and the send queue, and
+//! [0450](../../../documentation/decisions/0450-answer-negatively-for-a-missing-ipv6-address.md)
+//! for the negative answer.
 
 use core::net::{Ipv4Addr, Ipv6Addr};
 

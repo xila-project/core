@@ -9,7 +9,7 @@
 use super::{
     Addresses, CLASS_ANY, CLASS_INTERNET, Event, FLAGS_RESPONSE, HEADER_SIZE, LEGACY_TIME_TO_LIVE,
     MAXIMUM_ADDRESSES, MAXIMUM_HOST_NAME_LENGTH, MAXIMUM_MESSAGE_SIZE, Name, TIME_TO_LIVE, TOP_BIT,
-    TYPE_ANY, Writer, read_record, read_u16,
+    TYPE_ANY, Writer, lacks_ipv6, read_record, read_u16,
 };
 use crate::multicast_dns::configuration::is_valid_host_name;
 
@@ -343,8 +343,9 @@ impl Services {
             core::net::IpAddr::V6(_) => !question.known_ipv6,
         };
         let count = addresses.iter().filter(is_wanted).count() as u16;
+        let negative = lacks_ipv6(addresses, question, legacy);
         let (answers, additional) = match (asks_host, selected) {
-            (true, _) => (records + count, 0),
+            (true, _) => (records + count + u16::from(negative), 0),
             (false, 0) => (records, 0),
             (false, _) => (records, count),
         };
@@ -408,6 +409,10 @@ impl Services {
                 writer.shared_name(&mut target, host);
                 writer.address_record_body(address, unique_class, time_to_live);
             }
+        }
+        if negative {
+            writer.shared_name(&mut target, host);
+            writer.no_ipv6_record(target?, unique_class, time_to_live);
         }
         writer.finish()
     }

@@ -29,6 +29,8 @@ const HEADER_SIZE: usize = 12;
 const TYPE_A: u16 = 1;
 /// The record type of an IPv6 address.
 const TYPE_AAAA: u16 = 28;
+/// The record type that lists the types of a name (RFC 6762 section 6.1).
+const TYPE_NSEC: u16 = 47;
 /// The question type that matches every record type.
 const TYPE_ANY: u16 = 255;
 /// The class Internet. In a question, the top bit asks for a unicast answer.
@@ -514,6 +516,14 @@ impl<'a> Writer<'a> {
         self.bytes(data);
     }
 
+    /// The rest of an NSEC record after its name, which is at `name`: the name
+    /// has A records and no other type. The next name of the record is the
+    /// name itself, and the bit map of block 0 has the type 1.
+    fn no_ipv6_record(&mut self, name: usize, class: u16, time_to_live: u32) {
+        let [high, low] = (0xC000 | name as u16).to_be_bytes();
+        self.record_body(TYPE_NSEC, class, time_to_live, &[high, low, 0, 1, 0x40]);
+    }
+
     fn finish(self) -> Option<usize> {
         (!self.overflow).then_some(self.length)
     }
@@ -567,6 +577,17 @@ pub(crate) fn write_announcement(
     writer.finish()
 }
 
+/// Whether the answer to `question` says that the name has no IPv6 address
+/// (RFC 6762 section 6.1). A legacy querier does not know this use of NSEC. A
+/// host without an IPv4 address does not say what it lacks.
+fn lacks_ipv6(addresses: &Addresses, question: &Question, legacy: bool) -> bool {
+    !legacy
+        && question.wants_ipv6
+        && !question.known_ipv6
+        && addresses.first_ipv6().is_none()
+        && addresses.first_ipv4().is_some()
+}
+
 /// Write the answer to a question. `legacy` is true for a query from a port
 /// other than 5353: the answer repeats the identifier and the question, has a
 /// short time to live and no cache-flush bit (RFC 6762 section 6.7). The
@@ -588,7 +609,8 @@ pub(crate) fn write_answer(
         IpAddr::V4(_) => answer_ipv4,
         IpAddr::V6(_) => answer_ipv6,
     };
-    let answers = addresses.iter().filter(selected).count() as u16;
+    let negative = lacks_ipv6(addresses, question, legacy);
+    let answers = addresses.iter().filter(selected).count() as u16 + u16::from(negative);
     if answers == 0 {
         return Some(0);
     }
@@ -633,6 +655,14 @@ pub(crate) fn write_answer(
             writer.address_record_body(address, class, time_to_live);
             named = true;
         }
+    }
+    if negative {
+        if named {
+            writer.bytes(&[0xC0, HEADER_SIZE as u8]);
+        } else {
+            writer.name(name);
+        }
+        writer.no_ipv6_record(HEADER_SIZE, class, time_to_live);
     }
     for address in addresses.iter().filter(is_additional) {
         writer.address_record(address, class, time_to_live);
@@ -922,16 +952,25 @@ mod tests {
     }
 
     #[test]
-    fn a_question_with_no_address_of_the_asked_family_gets_no_answer() {
+    fn a_question_for_a_missing_ipv6_address_gets_a_negative_answer() {
         let name = Name::new("host");
         let mut addresses = Addresses::new();
         addresses.push(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 7)));
         let packet = query(b"host", TYPE_AAAA, CLASS_INTERNET);
         let question = question(read(&packet, &name, &addresses, false));
         let mut buffer = [0u8; MAXIMUM_MESSAGE_SIZE];
+        let length = write_answer(&mut buffer, &name, &addresses, &question, false).unwrap();
+        // The NSEC record, then the IPv4 address as an additional record.
+        let expected = [
+            b"\0\0\x84\0\0\0\0\x01\0\0\0\x01".as_slice(),
+            b"\x04host\x05local\0\0\x2f\x80\x01\0\0\0\x78\0\x05\xc0\x0c\0\x01\x40",
+            b"\xc0\x0c\0\x01\x80\x01\0\0\0\x78\0\x04\xc0\0\x02\x07",
+        ];
+        assert_eq!(buffer[..length], expected.concat());
         assert_eq!(
-            write_answer(&mut buffer, &name, &addresses, &question, false),
-            Some(0)
+            write_answer(&mut buffer, &name, &addresses, &question, true),
+            Some(0),
+            "a legacy querier"
         );
     }
 
