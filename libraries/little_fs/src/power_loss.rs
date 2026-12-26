@@ -47,8 +47,9 @@ use crate::{File, FileSystem, Options};
 /// (a transient I/O error, not a power loss). `torn_at` applies half of that
 /// program's buffer and then fails like a power loss. `fail_read_at` with
 /// `failing_read_length` fails a window of consecutive reads starting at that read,
-/// then the device recovers.
-struct FaultDevice {
+/// then the device recovers. `damage_next` damages the next blocks that a program
+/// operation uses: they accept each program operation, but do not store it.
+pub(crate) struct FaultDevice {
     inner: MemoryDevice<512>,
     progs: AtomicUsize,
     erases: AtomicUsize,
@@ -59,10 +60,12 @@ struct FaultDevice {
     fail_read_at: AtomicUsize,
     failing_read_length: AtomicUsize,
     failed: AtomicBool,
+    damage_count: AtomicUsize,
+    damaged_blocks: std::sync::Mutex<alloc::vec::Vec<Size>>,
 }
 
 impl FaultDevice {
-    fn new(size: usize) -> &'static Self {
+    pub(crate) fn new(size: usize) -> &'static Self {
         Box::leak(Box::new(Self {
             inner: MemoryDevice::<512>::new(size),
             progs: AtomicUsize::new(0),
@@ -74,14 +77,16 @@ impl FaultDevice {
             fail_read_at: AtomicUsize::new(usize::MAX),
             failing_read_length: AtomicUsize::new(1),
             failed: AtomicBool::new(false),
+            damage_count: AtomicUsize::new(0),
+            damaged_blocks: Default::default(),
         }))
     }
 
-    fn progs(&self) -> usize {
+    pub(crate) fn progs(&self) -> usize {
         self.progs.load(Ordering::SeqCst)
     }
 
-    fn reset_progs(&self) {
+    pub(crate) fn reset_progs(&self) {
         self.progs.store(0, Ordering::SeqCst);
     }
 
@@ -94,7 +99,7 @@ impl FaultDevice {
     }
 
     /// Simulate a power loss after `count` program operations.
-    fn fail_after(&self, count: usize) {
+    pub(crate) fn fail_after(&self, count: usize) {
         self.fail_after.store(count, Ordering::SeqCst);
     }
 
@@ -119,7 +124,28 @@ impl FaultDevice {
         self.failing_read_length.store(len, Ordering::SeqCst);
     }
 
-    fn allow_all(&self) {
+    /// Damage the next `count` blocks that a program operation uses, except the
+    /// superblock pair, which LittleFS cannot move.
+    pub(crate) fn damage_next(&self, count: usize) {
+        self.damage_count.store(count, Ordering::SeqCst);
+    }
+
+    fn is_damaged(&self, position: Size) -> bool {
+        let block = position / 512;
+        let mut damaged_blocks = self.damaged_blocks.lock().unwrap();
+        if damaged_blocks.contains(&block) {
+            return true;
+        }
+        let damaged = block > 1 && damaged_blocks.len() < self.damage_count.load(Ordering::SeqCst);
+        if damaged {
+            damaged_blocks.push(block);
+        }
+        damaged
+    }
+
+    pub(crate) fn allow_all(&self) {
+        self.damage_count.store(0, Ordering::SeqCst);
+        self.damaged_blocks.lock().unwrap().clear();
         self.fail_after.store(usize::MAX, Ordering::SeqCst);
         self.fail_at.store(usize::MAX, Ordering::SeqCst);
         self.torn_at.store(usize::MAX, Ordering::SeqCst);
@@ -175,6 +201,9 @@ impl DirectBaseOperations for FaultDevice {
                 return Poll::Ready(Err(error));
             }
             return Poll::Ready(Err(io_error::Kind::InputOutput));
+        }
+        if self.is_damaged(position) {
+            return Poll::Ready(Ok(buffer.len()));
         }
         self.inner.write(cx, buffer, position)
     }

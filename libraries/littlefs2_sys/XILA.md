@@ -34,3 +34,32 @@ it. After a power cut between the two commits, the file was missing until the
 first change of the volume. The patch is the change of
 littlefs-project/littlefs#1232, which is not merged. Remove it when an update of
 LittleFS contains it.
+
+In both copies, the scan for free blocks waits while a directory is between two
+blocks (xila-project/core#1575). To move a directory, LittleFS first writes the
+new block in the parent, then in the list of all directories. The scan follows
+the list only. After a power cut between the two commits, the scan did not see
+the files that only the new block names, and a later write could replace their
+data. The field `desynced` of `lfs_t` records this state from the first commit,
+or from a mount that finds it, until the second commit or the repair:
+
+- `lfs_alloc` gives the blocks that it knows, but does not start a scan. It
+  returns `LFS_ERR_NOSPC`, and LittleFS then writes the directory to its present
+  blocks. Wear levelling moves it at a later time.
+- `lfs_dir_compact` does not report a move when the directory did not move.
+  Without this, the commit does not contain the global state, and a second power
+  cut can delete another file.
+- `lfs_dir_compact` lets `lfs_alloc` scan for one block when it must replace a
+  damaged block. Without this, the volume accepts no change until a format. It
+  then drops the window of this scan, but keeps its position, so that the next
+  scan does not offer the same block again.
+- `lfs_fs_deorphan` repairs an entry of the list one time only in each pass.
+  After renames of nested directories, two directories can name the same
+  directory, and LittleFS then repaired the entry without end. This also occurs
+  without a power cut.
+
+Limit: the scan for the replacement of a damaged block can offer a block of a
+file that only the new directory block names. The file is then lost, and in rare
+cases each later scan fails, so that the volume accepts no change. This needs a
+power cut between the two commits and damaged blocks at the repair. The upstream
+project has no correction for these faults.
