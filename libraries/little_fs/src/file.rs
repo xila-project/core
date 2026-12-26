@@ -41,9 +41,10 @@ pub(crate) struct File {
 
 // The open file context must stay small on devices with 256 KB of RAM. The
 // attribute buffer it carries lives in the context for as long as the file is
-// open: 160 bytes on 32-bit targets, 200 bytes on 64-bit hosts.
+// open: 160 bytes on 32-bit targets, 200 bytes on 64-bit hosts. The 32-bit
+// devices align `u64` to 8 bytes. i686 aligns it to 4 bytes, so round up.
 const _: () = assert!(
-    core::mem::size_of::<File>()
+    core::mem::size_of::<File>().next_multiple_of(8)
         == if core::mem::size_of::<usize>() == 4 {
             160
         } else {

@@ -103,24 +103,68 @@ outside these counts.
 The RSA test reached 57,196 bytes of client heap during reads. Those x86-64
 results predate the Key Usage changes.
 
-The fixtures below ran with the record guard on 32-bit Linux (`i686-unknown-linux-gnu`), with
-Rust 1.97.0 and WebPKI 0.104.0-alpha.9. The measurement build bypassed a
-LittleFS size assertion because i686 aligns the file structure differently
-from the supported 32-bit embedded targets. It did not change the
-structure. The same heap exclusions apply.
+### 32-bit heap, 2026-12-26
 
-| 32-bit server fixture | Heap retained after request | Handshake heap peak | Additional response heap peak |
+These values replace the first 32-bit values of the record. They ran on
+`i686-unknown-linux-gnu` with Rust 1.100.0, GCC 14.2.0 for the C code, the
+unoptimized `test` profile, Rustls 0.23.48, WebPKI 0.104.0-alpha.9 and RSA
+0.10.0. This command needs the 32-bit Rust library and a C compiler with
+32-bit libraries:
+
+```sh
+cargo test --locked -p xila-network --lib --target i686-unknown-linux-gnu \
+  --features transport_layer_security measure_tls_heap_peaks -- --ignored --nocapture
+```
+
+The test allocator adds the requested sizes of the heap allocations of the
+client thread. The count starts before the creation of the TLS session and
+stops after the response. A reallocation counts the old and the new block at
+the same time. The count does not include:
+
+- the stack, static data and memory that was allocated before the session;
+- the headers, alignment and fragmentation of a device allocator;
+- allocations of C code;
+- the test server, which runs on its own thread of the same process;
+- TCP socket buffers, because the test uses a socket of the host;
+- the read destination of the caller.
+
+Each range gives three runs. The test makes new keys in each run, so the
+certificate sizes change by some bytes. All chains have a leaf, one
+intermediate and a root anchor. All RSA keys are one 2,048-bit key.
+
+| Server fixture | Heap retained after request | Handshake heap peak | Additional response heap peak | Heap peak during response |
+|---|---:|---:|---:|---:|
+| ECDSA P-256, 512-byte record limit | 22,846-22,848 B | 25,051-25,055 B | 963 B | 23,809-23,811 B |
+| ECDSA P-256, full-size record | 22,845-22,847 B | 25,049-25,053 B | 32,717 B | 55,562-55,564 B |
+| ECDSA P-256, chain near the 12 KiB limit, 512-byte record limit | 34,194-34,198 B | 47,747-47,755 B | 963 B | 35,157-35,161 B |
+| RSA root and leaf, ECDSA intermediate, full-size record | 23,181-23,182 B | 31,994-31,996 B | 32,717 B | 55,898-55,899 B |
+| RSA only, full-size record | 23,516 B | 32,664 B | 32,717 B | 56,233 B |
+
+The anchor file is 241 bytes for ECDSA and 413 bytes for RSA. The first
+connection of the service, which also writes the lower time limit, gives the
+same values as the next one within 6 bytes.
+
+The size of the response record sets the response peak, not the certificate
+algorithm. The test reads 99 bytes in each call, so the client must keep the
+rest of each record. With both 4,096-byte TCP buffers added, the largest
+value is 64,425 bytes.
+
+The first 32-bit measurement (Rust 1.97.0) used the ECDSA fixtures and the
+fixture with the RSA root and leaf. Compared with it:
+
+| Server fixture | Heap retained | Handshake peak | Heap peak during response |
 |---|---:|---:|---:|
-| ECDSA P-256, 512-byte record limit | 22,494 B | 24,268 B | 963 B |
-| ECDSA P-256, chain within 48 bytes of the 12 KiB limit | 33,971 B | 47,222 B | 963 B |
-| RSA, full-size response record with no record size limit | 22,889 B | 36,066 B | 32,717 B |
+| ECDSA, 512-byte records, first values | 22,494 B | 24,268 B | 23,457 B |
+| ECDSA, chain near the limit, first values | 33,971 B | 47,222 B | 34,934 B |
+| RSA root and leaf, first values | 22,889 B | 36,066 B | 55,606 B |
 
-The RSA fixture reached 55,606 bytes of client heap during reads, or
-63,798 bytes with both 4,096-byte TCP buffers added. The fixtures that
-exceed the byte or entry limit each peaked at 23,177 bytes before the
-guard rejected the chain. Each peer chain can
-require up to eight anchor lookups. The service reads one file at a time
-and skips repeated issuer names.
+The RSA handshake peak is about 4 KB lower. All other values are 0.2 KB to
+0.8 KB higher, so the first values are not an upper limit. The cause of the
+increase was not examined.
+
+The first measurement also found that each chain above the byte or entry limit
+peaked at 23,177 bytes before the guard rejected it. This case was not
+measured again.
 
 In the initial WT32-SC01 Plus measurement, the Espressif Rust 1.97.0.0 compiler aborts with
 `Cannot select: XtensaISD::PCREL_WRAPPER` when the TLS code is linked.
