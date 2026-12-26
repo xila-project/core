@@ -10,6 +10,7 @@ use embassy_sync::{
     channel::Channel,
     signal::Signal,
 };
+use file_system::readiness::notify_readiness;
 use io_error::{Kind, Result};
 use minimq::{
     Buffers, ConfigBuilder, ConnectEvent, Connection, Error, InboundPublish, Io, Op, Protocol,
@@ -199,6 +200,7 @@ pub(super) async fn run(
     });
     // Release a writer that waits for room in the command queue.
     shared.commands.clear();
+    notify_readiness();
     if !closed {
         // An empty frame ends the stream. The reader builds the last event from the state,
         // so the end of the session needs no allocation. The application may never read
@@ -323,6 +325,7 @@ async fn execute(
 async fn send_event(shared: &Shared, event: Vec<u8>) {
     if !shared.closed.load(Ordering::Acquire) {
         let _ = select(shared.events.send(event), shared.wait_closed()).await;
+        notify_readiness();
     }
 }
 
@@ -347,7 +350,13 @@ pub(super) async fn serve(
                 Err(error) => Err(error_kind(error)),
             }
         };
-        match select3(shared.commands.receive(), shared.wait_closed(), progress).await {
+        let command = async {
+            let command = shared.commands.receive().await;
+            // The queue has room again.
+            notify_readiness();
+            command
+        };
+        match select3(command, shared.wait_closed(), progress).await {
             Either3::First(command) => match Command::parse(&command)? {
                 Command::Disconnect => return Ok(true),
                 command => {

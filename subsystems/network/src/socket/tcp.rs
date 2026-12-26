@@ -38,6 +38,14 @@ impl TcpSocket {
         self.context.with_mutable(f).await
     }
 
+    /// Run `f` on the socket. Return `None` when another task holds the stack.
+    #[cfg(feature = "tcp_client_device")]
+    pub(crate) fn try_with<R>(&self, f: impl FnOnce(&tcp::Socket<'static>) -> R) -> Option<R> {
+        self.context
+            .stack
+            .try_with(|stack| f(stack.sockets.get(self.context.handle)))
+    }
+
     pub fn poll_with<F, R>(&self, context: &mut Context<'_>, f: F) -> Poll<R>
     where
         F: FnOnce(&tcp::Socket, &mut Context<'_>) -> Poll<R>,

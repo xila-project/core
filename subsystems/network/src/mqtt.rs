@@ -36,6 +36,14 @@
 //! The application must write `DISCONNECT` and read until `DISCONNECTED` when it needs the end
 //! state of the session. It must wait for the results of its commands before `DISCONNECT`.
 //!
+//! # Readiness
+//!
+//! A readiness probe looks at the session of its opening. During a session, the device is ready
+//! to read when an event waits, and ready to write when the command queue has room. Before
+//! `CONNECT` and after the end of the session, both directions are ready, because an operation
+//! returns at once. The end of the session also reports `HANGUP`. The session task notifies the
+//! readiness hub after each of these changes, when the network stack woke it.
+//!
 //! # Size of a command
 //!
 //! `write` fails with `MessageTooLarge` when a frame is not at least eight bytes shorter than the

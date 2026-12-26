@@ -10,7 +10,7 @@ use core::{future::Future, future::poll_fn, time::Duration};
 
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use file_system::{BaseOperations, Context};
+use file_system::{BaseOperations, CharacterDevice, Context, ReadyEvents};
 use io_error::Kind;
 use minimq::{Buffers, ConfigBuilder, Protocol, Session};
 
@@ -21,7 +21,7 @@ use super::{
 };
 use crate::{
     Port, TcpSocket,
-    tests::{initialize, task_manager},
+    tests::{initialize, task_manager, wait_ready},
 };
 
 const HOST: [u8; 4] = [127, 0, 0, 1];
@@ -794,6 +794,84 @@ async fn session(
     send(&mut listener, accepted).await;
     assert_eq!(event(device, context, 64).await[0], 0x81);
     listener
+}
+
+/// Probe one time.
+fn probe(device: &MqttClientDevice, context: &Context, interests: ReadyEvents) -> ReadyEvents {
+    device.readiness(context, interests).unwrap().unwrap()
+}
+
+#[task::test]
+async fn each_session_has_its_own_readiness() {
+    within(async {
+        const PORT: u16 = 51255;
+        const BOTH: ReadyEvents = ReadyEvents::READ.union(ReadyEvents::WRITE);
+        let manager = initialize().await;
+        let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+        let mut first = open(&device);
+        let mut second = open(&device);
+        assert_eq!(probe(&device, &first, BOTH), BOTH);
+        let mut first_broker = session(&device, &mut first, 4, PORT).await;
+
+        // A command waits in the queue until the broker accepts the second session.
+        let mut second_broker = listen(PORT + 1).await;
+        write(&device, &mut second, &connect(4, 1, 0, PORT + 1, "y"))
+            .await
+            .unwrap();
+        write(&device, &mut second, &publish(0, "d", b"1"))
+            .await
+            .unwrap();
+        assert_eq!(probe(&device, &second, BOTH), ReadyEvents::empty());
+        let (events, ()) =
+            embassy_futures::join::join(wait_ready(&device, &second, ReadyEvents::WRITE), async {
+                accept(&mut second_broker, PORT + 1).await;
+                packet(&mut second_broker).await;
+                send(&mut second_broker, &[0x20, 2, 0, 0]).await;
+            })
+            .await;
+        assert_eq!(events, ReadyEvents::WRITE);
+        assert_eq!(event(&device, &mut second, 64).await[0], 0x81);
+
+        // A message for one session ends the wait for this session only.
+        assert_eq!(probe(&device, &first, BOTH), ReadyEvents::WRITE);
+        let (events, ()) =
+            embassy_futures::join::join(wait_ready(&device, &first, ReadyEvents::READ), async {
+                task::sleep(Duration::from_millis(50)).await;
+                send(&mut first_broker, &[0x30, 4, 0, 1, b'd', b'1']).await;
+            })
+            .await;
+        assert_eq!(events, ReadyEvents::READ);
+        assert_eq!(
+            probe(&device, &second, ReadyEvents::READ),
+            ReadyEvents::empty()
+        );
+        // The rest of an event that the application read in part is ready.
+        let mut byte = [0];
+        assert_eq!(read(&device, &mut first, &mut byte).await, Ok(1));
+        assert_eq!(probe(&device, &first, ReadyEvents::READ), ReadyEvents::READ);
+        while probe(&device, &first, ReadyEvents::READ) == ReadyEvents::READ {
+            read(&device, &mut first, &mut byte).await.unwrap();
+        }
+
+        // The end of the session.
+        let (events, ()) =
+            embassy_futures::join::join(wait_ready(&device, &second, ReadyEvents::READ), async {
+                task::sleep(Duration::from_millis(50)).await;
+                second_broker.close_forced().await;
+            })
+            .await;
+        assert_eq!(events, ReadyEvents::READ | ReadyEvents::HANGUP);
+        assert_eq!(event(&device, &mut second, 64).await[0], 0x83);
+        assert_eq!(read(&device, &mut second, &mut [0; 8]).await, Ok(0));
+        assert_eq!(
+            probe(&device, &first, ReadyEvents::READ),
+            ReadyEvents::empty()
+        );
+        device.close(&mut first).unwrap();
+        device.close(&mut second).unwrap();
+        first_broker.close_forced().await;
+    })
+    .await;
 }
 
 /// Check that the device has no event now.

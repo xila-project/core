@@ -1,0 +1,79 @@
+# 0465. Give the opening to the readiness probe
+
+- Status: Proposed
+- Date: 2026-12-27
+- Source: Recorded ([Core #1644](https://github.com/xila-project/core/issues/1644))
+- Crates: `xila-file-system`, `xila-virtual-file-system`, `xila-network`
+- Amends: [0399](0399-add-a-tcp-client-device.md)
+- Review trigger: a device needs a waker of the task in its probe, or a probe must read private data of the opening.
+
+## Context
+
+`CharacterDevice::readiness` received the requested events only. The TCP client
+and the MQTT client keep one connection for each opening, so they could not
+answer for the node. A poll reported them as ready at once, and a program had to
+try and sleep in a loop.
+
+A probe does not use the open file. Another task can read the file during the
+poll, or close it, and the probe must not keep a connection or the end of a
+pipe. The context of an opening is one owned value, which `read` and `write`
+change. A probe thus cannot refer to it.
+
+## Decision
+
+1. `readiness` receives a `Context`. `Context` can hold shared data in place of
+   private data. `Context::new_shared` makes it, and `Context::share` gives the
+   same data to another context. The probe of a file holds such a context. For
+   private data, the context of the probe is empty.
+2. The openings of a device are counted by the device, not by the number of
+   contexts. A probe does not keep a connection. After the close, its device
+   reports the end.
+3. The TCP and the MQTT client keep their state as shared data and have a probe.
+   A direction is ready when an operation returns at once, also with an error or
+   with the end of the stream.
+4. No new task or timer exists. The runner of the network stack already notifies
+   the readiness hub after a poll that changed a socket, where the stack also
+   wakes the sockets. The connection task of the TCP client notifies the hub at
+   the end of the attempt. The session task of the MQTT client notifies it after
+   it queued an event, took a command or ended.
+5. The network stack library reports no change when it ends a connection without
+   a packet: the time limit expired and the link is down, or the interface lost
+   the address of the connection. The stack thus also compares the number of
+   active connections before and after each poll.
+6. A probe that finds the stack locked reports no event and notifies the hub, so
+   that each waiter tries again.
+
+## Impact on the design priorities
+
+- Flash memory: 32 bytes for each build. The probe of the TCP client adds 232
+  bytes and the probe of the MQTT client adds 88 bytes. Measured on 27 December
+  2026 with the size probe for `thumbv7em-none-eabihf`, against the commit before
+  this change: 188,240 to 188,272 bytes (default), 201,576 to 201,840
+  (`tcp_client_device`) and 228,056 to 228,176 (`mqtt`).
+- RAM: static RAM does not change (168 bytes). A `Context` grows by one tag,
+  from 8 to 12 bytes on a 32-bit target (calculated), for each open file. An
+  opening of the TCP or the MQTT client needs one allocation, before two.
+- Processor time: a program that waits for a connection does not poll. Each
+  change of any socket wakes all the waiters of the hub, as before.
+- Security and stability: a probe can run after the close. It then reads only
+  the shared state, which has no socket.
+
+## Alternatives that were rejected
+
+- A second function with the context. It gives two functions for one question and
+  one more entry in each device table.
+- A reference to the open file in the poll. The file can be closed during the
+  poll, and a read holds an exclusive reference to it.
+- A copy of the context with `clone_context`. It counts as an opening, so a poll
+  keeps the connection after the close.
+- Shared data for each device. Most devices change their data and need an owner.
+
+## Consequences
+
+- Each implementation of `CharacterDevice::readiness` and
+  `DirectCharacterDevice::readiness` receives one more parameter. The context of
+  a direct device is always empty.
+- A connection that the server reset reports `HANGUP` and both directions, but
+  not `ERROR`. The next read returns the error.
+- The poll of a native TCP socket uses the same hub, so it now also ends when a
+  connection ends without a packet.

@@ -24,8 +24,18 @@
 //! # Readiness
 //!
 //! `read`, `write` and `CONNECT` register their waker when they are pending. A
-//! readiness probe of the node does not look at the connection: it reports the
-//! directions that the opening allows, as for the MQTT client device.
+//! readiness probe looks at the connection of its opening:
+//!
+//! - Before `CONNECT` and after a failure, `read` and `write` return an error at
+//!   once, so both directions are ready. A failure also reports `ERROR` and
+//!   `HANGUP`.
+//! - During the connection attempt, no direction is ready.
+//! - A connection is ready to read when data waits or when the server closed its
+//!   side, and ready to write when the socket buffer has room. The end of both
+//!   sides reports `HANGUP`.
+//!
+//! The stack runner notifies the readiness hub after a poll that changed a
+//! socket, and the connection task notifies it at the end of the attempt.
 
 use alloc::boxed::Box;
 use core::{
@@ -48,7 +58,8 @@ use embassy_sync::{
 };
 use file_system::{
     BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
-    MountOperations, Path, Permission, Permissions, Size, Special,
+    MountOperations, Path, Permission, Permissions, ReadyEvents, Size, Special,
+    readiness::notify_readiness,
 };
 use io_error::{Kind, Result};
 use portable_atomic::{AtomicUsize, Ordering};
@@ -153,14 +164,22 @@ impl TcpClientDevice {
             .await
     }
 
-    fn shared(context: &Context) -> Result<&Arc<Shared>> {
+    fn shared(context: &Context) -> Result<&Shared> {
         context
-            .get_private_data_of_type::<Arc<Shared>>()
+            .get_shared_data_of_type::<Shared>()
+            .ok_or(Kind::InvalidState)
+    }
+
+    /// Return the state for the task of the opening.
+    fn owned(context: &Context) -> Result<Arc<Shared>> {
+        context
+            .share()
+            .take_shared_data_of_type()
             .ok_or(Kind::InvalidState)
     }
 
     /// Check the parameters and start the connection task.
-    fn connect(&self, shared: &Arc<Shared>, parameters: ConnectParameters) -> Result<()> {
+    fn connect(&self, worker: Arc<Shared>, parameters: ConnectParameters) -> Result<()> {
         if parameters.version != ABI_VERSION || parameters.reserved != 0 {
             return Err(Kind::InvalidArgument);
         }
@@ -181,7 +200,7 @@ impl TcpClientDevice {
             return Err(Kind::InvalidArgument);
         }
 
-        let (manager, worker) = (self.manager, shared.clone());
+        let manager = self.manager;
         let spawned = self.task_manager.spawn_send(
             task::Manager::ROOT_TASK_IDENTIFIER,
             "TCP connection",
@@ -230,6 +249,7 @@ async fn run_connection(manager: &'static Manager, shared: &Shared, parameters: 
         state.waker.wake();
         None
     });
+    notify_readiness();
     if let Some(socket) = unused {
         close_socket(socket);
     }
@@ -237,19 +257,19 @@ async fn run_connection(manager: &'static Manager, shared: &Shared, parameters: 
 
 impl BaseOperations for TcpClientDevice {
     fn open(&self, context: &mut Context) -> Result<()> {
-        context.set_private_data(Box::new(Arc::new(Shared {
+        *context = Context::new_shared(Shared {
             state: Mutex::new(RefCell::new(State {
                 connection: Connection::Idle,
                 waker: WakerRegistration::new(),
             })),
             cancelled: Signal::new(),
             openings: AtomicUsize::new(1),
-        })));
+        });
         Ok(())
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        if let Some(shared) = context.take_private_data_of_type::<Arc<Shared>>()
+        if let Some(shared) = context.take_shared_data_of_type::<Shared>()
             && shared.openings.fetch_sub(1, Ordering::AcqRel) == 1
         {
             let connection = shared.with_state(|state| {
@@ -260,6 +280,8 @@ impl BaseOperations for TcpClientDevice {
             if let Connection::Connected(socket) = connection {
                 close_socket(socket);
             }
+            // A probe can outlive the opening.
+            notify_readiness();
         }
         Ok(())
     }
@@ -306,13 +328,14 @@ impl BaseOperations for TcpClientDevice {
             idle
         });
         if claimed
-            && let Err(error) =
-                CONNECT::cast_input(input).and_then(|parameters| self.connect(shared, *parameters))
+            && let Err(error) = CONNECT::cast_input(input)
+                .and_then(|parameters| self.connect(Self::owned(context)?, *parameters))
         {
             shared.with_state(|state| {
                 state.connection = Connection::Idle;
                 state.waker.wake();
             });
+            notify_readiness();
             return Poll::Ready(Err(error));
         }
         shared.poll_socket(cx, |_, _| Poll::Ready(Ok(())))
@@ -321,12 +344,34 @@ impl BaseOperations for TcpClientDevice {
     fn clone_context(&self, context: &Context) -> Result<Context> {
         let shared = Self::shared(context)?;
         shared.openings.fetch_add(1, Ordering::AcqRel);
-        Ok(Context::new(Some(shared.clone())))
+        Ok(context.share())
     }
 }
 
 impl MountOperations for TcpClientDevice {}
-impl CharacterDevice for TcpClientDevice {}
+impl CharacterDevice for TcpClientDevice {
+    fn readiness(&self, context: &Context, interests: ReadyEvents) -> Result<Option<ReadyEvents>> {
+        let events = Self::shared(context)?.with_state(|state| match &state.connection {
+            Connection::Idle => Some(interests),
+            Connection::Connecting => Some(ReadyEvents::empty()),
+            Connection::Failed(_) => Some(interests | ReadyEvents::ERROR | ReadyEvents::HANGUP),
+            Connection::Connected(socket) => socket.try_with(|socket| {
+                let mut events = ReadyEvents::empty();
+                // An operation on a direction that ended returns at once.
+                events.set(ReadyEvents::READ, socket.can_recv() || !socket.may_recv());
+                events.set(ReadyEvents::WRITE, socket.can_send() || !socket.may_send());
+                events &= interests;
+                events.set(ReadyEvents::HANGUP, !socket.is_active());
+                events
+            }),
+        });
+        Ok(Some(events.unwrap_or_else(|| {
+            // Another task holds the stack for a short time: let the waiters probe again.
+            notify_readiness();
+            ReadyEvents::empty()
+        })))
+    }
+}
 
 #[cfg(test)]
 mod tests;

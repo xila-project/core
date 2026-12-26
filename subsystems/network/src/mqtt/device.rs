@@ -1,11 +1,14 @@
 //! The MQTT client character device.
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 use core::task::{Context as TaskContext, Poll};
 
 use device::mqtt::{MAXIMUM_QUALITY, PROTOCOL_3_1_1};
-use file_system::{BaseOperations, CharacterDevice, Context, MountOperations, Size};
+use file_system::{
+    BaseOperations, CharacterDevice, Context, MountOperations, ReadyEvents, Size,
+    readiness::notify_readiness,
+};
 use io_error::{Kind, Result};
 use portable_atomic_util::Arc;
 use zeroize::Zeroizing;
@@ -61,20 +64,27 @@ impl MqttClientDevice {
         self
     }
 
-    fn shared(context: &Context) -> Result<&Arc<Shared>> {
+    fn shared(context: &Context) -> Result<&Shared> {
         context
-            .get_private_data_of_type::<Arc<Shared>>()
+            .get_shared_data_of_type::<Shared>()
+            .ok_or(Kind::InvalidState)
+    }
+
+    /// Return the state for the task of the opening.
+    fn owned(context: &Context) -> Result<Arc<Shared>> {
+        context
+            .share()
+            .take_shared_data_of_type()
             .ok_or(Kind::InvalidState)
     }
 
     /// Spawn the worker. The caller has set the phase to `Running`.
-    fn start(&self, shared: &Arc<Shared>, connect_frame: &[u8]) -> Result<()> {
+    fn start(&self, worker: Arc<Shared>, connect_frame: &[u8]) -> Result<()> {
         let mut owned = Zeroizing::new(Vec::new());
         owned
             .try_reserve_exact(connect_frame.len())
             .map_err(|_| Kind::OutOfMemory)?;
         owned.extend_from_slice(connect_frame);
-        let worker = shared.clone();
         let (manager, tls, configuration) = (self.manager, self.tls, self.configuration);
         let spawned = self.task_manager.spawn_send(
             task::Manager::ROOT_TASK_IDENTIFIER,
@@ -93,12 +103,12 @@ impl MqttClientDevice {
 
 impl BaseOperations for MqttClientDevice {
     fn open(&self, context: &mut Context) -> Result<()> {
-        context.set_private_data(Box::new(Arc::new(Shared::new())));
+        *context = Context::new_shared(Shared::new());
         Ok(())
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        if let Some(shared) = context.take_private_data_of_type::<Arc<Shared>>()
+        if let Some(shared) = context.take_shared_data_of_type::<Shared>()
             && shared.openings.fetch_sub(1, Ordering::AcqRel) == 1
         {
             shared.close();
@@ -217,8 +227,11 @@ impl BaseOperations for MqttClientDevice {
         });
         match action? {
             Action::Start => {
-                if let Err(error) = self.start(shared, buffer) {
+                if let Err(error) =
+                    Self::owned(context).and_then(|worker| self.start(worker, buffer))
+                {
                     shared.with_state(|state| state.phase = Phase::Idle);
+                    notify_readiness();
                     return Poll::Ready(Err(error));
                 }
                 Poll::Ready(Ok(buffer.len()))
@@ -245,9 +258,25 @@ impl BaseOperations for MqttClientDevice {
     fn clone_context(&self, context: &Context) -> Result<Context> {
         let shared = Self::shared(context)?;
         shared.openings.fetch_add(1, Ordering::AcqRel);
-        Ok(Context::new(Some(shared.clone())))
+        Ok(context.share())
     }
 }
 
 impl MountOperations for MqttClientDevice {}
-impl CharacterDevice for MqttClientDevice {}
+impl CharacterDevice for MqttClientDevice {
+    fn readiness(&self, context: &Context, interests: ReadyEvents) -> Result<Option<ReadyEvents>> {
+        let shared = Self::shared(context)?;
+        let (phase, partial) = shared.with_state(|state| (state.phase, state.partial.is_some()));
+        // Without a session, an operation returns at once.
+        let running = phase == Phase::Running;
+        let mut events = ReadyEvents::empty();
+        events.set(
+            ReadyEvents::READ,
+            !running || partial || !shared.events.is_empty(),
+        );
+        events.set(ReadyEvents::WRITE, !running || !shared.commands.is_full());
+        events &= interests;
+        events.set(ReadyEvents::HANGUP, phase == Phase::Finished);
+        Ok(Some(events))
+    }
+}
