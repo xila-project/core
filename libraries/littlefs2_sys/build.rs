@@ -89,6 +89,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "volume_statistics")]
     builder.define("XILA_VOLUME_STATISTICS", None);
 
+    #[cfg(feature = "stepped_block_scan")]
+    builder.define("XILA_STEPPED_BLOCK_SCAN", None);
+
     builder.compile("lfs-sys");
 
     let bindgen = bindgen::Builder::default()
@@ -100,6 +103,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     #[cfg(feature = "multiversion")]
     let bindgen = bindgen.clang_arg("-DLFS_MULTIVERSION");
+
+    #[cfg(feature = "stepped_block_scan")]
+    let bindgen = bindgen.clang_arg("-DXILA_STEPPED_BLOCK_SCAN");
 
     let mut bindings_builder = bindgen
         .derive_default(true)

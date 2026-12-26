@@ -34,3 +34,27 @@ it. After a power cut between the two commits, the file was missing until the
 first change of the volume. The patch is the change of
 littlefs-project/littlefs#1232, which is not merged. Remove it when an update of
 LittleFS contains it.
+
+In `littlefs/`, with the Cargo feature `stepped_block_scan`, the function
+`lfs_fs_scan_step` does the work of `lfs_alloc_scan` in short steps
+(xila-project/core#1496). Other operations can run between two steps:
+
+- The steps keep their position in `lfs_t`, which grows by 24 bytes.
+- The lookahead window is empty until the last step. An allocation between two
+  steps thus does its own complete scan.
+- Each program operation starts the steps again, because a commit can move a
+  reference to a part of the tree that the scan already passed. An allocation
+  has the same effect. A change of the list of open files starts only that part
+  again. After four such changes, the next write that needs the scan does it
+  without steps. Only `lfs_fs_scan_step` sets this count to zero.
+- While a move or an orphan is pending, there are no steps. A scan can then miss
+  the blocks of a renamed file.
+- After a full window, one pass counts the used blocks of each region of the
+  volume. The scan then continues at a region with a free block.
+
+The steps must mark the same blocks as `lfs_fs_traverse_`, with the same flags of
+an open file (`LFS_F_DIRTY`, `LFS_F_DUSTY`, `LFS_F_WRITING`, `LFS_F_INLINE`). A
+missed block can lose data without an error. Compare the two functions after an
+update of LittleFS. `lfs_scan_pairs` and `lfs_scan_files` use the rules of its two
+loops, but the order of the blocks is different. LittleFS 3 (branch `v3-alpha`) has steps in
+`lfs3_fs_gc` with the same rule to start again.

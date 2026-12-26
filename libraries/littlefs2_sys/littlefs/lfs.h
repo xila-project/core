@@ -458,6 +458,20 @@ typedef struct lfs {
         uint8_t *buffer;
     } lookahead;
 
+#ifdef XILA_STEPPED_BLOCK_SCAN
+    // Xila: the position of lfs_fs_scan_step
+    struct lfs_scan {
+        lfs_block_t pair[2];
+        lfs_block_t head;
+        lfs_off_t index;
+        lfs_size_t pairs;
+        uint16_t id;
+        uint8_t state;
+        uint8_t map : 2;
+        uint8_t restarts : 6;
+    } scan;
+#endif
+
     const struct lfs_config *cfg;
     lfs_size_t block_count;
     lfs_size_t name_max;
@@ -761,6 +775,17 @@ int lfs_fs_mkconsistent(lfs_t *lfs);
 // Returns a negative error code on failure. Accomplishing nothing is not
 // an error.
 int lfs_fs_gc(lfs_t *lfs);
+#endif
+
+#ifdef XILA_STEPPED_BLOCK_SCAN
+// Xila: do a part of the scan for free blocks before an allocation needs it
+//
+// Call it again while it returns a positive value. Other operations can run
+// between two calls. The unit of work is about one read of a block list.
+//
+// Returns 1 if the scan is not complete, 0 if an allocation of blocks can
+// start, LFS_ERR_NOSPC if no block is free, or another negative error code.
+int lfs_fs_scan_step(lfs_t *lfs, lfs_size_t blocks, lfs_size_t work);
 #endif
 
 #ifndef LFS_READONLY

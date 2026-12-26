@@ -442,6 +442,25 @@ impl FileSystemOperations for FileSystem {
         })
     }
 
+    /// Scan for free blocks in steps, if the known free blocks are not
+    /// sufficient. The mount is not locked between two steps.
+    #[cfg(feature = "stepped_block_scan")]
+    fn prepare_write(&self, context: &mut Context, position: Size, length: usize) -> Result<bool> {
+        // About 64 reads of a block list, or 8 files of a directory.
+        const STEP_WORK: u32 = 64;
+
+        self.operation_with_context(context, |file_system, file: &mut File| {
+            let blocks = file.blocks_for_write(file_system, position, length);
+            if blocks == 0 {
+                return Ok(false);
+            }
+            let state = convert_result(unsafe {
+                littlefs::lfs_fs_scan_step(file_system, blocks, STEP_WORK)
+            })?;
+            Ok(state != 0)
+        })
+    }
+
     fn supports_confined_namespace(&self) -> bool {
         true
     }
@@ -902,6 +921,13 @@ mod volume_statistics_tests;
 
 #[cfg(test)]
 mod pending_move_tests;
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_types,
+    reason = "host-only unit test counts device reads"
+)]
+mod block_scan_tests;
 
 #[cfg(test)]
 mod symlink_tests {
