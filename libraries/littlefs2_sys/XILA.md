@@ -85,3 +85,10 @@ removed file wrote its data to another file and returned success. The same
 occurred when a rename replaced an open file. littlefs-project/littlefs#1237 and
 littlefs-project/littlefs#1249 are the upstream proposals. Remove the patch when
 an update of LittleFS contains one of them.
+
+`lfs_dir_split` does not write the global state in the new pair
+(xila-project/core#1610). If the directory also moves to another block, only its
+new block names the new pair, and the list of directories does not contain them
+yet. After a power cut at that time, the record of a pending rename was lost, and
+the file had the old name and the new name. The commit that makes the new pair
+visible now contains the state.

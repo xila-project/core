@@ -10,17 +10,17 @@ use core::task::Waker;
 use file_system::DirectBaseOperations;
 
 const BLOCK_SIZE: usize = 512;
-const DEVICE_SIZE: usize = BLOCK_SIZE * 150;
+pub(super) const DEVICE_SIZE: usize = BLOCK_SIZE * 150;
 /// The number of attribute commits between two moves of a directory is lower.
 const COMMIT_COUNT: usize = 24;
 /// An operation that needs more program operations does not end.
 const OPERATION_LIMIT: usize = 1000;
 
-fn options() -> Options {
+pub(super) fn options() -> Options {
     Options::new(64).set_block_cycles(1)
 }
 
-fn copy(device: &FaultDevice) -> Vec<u8> {
+pub(super) fn copy(device: &FaultDevice) -> Vec<u8> {
     let mut image = alloc::vec![0; DEVICE_SIZE];
     let result = DirectBaseOperations::read(
         device,
@@ -32,7 +32,7 @@ fn copy(device: &FaultDevice) -> Vec<u8> {
     image
 }
 
-fn restore(device: &FaultDevice, image: &[u8]) {
+pub(super) fn restore(device: &FaultDevice, image: &[u8]) {
     device.allow_all();
     let result = DirectBaseOperations::write(
         device,
@@ -44,7 +44,7 @@ fn restore(device: &FaultDevice, image: &[u8]) {
 }
 
 /// Commit to the directory of the file, to bring it nearer to its next move.
-fn commit(device: &'static FaultDevice, path: &str) {
+pub(super) fn commit(device: &'static FaultDevice, path: &str) {
     let file_system = FileSystem::new(device, options()).unwrap();
     FileSystemOperations::set_attributes(
         &file_system,

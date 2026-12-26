@@ -990,6 +990,9 @@ mod pending_move_tests;
 mod interrupted_move_tests;
 
 #[cfg(test)]
+mod pending_move_repair_tests;
+
+#[cfg(test)]
 mod symlink_tests {
     use super::*;
     use file_system::{AccessFlags, DirectoryOperations, Path, SynchronousOperations};

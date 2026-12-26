@@ -1916,8 +1916,17 @@ static int lfs_dir_split(lfs_t *lfs,
     tail.tail[0] = dir->tail[0];
     tail.tail[1] = dir->tail[1];
 
+    // Xila: only dir names the tail. The commit that makes dir visible must
+    // contain the gstate, and this can be the commit of the parent.
+    lfs_gstate_t gstate = lfs->gstate;
+    lfs_gstate_t gdelta = lfs->gdelta;
+    lfs->gstate = lfs->gdisk;
+    lfs->gdelta = (lfs_gstate_t){0};
+
     // note we don't care about LFS_OK_RELOCATED
     int res = lfs_dir_compact(lfs, &tail, attrs, attrcount, source, split, end);
+    lfs->gstate = gstate;
+    lfs->gdelta = gdelta;
     if (res < 0) {
         return res;
     }
