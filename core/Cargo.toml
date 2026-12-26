@@ -86,6 +86,12 @@ volume_statistics = [
 # `file_system::CharacterDevice::open_for` (decision record 0447). A device that
 # uses them enables it.
 device_opener = ["virtual_file_system/device_opener"]
+# Yield while LittleFS scans for free blocks before a write (decision record
+# 0451). For boards with a large volume, such as a microSD card.
+stepped_block_scan = [
+  "virtual_file_system/stepped_block_scan",
+  "little_fs/stepped_block_scan",
+]
 # Factory reset and the boot-time recovery prompt for a lost password:
 # `authentication::recovery` (decision record 0348). The board crate chooses
 # it and the trigger. Off on boards with little flash.

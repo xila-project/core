@@ -48,6 +48,11 @@ volume_statistics = [
 # `DirectoryCapability::namespace`. The host of native programs
 # (`xila-abi-application`) enables it. See the crate README.
 namespace_capability = []
+# Yield while LittleFS scans for free blocks before a write. See the crate README.
+stepped_block_scan = [
+  "file_system/stepped_block_scan",
+  "little_fs/stepped_block_scan",
+]
 
 [dev-dependencies]
 testing_support = { workspace = true }

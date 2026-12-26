@@ -234,6 +234,44 @@ impl<'a> SynchronousFile<'a> {
         }
     }
 
+    /// Let the file system search free blocks for a write in steps. The caller
+    /// must return `Poll::Pending` after each step: the task is already woken.
+    ///
+    /// When the operation cannot yield, or on an error that the write itself
+    /// reports, the write does the search.
+    #[cfg(feature = "stepped_block_scan")]
+    pub(crate) fn poll_prepare_write(
+        &mut self,
+        cx: &mut core::task::Context<'_>,
+        length: usize,
+        offset: Option<Size>,
+    ) -> core::task::Poll<Result<()>> {
+        use core::task::Poll;
+
+        if !self.flags.get_access().contains(AccessFlags::Write)
+            || !crate::cooperative::can_yield(cx)
+        {
+            return Poll::Ready(Ok(()));
+        }
+        let Some(operations) = self.file_system_operations() else {
+            return Poll::Ready(Ok(()));
+        };
+        let position = match offset.or_else(|| self.append_position()) {
+            Some(position) => Ok(position),
+            None => self.cursor.position(),
+        };
+        let result = position
+            .and_then(|position| operations.prepare_write(&mut self.context, position, length));
+        match result {
+            Ok(true) => {
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }
+            Err(Kind::NoSpace) => Poll::Ready(Err(Kind::NoSpace)),
+            _ => Poll::Ready(Ok(())),
+        }
+    }
+
     pub(crate) fn poll_write(
         &mut self,
         cx: &mut core::task::Context<'_>,

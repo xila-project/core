@@ -140,6 +140,12 @@ impl Drop for YieldSuppression {
     }
 }
 
+/// Return `true` when a `Poll::Pending` gives the other tasks a pass: the waker
+/// reaches a task and no [`YieldSuppression`] exists.
+pub(crate) fn can_yield(context: &Context<'_>) -> bool {
+    !context.waker().data().is_null() && SUPPRESSIONS.load(Ordering::Relaxed) == 0
+}
+
 /// Take a due yield inside a poll function. When this returns `true`, the task
 /// is already woken and the caller must return `Poll::Pending`.
 ///
@@ -154,12 +160,11 @@ pub(crate) fn consume_yield(
     if !core::mem::replace(pending, false) {
         return false;
     }
-    let waker = context.waker();
-    if waker.data().is_null() || SUPPRESSIONS.load(Ordering::Relaxed) != 0 {
+    if !can_yield(context) {
         budget.keep_due();
         return false;
     }
-    waker.wake_by_ref();
+    context.waker().wake_by_ref();
     true
 }
 

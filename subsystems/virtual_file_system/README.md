@@ -106,6 +106,15 @@ Another program has the name of its file, which a user can choose. A device that
 uses the program enables the feature. A device that does not implement `open_for`
 does not change. See decision record 0447.
 
+## Search for free blocks
+
+LittleFS must read the block list of each file before it can use a new block. On
+a volume with much data, this holds the executor for a long time. With the
+optional `stepped_block_scan` feature, also available through the `xila` crate,
+`File::write` does this work in short steps and yields between them. The file
+system is not locked during a yield. A write that cannot yield does the work in
+one call. See decision record 0451 for the operations that have no steps.
+
 ## Metadata mutation
 
 Path and descriptor mutations share the owner/root authorization policy.
