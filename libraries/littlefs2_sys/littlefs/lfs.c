@@ -727,13 +727,13 @@ static lfs_stag_t lfs_dir_getslice(lfs_t *lfs, const lfs_mdir_t *dir,
     lfs_stag_t gdiff = 0;
 
     // synthetic moves
+    //
+    // The caller does not see the moved entry, so its id is the id of the
+    // next entry (littlefs-project/littlefs#1227).
     if (lfs_gstate_hasmovehere(&lfs->gdisk, dir->pair) &&
-            lfs_tag_id(gmask) != 0) {
-        if (lfs_tag_id(lfs->gdisk.tag) == lfs_tag_id(gtag)) {
-            return LFS_ERR_NOENT;
-        } else if (lfs_tag_id(lfs->gdisk.tag) < lfs_tag_id(gtag)) {
-            gdiff -= LFS_MKTAG(0, 1, 0);
-        }
+            lfs_tag_id(gmask) != 0 &&
+            lfs_tag_id(lfs->gdisk.tag) <= lfs_tag_id(gtag)) {
+        gdiff -= LFS_MKTAG(0, 1, 0);
     }
 
     // iterate over dir block backwards (for faster lookups)

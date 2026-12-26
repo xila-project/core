@@ -25,3 +25,12 @@ calculates the number of blocks of a file from its size when the caller is
 blocks of data on the volume. With it, the call reads the metadata only
 (xila-project/core#1177). The result is the same. The call does not find damage
 in the data blocks of a file.
+
+In both copies, `lfs_dir_getslice` finds the entry that follows a moved entry.
+A rename between two directories needs two commits. Between them, LittleFS from
+version 2.9.1 also hid the next entry of the old directory. The scan for free
+blocks then did not see the data of that file, and a later write could replace
+it. After a power cut between the two commits, the file was missing until the
+first change of the volume. The patch is the change of
+littlefs-project/littlefs#1232, which is not merged. Remove it when an update of
+LittleFS contains it.

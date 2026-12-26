@@ -901,6 +901,9 @@ mod tests;
 mod volume_statistics_tests;
 
 #[cfg(test)]
+mod pending_move_tests;
+
+#[cfg(test)]
 mod symlink_tests {
     use super::*;
     use file_system::{AccessFlags, DirectoryOperations, Path};
