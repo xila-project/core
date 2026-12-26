@@ -175,7 +175,7 @@ graphics_keyboard_accents = ["graphics", "graphics/keyboard_accents"]
 graphics_keyboard_azerty = ["graphics", "graphics/keyboard_azerty"]
 graphics_keyboard_qwertz = ["graphics", "graphics/keyboard_qwertz"]
 # Portable task and executor CPU activity counters (`task::metrics`).
-task_metrics = ["task/metrics"]
+task_metrics = ["task/metrics", "executable/metrics"]
 process_control = ["task/process_control"]
 terminal_interrupt = [
   "task/terminal_interrupt",

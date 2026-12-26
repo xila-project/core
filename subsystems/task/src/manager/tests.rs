@@ -3,7 +3,9 @@ use core::assert_matches;
 mod allocation;
 
 #[cfg(feature = "metrics")]
-use crate::metrics::{ExecutorMetrics, ExecutorMetricsSlot, MetricsError, TaskMetrics};
+use crate::metrics::{
+    ExecutorMetrics, ExecutorMetricsSlot, MetricsError, RuntimeMemory, TaskMetrics,
+};
 
 // Tests module - contains all Manager tests
 extern crate std;
@@ -1422,7 +1424,17 @@ async fn static_slots_back_every_task_storage_header() {
 #[test(task_path = crate)]
 async fn metrics_are_unavailable_without_the_feature() {
     const { assert!(!crate::metrics::ENABLED) };
+    assert_eq!(
+        core::mem::size_of::<crate::metrics::RuntimeMemoryGuard<'_>>(),
+        0
+    );
     let manager = initialize();
+    for memory in [
+        crate::metrics::RuntimeMemory::native_stack(4096),
+        crate::metrics::RuntimeMemory::webassembly_linear_memory(65_536),
+    ] {
+        let _guard = manager.report_runtime_memory(TaskIdentifier::new(0), memory);
+    }
     manager.with(|_| {
         assert_eq!(
             manager.sample_metrics(&mut [], &mut []),
@@ -1806,6 +1818,72 @@ async fn executors_sampled_while_another_thread_writes_never_decrease() {
     handle.join().await;
     assert!(previous.busy_nanoseconds > 0, "{previous:?}");
     assert!(previous.idle_nanoseconds.unwrap_or(0) > 0, "{previous:?}");
+}
+
+#[cfg(feature = "metrics")]
+#[test(task_path = crate)]
+async fn runtime_memory_reports_kind_and_restores_by_generation() {
+    let manager = initialize();
+    let root = manager.get_current_task_identifier().await;
+    let runtime_memory_of = |task: TaskIdentifier| {
+        sample_metrics(manager)
+            .tasks
+            .into_iter()
+            .find(|record| record.identifier == task)
+            .unwrap()
+            .runtime_memory
+    };
+
+    assert_eq!(runtime_memory_of(root), None);
+    allocation::start();
+    let native = manager.report_runtime_memory(root, RuntimeMemory::native_stack(8192));
+    let accounting = allocation::finish();
+    assert_eq!(accounting, (0, 0));
+    assert_eq!(
+        runtime_memory_of(root),
+        Some(RuntimeMemory::native_stack(8192))
+    );
+
+    let guest =
+        manager.report_runtime_memory(root, RuntimeMemory::webassembly_linear_memory(65_536));
+    assert_eq!(
+        runtime_memory_of(root),
+        Some(RuntimeMemory::webassembly_linear_memory(65_536))
+    );
+    drop(guest);
+    assert_eq!(
+        runtime_memory_of(root),
+        Some(RuntimeMemory::native_stack(8192))
+    );
+    drop(native);
+    assert_eq!(runtime_memory_of(root), None);
+
+    let (first_handle, first) = manager
+        .spawn(root, "first", None, async |_| {})
+        .await
+        .unwrap();
+    let stale_guard = manager.report_runtime_memory(first, RuntimeMemory::native_stack(4096));
+    assert_eq!(
+        runtime_memory_of(first),
+        Some(RuntimeMemory::native_stack(4096))
+    );
+    first_handle.join().await;
+
+    let (second_handle, second) = manager
+        .spawn(root, "second", None, async |_| {})
+        .await
+        .unwrap();
+    assert_eq!(first, second);
+    let current_guard =
+        manager.report_runtime_memory(second, RuntimeMemory::webassembly_linear_memory(131_072));
+    drop(stale_guard);
+    assert_eq!(
+        runtime_memory_of(second),
+        Some(RuntimeMemory::webassembly_linear_memory(131_072))
+    );
+    drop(current_guard);
+    assert_eq!(runtime_memory_of(second), None);
+    second_handle.join().await;
 }
 
 #[test(task_path = crate)]

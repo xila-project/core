@@ -36,6 +36,9 @@ pub(crate) struct Metadata {
     /// adopted tasks.
     #[cfg(feature = "metrics")]
     pub(crate) instrumentation: Option<crate::metrics::TaskInstrumentation>,
+    /// Memory owned by one runtime on behalf of this task, if any.
+    #[cfg(feature = "metrics")]
+    pub(crate) runtime_memory: Option<crate::metrics::RuntimeMemory>,
 }
 
 /// Authority bound to one task registration in one manager. Copies retain that

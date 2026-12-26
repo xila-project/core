@@ -154,6 +154,8 @@ pub(crate) fn start(
             network: u32::from(launch.network.bits()),
         }),
     };
+    #[cfg(feature = "metrics")]
+    let stack_size = stack.usable_size();
     let process = process(stack, startup).map_err(Error::Native)?;
     let spawner = manager.get_spawner(parent)?;
     let identity = launch.identity;
@@ -172,6 +174,9 @@ pub(crate) fn start(
         if follow_interrupts && manager.follow_parent_interrupts().await.is_err() {
             return -1;
         }
+        #[cfg(feature = "metrics")]
+        let _runtime_memory = manager
+            .report_runtime_memory(task, task::metrics::RuntimeMemory::native_stack(stack_size));
         // Make the large future here: a captured one would be stored three times.
         process.run().await as isize
     };
