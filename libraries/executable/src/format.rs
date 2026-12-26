@@ -32,13 +32,13 @@ impl ExecutableFormat {
     }
 }
 
-/// A directory capability a launched program gets as its home, bound to its own task.
-pub struct Home {
+/// The directory where the paths of a native program start, with its rights.
+pub struct RootDirectory {
     pub path: PathOwned,
     pub rights: u8,
 }
 
-impl Home {
+impl RootDirectory {
     /// The rights `XILA_RIGHT_READ` and `XILA_RIGHT_WRITE` of the native ABI.
     pub const READ_WRITE: u8 = 3;
 }
@@ -110,7 +110,7 @@ impl core::ops::BitOr for NetworkRights {
 /// By default, a native program gets the home directory that the account of its user
 /// records, with read and write rights. If the host cannot open that directory, it logs a
 /// warning and the program starts without a home. An error of the home from
-/// [`Launch::with_home`] stops the launch.
+/// [`Launch::with_root`] stops the launch.
 ///
 /// A handler applies the home capability only if its format supports one. It must
 /// apply `environment` in every case and fail the launch if it cannot: an explicit
@@ -131,10 +131,9 @@ pub struct Launch {
     /// The program's whole environment, replacing the copy its task makes of the
     /// parent's. A later variable overrides an earlier one of the same name.
     pub environment: Option<Vec<EnvironmentVariable>>,
-    /// The directory that a native program gets in place of the home of its user.
-    pub home: Option<Home>,
+    /// The root of a native program (see [`Launch::with_root`]).
     #[cfg(feature = "native-executables")]
-    pub(crate) pinned_home: Option<abi_application::HomeGrant>,
+    pub(crate) root: Option<abi_application::RootGrant>,
     /// The user and group of the new task, replacing the ones it inherits from its
     /// parent. Deciding who may run a program as another user is the caller's job
     /// (see [`Launch::with_identity`]).
@@ -150,10 +149,9 @@ impl Default for Launch {
     fn default() -> Self {
         Self {
             environment: None,
-            home: None,
             #[cfg(feature = "native-executables")]
-            pinned_home: Some(abi_application::HomeGrant::User {
-                rights: Home::READ_WRITE,
+            root: Some(abi_application::RootGrant::User {
+                rights: RootDirectory::READ_WRITE,
                 optional: true,
             }),
             identity: None,
@@ -178,14 +176,20 @@ impl Launch {
         self
     }
 
-    /// Give the program this home directory capability, in place of the home of its user.
-    pub fn with_home(mut self, home: Home) -> Self {
-        self.home = Some(home);
+    /// Give a native program this directory as its root, in place of the home of its user.
+    pub fn with_root(self, root: RootDirectory) -> Self {
         #[cfg(feature = "native-executables")]
-        {
-            self.pinned_home = None;
-        }
-        self
+        let launch = Self {
+            root: Some(abi_application::RootGrant::Path {
+                path: root.path,
+                rights: root.rights,
+            }),
+            ..self
+        };
+        // No other format has a root.
+        #[cfg(not(feature = "native-executables"))]
+        let (launch, _) = (self, root);
+        launch
     }
 
     /// Run the program as `user` and `group` instead of the caller's identity.

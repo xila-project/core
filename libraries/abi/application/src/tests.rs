@@ -438,7 +438,7 @@ impl ProcessHost for NoSpawnHost {
         self.0
     }
     fn virtual_file_system(&self) -> &'static virtual_file_system::VirtualFileSystem {
-        unreachable!("no home directory is granted")
+        unreachable!("no root directory is granted")
     }
     fn spawn(&'static self, _: SpawnRequest) -> SpawnFuture {
         Box::pin(async { Err(Status::Unsupported) })
@@ -462,7 +462,7 @@ unsafe extern "C" fn probe_entry(startup: *const XilaStartup) -> i32 {
     let startup = unsafe { &*startup };
     let system_table = unsafe { &*startup.system_table };
     let process = startup.process;
-    check!(!process.is_null() && startup.home.is_null());
+    check!(!process.is_null() && startup.root.is_null());
     let (mut id, mut parent) = (u32::MAX, u32::MAX);
     let mut length = 99;
     let mut buffer = [b'#'; 8];
@@ -740,7 +740,7 @@ async fn exit_and_return_release_the_same_memory() {
                 task::EnvironmentVariable::new("A", "1"),
                 task::EnvironmentVariable::new("B", "2"),
             ]),
-            home: None,
+            root: None,
             network: 0,
         };
         // SAFETY: the bounded entries fit the stack and never unwind, and the closure
@@ -887,7 +887,7 @@ async fn startup_block_and_capability_stay_off_the_coroutine_stack() {
         let launch = ProcessLaunch {
             host,
             environment: None,
-            home: None,
+            root: None,
             network: 0,
         };
         // SAFETY: the bounded entries fit the stack and never unwind, and the closure
@@ -1125,7 +1125,7 @@ async fn graphics_window_wait_event_suspends_native_coroutine_until_event_or_tim
     let launch = ProcessLaunch {
         host,
         environment: None,
-        home: None,
+        root: None,
         network: 0,
     };
     let (handle, _) = unsafe {

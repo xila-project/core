@@ -11,7 +11,7 @@
 //!
 //! The list is intrusive, so tracking a handle allocates nothing and cannot fail: the link
 //! uses two pointers in front of the object, 8 bytes on a 32-bit target. The registry uses
-//! one pointer in the process's host state. The startup streams and the home directory
+//! one pointer in the process's host state. The startup streams and the root directory
 //! are not handles: the host state owns them directly and carries no link for them.
 //! Unlinking needs no registry, which is why closing and reclaiming a handle works from
 //! any context.

@@ -31,8 +31,8 @@ pub use error::{Error, Result};
 pub use file_system as exported_file_system;
 use format::find_format;
 pub use format::{
-    ExecutableFormat, FormatHandler, FormatLaunch, FormatRequest, Home, Identity, Launch,
-    NetworkRights,
+    ExecutableFormat, FormatHandler, FormatLaunch, FormatRequest, Identity, Launch, NetworkRights,
+    RootDirectory,
 };
 #[cfg(all(feature = "native-linked", stack_switching))]
 #[doc(hidden)]
