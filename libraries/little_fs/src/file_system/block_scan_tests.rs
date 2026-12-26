@@ -10,10 +10,12 @@ use file_system::{AccessFlags, DirectBaseOperations, MemoryDevice, SynchronousOp
 const BLOCK_SIZE: usize = 4096;
 const BLOCK_COUNT: usize = 2048;
 
-/// A volume of 8 MiB that counts the reads.
+/// A volume of 8 MiB that counts the reads. A power cut comes after
+/// `writes_left` program operations.
 struct Storage {
     memory: MemoryDevice<{ BLOCK_SIZE as u32 }>,
     reads: AtomicUsize,
+    writes_left: AtomicUsize,
 }
 
 impl DirectBaseOperations for Storage {
@@ -33,6 +35,11 @@ impl DirectBaseOperations for Storage {
         buffer: &[u8],
         position: Size,
     ) -> Poll<Result<usize>> {
+        let left = self.writes_left.load(Ordering::Relaxed);
+        if left == 0 {
+            return Poll::Ready(Err(io_error::Kind::InputOutput));
+        }
+        self.writes_left.store(left - 1, Ordering::Relaxed);
         DirectBaseOperations::write(&self.memory, context, buffer, position)
     }
 
@@ -62,6 +69,7 @@ fn initialize(cache_size: usize) -> (&'static Storage, FileSystem) {
     let storage = Box::leak(Box::new(Storage {
         memory: MemoryDevice::new(BLOCK_SIZE * BLOCK_COUNT),
         reads: AtomicUsize::new(0),
+        writes_left: AtomicUsize::new(usize::MAX),
     }));
     let file_system = FileSystem::new_format(storage, Options::new(cache_size)).unwrap();
     (storage, file_system)
@@ -307,6 +315,88 @@ mod stepped {
             assert!(changes > 0, "append {append}: no step");
         }
         BaseOperations::close(&file_system, &mut log).unwrap();
+        BaseOperations::close(&file_system, &mut output).unwrap();
+    }
+
+    /// A scan can miss the blocks of a file while a move is pending, so there
+    /// are no steps until a change repairs the volume.
+    #[test]
+    fn block_scan_steps_do_not_start_while_a_move_is_pending() {
+        let (storage, file_system) = initialize(256);
+        for directory in ["/a", "/b"] {
+            file_system
+                .create_directory(Path::from_str(directory), &Attributes::new())
+                .unwrap();
+        }
+        write_file(&file_system, "/a/file", 100_000);
+
+        // The first commit of the rename is complete, the second one is not.
+        storage.writes_left.store(1, Ordering::Relaxed);
+        file_system
+            .rename(Path::from_str("/a/file"), Path::from_str("/b/file"))
+            .unwrap_err();
+        drop(file_system);
+
+        // The device refuses the repair of the mount, so the move stays pending.
+        storage.writes_left.store(0, Ordering::Relaxed);
+        let file_system = FileSystem::new(storage, Options::new(256)).unwrap();
+        storage.writes_left.store(usize::MAX, Ordering::Relaxed);
+        let pending =
+            |native: &mut littlefs::lfs_t| Ok(native.gdisk.tag & constants::PENDING_RENAME != 0);
+        assert_eq!(file_system.operation(pending), Ok(true));
+        // A file that opens for writing repairs the volume, so open to read.
+        let mut output = Context::new_empty();
+        file_system
+            .lookup_file(
+                &mut output,
+                Path::from_str("/b/file"),
+                Flags::from(AccessFlags::Read),
+            )
+            .unwrap();
+        assert_eq!(step(&file_system, &mut output), Ok(false));
+        file_system
+            .operation(|native| {
+                assert_eq!((native.scan.state, native.lookahead.size), (0, 0));
+                Ok(())
+            })
+            .unwrap();
+        BaseOperations::close(&file_system, &mut output).unwrap();
+
+        // The next change repairs the volume, and the steps start again.
+        let mut output = open(&file_system, "/output");
+        assert_eq!(file_system.operation(pending), Ok(false));
+        empty_window(&file_system);
+        finish(&file_system, &mut output);
+        BaseOperations::close(&file_system, &mut output).unwrap();
+    }
+
+    /// While only the parent names the new blocks of a directory, a scan can
+    /// miss the blocks of its files (core#1575).
+    #[test]
+    fn block_scan_steps_do_not_start_while_the_directory_list_is_wrong() {
+        let (_, file_system) = initialize(256);
+        let mut output = open(&file_system, "/output");
+        empty_window(&file_system);
+        let set_desynced = |value| {
+            file_system
+                .operation(|native| {
+                    native.desynced = value;
+                    Ok(())
+                })
+                .unwrap();
+        };
+
+        set_desynced(true);
+        assert_eq!(step(&file_system, &mut output), Ok(false));
+        file_system
+            .operation(|native| {
+                assert_eq!((native.scan.state, native.lookahead.size), (0, 0));
+                Ok(())
+            })
+            .unwrap();
+
+        set_desynced(false);
+        finish(&file_system, &mut output);
         BaseOperations::close(&file_system, &mut output).unwrap();
     }
 
