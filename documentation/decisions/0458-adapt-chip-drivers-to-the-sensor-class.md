@@ -26,7 +26,8 @@ implement `stop`. A read copies the last result, so it never returns `Busy`.
 The data sheet (BST-BME280-DS001, revision 1.24) gives 3.6 uA at 1 Hz for the
 three quantities. It was not measured. The data sheet also permits the chip to
 ignore its `config` register in normal mode, so the driver writes it in sleep
-mode first.
+mode first. After a reset, the driver reads the calibration only when
+`im_update` is clear.
 
 ## Alternatives that were rejected
 
@@ -54,7 +55,7 @@ same probe without a driver, in bytes of `.text` and `.rodata`.
 
 | Driver | `thumbv7em-none-eabihf` (with floating point unit) | `riscv32imc-unknown-none-elf` (without) | Size of the driver value |
 | --- | ---: | ---: | ---: |
-| BME280 | 3492 | 6968 | 40 |
+| BME280 | 3552 | 7026 | 40 |
 
 On `riscv32imc` the BME280 image holds 3184 bytes of software floating point
 and 1090 bytes of 64-bit division. The crate calculates the pressure with
