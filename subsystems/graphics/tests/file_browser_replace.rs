@@ -240,8 +240,6 @@ mod tests {
             root,
             keypad,
         };
-        // SAFETY: the graphics lock is held.
-        let group = locked(manager, || unsafe { lv_indev_get_group(keypad) });
         let pending = (FileBrowserStatus::Pending, None);
 
         // A new name has no question.
@@ -260,9 +258,12 @@ mod tests {
         // An existing file has one, and its safe answer has the focus. Cancel keeps the browser
         // and the typed name.
         picker.reset("/old.txt");
+        // `reset` makes a new browser group. Read it now: the group of the first session is gone.
         // SAFETY: as above; `reset` keeps the field.
-        locked(manager, || unsafe {
-            lv_textarea_set_text(name, c"old.txt".as_ptr())
+        let group = locked(manager, || unsafe {
+            lv_textarea_set_text(name, c"old.txt".as_ptr());
+            lv_group_focus_obj(name);
+            lv_indev_get_group(keypad)
         });
         picker.confirm();
         let footer = picker.footer().expect("a question about an existing file");
@@ -278,6 +279,8 @@ mod tests {
             locked(manager, || unsafe { lv_indev_get_group(keypad) }),
             group
         );
+        // The focus is on the control that had it before the question.
+        assert_eq!(picker.focused(), name);
         // SAFETY: as above; the field is live.
         let typed = locked(manager, || unsafe {
             CStr::from_ptr(lv_textarea_get_text(name)).to_owned()
