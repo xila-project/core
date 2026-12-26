@@ -31,6 +31,8 @@ pub mod human_interface;
 pub mod i2c;
 #[cfg(feature = "i2s")]
 pub mod i2s;
+#[cfg(feature = "led-strip")]
+pub mod led_strip;
 #[cfg(feature = "vfs")]
 mod mount;
 #[cfg(feature = "one_wire")]

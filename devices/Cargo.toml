@@ -17,6 +17,7 @@ shared = { workspace = true }
 default = []
 dac = []
 i2s = []
+led-strip = []
 sensor = []
 usb-device = []
 
