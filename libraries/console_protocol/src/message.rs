@@ -49,7 +49,7 @@ pub enum FailureCode {
     NotFound = 1,
     /// The session user may not do this operation.
     PermissionDenied = 2,
-    /// The SHA-256 digest of the written bytes is not the expected one.
+    /// The digest of the written bytes is not the expected one.
     DigestMismatch = 3,
     /// The written bytes are not the announced size.
     SizeMismatch = 4,
@@ -68,6 +68,24 @@ impl FailureCode {
             5 => Self::Failed,
             _ => return Err(Error::InvalidMessage),
         })
+    }
+}
+
+/// Hash algorithm of a digest in [`Message::WriteEnd`] or [`Message::DataEnd`].
+///
+/// Value `1` matches `libraries/code_store/src/digest.rs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum HashAlgorithm {
+    Sha256 = 1,
+}
+
+impl HashAlgorithm {
+    fn from_byte(byte: u8) -> Result<Self, Error> {
+        match byte {
+            1 => Ok(Self::Sha256),
+            _ => Err(Error::InvalidMessage),
+        }
     }
 }
 
@@ -102,8 +120,13 @@ impl Services {
 /// sends the next one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Message<'a> {
-    /// Start a session. Answer: [`Message::Welcome`].
-    Hello { version: u8 },
+    /// Start a session with the supported version range of the sender.
+    /// Answer: [`Message::Welcome`], or [`Message::UnsupportedVersion`] when
+    /// no version is common.
+    Hello {
+        minimum_version: u8,
+        maximum_version: u8,
+    },
     /// Describe a path. Answer: [`Message::FileStatistics`].
     Statistics { path: &'a str },
     /// List a directory. Answer: one [`Message::Entry`] for each entry, then [`Message::Done`].
@@ -121,8 +144,11 @@ pub enum Message<'a> {
     },
     /// Next bytes of the file. Answer: [`Message::Done`].
     WriteData { data: &'a [u8] },
-    /// End the write and check the SHA-256 digest of the file. Answer: [`Message::Done`].
-    WriteEnd { digest: [u8; 32] },
+    /// End the write and check the digest of the file. Answer: [`Message::Done`].
+    WriteEnd {
+        algorithm: HashAlgorithm,
+        digest: [u8; 32],
+    },
     /// Remove a file or an empty directory. Answer: [`Message::Done`].
     Remove { path: &'a str },
     /// Run an executable on the console. `arguments` separates the arguments
@@ -154,10 +180,19 @@ pub enum Message<'a> {
     },
     /// Next bytes of a file that the host reads.
     Data { data: &'a [u8] },
-    /// End of a file that the host reads, with its SHA-256 digest.
-    DataEnd { digest: [u8; 32] },
+    /// End of a file that the host reads, with its digest.
+    DataEnd {
+        algorithm: HashAlgorithm,
+        digest: [u8; 32],
+    },
     /// The executable started by [`Message::Run`] ended.
     Exited { status: i32 },
+    /// Answer to [`Message::Hello`] when no protocol version is common.
+    /// Carries the supported version range of the responder.
+    UnsupportedVersion {
+        minimum_version: u8,
+        maximum_version: u8,
+    },
     #[cfg(feature = "debugging")]
     DebugRequest(crate::debugging::Request<'a>),
     #[cfg(feature = "debugging")]
@@ -183,6 +218,7 @@ mod kind {
     pub const DATA: u8 = 0x86;
     pub const DATA_END: u8 = 0x87;
     pub const EXITED: u8 = 0x88;
+    pub const UNSUPPORTED_VERSION: u8 = 0x89;
     #[cfg(feature = "debugging")]
     pub const DEBUG_REQUEST: u8 = 0x40;
     #[cfg(feature = "debugging")]
@@ -294,7 +330,15 @@ impl<'a> Message<'a> {
             position: 0,
         };
         match *self {
-            Self::Hello { version } => writer.bytes(&[kind::HELLO, version])?,
+            Self::Hello {
+                minimum_version,
+                maximum_version,
+            } => {
+                if minimum_version > maximum_version {
+                    return Err(Error::InvalidMessage);
+                }
+                writer.bytes(&[kind::HELLO, minimum_version, maximum_version])?;
+            }
             Self::Statistics { path } => {
                 writer.bytes(&[kind::STATISTICS])?;
                 writer.field(path.as_bytes(), MAXIMUM_PATH)?;
@@ -320,8 +364,8 @@ impl<'a> Message<'a> {
                 writer.bytes(&[kind::WRITE_DATA])?;
                 writer.field(data, MAXIMUM_DATA)?;
             }
-            Self::WriteEnd { digest } => {
-                writer.bytes(&[kind::WRITE_END])?;
+            Self::WriteEnd { algorithm, digest } => {
+                writer.bytes(&[kind::WRITE_END, algorithm as u8])?;
                 writer.bytes(&digest)?;
             }
             Self::Remove { path } => {
@@ -362,13 +406,22 @@ impl<'a> Message<'a> {
                 writer.bytes(&[kind::DATA])?;
                 writer.field(data, MAXIMUM_DATA)?;
             }
-            Self::DataEnd { digest } => {
-                writer.bytes(&[kind::DATA_END])?;
+            Self::DataEnd { algorithm, digest } => {
+                writer.bytes(&[kind::DATA_END, algorithm as u8])?;
                 writer.bytes(&digest)?;
             }
             Self::Exited { status } => {
                 writer.bytes(&[kind::EXITED])?;
                 writer.bytes(&status.to_le_bytes())?;
+            }
+            Self::UnsupportedVersion {
+                minimum_version,
+                maximum_version,
+            } => {
+                if minimum_version > maximum_version {
+                    return Err(Error::InvalidMessage);
+                }
+                writer.bytes(&[kind::UNSUPPORTED_VERSION, minimum_version, maximum_version])?;
             }
             #[cfg(feature = "debugging")]
             Self::DebugRequest(request) => {
@@ -389,9 +442,17 @@ impl<'a> Message<'a> {
     pub fn decode(buffer: &'a [u8]) -> Result<Self, Error> {
         let mut reader = Reader { buffer };
         let message = match reader.byte()? {
-            kind::HELLO => Self::Hello {
-                version: reader.byte()?,
-            },
+            kind::HELLO => {
+                let minimum_version = reader.byte()?;
+                let maximum_version = reader.byte()?;
+                if minimum_version > maximum_version {
+                    return Err(Error::InvalidMessage);
+                }
+                Self::Hello {
+                    minimum_version,
+                    maximum_version,
+                }
+            }
             kind::STATISTICS => Self::Statistics {
                 path: reader.text(MAXIMUM_PATH)?,
             },
@@ -414,6 +475,7 @@ impl<'a> Message<'a> {
                 data: reader.field(MAXIMUM_DATA)?,
             },
             kind::WRITE_END => Self::WriteEnd {
+                algorithm: HashAlgorithm::from_byte(reader.byte()?)?,
                 digest: reader.array()?,
             },
             kind::REMOVE => Self::Remove {
@@ -448,11 +510,23 @@ impl<'a> Message<'a> {
                 data: reader.field(MAXIMUM_DATA)?,
             },
             kind::DATA_END => Self::DataEnd {
+                algorithm: HashAlgorithm::from_byte(reader.byte()?)?,
                 digest: reader.array()?,
             },
             kind::EXITED => Self::Exited {
                 status: i32::from_le_bytes(reader.array()?),
             },
+            kind::UNSUPPORTED_VERSION => {
+                let minimum_version = reader.byte()?;
+                let maximum_version = reader.byte()?;
+                if minimum_version > maximum_version {
+                    return Err(Error::InvalidMessage);
+                }
+                Self::UnsupportedVersion {
+                    minimum_version,
+                    maximum_version,
+                }
+            }
             #[cfg(feature = "debugging")]
             kind::DEBUG_REQUEST => {
                 Self::DebugRequest(crate::debugging::Request::decode(&mut reader)?)

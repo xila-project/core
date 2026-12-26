@@ -22,10 +22,40 @@ pub mod debugging;
 mod message;
 
 pub use crc::crc32;
-pub use message::{EntryKind, FailureCode, Message, Services};
+pub use message::{EntryKind, FailureCode, HashAlgorithm, Message, Services};
 
-/// Protocol version that [`Message::Hello`] and [`Message::Welcome`] carry.
-pub const VERSION: u8 = 3;
+/// Protocol version that this crate implements.
+pub const VERSION: u8 = 4;
+
+/// Select the highest protocol version supported by both ranges.
+///
+/// Returns [`None`] when the ranges do not overlap or when either range has a
+/// minimum greater than its maximum.
+pub const fn select_version(
+    first_minimum: u8,
+    first_maximum: u8,
+    second_minimum: u8,
+    second_maximum: u8,
+) -> Option<u8> {
+    if first_minimum > first_maximum || second_minimum > second_maximum {
+        return None;
+    }
+    let minimum = if first_minimum > second_minimum {
+        first_minimum
+    } else {
+        second_minimum
+    };
+    let maximum = if first_maximum < second_maximum {
+        first_maximum
+    } else {
+        second_maximum
+    };
+    if minimum <= maximum {
+        Some(maximum)
+    } else {
+        None
+    }
+}
 
 /// Characters that start a frame on a line.
 pub const FRAME_PREFIX: &[u8] = b"~XC";
