@@ -971,7 +971,9 @@ How the subset maps onto Core's network stack:
 * **Addresses.** A socket keeps its family, as with `IPV6_V6ONLY`: an `AF_INET6`
   socket neither reaches nor hears IPv4 peers, and a connect to an IPv4-mapped
   address (`::ffff:a.b.c.d`) fails with `ENETUNREACH`. The unspecified address
-  listens on every local address of the socket's family. A connection of the
+  listens on every address of the socket's family, but on one network interface
+  only: the first one that is available. `listen` fails with `ENETDOWN` without
+  one (see the ABI README). A connection of the
   other family to a wildcard listener completes its handshake; the peer's first
   read or write then fails with `ECONNRESET` once the listener is polled or
   accepted. A send to the other

@@ -552,6 +552,11 @@ typedef struct XilaSystemTable {
                             const struct XilaNetworkAddress *address,
                             uint32_t timeout_ms,
                             struct XilaTcp **connection);
+  /**
+   * Listen on an address, also `0.0.0.0` or `::`. The listener accepts clients on one
+   * network interface only: the first one that is available at the time of the call or of
+   * the last accept. Without an available interface, the call returns NetworkDown.
+   */
   XilaStatus (*tcp_listen)(const struct XilaNetwork *network,
                            const struct XilaNetworkAddress *address,
                            struct XilaTcpListener **listener);

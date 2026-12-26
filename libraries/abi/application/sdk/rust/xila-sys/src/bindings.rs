@@ -104,6 +104,9 @@ pub struct XilaSystemTable {
         timeout_ms: u32,
         connection: *mut *mut Tcp,
     ) -> Status,
+    /// Listen on an address, also `0.0.0.0` or `::`. The listener accepts clients on one
+    /// network interface only: the first one that is available at the time of the call or of
+    /// the last accept. Without an available interface, the call returns NetworkDown.
     pub tcp_listen: unsafe extern "C" fn(
         network: *const Network,
         address: *const NetworkAddress,
