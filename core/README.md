@@ -19,6 +19,10 @@ alphabet of a language to the fonts for text outside the selected locale.
 See [Glyph sets](../subsystems/graphics/README.md#glyph-sets). The
 `graphics_keyboard_*` features add layouts and accented letters to the
 [on-screen keyboard](../subsystems/graphics/README.md#on-screen-keyboard-layouts).
+Enable `graphics_high_contrast` to add high contrast light and dark palettes
+to the theme. See
+[High contrast palette](../subsystems/graphics/README.md#high-contrast-palette).
+It makes no claim of conformity to any accessibility standard.
 Enable
 `graphics_input_injection` to send synthetic pointer and keyboard events.
 Enable `graphics_user_interface_inspection` to capture screenshots and read

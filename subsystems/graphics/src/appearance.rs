@@ -19,6 +19,14 @@ const RECORD_SIZE: usize = 16;
 /// The dark mode bit and the two bits of the keyboard layout. A build without
 /// the layouts accepts the two bits and ignores them.
 const MODE_AND_LAYOUT_MASK: u8 = 0b111;
+/// Bit 3 selects the high contrast palette when the `high_contrast` feature is
+/// enabled. A build without the feature refuses records that set this bit.
+#[cfg(feature = "high_contrast")]
+const HIGH_CONTRAST_BIT: u8 = 0b1000;
+#[cfg(feature = "high_contrast")]
+const FLAGS_MASK: u8 = MODE_AND_LAYOUT_MASK | HIGH_CONTRAST_BIT;
+#[cfg(not(feature = "high_contrast"))]
+const FLAGS_MASK: u8 = MODE_AND_LAYOUT_MASK;
 pub const PRESET_COUNT: u8 = 6;
 
 /// Lowest brightness a saved appearance can hold, about 10 %, so that a
@@ -56,6 +64,10 @@ pub struct Appearance {
     /// A saved layout that the build does not have loads as `None`.
     #[cfg(feature = "keyboard_layouts")]
     pub keyboard_layout: Option<graphics::KeyboardLayout>,
+    /// Use the high contrast palette instead of the zinc palette and the
+    /// selected primary and secondary presets. The preset indices stay saved.
+    #[cfg(feature = "high_contrast")]
+    pub high_contrast: bool,
 }
 
 impl Default for Appearance {
@@ -68,12 +80,22 @@ impl Default for Appearance {
             screen_idle: ScreenIdle::default(),
             #[cfg(feature = "keyboard_layouts")]
             keyboard_layout: None,
+            #[cfg(feature = "high_contrast")]
+            high_contrast: false,
         }
     }
 }
 
 impl Appearance {
     pub fn colors(self) -> (Color, Color) {
+        #[cfg(feature = "high_contrast")]
+        if self.high_contrast {
+            let palette = graphics::theme::high_contrast::palette(self.is_dark);
+            return (
+                Color::from_lvgl_color(palette.primary),
+                Color::from_lvgl_color(palette.secondary),
+            );
+        }
         // These palette accessors return immutable static data; no LVGL objects
         // are accessed, and they can be read before graphics initialization.
         let palette = unsafe {
@@ -104,10 +126,23 @@ impl Appearance {
         manager: &graphics::Manager,
         guard: &mut graphics::GraphicsGuard<'_>,
     ) -> graphics::Result<()> {
-        let (primary, secondary) = self.colors();
-        manager
-            .update_theme_locked(guard, primary, secondary, self.is_dark)
-            .await?;
+        #[cfg(feature = "high_contrast")]
+        let standard_theme = if self.high_contrast {
+            manager
+                .update_high_contrast_theme_locked(guard, self.is_dark)
+                .await?;
+            false
+        } else {
+            true
+        };
+        #[cfg(not(feature = "high_contrast"))]
+        let standard_theme = true;
+        if standard_theme {
+            let (primary, secondary) = self.colors();
+            manager
+                .update_theme_locked(guard, primary, secondary, self.is_dark)
+                .await?;
+        }
         #[cfg(feature = "screen_idle")]
         manager.set_screen_idle(guard, self.screen_idle);
         #[cfg(feature = "keyboard_layouts")]
@@ -144,6 +179,10 @@ impl Appearance {
         {
             bytes[4] |= self.keyboard_layout.map_or(0, |layout| layout.identifier()) << 1;
         }
+        #[cfg(feature = "high_contrast")]
+        if self.high_contrast {
+            bytes[4] |= HIGH_CONTRAST_BIT;
+        }
         bytes[5] = self.primary;
         bytes[6] = self.secondary;
         bytes[7] = self.brightness;
@@ -170,7 +209,7 @@ impl Appearance {
             ),
             _ => return None,
         };
-        if bytes[4] > MODE_AND_LAYOUT_MASK
+        if bytes[4] > FLAGS_MASK
             || bytes[5] >= PRESET_COUNT
             || bytes[6] >= PRESET_COUNT
             || checksum(&bytes[..body]) != u32::from_le_bytes(bytes[body..].try_into().ok()?)
@@ -187,7 +226,9 @@ impl Appearance {
             brightness: brightness.clamp(MINIMUM_BRIGHTNESS, BRIGHTNESS_FULL),
             screen_idle,
             #[cfg(feature = "keyboard_layouts")]
-            keyboard_layout: graphics::KeyboardLayout::from_identifier(bytes[4] >> 1),
+            keyboard_layout: graphics::KeyboardLayout::from_identifier((bytes[4] >> 1) & 0b11),
+            #[cfg(feature = "high_contrast")]
+            high_contrast: bytes[4] & HIGH_CONTRAST_BIT != 0,
         })
     }
 
@@ -506,6 +547,70 @@ mod tests {
         assert_eq!(bytes[4], 1);
         assert_eq!(crate::KeyboardLayout::from_identifier(0), None);
         assert_eq!(crate::KeyboardLayout::from_identifier(4), None);
+    }
+
+    #[cfg(not(feature = "high_contrast"))]
+    #[test]
+    fn high_contrast_bit_is_rejected_without_feature() {
+        for flags in [0b1000u8, 0b1001u8] {
+            let mut bytes = Appearance::default().encode();
+            bytes[4] = flags;
+            let value = checksum(&bytes[..12]);
+            bytes[12..].copy_from_slice(&value.to_le_bytes());
+            assert_eq!(Appearance::decode(&bytes), None);
+
+            let mut v1 = [0u8; RECORD_1_SIZE];
+            v1[..4].copy_from_slice(b"XAP1");
+            v1[4] = flags;
+            let v1_checksum = checksum(&v1[..7]);
+            v1[7..].copy_from_slice(&v1_checksum.to_le_bytes());
+            assert_eq!(Appearance::decode(&v1), None);
+
+            let mut v2 = [0u8; RECORD_2_SIZE];
+            v2[..4].copy_from_slice(b"XAP2");
+            v2[4] = flags;
+            let v2_checksum = checksum(&v2[..8]);
+            v2[8..].copy_from_slice(&v2_checksum.to_le_bytes());
+            assert_eq!(Appearance::decode(&v2), None);
+        }
+    }
+
+    #[cfg(feature = "high_contrast")]
+    #[test]
+    fn high_contrast_round_trips_and_overrides_colors() {
+        for is_dark in [false, true] {
+            let palette = graphics::theme::high_contrast::palette(is_dark);
+            for high_contrast in [false, true] {
+                let appearance = Appearance {
+                    is_dark,
+                    primary: 1,
+                    secondary: 2,
+                    high_contrast,
+                    // Its bits must not mix with the high contrast bit.
+                    #[cfg(feature = "keyboard_layouts")]
+                    keyboard_layout: Some(crate::KeyboardLayout::Qwerty),
+                    ..Appearance::default()
+                };
+                let encoded = appearance.encode();
+                assert_eq!(encoded[4] & HIGH_CONTRAST_BIT != 0, high_contrast);
+                assert_eq!(Appearance::decode(&encoded), Some(appearance));
+                if high_contrast {
+                    assert_eq!(
+                        appearance.colors(),
+                        (
+                            Color::from_lvgl_color(palette.primary),
+                            Color::from_lvgl_color(palette.secondary),
+                        )
+                    );
+                }
+            }
+        }
+        // Unknown bits above bit 3 are still rejected.
+        let mut bytes = Appearance::default().encode();
+        bytes[4] = 0b1_0000;
+        let value = checksum(&bytes[..12]);
+        bytes[12..].copy_from_slice(&value.to_le_bytes());
+        assert_eq!(Appearance::decode(&bytes), None);
     }
 
     #[test]

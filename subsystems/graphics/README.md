@@ -385,6 +385,38 @@ Xila uses the shadcn theme that `lvgl-rust-sys` ships, and changes two things on
 
 The theme has no shadows or gradients, and the mode keeps its rounded corners and the half-transparent look of disabled controls, which LVGL draws without an intermediate layer. `src/theme/adjustments/tests.rs` renders fixed pointer scenarios on a 480×320 display and prints what each of them redraws with the theme alone, with the fixes and in light mode: run it with `--nocapture`, in a release build to compare render times.
 
+### High contrast palette
+
+The `high_contrast` Cargo feature (`graphics_high_contrast` in `xila`) adds a
+high contrast palette for the light mode and one for the dark mode. It is off by
+default. With the feature off, the build adds no code and no static data, and
+refuses a saved appearance record that has the high contrast bit. The palettes
+make no claim of conformity to any accessibility standard.
+
+- `Appearance::high_contrast` selects the palette. It replaces the primary and
+  secondary colors and keeps the saved preset indices. Bit 3 of byte 4 of the
+  16-byte `XAP3` appearance record stores it.
+- `Manager::update_high_contrast_theme` applies the palette and saves nothing.
+  Code that changes the theme of a running display must call it in place of
+  `Manager::update_theme` while `high_contrast` is `true`.
+
+Text and borders reach at least 7:1 in RGB888 and RGB565, also on hovered and
+pressed controls, with these exceptions:
+
+- `input` is the border of the inputs, the surface of the control keys of the
+  on-screen keyboard, and the track of a switch that is off. The key text
+  reaches at least 6.4:1. The borders and the switch knob reach at least 3:1.
+- The dark destructive button reaches 5.97:1 when hovered and 4.46:1 when
+  pressed. The dark destructive badge reaches 3.99:1.
+- Disabled controls reach 1.8:1 to 5.5:1.
+- The scrollbar reaches 2.3:1 or more. The border of a hovered checkbox reaches
+  2.3:1.
+- Fills that carry no text, such as tracks and the selected option of a list,
+  reach 1.1:1 to 1.4:1 against their surface.
+
+The test in `src/theme/high_contrast.rs` calculates these ratios from the color
+mixes of the theme. Nobody measured them on a screen.
+
 `invalidation::get_invalidated_class_name` names the class of the object behind an invalidated area, for rendering telemetry.
 
 ## Window events
