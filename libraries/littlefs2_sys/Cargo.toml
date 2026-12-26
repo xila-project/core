@@ -23,8 +23,3 @@ software-intrinsics = []
 multiversion = []
 # Calculate the blocks of a file from its size in `lfs_fs_size` (XILA.md).
 volume_statistics = []
-
-# unstable features -- enabling one of the following features may break semantic versioning guarantees
-
-# use a patched version of littlefs: https://github.com/trussed-dev/littlefs/releases/tag/v2.9-trussed.1
-unstable-littlefs-patched = []

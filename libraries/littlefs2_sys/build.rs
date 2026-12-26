@@ -2,11 +2,7 @@ use std::env;
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let littlefs_path = if cfg!(feature = "unstable-littlefs-patched") {
-        "littlefs-patched"
-    } else {
-        "littlefs"
-    };
+    let littlefs_path = "littlefs";
     let out_path = PathBuf::from(env::var("OUT_DIR").unwrap());
 
     // Patch lfs.h to remove the lfs_util import because clang fails to locate the
