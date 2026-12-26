@@ -79,7 +79,10 @@ pub unsafe fn lv_obj_get_size(object: *mut lv_obj_t) -> Point {
     }
 }
 
-/// Add a tab to a tabview and adjust the tab button size
+/// Add a tab to a tabview and adjust the tab button size.
+///
+/// The tab bar is as large as its titles, and at most as large as the tab view.
+/// A larger bar scrolls, and shows the selected title.
 ///
 /// # Arguments
 ///
@@ -96,6 +99,9 @@ pub unsafe fn lv_tabview_add_tab(tabview: *mut lv_obj_t, name: *const c_char) ->
         let bar = lv_tabview_get_tab_bar(tabview);
 
         lv_obj_set_size(bar, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_max_width(bar, lv_pct(100), LV_STATE_DEFAULT);
+        lv_obj_set_style_max_height(bar, lv_pct(100), LV_STATE_DEFAULT);
+        lv_obj_set_scrollbar_mode(bar, lv_scrollbar_mode_t_LV_SCROLLBAR_MODE_OFF);
 
         // get latest tab button
         let tab_count = lv_obj_get_child_count(bar);
@@ -105,7 +111,31 @@ pub unsafe fn lv_tabview_add_tab(tabview: *mut lv_obj_t, name: *const c_char) ->
         lv_obj_set_flex_grow(button, 0);
         lv_obj_set_size(button, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
 
+        // One callback for each tab view, not one for each tab.
+        if tab_count == 1 {
+            lv_obj_add_event_cb(
+                lv_tabview_get_content(tabview),
+                Some(show_selected_tab),
+                lv_event_code_t_LV_EVENT_SCROLL_END,
+                core::ptr::null_mut(),
+            );
+        }
+
         page
+    }
+}
+
+/// Scrolls the tab bar to the selected title.
+///
+/// A click, a swipe, a program and a resize all select a tab with a scroll of
+/// the content. LVGL records the selected tab before that scroll.
+unsafe extern "C" fn show_selected_tab(event: *mut lv_event_t) {
+    unsafe {
+        let tabview = lv_obj_get_parent(lv_event_get_current_target_obj(event));
+        let button = lv_tabview_get_tab_button(tabview, lv_tabview_get_tab_active(tabview) as i32);
+        if !button.is_null() {
+            lv_obj_scroll_to_view(button, false);
+        }
     }
 }
 
