@@ -285,9 +285,7 @@ pub(super) async fn save(manager: &Manager, task: TaskIdentifier, name: &str) ->
     }
     let stack = {
         let stacks = manager.stacks.read().await;
-        Manager::find_stack(&stacks, name)
-            .await
-            .ok_or(Kind::DeviceUnavailable)?
+        Manager::select_stack(&stacks, Some(name)).await?
     };
     // Held from the read to the rename: a later save has the later values.
     let _guard = manager.save_lock.lock().await;

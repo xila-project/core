@@ -185,41 +185,35 @@ impl Manager {
         }
     }
 
-    pub(crate) async fn find_first_available_stack(stacks: &StackList) -> Option<Stack> {
-        for stack in stacks {
-            let available = stack.with(|s| s.is_available()).await;
-
-            if available {
-                return Some(stack.clone());
-            }
-        }
-
-        None
-    }
-
-    pub(crate) async fn find_stack(stacks: &StackList, name: &str) -> Option<Stack> {
-        for stack in stacks {
-            if stack.with(|s| s.name == name).await {
-                return Some(stack.clone());
-            }
-        }
-
-        None
-    }
-
     /// Select the named interface, or the first available one.
     ///
     /// An unknown name is `DeviceUnavailable`; having no usable interface at all
     /// is `NetworkDown`, so callers can tell a typo from a missing network.
-    async fn select_stack(stacks: &StackList, interface_name: Option<&str>) -> Result<Stack> {
-        match interface_name {
-            Some(name) => Self::find_stack(stacks, name)
-                .await
-                .ok_or(Kind::DeviceUnavailable),
-            None => Self::find_first_available_stack(stacks)
-                .await
-                .ok_or(Kind::NetworkDown),
+    #[inline(never)]
+    pub(crate) fn select_stack(
+        stacks: &StackList,
+        interface_name: Option<&str>,
+    ) -> SingleCopy<impl Future<Output = Result<Stack>>> {
+        single_copy(Self::select_stack_body(stacks, interface_name))
+    }
+
+    async fn select_stack_body(stacks: &StackList, interface_name: Option<&str>) -> Result<Stack> {
+        for stack in stacks {
+            let selected = stack
+                .with(|stack| match interface_name {
+                    Some(name) => stack.name == name,
+                    None => stack.is_available(),
+                })
+                .await;
+            if selected {
+                return Ok(stack.clone());
+            }
         }
+
+        Err(match interface_name {
+            Some(_) => Kind::DeviceUnavailable,
+            None => Kind::NetworkDown,
+        })
     }
 
     pub async fn mount_interface(
@@ -232,7 +226,7 @@ impl Manager {
     ) -> Result<()> {
         let mut stacks = self.stacks.write().await;
 
-        if Self::find_stack(&stacks, name).await.is_some() {
+        if Self::select_stack(&stacks, Some(name)).await.is_ok() {
             return Err(Kind::AlreadyExists);
         }
 
