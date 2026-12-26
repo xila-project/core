@@ -490,8 +490,8 @@ mode bits. `mount` identifies the mount that has the entry, from 1 to 255, and i
 for an entry on no mount, such as an unnamed pipe. Two entries are the same only when
 `mount` and `inode` are equal. The value stays the same while the file system is
 mounted. A later mount can get the value of a file system that was unmounted. Equal
-values do not prove that two entries are the same: LittleFS reports inode 0 for its
-files and directories. Kind constants cover file, directory, block device,
+values do not prove that two entries are the same: a block device node and a
+character device node can have the same inode. Kind constants cover file, directory, block device,
 character device, pipe, socket and symlink. VFS timestamps currently have second
 precision; conversion returns Overflow when signed nanoseconds cannot represent them.
 

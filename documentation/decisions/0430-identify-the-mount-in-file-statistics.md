@@ -33,7 +33,7 @@ The file system backends do not know the identifier. The virtual file system add
 
 - A program must not keep an identifier after an unmount, because a later mount can get the same value.
 - A mount fails with `NoSpace` if all 255 identifiers are in use.
-- Equal identifiers and equal inodes do not prove that two entries are the same. LittleFS stores the inode 0 for files and directories.
+- Equal identifiers and equal inodes do not prove that two entries are the same. LittleFS stored the inode 0 for files and directories until [0439](0439-give-each-little-fs-entry-a-persistent-inode.md).
 
 ## References
 

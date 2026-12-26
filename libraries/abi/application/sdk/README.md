@@ -757,7 +757,8 @@ goes above the root also fails with `EACCES`, unless the current directory is
 value does not fit the target's `struct stat`. The output stays unchanged.
 `st_dev` identifies the mount that has the file, and is 0 for a pipe. Two paths
 name the same file only when `st_dev` and `st_ino` are equal. Equal values do
-not prove it, because LittleFS reports `st_ino` 0 for its files.
+not prove it, because a block device node and a character device node can have
+the same `st_ino`.
 
 `statvfs` and `fstatvfs` report the block size, the number of blocks and the
 free blocks. The free space is an estimate, so handle `ENOSPC` from each write.

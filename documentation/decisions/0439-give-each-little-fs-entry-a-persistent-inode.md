@@ -17,7 +17,7 @@ LittleFS gives each new entry a number from a counter that the volume holds, and
 - The root has the inode 2^32. The other entries get higher numbers. The virtual file system numbers device and pipe nodes from 1, so the two ranges stay apart. A given inode that is not 0 stays.
 - The root holds the end of the reserved numbers in its attribute 2, as 8 little-endian bytes.
 - The first creation of a mount reserves 64 numbers. Each later group needs one more metadata write. A power cut or a new mount skips the rest of a group.
-- An open that creates a missing file makes the entry before the open, because the open of LittleFS takes no attributes for a new entry from Xila.
+- An open for writing that creates a file numbers it in its handle, and the close stores the number. An open for reading stores no attributes, so it gives no number. The virtual file system and the image tool create files before the open.
 - A volume without attribute 2 starts at 2^32. Its entries keep the inode 0.
 
 The C library of the SDK needs no change. picolibc 1.8.12 has a 64-bit `ino_t` on each target, and the SDK probe checks directory inodes above 32 bits.
@@ -32,7 +32,7 @@ The C library of the SDK needs no change. picolibc 1.8.12 has a 64-bit `ino_t` o
 ## Impact on the design priorities
 
 - RAM: 8 bytes for each mounted LittleFS.
-- Flash memory: the code of the counter. Not measured.
+- Flash memory: the code of the counter, below the limit of 500 bytes of the default size probe. The pull request has the numbers. A first version with a separate create in the open added 720 bytes.
 - CPU time and storage: one metadata write for the first creation of a mount and for each 64 creations. The time to create 1000 files is not measured.
 
 ## Consequences
