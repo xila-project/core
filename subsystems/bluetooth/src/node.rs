@@ -474,6 +474,7 @@ impl CharacterDevice for BluetoothDevice {
                 ReadyEvents::READ
             }
         });
-        Ok(Some(events & interests))
+        // A poll never asks for an error, but an error must end its wait.
+        Ok(Some(events & (interests | ReadyEvents::ERROR)))
     }
 }
