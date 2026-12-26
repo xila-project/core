@@ -85,7 +85,7 @@ pub(crate) mod native {
     use file_system::Path;
     use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair, KeyUsagePurpose};
     use rustls::{
-        ServerConfig, ServerConnection, StreamOwned,
+        ContentType, ServerConfig, ServerConnection, StreamOwned,
         pki_types::{CertificateDer, PrivatePkcs8KeyDer, TrustAnchor},
     };
     use sha2::{Digest, Sha256};
@@ -302,6 +302,7 @@ pub(crate) mod native {
                 .unwrap();
             connection.max_fragment_size = fragment.then_some(512);
             connection.send_tls13_tickets = 0;
+            connection.enable_secret_extraction = true;
             Self {
                 authority,
                 connection: Arc::new(connection),
@@ -368,30 +369,91 @@ pub(crate) mod native {
         }
     }
 
-    /// A socket that is the server in memory. While the flag is set, `write` never completes.
-    struct MemorySocket<'a>(&'a RefCell<ServerConnection>, &'a Cell<bool>);
+    /// A server in the memory of the test. The socket moves `budget` bytes. Then each
+    /// operation waits.
+    struct MemoryServer {
+        connection: RefCell<ServerConnection>,
+        /// Bytes for the client, before the bytes of `connection`.
+        records: RefCell<Vec<u8>>,
+        budget: Cell<usize>,
+        /// Set after `Sealer::take`: `connection` cannot decrypt the client records.
+        ignore_client: Cell<bool>,
+    }
+
+    impl MemoryServer {
+        fn new(configuration: Arc<ServerConfig>) -> Self {
+            Self {
+                connection: RefCell::new(ServerConnection::new(configuration).unwrap()),
+                records: RefCell::new(vec![]),
+                budget: Cell::new(usize::MAX),
+                ignore_client: Cell::new(false),
+            }
+        }
+
+        /// Queue one TLS record, or more when `data` is too long for one.
+        fn send(&self, data: &[u8]) {
+            self.connection
+                .borrow_mut()
+                .writer()
+                .write_all(data)
+                .unwrap();
+        }
+
+        fn expect(&self, data: &[u8]) {
+            let mut received = vec![0; data.len()];
+            self.connection
+                .borrow_mut()
+                .reader()
+                .read_exact(&mut received)
+                .unwrap();
+            assert_eq!(received, data);
+        }
+
+        async fn wait(&self, length: usize) -> usize {
+            if self.budget.get() == 0 {
+                core::future::pending::<()>().await;
+            }
+            length.min(self.budget.get())
+        }
+    }
+
+    struct MemorySocket<'a>(&'a MemoryServer);
 
     impl embedded_io::ErrorType for MemorySocket<'_> {
         type Error = Kind;
     }
 
     impl embedded_io_async::Read for MemorySocket<'_> {
-        async fn read(&mut self, mut bytes: &mut [u8]) -> Result<usize> {
-            self.0
-                .borrow_mut()
-                .write_tls(&mut bytes)
-                .map_err(|_| Kind::InputOutput)
+        async fn read(&mut self, bytes: &mut [u8]) -> Result<usize> {
+            let length = self.0.wait(bytes.len()).await;
+            let mut bytes = &mut bytes[..length];
+            let mut records = self.0.records.borrow_mut();
+            let count = if records.is_empty() {
+                let mut connection = self.0.connection.borrow_mut();
+                connection
+                    .write_tls(&mut bytes)
+                    .map_err(|_| Kind::InputOutput)?
+            } else {
+                let count = length.min(records.len());
+                bytes[..count].copy_from_slice(&records[..count]);
+                records.drain(..count);
+                count
+            };
+            self.0.budget.set(self.0.budget.get() - count);
+            Ok(count)
         }
     }
 
     impl embedded_io_async::Write for MemorySocket<'_> {
-        async fn write(&mut self, mut bytes: &[u8]) -> Result<usize> {
-            if self.1.get() {
-                core::future::pending::<()>().await;
+        async fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+            let length = self.0.wait(bytes.len()).await;
+            if self.0.ignore_client.get() {
+                return Ok(length);
             }
-            let mut server = self.0.borrow_mut();
-            let count = server.read_tls(&mut bytes).unwrap();
-            server.process_new_packets().unwrap();
+            let mut connection = self.0.connection.borrow_mut();
+            let count = connection.read_tls(&mut &bytes[..length]).unwrap();
+            connection.process_new_packets().unwrap();
+            self.0.budget.set(self.0.budget.get() - count);
             Ok(count)
         }
 
@@ -400,9 +462,9 @@ pub(crate) mod native {
         }
     }
 
-    fn memory_session<'a>(
-        server: &'a RefCell<ServerConnection>,
-        blocked: &'a Cell<bool>,
+    /// A client session that completed the handshake.
+    async fn memory_session<'a>(
+        server: &'a MemoryServer,
         authority: CertificateDer<'static>,
     ) -> transport::Session<MemorySocket<'a>> {
         let mut roots = rustls::RootCertStore::empty();
@@ -412,46 +474,86 @@ pub(crate) mod native {
             .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth();
-        transport::Session::new(
-            MemorySocket(server, blocked),
+        let mut session = transport::Session::new(
+            MemorySocket(server),
             configuration,
             ServerName::try_from("localhost").unwrap(),
         )
-        .unwrap()
+        .unwrap();
+        assert_eq!(session.write(b"ready").await, Ok(5));
+        session.flush().await.unwrap();
+        server.expect(b"ready");
+        session
     }
 
-    fn memory_fixture() -> (CertificateDer<'static>, ServerConnection) {
+    fn memory_fixture() -> (CertificateDer<'static>, MemoryServer) {
         let fixture = Fixture::new(
             KeyPair::generate().unwrap(),
             KeyPair::generate().unwrap(),
             false,
             false,
         );
-        (
-            fixture.authority,
-            ServerConnection::new(fixture.connection).unwrap(),
-        )
+        (fixture.authority, MemoryServer::new(fixture.connection))
+    }
+
+    /// Makes server records that the Rustls server cannot make.
+    struct Sealer {
+        cipher: aes_gcm::Aes256Gcm,
+        iv: [u8; 12],
+        sequence: u64,
+    }
+
+    impl Sealer {
+        /// Take the keys of the server. Send only records of this value after it.
+        fn take(server: &MemoryServer) -> Self {
+            use aes_gcm::KeyInit;
+
+            let other = memory_fixture().1.connection.into_inner();
+            let connection = server.connection.replace(other);
+            server.ignore_client.set(true);
+            let (sequence, secrets) = connection.dangerous_extract_secrets().unwrap().tx;
+            let rustls::ConnectionTrafficSecrets::Aes256Gcm { key, iv } = secrets else {
+                panic!("the test provider prefers AES-256-GCM");
+            };
+            Self {
+                cipher: aes_gcm::Aes256Gcm::new_from_slice(key.as_ref()).unwrap(),
+                iv: iv.as_ref().try_into().unwrap(),
+                sequence,
+            }
+        }
+
+        fn seal(&mut self, content: ContentType, data: &[u8], padding: usize) -> Vec<u8> {
+            use aes_gcm::aead::AeadInOut;
+
+            let length = data.len() + 1 + padding + 16;
+            let [high, low] = u16::try_from(length).unwrap().to_be_bytes();
+            let header = [23, 3, 3, high, low];
+            let mut record = header.to_vec();
+            record.extend_from_slice(data);
+            record.push(u8::from(content));
+            record.resize(record.len() + padding, 0);
+            let mut nonce = self.iv;
+            for (byte, value) in nonce[4..].iter_mut().zip(self.sequence.to_be_bytes()) {
+                *byte ^= value;
+            }
+            self.sequence += 1;
+            let tag = self
+                .cipher
+                .encrypt_inout_detached((&nonce).into(), &header, (&mut record[5..]).into())
+                .unwrap();
+            record.extend_from_slice(&tag);
+            record
+        }
     }
 
     #[test]
     fn write_after_buffered_tls_records_keeps_their_plaintext() {
         task::block_on(async {
-            let (authority, connection) = memory_fixture();
-            let server = RefCell::new(connection);
-            let blocked = Cell::new(false);
-            let mut session = memory_session(&server, &blocked, authority);
-
-            assert_eq!(session.write(b"ready").await, Ok(5));
-            session.flush().await.unwrap();
-            let mut request = [0; 5];
-            {
-                let mut server = server.borrow_mut();
-                server.reader().read_exact(&mut request).unwrap();
-                assert_eq!(&request, b"ready");
-                // Queue separate TLS records for the same transport read.
-                server.writer().write_all(b"first").unwrap();
-                server.writer().write_all(b"second").unwrap();
-            }
+            let (authority, server) = memory_fixture();
+            let mut session = memory_session(&server, authority).await;
+            // Queue separate TLS records for the same transport read.
+            server.send(b"first");
+            server.send(b"second");
 
             let mut received = [0; 16];
             assert_eq!(session.read(&mut received[..1]).await, Ok(1));
@@ -459,56 +561,311 @@ pub(crate) mod native {
             // The second record is already received. The write keeps its plaintext.
             assert_eq!(session.write(b"reply").await, Ok(5));
             session.flush().await.unwrap();
+            session.assert_consistent();
             let mut count = 0;
             while count < 10 {
                 count += session.read(&mut received[count..]).await.unwrap();
             }
             assert_eq!(&received[..count], b"irstsecond");
+            server.expect(b"reply");
+        });
+    }
 
-            server
-                .borrow_mut()
-                .reader()
-                .read_exact(&mut request)
-                .unwrap();
-            assert_eq!(&request, b"reply");
+    #[test]
+    fn writes_continue_while_the_buffer_is_full_of_unread_records() {
+        let small = [1; 1000];
+        let maximum = [16 * 1024; 3];
+        let mixed = [5000, 1, 16 * 1024, 300, 7000, 2];
+        for (lengths, read_length, update_keys) in [
+            (&small[..], 7, false),
+            (&maximum, 1000, false),
+            (&mixed, 4096, true),
+        ] {
+            task::block_on(async {
+                let (authority, server) = memory_fixture();
+                let mut session = memory_session(&server, authority).await;
+                let mut sent = vec![];
+                for (index, &length) in lengths.iter().enumerate() {
+                    let start = sent.len();
+                    sent.extend((0..length).map(|byte| (byte * 7 + index) as u8));
+                    server.send(&sent[start..]);
+                    if update_keys {
+                        let mut connection = server.connection.borrow_mut();
+                        connection.refresh_traffic_keys().unwrap();
+                    }
+                }
+
+                let mut received = vec![];
+                let mut buffer = vec![0; read_length];
+                while received.len() < sent.len() {
+                    let count = session.read(&mut buffer).await.unwrap();
+                    assert_ne!(count, 0);
+                    session.assert_consistent();
+                    received.extend_from_slice(&buffer[..count]);
+                    // The first write processes the records in the buffer. The second
+                    // one finds unread plaintext and at most a part of a record.
+                    for reply in [b"one", b"two"] {
+                        assert_eq!(session.write(reply).await, Ok(3));
+                        session.assert_consistent();
+                    }
+                    session.flush().await.unwrap();
+                    server.expect(b"onetwo");
+                }
+                assert_eq!(received, sent);
+            });
+        }
+    }
+
+    #[test]
+    fn a_cancelled_read_or_write_keeps_the_unread_plaintext() {
+        task::block_on(async {
+            let (authority, server) = memory_fixture();
+            let mut session = memory_session(&server, authority).await;
+            let sent: Vec<u8> = (0..300).map(|byte| byte as u8).collect();
+            server.send(&sent);
+            server.send(b"next");
+
+            // Cancel reads in the header and in the body of the record.
+            let mut received = [0; 304];
+            for budget in [3, 100, 200] {
+                server.budget.set(budget);
+                let read = embassy_futures::poll_once(session.read(&mut received[..10]));
+                assert!(read.is_pending());
+                session.assert_consistent();
+            }
+            server.budget.set(usize::MAX);
+            assert_eq!(session.read(&mut received[..10]).await, Ok(10));
+
+            server.budget.set(0);
+            let write = embassy_futures::poll_once(session.write(b"one"));
+            assert_eq!(write, core::task::Poll::Ready(Ok(3)));
+            assert!(embassy_futures::poll_once(session.write(b"two")).is_pending());
+            session.assert_consistent();
+            // The plaintext is in the buffer, so a read does not need the socket.
+            let read = embassy_futures::poll_once(session.read(&mut received[10..20]));
+            assert_eq!(read, core::task::Poll::Ready(Ok(10)));
+
+            server.budget.set(usize::MAX);
+            assert_eq!(session.write(b"two").await, Ok(3));
+            session.flush().await.unwrap();
+            server.expect(b"onetwo");
+            let mut count = 20;
+            while count < received.len() {
+                count += session.read(&mut received[count..]).await.unwrap();
+            }
+            assert_eq!(received[..300], sent);
+            assert_eq!(&received[300..], b"next");
         });
     }
 
     #[test]
     fn a_cancelled_write_does_not_repeat_or_lose_bytes() {
         task::block_on(async {
-            let (authority, connection) = memory_fixture();
-            let server = RefCell::new(connection);
-            let blocked = Cell::new(false);
-            let mut session = memory_session(&server, &blocked, authority);
-            assert_eq!(session.write(b"ready").await, Ok(5));
-            session.flush().await.unwrap();
+            let (authority, server) = memory_fixture();
+            let mut session = memory_session(&server, authority).await;
 
             // The socket accepts nothing. The first write only encrypts its bytes.
-            blocked.set(true);
+            server.budget.set(0);
             assert_eq!(
                 embassy_futures::poll_once(session.write(b"one")),
                 core::task::Poll::Ready(Ok(3))
             );
             // The second write waits to send the first record. Cancel it.
             assert!(embassy_futures::poll_once(session.write(b"two")).is_pending());
-            blocked.set(false);
+            server.budget.set(usize::MAX);
             assert_eq!(session.write(b"two").await, Ok(3));
             session.flush().await.unwrap();
+            server.expect(b"onetwo");
+            let mut reader = server.connection.borrow_mut();
+            assert!(reader.reader().read(&mut [0; 1]).is_err());
+        });
+    }
+
+    #[test]
+    fn a_close_by_the_peer_keeps_the_unread_plaintext() {
+        task::block_on(async {
+            let (authority, server) = memory_fixture();
+            let mut session = memory_session(&server, authority).await;
+            server.send(b"first");
+            server.send(b"second");
+            server.connection.borrow_mut().send_close_notify();
 
             let mut received = [0; 11];
-            let mut server = server.borrow_mut();
-            let mut reader = server.reader();
-            let mut count = 0;
-            while count < 11 {
-                match reader.read(&mut received[count..]) {
-                    Ok(0) => break,
-                    Ok(read) => count += read,
-                    Err(_) => break,
-                }
+            assert_eq!(session.read(&mut received[..1]).await, Ok(1));
+            assert_eq!(session.write(b"reply").await, Err(Kind::ConnectionAborted));
+            session.assert_consistent();
+            let mut count = 1;
+            while count < received.len() {
+                count += session.read(&mut received[count..]).await.unwrap();
             }
-            assert_eq!(&received[..count], b"readyonetwo");
+            assert_eq!(&received, b"firstsecond");
+            for _ in 0..2 {
+                assert_eq!(session.read(&mut received).await, Ok(0));
+                session.assert_consistent();
+            }
         });
+    }
+
+    #[test]
+    fn reads_records_with_padding_and_without_data() {
+        // The length of the data and of the padding of each record.
+        let small = [(5, 0), (0, 0), (0, 200), (3, 255), (0, 1), (4, 0)];
+        let large = [(1, 16 * 1024 - 1), (0, 16 * 1024), (16 * 1024, 0), (4, 9)];
+        for (lengths, write) in [(&small[..], true), (&small, false), (&large, false)] {
+            task::block_on(async {
+                let (authority, server) = memory_fixture();
+                let mut session = memory_session(&server, authority).await;
+                let mut sealer = Sealer::take(&server);
+                let mut sent = vec![];
+                for &(length, padding) in lengths {
+                    let start = sent.len();
+                    sent.extend((0..length).map(|byte| (byte * 7 + start) as u8));
+                    server.records.borrow_mut().extend(sealer.seal(
+                        ContentType::ApplicationData,
+                        &sent[start..],
+                        padding,
+                    ));
+                }
+
+                let mut received = vec![0; sent.len()];
+                let mut count = session.read(&mut received[..1]).await.unwrap();
+                if write {
+                    assert_eq!(session.write(b"reply").await, Ok(5));
+                }
+                while count < sent.len() {
+                    session.assert_consistent();
+                    let end = received.len().min(count + 1000);
+                    count += session.read(&mut received[count..end]).await.unwrap();
+                }
+                session.assert_consistent();
+                assert_eq!(received, sent);
+            });
+        }
+    }
+
+    #[test]
+    fn joins_fragmented_session_tickets_behind_unread_plaintext() {
+        // A NewSessionTicket message with a ticket of three bytes.
+        const TICKET: [u8; 21] = [
+            4, 0, 0, 17, 0, 0, 1, 0, 1, 2, 3, 4, 1, 9, 0, 3, 7, 7, 7, 0, 0,
+        ];
+        let sent: Vec<u8> = (0..60).collect();
+        // Stop the first reception at different positions of the records.
+        for cut in (1..270).step_by(13) {
+            task::block_on(async {
+                let (authority, server) = memory_fixture();
+                let mut session = memory_session(&server, authority).await;
+                let mut sealer = Sealer::take(&server);
+                let mut records = vec![];
+                for (content, data) in [
+                    (ContentType::ApplicationData, &sent[..30]),
+                    (ContentType::Handshake, &TICKET[..2]),
+                    (ContentType::Handshake, &TICKET[2..9]),
+                    (ContentType::Handshake, &TICKET[9..]),
+                    (ContentType::ApplicationData, &sent[30..50]),
+                    (ContentType::Handshake, [TICKET; 2].as_flattened()),
+                    (ContentType::ApplicationData, &sent[50..]),
+                ] {
+                    records.extend(sealer.seal(content, data, 0));
+                }
+                assert!(cut < records.len());
+                server.records.replace(records);
+
+                server.budget.set(cut);
+                let mut received = vec![];
+                let mut buffer = [0; 7];
+                if let core::task::Poll::Ready(count) =
+                    embassy_futures::poll_once(session.read(&mut buffer[..1]))
+                {
+                    received.extend_from_slice(&buffer[..count.unwrap()]);
+                }
+                // The write processes each complete record, also a part of a ticket.
+                assert_eq!(session.write(b"reply").await, Ok(5));
+                server.budget.set(usize::MAX);
+                while received.len() < sent.len() {
+                    let count = session.read(&mut buffer).await.unwrap();
+                    received.extend_from_slice(&buffer[..count]);
+                    assert_eq!(session.write(b"reply").await, Ok(5));
+                }
+                assert_eq!(received, sent, "cut {cut}");
+            });
+        }
+    }
+
+    #[test]
+    fn a_bad_record_keeps_the_unread_plaintext_before_it() {
+        task::block_on(async {
+            let (authority, server) = memory_fixture();
+            let mut session = memory_session(&server, authority).await;
+            let mut sealer = Sealer::take(&server);
+            let mut records = sealer.seal(ContentType::ApplicationData, b"first", 0);
+            records.extend(sealer.seal(ContentType::ApplicationData, b"second", 0));
+            *records.last_mut().unwrap() ^= 1;
+            server.records.replace(records);
+
+            let mut received = [0; 16];
+            assert_eq!(session.read(&mut received[..1]).await, Ok(1));
+            assert_eq!(session.write(b"reply").await, Err(Kind::ProtocolError));
+            assert_eq!(session.read(&mut received[1..]).await, Ok(4));
+            assert_eq!(&received[..5], b"first");
+        });
+    }
+
+    #[test]
+    fn a_partial_read_allocates_only_the_record_of_rustls() {
+        use testing_support::MemoryManager;
+
+        task::block_on(async {
+            let (authority, server) = memory_fixture();
+            let mut session = memory_session(&server, authority).await;
+            server.send(&[37; 16 * 1024]);
+            let mut records = vec![];
+            server
+                .connection
+                .borrow_mut()
+                .write_tls(&mut records)
+                .unwrap();
+            server.records.replace(records);
+
+            MemoryManager::reset_thread_peak();
+            assert_eq!(session.read(&mut [0; 99]).await, Ok(99));
+            assert!(MemoryManager::thread_peak_bytes() < 16 * 1024 + 512);
+            assert!(MemoryManager::thread_live_bytes() < 512);
+        });
+    }
+
+    #[task::test]
+    async fn keeps_data_that_arrives_with_the_server_handshake() {
+        let manager = crate::tests::initialize().await;
+        let trusted = TrustedServer::install(manager).await;
+        let mut configuration = (*trusted.configuration).clone();
+        configuration.send_half_rtt_data = true;
+        let server = MemoryServer::new(Arc::new(configuration));
+        // The server sends these records after its Finished message.
+        server.send(b"first");
+        server.send(b"second");
+
+        let name = ServerName::try_from("localhost").unwrap();
+        let mut session = trusted
+            .service
+            .open(MemorySocket(&server), name)
+            .await
+            .unwrap();
+        session.assert_consistent();
+        assert!(!server.connection.borrow().is_handshaking());
+        let mut received = [0; 11];
+        let mut count = 0;
+        while count < received.len() {
+            let end = received.len().min(count + 3);
+            count += session.read(&mut received[count..end]).await.unwrap();
+            session.assert_consistent();
+        }
+        assert_eq!(&received, b"firstsecond");
+        assert_eq!(session.write(b"reply").await, Ok(5));
+        session.flush().await.unwrap();
+        server.expect(b"reply");
+        drop(session);
+        trusted.remove(manager).await;
     }
 
     const ROOT_TASK: task::TaskIdentifier = task::Manager::ROOT_TASK_IDENTIFIER;

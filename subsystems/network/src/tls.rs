@@ -229,9 +229,7 @@ impl Service {
 /// `flush` are cancel safe.
 ///
 /// A `write` that meets records that the peer already sent keeps their plaintext for
-/// later reads. This plaintext is bounded by the incoming buffer (about 16.6 KB beyond the
-/// buffers of the TLS slot). It grows by one allocation for each record, so many small
-/// records on a fragmented heap can make the `write` fail with `OutOfMemory`.
+/// later reads. This plaintext stays in the incoming buffer of the TLS slot.
 pub struct Connection {
     session: transport::Session<Socket>,
 }
