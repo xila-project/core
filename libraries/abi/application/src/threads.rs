@@ -26,7 +26,8 @@ pub struct ThreadLibc {
 pub struct Mutex {
     owner: usize,
     depth: u32,
-    recursive: bool,
+    /// `XILA_MUTEX_RECURSIVE` or zero. Other bits are reserved and must be zero.
+    flags: u32,
     waiters: *mut c_void,
 }
 

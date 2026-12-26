@@ -196,7 +196,7 @@ static XilaStatus h_mutex_init(XilaMutex *mutex, uint32_t flags) {
                                                                     : PTHREAD_MUTEX_NORMAL);
     pthread_mutex_init(impl, &attr);
     pthread_mutexattr_destroy(&attr);
-    mutex->recursive = (flags & XILA_MUTEX_RECURSIVE) != 0;
+    mutex->flags = flags;
     mutex->owner = 0;
     mutex->depth = 0;
     mutex->waiters = impl;
@@ -219,8 +219,9 @@ static pthread_mutex_t *mutex_impl(XilaMutex *mutex) {
         pthread_mutex_t *impl = malloc(sizeof *impl);
         pthread_mutexattr_t attr;
         pthread_mutexattr_init(&attr);
-        pthread_mutexattr_settype(&attr, mutex->recursive ? PTHREAD_MUTEX_RECURSIVE
-                                                          : PTHREAD_MUTEX_NORMAL);
+        pthread_mutexattr_settype(&attr, (mutex->flags & XILA_MUTEX_RECURSIVE)
+                                             ? PTHREAD_MUTEX_RECURSIVE
+                                             : PTHREAD_MUTEX_NORMAL);
         pthread_mutex_init(impl, &attr);
         pthread_mutexattr_destroy(&attr);
         mutex->waiters = impl;

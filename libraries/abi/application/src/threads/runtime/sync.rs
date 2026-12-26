@@ -96,7 +96,7 @@ pub unsafe extern "C" fn xila_mutex_init(mutex: *mut Mutex, flags: u32) -> Statu
         mutex.write(Mutex {
             owner: 0,
             depth: 0,
-            recursive: flags == XILA_MUTEX_RECURSIVE,
+            flags,
             waiters: ptr::null_mut(),
         })
     };
@@ -116,13 +116,17 @@ pub unsafe extern "C" fn xila_mutex_destroy(mutex: *mut Mutex) -> Status {
 
 unsafe fn lock(mutex: *mut Mutex, owner: usize, try_only: bool) -> Result<(), Status> {
     let state = unsafe { mutex.as_mut() }.ok_or(Status::InvalidArgument)?;
+    // A static initializer can set the flags without `xila_mutex_init`.
+    if state.flags & !XILA_MUTEX_RECURSIVE != 0 {
+        return Err(Status::InvalidArgument);
+    }
     match state.owner {
         0 => {
             state.owner = owner;
             state.depth = 1;
             Ok(())
         }
-        id if id == owner && state.recursive => {
+        id if id == owner && state.flags == XILA_MUTEX_RECURSIVE => {
             state.depth = state.depth.checked_add(1).ok_or(Status::Overflow)?;
             Ok(())
         }

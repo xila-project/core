@@ -87,8 +87,9 @@ A custom `_xila_start` that supports these arrays must emit an empty `PT_NOTE`
 record named `XILA\0` of type 2. Without this record, non-empty arrays give
 `Error::MissingLifecycleNote`. Check `XilaStartup.size` before reading
 `lifecycle`. When present, call its `run` callback with the lifecycle pointer
-and `false` after runtime initialization and with `true` on normal exit.
-Call each phase at most once.
+and flags: zero after runtime initialization, `XILA_LIFECYCLE_FINALIZE` on normal
+exit. Call each phase at most once. Another flag runs no function and returns
+`XILA_STATUS_INVALID_ARGUMENT`.
 
 `link-archive` rejects lifecycle sections in applications linked into the
 firmware with `native-linked`. Those sections could run at firmware startup
