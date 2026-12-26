@@ -324,6 +324,15 @@ impl File {
         Ok(())
     }
 
+    /// Whether another open changed the file, so that this one holds old
+    /// contents (`LFS_F_DUSTY`). The program must open the file again.
+    ///
+    /// A removed file is dusty too, to keep its blocks. It has no other open
+    /// that could hold newer data (xila-project/core#1634).
+    fn is_stale(&self) -> bool {
+        self.file.flags & constants::FILE_DUSTY != 0 && self.file.m.pair != [u32::MAX; 2]
+    }
+
     pub(crate) fn get_attributes(
         &mut self,
         file_system: &mut littlefs::lfs_t,
@@ -363,7 +372,7 @@ impl File {
         if self.file.flags & constants::FILE_ERRORED != 0 {
             return Err(Kind::InputOutput);
         }
-        if self.file.flags & constants::FILE_DUSTY != 0 {
+        if self.is_stale() {
             return Err(Kind::ResourceBusy);
         }
         if let Some(size) = attributes.get_size() {
@@ -529,6 +538,11 @@ impl File {
             return Ok(0);
         }
         self.check_attached()?;
+        // A write clears `LFS_F_DUSTY`, but the file still uses its old blocks.
+        // Other files would then get them (xila-project/core#1577).
+        if self.is_stale() {
+            return Err(Kind::ResourceBusy);
+        }
         let bytes_written = unsafe {
             convert_result(littlefs::lfs_file_seek(
                 file_system,

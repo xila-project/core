@@ -277,6 +277,51 @@ mod stepped {
         BaseOperations::close(&file_system, &mut reader).unwrap();
     }
 
+    /// A reader keeps its blocks after the removal of its file, until the volume
+    /// is full (core#1634).
+    #[test]
+    fn block_scan_steps_keep_the_blocks_of_a_removed_file() {
+        const LENGTH: usize = 100_000;
+
+        let (_, file_system) = initialize(256);
+        write_file(&file_system, "/removed", LENGTH);
+        let mut before = alloc::vec![0; LENGTH];
+        let mut after = before.clone();
+        let mut reader = Context::new_empty();
+        let path = Path::from_str("/removed");
+        file_system
+            .lookup_file(&mut reader, path, Flags::from(AccessFlags::Read))
+            .unwrap();
+        file_system.read_sync(&mut reader, &mut before, 0).unwrap();
+        file_system.remove(path).unwrap();
+
+        let mut output = open(&file_system, "/output");
+        empty_window(&file_system);
+        let mut position = 0;
+        loop {
+            let ready = loop {
+                match file_system.prepare_write(&mut output, position, BLOCK_SIZE) {
+                    Ok(true) => {}
+                    result => break result,
+                }
+            };
+            if ready.is_err()
+                || file_system
+                    .write_sync(&mut output, &[0xa5; BLOCK_SIZE], position)
+                    .is_err()
+            {
+                break;
+            }
+            position += BLOCK_SIZE as Size;
+        }
+        assert!(position > (BLOCK_COUNT - 100) as Size * BLOCK_SIZE as Size);
+
+        file_system.read_sync(&mut reader, &mut after, 0).unwrap();
+        assert!(before == after, "a write used a block of the reader");
+        let _ = BaseOperations::close(&file_system, &mut output);
+        BaseOperations::close(&file_system, &mut reader).unwrap();
+    }
+
     /// Writes between the steps delay a write for four starts of the scan.
     #[test]
     fn block_scan_steps_end_when_another_task_writes() {

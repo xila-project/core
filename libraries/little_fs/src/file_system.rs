@@ -153,15 +153,11 @@ impl MountedFileSystem {
     /// place in a directory:
     ///
     /// - Each handle gets a null metadata pair, the state that LittleFS gives
-    ///   to an open file that was removed, and an entry number that no entry
-    ///   has. No commit and no synchronization of another handle then changes
-    ///   it.
+    ///   to an open file that was removed. No commit changes such a handle,
+    ///   and its synchronization marks no other handle.
     /// - A file without write access continues to read the contents that it
-    ///   had. `LFS_F_DUSTY` makes the scan for free blocks keep its blocks.
-    ///   A file that was removed before does not get it: other files can
-    ///   have its blocks, and the scan would then read data as block numbers
-    ///   and stop each allocation. `LFS_F_ERRED` makes its close skip the
-    ///   synchronization, which clears `LFS_F_DUSTY` and marks other handles.
+    ///   had. `LFS_F_DUSTY` makes the scan for free blocks keep its blocks,
+    ///   as for a file that was removed (xila-project/core#1634).
     /// - A file with write access fails from now on, because its data did
     ///   not reach the volume ([`constants::FILE_LOST`]). The pending flags
     ///   stay, so its close returns an error when it had data, also after a
@@ -184,18 +180,13 @@ impl MountedFileSystem {
                 // SAFETY: LittleFS owns the list, and the mount lock is held.
                 // Only a regular file node has the layout of `lfs_file_t`.
                 // No reference to the node exists while the file is in use.
-                let removed = (*node).m.pair == [u32::MAX; 2];
                 (*node).m.pair = [u32::MAX; 2];
-                (*node).id = constants::NO_ENTRY;
                 if (*node).type_ == constants::TYPE_REGULAR {
                     let file = &mut *node.cast::<littlefs::lfs_file_t>();
                     if file.flags & constants::FILE_ACCESS_MASK != constants::FILE_READ_ONLY {
                         file.flags |= constants::FILE_LOST;
                     } else {
-                        file.flags |= constants::FILE_ERRORED;
-                        if !removed {
-                            file.flags |= constants::FILE_DUSTY;
-                        }
+                        file.flags |= constants::FILE_DUSTY;
                     }
                 }
                 node = (*node).next;

@@ -166,24 +166,43 @@ stores no list of free blocks.
   change. The commit can then be on the volume or not, and the state in RAM can
   differ from the volume: Core mounts the volume again and reads the entry.
 
-Both changes are local. They are not proposed to the upstream project yet.
+These changes are local. They are not proposed to the upstream project yet.
+
+An open file keeps its blocks after its removal (xila-project/core#1634).
+Upstream sets the metadata pair of such a handle to null, and the scan for free
+blocks then does not see its blocks: later writes used them, and the handle read
+the data of other files. Three local changes in `lfs.c`:
+
+- `lfs_dir_commit` sets `LFS_F_DUSTY` on a regular file handle when it sets its
+  pair to null. The scan for free blocks reads the blocks of a dusty file.
+- `lfs_file_sync_` does not clear `LFS_F_DUSTY` of a file with a null pair, and
+  does not mark other files from it. All removed files have the same pair, so
+  the mark went to a file of another directory that had the same entry number.
+  The scan then read data as block numbers and each allocation failed.
+- `lfs_file_write_` does not clear `LFS_F_DUSTY` of a file with a null pair.
+
+The blocks are free again when the handle closes.
+
+A handle whose file another handle changed is dusty too, with a pair that is not
+null. Upstream clears the mark at its synchronization and at its write, but the
+handle still uses its old blocks (xila-project/core#1577). The driver calls no
+synchronization for a handle without changes and refuses a write through such a
+handle, so no change of `lfs.c` is necessary for it.
 
 The flag `LFS_F_DETACHED` of `lfs.h` is for the driver `libraries/little_fs`
 only (xila-project/core#1629). LittleFS does not read or change it. After an
 error during a commit, the driver mounts the volume again and moves the list of
 open handles (`mlist`) from the old `lfs_t` to the new one. It gives each handle
-a null metadata pair, the state of an open file that was removed, and the entry
-number `0x3ff`. A file with write access gets this flag and `LFS_F_INLINE`. A
-file without write access gets `LFS_F_ERRED`, and `LFS_F_DUSTY` when its pair
-was not null before. This depends on these properties of LittleFS, to check at
-each update:
+a null metadata pair, the state of an open file that was removed. A file with
+write access gets this flag and `LFS_F_INLINE`. A file without write access gets
+`LFS_F_DUSTY`. This depends on these properties of LittleFS, to check at each
+update:
 
 - no function writes a file whose metadata pair is null, and no commit changes
   such a handle;
 - the scan for free blocks reads the blocks of a file with `LFS_F_DUSTY`, and
   not those of a file with `LFS_F_INLINE`;
-- `lfs_file_sync` marks only the files with the same pair and the same entry
-  number as `LFS_F_DUSTY`, and no entry has the number `0x3ff`;
-- `lfs_file_close` does not synchronize a file with `LFS_F_ERRED`;
+- a file with a null pair keeps `LFS_F_DUSTY` and marks no other file (the
+  changes above);
 - `lfs_file_close` and `lfs_dir_close` accept a handle of the list of another
   mount of the same volume.

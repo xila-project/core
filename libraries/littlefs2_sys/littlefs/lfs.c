@@ -2481,6 +2481,11 @@ fixmlist:;
                             d->type != LFS_TYPE_DIR) {
                         d->m.pair[0] = LFS_BLOCK_NULL;
                         d->m.pair[1] = LFS_BLOCK_NULL;
+                        // Xila: an open file keeps its blocks after its
+                        // removal (xila-project/core#1634, XILA.md).
+                        if (d->type == LFS_TYPE_REG) {
+                            ((lfs_file_t*)d)->flags |= LFS_F_DUSTY;
+                        }
                     } else if (lfs_tag_type3(attrs[i].tag) == LFS_TYPE_DELETE &&
                             d->id > lfs_tag_id(attrs[i].tag)) {
                         d->id -= 1;
@@ -3646,6 +3651,13 @@ static int lfs_file_sync_(lfs_t *lfs, lfs_file_t *file) {
         file->flags &= ~LFS_F_DIRTY;
     }
 
+    // Xila: a removed file keeps LFS_F_DUSTY, and marks no other file: all
+    // removed files have the same pair (xila-project/core#1634).
+    file->flags &= ~LFS_F_ERRED;
+    if (lfs_pair_isnull(file->m.pair)) {
+        return 0;
+    }
+
     // mark any other file handles as dirty + desync
     for (lfs_file_t *f = (lfs_file_t*)lfs->mlist; f; f = f->next) {
         if (file != f
@@ -3656,7 +3668,7 @@ static int lfs_file_sync_(lfs_t *lfs, lfs_file_t *file) {
         }
     }
 
-    file->flags &= ~LFS_F_ERRED & ~LFS_F_DUSTY;
+    file->flags &= ~LFS_F_DUSTY;
     return 0;
 }
 #endif
@@ -4007,7 +4019,11 @@ static lfs_ssize_t lfs_file_write_(lfs_t *lfs, lfs_file_t *file,
         return nsize;
     }
 
-    file->flags &= ~LFS_F_ERRED & ~LFS_F_DUSTY;
+    // Xila: a removed file keeps LFS_F_DUSTY (xila-project/core#1634).
+    file->flags &= ~LFS_F_ERRED;
+    if (!lfs_pair_isnull(file->m.pair)) {
+        file->flags &= ~LFS_F_DUSTY;
+    }
     return nsize;
 }
 #endif

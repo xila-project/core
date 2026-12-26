@@ -3011,11 +3011,8 @@ mod save_with_moves {
         }
     }
 
-    /// Other files have the blocks of a removed file. When the scan for free
-    /// blocks reads them as the blocks of its open reader, it finds data in
-    /// place of block numbers, and each allocation fails. The file must have 6
-    /// blocks or more for that. Thus a moved reader of a removed file must not
-    /// get `LFS_F_DUSTY`: not from the replacement, and not from a later close
+    /// A reader of a removed file moves to a new mount. The scan for free
+    /// blocks keeps its blocks, and the saves continue: also after the close
     /// of another removed file that had the same entry number.
     #[test]
     fn moved_reader_of_a_removed_file_does_not_stop_the_saves() {
@@ -3067,6 +3064,101 @@ mod save_with_moves {
             }
             std::mem::forget(fs);
         }
+    }
+
+    /// A file that is removed while it is open keeps its blocks until it closes
+    /// (xila-project/core#1634). Later saves do not change what it reads, and
+    /// the close of another removed file with the same entry number does not
+    /// stop them. The blocks are free again after the close.
+    #[test]
+    fn open_file_keeps_its_contents_after_its_removal() {
+        use file_system::{BaseOperations, Context, FileSystemOperations, SynchronousOperations};
+
+        for (blocks, access) in [
+            (6, AccessFlags::Read),
+            (8, AccessFlags::Read),
+            (8, AccessFlags::READ_WRITE),
+        ] {
+            let case = format!("{blocks} blocks, {access:?}");
+            let contents = pattern(blocks * 500, 3);
+            let device = FaultDevice::new(DEVICE_SIZE);
+            let fs = format_and_mount(device);
+            let kind = attributes(PREVIOUS_USER).set_kind(Kind::Directory);
+            let paths = [Path::new("/first/a"), Path::new("/second/a")];
+            for (directory, path) in ["/first", "/second"].into_iter().zip(paths) {
+                FileSystemOperations::create_directory(&fs, Path::new(directory), &kind).unwrap();
+                fs.save_file(path, &attributes(PREVIOUS_USER), &contents, true)
+                    .unwrap();
+            }
+            let [mut file, mut other] = paths.map(|path| {
+                let mut context = Context::new_empty();
+                let flags = if path == paths[0] {
+                    access
+                } else {
+                    AccessFlags::Write
+                };
+                fs.lookup_file(&mut context, path, flags.into()).unwrap();
+                FileSystemOperations::remove(&fs, path).unwrap();
+                context
+            });
+            later_saves(&fs, &case);
+            // The other removed file has the entry number of the first one.
+            BaseOperations::close(&fs, &mut other).unwrap();
+            fs.flush_sync(&mut file).unwrap();
+            later_saves(&fs, &case);
+
+            let mut read = alloc::vec![0u8; contents.len() + 1];
+            assert_eq!(
+                fs.read_sync(&mut file, &mut read, 0),
+                Ok(contents.len()),
+                "{case}"
+            );
+            assert!(read[..contents.len()] == contents[..], "{case}");
+            let used = || {
+                fs.operation(|native| Ok(unsafe { crate::littlefs::lfs_fs_size(native) }))
+                    .unwrap()
+            };
+            let open = used();
+            BaseOperations::close(&fs, &mut file).unwrap();
+            assert!(open - used() >= blocks as i32, "{case}");
+            later_saves(&fs, &case);
+            std::mem::forget(fs);
+        }
+    }
+
+    /// A handle whose file another handle changed holds old contents. A write
+    /// through it is refused, and a flush does not release the blocks that it
+    /// reads (xila-project/core#1577).
+    #[test]
+    fn write_through_an_old_handle_is_refused() {
+        use file_system::{BaseOperations, Context, FileSystemOperations, SynchronousOperations};
+
+        let path = Path::new("/file");
+        let (previous, new) = (pattern(900, 1), pattern(900, 2));
+        let fs = format_and_mount(FaultDevice::new(DEVICE_SIZE));
+        fs.save_file(path, &attributes(PREVIOUS_USER), &previous, true)
+            .unwrap();
+        let [mut old, mut other] = [(); 2].map(|_| {
+            let mut context = Context::new_empty();
+            fs.lookup_file(&mut context, path, AccessFlags::READ_WRITE.into())
+                .unwrap();
+            context
+        });
+        assert_eq!(fs.write_sync(&mut other, &new, 0), Ok(new.len()));
+        BaseOperations::close(&fs, &mut other).unwrap();
+
+        assert_eq!(
+            fs.write_sync(&mut old, &[1; 10], 0),
+            Err(io_error::Kind::ResourceBusy)
+        );
+        fs.flush_sync(&mut old).unwrap();
+        later_saves(&fs, "old handle");
+        let mut contents = [0u8; 1024];
+        assert_eq!(fs.read_sync(&mut old, &mut contents, 0), Ok(previous.len()));
+        assert!(contents[..previous.len()] == previous[..]);
+        BaseOperations::close(&fs, &mut old).unwrap();
+        assert_eq!(read_back(&fs, path), Some((new, PREVIOUS_USER)));
+        std::mem::forget(fs);
     }
 
     /// A flush of a file without write access must not release the blocks that

@@ -56,8 +56,6 @@ pub(crate) const FILE_DETACHED: u32 = littlefs::lfs_open_flags_LFS_F_DETACHED as
 /// The flags that such a file gets. The scan for free blocks does not read
 /// the blocks of an inline file: the old mount did not store all of them.
 pub(crate) const FILE_LOST: u32 = FILE_DETACHED | littlefs::lfs_open_flags_LFS_F_INLINE as u32;
-/// The entry number that no entry of a metadata pair has (10 bits, all set).
-pub(crate) const NO_ENTRY: u16 = 0x3ff;
 
 // `tag` field of `lfs_gstate_t` (`uint32_t`).
 
