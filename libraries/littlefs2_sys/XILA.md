@@ -49,10 +49,17 @@ or from a mount that finds it, until the second commit or the repair:
 - `lfs_dir_compact` does not report a move when the directory did not move.
   Without this, the commit does not contain the global state, and a second power
   cut can delete another file.
-- `lfs_fs_deorphan` starts a scan again when it repairs the same entry two times.
-  This occurs with directories in renamed directories, a known limit of LittleFS.
-  Only a move of the directory then ends the repair.
+- `lfs_dir_compact` lets `lfs_alloc` scan for one block when it must replace a
+  damaged block. Without this, the volume accepts no change until a format. It
+  then drops the window of this scan, but keeps its position, so that the next
+  scan does not offer the same block again.
+- `lfs_fs_deorphan` repairs an entry of the list one time only in each pass.
+  After renames of nested directories, two directories can name the same
+  directory, and LittleFS then repaired the entry without end. This also occurs
+  without a power cut.
 
-Limit: if the repair must replace a damaged block, it returns `LFS_ERR_NOSPC`,
-and the volume accepts no change. All files stay readable. The upstream project
-has no correction for this fault.
+Limit: the scan for the replacement of a damaged block can offer a block of a
+file that only the new directory block names. The file is then lost, and in rare
+cases each later scan fails, so that the volume accepts no change. This needs a
+power cut between the two commits and damaged blocks at the repair. The upstream
+project has no correction for these faults.

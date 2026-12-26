@@ -2104,7 +2104,16 @@ relocate:
         }
 
         // relocate half of pair
+        //
+        // Xila: a damaged block needs a new block also while the list is wrong.
+        // Do not keep the window of that scan.
+        bool desynced = lfs->desynced;
+        lfs->desynced = desynced && tired;
         int err = lfs_alloc(lfs, &dir->pair[1]);
+        lfs->desynced = desynced;
+        if (desynced && !tired) {
+            lfs->lookahead.size = lfs->lookahead.next;
+        }
         if (err && (err != LFS_ERR_NOSPC || !tired)) {
             return err;
         }
@@ -4605,7 +4614,9 @@ static int lfs_mount_(lfs_t *lfs, const struct lfs_config *cfg) {
     }
     lfs->gstate.tag += !lfs_tag_isvalid(lfs->gstate.tag);
     lfs->gdisk = lfs->gstate;
+#ifndef LFS_READONLY
     lfs->desynced = lfs_gstate_hasorphans(&lfs->gstate);
+#endif
 
     // setup free lookahead, to distribute allocations uniformly across
     // boots, we start the allocator at a random location
@@ -5024,18 +5035,15 @@ static int lfs_fs_deorphan(lfs_t *lfs, bool powerloss) {
                     }
                     lfs_pair_fromle32(pair);
 
-                    if (!lfs_pair_issync(pair, pdir.tail)) {
+                    // Xila: two copies of a directory can name each other's
+                    // parent. Repair an entry one time only in each pass.
+                    if (!repaired && !lfs_pair_issync(pair, pdir.tail)) {
                         // we have desynced
                         LFS_DEBUG("Fixing half-orphan "
                                 "{0x%"PRIx32", 0x%"PRIx32"} "
                                 "-> {0x%"PRIx32", 0x%"PRIx32"}",
                                 pdir.tail[0], pdir.tail[1], pair[0], pair[1]);
 
-                        // Xila: two copies of a directory can name each other's
-                        // parent. Only a relocation then ends this loop.
-                        if (repaired) {
-                            lfs->desynced = false;
-                        }
                         repaired = true;
 
                         // fix pending move in this pair? this looks like an
