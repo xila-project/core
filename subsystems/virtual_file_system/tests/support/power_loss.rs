@@ -670,16 +670,14 @@ async fn create_keeps_an_attribute_less_directory() {
         .unwrap();
     let (task, virtual_file_system, _) = spawn(device).await;
 
-    assert_matches!(
-        File::open(
-            virtual_file_system,
-            task,
-            "/directory",
-            Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None),
-        )
-        .await,
-        Err(Kind::MissingAttribute)
-    );
+    // The second open shows that the entry is still a directory.
+    let create = Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None);
+    for flags in [create, AccessFlags::Read.into()] {
+        assert_matches!(
+            File::open(virtual_file_system, task, "/directory", flags).await,
+            Err(Kind::IsADirectory)
+        );
+    }
 }
 
 #[task::test]

@@ -31,7 +31,7 @@ network = { workspace = true, optional = true }
 graphics = { workspace = true, optional = true }
 smoltcp = { workspace = true, optional = true }
 embassy-futures = { workspace = true, optional = true }
-virtual_file_system.workspace = true
+virtual_file_system = { workspace = true, features = ["namespace_capability"] }
 file_system.workspace = true
 log.workspace = true
 task.workspace = true

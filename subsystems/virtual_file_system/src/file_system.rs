@@ -138,8 +138,21 @@ struct DirectoryPathPin {
     path: Arc<PathOwned>,
 }
 
+/// A directory used as the root of path lookups.
+///
+/// An open directory confines each lookup. With the `namespace_capability` feature,
+/// the capability can also be the root of the namespace. That root needs no open
+/// directory: it cannot move, and each path and each mount is below it.
+pub struct DirectoryCapability<'a>(CapabilityRoot<'a>);
+
+enum CapabilityRoot<'a> {
+    #[cfg(feature = "namespace_capability")]
+    Namespace(&'a VirtualFileSystem),
+    Pinned(PinnedDirectory<'a>),
+}
+
 /// An open directory used as the root of confined path lookups.
-pub struct DirectoryCapability<'a> {
+struct PinnedDirectory<'a> {
     virtual_file_system: &'a VirtualFileSystem,
     path: Arc<PathOwned>,
     directory: crate::SynchronousDirectory<'a>,

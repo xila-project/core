@@ -1,6 +1,9 @@
 use super::RemovalMode;
 use super::utilities::{FileSystemsArray, InternalFileSystem, LookupRoot, ResolvedTarget};
-use super::{AccessTimePolicy, DirectoryCapability, DirectoryPathPin, VirtualFileSystem};
+use super::{
+    AccessTimePolicy, CapabilityRoot, DirectoryCapability, DirectoryPathPin, PinnedDirectory,
+    VirtualFileSystem,
+};
 use crate::{Directory, File};
 use ::file_system::{Permission, Permissions};
 use alloc::borrow::ToOwned;
@@ -16,6 +19,34 @@ use task::TaskIdentifier;
 use users::UserIdentifier;
 
 impl<'a> DirectoryCapability<'a> {
+    /// The root of the namespace, with each mount below it.
+    ///
+    /// It gives the access of an absolute path: a lookup follows absolute symbolic
+    /// links and keeps `..` at the root. The file permissions of the task are its only
+    /// limit. Use [`VirtualFileSystem::pin_directory`] to confine lookups.
+    #[cfg(feature = "namespace_capability")]
+    pub const fn namespace(virtual_file_system: &'a VirtualFileSystem) -> Self {
+        Self(CapabilityRoot::Namespace(virtual_file_system))
+    }
+
+    pub(super) fn virtual_file_system(&self) -> &'a VirtualFileSystem {
+        match &self.0 {
+            #[cfg(feature = "namespace_capability")]
+            CapabilityRoot::Namespace(virtual_file_system) => virtual_file_system,
+            CapabilityRoot::Pinned(directory) => directory.virtual_file_system,
+        }
+    }
+
+    pub(super) fn lookup_root(&self) -> LookupRoot<'_> {
+        match &self.0 {
+            #[cfg(feature = "namespace_capability")]
+            CapabilityRoot::Namespace(virtual_file_system) => {
+                LookupRoot::Namespace(virtual_file_system)
+            }
+            CapabilityRoot::Pinned(directory) => LookupRoot::Pinned(directory),
+        }
+    }
+
     /// Open a child directory and make it the root of a new capability.
     pub async fn pin_directory(
         &self,
@@ -23,8 +54,8 @@ impl<'a> DirectoryCapability<'a> {
         path: &Path,
         follow_final: bool,
     ) -> Result<Self> {
-        self.virtual_file_system
-            .pin_directory_with_root(task, path, Some(LookupRoot::Pinned(self)), follow_final)
+        self.virtual_file_system()
+            .pin_directory_with_root(task, path, Some(self.lookup_root()), follow_final)
             .await
     }
 
@@ -34,8 +65,8 @@ impl<'a> DirectoryCapability<'a> {
         task: TaskIdentifier,
         path: &Path,
     ) -> Result<crate::SynchronousDirectory<'a>> {
-        self.virtual_file_system
-            .open_directory_with_root(task, path, Some(LookupRoot::Pinned(self)), true)
+        self.virtual_file_system()
+            .open_directory_with_root(task, path, Some(self.lookup_root()), true)
             .await
             .map(Directory::into_blocking_directory)
     }
@@ -48,12 +79,12 @@ impl<'a> DirectoryCapability<'a> {
         flags: Flags,
         follow_final: bool,
     ) -> Result<File<'a>> {
-        self.virtual_file_system
+        self.virtual_file_system()
             .open_with_root(
                 path,
                 flags,
                 task,
-                Some(LookupRoot::Pinned(self)),
+                Some(self.lookup_root()),
                 follow_final,
                 Permissions::FILE_DEFAULT,
                 false,
@@ -69,12 +100,12 @@ impl<'a> DirectoryCapability<'a> {
         path: &Path,
     ) -> Result<(File<'a>, Statistics)> {
         let (file, statistics) = self
-            .virtual_file_system
+            .virtual_file_system()
             .open_with_root(
                 path,
                 AccessFlags::Read.into(),
                 task,
-                Some(LookupRoot::Pinned(self)),
+                Some(self.lookup_root()),
                 true,
                 Permissions::FILE_DEFAULT,
                 true,
@@ -84,11 +115,11 @@ impl<'a> DirectoryCapability<'a> {
     }
 
     pub async fn create_directory(&self, task: TaskIdentifier, path: &Path) -> Result<()> {
-        self.virtual_file_system
+        self.virtual_file_system()
             .create_directory_with_root(
                 task,
                 path,
-                Some(LookupRoot::Pinned(self)),
+                Some(self.lookup_root()),
                 Permissions::DIRECTORY_DEFAULT,
                 None,
             )
@@ -97,8 +128,8 @@ impl<'a> DirectoryCapability<'a> {
     }
 
     pub async fn remove(&self, task: TaskIdentifier, path: &Path, mode: RemovalMode) -> Result<()> {
-        self.virtual_file_system
-            .remove_with_root(task, path, Some(LookupRoot::Pinned(self)), mode)
+        self.virtual_file_system()
+            .remove_with_root(task, path, Some(self.lookup_root()), mode)
             .await
     }
 
@@ -109,13 +140,13 @@ impl<'a> DirectoryCapability<'a> {
         to: &Self,
         destination: &Path,
     ) -> Result<()> {
-        self.virtual_file_system
+        self.virtual_file_system()
             .rename_with_root(
                 task,
                 from,
                 destination,
-                Some(LookupRoot::Pinned(self)),
-                Some(LookupRoot::Pinned(to)),
+                Some(self.lookup_root()),
+                Some(to.lookup_root()),
                 false,
             )
             .await
@@ -127,18 +158,18 @@ impl<'a> DirectoryCapability<'a> {
         path: &Path,
         follow_final: bool,
     ) -> Result<Statistics> {
-        self.virtual_file_system
+        self.virtual_file_system()
             .get_statistics_for_task_with_follow_with_root(
                 task,
                 path,
                 follow_final,
-                Some(LookupRoot::Pinned(self)),
+                Some(self.lookup_root()),
             )
             .await
     }
 }
 
-impl Drop for DirectoryCapability<'_> {
+impl Drop for PinnedDirectory<'_> {
     fn drop(&mut self) {
         if self.pins_path {
             self.virtual_file_system.path_pins.lock(|pins| {
@@ -219,14 +250,16 @@ impl VirtualFileSystem {
                 });
             });
         }
-        Ok(DirectoryCapability {
-            virtual_file_system: self,
-            path,
-            directory: self
-                .directory_from_context(mount, context)
-                .into_synchronous_directory(),
-            pins_path,
-        })
+        Ok(DirectoryCapability(CapabilityRoot::Pinned(
+            PinnedDirectory {
+                virtual_file_system: self,
+                path,
+                directory: self
+                    .directory_from_context(mount, context)
+                    .into_synchronous_directory(),
+                pins_path,
+            },
+        )))
     }
 
     pub(super) fn protects_pinned_path(&self, mount: &InternalFileSystem, path: &Path) -> bool {

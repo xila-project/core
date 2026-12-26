@@ -76,10 +76,10 @@ impl DirectoryCapability<'_> {
         task: TaskIdentifier,
         path: &'a Path,
     ) -> impl Future<Output = Result<VolumeStatistics>> + 'a {
-        self.virtual_file_system.get_volume_statistics_with_root(
+        self.virtual_file_system().get_volume_statistics_with_root(
             task,
             path,
-            Some(LookupRoot::Pinned(self)),
+            Some(self.lookup_root()),
         )
     }
 }

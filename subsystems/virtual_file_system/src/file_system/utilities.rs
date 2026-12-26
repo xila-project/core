@@ -1,4 +1,4 @@
-use super::DirectoryCapability;
+use super::PinnedDirectory;
 use crate::{AccessTimePolicy, VirtualFileSystem, pipe::Pipe};
 use ::file_system::{
     AccessFlags, AttributeFlags, AttributeOperations, Attributes, BaseOperations, BlockDevice,
@@ -105,7 +105,10 @@ pub(super) fn free_mount_identifier(file_systems: &[InternalFileSystem]) -> Resu
 #[derive(Clone, Copy)]
 pub(super) enum LookupRoot<'a> {
     Path(&'a Path),
-    Pinned(&'a DirectoryCapability<'a>),
+    Pinned(&'a PinnedDirectory<'a>),
+    /// The root of the namespace: the lookup of an absolute path, without confinement.
+    #[cfg(feature = "namespace_capability")]
+    Namespace(&'a VirtualFileSystem),
 }
 
 impl<'a> LookupRoot<'a> {
@@ -117,6 +120,8 @@ impl<'a> LookupRoot<'a> {
         match self {
             Self::Path(path) => path,
             Self::Pinned(directory) => &directory.path,
+            #[cfg(feature = "namespace_capability")]
+            Self::Namespace(_) => Path::ROOT,
         }
     }
 }
@@ -217,6 +222,22 @@ pub(super) struct ResolvedTarget<'a> {
 }
 
 impl<'a> ResolvedTarget<'a> {
+    /// Copy the path if it borrows the request.
+    fn into_owned<'b>(self) -> Result<ResolvedTarget<'b>> {
+        let path = match self.path {
+            ResolvedPath::Borrowed(borrowed) => {
+                PathOwned::try_from(borrowed.as_str()).map_err(|_| io_error::Kind::InvalidPath)?
+            }
+            ResolvedPath::Owned(path) => path,
+        };
+        Ok(ResolvedTarget {
+            path: ResolvedPath::Owned(path),
+            mount_index: self.mount_index,
+            current_directory: self.current_directory,
+            parent_directory: self.parent_directory,
+        })
+    }
+
     pub(super) fn relative_path<'b>(
         &'b self,
         file_systems: &[InternalFileSystem],
@@ -629,6 +650,25 @@ impl VirtualFileSystem {
             return Err(io_error::Kind::PathEscapesRoot);
         }
         let mut confined_root = match root {
+            #[cfg(feature = "namespace_capability")]
+            LookupRoot::Namespace(virtual_file_system) => {
+                if !core::ptr::eq(self, virtual_file_system) {
+                    return Err(io_error::Kind::InvalidArgument);
+                }
+                let mut absolute = String::with_capacity(1 + path.get_length());
+                absolute.push('/');
+                absolute.push_str(path.as_str());
+                return self
+                    .resolve_path(
+                        file_systems,
+                        Path::from_str(&absolute),
+                        follow_final,
+                        allow_missing_final,
+                        user,
+                        task,
+                    )?
+                    .into_owned();
+            }
             LookupRoot::Path(path) => {
                 self.validate_confined_root(file_systems, path, user, task)?
             }
@@ -698,24 +738,7 @@ impl VirtualFileSystem {
             },
             Some(confined_root),
         )?;
-        let ResolvedTarget {
-            path: target_path,
-            mount_index,
-            current_directory,
-            parent_directory,
-        } = target;
-        let owned = match target_path {
-            ResolvedPath::Borrowed(borrowed) => {
-                PathOwned::try_from(borrowed.as_str()).map_err(|_| io_error::Kind::InvalidPath)?
-            }
-            ResolvedPath::Owned(path) => path,
-        };
-        let mut owned_target = ResolvedTarget {
-            path: ResolvedPath::Owned(owned),
-            mount_index,
-            current_directory,
-            parent_directory,
-        };
+        let mut owned_target = target.into_owned()?;
         if require_directory {
             Self::verify_resolved_directory(file_systems, &mut owned_target, allow_missing_final)?;
         }

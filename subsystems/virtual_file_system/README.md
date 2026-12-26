@@ -44,6 +44,23 @@ use.
 LittleFS stores the inode 0 for its files and directories, so two entries on one
 LittleFS mount have equal values.
 
+## Directory capabilities
+
+A `DirectoryCapability` is the root of path lookups, for example the lookups of a native
+program. There are two types:
+
+- `VirtualFileSystem::pin_directory` opens a directory. A lookup cannot leave it with
+  `..` or with an absolute symbolic link.
+- `DirectoryCapability::namespace` is the root of the namespace. Its lookups are the
+  lookups of an absolute path: they cross mounts, follow absolute links and keep `..`
+  at the root. It holds no open directory. Only the permissions of the task limit it,
+  so give it only to trusted code. It needs the optional `namespace_capability` feature.
+
+A directory that such a capability opens is a pinned directory.
+
+The host of native programs (`xila-abi-application`) enables `namespace_capability`.
+Firmware without native programs does not contain this type of capability.
+
 ## Volume statistics
 
 The optional `volume_statistics` feature, also available through the `xila`
