@@ -320,7 +320,16 @@ async fn check_login(context: &Context<'_>, user: &User) -> Result<()> {
 /// - `LoginDisabled` - The account does not permit logins
 /// - `PasswordNotSet` - The account has no password. The caller must ask for
 ///   a new password and call [`set_first_password`].
-pub async fn authenticate_user(
+#[inline(never)]
+pub fn authenticate_user(
+    context: &Context<'_>,
+    user_name: &str,
+    password: &str,
+) -> SingleCopy<impl Future<Output = Result<UserIdentifier>>> {
+    single_copy(authenticate_user_body(context, user_name, password))
+}
+
+async fn authenticate_user_body(
     context: &Context<'_>,
     user_name: &str,
     password: &str,

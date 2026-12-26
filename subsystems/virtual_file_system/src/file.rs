@@ -90,11 +90,7 @@ impl<'a> File<'a> {
         path: impl AsRef<Path>,
         flags: Flags,
     ) -> Result<Self> {
-        let file_identifier = virtual_file_system
-            .open(&path.as_ref(), flags, task)
-            .await?;
-
-        Ok(file_identifier)
+        virtual_file_system.open(&path, flags, task).await
     }
 
     /// Open a file; a file that the call creates gets `permissions` from its
@@ -125,17 +121,26 @@ impl<'a> File<'a> {
 
     // - Operations
 
-    pub async fn write(&mut self, buffer: &[u8]) -> Result<usize> {
-        self.write_with_offset(buffer, None).await
+    pub fn write(&mut self, buffer: &[u8]) -> impl Future<Output = Result<usize>> {
+        self.write_with_offset(buffer, None)
     }
 
     /// Transfer at an explicit offset without changing this opening's cursor.
-    pub async fn write_at(&mut self, buffer: &[u8], offset: Size) -> Result<usize> {
-        self.write_with_offset(buffer, Some(offset)).await
+    pub fn write_at(&mut self, buffer: &[u8], offset: Size) -> impl Future<Output = Result<usize>> {
+        self.write_with_offset(buffer, Some(offset))
     }
 
     /// Transfer using an explicit offset, or the opening's cursor when absent.
-    pub async fn write_with_offset(
+    #[inline(never)]
+    pub fn write_with_offset(
+        &mut self,
+        buffer: &[u8],
+        offset: Option<Size>,
+    ) -> SingleCopy<impl Future<Output = Result<usize>>> {
+        single_copy(self.write_with_offset_body(buffer, offset))
+    }
+
+    async fn write_with_offset_body(
         &mut self,
         buffer: &[u8],
         offset: Option<Size>,
@@ -294,7 +299,22 @@ impl<'a> File<'a> {
         Self::write_to_path_inner(virtual_file_system, task, path.as_ref(), buffer).await
     }
 
-    async fn write_to_path_inner(
+    #[inline(never)]
+    fn write_to_path_inner(
+        virtual_file_system: &VirtualFileSystem,
+        task: task::TaskIdentifier,
+        path: &Path,
+        buffer: &[u8],
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(Self::write_to_path_inner_body(
+            virtual_file_system,
+            task,
+            path,
+            buffer,
+        ))
+    }
+
+    async fn write_to_path_inner_body(
         virtual_file_system: &VirtualFileSystem,
         task: task::TaskIdentifier,
         path: &Path,
@@ -332,7 +352,12 @@ impl<'a> File<'a> {
         result.and(close)
     }
 
-    pub async fn write_line(&mut self, buffer: &[u8]) -> Result<usize> {
+    #[inline(never)]
+    pub fn write_line(&mut self, buffer: &[u8]) -> SingleCopy<impl Future<Output = Result<usize>>> {
+        single_copy(self.write_line_body(buffer))
+    }
+
+    async fn write_line_body(&mut self, buffer: &[u8]) -> Result<usize> {
         let mut written = 0;
         for part in [buffer, b"\n".as_slice()] {
             let mut offset = 0;
@@ -374,17 +399,30 @@ impl<'a> File<'a> {
         Ok(())
     }
 
-    pub async fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
-        self.read_with_offset(buffer, None).await
+    pub fn read(&mut self, buffer: &mut [u8]) -> impl Future<Output = Result<usize>> {
+        self.read_with_offset(buffer, None)
     }
 
     /// Transfer at an explicit offset without changing this opening's cursor.
-    pub async fn read_at(&mut self, buffer: &mut [u8], offset: Size) -> Result<usize> {
-        self.read_with_offset(buffer, Some(offset)).await
+    pub fn read_at(
+        &mut self,
+        buffer: &mut [u8],
+        offset: Size,
+    ) -> impl Future<Output = Result<usize>> {
+        self.read_with_offset(buffer, Some(offset))
     }
 
     /// Transfer using an explicit offset, or the opening's cursor when absent.
-    pub async fn read_with_offset(
+    #[inline(never)]
+    pub fn read_with_offset(
+        &mut self,
+        buffer: &mut [u8],
+        offset: Option<Size>,
+    ) -> SingleCopy<impl Future<Output = Result<usize>>> {
+        single_copy(self.read_with_offset_body(buffer, offset))
+    }
+
+    async fn read_with_offset_body(
         &mut self,
         buffer: &mut [u8],
         offset: Option<Size>,

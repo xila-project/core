@@ -2,8 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-12-22
-- Source: Recorded ([Core #1353](https://github.com/xila-project/core/issues/1353))
-- Crates: `xila-shared`, `xila-virtual-file-system`, `xila-executable`, `xila-authentication`, `xila-graphics`, `xila-network`, `xila-local-time`
+- Source: Recorded ([Core #1353](https://github.com/xila-project/core/issues/1353), extended by [Core #1622](https://github.com/xila-project/core/issues/1622))
+- Crates: `xila-shared`, `xila-virtual-file-system`, `xila-executable`, `xila-authentication`, `xila-graphics`, `xila-network`, `xila-local-time`, `xila-task`
 - Review trigger: The compiler shares the code of an `async fn` between crates.
 
 ## Context
@@ -24,8 +24,14 @@ the crate that defines the future generates its code.
 - A function with such a wrapper returns `SingleCopy<impl Future>`. Callers await it as
   before.
 - The state machine is in a private function with the suffix `_body`.
-- Use it for an `async fn` that several crates await, when the copies cost more than
-  about 1 KiB. A small function does not gain.
+- Use it for an `async fn` that several crates await, when the copies after the first
+  one cost more than about 500 bytes. A smaller function is not measured.
+- A function with a type parameter passes its arguments to a function without one, which
+  creates the wrapper. When its arguments permit it, it returns that future directly and
+  is not an `async fn`.
+- A body that never waits does not need the wrapper. `Manager::get_current_task_identifier`
+  and `Manager::try_get_current_task_identifier` call an ordinary function that is not
+  inlined. This costs no pointer in the state.
 
 ## Impact on the design priorities
 
@@ -45,6 +51,35 @@ The size probe grows because only one crate awaits each function there.
 
 The cost is one pointer in each wrapped future, and one indirect call for each poll.
 
+### Extension of 2026-12-26
+
+The debug information of an image with the application set of the WT32-SC01 Plus, built
+for Cortex-M, shows the bodies with the most copied bytes. Measured on 2026-12-26 on Core
+`12108dff`, Rust 1.100.0. Each row adds one change to the row before it, in bytes:
+
+| Shared code | Flash | Difference |
+| --- | ---: | ---: |
+| Before | 1,175,880 | |
+| `File::write_with_offset`, `File::read_with_offset` | 1,173,088 | -2,792 |
+| `File::write`, `write_at`, `read` and `read_at` return the shared future | 1,172,072 | -1,016 |
+| `File::write_line` | 1,171,896 | -176 |
+| `File::write_to_path` | 1,171,352 | -544 |
+| `VirtualFileSystem::open`, `open_with_permissions` | 1,170,760 | -592 |
+| `VirtualFileSystem::create_directory_with_permissions` | 1,170,184 | -576 |
+| `authenticate_user` | 1,169,408 | -776 |
+| Identifier of the current task | 1,168,112 | -1,296 |
+| `File::open` returns the opened file without a conversion | 1,167,128 | -984 |
+
+The total is -8,752 bytes. The static RAM decreases by 4 bytes. The bytes that a shared
+copy can still save decrease from 18,242 to 9,700, and the largest body has 548.
+
+The Arduino Nano 33 BLE firmware, without the last row, decreases from 369,804 to 367,860
+bytes (-1,944). Its static RAM does not change.
+
+A state that holds a wrapped future changes by -8 to +16 bytes. In the image above, 169 of
+656 states become smaller and 34 become larger. The largest state, of the `package`
+command, grows from 5,024 to 5,032 bytes while the command runs.
+
 ## Alternatives that were rejected
 
 - Return `Pin<Box<dyn Future>>`. It also gives one copy, but it allocates for each call.
@@ -52,7 +87,8 @@ The cost is one pointer in each wrapped future, and one indirect call for each p
 - Rely on the linker or on the merge of identical functions. The copies are already part
   of different callers when the linker sees them.
 - Put `#[inline(never)]` on the `async fn`. The attribute applies to the function that
-  creates the future and not to its `poll` function.
+  creates the future and not to its `poll` function. Rust 1.101 applies it to `poll` too.
+  [Core #1622](https://github.com/xila-project/core/issues/1622) compares both methods.
 
 ## Consequences
 

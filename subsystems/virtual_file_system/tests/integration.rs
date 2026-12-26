@@ -139,6 +139,31 @@ async fn test_file() {
 
 #[cfg(target_os = "linux")]
 #[test]
+async fn a_transfer_at_an_offset_keeps_the_position_of_the_file() {
+    let (task, virtual_file_system) = initialize().await;
+    let flags = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
+    let mut file = File::open(virtual_file_system, task, "/file", flags)
+        .await
+        .unwrap();
+
+    file.write(b"0123").await.unwrap();
+    assert_eq!(file.write_at(b"ab", 1).await, Ok(2));
+    file.write(b"45").await.unwrap();
+
+    let mut bytes = [0; 3];
+    assert_eq!(file.read_at(&mut bytes, 2).await, Ok(3));
+    assert_eq!(bytes, *b"b34");
+    file.set_position(&Position::Start(0)).await.unwrap();
+    assert_eq!(file.read_at(&mut bytes, 3).await, Ok(3));
+    let mut contents = [0; 6];
+    assert_eq!(file.read(&mut contents).await, Ok(6));
+    assert_eq!(contents, *b"0ab345");
+
+    file.close(virtual_file_system).await.unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 async fn typed_removal_on_littlefs_and_memory_file_system() {
     use file_system::{Attributes, FileSystemOperations, Kind};
 

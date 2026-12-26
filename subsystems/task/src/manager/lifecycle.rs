@@ -5,7 +5,7 @@ use alloc::string::String;
 use core::{
     future::{Future, poll_fn},
     pin::Pin,
-    task::{Context, Poll, RawWakerVTable},
+    task::{Context, Poll, RawWakerVTable, Waker},
     time::Duration,
 };
 use embassy_executor::{
@@ -400,15 +400,15 @@ impl Manager {
 
     /// Return an error under block_on or any executor with a foreign waker.
     pub async fn get_current_internal_identifier() -> Result<usize> {
-        poll_fn(|cx| {
-            let expected = embassy_vtable();
-            Poll::Ready(if core::ptr::eq(cx.waker().vtable(), expected) {
-                Ok(cx.waker().data() as usize)
-            } else {
-                Err(Error::ThreadNotRegistered)
-            })
-        })
-        .await
+        poll_fn(|context| Poll::Ready(Self::get_internal_identifier_of(context.waker()))).await
+    }
+
+    fn get_internal_identifier_of(waker: &Waker) -> Result<usize> {
+        if core::ptr::eq(waker.vtable(), embassy_vtable()) {
+            Ok(waker.data() as usize)
+        } else {
+            Err(Error::ThreadNotRegistered)
+        }
     }
 
     /// Return the identifier of the task that calls this function.
@@ -421,8 +421,20 @@ impl Manager {
     /// Return [`Error::ThreadNotRegistered`] if the caller is not a registered task of this
     /// manager.
     pub async fn try_get_current_task_identifier(&self) -> Result<TaskIdentifier> {
-        let internal = Self::get_current_internal_identifier().await?;
-        self.get_task_identifier_of(internal)
+        poll_fn(|context| Poll::Ready(self.get_task_identifier_of_waker(context.waker()))).await
+    }
+
+    // Many crates await the two public functions. The code is in functions that are not
+    // asynchronous, so that the image holds it one time (decision record 0392).
+    #[inline(never)]
+    fn get_task_identifier_of_waker(&self, waker: &Waker) -> Result<TaskIdentifier> {
+        self.get_task_identifier_of(Self::get_internal_identifier_of(waker)?)
+    }
+
+    #[inline(never)]
+    fn expect_task_identifier_of_waker(&self, waker: &Waker) -> TaskIdentifier {
+        self.get_task_identifier_of_waker(waker)
+            .expect("task is not registered")
     }
 
     /// Return the task that runs in the slot at address `internal`, or adopt
@@ -465,8 +477,6 @@ impl Manager {
     /// Compatibility API. Unknown tasks fail closed; use the fallible variant
     /// when callers need to handle missing registration.
     pub async fn get_current_task_identifier(&self) -> TaskIdentifier {
-        self.try_get_current_task_identifier()
-            .await
-            .expect("task is not registered")
+        poll_fn(|context| Poll::Ready(self.expect_task_identifier_of_waker(context.waker()))).await
     }
 }
