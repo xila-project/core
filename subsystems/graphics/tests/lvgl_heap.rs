@@ -41,16 +41,16 @@ fn lvgl_allocations_come_from_the_selected_allocator() {
     let system_growth = thread_allocated().since(system_before).allocated_bytes();
     let after = monitor();
 
-    assert!(
-        before.free_size - after.free_size >= BLOCK,
-        "lv_mem_monitor must account for the allocation"
-    );
     if cfg!(lvgl_system_heap) {
         assert!(
             system_growth >= BLOCK,
             "LVGL must allocate from the system heap, which grew by {system_growth}"
         );
     } else {
+        assert!(
+            before.free_size - after.free_size >= BLOCK,
+            "lv_mem_monitor must account for the allocation"
+        );
         assert!(
             system_growth < BLOCK,
             "LVGL's pool must not touch the system heap, which grew by {system_growth}"
@@ -83,18 +83,38 @@ fn lvgl_allocations_come_from_the_selected_allocator() {
             .all(|byte| *byte == 0x5a)
     );
     unsafe { lvgl::lv_free(resized) };
+    let strings_system_before = thread_allocated();
     let before_strings = monitor();
     let duplicate = unsafe { lvgl::lv_strdup(c"graphics".as_ptr()) };
     let bounded = unsafe { lvgl::lv_strndup(c"graphics".as_ptr(), 5) };
     assert!(!duplicate.is_null() && !bounded.is_null());
     assert_eq!(unsafe { core::ffi::CStr::from_ptr(duplicate) }, c"graphics");
     assert_eq!(unsafe { core::ffi::CStr::from_ptr(bounded) }, c"graph");
-    assert!(monitor().free_size < before_strings.free_size);
+    if cfg!(lvgl_system_heap) {
+        let strings_growth = thread_allocated().since(strings_system_before).net_bytes();
+        assert!(
+            strings_growth > 0,
+            "LVGL strings must allocate from the system heap, net bytes {strings_growth}"
+        );
+    } else {
+        assert!(monitor().free_size < before_strings.free_size);
+    }
     unsafe {
         lvgl::lv_free(duplicate.cast());
         lvgl::lv_free(bounded.cast());
     }
 
-    let freed = monitor();
-    assert_eq!(freed.free_size, before.free_size);
+    if cfg!(lvgl_system_heap) {
+        // On hosts, `lv_mem_monitor` reports the process-wide system heap, so
+        // another thread of the test harness can change `free_size` during the
+        // test. Compare this thread's net allocations instead.
+        let system_net = thread_allocated().since(system_before).net_bytes();
+        assert_eq!(
+            system_net, 0,
+            "LVGL allocations and frees must balance on this thread, net bytes {system_net}"
+        );
+    } else {
+        let freed = monitor();
+        assert_eq!(freed.free_size, before.free_size);
+    }
 }
