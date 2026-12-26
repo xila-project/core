@@ -14,7 +14,7 @@ fn path(directory: &str, index: usize) -> alloc::string::String {
     alloc::format!("/{directory}/file_{index}")
 }
 
-fn write(file_system: &FileSystem, path: &str, value: u8) -> Result<()> {
+pub(super) fn write(file_system: &FileSystem, path: &str, value: u8) -> Result<()> {
     let path = Path::from_str(path);
     FileSystemOperations::create_file(file_system, path, &Attributes::new())?;
     let mut context = Context::new_empty();
@@ -24,7 +24,7 @@ fn write(file_system: &FileSystem, path: &str, value: u8) -> Result<()> {
     written.and(closed)
 }
 
-fn contains(file_system: &FileSystem, path: &str, value: u8) -> bool {
+pub(super) fn contains(file_system: &FileSystem, path: &str, value: u8) -> bool {
     let mut context = Context::new_empty();
     let path = Path::from_str(path);
     if file_system

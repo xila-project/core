@@ -34,3 +34,25 @@ it. After a power cut between the two commits, the file was missing until the
 first change of the volume. The patch is the change of
 littlefs-project/littlefs#1232, which is not merged. Remove it when an update of
 LittleFS contains it.
+
+In both copies, the scan for free blocks waits while a directory is between two
+blocks (xila-project/core#1575). To move a directory, LittleFS first writes the
+new block in the parent, then in the list of all directories. The scan follows
+the list only. After a power cut between the two commits, the scan did not see
+the files that only the new block names, and a later write could replace their
+data. The field `desynced` of `lfs_t` records this state from the first commit,
+or from a mount that finds it, until the second commit or the repair:
+
+- `lfs_alloc` gives the blocks that it knows, but does not start a scan. It
+  returns `LFS_ERR_NOSPC`, and LittleFS then writes the directory to its present
+  blocks. Wear levelling moves it at a later time.
+- `lfs_dir_compact` does not report a move when the directory did not move.
+  Without this, the commit does not contain the global state, and a second power
+  cut can delete another file.
+- `lfs_fs_deorphan` starts a scan again when it repairs the same entry two times.
+  This occurs with directories in renamed directories, a known limit of LittleFS.
+  Only a move of the directory then ends the repair.
+
+Limit: if the repair must replace a damaged block, it returns `LFS_ERR_NOSPC`,
+and the volume accepts no change. All files stay readable. The upstream project
+has no correction for this fault.

@@ -708,6 +708,12 @@ static int lfs_alloc(lfs_t *lfs, lfs_block_t *block) {
             return LFS_ERR_NOSPC;
         }
 
+        // Xila: a scan now can count blocks in use as free. Without a new block,
+        // a commit writes the directory to its present blocks.
+        if (lfs->desynced) {
+            return LFS_ERR_NOSPC;
+        }
+
         // No blocks in our lookahead buffer, we need to scan the filesystem for
         // unused blocks in the next lookahead window.
         int err = lfs_alloc_scan(lfs);
@@ -2132,6 +2138,9 @@ relocate:
             return err;
         }
 
+        // Xila: without a new block, the pair does not move. This commit must
+        // then contain the gstate.
+        relocated = !err;
         tired = false;
         continue;
     }
@@ -2444,6 +2453,7 @@ static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
         }
     }
 
+    bool desynced = lfs->desynced;
     lfs_block_t lpair[2] = {dir->pair[0], dir->pair[1]};
     lfs_mdir_t ldir = *dir;
     lfs_mdir_t pdir;
@@ -2552,6 +2562,11 @@ static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
                         {tag, ldir.pair}),
                     NULL);
             lfs_pair_fromle32(ldir.pair);
+            if (state != LFS_OK_RELOCATED) {
+                // Xila: until the next commit, only the parent names the new
+                // pair. After an error, lfs_fs_deorphan must check the list.
+                lfs->desynced = true;
+            }
             if (state < 0) {
                 return state;
             }
@@ -2612,6 +2627,7 @@ static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
         }
     }
 
+    lfs->desynced = desynced || orphans;
     return orphans ? LFS_OK_ORPHANED : 0;
 }
 #endif
@@ -4392,6 +4408,7 @@ static int lfs_init(lfs_t *lfs, const struct lfs_config *cfg) {
     lfs->gdisk = (lfs_gstate_t){0};
     lfs->gstate = (lfs_gstate_t){0};
     lfs->gdelta = (lfs_gstate_t){0};
+    lfs->desynced = false;
 #ifdef LFS_MIGRATE
     lfs->lfs1 = NULL;
 #endif
@@ -4666,6 +4683,7 @@ static int lfs_mount_(lfs_t *lfs, const struct lfs_config *cfg) {
     }
     lfs->gstate.tag += !lfs_tag_isvalid(lfs->gstate.tag);
     lfs->gdisk = lfs->gstate;
+    lfs->desynced = lfs_gstate_hasorphans(&lfs->gstate);
 
     // setup free lookahead, to distribute allocations uniformly across
     // boots, we start the allocator at a random location
@@ -5025,7 +5043,7 @@ static int lfs_fs_demove(lfs_t *lfs) {
 
 #ifndef LFS_READONLY
 static int lfs_fs_deorphan(lfs_t *lfs, bool powerloss) {
-    if (!lfs_gstate_hasorphans(&lfs->gstate)) {
+    if (!lfs_gstate_hasorphans(&lfs->gstate) && !lfs->desynced) {
         return 0;
     }
 
@@ -5043,6 +5061,7 @@ static int lfs_fs_deorphan(lfs_t *lfs, bool powerloss) {
         lfs_mdir_t pdir = {.split = true, .tail = {0, 1}};
         lfs_mdir_t dir;
         bool moreorphans = false;
+        bool repaired = false;
 
         // iterate over all directory directory entries
         while (!lfs_pair_isnull(pdir.tail)) {
@@ -5075,6 +5094,13 @@ static int lfs_fs_deorphan(lfs_t *lfs, bool powerloss) {
                                 "{0x%"PRIx32", 0x%"PRIx32"} "
                                 "-> {0x%"PRIx32", 0x%"PRIx32"}",
                                 pdir.tail[0], pdir.tail[1], pair[0], pair[1]);
+
+                        // Xila: two copies of a directory can name each other's
+                        // parent. Only a relocation then ends this loop.
+                        if (repaired) {
+                            lfs->desynced = false;
+                        }
+                        repaired = true;
 
                         // fix pending move in this pair? this looks like an
                         // optimization but is in fact _required_ since
@@ -5144,9 +5170,14 @@ static int lfs_fs_deorphan(lfs_t *lfs, bool powerloss) {
             }
 
             pdir = dir;
+            repaired = false;
         }
 
         pass = moreorphans ? 0 : pass+1;
+        if (pass == 1) {
+            // Xila: the list names the present block of each directory
+            lfs->desynced = false;
+        }
     }
 
     // mark orphans as fixed
