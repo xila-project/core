@@ -59,6 +59,7 @@ crash = []
 # Test executor for `#[task::test]` (std; Embassy provides its std pender).
 test_harness = [
   "dep:critical-section",
+  "dep:libc",
   "embassy-executor/platform-std",
   "embassy-executor/executor-thread",
 ]

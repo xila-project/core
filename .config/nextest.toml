@@ -1,0 +1,4 @@
+# A poll that never ends does not reach the poll limit of `#[task::test]`
+# (decision record 0457). Stop such a test after 5 minutes and give its name.
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 5 }

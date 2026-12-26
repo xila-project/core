@@ -42,6 +42,10 @@ impl DirectBaseOperations for Screen {
 
 #[task::test]
 async fn browser_memory_does_not_grow_with_the_directory_size() {
+    task::test_executor::raise_poll_limit(
+        core::time::Duration::from_secs(5),
+        "the browser reads a directory of 500 entries under the graphics lock (core#1603)",
+    );
     let time = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
     ));

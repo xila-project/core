@@ -23,6 +23,11 @@ extern crate std;
 
 #[cfg(all(feature = "profiling", target_os = "linux"))]
 pub mod profiling;
+#[cfg(all(
+    any(feature = "profiling", feature = "test_harness"),
+    target_os = "linux"
+))]
+mod thread_clock;
 
 #[cfg(any(test, feature = "test_harness"))]
 pub mod test_executor;

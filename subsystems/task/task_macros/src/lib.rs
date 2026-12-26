@@ -182,6 +182,7 @@ pub fn test(arguments: TokenStream, input: TokenStream) -> TokenStream {
                 // those tasks (`AlreadySet`) must not fail the test.
                 let _ = manager.unregister_spawner(__SPAWNER);
             }
+            #task_path::test_executor::check_poll_limit();
 
         }
     }
