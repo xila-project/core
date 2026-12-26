@@ -83,6 +83,50 @@ pub const ABI_NOTE: AbiNote = AbiNote {
     version: VERSION,
 };
 
+/// The note that [`stack_size!`](crate::stack_size) emits.
+#[cfg(not(feature = "linked"))]
+#[doc(hidden)]
+pub const fn stack_size_note(bytes: u32) -> AbiNote {
+    assert!(bytes != 0, "a stack size of zero is not valid");
+    AbiNote {
+        kind: 5,
+        version: bytes,
+        ..ABI_NOTE
+    }
+}
+
+/// Declare the usable bytes of the stack of the main thread, for example
+/// `xila_sys::stack_size!(6144);`. Invoke it one time for each program.
+///
+/// The board gives at least its minimum, and refuses a program above its maximum. A
+/// program without this declaration gets the default stack of the board.
+#[cfg(not(feature = "linked"))]
+#[macro_export]
+macro_rules! stack_size {
+    ($bytes:expr) => {
+        #[used]
+        #[unsafe(link_section = ".note.xila.abi")]
+        static XILA_STACK_SIZE_NOTE: $crate::runtime::AbiNote =
+            $crate::runtime::stack_size_note($bytes);
+    };
+}
+
+/// Declare the stack size of an application that is linked into the firmware. It defines
+/// the constant `STACK_SIZE`, because no loader reads a note. The firmware must give this
+/// value to its adapter, for example with `LinkedOptions::stack_size`.
+#[cfg(feature = "linked")]
+#[macro_export]
+macro_rules! stack_size {
+    ($bytes:expr) => {
+        /// Usable bytes of the stack that this program needs.
+        pub const STACK_SIZE: usize = {
+            let bytes: u32 = $bytes;
+            assert!(bytes != 0, "a stack size of zero is not valid");
+            bytes as usize
+        };
+    };
+}
+
 #[cfg(not(feature = "linked"))]
 #[doc(hidden)]
 #[repr(C, align(4))]

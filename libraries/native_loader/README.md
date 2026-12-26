@@ -128,6 +128,13 @@ writes through `startup->system_table`, like every native application. Run
 `mise run test:native-loader` from the repository root. The 32-bit ELF parser
 is tested on the host through stand-in Arm and RISC-V targets.
 
+A program can declare the usable bytes of its stack in an optional note `XILA\0` of type
+5 with a four-byte descriptor in ELF byte order. `LoadedImage::stack_size` and
+`StoredImage::stack_size` return the value. The caller allocates the stack.
+`NativeFormat` and `StoredNativeFormat` apply the limits of the board: their stack size is
+the default and the maximum, and `with_maximum_stack_size` permits more. See the
+[application guide](../abi/application/sdk/README.md#declare-the-stack-size).
+
 ## Immutable shared libraries
 
 Enable `shared_libraries` on `xila-native-loader`, `xila-executable` or

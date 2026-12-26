@@ -107,7 +107,8 @@ xila-sdk-0.1-<target>/
   sdk.json                  target, Xila version (`abi`), picolibc pin and options, compiler
   COPYING.picolibc          picolibc's licence (BSD); LICENSE-xila.md is Core's (Apache-2.0)
   include/                  picolibc headers, xila/application.h, xila/stubs.h,
-                            xila/graphics.h, xila/posix.h, sys/random.h, sys/socket.h,
+                            xila/graphics.h, xila/stack.h, xila/posix.h,
+                            sys/random.h, sys/socket.h,
                             netinet/in.h, netinet/tcp.h, arpa/inet.h, netdb.h,
                             pthread.h, semaphore.h
     posix/stdlib.h          wrapper for the SDK's getenv declaration
@@ -263,6 +264,51 @@ builds its `hexdump.elf` and its `link-archive` archive (`libhexdump.a`, entry
 `xila_linked_hexdump`) for every target and reports both sizes, and Core's test
 runs the same suite against the loaded ELF and the linked archive
 (`libraries/executable/tests/sdk.rs`, `test:native-loader`).
+
+### Declare the stack size
+
+A program can declare the usable bytes of the stack of its main thread. Write the
+declaration one time, outside a function. In C:
+
+```c
+#include <xila/stack.h>
+
+XILA_STACK_SIZE(6144);
+```
+
+In Rust, use `xila_sys::stack_size!(6144);`. Both refuse zero when they compile.
+
+| Declaration | Stack of the program |
+|---|---|
+| None | The default of the board. The SDK declares no size |
+| 1 to 2047 bytes | 2048 bytes |
+| Up to the maximum of the board | The declared size, rounded up to 16 bytes |
+| Above the maximum of the board | None. The launch fails with `StackTooLarge`, which gives both values |
+
+Do not use the linker option `-z stack-size`. The linkers ignore it with the linker
+scripts of the SDK.
+
+The declaration is for a program that the loader starts. For a program that is linked
+into the firmware, set `stack_size` in `linked_executable!`. `link-archive` refuses an
+object with the declaration.
+
+To measure the need of a program:
+
+1. Build a firmware for your target with the feature `xila/linked-stack-high-water-mark`
+   and with debug logs.
+2. Declare the maximum of the board. If this is not sufficient, build the test firmware
+   with a larger `with_maximum_stack_size`. Then run each function of the program: errors,
+   long paths and the largest input.
+3. Read the line `Linked program stack high-water mark: <used> / <size> bytes` in the log.
+   It appears when the program returns or exits, also for a program that is not linked
+   into the firmware. A cancelled program writes no line. The host fills the stack with a pattern before the start and looks for the
+   lowest changed byte.
+4. Add a margin for the interrupts of the board and for the paths that you did not run.
+   An interrupt uses the stack of the program that it stops.
+
+The result is valid for one processor architecture, one compiler and one optimization
+level. A Linux computer needs much more stack than a board. See
+[decision 0454](../../../../documentation/decisions/0454-let-a-native-program-declare-its-stack-size.md).
 
 ## Link a program for installation in the code store
 

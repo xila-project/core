@@ -26,6 +26,11 @@ shared_libraries = [
 stored_image = ["dep:code_store"]
 install_stored_image = ["stored_image", "code_store/prepare_image"]
 gdb-jit = ["dep:critical-section"]
+# Paint the stack of each program and log its largest use when the program ends.
+stack-high-water-mark = [
+  "abi_application/linked-stack-high-water-mark",
+  "stackful/stack-high-water-mark",
+]
 # Entry points for the fuzz harnesses in `fuzz/`. Firmware builds never enable it.
 fuzzing = []
 

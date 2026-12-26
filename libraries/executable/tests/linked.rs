@@ -225,12 +225,15 @@ unsafe fn sys_main(initial: *const xila_sys::XilaStartup) -> i32 {
 
 mod first {
     xila_sys::entry!(super::sys_main);
+    // The same constant works in a program for the loader, which takes a `u32` too.
+    const BYTES: u32 = 256 * 1024;
+    xila_sys::stack_size!(BYTES);
 }
 mod second {
     xila_sys::entry!(super::sys_main, symbol = xila_second_entry);
 }
 
-linked_executable!(unsafe RustFirst => first::xila_entry, stack_size = STACK);
+linked_executable!(unsafe RustFirst => first::xila_entry, stack_size = first::STACK_SIZE);
 linked_executable!(unsafe RustSecond => second::xila_second_entry, stack_size = STACK);
 
 // ---------------------------------------------------------------------------------------

@@ -284,8 +284,8 @@ child's own task. The call suspends the caller while the host reads the file, th
 writes the owned `XilaChild` handle. Failures use the usual statuses: NotFound,
 PermissionDenied, ExecFormat for a file that is no image the host can run, and
 OutOfMemory when the host cannot take the task or allocate for it: a full task table,
-no free spawner slot, a failed allocation or a native image that is too large. Task
-manager errors use the canonical I/O kind mapping: no spawner available is
+no free spawner slot, a failed allocation, a native image that is too large or a
+program that declares more stack than the board permits. Task manager errors use the canonical I/O kind mapping: no spawner available is
 Unavailable, an unknown spawner is InvalidArgument and a task or thread that is
 gone is NoSuchTask. Native children run on the same
 single executor, so a child progresses only while its parent is suspended. The

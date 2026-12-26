@@ -65,8 +65,10 @@ native-stored-executables = [
 native-dev = ["native-executables"]
 gdb-jit = ["native-dev", "native_loader/gdb-jit"]
 native-linked = ["dep:abi_application", "dep:stackful", "dep:portable-atomic"]
+# Log the largest stack use of each native program, linked or loaded.
 linked-stack-high-water-mark = [
   "native-linked",
+  "native_loader?/stack-high-water-mark",
   "abi_application/linked-stack-high-water-mark",
   "stackful/stack-high-water-mark",
 ]

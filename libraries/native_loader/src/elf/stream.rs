@@ -55,7 +55,7 @@ impl<'a> Relocations<'a> {
             return Err(Error::StoredPlacement);
         }
         elf.check_segments(address, address)?;
-        let slot = elf.check_abi()?;
+        let slot = elf.check_abi()?.startup_slot;
         let span = elf.layout.size();
         let explicit = !elf.rela.is_empty();
         if explicit && !elf.rel.is_empty() {

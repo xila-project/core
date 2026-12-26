@@ -474,6 +474,16 @@ int main(void) { return 0; }
                 self.link("xila_lifecycle_entry", self.root / "liblifecycle.a", [program])
         self.assertIn("linked programs cannot use lifecycle sections", diagnostics.getvalue())
 
+    def test_rejects_a_stack_size_note_in_linked_programs(self):
+        source = self.root / "stack.c"
+        header = SDK_SOURCE / "include/xila/stack.h"
+        source.write_text(f'#include "{header}"\nXILA_STACK_SIZE(6144);\n'
+                          "int main(void) { return 0; }\n")
+        program = self.root / "stack.o"
+        self.compile(source, program, extra=["-O0", "-fPIE"])
+        with self.assertRaisesRegex(SystemExit, "LinkedOptions::stack_size"):
+            self.link("xila_stack_entry", self.root / "libstack.a", [program])
+
     def test_each_archive_exposes_only_its_own_entry_as_a_global_t_symbol(self):
         for name, (entry, output, _base, _op) in self.entries.items():
             symbols = nm_symbols(output)

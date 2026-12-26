@@ -8,6 +8,11 @@ static const struct {
     uint32_t version;
 } abi_note = {5, 4, 1, "XILA", (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR};
 
+#ifdef XILA_FIXTURE_STACK_SIZE
+#include <xila/stack.h>
+XILA_STACK_SIZE(XILA_FIXTURE_STACK_SIZE);
+#endif
+
 static const char answer[] = "ok";
 #ifdef XILA_FIXTURE_NO_RELOCATIONS
 #define expected answer
