@@ -335,10 +335,18 @@ pub async fn authenticate_user(
         return Err(Error::PasswordNotSet);
     }
 
-    if password.is_empty() || !password_matches(password, user.get_salt(), user.get_hash()) {
+    if password.is_empty() || !password_matches(password, user.get_salt(), user.get_hash()).await {
         return Err(Error::InvalidPassword);
     }
-    Ok(user.get_identifier())
+
+    // Other tasks run during the derivation. Refuse an account that one of them
+    // deleted, renamed or disabled.
+    check_login(context, &user).await?;
+    let identifier = user.get_identifier();
+    if context.users_manager.is_login_disabled(identifier) != Ok(false) {
+        return Err(Error::LoginDisabled);
+    }
+    Ok(identifier)
 }
 
 /// Sets the first password of an account that has no password, and returns
@@ -390,7 +398,7 @@ async fn set_first_password_body(
     }
 
     let salt = generate_salt(virtual_file_system, task).await?;
-    let hash = hash_password(new_password, &salt);
+    let hash = hash_password(new_password, &salt).await;
     user.set_hash(hash);
     user.set_salt(salt);
 
@@ -535,7 +543,7 @@ pub(crate) async fn create_user_locked(
 
     let salt = generate_salt(virtual_file_system, task).await?;
 
-    let hash = hash_password(password, &salt);
+    let hash = hash_password(password, &salt).await;
 
     let mut user = User::new(
         user_identifier.as_u16(),
@@ -697,7 +705,7 @@ pub async fn change_user_password(
 
     let salt = generate_salt(virtual_file_system, task).await?;
 
-    let hash = hash_password(new_password, &salt);
+    let hash = hash_password(new_password, &salt).await;
 
     user.set_hash(hash);
     user.set_salt(salt);
