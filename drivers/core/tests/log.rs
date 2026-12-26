@@ -131,7 +131,107 @@ async fn log_device_reads_the_ring_and_controls_it() {
         file.close(virtual_file_system).await.unwrap();
     }
 
+    #[cfg(feature = "log_writer")]
+    check_writer(virtual_file_system, task).await;
     check_permissions_of_other_users(virtual_file_system, task).await;
+}
+
+/// An opening with a source writes one record for each line, and can do nothing
+/// else. The clock of the test stands still, so the limit never refills.
+#[cfg(feature = "log_writer")]
+async fn check_writer(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier) {
+    use device::log::{SET_SOURCE, SOURCE_CAPACITY};
+
+    ring::clear();
+    let mut reader = open(virtual_file_system, task, AccessFlags::Read).await;
+    let mut output = open(virtual_file_system, task, AccessFlags::Write).await;
+    let mut source = [0; SOURCE_CAPACITY];
+    source[..9].copy_from_slice(b"service.a");
+    output.control(SET_SOURCE, &source).await.unwrap();
+
+    // `eprintln!` of Rust makes one write for each part of a line.
+    for part in ["a: ", "1", "\n", "\n"] {
+        assert_eq!(output.write(part.as_bytes()).await, Ok(part.len()));
+    }
+    assert_eq!(output.write(b"second\nthird\n").await, Ok(7));
+    output.write_line(b"third\nfourth").await.unwrap();
+    let expected = ["a: 1", "second", "third", "fourth"]
+        .map(|line| format!("[1.500] information service.a: {line}\n"));
+    assert_eq!(read_all(&mut reader).await, expected.concat());
+
+    let refused = Err(Kind::PermissionDenied);
+    assert_eq!(output.control(SET_SOURCE, &source).await, refused);
+    assert_eq!(output.control(CLEAR, &()).await, refused);
+    assert_eq!(output.control(SET_CONSOLE_LEVEL, &0).await, refused);
+
+    // The duplicate has the source and the rest of the burst: four records.
+    let mut error = output.duplicate().await.unwrap();
+    for _ in 0..6 {
+        error.write_line(b"x").await.unwrap();
+    }
+    error.close(virtual_file_system).await.unwrap();
+    // A line without a line feed is complete at the end.
+    output.write(b"end").await.unwrap();
+    output.close(virtual_file_system).await.unwrap();
+    let expected = ["x", "x", "x", "x", "(2 lines dropped) x x", "end"]
+        .map(|line| format!("[1.500] information service.a: {line}\n"));
+    assert_eq!(read_all(&mut reader).await, expected.concat());
+
+    check_long_line(virtual_file_system, task, &mut reader).await;
+    reader.close(virtual_file_system).await.unwrap();
+}
+
+/// A line that is too long for the ring becomes two records, which count as one
+/// for the limit. The last text stays when the limit drops it.
+#[cfg(feature = "log_writer")]
+async fn check_long_line(
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+    reader: &mut File<'_>,
+) {
+    use device::log::{SET_SOURCE, SOURCE_CAPACITY};
+
+    // The first message of a service without a configuration.
+    let message = "modbus_mqtt: /users/service.dev.xila.modbus-mqtt/applications/\
+        dev.xila.modbus-mqtt/configuration/configuration.json: \
+        No such file or directory (os error 44)";
+    let source = "s".repeat(SOURCE_CAPACITY);
+    let prefix = format!("[1.500] information {source}: ");
+    let mut output = open(virtual_file_system, task, AccessFlags::Write).await;
+    let input = source.as_bytes().try_into().unwrap();
+    output.control(SET_SOURCE, &input).await.unwrap();
+
+    for _ in 0..8 {
+        output.write_line(message.as_bytes()).await.unwrap();
+        let text = read_all(reader).await;
+        let records: Vec<_> = text
+            .lines()
+            .map(|line| line.strip_prefix(&prefix).unwrap())
+            .collect();
+        let [first, second] = records[..] else {
+            panic!("{text}");
+        };
+        assert_eq!(
+            first.strip_suffix('…').unwrap().to_owned() + second,
+            message
+        );
+    }
+
+    // The limit drops the messages now.
+    output.write_line(message.as_bytes()).await.unwrap();
+    output.write(b"The reason").await.unwrap();
+    assert_eq!(read_all(reader).await, "");
+    output.close(virtual_file_system).await.unwrap();
+    let text = read_all(reader).await;
+    assert!(
+        text.starts_with(&format!("{prefix}(2 lines dropped) ")),
+        "{text}"
+    );
+    let end = "No such file or directory (os error 44) The reason\n";
+    assert!(
+        text.replace(&format!("…\n{prefix}"), "").ends_with(end),
+        "{text}"
+    );
 }
 
 /// A member of the `sudo` group reads the log but cannot control it. Another
@@ -160,6 +260,8 @@ async fn check_permissions_of_other_users(
             .await
             .unwrap();
     }
+    // The ring still has the records of the checks before this one.
+    ring::clear();
     information!(target: "test", "Third");
 
     virtual_file_system

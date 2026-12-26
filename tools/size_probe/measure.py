@@ -342,7 +342,12 @@ def main() -> int:
     elif arguments.http_server:
         comparison = {"default": [], "http_server": ["--features", "http_server"]}
     elif arguments.services:
-        comparison = {"default": [], "services": ["--features", "services"]}
+        comparison = {
+            "default": [],
+            "services": ["--features", "services"],
+            "log_ring and services": ["--features", "log_ring,services"],
+            "services_log": ["--features", "services_log"],
+        }
     elif arguments.tcp_client_device:
         comparison = {"default": [], "tcp_client_device": ["--features", "tcp_client_device"]}
     elif arguments.mqtt:

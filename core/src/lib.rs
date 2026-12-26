@@ -14,7 +14,7 @@
 //!   [`drivers_neural_network`] (`neural_network`), [`bootsplash`] (`bootsplash`), and
 //!   [`time_zone`] and [`local_time`] (`time_zone`; the IANA zone name tables are
 //!   features of `xila-time-zone` itself, such as `iana-europe` or `iana-all`),
-//!   and `services` (`services`).
+//!   and `services` (`services`; `services_log` sends their messages to the log).
 
 #![no_std]
 
@@ -78,6 +78,11 @@ pub use local_time;
 /// `/system/services` and restart by policy.
 #[cfg(feature = "services")]
 pub use services;
+
+/// The Core drivers (`xila-drivers-core`). The board mounts `/devices/log` with
+/// `drivers_core::log::mount`; the services write their messages to it.
+#[cfg(feature = "services_log")]
+pub use drivers_core;
 
 #[cfg(feature = "graphics")]
 pub use graphics;

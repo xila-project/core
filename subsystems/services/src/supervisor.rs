@@ -277,8 +277,10 @@ async fn launch(
         task,
         virtual_file_system,
         context,
-    )
-    .await?;
+    );
+    #[cfg(feature = "log_output")]
+    let standard = crate::output::open(context, task, user, standard);
+    let standard = standard.await?;
     executable::execute_with(
         context,
         path,
