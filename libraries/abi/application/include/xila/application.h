@@ -812,6 +812,35 @@ typedef struct XilaLifecycle {
 } XilaLifecycle;
 
 /**
+ * Functions that load shared libraries for one process. Each function takes the
+ * structure as its first argument. Fields are only ever appended: check `size` before
+ * a call of a function that a later Xila version added.
+ */
+typedef struct XilaLoading {
+  uint32_t size;
+  /**
+   * Load a library by its file name and bind its dependencies. `flags` is reserved:
+   * a value other than zero returns InvalidArgument. Close the library one time for
+   * each successful open. The end of the process closes the other ones.
+   */
+  XilaStatus (*library_open)(const struct XilaLoading *loading,
+                             const char *name,
+                             size_t length,
+                             uint32_t flags,
+                             size_t *library);
+  /**
+   * Find a function that the library exports. It returns NotFound for an unknown name.
+   * The address is valid until the library is closed.
+   */
+  XilaStatus (*library_symbol)(const struct XilaLoading *loading,
+                               size_t library,
+                               const char *name,
+                               size_t length,
+                               void **address);
+  XilaStatus (*library_close)(const struct XilaLoading *loading, size_t library);
+} XilaLoading;
+
+/**
  * Host-owned startup data, valid only for the duration of the entry call.
  * The system table is always present. Capability pointers may be null when not granted;
  * the process capability is null for an application that is not a process, such
@@ -850,9 +879,10 @@ typedef struct XilaStartup {
    */
   const struct XilaLifecycle *lifecycle;
   /**
-   * Dynamic library capability, or null when loading is unavailable.
+   * Functions that load shared libraries, or null when loading is unavailable. They are
+   * not in the system table, so that a host without this function does not store them.
    */
-  const void *loading;
+  const struct XilaLoading *loading;
   /**
    * Address of a null-initialized pointer reserved for the C runtime.
    * All threads of the process share this cell until the process ends.

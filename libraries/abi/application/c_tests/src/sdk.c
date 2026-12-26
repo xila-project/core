@@ -22,6 +22,20 @@ void sdk_test_unavailable(void) {
 
 int32_t sdk_test_startup(const XilaStartup *startup) {
     assert(xila_linked_start(NULL) == -1);
+
+    XilaStartup *block = (XilaStartup *)startup;
+    const XilaSystemTable *host = startup->system_table;
+    XilaSystemTable table = *host;
+    block->system_table = &table;
+    /* No loader checks a linked program, so its entry checks the minor version too. */
+    table.version = host->version + 1;
+    assert(xila_linked_start(startup) == -1);
+    table.version = host->version + (1 << 16);
+    assert(xila_linked_start(startup) == -1);
+    table.version = host->version;
+    table.size = sizeof(table) - 1;
+    assert(xila_linked_start(startup) == -1);
+    block->system_table = host;
     return xila_linked_start(startup);
 }
 

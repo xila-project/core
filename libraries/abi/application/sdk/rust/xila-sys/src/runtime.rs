@@ -15,15 +15,13 @@ use core::ptr;
 #[cfg(test)]
 use core::sync::atomic::{AtomicPtr, Ordering};
 
-use xila_version::Version;
-
 #[cfg(not(feature = "linked"))]
 use crate::{Status, XILA_HEAP_ALIGNMENT};
 use crate::{XILA_VERSION_MAJOR, XILA_VERSION_MINOR};
 use crate::{XilaStartup, XilaSystemTable};
 
 /// The Xila version this crate was generated for, packed as `(major << 16) | minor`.
-const VERSION: u32 = Version::new(XILA_VERSION_MAJOR as u16, XILA_VERSION_MINOR as u16).packed();
+const VERSION: u32 = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR;
 #[cfg(all(not(test), not(feature = "linked")))]
 unsafe extern "C" {
     static __xila_startup_slot: unsafe extern "C" fn() -> *const XilaStartup;
@@ -65,8 +63,7 @@ fn current() -> *const XilaStartup {
 /// ABI note consumed by the native ELF loader: an ELF note named `XILA` of type 1
 /// whose four-byte descriptor is the Xila version the executable was built for,
 /// packed as `(major << 16) | minor`. The loader runs the executable only when the
-/// running Xila version is compatible with it, by the same rule that `start`
-/// applies to the host's `XilaSystemTable.version`.
+/// running Xila version is compatible with it.
 #[doc(hidden)]
 #[repr(C)]
 pub struct AbiNote {
@@ -179,8 +176,11 @@ pub unsafe fn start(
     }
     let system_table = unsafe { (*startup).system_table };
     if system_table.is_null()
-        || (unsafe { (*system_table).size } as usize) < size_of::<XilaSystemTable>()
-        || !compatible(VERSION, unsafe { (*system_table).version })
+        || !supports(
+            unsafe { (*system_table).version },
+            unsafe { (*system_table).size },
+            cfg!(feature = "linked"),
+        )
     {
         return -1;
     }
@@ -207,12 +207,28 @@ pub unsafe fn start(
     result
 }
 
-/// Apply Core's compatibility rule to the versions stored in the ABI.
+/// The rule of `xila_version::compatible` in Core, for packed versions.
 const fn compatible(declared: u32, running: u32) -> bool {
-    xila_version::compatible(
-        Version::from_packed(declared),
-        Version::from_packed(running),
-    )
+    let (minor, running_minor) = (declared & 0xffff, running & 0xffff);
+    declared >> 16 == running >> 16
+        && if declared >> 16 == 0 {
+            minor == running_minor
+        } else {
+            minor <= running_minor
+        }
+}
+
+/// Whether the host has a supported version and the part of the system table that this
+/// program needs. The loader decides which minor versions a loaded program runs on: a
+/// check here would stay in the program, and no later firmware could change it. No
+/// loader checks a linked program, and its crate can be older than the firmware.
+const fn supports(version: u32, size: u32, linked: bool) -> bool {
+    let supported = if linked {
+        compatible(VERSION, version)
+    } else {
+        version >> 16 == XILA_VERSION_MAJOR
+    };
+    supported && size as usize >= size_of::<XilaSystemTable>()
 }
 
 /// Return the host's startup data during entry.
@@ -397,7 +413,7 @@ unsafe impl GlobalAlloc for ProcessAllocator {
 
 #[cfg(test)]
 mod tests {
-    use super::compatible;
+    use super::*;
 
     // The same cases as `xila_version` and `xila_package_manifest`.
     #[test]
@@ -424,6 +440,17 @@ mod tests {
                 expected,
                 "{declared:?} on {running:?}"
             );
+        }
+    }
+
+    #[test]
+    fn only_a_linked_program_checks_the_minor_version() {
+        let size = size_of::<XilaSystemTable>() as u32;
+        for linked in [false, true] {
+            assert!(supports(VERSION, size + 8, linked));
+            assert!(!supports(VERSION, size - 1, linked));
+            assert!(!supports(VERSION + (1 << 16), size, linked));
+            assert_eq!(supports(VERSION + 1, size, linked), !linked);
         }
     }
 }

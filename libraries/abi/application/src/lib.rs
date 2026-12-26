@@ -108,6 +108,7 @@ pub use process::{
     xila_process_parent_id, xila_process_spawn, xila_process_wait,
 };
 pub use random::{initialize_random, xila_random_fill};
+pub use startup::XilaLoading;
 pub use startup::{
     __xila_current_startup, HostState, XilaLifecycle, XilaStartup, XilaString, run_main,
 };

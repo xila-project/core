@@ -2,10 +2,6 @@
 #include <string.h>
 #include "internal.h"
 
-struct loading {
-    uintptr_t (*call)(const struct loading *, uintptr_t, const unsigned char *, size_t);
-};
-
 static size_t error_key;
 static bool initialized;
 
@@ -28,22 +24,14 @@ char *dlerror(void) {
     return reason;
 }
 
-static uintptr_t call(void *handle, const char *name, char *error) {
+/* The loading functions of the host. Without them, set the error and return null. */
+static const XilaLoading *host_loading(void) {
     const XilaStartup *startup = xila_process.startup;
-    if (!startup || startup->size < sizeof(*startup)) {
-        fail("Dynamic loading unavailable");
-        return 0;
-    }
-    const struct loading *loading = startup->loading;
-    if (!loading) {
-        fail("Dynamic loading unavailable");
-        return 0;
-    }
-    uintptr_t result = loading->call(loading, (uintptr_t)handle, (const unsigned char *)name,
-                                     name ? strlen(name) : 0);
-    if (!result)
-        fail(error);
-    return result;
+    if (startup && startup->size >= sizeof(*startup) && startup->loading &&
+        startup->loading->size >= sizeof(*startup->loading))
+        return startup->loading;
+    fail("Dynamic loading unavailable");
+    return NULL;
 }
 
 void *dlopen(const char *file, int mode) {
@@ -51,7 +39,15 @@ void *dlopen(const char *file, int mode) {
         fail("Invalid library name or mode");
         return NULL;
     }
-    return (void *)call(NULL, file, "Cannot load library");
+    const XilaLoading *loading = host_loading();
+    if (!loading)
+        return NULL;
+    size_t library;
+    if (loading->library_open(loading, file, strlen(file), 0, &library) != XILA_STATUS_OK) {
+        fail("Cannot load library");
+        return NULL;
+    }
+    return (void *)library;
 }
 
 void *dlsym(void *handle, const char *name) {
@@ -59,9 +55,25 @@ void *dlsym(void *handle, const char *name) {
         fail("Invalid handle or symbol");
         return NULL;
     }
-    return (void *)call(handle, name, "Cannot find symbol");
+    const XilaLoading *loading = host_loading();
+    if (!loading)
+        return NULL;
+    void *address;
+    if (loading->library_symbol(loading, (size_t)handle, name, strlen(name), &address) !=
+        XILA_STATUS_OK) {
+        fail("Cannot find symbol");
+        return NULL;
+    }
+    return address;
 }
 
 int dlclose(void *handle) {
-    return call(handle, NULL, "Invalid library handle") ? 0 : -1;
+    const XilaLoading *loading = host_loading();
+    if (!loading)
+        return -1;
+    if (loading->library_close(loading, (size_t)handle) != XILA_STATUS_OK) {
+        fail("Invalid library handle");
+        return -1;
+    }
+    return 0;
 }

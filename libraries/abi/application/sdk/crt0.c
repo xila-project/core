@@ -1,5 +1,7 @@
 #include "stubs.h"
+#ifdef XILA_SDK_LINKED
 #include "version.h"
+#endif
 
 #ifndef XILA_SDK_LINKED
 /* The loader requires this PT_NOTE record: name "XILA", type 1, and the Xila version of the
@@ -47,6 +49,26 @@ const XilaProcess *xila_sdk_current_process(void) {
 
 extern int32_t xila_main(const XilaStartup *startup);
 
+/* Whether this program can run on the Xila version of the host. */
+static bool supports_version(uint32_t running) {
+#ifdef XILA_SDK_LINKED
+    /* No loader checks a linked program, and its SDK can be older than the firmware. */
+    return xila_version_compatible((XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR, running);
+#else
+    /* The loader decides which minor versions it runs. A check here would stay in the program,
+       and no later firmware could change it. */
+    return running >> 16 == XILA_VERSION_MAJOR;
+#endif
+}
+
+/* Whether the host has a supported version and the part of the system table that this program
+   needs. */
+static bool can_start(const XilaStartup *startup) {
+    return startup != NULL && startup->size >= sizeof(*startup) && startup->system_table != NULL &&
+           supports_version(startup->system_table->version) &&
+           startup->system_table->size >= sizeof(XilaSystemTable);
+}
+
 #ifndef XILA_SDK_LINKED
 
 /* C++ objects use this identifier when they register an exit handler. */
@@ -58,11 +80,8 @@ __attribute__((weak, visibility("hidden"), noinline)) bool xila_posix_owns_lifec
 }
 
 int32_t _xila_start(const XilaStartup *startup) {
-    if (startup == NULL || startup->size < sizeof(*startup) || startup->system_table == NULL ||
-        startup->system_table->size < sizeof(XilaSystemTable) ||
-        !xila_version_compatible(xila_abi_note.version, startup->system_table->version)) {
+    if (!can_start(startup))
         return -1;
-    }
 
     const XilaLifecycle *lifecycle = startup->lifecycle;
     if (lifecycle != NULL && xila_posix_owns_lifecycle())
@@ -82,17 +101,10 @@ int32_t _xila_start(const XilaStartup *startup) {
 #else /* XILA_SDK_LINKED */
 
 /* A program linked into the firmware has no image for a loader to check: no ABI note and
-   no _xila_start. The host calls xila_linked_start once per running instance, with the
-   same startup and version compatibility check as _xila_start. */
+   no _xila_start. The host calls xila_linked_start once per running instance. Unlike
+   _xila_start, it also checks the minor version. */
 int32_t xila_linked_start(const XilaStartup *startup) {
-    if (startup == NULL || startup->size < sizeof(*startup) || startup->system_table == NULL ||
-        startup->system_table->size < sizeof(XilaSystemTable) ||
-        !xila_version_compatible((XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR,
-                                 startup->system_table->version)) {
-        return -1;
-    }
-
-    if (__xila_current_startup() != startup)
+    if (!can_start(startup) || __xila_current_startup() != startup)
         return -1;
     return xila_main(startup);
 }

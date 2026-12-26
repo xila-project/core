@@ -42,7 +42,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 ROOT = Path(__file__).resolve().parents[2]
 SDK_SOURCE = ROOT / "libraries/abi/application"
 RUST_CRATE = SDK_SOURCE / "sdk/rust/xila-sys"
-VERSION_CRATE = ROOT / "libraries/version"
 LINKER_SCRIPT = RUST_CRATE / "xila-static-pie.ld"
 SPLIT_LINKER_SCRIPT = RUST_CRATE / "xila-static-pie-split.ld"
 RUST_CRATE_FILES = (
@@ -950,7 +949,7 @@ def resource_dir(target):
     return out.stdout.strip()
 
 
-# The fields of `[workspace.package]` that the bundled crates inherit.
+# The fields of `[workspace.package]` that the bundled crate inherits.
 INHERITED_FIELDS = ("version", "edition", "rust-version", "license")
 
 
@@ -963,33 +962,18 @@ def rust_sdk_files():
         for source in sources
     }
 
-    # Replace the checkout-relative dependency path with the bundled sibling crate. In the
-    # checkout the crate is a member of Core's workspace (the executable tests use it), so its
-    # manifest has no workspace table. The bundled copy sits outside that workspace and needs
-    # its own, or Cargo would search the user's parent directories for one.
+    # In the checkout the crate is a member of Core's workspace (the executable tests use it),
+    # so its manifest has no workspace table. The bundled copy sits outside that workspace and
+    # needs its own, or Cargo would search the user's parent directories for one.
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]
     manifest = Path("xila-sys/Cargo.toml")
     bindings = files[manifest].decode()
-    checkout_path = tomllib.loads(bindings)["dependencies"]["xila-version"]["path"]
-    bindings = bindings.replace(f'path = "{checkout_path}"', 'path = "../xila-version"')
     # Resolve the fields the crate inherits from Core's workspace, so the bundled copy builds
     # with the empty `[workspace]` table appended below.
     for field in INHERITED_FIELDS:
         bindings = re.sub(rf"^{field}\.workspace = true$", f'{field} = "{workspace[field]}"',
                           bindings, flags=re.M)
     files[manifest] = (bindings.rstrip("\n") + "\n\n[workspace]\n").encode()
-
-    # Resolve the version crate's inherited fields without shipping the full Core workspace.
-    version = (VERSION_CRATE / "Cargo.toml").read_text()
-    # The packaged crate has no Core workspace, so `[lints] workspace = true` cannot resolve.
-    version, count = re.subn(r"^\[lints\]\nworkspace = true\n\n?", "", version, flags=re.M)
-    if count != 1:
-        sys.exit(f"{VERSION_CRATE / 'Cargo.toml'}: expected one inherited [lints] table")
-    for field in INHERITED_FIELDS:
-        version = re.sub(rf"^{field}\.workspace = true$", f'{field} = "{workspace[field]}"',
-                         version, flags=re.M)
-    files[Path("xila-version/Cargo.toml")] = version.encode()
-    files[Path("xila-version/src/lib.rs")] = (VERSION_CRATE / "src/lib.rs").read_bytes()
     return files
 
 

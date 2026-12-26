@@ -102,10 +102,7 @@ impl LoadedImage {
             // SAFETY: the program does not run yet, and the owner keeps the interface at
             // this address until the program can no longer run.
             unsafe {
-                owner
-                    .state()
-                    .as_mut()
-                    .set_loading(core::ptr::from_ref(loading).cast());
+                owner.state().as_mut().set_loading(loading.interface());
             }
         }
         Ok((run, owner))
