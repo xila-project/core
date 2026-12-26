@@ -15,6 +15,13 @@ use std::sync::{Condvar, Mutex};
 
 use crate::{Manager, SpawnerIdentifier, metrics::ExecutorActivity};
 
+mod poll_limit;
+
+#[cfg(feature = "test_harness")]
+pub(crate) use poll_limit::MeasuredFuture;
+pub(crate) use poll_limit::reset_poll_limit;
+pub use poll_limit::{DEFAULT_POLL_LIMIT, check_poll_limit, raise_poll_limit};
+
 /// A std executor that [`Executor::run`] until [`Executor::stop`] is called.
 pub struct Executor {
     inner: raw::Executor,
