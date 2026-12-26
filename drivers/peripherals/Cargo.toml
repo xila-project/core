@@ -9,7 +9,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+bme280-multibus = { workspace = true, optional = true }
 embassy-sync = { workspace = true }
+embassy-time = { workspace = true, optional = true }
 io_error.workspace = true
 nb = { workspace = true, optional = true }
 device = { workspace = true, optional = true }
@@ -92,6 +94,13 @@ sensor = [
   "dep:peripherals",
   "peripherals/sensor",
   "device/sensor",
+]
+# Bosch BME280 temperature, humidity and pressure sensor on an I2C bus.
+bme280-environmental-sensor = [
+  "sensor",
+  "dep:bme280-multibus",
+  "dep:embassy-time",
+  "dep:embedded-hal",
 ]
 # SPI device node over `peripherals::spi` (adapter, control commands, mount helper).
 spi = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/spi"]

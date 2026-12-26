@@ -106,6 +106,25 @@ A sensor that converts on its own, without a request for each sample, sets
 the last descriptor closes, also when a program ends without a close. See the
 `Sensor` trait for the rules.
 
+### Chip drivers
+
+A chip driver implements `Sensor`. It has a Cargo feature that is off by
+default and enables `sensor`. Give the driver to `mount_sensor`. No driver has
+been run on a board.
+
+| Feature | Chip | Quantities |
+| --- | --- | --- |
+| `bme280-environmental-sensor` | Bosch BME280, I2C | Temperature, relative humidity, pressure |
+
+`Bme280Sensor` uses the `bme280-multibus` crate. The constructor waits at
+least 12 ms. The chip then converts continuously with a standby time of
+1000 ms, also when no program holds the node open. The maximum rate is 0.99 Hz.
+The timestamp is the time of the read, so a result can be about 1 s older. The
+data sheet gives 3.6 uA at 1 Hz. A value outside -40 to 85 degrees Celsius, 0 to
+100 percent or 300 to 1100 hPa is an error. The crate calculates with integers
+and returns `f32`, so a target without a floating point unit links software
+floating point. The BMP280 has another chip identifier and is refused.
+
 ## Power
 
 - `power` enables the system power device adapter. The board controller
