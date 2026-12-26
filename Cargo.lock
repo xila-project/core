@@ -250,6 +250,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bme280-multibus"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "658e012a6ce0784450ff5e3ee0187a557b81fcd048c971bd4a3c53e5c145dabd"
+dependencies = [
+ "embedded-hal 0.2.7",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "bt-hci"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3193,8 +3204,10 @@ dependencies = [
 name = "xila-drivers-peripherals"
 version = "0.1.0"
 dependencies = [
+ "bme280-multibus",
  "critical-section",
  "embassy-sync 0.8.0",
+ "embassy-time",
  "embedded-hal 1.0.0",
  "embedded-io",
  "nb 1.1.0",

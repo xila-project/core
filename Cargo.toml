@@ -82,6 +82,8 @@ drivers_peripherals = { package = "xila-drivers-peripherals", path = "drivers/pe
 # - External crates
 embedded-can = { version = "0.4", default-features = false }
 nb = "1"
+# Chip drivers of the sensor class (`drivers_peripherals`).
+bme280-multibus = { version = "0.5", default-features = false }
 embedded-hal = { version = "1", default-features = false }
 embedded-hal-async = { version = "1", default-features = false }
 miniserde = { version = "0.1", default-features = false }

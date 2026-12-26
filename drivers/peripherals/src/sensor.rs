@@ -1,6 +1,9 @@
 //! One sensor per node. Duplicates share the quantity of the opening. `poll`
 //! reports a read as ready when the sensor has no conversion to wait for.
 
+#[cfg(feature = "bme280-environmental-sensor")]
+pub mod bme280;
+
 use device::sensor::{self, ABI_VERSION, CapabilitiesAbi, GET_CAPABILITIES, SELECT_QUANTITY};
 use file_system::{ControlCommand, ControlCommandIdentifier, ReadyEvents};
 use io_error::{Kind, Result};
