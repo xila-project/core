@@ -162,6 +162,15 @@ mod tests {
         assert_eq!(WORDS[1].load(Ordering::Relaxed) as isize, -1);
         assert_eq!(WORDS[2].load(Ordering::Relaxed), 40);
 
+        // The role of a text is one word after the handle.
+        unsafe { object_set_text_role(label, 10) }.unwrap();
+        assert_eq!(
+            FUNCTION.load(Ordering::Relaxed),
+            FunctionCall::ObjectSetTextRole as u32
+        );
+        assert_eq!(COUNT.load(Ordering::Relaxed), 2);
+        assert_eq!(WORDS[1].load(Ordering::Relaxed), 10);
+
         // A color is one word of its bytes.
         let red = Color {
             blue: 0,

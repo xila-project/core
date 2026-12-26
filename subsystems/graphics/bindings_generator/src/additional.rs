@@ -54,6 +54,8 @@ pub fn get() -> TokenStream {
             /// Semantic shadcn styling delegates to the shared LVGL theme.
             pub fn object_set_theme_variant(object: *mut lv_obj_t, variant: u32);
             pub fn object_set_theme_error(object: *mut lv_obj_t, error: bool);
+            /// Values follow `lv_theme_shadcn_text_t` (`0` = default to `10` = code).
+            pub fn object_set_text_role(object: *mut lv_obj_t, role: u32);
             pub fn badge_create(parent: *mut lv_obj_t, text: *const core::ffi::c_char, variant: u32) -> *mut lv_obj_t;
             pub fn card_create(parent: *mut lv_obj_t) -> *mut lv_obj_t;
             /// Host-owned indexed canvas. Dimensions and uploads are bounded by the host.

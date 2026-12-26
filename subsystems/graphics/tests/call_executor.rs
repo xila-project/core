@@ -153,6 +153,7 @@ fn executor_runs_calls_for_independent_processes() {
     handles_belong_to_one_process(manager);
     window_title_uses_a_live_descendant_label(manager);
     generated_adapters_and_kinds(manager);
+    theme_error_and_text_role_validate_handles_and_roles(manager);
     every_declared_call_reaches_a_handler(manager);
     pointer_arguments_follow_the_transport(manager);
     events_come_from_the_process_window(manager);
@@ -2017,4 +2018,127 @@ fn indexed_canvas_is_drawn(manager: &'static Manager) {
             Ok(())
         })
         .unwrap();
+}
+
+fn theme_error_and_text_role_validate_handles_and_roles(manager: &'static Manager) {
+    let mut bytes = [0; 64];
+    let mut memory = LinearMemory::new(&mut bytes, 32);
+    let mut state = State::new(Some(manager));
+    let window = word(&mut state, &mut memory, Function::WindowCreate, &[]);
+    let label = word(&mut state, &mut memory, Function::LabelCreate, &[window]);
+    let container = word(&mut state, &mut memory, Function::ObjectCreate, &[window]);
+    let _inherited = word(&mut state, &mut memory, Function::LabelCreate, &[container]);
+    let button = word(&mut state, &mut memory, Function::ButtonCreate, &[window]);
+    let window_pointer = manager
+        .with_lvgl_sync(|access| {
+            let last = manager.get_window_count(access)? - 1;
+            manager.get_window_identifier(access, last)
+        })
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let text_color = |child_index, nested| {
+        manager
+            .lock_function_sync(|| unsafe {
+                let mut object = lvgl::lv_obj_get_child(window_pointer, child_index);
+                if nested {
+                    object = lvgl::lv_obj_get_child(object, 0);
+                }
+                let palette = *lvgl::lv_theme_shadcn_get_palette(lvgl::lv_obj_get_display(object));
+                let color = lvgl::lv_obj_get_style_text_color(object, 0);
+                Ok((
+                    lvgl::lv_color_eq(color, palette.foreground),
+                    lvgl::lv_color_eq(color, palette.muted_fg),
+                    lvgl::lv_color_eq(color, palette.destructive),
+                ))
+            })
+            .unwrap()
+    };
+    let invoke = |state: &mut State, memory: &mut LinearMemory<'_>, function, args: &[Word]| {
+        call(state, memory, function, args, RESULT)
+    };
+
+    // Label error state follows the theme destructive role.
+    assert_eq!(text_color(0, false), (true, false, false));
+    invoke(
+        &mut state,
+        &mut memory,
+        Function::ObjectSetThemeError,
+        &[label, 1],
+    )
+    .unwrap();
+    assert_eq!(text_color(0, false), (false, false, true));
+    assert_eq!(
+        invoke(
+            &mut state,
+            &mut memory,
+            Function::ObjectSetThemeError,
+            &[button, 1]
+        ),
+        Err(Error::InvalidHandle)
+    );
+    assert_eq!(
+        invoke(
+            &mut state,
+            &mut memory,
+            Function::ObjectSetThemeError,
+            &[label, 2]
+        ),
+        Err(Error::InvalidValue)
+    );
+    assert_eq!(text_color(0, false), (false, false, true));
+    invoke(
+        &mut state,
+        &mut memory,
+        Function::ObjectSetThemeError,
+        &[label, 0],
+    )
+    .unwrap();
+    assert_eq!(text_color(0, false), (true, false, false));
+
+    // Text roles apply to labels and containers, and invalid roles change nothing.
+    let muted = lvgl::lv_theme_shadcn_text_t_LV_THEME_SHADCN_TEXT_MUTED as Word;
+    let default = lvgl::lv_theme_shadcn_text_t_LV_THEME_SHADCN_TEXT_DEFAULT as Word;
+    let invalid = lvgl::lv_theme_shadcn_text_t_LV_THEME_SHADCN_TEXT_CODE as Word + 1;
+    invoke(
+        &mut state,
+        &mut memory,
+        Function::ObjectSetTextRole,
+        &[label, muted],
+    )
+    .unwrap();
+    assert_eq!(text_color(0, false), (false, true, false));
+    assert_eq!(
+        invoke(
+            &mut state,
+            &mut memory,
+            Function::ObjectSetTextRole,
+            &[label, invalid]
+        ),
+        Err(Error::InvalidValue)
+    );
+    assert_eq!(text_color(0, false), (false, true, false));
+    invoke(
+        &mut state,
+        &mut memory,
+        Function::ObjectSetTextRole,
+        &[container, muted],
+    )
+    .unwrap();
+    assert_eq!(text_color(1, true), (false, true, false));
+    invoke(
+        &mut state,
+        &mut memory,
+        Function::ObjectSetTextRole,
+        &[label, default],
+    )
+    .unwrap();
+    assert_eq!(text_color(0, false), (true, false, false));
+    assert_eq!(
+        invoke(
+            &mut state,
+            &mut memory,
+            Function::ObjectSetTextRole,
+            &[0, muted]
+        ),
+        Err(Error::InvalidHandle)
+    );
 }
