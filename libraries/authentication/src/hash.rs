@@ -159,8 +159,10 @@ mod tests {
             .await
             .unwrap();
 
+        // A wrong password needs the complete derivation too.
+        let password = "password".repeat(2);
         let stored = alloc::format!("pbkdf2-sha256$2000${DIGEST}");
-        assert!(super::password_matches("password", SALT, &stored).await);
+        assert!(!super::password_matches(&password, SALT, &stored).await);
 
         let runs = RUNS.load(Ordering::Relaxed);
         FINISHED.store(true, Ordering::Relaxed);
