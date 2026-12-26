@@ -292,6 +292,23 @@ async fn a_unicast_question_about_an_old_record_gets_a_multicast_answer() {
     assert_eq!(destinations, [IPV4_GROUP.into(), peer]);
 }
 
+#[task::test]
+async fn a_question_for_an_ipv6_address_that_the_host_lacks_gets_an_answer() {
+    let mut link = link("negative0", &ipv4_prefix(), Services::default()).await;
+
+    send_from(&mut link.peer, PEER, group(), &question(28, false)).await;
+    link.responder
+        .listen(Duration::from_millis(200), false)
+        .await;
+
+    let sent = responses(link.sent);
+    assert_eq!(sent.len(), 1);
+    // One answer, and the two IPv4 addresses as additional records.
+    assert_eq!(sent[0].1[4..12], [0, 0, 0, 1, 0, 0, 0, 2]);
+    // The type of the first record, after its name.
+    assert_eq!(sent[0].1[29..31], [0, 47]);
+}
+
 #[cfg(feature = "multicast_dns_services")]
 static LIST: [Announcement; 1] = [Announcement {
     service_type: "_http._tcp",
