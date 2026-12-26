@@ -90,11 +90,7 @@ impl<'a> File<'a> {
         path: impl AsRef<Path>,
         flags: Flags,
     ) -> Result<Self> {
-        let file_identifier = virtual_file_system
-            .open(&path.as_ref(), flags, task)
-            .await?;
-
-        Ok(file_identifier)
+        virtual_file_system.open(&path, flags, task).await
     }
 
     /// Open a file; a file that the call creates gets `permissions` from its
