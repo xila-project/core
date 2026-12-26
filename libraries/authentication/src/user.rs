@@ -168,7 +168,7 @@ impl User {
     }
 
     /// Set whether the account record grants supplementary `sudo` membership.
-    #[cfg(feature = "user_management")]
+    #[cfg(any(feature = "user_management", feature = "offline_records"))]
     pub(crate) fn set_sudo_grant(&mut self, sudo: bool) {
         self.sudo = sudo;
     }

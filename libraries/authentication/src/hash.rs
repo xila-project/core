@@ -20,20 +20,24 @@ const ALGORITHM: &str = "pbkdf2-sha256";
 const ITERATIONS: u16 = 2_000;
 const MAX_ITERATIONS: u16 = 8_192;
 const DERIVED_LENGTH: usize = 32;
+pub(crate) const SALT_LENGTH: usize = 16;
 
 pub(crate) async fn generate_salt(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Result<String> {
-    let mut random = [0; 16];
+    let mut random = [0; SALT_LENGTH];
     File::read_slice_from_path(virtual_file_system, task, RANDOM_DEVICE_PATH, &mut random)
         .await
         .map_err(Error::FailedToReadRandomDevice)?;
 
-    let mut encoded = [0; 32];
-    Ok(lower::encode_str(&random, &mut encoded)
-        .unwrap()
-        .to_string())
+    Ok(encode_salt(&random))
+}
+
+/// Text of a salt in an account record.
+pub(crate) fn encode_salt(random: &[u8; SALT_LENGTH]) -> String {
+    let mut encoded = [0; SALT_LENGTH * 2];
+    lower::encode_str(random, &mut encoded).unwrap().to_string()
 }
 
 pub(crate) fn hash_password(password: &str, salt: &str) -> String {

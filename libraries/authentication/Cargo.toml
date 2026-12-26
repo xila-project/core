@@ -22,6 +22,9 @@ user_management = ["users/user_management"]
 # Factory reset and the boot-time recovery prompt for a lost password
 # (`authentication::recovery`, decision record 0348). Boards choose the trigger.
 recovery = ["dep:embassy-futures"]
+# Account records for a file system image, made on a host without a kernel
+# (`authentication::offline`). Firmware builds do not need it.
+offline_records = []
 
 [dependencies]
 io_error.workspace = true
@@ -52,6 +55,10 @@ task = { workspace = true, features = ["test_harness"] }
 [[test]]
 name = "recovery"
 required-features = ["recovery"]
+
+[[test]]
+name = "offline"
+required-features = ["offline_records"]
 
 [lib]
 name = "authentication"
