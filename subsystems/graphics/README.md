@@ -520,6 +520,14 @@ waits without a time limit. Suspending transports use
 queue and register the task waker atomically, then wait on
 `task::wait_for_wake`.
 
+`object_set_text_role` (identifier `0xf035`, added in minor version 2) sets
+the shadcn theme text role of a label or container whose labels inherit the
+role. Accepted values match `lv_theme_shadcn_text_t`: `0` (default) through
+`10` (code). Unknown values return `InvalidValue` and leave the object
+unchanged. The theme provides no text roles for success, warning or chart
+series colors. `object_set_theme_error` also accepts labels, applying the
+theme's destructive text color.
+
 `execute` takes the graphics lock synchronously for one call. A cooperative
 caller waits for the lock and calls `execute_locked`. `State::release_locked`
 takes the same guard to delete the process's objects.

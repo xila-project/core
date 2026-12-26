@@ -720,3 +720,8 @@ int32_t xila_graphics_window_set_caption(XilaGraphicsObjectHandle window, char c
     size_t arguments[] = {(size_t)window, (size_t)name, (size_t)label};
     return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_WINDOW_SET_CAPTION, arguments, 3, NULL);
 }
+
+int32_t xila_graphics_object_set_text_role(XilaGraphicsObjectHandle object, uint32_t role) {
+    size_t arguments[] = {(size_t)object, (size_t)role};
+    return (int32_t)xila_graphics_call(xila_sdk_process, XILA_GRAPHICS_FUNCTION_CALL_OBJECT_SET_TEXT_ROLE, arguments, 2, NULL);
+}
