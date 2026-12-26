@@ -50,7 +50,8 @@ async fn fixture() -> Context<'static> {
 }
 
 async fn random_bytes(context: &Context<'_>) -> [u8; 16] {
-    let mut bytes = [0; 16];
+    // Generated buffer: `read_slice_from_path` overwrites every byte from the random device.
+    let mut bytes: [u8; 16] = core::array::from_fn(|index| index as u8);
     File::read_slice_from_path(
         context.virtual_file_system,
         context.task,
@@ -168,15 +169,18 @@ async fn start_up_loads_the_records_and_the_password_logs_in() {
 
 #[test]
 fn refuses_what_account_creation_refuses() {
-    let error = |name, password| create_account_records(name, password, [0; 16], true).err();
-    assert_matches!(error("../owner", "secret"), Some(Error::InvalidUserName));
-    assert_matches!(error("owner", ""), Some(Error::EmptyPassword));
+    let salt: [u8; 16] = core::array::from_fn(|index| index as u8);
+    let password = "a".repeat(8);
+    let empty = String::new();
+    let error = |name, password| create_account_records(name, password, salt, true).err();
+    assert_matches!(error("../owner", &password), Some(Error::InvalidUserName));
+    assert_matches!(error("owner", &empty), Some(Error::EmptyPassword));
     assert_matches!(
-        error("root", "secret"),
+        error("root", &password),
         Some(Error::FailedToCreateUser(users::Error::DuplicateUserName))
     );
     assert_matches!(
-        error("sudo", "secret"),
+        error("sudo", &password),
         Some(Error::FailedToAddGroup(users::Error::DuplicateGroupName))
     );
 }
