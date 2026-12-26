@@ -1117,6 +1117,11 @@ mod tests {
             }
         }
         let path = file_system::Path::from_str(configuration::CONFIGURATION_PATH);
+        assert_eq!(
+            configuration::load(file_system, task).await,
+            Configuration::default(),
+            "no file"
+        );
         for contents in [br#"{"enabled":false}"#.as_slice(), b"invalid JSON"] {
             let mut file = virtual_file_system::File::open(
                 file_system,
