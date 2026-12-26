@@ -79,6 +79,7 @@ enum CommandNumber {
     AddIpAddress,
     RemoveIpAddress,
     GetKind,
+    CheckDhcpLease,
 }
 
 // Payload convention: a payload must be plain data, so a payload byte pattern
@@ -222,6 +223,14 @@ define_command!(
     CommandNumber::GetDhcpState as u8,
     (),
     u8
+);
+define_command!(
+    CHECK_DHCP_LEASE,
+    Write,
+    device::kind::NETWORK,
+    CommandNumber::CheckDhcpLease as u8,
+    (),
+    ()
 );
 define_command!(
     GET_IP_ADDRESS_COUNT,

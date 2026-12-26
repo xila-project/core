@@ -357,6 +357,67 @@ fn a_deconfigured_lease_is_removed_and_a_new_one_is_applied_again() {
 }
 
 #[test]
+fn a_lease_check_keeps_the_lease_until_a_server_answers() {
+    let mut scenario = Scenario::new();
+    assert_eq!(scenario.stack.check_dhcp_lease(), Err(Kind::InvalidState));
+    scenario.stack.set_dhcp_state(true).unwrap();
+    // Without a lease, there is nothing to remove after the limit.
+    scenario.stack.check_dhcp_lease().unwrap();
+    assert_eq!(scenario.stack.dhcp_check_limit, None);
+    scenario.run();
+
+    scenario.last_request = None;
+    scenario.stack.check_dhcp_lease().unwrap();
+    // The server did not answer yet.
+    for _ in 0..3 {
+        scenario.stack.poll(&mut scenario.client_device);
+        assert_eq!(scenario.addresses(), vec![leased_cidr()]);
+        assert_eq!(scenario.default_routes().len(), 1);
+        assert_eq!(scenario.stack.get_dns_servers().len(), 1);
+    }
+    scenario.run();
+    assert!(scenario.last_request.is_some(), "the client did not ask");
+    assert_eq!(scenario.stack.dhcp_check_limit, None);
+    assert_eq!(scenario.addresses(), vec![leased_cidr()]);
+
+    // Another network.
+    scenario.offered_address = RENEWED;
+    scenario.router = Some(RENEWED_ROUTER);
+    scenario.stack.check_dhcp_lease().unwrap();
+    scenario.run();
+    assert_eq!(
+        scenario.addresses(),
+        vec![IpCidr::new(IpAddress::Ipv4(RENEWED), 24)]
+    );
+    assert_eq!(
+        scenario.default_routes()[0].via_router,
+        IpAddress::Ipv4(RENEWED_ROUTER)
+    );
+}
+
+#[test]
+fn a_lease_check_without_an_answer_removes_the_lease() {
+    let mut scenario = Scenario::new();
+    scenario.stack.set_dhcp_state(true).unwrap();
+    scenario.run();
+
+    scenario.stack.check_dhcp_lease().unwrap();
+    scenario.stack.poll(&mut scenario.client_device);
+    assert_eq!(scenario.addresses(), vec![leased_cidr()]);
+
+    scenario.stack.dhcp_check_limit = Some(crate::get_smoltcp_time(scenario.clock));
+    scenario.stack.poll(&mut scenario.client_device);
+    assert!(scenario.addresses().is_empty());
+    assert!(scenario.default_routes().is_empty());
+    assert!(scenario.stack.get_dns_servers().is_empty());
+    assert!(scenario.stack.get_dhcp_state());
+
+    // The client still asks.
+    scenario.run();
+    assert_eq!(scenario.addresses(), vec![leased_cidr()]);
+}
+
+#[test]
 fn static_configuration_is_kept_when_the_lease_comes_and_goes() {
     let mut scenario = Scenario::new();
     let static_router = Ipv4Address::new(192, 168, 50, 1);

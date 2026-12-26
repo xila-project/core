@@ -32,6 +32,16 @@ With the `persistent_configuration` feature, Core keeps one file for each Ethern
 - The mount asks the driver for `GET_HARDWARE_ADDRESS`. A driver that does not answer must accept that the first DHCP request can leave with a default address.
 - A factory reset removes the files.
 
+## Lease check
+
+A driver that joins another access point does not know if the network is the same. `CHECK_DHCP_LEASE` asks the network for a DHCP lease again and keeps the present one until a server answers:
+
+- The same address, router and name servers change nothing, so open connections continue.
+- Another lease replaces the present one.
+- Without an answer in 15 s, the present lease is removed. The DHCP client continues to ask.
+
+The client starts a complete DHCP exchange, because smoltcp cannot verify a lease. The command fails with `InvalidState` when DHCP is off. `SET_DHCP_STATE` with 0 and then 1 still removes the lease first.
+
 ## Interface polling
 
 A runner task processes the packets of each interface. Between two polls, the runner waits for:

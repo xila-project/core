@@ -42,6 +42,10 @@ impl DhcpLease {
     }
 }
 
+/// How long a lease check waits for a server before it removes the lease. The
+/// DHCP client asks two times in this time.
+const DHCP_CHECK_LIMIT: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(15);
+
 struct RetiredSocket {
     handle: SocketHandle,
     deadline: smoltcp::time::Instant,
@@ -63,6 +67,8 @@ pub(crate) struct StackInner {
     pub dns_socket: Option<SocketHandle>,
     pub dns_servers: Vec<smoltcp::wire::IpAddress>,
     dhcp_lease: Option<DhcpLease>,
+    /// The end of the lease check that runs.
+    dhcp_check_limit: Option<smoltcp::time::Instant>,
     pub maximum_transmission_unit: usize,
     pub maximum_burst_size: Option<usize>,
     pub next_local_port: Port,
@@ -202,6 +208,7 @@ impl StackInner {
             dns_socket: None,
             dns_servers: Vec::with_capacity(DNS_MAX_SERVER_COUNT),
             dhcp_lease: None,
+            dhcp_check_limit: None,
             maximum_transmission_unit: capabilities.max_transmission_unit,
             maximum_burst_size: capabilities.max_burst_size,
             next_local_port: Port::from_inner(next_local_port),
@@ -372,7 +379,25 @@ impl StackInner {
             }
         } else if let Some(handle) = self.dhcp_socket.take() {
             self.sockets.remove(handle);
+            self.dhcp_check_limit = None;
             self.remove_dhcp_lease();
+        }
+        Ok(())
+    }
+
+    /// Ask the network for a lease again, and keep the present one until a
+    /// server answers. The same lease changes nothing, so the connections
+    /// continue. Another lease replaces it. Without an answer in
+    /// [`DHCP_CHECK_LIMIT`], the present lease is removed.
+    ///
+    /// smoltcp cannot verify a lease, so the DHCP client starts a complete
+    /// exchange. A server usually offers a client the address that it has.
+    pub(crate) fn check_dhcp_lease(&mut self) -> Result<()> {
+        let handle = self.dhcp_socket.ok_or(Kind::InvalidState)?;
+        self.sockets.get_mut::<dhcpv4::Socket>(handle).reset();
+        if self.dhcp_lease.is_some() {
+            self.dhcp_check_limit =
+                Some(crate::get_smoltcp_time(self.time_manager) + DHCP_CHECK_LIMIT);
         }
         Ok(())
     }
@@ -560,14 +585,23 @@ impl StackInner {
         };
 
         let change = match self.sockets.get_mut::<dhcpv4::Socket>(handle).poll() {
+            None if self
+                .dhcp_check_limit
+                .is_some_and(|limit| crate::get_smoltcp_time(self.time_manager) >= limit) =>
+            {
+                Change::Deconfigured
+            }
             None => return false,
             Some(dhcpv4::Event::Configured(config)) => Change::Configured(
                 config.address,
                 config.router,
                 config.dns_servers.iter().copied().collect(),
             ),
+            // The start of the check. The present lease stays.
+            Some(dhcpv4::Event::Deconfigured) if self.dhcp_check_limit.is_some() => return false,
             Some(dhcpv4::Event::Deconfigured) => Change::Deconfigured,
         };
+        self.dhcp_check_limit = None;
 
         match change {
             Change::Configured(address, router, dns_servers) => {
