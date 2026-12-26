@@ -110,6 +110,8 @@ pub(crate) mod native {
         Standard,
         Padded(usize),
         TooManyCertificates,
+        /// An intermediate with this PKCS #8 key in place of a new ECDSA key.
+        Intermediate(Vec<u8>),
     }
 
     /// Held by each test that changes the trust store of the shared network manager.
@@ -232,7 +234,12 @@ pub(crate) mod native {
                 .push(rcgen::DnType::CommonName, "TLS test intermediate");
             intermediate.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
             intermediate.key_usages = vec![intermediate_usage];
-            let key = KeyPair::generate().unwrap();
+            let key = match &chain {
+                Chain::Intermediate(der) => {
+                    KeyPair::try_from(&PrivatePkcs8KeyDer::from(der.as_slice())).unwrap()
+                }
+                _ => KeyPair::generate().unwrap(),
+            };
             let intermediate_certificate = intermediate.signed_by(&key, &issuer).unwrap();
             let issuer = Issuer::new(intermediate, key);
 
@@ -875,5 +882,137 @@ pub(crate) mod native {
         let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
         write_bucket(file_system, &anchor, &signing_key, true).await;
         exchange(service, &fixture, "localhost").await.unwrap();
+    }
+
+    /// Measure the client-thread heap peak for the scenarios in decision record 0338.
+    ///
+    /// The counts are the requested bytes of the allocations of this thread, which
+    /// runs the client. The test server has its own thread. Run on a 32-bit target:
+    /// `cargo test --locked -p xila-network --lib --target i686-unknown-linux-gnu \
+    ///   --features transport_layer_security measure_tls_heap_peaks -- --ignored --nocapture`
+    #[task::test]
+    #[ignore = "prints TLS heap measurements for decision record 0338"]
+    async fn measure_tls_heap_peaks() {
+        use rsa::pkcs8::EncodePrivateKey;
+        use testing_support::MemoryManager;
+
+        let manager = crate::tests::initialize().await;
+        let _trust_store = TRUST_STORE.lock().await;
+        let file_system = manager.tls_file_system();
+        let signing_key = SigningKey::from_bytes(&[33; 32]);
+        let policy = TrustPolicy::new(signing_key.verifying_key().to_bytes(), None).unwrap();
+        let clock = crate::sntp::support::host_time_manager();
+        set_clock(
+            clock,
+            time::ClockSource::Network,
+            u64::try_from(clock.realtime_now().unwrap().as_nanos() / 1_000_000_000).unwrap(),
+        );
+        let service = &Service::new(manager, clock, policy, NonZeroUsize::MIN).unwrap();
+        for path in ["/system/trust", anchors::DIRECTORY] {
+            match file_system
+                .create_directory(ROOT_TASK, &Path::from_str(path))
+                .await
+            {
+                Ok(()) | Err(Kind::AlreadyExists) => {}
+                Err(error) => panic!("{error}"),
+            }
+            file_system
+                .set_permissions(
+                    ROOT_TASK,
+                    Path::from_str(path),
+                    file_system::Permissions::from_octal(0o755).unwrap(),
+                )
+                .await
+                .unwrap();
+        }
+
+        let rsa = rsa::PrivateKey::new(&mut rand_core::UnwrapErr(getrandom::SysRng), 2048).unwrap();
+        let der = rsa.to_pkcs8_der().unwrap();
+        let rsa_key = || KeyPair::try_from(&PrivatePkcs8KeyDer::from(der.as_bytes())).unwrap();
+        let ecdsa_key = || KeyPair::generate().unwrap();
+        // `fragment` limits the records of the server to 512 bytes.
+        let ecdsa = |fragment| Fixture::new(ecdsa_key(), ecdsa_key(), fragment, false);
+        let fixtures = [
+            // The first connection also writes the time limit file.
+            ("first-connection", ecdsa(true)),
+            ("ecdsa-512", ecdsa(true)),
+            ("ecdsa-full", ecdsa(false)),
+            (
+                "ecdsa-12k",
+                Fixture::with_key_usage(
+                    ecdsa_key(),
+                    ecdsa_key(),
+                    true,
+                    false,
+                    vec![],
+                    KeyUsagePurpose::KeyCertSign,
+                    Chain::Padded(MAXIMUM_CERTIFICATE_BYTES - 32),
+                ),
+            ),
+            // RSA root and leaf with an ECDSA intermediate, as in decision record 0338.
+            (
+                "rsa-mixed",
+                Fixture::new(rsa_key(), rsa_key(), false, false),
+            ),
+            (
+                "rsa-full",
+                Fixture::with_key_usage(
+                    rsa_key(),
+                    rsa_key(),
+                    false,
+                    false,
+                    vec![],
+                    KeyUsagePurpose::KeyCertSign,
+                    Chain::Intermediate(der.as_bytes().to_vec()),
+                ),
+            ),
+        ];
+
+        let mut data = vec![0u8; 16 * 1024 + 19];
+        for (label, fixture) in fixtures {
+            let anchor = webpki::anchor_from_trusted_cert(&fixture.authority).unwrap();
+            let hash = write_bucket(file_system, &anchor, &signing_key, true).await;
+            let anchor_len = file_system
+                .get_link_statistics_for_task(ROOT_TASK, &Path::from_str(&bucket_path(&hash)))
+                .await
+                .unwrap()
+                .size;
+            let (stream, server) = fixture.start();
+            MemoryManager::reset_thread_peak();
+            let mut session = service
+                .open(
+                    stream,
+                    ServerName::try_from("localhost").unwrap().to_owned(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(session.write(b"GET / HTTP/1.0\r\n\r\n").await.unwrap(), 18);
+            session.flush().await.unwrap();
+            let handshake_peak = MemoryManager::thread_peak_bytes();
+            let retained = MemoryManager::thread_live_bytes();
+
+            MemoryManager::reset_thread_peak();
+            let mut offset = 0;
+            while offset < data.len() {
+                let end = (offset + 99).min(data.len());
+                let count = session.read(&mut data[offset..end]).await.unwrap();
+                assert_ne!(count, 0);
+                offset += count;
+            }
+            assert_eq!(&data[..19], b"HTTP/1.0 200 OK\r\n\r\n");
+            assert!(data[19..].iter().all(|&byte| byte == 37));
+            assert_eq!(session.read(&mut [0u8; 1]).await.unwrap(), 0);
+            let additional_response_peak = MemoryManager::thread_peak_bytes();
+            drop(session);
+            server.join().unwrap();
+
+            std::println!(
+                "{label}: pointer_bytes={} anchor={anchor_len} retained={retained} \
+                 handshake_peak={handshake_peak} additional_response_peak={additional_response_peak} \
+                 total_response_peak={}",
+                size_of::<usize>(),
+                retained + additional_response_peak
+            );
+        }
     }
 }

@@ -58,6 +58,8 @@ std::thread_local! {
             deallocated_bytes: 0,
         })
     };
+    static THREAD_LIVE_BYTES: Cell<isize> = const { Cell::new(0) };
+    static THREAD_PEAK_BYTES: Cell<isize> = const { Cell::new(0) };
 }
 
 /// Xila memory manager for tests: every capability is served by [`System`].
@@ -82,6 +84,22 @@ impl MemoryManager {
     pub fn thread_allocations() -> ThreadAllocations {
         THREAD_ALLOCATIONS.with(Cell::get)
     }
+
+    /// Reset the live and peak byte counters for the calling thread to zero.
+    pub fn reset_thread_peak() {
+        THREAD_LIVE_BYTES.with(|live| live.set(0));
+        THREAD_PEAK_BYTES.with(|peak| peak.set(0));
+    }
+
+    /// Net live bytes allocated on the calling thread since the last reset.
+    pub fn thread_live_bytes() -> isize {
+        THREAD_LIVE_BYTES.with(Cell::get)
+    }
+
+    /// Peak live bytes allocated on the calling thread since the last reset.
+    pub fn thread_peak_bytes() -> isize {
+        THREAD_PEAK_BYTES.with(Cell::get)
+    }
 }
 
 impl ManagerTrait for MemoryManager {
@@ -94,6 +112,11 @@ impl ManagerTrait for MemoryManager {
             current.allocated_bytes = current.allocated_bytes.wrapping_add(layout.size());
             counters.set(current);
         });
+        let _ = THREAD_LIVE_BYTES.try_with(|live| {
+            let now = live.get().saturating_add(layout.size() as isize);
+            live.set(now);
+            let _ = THREAD_PEAK_BYTES.try_with(|peak| peak.set(peak.get().max(now)));
+        });
         Some(pointer)
     }
 
@@ -104,6 +127,9 @@ impl ManagerTrait for MemoryManager {
             let mut current = counters.get();
             current.deallocated_bytes = current.deallocated_bytes.wrapping_add(layout.size());
             counters.set(current);
+        });
+        let _ = THREAD_LIVE_BYTES.try_with(|live| {
+            live.set(live.get().saturating_sub(layout.size() as isize));
         });
     }
 
@@ -168,6 +194,24 @@ mod tests {
         assert_eq!(after.deallocated_bytes(), 128);
         assert_eq!(after.net_bytes(), 0);
         assert_eq!(manager.get_used(), 0);
+    }
+
+    #[test]
+    fn thread_peak_keeps_the_maximum_after_a_deallocation() {
+        let manager = MemoryManager::new();
+        let layout = Layout::from_size_align(64, 8).unwrap();
+        MemoryManager::reset_thread_peak();
+        let first = unsafe { manager.allocate(CapabilityFlags::empty(), layout) }.unwrap();
+        let second = unsafe { manager.allocate(CapabilityFlags::empty(), layout) }.unwrap();
+        unsafe { manager.deallocate(second, layout) };
+        assert_eq!(MemoryManager::thread_live_bytes(), 64);
+        assert_eq!(MemoryManager::thread_peak_bytes(), 128);
+
+        MemoryManager::reset_thread_peak();
+        assert_eq!(MemoryManager::thread_peak_bytes(), 0);
+        unsafe { manager.deallocate(first, layout) };
+        assert_eq!(MemoryManager::thread_live_bytes(), -64);
+        assert_eq!(MemoryManager::thread_peak_bytes(), 0);
     }
 
     #[test]
