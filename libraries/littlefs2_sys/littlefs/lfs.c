@@ -1381,12 +1381,16 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
         }
 
         // synthetic move
+        //
+        // Xila: dir->count contains the moved entry, the reduced id does not
+        uint16_t moved = 0;
         if (lfs_gstate_hasmovehere(&lfs->gdisk, dir->pair)) {
             if (lfs_tag_id(lfs->gdisk.tag) == lfs_tag_id(besttag)) {
                 besttag |= 0x80000000;
             } else if (besttag != -1 &&
                     lfs_tag_id(lfs->gdisk.tag) < lfs_tag_id(besttag)) {
                 besttag -= LFS_MKTAG(0, 1, 0);
+                moved = 1;
             }
         }
 
@@ -1397,7 +1401,7 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
 
         if (lfs_tag_isvalid(besttag)) {
             return besttag;
-        } else if (lfs_tag_id(besttag) < dir->count) {
+        } else if (lfs_tag_id(besttag) + moved < dir->count) {
             return LFS_ERR_NOENT;
         } else {
             return 0;

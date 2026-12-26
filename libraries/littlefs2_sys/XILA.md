@@ -102,3 +102,9 @@ file of the directory.
 Limit: after a device error in the repair of a pending rename, the next change can
 do the repair a second time and delete another file (xila-project/core#1620). A new
 mount before the next change prevents this.
+
+`lfs_dir_fetchmatch` counts the moved entry when it decides if the
+search continues in the next pair of a directory (xila-project/core#1612). After
+a power cut during a rename, a file that was removed and created again could be
+missing until the first change of the volume. The patch of
+`lfs_dir_getslice` does not correct this.

@@ -115,3 +115,31 @@ fn an_attribute_change_after_an_interrupted_rename_changes_the_right_file() {
         commit(device, "/old/c");
     }
 }
+
+/// A file that was removed and created again can be in the next pair of its
+/// directory. The search must continue there, also while a move is pending.
+#[test]
+fn all_files_open_after_an_interrupted_rename() {
+    const FILES: [&str; 4] = ["/old/file_0", "/old/file_1", "/old/file_2", "/old/file_3"];
+    for created_again in FILES {
+        let (device, file_system) = volume();
+        for path in FILES {
+            write(&file_system, path, 1).unwrap();
+        }
+        file_system.remove(Path::from_str(created_again)).unwrap();
+        write(&file_system, created_again, 1).unwrap();
+        drop(file_system);
+
+        for moved in FILES {
+            interrupt_rename(device, [moved, "/new/moved"], |file_system, programs| {
+                for path in FILES.into_iter().filter(|path| *path != moved) {
+                    assert!(
+                        contains(file_system, path, 1),
+                        "{path}, {created_again} created again, {moved} moved, \
+                         {programs} program operations"
+                    );
+                }
+            });
+        }
+    }
+}
