@@ -9,12 +9,10 @@ use executable::{ExecutableContext, NetworkRights};
 use file_system::{Kind, Path};
 use io_error::Result;
 use task::TaskIdentifier;
-use users::{GroupIdentifier, UserIdentifier};
+use users::{GroupIdentifier, UserIdentifier, names::SERVICE_NAME_PREFIX};
 use virtual_file_system::Directory;
 
 const HOMES: &str = "/users/";
-/// The name of an account has no period, so it cannot start like this.
-const NAME_PREFIX: &str = "service.";
 
 /// The home of the service in the file `name` of [`crate::DIRECTORY`].
 ///
@@ -28,7 +26,7 @@ pub fn home(name: &str) -> Option<String> {
     if package.is_empty() {
         return None;
     }
-    let home = [HOMES, NAME_PREFIX, package].concat();
+    let home = [HOMES, SERVICE_NAME_PREFIX, package].concat();
     users::is_valid_user_home(&home).then_some(home)
 }
 

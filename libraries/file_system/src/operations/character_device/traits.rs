@@ -1,6 +1,28 @@
 use crate::{BaseOperations, DirectBaseOperations, MountOperations};
 
+/// Start of the program name of a verified package or of a service of the system.
+/// The identifier follows it. Other programs have the name of their file, which has
+/// no `/`.
+pub const PACKAGE_NAME_PREFIX: &str = "package/";
+
 pub trait CharacterDevice: BaseOperations + MountOperations {
+    /// Open the device for a program. The virtual file system calls this function
+    /// instead of [`BaseOperations::open`].
+    ///
+    /// `user` is the user of the task that opens the device. `program` returns the
+    /// name of its package after [`PACKAGE_NAME_PREFIX`], or else the name of its
+    /// file. The user can choose the name of a file, so do not trust a name without
+    /// the prefix. `program` allocates, so a device calls it only if it uses the name.
+    #[cfg(feature = "device_opener")]
+    fn open_for(
+        &self,
+        context: &mut crate::Context,
+        _user: users::UserIdentifier,
+        _program: &dyn Fn() -> io_error::Result<alloc::string::String>,
+    ) -> io_error::Result<()> {
+        self.open(context)
+    }
+
     /// Snapshot device readiness without consuming data. Return `None` to use
     /// the VFS fallback, which reports the requested read/write directions
     /// allowed by the opening's access mode. I/O on such devices may still suspend.

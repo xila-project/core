@@ -33,6 +33,10 @@ mod cooperative_yield;
 mod counting_device;
 
 #[cfg(target_os = "linux")]
+#[path = "support/device_opener.rs"]
+mod device_opener;
+
+#[cfg(target_os = "linux")]
 #[path = "support/metadata_authorization.rs"]
 mod metadata_authorization;
 

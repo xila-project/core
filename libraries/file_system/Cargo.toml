@@ -27,6 +27,8 @@ storage-format = []
 # The size and the free space of a volume:
 # `FileSystemOperations::get_volume_statistics`.
 volume_statistics = []
+# The opening of a device that must know the program: `CharacterDevice::open_for`.
+device_opener = []
 test_harness = []
 std = []
 default = []

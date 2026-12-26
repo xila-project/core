@@ -6,6 +6,10 @@ pub const MAXIMUM_USER_NAME_LENGTH: usize = 32;
 /// Name of the group whose members may use `sudo` for system changes.
 pub const SUDO_GROUP_NAME: &str = "sudo";
 
+/// Start of the user name of a packaged service. The package identifier follows it.
+/// The name of an account has no period, so it cannot start like this.
+pub const SERVICE_NAME_PREFIX: &str = "service.";
+
 /// Identifier of the group whose members may use `sudo` for system changes.
 pub const SUDO_GROUP_IDENTIFIER: crate::GroupIdentifier = crate::GroupIdentifier::new(27);
 
