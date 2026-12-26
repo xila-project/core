@@ -20,7 +20,7 @@ pub enum FilePickerStatus {
 pub type Error = i32;
 pub type Result<T> = core::result::Result<T, Error>;
 pub const ABI_MAJOR: u16 = 1;
-pub const ABI_MINOR: u16 = 1;
+pub const ABI_MINOR: u16 = 2;
 pub const FEATURE_GRAPHICS: u64 = 1;
 pub const FEATURE_FILE_BROWSER: u64 = 2;
 pub const EVENT_RECORD_VERSION: u32 = 1;
@@ -926,6 +926,7 @@ pub enum FunctionCall {
     BadgeCreate = 61483,
     CardCreate = 61484,
     WindowSetCaption = 61489,
+    ObjectSetTextRole = 61493,
 }
 pub type TextLeadingTrim = core::ffi::c_uint;
 pub type BlurQuality = core::ffi::c_uint;
@@ -2165,4 +2166,9 @@ pub unsafe fn window_set_caption(
             &[window as usize, name as usize, label as usize],
         )
     }
+}
+/// # Safety
+/// Pointers must be valid for the call, and the call must run in a native process.
+pub unsafe fn object_set_text_role(object: ObjectHandle, role: u32) -> Result<()> {
+    unsafe { call(FunctionCall::ObjectSetTextRole, &[object as usize, role as usize]) }
 }

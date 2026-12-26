@@ -170,6 +170,7 @@ pub const EXTRA: &[Declaration] = &[
     ("badge_create", &["*mut lv_obj_t", "*const core::ffi::c_char", "u32"], "Handle", Some("*mut lv_obj_t"), 61483, "graphics"),
     ("card_create", &["*mut lv_obj_t"], "Handle", Some("*mut lv_obj_t"), 61484, "graphics"),
     ("window_set_caption", &["*mut lv_obj_t", "*const core::ffi::c_char", "*mut lv_obj_t"], "None", None, 61489, "graphics"),
+    ("object_set_text_role", &["*mut lv_obj_t", "u32"], "None", None, 61493, "graphics"),
 ];
 
 /// Constructors with the `(parent) -> object` shape. Each registers its new
@@ -460,6 +461,7 @@ pub fn adapter_rules() -> Vec<AdapterRule> {
             ),
             ("object_set_theme_variant", "dispatch_theme_variant"),
             ("object_set_theme_error", "dispatch_theme_error"),
+            ("object_set_text_role", "dispatch_text_role"),
             ("badge_create", "dispatch_badge_create"),
             ("card_create", "dispatch_card_create"),
         ]

@@ -164,6 +164,7 @@ fn actual_widget_registry_exposes_only_guest_safe_helpers_and_names_custom_adapt
         "tileview_get_tile_active",
         "object_set_theme_variant",
         "object_set_theme_error",
+        "object_set_text_role",
         "badge_create",
         "card_create",
     ];
@@ -192,6 +193,7 @@ fn actual_widget_registry_exposes_only_guest_safe_helpers_and_names_custom_adapt
         ),
         AdapterRule::custom("object_set_theme_variant", "dispatch_theme_variant"),
         AdapterRule::custom("object_set_theme_error", "dispatch_theme_error"),
+        AdapterRule::custom("object_set_text_role", "dispatch_text_role"),
         AdapterRule::custom("badge_create", "dispatch_badge_create"),
         AdapterRule::custom("card_create", "dispatch_card_create"),
     ];

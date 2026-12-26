@@ -468,11 +468,26 @@ pub(super) fn dispatch_theme_error(
     let (object, kind) = state.object_with_kind(handle)?;
     if !matches!(
         kind,
-        Kind::Textarea | Kind::Spinbox | Kind::Dropdown | Kind::Roller
+        Kind::Textarea | Kind::Spinbox | Kind::Dropdown | Kind::Roller | Kind::Label
     ) {
         return Err(Error::InvalidHandle);
     }
     unsafe { lvgl::lv_theme_shadcn_set_error(object, error != 0) };
+    Ok(())
+}
+
+pub(super) fn dispatch_text_role(
+    state: &mut State,
+    _memory: &mut dyn Transport,
+    call: &Call,
+) -> Result<()> {
+    let [handle, role, ..] = call.arguments;
+    let role = checked_u32(role)?;
+    if role > lvgl::lv_theme_shadcn_text_t_LV_THEME_SHADCN_TEXT_CODE {
+        return Err(Error::InvalidValue);
+    }
+    let object = state.object(handle, None)?;
+    unsafe { lvgl::lv_theme_shadcn_set_text_role(object, role) };
     Ok(())
 }
 

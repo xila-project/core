@@ -7,7 +7,7 @@
 
 #define XilaGraphicsABI_MAJOR 1
 
-#define XilaGraphicsABI_MINOR 1
+#define XilaGraphicsABI_MINOR 2
 
 #define XilaGraphicsFEATURE_GRAPHICS 1
 
@@ -370,6 +370,7 @@ enum XilaGraphicsFunctionCall
   XILA_GRAPHICS_FUNCTION_CALL_BADGE_CREATE = 61483,
   XILA_GRAPHICS_FUNCTION_CALL_CARD_CREATE = 61484,
   XILA_GRAPHICS_FUNCTION_CALL_WINDOW_SET_CAPTION = 61489,
+  XILA_GRAPHICS_FUNCTION_CALL_OBJECT_SET_TEXT_ROLE = 61493,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -994,6 +995,8 @@ int32_t xila_graphics_card_create(XilaGraphicsObjectHandle parent,
 int32_t xila_graphics_window_set_caption(XilaGraphicsObjectHandle window,
                                          const char *name,
                                          XilaGraphicsObjectHandle label);
+
+int32_t xila_graphics_object_set_text_role(XilaGraphicsObjectHandle object, uint32_t role);
 
 #ifdef __cplusplus
 }  // extern "C"
