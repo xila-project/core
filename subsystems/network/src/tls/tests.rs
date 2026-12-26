@@ -55,17 +55,19 @@ fn tls_rejects_network_time_before_the_build_date() {
 }
 
 #[test]
-fn tls_rejects_clock_rollback_above_the_build_date() {
+fn tls_accepts_a_clock_correction_down_to_the_verified_limit() {
     let manager = &time::Manager::with_clock(&FixedMonotonicClock);
     let clock = Clock::new(manager, Some(100));
     set_clock(manager, time::ClockSource::Network, 120);
     assert_eq!(clock.current_time().unwrap().as_secs(), 120);
-    set_clock(manager, time::ClockSource::Network, 110);
+    clock.raise(105);
+    // The time 120 was not authenticated, so it is not a limit.
+    set_clock(manager, time::ClockSource::Network, 105);
+    assert_eq!(clock.current_time().unwrap().as_secs(), 105);
+    set_clock(manager, time::ClockSource::Network, 104);
     assert_eq!(clock.current_time(), None);
     set_clock(manager, time::ClockSource::Manual, 130);
     assert_eq!(clock.current_time(), None);
-    set_clock(manager, time::ClockSource::Network, 120);
-    assert_eq!(clock.current_time().unwrap().as_secs(), 120);
 }
 
 #[cfg(not(any(target_os = "none", target_family = "wasm")))]
@@ -615,6 +617,8 @@ pub(crate) mod native {
         /// The start of the validity period that `rcgen` writes by default.
         const NOT_BEFORE: u64 = 157_766_400;
         const DAY: u64 = 86_400;
+        /// 1 January 2100.
+        const FUTURE: u64 = 4_102_444_800;
 
         async fn stored(file_system: &virtual_file_system::VirtualFileSystem) -> Option<String> {
             read_text(file_system, ROOT_TASK, minimum_time::PATH, 20)
@@ -636,9 +640,13 @@ pub(crate) mod native {
             Service::new(manager, clock, policy, NonZeroUsize::MIN).unwrap()
         };
 
-        // A false time in the future does not become the limit.
-        set_clock(clock, time::ClockSource::Network, 4_102_444_800);
-        exchange(&start(), &fixture, "localhost").await.unwrap();
+        // A false time in the future does not become the limit, and the same
+        // service works after the correction of the clock.
+        set_clock(clock, time::ClockSource::Network, FUTURE);
+        let service = start();
+        exchange(&service, &fixture, "localhost").await.unwrap();
+        set_clock(clock, time::ClockSource::Network, NOT_BEFORE + DAY);
+        exchange(&service, &fixture, "localhost").await.unwrap();
         assert_eq!(stored(file_system).await, Some(NOT_BEFORE.to_string()));
 
         // After a restart, TLS refuses a network time before the limit.
@@ -665,6 +673,20 @@ pub(crate) mod native {
         assert_eq!(
             stored(file_system).await,
             Some((NOT_BEFORE + DAY).to_string())
+        );
+
+        // A stored limit in the future refuses the correct time.
+        replace_text(
+            file_system,
+            ROOT_TASK,
+            minimum_time::PATH,
+            &FUTURE.to_string(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            exchange(&start(), &fixture, "localhost").await,
+            Err(Kind::InvalidState)
         );
 
         // A damaged file does not stop TLS.

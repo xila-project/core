@@ -6,7 +6,7 @@
 //! stored: one false answer from the future would then stop TLS after each
 //! restart (decision record 0448).
 
-use alloc::string::ToString;
+use alloc::{boxed::Box, string::ToString};
 
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use virtual_file_system::VirtualFileSystem;
@@ -40,7 +40,9 @@ impl MinimumTime {
         if limit.is_some() {
             return;
         }
-        let stored = read_text(file_system, ROOT_TASK, PATH, MAXIMUM_SIZE)
+        // The state of the read is on the heap only during the read. It does not
+        // make the future of each connection larger. The same applies to `store`.
+        let stored = Box::pin(read_text(file_system, ROOT_TASK, PATH, MAXIMUM_SIZE))
             .await
             .and_then(|text| {
                 text.map_or(Ok(0), |text| {
@@ -65,9 +67,8 @@ impl MinimumTime {
             return;
         }
         *limit = Some(not_before);
-        if let Err(error) =
-            replace_text(file_system, ROOT_TASK, PATH, &not_before.to_string()).await
-        {
+        let text = not_before.to_string();
+        if let Err(error) = Box::pin(replace_text(file_system, ROOT_TASK, PATH, &text)).await {
             log::warning!("TLS: cannot store {PATH}: {error}");
         }
     }

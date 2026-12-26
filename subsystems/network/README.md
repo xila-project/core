@@ -72,13 +72,15 @@ manager once with `Manager::configure_tls`. Supply the number of concurrent
 connections, the trust store publisher's Ed25519 public key and the firmware
 build epoch when available. Certificate validation requires a network time
 sample since boot. System UTC must still come from the network and must be at
-or after the build epoch and the latest time observed by TLS.
+or after the build epoch and the limit from verified certificates.
 
-TLS also keeps a lower limit of UTC after a restart. The limit is the latest
-start of the validity period of a verified server certificate. TLS stores it
-in `/system/trust/minimum_time`, which only root can write, in steps of at
-least one day. The network time has no authentication, so TLS never stores
-it. See
+This limit is the latest start of the validity period of a verified server
+certificate. TLS stores it in `/system/trust/minimum_time`, which only root can
+write, in steps of at least one day, so it stays after a restart. The network
+time has no authentication, so an accepted network time is never a limit. If
+the network time is before the limit, TLS refuses each connection and logs the
+limit and the path. If the limit is in the future, root must remove the file
+and restart the device. See
 [0448](../../documentation/decisions/0448-keep-a-lower-limit-of-the-time-from-certificates.md).
 
 `Service::connect` waits for a slot, resolves and connects to the server, then

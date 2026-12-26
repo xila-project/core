@@ -73,7 +73,8 @@ impl TrustPolicy {
 struct Clock<'a> {
     manager: &'a time::Manager<'a>,
     minimum_unix_time: u64,
-    highest_unix_time: Mutex<CriticalSectionRawMutex, Cell<u64>>,
+    /// The latest start of the validity period of a verified certificate.
+    verified_unix_time: Mutex<CriticalSectionRawMutex, Cell<u64>>,
 }
 
 impl<'a> Clock<'a> {
@@ -81,14 +82,15 @@ impl<'a> Clock<'a> {
         Self {
             manager,
             minimum_unix_time: minimum_unix_time.unwrap_or(0),
-            highest_unix_time: Mutex::new(Cell::new(0)),
+            verified_unix_time: Mutex::new(Cell::new(0)),
         }
     }
 
-    /// Refuse each time before `seconds`.
+    /// Refuse each time before `seconds`, which must come from a verified
+    /// certificate.
     fn raise(&self, seconds: u64) {
-        self.highest_unix_time
-            .lock(|highest| highest.set(highest.get().max(seconds)));
+        self.verified_unix_time
+            .lock(|limit| limit.set(limit.get().max(seconds)));
     }
 }
 
@@ -100,23 +102,25 @@ impl core::fmt::Debug for Clock<'_> {
 
 impl TimeProvider for Clock<'_> {
     fn current_time(&self) -> Option<UnixTime> {
-        self.highest_unix_time.lock(|highest| {
-            // Keep the UTC snapshot and the high-water mark in the same
-            // critical section. SNTP supplies unauthenticated time: `raise`
-            // gives the limit from verified certificates (record 0448).
-            // See https://github.com/xila-project/core/issues/1008.
-            let status = self.manager.status();
-            if status.synchronization()?.source != time::ClockSource::Network {
-                return None;
-            }
-            let seconds = status.seconds_at(self.manager.monotonic_now()).ok()?;
-            let seconds = u64::try_from(seconds).ok()?;
-            if seconds < self.minimum_unix_time || seconds < highest.get() {
-                return None;
-            }
-            highest.set(seconds);
-            Some(UnixTime::since_unix_epoch(Duration::from_secs(seconds)))
-        })
+        // SNTP supplies unauthenticated time, so an accepted time is not a limit
+        // for the next one: one false time in the future would stop TLS. The
+        // limit comes only from verified certificates (record 0448).
+        let status = self.manager.status();
+        if status.synchronization()?.source != time::ClockSource::Network {
+            return None;
+        }
+        let seconds = status.seconds_at(self.manager.monotonic_now()).ok()?;
+        let seconds = u64::try_from(seconds).ok()?;
+        let limit = self.verified_unix_time.lock(Cell::get);
+        if seconds < limit {
+            log::warning!(
+                "TLS: the network time {seconds} is before the limit {limit} from verified certificates, see {}",
+                minimum_time::PATH
+            );
+            return None;
+        }
+        (seconds >= self.minimum_unix_time)
+            .then(|| UnixTime::since_unix_epoch(Duration::from_secs(seconds)))
     }
 }
 
@@ -211,6 +215,7 @@ impl Service {
         let mut session = transport::Session::new(transport, configuration, name)?;
         let not_before = session.open(&verifier, file_system, &self.policy).await?;
         if let Some(not_before) = not_before {
+            self.clock.raise(not_before);
             self.minimum_time.store(file_system, not_before).await;
         }
         Ok(session)
