@@ -48,8 +48,7 @@ Call `services::start(context, parent)` one time, after the root file system
 is mounted and after the board took the list of its runtime tasks for
 `lifecycle::Supervisor`. Do not put the supervisor in that list: the shutdown
 pipeline must stop the services before it commits storage. The board must
-mount `/devices/standard_io/null`, `output` and `error`: they are the standard
-streams of the services.
+mount `/devices/standard_io/null`, `output` and `error`.
 
 The back-off before restart `n` is `2^(n - 1)` seconds, at most 5 minutes. A
 service with `on_failure` stays stopped until the next boot after 5 consecutive
@@ -59,7 +58,23 @@ A run of 60 seconds sets the count back to zero. After a
 lifecycle request or a termination signal, the supervisor starts nothing and
 returns when the services ended.
 
+## Messages of a service
+
+The standard input of a service is `/devices/standard_io/null`. With the feature
+`services_log` of `xila`, each line of its output and of its error output becomes a
+record of `/devices/log`, with the level information. The source of the record is
+the user of the service, `service.<package>`, or `service.<user identifier>` if this
+name has more than 48 bytes. The service cannot change it. The contract of the
+device, in `devices/src/log.rs`, gives the limits of a line and of the number of
+lines.
+
+Without the feature, or if the board does not mount the device, the messages go to
+`/devices/standard_io/output` and `error`, thus to the console. See
+[decision record 0444](../../documentation/decisions/0444-send-packaged-service-output-to-the-log.md).
+
 ## Limitations
+
+- The services of one package have the same source in the log.
 
 - A new file takes effect at the next boot.
 - Services start at boot only, in no defined order.

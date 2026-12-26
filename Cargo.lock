@@ -2939,6 +2939,7 @@ dependencies = [
  "xila-bootsplash",
  "xila-code-store",
  "xila-crash",
+ "xila-drivers-core",
  "xila-drivers-neural-network",
  "xila-executable",
  "xila-file-system",
@@ -3524,6 +3525,7 @@ name = "xila-services"
 version = "0.1.0"
 dependencies = [
  "miniserde",
+ "xila-device",
  "xila-drivers-core",
  "xila-executable",
  "xila-file-system",
