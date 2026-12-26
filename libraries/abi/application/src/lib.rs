@@ -109,7 +109,8 @@ pub use process::{
 };
 pub use random::{initialize_random, xila_random_fill};
 pub use startup::{
-    __xila_current_startup, HostState, XilaLifecycle, XilaStartup, XilaString, run_main,
+    __xila_current_startup, HostState, XILA_LIFECYCLE_FINALIZE, XilaLifecycle, XilaStartup,
+    XilaString, run_main,
 };
 pub use status::Status;
 pub use time::{

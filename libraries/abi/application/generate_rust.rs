@@ -93,7 +93,7 @@ pub fn generate(root: &Path, out: &Path, export: &cbindgen::ExportConfig, table:
                         "Mutex" => Some(quote!(Self {
                             owner: 0,
                             depth: 0,
-                            recursive: false,
+                            flags: 0,
                             waiters: core::ptr::null_mut(),
                         })),
                         "Condition" => Some(quote!(Self {

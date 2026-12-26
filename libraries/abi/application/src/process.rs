@@ -16,6 +16,7 @@ use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{
     ffi::c_char,
     future::Future,
+    mem::MaybeUninit,
     pin::{Pin, pin},
     ptr::{self, NonNull},
     slice, str,
@@ -298,6 +299,34 @@ pub struct Spawn {
     pub standard_error: *const File,
     /// Optional home directory capability the child gets a copy of.
     pub home: *const Directory,
+}
+
+impl Spawn {
+    /// Size of the first version. It never changes: later fields are appended.
+    const FIRST_SIZE: usize = 2 * size_of::<u32>() + size_of::<[usize; 8]>();
+
+    /// Copy the part of a request that its declared size holds. A field that the
+    /// caller does not know is zero.
+    /// # Safety
+    /// The request must be aligned, initialized with size and readable for it.
+    unsafe fn read(request: *const Self) -> Result<Self, Status> {
+        // SAFETY: the size is the first field. The caller can have a shorter version of the
+        // structure, so do not make a reference to the complete structure.
+        let size = unsafe { request.cast::<u32>().read() } as usize;
+        if size < Self::FIRST_SIZE {
+            return Err(Status::InvalidArgument);
+        }
+        let mut spawn = MaybeUninit::<Self>::zeroed();
+        // SAFETY: the copy stays in both structures, and zero is a value of each field.
+        unsafe {
+            ptr::copy_nonoverlapping(
+                request.cast::<u8>(),
+                spawn.as_mut_ptr().cast::<u8>(),
+                size.min(size_of::<Self>()),
+            );
+            Ok(spawn.assume_init())
+        }
+    }
 }
 
 /// A task identifier as the ABI reports it: `u16` on 32-bit targets, already `u32` on 64-bit ones.
@@ -639,9 +668,8 @@ pub unsafe extern "C" fn xila_process_spawn(
             return Err(Status::InvalidArgument);
         }
         // SAFETY: checked non-null above; the caller guarantees the objects are live.
-        let (directory, spawn) = unsafe { (&*directory, &*spawn) };
-        if (spawn.size as usize) < size_of::<Spawn>()
-            || spawn.flags & !SPAWN_NETWORK != 0
+        let (directory, spawn) = unsafe { (&*directory, Spawn::read(spawn)?) };
+        if spawn.flags & !SPAWN_NETWORK != 0
             || spawn.standard_input.is_null()
             || spawn.standard_output.is_null()
             || spawn.standard_error.is_null()

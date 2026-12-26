@@ -29,8 +29,8 @@ pub fn generate(source: &str) -> syn::Result<TokenStream> {
                 };
                 if let Some(name) = name {
                     let name = format_ident!("{name}");
-                    let ty = item.ty;
-                    types.push(quote! { pub type #name = #ty; });
+                    // The width is part of the interface. LVGL's C type is `unsigned int`.
+                    types.push(quote! { pub type #name = u32; });
                 }
             }
             _ => {}

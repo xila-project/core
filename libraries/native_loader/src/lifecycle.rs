@@ -1,4 +1,4 @@
-use abi_application::XilaLifecycle;
+use abi_application::{Status, XILA_LIFECYCLE_FINALIZE, XilaLifecycle};
 use core::{ops::Range, ptr, ptr::NonNull};
 
 #[derive(Clone, Copy)]
@@ -47,13 +47,16 @@ impl Lifecycle {
     }
 }
 
-unsafe extern "C" fn run_arrays(lifecycle: *const XilaLifecycle, finalize: bool) {
+unsafe extern "C" fn run_arrays(lifecycle: *const XilaLifecycle, flags: u32) -> Status {
+    if flags & !XILA_LIFECYCLE_FINALIZE != 0 {
+        return Status::InvalidArgument;
+    }
     // POSIX exit can longjmp from a constructor or finalizer. Keep this frame free of
     // values that need Drop.
     // SAFETY: the callback lives at offset zero in the loader's lifecycle record.
     let [preinitialize, initialize, finalize_array] =
         unsafe { (*lifecycle.cast::<Lifecycle>()).arrays };
-    if finalize {
+    if flags == XILA_LIFECYCLE_FINALIZE {
         for index in (0..finalize_array.count).rev() {
             unsafe { finalize_array.call(index) };
         }
@@ -64,6 +67,7 @@ unsafe extern "C" fn run_arrays(lifecycle: *const XilaLifecycle, finalize: bool)
             }
         }
     }
+    Status::Ok
 }
 
 #[cfg(test)]
@@ -101,10 +105,16 @@ mod tests {
 
         // SAFETY: the interface belongs to `lifecycle`, and each slot of
         // `slots` holds the address of a function of the type of the array.
-        unsafe { run(interface, false) };
+        assert_eq!(unsafe { run(interface, 0) }, Status::Ok);
         assert_eq!(CALLS.get(), 1);
         // SAFETY: as above.
-        unsafe { run(interface, true) };
+        assert_eq!(
+            unsafe { run(interface, XILA_LIFECYCLE_FINALIZE) },
+            Status::Ok
+        );
+        assert_eq!(CALLS.get(), 11);
+        // SAFETY: as above.
+        assert_eq!(unsafe { run(interface, 2) }, Status::InvalidArgument);
         assert_eq!(CALLS.get(), 11);
 
         let empty = Lifecycle::new(base, &[0..0, 0..0, 0..0]);

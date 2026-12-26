@@ -526,7 +526,7 @@ pub const XILA_POLL_HUP: u16 = 8;
 pub const XILA_POLL_NVAL: u16 = 16;
 /// One poll entry. Only IN and OUT are requested. ERR, HUP and NVAL are
 /// reported regardless of the request. IGNORE entries always return zero.
-/// A null file/directory/socket or unknown kind reports NVAL.
+/// A null file/directory/socket, unknown kind or other bit in events reports NVAL.
 #[repr(C)]
 pub struct PollEntry {
     /// Opaque object of the type named by kind.
@@ -593,10 +593,15 @@ pub struct XilaString {
     pub data: *const c_char,
     pub length: usize,
 }
+/// Flag of `XilaLifecycle.run`: run the finalization functions, not the
+/// initialization functions.
+pub const XILA_LIFECYCLE_FINALIZE: u32 = 1;
 /// Callback that runs the loaded image's initialization or finalization functions.
 #[repr(C)]
 pub struct XilaLifecycle {
-    pub run: unsafe extern "C" fn(lifecycle: *const XilaLifecycle, finalize: bool),
+    /// Run the functions that `flags` selects: zero or `XILA_LIFECYCLE_FINALIZE`. Another
+    /// flag runs no function and returns InvalidArgument.
+    pub run: unsafe extern "C" fn(lifecycle: *const XilaLifecycle, flags: u32) -> Status,
 }
 /// Host-owned startup data, valid only for the duration of the entry call.
 /// The system table is always present. Capability pointers may be null when not granted;
@@ -656,7 +661,8 @@ pub struct ThreadLibc {
 pub struct Mutex {
     pub(crate) owner: usize,
     pub(crate) depth: u32,
-    pub(crate) recursive: bool,
+    /// `XILA_MUTEX_RECURSIVE` or zero. Other bits are reserved and must be zero.
+    pub(crate) flags: u32,
     pub(crate) waiters: *mut c_void,
 }
 impl Mutex {
@@ -664,7 +670,7 @@ impl Mutex {
     pub const ZERO: Self = Self {
         owner: 0,
         depth: 0,
-        recursive: false,
+        flags: 0,
         waiters: core::ptr::null_mut(),
     };
 }

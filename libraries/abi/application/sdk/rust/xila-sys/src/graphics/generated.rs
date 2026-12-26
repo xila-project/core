@@ -28,7 +28,8 @@ pub const EVENT_HAS_TARGET: u8 = 1;
 pub const EVENT_HAS_KEY: u8 = 2;
 pub const EVENT_HAS_POINTER: u8 = 4;
 pub const KEY_CHARACTER_BASE: u32 = 0x100;
-/// Build features and version of the graphics interface.
+/// Build features and version of the graphics interface. A later version appends
+/// fields, so `size` can be larger than this structure.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct AbiInformation {
@@ -120,7 +121,7 @@ pub struct PointPrecise {
     pub x: ValuePrecise,
     pub y: ValuePrecise,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColorFormat {
     Unknown = 0,
@@ -162,7 +163,7 @@ pub enum ColorFormat {
     NemaTsc12 = 52,
     NemaTsc12a = 53,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlexAlign {
     Start,
@@ -177,20 +178,19 @@ pub const FLEX_WRAP: u8 = 1 << 2;
 pub const FLEX_REVERSE: u8 = 1 << 3;
 pub type StyleProp = u8;
 pub type Opa = u8;
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlexFlow {
     Row = 0x00,
-    Column = FLEX_COLUMN as isize,
-    RowWrap = FLEX_WRAP as isize,
-    RowReverse = FLEX_REVERSE as isize,
-    RowWrapReverse = FLEX_WRAP as isize | FLEX_REVERSE as isize,
-    ColumnWrap = FLEX_COLUMN as isize | FLEX_WRAP as isize,
-    ColumnReverse = FLEX_COLUMN as isize | FLEX_REVERSE as isize,
-    ColumnWrapReverse = FLEX_COLUMN as isize | FLEX_WRAP as isize
-        | FLEX_REVERSE as isize,
+    Column = FLEX_COLUMN as u32,
+    RowWrap = FLEX_WRAP as u32,
+    RowReverse = FLEX_REVERSE as u32,
+    RowWrapReverse = FLEX_WRAP as u32 | FLEX_REVERSE as u32,
+    ColumnWrap = FLEX_COLUMN as u32 | FLEX_WRAP as u32,
+    ColumnReverse = FLEX_COLUMN as u32 | FLEX_REVERSE as u32,
+    ColumnWrapReverse = FLEX_COLUMN as u32 | FLEX_WRAP as u32 | FLEX_REVERSE as u32,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GradDir {
     None,
@@ -200,7 +200,7 @@ pub enum GradDir {
     Radial,
     Conical,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlendMode {
     Normal,
@@ -208,14 +208,14 @@ pub enum BlendMode {
     Subtractive,
     Multiply,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextDecor {
     None = 0x00,
     Underline = 0x01,
     Strikethrough = 0x02,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BorderSide {
     None = 0x00,
@@ -227,7 +227,7 @@ pub enum BorderSide {
     Internal = 0x10,
 }
 pub type Anim = u8;
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StyleStateCmp {
     Same,
@@ -271,7 +271,7 @@ impl ChartSeries {
         (self._bitfield & 0x10) != 0
     }
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Mirrors LVGL's `lv_chart_type_t`; the host forwards the value unchanged.
 pub enum ChartType {
@@ -287,7 +287,7 @@ pub type Style = *mut core::ffi::c_void;
 pub struct Font {
     _private: [u8; 0],
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
     None = 0x00,
@@ -305,7 +305,7 @@ pub struct CalendarDate {
     pub month: i8,
     pub day: i8,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
     Default = 0,
@@ -331,7 +331,7 @@ pub enum Align {
     OutRightMid,
     OutRightBottom,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GridAlign {
     Start,
@@ -343,7 +343,7 @@ pub enum GridAlign {
     SpaceBetween,
 }
 pub type ObjectClass = u16;
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonmatrixCtrl {
     Hidden = 0x0010,
@@ -359,33 +359,33 @@ pub enum ButtonmatrixCtrl {
     Custom1 = 0x4000,
     Custom2 = 0x8000,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArcMode {
     Normal,
     Symmetrical,
     Reverse,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuModeHeader {
     TopFixed,
     TopUnfixed,
     BottomFixed,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuModeRootBackButton {
     Disabled,
     Enabled,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RollerMode {
     Normal,
     Infinite,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableCellCtrl {
     MergeRight = 1 << 0,
@@ -395,7 +395,7 @@ pub enum TableCellCtrl {
     Custom3 = 1 << 6,
     Custom4 = 1 << 7,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectFlag {
     Hidden = 1 << 0,
@@ -441,7 +441,7 @@ pub const PART_ITEMS: u32 = 0x050000;
 pub const PART_CURSOR: u32 = 0x060000;
 pub const PART_CUSTOM_FIRST: u32 = 0x080000;
 pub const PART_ANY: u32 = 0x0F0000;
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextFlag {
     None = 0x00,
@@ -449,7 +449,7 @@ pub enum TextFlag {
     Fit = 0x02,
     BreakAll = 0x04,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextAlign {
     Auto,
@@ -457,7 +457,7 @@ pub enum TextAlign {
     Center,
     Right,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectPointTransformFlag {
     None = 0x00,
@@ -468,13 +468,13 @@ pub enum ObjectPointTransformFlag {
 pub struct Group {
     _private: [u8; 0],
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnimEnable {
     Off,
     On,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BaseDir {
     Ltr = 0x00,
@@ -486,7 +486,7 @@ pub enum BaseDir {
 pub struct Display {
     _private: [u8; 0],
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollbarMode {
     Off,
@@ -494,7 +494,7 @@ pub enum ScrollbarMode {
     Active,
     Auto,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollSnap {
     None,
@@ -502,7 +502,7 @@ pub enum ScrollSnap {
     End,
     Center,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScaleMode {
     HorizontalTop = 0x00,
@@ -516,35 +516,35 @@ pub enum ScaleMode {
 pub struct ScaleSection {
     _private: [u8; 0],
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarMode {
     Normal,
     Symmetrical,
     Range,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SliderMode {
     Normal = 0,
     Symmetrical = 1,
     Range = 2,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarOrientation {
     Auto,
     Horizontal,
     Vertical,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpanOverflow {
     Clip,
     Ellipsis,
     Last,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpanMode {
     Fixed,
@@ -565,13 +565,13 @@ pub union StyleValue {
 pub struct Layer {
     _private: [u8; 0],
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChartUpdateMode {
     Shift,
     Circular,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChartAxis {
     PrimaryY = 0x00,
@@ -580,19 +580,19 @@ pub enum ChartAxis {
     SecondaryX = 0x04,
     Last,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LvglResult {
     Invalid = 0,
     Ok,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StyleRes {
     NotFound,
     Found,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LabelLongMode {
     Wrap,
@@ -601,7 +601,7 @@ pub enum LabelLongMode {
     ScrollCircular,
     Clip,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScreenLoadAnim {
     None,
@@ -620,7 +620,7 @@ pub enum ScreenLoadAnim {
     OutTop,
     OutBottom,
 }
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SliderOrientation {
     Auto,
@@ -927,9 +927,9 @@ pub enum FunctionCall {
     CardCreate = 61484,
     WindowSetCaption = 61489,
 }
-pub type TextLeadingTrim = core::ffi::c_uint;
-pub type BlurQuality = core::ffi::c_uint;
-pub type State = core::ffi::c_uint;
+pub type TextLeadingTrim = u32;
+pub type BlurQuality = u32;
+pub type State = u32;
 pub const KEY_UP: u32 = 17;
 pub const KEY_DOWN: u32 = 18;
 pub const KEY_RIGHT: u32 = 19;

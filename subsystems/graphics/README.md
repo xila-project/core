@@ -476,6 +476,11 @@ Call `abi_information` (identifier `0xf032`) before using graphics. The
 Feature bit 0 enables graphics. Feature bit 1 enables the file picker.
 The query reports build features before display lookup. Check the major
 version, minimum minor version and required feature bits before use.
+
+A minor version can append fields to the record. The query needs a buffer
+of at least 16 bytes, the size of the first version. It writes the part of the
+record that the buffer holds. `size` and the required count give the
+complete size. Accept a larger size and use the fields that you know.
 A runtime with no graphics transport returns `Unsupported`. An enabled
 transport can return `Unavailable` for operations that need a display.
 

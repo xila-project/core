@@ -63,6 +63,8 @@ int32_t threads_main(const XilaStartup *startup) {
 
     OK(system_table->thread_key_create(&shared.key));
     OK(system_table->thread_tls_set(shared.key, &shared.mutex));
+    XilaMutex reserved = {.flags = 2};
+    CHECK(system_table->mutex_lock(&reserved, 0) == XILA_STATUS_INVALID_ARGUMENT);
     OK(system_table->mutex_init(&shared.mutex, XILA_MUTEX_RECURSIVE));
     OK(system_table->mutex_lock(&shared.mutex, 0));
     OK(system_table->mutex_lock(&shared.mutex, 0));
@@ -110,6 +112,13 @@ int32_t threads_main(const XilaStartup *startup) {
     size_t ready = 0, count = 0;
     OK(system_table->poll_wait(entries, 2, 0, &ready));
     CHECK(ready == 1 && entries[0].revents == 0 && entries[1].revents == XILA_POLL_NVAL);
+    /* Only IN and OUT can be requested, with and without a wait. */
+    for (int32_t timeout = 0; timeout < 2; timeout++) {
+        entries[0].events = XILA_POLL_IN | 32;
+        OK(system_table->poll_wait(entries, 1, timeout, &ready));
+        CHECK(ready == 1 && entries[0].revents == XILA_POLL_NVAL);
+    }
+    entries[0].events = XILA_POLL_IN;
     OK(system_table->poll_wait(entries, 1, 2, &ready));
     CHECK(ready == 0 && entries[0].revents == 0);
 
