@@ -508,6 +508,11 @@ impl VirtualFileSystem {
 
                 let device = devices.get_mut(&inode).ok_or(io_error::Kind::StaleHandle)?;
 
+                #[cfg(feature = "device_opener")]
+                device
+                    .device
+                    .open_for(&mut context, user, &|| self.get_program_name(task, user))?;
+                #[cfg(not(feature = "device_opener"))]
                 device.device.open(&mut context)?;
                 device.reference_count += 1;
 
@@ -606,6 +611,24 @@ impl VirtualFileSystem {
             statistics
         };
         Ok((file, statistics))
+    }
+
+    /// The package of a service, or else the name of the task: the file name of its
+    /// program, or the package that a runtime verified.
+    #[cfg(feature = "device_opener")]
+    fn get_program_name(
+        &self,
+        task: TaskIdentifier,
+        user: users::UserIdentifier,
+    ) -> Result<alloc::string::String> {
+        if !user.is_service() {
+            return Ok(self.task_manager.get_name(task)?);
+        }
+        let name = self.users_manager.get_user_name(user)?;
+        Ok(match name.strip_prefix(users::names::SERVICE_NAME_PREFIX) {
+            Some(package) => [file_system::PACKAGE_NAME_PREFIX, package].concat(),
+            None => name,
+        })
     }
 
     pub async fn create_unnamed_pipe<'a>(
