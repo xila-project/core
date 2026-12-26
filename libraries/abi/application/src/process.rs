@@ -153,6 +153,27 @@ impl ProcessLaunch {
         entry: unsafe extern "C" fn(*const crate::XilaStartup) -> i32,
         heap: NonNull<Heap>,
     ) -> i32 {
+        // SAFETY: the caller guarantees the state is live and that nothing else uses it.
+        match unsafe { self.prepare(state) } {
+            // SAFETY: the caller meets the requirements of the entry.
+            Some(process) => unsafe { enter(state, entry, heap, Some(process)) },
+            None => START_FAILURE,
+        }
+    }
+
+    /// Find the identity of the process and put its grants in `state`. A failure
+    /// releases the resources of the state.
+    ///
+    /// Do not inline this function: its frame holds the setup future, and it would stay
+    /// on the stack below the program for the whole life of the program. See #1570.
+    ///
+    /// # Safety
+    /// The state is live and nothing else uses it.
+    #[inline(never)]
+    unsafe fn prepare(
+        self,
+        state: NonNull<HostState>,
+    ) -> Option<(&'static dyn ProcessHost, TaskIdentifier)> {
         let Self {
             host,
             environment,
@@ -216,7 +237,7 @@ impl ProcessLaunch {
         let Ok((task, program_name, home)) = identity else {
             // SAFETY: nothing has started that could use the resources.
             unsafe { Resources::release(resources) };
-            return START_FAILURE;
+            return None;
         };
         // SAFETY: the caller guarantees the state is live; nothing else uses it yet.
         unsafe {
@@ -231,8 +252,8 @@ impl ProcessLaunch {
             }
             #[cfg(not(feature = "network"))]
             let _ = network;
-            enter(state, entry, heap, Some((host, task)))
         }
+        Some((host, task))
     }
 }
 
