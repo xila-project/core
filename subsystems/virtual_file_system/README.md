@@ -41,8 +41,9 @@ mounted. A later mount can get the value of a file system that was unmounted
 and has no open handle. A mount fails with `NoSpace` if 255 identifiers are in
 use.
 
-LittleFS stores the inode 0 for its files and directories, so two entries on one
-LittleFS mount have equal values.
+LittleFS gives each new file and directory its own inode. A block device node
+and a character device node can have the same inode, so equal values do not
+prove that two entries are the same.
 
 ## Volume statistics
 

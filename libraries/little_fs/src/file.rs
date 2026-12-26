@@ -5,7 +5,7 @@ use crate::attributes::{
 use crate::constants;
 use alloc::{boxed::Box, ffi::CString};
 use core::ffi::c_void;
-use file_system::{AttributeFlags, Attributes, Flags, Path, Position, Size};
+use file_system::{AttributeFlags, Attributes, Flags, Inode, Path, Position, Size};
 use io_error::{Kind, Result};
 
 // LittleFS uses signed 32-bit offsets. Reject what it cannot represent
@@ -213,6 +213,10 @@ impl File {
                 Err(error)
             }
         }
+    }
+
+    pub(crate) fn inode_mut(&mut self) -> &mut Inode {
+        &mut self.internal_attributes.inode
     }
 
     pub(crate) fn get_attributes(
