@@ -9,6 +9,9 @@
  *   root             open of the root and "." , readdir inodes, errno values
  *   paths            dot-dot after a symbolic link, dot-dot at the root, trailing slashes,
  *                    chdir (the host creates the /paths tree)
+ *   shell-paths      the root of the system, HOME and the current directory of the shell
+ *   confined         a program that must stay in its directory, and its child
+ *   directory        checks that the current directory is the second argument
  *   statistics       EOVERFLOW when a native metadata value does not fit `struct stat`
  *   volume           statvfs and fstatvfs; the second argument tells if the host has the
  *                    volume_statistics feature ("supported") or not ("unsupported")
@@ -884,6 +887,7 @@ static int environment(const char *program) {
     CHECK("remove all table entries",
           unsetenv("SDK_GREETING") == 0 && unsetenv("SDK_OTHER") == 0 &&
           unsetenv("SDK_EMPTY") == 0 && unsetenv("AB") == 0 &&
+          unsetenv("HOME") == 0 && unsetenv("Current_directory") == 0 &&
           environ == before_last_unset && before_last_unset[0] == NULL);
     CHECK("add after emptying the table",
           setenv("A", "again", 1) == 0 && environment_value_is("A", "again") &&
@@ -1153,8 +1157,87 @@ static int spawn_children(void) {
     return 0;
 }
 
+/* ---- the root of the paths ------------------------------------------------------- */
+
+static int is_text(const char *path, const char *expected) {
+    char text[16];
+    return read_file(path, text, sizeof(text)) == 0 && strcmp(text, expected) == 0;
+}
+
+static int does_not_open(const char *path, int error) {
+    return open(path, O_RDONLY) == -1 && errno == error;
+}
+
+static int directory_is(const char *expected) {
+    char text[64];
+    return getcwd(text, sizeof(text)) != NULL && strcmp(text, expected) == 0;
+}
+
+/* Run the probe again. Returns its exit status, or -1. */
+static int run_probe(const char *probe, const char *mode, const char *argument,
+                     char *const environment[]) {
+    char *arguments[] = {(char *)probe, (char *)mode, (char *)argument, NULL};
+    pid_t pid = 0;
+    int status = 0;
+    if (posix_spawn(&pid, probe, NULL, NULL, arguments, environment) != 0 ||
+        waitpid(pid, &status, 0) != pid)
+        return -1;
+    return WEXITSTATUS(status);
+}
+
+/* The host gives the current directory /work with the file "notes" and the absolute link
+   "link", a volume at /temporary, and /private, which this user cannot search. */
+static int shell_paths(void) {
+    const char *home = getenv("HOME");
+    CHECK("home of the account", home != NULL && strcmp(home, "/users/reader") == 0);
+    CHECK("current directory of the shell", directory_is("/work"));
+    CHECK("relative path", is_text("notes", "work"));
+    CHECK("absolute path", is_text("/work/notes", "work"));
+    CHECK("absolute path across a mount", is_text("/temporary/file", "volume"));
+    CHECK("absolute link", is_text("link", "volume"));
+    CHECK("relative path above the root", is_text("../../temporary/file", "volume"));
+    CHECK("absolute path above the root", is_text("/work/../../temporary/file", "volume"));
+    CHECK("directory without a right", does_not_open("/private/file", EACCES));
+
+    /* A child starts in the current directory, whatever its environment is. */
+    CHECK("chdir", chdir("/temporary") == 0 && is_text("file", "volume"));
+    char *stale[] = {(char *)"Current_directory=/work", NULL};
+    char *empty[] = {NULL};
+    CHECK("child with a copy", run_probe("/probe", "directory", "/temporary", NULL) == 0);
+    CHECK("child with an environment",
+          run_probe("/probe", "directory", "/temporary", stale) == 0);
+    CHECK("child without variables", run_probe("/probe", "directory", "/temporary", empty) == 0);
+    puts("shell-paths: ok");
+    return 0;
+}
+
+/* The host confines the program to /work, which also has the directory "sub". */
+static int confined(int is_child) {
+    const char *home = getenv("HOME");
+    CHECK("home of a confined program", home != NULL && strcmp(home, "/") == 0);
+    CHECK("current directory of a confined program", directory_is("/"));
+    CHECK("file of the directory", is_text("/notes", "work") && is_text("notes", "work"));
+    CHECK("absolute path of the system", does_not_open("/work/notes", ENOENT) &&
+                                             does_not_open("/temporary/file", ENOENT));
+    CHECK("parent of the root", does_not_open("../temporary/file", ENOENT) &&
+                                    does_not_open("/../work/notes", ENOENT));
+    CHECK("parent after a component", does_not_open("sub/../../temporary/file", EACCES));
+    CHECK("absolute link", does_not_open("link", EACCES));
+    if (!is_child) {
+        CHECK("confined child", run_probe("/probe", "confined", "child", NULL) == 0);
+        puts("confined: ok");
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "";
+    if (strcmp(mode, "shell-paths") == 0)
+        return shell_paths();
+    if (strcmp(mode, "confined") == 0)
+        return confined(argc > 2);
+    if (strcmp(mode, "directory") == 0 && argc > 2)
+        return !directory_is(argv[2]);
     if (strcmp(mode, "underscore-exit") == 0)
         return underscore_exit();
     if (strcmp(mode, "flush-then-exit") == 0)

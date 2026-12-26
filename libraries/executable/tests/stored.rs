@@ -199,13 +199,13 @@ async fn runs_a_packaged_service_as_its_own_user() {
         execute_with(context, PROGRAM, vec!["a".into()], standard, None, launch).await
     };
     // The service cannot search the root directory, and the second user has no account
-    // record. An error of the default home does not stop a program.
+    // record. The default root does not stop a program.
     let unregistered = UserIdentifier::new(service.as_u16() + 1);
     for user in [service, unregistered] {
         let program = start(user, Launch::default()).await.unwrap();
         assert_eq!(program.join().await, STATUS);
     }
-    // An explicit home is necessary for the program.
+    // The program must not start outside the directory that confines it.
     let home = RootDirectory {
         path: PathOwned::new("/users/service.example".into()).unwrap(),
         rights: RootDirectory::READ_WRITE,

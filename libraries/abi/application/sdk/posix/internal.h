@@ -118,6 +118,9 @@ struct xila_path {
     uint8_t trailing_slash;
 };
 int xila_path_resolve(int dirfd, const char *path, char *buffer, struct xila_path *output);
+/* The shell and each parent give the first current directory in this variable.
+   `xila_cwd` returns NULL and sets errno if it cannot allocate. */
+#define XILA_CWD_VARIABLE "Current_directory"
 const char *xila_cwd(void);
 int xila_cwd_set(const char *absolute);
 /* Write the absolute path of `path` (relative to the current directory unless it starts

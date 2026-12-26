@@ -1,6 +1,6 @@
 /* Path resolution: POSIX strings to capability + pointer/length.
  *
- * The startup home directory provides the root capability. Absolute paths and
+ * The startup block provides the root capability. Absolute paths and
  * AT_FDCWD paths are passed to the Core resolver with their components intact, because
  * only the resolver knows which components are symbolic links. POSIX.1-2024 XBD 4.16
  * (Pathname Resolution) makes dot-dot refer to the parent of the directory that the
@@ -20,13 +20,43 @@ static const XilaDirectory *root(void) {
     return xila_process.startup != NULL ? xila_process.startup->root : NULL;
 }
 
-const char *xila_cwd(void) { return xila_process.cwd != NULL ? xila_process.cwd : "/"; }
+static XilaStatus cwd_variable(char *value, size_t capacity, size_t *length) {
+    return xila_env_get(xila_process.process, XILA_CWD_VARIABLE, sizeof(XILA_CWD_VARIABLE) - 1,
+                        value, capacity, length);
+}
+
+const char *xila_cwd(void) {
+    if (xila_process.cwd != NULL)
+        return xila_process.cwd;
+    size_t length = 0;
+    if (cwd_variable(NULL, 0, &length) != XILA_STATUS_BUFFER_TOO_SMALL)
+        return "/";
+    char *value = xila_heap_alloc(length + 1);
+    if (value == NULL) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    if (cwd_variable(value, length, &length) != XILA_STATUS_OK || value[0] != '/') {
+        xila_heap_release(value);
+        return "/";
+    }
+    value[length] = '\0';
+    return xila_process.cwd = value;
+}
 
 int xila_cwd_set(const char *absolute) {
     size_t length = strlen(absolute) + 1;
     char *copy = xila_heap_alloc(length);
     if (copy == NULL)
         return -1;
+    /* A child that inherits the environment starts in this directory. */
+    XilaStatus status =
+        xila_env_set(xila_process.process, XILA_CWD_VARIABLE, sizeof(XILA_CWD_VARIABLE) - 1,
+                     absolute, length - 1);
+    if (status != XILA_STATUS_OK && xila_process.process != NULL) {
+        xila_heap_release(copy);
+        return xila_fail(status);
+    }
     memcpy(copy, absolute, length);
     xila_heap_release(xila_process.cwd);
     xila_process.cwd = copy;
@@ -89,6 +119,8 @@ int xila_path_resolve(int dirfd, const char *path, char *buffer, struct xila_pat
             return 0;
         }
         base = xila_cwd();
+        if (base == NULL)
+            return -1;
     }
     const XilaDirectory *directory = root();
     if (directory == NULL)
@@ -171,6 +203,8 @@ static int append(char *output, size_t *length, const char *path, XilaStatistics
 int xila_path_absolute(const char *path, char *output, XilaStatistics *statistics) {
     /* The current directory string is already folded: copy it as it is. */
     const char *base = path[0] == '/' ? "/" : xila_cwd();
+    if (base == NULL)
+        return ENOMEM;
     size_t length = strlen(base);
     if (length >= XILA_PATH_MAX)
         return ENAMETOOLONG;

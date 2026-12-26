@@ -192,7 +192,7 @@ async fn start_with(
     let error = File::open(vfs, parent, stderr.as_str(), create)
         .await
         .unwrap();
-    // Every launch carries its own home: the root of the filesystem, read and write.
+    // The root directory also confines the program: an absolute link gives an error.
     let launch = Launch::default()
         .with_root(RootDirectory {
             path: PathOwned::new("/".into()).unwrap(),
@@ -272,6 +272,171 @@ async fn setup_with(
     let context = Box::leak(Box::new(context));
 
     (context, parent)
+}
+
+/// The probe at `path`, the files of `/work`, and a volume at `/temporary`.
+async fn setup_paths(path: &str) -> (&'static ExecutableContext, TaskIdentifier) {
+    let (context, parent) = setup().await;
+    let vfs = context.virtual_file_system;
+    let device = file_system::MemoryDevice::<512>::new_static(64 * 1024);
+    let volume = little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
+    vfs.create_directory(parent, &"/temporary").await.unwrap();
+    vfs.mount_file_system(volume, "/temporary", parent)
+        .await
+        .unwrap();
+    for directory in ["/work", "/work/sub", "/private"] {
+        vfs.create_directory(parent, &directory).await.unwrap();
+    }
+    for (path, text) in [
+        ("/work/notes", "work"),
+        ("/temporary/file", "volume"),
+        ("/private/file", "private"),
+    ] {
+        File::write_to_path(vfs, parent, path, text.as_bytes())
+            .await
+            .unwrap();
+    }
+    let (target, link) = ("/temporary/file", "/work/link");
+    vfs.create_symlink(
+        parent,
+        file_system::Path::new(target),
+        file_system::Path::new(link),
+    )
+    .await
+    .unwrap();
+    install(vfs, parent, path, &build_posix_probe("probe")).await;
+    (context, parent)
+}
+
+/// An ordinary user with a home, who can search the root directory.
+async fn add_reader(
+    context: &'static ExecutableContext,
+    parent: TaskIdentifier,
+) -> users::UserIdentifier {
+    let user = users::UserIdentifier::new(1000);
+    let group = users::GroupIdentifier::new(1000);
+    let users = context.users_manager;
+    users.add_group(group, "readers", &[]).unwrap();
+    users
+        .add_user(user, "reader", group, "/users/reader")
+        .unwrap();
+    let vfs = context.virtual_file_system;
+    vfs.create_directory(parent, &"/users").await.unwrap();
+    let search = Permissions::from_octal(0o755).unwrap();
+    for path in ["/", "/users"] {
+        vfs.set_permissions(parent, path, search).await.unwrap();
+    }
+    vfs.ensure_user_home(parent, user).await.unwrap();
+    user
+}
+
+/// Run the program at `path` with `arguments` and `launch` as `user`. The program must
+/// succeed. Returns its standard output.
+async fn run_as(
+    context: &'static ExecutableContext,
+    parent: TaskIdentifier,
+    user: users::UserIdentifier,
+    path: &str,
+    arguments: &[&str],
+    launch: Launch,
+) -> String {
+    let vfs = context.virtual_file_system;
+    let (output, error) = (format!("{path}.out"), format!("{path}.err"));
+    let create = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
+    let open = async |path: &str| File::open(vfs, parent, path, create).await.unwrap();
+    let standard = Standard::new(
+        context,
+        open("/input").await,
+        open(&output).await,
+        open(&error).await,
+    );
+    context.task_manager.set_user(parent, user).unwrap();
+    let arguments = arguments.iter().map(|&argument| argument.into()).collect();
+    let program = execute_with(context, path, arguments, standard, None, launch).await;
+    context
+        .task_manager
+        .set_user(parent, users::UserIdentifier::ROOT)
+        .unwrap();
+    let status = program.unwrap().join().await;
+    let error = String::from_utf8(read_all(vfs, parent, &error).await).unwrap();
+    assert_eq!(status, 0, "{error}");
+    String::from_utf8(read_all(vfs, parent, &output).await).unwrap()
+}
+
+/// The shell gives its current directory in `Current_directory`.
+#[task::test]
+async fn native_program_uses_the_paths_of_the_shell() {
+    let (context, parent) = setup_paths("/probe").await;
+    let vfs = context.virtual_file_system;
+    let user = add_reader(context, parent).await;
+    let search = Permissions::from_octal(0o755).unwrap();
+    for path in ["/work", "/work/notes", "/temporary", "/temporary/file"] {
+        vfs.set_permissions(parent, path, search).await.unwrap();
+    }
+    vfs.set_permissions(parent, "/private", Permissions::USER_FULL)
+        .await
+        .unwrap();
+    context
+        .task_manager
+        .set_environment_variable(parent, "Current_directory", "/work")
+        .unwrap();
+    let arguments = &["shell-paths"];
+    let output = run_as(
+        context,
+        parent,
+        user,
+        "/probe",
+        arguments,
+        Launch::default(),
+    )
+    .await;
+    assert_eq!(output, "shell-paths: ok\n");
+}
+
+/// The graphical interface starts a program without `Current_directory`.
+#[task::test]
+async fn native_program_without_a_shell_starts_in_the_home() {
+    let (context, parent) = setup().await;
+    let vfs = context.virtual_file_system;
+    let user = add_reader(context, parent).await;
+    install(vfs, parent, "/probe", &build_posix_probe("probe")).await;
+    let arguments = &["directory", "/users/reader"];
+    run_as(
+        context,
+        parent,
+        user,
+        "/probe",
+        arguments,
+        Launch::default(),
+    )
+    .await;
+
+    // The example writes its files in the home, not in the root directory of the system.
+    install(vfs, parent, "/hello", &build_sdk_example("integer")).await;
+    let output = run_as(context, parent, user, "/hello", &[], Launch::default()).await;
+    assert!(output.ends_with("hello: ok\n"), "{output}");
+    assert_eq!(
+        read_all(vfs, parent, "/users/reader/sdk-exit.txt").await,
+        b"flushed at exit\n"
+    );
+}
+
+/// The program and its child cannot leave the directory of [`Launch::with_root`], although
+/// their user is root.
+#[task::test]
+async fn confined_program_stays_in_its_directory() {
+    let (context, parent) = setup_paths("/work/probe").await;
+    context
+        .task_manager
+        .set_environment_variable(parent, "Current_directory", "/temporary")
+        .unwrap();
+    let launch = Launch::default().with_root(RootDirectory {
+        path: PathOwned::new("/work".into()).unwrap(),
+        rights: RootDirectory::READ_WRITE,
+    });
+    let user = users::UserIdentifier::ROOT;
+    let output = run_as(context, parent, user, "/work/probe", &["confined"], launch).await;
+    assert_eq!(output, "confined: ok\n");
 }
 
 #[cfg(feature = "gdb-jit")]
@@ -1693,7 +1858,7 @@ mod hexdump {
         use super::*;
         use core::task::Poll;
         use executable::{
-            BUSY_FAILURE, ExecutableTrait, LinkedHome, linked_executable, mount_executables,
+            BUSY_FAILURE, ExecutableTrait, LinkedRoot, linked_executable, mount_executables,
         };
         use std::future::poll_fn;
 
@@ -1705,9 +1870,9 @@ mod hexdump {
         // The statically linked archive form of the example, mounted at /linked/hexdump.
         // Exclusive, because two concurrent launches of one localized C program would
         // share its globals.
-        linked_executable!(unsafe LinkedHexdump => linked_hexdump::xila_linked_hexdump, exclusive, stack_size = 64 * 1024, home = LinkedHome::read_write(PathOwned::new("/".into()).unwrap()));
+        linked_executable!(unsafe LinkedHexdump => linked_hexdump::xila_linked_hexdump, exclusive, stack_size = 64 * 1024, root = LinkedRoot::read_write(PathOwned::new("/".into()).unwrap()));
 
-        linked_executable!(unsafe LinkedLoading => linked_hexdump::xila_linked_loading, exclusive, stack_size = 64 * 1024, home = LinkedHome::read_write(PathOwned::new("/".into()).unwrap()));
+        linked_executable!(unsafe LinkedLoading => linked_hexdump::xila_linked_loading, exclusive, stack_size = 64 * 1024, root = LinkedRoot::read_write(PathOwned::new("/".into()).unwrap()));
 
         /// The error key of `dlfcn.c` belongs to one run of a linked program.
         #[task::test]

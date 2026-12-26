@@ -51,14 +51,17 @@ fn task_status(error: task::Error) -> Status {
     io_error::Kind::from(error).into()
 }
 
-/// A directory capability granted to a child as its root.
+/// The directory where the paths of a program start.
 pub enum RootGrant {
-    /// Open the user's recorded home. An absent directory grants no capability.
-    /// A different error stops the launch, unless the home is `optional`.
-    User { rights: u8, optional: bool },
-    /// The host grants a directory by absolute path.
+    /// The root directory of the system, with the paths of the shell. The file
+    /// permissions of the user and `rights` are the only limits. If the environment does
+    /// not have them, the host sets `HOME` from the account of the user and
+    /// `Current_directory` to `HOME`.
+    System { rights: u8 },
+    /// Confine the program to a directory, given by absolute path. An open error stops
+    /// the launch. `HOME` and `Current_directory` become `/`, which is this directory.
     Path { path: PathOwned, rights: u8 },
-    /// A parent passes on a directory it already holds.
+    /// A parent passes on a directory it already holds. The environment does not change.
     Open(Directory),
 }
 
@@ -120,7 +123,7 @@ pub struct ProcessLaunch {
     pub host: &'static dyn ProcessHost,
     /// Replaces the environment the task copied from its parent.
     pub environment: Option<Vec<EnvironmentVariable>>,
-    /// Becomes the child's root directory capability, bound to the child's task.
+    /// Becomes the root of the paths of the child, bound to the child's task.
     pub root: Option<RootGrant>,
     /// The network rights the process gets (`XILA_NETWORK_CONNECT`, `_LISTEN`,
     /// `_RESOLVE`). Zero, the default for every launch, grants no network: nothing is
@@ -174,41 +177,44 @@ impl ProcessLaunch {
                     .map_err(task_status)?;
             }
             let root = match root {
-                Some(RootGrant::User { rights, optional }) => {
-                    let user = manager.get_user(task).map_err(task_status)?;
+                Some(RootGrant::System { rights }) => {
                     let vfs = host.virtual_file_system();
-                    let home = async {
-                        let path = vfs.get_user_home(user).await.map_err(Status::from)?;
-                        Directory::new_async(vfs, task, path.as_str(), u32::from(rights)).await
-                    };
-                    match home.await {
-                        Ok(directory) => Some(directory),
-                        // Account creation can leave the recorded home absent. See #919.
-                        Err(error) if optional || error == Status::NotFound => {
-                            // Log the account identifier only: the home path holds the account name.
-                            log::warning!(
-                                "No root capability for account {}: status {:#x}",
-                                user.as_u16(),
-                                error as u32
-                            );
-                            None
-                        }
-                        Err(error) => return Err(error),
+                    // The program starts without the variables if the account has no home.
+                    if manager.get_environment_variable(task, "HOME").is_err()
+                        && let Ok(user) = manager.get_user(task)
+                        && let Ok(path) = vfs.get_user_home(user).await
+                    {
+                        let _ = manager.set_environment_variable(task, "HOME", path.as_str());
                     }
+                    // Only a shell gives a current directory. A program that starts from
+                    // the graphical interface starts in the home of its user.
+                    if manager
+                        .get_environment_variable(task, "Current_directory")
+                        .is_err()
+                        && let Ok(home) = manager.get_environment_variable(task, "HOME")
+                    {
+                        let _ = manager.set_environment_variable(
+                            task,
+                            "Current_directory",
+                            home.get_value(),
+                        );
+                    }
+                    Some(Directory::system(vfs, task, rights))
                 }
                 Some(RootGrant::Open(mut directory)) => {
                     directory.task = task;
                     Some(directory)
                 }
-                Some(RootGrant::Path { path, rights }) => Some(
-                    Directory::new_async(
-                        host.virtual_file_system(),
-                        task,
-                        path.as_str(),
-                        u32::from(rights),
-                    )
-                    .await?,
-                ),
+                Some(RootGrant::Path { path, rights }) => {
+                    // The paths of a confined program start at its own root.
+                    for name in ["HOME", "Current_directory"] {
+                        manager
+                            .set_environment_variable(task, name, "/")
+                            .map_err(task_status)?;
+                    }
+                    let vfs = host.virtual_file_system();
+                    Some(Directory::new_async(vfs, task, path.as_str(), u32::from(rights)).await?)
+                }
                 None => None,
             };
             Ok::<_, Status>((task, program_name, root))

@@ -247,7 +247,8 @@ discards buffered output and skips exit handlers.
 `share/xila/example/hello/hello.c` exercises `printf`/`snprintf`, `malloc`, files
 (`open`, `read`, `write`, `lseek`, `pread`, `fstat`, `rename`, `unlink`), directories
 (`mkdir`, `chdir`, `getcwd`, `opendir`, `readdir`), `fopen`/`fgets`/`fprintf`,
-clocks, `nanosleep`, `getentropy` and `getenv`. Core's test builds it with this
+clocks, `nanosleep`, `getentropy` and `getenv`. It writes its files in the home
+directory of the user, which must exist. Core's test builds it with this
 toolchain file and runs it through the VFS, the executable dispatch table, the
 native loader and the ABI table (`libraries/executable/tests/sdk.rs`).
 
@@ -575,16 +576,21 @@ whether the program returned or called `exit`.
 * **No ambient authority.** Core's ABI takes a directory capability and a pointer plus
   a length for every path. The layer keeps an `int` file-descriptor table and a
   current-directory string, and resolves absolute paths against the *root capability*,
-  which is `XilaStartup.root`. By default, it is the home directory of the user that
-  starts the program, with read and write rights. Thus, `/notes.txt` in the program is
-  `/users/<name>/notes.txt` in the shell, and the program cannot open a file outside
-  the home. The host can grant a different directory
-  (`executable::Launch::with_root`), and a parent process selects the home of its child
-  in the spawn request. A program without a home gets no filesystem authority, and its
-  path calls fail with `EACCES`. This occurs if the host cannot open the home directory
-  of the user, or if the parent grants none. The program does not get the current directory of
-  the shell: a relative path starts at the home
-  ([core#1528](https://github.com/xila-project/core/issues/1528)).
+  which is `XilaStartup.root`. By default, it is the root directory of the system, so a
+  path has the same meaning in the program and in the shell. The file permissions of the
+  user are the limit. A launcher can confine the program to one directory
+  (`executable::Launch::with_root`): `/` is then this directory, and no path leads out of
+  it. A child of `posix_spawn` gets the root of its parent. A program without a root gets
+  no filesystem authority, and its path calls fail with `EACCES`.
+* **Current directory.** The first current directory is the value of the environment
+  variable `Current_directory`, which the shell sets for each command. Without a shell,
+  the host sets it to `HOME`. It is `/` if the variable is absent or is not an absolute
+  path. `chdir` also changes the variable.
+  `posix_spawn` adds the variable to an explicit environment, because a POSIX child
+  inherits the current directory whatever its environment is. A program that removes the
+  variable from its environment before its first relative path starts in `/`.
+* **Home directory.** `getenv("HOME")` gives the home directory of the user. It is `/` in
+  a confined program. The directory can be absent.
 * **Descriptors.** Slots 0-2 are the startup streams; `close(0)` detaches without
   closing host-owned objects. The table is on the process heap: eight slots (8 bytes
   each on 32-bit targets) at first, doubling to at most 256.
@@ -730,7 +736,9 @@ whether the program returned or called `exit`.
   access, it fails with `EISDIR`.
 * **Path escapes.** Relative `openat` lookup follows links and parent components
   within the open directory. An absolute link target or a lookup that leaves
-  the directory fails with `EACCES`. Use `O_NOFOLLOW` to reject a final symbolic
+  the directory fails with `EACCES`. This also applies to a descriptor of `/`: `open`
+  follows an absolute link with the root directory of the system, but `openat` does not.
+  Use `O_NOFOLLOW` to reject a final symbolic
   link with `ELOOP`. This flag also applies with `O_DIRECTORY`.
 
 ## POSIX subset
@@ -744,13 +752,14 @@ Provided: `open`, `openat`, `creat`, `close`, `read`, `write`, `pread`, `pwrite`
 signals), `time`, `gettimeofday`, `getentropy`, `getrandom`, the `malloc` family, C
 `stdio`, `exit`, `_exit` and `abort`. Mode bits passed to `open` and `mkdir` are ignored.
 
-Absolute paths start at the process's home capability. Leading `..` components
+Absolute paths start at the root of the program. Leading `..` components
 at that root stay at the root. The virtual file system resolves subsequent
 parent components after symbolic links. A lookup that would leave its
 capability fails with `EACCES`. After `chdir`, `getcwd` can include a
-symbolic link and the parent components that follow it. A relative path that
-goes above the root also fails with `EACCES`, unless the current directory is
-`/`. See
+symbolic link and the parent components that follow it. In a confined program,
+a path that goes above the root after a named component, such as `/a/../../b`,
+also fails with `EACCES`. With the root directory of the system, it stays at
+the root. See
 [decision 0395](../../../../documentation/decisions/0395-keep-the-posix-current-directory-as-a-path.md).
 
 `stat`, `lstat`, `fstatat` and `fstat` fail with `EOVERFLOW` if a metadata
