@@ -191,10 +191,15 @@ impl Manager {
     ///
     /// An unknown name is `DeviceUnavailable`; having no usable interface at all
     /// is `NetworkDown`, so callers can tell a typo from a missing network.
-    pub(crate) async fn select_stack(
+    #[inline(never)]
+    pub(crate) fn select_stack(
         stacks: &StackList,
         interface_name: Option<&str>,
-    ) -> Result<Stack> {
+    ) -> SingleCopy<impl Future<Output = Result<Stack>>> {
+        single_copy(Self::select_stack_body(stacks, interface_name))
+    }
+
+    async fn select_stack_body(stacks: &StackList, interface_name: Option<&str>) -> Result<Stack> {
         for stack in stacks {
             let selected = stack
                 .with(|stack| match interface_name {
