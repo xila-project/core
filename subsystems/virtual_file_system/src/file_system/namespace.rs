@@ -180,34 +180,43 @@ impl VirtualFileSystem {
     /// The parent directory must exist. An existing home must belong to the
     /// account. This operation preserves its contents and sets its group and
     /// permissions. Return true if this operation created the directory.
-    #[inline(never)]
-    pub async fn provision_user_home(
+    pub fn provision_user_home(
         &self,
         task: TaskIdentifier,
         path: &Path,
         user: UserIdentifier,
         group: GroupIdentifier,
-    ) -> Result<bool> {
+    ) -> impl Future<Output = Result<bool>> {
         self.provision_user_home_with_recovery(task, path, user, group, false)
-            .await
     }
 
     /// Provision a home for an account whose private group survived an interruption.
     ///
     /// Root can replace an empty directory that has no stored attributes.
     /// Existing homes with ownership attributes follow the usual ownership check.
-    pub async fn recover_user_home(
+    pub fn recover_user_home(
         &self,
         task: TaskIdentifier,
         path: &Path,
         user: UserIdentifier,
         group: GroupIdentifier,
-    ) -> Result<bool> {
+    ) -> impl Future<Output = Result<bool>> {
         self.provision_user_home_with_recovery(task, path, user, group, true)
-            .await
     }
 
-    async fn provision_user_home_with_recovery(
+    #[inline(never)]
+    fn provision_user_home_with_recovery(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        user: UserIdentifier,
+        group: GroupIdentifier,
+        recover: bool,
+    ) -> SingleCopy<impl Future<Output = Result<bool>>> {
+        single_copy(self.provision_user_home_with_recovery_body(task, path, user, group, recover))
+    }
+
+    async fn provision_user_home_with_recovery_body(
         &self,
         task: TaskIdentifier,
         path: &Path,
