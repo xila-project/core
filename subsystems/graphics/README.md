@@ -14,6 +14,11 @@ list's sort order, selection, 16-entry directory pages and keypad or encoder
 focus order. Both views support compact displays. The `xila` crate also exposes
 `file_browser_grid` so a platform can enable it.
 
+In the save mode, the browser asks "Replace the file?" before it selects an
+existing file. The question is a modal dialog, so `file_browser` enables
+`modal_dialog`. The browser stays `Pending` while the question is open. Cancel
+has the focus first and returns to the browser, which keeps the typed name.
+
 Enable `file_browser_actions` for a native application that needs row actions.
 Call `enable_actions` in a graphics session. In Browse mode, a long press on a
 row records `BrowseAction::Entry` with the absolute path. A short click or the

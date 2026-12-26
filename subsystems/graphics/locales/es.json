@@ -31,6 +31,8 @@
     "select_directory": "Seleccionar carpeta",
     "file_name": "Nombre del archivo",
     "folder_name": "Nombre de la nueva carpeta",
-    "empty": "Carpeta vacía"
+    "empty": "Carpeta vacía",
+    "replace": "Reemplazar",
+    "replace_question": "¿Reemplazar el archivo?"
   }
 }

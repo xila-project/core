@@ -31,6 +31,8 @@
     "select_directory": "Select folder",
     "file_name": "File name",
     "folder_name": "New folder name",
-    "empty": "Empty folder"
+    "empty": "Empty folder",
+    "replace": "Replace",
+    "replace_question": "Replace the file?"
   }
 }

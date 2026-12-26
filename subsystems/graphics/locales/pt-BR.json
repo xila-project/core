@@ -31,6 +31,8 @@
     "select_directory": "Selecionar pasta",
     "file_name": "Nome do arquivo",
     "folder_name": "Nome da nova pasta",
-    "empty": "Pasta vazia"
+    "empty": "Pasta vazia",
+    "replace": "Substituir",
+    "replace_question": "Substituir o arquivo?"
   }
 }

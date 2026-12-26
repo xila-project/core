@@ -31,6 +31,8 @@
     "select_directory": "Choisir un dossier",
     "file_name": "Nom du fichier",
     "folder_name": "Nom du nouveau dossier",
-    "empty": "Dossier vide"
+    "empty": "Dossier vide",
+    "replace": "Remplacer",
+    "replace_question": "Remplacer le fichier ?"
   }
 }

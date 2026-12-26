@@ -31,6 +31,8 @@
     "select_directory": "フォルダーを選択",
     "file_name": "ファイル名",
     "folder_name": "新しいフォルダー名",
-    "empty": "空のフォルダー"
+    "empty": "空のフォルダー",
+    "replace": "置き換え",
+    "replace_question": "ファイルを置き換えますか？"
   }
 }
