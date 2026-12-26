@@ -12,7 +12,7 @@ static const struct {
 int32_t _xila_start(const XilaStartup *startup) {
     XilaFile *file;
     XilaStatus status = startup->system_table->file_open(
-        startup->home, "created", 7, XILA_OPEN_WRITE | XILA_OPEN_CREATE, &file);
+        startup->root, "created", 7, XILA_OPEN_WRITE | XILA_OPEN_CREATE, &file);
     return status == XILA_STATUS_OK ? (int32_t)startup->system_table->file_close(file)
                                     : (int32_t)status;
 }

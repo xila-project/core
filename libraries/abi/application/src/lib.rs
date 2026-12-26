@@ -101,7 +101,7 @@ pub use poll::{
     XILA_POLL_UDP, xila_poll_wait,
 };
 pub use process::{
-    Child, HomeGrant, Process, ProcessHost, ProcessLaunch, Spawn, SpawnFuture, SpawnRequest,
+    Child, Process, ProcessHost, ProcessLaunch, RootGrant, Spawn, SpawnFuture, SpawnRequest,
     XILA_SPAWN_NETWORK_CONNECT, XILA_SPAWN_NETWORK_LISTEN, XILA_SPAWN_NETWORK_RESOLVE,
     XILA_WAIT_NO_HANG, xila_env_entry, xila_env_get, xila_env_remove, xila_env_set,
     xila_process_child_close, xila_process_child_id, xila_process_exit, xila_process_id,

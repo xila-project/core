@@ -411,9 +411,10 @@ typedef struct XilaSpawn {
   const struct XilaFile *standard_output;
   const struct XilaFile *standard_error;
   /**
-   * Optional home directory capability the child gets a copy of.
+   * The directory where the paths of the child start, usually the `root` of the
+   * parent. The child gets a copy. Null gives the child no files.
    */
-  const struct XilaDirectory *home;
+  const struct XilaDirectory *root;
 } XilaSpawn;
 
 /**
@@ -831,7 +832,10 @@ typedef struct XilaStartup {
   struct XilaFile *standard_input;
   struct XilaFile *standard_output;
   struct XilaFile *standard_error;
-  struct XilaDirectory *home;
+  /**
+   * The directory where the paths of the program start. Null gives no files.
+   */
+  struct XilaDirectory *root;
   const struct XilaProcess *process;
   /**
    * Executable's launch name. Empty for a linked entry without a process.

@@ -33,7 +33,7 @@ static int same(XilaString text, const char *expected) {
 }
 
 /* Arguments: "one", "two", the parent's identifier in decimal. Inherits the parent's
- * environment, gets its home directory and returns normally. */
+ * environment, gets its root directory and returns normally. */
 static int32_t child_inherit(const XilaStartup *startup) {
     const XilaSystemTable *system_table = startup->system_table;
     CHECK(startup->process != NULL && startup->argument_count == 3);
@@ -51,10 +51,10 @@ static int32_t child_inherit(const XilaStartup *startup) {
     CHECK(check_env(startup, "LATE", NULL));
     CHECK(system_table->env_set(startup->process, "CHILD_ONLY", 10, "1", 1) == XILA_STATUS_OK);
     CHECK(system_table->env_set(startup->process, "SHARED", 6, "child", 5) == XILA_STATUS_OK);
-    /* The home capability works under the child's own task. */
-    CHECK(startup->home != NULL);
+    /* The root capability works under the child's own task. */
+    CHECK(startup->root != NULL);
     XilaFile *file = NULL;
-    CHECK(system_table->file_open(startup->home, "child-home", 10, XILA_OPEN_WRITE | XILA_OPEN_CREATE,
+    CHECK(system_table->file_open(startup->root, "child-root", 10, XILA_OPEN_WRITE | XILA_OPEN_CREATE,
                          &file) == XILA_STATUS_OK);
     CHECK(system_table->file_close(file) == XILA_STATUS_OK);
     return 11;
@@ -71,7 +71,7 @@ static int deep_exit(const XilaStartup *startup, int depth) {
 /* Writes to its standard output, then exits from a nested frame. */
 static int32_t child_exit(const XilaStartup *startup) {
     const XilaSystemTable *system_table = startup->system_table;
-    CHECK(startup->home == NULL);
+    CHECK(startup->root == NULL);
     size_t count = 0;
     CHECK(system_table->file_write(startup->standard_output, "bye", 3, &count) == XILA_STATUS_OK);
     CHECK(system_table->env_set(startup->process, "CHILD_ONLY", 10, "1", 1) == XILA_STATUS_OK);
@@ -80,7 +80,7 @@ static int32_t child_exit(const XilaStartup *startup) {
 
 /* Spawned with the explicit environment ONLY=1, DUP=a, DUP=b. */
 static int32_t child_explicit(const XilaStartup *startup) {
-    CHECK(startup->home == NULL && startup->argument_count == 0 && startup->arguments == NULL);
+    CHECK(startup->root == NULL && startup->argument_count == 0 && startup->arguments == NULL);
     CHECK(check_env(startup, "ONLY", "1") && check_env(startup, "DUP", "b"));
     CHECK(check_env(startup, "SHARED", NULL));
     return 9;
@@ -108,8 +108,8 @@ static int32_t child_steal(const XilaStartup *startup) {
     CHECK(status == 123);
     XilaSpawn spawn = spawn_of(startup);
     XilaChild *stolen = NULL;
-    CHECK(startup->home != NULL);
-    CHECK(system_table->process_spawn(shared_process, startup->home, "exit", 4, &spawn, &stolen) ==
+    CHECK(startup->root != NULL);
+    CHECK(system_table->process_spawn(shared_process, startup->root, "exit", 4, &spawn, &stolen) ==
           XILA_STATUS_INVALID_ARGUMENT);
     CHECK(stolen == NULL);
     return 0;
@@ -161,7 +161,7 @@ static int32_t run_child(const XilaStartup *startup, const char *program, const 
     const XilaSystemTable *system_table = startup->system_table;
     XilaChild *child = NULL;
     int32_t status = 0;
-    if (system_table->process_spawn(startup->process, startup->home, program, strlen(program), spawn,
+    if (system_table->process_spawn(startup->process, startup->root, program, strlen(program), spawn,
                            &child) != XILA_STATUS_OK)
         return -1000;
     if (system_table->process_wait(startup->process, child, 0, &status) != XILA_STATUS_OK)
@@ -182,13 +182,13 @@ static int uint_text(uint32_t value, char *buffer) {
 }
 
 /*
- * The parent process: it runs on a coroutine, its home is the root directory and its
+ * The parent process: it runs on a coroutine, its root is `/` and its
  * environment is SHARED=parent. The host's children are the entries above.
  */
 int32_t process_parent_main(const XilaStartup *startup) {
     const XilaSystemTable *system_table = startup->system_table;
     const XilaProcess *me = startup->process;
-    CHECK(me != NULL && startup->home != NULL);
+    CHECK(me != NULL && startup->root != NULL);
     CHECK(startup->size == sizeof(*startup) && system_table->size == sizeof(*system_table));
 
     /* Identity. */
@@ -235,7 +235,7 @@ int32_t process_parent_main(const XilaStartup *startup) {
     CHECK(system_table->env_remove(NULL, "A", 1) == XILA_STATUS_INVALID_ARGUMENT);
 
     /* A child inherits a copy of the parent's environment made at the spawn, so a variable
-     * set after the spawn never reaches it; it also receives the arguments and the home
+     * set after the spawn never reaches it; it also receives the arguments and the root
      * capability, and returns normally. */
     char parent_text[16];
     int parent_length = uint_text(id, parent_text);
@@ -243,10 +243,10 @@ int32_t process_parent_main(const XilaStartup *startup) {
     XilaSpawn spawn = spawn_of(startup);
     spawn.arguments = arguments;
     spawn.argument_count = 3;
-    spawn.home = startup->home;
+    spawn.root = startup->root;
     XilaChild *child = NULL;
     int32_t status = 0;
-    CHECK(system_table->process_spawn(me, startup->home, "inherit", 7, &spawn, &child) == XILA_STATUS_OK);
+    CHECK(system_table->process_spawn(me, startup->root, "inherit", 7, &spawn, &child) == XILA_STATUS_OK);
     CHECK(system_table->env_set(me, "LATE", 4, "1", 1) == XILA_STATUS_OK);
     CHECK(system_table->process_wait(me, child, 0, &status) == XILA_STATUS_OK && status == 11);
     CHECK(system_table->process_child_close(child) == XILA_STATUS_OK);
@@ -257,11 +257,11 @@ int32_t process_parent_main(const XilaStartup *startup) {
     /* A child that exits from a nested frame. Its stream was closed by exit, and the
      * status is collected once. */
     XilaFile *exit_output = NULL;
-    CHECK(system_table->file_open(startup->home, "exit-output", 11, XILA_OPEN_WRITE | XILA_OPEN_CREATE,
+    CHECK(system_table->file_open(startup->root, "exit-output", 11, XILA_OPEN_WRITE | XILA_OPEN_CREATE,
                          &exit_output) == XILA_STATUS_OK);
     XilaSpawn exit_spawn = spawn_of(startup);
     exit_spawn.standard_output = exit_output;
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &exit_spawn, &child) == XILA_STATUS_OK);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &exit_spawn, &child) == XILA_STATUS_OK);
     CHECK(child != NULL);
     CHECK(system_table->file_close(exit_output) == XILA_STATUS_OK); /* The child holds a duplicate. */
     CHECK(system_table->process_wait(me, child, 0, &status) == XILA_STATUS_OK && status == 42);
@@ -276,7 +276,7 @@ int32_t process_parent_main(const XilaStartup *startup) {
      * wait until the handle is closed. */
     XilaSpawn identify_spawn = spawn_of(startup);
     uint32_t child_id = 0;
-    CHECK(system_table->process_spawn(me, startup->home, "identify", 8, &identify_spawn, &child) ==
+    CHECK(system_table->process_spawn(me, startup->root, "identify", 8, &identify_spawn, &child) ==
           XILA_STATUS_OK);
     CHECK(system_table->process_child_id(child, &child_id) == XILA_STATUS_OK);
     CHECK(child_id != 0 && child_id != id);
@@ -303,7 +303,7 @@ int32_t process_parent_main(const XilaStartup *startup) {
     /* A running child: no-hang wait would block, a sibling cannot wait for it, and
      * waiting suspends this coroutine until it exits. */
     XilaSpawn slow_spawn = spawn_of(startup);
-    CHECK(system_table->process_spawn(me, startup->home, "slow", 4, &slow_spawn, &child) == XILA_STATUS_OK);
+    CHECK(system_table->process_spawn(me, startup->root, "slow", 4, &slow_spawn, &child) == XILA_STATUS_OK);
     status = 123;
     CHECK(system_table->process_wait(me, child, XILA_WAIT_NO_HANG, &status) == XILA_STATUS_WOULD_BLOCK);
     CHECK(status == 123);
@@ -311,62 +311,62 @@ int32_t process_parent_main(const XilaStartup *startup) {
     shared_child = child;
     shared_process = me;
     XilaSpawn steal_spawn = spawn_of(startup);
-    steal_spawn.home = startup->home; /* The sibling needs a directory to name the program. */
+    steal_spawn.root = startup->root; /* The sibling needs a directory to name the program. */
     CHECK(run_child(startup, "steal", &steal_spawn) == 0);
     shared_child = NULL;
     shared_process = NULL;
     CHECK(system_table->process_wait(me, child, 0, &status) == XILA_STATUS_OK && status == 5);
     CHECK(system_table->process_child_close(child) == XILA_STATUS_OK);
     /* A child closed while running is detached. */
-    CHECK(system_table->process_spawn(me, startup->home, "slow", 4, &slow_spawn, &child) == XILA_STATUS_OK);
+    CHECK(system_table->process_spawn(me, startup->root, "slow", 4, &slow_spawn, &child) == XILA_STATUS_OK);
     CHECK(system_table->process_child_close(child) == XILA_STATUS_OK);
 
     /* Spawn errors leave the output untouched. */
     child = NULL;
-    CHECK(system_table->process_spawn(me, startup->home, "missing", 7, &spawn, &child) == XILA_STATUS_NOT_FOUND);
-    CHECK(system_table->process_spawn(NULL, startup->home, "exit", 4, &spawn, &child) == XILA_STATUS_INVALID_ARGUMENT);
-    CHECK(system_table->process_spawn(me, startup->home, "absolute-program", 16, &spawn, &child) ==
+    CHECK(system_table->process_spawn(me, startup->root, "missing", 7, &spawn, &child) == XILA_STATUS_NOT_FOUND);
+    CHECK(system_table->process_spawn(NULL, startup->root, "exit", 4, &spawn, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "absolute-program", 16, &spawn, &child) ==
           XILA_STATUS_PATH_ESCAPES_ROOT);
     CHECK(system_table->process_spawn(me, NULL, "exit", 4, &spawn, &child) == XILA_STATUS_INVALID_ARGUMENT);
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, NULL, &child) == XILA_STATUS_INVALID_ARGUMENT);
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &spawn, NULL) == XILA_STATUS_INVALID_ARGUMENT);
-    CHECK(system_table->process_spawn(me, startup->home, "", 0, &spawn, &child) == XILA_STATUS_INVALID_ARGUMENT);
-    CHECK(system_table->process_spawn(me, startup->home, "/exit", 5, &spawn, &child) == XILA_STATUS_INVALID_ARGUMENT);
-    CHECK(system_table->process_spawn(me, startup->home, "../exit", 7, &spawn, &child) == XILA_STATUS_PATH_ESCAPES_ROOT);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, NULL, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &spawn, NULL) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "", 0, &spawn, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "/exit", 5, &spawn, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "../exit", 7, &spawn, &child) == XILA_STATUS_PATH_ESCAPES_ROOT);
     XilaSpawn bad = spawn;
     bad.size = sizeof(bad) - 1;
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
     /* A parent with no network rights cannot give a child any, and unknown bits are invalid. */
     bad = spawn;
     bad.flags = XILA_SPAWN_NETWORK_CONNECT;
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &bad, &child) == XILA_STATUS_PERMISSION_DENIED);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &bad, &child) == XILA_STATUS_PERMISSION_DENIED);
     bad.flags = XILA_SPAWN_NETWORK_LISTEN | XILA_SPAWN_NETWORK_RESOLVE;
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &bad, &child) == XILA_STATUS_PERMISSION_DENIED);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &bad, &child) == XILA_STATUS_PERMISSION_DENIED);
     bad.flags = 8;
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
     bad = spawn;
     bad.standard_error = NULL;
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
     bad = spawn;
     bad.environment_count = 1; /* With a null array. */
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
     XilaString malformed[1] = {TEXT("NOEQUALS")};
     bad = spawn;
     bad.environment = malformed;
     bad.environment_count = 1;
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
     XilaString nameless[1] = {TEXT("=value")};
     bad.environment = nameless;
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
     XilaString invalid_argument[1] = {{"\xff", 1}};
     bad = spawn;
     bad.arguments = invalid_argument;
     bad.argument_count = 1;
-    CHECK(system_table->process_spawn(me, startup->home, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
+    CHECK(system_table->process_spawn(me, startup->root, "exit", 4, &bad, &child) == XILA_STATUS_INVALID_ARGUMENT);
     CHECK(child == NULL);
     /* A directory capability without the READ right cannot name an executable. */
     XilaDirectory *write_only = NULL;
-    CHECK(system_table->directory_open(startup->home, ".", 1, XILA_RIGHT_WRITE, &write_only) == XILA_STATUS_OK);
+    CHECK(system_table->directory_open(startup->root, ".", 1, XILA_RIGHT_WRITE, &write_only) == XILA_STATUS_OK);
     CHECK(system_table->process_spawn(me, write_only, "exit", 4, &spawn, &child) == XILA_STATUS_PERMISSION_DENIED);
     CHECK(system_table->directory_close(write_only) == XILA_STATUS_OK);
     CHECK(child == NULL);

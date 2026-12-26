@@ -87,7 +87,7 @@ static int32_t run_child(const XilaStartup *startup, const char *program, const 
     int32_t status = 0;
     spawn.arguments = arguments;
     spawn.argument_count = count;
-    if (startup->system_table->process_spawn(startup->process, startup->home, program, length(program), &spawn, &child) != XILA_STATUS_OK)
+    if (startup->system_table->process_spawn(startup->process, startup->root, program, length(program), &spawn, &child) != XILA_STATUS_OK)
         return -1000;
     if (startup->system_table->process_wait(startup->process, child, 0, &status) != XILA_STATUS_OK) status = -1001;
     startup->system_table->process_child_close(child);
@@ -96,7 +96,7 @@ static int32_t run_child(const XilaStartup *startup, const char *program, const 
 
 /*
  * Argument 0 selects the role. The parent gets argument 1, the identifier of the task
- * that launched it, and has its home at the root directory. Children get the parent's
+ * that launched it, and has the root directory `/` as its root. Children get the parent's
  * identifier as argument 1.
  */
 int32_t _xila_start(const XilaStartup *startup) {
@@ -114,7 +114,7 @@ int32_t _xila_start(const XilaStartup *startup) {
         CHECK(env_is(startup, "FROM_HOST", "host") && env_is(startup, "FROM_PARENT", "1"));
         CHECK(env_is(startup, "AFTER_SPAWN", NULL));
         CHECK(system_table->env_set(me, "CHILD_ONLY", 10, "1", 1) == XILA_STATUS_OK);
-        CHECK(startup->home != NULL);
+        CHECK(startup->root != NULL);
         return 7;
     }
     if (equal(role, "child-exit")) {
@@ -124,26 +124,26 @@ int32_t _xila_start(const XilaStartup *startup) {
     }
     if (equal(role, "child-explicit")) {
         CHECK(env_is(startup, "FROM_HOST", NULL) && env_is(startup, "FROM_PARENT", NULL) && env_is(startup, "X", "1"));
-        CHECK(startup->home == NULL);
+        CHECK(startup->root == NULL);
         return 9;
     }
     if (!equal(role, "parent")) return 2;
 
     CHECK(startup->argument_count == 2 && parse(startup->arguments[1]) == parent && id != parent);
-    CHECK(startup->home != NULL);
+    CHECK(startup->root != NULL);
     CHECK(env_is(startup, "FROM_HOST", "host"));
     CHECK(system_table->env_set(me, "FROM_PARENT", 11, "1", 1) == XILA_STATUS_OK);
     char identifier[10];
     XilaString arguments[2] = {{"child-inherit", 13}, {identifier, format(id, identifier)}};
     XilaSpawn spawn = spawn_with(startup);
-    spawn.home = startup->home;
+    spawn.root = startup->root;
 
     /* Copy on spawn: a variable set after the spawn never reaches the child. */
     XilaChild *child = NULL;
     int32_t status = 0;
     spawn.arguments = arguments;
     spawn.argument_count = 2;
-    CHECK(system_table->process_spawn(me, startup->home, "process.elf", 11, &spawn, &child) == XILA_STATUS_OK);
+    CHECK(system_table->process_spawn(me, startup->root, "process.elf", 11, &spawn, &child) == XILA_STATUS_OK);
     CHECK(system_table->env_set(me, "AFTER_SPAWN", 11, "1", 1) == XILA_STATUS_OK);
     CHECK(system_table->process_wait(me, child, 0, &status) == XILA_STATUS_OK && status == 7);
     CHECK(system_table->process_wait(me, child, 0, &status) == XILA_STATUS_NO_CHILD);
@@ -166,9 +166,9 @@ int32_t _xila_start(const XilaStartup *startup) {
 
     /* Failures: a missing file, a file without the execute permission and a bad ELF. */
     child = NULL;
-    CHECK(system_table->process_spawn(me, startup->home, "missing.elf", 11, &spawn, &child) == XILA_STATUS_NOT_FOUND);
-    CHECK(system_table->process_spawn(me, startup->home, "noexec.elf", 10, &spawn, &child) == XILA_STATUS_PERMISSION_DENIED);
-    CHECK(system_table->process_spawn(me, startup->home, "bad.elf", 7, &spawn, &child) == XILA_STATUS_EXEC_FORMAT);
+    CHECK(system_table->process_spawn(me, startup->root, "missing.elf", 11, &spawn, &child) == XILA_STATUS_NOT_FOUND);
+    CHECK(system_table->process_spawn(me, startup->root, "noexec.elf", 10, &spawn, &child) == XILA_STATUS_PERMISSION_DENIED);
+    CHECK(system_table->process_spawn(me, startup->root, "bad.elf", 7, &spawn, &child) == XILA_STATUS_EXEC_FORMAT);
     CHECK(child == NULL);
     return 73;
 }

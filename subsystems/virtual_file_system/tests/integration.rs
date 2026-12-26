@@ -52,6 +52,10 @@ mod power_loss;
 #[path = "support/storage_format.rs"]
 mod storage_format;
 
+#[cfg(target_os = "linux")]
+#[path = "support/namespace_capability.rs"]
+mod namespace_capability;
+
 #[cfg(all(target_os = "linux", feature = "volume_statistics"))]
 #[path = "support/volume_statistics.rs"]
 mod volume_statistics;
@@ -5981,6 +5985,41 @@ mod symlink_confinement_regression_tests {
             vfs.rename(task, &"/host/directory", &"/host/renamed").await,
             Err(io_error::Kind::NotFound)
         );
+    }
+
+    /// The open directory decides the source of a rename, not the path that it had.
+    #[cfg(target_os = "linux")]
+    #[task::test]
+    async fn rename_from_a_moved_directory_to_the_namespace_root() {
+        let (task, vfs) = initialize().await;
+        let simulated = SimulatedDirectoryEntryFileSystem::new();
+        let directory = simulated.populate_directory(1, "granted").unwrap();
+        simulated
+            .populate_file(directory, "file", b"moved")
+            .unwrap();
+        vfs.mount_file_system(simulated, &"/host", task)
+            .await
+            .unwrap();
+        let path = Path::new("/host/granted");
+        let pinned = vfs.pin_directory(task, path).await.unwrap();
+        vfs.rename(task, &"/host/granted", &"/host/moved")
+            .await
+            .unwrap();
+        let other = simulated.populate_directory(1, "granted").unwrap();
+        simulated.populate_file(other, "file", b"other").unwrap();
+
+        let root = virtual_file_system::DirectoryCapability::namespace(vfs);
+        let target = Path::new("host/target");
+        pinned
+            .rename(task, Path::new("file"), &root, target)
+            .await
+            .unwrap();
+        let mut file = root
+            .open_file(task, target, AccessFlags::Read.into(), true)
+            .await
+            .unwrap();
+        assert_eq!(read_to_vec(&mut file).await, b"moved");
+        vfs.get_statistics(&"/host/granted/file").await.unwrap();
     }
 
     #[cfg(target_os = "linux")]

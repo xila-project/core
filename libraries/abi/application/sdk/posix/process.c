@@ -374,7 +374,7 @@ static int spawn_resolved(pid_t *pid, const char *path,
         spawn.standard_input = view[0].file;
         spawn.standard_output = view[1].file;
         spawn.standard_error = view[2].file;
-        spawn.home = xila_process.startup->home;
+        spawn.root = xila_process.startup->root;
         XilaStatus status = xila_process_spawn(xila_process.process, resolved.directory,
                                                resolved.relative, resolved.length, &spawn, &child);
         if (status != XILA_STATUS_OK)

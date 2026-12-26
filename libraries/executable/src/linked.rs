@@ -29,7 +29,7 @@
 //! feature compiles and adds nothing: a linked program cannot suspend there, so it has no
 //! safe way to share an executor with other tasks.
 
-use abi_application::{HomeGrant, NativeEntry, ProcessLaunch, ProcessOwner, drive_owned};
+use abi_application::{NativeEntry, ProcessLaunch, ProcessOwner, RootGrant, drive_owned};
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::num::NonZeroUsize;
 use file_system::PathOwned;
@@ -41,7 +41,7 @@ use stackful::{Coroutine, DEFAULT_MIN_STACK_SIZE, MIN_STACK_SIZE, Stack};
 #[doc(hidden)]
 pub use portable_atomic::AtomicBool;
 
-use crate::{Home, MainFuture, NetworkRights, Standard};
+use crate::{MainFuture, NetworkRights, RootDirectory, Standard};
 
 /// The rights of a home directory that the program can only read: the ABI's
 /// `XILA_RIGHT_READ`.
@@ -98,13 +98,13 @@ pub enum LinkedHome {
     /// An invalid account home or any other directory open error stops the launch.
     UserReadOnly,
     /// This directory, with these rights.
-    Path(Home),
+    Path(RootDirectory),
 }
 
 impl LinkedHome {
     /// A directory that the program can read and write.
     pub fn read_write(path: PathOwned) -> Self {
-        Self::Path(Home {
+        Self::Path(RootDirectory {
             path,
             rights: READ_WRITE_RIGHTS,
         })
@@ -195,17 +195,17 @@ pub unsafe fn run_linked(
         abi_application::initialize(context.time_manager);
         abi_application::initialize_random(context.virtual_file_system);
 
-        let home = match options.home {
+        let root = match options.home {
             LinkedHome::None => None,
-            LinkedHome::Path(home) => Some(HomeGrant::Path {
+            LinkedHome::Path(home) => Some(RootGrant::Path {
                 path: home.path,
                 rights: home.rights,
             }),
-            LinkedHome::User => Some(HomeGrant::User {
+            LinkedHome::User => Some(RootGrant::User {
                 rights: READ_WRITE_RIGHTS,
                 optional: false,
             }),
-            LinkedHome::UserReadOnly => Some(HomeGrant::User {
+            LinkedHome::UserReadOnly => Some(RootGrant::User {
                 rights: READ_ONLY_RIGHTS,
                 optional: false,
             }),
@@ -216,7 +216,7 @@ pub unsafe fn run_linked(
             options.network,
             standard,
             arguments,
-            home,
+            root,
         ) else {
             return Err(START_FAILURE);
         };
@@ -325,7 +325,7 @@ fn linked_setup(
     network: NetworkRights,
     standard: Standard<'static>,
     arguments: Vec<String>,
-    home: Option<HomeGrant>,
+    root: Option<RootGrant>,
 ) -> Option<(Stack, ProcessOwner<()>, ProcessLaunch)> {
     // Allocated before the state, fallibly: a failed start must leave nothing behind.
     let Some(stack) = Stack::try_with_min_size(stack_size, MIN_STACK_SIZE) else {
@@ -347,7 +347,7 @@ fn linked_setup(
         host,
         // The task keeps the environment that it copied from its parent.
         environment: None,
-        home,
+        root,
         network: u32::from(network.bits()),
     };
     Some((stack, owner, launch))
