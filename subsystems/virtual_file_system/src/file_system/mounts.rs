@@ -1,6 +1,6 @@
 use super::utilities::{
     InternalBlockDevice, InternalCharacterDevice, InternalFileSystem, InternalPipe,
-    attributes_equal,
+    attributes_equal, free_mount_identifier,
 };
 use super::{MountOptions, VirtualFileSystem};
 use crate::ItemStatic;
@@ -512,10 +512,12 @@ impl VirtualFileSystem {
                 }
             }
             ItemStatic::FileSystem(file_system) => {
+                let identifier = free_mount_identifier(&file_systems)?;
                 mount(Kind::Directory, 0)?;
                 file_systems.push(InternalFileSystem {
                     reference_count: 1,
                     is_mounted: true,
+                    identifier,
                     mount_point: path.to_owned(),
                     #[cfg(feature = "storage-format")]
                     format_created: false,

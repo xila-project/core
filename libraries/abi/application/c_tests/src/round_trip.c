@@ -41,7 +41,8 @@ int application_c_file_system(const XilaSystemTable *system_table, const XilaDir
     CHECK(system_table->directory_iterator_open(write_only, "", 0, &iterator) == XILA_STATUS_PERMISSION_DENIED);
     CHECK(system_table->directory_get_statistics(write_only, "", 0, 0, &stats) == XILA_STATUS_PERMISSION_DENIED);
     CHECK(system_table->directory_get_statistics(read_only, "", 0, 0, &stats) == XILA_STATUS_OK);
-    CHECK(stats.kind == XILA_KIND_DIRECTORY);
+    CHECK(stats.kind == XILA_KIND_DIRECTORY && stats.mount != 0);
+    const uint32_t mount = stats.mount;
     stats.size = 4;
     stats.kind = 99;
     CHECK(system_table->directory_get_statistics(directory, "entries", 7, 0, &stats) == XILA_STATUS_INVALID_ARGUMENT && stats.kind == 99 && stats.size == 4);
@@ -51,7 +52,7 @@ int application_c_file_system(const XilaSystemTable *system_table, const XilaDir
     CHECK(system_table->file_open(directory, "entries/alpha", 13, XILA_OPEN_CREATE | XILA_OPEN_READ | XILA_OPEN_WRITE, &file) == XILA_STATUS_OK);
     CHECK(system_table->file_write(file, "abcdef", 6, &length) == XILA_STATUS_OK);
     stats.size = sizeof stats;
-    CHECK(system_table->file_get_statistics(file, &stats) == XILA_STATUS_OK && stats.kind == XILA_KIND_FILE && stats.file_size == 6);
+    CHECK(system_table->file_get_statistics(file, &stats) == XILA_STATUS_OK && stats.kind == XILA_KIND_FILE && stats.file_size == 6 && stats.mount == mount);
     stats.size = 4;
     stats.kind = 99;
     CHECK(system_table->file_get_statistics(file, &stats) == XILA_STATUS_INVALID_ARGUMENT && stats.kind == 99);

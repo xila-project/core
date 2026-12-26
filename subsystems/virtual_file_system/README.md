@@ -31,6 +31,19 @@ while a handle to a detached mount is live. It holds the namespace and block
 device locks while it detaches the old file system, formats the device, and
 mounts the new file system. A failed format leaves the old file system detached.
 
+## Mount identifier
+
+`Statistics::mount` identifies the mount that has an entry, from 1 to 255. The
+root has 1. An entry on no mount, such as an unnamed pipe, has 0. Two entries
+are the same only when `mount` and `inode` are equal, because file systems can
+use the same inode numbers. The value stays the same while the file system is
+mounted. A later mount can get the value of a file system that was unmounted
+and has no open handle. A mount fails with `NoSpace` if 255 identifiers are in
+use.
+
+LittleFS stores the inode 0 for its files and directories, so two entries on one
+LittleFS mount have equal values.
+
 ## Volume statistics
 
 The optional `volume_statistics` feature, also available through the `xila`

@@ -1,4 +1,7 @@
-use super::{MountOptions, VirtualFileSystem, utilities::InternalFileSystem};
+use super::{
+    MountOptions, VirtualFileSystem,
+    utilities::{InternalFileSystem, free_mount_identifier},
+};
 use alloc::{borrow::ToOwned, boxed::Box};
 use file_system::{
     AttributeFlags, Attributes, DirectBlockDevice, FileSystemOperations, Kind, Path, PathOwned,
@@ -197,11 +200,13 @@ impl VirtualFileSystem {
             true
         });
 
+        let identifier = free_mount_identifier(&file_systems)?;
         let file_system = (target.format)(target.device)?;
         file_system.mount()?;
         file_systems.push(InternalFileSystem {
             reference_count: 1,
             is_mounted: true,
+            identifier,
             mount_point: mount_point.to_owned(),
             access_time_policy: MountOptions::default().access_time_policy,
             file_system: Box::leak(file_system),

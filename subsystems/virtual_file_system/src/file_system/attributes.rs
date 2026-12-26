@@ -119,7 +119,8 @@ impl VirtualFileSystem {
 
         let mut attributes = Attributes::new().set_mask(AttributeFlags::all());
         Self::target_attributes(&file_systems, &mut resolved, &mut attributes)?;
-        Statistics::from_attributes(&attributes).ok_or(io_error::Kind::InputOutput)
+        let mount = file_systems[resolved.mount_index].identifier;
+        Statistics::from_attributes(&attributes, mount).ok_or(io_error::Kind::InputOutput)
     }
 
     /// Record a mutation timestamp (modification and status change time) on an

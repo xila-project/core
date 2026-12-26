@@ -354,7 +354,11 @@ typedef struct XilaStatistics {
   uint32_t permissions;
   uint32_t owner_user;
   uint32_t owner_group;
-  uint32_t reserved;
+  /**
+   * The mount that has the entry, or 0 for an entry on no mount, such as a pipe. Two
+   * entries are the same only when the mount and the inode are equal.
+   */
+  uint32_t mount;
   uint64_t file_size;
   uint64_t link_count;
   uint64_t inode;

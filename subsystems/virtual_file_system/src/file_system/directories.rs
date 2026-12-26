@@ -433,6 +433,7 @@ impl VirtualFileSystem {
             mount.file_system,
             Flags::new(AccessFlags::Read, None, None),
             context,
+            mount.identifier,
         )
     }
 }

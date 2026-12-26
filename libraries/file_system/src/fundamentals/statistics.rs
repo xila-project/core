@@ -10,7 +10,9 @@ use super::{Inode, Permission, Permissions};
 ///
 /// # Fields
 ///
-/// * `File_system`: The file system the file is on.
+/// * `Mount`: The identifier of the mount that has the entry, or 0 for an entry on no mount,
+///   such as an unnamed pipe. It is stable while the file system is mounted. A later mount can
+///   get the identifier of a file system that was unmounted.
 /// * `Inode`: The inode of the file.
 /// * `Links`: The number of hard links to the file.
 /// * `Size`: The size of the file.
@@ -30,6 +32,8 @@ pub struct Statistics {
     pub links: Size,
     pub permissions: Permissions,
     pub kind: Kind,
+    // In the last byte of padding: a larger type grows each future with statistics.
+    pub mount: u8,
     pub size: Size,
 }
 
@@ -57,20 +61,22 @@ impl Statistics {
             modification,
             status,
             kind: type_value,
+            mount: 0,
             permissions,
             user,
             group,
         }
     }
 
-    pub fn from_attributes(attributes: &Attributes) -> Option<Self> {
+    /// Build the statistics of an entry of the mount with the identifier `mount`.
+    pub fn from_attributes(attributes: &Attributes, mount: u8) -> Option<Self> {
         // Backends without hard links report no link-count attribute. A
         // directory's size is also commonly undefined. Keep the aggregate
         // Statistics API usable by assigning conventional values to those
         // two nonessential fields.
         let links = attributes.get_links().copied().unwrap_or(1);
         let size = attributes.get_size().copied().unwrap_or(0);
-        Some(Statistics::new(
+        let mut statistics = Statistics::new(
             *attributes.get_inode()?,
             links,
             size,
@@ -82,7 +88,9 @@ impl Statistics {
             *attributes.get_permissions()?,
             *attributes.get_user()?,
             *attributes.get_group()?,
-        ))
+        );
+        statistics.mount = mount;
+        Some(statistics)
     }
 
     /// Whether only root can have written the entry: it belongs to root, others
@@ -118,6 +126,11 @@ mod tests {
             UserIdentifier::new(user),
             GroupIdentifier::new(group),
         )
+    }
+
+    #[test]
+    fn the_mount_identifier_uses_the_padding() {
+        assert_eq!(size_of::<Statistics>(), 64);
     }
 
     #[test]
