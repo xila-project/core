@@ -2,7 +2,7 @@
 //! that it sends. A host that never answers address requests is any address of
 //! the subnet that the interface does not have.
 
-use alloc::{boxed::Box, format, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
@@ -13,7 +13,7 @@ use smoltcp::{
 };
 
 use super::*;
-use crate::{ADD_IP_ADDRESS, IpAddress as Address, IpCidr as Prefix, IpCidrAbi, UdpMetadata};
+use crate::{IpAddress as Address, IpCidr as Prefix, UdpMetadata};
 
 /// The frames that the interface sent.
 type Frames = Mutex<CriticalSectionRawMutex, RefCell<Vec<Vec<u8>>>>;
@@ -82,51 +82,12 @@ fn group() -> Address {
 /// A manager with one interface, named `name`, with these prefixes, and the
 /// responder on it. Each test needs its own name.
 async fn link(name: &'static str, prefixes: &[Prefix], services: Services) -> Link {
-    crate::tests::initialize().await;
-    let (task_manager, file_system, time_manager, random_device) =
-        crate::test_manager().test_parts();
-    let network: &'static Manager = Box::leak(Box::new(Manager::new(
-        task_manager,
-        file_system,
-        time_manager,
-        random_device,
-    )));
     let sent: &'static Frames = Box::leak(Box::new(Mutex::new(RefCell::new(Vec::new()))));
-    let spawner = task::test_executor::new_thread_executor(task_manager).await;
-    let task = TaskManager::ROOT_TASK_IDENTIFIER;
-
-    task_manager
-        .spawn_send(task, "Mount tap", Some(spawner), move |_| async move {
-            let (_, controller) = crate::create_loopback_device();
-            let device = Tap {
-                device: Loopback::new(Medium::Ethernet),
-                sent,
-            };
-            network
-                .mount_interface(task, name, device, controller, None)
-                .await
-        })
-        .unwrap()
-        .0
-        .join()
-        .await
-        .unwrap();
-
-    let path = format!("/devices/network/{name}");
-    let mut file = virtual_file_system::File::open(
-        file_system,
-        task,
-        path.as_str(),
-        file_system::AccessFlags::Write.into(),
-    )
-    .await
-    .unwrap();
-    for prefix in prefixes {
-        file.control(ADD_IP_ADDRESS, &IpCidrAbi::from(prefix.clone()))
-            .await
-            .unwrap();
-    }
-    file.close(file_system).await.unwrap();
+    let device = Tap {
+        device: Loopback::new(Medium::Ethernet),
+        sent,
+    };
+    let network = crate::tests::second_manager(name, device, prefixes).await;
 
     let label = String::from("test-host");
     let message_size = services.message_size(label.len());
