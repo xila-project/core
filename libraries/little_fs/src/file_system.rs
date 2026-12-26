@@ -133,6 +133,35 @@ impl MountedFileSystem {
         self.last_inode += 1;
         Ok(self.last_inode)
     }
+
+    fn recover(&mut self) -> Result<()> {
+        if !self.recovery_required {
+            return Ok(());
+        }
+        if !self.native.mlist.is_null() {
+            return Err(io_error::Kind::InputOutput);
+        }
+
+        // Mount reads the committed move state from disk. Keep the old mount
+        // blocked if recovery fails, so the next operation can try again.
+        let mut recovered = littlefs::lfs_t::default();
+        unsafe {
+            convert_result(littlefs::lfs_mount(&mut recovered, self.native.cfg))?;
+            littlefs::lfs_unmount(&mut self.native);
+        }
+        self.native = recovered;
+        self.recovery_required = false;
+        Ok(())
+    }
+}
+
+// The caller must pass a mounted file system that owns its configuration.
+unsafe fn release_mount(native: &mut littlefs::lfs_t) {
+    let configuration = native.cfg.cast_mut().cast::<Configuration>();
+    unsafe {
+        littlefs::lfs_unmount(native);
+        drop(Box::from_raw(configuration));
+    }
 }
 
 impl Drop for MountedFileSystem {

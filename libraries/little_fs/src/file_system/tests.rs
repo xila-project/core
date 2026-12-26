@@ -677,6 +677,32 @@ fn each_new_entry_gets_an_inode_that_stays_and_is_not_used_again() {
 }
 
 #[test]
+fn an_open_with_create_numbers_an_existing_file_without_an_inode() {
+    let fs = initialize();
+    let path = Path::new("/old");
+    FileSystemOperations::create_file(&fs, path, &Attributes::new()).unwrap();
+    // The attributes of a file from before the inodes.
+    let stored = attributes_with_kind(Kind::File as u8);
+    store_attributes(&fs, c"/old", &stored[..size_of::<InternalAttributes>()]);
+    let inode = || {
+        let mut attributes = Attributes::new().set_mask(AttributeFlags::Inode);
+        FileSystemOperations::get_attributes(&fs, path, &mut attributes).unwrap();
+        *attributes.get_inode().unwrap()
+    };
+    assert_eq!(inode(), 0);
+
+    let flags = Flags::new(
+        file_system::AccessFlags::Write,
+        Some(CreateFlags::Create),
+        None,
+    );
+    let mut file = Context::new_empty();
+    fs.lookup_file(&mut file, path, flags).unwrap();
+    BaseOperations::close(&fs, &mut file).unwrap();
+    assert!(inode() > 1 << 32);
+}
+
+#[test]
 fn directory_listing_falls_back_to_zero_when_attributes_are_missing() {
     let fs = initialize();
     fs.operation(|native| {
