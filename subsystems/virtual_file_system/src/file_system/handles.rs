@@ -185,36 +185,47 @@ impl VirtualFileSystem {
         )
     }
 
-    pub async fn open<'a>(
+    pub fn open<'a>(
         &'a self,
         path: &impl AsRef<Path>,
         flags: Flags,
         task: TaskIdentifier,
-    ) -> Result<File<'a>> {
-        self.open_with_root(
-            path.as_ref(),
-            flags,
-            task,
-            None,
-            true,
-            Permissions::FILE_DEFAULT,
-            false,
-        )
-        .await
-        .map(|(file, _)| file)
+    ) -> impl Future<Output = Result<File<'a>>> {
+        self.open_path(path.as_ref(), flags, task, Permissions::FILE_DEFAULT)
     }
 
     /// Open a file; a file that the call creates gets `permissions` instead of
     /// `Permissions::FILE_DEFAULT`, from its creation on. An existing file
     /// keeps its permissions.
-    pub async fn open_with_permissions<'a>(
+    pub fn open_with_permissions<'a>(
         &'a self,
         path: &impl AsRef<Path>,
         flags: Flags,
         task: TaskIdentifier,
         permissions: Permissions,
+    ) -> impl Future<Output = Result<File<'a>>> {
+        self.open_path(path.as_ref(), flags, task, permissions)
+    }
+
+    #[inline(never)]
+    fn open_path<'a>(
+        &'a self,
+        path: &Path,
+        flags: Flags,
+        task: TaskIdentifier,
+        permissions: Permissions,
+    ) -> SingleCopy<impl Future<Output = Result<File<'a>>>> {
+        single_copy(self.open_path_body(path, flags, task, permissions))
+    }
+
+    async fn open_path_body<'a>(
+        &'a self,
+        path: &Path,
+        flags: Flags,
+        task: TaskIdentifier,
+        permissions: Permissions,
     ) -> Result<File<'a>> {
-        self.open_with_root(path.as_ref(), flags, task, None, true, permissions, false)
+        self.open_with_root(path, flags, task, None, true, permissions, false)
             .await
             .map(|(file, _)| file)
     }
