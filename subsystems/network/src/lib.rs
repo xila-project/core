@@ -210,13 +210,14 @@ mod tests {
         }
     }
 
-    /// A second manager whose only interface is a loopback link that a test can lose.
-    /// Call it from one test only.
-    #[cfg(feature = "mqtt")]
-    pub(crate) async fn initialize_lossy() -> (
-        &'static crate::Manager,
-        &'static portable_atomic::AtomicBool,
-    ) {
+    /// A second manager whose only interface is `device`, named `name`, with
+    /// `prefixes`. Each test needs its own name.
+    #[cfg(any(feature = "mqtt", feature = "multicast_dns"))]
+    pub(crate) async fn second_manager(
+        name: &'static str,
+        device: impl smoltcp::phy::Device + Send + 'static,
+        prefixes: &[IpCidr],
+    ) -> &'static crate::Manager {
         initialize().await;
         let (task_manager, virtual_file_system, time_manager, random_device) =
             crate::test_manager().test_parts();
@@ -226,23 +227,14 @@ mod tests {
             time_manager,
             random_device,
         )));
-        let lost: &'static portable_atomic::AtomicBool =
-            Box::leak(Box::new(portable_atomic::AtomicBool::new(false)));
         let spawner = task::test_executor::new_thread_executor(task_manager).await;
         let task = task::Manager::ROOT_TASK_IDENTIFIER;
 
         task_manager
-            .spawn_send(task, "Mount lossy", Some(spawner), move |_| async move {
+            .spawn_send(task, "Mount second", Some(spawner), move |_| async move {
                 let (_, controller_device) = crate::create_loopback_device();
-                let device = LossyLoopback {
-                    device: smoltcp::phy::FaultInjector::new(
-                        smoltcp::phy::Loopback::new(smoltcp::phy::Medium::Ip),
-                        1,
-                    ),
-                    lost,
-                };
                 network_manager
-                    .mount_interface(task, "lossy0", device, controller_device, None)
+                    .mount_interface(task, name, device, controller_device, None)
                     .await
             })
             .unwrap()
@@ -251,23 +243,44 @@ mod tests {
             .await
             .unwrap();
 
+        let path = alloc::format!("/devices/network/{name}");
         let mut file = File::open(
             virtual_file_system,
             task,
-            "/devices/network/lossy0",
+            path.as_str(),
             AccessFlags::Write.into(),
         )
         .await
         .unwrap();
-        file.control(
-            ADD_IP_ADDRESS,
-            &IpCidrAbi::from(IpCidr::new_ipv4([127, 0, 0, 1], 8)),
-        )
-        .await
-        .unwrap();
+        for prefix in prefixes {
+            file.control(ADD_IP_ADDRESS, &IpCidrAbi::from(prefix.clone()))
+                .await
+                .unwrap();
+        }
         file.close(virtual_file_system).await.unwrap();
 
-        (network_manager, lost)
+        network_manager
+    }
+
+    /// A second manager whose only interface is a loopback link that a test can lose.
+    /// Call it from one test only.
+    #[cfg(feature = "mqtt")]
+    pub(crate) async fn initialize_lossy() -> (
+        &'static crate::Manager,
+        &'static portable_atomic::AtomicBool,
+    ) {
+        let lost: &'static portable_atomic::AtomicBool =
+            Box::leak(Box::new(portable_atomic::AtomicBool::new(false)));
+        let device = LossyLoopback {
+            device: smoltcp::phy::FaultInjector::new(
+                smoltcp::phy::Loopback::new(smoltcp::phy::Medium::Ip),
+                1,
+            ),
+            lost,
+        };
+        let prefixes = [IpCidr::new_ipv4([127, 0, 0, 1], 8)];
+
+        (second_manager("lossy0", device, &prefixes).await, lost)
     }
 
     #[task::test]

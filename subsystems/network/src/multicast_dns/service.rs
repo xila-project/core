@@ -25,7 +25,7 @@ use super::{
     HOP_LIMIT, IPV4_GROUP, IPV6_GROUP, PORT,
     configuration::{self, Configuration, MAXIMUM_HOST_NAME_LENGTH},
     groups,
-    message::{self, Addresses, Event, Name},
+    message::{self, Addresses, Event, Name, Question},
 };
 use crate::{Manager, Port, UdpSocket};
 use io_error::Result;
@@ -79,6 +79,10 @@ const ANNOUNCEMENT_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The time between two checks of the addresses of the interface.
 const ADDRESS_CHECK_INTERVAL: Duration = Duration::from_secs(10);
+
+/// A unicast question gets a multicast answer for a record that was not
+/// multicast within a quarter of its time to live (RFC 6762 section 5.4).
+const REFRESH_INTERVAL: Duration = Duration::from_secs(message::TIME_TO_LIVE as u64 / 4);
 
 /// A record is not sent to the group again within this time (RFC 6762
 /// section 6).
@@ -195,6 +199,100 @@ fn default_base(hardware_address: Option<[u8; 6]>, random: u32) -> String {
     }
 }
 
+/// The records that have their own multicast time: the IPv4 addresses, the
+/// IPv6 addresses, the list of the service types and each service.
+const RECORD_COUNT: usize = cfg_select! {
+    feature = "multicast_dns_services" => { 3 + message::services::MAXIMUM_SERVICES }
+    _ => { 2 }
+};
+
+/// The monotonic time of the last multicast of each record to each group, IPv4
+/// first, in milliseconds that wrap after 49 days.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MulticastTimes([[u32; RECORD_COUNT]; 2]);
+
+impl MulticastTimes {
+    /// No record has a multicast within the last 24 days.
+    fn new(now: Duration) -> Self {
+        let long_ago = (now.as_millis() as u32).wrapping_sub(1 << 31);
+        Self([[long_ago; RECORD_COUNT]; 2])
+    }
+
+    /// Remove from `question` the records that were multicast to the group of
+    /// `peer` less than `interval` ago.
+    fn hold_back(
+        &self,
+        peer: IpAddress,
+        now: Duration,
+        interval: Duration,
+        question: &mut Question,
+    ) {
+        let times = &self.0[usize::from(matches!(peer, IpAddress::Ipv6(_)))];
+        let recent = |record: usize| {
+            (now.as_millis() as u32).wrapping_sub(times[record]) < interval.as_millis() as u32
+        };
+        question.known_ipv4 |= recent(0);
+        question.known_ipv6 |= recent(1);
+        #[cfg(feature = "multicast_dns_services")]
+        question.services.retain(|record| !recent(2 + record));
+    }
+
+    /// Store the time of the records in the answer to `question`.
+    fn record(
+        &mut self,
+        peer: IpAddress,
+        now: Duration,
+        question: &Question,
+        addresses: &Addresses,
+    ) {
+        let times = &mut self.0[usize::from(matches!(peer, IpAddress::Ipv6(_)))];
+        let now = now.as_millis() as u32;
+        #[cfg(feature = "multicast_dns_services")]
+        let has_services = {
+            let mut has_services = false;
+            question.services.for_each(|record| {
+                times[2 + record] = now;
+                has_services |= record != 0;
+            });
+            has_services
+        };
+        #[cfg(not(feature = "multicast_dns_services"))]
+        let has_services = false;
+        // An answer has the addresses of both families, unless it only lists
+        // the service types.
+        let has_addresses = question.wants_ipv4 || question.wants_ipv6 || has_services;
+        for (record, known, wanted, has) in [
+            (
+                0,
+                question.known_ipv4,
+                question.wants_ipv4,
+                addresses.first_ipv4().is_some(),
+            ),
+            (
+                1,
+                question.known_ipv6,
+                question.wants_ipv6,
+                addresses.first_ipv6().is_some(),
+            ),
+        ] {
+            if !known && (wanted || (has && has_addresses)) {
+                times[record] = now;
+            }
+        }
+    }
+
+    /// Store the time of an announcement. It has each record but number 2, the
+    /// list of the service types.
+    fn record_announcement(&mut self, peer: IpAddress, now: Duration) {
+        let times = &mut self.0[usize::from(matches!(peer, IpAddress::Ipv6(_)))];
+        for (record, time) in times.iter_mut().enumerate() {
+            if record != 2 {
+                *time = now.as_millis() as u32;
+            }
+        }
+    }
+}
+
 /// The state of the responder between two messages.
 struct Responder {
     network: &'static Manager,
@@ -204,10 +302,11 @@ struct Responder {
     addresses: Addresses,
     #[cfg_attr(not(feature = "multicast_dns_services"), allow(dead_code))]
     services: Services,
-    /// The monotonic time of the last multicast answer or announcement.
-    last_multicast: Option<Duration>,
+    multicast_times: MulticastTimes,
     /// The start of the present second, and its number of unicast answers.
     unicast_answers: (Duration, u8),
+    /// A unicast answer was queued after the last multicast message.
+    unicast_queued: bool,
     transmit_deadline: Option<Instant>,
     /// The message that is being built, allocated once.
     scratch: Box<[u8]>,
@@ -268,8 +367,9 @@ async fn run(
         label: choose_label(&base, None),
         addresses: Addresses::new(),
         services,
-        last_multicast: None,
+        multicast_times: MulticastTimes::new(time.monotonic_now()),
         unicast_answers: (Duration::ZERO, 0),
+        unicast_queued: false,
         transmit_deadline: None,
         scratch: alloc::vec![0u8; message_size].into_boxed_slice(),
     };
@@ -338,6 +438,7 @@ impl Responder {
         // Drop datagrams from before the first probe as well as sends from the
         // previous session.
         self.socket.with_mutable(reset_binding).await;
+        self.unicast_queued = false;
         self.transmit_deadline = None;
 
         for _ in 0..PROBE_COUNT {
@@ -381,8 +482,9 @@ impl Responder {
         let services = self.services;
         let time = self.time;
         let scratch = &mut self.scratch;
-        let last_multicast = &mut self.last_multicast;
+        let multicast_times = &mut self.multicast_times;
         let unicast_answers = &mut self.unicast_answers;
+        let unicast_queued = &mut self.unicast_queued;
         let transmit_deadline = &mut self.transmit_deadline;
         poll_fn(|context| {
             self.socket
@@ -412,34 +514,72 @@ impl Responder {
                             Event::Question(question)
                                 if !probing && (!legacy || route.unicast_source.is_some()) =>
                             {
-                                let (destination, local_address) =
-                                    route.destination(legacy || question.unicast);
-                                let now = time.monotonic_now();
-                                let multicast = destination == route.group;
-                                let is_allowed = if multicast {
-                                    multicast_allowed(*last_multicast, now, question.probe)
-                                } else {
-                                    unicast_allowed(unicast_answers, now)
+                                let write = |scratch: &mut [u8], question: &Question| {
+                                    cfg_select! {
+                                        feature = "multicast_dns_services" => {
+                                            services.write_answer(
+                                                scratch, &name, &addresses, question, legacy,
+                                            )
+                                        }
+                                        _ => {
+                                            message::write_answer(
+                                                scratch, &name, &addresses, question, legacy,
+                                            )
+                                        }
+                                    }
                                 };
-                                if !is_allowed {
+                                let peer = route.peer.addr;
+                                let now = time.monotonic_now();
+                                let mut question = question;
+                                let (mut destination, mut local_address) =
+                                    route.destination(legacy || question.unicast);
+                                // RFC 6762 section 5.4: refresh the caches of
+                                // the other hosts.
+                                if destination != route.group && !legacy && !route.direct {
+                                    let mut stale = question;
+                                    multicast_times.hold_back(
+                                        peer,
+                                        now,
+                                        REFRESH_INTERVAL,
+                                        &mut stale,
+                                    );
+                                    // The host that probes decides after 750 ms,
+                                    // so its answer must not wait behind another
+                                    // unicast answer.
+                                    let is_blocked = *unicast_queued && socket.send_queue() != 0;
+                                    if (question.probe && is_blocked)
+                                        || write(scratch, &stale).is_some_and(|length| length != 0)
+                                    {
+                                        (destination, local_address) = route.destination(false);
+                                    }
+                                }
+                                let multicast = destination == route.group;
+                                if multicast {
+                                    let interval = if question.probe {
+                                        MINIMUM_PROBE_RESPONSE_INTERVAL
+                                    } else {
+                                        MINIMUM_MULTICAST_INTERVAL
+                                    };
+                                    multicast_times.hold_back(peer, now, interval, &mut question);
+                                } else if !unicast_allowed(unicast_answers, now) {
                                     continue;
                                 }
-                                #[cfg(feature = "multicast_dns_services")]
-                                let length = services
-                                    .write_answer(scratch, &name, &addresses, &question, legacy);
-                                #[cfg(not(feature = "multicast_dns_services"))]
-                                let length = message::write_answer(
-                                    scratch, &name, &addresses, &question, legacy,
-                                );
-                                let Some(length) = length else {
+                                let Some(length) = write(scratch, &question) else {
                                     continue;
                                 };
-                                if length != 0
-                                    && send(socket, &scratch[..length], destination, local_address)
-                                        .is_ok()
-                                    && multicast
-                                {
-                                    *last_multicast = Some(now);
+                                if length == 0 {
+                                    continue;
+                                }
+                                if multicast {
+                                    drop_unicast_answers(socket, unicast_queued, transmit_deadline);
+                                }
+                                let message = &scratch[..length];
+                                if send(socket, message, destination, local_address).is_ok() {
+                                    if multicast {
+                                        multicast_times.record(peer, now, &question, &addresses);
+                                    } else {
+                                        *unicast_queued = true;
+                                    }
                                 }
                             }
                             _ => {}
@@ -485,18 +625,21 @@ impl Responder {
         .expect("the scratch buffer fits every message");
         let scratch = &self.scratch[..length];
         let time = self.time;
-        let last_multicast = &mut self.last_multicast;
+        let multicast_times = &mut self.multicast_times;
+        let unicast_queued = &mut self.unicast_queued;
+        let transmit_deadline = &mut self.transmit_deadline;
         poll_fn(|context| {
             self.socket
                 .poll_with_interface(context, |socket, subnets, _| {
                     if Addresses::from(subnets) != addresses {
                         return Poll::Ready(false);
                     }
+                    drop_unicast_answers(socket, unicast_queued, transmit_deadline);
                     for (group, source) in groups(&addresses) {
                         if send(socket, scratch, IpEndpoint::new(group, PORT), source).is_ok()
                             && announcement
                         {
-                            *last_multicast = Some(time.monotonic_now());
+                            multicast_times.record_announcement(group, time.monotonic_now());
                         }
                     }
                     Poll::Ready(true)
@@ -513,6 +656,23 @@ fn reset_binding(socket: &mut udp::Socket<'_>) {
         .expect("a closed socket can bind to the multicast DNS port");
 }
 
+/// Make room for a multicast message. A unicast answer can wait for the
+/// hardware address of a host that never answers. It is at the head of the only
+/// queue, so each message behind it would wait with it until the deadline
+/// discards all of them. A querier repeats its question, so discard the queue.
+/// This also discards the datagrams that wait in the receive buffer, which is
+/// cheaper than a second socket for the unicast answers.
+fn drop_unicast_answers(
+    socket: &mut udp::Socket<'_>,
+    queued: &mut bool,
+    deadline: &mut Option<Instant>,
+) {
+    if core::mem::take(queued) && socket.send_queue() != 0 {
+        reset_binding(socket);
+        *deadline = None;
+    }
+}
+
 /// Keep the same deadline until the queue drains. Closing and rebinding the
 /// socket drops a datagram even if smoltcp is still waiting for its neighbour.
 fn expire_transmit_queue(
@@ -527,15 +687,6 @@ fn expire_transmit_queue(
         *deadline = None;
     }
     *deadline
-}
-
-fn multicast_allowed(last: Option<Duration>, now: Duration, probe: bool) -> bool {
-    let interval = if probe {
-        MINIMUM_PROBE_RESPONSE_INTERVAL
-    } else {
-        MINIMUM_MULTICAST_INTERVAL
-    };
-    last.is_none_or(|last| now.saturating_sub(last) >= interval)
 }
 
 /// Count a unicast answer. Return whether the responder can send it.
@@ -628,6 +779,9 @@ fn send(
 }
 
 #[cfg(test)]
+mod interface_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{message::MAXIMUM_MESSAGE_SIZE, *};
     use crate::{UdpMetadata, sntp::support::host_time_manager, tests::initialize};
@@ -717,8 +871,9 @@ mod tests {
             label: String::from("conflict-host"),
             addresses,
             services: Services::default(),
-            last_multicast: None,
+            multicast_times: MulticastTimes::new(Duration::ZERO),
             unicast_answers: (Duration::ZERO, 0),
+            unicast_queued: false,
             transmit_deadline: None,
             scratch: alloc::vec![0u8; MAXIMUM_MESSAGE_SIZE].into_boxed_slice(),
         }
@@ -781,13 +936,14 @@ mod tests {
             responder.listen(Duration::from_secs(1), false).await,
             Some(SessionEnd::Restart)
         );
+        let never = responder.multicast_times;
         assert!(!responder.send_to_groups(true).await);
-        assert!(responder.last_multicast.is_none());
+        assert_eq!(responder.multicast_times, never);
 
         responder.addresses = responder.socket.interface_addresses().await;
         assert!(responder.send_to_groups(false).await);
-        assert!(
-            responder.last_multicast.is_none(),
+        assert_eq!(
+            responder.multicast_times, never,
             "a probe is not an announcement"
         );
         responder.socket.close().await;
@@ -910,16 +1066,28 @@ mod tests {
     }
 
     #[test]
-    fn a_multicast_probe_answer_has_a_250_millisecond_interval() {
-        let last = Some(Duration::from_secs(1));
-        assert!(!multicast_allowed(last, Duration::from_millis(1_249), true));
-        assert!(multicast_allowed(last, Duration::from_millis(1_250), true));
-        assert!(!multicast_allowed(
-            last,
-            Duration::from_millis(1_250),
-            false
-        ));
-        assert!(multicast_allowed(last, Duration::from_secs(2), false));
+    fn each_record_has_its_own_multicast_interval() {
+        let ipv4 = IpAddress::v4(192, 0, 2, 2);
+        let ipv6 = IpAddress::v6(0xfe80, 0, 0, 0, 0, 0, 0, 2);
+        let addresses = Addresses::from(ipv4_subnets().as_slice());
+        let start = Duration::from_secs(10);
+        let wants_ipv4 = Question {
+            wants_ipv4: true,
+            known_ipv6: true,
+            ..Question::default()
+        };
+        let mut times = MulticastTimes::new(start);
+        times.record(ipv4, start, &wants_ipv4, &addresses);
+
+        let held_back = |peer, milliseconds| {
+            let mut question = Question::default();
+            let now = start + Duration::from_millis(milliseconds);
+            times.hold_back(peer, now, MINIMUM_MULTICAST_INTERVAL, &mut question);
+            (question.known_ipv4, question.known_ipv6)
+        };
+        assert_eq!(held_back(ipv4, 999), (true, false));
+        assert_eq!(held_back(ipv4, 1_000), (false, false));
+        assert_eq!(held_back(ipv6, 0), (false, false), "another group");
     }
 
     #[test]
@@ -960,6 +1128,11 @@ mod tests {
             }
         }
         let path = file_system::Path::from_str(configuration::CONFIGURATION_PATH);
+        assert_eq!(
+            configuration::load(file_system, task).await,
+            Configuration::default(),
+            "no file"
+        );
         for contents in [br#"{"enabled":false}"#.as_slice(), b"invalid JSON"] {
             let mut file = virtual_file_system::File::open(
                 file_system,

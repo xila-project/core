@@ -1,10 +1,11 @@
 //! A multicast DNS responder: the board is reachable as `<host name>.local`.
 //!
 //! The responder serves A and AAAA records for one name on one interface.
-//! It uses one multicast rate limit for all records. It answers unicast-bit
-//! queries without the periodic multicast refresh from RFC 6762 section 5.4.
-//! It sends no negative NSEC records (section 6.1) and treats competing
-//! probes as conflicts without the tie-break procedure (section 8.2).
+//! It sends no negative NSEC records (RFC 6762 section 6.1) and treats
+//! competing probes as conflicts without the tie-break procedure
+//! (section 8.2). It checks the addresses of the interface every ten seconds,
+//! so it misses a link that is lost and returns with the same address between
+//! two checks, and does not probe again.
 //! It handles known answers within one query packet. Reverse lookups and
 //! caching of other hosts' records are outside its scope. The feature
 //! `multicast_dns_services` announces services (RFC 6763, decision 0420).
@@ -14,7 +15,9 @@
 //! remaining address responder work.
 //!
 //! See [0349](../../../documentation/decisions/0349-write-a-minimal-multicast-dns-responder.md)
-//! for the implementation decision and size measurements.
+//! for the implementation decision and size measurements, and
+//! [0449](../../../documentation/decisions/0449-limit-multicast-dns-answers-for-each-record.md)
+//! for the multicast times and the send queue.
 
 use core::net::{Ipv4Addr, Ipv6Addr};
 
