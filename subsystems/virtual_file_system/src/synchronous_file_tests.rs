@@ -67,6 +67,7 @@ fn check_rejected_duplicate(device: &'static CloseDevice) {
         users_manager,
         time_manager,
         memory_file_system::FileSystem::new(),
+        1,
     )));
 
     // `SynchronousFile::new` leaves `device_inode` as `None`. The retain of a

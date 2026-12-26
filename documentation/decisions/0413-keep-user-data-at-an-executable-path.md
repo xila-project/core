@@ -19,8 +19,9 @@ node stays on a persistent file system after a restart.
 ## Decision
 
 The mount takes over a node that exists. It writes the node only if the inode,
-owner, group or permissions change. It keeps the inode of the node if no other
-device has it.
+owner, group or permissions change. It keeps the inode of the node if the inode
+has a node generation and no other device has it
+([0414](0414-give-each-start-its-own-device-inodes.md)).
 If the node gets a new inode, the mount gives back the reference of the node to
 its previous device, as a removal does
 ([0404](0404-free-the-entry-of-a-removed-device.md)).
@@ -75,10 +76,9 @@ The ways out are:
 The console transfer session helps only for a login of root, because it has the
 permissions of the logged-in user.
 
-A node of a program that the system no longer mounts stays. Its inode can be the
-inode of another device, and the old path then opens that device
-([Core #1466](https://github.com/xila-project/core/issues/1466)). This was so
-before this decision.
+A node of a program that the system no longer mounts stays. It has the number of
+an earlier start or no number. If the number of this start is different, the
+node names no device, and an open of it gives `StaleHandle` (record 0414).
 
 A node does not tell which executable made it. A node of another device at the
 path is taken over, as before when the mount removed it.

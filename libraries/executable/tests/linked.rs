@@ -327,7 +327,7 @@ async fn setup() -> (&'static ExecutableContext, TaskIdentifier) {
     let file_system =
         little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, file_system).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, file_system, 1).unwrap(),
     ));
     let context = Box::leak(Box::new(ExecutableContext::new(tasks, users, vfs, time)));
     vfs.mount_character_device(parent, "/sink", Sink)

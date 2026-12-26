@@ -93,7 +93,7 @@ async fn initialize_with_device(
     let file_system = little_fs::FileSystem::new(device, options).unwrap();
 
     let virtual_file_system = Box::leak(Box::new(
-        virtual_file_system::initialize(task_instance, users_manager, time_manager, file_system)
+        virtual_file_system::initialize(task_instance, users_manager, time_manager, file_system, 1)
             .unwrap(),
     ));
 
@@ -452,7 +452,11 @@ mod device_mount_failures {
 
             vfs.mount_static(task, path, item).await.unwrap();
             let statistics = vfs.get_statistics(&path).await.unwrap();
-            assert_eq!(statistics.inode, 1, "failed mount used a device inode");
+            assert_eq!(
+                statistics.inode,
+                (1 << 32) + 1,
+                "failed mount used a device inode"
+            );
             File::open(vfs, task, path, AccessFlags::Read.into())
                 .await
                 .unwrap()
@@ -493,13 +497,27 @@ mod device_mount_failures {
     #[task::test]
     async fn removed_device_frees_its_inode_after_the_last_close() {
         let (task, vfs) = initialize().await;
-        // Only a file system that does not store inodes releases an entry.
         vfs.mount_file_system(memory_file_system::FileSystem::new(), "/devices", task)
             .await
             .unwrap();
         let inode =
             async |path: &'static str| vfs.get_statistics(&Path::new(path)).await.unwrap().inode;
+        // The inodes of a start are above its number, here 1.
+        let inode = async |path: &'static str| inode(path).await - (1 << 32);
+        // `/devices` does not store inodes. The root file system does.
         for (first, second, third, item) in [
+            (
+                "/block",
+                "/block_2",
+                "/block_3",
+                ItemStatic::BlockDevice(failing_device(false, false)),
+            ),
+            (
+                "/character",
+                "/character_2",
+                "/character_3",
+                ItemStatic::CharacterDevice(failing_device(false, false)),
+            ),
             (
                 "/devices/block",
                 "/devices/block_2",
@@ -2992,7 +3010,7 @@ async fn initialize_on(
     let file_system =
         little_fs::FileSystem::get_or_format(device, little_fs::Options::new(256)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time_manager, file_system)
+        virtual_file_system::initialize(task_manager, users_manager, time_manager, file_system, 1)
             .unwrap(),
     ));
     (task, vfs)
@@ -3549,6 +3567,8 @@ async fn embedded_boot_writes_nothing_after_a_reset() {
                 users_manager,
                 time_manager,
                 root,
+                // A kept node must not be written for the new number.
+                boot as u32 + 1,
                 MountOptions::new().with_access_time_policy(AccessTimePolicy::Never),
             )
             .unwrap(),
@@ -3669,6 +3689,7 @@ async fn default_hierarchy_over_memory_devices_writes_nothing_on_second_boot() {
             users_manager,
             time_manager,
             root_file_system,
+            1,
         )
         .unwrap(),
     ));
@@ -3721,6 +3742,7 @@ async fn memory_file_system_mounted_on_devices_avoids_little_fs_writes() {
             users_manager,
             time_manager,
             root_file_system,
+            1,
         )
         .unwrap(),
     ));
@@ -6983,12 +7005,14 @@ mod device_entries {
         ));
         let task = tasks.get_current_task_identifier().await;
         let options = little_fs::Options::new(256);
+        // Only the first start formats. Each start has its own number.
+        let generation = if format { 1 } else { 2 };
         if format {
             little_fs::FileSystem::format(device, options).unwrap();
         }
         let root = little_fs::FileSystem::new(device, options).unwrap();
         let vfs = Box::leak(Box::new(
-            virtual_file_system::initialize(tasks, users, time, root).unwrap(),
+            virtual_file_system::initialize(tasks, users, time, root, generation).unwrap(),
         ));
         vfs.mount_file_system(memory_file_system::FileSystem::new(), "/devices", task)
             .await
@@ -7021,7 +7045,7 @@ mod device_entries {
     }
 
     // A firmware replaces each node of an earlier start. Here the next start has
-    // one more device, so the old inode is that of a live device.
+    // one more device, and the old inode must not name it.
     #[task::test]
     async fn replacing_a_stale_node_keeps_the_live_device() {
         for operation in ["remove", "unmount", "rename"] {
@@ -7035,7 +7059,11 @@ mod device_entries {
             mount(vfs, task, "/devices/graphical_shell", 2).await;
             match operation {
                 "remove" => vfs.remove(task, "/application").await.unwrap(),
-                "unmount" => vfs.unmount("/application", false).await.unwrap(),
+                "unmount" => {
+                    let result = vfs.unmount("/application", false).await;
+                    assert_eq!(result, Err(Kind::StaleHandle));
+                    vfs.remove(task, "/application").await.unwrap();
+                }
                 _ => {
                     mount(vfs, task, "/replacement", 8).await;
                     vfs.rename(task, &"/replacement", &"/application")
@@ -7085,7 +7113,7 @@ mod device_entries {
                 .await
                 .unwrap()
                 .inode,
-            1
+            (1 << 32) + 1
         );
         for (path, value) in [
             ("/devices/b", 1),
@@ -7115,7 +7143,7 @@ mod device_entries {
             .get_statistics(&Path::from_str("/devices/b"))
             .await
             .unwrap();
-        assert_eq!(statistics.inode, 1);
+        assert_eq!(statistics.inode, (1 << 32) + 1);
         assert_eq!(read(vfs, task, "/devices/a").await, Ok(2));
         assert_eq!(read(vfs, task, "/devices/b").await, Ok(3));
     }
@@ -7146,6 +7174,7 @@ async fn a_mount_over_a_node_keeps_each_entry_that_can_hold_data() {
             Box::leak(Box::new(users::Manager::new())),
             time_manager,
             little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap(),
+            1,
         )
         .unwrap(),
     ));
@@ -7208,4 +7237,139 @@ async fn a_mount_over_a_node_keeps_each_entry_that_can_hold_data() {
             .kind,
         file_system::Kind::SymbolicLink
     );
+}
+
+/// Start a virtual file system over `device`, as after a reset. The nodes of
+/// devices and pipes of an earlier start stay on the device.
+#[cfg(target_os = "linux")]
+fn restart(
+    device: &'static CountingBlockDevice,
+    node_generation: u32,
+) -> &'static VirtualFileSystem {
+    let time_manager = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let root = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
+    Box::leak(Box::new(
+        virtual_file_system::initialize(
+            task::get_instance(),
+            Box::leak(Box::new(users::Manager::new())),
+            time_manager,
+            root,
+            node_generation,
+        )
+        .unwrap(),
+    ))
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn removal_of_an_old_pipe_node_keeps_the_pipes_of_this_start() {
+    let task = task::get_instance().get_current_task_identifier().await;
+    let device = CountingBlockDevice::new_static();
+    little_fs::FileSystem::format(device, little_fs::Options::new(256)).unwrap();
+    restart(device, 1)
+        .create_named_pipe(&"/old_pipe", 64, task)
+        .await
+        .unwrap();
+
+    let virtual_file_system = restart(device, 2);
+    virtual_file_system
+        .create_named_pipe(&"/new_pipe", 64, task)
+        .await
+        .unwrap();
+    virtual_file_system.remove(task, "/old_pipe").await.unwrap();
+
+    let pipe = File::open(
+        virtual_file_system,
+        task,
+        "/new_pipe",
+        AccessFlags::READ_WRITE.into(),
+    )
+    .await;
+    assert!(pipe.is_ok(), "the new pipe is gone: {:?}", pipe.err());
+    pipe.unwrap().close(virtual_file_system).await.unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+async fn a_node_of_an_old_device_does_not_open_another_device() {
+    let task = task::get_instance().get_current_task_identifier().await;
+    let device = CountingBlockDevice::new_static();
+    little_fs::FileSystem::format(device, little_fs::Options::new(256)).unwrap();
+    restart(device, 1)
+        .mount_character_device(task, "/old_device", drivers_core::NullDevice)
+        .await
+        .unwrap();
+
+    let virtual_file_system = restart(device, 2);
+    virtual_file_system
+        .mount_character_device(task, "/new_device", LoopbackCharacterDevice::new())
+        .await
+        .unwrap();
+
+    let old = File::open(
+        virtual_file_system,
+        task,
+        "/old_device",
+        AccessFlags::Read.into(),
+    )
+    .await;
+    assert_matches!(
+        old.map(|_| "opened a device"),
+        Err(io_error::Kind::StaleHandle)
+    );
+}
+
+// A system without a node generation gave the same low inodes to different
+// nodes at different starts.
+#[cfg(target_os = "linux")]
+#[test]
+async fn a_mount_does_not_keep_an_inode_without_a_generation() {
+    use file_system::FileSystemOperations as _;
+
+    let task = task::get_instance().get_current_task_identifier().await;
+    let device = CountingBlockDevice::new_static();
+    little_fs::FileSystem::format(device, little_fs::Options::new(256)).unwrap();
+    let raw = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
+    let attributes = file_system::Attributes::new()
+        .set_kind(file_system::Kind::CharacterDevice)
+        .set_inode(3)
+        .set_user(users::UserIdentifier::ROOT)
+        .set_group(users::GroupIdentifier::ROOT)
+        .set_permissions(file_system::Permissions::EXECUTABLE);
+    for path in ["/first", "/second"] {
+        raw.create_file(Path::from_str(path), &attributes).unwrap();
+    }
+    drop(raw);
+
+    // 0 must not give inodes without a generation.
+    let virtual_file_system = restart(device, 0);
+    virtual_file_system
+        .mount_character_device_over_node(
+            task,
+            Path::from_str("/first"),
+            &STATIC_SERIAL_DEVICE,
+            file_system::Permissions::EXECUTABLE,
+        )
+        .await
+        .unwrap();
+
+    let second = File::open(
+        virtual_file_system,
+        task,
+        "/second",
+        AccessFlags::Read.into(),
+    )
+    .await;
+    assert_matches!(
+        second.map(|_| "opened a device"),
+        Err(io_error::Kind::StaleHandle)
+    );
+
+    let first = virtual_file_system
+        .get_statistics(&Path::from_str("/first"))
+        .await
+        .unwrap();
+    assert_eq!(first.inode, (1 << 32) + 1);
 }

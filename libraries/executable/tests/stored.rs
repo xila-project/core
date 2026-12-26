@@ -46,7 +46,7 @@ impl Host {
         let device = file_system::MemoryDevice::<512>::new_static(256 * 1024);
         let root = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
         let files = Box::leak(Box::new(
-            virtual_file_system::initialize(tasks, users, time, root).unwrap(),
+            virtual_file_system::initialize(tasks, users, time, root, 1).unwrap(),
         ));
         // SAFETY: the test starts only its own fixture, on the thread of the store.
         let format = Box::leak(Box::new(unsafe { StoredNativeFormat::new(store, STACK) }));

@@ -72,7 +72,7 @@ async fn directory_capabilities_use_confined_lookup() {
     let filesystem =
         little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, filesystem).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, filesystem, 1).unwrap(),
     ));
     vfs.create_directory(task, &"/grant").await.unwrap();
     vfs.create_directory(task, &"/grant/child").await.unwrap();
@@ -395,7 +395,7 @@ async fn install_entropy() -> &'static virtual_file_system::VirtualFileSystem {
         ));
         let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
         let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
-        let vfs = Box::leak(Box::new(VirtualFileSystem::new(tasks, users, time, fs)));
+        let vfs = Box::leak(Box::new(VirtualFileSystem::new(tasks, users, time, fs, 1)));
         vfs.create_directory(parent, &"/devices").await.unwrap();
         vfs.create_directory(parent, &"/devices/random")
             .await
@@ -516,7 +516,7 @@ async fn real_vfs_and_c_client() {
     let device = file_system::MemoryDevice::<512>::new_static(1024 * 512);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, fs, 1).unwrap(),
     ));
     abi_application::initialize(time);
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
@@ -797,7 +797,7 @@ async fn timed_connect_lets_the_executor_idle_until_its_limit() {
     let filesystem =
         little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, filesystem).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, filesystem, 1).unwrap(),
     ));
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
@@ -939,7 +939,7 @@ async fn stackful_file_read_yields_to_executor_peer() {
     let device = file_system::MemoryDevice::<512>::new_static(1024 * 512);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, fs, 1).unwrap(),
     ));
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
@@ -1135,7 +1135,7 @@ async fn fallback_poll_yields_to_input_producer() {
     let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let vfs = Box::leak(Box::new(virtual_file_system::VirtualFileSystem::new(
-        tasks, users, time, fs,
+        tasks, users, time, fs, 1,
     )));
     let input: &'static AtomicUsize = Box::leak(Box::new(AtomicUsize::new(0)));
     vfs.mount_character_device(parent, "/input", Input(input))
@@ -1276,7 +1276,7 @@ async fn process_exit_cancels_suspended_pipe_poll() {
     let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let vfs = Box::leak(Box::new(virtual_file_system::VirtualFileSystem::new(
-        tasks, users, time, fs,
+        tasks, users, time, fs, 1,
     )));
     let host = Box::leak(Box::new(TestHost { tasks, vfs }));
     let (reader, writer) = vfs
@@ -1430,7 +1430,7 @@ async fn stackful_processes_spawn_wait_exit_and_inherit_environment() {
     let device = file_system::MemoryDevice::<512>::new_static(1024 * 512);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, fs, 1).unwrap(),
     ));
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await
@@ -1607,7 +1607,7 @@ async fn standard_streams_stay_off_the_coroutine_stack() {
     let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let vfs = Box::leak(Box::new(virtual_file_system::VirtualFileSystem::new(
-        tasks, users, time, fs,
+        tasks, users, time, fs, 1,
     )));
     let host = Box::leak(Box::new(TestHost { tasks, vfs }));
     for (entry, expected) in [
@@ -1738,7 +1738,7 @@ mod cancellation {
         ));
         let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
         let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
-        let vfs = Box::leak(Box::new(VirtualFileSystem::new(tasks, users, time, fs)));
+        let vfs = Box::leak(Box::new(VirtualFileSystem::new(tasks, users, time, fs, 1)));
         vfs.mount_character_device(task, "/blocked", Blocked(0))
             .await
             .unwrap();

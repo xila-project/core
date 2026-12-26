@@ -797,6 +797,7 @@ async fn release_drops_the_graphics_state_with_its_task_identity() {
         users,
         time,
         memory_file_system::FileSystem::new(),
+        1,
     )));
     let mut state = HostState::new(Vec::new(), None, None, None);
     state.resources.graphics = Some(Box::new(::graphics::call::State::with_file_system(
@@ -1110,6 +1111,7 @@ async fn graphics_window_wait_event_suspends_native_coroutine_until_event_or_tim
         users,
         time,
         memory_file_system::FileSystem::new(),
+        1,
     )));
     let manager: &'static ::graphics::Manager = Box::leak(Box::new(
         ::graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false).await,

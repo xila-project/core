@@ -178,6 +178,15 @@ and each manager adds one `u64` counter, without registration heap allocations.
 These observations are not MCU measurements, a peak-heap benchmark, or a latency
 or binary-size comparison.
 
+## Nodes of an earlier start
+
+A device node or a named pipe node on a persistent file system stays after a
+restart. It names its device or pipe by the inode. Each constructor takes the
+node generation, the upper half of each new inode. The platform gives a number
+that is different at each start, for example a pseudorandom number. An old node
+then does not name a device or a pipe of this start. See record
+[0414](../../documentation/decisions/0414-give-each-start-its-own-device-inodes.md).
+
 ## Design decisions
 
 - [0004. Associate running tasks with user and group identities](../../documentation/decisions/0004-task-identity.md)

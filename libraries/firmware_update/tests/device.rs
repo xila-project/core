@@ -89,7 +89,9 @@ async fn fixture() -> (task::TaskIdentifier, &'static VirtualFileSystem) {
     let options = little_fs::Options::new(256);
     little_fs::FileSystem::format(disk, options).unwrap();
     let fs = little_fs::FileSystem::new(disk, options).unwrap();
-    let vfs = Box::leak(Box::new(VirtualFileSystem::new(manager, users, time, fs)));
+    let vfs = Box::leak(Box::new(VirtualFileSystem::new(
+        manager, users, time, fs, 1,
+    )));
     let task = manager.get_current_task_identifier().await;
     vfs.create_directory(task, &"/devices").await.unwrap();
     vfs.create_directory(task, &"/devices/system")

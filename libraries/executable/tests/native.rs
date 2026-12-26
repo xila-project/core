@@ -201,7 +201,7 @@ async fn executes_c_elf_from_vfs_with_host_services() {
     let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, fs, 1).unwrap(),
     ));
     let mut context = ExecutableContext::new(tasks, users, vfs, time);
     context.formats = const { &[LOADER.registration()] };
@@ -412,7 +412,7 @@ async fn native_process_spawns_waits_and_exits_through_the_host() {
     let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, fs, 1).unwrap(),
     ));
     let mut context = ExecutableContext::new(tasks, users, vfs, time);
     context.formats = const { &[LOADER.registration()] };
@@ -500,7 +500,7 @@ async fn native_program_gets_the_home_of_its_user() {
     let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, fs, 1).unwrap(),
     ));
     let mut context = ExecutableContext::new(tasks, users, vfs, time);
     context.formats = const { &[LOADER.registration()] };
@@ -625,7 +625,7 @@ async fn blocked_world() -> (
     let device = file_system::MemoryDevice::<512>::new_static(128 * 1024);
     let fs = little_fs::FileSystem::new_format(device, little_fs::Options::new(128)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, fs).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, fs, 1).unwrap(),
     ));
     let context = Box::leak(Box::new(ExecutableContext::new(tasks, users, vfs, time)));
     vfs.mount_character_device(parent, "/blocked", Blocked(0))

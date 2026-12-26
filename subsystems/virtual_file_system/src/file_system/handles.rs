@@ -6,8 +6,8 @@ use ::file_system::{CreateFlags, Permission, Permissions};
 use alloc::boxed::Box;
 use core::{future::Future, pin::Pin, ptr};
 use file_system::{
-    AccessFlags, AttributeFlags, Attributes, BaseOperations, Context, FileSystemOperations, Flags,
-    Inode, Kind, Path, StateFlags, Statistics,
+    AccessFlags, AttributeFlags, Attributes, BaseOperations, Context, Flags, Inode, Kind, Path,
+    StateFlags, Statistics,
 };
 use io_error::Result;
 use shared::future::{SingleCopy, single_copy};
@@ -102,22 +102,10 @@ impl VirtualFileSystem {
         });
     }
 
-    /// Release the reference of a device node that left `file_system`. Does
-    /// nothing for the other kinds, and for a file system that stores inodes.
-    pub(super) async fn release_device_node(
-        &self,
-        file_system: &dyn FileSystemOperations,
-        kind: Kind,
-        inode: Inode,
-    ) {
-        // A stored node can be from an earlier start and have the inode of
-        // another device.
-        if file_system
-            .persistent_attributes()
-            .contains(AttributeFlags::Inode)
-        {
-            return;
-        }
+    /// Release the reference of a device node that was removed. Does nothing
+    /// for the other kinds. The inode of a node of an earlier start has no
+    /// entry, because it has another node generation.
+    pub(super) async fn release_device_node(&self, kind: Kind, inode: Inode) {
         match kind {
             Kind::BlockDevice => {
                 let mut devices = self.block_device.write().await;

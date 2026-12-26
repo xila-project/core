@@ -128,6 +128,7 @@ pub(crate) async fn initialize_counting(
             users_manager,
             time_manager,
             file_system,
+            1,
             options,
         )
         .unwrap(),
