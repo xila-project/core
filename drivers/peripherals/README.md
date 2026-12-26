@@ -41,6 +41,25 @@ does not read the duty that the hardware holds.
 hardware operation returns `Unsupported`. A shared timer number identifies
 outputs on the same controller that share frequency.
 
+## Addressable LED strips
+
+Enable `led-strip` for `LedStripHandle` and, with `vfs`, `mount_led_strip` at
+`/devices/led/<name>`. `xila-peripherals`'s `mock` feature adds `LedStripMock`
+and `LedStripMockState`. `GET_INFO` (`b'R'`, `0x00`, read) returns version, LED
+count, chip type, color order, brightness and bytes per LED. `SET_BRIGHTNESS`
+(`0x01`, write) sets the brightness (`0..=255`) for subsequent writes. Writes
+carry packed logical bytes (`[R, G, B]` or `[R, G, B, W]`) for the complete
+strip; wrong lengths return `InvalidArgument` and change nothing. The driver
+owns the single wire frame buffer; the node encodes directly into it with
+`((value * brightness) + 127) / 255` and starts transmission without waiting.
+A transfer in progress returns `WouldBlock` and `poll` reports `WRITE` when
+idle. Reads return `Unsupported`. LEDs keep the last frame after close.
+Opening is exclusive (`ResourceBusy` for a second open) and resets brightness
+to the default (`DEFAULT_BRIGHTNESS = 16`). At `16`, a full-white RGB LED draws
+about `60 * 16 / 255 + 1 = 4.8 mA` (60 LEDs: 286 mA); an RGBW LED draws
+`80 * 16 / 255 + 1 = 6.0 mA` (30 LEDs: 181 mA), leaving over 200 mA for the
+board on a 500 mA USB 2.0 port. Longer strips need external 5 V.
+
 ## Sensors
 
 Enable `sensor` to use `SensorHandle`. With the default `vfs` feature,
