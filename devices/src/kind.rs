@@ -15,6 +15,7 @@
 //! | `b'I'`    | `0x49` | I2S                 | `device::i2s` / `drivers_peripherals::i2s` |
 //! | `b'N'`    | `0x4E` | Neural network      | `device::neural_network` / `drivers_neural_network` |
 //! | `b'P'`    | `0x50` | System power        | `device::power` / `drivers_peripherals::power` |
+//! | `b'R'`    | `0x52` | Addressable LED strip | `device::led_strip` / `drivers_peripherals::led_strip` |
 //! | `b'S'`    | `0x53` | Sensor              | `device::sensor` / `drivers_peripherals::sensor` |
 //! | `b'T'`    | `0x54` | Terminal / character| `file_system::character_device`          |
 //! | `b'U'`    | `0x55` | USB device          | `device::usb_device`                     |
@@ -69,6 +70,10 @@ pub const NEURAL_NETWORK: u8 = b'N';
 
 /// System power actions: power off, restart, sleep (`b'P'`).
 pub const POWER: u8 = b'P';
+
+/// Addressable LED strip (`b'R'`).
+#[cfg(feature = "led-strip")]
+pub const LED_STRIP: u8 = b'R';
 
 /// Sensor quantities and sampling limits.
 #[cfg(feature = "sensor")]
@@ -148,6 +153,8 @@ pub const ALL: &[u8] = &[
     BLUETOOTH,
     NEURAL_NETWORK,
     POWER,
+    #[cfg(feature = "led-strip")]
+    LED_STRIP,
     #[cfg(feature = "sensor")]
     SENSOR,
     TERMINAL,

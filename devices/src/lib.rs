@@ -13,6 +13,8 @@ pub mod i2c;
 #[cfg(feature = "i2s")]
 pub mod i2s;
 pub mod kind;
+#[cfg(feature = "led-strip")]
+pub mod led_strip;
 pub mod log;
 pub mod mqtt;
 pub mod neural_network;

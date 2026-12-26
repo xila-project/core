@@ -56,6 +56,13 @@ usb-device = [
 i2c = ["dep:device", "dep:embedded-hal", "dep:peripherals", "peripherals/i2c"]
 # I2S sample stream nodes over `peripherals::i2s` (adapter, control commands, mount helper).
 i2s = ["dep:device", "dep:peripherals", "peripherals/i2s", "device/i2s"]
+# Addressable LED strip nodes over `peripherals::led_strip`.
+led-strip = [
+  "dep:device",
+  "dep:peripherals",
+  "peripherals/led-strip",
+  "device/led-strip",
+]
 # 1-Wire bus device node over `peripherals::one_wire`.
 one_wire = ["dep:device", "dep:peripherals", "peripherals/one_wire"]
 # GPIO line nodes over `peripherals::gpio` (adapter, control commands, mount helper).

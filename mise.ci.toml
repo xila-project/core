@@ -468,7 +468,7 @@ cargo nextest run --locked -p xila-time --features services
 cargo test --locked -p xila-time --features services --doc
 # Exercise the optional peripheral contracts and device types.
 cargo nextest run --locked -p xila-peripherals --features real-time-clock,mock
-cargo nextest run --locked -p xila-device --features sensor
+cargo nextest run --locked -p xila-device --features sensor,led-strip
 # Lint and test account management and recovery with a shared build.
 cargo clippy --locked -p xila-authentication -p xila-users --features xila-authentication/user_management,xila-authentication/recovery --all-targets -- -D warnings
 cargo nextest run --locked -p xila-authentication -p xila-users --features xila-authentication/user_management,xila-authentication/recovery
