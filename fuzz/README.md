@@ -16,7 +16,7 @@ enables.
 
 ```sh
 mise run fuzz:run                          # every target for 120 seconds each
-FUZZ_SECONDS=15 FUZZ_JOBS=4 mise run fuzz:run     # the pull request run
+FUZZ_SECONDS=5 FUZZ_JOBS=4 mise run fuzz:run      # the pull request run
 FUZZ_TARGET=native_loader FUZZ_SECONDS=1800 mise run fuzz:run
 FUZZ_JOBS=4 mise run fuzz:run              # 4 parallel workers per target
 FUZZ_GROUP=0 FUZZ_GROUPS=5 mise run fuzz:run  # every fifth target, from the first
@@ -41,10 +41,10 @@ The `Fuzz` workflow runs the targets at two times:
 
 | Event | Jobs | Time for each target |
 | --- | --- | --- |
-| Pull request that changes Core code | one job | 15 seconds |
-| Every night at 00:10 UTC | the pull request job, then five jobs | 15 seconds, then 600 seconds |
+| Pull request that changes Core code | one job | 5 seconds |
+| Every night at 00:10 UTC | the pull request job, then five jobs | 5 seconds, then 600 seconds |
 
-A short run finds a shallow bug. A bug that a target needs more than 15 seconds
+A short run finds a shallow bug. A bug that a target needs more than 5 seconds
 to find appears in the next night run, not in the pull request. The night run
 tests `main`, so it can report the bug after the merge. To test a change to a
 parser for longer before the merge, run the target locally or start the

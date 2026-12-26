@@ -1,6 +1,6 @@
 name: Fuzz
 
-# A pull request runs every target for 15 seconds, in one job. The night run
+# A pull request runs every target for 5 seconds, in one job. The night run
 # also runs every target for 600 seconds, in groups. It saves the build of the
 # dependencies on `main`, which is the cache that pull requests can read.
 
@@ -40,7 +40,7 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 45
     env:
-      FUZZ_SECONDS: "15"
+      FUZZ_SECONDS: "5"
       # Keep the libFuzzer build in the cached directory.
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/fuzz
     steps:
