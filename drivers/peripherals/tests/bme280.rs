@@ -4,6 +4,7 @@
 mod registers;
 
 use drivers_peripherals::sensor::bme280::{Address, Bme280Sensor};
+use embedded_hal::delay::DelayNs;
 use embedded_hal::i2c::ErrorKind;
 use peripherals::sensor::{Error, Quantity, Sensor};
 use registers::{Bus, NO_ANSWER, NoDelay, Registers};
@@ -144,6 +145,50 @@ fn another_chip_is_refused_without_a_write() {
     let result = Bme280Sensor::new(Bus(&registers), Address::SdoGnd, NoDelay);
     assert_eq!(result.err(), Some(Error::Other));
     assert!(registers.writes.borrow().is_empty());
+}
+
+/// Ends the copy of the calibration after `milliseconds` of waits.
+struct CopyEnds<'a> {
+    registers: &'a Registers,
+    calibration: [u8; 26],
+    milliseconds: u32,
+}
+
+impl DelayNs for CopyEnds<'_> {
+    fn delay_ns(&mut self, nanoseconds: u32) {
+        self.milliseconds = self.milliseconds.saturating_sub(nanoseconds / 1_000_000);
+        if self.milliseconds == 0 {
+            self.registers.set(0x88, &self.calibration);
+            self.registers.set(0xf3, &[0]);
+        }
+    }
+}
+
+#[test]
+fn the_calibration_is_read_after_its_copy() {
+    let registers = chip();
+    let mut calibration = [0; 26];
+    calibration.copy_from_slice(&registers.values.borrow()[0x88..0xa2]);
+    registers.set(0x88, &[0; 26]);
+    registers.set(0xf3, &[0x01]);
+    // The start time, then two waits for the copy.
+    let delay = CopyEnds {
+        registers: &registers,
+        calibration,
+        milliseconds: 4,
+    };
+    let mut sensor = Bme280Sensor::new(Bus(&registers), Address::SdoGnd, delay).unwrap();
+    assert_eq!(value(&mut sensor, Quantity::Temperature), Ok(25_080));
+}
+
+#[test]
+fn a_copy_that_does_not_finish_is_an_error() {
+    let registers = chip();
+    registers.set(0xf3, &[0x01]);
+    let result = Bme280Sensor::new(Bus(&registers), Address::SdoGnd, NoDelay);
+    assert_eq!(result.err(), Some(Error::Other));
+    // Only the reset.
+    assert_eq!(*registers.writes.borrow(), [(0xe0, 0xb6)]);
 }
 
 /// `mount_sensor` needs a sensor that can move to another thread.

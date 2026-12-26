@@ -19,9 +19,15 @@ pub use bme280_multibus::i2c1::Address;
 const IDENTIFIER_REGISTER: u8 = 0xd0;
 const RESET_REGISTER: u8 = 0xe0;
 const RESET_COMMAND: u8 = 0xb6;
+const STATUS_REGISTER: u8 = 0xf3;
+/// `im_update`: the chip copies its calibration into the registers.
+const IMAGE_UPDATE: u8 = 0x01;
 
 /// The start time of the chip after a reset.
 const START_MILLISECONDS: u32 = 2;
+
+/// Reads of the status, 1 ms apart, before the copy counts as failed.
+const COPY_ATTEMPTS: u32 = 6;
 
 /// Longer than one conversion with one sample of each quantity (9.3 ms).
 const CONVERSION_MILLISECONDS: u32 = 10;
@@ -40,7 +46,8 @@ pub struct Bme280Sensor<I> {
 impl<I: I2c> Bme280Sensor<I> {
     /// Resets and configures the chip at `address`. This waits with `delay`
     /// for at least 12 ms. A chip with another identifier gets no write and
-    /// gives [`Error::Other`].
+    /// gives [`Error::Other`]. A chip that does not finish the copy of its
+    /// calibration also gives [`Error::Other`].
     pub fn new(bus: I, address: Address, mut delay: impl DelayNs) -> Result<Self, Error> {
         let mut bus = Bus::new(bus, address);
         let mut identifier = [0];
@@ -53,6 +60,7 @@ impl<I: I2c> Bme280Sensor<I> {
         bus.write_reg(RESET_REGISTER, RESET_COMMAND)
             .map_err(map_error)?;
         delay.delay_ms(START_MILLISECONDS);
+        wait_for_calibration(&mut bus, &mut delay)?;
         let mut sensor = Self {
             chip: Bme280::new(bus).map_err(map_error)?,
             configured_microseconds: 0,
@@ -100,7 +108,9 @@ impl<I: I2c> Sensor for Bme280Sensor<I> {
             Err(ChipError::Bus(error)) => return Err(map_error(error)),
             // The chip has no result: it lost its configuration, for example
             // after a loss of power. A new write restarts the conversion, so
-            // wait for one conversion before the next write.
+            // wait for one conversion before the next write. A running chip
+            // can also measure the raw humidity that means "no result". The
+            // next result is then correct.
             Err(ChipError::Sample) => {
                 if microseconds().wrapping_sub(self.configured_microseconds)
                     >= CONVERSION_MICROSECONDS
@@ -134,6 +144,21 @@ impl<I: I2c> Sensor for Bme280Sensor<I> {
 
     // No read waits for a conversion, so there is nothing to report.
     fn set_readiness_callback(&mut self, _: fn()) {}
+}
+
+/// Waits until the calibration registers are complete. The start time of the
+/// data sheet does not include the copy.
+fn wait_for_calibration<I: I2c>(bus: &mut Bus<I>, delay: &mut impl DelayNs) -> Result<(), Error> {
+    for _ in 0..COPY_ATTEMPTS {
+        let mut status = [0];
+        bus.read_regs(STATUS_REGISTER, &mut status)
+            .map_err(map_error)?;
+        if status[0] & IMAGE_UPDATE == 0 {
+            return Ok(());
+        }
+        delay.delay_ms(1);
+    }
+    Err(Error::Other)
 }
 
 /// The low 32 bits of the clock. A count in milliseconds needs a 64-bit
