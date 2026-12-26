@@ -44,11 +44,15 @@ int main(int argc, char **argv) {
     CHECK("printf float", strcmp(number, "7.50") == 0);
 #endif
 
-    /* Files and directories. Paths are resolved against the granted directory. */
-    CHECK("mkdir", mkdir("/sdk-hello", 0755) == 0 || errno == EEXIST);
-    CHECK("chdir", chdir("/sdk-hello") == 0);
-    char cwd[32];
-    CHECK("getcwd", getcwd(cwd, sizeof(cwd)) != NULL && strcmp(cwd, "/sdk-hello") == 0);
+    /* Files and directories. An ordinary user can write in the home directory, but not in
+       the root directory of the system. */
+    const char *home = getenv("HOME");
+    CHECK("home", home != NULL && chdir(home) == 0);
+    CHECK("mkdir", mkdir("sdk-hello", 0755) == 0 || errno == EEXIST);
+    CHECK("chdir", chdir("sdk-hello") == 0);
+    char cwd[128];
+    CHECK("getcwd", getcwd(cwd, sizeof(cwd)) != NULL &&
+                        strcmp(strrchr(cwd, '/'), "/sdk-hello") == 0);
 
     int fd = open("note.txt", O_RDWR | O_CREAT | O_TRUNC, 0644);
     CHECK("open", fd >= 0);
@@ -63,7 +67,7 @@ int main(int argc, char **argv) {
                        S_ISREG(information.st_mode));
     CHECK("close", close(fd) == 0);
 
-    CHECK("stat", stat("/sdk-hello/note.txt", &information) == 0 && information.st_size == 12);
+    CHECK("stat", stat("../sdk-hello/note.txt", &information) == 0 && information.st_size == 12);
     CHECK("rename", rename("note.txt", "renamed.txt") == 0);
     CHECK("stat missing", stat("note.txt", &information) != 0 && errno == ENOENT);
 
@@ -77,7 +81,7 @@ int main(int argc, char **argv) {
     CHECK("fgets", fgets(line, sizeof(line), stream) != NULL && strcmp(line, "line 7\n") == 0);
     fclose(stream);
 
-    DIR *directory = opendir("/sdk-hello");
+    DIR *directory = opendir(".");
     CHECK("opendir", directory != NULL);
     int entries = 0;
     for (struct dirent *entry; (entry = readdir(directory)) != NULL;)
@@ -85,8 +89,8 @@ int main(int argc, char **argv) {
     CHECK("readdir", closedir(directory) == 0 && entries == 2);
 
     CHECK("unlink", unlink("renamed.txt") == 0 && unlink("stream.txt") == 0);
-    CHECK("chdir /", chdir("/") == 0);
-    CHECK("rmdir", rmdir("/sdk-hello") == 0);
+    CHECK("chdir home", chdir(home) == 0);
+    CHECK("rmdir", rmdir("sdk-hello") == 0);
 
     /* Clocks. */
     struct timespec first, second;
@@ -112,7 +116,7 @@ int main(int argc, char **argv) {
     CHECK("close pipe", close(ends[0]) == 0 && close(ends[1]) == 0);
 
     /* A stream the program never closes is flushed when it returns from main. */
-    stream = fopen("/sdk-exit.txt", "w");
+    stream = fopen("sdk-exit.txt", "w");
     CHECK("fopen unclosed", stream != NULL);
     fputs("flushed at exit\n", stream);
 

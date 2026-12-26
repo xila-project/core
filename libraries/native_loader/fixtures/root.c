@@ -8,7 +8,7 @@ static const struct {
     uint32_t version;
 } abi_note = {5, 4, 1, "XILA", (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR};
 
-/* Create `created` in the home directory. The status is the status of the open call. */
+/* Create `created` in the root. The status is the status of the open call. */
 int32_t _xila_start(const XilaStartup *startup) {
     XilaFile *file;
     XilaStatus status = startup->system_table->file_open(

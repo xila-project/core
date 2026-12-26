@@ -1,6 +1,6 @@
 # 0428. Give a loaded native program the home of its user by default
 
-- Status: Accepted
+- Status: Superseded by [0432](0432-give-a-native-program-the-root-of-the-system.md)
 - Date: 2026-12-25
 - Source: [Core #689](https://github.com/xila-project/core/issues/689)
 - Crates: xila-executable, xila-abi-application
