@@ -452,6 +452,8 @@ int rename(const char *from, const char *to) { return renameat(AT_FDCWD, from, A
 
 char *getcwd(char *buffer, size_t size) {
     const char *cwd = xila_cwd();
+    if (cwd == NULL)
+        return NULL;
     size_t length = strlen(cwd) + 1;
     if (buffer == NULL) {
         size = size > length ? size : length;

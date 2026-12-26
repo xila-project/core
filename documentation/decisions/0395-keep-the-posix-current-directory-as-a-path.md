@@ -58,6 +58,9 @@ README gives the limits.
 
 ## Consequences
 
+- Since [0432](0432-give-a-native-program-the-root-of-the-system.md), the
+  `EACCES` case applies only to a confined program. The parent of the root
+  directory of the system is the root directory.
 - A ported program that walks up until `getcwd` returns `/` can fail when its
   current directory contains a link.
 - If the target of a link in the current directory changes, relative lookups use

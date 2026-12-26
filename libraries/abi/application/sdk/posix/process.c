@@ -322,21 +322,43 @@ static int stream_views(const posix_spawn_file_actions_t *actions, struct stream
     return 0;
 }
 
-/* NUL-terminated strings as ABI strings, in one heap array. */
-static int string_array(char *const strings[], size_t skip, XilaString **output, size_t *count) {
+/* NUL-terminated strings as ABI strings, in one heap array. `last` is one more string, or
+   NULL. */
+static int string_array(char *const strings[], size_t skip, const char *last,
+                        XilaString **output, size_t *count) {
     size_t total = 0;
     while (strings != NULL && strings[total] != NULL)
         ++total;
     *output = NULL;
-    *count = total > skip ? total - skip : 0;
+    size_t copied = total > skip ? total - skip : 0;
+    *count = copied + (last != NULL);
     if (*count == 0)
         return 0;
     *output = xila_heap_alloc(*count * sizeof(**output));
     if (*output == NULL)
         return ENOMEM;
-    for (size_t index = 0; index < *count; ++index)
-        (*output)[index] = (XilaString){strings[skip + index], strlen(strings[skip + index])};
+    for (size_t index = 0; index < *count; ++index) {
+        const char *string = index < copied ? strings[skip + index] : last;
+        (*output)[index] = (XilaString){string, strlen(string)};
+    }
     return 0;
+}
+
+/* An explicit environment, and the current directory, which a POSIX child inherits whatever
+   its environment is. The last value of a name applies. */
+static int environment_array(char *const environment[], char **directory, XilaString **output,
+                             size_t *count) {
+    static const char prefix[] = XILA_CWD_VARIABLE "=";
+    const char *cwd = xila_cwd();
+    if (cwd == NULL)
+        return ENOMEM;
+    size_t length = strlen(cwd) + 1;
+    *directory = xila_heap_alloc(sizeof(prefix) - 1 + length);
+    if (*directory == NULL)
+        return ENOMEM;
+    memcpy(*directory, prefix, sizeof(prefix) - 1);
+    memcpy(*directory + sizeof(prefix) - 1, cwd, length);
+    return string_array(environment, 0, *directory, output, count);
 }
 
 static int spawn_resolved(pid_t *pid, const char *path,
@@ -358,14 +380,14 @@ static int spawn_resolved(pid_t *pid, const char *path,
     XilaSpawn spawn;
     memset(&spawn, 0, sizeof(spawn));
     XilaString *argument_strings = NULL, *environment_strings = NULL;
+    char *directory = NULL;
     if (error == 0)
         /* argv[0] is the program name, which the host derives from the path itself. */
-        error = string_array(arguments, 1, &argument_strings, &spawn.argument_count);
+        error = string_array(arguments, 1, NULL, &argument_strings, &spawn.argument_count);
     if (error == 0 && environment != NULL) {
-        error = string_array(environment, 0, &environment_strings, &spawn.environment_count);
-        /* A non-null array, empty or not, is the child's whole environment. */
-        static const XilaString empty_environment[1];
-        spawn.environment = environment_strings != NULL ? environment_strings : empty_environment;
+        error = environment_array(environment, &directory, &environment_strings,
+                                  &spawn.environment_count);
+        spawn.environment = environment_strings;
     }
     XilaChild *child = NULL;
     if (error == 0) {
@@ -383,6 +405,7 @@ static int spawn_resolved(pid_t *pid, const char *path,
     close_owned(view);
     xila_heap_release(argument_strings);
     xila_heap_release(environment_strings);
+    xila_heap_release(directory);
     if (error != 0)
         return error;
     uint32_t id = 0;
