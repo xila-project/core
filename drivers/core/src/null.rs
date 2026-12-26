@@ -27,6 +27,7 @@ impl MountOperations for NullDevice {}
 impl CharacterDevice for NullDevice {
     fn readiness(
         &self,
+        _: &file_system::Context,
         interests: file_system::ReadyEvents,
     ) -> io_error::Result<Option<file_system::ReadyEvents>> {
         Ok(Some(interests))

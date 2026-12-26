@@ -1,4 +1,4 @@
-use file_system::{AccessFlags, CharacterDevice, ReadyEvents};
+use file_system::{AccessFlags, CharacterDevice, Context, ReadyEvents};
 use io_error::Kind;
 use portable_atomic_util::Arc;
 
@@ -6,19 +6,30 @@ use crate::{ItemStatic, SynchronousFile, pipe::Pipe};
 use io_error::Result;
 
 /// A readiness probe detached from the I/O context. Retaining this probe does
-/// not retain the opening or postpone pipe EOF. Character devices are static.
+/// not retain the opening or postpone pipe EOF. Character devices are static, and the
+/// probe gives them the shared data of the opening, which stays valid after a close.
 #[derive(Clone)]
 pub struct FileReadiness {
     source: Source,
     access: AccessFlags,
 }
 
-#[derive(Clone)]
 enum Source {
     Immediate,
     Pipe(Arc<Pipe>),
-    Character(&'static dyn CharacterDevice),
+    Character(&'static dyn CharacterDevice, Context),
     Invalid,
+}
+
+impl Clone for Source {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Immediate => Self::Immediate,
+            Self::Pipe(pipe) => Self::Pipe(pipe.clone()),
+            Self::Character(device, context) => Self::Character(*device, context.share()),
+            Self::Invalid => Self::Invalid,
+        }
+    }
 }
 
 impl FileReadiness {
@@ -39,10 +50,12 @@ impl FileReadiness {
         match &self.source {
             Source::Immediate => Ok((interests, true)),
             Source::Pipe(pipe) => Ok((pipe.readiness(self.access, interests), true)),
-            Source::Character(device) => Ok(match device.readiness(interests)? {
-                Some(events) => (events, true),
-                None => (interests, false),
-            }),
+            Source::Character(device, context) => {
+                Ok(match device.readiness(context, interests)? {
+                    Some(events) => (events, true),
+                    None => (interests, false),
+                })
+            }
             Source::Invalid => Err(Kind::BadDescriptor),
         }
     }
@@ -53,7 +66,7 @@ impl SynchronousFile<'_> {
         let source = match &self.item {
             ItemStatic::File(_) | ItemStatic::BlockDevice(_) => Source::Immediate,
             ItemStatic::Pipe(pipe) => Source::Pipe(pipe.clone()),
-            ItemStatic::CharacterDevice(device) => Source::Character(*device),
+            ItemStatic::CharacterDevice(device) => Source::Character(*device, self.context.share()),
             _ => Source::Invalid,
         };
         FileReadiness {

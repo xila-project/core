@@ -3371,6 +3371,7 @@ dependencies = [
  "embassy-sync 0.8.0",
  "embedded-io-async",
  "mbrman",
+ "portable-atomic-util",
  "xila-drivers-core",
  "xila-io-error",
  "xila-shared",

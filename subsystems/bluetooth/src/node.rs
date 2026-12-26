@@ -463,7 +463,7 @@ impl BaseOperations for BluetoothDevice {
 impl MountOperations for BluetoothDevice {}
 
 impl CharacterDevice for BluetoothDevice {
-    fn readiness(&self, interests: ReadyEvents) -> Result<Option<ReadyEvents>> {
+    fn readiness(&self, _: &Context, interests: ReadyEvents) -> Result<Option<ReadyEvents>> {
         let events = self.with(|inner| {
             if !inner.online {
                 return ReadyEvents::ERROR;

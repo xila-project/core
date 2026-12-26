@@ -1036,7 +1036,11 @@ async fn stackful_file_read_yields_to_executor_peer() {
     }
     impl MountOperations for PendingDevice {}
     impl CharacterDevice for PendingDevice {
-        fn readiness(&self, interests: ReadyEvents) -> io_error::Result<Option<ReadyEvents>> {
+        fn readiness(
+            &self,
+            _: &DeviceContext,
+            interests: ReadyEvents,
+        ) -> io_error::Result<Option<ReadyEvents>> {
             self.0.readiness_seen.store(true, Ordering::Relaxed);
             Ok(Some(if self.0.ready.load(Ordering::Relaxed) {
                 interests

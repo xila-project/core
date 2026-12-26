@@ -328,7 +328,7 @@ impl<H: PeripheralHandle> BaseOperations for PeripheralDevice<H> {
 impl<H: PeripheralHandle> MountOperations for PeripheralDevice<H> {}
 
 impl<H: PeripheralHandle> CharacterDevice for PeripheralDevice<H> {
-    fn readiness(&self, interests: ReadyEvents) -> Result<Option<ReadyEvents>> {
+    fn readiness(&self, _: &Context, interests: ReadyEvents) -> Result<Option<ReadyEvents>> {
         if !H::HAS_READINESS {
             return Ok(None);
         }
@@ -450,7 +450,7 @@ mod tests {
             fn end_session(&mut self) {
                 // The close holds the handle, so the probe finds it busy.
                 assert_eq!(
-                    DEVICE.readiness(ReadyEvents::WRITE),
+                    DEVICE.readiness(&Context::new_empty(), ReadyEvents::WRITE),
                     Ok(Some(ReadyEvents::empty()))
                 );
             }
@@ -505,7 +505,7 @@ mod tests {
         device
             .with_handle(|_| {
                 assert_eq!(
-                    device.readiness(ReadyEvents::WRITE),
+                    device.readiness(&Context::new_empty(), ReadyEvents::WRITE),
                     Ok(Some(ReadyEvents::empty()))
                 );
                 assert!(device.readiness_retry.load(Ordering::Acquire));
@@ -514,7 +514,7 @@ mod tests {
             .unwrap();
         assert!(!device.readiness_retry.load(Ordering::Acquire));
         assert_eq!(
-            device.readiness(ReadyEvents::WRITE),
+            device.readiness(&Context::new_empty(), ReadyEvents::WRITE),
             Ok(Some(ReadyEvents::WRITE))
         );
     }
