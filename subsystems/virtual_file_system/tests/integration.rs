@@ -239,6 +239,32 @@ async fn test_named_pipe() {
 
 #[cfg(target_os = "linux")]
 #[test]
+async fn an_open_directory_has_the_statistics_of_its_path() {
+    let (task, vfs) = initialize().await;
+    mount_test_filesystem(vfs, task, "/mount").await;
+    for path in ["/directory", "/mount/directory"] {
+        vfs.create_directory(task, &path).await.unwrap();
+    }
+    let permissions = file_system::Permissions::from_octal(0o751).unwrap();
+    for path in ["/", "/directory", "/mount", "/mount/directory"] {
+        vfs.set_permissions(task, path, permissions).await.unwrap();
+        let mut directory = virtual_file_system::Directory::open(vfs, task, path)
+            .await
+            .unwrap();
+        let open = directory
+            .as_synchronous_directory_mut()
+            .get_statistics()
+            .unwrap();
+        directory.close(vfs).await.unwrap();
+        assert_eq!(open.kind, file_system::Kind::Directory, "{path}");
+        assert_eq!(open.permissions, permissions, "{path}");
+        let by_path = vfs.get_statistics_for_task(task, &Path::new(path)).await;
+        assert_eq!(open, by_path.unwrap(), "{path}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 async fn forced_unmount_can_remount_the_same_path_with_a_new_filesystem() {
     async fn mount_with_app(
         virtual_file_system: &'static VirtualFileSystem,

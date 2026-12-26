@@ -1,6 +1,6 @@
 extern crate std;
 
-use file_system::{AttributeFlags, MemoryDevice, PartitionDevice};
+use file_system::{AttributeFlags, MemoryDevice, PartitionDevice, Time};
 use testing_support::{file_system_tests::FileSystemTestCapabilities, implement_file_system_tests};
 
 use super::*;
@@ -145,6 +145,62 @@ fn littlefs_rejects_unsupported_attribute_all_mask_without_mutation() {
     let mut after_rejection = Attributes::new().set_mask(AttributeFlags::Permissions);
     FileSystemOperations::get_attributes(&fs, file, &mut after_rejection).unwrap();
     assert_eq!(after_rejection.get_permissions(), Some(&original));
+}
+
+#[test]
+fn an_open_directory_has_the_attributes_of_its_path() {
+    let fs = initialize();
+    for (index, path) in ["/", "/first", "/first/second"].into_iter().enumerate() {
+        let path = Path::new(path);
+        if index > 0 {
+            FileSystemOperations::create_directory(&fs, path, &Attributes::new()).unwrap();
+        }
+        let mut open = Context::new_empty();
+        fs.lookup_directory(&mut open, path).unwrap();
+        // A change of the path after the opening is visible too.
+        let value = index as u64 + 1;
+        let expected = Attributes::new()
+            .set_inode(value)
+            .set_creation(Time::new(value + 10))
+            .set_modification(Time::new(value + 20))
+            .set_access(Time::new(value + 30))
+            .set_status(Time::new(value + 40))
+            .set_user(users::UserIdentifier::new(123))
+            .set_group(users::GroupIdentifier::new(456))
+            .set_permissions(file_system::Permissions::ALL_READ_WRITE)
+            .set_kind(Kind::Directory);
+        FileSystemOperations::set_attributes(&fs, path, &expected).unwrap();
+
+        let mut by_path = Attributes::new().set_mask(AttributeFlags::all());
+        FileSystemOperations::get_attributes(&fs, path, &mut by_path).unwrap();
+        let mut by_handle = Attributes::new().set_mask(AttributeFlags::all());
+        AttributeOperations::get_attributes(&fs, &mut open, &mut by_handle).unwrap();
+        for attributes in [&by_path, &by_handle] {
+            assert_eq!(attributes.get_mask(), expected.get_mask());
+            assert_eq!(attributes.get_inode(), expected.get_inode());
+            assert_eq!(attributes.get_creation(), expected.get_creation());
+            assert_eq!(attributes.get_modification(), expected.get_modification());
+            assert_eq!(attributes.get_access(), expected.get_access());
+            assert_eq!(attributes.get_status(), expected.get_status());
+            assert_eq!(attributes.get_user(), expected.get_user());
+            assert_eq!(attributes.get_group(), expected.get_group());
+            assert_eq!(attributes.get_permissions(), expected.get_permissions());
+            assert_eq!(attributes.get_kind(), expected.get_kind());
+        }
+        // Another task that uses the open directory gives an error, not a wait.
+        let shared = open
+            .get_private_data_of_type::<SharedContext<Directory>>()
+            .unwrap()
+            .clone();
+        let guard = shared.try_lock().unwrap();
+        assert_eq!(
+            AttributeOperations::get_attributes(&fs, &mut open, &mut by_handle),
+            Err(io_error::Kind::WouldBlock)
+        );
+        drop(guard);
+        drop(shared);
+        DirectoryOperations::close(&fs, &mut open).unwrap();
+    }
 }
 
 #[test]
