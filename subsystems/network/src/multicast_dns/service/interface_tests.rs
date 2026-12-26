@@ -1,0 +1,258 @@
+//! Tests of the responder on an interface of its own, which records each frame
+//! that it sends. A host that never answers address requests is any address of
+//! the subnet that the interface does not have.
+
+use alloc::{boxed::Box, format, vec::Vec};
+use core::cell::RefCell;
+
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use smoltcp::{
+    phy::{Device, DeviceCapabilities, Loopback, Medium, PacketMeta, TxToken},
+    time::Instant as SmoltcpInstant,
+    wire::{EthernetFrame, EthernetProtocol, IpProtocol, Ipv4Packet, Ipv6Packet, UdpPacket},
+};
+
+use super::*;
+use crate::{ADD_IP_ADDRESS, IpAddress as Address, IpCidr as Prefix, IpCidrAbi, UdpMetadata};
+
+/// The frames that the interface sent.
+type Frames = Mutex<CriticalSectionRawMutex, RefCell<Vec<Vec<u8>>>>;
+
+/// A loopback interface that records what it sends.
+struct Tap {
+    device: Loopback,
+    sent: &'static Frames,
+}
+
+struct TapToken<'a> {
+    token: <Loopback as Device>::TxToken<'a>,
+    sent: &'static Frames,
+}
+
+impl TxToken for TapToken<'_> {
+    fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, length: usize, f: F) -> R {
+        let sent = self.sent;
+        self.token.consume(length, |buffer| {
+            let result = f(buffer);
+            sent.lock(|sent| sent.borrow_mut().push(buffer.to_vec()));
+            result
+        })
+    }
+}
+
+impl Device for Tap {
+    type RxToken<'a> = <Loopback as Device>::RxToken<'a>;
+    type TxToken<'a> = TapToken<'a>;
+
+    fn capabilities(&self) -> DeviceCapabilities {
+        self.device.capabilities()
+    }
+
+    fn receive(&mut self, now: SmoltcpInstant) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
+        let sent = self.sent;
+        let (receive, token) = self.device.receive(now)?;
+        Some((receive, TapToken { token, sent }))
+    }
+
+    fn transmit(&mut self, now: SmoltcpInstant) -> Option<Self::TxToken<'_>> {
+        let sent = self.sent;
+        let token = self.device.transmit(now)?;
+        Some(TapToken { token, sent })
+    }
+}
+
+/// The responder for `test-host.local` and a second host of its network.
+struct Link {
+    responder: Responder,
+    /// A host that sends from port 5353.
+    peer: UdpSocket,
+    sent: &'static Frames,
+}
+
+/// The address of the interface, a second address that it has and an address
+/// that no host has.
+const OWN: [u8; 4] = [127, 0, 0, 1];
+const PEER: [u8; 4] = [127, 0, 0, 2];
+const SILENT: [u8; 4] = [127, 0, 0, 9];
+
+fn group() -> Address {
+    Address::from_smoltcp(&IPV4_GROUP.into())
+}
+
+/// A manager with one interface, named `name`, with these prefixes, and the
+/// responder on it. Each test needs its own name.
+async fn link(name: &'static str, prefixes: &[Prefix], services: Services) -> Link {
+    crate::tests::initialize().await;
+    let (task_manager, file_system, time_manager, random_device) =
+        crate::test_manager().test_parts();
+    let network: &'static Manager = Box::leak(Box::new(Manager::new(
+        task_manager,
+        file_system,
+        time_manager,
+        random_device,
+    )));
+    let sent: &'static Frames = Box::leak(Box::new(Mutex::new(RefCell::new(Vec::new()))));
+    let spawner = task::test_executor::new_thread_executor(task_manager).await;
+    let task = TaskManager::ROOT_TASK_IDENTIFIER;
+
+    task_manager
+        .spawn_send(task, "Mount tap", Some(spawner), move |_| async move {
+            let (_, controller) = crate::create_loopback_device();
+            let device = Tap {
+                device: Loopback::new(Medium::Ethernet),
+                sent,
+            };
+            network
+                .mount_interface(task, name, device, controller, None)
+                .await
+        })
+        .unwrap()
+        .0
+        .join()
+        .await
+        .unwrap();
+
+    let path = format!("/devices/network/{name}");
+    let mut file = virtual_file_system::File::open(
+        file_system,
+        task,
+        path.as_str(),
+        file_system::AccessFlags::Write.into(),
+    )
+    .await
+    .unwrap();
+    for prefix in prefixes {
+        file.control(ADD_IP_ADDRESS, &IpCidrAbi::from(prefix.clone()))
+            .await
+            .unwrap();
+    }
+    file.close(file_system).await.unwrap();
+
+    let label = String::from("test-host");
+    let message_size = services.message_size(label.len());
+    // The socket of the responder comes first, so it receives each datagram.
+    let socket = open_socket(network, message_size).await.unwrap();
+    let addresses = socket.interface_addresses().await;
+    assert!(join_groups(&socket, &addresses).await);
+    let mut peer = network.new_udp_socket(1024, 64, 1, 4, None).await.unwrap();
+    peer.bind(Port::from_inner(PORT)).await.unwrap();
+
+    Link {
+        responder: Responder {
+            network,
+            time: crate::sntp::support::host_time_manager(),
+            socket,
+            label,
+            addresses,
+            services,
+            last_multicast: None,
+            unicast_answers: (Duration::ZERO, 0),
+            unicast_queued: false,
+            transmit_deadline: None,
+            scratch: alloc::vec![0u8; message_size].into_boxed_slice(),
+        },
+        peer,
+        sent,
+    }
+}
+
+fn ipv4_prefix() -> [Prefix; 2] {
+    [Prefix::new_ipv4(OWN, 8), Prefix::new_ipv4(PEER, 8)]
+}
+
+/// A question about `test-host.local`.
+fn question(question_type: u8, unicast: bool) -> Vec<u8> {
+    let mut packet = alloc::vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    packet.extend_from_slice(b"\x09test-host\x05local\0");
+    packet.extend_from_slice(&[0, question_type, if unicast { 0x80 } else { 0 }, 1]);
+    packet
+}
+
+async fn send_from(socket: &mut UdpSocket, source: [u8; 4], destination: Address, packet: &[u8]) {
+    let metadata = UdpMetadata::new(
+        destination,
+        Port::from_inner(PORT),
+        Some(source.into()),
+        PacketMeta::default(),
+    );
+    socket.write_to(packet, &metadata).await.unwrap();
+}
+
+/// The destination and the message of each response that the interface sent.
+fn responses(sent: &Frames) -> Vec<(smoltcp::wire::IpAddress, Vec<u8>)> {
+    let read = |frame: &Vec<u8>| {
+        let frame = EthernetFrame::new_checked(frame.as_slice()).ok()?;
+        let (destination, protocol, datagram) = match frame.ethertype() {
+            EthernetProtocol::Ipv4 => {
+                let packet = Ipv4Packet::new_checked(frame.payload()).ok()?;
+                (
+                    packet.dst_addr().into(),
+                    packet.next_header(),
+                    packet.payload(),
+                )
+            }
+            EthernetProtocol::Ipv6 => {
+                let packet = Ipv6Packet::new_checked(frame.payload()).ok()?;
+                (
+                    packet.dst_addr().into(),
+                    packet.next_header(),
+                    packet.payload(),
+                )
+            }
+            _ => return None,
+        };
+        if protocol != IpProtocol::Udp {
+            return None;
+        }
+        let datagram = UdpPacket::new_checked(datagram).ok()?;
+        let message = datagram.payload();
+        (message.get(2)? & 0x80 != 0).then(|| (destination, message.to_vec()))
+    };
+    sent.lock(|sent| sent.borrow().iter().filter_map(read).collect())
+}
+
+/// A host asks for a unicast answer and never answers the address request.
+async fn ask_and_stay_silent(link: &mut Link) {
+    let mut silent = link
+        .responder
+        .network
+        .new_udp_socket(512, 64, 1, 1, None)
+        .await
+        .unwrap();
+    silent.bind_ephemeral().await.unwrap();
+    // A query from another port gets a unicast answer.
+    let metadata = UdpMetadata::new(
+        group(),
+        Port::from_inner(PORT),
+        Some(SILENT.into()),
+        PacketMeta::default(),
+    );
+    silent
+        .write_to(&question(1, false), &metadata)
+        .await
+        .unwrap();
+    link.responder
+        .listen(Duration::from_millis(100), false)
+        .await;
+    silent.close().await;
+}
+
+#[task::test]
+async fn a_silent_host_does_not_stop_the_multicast_answers() {
+    let mut link = link("silent0", &ipv4_prefix(), Services::default()).await;
+
+    ask_and_stay_silent(&mut link).await;
+    send_from(&mut link.peer, PEER, group(), &question(1, false)).await;
+    // The stack waits at most one second before it uses the socket again.
+    link.responder
+        .listen(Duration::from_millis(1_500), false)
+        .await;
+    assert_eq!(responses(link.sent).len(), 1, "the multicast answer");
+
+    ask_and_stay_silent(&mut link).await;
+    assert!(link.responder.send_to_groups(true).await);
+    link.responder
+        .listen(Duration::from_millis(1_500), false)
+        .await;
+    assert_eq!(responses(link.sent).len(), 2, "the announcement");
+}

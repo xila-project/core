@@ -83,7 +83,7 @@ pub fn initialize(
 
 impl Manager {
     /// The managers and devices of this manager, for a second test manager.
-    #[cfg(all(test, feature = "mqtt"))]
+    #[cfg(all(test, any(feature = "mqtt", feature = "multicast_dns")))]
     pub(crate) fn test_parts(
         &self,
     ) -> (

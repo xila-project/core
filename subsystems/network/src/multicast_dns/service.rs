@@ -208,6 +208,8 @@ struct Responder {
     last_multicast: Option<Duration>,
     /// The start of the present second, and its number of unicast answers.
     unicast_answers: (Duration, u8),
+    /// A unicast answer was queued after the last multicast message.
+    unicast_queued: bool,
     transmit_deadline: Option<Instant>,
     /// The message that is being built, allocated once.
     scratch: Box<[u8]>,
@@ -270,6 +272,7 @@ async fn run(
         services,
         last_multicast: None,
         unicast_answers: (Duration::ZERO, 0),
+        unicast_queued: false,
         transmit_deadline: None,
         scratch: alloc::vec![0u8; message_size].into_boxed_slice(),
     };
@@ -338,6 +341,7 @@ impl Responder {
         // Drop datagrams from before the first probe as well as sends from the
         // previous session.
         self.socket.with_mutable(reset_binding).await;
+        self.unicast_queued = false;
         self.transmit_deadline = None;
 
         for _ in 0..PROBE_COUNT {
@@ -383,6 +387,7 @@ impl Responder {
         let scratch = &mut self.scratch;
         let last_multicast = &mut self.last_multicast;
         let unicast_answers = &mut self.unicast_answers;
+        let unicast_queued = &mut self.unicast_queued;
         let transmit_deadline = &mut self.transmit_deadline;
         poll_fn(|context| {
             self.socket
@@ -434,12 +439,19 @@ impl Responder {
                                 let Some(length) = length else {
                                     continue;
                                 };
-                                if length != 0
-                                    && send(socket, &scratch[..length], destination, local_address)
-                                        .is_ok()
-                                    && multicast
-                                {
-                                    *last_multicast = Some(now);
+                                if length == 0 {
+                                    continue;
+                                }
+                                if multicast {
+                                    drop_unicast_answers(socket, unicast_queued, transmit_deadline);
+                                }
+                                let message = &scratch[..length];
+                                if send(socket, message, destination, local_address).is_ok() {
+                                    if multicast {
+                                        *last_multicast = Some(now);
+                                    } else {
+                                        *unicast_queued = true;
+                                    }
                                 }
                             }
                             _ => {}
@@ -486,12 +498,15 @@ impl Responder {
         let scratch = &self.scratch[..length];
         let time = self.time;
         let last_multicast = &mut self.last_multicast;
+        let unicast_queued = &mut self.unicast_queued;
+        let transmit_deadline = &mut self.transmit_deadline;
         poll_fn(|context| {
             self.socket
                 .poll_with_interface(context, |socket, subnets, _| {
                     if Addresses::from(subnets) != addresses {
                         return Poll::Ready(false);
                     }
+                    drop_unicast_answers(socket, unicast_queued, transmit_deadline);
                     for (group, source) in groups(&addresses) {
                         if send(socket, scratch, IpEndpoint::new(group, PORT), source).is_ok()
                             && announcement
@@ -511,6 +526,23 @@ fn reset_binding(socket: &mut udp::Socket<'_>) {
     socket
         .bind(PORT)
         .expect("a closed socket can bind to the multicast DNS port");
+}
+
+/// Make room for a multicast message. A unicast answer can wait for the
+/// hardware address of a host that never answers. It is at the head of the only
+/// queue, so each message behind it would wait with it until the deadline
+/// discards all of them. A querier repeats its question, so discard the queue.
+/// This also discards the datagrams that wait in the receive buffer, which is
+/// cheaper than a second socket for the unicast answers.
+fn drop_unicast_answers(
+    socket: &mut udp::Socket<'_>,
+    queued: &mut bool,
+    deadline: &mut Option<Instant>,
+) {
+    if core::mem::take(queued) && socket.send_queue() != 0 {
+        reset_binding(socket);
+        *deadline = None;
+    }
 }
 
 /// Keep the same deadline until the queue drains. Closing and rebinding the
@@ -628,6 +660,9 @@ fn send(
 }
 
 #[cfg(test)]
+mod interface_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{message::MAXIMUM_MESSAGE_SIZE, *};
     use crate::{UdpMetadata, sntp::support::host_time_manager, tests::initialize};
@@ -719,6 +754,7 @@ mod tests {
             services: Services::default(),
             last_multicast: None,
             unicast_answers: (Duration::ZERO, 0),
+            unicast_queued: false,
             transmit_deadline: None,
             scratch: alloc::vec![0u8; MAXIMUM_MESSAGE_SIZE].into_boxed_slice(),
         }
