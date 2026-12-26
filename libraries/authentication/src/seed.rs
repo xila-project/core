@@ -1,16 +1,22 @@
-//! First-install account setup for explicitly marked reference images.
-use crate::{ACCOUNT_MUTATIONS, Context, Error, Result, load_groups, load_users};
+//! First installation of a device: the `sudo` group for the first account.
+use crate::{
+    ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, USERS_FOLDER_PATH, holds_account,
+    load_groups, load_users,
+};
 /// Marker for an explicitly provisioned reference image. Not application metadata.
 pub const SEED_PENDING_PATH: &str = "/system/accounts/.seed-pending";
 /// Exact bytes that authorize seed installation, including the final newline.
 pub const SEED_PENDING_CONTENT: &[u8] = b"xila-seed-v1\n";
 use alloc::vec::Vec;
-use file_system::AccessFlags;
+use file_system::{AccessFlags, Path};
 use users::names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME};
 use virtual_file_system::File;
 
-/// Load saved users and finish an explicitly pending seed installation.
-/// An unmarked disk never authorizes account creation or password replacement.
+/// Load saved users and finish a pending seed installation. The installation is
+/// pending when the seed marker is present, or when the storage holds no trace
+/// of an account (decision record 0445): no account record, no group record and
+/// no home other than the home of root and the homes of services. A power cut at
+/// the first start thus cannot leave a device without the `sudo` group.
 ///
 /// The seed creates the `sudo` group. It does not create an account.
 /// If the existing `sudo` group record is too large, cannot be parsed or has
@@ -18,14 +24,14 @@ use virtual_file_system::File;
 /// for a later boot. An account with a `sudo` grant makes the load write the
 /// `sudo` record again.
 ///
-/// A marker with another content counts as no marker: log a warning, keep the
-/// file and load the records. An error that opens or reads the marker is
-/// returned.
+/// A marker with another content counts as no marker: log a warning and apply the
+/// rule about the traces. A power cut can leave an incomplete marker. An error
+/// that reads the marker or one of the directories is returned.
 pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let vfs = context.virtual_file_system;
     let task = context.task;
-    let pending = match File::open(vfs, task, SEED_PENDING_PATH, AccessFlags::Read.into()).await {
+    let marked = match File::open(vfs, task, SEED_PENDING_PATH, AccessFlags::Read.into()).await {
         Ok(mut file) => {
             let mut data = [0; 32];
             let mut length = 0;
@@ -41,7 +47,7 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
                 length += read;
             }
             file.close(vfs).await.map_err(Error::FailedToCloseFile)?;
-            // A wrong marker authorizes nothing. An error would stop the boot.
+            // An error would stop the boot.
             let valid = &data[..length] == SEED_PENDING_CONTENT;
             if !valid {
                 log::warning!("Ignored a seed marker with a wrong content");
@@ -51,14 +57,27 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
         Err(io_error::Kind::NotFound) => false,
         Err(error) => return Err(Error::FailedToReadUserFile(error)),
     };
+    let mut pending = true;
+    if !marked {
+        // LittleFS can lose the last changes of a directory after a flash fault,
+        // without an error. These directories have separate metadata, so one such
+        // fault does not make a device with accounts look new.
+        for path in [USERS_FOLDER_PATH, GROUP_FOLDER_PATH, Path::USERS.as_str()] {
+            if holds_account(context, path).await? {
+                pending = false;
+                break;
+            }
+        }
+    }
     let mut buffer = Vec::new();
     load_groups(context, &mut buffer).await?;
     let seeded = pending && seed_sudo_group(context, &mut buffer).await?;
     load_users(context, &mut buffer).await?;
     if seeded {
-        vfs.remove(task, &SEED_PENDING_PATH)
-            .await
-            .map_err(Error::FailedToWriteUserFile)?;
+        match vfs.remove(task, &SEED_PENDING_PATH).await {
+            Ok(()) | Err(io_error::Kind::NotFound) => {}
+            Err(error) => return Err(Error::FailedToWriteUserFile(error)),
+        }
     }
     Ok(())
 }

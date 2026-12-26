@@ -46,15 +46,16 @@ prevent first-account setup. Limit: boot creates a lost users directory again,
 and an empty directory opens the setup. Only a login needs an account.
 
 Seeded boot registers groups before it loads account records. If the seed
-marker is present, boot creates a missing `sudo` group before it registers
-provisioned accounts. An account with a supplementary `sudo` grant can log in
-on that boot.
+marker is present, or if the storage holds no trace of an account
+([0445](0445-open-the-first-installation-from-the-stored-records.md)), boot
+creates a missing `sudo` group before it registers provisioned accounts. An
+account with a supplementary `sudo` grant can log in on that boot.
 
 Boot skips a group record that the users manager refuses, that is not named
 after its file, or that has only one of the `sudo` name and identifier. An error
 would stop the boot of the device, and a copy of a record must not give its
-members a right. For the same reason, a marker with another content counts as
-no marker: boot logs a warning, keeps the file and loads the accounts.
+members a right. For the same reason, a marker with another content is not an
+error. It counts as no marker: boot logs a warning and loads the accounts.
 
 An account record with a grant does not load without the `sudo` group. When such
 a record is read and the group is not registered, boot registers the group and
