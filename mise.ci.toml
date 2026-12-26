@@ -319,7 +319,11 @@ cargo-llvm-cov llvm-cov --no-report --locked --workspace --features xila/graphic
 cargo-llvm-cov llvm-cov --no-report --locked -p xila-drivers-peripherals --all-features --features virtual_file_system/namespace_capability --coverage-host-only --no-rustc-wrapper
 # The execution tests load real shared libraries. They need native-dev. The other
 # tests of this package need the built software development kit.
-cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-dev,shared_libraries --test native --coverage-host-only --no-rustc-wrapper
+# One test needs a process that has not launched a program before: the process keeps
+# the first virtual file system for its random fills.
+entropy_test=executes_c_elf_from_vfs_with_host_services
+cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-dev,shared_libraries --test native --coverage-host-only --no-rustc-wrapper -- --skip "$entropy_test"
+cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-dev,shared_libraries --test native --coverage-host-only --no-rustc-wrapper -- --exact "$entropy_test"
 # Without native-dev, only the programs of installed packages start.
 cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-stored-executables --lib --test installed --test stored --coverage-host-only --no-rustc-wrapper
 cargo-llvm-cov llvm-cov --no-report --locked -p xila-executable --features native-executables --test installed --coverage-host-only --no-rustc-wrapper
