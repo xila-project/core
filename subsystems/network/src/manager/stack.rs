@@ -14,7 +14,7 @@ use smoltcp::{
     config::{DNS_MAX_SERVER_COUNT, IFACE_MAX_ADDR_COUNT},
     iface::{self, SocketHandle, SocketSet},
     phy::{Device, Medium},
-    socket::{AnySocket, Socket, dhcpv4, dns},
+    socket::{AnySocket, Socket, dhcpv4, dns, tcp},
     wire::{self, DnsQueryType, EthernetAddress, Ipv4Address, Ipv4Cidr},
 };
 
@@ -46,6 +46,10 @@ impl DhcpLease {
 /// DHCP client asks two times in this time.
 const DHCP_CHECK_LIMIT: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(15);
 
+/// How long a listening socket waits for the end of a handshake (decision record
+/// 0455). The limit does not apply to an established connection.
+const HANDSHAKE_LIMIT: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(10);
+
 struct RetiredSocket {
     handle: SocketHandle,
     deadline: smoltcp::time::Instant,
@@ -74,6 +78,11 @@ pub(crate) struct StackInner {
     pub next_local_port: Port,
     time_manager: &'static time::Manager<'static>,
     retired_sockets: Vec<RetiredSocket>,
+    /// [`Self::limit_handshake`], after the first listener. Without a listener,
+    /// the linker removes that code.
+    pub handshake_limit: Option<fn(&mut Self, smoltcp::time::Instant)>,
+    /// The incomplete handshake that the limit follows, and its deadline.
+    handshake: Option<(SocketHandle, smoltcp::time::Instant)>,
 }
 
 #[derive(Clone)]
@@ -204,6 +213,8 @@ impl StackInner {
             ethernet_frames: matches!(capabilities.medium, Medium::Ethernet),
             sockets,
             retired_sockets: Vec::new(),
+            handshake_limit: None,
+            handshake: None,
             dhcp_socket: None,
             dns_socket: None,
             dns_servers: Vec::with_capacity(DNS_MAX_SERVER_COUNT),
@@ -775,6 +786,10 @@ impl StackInner {
             == iface::PollResult::SocketStateChanged;
         changed |= self.poll_dhcp();
         changed |= self.retry_pending_dhcp_lease();
+        // After the interface poll, so that a received acknowledgement counts.
+        if let Some(limit) = self.handshake_limit {
+            limit(self, now);
+        }
         self.reap_retired_sockets();
 
         let poll_at = self.interface.poll_at(now, &self.sockets);
@@ -783,6 +798,39 @@ impl StackInner {
             poll_at.map(|instant| Duration::from_micros((instant - now).total_micros())),
             changed,
         )
+    }
+
+    /// Listen again when a handshake does not end in [`HANDSHAKE_LIMIT`]. A
+    /// listener has one socket, so an incomplete handshake would refuse each
+    /// other client. The runner polls often enough, so this needs no timer.
+    ///
+    /// The stack follows one handshake at a time. Incomplete handshakes on
+    /// several listeners thus get their limits one after the other.
+    pub(crate) fn limit_handshake(&mut self, now: smoltcp::time::Instant) {
+        let followed = self.handshake.take();
+        for (handle, socket) in self.sockets.iter_mut() {
+            let Socket::Tcp(socket) = socket else {
+                continue;
+            };
+            // The port is zero for a socket that connects.
+            let endpoint = socket.listen_endpoint();
+            if followed.is_some_and(|(other, _)| other != handle)
+                || socket.state() != tcp::State::SynReceived
+                || endpoint.port == 0
+            {
+                continue;
+            }
+            let deadline = followed.map_or(now + HANDSHAKE_LIMIT, |(_, deadline)| deadline);
+            if now < deadline {
+                self.handshake = Some((handle, deadline));
+            } else {
+                // `listen` clears the connection before the reset of `abort`
+                // leaves. It cannot fail on a closed socket with a port.
+                socket.abort();
+                let _ = socket.listen(endpoint);
+            }
+            break;
+        }
     }
 
     pub(crate) fn get_next_port(&mut self) -> Port {

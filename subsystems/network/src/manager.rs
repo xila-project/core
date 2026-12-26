@@ -20,15 +20,13 @@ use smoltcp::{
     phy::Device,
     socket::{icmp, tcp, udp},
 };
+pub(crate) use stack::StackInner;
 use task::{SpawnerIdentifier, TaskIdentifier};
 use virtual_file_system::VirtualFileSystem;
 
 use crate::{
     DnsQueryKind, IcmpSocket, IpAddress, ResolveResult, TcpSocket, UdpSocket,
-    manager::{
-        device::NetworkDevice,
-        stack::{Stack, StackInner},
-    },
+    manager::{device::NetworkDevice, stack::Stack},
 };
 use io_error::{Kind, ResolveError, Result};
 
