@@ -1,5 +1,6 @@
 //! Optional Linux task poll accounting. CPU time excludes time between polls.
 
+pub use crate::thread_clock::thread_cpu_nanoseconds;
 use alloc::{collections::VecDeque, format, string::String, vec::Vec};
 use core::{
     future::{Future, poll_fn},
@@ -204,18 +205,6 @@ pub fn record_allocation(size: usize) {
                 .fetch_add(size as u64, Ordering::Relaxed);
         }
     });
-}
-
-/// Current OS-thread CPU time, not elapsed time or whole-process CPU time.
-pub fn thread_cpu_nanoseconds() -> Option<u64> {
-    let mut value = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut value) } != 0 {
-        return None;
-    }
-    Some(value.tv_sec as u64 * 1_000_000_000 + value.tv_nsec as u64)
 }
 
 /// Poll a future while retaining its task identity and selected spawner.

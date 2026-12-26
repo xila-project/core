@@ -198,6 +198,33 @@ executor uses the hook. The Linux-only `profiling` feature is unchanged; it
 adds per-thread CPU clocks, allocation attribution and finished-task history
 for recordings, and both features can be enabled together.
 
+# Poll limit in the tests
+
+`#[task::test]` fails when one poll of a task uses more processor time than
+`task::test_executor::DEFAULT_POLL_LIMIT`. The message gives the time and the
+function that made the task. The limit applies to each task that
+`Manager::spawn` and `Manager::spawn_on` start, on all executors of the test.
+
+A test that must make a longer poll sets a higher limit with a reason:
+
+```rust,ignore
+task::test_executor::raise_poll_limit(
+    Duration::from_secs(2),
+    "the test compresses a full image in one call",
+);
+```
+
+- The clock is `CLOCK_THREAD_CPUTIME_ID`, so only Linux hosts have the limit.
+  Other processes do not add to the time.
+- The value is for the test computer and a build without optimization. A board
+  can need much more time for the same poll.
+- A poll that sleeps, or that waits for an erase of flash memory, uses no
+  processor time. The limit does not find it.
+- A poll that never ends does not reach the check at its end. `cargo nextest`
+  stops such a test after 5 minutes (`.config/nextest.toml`).
+
+The code is in the `test_harness` feature, so a firmware does not contain it.
+
 # Executor watchdog
 
 The opt-in `watchdog` feature resets a board whose executor stalls, for
@@ -250,6 +277,7 @@ read-only as `/devices/watchdog`.
 - [0072. Use the shared error paths and standard conversions](../../documentation/decisions/0072-d3-canonical-error-types.md)
 - [0073. Resolve the default task test path at the call site](../../documentation/decisions/0073-d4-task-test-path.md)
 - [0351. Supervise the executors with a hardware watchdog](../../documentation/decisions/0351-supervise-executors-with-a-hardware-watchdog.md)
+- [0457. Limit the processor time of one poll in the tests](../../documentation/decisions/0457-limit-the-processor-time-of-one-poll-in-the-tests.md)
 
 ## Power management
 

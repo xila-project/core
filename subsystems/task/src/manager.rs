@@ -106,6 +106,7 @@ pub fn reset_test_manager() -> &'static Manager {
     });
     drop(tasks);
     manager.1.lock(|spawners| spawners.borrow_mut().clear());
+    crate::test_executor::reset_poll_limit();
     manager
 }
 

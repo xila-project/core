@@ -254,7 +254,7 @@ impl Manager {
                 let child = child.take().unwrap();
                 #[cfg(all(feature = "profiling", target_os = "linux"))]
                 let profiling_name = String::from(name);
-                Box::pin(async move {
+                let future = async move {
                     #[cfg(all(feature = "profiling", target_os = "linux"))]
                     let result = crate::profiling::instrument(
                         self as *const Manager as usize,
@@ -269,7 +269,13 @@ impl Manager {
                     // Complete metadata cleanup before publishing the result.
                     let _ = self.unregister(identifier);
                     child.signal(result);
-                })
+                };
+                #[cfg(feature = "test_harness")]
+                let future = crate::test_executor::MeasuredFuture::new(
+                    core::any::type_name::<FunctionType>(),
+                    future,
+                );
+                Box::pin(future)
             };
             let result = Self::enqueue_inner(
                 inner,
