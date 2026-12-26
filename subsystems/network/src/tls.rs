@@ -24,6 +24,7 @@ mod anchors;
 mod certificate;
 mod crypto;
 mod handshake;
+mod minimum_time;
 mod signatures;
 mod transport;
 
@@ -83,6 +84,12 @@ impl<'a> Clock<'a> {
             highest_unix_time: Mutex::new(Cell::new(0)),
         }
     }
+
+    /// Refuse each time before `seconds`.
+    fn raise(&self, seconds: u64) {
+        self.highest_unix_time
+            .lock(|highest| highest.set(highest.get().max(seconds)));
+    }
 }
 
 impl core::fmt::Debug for Clock<'_> {
@@ -95,7 +102,8 @@ impl TimeProvider for Clock<'_> {
     fn current_time(&self) -> Option<UnixTime> {
         self.highest_unix_time.lock(|highest| {
             // Keep the UTC snapshot and the high-water mark in the same
-            // critical section. SNTP supplies unauthenticated time.
+            // critical section. SNTP supplies unauthenticated time: `raise`
+            // gives the limit from verified certificates (record 0448).
             // See https://github.com/xila-project/core/issues/1008.
             let status = self.manager.status();
             if status.synchronization()?.source != time::ClockSource::Network {
@@ -117,6 +125,7 @@ pub struct Service {
     manager: &'static Manager,
     policy: TrustPolicy,
     clock: Arc<Clock<'static>>,
+    minimum_time: minimum_time::MinimumTime,
     slots: Slots,
 }
 
@@ -132,6 +141,7 @@ impl Service {
             manager,
             clock: Arc::new(Clock::new(clock, policy.minimum_unix_time)),
             policy,
+            minimum_time: minimum_time::MinimumTime::new(),
             slots: Slots::new(slots.get()),
         })
     }
@@ -193,13 +203,16 @@ impl Service {
         transport: T,
         name: ServerName<'static>,
     ) -> Result<transport::Session<T>> {
+        let file_system = self.manager.tls_file_system();
+        self.minimum_time.load(file_system, &self.clock).await;
         let verifier = Arc::new(certificate::Verifier::new());
         let configuration = certificate::config(self.clock.clone(), verifier.clone())
             .map_err(transport::tls_error)?;
         let mut session = transport::Session::new(transport, configuration, name)?;
-        session
-            .open(&verifier, self.manager.tls_file_system(), &self.policy)
-            .await?;
+        let not_before = session.open(&verifier, file_system, &self.policy).await?;
+        if let Some(not_before) = not_before {
+            self.minimum_time.store(file_system, not_before).await;
+        }
         Ok(session)
     }
 }

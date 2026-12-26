@@ -74,6 +74,13 @@ build epoch when available. Certificate validation requires a network time
 sample since boot. System UTC must still come from the network and must be at
 or after the build epoch and the latest time observed by TLS.
 
+TLS also keeps a lower limit of UTC after a restart. The limit is the latest
+start of the validity period of a verified server certificate. TLS stores it
+in `/system/trust/minimum_time`, which only root can write, in steps of at
+least one day. The network time has no authentication, so TLS never stores
+it. See
+[0448](../../documentation/decisions/0448-keep-a-lower-limit-of-the-time-from-certificates.md).
+
 `Service::connect` waits for a slot, resolves and connects to the server, then
 authenticates it before returning a byte stream. Use the host name from the
 request as the server name. The stream implements `embedded_io_async`. The

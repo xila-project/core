@@ -9,16 +9,14 @@ use alloc::{
     string::{String, ToString},
 };
 use core::net::Ipv4Addr;
-use file_system::{
-    AccessFlags, ControlCommand, CreateFlags, Flags, Permission, Permissions, Special,
-};
+use file_system::ControlCommand;
 use io_error::{Kind, Result};
 use miniserde::{Deserialize, Serialize, json};
 use shared::AnyByLayout;
 use smoltcp::wire;
 use task::TaskIdentifier;
 use users::UserIdentifier;
-use virtual_file_system::{File, VirtualFileSystem};
+use virtual_file_system::VirtualFileSystem;
 
 use super::{Manager, stack::StackInner};
 use crate::{
@@ -280,48 +278,6 @@ pub(super) async fn restore(
     }
 }
 
-/// Replace the file. A power loss leaves the old or the new content.
-async fn write(
-    virtual_file_system: &VirtualFileSystem,
-    task: TaskIdentifier,
-    name: &str,
-    text: &str,
-) -> Result<()> {
-    let path = path(name);
-    let temporary = format!("{path}.new");
-    let mut file = File::open_with_permissions(
-        virtual_file_system,
-        task,
-        temporary.as_str(),
-        Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None),
-        Permissions::new(
-            Permission::READ_WRITE,
-            Permission::Read,
-            Permission::Read,
-            Special::NONE,
-        ),
-    )
-    .await?;
-    let written = async {
-        let mut bytes = text.as_bytes();
-        while !bytes.is_empty() {
-            let length = file.write(bytes).await?;
-            if length == 0 {
-                return Err(Kind::InputOutput);
-            }
-            bytes = &bytes[length..];
-        }
-        file.flush().await
-    }
-    .await;
-    let closed = file.close(virtual_file_system).await;
-    written?;
-    closed?;
-    virtual_file_system
-        .rename(task, &temporary.as_str(), &path.as_str())
-        .await
-}
-
 /// See [`Manager::save_configuration`].
 pub(super) async fn save(manager: &Manager, task: TaskIdentifier, name: &str) -> Result<()> {
     if manager.task_manager.get_user(task).map_err(Kind::from)? != UserIdentifier::ROOT {
@@ -338,10 +294,10 @@ pub(super) async fn save(manager: &Manager, task: TaskIdentifier, name: &str) ->
     let text = stack
         .with_mutable_no_wake(StackInner::stored_configuration)
         .await?;
-    write(
+    configuration_file::replace_text(
         manager.virtual_file_system,
         task::Manager::ROOT_TASK_IDENTIFIER,
-        name,
+        &path(name),
         &text,
     )
     .await

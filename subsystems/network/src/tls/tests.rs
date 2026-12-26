@@ -72,7 +72,12 @@ fn tls_rejects_clock_rollback_above_the_build_date() {
 pub(crate) mod native {
     use super::super::handshake::{MAXIMUM_CERTIFICATE_BYTES, MAXIMUM_CERTIFICATES};
     use super::*;
-    use alloc::{format, vec};
+    use crate::configuration_file::{read_text, replace_text};
+    use alloc::{
+        format,
+        string::{String, ToString},
+        vec,
+    };
     use ed25519_dalek::{Signer, SigningKey};
     use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
     use file_system::Path;
@@ -109,7 +114,6 @@ pub(crate) mod native {
     static TRUST_STORE: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 
     /// A service that trusts a new test server, for the tests of other network clients.
-    #[cfg(feature = "mqtt")]
     pub(crate) struct TrustedServer {
         pub(crate) configuration: Arc<ServerConfig>,
         pub(crate) service: &'static Service,
@@ -118,7 +122,6 @@ pub(crate) mod native {
         _guard: embassy_sync::mutex::MutexGuard<'static, CriticalSectionRawMutex, ()>,
     }
 
-    #[cfg(feature = "mqtt")]
     impl TrustedServer {
         pub(crate) async fn install(manager: &'static crate::Manager) -> Self {
             let guard = TRUST_STORE.lock().await;
@@ -172,10 +175,12 @@ pub(crate) mod native {
         /// Give the trust store back in its previous state.
         pub(crate) async fn remove(self, manager: &crate::Manager) {
             let file_system = manager.tls_file_system();
-            file_system
-                .remove(ROOT_TASK, &Path::from_str(&self.bucket))
-                .await
-                .unwrap();
+            for path in [self.bucket.as_str(), minimum_time::PATH] {
+                match file_system.remove(ROOT_TASK, &Path::from_str(path)).await {
+                    Ok(()) | Err(Kind::NotFound) => {}
+                    Err(error) => panic!("{path}: {error}"),
+                }
+            }
             for path in self.created.iter().rev() {
                 file_system
                     .remove(ROOT_TASK, &Path::from_str(path))
@@ -587,6 +592,88 @@ pub(crate) mod native {
                 assert!(SLOTS.try_acquire(1).is_some());
             })
             .await;
+    }
+
+    #[test]
+    fn reads_the_start_of_the_validity_period() {
+        // The years before 2050 use the ASN.1 type `UTCTime`, the later ones
+        // `GeneralizedTime`.
+        for (year, seconds) in [(2026, 1_767_225_600), (2060, 2_840_140_800)] {
+            let mut parameters = CertificateParams::default();
+            parameters.not_before = rcgen::date_time_ymd(year, 1, 1);
+            let signed = parameters
+                .self_signed(&KeyPair::generate().unwrap())
+                .unwrap();
+            let der = signed.der();
+            let leaf = webpki::EndEntityCert::try_from(der).unwrap();
+            assert_eq!(certificate::not_before(&leaf), Some(seconds));
+        }
+    }
+
+    #[task::test]
+    async fn a_verified_certificate_limits_the_time_after_a_restart() {
+        /// The start of the validity period that `rcgen` writes by default.
+        const NOT_BEFORE: u64 = 157_766_400;
+        const DAY: u64 = 86_400;
+
+        async fn stored(file_system: &virtual_file_system::VirtualFileSystem) -> Option<String> {
+            read_text(file_system, ROOT_TASK, minimum_time::PATH, 20)
+                .await
+                .unwrap()
+        }
+
+        let manager = crate::tests::initialize().await;
+        let server = TrustedServer::install(manager).await;
+        let file_system = manager.tls_file_system();
+        let clock = server.service.clock.manager;
+        let fixture = Fixture {
+            authority: CertificateDer::from(vec![]),
+            connection: server.configuration.clone(),
+        };
+        let start = || {
+            let key = SigningKey::from_bytes(&[33; 32]).verifying_key();
+            let policy = TrustPolicy::new(key.to_bytes(), None).unwrap();
+            Service::new(manager, clock, policy, NonZeroUsize::MIN).unwrap()
+        };
+
+        // A false time in the future does not become the limit.
+        set_clock(clock, time::ClockSource::Network, 4_102_444_800);
+        exchange(&start(), &fixture, "localhost").await.unwrap();
+        assert_eq!(stored(file_system).await, Some(NOT_BEFORE.to_string()));
+
+        // After a restart, TLS refuses a network time before the limit.
+        set_clock(clock, time::ClockSource::Network, NOT_BEFORE - DAY);
+        assert_eq!(
+            exchange(&start(), &fixture, "localhost").await,
+            Err(Kind::InvalidState)
+        );
+        set_clock(clock, time::ClockSource::Network, NOT_BEFORE + DAY);
+        exchange(&start(), &fixture, "localhost").await.unwrap();
+
+        // An increase of less than one day does not cause a write.
+        let service = start();
+        exchange(&service, &fixture, "localhost").await.unwrap();
+        service
+            .minimum_time
+            .store(file_system, NOT_BEFORE + DAY - 1)
+            .await;
+        assert_eq!(stored(file_system).await, Some(NOT_BEFORE.to_string()));
+        service
+            .minimum_time
+            .store(file_system, NOT_BEFORE + DAY)
+            .await;
+        assert_eq!(
+            stored(file_system).await,
+            Some((NOT_BEFORE + DAY).to_string())
+        );
+
+        // A damaged file does not stop TLS.
+        replace_text(file_system, ROOT_TASK, minimum_time::PATH, "damaged")
+            .await
+            .unwrap();
+        exchange(&start(), &fixture, "localhost").await.unwrap();
+
+        server.remove(manager).await;
     }
 
     #[task::test]
