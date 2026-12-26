@@ -1,5 +1,5 @@
 use crate::{ELF_MAGIC, Error, Region, Version};
-use core::{alloc::Layout, marker::PhantomData, ops::Range};
+use core::{alloc::Layout, marker::PhantomData, num::NonZeroU32, ops::Range};
 
 #[cfg(shared_libraries)]
 pub(crate) mod linking;
@@ -26,6 +26,15 @@ const PT_DYNAMIC: u32 = 2;
 const PT_NOTE: u32 = 4;
 const PF_X: u32 = 1;
 const PF_W: u32 = 2;
+
+/// What the Xila notes of an image tell the loader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Notes {
+    /// Offset of the word that receives the startup accessor.
+    pub startup_slot: Option<usize>,
+    /// Usable stack bytes that the program declares.
+    pub stack_size: Option<NonZeroU32>,
+}
 
 fn instruction<A: Abi>(address: usize) -> Option<(usize, usize)> {
     let thumb = A::ARCH == Arch::Arm && address & 1 != 0;
@@ -700,9 +709,10 @@ impl<'a, A: Abi> Elf<'a, A> {
         })
     }
 
-    /// Return the image offset of the optional SDK startup accessor.
-    pub(crate) fn check_abi(&self) -> Result<Option<usize>, Error> {
+    /// Check the Xila notes and the version that the image was built for.
+    pub(crate) fn check_abi(&self) -> Result<Notes, Error> {
         let mut slot = None;
+        let mut stack_size = None;
         let mut version = None;
         let mut lifecycle = false;
         for note in programs::<A>(self.headers).filter(|program| program.kind == PT_NOTE) {
@@ -754,6 +764,11 @@ impl<'a, A: Abi> Elf<'a, A> {
                             }
                             slot = Some(address - self.start);
                         }
+                        (5, Some(descriptor)) if desc_size == 4 && stack_size.is_none() => {
+                            let size = NonZeroU32::new(u32::from_ne_bytes(*descriptor));
+                            stack_size = Some(size.ok_or(Error::InvalidAbiNote)?);
+                        }
+                        (5, _) => return Err(Error::InvalidAbiNote),
                         _ => {}
                     }
                 }
@@ -770,12 +785,16 @@ impl<'a, A: Abi> Elf<'a, A> {
         if !xila_version::compatible(declared, running) {
             return Err(Error::IncompatibleXilaVersion { declared, running });
         }
-        Ok(slot)
+        Ok(Notes {
+            startup_slot: slot,
+            stack_size,
+        })
     }
 
     #[cfg(feature = "stored_image")]
-    pub(crate) fn check_startup(&self, accessor: usize) -> Result<(), Error> {
-        if let Some(offset) = self.check_abi()?
+    pub(crate) fn check_startup(&self, accessor: usize) -> Result<Notes, Error> {
+        let notes = self.check_abi()?;
+        if let Some(offset) = notes.startup_slot
             && self
                 .file_range(self.start + offset, A::WORD)
                 .and_then(|bytes| A::word_at(bytes, 0))
@@ -783,7 +802,7 @@ impl<'a, A: Abi> Elf<'a, A> {
         {
             return Err(Error::StoredRelocation);
         }
-        Ok(())
+        Ok(notes)
     }
 
     fn loads(&self) -> impl Iterator<Item = Program> + 'a {

@@ -11,6 +11,7 @@ from pathlib import Path
 import check_elf
 
 PT_LOAD = 1
+PT_GNU_STACK = 0x6474e551
 EM_ARM, EM_X86_64, EM_XTENSA, EM_RISCV = 40, 62, 94, 243
 R_X86_64_RELATIVE, R_X86_64_64 = 8, 1
 R_RISCV_RELATIVE = 3
@@ -449,6 +450,56 @@ class RealImages(unittest.TestCase):
 
     def test_accepts_the_plain_image(self):
         self.assertEqual(check_elf.check(self.link("plain.elf", ""), "x86_64"), [])
+
+    def test_accepts_a_stack_size(self):
+        data = self.link("stack.elf", "-DXILA_FIXTURE_STACK_SIZE=6144")
+        self.assertEqual(check_elf.check(data, "x86_64"), [])
+        self.assertIn(note(kind=5, descriptor=struct.pack("<I", 6144)), data)
+
+    def test_the_scripts_keep_a_stack_size_on_32_bit_targets(self):
+        """The linker scripts must keep the note. They ignore `-z stack-size`, which is the
+        reason for the note (decision 0454): change the record if this part fails."""
+        targets = {"arm": ["--target=thumbv7em-none-eabihf", "-mcpu=cortex-m4"],
+                   "riscv32": ["--target=riscv32-none-elf", "-march=rv32imac", "-mno-relax"]}
+        linkers = [(machine, "ld.lld") for machine in targets] + [("arm", "arm-none-eabi-ld")]
+        linkers = [(machine, linker) for machine, linker in linkers if shutil.which(linker)]
+        if shutil.which("clang") is None or not linkers:
+            self.skipTest("clang and a linker are necessary")
+        abi = FIXTURES.parents[1] / "abi/application"
+        scripts = [abi / "sdk/rust/xila-sys/xila-static-pie.ld",
+                   abi / "sdk/rust/xila-sys/xila-static-pie-split.ld", FIXTURES / "stored.ld"]
+        for machine, linker in linkers:
+            program = self.directory / f"stack-{machine}.o"
+            subprocess.run(["clang", *targets[machine], "-std=c11", "-Os", "-fPIE", "-ffreestanding",
+                            "-DXILA_FIXTURE_STACK_SIZE=6144", f"-I{abi / 'include'}", "-c",
+                            FIXTURES / "start.c", "-o", program], check=True)
+            for script in scripts:
+                with self.subTest(machine=machine, linker=linker, script=script.name):
+                    # LLD refuses this attribute of GNU ld, so the SDK removes it too.
+                    text = self.directory / script.name
+                    text.write_text(script.read_text().replace(" (READONLY)", ""))
+                    output = self.directory / f"stack-{machine}-{linker}-{script.stem}.elf"
+                    symbols = ("EXECUTION_BASE=0", "DATA_BASE=0", "XILA_CURRENT_STARTUP=0")
+                    subprocess.run([linker, "-pie", "--no-dynamic-linker", "-Bsymbolic",
+                                    "--gc-sections", "--build-id=none", "-z", "max-page-size=16",
+                                    "-z", "stack-size=4096", "-T", text,
+                                    *(f"--defsym={symbol}" for symbol in symbols),
+                                    program, "-o", output], check=True)
+                    data = output.read_bytes()
+                    segments = list(check_elf.Elf(data).segments())
+                    notes = [found for segment in segments if segment["type"] == check_elf.PT_NOTE
+                             for found in check_elf.Elf(data).notes(segment)]
+                    self.assertIn((b"XILA\0", 5, struct.pack("<I", 6144)), notes)
+                    self.assertNotIn(PT_GNU_STACK, [segment["type"] for segment in segments])
+                    if linker == "ld.lld" and script.stem != "stored":
+                        self.assertEqual(check_elf.check(data, machine), [])
+
+    def test_rejects_an_invalid_stack_size(self):
+        size = note(kind=5, descriptor=struct.pack("<I", 6144))
+        for notes in (size + size, note(kind=5, descriptor=bytes(4)),
+                      note(kind=5, descriptor=bytes(range(8)))):
+            problems = check(image(notes=note() + notes), "x86_64")
+            self.assertTrue(any("stack size" in problem for problem in problems), problems)
 
     def test_rejects_packed_relative_relocations(self):
         problems = check_elf.check(self.link("relr.elf", "-Wl,-z,pack-relative-relocs"), "x86_64")

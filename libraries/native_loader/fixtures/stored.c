@@ -1,3 +1,8 @@
+#ifdef XILA_FIXTURE_STACK_SIZE
+#include <xila/stack.h>
+XILA_STACK_SIZE(XILA_FIXTURE_STACK_SIZE);
+#endif
+
 #ifdef XILA_FIXTURE_SDK
 #include "stubs.h"
 

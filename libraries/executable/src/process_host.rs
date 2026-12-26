@@ -20,7 +20,9 @@ fn status(error: Error) -> Status {
         Error::NativeFileTooLarge => Status::OutOfMemory,
         #[cfg(feature = "native-executables")]
         Error::Native(
-            native_loader::Error::AllocationFailed | native_loader::Error::ImageTooLarge,
+            native_loader::Error::AllocationFailed
+            | native_loader::Error::ImageTooLarge
+            | native_loader::Error::StackTooLarge { .. },
         ) => Status::OutOfMemory,
         #[cfg(feature = "native-executables")]
         Error::Native(native_loader::Error::FinalizationFailed) => Status::InputOutput,
@@ -100,5 +102,21 @@ impl ProcessHost for ExecutableContext {
             .await
             .map_err(status)
         })
+    }
+}
+
+#[cfg(all(test, feature = "native-executables"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stack_above_the_maximum_is_not_a_damaged_file() {
+        let error = native_loader::Error::StackTooLarge {
+            declared: 12288,
+            maximum: 8192,
+        };
+        assert_eq!(status(Error::Native(error)), Status::OutOfMemory);
+        let error = native_loader::Error::InvalidAbiNote;
+        assert_eq!(status(Error::Native(error)), Status::ExecFormat);
     }
 }

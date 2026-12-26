@@ -344,6 +344,39 @@ async fn executes_c_elf_from_vfs_with_host_services() {
         "ELF with a regular file in place of entropy"
     );
 
+    // Each linker keeps the stack size note. The handler permits 64 KiB.
+    for (linker, size, expected) in [
+        ("", 48 * 1024, true),
+        (lld_flags().as_str(), 64 * 1024 + 1, false),
+    ] {
+        let flags = format!("{linker} -DXILA_FIXTURE_STACK_SIZE={size}");
+        let bytes = build_fixture("xila-stack-size.elf", &flags);
+        let image = LoadedImage::load(&bytes, &Mmap, 32 * 1024).unwrap();
+        assert_eq!(image.stack_size().unwrap().get(), size);
+        drop(image);
+        File::write_to_path(vfs, parent, "/program", &bytes)
+            .await
+            .unwrap();
+        let started = execute(context, "/program", vec![], make_standard().await, None).await;
+        match started {
+            Ok(program) => {
+                assert!(expected, "{size} started");
+                assert_eq!(program.join().await, 73);
+            }
+            Err(error) => {
+                assert!(!expected, "{size}: {error}");
+                assert!(matches!(
+                    error,
+                    Error::Native(LoaderError::StackTooLarge {
+                        declared: 65537,
+                        maximum: 65536,
+                    })
+                ));
+            }
+        }
+        assert_eq!(MAPPINGS.load(Ordering::Relaxed), 0);
+    }
+
     output.set_position(&Position::Start(0)).await.unwrap();
     let mut received = [0; 2];
     assert_eq!(output.read(&mut received).await.unwrap(), 2);

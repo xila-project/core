@@ -124,6 +124,10 @@ struct Installed {
 /// Install the fixture in an empty store as the package installer does: link it at zero
 /// and relocate it on the way to its extent.
 fn installed() -> Installed {
+    installed_with(&[])
+}
+
+fn installed_with(flags: &[&str]) -> Installed {
     let flash = Flash::new();
     // SAFETY: the extent is inside the mapping.
     let extent = unsafe { flash.write.add(FIRST) };
@@ -133,7 +137,7 @@ fn installed() -> Installed {
         end: SIZE as u32,
     };
     let store = Box::leak(Box::new(Store::open(flash, layout).unwrap()));
-    let file = build(0, &["-DXILA_FIXTURE_SDK"]);
+    let file = build(0, &[&["-DXILA_FIXTURE_SDK"][..], flags].concat());
     let mut image = file.clone();
     let (prefix, body) = image.split_at_mut(prefix_size(&file).unwrap());
     let mut installation = Installation::begin(store, file.len() as u32, prefix).unwrap();
@@ -178,6 +182,33 @@ async fn starts_an_installed_program_from_the_store() {
     ));
     assert_eq!(running.join().await, STATUS);
     assert!(is_free());
+}
+
+#[task::test]
+async fn uses_the_stack_size_that_a_program_declares() {
+    for (flag, starts) in [
+        ("-DXILA_FIXTURE_STACK_SIZE=49152", true),
+        ("-DXILA_FIXTURE_STACK_SIZE=65537", false),
+    ] {
+        let program = installed_with(&[flag]);
+        let host = Host::new(Some(program.store)).await;
+        host.write(PROGRAM, &program.record.encode()).await;
+        if starts {
+            assert_eq!(host.start(PROGRAM).await.unwrap().join().await, STATUS);
+        } else {
+            assert!(matches!(
+                host.error(PROGRAM).await,
+                Error::Native(Loader::StackTooLarge {
+                    declared: 65537,
+                    maximum: 65536,
+                })
+            ));
+        }
+        // No process holds the image.
+        let (store, record) = (program.store, program.record);
+        store.retire(record.generation, record.digest).unwrap();
+        assert_eq!(store.reserve(1).unwrap().offset(), FIRST as u32);
+    }
 }
 
 #[task::test]

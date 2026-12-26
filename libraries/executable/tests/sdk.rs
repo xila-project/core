@@ -447,6 +447,11 @@ async fn runs_sdk_rust_hello() {
     ] {
         let path = std::env::var_os(variable).expect("set by sdk:rust-example");
         let bytes = std::fs::read(path).unwrap();
+        let image = native_loader::LoadedImage::load(&bytes, &Mmap, 256 * 1024).unwrap();
+        // Only the second program declares its stack.
+        let declared = (variable == "XILA_RUST_LIFECYCLE").then_some(48 * 1024);
+        assert_eq!(image.stack_size().map(|size| size.get()), declared);
+        drop(image);
         install(context.virtual_file_system, parent, program, &bytes).await;
         runs_rust_image(context, parent, program, startup_output, normal_output).await;
     }
