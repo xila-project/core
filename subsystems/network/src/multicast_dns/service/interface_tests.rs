@@ -293,13 +293,37 @@ async fn a_unicast_question_about_an_old_record_gets_a_multicast_answer() {
 }
 
 #[cfg(feature = "multicast_dns_services")]
+static LIST: [Announcement; 1] = [Announcement {
+    service_type: "_http._tcp",
+    port: 80,
+    text: &[],
+}];
+
+#[cfg(feature = "multicast_dns_services")]
+#[task::test]
+async fn an_announcement_does_not_delay_the_list_of_the_service_types() {
+    let services = Services::new(&LIST).unwrap();
+    let mut link = link("types0", &ipv4_prefix(), services).await;
+
+    assert!(link.responder.send_to_groups(true).await);
+    let list = b"\x09_services\x07_dns-sd\x04_udp\x05local\0";
+    send_from(
+        &mut link.peer,
+        PEER,
+        group(),
+        &question_for(list, 12, false),
+    )
+    .await;
+    link.responder
+        .listen(Duration::from_millis(100), false)
+        .await;
+
+    assert_eq!(responses(link.sent).len(), 2);
+}
+
+#[cfg(feature = "multicast_dns_services")]
 #[task::test]
 async fn a_host_answer_does_not_delay_a_service_answer() {
-    static LIST: [Announcement; 1] = [Announcement {
-        service_type: "_http._tcp",
-        port: 80,
-        text: &[],
-    }];
     let services = Services::new(&LIST).unwrap();
     let mut link = link("services0", &ipv4_prefix(), services).await;
 

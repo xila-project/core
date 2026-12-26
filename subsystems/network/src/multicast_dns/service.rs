@@ -281,10 +281,15 @@ impl MulticastTimes {
         }
     }
 
-    /// An announcement has all records.
-    fn record_all(&mut self, peer: IpAddress, now: Duration) {
-        self.0[usize::from(matches!(peer, IpAddress::Ipv6(_)))] =
-            [now.as_millis() as u32; RECORD_COUNT];
+    /// Store the time of an announcement. It has each record but number 2, the
+    /// list of the service types.
+    fn record_announcement(&mut self, peer: IpAddress, now: Duration) {
+        let times = &mut self.0[usize::from(matches!(peer, IpAddress::Ipv6(_)))];
+        for (record, time) in times.iter_mut().enumerate() {
+            if record != 2 {
+                *time = now.as_millis() as u32;
+            }
+        }
     }
 }
 
@@ -634,7 +639,7 @@ impl Responder {
                         if send(socket, scratch, IpEndpoint::new(group, PORT), source).is_ok()
                             && announcement
                         {
-                            multicast_times.record_all(group, time.monotonic_now());
+                            multicast_times.record_announcement(group, time.monotonic_now());
                         }
                     }
                     Poll::Ready(true)
