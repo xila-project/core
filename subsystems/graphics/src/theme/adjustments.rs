@@ -1,5 +1,5 @@
-//! What Xila changes in the shadcn theme: invalidation fixes for every display,
-//! and the light rendering mode.
+//! What Xila changes in the shadcn theme: invalidation fixes and readable tab
+//! titles for every display, and the light rendering mode.
 //!
 //! The theme exposes its palette, radius scale and a flag that only stops the
 //! skeleton pulse, so the rest is done here: a callback chained after the theme's
@@ -226,6 +226,15 @@ unsafe fn adjust(object: *mut lvgl::lv_obj_t, class: *const lvgl::lv_obj_class_t
             lvgl::lv_obj_set_send_draw_task_events(object, true);
         }
 
+        if kind == Kind::Pressable && is_tab_button(object) {
+            // A tab that is not selected has no background color of its own, so
+            // a transition starts from LVGL's default, white, under the light
+            // title of a dark theme. Without the transition, a tab changes in
+            // one frame, in every rendering mode.
+            remove_theme_transitions(object);
+            return;
+        }
+
         if !light {
             return;
         }
@@ -249,6 +258,60 @@ unsafe fn adjust(object: *mut lvgl::lv_obj_t, class: *const lvgl::lv_obj_class_t
         ) {
             adjust_scrolling(object);
         }
+    }
+}
+
+/// Whether `object` is a title in the tab bar of a tab view.
+unsafe fn is_tab_button(object: *mut lvgl::lv_obj_t) -> bool {
+    unsafe {
+        let bar = lvgl::lv_obj_get_parent(object);
+        if bar.is_null() {
+            return false;
+        }
+        let tabview = lvgl::lv_obj_get_parent(bar);
+        !tabview.is_null()
+            && lvgl::lv_obj_has_class(tabview, &raw const lvgl::lv_tabview_class)
+            && lvgl::lv_tabview_get_tab_bar(tabview) == bar
+    }
+}
+
+/// Removes the theme's styles of `object` that only animate a state change.
+unsafe fn remove_theme_transitions(object: *mut lvgl::lv_obj_t) {
+    for selector in [MAIN, MAIN | PRESSED] {
+        loop {
+            // SAFETY: the caller holds the lock, and the object is live.
+            let style = unsafe { find_theme_transition(object, selector) };
+            if style.is_null() {
+                break;
+            }
+            unsafe { lvgl::lv_obj_remove_style(object, style, selector) };
+        }
+    }
+}
+
+/// The theme's transition style of `object` for `selector`, or null.
+unsafe fn find_theme_transition(
+    object: *mut lvgl::lv_obj_t,
+    selector: lvgl::lv_style_selector_t,
+) -> *const lvgl::lv_style_t {
+    unsafe {
+        let count = (*object).style_cnt() as usize;
+        if count == 0 {
+            return ptr::null();
+        }
+        core::slice::from_raw_parts((*object).styles, count)
+            .iter()
+            .filter(|style| style.is_theme() != 0 && style.selector() == selector)
+            .map(|style| style.style)
+            .find(|style| {
+                let mut value = lvgl::lv_style_value_t { num: 0 };
+                lvgl::lv_style_get_prop(
+                    *style,
+                    lvgl::_lv_style_id_t_LV_STYLE_TRANSITION as lvgl::lv_style_prop_t,
+                    &mut value,
+                ) == lvgl::lv_style_res_t_LV_STYLE_RES_FOUND
+            })
+            .unwrap_or(ptr::null())
     }
 }
 
