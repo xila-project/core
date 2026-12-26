@@ -662,3 +662,56 @@ async fn an_attempt_without_an_answer_drops_the_socket() {
     assert!(adapter.is_none());
     server_task.join().await;
 }
+
+/// The service task itself, not only one attempt, sets the clock from the
+/// first answer and then keeps running.
+#[task::test]
+async fn the_service_loop_synchronizes_the_clock() {
+    use embassy_futures::select::{Either, select};
+
+    let _lock = TEST_MUTEX.lock().await;
+    let network = initialize().await;
+    let time_manager = host_time_manager();
+    let (ready, server_task) =
+        spawn_scripted_server([127, 0, 0, 1], |request| vec![valid_answer(T0)(request)], 1).await;
+    ready.wait().await;
+
+    let service = run(
+        network,
+        time_manager,
+        test_configuration(&["127.0.0.1"]),
+        Timestamp::from_seconds(0),
+    );
+    // The test clock starts with a synchronization from the host.
+    let source = || {
+        time_manager
+            .synchronization()
+            .map(|synchronization| synchronization.source)
+    };
+    assert_eq!(source(), Some(ClockSource::Host));
+    let synchronized = async {
+        while source() != Some(ClockSource::Network) {
+            task::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    // The first query waits for a random time of up to two seconds.
+    let limit = task::sleep(Duration::from_secs(20));
+    let result = select(service, select(synchronized, limit)).await;
+    let succeeded = matches!(result, Either::Second(Either::First(())));
+    if !succeeded {
+        // The server ends after one request. Send it, so that this server does
+        // not answer the next test.
+        let client = Client::new(network, time_manager, None);
+        let mut adapter = None;
+        let socket = client.ensure_socket(&mut adapter).await.unwrap();
+        let _ = client
+            .exchange_addresses(&[IpAddress::new_ipv4([127, 0, 0, 1])], socket)
+            .await;
+    }
+    server_task.join().await;
+    assert!(
+        succeeded,
+        "the service did not set the clock, or it ended: {:?}",
+        source()
+    );
+}
