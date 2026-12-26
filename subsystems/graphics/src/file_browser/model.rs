@@ -195,6 +195,8 @@ pub(crate) struct Model {
     pub directory: String,
     pub page: Page,
     pub selected: Option<String>,
+    /// The existing file that [`FileBrowserMode::SaveFile`] replaces only after the user agrees.
+    pub replace: Option<String>,
     pub sort: Sort,
 }
 impl Model {
@@ -210,6 +212,7 @@ impl Model {
                 more: false,
             },
             selected: None,
+            replace: None,
             sort: Sort::Name,
         }
     }
@@ -299,6 +302,7 @@ impl Model {
             return Err(io_error::Kind::InvalidArgument);
         }
         let path = normalize(path)?;
+        self.replace = None;
         match (self.mode, browser.kind(self.caller, &path)) {
             (FileBrowserMode::Directory | FileBrowserMode::Browse, Ok(Kind::Directory)) => {
                 // Opening the directory proves that the caller can list it.
@@ -309,6 +313,10 @@ impl Model {
                 Ok(Kind::File),
             ) => {
                 browser.file_access(self.caller, &path, self.mode == FileBrowserMode::SaveFile)?;
+                if self.mode == FileBrowserMode::SaveFile {
+                    self.replace = Some(path);
+                    return Ok(());
+                }
             }
             (FileBrowserMode::SaveFile, Err(io_error::Kind::NotFound)) => {
                 if browser.kind(self.caller, parent(&path))? != Kind::Directory {
@@ -320,9 +328,21 @@ impl Model {
             (FileBrowserMode::Directory, _) => return Err(io_error::Kind::NotADirectory),
             _ => return Err(io_error::Kind::IsADirectory),
         }
+        self.select(path);
+        Ok(())
+    }
+    fn select(&mut self, path: String) {
         self.selected = Some(path);
         self.status = FileBrowserStatus::Selected;
-        Ok(())
+    }
+    /// Apply the answer of the user about [`Self::replace`]. A refusal keeps the browser open.
+    pub(crate) fn answer(&mut self, replace: bool) {
+        if let Some(path) = self.replace.take()
+            && replace
+            && self.status == FileBrowserStatus::Pending
+        {
+            self.select(path);
+        }
     }
     /// Change the sort order and show the first page in the new order.
     pub(crate) fn set_sort(&mut self, browser: &impl Browser, sort: Sort) -> Result<()> {
@@ -478,6 +498,19 @@ mod behavior_tests {
         let mut model = Model::new(TaskIdentifier::new(7), FileBrowserMode::SaveFile);
         model.confirm(&backend, "/missing").unwrap();
         assert_eq!(model.selected.as_deref(), Some("/missing"));
+        let mut model = Model::new(TaskIdentifier::new(7), FileBrowserMode::SaveFile);
+        model.confirm(&backend, "/file").unwrap();
+        assert_eq!(model.replace.as_deref(), Some("/file"));
+        assert_eq!(model.status, FileBrowserStatus::Pending);
+        model.answer(false);
+        assert_eq!(
+            (model.status, &model.replace, &model.selected),
+            (FileBrowserStatus::Pending, &None, &None)
+        );
+        model.confirm(&backend, "/file").unwrap();
+        model.answer(true);
+        assert_eq!(model.status, FileBrowserStatus::Selected);
+        assert_eq!(model.selected.as_deref(), Some("/file"));
         let mut model = Model::new(TaskIdentifier::new(7), FileBrowserMode::OpenFile);
         model.cancel();
         assert_eq!(model.status, FileBrowserStatus::Cancelled);

@@ -31,6 +31,8 @@
     "select_directory": "Ordner auswählen",
     "file_name": "Dateiname",
     "folder_name": "Name des neuen Ordners",
-    "empty": "Leerer Ordner"
+    "empty": "Leerer Ordner",
+    "replace": "Ersetzen",
+    "replace_question": "Datei ersetzen?"
   }
 }

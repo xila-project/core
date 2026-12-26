@@ -71,7 +71,8 @@ input_injection = []
 # Read-only inspection for debug clients: UI tree snapshots and screen captures.
 # `Manager::click_ui` also needs `input_injection`.
 user_interface_inspection = []
-file_browser = []
+# The file browser asks before it replaces a file, in a modal dialog.
+file_browser = ["modal_dialog"]
 modal_dialog = []
 screen_idle = []
 high_contrast = []

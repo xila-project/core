@@ -31,6 +31,8 @@
     "select_directory": "选择文件夹",
     "file_name": "文件名",
     "folder_name": "新文件夹名称",
-    "empty": "空文件夹"
+    "empty": "空文件夹",
+    "replace": "替换",
+    "replace_question": "替换此文件？"
   }
 }

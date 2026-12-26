@@ -228,6 +228,10 @@ async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
                 );
                 let mut save = Model::new(caller, FileBrowserMode::SaveFile);
                 save.confirm(vfs, "/retained").unwrap();
+                // An existing file waits for the answer of the user, and stays as it is.
+                assert_eq!(save.replace.as_deref(), Some("/retained"));
+                assert!(save.selected.is_none());
+                save.answer(true);
                 assert_eq!(save.selected.as_deref(), Some("/retained"));
                 let mut retained = File::open(vfs, worker, "/retained", AccessFlags::Read.into())
                     .await

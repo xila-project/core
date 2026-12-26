@@ -60,6 +60,9 @@ struct State {
     backdrop: Cell<*mut lvgl::lv_obj_t>,
     focus: RefCell<Option<ModalFocus>>,
     status: AtomicU8,
+    /// A handler of [`Dialog::on_close`] waits for the event of the close.
+    #[cfg(feature = "file_browser")]
+    report_close: Cell<bool>,
     waker: Mutex<CriticalSectionRawMutex, Cell<Option<Waker>>>,
 }
 
@@ -126,6 +129,8 @@ impl Dialog {
                 backdrop: Cell::new(backdrop),
                 focus: RefCell::new(None),
                 status: AtomicU8::new(CANCELLED),
+                #[cfg(feature = "file_browser")]
+                report_close: Cell::new(false),
                 waker: Mutex::new(Cell::new(None)),
             });
             let data = Arc::into_raw(state.clone()).cast_mut().cast();
@@ -165,6 +170,42 @@ impl Dialog {
     /// Return the current result.
     pub fn get_status(&self, _session: &Lvgl) -> DialogStatus {
         self.0.status()
+    }
+
+    /// Call `handler` with `data` on `VALUE_CHANGED` when the user closes the dialog. The
+    /// handler must not delete the dialog during the call.
+    #[cfg(feature = "file_browser")]
+    pub(crate) fn on_close(
+        &self,
+        _session: &mut Lvgl,
+        handler: unsafe extern "C" fn(*mut lvgl::lv_event_t),
+        data: *mut core::ffi::c_void,
+    ) -> Result<()> {
+        let backdrop = NonNull::new(self.0.backdrop.get()).ok_or(Error::InvalidReference)?;
+        // SAFETY: the session holds the lock and the backdrop is live.
+        let descriptor = unsafe {
+            lvgl::lv_obj_add_event_cb(
+                backdrop.as_ptr(),
+                Some(handler),
+                lvgl::lv_event_code_t_LV_EVENT_VALUE_CHANGED,
+                data,
+            )
+        };
+        if descriptor.is_null() {
+            return Err(Error::OutOfMemory);
+        }
+        self.0.report_close.set(true);
+        Ok(())
+    }
+
+    /// Give the keypad and encoder focus back before the deletion of the dialog. An owner that
+    /// closes its own focus group calls this first.
+    ///
+    /// # Safety
+    /// The caller must hold the graphics lock.
+    #[cfg(feature = "file_browser")]
+    pub(crate) unsafe fn release_focus_locked(&self) {
+        self.0.release_focus();
     }
 
     /// Replace the message of a pending dialog, for example with the progress of an operation.
@@ -396,6 +437,14 @@ unsafe extern "C" fn control_event(event: *mut lvgl::lv_event_t) {
             lvgl::lv_obj_add_flag(backdrop, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
             lvgl::lv_obj_clean(backdrop);
             state.complete(result);
+            #[cfg(feature = "file_browser")]
+            if state.report_close.get() {
+                lvgl::lv_obj_send_event(
+                    backdrop,
+                    lvgl::lv_event_code_t_LV_EVENT_VALUE_CHANGED,
+                    ptr::null_mut(),
+                );
+            }
         }
     }
 }

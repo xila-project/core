@@ -6,6 +6,9 @@
 //! previous page when it scrolls to an end of the page, or when
 //! the focus moves past one.
 //!
+//! In the save mode, an existing file needs an answer of the user in a
+//! [`modal_dialog`](crate::modal_dialog) before the browser selects it.
+//!
 //! The parts are built through the `lvgl_rust` safe layer and kept as typed handles: a deleted
 //! part reports [`lvgl_rust::Error::Dead`] instead of a dangling pointer. The root object has its
 //! own LVGL class, which the safe layer cannot type yet, and the event handlers get shared access
@@ -56,6 +59,7 @@ mod model;
 
 use crate::{
     Error, Result, fonts, lvgl,
+    modal_dialog::{DefaultButton, Dialog, DialogOptions, DialogStatus},
     modal_focus::{self, ModalFocus},
     symbol,
 };
@@ -227,6 +231,19 @@ mod raw {
         }
     }
 
+    /// Ignore each input device until its release, so that the press or key that opens or
+    /// closes a question does not also act on what comes under it.
+    pub(super) fn wait_release(_lv: &lvgl_rust::Lvgl) {
+        // SAFETY: the access proves that the graphics lock protects the input device list.
+        unsafe {
+            let mut input = lvgl::lv_indev_get_next(core::ptr::null_mut());
+            while !input.is_null() {
+                lvgl::lv_indev_wait_release(input);
+                input = lvgl::lv_indev_get_next(input);
+            }
+        }
+    }
+
     /// Apply a shadcn theme button variant.
     pub(super) fn set_variant(object: &Obj, variant: lvgl::lv_theme_shadcn_variant_t) {
         // SAFETY: as in `set_hidden`; the theme only changes styles.
@@ -305,6 +322,8 @@ enum Input {
 /// The data of one browser. [`Anchor::with`] limits mutable borrows to code that does not call LVGL.
 struct State {
     modal: ModalFocus,
+    /// The open question about an existing file.
+    question: Option<Dialog>,
     vfs: &'static VirtualFileSystem,
     model: Model,
     parts: Parts,
@@ -495,6 +514,12 @@ unsafe extern "C" fn browser_event(
     // its saved group is gone and restore the default group. The busy flag stays set, so the
     // browser ignores the events of the deletion.
     mem::forget(anchor.enter());
+    // The question releases its focus first: the keypad then goes back through the browser group
+    // to the group that it had before the browser.
+    if let Some(question) = anchor.with(|state| state.question.take()).flatten() {
+        // SAFETY: LVGL deletes the browser under the graphics lock.
+        unsafe { question.release_focus_locked() };
+    }
     release_modal(anchor);
 }
 
@@ -1127,9 +1152,16 @@ fn parent_handler_data(root: Handle<Obj>) -> *mut c_void {
     root.into_raw() as usize as *mut c_void
 }
 
-/// The `SIZE_CHANGED` handler of the parent: lay the browser out again when the parent size
-/// changes. It is a raw LVGL handler, so that `destruct` can remove it without exclusive access.
-unsafe extern "C" fn parent_resized(event: *mut lvgl::lv_event_t) {
+/// Run `work` on the browser of the handler data after the current dispatch, with the exclusive
+/// access that event handlers do not get.
+///
+/// # Safety
+/// `event` must be a live event whose user data is the result of [`parent_handler_data`].
+unsafe fn post_to_browser(
+    event: *mut lvgl::lv_event_t,
+    // A function item: `post` takes no function pointer.
+    work: impl Fn(&mut Lvgl, Handle<Obj>) + Send + 'static,
+) {
     // SAFETY: LVGL runs event handlers inside a call of the graphics lock holder, and the guard
     // stays in this function.
     let Some(guard) = (unsafe { Lvgl::enter_callback() }) else {
@@ -1142,8 +1174,110 @@ unsafe extern "C" fn parent_resized(event: *mut lvgl::lv_event_t) {
     };
     let lv = guard.lv();
     if root.get(lv).is_ok() {
-        let _ = lv.post(relayout, root);
+        let _ = lv.post(work, root);
     }
+}
+
+/// The `SIZE_CHANGED` handler of the parent: lay the browser out again when the parent size
+/// changes. It is a raw LVGL handler, so that `destruct` can remove it without exclusive access.
+unsafe extern "C" fn parent_resized(event: *mut lvgl::lv_event_t) {
+    // SAFETY: `add_parent_handler` gave the user data.
+    unsafe { post_to_browser(event, relayout) }
+}
+
+/// The handler of the question: the user closed it.
+unsafe extern "C" fn question_closed(event: *mut lvgl::lv_event_t) {
+    // SAFETY: LVGL runs event handlers inside a call of the graphics lock holder, and the guard
+    // stays in this block.
+    if let Some(guard) = unsafe { Lvgl::enter_callback() } {
+        // The browser has the keypad again. A held Escape or Backspace must not repeat in it.
+        // The posted work is too late: one timer call can read more than one input event.
+        raw::wait_release(guard.lv());
+    }
+    // SAFETY: `show_question` gave the user data.
+    unsafe { post_to_browser(event, answer_replace) }
+}
+
+/// Create the question about the file `name` above the browser `root`.
+fn show_question(lv: &mut Lvgl, root: Handle<Obj>, name: &CStr) -> Result<Dialog> {
+    let parent = root.get(lv)?.as_ptr();
+    // SAFETY: the parent is live and `lv` is the access of the graphics lock holder.
+    let dialog = unsafe {
+        Dialog::create(
+            lv,
+            parent,
+            DialogOptions {
+                title: t!(c"file_browser.replace_question"),
+                message: name,
+                // The first button has the focus.
+                buttons: &[DefaultButton::Cancel.label(), t!(c"file_browser.replace")],
+                destructive: true,
+            },
+        )?
+    };
+    if let Err(error) = dialog.on_close(lv, question_closed, parent_handler_data(root)) {
+        dialog.delete(lv);
+        return Err(error);
+    }
+    Ok(dialog)
+}
+
+/// Delete the question, if the browser has one. The focus returns to the browser.
+fn close_question(lv: &mut Lvgl, anchor: Anchor) {
+    if let Some(dialog) = anchor.with(|state| state.question.take()).flatten() {
+        dialog.delete(lv);
+    }
+}
+
+/// Ask whether the file of the save mode may replace the existing one.
+fn ask_replace(lv: &mut Lvgl, root: Handle<Obj>) {
+    let Some(browser) = root.get(lv).ok().and_then(raw::browser) else {
+        return;
+    };
+    let anchor = Anchor(browser);
+    let Some(_busy) = anchor.enter() else {
+        return;
+    };
+    let Some(name) = anchor
+        .with(|state| {
+            let path = state.model.replace.as_deref()?;
+            Some(c_string(path.rsplit('/').next().unwrap_or(path)))
+        })
+        .flatten()
+    else {
+        return;
+    };
+    close_question(lv, anchor);
+    hide_keyboard(lv, anchor);
+    match show_question(lv, root, &name) {
+        Ok(dialog) => {
+            anchor.with(|state| state.question = Some(dialog));
+        }
+        Err(_) => show_result(lv, anchor, Err(io_error::Kind::OutOfMemory)),
+    }
+}
+
+/// Select the file when the user agreed to replace it, else stay in the browser.
+fn answer_replace(lv: &mut Lvgl, root: Handle<Obj>) {
+    let Some(browser) = root.get(lv).ok().and_then(raw::browser) else {
+        return;
+    };
+    let anchor = Anchor(browser);
+    let Some(_busy) = anchor.enter() else {
+        return;
+    };
+    let Some(replace) = anchor
+        .with(|state| {
+            let status = state.question.as_ref()?.get_status(lv);
+            Some(status == DialogStatus::Button(1))
+        })
+        .flatten()
+    else {
+        return;
+    };
+    close_question(lv, anchor);
+    anchor.with(|state| state.model.answer(replace));
+    finish_when_done(lv, anchor);
 }
 
 /// Add the size handler of the browser `root` to `parent`.
@@ -1867,7 +2001,15 @@ fn activate_path(lv: &Lvgl, anchor: Anchor, path: &str) {
             reset_position(anchor);
             let _ = show_page(lv, anchor, None);
         }
-        Ok(false) => {}
+        Ok(false) => {
+            // The question needs exclusive access: open it after this dispatch.
+            if let Some((true, root)) =
+                anchor.with(|state| (state.model.replace.is_some(), state.parts.root))
+            {
+                raw::wait_release(lv);
+                let _ = lv.post(ask_replace, root);
+            }
+        }
         Err(error) => show_result(lv, anchor, Err(error)),
     }
 }
@@ -2382,6 +2524,11 @@ fn dispatch(event: &Event<'_>, identifier: u32) {
         }
         _ => {}
     }
+    finish_when_done(lv, anchor);
+}
+
+/// Close the browser once it has a selection or a cancellation.
+fn finish_when_done(lv: &Lvgl, anchor: Anchor) {
     if anchor.with(|state| state.model.status) != Some(FileBrowserStatus::Pending) {
         finish(lv, anchor);
         #[cfg(feature = "file_browser_actions")]
@@ -2437,6 +2584,7 @@ impl FileBrowser {
             add_parent_handler(parent, root)?;
             anchor.install(Box::new(State {
                 modal,
+                question: None,
                 vfs,
                 model: Model::new(caller, mode),
                 parts,
@@ -2515,6 +2663,8 @@ impl FileBrowser {
         let Some(_busy) = anchor.enter() else {
             return Ok(());
         };
+        // A question belongs to the session that ends here.
+        close_question(lv, anchor);
         if anchor
             .with(|state| state.modal.group().is_null())
             .ok_or(Error::InvalidReference)?

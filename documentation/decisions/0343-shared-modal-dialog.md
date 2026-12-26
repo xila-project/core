@@ -38,6 +38,16 @@ restores a managed group only while that generation is live. A deleted
 or unmanaged group gives the default group. A device delete event
 clears that device's saved reference.
 
+The `file_browser` feature enables `modal_dialog`: the file browser asks
+before it gives the path of an existing file in the save mode
+([issue 1616](https://github.com/xila-project/core/issues/1616)). A build
+with the file browser therefore cannot leave the dialog out. An
+application cannot give this protection alone, because it cannot know if
+the user saw that the file exists. An image that did not have the dialog
+gets about 3.1 KB of code and constants: 2,808 bytes of `.text` and 304
+bytes of `.rodata` in the measurement below. The code of the question in
+the file browser comes on top of this and is not measured.
+
 ## Impact on the design priorities
 
 - RAM: The wrapper has one registry entry per live group and does not
