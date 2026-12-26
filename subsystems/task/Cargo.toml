@@ -51,7 +51,9 @@ embassy-executor = { workspace = true, default-features = false, features = [
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-libc = { version = "0.2", optional = true }
+# No default features: `xila-task-macros` also builds this package for its tests as a host
+# dependency, so a feature here compiles LVGL again (xila-project/core#1404).
+libc = { version = "0.2", default-features = false, optional = true }
 
 [features]
 default = []
