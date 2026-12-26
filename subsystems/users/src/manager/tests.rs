@@ -560,13 +560,14 @@ async fn new_user_identifier_follows_the_largest_in_use_after_deletion() {
         Ok(UserIdentifier::new(11))
     );
 
-    // Deleting the largest identifier still allows the next account to reuse it.
+    // Deleting the largest identifier allows the next account to reuse it. Only
+    // the identifier 1 stays in use.
     manager.write(|inner| {
         inner.users.remove(&UserIdentifier::new(3));
     });
     assert_eq!(
         manager.get_new_user_identifier(),
-        Ok(UserIdentifier::new(3))
+        Ok(UserIdentifier::new(2))
     );
 }
 
