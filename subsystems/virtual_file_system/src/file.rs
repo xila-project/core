@@ -303,7 +303,22 @@ impl<'a> File<'a> {
         Self::write_to_path_inner(virtual_file_system, task, path.as_ref(), buffer).await
     }
 
-    async fn write_to_path_inner(
+    #[inline(never)]
+    fn write_to_path_inner(
+        virtual_file_system: &VirtualFileSystem,
+        task: task::TaskIdentifier,
+        path: &Path,
+        buffer: &[u8],
+    ) -> SingleCopy<impl Future<Output = Result<()>>> {
+        single_copy(Self::write_to_path_inner_body(
+            virtual_file_system,
+            task,
+            path,
+            buffer,
+        ))
+    }
+
+    async fn write_to_path_inner_body(
         virtual_file_system: &VirtualFileSystem,
         task: task::TaskIdentifier,
         path: &Path,
@@ -341,7 +356,12 @@ impl<'a> File<'a> {
         result.and(close)
     }
 
-    pub async fn write_line(&mut self, buffer: &[u8]) -> Result<usize> {
+    #[inline(never)]
+    pub fn write_line(&mut self, buffer: &[u8]) -> SingleCopy<impl Future<Output = Result<usize>>> {
+        single_copy(self.write_line_body(buffer))
+    }
+
+    async fn write_line_body(&mut self, buffer: &[u8]) -> Result<usize> {
         let mut written = 0;
         for part in [buffer, b"\n".as_slice()] {
             let mut offset = 0;
