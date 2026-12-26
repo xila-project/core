@@ -594,6 +594,60 @@ unsafe fn rejected_clicks(window: TestWindow, target: *mut lvgl::lv_obj_t, count
     window.dropped_event_count() - before
 }
 
+/// A barcode reader, or an injected text, types a line before the consumer
+/// runs. The typed characters must leave room for the press of `Enter`.
+#[test]
+fn typed_characters_leave_room_for_the_press_of_enter() {
+    const TEXT: &[u8] = b"a line that is longer than the queue";
+    let _lvgl = testing_support::lock_lvgl();
+    let _lvgl = LVGL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    unsafe {
+        lvgl::lv_init();
+        let display = lvgl::lv_display_create(320, 240);
+        let screen = lvgl::lv_display_get_screen_active(display);
+        // SAFETY: the test holds LVGL and keeps the screen live.
+        let window = TestWindow::new(screen);
+        let field = lvgl::lv_textarea_create(window.object());
+        lvgl::lv_textarea_set_one_line(field, true);
+        let group = lvgl::lv_group_create();
+        lvgl::lv_group_add_obj(group, field);
+        let keypad = HeldDevice::new(lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD, display);
+        lvgl::lv_indev_set_group(keypad.device, group);
+        while window.pop_event().is_some() {}
+
+        for key in TEXT.iter().copied().map(Key::Character).chain([Key::Enter]) {
+            keypad.read(Point::default(), State::Pressed, key);
+            keypad.read(Point::default(), State::Released, key);
+        }
+
+        assert_eq!(
+            std::ffi::CStr::from_ptr(lvgl::lv_textarea_get_text(field)).to_bytes(),
+            TEXT
+        );
+        assert!(window.dropped_event_count() > 0, "the line overflows");
+        let queued: Vec<_> = core::iter::from_fn(|| window.pop_event()).collect();
+        assert!(queued.len() <= WINDOW_EVENT_QUEUE_CAPACITY);
+        for kind in [
+            EventKind::Pressed,
+            EventKind::Released,
+            EventKind::Clicked,
+            EventKind::Ready,
+        ] {
+            assert!(
+                queued.iter().any(|event| event.code == kind),
+                "{kind:?} is lost: {:?}",
+                queued.iter().map(|event| event.code).collect::<Vec<_>>()
+            );
+        }
+        // The `Key` event of `Enter` is not a typed character.
+        assert!(queued.iter().any(|event| event.key() == Some(Key::Enter)));
+
+        keypad.delete();
+        lvgl::lv_group_delete(group);
+        lvgl::lv_obj_delete(window.object());
+    }
+}
+
 /// LVGL never ends a press whose input device is deleted, or reset, while it
 /// is held: the window gives its reservation back.
 #[test]

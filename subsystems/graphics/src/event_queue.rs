@@ -4,7 +4,7 @@
 //! grows and never fragments a heap, however many events a burst produces.
 //! Overflow is resolved by the policy documented on [`EventQueue`].
 
-use crate::{Event, EventKind, event::Payload, lvgl};
+use crate::{Event, EventKind, event::Payload, input::Key, lvgl};
 use core::ptr;
 
 /// Regular event slots. A pending close request uses a separate slot.
@@ -75,10 +75,15 @@ enum Tier {
     /// Pointer moves and press repeats: coalescible, and soon superseded by
     /// the next move or by the end of the press.
     Transient,
+    /// `Key` events of characters. A burst of typed text (a barcode reader,
+    /// injected text) must not take the room of the press or the action that
+    /// follows it, and the text widget keeps the text.
+    Character,
     /// State changes: coalescible, and the latest one per target must reach
     /// the consumer, which reads the new state when it handles it.
     State,
-    /// Input, focus and window lifecycle events: never evicted, never reordered.
+    /// Input other than characters, focus and window lifecycle events: never
+    /// evicted, never reordered.
     Lifecycle,
 }
 
@@ -118,6 +123,15 @@ const fn tier(kind: EventKind) -> Tier {
         EventKind::Pressing | EventKind::LongPressedRepeat => Tier::Transient,
         EventKind::ValueChanged | EventKind::SizeChanged | EventKind::StyleChanged => Tier::State,
         _ => Tier::Lifecycle,
+    }
+}
+
+/// The tier of a queued or arriving event: [`tier`] of its kind, except for
+/// the `Key` event of a character.
+const fn event_tier(event: &Event) -> Tier {
+    match event.payload {
+        Payload::Key(Key::Character(_)) => Tier::Character,
+        _ => tier(event.code),
     }
 }
 
@@ -190,14 +204,15 @@ impl PressGroup {
 
 /// Bounded queue of window events in arrival order.
 ///
-/// Regular events fall in four tiers, from the least to the most important:
+/// Regular events fall in five tiers, from the least to the most important:
 ///
 /// - low: the scroll family, layout changes, hover, hit tests, drawing
 ///   notifications, `Insert` and `Delete`;
 /// - transient: `Pressing` and `LongPressedRepeat`;
+/// - character: `Key` events of characters;
 /// - state: `ValueChanged`, `SizeChanged` and `StyleChanged`;
-/// - lifecycle: everything else, such as presses, releases, clicks, keys,
-///   focus changes, `Ready` and `Cancel`.
+/// - lifecycle: everything else, such as presses, releases, clicks, named
+///   keys (`Enter`, arrows), focus changes, `Ready` and `Cancel`.
 ///
 /// One slot is reserved for `CloseRequested`. It keeps its place in arrival
 /// order. Further close requests merge into the pending request until it is
@@ -213,9 +228,11 @@ impl PressGroup {
 /// `Pressing`) keeps the position of the event it replaces.
 ///
 /// When the queue is full, an arrival evicts the oldest low event, or else the
-/// oldest transient event, or else the oldest state event, but never an event
-/// more important than itself. Lifecycle events are never evicted or
-/// reordered. An arrival that finds nothing to evict is rejected.
+/// oldest transient event, or else the oldest character, or else the oldest
+/// state event, but never an event more important than itself. A character
+/// does not evict a character, so the queue keeps the first ones of a burst.
+/// Lifecycle events are never evicted or reordered. An arrival that finds
+/// nothing to evict is rejected.
 ///
 /// Presses are followed per input device (press events sent by code, without
 /// one, are queued by tier only). A `Pressed` event is accepted only
@@ -386,7 +403,7 @@ impl EventQueue {
     /// Queue `event` by its tier. `uses_reservation` means a slot reserved
     /// for the end of its press was just released for it.
     fn insert(&mut self, mut event: Event, uses_reservation: bool) -> PushOutcome {
-        let tier = tier(event.code);
+        let tier = event_tier(&event);
         if tier.coalesces()
             && let Some(index) = self.superseded_by(&event)
         {
@@ -413,9 +430,11 @@ impl EventQueue {
             return PushOutcome::Queued;
         }
 
-        let victim = [Tier::Low, Tier::Transient, Tier::State]
+        let victim = [Tier::Low, Tier::Transient, Tier::Character, Tier::State]
             .into_iter()
-            .take_while(|candidate| *candidate <= tier)
+            .take_while(|candidate| {
+                *candidate < tier || (*candidate == tier && tier != Tier::Character)
+            })
             .find_map(|candidate| self.oldest(candidate));
         match victim {
             Some(index) => {
@@ -552,7 +571,7 @@ impl EventQueue {
             if queued.code == event.code {
                 return Some(index);
             }
-            if tier(queued.code) == Tier::Lifecycle {
+            if event_tier(queued) == Tier::Lifecycle {
                 return None;
             }
         }
@@ -562,7 +581,7 @@ impl EventQueue {
     fn oldest(&self, wanted: Tier) -> Option<usize> {
         (0..self.len()).find(|&index| {
             self.get(index)
-                .is_some_and(|event| tier(event.code) == wanted)
+                .is_some_and(|event| event_tier(event) == wanted)
         })
     }
 
@@ -570,7 +589,7 @@ impl EventQueue {
         (0..self.len())
             .filter(|&index| {
                 self.get(index).is_some_and(|event| {
-                    event.code != EventKind::CloseRequested && tier(event.code) == Tier::Lifecycle
+                    event.code != EventKind::CloseRequested && event_tier(event) == Tier::Lifecycle
                 })
             })
             .count()

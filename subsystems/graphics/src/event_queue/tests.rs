@@ -405,6 +405,40 @@ fn held_button_while_typing_keeps_the_press_whole() {
 }
 
 #[test]
+fn characters_give_their_room_to_more_important_events() {
+    let mut queue = EventQueue::new();
+    let character = || Event::new(EventKind::Key, object(1), Some(Key::Character(b'a')));
+    queue.send(event(EventKind::ValueChanged, 1));
+    for _ in 1..WINDOW_EVENT_QUEUE_CAPACITY {
+        assert_eq!(queue.send(character()), PushOutcome::Queued);
+    }
+    assert_eq!(queue.send(character()), PushOutcome::Dropped);
+    // A value change still merges: a character does not separate two.
+    assert_eq!(
+        queue.send(event(EventKind::ValueChanged, 1)),
+        PushOutcome::Coalesced
+    );
+    for code in [EventKind::Key, EventKind::Ready] {
+        assert_eq!(
+            queue.send(event(code, 1)),
+            PushOutcome::EvictedOldest,
+            "{code:?}"
+        );
+    }
+    assert_eq!(queue.dropped(), 3);
+    let drained = drain(&mut queue);
+    assert_eq!(drained.len(), WINDOW_EVENT_QUEUE_CAPACITY);
+    assert_eq!(
+        drained[WINDOW_EVENT_QUEUE_CAPACITY - 3..],
+        [
+            (EventKind::ValueChanged, 1),
+            (EventKind::Key, 1),
+            (EventKind::Ready, 1)
+        ]
+    );
+}
+
+#[test]
 fn a_rejected_press_drops_the_rest_of_its_press() {
     let mut queue = EventQueue::new();
     let room = flood(&mut queue, EventKind::Key, 9);
