@@ -1,5 +1,11 @@
 use super::Manager;
-use crate::metrics::{ExecutorMetricsSlot, MetricsError, MetricsSample, TaskMetrics};
+use crate::{
+    TaskIdentifier,
+    metrics::{
+        ExecutorMetricsSlot, MetricsError, MetricsSample, RuntimeMemory, RuntimeMemoryGuard,
+        TaskMetrics,
+    },
+};
 
 impl Manager {
     /// Read cumulative counters into caller-provided storage without allocation.
@@ -54,6 +60,7 @@ impl Manager {
                         polls: sample.polls,
                         busy_nanoseconds: sample.busy,
                         longest_poll_nanoseconds: sample.longest_poll,
+                        runtime_memory: metadata.runtime_memory,
                     };
                 }
                 Ok(inner.tasks.len())
@@ -97,5 +104,56 @@ impl Manager {
             let _ = (executors, tasks);
             Err(MetricsError::Unavailable)
         }
+    }
+
+    /// Record the memory owned by one runtime on behalf of `task` until the
+    /// returned guard is dropped.
+    ///
+    /// Dropping the guard restores the previous report if the same task
+    /// registration is still active. If `task` is not registered, the guard
+    /// holds nothing. Without the `metrics` feature, this function does
+    /// nothing and returns a zero-sized guard.
+    #[cfg_attr(not(feature = "metrics"), inline(always))]
+    pub fn report_runtime_memory(
+        &self,
+        task: TaskIdentifier,
+        memory: RuntimeMemory,
+    ) -> RuntimeMemoryGuard<'_> {
+        #[cfg(feature = "metrics")]
+        {
+            let state = self
+                .with_task(task, |metadata| {
+                    let previous = metadata.runtime_memory.replace(memory);
+                    crate::metrics::RuntimeMemoryState {
+                        manager: self,
+                        task,
+                        generation: metadata.generation,
+                        previous,
+                    }
+                })
+                .ok();
+            RuntimeMemoryGuard { state }
+        }
+        #[cfg(not(feature = "metrics"))]
+        {
+            let _ = (task, memory);
+            RuntimeMemoryGuard {
+                _manager: core::marker::PhantomData,
+            }
+        }
+    }
+
+    #[cfg(feature = "metrics")]
+    pub(crate) fn restore_runtime_memory(
+        &self,
+        task: TaskIdentifier,
+        generation: u64,
+        previous: Option<RuntimeMemory>,
+    ) {
+        let _ = self.with_task(task, |metadata| {
+            if metadata.generation == generation {
+                metadata.runtime_memory = previous;
+            }
+        });
     }
 }

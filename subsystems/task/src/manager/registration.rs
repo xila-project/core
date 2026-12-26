@@ -86,6 +86,8 @@ impl Manager {
             spawner_identifier: usize::MAX, // No spawner until enqueued
             #[cfg(feature = "metrics")]
             instrumentation: None,
+            #[cfg(feature = "metrics")]
+            runtime_memory: None,
         };
 
         // Numeric zero remains reserved after root exit. The search above

@@ -119,6 +119,17 @@ differences between samples. If a reader encounters contention, it can return
 the feature, the sampler returns `MetricsError::Unavailable` and the platform
 hook only runs its closure.
 
+A runtime can report the memory that it owns for a task with
+`Manager::report_runtime_memory`, passing a `RuntimeMemory` with a
+`RuntimeMemoryKind` and a byte count. The report is stored inline in the task
+metadata (no allocation for each task) and appears in
+`TaskMetrics::runtime_memory`. Dropping the returned `RuntimeMemoryGuard`
+restores the previous report if the same task registration is still active.
+`executable` reports the usable stack size of native programs with
+`RuntimeMemoryKind::NativeStack` when its `metrics` feature is enabled (which
+`xila/task_metrics` enables). Without the `metrics` feature,
+`report_runtime_memory` does nothing and returns a zero-sized guard.
+
 Busy time is wall-clock time inside polls, not processor time: on hosts, time
 a thread is descheduled or blocked during a poll counts as busy. On hosts the
 metrics clock counts from its own first read, not from `embassy_time::Instant`'s
