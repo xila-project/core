@@ -190,11 +190,16 @@ fn set_enabled(stack: &Stack, enabled: bool) {
         .unwrap();
 }
 
+/// A socket without a time limit.
 fn socket(stack: &Stack) -> TcpSocket {
     let socket = tcp::Socket::new(
         tcp::SocketBuffer::new(vec![0; 128]),
         tcp::SocketBuffer::new(vec![0; 128]),
     );
+    add_socket(stack, socket)
+}
+
+fn add_socket(stack: &Stack, socket: tcp::Socket<'static>) -> TcpSocket {
     let handle = block_on(stack.with_mutable(|inner| inner.add_socket(socket)));
     TcpSocket::new(SocketContext {
         handle,
@@ -487,8 +492,7 @@ async fn a_flush_ends_when_the_time_limit_expires_on_a_lost_network() {
     );
 }
 
-/// The refusal of a peer of the other address family aborts a socket without a
-/// time limit, then waits for the reset.
+/// Without a time limit, the reset of an abort can still leave, so `flush` waits for it.
 #[task::test]
 async fn a_flush_after_an_abort_without_a_time_limit_waits_for_the_reset() {
     let (stack, mut runner, _, _) = setup();
@@ -710,5 +714,77 @@ async fn accept_refuses_a_connection_that_both_sides_closed() {
     assert_eq!(
         listener.accept(Some(ADDRESS), PORT).await,
         Err(io_error::Kind::ConnectionReset)
+    );
+}
+
+/// Move the clock, then let the stack send and receive what is due.
+async fn run_at(stack: &Stack, clock: &Clock, run: &mut Pin<&mut impl Future>, seconds: u32) {
+    clock.0.store(seconds * 1_000_000, Ordering::Relaxed);
+    stack.wake_runner();
+    polls_during(run, Duration::from_millis(50)).await;
+}
+
+#[task::test]
+async fn a_peer_that_disappears_ends_a_read_without_a_limit_of_the_caller() {
+    let (stack, mut runner, link, clock) = setup_with_device(|link| LinkLoopback {
+        device: FaultInjector::new(Loopback::new(Medium::Ip), 1),
+        link,
+    });
+    let mut server = add_socket(&stack, crate::manager::new_tcp_socket(128, 128));
+    let mut client = add_socket(&stack, crate::manager::new_tcp_socket(128, 128));
+    let mut run = pin!(runner.run());
+    let connected = embassy_futures::join::join(
+        server.accept(Some(ADDRESS), PORT),
+        client.connect(ADDRESS, PORT),
+    );
+    assert_eq!(
+        finish_operation(&mut run, connected).await,
+        (Ok(()), Ok(()))
+    );
+
+    link.up.store(false, Ordering::Relaxed);
+    run_at(&stack, clock, &mut run, 179).await;
+    assert_eq!(socket_states(&stack).await, [tcp::State::Established; 2]);
+
+    run_at(&stack, clock, &mut run, 180).await;
+    let (mut server_buffer, mut client_buffer) = ([0; 1], [0; 1]);
+    let reads = embassy_futures::join::join(
+        server.read(&mut server_buffer),
+        client.read(&mut client_buffer),
+    );
+    assert_eq!(
+        finish_operation(&mut run, reads).await,
+        (
+            Err(io_error::Kind::ConnectionReset),
+            Err(io_error::Kind::ConnectionReset)
+        )
+    );
+}
+
+#[task::test]
+async fn a_silent_peer_that_answers_keeps_its_connection() {
+    let (stack, mut runner, _, clock) = setup();
+    // Only the client sends keep-alive packets.
+    let mut server = socket(&stack);
+    let mut client = add_socket(&stack, crate::manager::new_tcp_socket(128, 128));
+    let mut run = pin!(runner.run());
+    let connected = embassy_futures::join::join(
+        server.accept(Some(ADDRESS), PORT),
+        client.connect(ADDRESS, PORT),
+    );
+    assert_eq!(
+        finish_operation(&mut run, connected).await,
+        (Ok(()), Ok(()))
+    );
+
+    for minute in 1..=10 {
+        run_at(&stack, clock, &mut run, minute * 60).await;
+    }
+    assert_eq!(socket_states(&stack).await, [tcp::State::Established; 2]);
+    assert_eq!(server.write(b"reply").await, Ok(5));
+    let mut reply = [0; 5];
+    assert_eq!(
+        finish_operation(&mut run, client.read(&mut reply)).await,
+        Ok(5)
     );
 }

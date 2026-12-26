@@ -211,10 +211,20 @@ async fn refuse_other_family(socket: &mut TcpSocket, address: NetworkAddress) ->
     if !refuse {
         return false;
     }
-    // `flush` completes once the pending reset has been sent; race it against the
-    // limit so a reset the stack cannot send does not hang the listener.
+    // The stack forgets the peer once it sent the reset. `flush` does not wait for it on
+    // a socket with a time limit. Race the wait against the limit so a reset the stack
+    // cannot send does not hang the listener.
+    let reset_sent = core::future::poll_fn(|cx| {
+        socket.poll_with_mutable(cx, |s, cx| {
+            if s.remote_endpoint().is_none() {
+                return core::task::Poll::Ready(());
+            }
+            s.register_send_waker(cx.waker());
+            core::task::Poll::Pending
+        })
+    });
     let _ = embassy_futures::select::select(
-        socket.flush(),
+        reset_sent,
         embassy_time::Timer::after_millis(RESET_TIMEOUT_MS),
     )
     .await;
@@ -316,7 +326,8 @@ pub unsafe extern "C" fn xila_network_close(network: *mut Network) -> Status {
     })
 }
 
-/// Connect synchronously; timeout zero waits indefinitely, otherwise milliseconds.
+/// Connect synchronously, for at most the timeout in milliseconds. A peer that sends
+/// nothing for 180 seconds ends the attempt with `ConnectionReset`, also with a timeout of zero.
 /// # Safety
 /// Objects must be live and calls serialized. Inputs must be readable and outputs
 /// aligned, writable and disjoint from inputs and objects. Buffers must be valid

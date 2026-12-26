@@ -456,7 +456,7 @@ async fn sdk_startup_dispatches_through_supplied_api() {
     unsafe { sdk_test_unavailable() };
 }
 
-/// A network manager with a loopback interface at 127.0.0.1/8. The runner of the
+/// A network manager with a loopback interface at 127.0.0.1/8 and ::1/128. The runner of the
 /// interface has its own executor.
 async fn loopback_network(
     tasks: &'static task::Manager,
@@ -494,13 +494,15 @@ async fn loopback_network(
     )
     .await
     .unwrap();
-    interface
-        .control(
-            network::ADD_IP_ADDRESS,
-            &network::IpCidrAbi::from(network::IpCidr::new_ipv4([127, 0, 0, 1], 8)),
-        )
-        .await
-        .unwrap();
+    for address in [
+        network::IpCidr::new_ipv4([127, 0, 0, 1], 8),
+        network::IpCidr::new_ipv6([0, 0, 0, 0, 0, 0, 0, 1], 128),
+    ] {
+        interface
+            .control(network::ADD_IP_ADDRESS, &network::IpCidrAbi::from(address))
+            .await
+            .unwrap();
+    }
     interface.close(vfs).await.unwrap();
     network
 }
@@ -833,6 +835,121 @@ async fn timed_connect_lets_the_executor_idle_until_its_limit() {
     assert!(start.elapsed() >= Duration::from_millis(200));
     // The start, the limit, and a few wake-ups of the socket.
     assert!(polls <= 10, "{polls} polls in 200 ms");
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[task::test]
+async fn wildcard_listener_resets_a_client_of_the_other_family() {
+    use core::{cell::Cell, pin::pin, task::Poll, time::Duration};
+    use std::rc::Rc;
+
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let tasks = task::test_manager();
+    let users = Box::leak(Box::new(users::Manager::new()));
+    let task = tasks.get_current_task_identifier().await;
+    let device = file_system::MemoryDevice::<512>::new_static(1024 * 512);
+    let filesystem =
+        little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
+    let vfs = Box::leak(Box::new(
+        virtual_file_system::initialize(tasks, users, time, filesystem).unwrap(),
+    ));
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
+        .await
+        .unwrap();
+    let network = loopback_network(tasks, vfs, time, task).await;
+
+    let address = |family, bytes| NetworkAddress {
+        family,
+        bytes,
+        port: 52011,
+        reserved: 0,
+        scope_id: 0,
+    };
+    let any = address(XILA_ADDRESS_IPV4, [0; 16]);
+    let mut ipv4 = any;
+    ipv4.bytes[..4].copy_from_slice(&[127, 0, 0, 1]);
+    let mut ipv6 = address(XILA_ADDRESS_IPV6, [0; 16]);
+    ipv6.bytes[15] = 1;
+
+    let listening = Rc::new(Cell::new(false));
+    let listens = listening.clone();
+    let server_authority = Network::new(network, XILA_NETWORK_LISTEN).unwrap();
+    // SAFETY: the pointers are valid, and each object is closed exactly once.
+    let mut server = pin!(unsafe {
+        stackful::Coroutine::new(stackful::Stack::new(64 * 1024), move || {
+            let mut listener = ptr::null_mut();
+            let status = xila_tcp_listen(&server_authority, &any, &mut listener);
+            assert_eq!(status as i32, Status::Ok as i32);
+            listens.set(true);
+            let mut connection = ptr::null_mut();
+            let status = xila_tcp_accept(listener, &mut connection);
+            assert_eq!(status as i32, Status::Ok as i32);
+            // Only the IPv4 client sends data.
+            let (mut byte, mut count) = (0u8, 0);
+            let status = xila_tcp_receive(connection, (&raw mut byte).cast(), 1, &mut count);
+            assert_eq!((status as i32, count, byte), (Status::Ok as i32, 1, 4));
+            xila_tcp_close(connection);
+            xila_tcp_listener_close(listener) as i32
+        })
+    });
+    let client_authority = Network::new(network, XILA_NETWORK_CONNECT).unwrap();
+    // SAFETY: the pointers are valid, and each object is closed exactly once.
+    let mut client = pin!(unsafe {
+        stackful::Coroutine::new(stackful::Stack::new(64 * 1024), move || {
+            let (mut byte, mut count) = (0u8, 0);
+            let mut refused = ptr::null_mut();
+            let start = std::time::Instant::now();
+            let status = xila_tcp_connect(&client_authority, &ipv6, 2000, &mut refused);
+            // The reset can arrive before the connection is complete for the client.
+            if status as i32 == Status::Ok as i32 {
+                let status = xila_tcp_receive(refused, (&raw mut byte).cast(), 1, &mut count);
+                assert_eq!(status as i32, Status::ConnectionReset as i32);
+                xila_tcp_close(refused);
+            } else {
+                assert_eq!(status as i32, Status::ConnectionReset as i32);
+            }
+            assert!(start.elapsed() < Duration::from_secs(2));
+
+            let mut connection = ptr::null_mut();
+            let status = xila_tcp_connect(&client_authority, &ipv4, 2000, &mut connection);
+            assert_eq!(status as i32, Status::Ok as i32);
+            byte = 4;
+            let status = xila_tcp_send(connection, (&raw const byte).cast(), 1, &mut count);
+            assert_eq!((status as i32, count), (Status::Ok as i32, 1));
+            // The end of the stream shows that the server read the byte.
+            xila_tcp_receive(connection, (&raw mut byte).cast(), 1, &mut count);
+            xila_tcp_close(connection) as i32
+        })
+    });
+
+    let (mut served, mut connected) = (None, None);
+    core::future::poll_fn(|context| {
+        if served.is_none()
+            && let Poll::Ready(status) = server.as_mut().poll(context)
+        {
+            served = Some(status);
+        }
+        // The client starts when the listener is ready.
+        if listening.get()
+            && connected.is_none()
+            && let Poll::Ready(status) = client.as_mut().poll(context)
+        {
+            connected = Some(status);
+        }
+        if served.is_some() && connected.is_some() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    assert_eq!(served, Some(Status::Ok as i32));
+    assert_eq!(connected, Some(Status::Ok as i32));
 }
 
 #[cfg(all(

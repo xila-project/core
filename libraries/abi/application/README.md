@@ -942,8 +942,9 @@ on a supported target, blocking TCP and DNS calls suspend via
 executor with the smoltcp interface runner without starving it. Outside a
 coroutine (or on targets using the `task::block_on` fallback), keep the
 interface runner on an independent executor/thread and do not call blocking
-operations on the runner's thread. TCP connect waits indefinitely when
-timeout_ms is zero; a nonzero value bounds the handshake in milliseconds. TCP
+operations on the runner's thread. A nonzero timeout_ms
+bounds the handshake of TCP connect in milliseconds. A peer that sends nothing for
+180 seconds ends a handshake or a connection with ConnectionReset. TCP
 read/write and accept block, TCP sends may be partial, receive zero means EOF,
 and zero-length I/O succeeds immediately.
 Only write shutdown is supported (FIN); close aborts and may discard queued data.
