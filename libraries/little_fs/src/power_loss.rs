@@ -2107,3 +2107,118 @@ fn format_and_mount_release_allocations_on_completion_and_error() {
         drop(FileSystem::new(device, options).unwrap());
     });
 }
+
+/// A rename can remove the last entry of a metadata pair in the same commit in
+/// which wear levelling moves the target directory. LittleFS must then also
+/// remove the empty pair from its list (xila-project/core#1576).
+mod rename_empties_pair {
+    use super::*;
+    use alloc::string::String;
+    use alloc::vec::Vec;
+    use file_system::FileSystemOperations;
+
+    fn mount(device: &'static FaultDevice, block_cycles: u16) -> FileSystem {
+        FileSystem::new(device, options().set_block_cycles(block_cycles)).unwrap()
+    }
+
+    /// The pair of the last directory comes first in the list of LittleFS.
+    fn volume(block_cycles: u16) -> (&'static FaultDevice, FileSystem) {
+        let device = FaultDevice::new(DEVICE_SIZE);
+        FileSystem::format(device, options()).unwrap();
+        let fs = mount(device, block_cycles);
+        for directory in ["/target", "/source"] {
+            FileSystemOperations::create_directory(
+                &fs,
+                Path::new(directory),
+                &creation_attributes().set_kind(Kind::Directory),
+            )
+            .unwrap();
+        }
+        (device, fs)
+    }
+
+    fn write(fs: &FileSystem, path: &str, value: u8) {
+        let path = Path::new(path);
+        FileSystemOperations::create_file(fs, path, &creation_attributes()).unwrap();
+        fs.operation(|native| {
+            let mut file = File::lookup(native, path, AccessFlags::READ_WRITE.into())?;
+            file.write(native, &[value; 100], 0)?;
+            file.close(native)
+        })
+        .unwrap();
+    }
+
+    fn contains(fs: &FileSystem, path: &str, value: u8) -> bool {
+        let mut data = [0; 101];
+        let count = fs.operation(|native| {
+            let mut file = File::lookup(native, Path::new(path), AccessFlags::Read.into())?;
+            let count = file.read(native, &mut data, 0)?;
+            file.close(native)?;
+            Ok(count)
+        });
+        count == Ok(100) && data[..100].iter().all(|byte| *byte == value)
+    }
+
+    #[test]
+    fn saves_through_a_staging_directory_complete() {
+        for block_cycles in [1, 20] {
+            let (device, fs) = volume(block_cycles);
+            for save in 0..400 {
+                write(&fs, "/source/file", save as u8);
+                fs.rename(Path::new("/source/file"), Path::new("/target/file"))
+                    .unwrap();
+                assert!(contains(&fs, "/target/file", save as u8), "save {save}");
+                fs.remove(Path::new("/target/file")).unwrap();
+            }
+            drop(fs);
+            let fs = mount(device, block_cycles);
+            fs.remove(Path::new("/source")).unwrap();
+            fs.remove(Path::new("/target")).unwrap();
+        }
+    }
+
+    /// With many files, the source directory has more than one pair, and the
+    /// last pair holds one file only. An empty pair that stays in the
+    /// directory makes its removal fail.
+    #[test]
+    fn the_emptied_directory_can_be_removed() {
+        for file_count in 1..=9 {
+            for commits in 0..16 {
+                let case = alloc::format!("{file_count} files, {commits} commits");
+                let (device, fs) = volume(1);
+                write(&fs, "/target/other", 99);
+                let files: Vec<String> = (0..file_count)
+                    .map(|index| alloc::format!("a_long_name_of_a_file_{index}"))
+                    .collect();
+                for (index, file) in files.iter().enumerate() {
+                    write(&fs, &alloc::format!("/source/{file}"), index as u8);
+                }
+                // Bring the target directory nearer to its next move.
+                for _ in 0..commits {
+                    FileSystemOperations::set_attributes(
+                        &fs,
+                        Path::new("/target/other"),
+                        &Attributes::new().set_permissions(Permissions::ALL_READ_WRITE),
+                    )
+                    .unwrap();
+                }
+                for file in files.iter().rev() {
+                    fs.rename(
+                        Path::new(&alloc::format!("/source/{file}")),
+                        Path::new(&alloc::format!("/target/{file}")),
+                    )
+                    .unwrap();
+                }
+                drop(fs);
+
+                let fs = mount(device, 1);
+                assert!(contains(&fs, "/target/other", 99), "{case}");
+                for (index, file) in files.iter().enumerate() {
+                    let path = alloc::format!("/target/{file}");
+                    assert!(contains(&fs, &path, index as u8), "{case}, {path}");
+                }
+                assert_eq!(fs.remove(Path::new("/source")), Ok(()), "{case}");
+            }
+        }
+    }
+}
