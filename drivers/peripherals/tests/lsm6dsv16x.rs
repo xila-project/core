@@ -11,7 +11,10 @@ use registers::{Bus, NO_ANSWER, NoDelay, Registers};
 const WHO_AM_I: u8 = 0x0f;
 const CONTROL_ACCELEROMETER: u8 = 0x10;
 const CONTROL_GYROSCOPE: u8 = 0x11;
+const CONTROL_3: u8 = 0x12;
 const CONTROL_4: u8 = 0x13;
+const CONTROL_6: u8 = 0x15;
+const CONTROL_8: u8 = 0x17;
 const STATUS: u8 = 0x1e;
 const GYROSCOPE_OUTPUT: u8 = 0x22;
 const ACCELEROMETER_OUTPUT: u8 = 0x28;
@@ -48,10 +51,13 @@ fn each_part_starts_at_its_first_read_and_stops_together() {
         values(&mut sensor, Quantity::Acceleration),
         Err(Error::Busy)
     );
-    assert_eq!(registers.get(CONTROL_ACCELEROMETER) & 0x0f, 0x05);
-    assert_eq!(registers.get(CONTROL_GYROSCOPE) & 0x0f, 0x00);
+    // Complete registers: 60 Hz, 4 g, and each reserved bit at 0.
+    assert_eq!(registers.get(CONTROL_ACCELEROMETER), 0x05);
+    assert_eq!(registers.get(CONTROL_GYROSCOPE), 0x00);
+    assert_eq!(registers.get(CONTROL_3), 0x44);
     // The chip hides the data ready flag until its filters settle.
-    assert_eq!(registers.get(CONTROL_4) & 0x08, 0x08);
+    assert_eq!(registers.get(CONTROL_4), 0x08);
+    assert_eq!(registers.get(CONTROL_8), 0x01);
     // No result before the data ready flag.
     assert_eq!(
         values(&mut sensor, Quantity::Acceleration),
@@ -69,6 +75,9 @@ fn each_part_starts_at_its_first_read_and_stops_together() {
         values(&mut sensor, Quantity::AngularVelocity),
         Err(Error::Busy)
     );
+    // 60 Hz and 500 degrees per second.
+    assert_eq!(registers.get(CONTROL_GYROSCOPE), 0x05);
+    assert_eq!(registers.get(CONTROL_6), 0x02);
     registers.set(STATUS, &[0x02]);
     assert_eq!(
         values(&mut sensor, Quantity::AngularVelocity),

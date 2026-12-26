@@ -6,15 +6,39 @@
 use embassy_time::Instant;
 use embedded_hal::delay::DelayNs;
 use embedded_hal::i2c::{ErrorKind, I2c};
-use lsm6dsv16x_rs::blocking::{
-    Error as ChipError, ID, Lsm6dsv16x,
-    prelude::{Ctrl4, GyFullScale, GyMode, MainBank, Odr, XlFullScale, XlMode},
-};
+use lsm6dsv16x_rs::blocking::{Error as ChipError, ID, Lsm6dsv16x, prelude::MainBank};
 use peripherals::sensor::{Error, Quantity, Sample, SamplingLimits, Sensor};
-use st_mems_bus::blocking::RegisterOperation;
+use st_mems_bus::blocking::SensorOperation;
 use st_mems_bus::blocking::i2c::I2cBus;
 
 pub use lsm6dsv16x_rs::blocking::I2CAddress;
+
+// Each write sets a complete register, so it needs no read before it. Each
+// value keeps the reserved bits at 0 (data sheet DS13510 Rev 4).
+/// Accelerometer mode and data rate (page 65).
+const CTRL1: u8 = 0x10;
+/// Gyroscope mode and data rate (page 66).
+const CTRL2: u8 = 0x11;
+/// Block data update and address increment (page 67).
+const CTRL3: u8 = 0x12;
+/// Data ready mask (page 68).
+const CTRL4: u8 = 0x13;
+/// Gyroscope scale (page 69).
+const CTRL6: u8 = 0x15;
+/// Accelerometer scale (page 71).
+const CTRL8: u8 = 0x17;
+
+/// For `CTRL1` and `CTRL2`: off, in high-performance mode.
+const POWER_DOWN: u8 = 0x00;
+/// For `CTRL1` and `CTRL2`: 60 Hz, in high-performance mode.
+const RATE_60_HERTZ: u8 = 0x05;
+const DATA_RATE_FIELD: u8 = 0x0f;
+/// `BDU`, and `IF_INC`, which is set after a reset.
+const BLOCK_DATA_UPDATE: u8 = 0x44;
+/// `DRDY_MASK`.
+const DATA_READY_MASK: u8 = 0x08;
+const SCALE_500_DEGREES_PER_SECOND: u8 = 0x02;
+const SCALE_4_G: u8 = 0x01;
 
 /// The output data rate of both parts.
 const RATE_MILLIHERTZ: u32 = 60_000;
@@ -52,16 +76,19 @@ impl<I: I2c, D: DelayNs> Lsm6dsv16xSensor<I, D> {
             return Err(Error::Other);
         }
         // A restart of the processor does not reset the chip.
-        chip.xl_data_rate_set(Odr::Off).map_err(map_error)?;
-        chip.gy_data_rate_set(Odr::Off).map_err(map_error)?;
-        chip.xl_mode_set(XlMode::HighPerformanceMd)
-            .map_err(map_error)?;
-        chip.gy_mode_set(GyMode::HighPerformanceMd)
-            .map_err(map_error)?;
-        Ok(Self {
+        let mut sensor = Self {
             chip,
             states: [State::Off; 2],
-        })
+        };
+        sensor.write(CTRL1, POWER_DOWN)?;
+        sensor.write(CTRL2, POWER_DOWN)?;
+        Ok(sensor)
+    }
+
+    fn write(&mut self, register: u8, value: u8) -> Result<(), Error> {
+        self.chip
+            .write_to_register(register, &[value])
+            .map_err(map_error)
     }
 
     fn read_raw(&mut self, part: Part) -> Result<[i16; 3], Error> {
@@ -76,36 +103,28 @@ impl<I: I2c, D: DelayNs> Lsm6dsv16xSensor<I, D> {
     fn start(&mut self, part: Part) -> Result<(), Error> {
         // The read clears the data ready flag of an earlier conversion.
         self.read_raw(part)?;
-        self.chip.block_data_update_set(1).map_err(map_error)?;
+        self.write(CTRL3, BLOCK_DATA_UPDATE)?;
         // The chip then hides the data ready flag until its filters settle.
-        let mut control = Ctrl4::read(&mut self.chip).map_err(map_error)?;
-        control.set_drdy_mask(1);
-        control.write(&mut self.chip).map_err(map_error)?;
-        match part {
-            Part::Accelerometer => {
-                self.chip
-                    .xl_full_scale_set(XlFullScale::_4g)
-                    .map_err(map_error)?;
-                self.chip.xl_data_rate_set(Odr::_60hz)
-            }
-            Part::Gyroscope => {
-                self.chip
-                    .gy_full_scale_set(GyFullScale::_500dps)
-                    .map_err(map_error)?;
-                self.chip.gy_data_rate_set(Odr::_60hz)
-            }
-        }
-        .map_err(map_error)
+        self.write(CTRL4, DATA_READY_MASK)?;
+        let (scale_register, scale, rate_register) = match part {
+            Part::Accelerometer => (CTRL8, SCALE_4_G, CTRL1),
+            Part::Gyroscope => (CTRL6, SCALE_500_DEGREES_PER_SECOND, CTRL2),
+        };
+        self.write(scale_register, scale)?;
+        self.write(rate_register, RATE_60_HERTZ)
     }
 
     /// A chip that restarted has both parts off and reads constant values.
     fn is_off(&mut self, part: Part) -> Result<bool, Error> {
-        let rate = match part {
-            Part::Accelerometer => self.chip.xl_data_rate_get(),
-            Part::Gyroscope => self.chip.gy_data_rate_get(),
-        }
-        .map_err(map_error)?;
-        Ok(rate == Odr::Off)
+        let register = match part {
+            Part::Accelerometer => CTRL1,
+            Part::Gyroscope => CTRL2,
+        };
+        let mut control = [0];
+        self.chip
+            .read_from_register(register, &mut control)
+            .map_err(map_error)?;
+        Ok(control[0] & DATA_RATE_FIELD == 0)
     }
 
     /// Returns the raw values of `part`, or [`Error::Busy`] during its start.
@@ -198,8 +217,8 @@ impl<I: I2c, D: DelayNs> Sensor for Lsm6dsv16xSensor<I, D> {
         // Write to both parts without a look at the state: after an error, or
         // after a stop that failed, a part can still convert. A close has no
         // receiver for an error, and the next close tries again.
-        let _ = self.chip.xl_data_rate_set(Odr::Off);
-        let _ = self.chip.gy_data_rate_set(Odr::Off);
+        let _ = self.write(CTRL1, POWER_DOWN);
+        let _ = self.write(CTRL2, POWER_DOWN);
         self.states = [State::Off; 2];
     }
 }
