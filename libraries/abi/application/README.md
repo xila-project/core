@@ -447,7 +447,12 @@ the committed files after a bump. An image built for `major.minor` runs on a
 compatible Xila version only (`xila_version::compatible`, which mirrors
 `xila_package_manifest::compatible`): before 1.0 the minor versions must be
 equal, and from 1.0 the majors must be equal and the running minor at least the
-image's. Xila 0.x is pre-release: rebuild native apps against the matching SDK
+image's. The host makes this check when it reads the image, also for an image in
+the code store. The startup code of a loaded program checks only the major version, the size of
+the startup block and the size of the system table that it needs. A linked program has no
+version note, so its startup code applies the complete rule
+([0441](../../../documentation/decisions/0441-check-the-minor-version-only-in-the-host.md)).
+Xila 0.x is pre-release: rebuild native apps against the matching SDK
 for every minor release. From 1.0, append slots in minor releases and make
 incompatible changes only in a major release. Keep host object layouts opaque to guests
 in both languages.
@@ -633,8 +638,8 @@ A C program linked into the firmware is localized first, so its globals are priv
 the SDK's `link-archive` command (see [the SDK README](sdk/README.md)) packs
 `crt0_linked.o`, the program and the SDK archives into one archive whose only global
 defined symbol is the entry, renamed from `xila_linked_start`; `crt0_linked.o` is `crt0.c`
-built with `-DXILA_SDK_LINKED`, with the same startup and version check as `_xila_start`
-but no ABI note and no `_xila_start`. Compile the program with `-fPIE`, like every SDK
+built with `-DXILA_SDK_LINKED`, with the startup check of `_xila_start` and a check of the
+minor version, but no ABI note and no `_xila_start`. Compile the program with `-fPIE`, like every SDK
 object: position-independent code links into both the firmware's image and PIE host
 binaries (Linux tests, Rust test binaries), which non-PIC code cannot. Two different
 localized programs therefore never collide and can run concurrently in the plain form.
@@ -660,9 +665,12 @@ and adds nothing, because a program that cannot suspend would block the executor
 
 ## SDK startup
 
-The host sets `XilaStartup.loading` to the process library capability when
+The host sets `XilaStartup.loading` to an `XilaLoading` when
 it grants [dynamic loading](sdk/README.md#open-a-library-at-run-time).
-Otherwise the pointer is null. The `dynamic_loading` feature defaults to off.
+Otherwise the pointer is null. The structure starts with its `size` and holds
+`library_open`, `library_symbol` and `library_close`, which return a status.
+`library_open` takes `flags`, which must be zero. These functions are not in the
+system table, so a firmware without shared libraries does not store them. The `dynamic_loading` feature defaults to off.
 The next field, `sdk_state`, points to a null-initialized cell shared by the
 threads of this process. The C runtime stores its process heap record there.
 

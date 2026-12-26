@@ -1,7 +1,7 @@
 //! Startup capabilities borrowed by a linked native C application.
 use crate::{
-    Directory, File, Heap, Network, Process, ProcessHost, XILA_SYSTEM_TABLE, XilaSystemTable,
-    registry::Registry,
+    Directory, File, Heap, Network, Process, ProcessHost, Status, XILA_SYSTEM_TABLE,
+    XilaSystemTable, registry::Registry,
 };
 use alloc::{string::String, vec::Vec};
 use core::{
@@ -22,6 +22,34 @@ pub struct XilaString {
 #[repr(C)]
 pub struct XilaLifecycle {
     pub run: unsafe extern "C" fn(lifecycle: *const XilaLifecycle, finalize: bool),
+}
+
+/// Functions that load shared libraries for one process. Each function takes the
+/// structure as its first argument. Fields are only ever appended: check `size` before
+/// a call of a function that a later Xila version added.
+#[repr(C)]
+pub struct XilaLoading {
+    pub size: u32,
+    /// Load a library by its file name and bind its dependencies. `flags` is reserved:
+    /// a value other than zero returns InvalidArgument. Close the library one time for
+    /// each successful open. The end of the process closes the other ones.
+    pub library_open: unsafe extern "C" fn(
+        loading: *const XilaLoading,
+        name: *const c_char,
+        length: usize,
+        flags: u32,
+        library: *mut usize,
+    ) -> Status,
+    /// Find a function that the library exports. It returns NotFound for an unknown name.
+    /// The address is valid until the library is closed.
+    pub library_symbol: unsafe extern "C" fn(
+        loading: *const XilaLoading,
+        library: usize,
+        name: *const c_char,
+        length: usize,
+        address: *mut *mut c_void,
+    ) -> Status,
+    pub library_close: unsafe extern "C" fn(loading: *const XilaLoading, library: usize) -> Status,
 }
 
 /// Host-owned startup data, valid only for the duration of the entry call.
@@ -55,8 +83,9 @@ pub struct XilaStartup {
     pub network: *const Network,
     /// Lifecycle functions of a loaded image, or null if none are present.
     pub lifecycle: *const XilaLifecycle,
-    /// Dynamic library capability, or null when loading is unavailable.
-    pub loading: *const c_void,
+    /// Functions that load shared libraries, or null when loading is unavailable. They are
+    /// not in the system table, so that a host without this function does not store them.
+    pub loading: *const XilaLoading,
     /// Address of a null-initialized pointer reserved for the C runtime.
     /// All threads of the process share this cell until the process ends.
     pub sdk_state: *mut *mut c_void,
@@ -206,7 +235,7 @@ impl HostState {
     /// The capability must implement the SDK calling convention and remain
     /// alive until the main coroutine and its workers have stopped.
     #[cfg(feature = "dynamic_loading")]
-    pub unsafe fn set_loading(&mut self, loading: *const core::ffi::c_void) {
+    pub unsafe fn set_loading(&mut self, loading: *const XilaLoading) {
         self.startup.loading = loading;
     }
 

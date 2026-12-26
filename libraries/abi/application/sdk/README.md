@@ -114,7 +114,8 @@ xila-sdk-0.1-<target>/
   lib/
     crt0.o                  _xila_start: checks the startup and calls xila_main
     crt0_linked.o           xila_linked_start, for a program linked into the firmware
-                            (link-archive): same checks, no ABI note, no _xila_start
+                            (link-archive): also checks the minor version, no ABI
+                            note, no _xila_start
     atomics.o               ESP32-S3 only: makes the linker explain a reference to an
                             atomic function
     libxila.a               indirect-call stubs for every XilaSystemTable slot, and the graphics
@@ -128,8 +129,6 @@ xila-sdk-0.1-<target>/
     src/                    raw bindings, optional entry runtime and graphics module
     build.rs                supplies the guest linker arguments with the link feature
     xila-static-pie.ld      copy of the loader's linker script used by build.rs
-  rust/xila-version/         bundled Xila version crate
-    Cargo.toml, src/lib.rs
   bin/                      shared_library.py and check_elf.py, except on Xtensa
   cmake/xila-toolchain.cmake
   share/xila/example/hello  the example below
@@ -189,6 +188,9 @@ Each successful open needs one `dlclose`. A process exit releases all
 remaining handles. A failed operation sets an error for the calling
 thread. Read and clear it with `dlerror()`. Error reporting needs one
 available thread key per process.
+
+A Rust program has no `dlopen`. It calls the functions of `XilaStartup.loading`, which
+return a status in place of the text of `dlerror()`.
 
 See `share/xila/example/library/loading.c`. Install `libversion.so.1`
 in the configured directory before you run the example.
@@ -348,7 +350,9 @@ without a single colliding symbol, and `nm <lib.a>` shows the entry as the only 
 `crt0_linked.o` is `crt0.c` compiled with `-DXILA_SDK_LINKED` and the same `-fPIE` as every
 other SDK object: it emits no `.note.xila.abi` and no `_xila_start`, and defines
 `int32_t xila_linked_start(const XilaStartup *startup)` with the same check of the
-startup size, the system table and the version as `_xila_start`. It checks that
+startup size, the system table and the major version as `_xila_start`. It also checks the
+minor version, because no loader does it for a linked program: before 1.0, the SDK and the
+firmware must have the same minor version. It checks that
 `__xila_current_startup()` returns the supplied startup block before it calls
 `xila_main`. Linked stubs return `XILA_STATUS_UNAVAILABLE` outside a process.
 

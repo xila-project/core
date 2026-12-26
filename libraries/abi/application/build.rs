@@ -54,6 +54,7 @@ fn main() {
             "XilaString",
             "XilaStartup",
             "XilaLifecycle",
+            "XilaLoading",
             "XilaSystemTable",
         ]
         .map(String::from),
