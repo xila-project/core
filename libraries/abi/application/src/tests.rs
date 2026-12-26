@@ -780,6 +780,77 @@ async fn exit_and_return_release_the_same_memory() {
     assert_eq!(exited_bytes, returned_bytes);
 }
 
+/// Address of a local variable of [`stack_position_entry`].
+static ENTRY_STACK_POSITION: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
+
+unsafe extern "C" fn stack_position_entry(_: *const XilaStartup) -> i32 {
+    let position = 0_u8;
+    ENTRY_STACK_POSITION.store(
+        core::hint::black_box(&raw const position) as usize,
+        core::sync::atomic::Ordering::Relaxed,
+    );
+    0
+}
+
+/// The setup of a process must leave nothing large on the stack of the program: that
+/// memory stays in use for the whole life of the program. See #1570.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[task::test]
+async fn process_setup_leaves_the_stack_to_the_program() {
+    const MAXIMUM: i32 = 1024;
+
+    let tasks = task::test_manager();
+    let task = tasks.get_current_task_identifier().await;
+    let host: &'static NoSpawnHost = Box::leak(Box::new(NoSpawnHost(tasks)));
+    let heap = Box::into_raw(Box::new(Heap::new()));
+    let state = Box::into_raw(Box::new(HostState::new(Vec::new(), None, None, None)));
+    let launch = ProcessLaunch {
+        host,
+        environment: None,
+        home: None,
+        network: 0,
+    };
+    // SAFETY: the entry fits the stack and never unwinds, and the closure moves
+    // everything it owns into `run`.
+    let (handle, _) = unsafe {
+        stackful::spawn_with_result(
+            tasks,
+            task,
+            "process",
+            stackful::Stack::new(32 * 1024),
+            move || {
+                let position = 0_u8;
+                let start = core::hint::black_box(&raw const position) as usize;
+                let status = launch.run(
+                    NonNull::new_unchecked(state),
+                    stack_position_entry,
+                    NonNull::new_unchecked(heap),
+                );
+                if status != 0 {
+                    return -1;
+                }
+                let entry = ENTRY_STACK_POSITION.load(core::sync::atomic::Ordering::Relaxed);
+                (start - entry) as i32
+            },
+            |used| used,
+        )
+        .await
+        .unwrap()
+    };
+    let used = handle.join().await;
+    drop(unsafe { Box::from_raw(state) });
+    drop(unsafe { Box::from_raw(heap) });
+    assert!(used >= 0, "the launch failed");
+    assert!(
+        used < MAXIMUM,
+        "the launch keeps {used} bytes below the program, at most {MAXIMUM} are allowed"
+    );
+}
+
 /// A process cancelled while it holds graphics objects must not leave the identity file
 /// pickers act with (the task of its last call) behind: a task identifier is reused, and
 /// whoever inherits it would act as the dead process.
