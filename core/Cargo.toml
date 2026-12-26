@@ -81,6 +81,10 @@ volume_statistics = [
   "little_fs/volume_statistics",
   "executable/volume_statistics",
 ]
+# The user and the program that open a character device:
+# `file_system::CharacterDevice::open_for` (decision record 0447). A device that
+# uses them enables it.
+device_opener = ["virtual_file_system/device_opener"]
 # Factory reset and the boot-time recovery prompt for a lost password:
 # `authentication::recovery` (decision record 0348). The board crate chooses
 # it and the trigger. Off on boards with little flash.

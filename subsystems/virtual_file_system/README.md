@@ -95,6 +95,16 @@ the device wait for the count. A host must thus limit the calls before it offers
 them to a guest. The call does not check the volume: damaged metadata can give a
 wrong value. See decision record 0418.
 
+## Program that opens a device
+
+The optional `device_opener` feature gives a character device the user and the
+program that open it: the virtual file system calls
+`file_system::CharacterDevice::open_for` instead of `open`. The name of a
+verified package or of a service starts with `file_system::PACKAGE_NAME_PREFIX`.
+Another program has the name of its file, which a user can choose. A device that
+uses the program enables the feature. A device that does not implement `open_for`
+does not change. See decision record 0447.
+
 ## Metadata mutation
 
 Path and descriptor mutations share the owner/root authorization policy.
@@ -214,3 +224,4 @@ or binary-size comparison.
 - [0360. Yield to the executor during long file system operations](../../documentation/decisions/0360-yield-during-file-system-operations.md)
 - [0404. Free the entry of a removed device node](../../documentation/decisions/0404-free-the-entry-of-a-removed-device.md)
 - [0418. Report the size and the free space of a volume](../../documentation/decisions/0418-report-the-size-and-free-space-of-a-volume.md)
+- [0447. Give a device the program that opens it](../../documentation/decisions/0447-give-a-device-the-program-that-opens-it.md)

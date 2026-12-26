@@ -10,7 +10,7 @@ pub mod mount;
 pub use attribute::AttributeOperations;
 pub use base::{BaseOperations, DirectBaseOperations, is_synchronous_probe, ready};
 pub use block_device::traits::{BlockDevice, DirectBlockDevice};
-pub use character_device::traits::{CharacterDevice, DirectCharacterDevice};
+pub use character_device::traits::{CharacterDevice, DirectCharacterDevice, PACKAGE_NAME_PREFIX};
 pub use directory::DirectoryOperations;
 pub use file::FileOperations;
 pub use file_system::FileSystemOperations;
