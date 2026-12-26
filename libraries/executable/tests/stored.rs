@@ -8,9 +8,9 @@
 
 use code_store::{Error as StoreError, Layout, Store};
 use executable::{
-    Error, ExecutableContext, Launch, Standard, StoredNativeFormat, execute, execute_with,
+    Error, ExecutableContext, Home, Launch, Standard, StoredNativeFormat, execute, execute_with,
 };
-use file_system::{AccessFlags, Permissions, Special};
+use file_system::{AccessFlags, PathOwned, Permissions, Special};
 use native_loader::{Error as Loader, Installation, StoredRecord, prefix_size};
 use task::{JoinHandle, TaskIdentifier};
 use users::{GroupIdentifier, UserIdentifier};
@@ -192,14 +192,29 @@ async fn runs_a_packaged_service_as_its_own_user() {
         .users_manager
         .register_service(service, "service.example", "/users/service.example")
         .unwrap();
-    let start = async |user| {
-        let launch = Launch::default().with_identity(user, group);
+    let start = async |user, launch: Launch| {
+        let launch = launch.with_identity(user, group);
         let standard = host.standard().await;
         execute_with(context, PROGRAM, vec!["a".into()], standard, None, launch).await
     };
-    assert_eq!(start(service).await.unwrap().join().await, STATUS);
+    // The service cannot search the root directory, and the second user has no account
+    // record. An error of the default home does not stop a program.
+    let unregistered = UserIdentifier::new(service.as_u16() + 1);
+    for user in [service, unregistered] {
+        let program = start(user, Launch::default()).await.unwrap();
+        assert_eq!(program.join().await, STATUS);
+    }
+    // An explicit home is necessary for the program.
+    let home = Home {
+        path: PathOwned::new("/users/service.example".into()).unwrap(),
+        rights: Home::READ_WRITE,
+    };
+    let program = start(service, Launch::default().with_home(home))
+        .await
+        .unwrap();
+    assert_eq!(program.join().await, -1);
     assert!(matches!(
-        start(OTHER_USER).await,
+        start(OTHER_USER, Launch::default()).await,
         Err(Error::PermissionDenied)
     ));
 }

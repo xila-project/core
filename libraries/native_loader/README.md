@@ -133,7 +133,7 @@ is tested on the host through stand-in Arm and RISC-V targets.
 Enable `shared_libraries` on `xila-native-loader`, `xila-executable` or
 `xila`. It is off by default. `LoadedImage::load` still loads static
 images only. On the executable and facade crates the feature enables
-`native-dev`. On the loader crate the feature has no effect for a target
+`native-executables`. On the loader crate the feature has no effect for a target
 that cannot run native images. Use `LibraryStore::load` directly or attach
 the store to `NativeFormat::with_libraries`. Provide a critical section that excludes
 other cores. The store and its memory backend must live for the lifetime

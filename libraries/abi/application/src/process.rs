@@ -54,7 +54,8 @@ fn task_status(error: task::Error) -> Status {
 /// A directory capability granted to a child as its home.
 pub enum HomeGrant {
     /// Open the user's recorded home. An absent directory grants no capability.
-    User { rights: u8 },
+    /// A different error stops the launch, unless the home is `optional`.
+    User { rights: u8, optional: bool },
     /// The host grants a directory by absolute path.
     Path { path: PathOwned, rights: u8 },
     /// A parent passes on a directory it already holds.
@@ -173,18 +174,22 @@ impl ProcessLaunch {
                     .map_err(task_status)?;
             }
             let home = match home {
-                Some(HomeGrant::User { rights }) => {
+                Some(HomeGrant::User { rights, optional }) => {
                     let user = manager.get_user(task).map_err(task_status)?;
                     let vfs = host.virtual_file_system();
-                    let path = vfs.get_user_home(user).await.map_err(Status::from)?;
-                    match Directory::new_async(vfs, task, path.as_str(), u32::from(rights)).await {
+                    let home = async {
+                        let path = vfs.get_user_home(user).await.map_err(Status::from)?;
+                        Directory::new_async(vfs, task, path.as_str(), u32::from(rights)).await
+                    };
+                    match home.await {
                         Ok(directory) => Some(directory),
                         // Account creation can leave the recorded home absent. See #919.
-                        Err(Status::NotFound) => {
+                        Err(error) if optional || error == Status::NotFound => {
                             // Log the account identifier only: the home path holds the account name.
                             log::warning!(
-                                "No home capability for account {}: home directory cannot be found",
-                                user.as_u16()
+                                "No home capability for account {}: status {:#x}",
+                                user.as_u16(),
+                                error as u32
                             );
                             None
                         }
