@@ -18,6 +18,7 @@ use alloc::{
 };
 use file_system::{AccessFlags, Path, PathOwned};
 use miniserde::{Deserialize, Serialize};
+use shared::future::{SingleCopy, single_copy};
 use users::{
     GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
@@ -165,7 +166,16 @@ pub fn get_group_file_path(group_name: &str) -> Result<PathOwned> {
 /// - Path construction failures
 /// - File system errors (opening, reading)
 /// - JSON parsing errors
-pub async fn read_group_file(
+#[inline(never)]
+pub fn read_group_file(
+    context: &Context<'_>,
+    buffer: &mut Vec<u8>,
+    file: &str,
+) -> SingleCopy<impl Future<Output = Result<Group>>> {
+    single_copy(read_group_file_body(context, buffer, file))
+}
+
+async fn read_group_file_body(
     context: &Context<'_>,
     buffer: &mut Vec<u8>,
     file: &str,
