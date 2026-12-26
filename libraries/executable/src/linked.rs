@@ -220,6 +220,14 @@ pub unsafe fn run_linked(
         ) else {
             return Err(START_FAILURE);
         };
+        #[cfg(feature = "metrics")]
+        let _runtime_memory = match context.task_manager.try_get_current_task_identifier().await {
+            Ok(task) => Some(context.task_manager.report_runtime_memory(
+                task,
+                task::metrics::RuntimeMemory::native_stack(stack.usable_size()),
+            )),
+            Err(_) => None,
+        };
         #[cfg(not(feature = "linked-stack-high-water-mark"))]
         let new_coroutine = Coroutine::new;
         #[cfg(feature = "linked-stack-high-water-mark")]

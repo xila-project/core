@@ -18,7 +18,8 @@
 //! timestamps only with each other.
 //!
 //! Without the feature, [`Manager::sample_metrics`](crate::Manager::sample_metrics)
-//! returns [`MetricsError::Unavailable`] and [`ExecutorActivity::measure_idle`] only runs its
+//! returns [`MetricsError::Unavailable`], [`Manager::report_runtime_memory`](crate::Manager::report_runtime_memory)
+//! returns a zero-sized guard with no run-time effect, and [`ExecutorActivity::measure_idle`] only runs its
 //! closure. [`ExecutorActivity::begin_idle`] returns a zero-sized guard
 //! with no run-time effect.
 //!
@@ -142,6 +143,42 @@
 use crate::{SpawnerIdentifier, TaskIdentifier};
 use core::marker::PhantomData;
 
+/// Kind of memory that a runtime owns for a task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeMemoryKind {
+    /// Usable stack of a native coroutine program, in bytes.
+    NativeStack,
+    /// Linear memory block of a WebAssembly guest, in bytes.
+    WebAssemblyLinearMemory,
+}
+
+/// Memory owned by one runtime on behalf of a task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeMemory {
+    /// Kind of runtime-owned memory.
+    pub kind: RuntimeMemoryKind,
+    /// Size of the owned memory, in bytes.
+    pub bytes: usize,
+}
+
+impl RuntimeMemory {
+    /// Create a report for a native coroutine stack.
+    pub const fn native_stack(bytes: usize) -> Self {
+        Self {
+            kind: RuntimeMemoryKind::NativeStack,
+            bytes,
+        }
+    }
+
+    /// Create a report for a WebAssembly guest linear memory block.
+    pub const fn webassembly_linear_memory(bytes: usize) -> Self {
+        Self {
+            kind: RuntimeMemoryKind::WebAssemblyLinearMemory,
+            bytes,
+        }
+    }
+}
+
 /// Cumulative counters of one registered task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TaskMetrics {
@@ -160,6 +197,8 @@ pub struct TaskMetrics {
     pub busy_nanoseconds: u64,
     /// Duration of the longest poll that returned or unwound, in nanoseconds.
     pub longest_poll_nanoseconds: u64,
+    /// Memory owned by a runtime running in this task, if any.
+    pub runtime_memory: Option<RuntimeMemory>,
 }
 
 /// Cumulative counters of one executor (a core or an operating system thread).
@@ -196,6 +235,7 @@ impl Default for TaskMetrics {
             polls: 0,
             busy_nanoseconds: 0,
             longest_poll_nanoseconds: 0,
+            runtime_memory: None,
         }
     }
 }
@@ -255,6 +295,39 @@ pub enum MetricsError {
 
 /// True when the `metrics` feature instruments task polls.
 pub const ENABLED: bool = cfg!(feature = "metrics");
+
+/// Keeps a task's reported runtime memory until dropped.
+///
+/// Dropping the guard restores the previous report if the same task
+/// registration is still active. Without the `metrics` feature, this type is
+/// zero-sized and has no run-time effect.
+#[must_use = "keep the guard while the runtime owns the memory"]
+pub struct RuntimeMemoryGuard<'a> {
+    #[cfg(feature = "metrics")]
+    pub(crate) state: Option<RuntimeMemoryState<'a>>,
+    #[cfg(not(feature = "metrics"))]
+    pub(crate) _manager: PhantomData<&'a crate::Manager>,
+}
+
+#[cfg(feature = "metrics")]
+pub(crate) struct RuntimeMemoryState<'a> {
+    pub(crate) manager: &'a crate::Manager,
+    pub(crate) task: TaskIdentifier,
+    pub(crate) generation: u64,
+    pub(crate) previous: Option<RuntimeMemory>,
+}
+
+impl Drop for RuntimeMemoryGuard<'_> {
+    #[inline]
+    fn drop(&mut self) {
+        #[cfg(feature = "metrics")]
+        if let Some(state) = self.state.take() {
+            state
+                .manager
+                .restore_runtime_memory(state.task, state.generation, state.previous);
+        }
+    }
+}
 
 /// Measures an idle interval until dropped. Keep it on the executor thread.
 #[must_use = "keep the guard until the idle interval ends"]
