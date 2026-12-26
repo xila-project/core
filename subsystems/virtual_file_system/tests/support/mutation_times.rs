@@ -19,6 +19,19 @@ async fn create_writes_owner_permissions_and_times_in_the_creation_commits() {
     let (task, virtual_file_system, _time_manager, device) =
         initialize_counting(1_000, MountOptions::default(), EraseWrites::Skip).await;
 
+    // The first creation of a mount also reserves inodes with one commit.
+    device.reset_write_count();
+    let first = File::open(
+        virtual_file_system,
+        task,
+        "/first",
+        Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None),
+    )
+    .await
+    .unwrap();
+    assert_eq!(device.write_count(), 3);
+    first.close(virtual_file_system).await.unwrap();
+
     device.reset_write_count();
     let mut file = File::open(
         virtual_file_system,
