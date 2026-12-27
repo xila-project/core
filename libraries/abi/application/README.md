@@ -559,8 +559,26 @@ implicitly, and none are inherited:
   programs get the network is the launcher's job. Tying grants to the
   capabilities a package manifest requests is a follow-up.
 
+Each socket belongs to **one network interface**: the first one that is available when
+the host creates the socket. A listener or a UDP socket bound to `0.0.0.0` or `::` thus
+does not serve all the interfaces of a device, unlike a POSIX socket:
+
+* The socket stays on its interface when this interface goes down, also when another one
+  is available. To change to another interface, the program must close it and create it
+  again.
+* `xila_tcp_accept` creates a new socket for the next client. The host then selects the
+  first available interface again, which can be a different one.
+* The host does not use the address to select the interface. A listener on the address of
+  another interface gets no client.
+* If no interface is available, the call returns `NetworkDown`. A program that starts
+  before the network must try again.
+
+A program cannot select the interface. A listener on all the interfaces would need one
+socket, with more than 2 KB of RAM, for each interface. See
+[Core #1582](https://github.com/xila-project/core/issues/1582).
+
 A listener or a UDP socket bound to the unspecified address (`0.0.0.0` or `::`)
-listens on every local address of **its own family**, like a POSIX socket with
+listens on every address of its interface of **its own family**, like a POSIX socket with
 `IPV6_V6ONLY`. smoltcp's wildcard matches both families, so the ABI filters the
 traffic itself:
 
