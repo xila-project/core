@@ -4,8 +4,13 @@ use std::env;
 /// that must stay local to each coroutine (see `src/fp.rs`).
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(stackful_fp_control)");
+    println!("cargo:rustc-check-cfg=cfg(stackful_stack_limit)");
     println!("cargo:rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
     let target = env::var("TARGET").unwrap();
+    // ARMv8-M Mainline has the stack limit register (see `src/limit.rs`).
+    if target.starts_with("thumbv8m.main") {
+        println!("cargo:rustc-cfg=stackful_stack_limit");
+    }
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
     let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
     let flags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();

@@ -1,6 +1,6 @@
 use alloc::alloc::{alloc, dealloc, handle_alloc_error};
 use core::{alloc::Layout, ptr::NonNull};
-const GUARD: usize = 64;
+pub(crate) const GUARD: usize = 64;
 /// Default minimum usable stack size in bytes applied by [`Stack::new`].
 pub const DEFAULT_MIN_STACK_SIZE: usize = 4096;
 /// Smallest usable stack size in bytes permitted by [`Stack::with_min_size`].

@@ -137,7 +137,15 @@ below the usable area. Guard corruption is checked before and after every switch
 and terminates via a non-unwinding panic boundary. A canary cannot prevent an
 out-of-bounds write or detect an overflow that skips its guard; this is
 detection, not memory protection. Do not treat it as a safe sandbox for
-untrusted C. A protected guard page/MPU region is a future platform extension.
+untrusted C.
+
+On ARMv8-M Mainline (Cortex-M33) the driver also moves the stack limit register
+`MSPLIM` with each switch (`src/limit.rs`). An overflow of a coroutine or of the
+main stack is then a fault before the processor writes below the stack. If the
+platform sets no limit for the main stack, the main stack stays without one. Around
+each switch, the lower of the two limits applies for a few instructions.
+`mise run ci:stack-limit` tests this in an emulator. Other targets have only the
+painted guard.
 
 The heap control and stack never move while executing, even if the small driver
 handle moves between polls on its original thread. Only raw pointers to
@@ -251,7 +259,8 @@ be as small as 2 KiB. The stack handed to corosensei is therefore a private wrap
 (`stack::Backing`) and the guarantee comes from the unsafe `Coroutine::new` instead:
 the caller bounds all native stack use (the entry, its callees and interrupt
 frames), and the 64-byte painted guard detects damage when the coroutine suspends,
-resumes or finishes. This is detection, not protection.
+resumes or finishes. This is detection, not protection. ARMv8-M Mainline adds the
+stack limit register (see "Safety and lifetime").
 
 Host tests cover real Embassy executor interleaving, signal wakeups and poll
 counts, nested synchronous calls, async/native joins, results, thread isolation,
@@ -267,7 +276,8 @@ On x86_64: `Stack` is 32 bytes; `Coroutine` and `JoinHandle` are each 8 bytes;
 the shared control allocation is 192 bytes including `Rc` counts. On 32-bit
 targets (`thumbv7em-none-eabihf`, `riscv32imac-unknown-none-elf`) `Control` is 92
 bytes and the allocation 100 bytes (one function pointer larger than before, to
-pair each `Stack` with its matching deallocator). Each stack adds 64 guard bytes plus up to 15 rounding bytes; corosensei's
+pair each `Stack` with its matching deallocator). ARMv8-M Mainline adds 4 bytes for
+the stack limit of the caller. Each stack adds 64 guard bytes plus up to 15 rounding bytes; corosensei's
 initial frame and the entry closure occupy usable stack space. On Xtensa a
 coroutine that yields once paints 320 bytes of its stack (windowed frames reserve
 a register save area each). `footprint_and_switch_timing` measures two switches
@@ -312,3 +322,4 @@ identify coroutines. Per-core current state remains a prerequisite for multi-cor
 - [0212. Keep native process resources outside suspended call frames](../../documentation/decisions/0212-own-native-resources-outside-call-frames.md)
 - [0215. Track the current coroutine separately on each processor core](../../documentation/decisions/0215-track-the-current-coroutine-per-core.md)
 - [0217. Allow allocation of coroutine stacks in always-accessible memory](../../documentation/decisions/0217-select-memory-for-coroutine-stacks.md)
+- [0467. Limit coroutine stacks with the stack limit register](../../documentation/decisions/0467-limit-coroutine-stacks-with-the-processor-register.md)

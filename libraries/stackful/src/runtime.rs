@@ -1,5 +1,8 @@
 #[path = "fp.rs"]
 mod fp;
+#[cfg(stackful_stack_limit)]
+#[path = "limit.rs"]
+mod limit;
 #[path = "stack.rs"]
 mod stack;
 #[cfg(feature = "stack-high-water-mark")]
@@ -54,6 +57,9 @@ struct Control {
     measured_stack_size: usize,
     #[cfg(all(feature = "crash", target_arch = "xtensa"))]
     stack_bounds: StackBounds,
+    /// The stack limit of the side that resumed this coroutine (see `limit.rs`).
+    #[cfg(stackful_stack_limit)]
+    caller_limit: Cell<usize>,
     /// Set when the entry starts; stays valid, on the coroutine stack, until it ends.
     yielder: Cell<*const Yielder>,
     pending: Cell<Option<Pending>>,
@@ -321,6 +327,8 @@ impl Coroutine {
         let native = Native::with_stack(Backing(stack), move |yielder, ()| {
             // SAFETY: the driver set the current coroutine before entering.
             let control = unsafe { &*current() };
+            #[cfg(stackful_stack_limit)]
+            limit::set(control.stack_start());
             control.yielder.set(yielder);
             fp::Environment::INITIAL.write();
             let status = entry();
@@ -335,6 +343,8 @@ impl Coroutine {
                 measured_stack_size,
                 #[cfg(all(feature = "crash", target_arch = "xtensa"))]
                 stack_bounds,
+                #[cfg(stackful_stack_limit)]
+                caller_limit: Cell::new(0),
                 yielder: Cell::new(core::ptr::null()),
                 pending: Cell::new(None),
                 started: Cell::new(false),
@@ -394,7 +404,11 @@ impl Coroutine {
             // reaches only the other fields of the control block, through `current`.
             unsafe {
                 let native = &mut *self.control.native.get();
+                #[cfg(stackful_stack_limit)]
+                (self.control.caller_limit).set(limit::lower(self.control.stack_start()));
                 native.resume(());
+                #[cfg(stackful_stack_limit)]
+                limit::set(self.control.caller_limit.get());
                 if matches!(self.control.result.get(), Some(Ok(_))) {
                     // `finish` left the coroutine suspended for good, abandoning
                     // its frames as `exit` documents. Nothing on them is dropped.
@@ -561,7 +575,11 @@ unsafe fn suspend_pending(control: *const Control, pending: Pending) {
         (*control).check_guard();
         (*control).pending.set(Some(pending));
         let environment = fp::Environment::read();
+        #[cfg(stackful_stack_limit)]
+        limit::lower((*control).caller_limit.get());
         (*(*control).yielder.get()).suspend(());
+        #[cfg(stackful_stack_limit)]
+        limit::set((*control).stack_start());
         environment.write();
         (*control).check_guard();
     }
@@ -618,6 +636,12 @@ pub fn tls_set(slot: usize, value: usize) -> Result<(), TlsError> {
 }
 
 impl Control {
+    /// The lowest usable address of the stack, above the painted guard.
+    #[cfg(stackful_stack_limit)]
+    fn stack_start(&self) -> usize {
+        self.guard.as_ptr() as usize + stack::GUARD
+    }
+
     fn check_guard(&self) {
         // SAFETY: `native` owns the stack containing the guard for our lifetime.
         unsafe { check_guard_at(self.guard) };
@@ -637,6 +661,8 @@ unsafe fn finish(c: *const Control, status: i32) -> ! {
             w.wake();
         }
         (*c).check_guard();
+        #[cfg(stackful_stack_limit)]
+        limit::lower((*c).caller_limit.get());
         // The driver discards the abandoned coroutine with `force_reset`.
         (*(*c).yielder.get()).suspend(());
     }
