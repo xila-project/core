@@ -3214,6 +3214,71 @@ mod save_with_moves {
         std::mem::forget(fs);
     }
 
+    /// After a failed write, a second write through the same handle is refused:
+    /// LittleFS would return success for a damaged file
+    /// (xila-project/core#1596). The file keeps the contents of its last flush.
+    #[test]
+    fn write_after_a_failed_write_is_refused() {
+        use file_system::{BaseOperations, Context, FileSystemOperations, SynchronousOperations};
+
+        let path = Path::new("/file");
+        let other = Path::new("/other");
+        let stored = pattern(512, 1);
+        let more = pattern(400, 2);
+        let refused = Err(io_error::Kind::InputOutput);
+        // One failed program operation, then a volume without a free block.
+        let mut failures = 0;
+        for program in 0..=4 {
+            let case = format!("program {program}");
+            let device = FaultDevice::new(DEVICE_SIZE);
+            let fs = format_and_mount(device);
+            fs.save_file(path, &attributes(PREVIOUS_USER), &stored, true)
+                .unwrap();
+            fs.save_file(other, &attributes(PREVIOUS_USER), &pattern(4000, 3), true)
+                .unwrap();
+            let mut file = Context::new_empty();
+            fs.lookup_file(&mut file, path, AccessFlags::READ_WRITE.into())
+                .unwrap();
+            let failed = if program == 0 {
+                let mut position = stored.len();
+                loop {
+                    match fs.write_sync(&mut file, &more, position as Size) {
+                        Ok(count) => position += count,
+                        Err(error) => break Err(error),
+                    }
+                }
+            } else {
+                device.reset_progs();
+                device.fail_at(program);
+                let result = fs.write_sync(&mut file, &more, stored.len() as Size);
+                device.allow_all();
+                result
+            };
+            if program == 0 {
+                assert_eq!(failed, Err(io_error::Kind::NoSpace));
+                FileSystemOperations::remove(&fs, other).unwrap();
+            }
+            if failed.is_err() {
+                failures += 1;
+                assert_eq!(
+                    fs.write_sync(&mut file, &more, stored.len() as Size),
+                    refused,
+                    "{case}"
+                );
+                let _ = BaseOperations::close(&fs, &mut file);
+                assert_eq!(
+                    read_back(&fs, path),
+                    Some((stored.clone(), PREVIOUS_USER)),
+                    "{case}"
+                );
+            } else {
+                BaseOperations::close(&fs, &mut file).unwrap();
+            }
+            std::mem::forget(fs);
+        }
+        assert!(failures >= 2, "{failures}");
+    }
+
     /// A handle whose file another handle changed holds old contents. A write
     /// through it is refused, and a flush does not release the blocks that it
     /// reads (xila-project/core#1577).

@@ -698,6 +698,8 @@ impl FileSystemOperations for FileSystem {
         const STEP_WORK: u32 = 64;
 
         self.operation_with_context(context, |file_system, file: &mut File| {
+            // No scan for a write that is refused: it must return its own error.
+            file.check_write()?;
             let blocks = file.blocks_for_write(file_system, position, length);
             if blocks == 0 {
                 return Ok(false);

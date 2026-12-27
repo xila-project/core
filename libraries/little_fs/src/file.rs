@@ -532,6 +532,25 @@ impl File {
         ((end - first).div_ceil(block_size) + 1) as u32
     }
 
+    /// Whether the file refuses a write.
+    pub(crate) fn check_write(&self) -> Result<()> {
+        self.check_attached()?;
+        // After a failed write, the cache of the file can hold a part of a
+        // block. A second write then programs data over the block addresses,
+        // and LittleFS returns success for a damaged file
+        // (xila-project/core#1596). The program must open the file again: it
+        // has the contents of its last successful flush.
+        if self.file.flags & constants::FILE_ERRORED != 0 {
+            return Err(Kind::InputOutput);
+        }
+        // A write clears `LFS_F_DUSTY`, but the file still uses its old blocks.
+        // Other files would then get them (xila-project/core#1577).
+        if self.is_stale() {
+            return Err(Kind::ResourceBusy);
+        }
+        Ok(())
+    }
+
     pub(crate) fn write(
         &mut self,
         file_system: &mut littlefs::lfs_t,
@@ -544,12 +563,7 @@ impl File {
         if buffer.is_empty() {
             return Ok(0);
         }
-        self.check_attached()?;
-        // A write clears `LFS_F_DUSTY`, but the file still uses its old blocks.
-        // Other files would then get them (xila-project/core#1577).
-        if self.is_stale() {
-            return Err(Kind::ResourceBusy);
-        }
+        self.check_write()?;
         let bytes_written = unsafe {
             convert_result(littlefs::lfs_file_seek(
                 file_system,
