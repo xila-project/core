@@ -8,8 +8,8 @@ use core::{
     task::{Context as PollContext, Poll},
 };
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, MemoryDevice, MountOperations,
-    Size,
+    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, DirectSynchronousOperations,
+    MemoryDevice, MountOperations, Size,
 };
 use std::sync::Mutex;
 use users::{

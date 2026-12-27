@@ -1642,17 +1642,20 @@ mod randomised_sweep {
     /// tree as on a fresh mount.
     mod stale_read_cache {
         use super::*;
-        use file_system::{BaseOperations, Context, DirectBaseOperations, DirectoryOperations};
+        use file_system::{
+            BaseOperations, Context, DirectSynchronousOperations, DirectoryOperations,
+            SynchronousOperations,
+        };
 
         fn dump(device: &'static FaultDevice) -> Vec<u8> {
             let mut image = alloc::vec![0u8; DEVICE_SIZE];
-            DirectBaseOperations::read_sync(&device.inner, &mut image, 0).unwrap();
+            DirectSynchronousOperations::read_sync(&device.inner, &mut image, 0).unwrap();
             image
         }
 
         fn restore(image: &[u8]) -> &'static FaultDevice {
             let device = FaultDevice::new(DEVICE_SIZE);
-            DirectBaseOperations::write_sync(&device.inner, image, 0).unwrap();
+            DirectSynchronousOperations::write_sync(&device.inner, image, 0).unwrap();
             device
         }
 
@@ -1750,7 +1753,7 @@ mod randomised_sweep {
                 AccessFlags::READ_WRITE.into(),
             )
             .unwrap();
-            BaseOperations::write_sync(&fs, &mut file, b"uncommitted", 0).unwrap();
+            SynchronousOperations::write_sync(&fs, &mut file, b"uncommitted", 0).unwrap();
 
             device.reset_progs();
             device.fail_at(1);
@@ -1911,7 +1914,7 @@ mod randomised_sweep {
                 )
                 .is_ok()
                 {
-                    let _ = BaseOperations::write_sync(fs, &mut context, &[0x33; 40], 0);
+                    let _ = SynchronousOperations::write_sync(fs, &mut context, &[0x33; 40], 0);
                     let _ = BaseOperations::close(fs, &mut context);
                 }
             });
@@ -1938,7 +1941,7 @@ mod randomised_sweep {
             length: usize,
         ) -> Result<Vec<u8>> {
             let mut buffer = alloc::vec![0u8; length];
-            let count = BaseOperations::read_sync(fs, context, &mut buffer, offset)?;
+            let count = SynchronousOperations::read_sync(fs, context, &mut buffer, offset)?;
             buffer.truncate(count);
             Ok(buffer)
         }

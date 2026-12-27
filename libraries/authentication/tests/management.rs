@@ -16,8 +16,8 @@ use core::{
     task::{Context as PollContext, Poll},
 };
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectBlockDevice, MemoryDevice, MountOperations, Path,
-    Permissions, Size,
+    CharacterDevice, DirectBaseOperations, DirectBlockDevice, DirectSynchronousOperations,
+    MemoryDevice, MountOperations, Path, Permissions, Size,
 };
 use std::sync::Mutex;
 use users::{

@@ -1,6 +1,7 @@
 use super::*;
 use alloc::{string::String, vec::Vec};
 use file_system::AccessFlags;
+use file_system::SynchronousOperations;
 use testing_support::file_system_tests::{
     FileSystemTestCapabilities, test_attribute_operations_with_capabilities,
     test_directory_attributes, test_directory_entry_metadata, test_directory_operations,
@@ -161,15 +162,15 @@ fn lookup_file_and_content_operations_return_unsupported_operation() {
 
     let mut buffer = [0u8; 8];
     assert_eq!(
-        BaseOperations::read_sync(&file_system, &mut context, &mut buffer, 0),
+        SynchronousOperations::read_sync(&file_system, &mut context, &mut buffer, 0),
         Err(io_error::Kind::Unsupported)
     );
     assert_eq!(
-        BaseOperations::write_sync(&file_system, &mut context, b"data", 0),
+        SynchronousOperations::write_sync(&file_system, &mut context, b"data", 0),
         Err(io_error::Kind::Unsupported)
     );
     assert_eq!(
-        BaseOperations::flush_sync(&file_system, &mut context),
+        SynchronousOperations::flush_sync(&file_system, &mut context),
         Err(io_error::Kind::Unsupported)
     );
     assert_eq!(

@@ -327,6 +327,7 @@ impl MountOperations for Pipe {}
 mod regression_tests {
     extern crate std;
     use super::*;
+    use file_system::SynchronousOperations;
     #[test]
     fn short_read_does_not_pop_beyond_available_bytes() {
         let pipe = Pipe::new(4);

@@ -992,7 +992,7 @@ mod interrupted_move_tests;
 #[cfg(test)]
 mod symlink_tests {
     use super::*;
-    use file_system::{AccessFlags, DirectoryOperations, Path};
+    use file_system::{AccessFlags, DirectoryOperations, Path, SynchronousOperations};
 
     const CACHE_SIZE: usize = 256;
 
@@ -1015,7 +1015,7 @@ mod symlink_tests {
         )
         .unwrap();
         assert_eq!(
-            BaseOperations::write_sync(&filesystem, &mut context, target, 0).unwrap(),
+            SynchronousOperations::write_sync(&filesystem, &mut context, target, 0).unwrap(),
             target.len()
         );
         AttributeOperations::set_attributes(
@@ -1024,7 +1024,7 @@ mod symlink_tests {
             &Attributes::new().set_kind(Kind::SymbolicLink),
         )
         .unwrap();
-        BaseOperations::flush_sync(&filesystem, &mut context).unwrap();
+        SynchronousOperations::flush_sync(&filesystem, &mut context).unwrap();
         BaseOperations::close(&filesystem, &mut context).unwrap();
 
         let mut attributes =

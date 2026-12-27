@@ -3,7 +3,7 @@ use crate::{AccessTimePolicy, VirtualFileSystem, pipe::Pipe};
 use ::file_system::{
     AccessFlags, AttributeFlags, AttributeOperations, Attributes, BaseOperations, BlockDevice,
     CharacterDevice, Context, DirectoryOperations, FileSystemOperations, Flags, Inode, Kind, Path,
-    PathOwned, Permission, Permissions, Time,
+    PathOwned, Permission, Permissions, SynchronousOperations, Time,
 };
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use io_error::Result;

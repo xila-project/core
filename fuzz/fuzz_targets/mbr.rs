@@ -1,7 +1,7 @@
 #![no_main]
 
 use file_system::{
-    DirectBaseOperations, MemoryDevice,
+    DirectSynchronousOperations, MemoryDevice,
     mbr::{Mbr, create_partition_device},
 };
 use libfuzzer_sys::fuzz_target;

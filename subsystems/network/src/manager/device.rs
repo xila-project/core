@@ -8,7 +8,7 @@ use crate::{
 };
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations,
+    DirectSynchronousOperations, MountOperations,
 };
 use io_error::{Kind, Result};
 use shared::{AnyByLayout, poll_pin_ready};

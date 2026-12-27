@@ -32,7 +32,7 @@ use io_error::{Kind, Result};
 ///
 /// ```rust
 /// # extern crate alloc;
-/// # use file_system::{MemoryDevice, PartitionDevice, DirectBaseOperations};
+/// # use file_system::{MemoryDevice, PartitionDevice, DirectBaseOperations, DirectSynchronousOperations};
 ///
 /// // Create a memory device for testing
 /// let base_device = MemoryDevice::<512>::new(1024 * 1024);

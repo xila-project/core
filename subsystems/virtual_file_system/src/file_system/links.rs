@@ -1,6 +1,6 @@
 use super::VirtualFileSystem;
 use super::utilities::LookupRoot;
-use ::file_system::{Permission, Permissions};
+use ::file_system::{Permission, Permissions, SynchronousOperations};
 use alloc::borrow::ToOwned;
 use file_system::BaseOperations;
 use file_system::{AccessFlags, AttributeFlags, Attributes, Context, Flags, Kind, Path};

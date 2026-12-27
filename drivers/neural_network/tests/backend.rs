@@ -1,6 +1,6 @@
 use device::neural_network::{COMPUTE, QuantizationEntry, TensorInfo};
 use drivers_neural_network::NeuralNetworkDevice;
-use file_system::{BaseOperations, Context, ControlCommand};
+use file_system::{BaseOperations, Context, ControlCommand, SynchronousOperations};
 use io_error::{Kind, Result};
 use neural_network::Backend;
 

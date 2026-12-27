@@ -3,7 +3,7 @@
 
 use super::*;
 use core::ffi::{c_int, c_void};
-use file_system::{AccessFlags, MemoryDevice};
+use file_system::{AccessFlags, MemoryDevice, SynchronousOperations};
 
 const BLOCK_SIZE: usize = 512;
 const BLOCK_COUNT: usize = 300;
