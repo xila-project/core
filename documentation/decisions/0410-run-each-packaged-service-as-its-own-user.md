@@ -4,7 +4,8 @@
 - Date: 2026-12-24
 - Source: Recorded ([Core #1304](https://github.com/xila-project/core/issues/1304))
 - Crates: `xila-services`, `xila-users`, `xila-task`, `xila-executable`, `xila-network`
-- Review trigger: A service needs a device that only root can open, or the network devices get an access policy for each user.
+- Changed: 2026-12-26, a service only reads an interface node (decision [0421](0421-store-network-configuration.md))
+- Review trigger: A service needs a device that only root can open, or a service must change a network interface.
 
 ## Context
 
@@ -55,6 +56,7 @@ The membership applies to all the services of the package.
 | `/data/shared`, `/temporary` | Create files, remove its own |
 | Device nodes with the default mode: buses and sensors | Read and write |
 | Network devices, for example the HTTP, HTTPS, MQTT and TCP clients | Only with `connect` (decision [0429](0429-refuse-the-network-devices-to-services-without-the-right.md)) |
+| Network interfaces, `/devices/network/<name>` | Read the state only, and only with `connect`. The nodes have the mode 0664 and the group `sudo` |
 | Accounts, Wi-Fi passwords, service files, other homes, power device | None |
 
 **Installation, update and removal.** The manifest and the service file get no new field.

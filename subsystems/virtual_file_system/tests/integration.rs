@@ -2097,6 +2097,54 @@ async fn a_user_cannot_replace_a_default_device_directory() {
 }
 
 #[cfg(target_os = "linux")]
+#[test]
+async fn a_mount_sets_the_group_and_the_mode_of_its_node() {
+    use file_system::Permissions;
+    use users::{GroupIdentifier, UserIdentifier};
+    use virtual_file_system::ItemStatic;
+
+    let (task, vfs) = initialize().await;
+    let group = GroupIdentifier::new(1200);
+    let permissions = Permissions::from_octal(0o664).unwrap();
+    let mount = async |path: &str, group| {
+        let item = ItemStatic::CharacterDevice(&STATIC_SERIAL_DEVICE);
+        vfs.mount_static_with_access(task, path, item, group, permissions)
+            .await
+    };
+    for (path, requested, expected) in [
+        ("/with_group", Some(group), group),
+        ("/without_group", None, GroupIdentifier::ROOT),
+    ] {
+        mount(path, requested).await.unwrap();
+        let node = vfs.get_statistics(&path).await.unwrap();
+        assert_eq!(node.user, UserIdentifier::ROOT);
+        assert_eq!(node.group, expected);
+        assert_eq!(node.permissions, permissions);
+    }
+
+    // As for `set_ownership`, only root selects a group.
+    vfs.set_permissions(task, "/", Permissions::ALL_FULL)
+        .await
+        .unwrap();
+    let user = UserIdentifier::new(1200);
+    vfs.users_manager()
+        .add_group(group, "mount-test", &[])
+        .unwrap();
+    vfs.users_manager()
+        .add_user(user, "mount-test", group, "/")
+        .unwrap();
+    vfs.task_manager().set_user(task, user).unwrap();
+    assert_eq!(
+        mount("/refused", Some(GroupIdentifier::ROOT)).await,
+        Err(io_error::Kind::PermissionDenied)
+    );
+    assert_matches!(
+        vfs.get_statistics(&"/refused").await,
+        Err(io_error::Kind::NotFound)
+    );
+}
+
+#[cfg(target_os = "linux")]
 #[path = "support/path_io.rs"]
 mod path_io;
 

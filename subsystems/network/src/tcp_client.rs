@@ -143,19 +143,12 @@ impl TcpClientDevice {
         task: task::TaskIdentifier,
     ) -> Result<()> {
         virtual_file_system
-            .mount_static_with_permissions(
+            .mount_static_with_access(
                 task,
                 Self::PATH,
                 ItemStatic::CharacterDevice(Box::leak(Box::new(self))),
-                Self::PERMISSIONS,
-            )
-            .await?;
-        virtual_file_system
-            .set_ownership(
-                task,
-                Self::PATH,
-                None,
                 Some(users::GroupIdentifier::NETWORK_CLIENTS),
+                Self::PERMISSIONS,
             )
             .await
     }

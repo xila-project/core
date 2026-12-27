@@ -33,10 +33,11 @@ pub struct LogDevice;
 /// `root`, which then owns the node.
 pub async fn mount(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier) -> Result<()> {
     virtual_file_system
-        .mount_static_with_permissions(
+        .mount_static_with_access(
             task,
             LOG_PATH,
             ItemStatic::CharacterDevice(&LogDevice),
+            Some(SUDO_GROUP_IDENTIFIER),
             Permissions::new(
                 Permission::READ_WRITE,
                 Permission::Read,
@@ -44,9 +45,6 @@ pub async fn mount(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier
                 Special::NONE,
             ),
         )
-        .await?;
-    virtual_file_system
-        .set_ownership(task, LOG_PATH, None, Some(SUDO_GROUP_IDENTIFIER))
         .await
 }
 

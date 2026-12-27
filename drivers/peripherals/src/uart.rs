@@ -433,6 +433,7 @@ where
         task,
         path.as_ref(),
         alloc::boxed::Box::new(handle),
+        None,
         file_system::Permissions::DEVICE_DEFAULT,
     )
     .await
