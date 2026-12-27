@@ -485,6 +485,22 @@ typedef struct XilaVolumeStatistics {
 } XilaVolumeStatistics;
 
 /**
+ * Total and free bytes of the memory that all tasks of the device allocate from.
+ *
+ * The free bytes can be in several blocks, so a smaller allocation can fail. Another
+ * task can allocate immediately after the call. Handle XILA_STATUS_OUT_OF_MEMORY.
+ * Versioned output: initialize size to sizeof(XilaMemoryStatistics) before each call.
+ */
+typedef struct XilaMemoryStatistics {
+  uint32_t size;
+  /**
+   * Bytes of all the memory regions, for example the internal and the external memory.
+   */
+  size_t total_size;
+  size_t free_size;
+} XilaMemoryStatistics;
+
+/**
  * Native application entry points, in slot order. The header precedes slot zero.
  * Networking slots return Unsupported when the runtime omits networking, and so does
  * the graphics slot when it omits graphics. The volume statistics slots do the same.
@@ -808,6 +824,10 @@ typedef struct XilaSystemTable {
                                                 const char *path,
                                                 size_t length,
                                                 struct XilaVolumeStatistics *output);
+  /**
+   * Read the total and the free memory of the device, not only of this process.
+   */
+  XilaStatus (*memory_statistics)(struct XilaMemoryStatistics *output);
 } XilaSystemTable;
 
 /**

@@ -390,6 +390,8 @@ pub struct XilaSystemTable {
         length: usize,
         output: *mut VolumeStatistics,
     ) -> Status,
+    /// Read the total and the free memory of the device, not only of this process.
+    pub memory_statistics: unsafe extern "C" fn(output: *mut MemoryStatistics) -> Status,
 }
 pub const XILA_RIGHT_READ: u32 = 1;
 pub const XILA_RIGHT_WRITE: u32 = 2;
@@ -432,6 +434,19 @@ pub const XILA_PIPE_CAPACITY: usize = 512;
 pub struct DirectoryIterator {
     _opaque: [u8; 0],
     _marker: core::marker::PhantomData<(*mut u8, core::marker::PhantomPinned)>,
+}
+/// Total and free bytes of the memory that all tasks of the device allocate from.
+///
+/// The free bytes can be in several blocks, so a smaller allocation can fail. Another
+/// task can allocate immediately after the call. Handle XILA_STATUS_OUT_OF_MEMORY.
+/// Versioned output: initialize size to sizeof(XilaMemoryStatistics) before each call.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MemoryStatistics {
+    pub size: u32,
+    /// Bytes of all the memory regions, for example the internal and the external memory.
+    pub total_size: usize,
+    pub free_size: usize,
 }
 pub const XILA_STATISTICS_NO_FOLLOW: u32 = 1;
 pub const XILA_KIND_FILE: u32 = 1;

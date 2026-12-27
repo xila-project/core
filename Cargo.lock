@@ -2994,6 +2994,7 @@ dependencies = [
  "xila-graphics",
  "xila-io-error",
  "xila-log",
+ "xila-memory",
  "xila-memory-file-system",
  "xila-network",
  "xila-shared",

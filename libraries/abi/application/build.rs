@@ -36,6 +36,7 @@ fn main() {
     for (rust, c) in [
         ("Statistics", "XilaStatistics"),
         ("VolumeStatistics", "XilaVolumeStatistics"),
+        ("MemoryStatistics", "XilaMemoryStatistics"),
         ("Heap", "XilaHeap"),
         ("DirectoryIterator", "XilaDirectoryIterator"),
         ("Process", "XilaProcess"),

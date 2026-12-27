@@ -36,6 +36,15 @@ extern "C" fn finalize() {
     write_output(b"Rust fini\n");
 }
 
+/// Whether the host reports the memory of the device.
+///
+/// This check is only in the test image. In the example, it changes the inlining of
+/// `ProcessAllocator::realloc`, which then calls `memcpy` through a second relocation.
+pub(super) fn reports_memory() -> bool {
+    runtime::memory_statistics()
+        .is_ok_and(|memory| 0 < memory.free_size && memory.free_size <= memory.total_size)
+}
+
 pub(super) unsafe fn worker_requested(startup: *const XilaStartup) -> bool {
     let startup = unsafe { &*startup };
     if startup.argument_count != 1 {

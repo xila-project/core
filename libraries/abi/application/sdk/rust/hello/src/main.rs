@@ -26,7 +26,9 @@ mod lifecycle;
 /// Called by the entry shim with validated, host-owned startup data.
 unsafe fn main(startup: *const XilaStartup) -> i32 {
     #[cfg(feature = "lifecycle-test")]
-    if lifecycle::INITIALIZED.load(core::sync::atomic::Ordering::Relaxed) != 2 {
+    if lifecycle::INITIALIZED.load(core::sync::atomic::Ordering::Relaxed) != 2
+        || !lifecycle::reports_memory()
+    {
         return 1;
     }
     let Some(system_table) = runtime::system_table() else {

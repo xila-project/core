@@ -58,6 +58,51 @@ fn disabled_volume_statistics_keeps_its_slots() {
     assert_eq!(output, VolumeStatistics::default());
 }
 
+#[test]
+fn memory_statistics_follow_an_allocation() {
+    const BLOCK: usize = 64 << 20;
+    #[repr(C)]
+    struct Longer {
+        statistics: MemoryStatistics,
+        tail: u64,
+    }
+    let read = |size: usize| {
+        let mut output = Longer {
+            statistics: MemoryStatistics {
+                size: size as u32,
+                ..MemoryStatistics::default()
+            },
+            tail: 7,
+        };
+        // SAFETY: the output is live and at least as large as each accepted size.
+        let status = unsafe { (XILA_SYSTEM_TABLE.memory_statistics)((&raw mut output).cast()) };
+        assert_eq!(output.tail, 7);
+        (status, output.statistics)
+    };
+    let size = size_of::<MemoryStatistics>();
+    let (status, before) = read(size);
+    assert_eq!(status, Status::Ok);
+    assert_eq!(before.size as usize, size);
+    assert!(0 < before.free_size && before.free_size < before.total_size);
+
+    // The block is larger than what the other tests allocate at the same time.
+    let block = Vec::<u8>::with_capacity(BLOCK);
+    // A program for a later version declares a longer structure.
+    let (status, during) = read(size_of::<Longer>());
+    drop(core::hint::black_box(block));
+    assert_eq!(status, Status::Ok);
+    assert_eq!(during.size as usize, size);
+    assert!(during.free_size < before.free_size - BLOCK / 2);
+
+    let (status, short) = read(size - 1);
+    assert_eq!(status, Status::InvalidArgument);
+    assert_eq!((short.total_size, short.free_size), (0, 0));
+    assert_eq!(
+        unsafe { (XILA_SYSTEM_TABLE.memory_statistics)(ptr::null_mut()) },
+        Status::InvalidArgument
+    );
+}
+
 #[cfg(not(feature = "network"))]
 #[test]
 fn disabled_network_keeps_its_slots() {

@@ -34,6 +34,7 @@ embassy-futures = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, features = ["namespace_capability"] }
 file_system.workspace = true
 log.workspace = true
+memory.workspace = true
 task.workspace = true
 time.workspace = true
 embassy-time.workspace = true
