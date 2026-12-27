@@ -45,11 +45,11 @@ change. A probe thus cannot refer to it.
 
 ## Impact on the design priorities
 
-- Flash memory: 32 bytes for each build. The probe of the TCP client adds 232
-  bytes and the probe of the MQTT client adds 88 bytes. Measured on 27 December
-  2026 with the size probe for `thumbv7em-none-eabihf`, against the commit before
-  this change: 188,240 to 188,272 bytes (default), 201,576 to 201,840
-  (`tcp_client_device`) and 228,056 to 228,176 (`mqtt`).
+- Flash memory: 136 bytes less in the default build (187,944 to 187,808), 560 bytes
+  more with `tcp_client_device` (200,360 to 200,920) and 600 bytes more with `mqtt`
+  (227,080 to 227,680). The comparison of the active connections (point 5) is 88,
+  464 and 504 bytes of the new sizes. Measured on 27 December 2026 with the size
+  probe for `thumbv7em-none-eabihf`, against the commit before this change.
 - RAM: static RAM does not change (168 bytes). A `Context` grows by one tag,
   from 8 to 12 bytes on a 32-bit target (calculated), for each open file. An
   opening of the TCP or the MQTT client needs one allocation, before two.
