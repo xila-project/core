@@ -367,6 +367,25 @@ async fn test_set_user() {
 }
 
 #[test(task_path = crate)]
+async fn only_a_task_of_root_passes_the_root_check() {
+    let manager = initialize();
+    let task = manager.get_current_task_identifier().await;
+    let ended = manager.register(task, "Ended").unwrap();
+    manager.unregister(ended).unwrap();
+
+    assert_eq!(manager.require_root(task), Ok(()));
+    manager.set_user(task, UserIdentifier::new(1000)).unwrap();
+    assert_eq!(
+        manager.require_root(task),
+        Err(Error::OperationNotPermitted)
+    );
+    assert_eq!(
+        manager.require_root(ended),
+        Err(Error::InvalidTaskIdentifier)
+    );
+}
+
+#[test(task_path = crate)]
 async fn test_set_group() {
     let manager = initialize();
 

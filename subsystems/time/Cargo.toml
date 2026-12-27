@@ -16,7 +16,6 @@ io_error.workspace = true
 log = { workspace = true, optional = true }
 peripherals = { workspace = true, optional = true }
 task = { workspace = true, optional = true }
-users = { workspace = true, optional = true }
 embedded-i18n = { workspace = true }
 
 [features]
@@ -30,7 +29,6 @@ services = [
   "dep:peripherals",
   "peripherals/real-time-clock",
   "dep:task",
-  "dep:users",
 ]
 
 [dev-dependencies]

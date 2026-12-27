@@ -363,7 +363,7 @@ async fn only_root_can_reset() {
         assert_matches!(
             result,
             Err(Error::FailedToWriteUserFile(
-                io_error::Kind::PermissionDenied
+                io_error::Kind::OperationNotPermitted
             ))
         );
     }

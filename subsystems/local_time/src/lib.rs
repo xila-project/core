@@ -72,7 +72,6 @@ use embassy_sync::{
 use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special};
 use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
-use users::UserIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 
 pub use time_zone::{self, ParseError, TimeZone};
@@ -332,7 +331,7 @@ static SET_LOCK: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 
 /// Store a new setting and publish it.
 ///
-/// The user of `task` must be root. The call returns `PermissionDenied` for
+/// The user of `task` must be root. The call returns `OperationNotPermitted` for
 /// other users. The root task writes the file. The new TZ string
 /// is published only once the file is in place. See the crate documentation
 /// for which tasks see the change.
@@ -352,10 +351,7 @@ async fn set_body(
     task: TaskIdentifier,
     setting: &Setting,
 ) -> Result<(), io_error::Kind> {
-    let user = task_manager.get_user(task).map_err(io_error::Kind::from)?;
-    if user != UserIdentifier::ROOT {
-        return Err(io_error::Kind::PermissionDenied);
-    }
+    task_manager.require_root(task)?;
 
     let _guard = SET_LOCK.lock().await;
     write(

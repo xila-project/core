@@ -38,7 +38,7 @@ use core::time::Duration;
 use embassy_futures::select::{Either, select};
 use file_system::{AccessFlags, Kind, Path};
 use io_error::Kind as ErrorKind;
-use users::{UserIdentifier, names::SUDO_GROUP_NAME};
+use users::names::SUDO_GROUP_NAME;
 use virtual_file_system::{Directory, File};
 
 /// Directory that holds the home of every account.
@@ -101,7 +101,7 @@ pub enum Choice {
 ///
 /// # Errors
 ///
-/// - [`Error::FailedToWriteUserFile`] with [`ErrorKind::PermissionDenied`]
+/// - [`Error::FailedToWriteUserFile`] with [`ErrorKind::OperationNotPermitted`]
 ///   when the task does not run as root.
 /// - [`Error::FailedToReadUsersDirectory`] when the record directory cannot be read.
 /// - [`Error::FailedToWriteUserFile`] when a record cannot be removed.
@@ -412,14 +412,8 @@ async fn read_line(input: &mut File<'_>, line: &mut Line) -> io_error::Result<bo
 }
 
 fn require_root(context: &Context<'_>) -> Result<()> {
-    let user = context
-        .task_manager
-        .get_user(context.task)
-        .map_err(|_| Error::FailedToWriteUserFile(ErrorKind::PermissionDenied))?;
-    if user != UserIdentifier::ROOT {
-        return Err(Error::FailedToWriteUserFile(ErrorKind::PermissionDenied));
-    }
-    Ok(())
+    let result = context.task_manager.require_root(context.task);
+    result.map_err(|error| Error::FailedToWriteUserFile(error.into()))
 }
 
 enum Removal {

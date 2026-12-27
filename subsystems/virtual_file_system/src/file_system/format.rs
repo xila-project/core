@@ -86,7 +86,7 @@ impl VirtualFileSystem {
         if !device_path.is_valid() || !device_path.is_absolute() || device_path.is_root() {
             return Err(ErrorKind::InvalidPath);
         }
-        self.check_root(task)?;
+        self.task_manager.require_root(task)?;
 
         let targets = self.format_targets.read().await;
         let target = targets
@@ -217,18 +217,5 @@ impl VirtualFileSystem {
             kind: target.kind,
             mount_point: mount_point.to_owned(),
         })
-    }
-
-    /// Require the task to run as root.
-    fn check_root(&self, task: TaskIdentifier) -> Result<()> {
-        let user = self
-            .task_manager
-            .get_user(task)
-            .map_err(|_| ErrorKind::PermissionDenied)?;
-        if user == UserIdentifier::ROOT {
-            Ok(())
-        } else {
-            Err(ErrorKind::PermissionDenied)
-        }
     }
 }

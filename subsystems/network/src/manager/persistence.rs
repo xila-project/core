@@ -15,7 +15,6 @@ use miniserde::{Deserialize, Serialize, json};
 use shared::AnyByLayout;
 use smoltcp::wire;
 use task::TaskIdentifier;
-use users::UserIdentifier;
 use virtual_file_system::VirtualFileSystem;
 
 use super::{Manager, stack::StackInner};
@@ -280,9 +279,7 @@ pub(super) async fn restore(
 
 /// See [`Manager::save_configuration`].
 pub(super) async fn save(manager: &Manager, task: TaskIdentifier, name: &str) -> Result<()> {
-    if manager.task_manager.get_user(task).map_err(Kind::from)? != UserIdentifier::ROOT {
-        return Err(Kind::PermissionDenied);
-    }
+    manager.task_manager.require_root(task)?;
     let stack = {
         let stacks = manager.stacks.read().await;
         Manager::select_stack(&stacks, Some(name)).await?

@@ -175,7 +175,7 @@ async fn format_requires_root() {
         virtual_file_system
             .format_block_device(task, &Path::from_str(DEVICE_PATH), KIND)
             .await,
-        Err(Kind::PermissionDenied)
+        Err(Kind::OperationNotPermitted)
     );
 
     virtual_file_system
