@@ -43,6 +43,16 @@ pub(super) fn restore(device: &FaultDevice, image: &[u8]) {
     assert_eq!(result, core::task::Poll::Ready(Ok(DEVICE_SIZE)));
 }
 
+/// Mount a volume while its device refuses each write, so that an interrupted
+/// rename stays pending.
+pub(super) fn mount_without_repair(device: &'static FaultDevice) -> FileSystem {
+    device.reset_progs();
+    device.fail_after(0);
+    let file_system = FileSystem::new(device, options()).unwrap();
+    device.allow_all();
+    file_system
+}
+
 /// Commit to the directory of the file, to bring it nearer to its next move.
 pub(super) fn commit(device: &'static FaultDevice, path: &str) {
     let file_system = FileSystem::new(device, options()).unwrap();
@@ -86,7 +96,7 @@ fn an_interrupted_rename_keeps_the_content_of_all_files() {
                     break;
                 }
 
-                let file_system = FileSystem::new(device, options()).unwrap();
+                let file_system = mount_without_repair(device);
                 // The low bits of the tag count the moves to complete.
                 let interrupted = file_system
                     .operation(|native| Ok(native.gstate.tag & 0x1ff != 0))
@@ -117,7 +127,7 @@ fn an_interrupted_rename_keeps_the_content_of_all_files() {
                 // The repair ends also when it must replace damaged blocks. The
                 // write can still find a damaged file, a limit in `XILA.md`.
                 restore(device, &interrupted_image);
-                let file_system = FileSystem::new(device, options()).unwrap();
+                let file_system = mount_without_repair(device);
                 device.damage_next(2);
                 device.reset_progs();
                 device.fail_after(OPERATION_LIMIT);

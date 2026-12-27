@@ -1,13 +1,15 @@
 //! A power loss between the two commits of a rename leaves a pending move. The
 //! volume must stay correct before and during the repair at the first change.
 
-use super::interrupted_move_tests::{DEVICE_SIZE, commit, copy, options, restore};
+use super::interrupted_move_tests::{
+    DEVICE_SIZE, commit, copy, mount_without_repair, options, restore,
+};
 use super::pending_move_tests::{contains, write};
 use super::*;
 use crate::power_loss::FaultDevice;
 use file_system::{AttributeFlags, Permissions};
 
-fn volume() -> (&'static FaultDevice, FileSystem) {
+pub(super) fn volume() -> (&'static FaultDevice, FileSystem) {
     let device = FaultDevice::new(DEVICE_SIZE);
     let file_system = FileSystem::new_format(device, options()).unwrap();
     for directory in ["/new", "/old"] {
@@ -19,7 +21,7 @@ fn volume() -> (&'static FaultDevice, FileSystem) {
 }
 
 /// Stop a rename after each number of program operations. After each stop, mount
-/// the volume again and call `check` with the number of program operations.
+/// the volume again without a repair and call `check` with the number of program operations.
 fn interrupt_rename(
     device: &'static FaultDevice,
     [old, new]: [&str; 2],
@@ -37,7 +39,7 @@ fn interrupt_rename(
         if renamed.is_ok() {
             break;
         }
-        check(&FileSystem::new(device, options()).unwrap(), programs);
+        check(&mount_without_repair(device), programs);
     }
     restore(device, &image);
 }
@@ -72,7 +74,7 @@ fn an_interrupted_rename_leaves_one_name() {
     }
 }
 
-fn permissions(file_system: &FileSystem, path: &str) -> Permissions {
+pub(super) fn permissions(file_system: &FileSystem, path: &str) -> Permissions {
     let mut attributes = Attributes::new().set_mask(AttributeFlags::Permissions);
     FileSystemOperations::get_attributes(file_system, Path::from_str(path), &mut attributes)
         .unwrap();

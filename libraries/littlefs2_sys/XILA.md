@@ -100,8 +100,10 @@ power cut during a rename, the first change of an attribute thus went to another
 file of the directory.
 
 Limit: after a device error in the repair of a pending rename, the next change can
-do the repair a second time and delete another file (xila-project/core#1620). A new
-mount before the next change prevents this.
+do the repair a second time and delete another file (xila-project/core#1620).
+`FileSystem` in `libraries/little_fs` prevents this. It completes a pending rename
+at the mount, and mounts the volume again after a failed repair. Another user of
+LittleFS must do the same.
 
 `lfs_dir_fetchmatch` counts the moved entry when it decides if the
 search continues in the next pair of a directory (xila-project/core#1612). After
