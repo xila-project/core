@@ -30,7 +30,10 @@ change. A probe thus cannot refer to it.
    reports the end.
 3. The TCP and the MQTT client keep their state as shared data and have a probe.
    A direction is ready when an operation returns at once, also with an error or
-   with the end of the stream.
+   with the end of the stream. The end of an MQTT session thus does not depend on
+   a turn of the session task: a reader that finds an empty queue in a finished
+   session takes the last event from the shared state. `read` and the probe each
+   look at the queue and the state in one critical section.
 4. No new task or timer exists. The runner of the network stack already notifies
    the readiness hub after a poll that changed a socket, where the stack also
    wakes the sockets. The connection task of the TCP client notifies the hub at
@@ -46,13 +49,19 @@ change. A probe thus cannot refer to it.
 ## Impact on the design priorities
 
 - Flash memory: 136 bytes less in the default build (187,944 to 187,808), 560 bytes
-  more with `tcp_client_device` (200,360 to 200,920) and 600 bytes more with `mqtt`
-  (227,080 to 227,680). The comparison of the active connections (point 5) is 88,
-  464 and 504 bytes of the new sizes. Measured on 27 December 2026 with the size
+  more with `tcp_client_device` (200,360 to 200,920) and 8 bytes more with `mqtt`
+  (227,080 to 227,088). The shorter `read` of the MQTT client saves 592 bytes. The
+  comparison of the active connections (point 5) costs 88, 464 and 504 bytes in
+  these builds, measured before the change of this `read`. Measured on 27 December 2026 with the size
   probe for `thumbv7em-none-eabihf`, against the commit before this change.
 - RAM: static RAM does not change (168 bytes). A `Context` grows by one tag,
-  from 8 to 12 bytes on a 32-bit target (calculated), for each open file. An
-  opening of the TCP or the MQTT client needs one allocation, before two.
+  from 8 to 12 bytes on a 32-bit target. With the alignment, each open file uses
+  8 bytes more (`SynchronousFile`, 88 to 96). The probe `FileReadiness` grows from
+  16 to 24 bytes. A file of the native interface contains both and uses 16 bytes
+  more (104 to 120). Measured with `size_of` for `thumbv7em-none-eabihf`. An
+  opening of the TCP or the MQTT client keeps one allocation, before two. Its
+  creation needs two for a short time, because the state moves from a box to the
+  shared allocation.
 - Processor time: a program that waits for a connection does not poll. Each
   change of any socket wakes all the waiters of the hub, as before.
 - Security and stability: a probe can run after the close. It then reads only
@@ -70,9 +79,9 @@ change. A probe thus cannot refer to it.
 
 ## Consequences
 
-- Each implementation of `CharacterDevice::readiness` and
-  `DirectCharacterDevice::readiness` receives one more parameter. The context of
-  a direct device is always empty.
+- Each implementation of `CharacterDevice::readiness` receives one more parameter.
+  `DirectCharacterDevice::readiness` does not change, because a direct device keeps
+  no data for each opening.
 - A connection that the server reset reports `HANGUP` and both directions, but
   not `ERROR`. The next read returns the error.
 - The poll of a native TCP socket uses the same hub, so it now also ends when a
