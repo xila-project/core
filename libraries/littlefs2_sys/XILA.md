@@ -65,3 +65,13 @@ file that only the new directory block names. The file is then lost, and in rare
 cases each later scan fails, so that the volume accepts no change. This needs a
 power cut between the two commits and damaged blocks at the repair. The upstream
 project has no correction for these faults.
+
+A rename to another directory also removes a pair that the
+rename makes empty (xila-project/core#1576). When the target directory moves to
+another block, LittleFS updates the pair before it in the list, and deletes the
+moved entry in the same commit. If that pair is then empty, LittleFS used a null
+pointer. `lfs_dir_dropcommit` contains the removal of an empty pair, for both
+places that need it. littlefs-project/littlefs#1241 corrects the null pointer
+only: an empty pair then stays in a source directory with more than one pair, and
+this directory cannot be removed. Remove the patch when an update of LittleFS
+corrects both.

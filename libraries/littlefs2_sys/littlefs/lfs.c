@@ -2442,6 +2442,30 @@ fixmlist:;
 #endif
 
 #ifndef LFS_READONLY
+// Xila: remove the empty dir from the list. pdir is the pair before it, and
+// lpair gets the blocks of pdir before the commit.
+static int lfs_dir_dropcommit(lfs_t *lfs, lfs_mdir_t *dir, lfs_mdir_t *pdir,
+        lfs_block_t lpair[2]) {
+    // steal state
+    int err = lfs_dir_getgstate(lfs, dir, &lfs->gdelta);
+    if (err) {
+        return err;
+    }
+
+    // steal tail, note that this can't create a recursive drop
+    lpair[0] = pdir->pair[0];
+    lpair[1] = pdir->pair[1];
+    lfs_pair_tole32(dir->tail);
+    int state = lfs_dir_relocatingcommit(lfs, pdir, lpair, LFS_MKATTRS(
+                {LFS_MKTAG(LFS_TYPE_TAIL + dir->split, 0x3ff, 8),
+                    dir->tail}),
+            NULL);
+    lfs_pair_fromle32(dir->tail);
+    return state;
+}
+#endif
+
+#ifndef LFS_READONLY
 static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
         const struct lfs_mattr *attrs, int attrcount) {
     // check for any inline files that aren't RAM backed and
@@ -2484,21 +2508,7 @@ static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
 
     // need to drop?
     if (state == LFS_OK_DROPPED) {
-        // steal state
-        int err = lfs_dir_getgstate(lfs, dir, &lfs->gdelta);
-        if (err) {
-            return err;
-        }
-
-        // steal tail, note that this can't create a recursive drop
-        lpair[0] = pdir.pair[0];
-        lpair[1] = pdir.pair[1];
-        lfs_pair_tole32(dir->tail);
-        state = lfs_dir_relocatingcommit(lfs, &pdir, lpair, LFS_MKATTRS(
-                    {LFS_MKTAG(LFS_TYPE_TAIL + dir->split, 0x3ff, 8),
-                        dir->tail}),
-                NULL);
-        lfs_pair_fromle32(dir->tail);
+        state = lfs_dir_dropcommit(lfs, dir, &pdir, lpair);
         if (state < 0) {
             return state;
         }
@@ -2620,16 +2630,26 @@ static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
             // replace bad pair, either we clean up desync, or no desync occured
             lpair[0] = pdir.pair[0];
             lpair[1] = pdir.pair[1];
+            lfs_mdir_t ppdir;
             lfs_pair_tole32(ldir.pair);
             state = lfs_dir_relocatingcommit(lfs, &pdir, lpair, LFS_MKATTRS(
                         {LFS_MKTAG_IF(moveid != 0x3ff,
                             LFS_TYPE_DELETE, moveid, 0), NULL},
                         {LFS_MKTAG(LFS_TYPE_TAIL + pdir.split, 0x3ff, 8),
                             ldir.pair}),
-                    NULL);
+                    &ppdir);
             lfs_pair_fromle32(ldir.pair);
             if (state < 0) {
                 return state;
+            }
+
+            // Xila: the move deleted the last entry of this pair
+            if (state == LFS_OK_DROPPED) {
+                state = lfs_dir_dropcommit(lfs, &pdir, &ppdir, lpair);
+                if (state < 0) {
+                    return state;
+                }
+                pdir = ppdir;
             }
 
             ldir = pdir;
