@@ -145,6 +145,9 @@ enum lfs_open_flags {
     LFS_F_ERRED   = 0x00100000, // An error occurred during write
 #endif
     LFS_F_INLINE  = 0x01000000, // Currently inlined in directory entry
+    // Xila: the file has write access and is from a mount that the driver
+    // replaced (XILA.md). LittleFS does not read or change this bit.
+    LFS_F_DETACHED = 0x40000000,
 };
 
 // File seek flags

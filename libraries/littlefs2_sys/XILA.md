@@ -167,3 +167,23 @@ stores no list of free blocks.
   differ from the volume: Core mounts the volume again and reads the entry.
 
 Both changes are local. They are not proposed to the upstream project yet.
+
+The flag `LFS_F_DETACHED` of `lfs.h` is for the driver `libraries/little_fs`
+only (xila-project/core#1629). LittleFS does not read or change it. After an
+error during a commit, the driver mounts the volume again and moves the list of
+open handles (`mlist`) from the old `lfs_t` to the new one. It gives each handle
+a null metadata pair, the state of an open file that was removed, and the entry
+number `0x3ff`. A file with write access gets this flag and `LFS_F_INLINE`. A
+file without write access gets `LFS_F_ERRED`, and `LFS_F_DUSTY` when its pair
+was not null before. This depends on these properties of LittleFS, to check at
+each update:
+
+- no function writes a file whose metadata pair is null, and no commit changes
+  such a handle;
+- the scan for free blocks reads the blocks of a file with `LFS_F_DUSTY`, and
+  not those of a file with `LFS_F_INLINE`;
+- `lfs_file_sync` marks only the files with the same pair and the same entry
+  number as `LFS_F_DUSTY`, and no entry has the number `0x3ff`;
+- `lfs_file_close` does not synchronize a file with `LFS_F_ERRED`;
+- `lfs_file_close` and `lfs_dir_close` accept a handle of the list of another
+  mount of the same volume.

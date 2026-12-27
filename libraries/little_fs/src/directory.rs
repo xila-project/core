@@ -110,13 +110,30 @@ impl Directory {
         }
     }
 
+    /// A directory from a mount that the driver replaced
+    /// (`MountedFileSystem::mount_again`) has a null metadata pair. Each use
+    /// of it is an error, but its close: the program must open the directory
+    /// again. LittleFS gives a null pair to no other open directory.
+    ///
+    /// Not inlined: flash memory is more important here than the time of one
+    /// call.
+    #[inline(never)]
+    fn check_attached(&self) -> Result<()> {
+        if self.directory.m.pair == [u32::MAX; 2] {
+            return Err(io_error::Kind::InputOutput);
+        }
+        Ok(())
+    }
+
     pub(crate) fn rewind(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
+        self.check_attached()?;
         convert_result(unsafe { littlefs::lfs_dir_rewind(file_system, &mut self.directory) })?;
 
         Ok(())
     }
 
     pub(crate) fn get_position(&mut self, file_system: &mut littlefs::lfs_t) -> Result<Size> {
+        self.check_attached()?;
         let offset =
             convert_result(unsafe { littlefs::lfs_dir_tell(file_system, &mut self.directory) })?;
 
@@ -132,6 +149,7 @@ impl Directory {
         // it cannot represent instead of truncating, as a wrapped position
         // would resume the listing at the wrong entry.
         let position = u32::try_from(position).map_err(|_| io_error::Kind::FileTooLarge)?;
+        self.check_attached()?;
         convert_result(unsafe {
             littlefs::lfs_dir_seek(file_system, &mut self.directory, position)
         })?;
@@ -141,6 +159,7 @@ impl Directory {
 
     /// Read the next entry. Skips each entry whose name no path can hold.
     pub(crate) fn read(&mut self, file_system: &mut littlefs::lfs_t) -> Result<Option<Entry>> {
+        self.check_attached()?;
         let mut informations = MaybeUninit::<littlefs::lfs_info>::uninit();
 
         let (informations, name) = loop {

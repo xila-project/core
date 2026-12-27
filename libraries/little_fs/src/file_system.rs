@@ -139,18 +139,37 @@ impl MountedFileSystem {
         if !self.recovery_required {
             return Ok(());
         }
-        // A handle that never closes blocks the volume here until a restart
-        // (xila-project/core#1629).
-        if !self.native.mlist.is_null() {
-            return Err(io_error::Kind::InputOutput);
-        }
 
         self.mount_again()?;
         self.complete_rename()
     }
 
     /// Replace the mount with a new one that reads the committed state from the
-    /// disk. No file or directory can be open.
+    /// disk.
+    ///
+    /// The open handles go to the new mount, so that a program that never
+    /// closes a handle does not block the volume (xila-project/core#1629).
+    /// The state of the old mount in RAM can be wrong, so no handle keeps its
+    /// place in a directory:
+    ///
+    /// - Each handle gets a null metadata pair, the state that LittleFS gives
+    ///   to an open file that was removed, and an entry number that no entry
+    ///   has. No commit and no synchronization of another handle then changes
+    ///   it.
+    /// - A file without write access continues to read the contents that it
+    ///   had. `LFS_F_DUSTY` makes the scan for free blocks keep its blocks.
+    ///   A file that was removed before does not get it: other files can
+    ///   have its blocks, and the scan would then read data as block numbers
+    ///   and stop each allocation. `LFS_F_ERRED` makes its close skip the
+    ///   synchronization, which clears `LFS_F_DUSTY` and marks other handles.
+    /// - A file with write access fails from now on, because its data did
+    ///   not reach the volume ([`constants::FILE_LOST`]). The pending flags
+    ///   stay, so its close returns an error when it had data, also after a
+    ///   second replacement.
+    /// - A directory fails from now on (`Directory::check_attached`). It does
+    ///   not open again by its path: the path can name another directory
+    ///   after a rename, and the handle would list it without a new
+    ///   permission check.
     fn mount_again(&mut self) -> Result<()> {
         // Keep the old mount blocked if this fails, so the next operation can
         // try again.
@@ -158,6 +177,29 @@ impl MountedFileSystem {
         let mut recovered = littlefs::lfs_t::default();
         unsafe {
             convert_result(littlefs::lfs_mount(&mut recovered, self.native.cfg))?;
+            let mut node = self.native.mlist;
+            recovered.mlist = node;
+            self.native.mlist = null_mut();
+            while !node.is_null() {
+                // SAFETY: LittleFS owns the list, and the mount lock is held.
+                // Only a regular file node has the layout of `lfs_file_t`.
+                // No reference to the node exists while the file is in use.
+                let removed = (*node).m.pair == [u32::MAX; 2];
+                (*node).m.pair = [u32::MAX; 2];
+                (*node).id = constants::NO_ENTRY;
+                if (*node).type_ == constants::TYPE_REGULAR {
+                    let file = &mut *node.cast::<littlefs::lfs_file_t>();
+                    if file.flags & constants::FILE_ACCESS_MASK != constants::FILE_READ_ONLY {
+                        file.flags |= constants::FILE_LOST;
+                    } else {
+                        file.flags |= constants::FILE_ERRORED;
+                        if !removed {
+                            file.flags |= constants::FILE_DUSTY;
+                        }
+                    }
+                }
+                node = (*node).next;
+            }
             littlefs::lfs_unmount(&mut self.native);
         }
         self.native = recovered;
@@ -167,7 +209,8 @@ impl MountedFileSystem {
 
     /// Complete a rename that a power cut interrupted. Call this after a mount,
     /// before a file or a directory is open: the repair changes the entry
-    /// numbers that open handles hold (xila-project/core#1613).
+    /// numbers that open handles hold (xila-project/core#1613). The handles
+    /// that `mount_again` moved hold no entry number.
     ///
     /// When the device refuses the repair, the rename stays pending and the
     /// volume is mounted again. The first change then does the next repair.
@@ -466,11 +509,18 @@ impl FileSystem {
     /// An error after the start of the commit does not tell the state. A
     /// second mount of the volume then reads the entry: the result is `Ok`
     /// when the volume holds the new state. The file system mounts the volume
-    /// again before the next operation, also after `Ok`. While a file or a
-    /// directory of this volume is open, it cannot do that: each operation
-    /// returns [`io_error::Kind::InputOutput`] until all of them are closed,
-    /// and data that an open file did not store yet is lost
-    /// (xila-project/core#1629).
+    /// again before the next operation, also after `Ok`. The files and the
+    /// directories that are open at that time go to the new mount
+    /// (xila-project/core#1629):
+    ///
+    /// - A file without write access continues to read the contents that it
+    ///   had.
+    /// - A file with write access returns [`io_error::Kind::InputOutput`] for
+    ///   each read, write, position change, flush and attribute change. Its
+    ///   close returns that error when the file had data that the volume did
+    ///   not get.
+    /// - A directory returns [`io_error::Kind::InputOutput`] for each read,
+    ///   rewind and position operation. The program must open it again.
     pub fn save_file(
         &self,
         path: &Path,
@@ -554,8 +604,8 @@ impl FileSystem {
         mount.recover()?;
         let result = operation(mount);
         Self::drop_read_cache_on_error(&mut mount.native, &result);
-        // Not for each error: recovery blocks all operations while a file or a
-        // directory is open.
+        // Not for each error: a new mount makes each open file with write
+        // access lose its data, and each open directory fail.
         if result.is_err() && mount.repair_failed() {
             mount.recovery_required = true;
         }
@@ -1037,7 +1087,7 @@ impl BaseOperations for FileSystem {
         let mut result = Ok(());
         if Arc::strong_count(file) == 1 {
             let mut file = file.try_lock().map_err(|_| io_error::Kind::WouldBlock)?;
-            result = if mount.recovery_required {
+            result = if mount.recovery_required || file.is_detached() {
                 file.close_without_sync(&mut mount.native)
             } else {
                 file.close(&mut mount.native)

@@ -7,7 +7,7 @@ use super::pending_move_tests::{contains, write};
 use super::*;
 use crate::power_loss::FaultDevice;
 use alloc::{string::String, vec::Vec};
-use file_system::Permissions;
+use file_system::{AccessFlags, Permissions, SynchronousOperations};
 
 fn is_pending(file_system: &FileSystem) -> bool {
     file_system
@@ -208,4 +208,69 @@ fn a_read_only_or_full_volume_mounts_with_an_interrupted_rename() {
         );
         check_files(&file_system, "full, after a change");
     }
+}
+
+/// A failed rename leaves the rename pending on the disk. The next operation
+/// replaces the mount, the repair of the rename fails, and the operation
+/// replaces the mount a second time. A file with write access then lost its
+/// data in two replacements: it must never get `Ok`.
+#[test]
+fn two_replacements_in_one_operation_never_report_lost_data_as_stored() {
+    let (device, file_system) = volume();
+    for (path, value) in [("/old/a", 1), ("/old/b", 2), ("/old/c", 3), ("/old/d", 4)] {
+        write(&file_system, path, value).unwrap();
+    }
+    drop(file_system);
+    let image = copy(device);
+    let lost = io_error::Kind::InputOutput;
+    let mut cases = 0;
+    for programs in 1.. {
+        restore(device, &image);
+        let file_system = FileSystem::new(device, options()).unwrap();
+        let mut writer = Context::new_empty();
+        file_system
+            .lookup_file(
+                &mut writer,
+                Path::from_str("/old/b"),
+                AccessFlags::Write.into(),
+            )
+            .unwrap();
+        assert_eq!(file_system.write_sync(&mut writer, &[9; 4], 0), Ok(4));
+
+        device.reset_progs();
+        device.fail_after(programs);
+        let renamed = file_system.rename(Path::from_str("/old/a"), Path::from_str("/new/a"));
+        device.allow_all();
+        if renamed.is_err() && is_pending(&mount_without_repair(device)) {
+            cases += 1;
+            let case = alloc::format!("{programs} program operations");
+            // The first program operation of the repair fails.
+            device.reset_progs();
+            device.fail_at(1);
+            let _ = change(&file_system);
+            assert_ne!(device.progs(), 0, "{case}");
+            device.allow_all();
+
+            assert_eq!(
+                file_system.write_sync(&mut writer, &[9; 4], 0),
+                Err(lost),
+                "{case}"
+            );
+            assert_eq!(file_system.flush_sync(&mut writer), Err(lost), "{case}");
+            assert_eq!(
+                BaseOperations::close(&file_system, &mut writer),
+                Err(lost),
+                "{case}"
+            );
+            change(&file_system).unwrap();
+            check_files(&file_system, &case);
+        } else {
+            let _ = BaseOperations::close(&file_system, &mut writer);
+        }
+        drop(file_system);
+        if renamed.is_ok() {
+            break;
+        }
+    }
+    assert_ne!(cases, 0, "the power cuts must interrupt a rename");
 }

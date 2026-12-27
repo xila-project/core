@@ -306,6 +306,24 @@ impl File {
         &mut self.internal_attributes.inode
     }
 
+    /// Whether the file has write access and is from a mount that the driver
+    /// replaced (`MountedFileSystem::mount_again`). Its data is lost.
+    pub(crate) fn is_detached(&self) -> bool {
+        self.file.flags & constants::FILE_DETACHED != 0
+    }
+
+    /// Each use of a detached file is an error, but its close.
+    ///
+    /// Not inlined: flash memory is more important here than the time of one
+    /// call.
+    #[inline(never)]
+    fn check_attached(&self) -> Result<()> {
+        if self.is_detached() {
+            return Err(Kind::InputOutput);
+        }
+        Ok(())
+    }
+
     pub(crate) fn get_attributes(
         &mut self,
         file_system: &mut littlefs::lfs_t,
@@ -332,6 +350,7 @@ impl File {
         if mask.is_empty() {
             return Ok(());
         }
+        self.check_attached()?;
         InternalAttributes::validate_attribute_mask(mask.difference(AttributeFlags::Size))?;
 
         // Read-only opens cannot persist configured attributes. Never report a
@@ -432,6 +451,7 @@ impl File {
         buffer: &mut [u8],
         absolute_position: Size,
     ) -> Result<usize> {
+        self.check_attached()?;
         let position = i32::try_from(absolute_position).map_err(|_| Kind::FileTooLarge)?;
         let result = unsafe {
             convert_result(littlefs::lfs_file_seek(
@@ -508,6 +528,7 @@ impl File {
         if buffer.is_empty() {
             return Ok(0);
         }
+        self.check_attached()?;
         let bytes_written = unsafe {
             convert_result(littlefs::lfs_file_seek(
                 file_system,
@@ -533,6 +554,7 @@ impl File {
         _: Size,
         position: &Position,
     ) -> Result<Size> {
+        self.check_attached()?;
         let (offset, whence) = convert_position(position)?;
 
         let offset = unsafe {
@@ -548,6 +570,7 @@ impl File {
     }
 
     pub(crate) fn flush(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
+        self.check_attached()?;
         // A file without changes has no data to store. Its synchronization
         // clears `LFS_F_DUSTY`: other files would then get the blocks it reads.
         if self.file.flags & constants::FILE_PENDING == 0 {
