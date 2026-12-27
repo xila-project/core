@@ -1,6 +1,8 @@
 This copy of `littlefs2-sys` is based on Xila's upstream fork at
 `2c2aab090f7592d79eec991656c03797d1a22c8f`. It contains the source files
-needed for both upstream LittleFS variants and their BSD licenses. Its build
+of LittleFS and their BSD license. The second variant of the fork,
+`littlefs-patched/` with the Cargo feature `unstable-littlefs-patched`, had no
+user and is removed. Its build
 script defaults to Core's `libraries/little_fs/include/little_fs_config.h`,
 while retaining the `LITTLEFS_CONFIG` override for downstream targets.
 
@@ -11,22 +13,22 @@ system C library provides them.
 
 ## Local patches
 
-Both `littlefs/` and `littlefs-patched/` reject a tag of the in-memory-only
-"from" types (`LFS_FROM_MOVE`, `LFS_FROM_USERATTRS`) when it is read from disk
-in `lfs_dir_traverse`: its buffer is only the 8-byte `struct lfs_diskoff`
+`lfs_dir_traverse` rejects a tag of the in-memory-only
+"from" types (`LFS_FROM_MOVE`, `LFS_FROM_USERATTRS`) when it is read from disk:
+its buffer is only the 8-byte `struct lfs_diskoff`
 placeholder, which the move/attribute handling would read past
 (xila-project/core#1281). Such tags only exist as in-memory commit attributes,
 so a disk-resident one means the image is corrupt and the traversal now returns
 `LFS_ERR_CORRUPT`.
 
-In both copies, with the Cargo feature `volume_statistics`, `lfs_ctz_traverse`
+With the Cargo feature `volume_statistics`, `lfs_ctz_traverse`
 calculates the number of blocks of a file from its size when the caller is
 `lfs_fs_size`. Without this patch, `lfs_fs_size` reads one block for each two
 blocks of data on the volume. With it, the call reads the metadata only
 (xila-project/core#1177). The result is the same. The call does not find damage
 in the data blocks of a file.
 
-In both copies, `lfs_dir_getslice` finds the entry that follows a moved entry.
+`lfs_dir_getslice` finds the entry that follows a moved entry.
 A rename between two directories needs two commits. Between them, LittleFS from
 version 2.9.1 also hid the next entry of the old directory. The scan for free
 blocks then did not see the data of that file, and a later write could replace
@@ -35,7 +37,7 @@ first change of the volume. The patch is the change of
 littlefs-project/littlefs#1232, which is not merged. Remove it when an update of
 LittleFS contains it.
 
-In both copies, the scan for free blocks waits while a directory is between two
+The scan for free blocks waits while a directory is between two
 blocks (xila-project/core#1575). To move a directory, LittleFS first writes the
 new block in the parent, then in the list of all directories. The scan follows
 the list only. After a power cut between the two commits, the scan did not see
