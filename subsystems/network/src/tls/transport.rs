@@ -1,4 +1,5 @@
 use alloc::{sync::Arc, vec::Vec};
+use core::ops::Range;
 
 use embedded_io_async::{Read, Write};
 use io_error::{Kind, Result};
@@ -32,15 +33,23 @@ enum Action {
 pub(super) struct Session<T> {
     transport: T,
     connection: UnbufferedClientConnection,
+    /// Unread plaintext, then a gap, then the received records:
+    ///
+    /// `0..plaintext.start`: read. `plaintext`: unread. `plaintext.end..records`:
+    /// free. `records..filled`: not processed yet. The gap is always large enough
+    /// for the plaintext of the last processed record, because a record is longer
+    /// than its plaintext.
     incoming: Vec<u8>,
+    /// Empty only as `0..0`, after `discard_processed`.
+    plaintext: Range<usize>,
+    records: usize,
     filled: usize,
+    /// End of the complete records that `plaintext_handshake` inspected.
     inspected: usize,
     plaintext_handshake: Handshake,
     outgoing: Vec<u8>,
     written: usize,
     pending: usize,
-    plaintext: Vec<u8>,
-    plaintext_offset: usize,
     peer_closed: bool,
 }
 
@@ -56,14 +65,14 @@ impl<T: Transport> Session<T> {
             transport,
             connection,
             incoming: buffer(RECEIVE_CAPACITY)?,
+            plaintext: 0..0,
+            records: 0,
             filled: 0,
             inspected: 0,
             plaintext_handshake: Handshake::new(),
             outgoing: buffer(TRANSMIT_CAPACITY)?,
             written: 0,
             pending: 0,
-            plaintext: Vec::new(),
-            plaintext_offset: 0,
             peer_closed: false,
         })
     }
@@ -100,7 +109,12 @@ impl<T: Transport> Session<T> {
                 authenticated = true;
             }
             match action {
-                Action::Finished(_) if authenticated => return Ok(not_before),
+                Action::Finished(_) if authenticated => {
+                    // Data that arrives with the server handshake can finish the
+                    // operation before the client Finished message leaves.
+                    self.transmit().await?;
+                    return Ok(not_before);
+                }
                 Action::Finished(_) => return Err(Kind::PermissionDenied),
                 Action::Receive => self.receive().await?,
                 Action::Transmit => self.transmit().await?,
@@ -115,13 +129,12 @@ impl<T: Transport> Session<T> {
             return Ok(0);
         }
         if !self.plaintext.is_empty() {
-            let remaining = &self.plaintext[self.plaintext_offset..];
-            let count = remaining.len().min(destination.len());
-            destination[..count].copy_from_slice(&remaining[..count]);
-            self.plaintext_offset += count;
-            if self.plaintext_offset == self.plaintext.len() {
-                self.plaintext = Vec::new();
-                self.plaintext_offset = 0;
+            let count = self.plaintext.len().min(destination.len());
+            let start = self.plaintext.start;
+            destination[..count].copy_from_slice(&self.incoming[start..start + count]);
+            self.plaintext.start += count;
+            if self.plaintext.is_empty() {
+                self.discard_processed();
             }
             return Ok(count);
         }
@@ -181,6 +194,43 @@ impl<T: Transport> Session<T> {
         Ok(())
     }
 
+    /// Move the received records to the start of the buffer. Clear the bytes
+    /// behind them, because they can hold plaintext that the caller already read.
+    fn discard_processed(&mut self) {
+        if self.records == 0 {
+            return;
+        }
+        self.incoming.copy_within(self.records..self.filled, 0);
+        let filled = self.filled - self.records;
+        self.incoming[filled..self.filled].fill(0);
+        self.filled = filled;
+        self.inspected -= self.records;
+        self.records = 0;
+        self.plaintext = 0..0;
+    }
+
+    /// Check the positions in `incoming` after an operation on an open connection.
+    /// Not for a fragmented handshake message, because Rustls joins it in place.
+    #[cfg(test)]
+    pub(super) fn assert_consistent(&self) {
+        assert!(self.plaintext.end <= self.records);
+        assert!(self.plaintext.start < self.plaintext.end || self.records == 0);
+        // The inspection of the next records must start at a record header.
+        let mut position = self.records;
+        while let Some([.., high, low]) = self.incoming[position..self.filled].first_chunk::<5>() {
+            let end = position + 5 + usize::from(u16::from_be_bytes([*high, *low]));
+            if end > self.filled {
+                break;
+            }
+            position = end;
+        }
+        assert_eq!(position, self.inspected);
+        assert!(self.incoming[self.filled..].iter().all(|&byte| byte == 0));
+    }
+
+    /// After the handshake, only a read without unread plaintext comes here: a write
+    /// never waits for a record. Thus unread plaintext cannot block the connection.
+    /// A full buffer has a record or a fragmented handshake message that is too long.
     async fn receive(&mut self) -> Result<()> {
         if self.filled == self.incoming.len() {
             return Err(Kind::ProtocolError);
@@ -202,10 +252,16 @@ impl<T: Transport> Session<T> {
     }
 
     fn advance(&mut self, operation: &mut Operation<'_>) -> Result<Action> {
-        let status = self
-            .connection
-            .process_tls_records(&mut self.incoming[..self.filled]);
+        let (processed, records) = self.incoming[..self.filled].split_at_mut(self.records);
+        let status = self.connection.process_tls_records(records);
         let mut discard = status.discard;
+        // Rustls gives a copy of the plaintext and borrows the records with it. Its
+        // position in the record is not known here: Rustls removes the padding and
+        // joins handshake messages in place. So leave the plaintext in Rustls, move
+        // the processed records out of the borrow, and call again. The second call
+        // gives the same plaintext and discards nothing.
+        let record_in_use =
+            discard != 0 && matches!(status.state, Ok(ConnectionState::ReadTraffic(_)));
         let action = (|| match status.state.map_err(tls_error)? {
             ConnectionState::EncodeTlsData(mut data) => {
                 self.pending += data
@@ -219,23 +275,17 @@ impl<T: Transport> Session<T> {
                 Ok(Action::Transmit)
             }
             ConnectionState::BlockedHandshake => Ok(Action::Receive),
-            ConnectionState::ReadTraffic(_) if matches!(operation, Operation::Handshake) => {
-                Ok(Action::Finished(0))
-            }
+            ConnectionState::ReadTraffic(_) if record_in_use => Ok(Action::Continue),
             ConnectionState::ReadTraffic(mut data) => {
                 let record = data
                     .next_record()
                     .ok_or(Kind::ProtocolError)?
                     .map_err(tls_error)?;
                 discard += record.discard;
-                // A write that meets received records keeps their plaintext for later
-                // reads. The incoming buffer bounds the size of this plaintext: at most
-                // `RECEIVE_CAPACITY` bytes of records wait there, so at most about 16.6 KB
-                // beyond the buffers of the TLS slot. Each record adds one allocation (exact
-                // size), so many small records on a fragmented heap can fail with
-                // `OutOfMemory`.
+                // A read comes here only without unread plaintext. The other
+                // operations keep the plaintext for later reads.
                 let count = match operation {
-                    Operation::Read(destination) if self.plaintext.is_empty() => {
+                    Operation::Read(destination) => {
                         let count = record.payload.len().min(destination.len());
                         destination[..count].copy_from_slice(&record.payload[..count]);
                         count
@@ -243,16 +293,16 @@ impl<T: Transport> Session<T> {
                     _ => 0,
                 };
                 let remainder = &record.payload[count..];
-                if !remainder.is_empty() {
-                    self.plaintext
-                        .try_reserve_exact(remainder.len())
-                        .map_err(|_| Kind::OutOfMemory)?;
-                    self.plaintext.extend_from_slice(remainder);
-                }
-                if count == 0 {
-                    Ok(Action::Continue)
-                } else {
-                    Ok(Action::Finished(count))
+                let end = self.plaintext.end + remainder.len();
+                processed
+                    .get_mut(self.plaintext.end..end)
+                    .ok_or(Kind::ProtocolError)?
+                    .copy_from_slice(remainder);
+                self.plaintext.end = end;
+                match operation {
+                    Operation::Handshake => Ok(Action::Finished(0)),
+                    Operation::Read(_) if count != 0 => Ok(Action::Finished(count)),
+                    _ => Ok(Action::Continue),
                 }
             }
             ConnectionState::WriteTraffic(mut data) => match operation {
@@ -275,9 +325,10 @@ impl<T: Transport> Session<T> {
             _ => Err(Kind::ProtocolError),
         })();
         // Rustls can consume input even when the operation returns an error.
-        self.incoming.copy_within(discard..self.filled, 0);
-        self.filled -= discard;
-        self.inspected -= discard;
+        self.records += discard;
+        if self.plaintext.is_empty() && !record_in_use {
+            self.discard_processed();
+        }
         action
     }
 }
