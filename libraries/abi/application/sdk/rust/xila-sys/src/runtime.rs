@@ -12,13 +12,11 @@ use core::ffi::c_void;
 use core::mem::size_of;
 #[cfg(any(test, not(feature = "linked")))]
 use core::ptr;
-#[cfg(test)]
-use core::sync::atomic::{AtomicPtr, Ordering};
 
 #[cfg(not(feature = "linked"))]
-use crate::{Status, XILA_HEAP_ALIGNMENT};
+use crate::XILA_HEAP_ALIGNMENT;
+use crate::{MemoryStatistics, Status, XilaStartup, XilaSystemTable};
 use crate::{XILA_VERSION_MAJOR, XILA_VERSION_MINOR};
-use crate::{XilaStartup, XilaSystemTable};
 
 /// The Xila version this crate was generated for, packed as `(major << 16) | minor`.
 const VERSION: u32 = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR;
@@ -28,9 +26,13 @@ unsafe extern "C" {
 }
 
 // In a test build the crate may be compiled with `linked` (Cargo unifies features across the
-// workspace), where the host symbol is absent: back it with a test-only static instead.
+// workspace), where the host symbol is absent: back it with a test-only variable instead.
+// Each thread has its own value, because the tests run at the same time.
 #[cfg(test)]
-static TEST_STARTUP: AtomicPtr<XilaStartup> = AtomicPtr::new(ptr::null_mut());
+std::thread_local! {
+    static TEST_STARTUP: core::cell::Cell<*const XilaStartup> =
+        const { core::cell::Cell::new(ptr::null()) };
+}
 
 #[cfg(all(feature = "linked", not(test)))]
 unsafe extern "C" {
@@ -45,14 +47,14 @@ unsafe extern "C" {
 #[cfg(all(test, feature = "linked"))]
 #[unsafe(no_mangle)]
 extern "C" fn __xila_current_startup() -> *const XilaStartup {
-    TEST_STARTUP.load(Ordering::Acquire)
+    TEST_STARTUP.get()
 }
 
 /// The startup data of the running application, or null outside its entry.
 #[inline]
 fn current() -> *const XilaStartup {
     cfg_select! {
-        test => TEST_STARTUP.load(Ordering::Acquire),
+        test => TEST_STARTUP.get(),
         // SAFETY: the host function only reads a pointer it owns.
         feature = "linked" => unsafe { __xila_current_startup() },
         // SAFETY: the loader bound the accessor before starting the process.
@@ -230,7 +232,7 @@ pub unsafe fn start(
     }
 
     #[cfg(test)]
-    TEST_STARTUP.store(startup.cast_mut(), Ordering::Release);
+    TEST_STARTUP.set(startup);
     #[cfg(not(feature = "linked"))]
     let lifecycle = unsafe { (*startup).lifecycle.as_ref() };
     #[cfg(not(feature = "linked"))]
@@ -247,7 +249,7 @@ pub unsafe fn start(
         }
     }
     #[cfg(test)]
-    TEST_STARTUP.store(ptr::null_mut(), Ordering::Release);
+    TEST_STARTUP.set(ptr::null());
     result
 }
 
@@ -287,6 +289,22 @@ pub fn system_table() -> Option<&'static XilaSystemTable> {
     // The host's immutable table remains valid for the lifetime of the image.
     let startup = unsafe { current().as_ref() }?;
     unsafe { startup.system_table.as_ref() }
+}
+
+/// Read the total and the free memory of the device, not only of this process.
+///
+/// The result is `Unavailable` outside entry.
+pub fn memory_statistics() -> Result<MemoryStatistics, Status> {
+    let system_table = system_table().ok_or(Status::Unavailable)?;
+    let mut statistics = MemoryStatistics {
+        size: size_of::<MemoryStatistics>() as u32,
+        ..MemoryStatistics::default()
+    };
+    // SAFETY: the output is live and its size is set.
+    match unsafe { (system_table.memory_statistics)(&mut statistics) } {
+        Status::Ok => Ok(statistics),
+        error => Err(error),
+    }
 }
 
 /// Terminate the native process with status 134. Call from the application's
@@ -496,5 +514,44 @@ mod tests {
             assert!(!supports(VERSION + (1 << 16), size, linked));
             assert_eq!(supports(VERSION + 1, size, linked), !linked);
         }
+    }
+
+    unsafe extern "C" fn report_memory(output: *mut MemoryStatistics) -> Status {
+        // SAFETY: the caller gives a live output with its size.
+        let output = unsafe { &mut *output };
+        if output.size as usize != size_of::<MemoryStatistics>() {
+            return Status::InvalidArgument;
+        }
+        output.total_size = 4096;
+        output.free_size = 1024;
+        Status::Ok
+    }
+
+    unsafe extern "C" fn refuse_memory(_: *mut MemoryStatistics) -> Status {
+        Status::Unsupported
+    }
+
+    #[test]
+    fn reads_the_memory_of_the_device_only_during_entry() {
+        assert_eq!(memory_statistics(), Err(Status::Unavailable));
+
+        // Each entry of the table is a pointer that is not null. The test calls only one.
+        const WORDS: usize = size_of::<XilaSystemTable>() / size_of::<*const ()>();
+        let mut table = [report_memory as *const (); WORDS];
+        let table = table.as_mut_ptr().cast::<XilaSystemTable>();
+        // SAFETY: each field of the startup data permits zero.
+        let mut startup: XilaStartup = unsafe { core::mem::zeroed() };
+        startup.system_table = table;
+        TEST_STARTUP.set(&startup);
+
+        // SAFETY: the table is live, and no reference to it exists between the calls.
+        unsafe { (&raw mut (*table).memory_statistics).write(report_memory) };
+        let memory = memory_statistics().unwrap();
+        assert_eq!((memory.total_size, memory.free_size), (4096, 1024));
+        // SAFETY: as above.
+        unsafe { (&raw mut (*table).memory_statistics).write(refuse_memory) };
+        assert_eq!(memory_statistics(), Err(Status::Unsupported));
+
+        TEST_STARTUP.set(ptr::null());
     }
 }

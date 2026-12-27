@@ -3,6 +3,9 @@
 use libfuzzer_sys::fuzz_target;
 use native_loader::fuzzing::{Class, load};
 
+// The system table of the native interface refers to the memory manager.
+testing_support::instantiate_global_allocator!();
+
 /// Image budget of the harness. It bounds the image buffer per input.
 const MAX_IMAGE_SIZE: usize = 1 << 20;
 

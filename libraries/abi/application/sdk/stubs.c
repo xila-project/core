@@ -906,6 +906,15 @@ XilaStatus xila_directory_get_volume_statistics(XilaDirectory const * directory,
     return xila_sdk_system_table->directory_get_volume_statistics(directory, path, length, output);
 }
 
+static XilaStatus unavailable_memory_statistics(XilaMemoryStatistics * output) {
+    (void)output;
+    return XILA_STATUS_UNAVAILABLE;
+}
+
+XilaStatus xila_memory_statistics(XilaMemoryStatistics * output) {
+    return xila_sdk_system_table->memory_statistics(output);
+}
+
 const XilaSystemTable xila_sdk_fallback_system_table = {
     .version = (XILA_VERSION_MAJOR << 16) | XILA_VERSION_MINOR,
     .size = sizeof(XilaSystemTable),
@@ -993,4 +1002,5 @@ const XilaSystemTable xila_sdk_fallback_system_table = {
     .process_child_id = unavailable_process_child_id,
     .file_get_volume_statistics = unavailable_file_get_volume_statistics,
     .directory_get_volume_statistics = unavailable_directory_get_volume_statistics,
+    .memory_statistics = unavailable_memory_statistics,
 };

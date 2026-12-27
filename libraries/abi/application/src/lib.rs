@@ -23,6 +23,7 @@ mod file;
 #[cfg(feature = "graphics")]
 mod graphics;
 mod iterator;
+mod memory_statistics;
 mod metadata;
 #[cfg(feature = "network")]
 mod network;
@@ -90,6 +91,7 @@ pub use iterator::{
     DirectoryIterator, xila_directory_iterator_close, xila_directory_iterator_next,
     xila_directory_iterator_open, xila_directory_iterator_rewind,
 };
+pub use memory_statistics::MemoryStatistics;
 pub use metadata::{
     Statistics, VolumeStatistics, XILA_KIND_BLOCK_DEVICE, XILA_KIND_CHARACTER_DEVICE,
     XILA_KIND_DIRECTORY, XILA_KIND_FILE, XILA_KIND_PIPE, XILA_KIND_SOCKET, XILA_KIND_SYMLINK,

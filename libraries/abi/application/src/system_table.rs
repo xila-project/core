@@ -1,23 +1,23 @@
 use crate::{
-    Child, Condition, Directory, DirectoryIterator, File, Heap, Mutex, Network, NetworkAddress,
-    PollEntry, Process, Spawn, Statistics, Status, Tcp, TcpListener, ThreadEntry, ThreadLibc, Udp,
-    VolumeStatistics, XILA_VERSION_MAJOR, XILA_VERSION_MINOR, xila_condition_destroy,
-    xila_condition_init, xila_condition_notify, xila_condition_wait, xila_directory_close,
-    xila_directory_create, xila_directory_get_statistics, xila_directory_iterator_close,
-    xila_directory_iterator_next, xila_directory_iterator_open, xila_directory_iterator_rewind,
-    xila_directory_open, xila_directory_remove, xila_directory_rename, xila_env_entry,
-    xila_env_get, xila_env_remove, xila_env_set, xila_file_close, xila_file_control,
-    xila_file_duplicate, xila_file_flush, xila_file_get_statistics, xila_file_is_terminal,
-    xila_file_open, xila_file_read, xila_file_read_at, xila_file_seek, xila_file_set_size,
-    xila_file_write, xila_file_write_at, xila_heap_allocate, xila_heap_free, xila_heap_reallocate,
-    xila_mutex_destroy, xila_mutex_init, xila_mutex_lock, xila_mutex_unlock, xila_pipe_create,
-    xila_poll_wait, xila_process_child_close, xila_process_child_id, xila_process_exit,
-    xila_process_id, xila_process_parent_id, xila_process_spawn, xila_process_wait,
-    xila_random_fill, xila_thread_current, xila_thread_detach, xila_thread_exit,
-    xila_thread_has_workers, xila_thread_join, xila_thread_key_create, xila_thread_key_delete,
-    xila_thread_libc, xila_thread_spawn, xila_thread_stop_others, xila_thread_tls_get,
-    xila_thread_tls_set, xila_thread_yield, xila_time_monotonic, xila_time_realtime,
-    xila_time_resolution, xila_time_sleep,
+    Child, Condition, Directory, DirectoryIterator, File, Heap, MemoryStatistics, Mutex, Network,
+    NetworkAddress, PollEntry, Process, Spawn, Statistics, Status, Tcp, TcpListener, ThreadEntry,
+    ThreadLibc, Udp, VolumeStatistics, XILA_VERSION_MAJOR, XILA_VERSION_MINOR,
+    memory_statistics::xila_memory_statistics, xila_condition_destroy, xila_condition_init,
+    xila_condition_notify, xila_condition_wait, xila_directory_close, xila_directory_create,
+    xila_directory_get_statistics, xila_directory_iterator_close, xila_directory_iterator_next,
+    xila_directory_iterator_open, xila_directory_iterator_rewind, xila_directory_open,
+    xila_directory_remove, xila_directory_rename, xila_env_entry, xila_env_get, xila_env_remove,
+    xila_env_set, xila_file_close, xila_file_control, xila_file_duplicate, xila_file_flush,
+    xila_file_get_statistics, xila_file_is_terminal, xila_file_open, xila_file_read,
+    xila_file_read_at, xila_file_seek, xila_file_set_size, xila_file_write, xila_file_write_at,
+    xila_heap_allocate, xila_heap_free, xila_heap_reallocate, xila_mutex_destroy, xila_mutex_init,
+    xila_mutex_lock, xila_mutex_unlock, xila_pipe_create, xila_poll_wait, xila_process_child_close,
+    xila_process_child_id, xila_process_exit, xila_process_id, xila_process_parent_id,
+    xila_process_spawn, xila_process_wait, xila_random_fill, xila_thread_current,
+    xila_thread_detach, xila_thread_exit, xila_thread_has_workers, xila_thread_join,
+    xila_thread_key_create, xila_thread_key_delete, xila_thread_libc, xila_thread_spawn,
+    xila_thread_stop_others, xila_thread_tls_get, xila_thread_tls_set, xila_thread_yield,
+    xila_time_monotonic, xila_time_realtime, xila_time_resolution, xila_time_sleep,
 };
 #[cfg(feature = "network")]
 use crate::{
@@ -373,6 +373,8 @@ pub struct XilaSystemTable {
         length: usize,
         output: *mut VolumeStatistics,
     ) -> Status,
+    /// Read the total and the free memory of the device, not only of this process.
+    pub memory_statistics: unsafe extern "C" fn(output: *mut MemoryStatistics) -> Status,
 }
 
 include!(concat!(env!("OUT_DIR"), "/system_table_layout.rs"));
@@ -480,4 +482,5 @@ pub static XILA_SYSTEM_TABLE: XilaSystemTable = XilaSystemTable {
     process_child_id: xila_process_child_id,
     file_get_volume_statistics: xila_file_get_volume_statistics,
     directory_get_volume_statistics: xila_directory_get_volume_statistics,
+    memory_statistics: xila_memory_statistics,
 };

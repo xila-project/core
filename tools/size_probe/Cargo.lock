@@ -1890,6 +1890,7 @@ dependencies = [
  "xila-graphics",
  "xila-io-error",
  "xila-log",
+ "xila-memory",
  "xila-network",
  "xila-stackful",
  "xila-task",

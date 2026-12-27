@@ -88,6 +88,8 @@ OutOfMemory.
 - `xila_time_resolution`, `xila_time_sleep`: clock quantization and cooperative sleep.
 - `xila_random_fill`: bytes from the host-granted entropy source.
 - `xila_heap_allocate`, `xila_heap_reallocate`, `xila_heap_free`: process-owned allocation.
+- `xila_memory_statistics`: total and free memory of the device (see
+  [Memory statistics](#memory-statistics)).
 - `xila_process_id`, `xila_process_parent_id`, `xila_process_exit`: identity and termination.
 - `xila_process_spawn`, `xila_process_wait`, `xila_process_child_close`, `xila_process_child_id`: children.
 - `xila_env_get`, `xila_env_set`, `xila_env_remove`, `xila_env_entry`: the process's environment.
@@ -101,7 +103,7 @@ exactly once.
 
 `xila_directory_get_volume_statistics` and `xila_file_get_volume_statistics` fill an
 `XilaVolumeStatistics` with the block size, the number of blocks and the free blocks.
-Set its `size` before each call. They are the last two slots (82 and 83).
+Set its `size` before each call. They are the slots 82 and 83.
 
 The directory needs the READ right, and a path cannot leave it, so a program reads the
 values only of volumes that it can reach. Any open file can be asked.
@@ -111,6 +113,20 @@ metadata for each call. All tasks of the device wait for that time, not only the
 caller, so do not call these functions in a loop. A device, a pipe and a volume without a fixed size return
 `XILA_STATUS_UNSUPPORTED`, never zero. The same status tells that the firmware does not
 have the `volume_statistics` feature.
+
+## Memory statistics
+
+`xila_memory_statistics` (slot 84) fills an `XilaMemoryStatistics` with the total and the
+free bytes of the memory of the device. Rust programs call
+`xila_sys::runtime::memory_statistics`. Set `size` before each call. The first version has
+12 bytes on a 32-bit target and 24 bytes on a 64-bit target. The host refuses a smaller
+size and stores the size of its own structure in `size`. Later fields go at the end.
+
+The values are for all the tasks and all the memory regions of the device, not only for
+the caller. The free bytes can be in several blocks, so a smaller allocation can fail. The
+call needs no capability, because it uses no path and no object. The free memory shows an
+attacker whether an attack on the memory works, so a program must not give the value to
+each client.
 
 ## Readiness and descriptor operations
 
@@ -307,9 +323,8 @@ non-native child's wider status is truncated. The status output is optional and 
 written on success.
 
 `xila_process_child_id(child, &id)` returns the identifier that the child's own
-`xila_process_id` reports. It is the last slot (81), appended so that existing images keep
-working, and it stays readable after the wait until the handle is closed. A null handle
-or output is InvalidArgument.
+`xila_process_id` reports. It is slot 81, and it stays readable after the wait until the
+handle is closed. A null handle or output is InvalidArgument.
 
 A child that has exited and was not waited for is a zombie in the only sense Core
 has: its task is gone (Core unregisters it before it signals), and its status waits in

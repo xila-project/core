@@ -3,6 +3,9 @@
 #![no_std]
 #![cfg_attr(all(xila_static_pie, not(test)), feature(link_arg_attribute))]
 
+#[cfg(test)]
+extern crate std;
+
 #[cfg(all(feature = "linked", feature = "link"))]
 compile_error!(
     "xila-sys: the `linked` and `link` features are mutually exclusive. `linked` builds an \
