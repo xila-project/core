@@ -177,9 +177,17 @@ pub struct Response<'output, 'body> {
     pub body: &'body [u8],
 }
 
+/// A response head whose body the caller sends in parts.
+#[derive(Debug)]
+pub struct ResponseHead<'output> {
+    pub bytes: &'output [u8],
+    /// Send exactly the declared length after the head if true, and nothing if false.
+    pub has_body: bool,
+}
+
 impl ResponseWriter {
-    /// Write a final response head. Supply the GET representation for HEAD.
-    /// On error, discard the contents of the output buffer.
+    /// Write a final response head and return it with the body to send. Supply the GET
+    /// representation for HEAD. On error, discard the contents of the output buffer.
     pub fn write<'output, 'body>(
         self,
         output: &'output mut [u8],
@@ -187,6 +195,24 @@ impl ResponseWriter {
         headers: &[Header<'_>],
         body: &'body [u8],
     ) -> Result<Response<'output, 'body>, ResponseError> {
+        let head = self.write_head(output, status, headers, body.len() as u64)?;
+        Ok(Response {
+            head: head.bytes,
+            body: if head.has_body { body } else { &[] },
+        })
+    }
+
+    /// Write a final response head for a body of `length` bytes that the caller sends in
+    /// parts. Supply the length of the GET representation for HEAD. If the caller cannot
+    /// send the declared length, it must close the connection. On error, discard the
+    /// contents of the output buffer.
+    pub fn write_head<'output>(
+        self,
+        output: &'output mut [u8],
+        status: u16,
+        headers: &[Header<'_>],
+        length: u64,
+    ) -> Result<ResponseHead<'output>, ResponseError> {
         use crate::{add_line, add_line_iterator};
         use ResponseError::{BufferTooSmall, InvalidHeader, InvalidStatus};
         if !(200..=599).contains(&status) {
@@ -197,7 +223,7 @@ impl ResponseWriter {
         } else {
             b"HTTP/1.0 "
         };
-        let mut digits = [0; usize::MAX.ilog10() as usize + 1];
+        let mut digits = [0; u64::MAX.ilog10() as usize + 1];
         let mut position = add_line_iterator(
             output,
             0,
@@ -237,7 +263,7 @@ impl ResponseWriter {
             .ok_or(BufferTooSmall)?;
         }
         if !matches!(status, 204 | 304) {
-            let length = if status == 205 { 0 } else { body.len() };
+            let length = if status == 205 { 0 } else { length };
             position = add_line_iterator(
                 output,
                 position,
@@ -252,18 +278,14 @@ impl ResponseWriter {
                 add_line(output, position, b"Connection: keep-alive").ok_or(BufferTooSmall)?;
         }
         position = add_line(output, position, b"").ok_or(BufferTooSmall)?;
-        Ok(Response {
-            head: &output[..position],
-            body: if self.head || matches!(status, 204 | 205 | 304) {
-                &[]
-            } else {
-                body
-            },
+        Ok(ResponseHead {
+            bytes: &output[..position],
+            has_body: !self.head && !matches!(status, 204 | 205 | 304),
         })
     }
 }
 
-fn decimal(mut value: usize, digits: &mut [u8]) -> &[u8] {
+fn decimal(mut value: u64, digits: &mut [u8]) -> &[u8] {
     let mut start = digits.len();
     loop {
         start -= 1;

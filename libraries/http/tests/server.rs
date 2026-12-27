@@ -219,6 +219,36 @@ fn writer_rejects_splitting_and_reserved_fields() {
 }
 
 #[test]
+fn a_head_without_the_body_declares_a_64_bit_length() {
+    let mut output = [0; 128];
+    for (method, status, length, declared, has_body) in [
+        ("GET", 200, 1 << 32, Some("4294967296"), true),
+        ("GET", 200, u64::MAX, Some("18446744073709551615"), true),
+        ("GET", 200, 0, Some("0"), true),
+        ("HEAD", 200, u64::MAX, Some("18446744073709551615"), false),
+        ("GET", 205, 1 << 32, Some("0"), false),
+        ("GET", 304, 1 << 32, None, false),
+    ] {
+        let request = format!("{method} / HTTP/1.1\r\nHost: board\r\n\r\n");
+        let mut headers = [EMPTY_HEADER; 1];
+        let head = parse_request_head(request.as_bytes(), 512, &mut headers)
+            .unwrap()
+            .unwrap()
+            .response_writer()
+            .write_head(&mut output, status, &[], length)
+            .unwrap();
+        let field = declared.map_or(String::new(), |length| {
+            format!("Content-Length: {length}\r\n")
+        });
+        assert_eq!(
+            str::from_utf8(head.bytes).unwrap(),
+            format!("HTTP/1.1 {status} \r\n{field}\r\n")
+        );
+        assert_eq!(head.has_body, has_body);
+    }
+}
+
+#[test]
 fn serve_two_requests_from_one_memory_stream() {
     use std::io::{BufRead, Cursor, Write};
 
