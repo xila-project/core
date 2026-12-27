@@ -96,7 +96,10 @@ pub use error::{Error, Result};
 use file_system::{AccessFlags, CreateFlags, Entry, Flags, Kind, Path, Permissions};
 use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
-use users::names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME};
+use users::{
+    ROOT_HOME,
+    names::{SERVICE_NAME_PREFIX, SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+};
 use virtual_file_system::{File, VirtualFileSystem};
 
 // Keep the file system and users manager in step across asynchronous operations.
@@ -175,24 +178,35 @@ pub async fn load_all_users_and_groups(context: &Context<'_>) -> Result<()> {
 /// its content. Damaged and unsupported records count as accounts, so they
 /// never open first-account creation. A missing directory returns `false`.
 /// Other storage errors are returned.
-#[inline(never)]
 pub fn has_accounts(context: &Context<'_>) -> SingleCopy<impl Future<Output = Result<bool>>> {
-    single_copy(has_accounts_body(context))
+    holds_account(context, USERS_FOLDER_PATH)
 }
 
-async fn has_accounts_body(context: &Context<'_>) -> Result<bool> {
+/// Whether the directory `path` holds an account record, a group record or, for
+/// `/users`, the home of an account. A missing directory gives `false`.
+#[inline(never)]
+fn holds_account(
+    context: &Context<'_>,
+    path: &'static str,
+) -> SingleCopy<impl Future<Output = Result<bool>>> {
+    single_copy(holds_account_body(context, path))
+}
+
+async fn holds_account_body(context: &Context<'_>, path: &'static str) -> Result<bool> {
     use virtual_file_system::Directory;
 
-    let mut directory =
-        match Directory::open(context.virtual_file_system, context.task, USERS_FOLDER_PATH).await {
-            Ok(directory) => directory,
-            Err(io_error::Kind::NotFound) => return Ok(false),
-            Err(error) => return Err(Error::FailedToReadUsersDirectory(error)),
-        };
+    let mut directory = match Directory::open(context.virtual_file_system, context.task, path).await
+    {
+        Ok(directory) => directory,
+        Err(io_error::Kind::NotFound) => return Ok(false),
+        Err(error) => return Err(Error::FailedToReadUsersDirectory(error)),
+    };
 
+    let homes = path == Path::USERS.as_str();
     let result = loop {
         match directory.read().await {
-            Ok(Some(entry)) if is_record(&entry) => break Ok(true),
+            Ok(Some(entry)) if homes && is_account_home(&entry.name) => break Ok(true),
+            Ok(Some(entry)) if !homes && is_record(&entry) => break Ok(true),
             Ok(Some(_)) => {}
             Ok(None) => break Ok(false),
             Err(error) => break Err(Error::FailedToReadUsersDirectory(error)),
@@ -203,6 +217,14 @@ async fn has_accounts_body(context: &Context<'_>) -> Result<bool> {
         .await
         .map_err(Error::FailedToCloseFile)?;
     result
+}
+
+/// Whether the entry `name` of `/users` can be the home of an account. The start
+/// creates the home of root and the home of each service without an account.
+fn is_account_home(name: &str) -> bool {
+    !matches!(name, "." | "..")
+        && ROOT_HOME.strip_prefix("/users/") != Some(name)
+        && !name.starts_with(SERVICE_NAME_PREFIX)
 }
 
 // The caller must hold ACCOUNT_MUTATIONS.

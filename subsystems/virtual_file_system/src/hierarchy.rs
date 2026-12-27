@@ -171,8 +171,10 @@ pub async fn create_default_hierarchy(
         .await?;
     }
 
+    // A power cut during the first start can leave this home empty and without
+    // attributes. An error here would stop each later start.
     virtual_file_system
-        .provision_user_home(
+        .recover_user_home(
             task,
             Path::from_str(ROOT_HOME),
             UserIdentifier::ROOT,

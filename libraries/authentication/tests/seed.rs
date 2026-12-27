@@ -16,7 +16,7 @@ use users::{
     GroupIdentifier, UserIdentifier,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
 };
-use virtual_file_system::{File, ItemStatic};
+use virtual_file_system::{Directory, File, ItemStatic};
 testing_support::instantiate_global_allocator!();
 
 #[path = "support/cut_device.rs"]
@@ -171,7 +171,7 @@ async fn first_install_creates_only_the_sudo_group() {
         context.users_manager.get_group_identifier(SUDO_GROUP_NAME),
         Ok(SUDO_GROUP_IDENTIFIER)
     );
-    let directory = virtual_file_system::Directory::open(
+    let directory = Directory::open(
         context.virtual_file_system,
         context.task,
         "/system/accounts/groups",
@@ -192,6 +192,10 @@ async fn first_install_creates_only_the_sudo_group() {
 #[task::test]
 async fn invalid_pending_state_and_conflicting_groups_are_preserved() {
     let context = fixture().await;
+    // With a trace of an account, only a correct marker creates the group.
+    Directory::create(context.virtual_file_system, context.task, "/users/saved")
+        .await
+        .unwrap();
     File::write_to_path(
         context.virtual_file_system,
         context.task,
@@ -897,6 +901,126 @@ async fn the_seeded_sudo_group_recovers_after_each_write() {
     eprintln!("Verified {} LittleFS power-cut points", writes + 1);
 }
 
+/// Start as the firmware does. An error of the hierarchy stops the start.
+async fn start(device: &'static CutDevice) -> Result<Context<'static>, io_error::Kind> {
+    let disk = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
+    let task_manager = task::test_manager();
+    let users_manager = Box::leak(Box::new(users::Manager::new()));
+    let time = Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let vfs = Box::leak(Box::new(
+        virtual_file_system::initialize(task_manager, users_manager, time, disk).unwrap(),
+    ));
+    let task = task_manager.get_current_task_identifier().await;
+    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task).await?;
+    let context = Context {
+        virtual_file_system: vfs,
+        task_manager,
+        users_manager,
+        task,
+    };
+    let _ = initialize_seeded(&context).await;
+    Ok(context)
+}
+
+/// The first start of a device: no marker, and the power can fail at each write
+/// between the format and the `sudo` record (platforms#780).
+#[task::test]
+async fn the_first_start_recovers_after_each_write() {
+    let device = CutDevice::new();
+    little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
+    let mut image = vec![0; CutDevice::CAPACITY];
+    assert_eq!(
+        device.memory.read_sync(&mut image, 0),
+        Ok(CutDevice::CAPACITY)
+    );
+    device.set_limit(usize::MAX);
+    start(device).await.unwrap();
+    let writes = device.state.lock().unwrap().writes;
+
+    for cut in 0..=writes {
+        assert_eq!(device.memory.write_sync(&image, 0), Ok(CutDevice::CAPACITY));
+        device.set_limit(cut);
+        let _ = start(device).await;
+
+        device.set_limit(usize::MAX);
+        let boot = start(device)
+            .await
+            .unwrap_or_else(|error| panic!("start after write {cut}/{writes}: {error:?}"));
+        assert_eq!(
+            boot.users_manager.get_group_identifier(SUDO_GROUP_NAME),
+            Ok(SUDO_GROUP_IDENTIFIER),
+            "write {cut}/{writes}"
+        );
+        assert!(!authentication::has_accounts(&boot).await.unwrap());
+    }
+    eprintln!("Verified {} LittleFS power-cut points", writes + 1);
+}
+
+/// A power cut can leave an incomplete marker, and a service can start before the
+/// first account. Neither closes a new device.
+#[task::test]
+async fn an_incomplete_marker_and_the_home_of_a_service_allow_a_first_installation() {
+    for marker in [None, Some(b"".as_slice()), Some(b"xila-")] {
+        let context = fixture().await;
+        let vfs = context.virtual_file_system;
+        let task = context.task;
+        let path = authentication::seed::SEED_PENDING_PATH;
+        vfs.remove(task, &path).await.unwrap();
+        if let Some(marker) = marker {
+            File::write_to_path(vfs, task, path, marker).await.unwrap();
+        }
+        Directory::create(vfs, task, "/users/service.sensor")
+            .await
+            .unwrap();
+
+        initialize_seeded(&context).await.unwrap();
+        assert_eq!(
+            vfs.get_statistics(&path).await.err(),
+            Some(io_error::Kind::NotFound)
+        );
+        let password = random_password(&context).await;
+        authentication::user::create_first_user(&context, "chosen", &password)
+            .await
+            .unwrap();
+    }
+}
+
+/// Each trace of an account alone keeps a device without a marker closed.
+#[task::test]
+async fn a_trace_of_an_account_prevents_a_first_installation() {
+    for trace in [
+        "/system/accounts/users/damaged",
+        "/system/accounts/groups/alice",
+        "/users/alice",
+    ] {
+        let context = fixture().await;
+        let vfs = context.virtual_file_system;
+        let task = context.task;
+        vfs.remove(task, &authentication::seed::SEED_PENDING_PATH)
+            .await
+            .unwrap();
+        File::write_to_path(vfs, task, trace, b"{").await.unwrap();
+
+        initialize_seeded(&context).await.unwrap();
+        assert!(
+            !context
+                .users_manager
+                .exists_group(SUDO_GROUP_IDENTIFIER)
+                .unwrap(),
+            "{trace}"
+        );
+        let password = random_password(&context).await;
+        assert!(
+            authentication::user::create_first_user(&context, "other", &password)
+                .await
+                .is_err(),
+            "{trace}"
+        );
+    }
+}
+
 #[task::test]
 async fn a_copy_of_the_sudo_record_gives_no_right() {
     // `backup` is read before `sudo`, and `zbackup` after it.
@@ -947,7 +1071,7 @@ async fn a_copy_of_the_sudo_record_gives_no_right() {
 }
 
 #[task::test]
-async fn a_wrong_seed_marker_authorizes_nothing() {
+async fn a_wrong_seed_marker_does_not_open_a_device_with_a_trace_of_an_account() {
     for marker in [b"wrong-version".as_slice(), &[b'x'; 64]] {
         let context = fixture().await;
         let vfs = context.virtual_file_system;
@@ -956,7 +1080,8 @@ async fn a_wrong_seed_marker_authorizes_nothing() {
             .await
             .unwrap();
 
-        // A new device gets no `sudo` group, so it accepts no first account.
+        // The device gets no `sudo` group, so it accepts no first account.
+        Directory::create(vfs, task, "/users/other").await.unwrap();
         initialize_seeded(&context).await.unwrap();
         let password = random_password(&context).await;
         assert_matches!(
@@ -1007,7 +1132,7 @@ async fn a_seed_marker_that_cannot_be_read_is_a_storage_error() {
         .remove(context.task, &authentication::seed::SEED_PENDING_PATH)
         .await
         .unwrap();
-    virtual_file_system::Directory::create(
+    Directory::create(
         context.virtual_file_system,
         context.task,
         authentication::seed::SEED_PENDING_PATH,
