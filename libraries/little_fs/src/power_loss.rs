@@ -3133,21 +3133,13 @@ mod save_with_moves {
         assert!(removed_with_an_error > 0);
     }
 
-    /// A removal that fails before it changes the volume needs no new mount. A
-    /// new mount reads each directory, so a damaged one would then stop all
-    /// operations.
-    #[test]
-    fn failed_removal_in_a_damaged_directory_does_not_stop_the_volume() {
-        use file_system::{Context, FileSystemOperations, SynchronousOperations};
-
-        let (device, fs) = prepare(0);
-        let kind = attributes(PREVIOUS_USER).set_kind(Kind::Directory);
-        fs.create_directory(Path::new("/bad"), &kind).unwrap();
+    /// Overwrite both blocks of a directory.
+    fn damage_directory(device: &FaultDevice, fs: &FileSystem, path: &core::ffi::CStr) {
         let pair = fs
             .operation(|native| {
                 let mut directory = crate::littlefs::lfs_dir_t::default();
                 unsafe {
-                    crate::littlefs::lfs_dir_open(native, &mut directory, c"/bad".as_ptr());
+                    crate::littlefs::lfs_dir_open(native, &mut directory, path.as_ptr());
                     crate::littlefs::lfs_dir_close(native, &mut directory);
                 }
                 Ok(directory.m.pair)
@@ -3155,14 +3147,27 @@ mod save_with_moves {
             .unwrap();
         for block in pair {
             let position = Size::from(block) * 512;
-            SynchronousOperations::write_sync(
+            file_system::SynchronousOperations::write_sync(
                 &device.inner,
-                &mut Context::new_empty(),
+                &mut file_system::Context::new_empty(),
                 &[0x5A; 512],
                 position,
             )
             .unwrap();
         }
+    }
+
+    /// A removal that fails before it changes the volume needs no new mount. A
+    /// new mount reads each directory, so a damaged one would then stop all
+    /// operations.
+    #[test]
+    fn failed_removal_in_a_damaged_directory_does_not_stop_the_volume() {
+        use file_system::FileSystemOperations;
+
+        let (device, fs) = prepare(0);
+        let kind = attributes(PREVIOUS_USER).set_kind(Kind::Directory);
+        fs.create_directory(Path::new("/bad"), &kind).unwrap();
+        damage_directory(device, &fs, c"/bad");
         for path in ["/bad/x", "/bad"] {
             assert_eq!(
                 FileSystemOperations::remove(&fs, Path::new(path)),
@@ -3171,6 +3176,104 @@ mod save_with_moves {
             assert!(read_back(&fs, Path::new("/file")).is_some(), "{path}");
         }
         std::mem::forget(fs);
+    }
+
+    /// The removal of an intact directory reads the list of directories, and
+    /// finds a damaged one before it. The entry is gone and the change is not
+    /// complete, but the reads and the open files continue.
+    #[test]
+    fn failed_removal_beside_a_damaged_directory_does_not_stop_the_reads() {
+        use file_system::{BaseOperations, Context, FileSystemOperations, SynchronousOperations};
+
+        // No directory moves: a move of the root would also find the damage.
+        let device = FaultDevice::new(DEVICE_SIZE);
+        let options = options().set_block_cycles(500);
+        FileSystem::format(device, options).unwrap();
+        let fs = FileSystem::new(device, options).unwrap();
+        let owner = attributes(PREVIOUS_USER);
+        for path in ["/file", "/open"] {
+            fs.save_file(Path::new(path), &owner, &[1; 40], true)
+                .unwrap();
+        }
+        let kind = attributes(PREVIOUS_USER).set_kind(Kind::Directory);
+        // LittleFS adds a new directory at the start of the list.
+        for path in ["/intact", "/bad"] {
+            fs.create_directory(Path::new(path), &kind).unwrap();
+        }
+        let mut writer = Context::new_empty();
+        let flags = AccessFlags::READ_WRITE.into();
+        fs.lookup_file(&mut writer, Path::new("/open"), flags)
+            .unwrap();
+        damage_directory(device, &fs, c"/bad");
+
+        let intact = Path::new("/intact");
+        assert_eq!(
+            FileSystemOperations::remove(&fs, intact),
+            Err(io_error::Kind::CorruptData)
+        );
+        for _ in 0..2 {
+            assert_eq!(read_owner(intact, &fs), Err(io_error::Kind::NotFound));
+            assert!(read_back(&fs, Path::new("/file")).is_some());
+            // Each change by a path first repairs the list.
+            assert_eq!(
+                FileSystemOperations::remove(&fs, Path::new("/file")),
+                Err(io_error::Kind::CorruptData)
+            );
+        }
+        fs.write_sync(&mut writer, &[3; 40], 0).unwrap();
+        assert_eq!(fs.flush_sync(&mut writer), Ok(()));
+        BaseOperations::close(&fs, &mut writer).unwrap();
+        assert_eq!(
+            read_back(&fs, Path::new("/open")).unwrap().0,
+            [3; 40].to_vec()
+        );
+        std::mem::forget(fs);
+    }
+
+    /// A power cut stops the removal of a directory, and its repair has no
+    /// space. Each new try must not add the global state of the removed
+    /// directory again: a new mount would then complete a rename that is
+    /// complete, and delete another file.
+    #[test]
+    fn repair_without_space_deletes_no_other_file() {
+        use file_system::FileSystemOperations;
+
+        let kind = attributes(PREVIOUS_USER).set_kind(Kind::Directory);
+        for length in [0, 13, 26] {
+            let device = FaultDevice::new(512 * 40);
+            let options = options().set_block_cycles(500);
+            FileSystem::format(device, options).unwrap();
+            let fs = FileSystem::new(device, options).unwrap();
+            for path in ["/old", "/new", "/before", "/z"] {
+                fs.create_directory(Path::new(path), &kind).unwrap();
+            }
+            for path in ["/old/a", "/old/b", "/z/other"] {
+                fs.save_file(Path::new(path), &attributes(PREVIOUS_USER), &[1; 8], true)
+                    .unwrap();
+            }
+            fs.rename(Path::new("/old/a"), Path::new("/new/a")).unwrap();
+            FileSystemOperations::remove(&fs, Path::new("/new/a")).unwrap();
+            fill(&fs, "/z/fill", 0);
+            fill_directory(&fs, "/before", length);
+            // The first program operation deletes the entry.
+            device.reset_progs();
+            device.fail_after(1);
+            assert!(FileSystemOperations::remove(&fs, Path::new("/new")).is_err());
+            std::mem::forget(fs);
+            device.allow_all();
+
+            for _ in 0..2 {
+                let fs = FileSystem::new(device, options).unwrap();
+                for user in 0..3 {
+                    assert_eq!(
+                        set_user(&fs, "/z/other", user),
+                        Err(io_error::Kind::NoSpace)
+                    );
+                }
+                assert!(read_back(&fs, Path::new("/old/b")).is_some(), "{length}");
+                std::mem::forget(fs);
+            }
+        }
     }
 
     /// A full directory refuses the data of one file. The volume did not

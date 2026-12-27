@@ -222,14 +222,18 @@ operation. Only `lfs_init` clears the field. These errors set it:
   as a pending one, and the next mount deleted another file;
 - `LFS_ERR_NOSPC` of `lfs_dir_compact` for a superblock pair that does not store
   the data. `lfs_dir_split` can have moved the root in RAM before;
-- each error of `lfs_remove_` after the entry of a directory is gone, also of a
-  read. The empty pair is then still in the list. `lfs_fs_preporphans` already
-  removed its count in RAM, so the next commit removed the count on the volume,
-  no mount looked for the pair, and its two blocks stayed in use. An error
-  before that point does not set the field, because nothing changed.
+- each error of `lfs_remove_` when it takes the empty pair of a directory from the
+  list. `lfs_fs_preporphans` already removed the count of the pair in RAM, so the
+  next commit removed the count on the volume, no mount looked for the pair, and
+  its two blocks stayed in use.
 
 Another `LFS_ERR_NOSPC` does not set the field: nothing changed, and a full volume
 must not stop the open files.
+
+`lfs_remove_` searches the list (`lfs_fs_pred`) before `lfs_fs_preporphans` changes
+this count. Upstream does it after. An error of the search, for example a damaged
+directory, then keeps the count, and the next change removes the pair. The mount
+stays, so the reads and the open files continue.
 
 The flag `LFS_F_DETACHED` of `lfs.h` is for the driver `libraries/little_fs`
 only (xila-project/core#1629). LittleFS does not read or change it. After an

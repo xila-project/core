@@ -2757,6 +2757,8 @@ static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
     int state = lfs_dir_orphaningcommit_(lfs, dir, attrs, attrcount);
     // Xila: the commit can be on the volume or not (XILA.md). LFS_ERR_NOSPC in
     // the first commit changed nothing, but a second try would add gdelta again.
+    // Limit: on a full volume, the repair of a removal that did not end can fail
+    // each time, and each change does it first (xila-project/core#1657).
     if (state < 0 && (state != LFS_ERR_NOSPC
             || !lfs_gstate_iszero(&lfs->gdelta))) {
         lfs->commit_failed = true;
@@ -4294,16 +4296,18 @@ static int lfs_remove_(lfs_t *lfs, const char *path) {
 
         // fix orphan
         //
+        // Xila: search before the count changes. After an error, the orphan is
+        // still counted, and the next change removes it without a new mount.
+        err = lfs_fs_pred(lfs, dir.m.pair, &cwd);
+        if (err) {
+            return err;
+        }
+
         // Xila: from here, only the volume counts the orphan. After an error,
         // the next commit would remove the count, and no mount would find it.
         bool failed = lfs->commit_failed;
         lfs->commit_failed = true;
         err = lfs_fs_preporphans(lfs, -1);
-        if (err) {
-            return err;
-        }
-
-        err = lfs_fs_pred(lfs, dir.m.pair, &cwd);
         if (err) {
             return err;
         }
