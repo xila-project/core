@@ -23,8 +23,8 @@ use crate::{
 use crate::{
     xila_network_close, xila_network_resolve, xila_tcp_accept, xila_tcp_close, xila_tcp_connect,
     xila_tcp_listen, xila_tcp_listener_close, xila_tcp_local_address, xila_tcp_peer_address,
-    xila_tcp_receive, xila_tcp_send, xila_tcp_shutdown, xila_udp_bind, xila_udp_close,
-    xila_udp_receive_from, xila_udp_send_to,
+    xila_tcp_receive, xila_tcp_send, xila_tcp_shutdown, xila_tcp_unacknowledged, xila_udp_bind,
+    xila_udp_close, xila_udp_receive_from, xila_udp_send_to,
 };
 use core::ffi::{c_char, c_void};
 
@@ -375,6 +375,9 @@ pub struct XilaSystemTable {
     ) -> Status,
     /// Read the total and the free memory of the device, not only of this process.
     pub memory_statistics: unsafe extern "C" fn(output: *mut MemoryStatistics) -> Status,
+    /// Read the number of bytes in the send buffer that the peer did not acknowledge yet.
+    /// Returns ConnectionReset if the connection ended before the peer acknowledged them all.
+    pub tcp_unacknowledged: unsafe extern "C" fn(socket: *const Tcp, count: *mut usize) -> Status,
 }
 
 include!(concat!(env!("OUT_DIR"), "/system_table_layout.rs"));
@@ -483,4 +486,5 @@ pub static XILA_SYSTEM_TABLE: XilaSystemTable = XilaSystemTable {
     file_get_volume_statistics: xila_file_get_volume_statistics,
     directory_get_volume_statistics: xila_directory_get_volume_statistics,
     memory_statistics: xila_memory_statistics,
+    tcp_unacknowledged: xila_tcp_unacknowledged,
 };

@@ -544,6 +544,40 @@ pub unsafe extern "C" fn xila_tcp_shutdown(socket: *mut Tcp, direction: u32) -> 
     })())
 }
 
+/// The bytes of the send buffer. smoltcp removes a byte when the peer acknowledges it, and
+/// keeps the others when a reset or a time limit ends the connection. It discards them when
+/// the interface loses the local address of the connection.
+fn unacknowledged(socket: &smoltcp::socket::tcp::Socket) -> Result<usize, Status> {
+    let size = socket.send_queue();
+    if size != 0 && socket.state() == smoltcp::socket::tcp::State::Closed {
+        return Err(Status::ConnectionReset);
+    }
+    Ok(size)
+}
+
+/// Read the number of sent bytes that the peer did not acknowledge yet, also after a shutdown.
+/// ConnectionReset means that the connection ended before the peer acknowledged them all.
+/// # Safety
+/// Objects must be live and calls serialized. Inputs must be readable and outputs
+/// aligned, writable and disjoint from inputs and objects. Buffers must be valid
+/// for their lengths. Owned objects must be released exactly once.
+pub unsafe extern "C" fn xila_tcp_unacknowledged(socket: *const Tcp, count: *mut usize) -> Status {
+    // Checked here, outside the closure, so the null guard is visible to analysis.
+    if count.is_null() {
+        return Status::InvalidArgument;
+    }
+    let result =
+        unsafe { input(socket) }.and_then(|socket| suspend_on(socket.inner.with(unacknowledged)));
+    match result {
+        Ok(value) => {
+            // SAFETY: checked non-null at the top of this function.
+            unsafe { count.write(value) };
+            Status::Ok
+        }
+        Err(error) => error,
+    }
+}
+
 /// Blocking direct-buffer I/O. Zero size permits null; send may be partial; receive zero means EOF.
 /// # Safety
 /// Objects must be live and calls serialized. Inputs must be readable and outputs

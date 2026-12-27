@@ -100,6 +100,7 @@ XilaStatus xila_process_child_id(XilaChild const * child, uint32_t * id);
 XilaStatus xila_file_get_volume_statistics(XilaFile * file, XilaVolumeStatistics * output);
 XilaStatus xila_directory_get_volume_statistics(XilaDirectory const * directory, char const * path, size_t length, XilaVolumeStatistics * output);
 XilaStatus xila_memory_statistics(XilaMemoryStatistics * output);
+XilaStatus xila_tcp_unacknowledged(XilaTcp const * socket, size_t * count);
 
 #ifdef __cplusplus
 }

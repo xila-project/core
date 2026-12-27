@@ -20,6 +20,7 @@ const NETWORK_SLOTS: &[&str] = &[
     "udp_send_to",
     "udp_receive_from",
     "network_resolve",
+    "tcp_unacknowledged",
 ];
 
 // This slot remains in the table when the runtime omits graphics.
