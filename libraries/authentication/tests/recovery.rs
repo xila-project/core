@@ -348,6 +348,114 @@ async fn a_factory_reset_erases_personal_data_and_reseeds() {
         .unwrap();
 }
 
+/// A file in the place of an account directory closes the login. The factory
+/// reset at the device removes the file (platforms#770).
+#[task::test]
+async fn a_factory_reset_repairs_a_file_in_place_of_an_account_directory() {
+    for path in ["/system/accounts/groups", "/system/accounts/users"] {
+        let context = fixture().await;
+        let password = random_password(&context).await;
+        create_account_with_files(&context, &password).await;
+        // Empty the directory, then replace it with a file.
+        let names: Vec<_> =
+            virtual_file_system::Directory::open(context.virtual_file_system, context.task, path)
+                .await
+                .unwrap()
+                .filter(|entry| entry.kind == file_system::Kind::File)
+                .map(|entry| entry.name)
+                .collect();
+        for name in names {
+            context
+                .virtual_file_system
+                .remove(context.task, &format!("{path}/{name}").as_str())
+                .await
+                .unwrap();
+        }
+        context
+            .virtual_file_system
+            .remove(context.task, &path)
+            .await
+            .unwrap();
+        write_files(&context, &[path]).await;
+
+        let boot = restarted(&context);
+        virtual_file_system::hierarchy::create_default_hierarchy(
+            boot.virtual_file_system,
+            boot.task,
+        )
+        .await
+        .unwrap();
+        assert!(initialize_seeded(&boot).await.is_err(), "{path}");
+        assert!(
+            authentication::user::authenticate_user(&boot, "alice", &password)
+                .await
+                .is_err(),
+            "{path}"
+        );
+        assert!(
+            authentication::user::create_first_user(&boot, "other", &password)
+                .await
+                .is_err(),
+            "{path}"
+        );
+
+        recovery::factory_reset(&boot).await.unwrap();
+        let boot = restarted(&boot);
+        virtual_file_system::hierarchy::create_default_hierarchy(
+            boot.virtual_file_system,
+            boot.task,
+        )
+        .await
+        .unwrap();
+        initialize_seeded(&boot).await.unwrap();
+        assert!(!exists(&boot, "/users/alice").await, "{path}");
+        authentication::user::create_first_user(&boot, "bob", &password)
+            .await
+            .unwrap();
+    }
+}
+
+/// The marker needs `/system/accounts`, so the reset creates it again. The reset
+/// does not empty `/configuration/system`, so a file there stays.
+#[task::test]
+async fn a_factory_reset_continues_after_a_file_in_place_of_a_parent_directory() {
+    for (path, stays) in [("/system/accounts", false), ("/configuration/system", true)] {
+        let context = fixture().await;
+        context
+            .virtual_file_system
+            .rename(context.task, &path, &"/data/aside")
+            .await
+            .unwrap();
+        write_files(&context, &[path]).await;
+
+        for _ in 0..2 {
+            let boot = restarted(&context);
+            virtual_file_system::hierarchy::create_default_hierarchy(
+                boot.virtual_file_system,
+                boot.task,
+            )
+            .await
+            .unwrap();
+            recovery::factory_reset(&boot)
+                .await
+                .unwrap_or_else(|error| panic!("{path}: {error:?}"));
+            let statistics = boot
+                .virtual_file_system
+                .get_statistics(&path)
+                .await
+                .unwrap();
+            assert_eq!(statistics.kind == file_system::Kind::File, stays, "{path}");
+        }
+
+        let boot = restarted(&context);
+        initialize_seeded(&boot).await.unwrap();
+        let password = random_password(&boot).await;
+        authentication::user::create_first_user(&boot, "bob", &password)
+            .await
+            .unwrap();
+    }
+}
+
 #[task::test]
 async fn only_root_can_reset() {
     let context = fixture().await;
