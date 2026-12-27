@@ -13,6 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXPECTED_PACKAGE_NAMES = {
     "fuzz/Cargo.toml": "xila-fuzz",
     "tests/concurrency/Cargo.toml": "xila-concurrency-tests",
+    "tests/stack_limit/Cargo.toml": "xila-stack-limit-test",
     "libraries/stackful/Cargo.toml": "xila-stackful",
     "libraries/native_loader/Cargo.toml": "xila-native-loader",
     "libraries/version/Cargo.toml": "xila-version",

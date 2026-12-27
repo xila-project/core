@@ -146,7 +146,7 @@ filter, so the package rules live in one place:
   30-second read timeouts. A failed or slow attempt is retried up to three times
   in all, with the next mirror of `/etc/apt/apt-mirrors.txt` first, and apt resumes
   the archives it started. mise then installs from the local archive cache. Each
-  package step also has a 15-minute step timeout.
+  package step also has a 15-minute step timeout, 10 minutes for the Arm emulator.
 
 Formatting and quality tasks have no package-setup dependency. Run the helper
 with `--dry-run` (and `GITHUB_ACTIONS=true` to see the runner path) to print its

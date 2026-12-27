@@ -241,7 +241,7 @@ class WorkflowPolicy(unittest.TestCase):
     def test_validation_jobs_call_the_same_ordered_leaf_tasks_as_local_wrappers(self):
         tasks = ci_config()["tasks"]
         groups = {
-            ("ci.yml", "host"): ["ci:host-clippy", "ci:host-clippy-tls-recovery", "ci:host-wasm-clippy", "ci:host-tests", "ci:firmware", "ci:bare-metal", "ci:bare-metal-no-cas", "ci:native-loader-targets", "ci:profiling-task-tests", "ci:host-font-tests"],
+            ("ci.yml", "host"): ["ci:host-clippy", "ci:host-clippy-tls-recovery", "ci:host-wasm-clippy", "ci:host-tests", "ci:firmware", "ci:bare-metal", "ci:bare-metal-no-cas", "ci:native-loader-targets", "ci:stack-limit", "ci:profiling-task-tests", "ci:host-font-tests"],
             ("ci.yml", "wasm"): ["ci:wasm-clippy", "ci:wasm-audio-check", "ci:wasm-link-check", "ci:wasm-task-tests"],
             ("extended.yml", "abi-deep"): ["ci:abi-coverage", "ci:abi-miri", "ci:abi-miri-cross"],
         }
@@ -252,7 +252,7 @@ class WorkflowPolicy(unittest.TestCase):
                 self.assertNotIn("cargo ", wrapper)
                 steps = re.findall(r"^      - name: .+\n        run: mise run (ci:[\w:-]+)$", job(workflow, group), re.M)
                 if group == "host":
-                    bare_metal_leaves = ["ci:bare-metal", "ci:bare-metal-no-cas", "ci:native-loader-targets"]
+                    bare_metal_leaves = ["ci:bare-metal", "ci:bare-metal-no-cas", "ci:native-loader-targets", "ci:stack-limit"]
                     self.assertEqual(steps, [leaf for leaf in leaves if leaf not in bare_metal_leaves])
                     bare_metal = re.findall(r"^      - name: .+\n        run: mise run (ci:[\w:-]+)$",
                                             job(workflow, "bare-metal"), re.M)
