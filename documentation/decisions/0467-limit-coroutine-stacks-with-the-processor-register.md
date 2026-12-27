@@ -21,7 +21,12 @@ The driver of `xila-stackful` moves the limit with each switch, on ARMv8-M Mainl
 
 An interrupt between the change of the limit and the change of the stack pointer thus finds a limit that is valid for both stacks. The driver restores the limit that it read before the switch. It needs no registration, and it is correct for nested coroutines, for each core and for a platform without a limit.
 
-`src/limit.rs` has two functions: `lower(limit) -> previous` and `set(limit)`. They are the only interface to the processor. A region of a memory protection unit or the stack monitor of the ESP32-S3 can use the same interface later. This change has no code for them.
+`src/limit.rs` has two functions: `lower(limit) -> previous` and `set(limit)`. They are the only interface to the processor. This change has no code for another processor. Two others need more than these calls:
+
+- A region of a memory protection unit over the painted guard. The driver reads the guard before it calls `lower` in the suspension and at the end of a coroutine, so `lower` must then come before `check_guard`.
+- The monitor `ASSIST_DEBUG` of the ESP32-S3. It has a lower and an upper bound, so one address is not sufficient.
+
+The entry of a coroutine runs in a function that the compiler does not inline. Without this, the compiler can allocate the frame of the entry before the driver sets the limit.
 
 There is no Cargo feature. On ARMv8-M Mainline a platform that sets `MSPLIM` cannot run a coroutine without this code. An image without coroutines does not link it. The build script selects it from the target, so other targets have the same instructions and the same sizes as before.
 
@@ -31,7 +36,7 @@ There is no Cargo feature. On ARMv8-M Mainline a platform that sets `MSPLIM` can
 
   | | Two callbacks | This decision |
   | --- | --- | --- |
-  | Lines of code in Core, without tests and documentation | 365 | 68 |
+  | Lines of code in Core, without tests and documentation | 365 | 80 |
   | Lines of the driver in Platforms | 364 | 0 |
   | Flash memory of the Pico 2 W image, which only links the suspension | +352 bytes | +32 bytes |
   | Static RAM of the Pico 2 W image | +16 bytes | 0 |
@@ -52,6 +57,6 @@ There is no Cargo feature. On ARMv8-M Mainline a platform that sets `MSPLIM` can
 
 - An overflow is a hard fault or a usage fault. The platform decides what its handler does. The handler starts with a stack pointer near the limit.
 - The limit applies to changes of the stack pointer. An access through another pointer below the stack is not found.
-- For a few instructions around each switch, the lower of the two limits applies. An overflow of the stack with the higher limit is not found there. The painted guard stays for this case and for the targets without a limit.
+- For a few instructions around each switch, the lower of the two limits applies. A switch out of a coroutine pushes 12 bytes there. The painted guard finds an overflow of these bytes at the next check. An interrupt handler that runs there can use more. The guard also stays for the targets without a limit.
 - An interrupt puts its frame on the stack of the coroutine: 32 bytes, or 104 bytes when the coroutine used the floating-point unit. With less free space it is now a fault. Before, it wrote over the guard or the heap.
 - `mise run ci:stack-limit` tests the overflows and an interrupt at each instruction of the switches, on an emulated Cortex-M33 with one core. No test ran on a board or on the second core of the RP2350.
