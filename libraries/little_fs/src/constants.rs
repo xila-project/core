@@ -48,7 +48,8 @@ pub(crate) const FILE_INLINE: u32 = littlefs::lfs_open_flags_LFS_F_INLINE as u32
 pub(crate) const FILE_PENDING: u32 = FILE_DIRTY | FILE_WRITING;
 /// The file does not match storage because another open changed it.
 pub(crate) const FILE_DUSTY: u32 = littlefs::lfs_open_flags_LFS_F_DUSTY as u32;
-/// A write or commit failed; LittleFS no longer syncs the file.
+/// A write or commit failed. The close of LittleFS then stores nothing, but its
+/// synchronization can store a damaged file.
 pub(crate) const FILE_ERRORED: u32 = littlefs::lfs_open_flags_LFS_F_ERRED as u32;
 /// The file has write access and is from a mount that the driver replaced:
 /// its data is lost. LittleFS does not use this bit.

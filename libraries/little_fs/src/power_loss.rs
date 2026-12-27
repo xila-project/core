@@ -3446,6 +3446,65 @@ mod save_with_moves {
         }
     }
 
+    /// After a failed write, the handle can name a new block with the position
+    /// of the block before. A flush through it returned `Ok` and the file was
+    /// damaged. A read returned wrong data. The close reports data that a write
+    /// accepted and that the volume did not get.
+    #[test]
+    fn handle_with_a_failed_write_refuses_each_use() {
+        let path = Path::new("/file");
+        let mut failures = 0;
+        for (position, accepted) in (1..6).flat_map(|at| [(at, false), (at, true)]) {
+            let device = FaultDevice::new(DEVICE_SIZE);
+            FileSystem::format(device, options()).unwrap();
+            let fs = FileSystem::new(device, options()).unwrap();
+            let flushed = pattern(1020, 91);
+            fs.operation(|native| {
+                let flags = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
+                let mut file = File::lookup(native, path, flags)?;
+                file.write(native, &flushed, 0)?;
+                file.flush(native)?;
+                if accepted {
+                    file.write(native, &[0; 8], 0)?;
+                }
+                device.reset_progs();
+                device.fail_at(position);
+                let written = file.write(native, &pattern(504, 92), 1020);
+                device.allow_all();
+                if written.is_ok() {
+                    return file.close(native);
+                }
+                failures += 1;
+                let error = Err(io_error::Kind::InputOutput);
+                let start = file_system::Position::Start(0);
+                assert_eq!(file.read(native, &mut [0; 1020], 0), error);
+                assert_eq!(
+                    file.set_position(native, 0, &start),
+                    Err(io_error::Kind::InputOutput)
+                );
+                assert_eq!(file.flush(native), Err(io_error::Kind::InputOutput));
+                let mut size = Attributes::new().set_mask(AttributeFlags::Size);
+                assert_eq!(
+                    file.get_attributes(native, &mut size),
+                    Err(io_error::Kind::InputOutput)
+                );
+                let closed = file.close(native);
+                if accepted {
+                    assert_eq!(closed, Err(io_error::Kind::InputOutput));
+                }
+                assert!(native.mlist.is_null());
+                let mut contents = alloc::vec![0; 2048];
+                let mut file = File::lookup(native, path, AccessFlags::Read.into())?;
+                let count = file.read(native, &mut contents, 0)?;
+                assert!(contents[..count] == flushed, "position {position}");
+                file.close(native)
+            })
+            .unwrap();
+            std::mem::forget(fs);
+        }
+        assert!(failures > 0);
+    }
+
     /// The same check for the creation of a directory in the root.
     fn check_each_failed_operation_of_a_directory(read_faults: bool) {
         let path = Path::new("/directory");
