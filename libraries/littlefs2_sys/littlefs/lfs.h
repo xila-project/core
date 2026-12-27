@@ -148,6 +148,8 @@ enum lfs_open_flags {
     // Xila: the file has write access and is from a mount that the driver
     // replaced (XILA.md). LittleFS does not read or change this bit.
     LFS_F_DETACHED = 0x40000000,
+    // Xila: the driver synchronizes a change of attributes only (XILA.md).
+    LFS_F_SAME_DATA = 0x20000000,
 };
 
 // File seek flags

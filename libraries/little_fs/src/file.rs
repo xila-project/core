@@ -115,14 +115,15 @@ impl File {
         // LittleFS marks a write open with configured attributes dirty so the
         // attributes are rewritten on close. When the open neither creates nor
         // truncates the file, drop that flag again: an open for writing that
-        // writes nothing must not cost a metadata commit. Writes and truncates
-        // set the flag again, and the attributes are then committed atomically
-        // with the data on sync or close.
+        // writes nothing must not cost a metadata commit, and must not make the
+        // other opens of the file stale. A file with an inode existed before.
+        // Writes and truncates set the flag again, and the attributes are then
+        // committed atomically with the data on sync or close.
         let write_access =
             (little_fs_flags as u32) & constants::FILE_ACCESS_MASK != constants::FILE_READ_ONLY;
-        if write_access
-            && little_fs_flags & (constants::OPEN_CREATE | constants::OPEN_TRUNCATE) == 0
-        {
+        let created =
+            little_fs_flags & constants::OPEN_CREATE != 0 && file.internal_attributes.inode == 0;
+        if write_access && !created && little_fs_flags & constants::OPEN_TRUNCATE == 0 {
             file.file.flags &= !constants::FILE_DIRTY;
         }
 
@@ -402,9 +403,15 @@ impl File {
             .update_with_attributes(attributes)?;
         self.file.flags |= constants::FILE_DIRTY;
         if !defer {
-            if let Err(error) =
-                convert_result(unsafe { littlefs::lfs_file_sync(file_system, &mut self.file) })
-            {
+            // Without pending data, the stored contents stay the same. The other
+            // opens must not become stale.
+            if !already_pending {
+                self.file.flags |= constants::FILE_SAME_DATA;
+            }
+            let result =
+                convert_result(unsafe { littlefs::lfs_file_sync(file_system, &mut self.file) });
+            self.file.flags &= !constants::FILE_SAME_DATA;
+            if let Err(error) = result {
                 self.internal_attributes = previous;
                 return Err(error);
             }

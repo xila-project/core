@@ -53,6 +53,9 @@ pub(crate) const FILE_ERRORED: u32 = littlefs::lfs_open_flags_LFS_F_ERRED as u32
 /// The file has write access and is from a mount that the driver replaced:
 /// its data is lost. LittleFS does not use this bit.
 pub(crate) const FILE_DETACHED: u32 = littlefs::lfs_open_flags_LFS_F_DETACHED as u32;
+/// The commit changes only attributes, so other opens keep valid contents.
+/// `lfs_file_sync` reads this bit. The driver sets it for one call.
+pub(crate) const FILE_SAME_DATA: u32 = littlefs::lfs_open_flags_LFS_F_SAME_DATA as u32;
 /// The flags that such a file gets. The scan for free blocks does not read
 /// the blocks of an inline file: the old mount did not store all of them.
 pub(crate) const FILE_LOST: u32 = FILE_DETACHED | littlefs::lfs_open_flags_LFS_F_INLINE as u32;

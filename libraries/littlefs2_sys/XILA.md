@@ -189,7 +189,9 @@ handle still uses its old blocks (xila-project/core#1577). The driver refuses a
 write through such a handle. `lfs_file_sync_` of a handle without changes does not
 clear the mark, and does not mark the other handles. Upstream does both, also in
 `lfs_file_close`. The driver then refused the next write of a program after
-another program only read the file.
+another program only read the file. For a change of the owner or the time without a
+change of the data, the driver sets `LFS_F_SAME_DATA` during the synchronization.
+The other handles then keep their contents too.
 
 The flag `LFS_F_DETACHED` of `lfs.h` is for the driver `libraries/little_fs`
 only (xila-project/core#1629). LittleFS does not read or change it. After an

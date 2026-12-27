@@ -3158,6 +3158,62 @@ mod save_with_moves {
         assert_eq!(stored, [3; 80].to_vec());
         std::mem::forget(fs);
     }
+
+    /// A change of the owner or of the time through a handle does not change the
+    /// data. The other handles continue. A change with data stops them.
+    #[test]
+    fn attribute_change_does_not_stop_a_writer() {
+        use file_system::{
+            AttributeOperations, BaseOperations, Context, FileSystemOperations,
+            SynchronousOperations,
+        };
+
+        let (device, fs) = prepare(0);
+        let open = |create| {
+            let mut file = Context::new_empty();
+            let flags = Flags::new(AccessFlags::READ_WRITE, create, None);
+            fs.lookup_file(&mut file, Path::new("/file"), flags)
+                .unwrap();
+            file
+        };
+        let owner = Attributes::new().set_user(UserIdentifier::new(77));
+        let time = Attributes::new().set_modification(Time::new(9_000));
+        let [mut writer, mut other] = [None; 2].map(open);
+        for (position, change) in [&owner, &time, &owner].into_iter().enumerate() {
+            let position = position as Size * 40;
+            assert_eq!(fs.write_sync(&mut writer, &[5; 40], position), Ok(40));
+            AttributeOperations::set_attributes(&fs, &mut other, change).unwrap();
+        }
+        // An open that can create the file, but finds it, changes nothing.
+        let mut unchanged = open(Some(CreateFlags::Create));
+        BaseOperations::close(&fs, &mut unchanged).unwrap();
+        assert_eq!(fs.write_sync(&mut writer, &[5; 40], 120), Ok(40));
+        assert_eq!(fs.flush_sync(&mut writer), Ok(()));
+        assert_eq!(
+            AttributeOperations::set_attributes(&fs, &mut other, &owner),
+            Err(io_error::Kind::ResourceBusy)
+        );
+        // This change has data.
+        let mut other_writer = open(None);
+        let size = Attributes::new().set_size(10);
+        AttributeOperations::set_attributes(&fs, &mut other_writer, &size).unwrap();
+        assert_eq!(
+            fs.write_sync(&mut writer, &[5; 40], 0),
+            Err(io_error::Kind::ResourceBusy)
+        );
+        for mut file in [writer, other, other_writer] {
+            BaseOperations::close(&fs, &mut file).unwrap();
+        }
+        std::mem::forget(fs);
+
+        let fs = FileSystem::new(device, options()).unwrap();
+        let stored = read_back(&fs, Path::new("/file")).unwrap().0;
+        assert_eq!(stored, [5; 10].to_vec());
+        let stored = read_owner(Path::new("/file"), &fs).unwrap();
+        assert_eq!(stored.get_user(), Some(&UserIdentifier::new(77)));
+        std::mem::forget(fs);
+    }
+
     /// A handle whose file another handle changed holds old contents. A write
     /// through it is refused, and a flush does not release the blocks that it
     /// reads (xila-project/core#1577).
