@@ -888,9 +888,12 @@ async fn a_finished_session_never_keeps_a_ready_reader_waiting() {
     shared.with_state(|state| state.phase = super::session::Phase::Running);
     shared.events.try_send(std::vec![0x82, 1, 0, 0]).unwrap();
     // This frame is not `CONNECT`, so the session ends in its first turn.
+    // Without encrypted connections, `Tls` is the unit type.
+    #[allow(clippy::let_unit_value)]
+    let tls: super::session::Tls = Default::default();
     let mut run = core::pin::pin!(super::session::run(
         manager,
-        super::session::Tls::default(),
+        tls,
         &shared,
         Configuration::DEFAULT,
         zeroize::Zeroizing::new(std::vec![0x05, 0, 0]),
