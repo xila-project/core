@@ -842,6 +842,7 @@ description = "Test the stack limit of coroutines on an emulated Cortex-M33"
 depends = ["ci:packages-emulator"]
 # Cargo reads the target and the emulator from the configuration in this directory.
 dir = "tests/stack_limit"
+timeout = "10m"
 run = """
 set -eu
 cargo clippy --locked --release -- -D warnings
