@@ -44,7 +44,8 @@ holds the account mutation lock.
   3. Remove the Wi-Fi configuration (`/configuration/system/wifi`), its
      unpublished copy (`/configuration/system/.wifi-new`) and the device
      transfer marker (`/configuration/system/device_transfer_enabled`,
-     decision [0347](0347-transfer-files-over-the-console.md)).
+     decision [0347](0347-transfer-files-over-the-console.md)). Remove the
+     owner files (`/configuration/system/owner-*`), see "Owner files".
   4. Remove the temporary account records in `/system/accounts`. They can hold
      password hashes.
   5. Write the seed marker with an atomic replacement.
@@ -80,6 +81,26 @@ The callers:
   memory until the restart. Such a caller must not mount a file system during
   the reset, or must run the reset at boot. The reset checks for a mount point
   before it enters a directory, so a later mount is not protected.
+
+### Owner files
+
+Some system files belong to the present owner of the device, not to the
+installation. Examples are a private key that identifies the device on the
+network, and a marker that opens a service to the network. If such a file
+stays, the previous owner can imitate the device, or the next owner gets an
+open service that the next owner did not select.
+
+A program gives such a file a name with the prefix `owner-` in
+`/configuration/system`. The reset removes each file with this prefix. A
+temporary file of an atomic replacement needs the same prefix. The entry must
+be a file, not a directory. Core does not know the programs, so a new program
+needs no change in Core.
+
+A prefix uses no more storage. A separate directory uses two LittleFS blocks,
+which are 8 KiB on most boards. A list of names in Core needs a change for
+each program, and a program that is not in the list is an error that nobody
+sees. A program that registers its files at run time does not work, because the
+reset can run at boot, before the programs start.
 
 ### How the feature is selected
 
@@ -159,8 +180,10 @@ leaves the feature off, or chooses only the button trigger.
 - Applications adds `reset --factory` and the Settings entry behind a feature
   that enables `xila/recovery`.
 - Platforms wires the serial trigger and the button trigger in the board crates.
-- The Wi-Fi configuration paths are owned by the Espressif driver. A new place
-  that stores secrets or personal data must be added to `factory_reset`.
+- The Wi-Fi configuration paths are owned by the Espressif driver. A new system
+  file that stores a secret or opens a service uses the prefix `owner-`. Any
+  other new place that stores secrets or personal data must be added to
+  `factory_reset`.
 - The device transfer of decision
   [0347](0347-transfer-files-over-the-console.md) uses the marker
   `/configuration/system/device_transfer_enabled`. `factory_reset` removes it,

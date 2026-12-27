@@ -14,10 +14,10 @@
 //! - [`factory_reset`] erases the personal data: the homes, the shared and
 //!   application data, the application configuration, the system logs, the
 //!   crash reports, the Wi-Fi and network configurations, the device transfer
-//!   marker, the group records and the account records. It writes the seed
-//!   marker, so the next boot creates the `sudo` group again, as at the first
-//!   installation. Installed packages and the other system settings stay.
-//!   Mounted file systems stay.
+//!   marker, the `owner-*` files of `/configuration/system`, the group records
+//!   and the account records. It writes the seed marker, so the next boot
+//!   creates the `sudo` group again, as at the first installation. Installed
+//!   packages and the other system settings stay. Mounted file systems stay.
 //! - [`wait_for_request`] and [`run_prompt`] give the boot-time recovery prompt
 //!   on a console, for boards that select the serial trigger.
 //!
@@ -67,10 +67,17 @@ const WIFI_TEMPORARY_PATH: &str = "/configuration/system/.wifi-new";
 /// Directory of the system configuration files.
 const SYSTEM_CONFIGURATION_PATH: &str = "/configuration/system";
 
-/// Whether `name` is a stored network configuration, which can hold a static
-/// address (decision record 0421).
-fn is_network_configuration(name: &str) -> bool {
-    name.starts_with("network-") && (name.ends_with(".json") || name.ends_with(".json.new"))
+/// Whether a factory reset removes the system configuration file `name`.
+///
+/// - `owner-*`: a file that belongs to the present owner of the device, for
+///   example a private key of the device or a marker that opens a service. A
+///   program selects this rule with the file name (decision record 0348).
+/// - `network-*.json`: a stored network configuration, which can hold a static
+///   address (decision record 0421).
+fn belongs_to_the_owner(name: &str) -> bool {
+    name.starts_with("owner-")
+        || (name.starts_with("network-")
+            && (name.ends_with(".json") || name.ends_with(".json.new")))
 }
 
 /// Marker that lets the `transfer` executable accept a host (decision record
@@ -190,7 +197,7 @@ async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), 
         context,
         SYSTEM_CONFIGURATION_PATH,
         &[],
-        is_network_configuration,
+        belongs_to_the_owner,
     )
     .await?
     {

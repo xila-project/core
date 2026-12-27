@@ -24,7 +24,7 @@ mod cut_device;
 use cut_device::CutDevice;
 
 /// Personal data that a factory reset removes, with the files of the accounts.
-const PERSONAL_FILES: [&str; 13] = [
+const PERSONAL_FILES: [&str; 16] = [
     "/data/shared/photo",
     "/data/applications/state",
     "/data/system/logs/boot",
@@ -36,6 +36,11 @@ const PERSONAL_FILES: [&str; 13] = [
     "/configuration/system/network-wlan0.json",
     "/configuration/system/network-wlan0.json.new",
     "/configuration/system/device_transfer_enabled",
+    // A private key of the device, its unpublished copy and a marker that
+    // opens a service.
+    "/configuration/system/owner-service_key",
+    "/configuration/system/owner-service_key.new",
+    "/configuration/system/owner-service_enabled",
     "/system/accounts/.record-create.tmp",
     "/system/accounts/.user-1000.tmp",
 ];
@@ -295,14 +300,12 @@ async fn a_factory_reset_erases_personal_data_and_reseeds() {
         ],
     )
     .await;
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
+    // The prefix of the owner files includes the hyphen.
+    let kept = [
         "/configuration/system/time_zone",
-        b"Europe/Paris",
-    )
-    .await
-    .unwrap();
+        "/configuration/system/ownership",
+    ];
+    write_files(&context, &kept).await;
 
     recovery::factory_reset(&context).await.unwrap();
     // A second run finds nothing left and succeeds.
@@ -327,7 +330,9 @@ async fn a_factory_reset_erases_personal_data_and_reseeds() {
         assert!(exists(&context, path).await, "{path}");
     }
     assert!(!exists(&context, "/system/accounts/groups/people").await);
-    assert!(exists(&context, "/configuration/system/time_zone").await);
+    for path in kept {
+        assert!(exists(&context, path).await, "{path}");
+    }
     assert!(exists(&context, SEED_PENDING_PATH).await);
 
     // The next boot seeds the `sudo` group again and asks for a first account.

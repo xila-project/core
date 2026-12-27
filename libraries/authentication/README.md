@@ -33,6 +33,9 @@ The `recovery` Cargo feature adds `authentication::recovery`: a factory reset,
 the removal of every account record, and a boot-time console prompt that runs
 them without a password. Physical access gives this power. Nothing protects
 the user files unless the storage is encrypted, and Xila does not encrypt it.
+The factory reset also removes each file `owner-*` in
+`/configuration/system`. Use this prefix for a system file that belongs to the
+present owner of the device, for example a private key of the device.
 Decision record 0348 describes the security model. Boards choose the feature
 and the trigger.
 
