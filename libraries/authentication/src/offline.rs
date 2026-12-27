@@ -42,6 +42,9 @@ pub struct AccountRecords {
 ///
 /// `salt` must come from a cryptographically secure random source.
 ///
+/// The password derivation blocks the calling thread. Do not call this function
+/// in a browser: the derivation yields there, and a blocked thread cannot resume.
+///
 /// The image must also contain:
 ///
 /// - The [`home`](AccountRecords::home) directory.
@@ -79,7 +82,7 @@ pub fn create_account_records(
     let identifier = UserIdentifier::MINIMUM;
     let group_identifier = GroupIdentifier::new(identifier.as_u16());
     let salt = encode_salt(&salt);
-    let hash = hash_password(password, &salt);
+    let hash = task::block_on(hash_password(password, &salt));
     let mut user = User::new(
         identifier.as_u16(),
         user_name.into(),

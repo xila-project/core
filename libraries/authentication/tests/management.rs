@@ -10,7 +10,11 @@ use authentication::{
     },
     user::authenticate_user,
 };
-use core::task::{Context as PollContext, Poll};
+use core::{
+    future::{Future, poll_fn},
+    pin::pin,
+    task::{Context as PollContext, Poll},
+};
 use file_system::{
     CharacterDevice, DirectBaseOperations, DirectBlockDevice, MemoryDevice, MountOperations, Path,
     Permissions, Size,
@@ -526,6 +530,23 @@ async fn login_can_be_disabled_and_enabled() {
             .unwrap(),
         bob
     );
+}
+
+#[task::test]
+async fn a_login_disabled_during_the_password_check_is_refused() {
+    let (context, _, _, password) = fixture().await;
+    let mut login = pin!(authenticate_user(&context, "bob", &password));
+    // The derivation yields 31 times. The record read before it yields less
+    // than 20 times.
+    for _ in 0..20 {
+        poll_fn(|poll_context| {
+            assert!(login.as_mut().poll(poll_context).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+    }
+    disable_login(&context, "bob").await.unwrap();
+    assert_matches!(login.await, Err(Error::LoginDisabled));
 }
 
 #[task::test]

@@ -338,17 +338,29 @@ async fn authenticate_user_body(
 
     let (user, _) = read_user_file_for_login(context, &mut Vec::new(), &path, user_name).await?;
     check_login(context, &user).await?;
-    verify_password(&user, password)?;
-    Ok(user.get_identifier())
+    verify_password(&user, password).await?;
+    let identifier = user.get_identifier();
+
+    // Other tasks run during the derivation, and this function does not hold
+    // ACCOUNT_MUTATIONS. Refuse an account that one of them deleted, renamed or
+    // disabled. Only `user_management` can delete or disable an account.
+    #[cfg(feature = "user_management")]
+    {
+        check_login(context, &user).await?;
+        if context.users_manager.is_login_disabled(identifier) != Ok(false) {
+            return Err(Error::LoginDisabled);
+        }
+    }
+    Ok(identifier)
 }
 
-fn verify_password(user: &User, password: &str) -> Result<()> {
+async fn verify_password(user: &User, password: &str) -> Result<()> {
     // A seeded account has no password: no input can match it.
     if user.has_no_password() {
         return Err(Error::PasswordNotSet);
     }
 
-    if password.is_empty() || !password_matches(password, user.get_salt(), user.get_hash()) {
+    if password.is_empty() || !password_matches(password, user.get_salt(), user.get_hash()).await {
         return Err(Error::InvalidPassword);
     }
     Ok(())
@@ -361,7 +373,7 @@ async fn replace_user_password(
     new_password: &str,
 ) -> Result<()> {
     let salt = generate_salt(context.virtual_file_system, context.task).await?;
-    let hash = hash_password(new_password, &salt);
+    let hash = hash_password(new_password, &salt).await;
 
     user.set_hash(hash);
     user.set_salt(salt);
@@ -426,7 +438,7 @@ async fn set_first_password_body(
     }
 
     let salt = generate_salt(virtual_file_system, task).await?;
-    let hash = hash_password(new_password, &salt);
+    let hash = hash_password(new_password, &salt).await;
     user.set_hash(hash);
     user.set_salt(salt);
 
@@ -571,7 +583,7 @@ pub(crate) async fn create_user_locked(
 
     let salt = generate_salt(virtual_file_system, task).await?;
 
-    let hash = hash_password(password, &salt);
+    let hash = hash_password(password, &salt).await;
 
     let mut user = User::new(
         user_identifier.as_u16(),
@@ -777,7 +789,7 @@ pub async fn verify_and_change_user_password(
     // The record has the name of `user_identifier`, and this check needs the
     // identifier of that name. So the record belongs to `user_identifier`.
     check_login(context, &user).await?;
-    verify_password(&user, current_password)?;
+    verify_password(&user, current_password).await?;
 
     replace_user_password(context, user, &user_file_path, new_password).await
 }
