@@ -57,7 +57,7 @@ impl Stream {
 impl Stream {
     /// End the connection when the peer sends nothing for one and a half times
     /// `keep_alive` seconds, the limit that an MQTT broker applies to its clients.
-    /// Zero sets no limit.
+    /// Zero keeps the limit of [`Manager::new_tcp_socket`].
     ///
     /// The limit comes with TCP probes each half of `keep_alive`. Without them, a
     /// quiet connection with a living peer also reaches the limit.

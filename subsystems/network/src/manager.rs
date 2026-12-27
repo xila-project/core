@@ -31,6 +31,24 @@ use crate::{
 };
 use io_error::{Kind, ResolveError, Result};
 
+/// How long a TCP connection is silent before the socket asks its peer for an answer
+/// (decision record 0464).
+const TCP_KEEP_ALIVE: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(60);
+/// How long the peer of a TCP socket can give no answer. Two keep-alive packets go out in
+/// this time.
+const TCP_TIME_LIMIT: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(180);
+
+/// A TCP socket that finds a peer that disappeared, without a time limit from the caller.
+fn new_tcp_socket(transmit_buffer_size: usize, receive_buffer_size: usize) -> tcp::Socket<'static> {
+    let mut socket = tcp::Socket::new(
+        tcp::SocketBuffer::new(vec![0u8; receive_buffer_size]),
+        tcp::SocketBuffer::new(vec![0u8; transmit_buffer_size]),
+    );
+    socket.set_keep_alive(Some(TCP_KEEP_ALIVE));
+    socket.set_timeout(Some(TCP_TIME_LIMIT));
+    socket
+}
+
 pub(crate) fn get_smoltcp_time(time_manager: &time::Manager<'_>) -> smoltcp::time::Instant {
     // smoltcp stores signed microseconds. Saturate only at its representable
     // limit rather than wrapping into a negative timestamp.
@@ -414,6 +432,9 @@ impl Manager {
         }
     }
 
+    /// Create a TCP socket. A silent connection sends a keep-alive packet each 60 seconds,
+    /// and the connection ends when the peer sends nothing for 180 seconds. Change these
+    /// values with [`TcpSocket::set_keep_alive`] and [`TcpSocket::set_timeout`].
     pub async fn new_tcp_socket(
         &self,
         transmit_buffer_size: usize,
@@ -424,10 +445,7 @@ impl Manager {
 
         let stack = Self::select_stack(&stacks, interface_name).await?;
 
-        let send_buffer = tcp::SocketBuffer::new(vec![0u8; transmit_buffer_size]);
-        let receive_buffer = tcp::SocketBuffer::new(vec![0u8; receive_buffer_size]);
-
-        let socket = tcp::Socket::new(receive_buffer, send_buffer);
+        let socket = new_tcp_socket(transmit_buffer_size, receive_buffer_size);
         let handle = stack.with_mutable(|s| s.add_socket(socket)).await;
 
         let context = SocketContext {

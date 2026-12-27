@@ -211,15 +211,29 @@ async fn refuse_other_family(socket: &mut TcpSocket, address: NetworkAddress) ->
     if !refuse {
         return false;
     }
-    // `flush` completes once the pending reset has been sent; race it against the
-    // limit so a reset the stack cannot send does not hang the listener.
+    // The stack forgets the peer once it sent the reset. `flush` does not wait for it on
+    // a socket with a time limit. Race the wait against the limit so a reset the stack
+    // cannot send does not hang the listener.
+    let reset_sent = core::future::poll_fn(|cx| socket.poll_with_mutable(cx, poll_reset_sent));
     let _ = embassy_futures::select::select(
-        socket.flush(),
+        reset_sent,
         embassy_time::Timer::after_millis(RESET_TIMEOUT_MS),
     )
     .await;
     listen_again_socket(socket, address).await;
     true
+}
+
+/// Waits until the stack sent the reset of an aborted socket and thus forgot its peer.
+fn poll_reset_sent(
+    socket: &mut smoltcp::socket::tcp::Socket,
+    cx: &mut core::task::Context<'_>,
+) -> core::task::Poll<()> {
+    if socket.remote_endpoint().is_none() {
+        return core::task::Poll::Ready(());
+    }
+    socket.register_send_waker(cx.waker());
+    core::task::Poll::Pending
 }
 
 /// [`listen_again`] through the socket's stack lock.
@@ -316,7 +330,8 @@ pub unsafe extern "C" fn xila_network_close(network: *mut Network) -> Status {
     })
 }
 
-/// Connect synchronously; timeout zero waits indefinitely, otherwise milliseconds.
+/// Connect synchronously, for at most the timeout in milliseconds. A peer that sends
+/// nothing for 180 seconds ends the attempt with `ConnectionReset`, also with a timeout of zero.
 /// # Safety
 /// Objects must be live and calls serialized. Inputs must be readable and outputs
 /// aligned, writable and disjoint from inputs and objects. Buffers must be valid
@@ -1074,6 +1089,49 @@ mod tests {
         assert!(!same_family(XILA_ADDRESS_IPV4, &v6));
         assert!(same_family(XILA_ADDRESS_IPV6, &v6));
         assert!(!same_family(XILA_ADDRESS_IPV6, &v4));
+    }
+    #[test]
+    #[allow(clippy::unwrap_used)] // The setup of the socket cannot fail.
+    fn reset_is_waited_for_until_the_stack_sent_it() {
+        use core::task::{Context, Poll, Waker};
+        use smoltcp::{
+            iface::{Config, Interface, SocketSet, SocketStorage},
+            phy::{Loopback, Medium},
+            socket::tcp::{Socket, SocketBuffer},
+            time::Instant,
+            wire::{EthernetAddress, IpCidr},
+        };
+
+        let mut device = Loopback::new(Medium::Ethernet);
+        let hardware_address = EthernetAddress([2, 0, 0, 0, 0, 1]);
+        let configuration = Config::new(hardware_address.into());
+        let mut interface = Interface::new(configuration, &mut device, Instant::ZERO);
+        let address = smoltcp::wire::IpAddress::v4(127, 0, 0, 1);
+        interface.update_ip_addrs(|addresses| addresses.push(IpCidr::new(address, 8)).unwrap());
+        let (mut receive, mut send) = ([0; 64], [0; 64]);
+        let mut socket = Socket::new(
+            SocketBuffer::new(&mut receive[..]),
+            SocketBuffer::new(&mut send[..]),
+        );
+        socket
+            .connect(interface.context(), (address, 80), 50_000)
+            .unwrap();
+        socket.abort();
+        let mut storage = [SocketStorage::EMPTY];
+        let mut sockets = SocketSet::new(&mut storage[..]);
+        let handle = sockets.add(socket);
+
+        // The stack did not run since the abort, so the reset is not sent.
+        let mut context = Context::from_waker(Waker::noop());
+        let socket = sockets.get_mut::<Socket>(handle);
+        assert_eq!(poll_reset_sent(socket, &mut context), Poll::Pending);
+
+        // The first polls find the link address of the peer.
+        for second in 0..5 {
+            interface.poll(Instant::from_secs(second), &mut device, &mut sockets);
+        }
+        let socket = sockets.get_mut::<Socket>(handle);
+        assert_eq!(poll_reset_sent(socket, &mut context), Poll::Ready(()));
     }
     #[test]
     fn null_outputs() {

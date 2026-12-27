@@ -52,6 +52,9 @@ impl TcpSocket {
         self.context.poll_with_mutable(context, f)
     }
 
+    /// Set how long the peer can send nothing before the connection ends, or remove the
+    /// limit. A living peer answers each keep-alive packet, so a limit below the interval
+    /// of [`set_keep_alive`](Self::set_keep_alive) also ends a silent, healthy connection.
     pub async fn set_timeout(&mut self, timeout: Option<Duration>) {
         let timeout = timeout.map(Duration::into_smoltcp);
 
@@ -242,6 +245,10 @@ impl TcpSocket {
         .await
     }
 
+    /// Wait until the peer acknowledges the data.
+    ///
+    /// Return `ConnectionReset` if the connection ended without a close on a socket with
+    /// a time limit. This function then does not wait for the reset packet to leave.
     pub async fn flush(&mut self) -> Result<()> {
         poll_fn(|cx| {
             self.poll_with_mutable(cx, |s, cx| {

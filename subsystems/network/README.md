@@ -34,6 +34,10 @@ With the `persistent_configuration` feature, Core keeps one file for each Ethern
 - The mount asks the driver for `GET_HARDWARE_ADDRESS`. A driver that does not answer must accept that the first DHCP request can leave with a default address.
 - A factory reset removes the files.
 
+## TCP connections
+
+A new TCP socket finds a peer that disappeared without a reset. A silent connection sends a keep-alive packet each 60 seconds. The connection ends when the peer sends nothing for 180 seconds, and the operation that waits returns `ConnectionReset`. A living peer answers the packets, so a silent connection stays open. `TcpSocket::set_keep_alive` and `TcpSocket::set_timeout` change the values. See decision [0464](../../documentation/decisions/0464-limit-a-silent-tcp-connection.md).
+
 ## Lease check
 
 A driver that joins another access point does not know if the network is the same. `CHECK_DHCP_LEASE` asks the network for a DHCP lease again and keeps the present one until a server answers:
@@ -136,7 +140,7 @@ Enable the `mqtt` Cargo feature to build `mqtt::MqttClientDevice`. The feature d
 
 An application writes one command frame for each `write` call (`CONNECT`, `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH`, `DISCONNECT`) and reads event frames (`CONNECTED`, `MESSAGE`, `COMPLETED`, `DISCONNECTED`). A command can carry an identifier. The device returns it in `COMPLETED` when the broker acknowledged the command. A program that must know that a value reached the broker publishes it with QoS 1 or 2 and waits for this event. QoS 2 with MQTT 3.1.1 needs a clean session: without one, `write` fails with `Unsupported`. `write` fails with `MessageTooLarge` for a command that waits for an acknowledgement and is too long for the transmit buffer, and the session continues. The frame layouts are in the documentation of `device::mqtt`. The limits and the memory use are in the documentation of the `mqtt` module of this crate. `MqttClientDevice::new` takes the sizes of the receive and transmit buffers. A session allocates them when it starts, so an idle device uses no buffer memory.
 
-A keep-alive time that is not zero also limits the TCP connection. The session ends with `ConnectionReset` when the broker sends no TCP segment for one and a half times that time. TCP probes each half of the keep-alive time keep a quiet connection with a living broker open. A keep-alive time of zero sets no limit, so a lost network can leave the session open.
+A keep-alive time that is not zero also limits the TCP connection. The session ends with `ConnectionReset` when the broker sends no TCP segment for one and a half times that time. TCP probes each half of the keep-alive time keep a quiet connection with a living broker open. With a keep-alive time of zero, the TCP connection keeps the default limit of 180 seconds.
 
 A `CONNECT` can ask for TLS when the firmware enables `transport_layer_security` and passes the TLS service to `MqttClientDevice::with_tls`. The server certificate is then verified as for any other TLS connection.
 
