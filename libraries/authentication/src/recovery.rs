@@ -14,10 +14,10 @@
 //! - [`factory_reset`] erases the personal data: the homes, the shared and
 //!   application data, the application configuration, the system logs, the
 //!   crash reports, the Wi-Fi and network configurations, the device transfer
-//!   marker, the group records and the account records. It writes the seed
-//!   marker, so the next boot creates the `sudo` group again, as at the first
-//!   installation. Installed packages and the other system settings stay.
-//!   Mounted file systems stay.
+//!   marker, the `owner-*` files of `/configuration/system`, the group records
+//!   and the account records. It writes the seed marker, so the next boot
+//!   creates the `sudo` group again, as at the first installation. Installed
+//!   packages and the other system settings stay. Mounted file systems stay.
 //! - [`wait_for_request`] and [`run_prompt`] give the boot-time recovery prompt
 //!   on a console, for boards that select the serial trigger.
 //!
@@ -67,10 +67,17 @@ const WIFI_TEMPORARY_PATH: &str = "/configuration/system/.wifi-new";
 /// Directory of the system configuration files.
 const SYSTEM_CONFIGURATION_PATH: &str = "/configuration/system";
 
-/// Whether `name` is a stored network configuration, which can hold a static
-/// address (decision record 0421).
-fn is_network_configuration(name: &str) -> bool {
-    name.starts_with("network-") && (name.ends_with(".json") || name.ends_with(".json.new"))
+/// Whether a factory reset removes the system configuration file `name`.
+///
+/// - `owner-*`: a file that belongs to the present owner of the device, for
+///   example a private key of the device or a marker that opens a service. A
+///   program selects this rule with the file name (decision record 0348).
+/// - `network-*.json`: a stored network configuration, which can hold a static
+///   address (decision record 0421).
+fn belongs_to_the_owner(name: &str) -> bool {
+    name.starts_with("owner-")
+        || (name.starts_with("network-")
+            && (name.ends_with(".json") || name.ends_with(".json.new")))
 }
 
 /// Marker that lets the `transfer` executable accept a host (decision record
@@ -123,7 +130,7 @@ pub async fn reset_accounts(context: &Context<'_>) -> Result<usize> {
 /// with its mount point and the parent directories of the mount point.
 /// A file that takes the place of a directory that the reset empties is removed,
 /// and the next boot creates the directory again. A file in the place of another
-/// directory stays, for example at `/data` or `/configuration/system`.
+/// directory stays, for example at `/data`.
 /// `/temporary` stays, because the boot clears it.
 ///
 /// # Errors
@@ -158,7 +165,7 @@ pub async fn factory_reset(context: &Context<'_>) -> Result<()> {
     remove_file(context, &join(GROUP_FOLDER_PATH, SUDO_GROUP_NAME))
         .await
         .map_err(group_error)?;
-    empty_directory(context, GROUP_FOLDER_PATH, &mut Vec::new())
+    remove_entries(context, GROUP_FOLDER_PATH, &mut Vec::new(), |_| true)
         .await
         .map_err(group_error)?;
     Ok(())
@@ -166,7 +173,7 @@ pub async fn factory_reset(context: &Context<'_>) -> Result<()> {
 
 // The caller must hold ACCOUNT_MUTATIONS.
 async fn remove_account_records(context: &Context<'_>) -> Result<usize> {
-    empty_directory(context, USERS_FOLDER_PATH, &mut Vec::new())
+    remove_entries(context, USERS_FOLDER_PATH, &mut Vec::new(), |_| true)
         .await
         .map_err(|error| match error {
             Removal::Read(error) => Error::FailedToReadUsersDirectory(error),
@@ -177,25 +184,22 @@ async fn remove_account_records(context: &Context<'_>) -> Result<usize> {
 /// Remove the personal data that is not an account or group record.
 async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), Removal> {
     // The root home stays, so it is emptied first, then kept.
-    empty_directory(context, users::ROOT_HOME, &mut Vec::new()).await?;
+    remove_entries(context, users::ROOT_HOME, &mut Vec::new(), |_| true).await?;
     let mut kept = alloc::vec![String::from(users::ROOT_HOME)];
-    empty_directory(context, HOMES_PATH, &mut kept).await?;
+    remove_entries(context, HOMES_PATH, &mut kept, |_| true).await?;
     for path in PERSONAL_DATA_PATHS {
-        empty_directory(context, path.as_str(), &mut Vec::new()).await?;
+        remove_entries(context, path.as_str(), &mut Vec::new(), |_| true).await?;
     }
     remove_file(context, WIFI_CONFIGURATION_PATH).await?;
     remove_file(context, WIFI_TEMPORARY_PATH).await?;
     remove_file(context, DEVICE_TRANSFER_MARKER_PATH).await?;
-    while let Some((name, _)) = first_entry(
+    remove_entries(
         context,
         SYSTEM_CONFIGURATION_PATH,
-        &[],
-        is_network_configuration,
+        &mut Vec::new(),
+        belongs_to_the_owner,
     )
-    .await?
-    {
-        remove_file(context, &join(SYSTEM_CONFIGURATION_PATH, &name)).await?;
-    }
+    .await?;
     // Interrupted record writes leave temporary files with password hashes.
     // The directories of `/system/accounts` stay.
     let mut kept = alloc::vec![
@@ -203,7 +207,7 @@ async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), 
         String::from(GROUP_FOLDER_PATH),
         String::from(SEED_PENDING_PATH),
     ];
-    empty_directory(context, ACCOUNTS_PATH, &mut kept).await?;
+    remove_entries(context, ACCOUNTS_PATH, &mut kept, |_| true).await?;
     // The marker needs this directory. A file in its place is removed now.
     virtual_file_system::hierarchy::ignore_already_exists_error(
         context
@@ -452,19 +456,21 @@ async fn remove_file(context: &Context<'_>, path: &str) -> core::result::Result<
     }
 }
 
-/// Remove everything below `root` and keep `root`. Returns the number of
-/// removed entries. Remove `root` when it is not a directory: the walk needs a
-/// directory, and a file can hold personal data.
+/// Remove the entries of `root` whose name is `wanted`, with their content, and
+/// keep `root`. Returns the number of removed entries. Remove `root` when it is
+/// not a directory: the walk needs a directory, and a file can hold personal
+/// data.
 ///
 /// The paths in `kept` stay with their content. A mounted file system is not
 /// entered. The walk adds to `kept` each mount point and each directory that
 /// still holds a kept entry. Symbolic links are removed, never followed. The
 /// walk keeps one path per directory level, so its memory use follows the
 /// depth, not the entry count.
-async fn empty_directory(
+async fn remove_entries(
     context: &Context<'_>,
     root: &str,
     kept: &mut Vec<String>,
+    wanted: fn(&str) -> bool,
 ) -> core::result::Result<usize, Removal> {
     let virtual_file_system = context.virtual_file_system;
     match virtual_file_system
@@ -485,7 +491,13 @@ async fn empty_directory(
     let mut removed = 0;
     let mut stack: Vec<String> = alloc::vec![String::from(root)];
     while let Some(directory) = stack.last() {
-        let path = match first_entry(context, directory, kept, |_| true).await? {
+        // The condition is for the entries of `root`, not for those below them.
+        let wanted = if stack.len() == 1 {
+            wanted
+        } else {
+            |_: &str| true
+        };
+        let path = match first_entry(context, directory, kept, wanted).await? {
             Some((name, Kind::Directory)) => {
                 let path = join(directory, &name);
                 if is_mounted(context, &path).await {
