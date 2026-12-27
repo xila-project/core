@@ -78,9 +78,8 @@ pub(super) struct State {
     pub can_resume: bool,
     /// The event frame that the application reads, and the number of bytes read.
     pub partial: Option<(Event, usize)>,
-    /// The worker has sent the end marker. The stream ends after `partial`.
-    pub end_of_stream: bool,
-    /// The last event, which the reader builds from the end marker.
+    /// The last event of a finished session. The reader takes it when the event queue is empty.
+    /// The stream ends after it.
     pub disconnected: Option<[u8; frame::DISCONNECTED_SIZE]>,
 }
 
@@ -108,7 +107,6 @@ impl Shared {
                 room: 0,
                 can_resume: false,
                 partial: None,
-                end_of_stream: false,
                 disconnected: None,
             })),
             openings: AtomicUsize::new(1),
@@ -201,12 +199,9 @@ pub(super) async fn run(
     // Release a writer that waits for room in the command queue.
     shared.commands.clear();
     notify_readiness();
-    if !closed {
-        // An empty frame ends the stream. The reader builds the last event from the state,
-        // so the end of the session needs no allocation. The application may never read
-        // it: stop when it closes the device.
-        let _ = select(shared.events.send(Vec::new()), shared.wait_closed()).await;
-    }
+    // Wake a reader that waits. The reader takes the last event from the state, so the end of the
+    // session needs no allocation. When the queue is full, no reader waits.
+    let _ = shared.events.try_send(Vec::new());
 }
 
 #[cfg_attr(

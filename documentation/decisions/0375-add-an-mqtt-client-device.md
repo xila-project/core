@@ -35,7 +35,7 @@ A broker can replace the keep-alive time (MQTT 5 Server Keep Alive). The client 
 
 A command waits while publications that wait for an acknowledgement fill the client buffer or its eight slots. The wait ends when the broker acknowledges them. The device checks the size of a frame when the application writes it, so that its packet fits an empty buffer. A command that still does not fit when nothing waits for an acknowledgement ends the session.
 
-The final event (`DISCONNECTED`) needs no allocation. The worker sends an empty end marker through the event queue and the reader builds the event from the session state. A reader cannot wait for ever after an allocation failure.
+The final event (`DISCONNECTED`) needs no allocation. The reader takes it from the session state when the session ended and the event queue is empty. An empty frame in the queue only wakes a reader that waits. A reader cannot wait for ever after an allocation failure.
 
 The buffer sizes are run-time values of `Configuration` (default 1,024 bytes each). A session allocates them when it starts. The event queue and the command queue each hold one frame.
 

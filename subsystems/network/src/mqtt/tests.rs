@@ -874,6 +874,47 @@ async fn each_session_has_its_own_readiness() {
     .await;
 }
 
+/// The session can end while an event waits. The end then follows this event at once, without a
+/// turn of the session task, because the probe reports it.
+#[task::test]
+async fn a_finished_session_never_keeps_a_ready_reader_waiting() {
+    let manager = initialize().await;
+    let device = MqttClientDevice::new(manager, task_manager(), Configuration::DEFAULT);
+    let mut context = open(&device);
+    let shared = context
+        .share()
+        .take_shared_data_of_type::<super::session::Shared>()
+        .unwrap();
+    shared.with_state(|state| state.phase = super::session::Phase::Running);
+    shared.events.try_send(std::vec![0x82, 1, 0, 0]).unwrap();
+    // This frame is not `CONNECT`, so the session ends in its first turn.
+    let mut run = core::pin::pin!(super::session::run(
+        manager,
+        super::session::Tls::default(),
+        &shared,
+        Configuration::DEFAULT,
+        zeroize::Zeroizing::new(std::vec![0x05, 0, 0]),
+    ));
+    poll_fn(|cx| {
+        let _ = run.as_mut().poll(cx);
+        core::task::Poll::Ready(())
+    })
+    .await;
+
+    const END: ReadyEvents = ReadyEvents::READ.union(ReadyEvents::HANGUP);
+    let mut buffer = [0; 8];
+    for (length, kind) in [(4, 0x82), (5, 0x83), (0, 0), (0, 0)] {
+        assert_eq!(probe(&device, &context, ReadyEvents::READ), END);
+        buffer[0] = 0;
+        let result =
+            poll_fn(|cx| core::task::Poll::Ready(device.read(&mut context, cx, &mut buffer, 0)))
+                .await;
+        assert_eq!(result, core::task::Poll::Ready(Ok(length)));
+        assert_eq!(buffer[0], kind);
+    }
+    device.close(&mut context).unwrap();
+}
+
 /// Check that the device has no event now.
 async fn no_event(device: &MqttClientDevice, context: &mut Context) {
     let mut buffer = [0; 8];

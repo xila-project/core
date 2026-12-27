@@ -127,45 +127,33 @@ impl BaseOperations for MqttClientDevice {
         if buffer.is_empty() {
             return Poll::Ready(Ok(0));
         }
-        loop {
-            let copied = shared.with_state(|state| {
-                let (event, cursor) = state.partial.as_mut()?;
-                let bytes = event.bytes();
-                let length = buffer.len().min(bytes.len() - *cursor);
-                buffer[..length].copy_from_slice(&bytes[*cursor..*cursor + length]);
-                *cursor += length;
-                if *cursor == bytes.len() {
-                    state.partial = None;
-                }
-                Some(length)
-            });
-            if let Some(length) = copied {
-                return Poll::Ready(Ok(length));
+        // One critical section takes the event and changes the state, so that another reader or a
+        // probe never sees one without the other.
+        shared.with_state(|state| {
+            if state.partial.is_none() {
+                state.partial = match (shared.events.poll_receive(cx), state.phase) {
+                    (Poll::Ready(event), _) if !event.is_empty() => Some((Event::Frame(event), 0)),
+                    (_, Phase::Idle) => return Poll::Ready(Err(Kind::NotConnected)),
+                    (_, Phase::Running) => return Poll::Pending,
+                    // A finished session queues no other event.
+                    (_, Phase::Finished) => state
+                        .disconnected
+                        .take()
+                        .map(|last| (Event::Disconnected(last), 0)),
+                };
             }
-            match shared.events.poll_receive(cx) {
-                Poll::Ready(event) => shared.with_state(|state| {
-                    if event.is_empty() {
-                        // The end marker of the worker. The last event follows.
-                        state.end_of_stream = true;
-                        state.partial = state
-                            .disconnected
-                            .take()
-                            .map(|last| (Event::Disconnected(last), 0));
-                    } else {
-                        state.partial = Some((Event::Frame(event), 0));
-                    }
-                }),
-                Poll::Pending => {
-                    let (phase, end_of_stream) =
-                        shared.with_state(|state| (state.phase, state.end_of_stream));
-                    return match phase {
-                        Phase::Idle => Poll::Ready(Err(Kind::NotConnected)),
-                        _ if end_of_stream => Poll::Ready(Ok(0)),
-                        _ => Poll::Pending,
-                    };
-                }
+            let Some((event, cursor)) = &mut state.partial else {
+                return Poll::Ready(Ok(0));
+            };
+            let bytes = &event.bytes()[*cursor..];
+            let length = buffer.len().min(bytes.len());
+            buffer[..length].copy_from_slice(&bytes[..length]);
+            *cursor += length;
+            if length == bytes.len() {
+                state.partial = None;
             }
-        }
+            Poll::Ready(Ok(length))
+        })
     }
 
     fn write(
@@ -266,14 +254,14 @@ impl MountOperations for MqttClientDevice {}
 impl CharacterDevice for MqttClientDevice {
     fn readiness(&self, context: &Context, interests: ReadyEvents) -> Result<Option<ReadyEvents>> {
         let shared = Self::shared(context)?;
-        let (phase, partial) = shared.with_state(|state| (state.phase, state.partial.is_some()));
+        let (phase, has_event) = shared.with_state(|state| {
+            let has_event = state.partial.is_some() || !shared.events.is_empty();
+            (state.phase, has_event)
+        });
         // Without a session, an operation returns at once.
         let running = phase == Phase::Running;
         let mut events = ReadyEvents::empty();
-        events.set(
-            ReadyEvents::READ,
-            !running || partial || !shared.events.is_empty(),
-        );
+        events.set(ReadyEvents::READ, !running || has_event);
         events.set(ReadyEvents::WRITE, !running || !shared.commands.is_full());
         events &= interests;
         events.set(ReadyEvents::HANGUP, phase == Phase::Finished);
