@@ -193,6 +193,17 @@ another program only read the file. For a change of the owner or the time withou
 change of the data, the driver sets `LFS_F_SAME_DATA` during the synchronization.
 The other handles then keep their contents too.
 
+A file that grows keeps its earlier blocks when its new block is damaged
+(xila-project/core#1654). A block can accept a program operation without storing
+it. LittleFS finds this when it reads the data back, and looks for another block.
+If the file just got the damaged block, its position is still the end of the block
+before. `lfs_fs_traverse_` then took the new block for the block before, and
+counted the real one as free. The file could get that block again and overwrite
+its own data, and its close returned success. The function now counts one byte
+more while the present block is not full, so it starts at the right index.
+`lfs_fs_scan_step` still uses the position only: it does not run in the middle of a
+write, so it sees this state only for a file whose write failed.
+
 The field `commit_failed` of `lfs_t` records that a commit stopped
 (`lfs_dir_orphaningcommit`). The commit can then be on the volume or not, and the
 state in RAM can differ from the volume, for example when the directory moved to

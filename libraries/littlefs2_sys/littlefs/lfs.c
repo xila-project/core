@@ -5158,8 +5158,12 @@ int lfs_fs_traverse_(lfs_t *lfs,
         }
 
         if ((f->flags & LFS_F_WRITING) && !(f->flags & LFS_F_INLINE)) {
+            // Xila: a block that the file just got contains no data yet, and
+            // pos - 1 is in the block before it. The byte at pos is in f->block,
+            // if this block is not full.
             int err = lfs_ctz_traverse(lfs, &f->cache, &lfs->rcache,
-                    f->block, f->pos, cb, data);
+                    f->block, f->pos + (f->off < lfs->cfg->block_size),
+                    cb, data);
             if (err) {
                 return err;
             }

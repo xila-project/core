@@ -47,7 +47,8 @@ use crate::{File, FileSystem, Options};
 /// `failing_read_length` fails a window of consecutive reads starting at that read,
 /// then the device recovers. `damage_next` damages the next blocks that a program
 /// operation uses: they accept each program operation, but do not store it.
-/// `wear_out_superblock` does the same with the superblock pair.
+/// `wear_out_superblock` does the same with the superblock pair. `lose_at` accepts
+/// one program operation without storing it.
 pub(crate) struct FaultDevice {
     inner: MemoryDevice<512>,
     progs: AtomicUsize,
@@ -55,6 +56,7 @@ pub(crate) struct FaultDevice {
     reads: AtomicUsize,
     fail_after: AtomicUsize,
     fail_at: AtomicUsize,
+    lose_at: AtomicUsize,
     fail_erase_at: AtomicUsize,
     torn_at: AtomicUsize,
     fail_read_at: AtomicUsize,
@@ -74,6 +76,7 @@ impl FaultDevice {
             reads: AtomicUsize::new(0),
             fail_after: AtomicUsize::new(usize::MAX),
             fail_at: AtomicUsize::new(usize::MAX),
+            lose_at: AtomicUsize::new(usize::MAX),
             fail_erase_at: AtomicUsize::new(usize::MAX),
             torn_at: AtomicUsize::new(usize::MAX),
             fail_read_at: AtomicUsize::new(usize::MAX),
@@ -109,6 +112,11 @@ impl FaultDevice {
     /// Fail exactly the `count`-th program operation, then recover.
     pub(crate) fn fail_at(&self, count: usize) {
         self.fail_at.store(count, Ordering::SeqCst);
+    }
+
+    /// Accept the `count`-th program operation, but do not store it.
+    fn lose_at(&self, count: usize) {
+        self.lose_at.store(count, Ordering::SeqCst);
     }
 
     /// Fail exactly the erase number `count` since the creation of the device,
@@ -164,6 +172,7 @@ impl FaultDevice {
         self.damaged_blocks.lock().unwrap().clear();
         self.fail_after.store(usize::MAX, Ordering::SeqCst);
         self.fail_at.store(usize::MAX, Ordering::SeqCst);
+        self.lose_at.store(usize::MAX, Ordering::SeqCst);
         self.fail_erase_at.store(usize::MAX, Ordering::SeqCst);
         self.torn_at.store(usize::MAX, Ordering::SeqCst);
         self.fail_read_at.store(usize::MAX, Ordering::SeqCst);
@@ -219,7 +228,7 @@ impl DirectBaseOperations for FaultDevice {
             }
             return Poll::Ready(Err(io_error::Kind::InputOutput));
         }
-        if self.is_damaged(position) {
+        if count == self.lose_at.load(Ordering::SeqCst) || self.is_damaged(position) {
             return Poll::Ready(Ok(buffer.len()));
         }
         self.inner.write(cx, buffer, position)
@@ -3209,6 +3218,129 @@ mod save_with_moves {
             );
         }
         std::mem::forget(fs);
+    }
+
+    /// One step of a program that has a file open for writing.
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        /// Write this number of bytes at this position.
+        Write(usize, usize),
+        Flush,
+    }
+
+    /// Do the steps on `/file` of an almost full volume, and lose one program
+    /// operation, at each position. LittleFS moves the data of the damaged
+    /// block to a new one. `Ok` must mean that the volume has all the data.
+    /// Return the number of volumes where the steps returned `Ok`.
+    fn check_growth_on_a_damaged_block(steps: &[Step], maximum_size: u32) -> usize {
+        let path = Path::new("/file");
+        let flags = Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None);
+        let mut complete = 0;
+        for free in 6..9 {
+            for earlier in 0..10u8 {
+                let start = || {
+                    let device = FaultDevice::new(512 * 45);
+                    FileSystem::format(device, options()).unwrap();
+                    let fs = FileSystem::new(device, options()).unwrap();
+                    fill(&fs, "/fill", free);
+                    // These saves move the place where the scan starts.
+                    for round in 0..earlier {
+                        fs.save_file(
+                            Path::new("/other"),
+                            &attributes(PREVIOUS_USER),
+                            &pattern(700, round),
+                            false,
+                        )
+                        .unwrap();
+                    }
+                    device.reset_progs();
+                    (device, fs)
+                };
+                for position in 1.. {
+                    let (device, fs) = start();
+                    device.lose_at(position);
+                    let mut expected = Vec::new();
+                    let mut flushed = [Vec::new()].to_vec();
+                    let result = fs.operation(|native| {
+                        native.file_max = maximum_size;
+                        let mut file = File::lookup(native, path, flags)?;
+                        let result = steps.iter().try_for_each(|&step| match step {
+                            Step::Write(position, length) => {
+                                let data = pattern(length, 91 + (position / 256) as u8);
+                                let end = position + length;
+                                expected.resize(expected.len().max(end), 0);
+                                expected[position..end].copy_from_slice(&data);
+                                flushed.push(expected.clone());
+                                file.write(native, &data, position as Size).map(drop)
+                            }
+                            Step::Flush => file.flush(native),
+                        });
+                        let closed = file.close(native);
+                        result.and(closed)
+                    });
+                    let lost = device.progs() >= position;
+                    std::mem::forget(fs);
+
+                    let case = format!(
+                        "{steps:?}, {free} free, {earlier} saves, position {position}: {result:?}"
+                    );
+                    let fs = FileSystem::new(device, options()).unwrap();
+                    let contents = fs
+                        .operation(|native| {
+                            let mut file = File::lookup(native, path, AccessFlags::Read.into())?;
+                            let mut contents = alloc::vec![0; 2048];
+                            let count = file.read(native, &mut contents, 0)?;
+                            contents.truncate(count);
+                            file.close(native).map(|()| contents)
+                        })
+                        .or_else(|error| match error {
+                            // The creation of the file had no space.
+                            io_error::Kind::NotFound if result.is_err() => Ok(Vec::new()),
+                            _ => Err(error),
+                        });
+                    if result.is_ok() {
+                        complete += 1;
+                        assert!(contents == Ok(expected), "{case}");
+                    } else {
+                        assert!(flushed.contains(&contents.unwrap()), "{case}");
+                    }
+                    if earlier > 0 {
+                        let other = read_back(&fs, Path::new("/other")).unwrap().0;
+                        assert!(other == pattern(700, earlier - 1), "{case}");
+                    }
+                    std::mem::forget(fs);
+                    if !lost {
+                        break;
+                    }
+                }
+            }
+        }
+        complete
+    }
+
+    #[test]
+    fn growth_on_a_damaged_block_keeps_the_earlier_blocks() {
+        use Step::{Flush, Write};
+
+        // Three blocks of a file have space for 512, 508 and 504 bytes.
+        let small = (0..15)
+            .map(|index| Write(index * 100, 100))
+            .collect::<Vec<_>>();
+        let cases: [&[Step]; 8] = [
+            &[Write(0, 1500)],
+            &[Write(0, 512), Write(512, 508), Write(1020, 504)],
+            &small,
+            &[Write(0, 700), Flush, Write(700, 800)],
+            &[Write(0, 1500), Write(600, 300)],
+            &[Write(0, 300), Write(900, 600)],
+            &[Write(0, 40), Write(40, 1460)],
+            &[Write(0, 1020), Write(1020, 504), Flush, Write(1500, 24)],
+        ];
+        for steps in cases {
+            // The last case ends at the maximum size.
+            let complete = check_growth_on_a_damaged_block(steps, 1524);
+            assert!(complete > 0, "{steps:?}");
+        }
     }
 
     /// The same check for the creation of a directory in the root.
