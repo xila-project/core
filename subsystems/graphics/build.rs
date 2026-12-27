@@ -93,18 +93,11 @@ fn main() {
         catalog_roots.extend(env::split_paths(&extra));
     }
     let catalog_roots: Vec<&Path> = catalog_roots.iter().map(PathBuf::as_path).collect();
-    let mut symbols = catalogs::collect_multiple(&catalog_roots, &[&locale, &fallback])
-        .unwrap_or_else(|error| panic!("Could not read the translation catalogs: {error}"));
-    catalogs::extend_with_date_time(&mut symbols, &[&locale, &fallback]);
+    let (active, symbols) = generate::glyph_set(&locale, &fallback, &alphabets, &catalog_roots)
+        .unwrap_or_else(|error| panic!("{error}"));
     for directory in &symbols.directories {
         println!("cargo:rerun-if-changed={}", directory.display());
     }
-    let active = fonts::with_characters(
-        &fonts::effective_ranges(&locale, &fallback, &alphabets)
-            .unwrap_or_else(|error| panic!("{error}")),
-        &symbols.other,
-    );
-    symbols.other.clear();
     emit_keyboard(&out, &locale, &active);
     let configured_converter = env::var_os("XILA_LV_FONT_CONV_DIR").map(PathBuf::from);
     let converter_dir = generate::converter_directory(&root, configured_converter.as_deref());

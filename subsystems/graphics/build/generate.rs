@@ -2,7 +2,8 @@
 //! and the LVGL configuration reference the fixed symbol names.
 
 use super::cache;
-use super::catalogs::CatalogSymbols;
+use super::catalogs::{self, CatalogSymbols};
+use super::fonts::{self, Alphabet};
 use embedded_i18n::format_ranges;
 use std::{
     env,
@@ -73,6 +74,25 @@ const ICON_RANGES: &[u32] = &[
     61671, 61674, 61683, 61724, 61732, 61787, 61931, 62016, 62017, 62018, 62019, 62020, 62087,
     62099, 62212, 62189, 62810, 63231, 63426, 63650,
 ];
+
+/// The glyph ranges of a build and its catalog characters. The ranges hold
+/// each catalog character outside CJK, so `other` of the symbols is empty.
+pub fn glyph_set(
+    locale: &str,
+    fallback: &str,
+    alphabets: &[&Alphabet],
+    catalog_roots: &[&Path],
+) -> Result<(Vec<Range<u32>>, CatalogSymbols), String> {
+    let mut symbols = catalogs::collect_multiple(catalog_roots, &[locale, fallback])
+        .map_err(|error| format!("Could not read the translation catalogs: {error}"))?;
+    catalogs::extend_with_date_time(&mut symbols, &[locale, fallback]);
+    let ranges = fonts::with_characters(
+        &fonts::effective_ranges(locale, fallback, alphabets)?,
+        &symbols.other,
+    );
+    symbols.other.clear();
+    Ok((ranges, symbols))
+}
 
 /// Directory name of a glyph set in the generated font cache. A digest keeps
 /// the name short: alphabet sets have one range for each letter.

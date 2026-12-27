@@ -160,6 +160,8 @@ description = "Test font caching, compile-time selection, and linked archive exc
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
+# The glyph coverage test reads each source font, also the Japanese font.
+bash tools/localization/fetch-japanese-font.sh
 cargo nextest run --manifest-path subsystems/graphics/tests/font_pipeline/Cargo.toml
 cargo test --manifest-path subsystems/graphics/tests/font_pipeline/Cargo.toml --doc
 cargo clippy --manifest-path subsystems/graphics/tests/font_pipeline/Cargo.toml --all-targets -- -D warnings

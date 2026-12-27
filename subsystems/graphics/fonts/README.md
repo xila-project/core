@@ -22,6 +22,15 @@ generation. The removed fill includes U+01A4, U+01B4 and U+01F1-U+01F3, which
 no glyph set selects. The [glyph sets](../README.md#glyph-sets) section
 lists the requested glyphs that Unscii lacks.
 
+## Glyph coverage
+
+A source font can lack a requested character. `lv_font_conv` then drops the
+character without a message. The font pipeline test (`mise run test:fonts`)
+generates the medium proportional font and the medium terminal font of each
+locale that has a Core catalog. It reports each character of a Core catalog
+string or date name that a font does not hold, with the string. It does not read
+the catalogs under `XILA_FONT_CATALOG_ROOTS`.
+
 ## Simplified Chinese
 
 `SourceHanSansSC-Regular.otf` is the unmodified Source Han Sans SC Regular 2.005
