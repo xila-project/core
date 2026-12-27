@@ -46,6 +46,12 @@ pub trait Sensor {
     /// with a continuous mode. The node does not call `stop` without it.
     const HAS_STOP: bool = false;
 
+    /// Set to false for a sensor that cannot report the end of a conversion,
+    /// for example a driver without a timer. The node then does not call
+    /// [`Self::sample_ready`]: a `poll` reports the node as readable and lets
+    /// other tasks run, also when the next read returns `WouldBlock`.
+    const HAS_READINESS: bool = true;
+
     /// Return stable limits for each supported quantity, or None if absent.
     fn limits(&self, quantity: Quantity) -> Option<SamplingLimits>;
 

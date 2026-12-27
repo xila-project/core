@@ -108,13 +108,14 @@ the last descriptor closes, also when a program ends without a close. See the
 
 ### Chip drivers
 
-A chip driver implements `Sensor`. It has a Cargo feature that is off by
+Each chip driver implements `Sensor`. Each has a Cargo feature that is off by
 default and enables `sensor`. Give the driver to `mount_sensor`. No driver has
 been run on a board.
 
 | Feature | Chip | Quantities |
 | --- | --- | --- |
 | `bme280-environmental-sensor` | Bosch BME280, I2C | Temperature, relative humidity, pressure |
+| `lsm6dsv16x-motion-sensor` | STMicroelectronics LSM6DSV16X, I2C | Acceleration, angular velocity |
 
 `Bme280Sensor` uses the `bme280-multibus` crate. The constructor waits at
 least 12 ms. The chip then converts continuously with a standby time of
@@ -124,6 +125,18 @@ data sheet gives 3.6 uA at 1 Hz. A value outside -40 to 85 degrees Celsius, 0 to
 100 percent or 300 to 1100 hPa is an error. The crate calculates with integers
 and returns `f32`, so a target without a floating point unit links software
 floating point. The BMP280 has another chip identifier and is refused.
+
+`Lsm6dsv16xSensor` uses the `lsm6dsv16x-rs` crate of the manufacturer. The
+ranges are 4 g and 500 degrees per second. Each part starts at the first read
+of its quantity and runs at 60 Hz until the last close. The calculation uses
+integers only. A value at the end of the range is an error. The axes of one
+result can come from two conversions, if a conversion ends during the read.
+
+A start takes up to about 120 ms for the gyroscope, from the data sheet and
+AN5763. It was not measured. During a start, a read returns `WouldBlock`, and
+`poll` reports the node as readable. A program must sleep, for example for
+10 ms, after `WouldBlock`. A start that takes more than 250 ms is an error, and
+the next read starts again.
 
 ## Power
 
