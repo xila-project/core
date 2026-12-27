@@ -11,6 +11,7 @@ extern crate alloc;
 use alloc::alloc::{GlobalAlloc, Layout, alloc};
 use core::{
     arch::{asm, naked_asm},
+    future::pending,
     hint::black_box,
     panic::PanicInfo,
     slice,
@@ -21,9 +22,9 @@ use cortex_m::{
 };
 use cortex_m_rt::{entry, exception};
 use cortex_m_semihosting::{debug, hprintln};
-use embassy_futures::{block_on, yield_now};
+use embassy_futures::{block_on, poll_once, yield_now};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
-use stackful::{Coroutine, Stack, suspend_on};
+use stackful::{Coroutine, Stack, exit as exit_coroutine, suspend_on, suspend_on_cancellable};
 
 const STACK_SIZE: usize = 4096;
 /// The size of the painted guard that `xila-stackful` puts below each stack.
@@ -110,14 +111,15 @@ fn overflow() {
     black_box(());
 }
 
-/// Uses more than the stack and its guard in one frame.
-#[inline(never)]
+/// Uses more than the stack and its guard in one frame, also when it is the frame of
+/// the caller.
+#[inline(always)]
 fn overflow_in_one_frame() {
     black_box([0_u8; STACK_SIZE + PAINTED_SIZE / 2]);
 }
 
 /// Each case must end with a stack overflow.
-const CASES: [(&str, fn()); 7] = [
+const CASES: [(&str, fn()); 9] = [
     ("coroutine", || {
         block_on(coroutine(stack(), overflow));
     }),
@@ -131,6 +133,19 @@ const CASES: [(&str, fn()); 7] = [
         let outer = Stack::new(STACK_SIZE);
         let inner = stack();
         block_on(coroutine(outer, || {
+            block_on(coroutine(inner, overflow));
+        }));
+    }),
+    ("nested coroutine, one large frame at its start", || {
+        let outer = Stack::new(STACK_SIZE);
+        let inner = stack();
+        block_on(coroutine(outer, || {
+            block_on(coroutine(inner, overflow_in_one_frame));
+        }));
+    }),
+    ("nested coroutine below the outer one", || {
+        let inner = stack();
+        block_on(coroutine(Stack::new(STACK_SIZE), || {
             block_on(coroutine(inner, overflow));
         }));
     }),
@@ -169,6 +184,8 @@ static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 #[exception]
 fn SysTick() {
+    // Zero permits all addresses: no side of a switch has this limit here.
+    assert_ne!(msplim::read(), 0);
     INTERRUPTED.store(true, Relaxed);
 }
 
@@ -211,13 +228,37 @@ fn sweep(timer: &mut SYST, operation: fn()) -> usize {
     unreachable!()
 }
 
+/// Runs a coroutine when it is dropped.
+struct Nested(Option<Stack>);
+
+impl Drop for Nested {
+    fn drop(&mut self) {
+        block_on(coroutine(self.0.take().unwrap(), suspend));
+    }
+}
+
 /// Suspends an outer and an inner coroutine, and ends both. The outer coroutine polls
-/// the inner one itself: `suspend_on` would poll it on the main stack.
-fn switch(outer: Stack, inner: Stack) {
+/// the inner one itself: `suspend_on` would poll it on the main stack. The inner one
+/// ends with `exit`, or with a cancellation that runs a third coroutine.
+fn switch(outer: Stack, inner: Stack, cancelled: Stack, nested: Stack) {
     block_on(coroutine(outer, || {
         let limit = msplim::read();
-        block_on(coroutine(inner, suspend));
+        block_on(coroutine(inner, || {
+            suspend();
+            // SAFETY: the frames of this coroutine own nothing.
+            unsafe { exit_coroutine(0) }
+        }));
+        assert_eq!(msplim::read(), limit);
         suspend();
+        let mut cancelled = coroutine(cancelled, || {
+            let nested = Nested(Some(nested));
+            suspend_on_cancellable(async move {
+                let _nested = nested;
+                pending::<()>().await;
+            });
+        });
+        assert!(poll_once(&mut cancelled).is_pending());
+        drop(cancelled);
         assert_eq!(msplim::read(), limit);
     }));
 }
@@ -232,12 +273,12 @@ fn main() -> ! {
     }
     let mut timer = cortex_m::Peripherals::take().unwrap().SYST;
     let inner_above = sweep(&mut timer, || {
-        let outer = Stack::new(STACK_SIZE);
-        switch(outer, Stack::new(STACK_SIZE));
+        let [outer, inner, cancelled, nested] = [(); 4].map(|()| Stack::new(STACK_SIZE));
+        switch(outer, inner, cancelled, nested);
     });
     let inner_below = sweep(&mut timer, || {
-        let inner = Stack::new(STACK_SIZE);
-        switch(Stack::new(STACK_SIZE), inner);
+        let [nested, cancelled, inner, outer] = [(); 4].map(|()| Stack::new(STACK_SIZE));
+        switch(outer, inner, cancelled, nested);
     });
     hprintln!("sweep: {} interrupts", inner_above + inner_below);
     // Less means that the interrupts did not reach the switches.

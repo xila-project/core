@@ -331,7 +331,10 @@ impl Coroutine {
             limit::set(control.stack_start());
             control.yielder.set(yielder);
             fp::Environment::INITIAL.write();
+            #[cfg(not(stackful_stack_limit))]
             let status = entry();
+            #[cfg(stackful_stack_limit)]
+            let status = call_entry(entry);
             // SAFETY: this is the running coroutine's control block.
             unsafe { finish(control, status) }
         });
@@ -646,6 +649,15 @@ impl Control {
         // SAFETY: `native` owns the stack containing the guard for our lifetime.
         unsafe { check_guard_at(self.guard) };
     }
+}
+
+/// Calls the entry of a coroutine in a frame of its own. If the compiler puts the entry
+/// in the caller, it can allocate the frame of the entry before the caller sets the
+/// stack limit. An overflow in that frame is then not found.
+#[cfg(stackful_stack_limit)]
+#[inline(never)]
+fn call_entry<F: FnOnce() -> i32>(entry: F) -> i32 {
+    entry()
 }
 
 /// Publish `status`, wake the join observer and leave the coroutine for good.
