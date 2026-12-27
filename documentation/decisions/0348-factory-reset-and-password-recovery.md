@@ -92,9 +92,10 @@ open service that the next owner did not select.
 
 A program gives such a file a name with the prefix `owner-` in
 `/configuration/system`. The reset removes each file with this prefix. A
-temporary file of an atomic replacement needs the same prefix. The entry must
-be a file, not a directory. Core does not know the programs, so a new program
-needs no change in Core.
+temporary file of an atomic replacement needs the same prefix. The reset
+also removes a directory with this prefix and its content, so that a wrong entry
+cannot stop the reset. Core does not know the programs, so a new program needs
+no change in Core.
 
 A prefix uses no more storage. A separate directory uses two LittleFS blocks,
 which are 8 KiB on most boards. A list of names in Core needs a change for

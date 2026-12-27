@@ -283,6 +283,8 @@ async fn a_factory_reset_erases_personal_data_and_reseeds() {
         "/data/shared/album",
         "/data/applications/dev.xila.clock",
         "/system/crashes",
+        "/configuration/system/owner-keys",
+        "/configuration/system/owner-keys/old",
     ] {
         context
             .virtual_file_system
@@ -297,6 +299,8 @@ async fn a_factory_reset_erases_personal_data_and_reseeds() {
             "/users/root/history",
             "/data/shared/album/photo",
             "/data/applications/dev.xila.clock/alarms",
+            "/configuration/system/owner-keys/time_zone",
+            "/configuration/system/owner-keys/old/key",
         ],
     )
     .await;
@@ -317,7 +321,11 @@ async fn a_factory_reset_erases_personal_data_and_reseeds() {
     for path in PERSONAL_FILES {
         assert!(!exists(&context, path).await, "{path}");
     }
-    for path in ["/data/shared/album", "/data/applications/dev.xila.clock"] {
+    for path in [
+        "/data/shared/album",
+        "/data/applications/dev.xila.clock",
+        "/configuration/system/owner-keys",
+    ] {
         assert!(!exists(&context, path).await, "{path}");
     }
     for path in [
@@ -420,11 +428,11 @@ async fn a_factory_reset_repairs_a_file_in_place_of_an_account_directory() {
     }
 }
 
-/// The marker needs `/system/accounts`, so the reset creates it again. The reset
-/// does not empty `/configuration/system`, so a file there stays.
+/// The reset removes the file. The marker needs `/system/accounts`, so the reset
+/// creates it again. The next boot creates the other directories.
 #[task::test]
 async fn a_factory_reset_continues_after_a_file_in_place_of_a_parent_directory() {
-    for (path, stays) in [("/system/accounts", false), ("/configuration/system", true)] {
+    for path in ["/system/accounts", "/configuration/system"] {
         let context = fixture().await;
         context
             .virtual_file_system
@@ -444,12 +452,11 @@ async fn a_factory_reset_continues_after_a_file_in_place_of_a_parent_directory()
             recovery::factory_reset(&boot)
                 .await
                 .unwrap_or_else(|error| panic!("{path}: {error:?}"));
-            let statistics = boot
-                .virtual_file_system
-                .get_statistics(&path)
-                .await
-                .unwrap();
-            assert_eq!(statistics.kind == file_system::Kind::File, stays, "{path}");
+            let statistics = boot.virtual_file_system.get_statistics(&path).await;
+            assert!(
+                !statistics.is_ok_and(|statistics| statistics.kind == file_system::Kind::File),
+                "{path}"
+            );
         }
 
         let boot = restarted(&context);
@@ -517,7 +524,12 @@ async fn no_power_cut_leaves_old_files_without_their_account() {
         .unwrap();
     let password = random_password(&context).await;
     let alice = create_account_with_files(&context, &password).await;
-    write_files(&context, &["/data/shared/photo"]).await;
+    let personal_files = [
+        "/data/shared/photo",
+        "/configuration/system/owner-service_key",
+        "/configuration/system/owner-service_key.new",
+    ];
+    write_files(&context, &personal_files).await;
     let mut image = vec![0; CutDevice::CAPACITY];
     assert_eq!(
         device.memory.read_sync(&mut image, 0),
@@ -544,7 +556,7 @@ async fn no_power_cut_leaves_old_files_without_their_account() {
         device.set_limit(usize::MAX);
         let boot = remount().await;
         if !authentication::has_accounts(&boot).await.unwrap() {
-            for path in ["/users/alice", "/data/shared/photo"] {
+            for path in personal_files.into_iter().chain(["/users/alice"]) {
                 assert!(!exists(&boot, path).await, "{path}, write {cut}/{writes}");
             }
         } else {
