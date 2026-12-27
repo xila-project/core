@@ -3607,8 +3607,8 @@ static int lfs_file_sync_(lfs_t *lfs, lfs_file_t *file) {
         return err;
     }
 
-    if ((file->flags & LFS_F_DIRTY) &&
-            !lfs_pair_isnull(file->m.pair)) {
+    bool changed = file->flags & LFS_F_DIRTY;
+    if (changed && !lfs_pair_isnull(file->m.pair)) {
         // before we commit metadata, we need sync the disk to make sure
         // data writes don't complete after metadata writes
         if (!(file->flags & LFS_F_INLINE)) {
@@ -3652,9 +3652,10 @@ static int lfs_file_sync_(lfs_t *lfs, lfs_file_t *file) {
     }
 
     // Xila: a removed file keeps LFS_F_DUSTY, and marks no other file: all
-    // removed files have the same pair (xila-project/core#1634).
+    // removed files have the same pair (xila-project/core#1634). A file without
+    // changes did not replace the contents that the other handles have.
     file->flags &= ~LFS_F_ERRED;
-    if (lfs_pair_isnull(file->m.pair)) {
+    if (!changed || lfs_pair_isnull(file->m.pair)) {
         return 0;
     }
 

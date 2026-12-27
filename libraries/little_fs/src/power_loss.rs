@@ -3126,6 +3126,38 @@ mod save_with_moves {
         }
     }
 
+    /// A program that only reads a file does not change it. The programs that
+    /// write the file continue. A handle with old contents stays refused.
+    #[test]
+    fn close_of_a_reader_does_not_stop_a_writer() {
+        use file_system::{BaseOperations, Context, FileSystemOperations, SynchronousOperations};
+
+        let (_, fs) = prepare(0);
+        let open = |flags: AccessFlags| {
+            let mut file = Context::new_empty();
+            fs.lookup_file(&mut file, Path::new("/file"), flags.into())
+                .unwrap();
+            file
+        };
+        let close = |mut file| BaseOperations::close(&fs, &mut file).unwrap();
+        let [mut writer, mut old] = [AccessFlags::READ_WRITE; 2].map(open);
+        for position in [0, 40] {
+            assert_eq!(fs.write_sync(&mut writer, &[3; 40], position), Ok(40));
+            close(open(AccessFlags::Read));
+            close(open(AccessFlags::READ_WRITE));
+        }
+        assert_eq!(fs.flush_sync(&mut writer), Ok(()));
+        close(writer);
+        assert_eq!(fs.flush_sync(&mut old), Ok(()));
+        assert_eq!(
+            fs.write_sync(&mut old, &[4; 40], 0),
+            Err(io_error::Kind::ResourceBusy)
+        );
+        close(old);
+        let stored = read_back(&fs, Path::new("/file")).unwrap().0;
+        assert_eq!(stored, [3; 80].to_vec());
+        std::mem::forget(fs);
+    }
     /// A handle whose file another handle changed holds old contents. A write
     /// through it is refused, and a flush does not release the blocks that it
     /// reads (xila-project/core#1577).
