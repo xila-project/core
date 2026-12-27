@@ -3450,6 +3450,7 @@ dependencies = [
 name = "xila-lifecycle"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "portable-atomic",
  "xila-device",
  "xila-drivers-peripherals",

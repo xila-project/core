@@ -99,7 +99,7 @@ pub enum Error {
     PermissionDenied,
     /// Another request already won, or the pipeline already ran.
     Busy,
-    /// Tasks did not stop before the deadline. They keep their resources.
+    /// A stage did not end before its time limit. Live tasks keep their resources.
     Timeout,
     /// Storage could not be frozen, committed or unmounted.
     Storage,
@@ -116,7 +116,7 @@ impl core::fmt::Display for Error {
         formatter.write_str(match self {
             Self::PermissionDenied => "lifecycle request not permitted",
             Self::Busy => "lifecycle request already in progress",
-            Self::Timeout => "tasks did not stop before the deadline",
+            Self::Timeout => "a shutdown stage did not end in time",
             Self::Storage => "storage commit failed",
             Self::Driver => "driver stop failed",
             Self::Unsupported => "unsupported power action",
@@ -210,10 +210,14 @@ impl Controller {
 
     /// Run the pipeline once for the accepted request.
     ///
-    /// Any stage error moves to [`State::Failed`] and stops the pipeline: a
-    /// failed storage commit never reaches drivers or the final action.
-    /// Nothing is deallocated on failure. `budget` bounds quiescence on a
-    /// monotonic clock.
+    /// Each stage error is logged. After [`Error::Timeout`], the pipeline
+    /// continues with the next stage. Any other stage error moves to
+    /// [`State::Failed`] and stops the pipeline: a failed storage commit never
+    /// reaches drivers or the final action. The returned error is then the first
+    /// one, also when it is an earlier timeout. An error of the final action is
+    /// returned itself. When the final action returns without an error, the
+    /// result is `Ok(())`, and an earlier timeout is only in the log. Nothing is
+    /// deallocated on failure. `budget` bounds quiescence on a monotonic clock.
     pub async fn run<S: Stages>(&self, stages: &mut S, budget: Duration) -> Result<(), Error> {
         self.execute(stages, budget, false).await.map(|_| ())
     }
@@ -246,25 +250,26 @@ impl Controller {
         }
 
         let mut skipped = None;
-        let mut check = |state: State, result: Result<(), Error>| match result {
-            Ok(()) => Ok(()),
-            Err(error) if force => {
-                skipped.get_or_insert(error);
-                Ok(())
-            }
-            Err(error) => {
+        let mut check = |state: State, stage: &str, result: Result<(), Error>| {
+            let Err(error) = result else {
+                return Ok(());
+            };
+            let first = *skipped.get_or_insert(error);
+            log::error!("The {stage} stage of the shutdown failed: {error}");
+            if error != Error::Timeout && !force {
                 self.fail(state);
-                Err(error)
+                return Err(first);
             }
+            Ok(())
         };
 
-        check(State::Quiescing, stages.quiesce(budget).await)?;
+        check(State::Quiescing, "task", stages.quiesce(budget).await)?;
         self.advance(State::Quiescing, State::Syncing)
             .map_err(|_| Error::Busy)?;
-        check(State::Syncing, stages.storage().await)?;
+        check(State::Syncing, "storage", stages.storage().await)?;
         self.advance(State::Syncing, State::StoppingDrivers)
             .map_err(|_| Error::Busy)?;
-        check(State::StoppingDrivers, stages.drivers().await)?;
+        check(State::StoppingDrivers, "driver", stages.drivers().await)?;
         self.advance(State::StoppingDrivers, State::Finalizing)
             .map_err(|_| Error::Busy)?;
         if let Err(error) = stages.finalize(action, self.status()).await {
@@ -279,6 +284,8 @@ impl Controller {
 
 /// Pipeline stages, executed in declaration order. [`Supervisor`] provides
 /// the system implementation; tests and special runtimes may provide others.
+/// Each stage before the last one limits its own time: it returns
+/// [`Error::Timeout`] at the limit, and the pipeline continues.
 #[allow(async_fn_in_trait)]
 pub trait Stages {
     /// Power actions the final stage can perform.
@@ -423,7 +430,7 @@ mod tests {
     #[derive(Default)]
     struct Mock {
         calls: std::vec::Vec<&'static str>,
-        fail: Option<(&'static str, Error)>,
+        fail: std::vec::Vec<(&'static str, Error)>,
         capabilities: Option<Capabilities>,
         finalized: Option<(Action, u8)>,
     }
@@ -431,9 +438,9 @@ mod tests {
     impl Mock {
         fn step(&mut self, name: &'static str) -> Result<(), Error> {
             self.calls.push(name);
-            match self.fail {
-                Some((stage, error)) if stage == name => Err(error),
-                _ => Ok(()),
+            match self.fail.iter().find(|(stage, _)| *stage == name) {
+                Some((_, error)) => Err(*error),
+                None => Ok(()),
             }
         }
     }
@@ -498,7 +505,7 @@ mod tests {
     fn storage_failure_stops_before_drivers_and_power_action() {
         let controller = requested(Action::PowerOff);
         let mut mock = Mock {
-            fail: Some(("storage", Error::Storage)),
+            fail: std::vec![("storage", Error::Storage)],
             ..Default::default()
         };
         assert_eq!(
@@ -512,17 +519,31 @@ mod tests {
     }
 
     #[test]
-    fn quiescence_timeout_keeps_storage_and_drivers_untouched() {
+    fn a_stage_that_reaches_its_limit_does_not_stop_the_pipeline() {
+        for stage in ["quiesce", "storage", "drivers"] {
+            let controller = requested(Action::PowerOff);
+            let mut mock = Mock {
+                fail: std::vec![(stage, Error::Timeout)],
+                ..Default::default()
+            };
+            assert_eq!(ready(controller.run(&mut mock, BUDGET)), Ok(()));
+            assert_eq!(mock.calls, ["quiesce", "storage", "drivers", "finalize"]);
+            assert_eq!(controller.state(), State::Returned);
+        }
+    }
+
+    #[test]
+    fn a_failure_after_a_timeout_stops_the_pipeline_and_returns_the_timeout() {
         let controller = requested(Action::PowerOff);
         let mut mock = Mock {
-            fail: Some(("quiesce", Error::Timeout)),
+            fail: std::vec![("quiesce", Error::Timeout), ("storage", Error::Storage)],
             ..Default::default()
         };
         assert_eq!(
             ready(controller.run(&mut mock, BUDGET)),
             Err(Error::Timeout)
         );
-        assert_eq!(mock.calls, ["quiesce"]);
+        assert_eq!(mock.calls, ["quiesce", "storage"]);
         assert_eq!(controller.state(), State::Failed);
     }
 
@@ -542,7 +563,7 @@ mod tests {
     fn forced_run_reaches_the_power_action_and_reports_the_skipped_failure() {
         let controller = requested(Action::PowerOff);
         let mut mock = Mock {
-            fail: Some(("storage", Error::Storage)),
+            fail: std::vec![("storage", Error::Storage)],
             ..Default::default()
         };
         assert_eq!(
@@ -557,7 +578,7 @@ mod tests {
     fn power_action_failure_is_terminal() {
         let controller = requested(Action::Restart);
         let mut mock = Mock {
-            fail: Some(("finalize", Error::Power)),
+            fail: std::vec![("finalize", Error::Power)],
             capabilities: Some(Capabilities::RESTART),
             ..Default::default()
         };

@@ -1,8 +1,9 @@
 //! System shutdown pipeline over the task manager, the VFS and the power device.
 
 use crate::{Action, Controller, Error, Stages, tasks};
-use core::time::Duration;
+use core::{future::Future, time::Duration};
 use device::power::{Capabilities, GET_CAPABILITIES, POWER_OFF, RESTART, SLEEP};
+use embassy_futures::select::{Either, select};
 use file_system::AccessFlags;
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
@@ -14,6 +15,9 @@ pub const POWER_DEVICE_PATH: &str = "/devices/power";
 #[allow(async_fn_in_trait)]
 pub trait Drivers {
     /// Stop drivers in dependency order. Must not use unmounted storage.
+    ///
+    /// The supervisor drops this future after [`Supervisor::budget`] and continues with
+    /// the power action.
     async fn stop(&mut self) -> Result<(), Error>;
 }
 
@@ -38,7 +42,10 @@ pub struct Supervisor<'a> {
     pub task: TaskIdentifier,
     /// Runtime service subtrees left running (stopped by [`Drivers`]).
     pub services: &'a [TaskIdentifier],
-    /// Quiescence budget on the monotonic clock.
+    /// Time limit of each stage before the power action. Select a value above the longest
+    /// time limit of one storage operation of the board, so that a slow device does not
+    /// look like a stage that never ends. A platform whose [`Drivers`] save data selects a
+    /// value above the time of that save.
     pub budget: Duration,
 }
 
@@ -69,11 +76,9 @@ impl Supervisor<'_> {
             capabilities,
             drivers,
         };
-        let result = controller.run(&mut stages, self.budget).await;
-        if let Some(device) = stages.device.take() {
-            let _ = device.close(self.virtual_file_system).await;
-        }
-        result
+        // The drop closes the power device. It does not wait for a lock, which a stage
+        // that did not end can still hold.
+        controller.run(&mut stages, self.budget).await
     }
 
     async fn open_power_device(&self) -> Option<File<'static>> {
@@ -93,6 +98,18 @@ impl Supervisor<'_> {
             }
         }
         None
+    }
+}
+
+/// Run a stage for at most `limit`. The stage is polled before the timer, so a stage that
+/// can end after a long poll of another task still ends.
+async fn within(
+    limit: Duration,
+    stage: impl Future<Output = Result<(), Error>>,
+) -> Result<(), Error> {
+    match select(stage, task::Manager::sleep(limit)).await {
+        Either::First(result) => result,
+        Either::Second(()) => Err(Error::Timeout),
     }
 }
 
@@ -121,15 +138,21 @@ impl<D: Drivers> Stages for SystemStages<'_, '_, D> {
     }
 
     async fn storage(&mut self) -> Result<(), Error> {
-        self.supervisor
-            .virtual_file_system
-            .shutdown_storage()
-            .await
-            .map_err(|_| Error::Storage)
+        let supervisor = self.supervisor;
+        // The only wait is for the namespace lock. After it, the commit runs in one poll, so
+        // the limit cannot stop a commit in the middle.
+        within(supervisor.budget, async {
+            supervisor
+                .virtual_file_system
+                .shutdown_storage()
+                .await
+                .map_err(|_| Error::Storage)
+        })
+        .await
     }
 
     async fn drivers(&mut self) -> Result<(), Error> {
-        self.drivers.stop().await
+        within(self.supervisor.budget, self.drivers.stop()).await
     }
 
     async fn finalize(&mut self, action: Action, status: u8) -> Result<(), Error> {
