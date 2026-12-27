@@ -81,6 +81,7 @@ env = { MBX_CARGO_SHIM_MODE = "1" }
 "apt:zstd" = { env = "sdk" }
 "apt:gcc-arm-none-eabi" = { env = "sdk-arm" }
 "apt:gcc-riscv64-unknown-elf" = { env = "sdk-riscv" }
+"apt:qemu-system-arm" = { env = "emulator" }
 
 [tasks."ci:packages-linker"]
 description = "Install continuous integration linker packages only when missing"
@@ -171,6 +172,18 @@ description = "Install the native software development kit build packages and th
 depends = ["ci:toolchain-xtensa"]
 run = "python3 tools/ci/install_packages.py ci,sdk"
 
+[tasks."ci:packages-emulator"]
+description = "Install the Arm emulator. On GitHub Actions runners only, writes /etc/apt/apt.conf.d/90xila-no-install-recommends first, so that apt skips the recommended graphical packages"
+# As in ci:packages-sdk-arm: mise cannot skip recommended packages without this apt setting. On
+# Ubuntu 24.04 the emulator needs up to 33 MB of packages without them, and 177 MB with them.
+run = """
+set -eu
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  mise -E apt-no-recommends bootstrap files apply --yes
+fi
+python3 tools/ci/install_packages.py ci,emulator
+"""
+
 [tasks."ci:packages-benchmark"]
 description = "Install benchmark packages before timed commands"
 run = "python3 tools/ci/install_packages.py ci,host,benchmark"
@@ -187,6 +200,7 @@ done
 # These harnesses have separate workspaces.
 cargo fmt --manifest-path fuzz/Cargo.toml -- --check
 cargo fmt --manifest-path tests/concurrency/Cargo.toml -- --check
+cargo fmt --manifest-path tests/stack_limit/Cargo.toml -- --check
 cargo fmt --manifest-path tools/size_probe/Cargo.toml -- --check
 """
 
@@ -224,6 +238,7 @@ mise run ci:firmware
 mise run ci:bare-metal
 mise run ci:bare-metal-no-cas
 mise run ci:native-loader-targets
+mise run ci:stack-limit
 mise run ci:profiling-task-tests
 mise run ci:host-font-tests
 """
@@ -821,6 +836,22 @@ run = "mise run sdk:stored-hello"
 [tasks."ci:sdk-test"]
 description = "Run the SDK tools' Python tests (unittest discover over tools/sdk)"
 run = "mise run sdk:test"
+
+[tasks."ci:stack-limit"]
+description = "Test the stack limit of coroutines on an emulated Cortex-M33"
+depends = ["ci:packages-emulator"]
+# Cargo reads the target and the emulator from the configuration in this directory.
+dir = "tests/stack_limit"
+run = """
+set -eu
+cargo clippy --locked --release -- -D warnings
+cargo run --locked --release
+"""
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
+  "clippy",
+], targets = [
+  "thumbv8m.main-none-eabihf",
+] }
 
 [tasks."ci:native-loader-targets"]
 description = "Check native ABI layouts and build the bare-metal ELF loader"

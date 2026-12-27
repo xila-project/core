@@ -242,6 +242,12 @@ jobs:
         run: mise run ci:bare-metal-no-cas
       - name: "Test | Bare-metal native loader"
         run: mise run ci:native-loader-targets
+      # After the build steps: the packages above keep their recommended packages.
+      - name: "Setup | Arm emulator"
+        timeout-minutes: 10
+        run: mise run ci:packages-emulator
+      - name: "Test | Coroutine stack limit in the Arm emulator"
+        run: mise run ci:stack-limit
       - name: "Setup | Cache size probe compiler"
         id: size-probe-compiler
         uses: actions/cache/restore@v6
