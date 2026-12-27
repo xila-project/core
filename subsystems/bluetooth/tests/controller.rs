@@ -341,9 +341,9 @@ async fn simulated_controller_through_the_virtual_file_system() {
         let disconnected = stepped_event(&mut file, &controller).await;
         assert_eq!(disconnected.connection, event.connection);
         assert_eq!(disconnected.payload(Event::DISCONNECTED), Some(0x08u8));
-        file.close(&file_system).await.unwrap();
+        file
     };
-    match with_timeout(
+    let mut file = match with_timeout(
         Duration::from_secs(3),
         select(device.run(controller.controller()), exercise),
     )
@@ -351,8 +351,20 @@ async fn simulated_controller_through_the_virtual_file_system() {
     .expect("Bluetooth scenario timed out")
     {
         Either::First(result) => panic!("Bluetooth runner exited: {result:?}"),
-        Either::Second(()) => {}
-    }
+        Either::Second(file) => file,
+    };
+
+    // The runner ended, so a poll that waits for an event must end too.
+    let readiness = file.as_synchronous_file_mut().readiness();
+    assert_eq!(
+        readiness.events(ReadyEvents::READ),
+        Ok((ReadyEvents::ERROR, true))
+    );
+    assert_eq!(
+        file.read(Event::default().as_mutable_bytes()).await,
+        Err(Kind::DeviceUnavailable)
+    );
+    file.close(&file_system).await.unwrap();
 }
 
 fn completion<C: ControlCommand>(event: Event, _: C) -> Result<(), Kind> {
