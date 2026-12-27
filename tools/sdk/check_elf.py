@@ -15,6 +15,7 @@ The checks mirror the loader (libraries/native_loader) and the SDK contract:
   `(major << 16) | minor`, that the host loader accepts (every note of every PT_NOTE is
   read, as the loader does). Images with lifecycle arrays also need an empty "XILA" type 2 note;
 * at most one "XILA" type 5 note, with a four-byte stack size that is not zero;
+* no "XILA" note of an unknown type below 0x80000000;
 * only the dynamic tags the loader consumes or ignores (libraries/native_loader/src/elf.rs):
   anything else, such as DT_RELR from -z pack-relative-relocs, fails the load; no DT_NEEDED,
   or legacy DT_INIT and DT_FINI functions; init, fini and preinit arrays must be file-backed;
@@ -373,6 +374,8 @@ def _check(data, machine, xila_version, float_abi, compressed, embedded):
                     if len(descriptor) != 4 or descriptor == bytes(4) or stack_sizes > 1:
                         problems.append('the "XILA" stack size note must be unique, with 4 bytes '
                                         "that are not zero")
+                elif name == XILA_NOTE_NAME and kind not in (3, 4) and kind < 0x8000_0000:
+                    problems.append(f'the "XILA" note has the unknown type {kind}')
         except ElfError as error:
             problems.append(str(error))
     if not versions:

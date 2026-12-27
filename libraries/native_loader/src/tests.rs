@@ -965,6 +965,42 @@ fn checks_the_stack_size_note_in_either_class() {
     checks_the_stack_size_note::<Xtensa32>();
 }
 
+fn checks_unknown_notes<A: Abi>() {
+    let check = |kind: u32| {
+        let mut file = with_stack_sizes::<A>(&[6144]);
+        write(&mut file, NOTE + 32, &kind.to_le_bytes());
+        Elf::<A>::parse(&file)?.check_abi().map(|_| ())
+    };
+    for kind in [0, 6, 0x7fff_ffff] {
+        assert_eq!(check(kind), Err(Error::UnknownAbiNote(kind)));
+    }
+    for kind in [3, 0x8000_0000, u32::MAX] {
+        assert_eq!(check(kind), Ok(()), "{kind:#x}");
+    }
+    // The lifecycle note is empty.
+    assert_eq!(check(2), Err(Error::InvalidAbiNote));
+    // The loader knows the empty lifecycle note, which each program of the SDK has.
+    let mut file = with_stack_sizes::<A>(&[6144]);
+    let fields = Fields::of::<A>();
+    write(&mut file, NOTE + 28, &0u32.to_le_bytes());
+    write(&mut file, NOTE + 32, &2u32.to_le_bytes());
+    put::<A>(&mut file, fields.program_field(3, fields.size), 44);
+    assert!(Elf::<A>::parse(&file).unwrap().check_abi().is_ok());
+    // The rule is only for the notes of Xila.
+    let mut file = with_stack_sizes::<A>(&[6144]);
+    write(&mut file, NOTE + 32, &6u32.to_le_bytes());
+    write(&mut file, NOTE + 36, b"XILB");
+    assert!(Elf::<A>::parse(&file).unwrap().check_abi().is_ok());
+}
+
+#[test]
+fn refuses_unknown_notes_below_the_optional_types_in_either_class() {
+    checks_unknown_notes::<Native>();
+    checks_unknown_notes::<Riscv32>();
+    checks_unknown_notes::<Arm32>();
+    checks_unknown_notes::<Xtensa32>();
+}
+
 #[test]
 fn xtensa_accepts_gnu_ld_dynamic_tags_only_on_xtensa() {
     for tag in [3usize, 0x7000_0000, 0x7000_0001] {
