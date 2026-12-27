@@ -467,6 +467,10 @@ typedef struct lfs {
     // Xila: the list of directories can name the old block of a directory that
     // moved, so a scan can miss the blocks of its files
     bool desynced;
+    // Xila: a commit stopped after an error of the device or between two of its
+    // steps, so this state can differ from the volume. Only a new mount clears
+    // it.
+    bool commit_failed;
 
 #ifdef XILA_STEPPED_BLOCK_SCAN
     // Xila: the position of lfs_fs_scan_step

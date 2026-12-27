@@ -135,8 +135,15 @@ impl MountedFileSystem {
         Ok(self.last_inode)
     }
 
+    /// Whether the state in RAM can differ from the volume. After an error of
+    /// the device in a commit, a later operation could return `Ok` for data
+    /// that a new mount does not find.
+    fn needs_recovery(&self) -> bool {
+        self.recovery_required || self.native.commit_failed
+    }
+
     fn recover(&mut self) -> Result<()> {
-        if !self.recovery_required {
+        if !self.needs_recovery() {
             return Ok(());
         }
 
@@ -454,8 +461,7 @@ impl FileSystem {
     ///
     /// Returns [`io_error::Kind::WouldBlock`] if the mount is busy or
     /// [`io_error::Kind::DeviceUnavailable`] if it has been unmounted.
-    /// Propagates errors from recovery or the closure. Recovery returns
-    /// [`io_error::Kind::InputOutput`] if handles are still open.
+    /// Propagates errors from recovery or the closure.
     ///
     /// # Panics
     ///
@@ -1080,7 +1086,7 @@ impl BaseOperations for FileSystem {
         let mut result = Ok(());
         if Arc::strong_count(file) == 1 {
             let mut file = file.try_lock().map_err(|_| io_error::Kind::WouldBlock)?;
-            result = if mount.recovery_required || file.is_detached() {
+            result = if mount.needs_recovery() || file.is_detached() {
                 file.close_without_sync(&mut mount.native)
             } else {
                 file.close(&mut mount.native)

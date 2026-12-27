@@ -2202,6 +2202,9 @@ relocate:
         if (lfs_pair_cmp(dir->pair, (const lfs_block_t[2]){0, 1}) == 0) {
             LFS_WARN("Superblock 0x%"PRIx32" has become unwritable",
                     dir->pair[1]);
+            // Xila: this is a damaged block, and lfs_dir_split can have moved
+            // the root in RAM
+            lfs->commit_failed = true;
             return LFS_ERR_NOSPC;
         }
 
@@ -2547,7 +2550,7 @@ static int lfs_dir_dropcommit(lfs_t *lfs, lfs_mdir_t *dir, lfs_mdir_t *pdir,
 #endif
 
 #ifndef LFS_READONLY
-static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
+static int lfs_dir_orphaningcommit_(lfs_t *lfs, lfs_mdir_t *dir,
         const struct lfs_mattr *attrs, int attrcount) {
     // check for any inline files that aren't RAM backed and
     // forcefully evict them, needed for filesystem consistency
@@ -2576,6 +2579,11 @@ static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
     if (state < 0) {
         return state;
     }
+
+    // Xila: a move or a drop needs more commits. Until the last one, the state
+    // in RAM differs from the volume, also after LFS_ERR_NOSPC.
+    bool failed = lfs->commit_failed;
+    lfs->commit_failed = failed || state != 0;
 
     // update if we're not in mlist, note we may have already been
     // updated if we are in mlist
@@ -2738,7 +2746,22 @@ static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
     }
 
     lfs->desynced = desynced || orphans;
+    lfs->commit_failed = failed;
     return orphans ? LFS_OK_ORPHANED : 0;
+}
+#endif
+
+#ifndef LFS_READONLY
+static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
+        const struct lfs_mattr *attrs, int attrcount) {
+    int state = lfs_dir_orphaningcommit_(lfs, dir, attrs, attrcount);
+    // Xila: the commit can be on the volume or not (XILA.md). LFS_ERR_NOSPC in
+    // the first commit changed nothing, but a second try would add gdelta again.
+    if (state < 0 && (state != LFS_ERR_NOSPC
+            || !lfs_gstate_iszero(&lfs->gdelta))) {
+        lfs->commit_failed = true;
+    }
+    return state;
 }
 #endif
 
@@ -4697,6 +4720,7 @@ static int lfs_init(lfs_t *lfs, const struct lfs_config *cfg) {
     lfs->gstate = (lfs_gstate_t){0};
     lfs->gdelta = (lfs_gstate_t){0};
     lfs->desynced = false;
+    lfs->commit_failed = false;
 #ifdef LFS_MIGRATE
     lfs->lfs1 = NULL;
 #endif

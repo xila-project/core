@@ -193,6 +193,28 @@ another program only read the file. For a change of the owner or the time withou
 change of the data, the driver sets `LFS_F_SAME_DATA` during the synchronization.
 The other handles then keep their contents too.
 
+The field `commit_failed` of `lfs_t` records that a commit stopped
+(`lfs_dir_orphaningcommit`). The commit can then be on the volume or not, and the
+state in RAM can differ from the volume, for example when the directory moved to
+other blocks. Without a new mount, a later operation returned success, but its
+data was not on the volume. LittleFS uses the field only to restore its earlier
+value. The driver `libraries/little_fs` mounts the volume again before the next
+operation. Only `lfs_init` clears the field. These errors set it:
+
+- each error but `LFS_ERR_NOSPC`;
+- `LFS_ERR_NOSPC` after the first step of a commit with more steps. For example,
+  a directory moved to a new block, and its parent has no space for the new
+  address. The open handles then name a pair that the volume does not name;
+- `LFS_ERR_NOSPC` while `gdelta` is not zero. A removed pair gave its part of the
+  global state to `gdelta`, and no commit stored it. A second try adds the part
+  again, which cancels it. The next commit then wrote a rename that was complete
+  as a pending one, and the next mount deleted another file;
+- `LFS_ERR_NOSPC` of `lfs_dir_compact` for a superblock pair that does not store
+  the data. `lfs_dir_split` can have moved the root in RAM before.
+
+Another `LFS_ERR_NOSPC` does not set the field: nothing changed, and a full volume
+must not stop the open files.
+
 The flag `LFS_F_DETACHED` of `lfs.h` is for the driver `libraries/little_fs`
 only (xila-project/core#1629). LittleFS does not read or change it. After an
 error during a commit, the driver mounts the volume again and moves the list of
