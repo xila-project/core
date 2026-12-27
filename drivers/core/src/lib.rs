@@ -15,6 +15,9 @@ mod hash;
 #[cfg(feature = "hash")]
 pub use hash::HashDevice;
 
+#[cfg(feature = "terminal")]
+pub mod terminal;
+
 #[cfg(feature = "wifi_mock")]
 pub mod wifi;
 

@@ -470,7 +470,7 @@ cargo nextest run --locked -p xila-network --features persistent_configuration p
 cargo nextest run --locked -p xila_http --features server
 cargo nextest run --locked -p xila-little-fs -p xila-virtual-file-system --features xila-little-fs/volume_statistics,xila-virtual-file-system/volume_statistics volume_statistics
 # The log ring buffer and `/devices/log` are opt-in.
-cargo nextest run --locked -p xila-log -p xila-drivers-core -p xila-services --features xila-log/ring_buffer,xila-drivers-core/log_device,xila-drivers-core/log_writer,xila-services/log_output
+cargo nextest run --locked -p xila-log -p xila-drivers-core -p xila-services --features xila-log/ring_buffer,xila-drivers-core/log_device,xila-drivers-core/log_writer,xila-drivers-core/terminal,xila-services/log_output
 cargo test --locked -p xila-log --features ring_buffer --doc
 cargo nextest run --locked -p xila-crash -p xila-task --features xila-crash/persistence,xila-task/crash
 cargo nextest run --locked -p xila-task --features watchdog --lib watchdog::
