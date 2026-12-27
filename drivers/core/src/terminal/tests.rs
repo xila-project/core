@@ -463,6 +463,11 @@ impl ScriptedInputDevice {
     fn waker_registrations(&self) -> usize {
         self.waker_count.load(Ordering::SeqCst)
     }
+
+    /// Make `chunk` the next raw input, after the chunks not read yet.
+    fn push_chunk(&self, chunk: &[u8]) {
+        self.state.lock().unwrap().chunks.push(chunk.to_vec());
+    }
 }
 
 impl DirectBaseOperations for ScriptedInputDevice {
@@ -1130,4 +1135,407 @@ fn device_forwards_other_control_commands_to_the_input_device() {
         ),
         Poll::Ready(Err(Kind::Unsupported))
     );
+}
+
+// -----------------------------------------------------------------------------
+// Type-ahead: a raw chunk is fed one line at a time
+// -----------------------------------------------------------------------------
+
+fn read_now<D: DirectBaseOperations>(device: &D, buffer: &mut [u8]) -> Poll<Result<usize>> {
+    let mut context = Context::from_waker(Waker::noop());
+    device.read(&mut context, buffer, 0)
+}
+
+#[test]
+fn device_typed_ahead_password_is_not_echoed() {
+    // The user name and the password arrive in one raw chunk, before the
+    // shell turns echo off at the password prompt.
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![b"admin\rhunter2\r"]),
+        RecordingOutputDevice::new(),
+    );
+    let mut buffer = [0u8; 32];
+
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Ready(Ok(6)));
+    assert_eq!(&buffer[..6], b"admin\n");
+    assert_eq!(terminal.inner_out().recorded(), b"admin\r\n");
+
+    assert_eq!(
+        set_attributes(&terminal, without_echo()),
+        Poll::Ready(Ok(()))
+    );
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Ready(Ok(8)));
+    assert_eq!(&buffer[..8], b"hunter2\n");
+    // Only the line break of the password line is written.
+    assert_eq!(terminal.inner_out().recorded(), b"admin\r\n\r\n");
+}
+
+#[test]
+fn device_typed_ahead_lines_keep_carriage_return_line_feed_pairs() {
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![b"a\r\nb\r\n"]),
+        RecordingOutputDevice::new(),
+    );
+    let mut buffer = [0u8; 32];
+
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Ready(Ok(2)));
+    assert_eq!(&buffer[..2], b"a\n");
+    // The line feed kept for the next read is still paired with its carriage return.
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Ready(Ok(2)));
+    assert_eq!(&buffer[..2], b"b\n");
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Pending);
+    assert_eq!(terminal.inner_out().recorded(), b"a\r\nb\r\n");
+}
+
+#[test]
+fn device_carriage_return_line_feed_pair_leaves_nothing_for_raw_mode() {
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![b"app\r\n"]),
+        RecordingOutputDevice::new(),
+    );
+    let mut buffer = [0u8; 32];
+
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Ready(Ok(4)));
+    assert_eq!(&buffer[..4], b"app\n");
+
+    assert_eq!(
+        set_attributes(&terminal, TerminalAttributes::RAW),
+        Poll::Ready(Ok(()))
+    );
+    // The line feed of the Enter key went with its line: no stray byte is left.
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Pending);
+}
+
+#[test]
+fn device_typed_ahead_bytes_follow_a_switch_to_raw_mode() {
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![b"ls\rq\x03"]),
+        RecordingOutputDevice::new(),
+    );
+    let mut buffer = [0u8; 32];
+
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Ready(Ok(3)));
+    assert_eq!(&buffer[..3], b"ls\n");
+
+    assert_eq!(
+        set_attributes(&terminal, TerminalAttributes::RAW),
+        Poll::Ready(Ok(()))
+    );
+    // The rest of the chunk is delivered raw: Ctrl-C is not interpreted.
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Ready(Ok(2)));
+    assert_eq!(&buffer[..2], b"q\x03");
+}
+
+#[test]
+fn device_typed_ahead_end_of_input_comes_before_the_next_line() {
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![b"\x04next\r"]),
+        RecordingOutputDevice::new(),
+    );
+    let mut buffer = [0u8; 32];
+
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Ready(Ok(0)));
+    assert_eq!(read_now(&terminal, &mut buffer), Poll::Ready(Ok(5)));
+    assert_eq!(&buffer[..5], b"next\n");
+}
+
+#[test]
+fn editor_feeds_until_the_end_of_the_first_line() {
+    let mut editor = LineEditor::<256>::new();
+    let mut echo = Vec::new();
+
+    assert_eq!(editor.feed_until_line_end(b"ab\rcd\r", &mut echo), 3);
+    assert_eq!(editor.feed_until_line_end(b"e\r\nf\r", &mut echo), 3);
+    assert_eq!(editor.feed_until_line_end(b"x\x03y", &mut echo), 2);
+    assert_eq!(editor.feed_until_line_end(b"\x04z", &mut echo), 1);
+    assert_eq!(editor.feed_until_line_end(b"partial", &mut echo), 7);
+
+    editor.set_attributes(TerminalAttributes::RAW);
+    assert_eq!(editor.feed_until_line_end(b"r\rs\r", &mut echo), 4);
+}
+
+// -----------------------------------------------------------------------------
+// Mode switches reset the canonical line state
+// -----------------------------------------------------------------------------
+
+#[test]
+fn mode_switch_forgets_a_pending_carriage_return() {
+    let mut editor = LineEditor::<256>::new();
+    let mut echo = Vec::new();
+
+    // The carriage return would swallow a following line feed as a CR LF pair.
+    editor.feed_slice(b"a\r", &mut echo);
+    editor.set_attributes(TerminalAttributes::RAW);
+    editor.set_attributes(TerminalAttributes::INTERACTIVE);
+
+    // After the switch, a line feed ends a new, empty line.
+    echo.clear();
+    let result = editor.feed_slice(b"\n", &mut echo);
+    assert!(result.line_ready);
+    assert_eq!(echo, b"\r\n");
+
+    let mut buffer = [0u8; 32];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"a\n\n");
+}
+
+#[test]
+fn mode_switch_forgets_a_partial_escape_sequence() {
+    let mut editor = LineEditor::<256>::new();
+    let mut echo = Vec::new();
+
+    // A partial control sequence would swallow the next byte as its final byte.
+    editor.feed_slice(b"\x1b[", &mut echo);
+    editor.set_attributes(TerminalAttributes::RAW);
+    editor.set_attributes(TerminalAttributes::INTERACTIVE);
+
+    let result = editor.feed_slice(b"A\r", &mut echo);
+    assert!(result.line_ready);
+    assert_eq!(echo, b"A\r\n");
+
+    let mut buffer = [0u8; 32];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"A\n");
+}
+
+// -----------------------------------------------------------------------------
+// A pending reader is woken when a mode switch releases input
+// -----------------------------------------------------------------------------
+
+#[derive(Default)]
+struct CountingWaker {
+    wakes: AtomicUsize,
+}
+
+impl CountingWaker {
+    fn wakes(&self) -> usize {
+        self.wakes.load(Ordering::SeqCst)
+    }
+}
+
+#[allow(clippy::disallowed_types, reason = "Wake requires the Arc of std")]
+impl std::task::Wake for CountingWaker {
+    fn wake(self: std::sync::Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &std::sync::Arc<Self>) {
+        self.wakes.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[allow(clippy::disallowed_types, reason = "Wake requires the Arc of std")]
+#[test]
+fn device_switch_to_raw_mode_wakes_the_pending_reader() {
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![b"part"]),
+        RecordingOutputDevice::new(),
+    );
+    let counting_waker = std::sync::Arc::new(CountingWaker::default());
+    let waker = Waker::from(counting_waker.clone());
+    let mut context = Context::from_waker(&waker);
+    let mut buffer = [0u8; 32];
+
+    // The partial line is buffered and the reader waits for Enter.
+    assert_eq!(terminal.read(&mut context, &mut buffer, 0), Poll::Pending);
+
+    // Turning echo off releases nothing: the reader is not woken.
+    assert_eq!(
+        set_attributes(&terminal, without_echo()),
+        Poll::Ready(Ok(()))
+    );
+    assert_eq!(counting_waker.wakes(), 0);
+
+    // Leaving canonical mode releases the partial line and wakes the reader.
+    assert_eq!(
+        set_attributes(&terminal, TerminalAttributes::RAW),
+        Poll::Ready(Ok(()))
+    );
+    assert_eq!(counting_waker.wakes(), 1);
+
+    // The waker was taken, not cloned: another switch while the released
+    // line is still readable does not wake the reader again.
+    assert_eq!(
+        set_attributes(&terminal, TerminalAttributes::RAW),
+        Poll::Ready(Ok(()))
+    );
+    assert_eq!(counting_waker.wakes(), 1);
+
+    assert_eq!(
+        terminal.read(&mut context, &mut buffer, 0),
+        Poll::Ready(Ok(4))
+    );
+    assert_eq!(&buffer[..4], b"part");
+
+    // Back in canonical mode, the reader waits for a new line, then reads its
+    // first byte when it is completed.
+    assert_eq!(
+        set_attributes(&terminal, TerminalAttributes::INTERACTIVE),
+        Poll::Ready(Ok(()))
+    );
+    terminal.inner_in().push_chunk(b"next");
+    assert_eq!(terminal.read(&mut context, &mut buffer, 0), Poll::Pending);
+    terminal.inner_in().push_chunk(b"\r");
+    assert_eq!(
+        terminal.read(&mut context, &mut buffer[..1], 0),
+        Poll::Ready(Ok(1))
+    );
+    assert_eq!(&buffer[..1], b"n");
+
+    // The rest of the line is still queued, but the read that returned data
+    // cleared the waker: a switch now wakes no one.
+    assert_eq!(
+        set_attributes(&terminal, without_echo()),
+        Poll::Ready(Ok(()))
+    );
+    assert_eq!(counting_waker.wakes(), 1);
+}
+
+/// Raw input device that, once its single chunk is read, switches the terminal
+/// wrapping it to raw mode from inside its next `read`, just before answering
+/// `Pending`: the switch lands after the terminal checked for readable input
+/// and before it registered its waker.
+struct SwitchingInputDevice {
+    chunk: std::sync::Mutex<Option<Vec<u8>>>,
+    terminal: std::sync::OnceLock<&'static dyn DirectBaseOperations>,
+}
+
+impl DirectBaseOperations for SwitchingInputDevice {
+    fn read(
+        &self,
+        _context: &mut Context<'_>,
+        buffer: &mut [u8],
+        _absolute_position: Size,
+    ) -> Poll<Result<usize>> {
+        if let Some(chunk) = self.chunk.lock().unwrap().take() {
+            buffer[..chunk.len()].copy_from_slice(&chunk);
+            return Poll::Ready(Ok(chunk.len()));
+        }
+        let terminal = self.terminal.get().expect("the terminal is set");
+        assert_eq!(
+            set_attributes(*terminal, TerminalAttributes::RAW),
+            Poll::Ready(Ok(()))
+        );
+        Poll::Pending
+    }
+
+    fn write(
+        &self,
+        _context: &mut Context<'_>,
+        _buffer: &[u8],
+        _absolute_position: Size,
+    ) -> Poll<Result<usize>> {
+        Poll::Ready(Err(Kind::Unsupported))
+    }
+}
+
+impl MountOperations for SwitchingInputDevice {}
+impl DirectCharacterDevice for SwitchingInputDevice {}
+
+#[test]
+fn device_switch_to_raw_mode_during_the_inner_read_returns_the_partial_line() {
+    let terminal: &'static TerminalInputDevice<SwitchingInputDevice, RecordingOutputDevice> =
+        std::boxed::Box::leak(std::boxed::Box::new(TerminalInputDevice::new(
+            SwitchingInputDevice {
+                chunk: std::sync::Mutex::new(Some(b"part".to_vec())),
+                terminal: std::sync::OnceLock::new(),
+            },
+            RecordingOutputDevice::new(),
+        )));
+    assert!(terminal.inner_in().terminal.set(terminal).is_ok());
+    let mut buffer = [0u8; 32];
+
+    // No wake-up would follow a `Pending` answer: the switch happened before
+    // the waker was registered, so the terminal checks again after registering.
+    assert_eq!(read_now(terminal, &mut buffer), Poll::Ready(Ok(4)));
+    assert_eq!(&buffer[..4], b"part");
+}
+
+#[cfg(feature = "terminal_interrupt")]
+#[task::test]
+async fn consoles_filter_independently_before_a_read() {
+    use super::TerminalInterrupt;
+    use file_system::character_device::SET_FOREGROUND_TASK;
+    static FIRST: TerminalInterrupt = TerminalInterrupt::new();
+    static SECOND: TerminalInterrupt = TerminalInterrupt::new();
+    let manager = task::get_instance();
+    let caller = manager.get_current_task_identifier().await;
+    let generation = manager.authority(caller).unwrap().generation();
+    let mut terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![]),
+        RecordingOutputDevice::new(),
+    );
+    terminal.enable_interrupts(&FIRST, manager);
+    SECOND.initialize(manager);
+    let device = &terminal;
+    let select = |generation: u64| {
+        core::future::poll_fn(move |context| {
+            device.control(
+                context,
+                SET_FOREGROUND_TASK::IDENTIFIER,
+                AnyByLayout::from(&generation),
+                AnyByLayout::from_mutable(&mut ()),
+            )
+        })
+    };
+    select(generation).await.unwrap();
+    assert_eq!(SECOND.receive(b"\x03"), None);
+    assert_eq!(FIRST.receive(b"partial\x03next"), Some(&b"next"[..]));
+    assert!(manager.take_interrupt(caller).unwrap());
+    assert_eq!(
+        set_attributes(&terminal, TerminalAttributes::RAW),
+        Poll::Ready(Ok(()))
+    );
+    assert_eq!(FIRST.receive(b"\x03"), None);
+    terminal.inner_in().push_chunk(b"\x03");
+    let mut byte = [0];
+    assert_eq!(read_now(&terminal, &mut byte), Poll::Ready(Ok(1)));
+    assert_eq!(byte, [3]);
+    assert!(!manager.take_interrupt(caller).unwrap());
+    assert_eq!(
+        set_attributes(&terminal, TerminalAttributes::INTERACTIVE),
+        Poll::Ready(Ok(()))
+    );
+    assert!(FIRST.defer(b"\x03").is_some());
+    select(0).await.unwrap();
+    select(generation).await.unwrap();
+    FIRST.deliver();
+    assert!(!manager.take_interrupt(caller).unwrap());
+    select(0).await.unwrap();
+    assert_eq!(FIRST.receive(b"\x03"), None);
+}
+
+#[cfg(feature = "terminal_interrupt")]
+#[task::test]
+async fn no_late_interrupt_after_clearing_the_selection() {
+    use super::TerminalInterrupt;
+    use portable_atomic::{AtomicBool, Ordering};
+    let manager = task::get_instance();
+    let task = manager.get_current_task_identifier().await;
+    let generation = manager.authority(task).unwrap().generation();
+    let terminal = TerminalInterrupt::new();
+    terminal.initialize(manager);
+    let done = AtomicBool::new(false);
+    core::future::poll_fn(|context| {
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::Acquire) {
+                    terminal.receive(b"\x03");
+                }
+            });
+            let mut late = 0;
+            for _ in 0..20000 {
+                terminal.select(context, generation).unwrap();
+                std::thread::yield_now();
+                terminal.select(context, 0).unwrap();
+                manager.take_interrupt(task).unwrap();
+                std::thread::yield_now();
+                late += usize::from(manager.take_interrupt(task).unwrap());
+            }
+            done.store(true, Ordering::Release);
+            assert_eq!(late, 0);
+        });
+        Poll::Ready(())
+    })
+    .await;
 }

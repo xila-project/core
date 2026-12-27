@@ -173,6 +173,16 @@ impl<const N: usize, const Q: usize> LineEditor<N, Q> {
         }
     }
 
+    #[cfg(feature = "terminal_interrupt")]
+    pub(super) fn cancel_line(&mut self) {
+        self.line_len = 0;
+        self.completed.clear();
+        self.prev_was_cr = false;
+        self.escape_state = EscapeState::None;
+        self.discard_continuation = 0;
+        self.eof = false;
+    }
+
     /// Current line discipline settings.
     pub const fn attributes(&self) -> TerminalAttributes {
         self.attributes

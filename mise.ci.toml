@@ -474,7 +474,7 @@ cargo nextest run --locked -p xila-log -p xila-drivers-core -p xila-services --f
 cargo test --locked -p xila-log --features ring_buffer --doc
 cargo nextest run --locked -p xila-crash -p xila-task --features xila-crash/persistence,xila-task/crash
 cargo nextest run --locked -p xila-task --features watchdog --lib watchdog::
-cargo nextest run --locked -p xila-task --features terminal_interrupt --lib
+cargo nextest run --locked -p xila-task -p xila-drivers-core --features xila-task/terminal_interrupt,xila-drivers-core/terminal_interrupt --lib
 cargo nextest run --locked -p xila-abi-application --no-default-features
 cargo nextest run --locked -p xila-abi-application --features graphics,graphics/rendering_xrgb8888
 cargo test --locked -p xila-abi-application --no-default-features --doc
