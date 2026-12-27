@@ -977,6 +977,8 @@ fn checks_unknown_notes<A: Abi>() {
     for kind in [3, 0x8000_0000, u32::MAX] {
         assert_eq!(check(kind), Ok(()), "{kind:#x}");
     }
+    // The lifecycle note is empty.
+    assert_eq!(check(2), Err(Error::InvalidAbiNote));
     // The loader knows the empty lifecycle note, which each program of the SDK has.
     let mut file = with_stack_sizes::<A>(&[6144]);
     let fields = Fields::of::<A>();
