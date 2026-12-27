@@ -4293,6 +4293,11 @@ static int lfs_remove_(lfs_t *lfs, const char *path) {
         LFS_ASSERT(lfs_tag_type3(tag) == LFS_TYPE_DIR);
 
         // fix orphan
+        //
+        // Xila: from here, only the volume counts the orphan. After an error,
+        // the next commit would remove the count, and no mount would find it.
+        bool failed = lfs->commit_failed;
+        lfs->commit_failed = true;
         err = lfs_fs_preporphans(lfs, -1);
         if (err) {
             return err;
@@ -4307,6 +4312,7 @@ static int lfs_remove_(lfs_t *lfs, const char *path) {
         if (err) {
             return err;
         }
+        lfs->commit_failed = failed;
     }
 
     return 0;

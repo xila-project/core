@@ -210,7 +210,12 @@ operation. Only `lfs_init` clears the field. These errors set it:
   again, which cancels it. The next commit then wrote a rename that was complete
   as a pending one, and the next mount deleted another file;
 - `LFS_ERR_NOSPC` of `lfs_dir_compact` for a superblock pair that does not store
-  the data. `lfs_dir_split` can have moved the root in RAM before.
+  the data. `lfs_dir_split` can have moved the root in RAM before;
+- each error of `lfs_remove_` after the entry of a directory is gone, also of a
+  read. The empty pair is then still in the list. `lfs_fs_preporphans` already
+  removed its count in RAM, so the next commit removed the count on the volume,
+  no mount looked for the pair, and its two blocks stayed in use. An error
+  before that point does not set the field, because nothing changed.
 
 Another `LFS_ERR_NOSPC` does not set the field: nothing changed, and a full volume
 must not stop the open files.

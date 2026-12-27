@@ -3052,6 +3052,118 @@ mod save_with_moves {
         assert!(errors > 0);
     }
 
+    /// The blocks that the list of directories names.
+    fn count_used_blocks(fs: &FileSystem) -> i32 {
+        fs.operation(|native| Ok(unsafe { crate::littlefs::lfs_fs_size(native) }))
+            .unwrap()
+    }
+
+    /// One failed read or program at each position of the removal of a
+    /// directory. When the directory is gone, its two blocks must be free after
+    /// a new mount and one change.
+    #[test]
+    fn failed_removal_of_a_directory_loses_no_block() {
+        use file_system::FileSystemOperations;
+
+        let path = Path::new("/directory");
+        let kind = attributes(PREVIOUS_USER).set_kind(Kind::Directory);
+        let mut removed_with_an_error = 0;
+        for read_faults in [false, true] {
+            for saves in 0..12 {
+                let start = || {
+                    let (device, fs) = prepare(saves);
+                    fs.create_directory(path, &kind).unwrap();
+                    device.reset_progs();
+                    device.reset_reads();
+                    (device, fs)
+                };
+                let change = |fs: &FileSystem| {
+                    let saved = fs.save_file(
+                        Path::new("/file"),
+                        &attributes(PREVIOUS_USER),
+                        &pattern(40, 0),
+                        false,
+                    );
+                    assert_eq!(saved, Ok(()));
+                };
+                let (probe, fs) = start();
+                FileSystemOperations::remove(&fs, path).unwrap();
+                let total = match read_faults {
+                    true => probe.reads(),
+                    false => probe.progs(),
+                };
+                change(&fs);
+                let expected = count_used_blocks(&fs);
+                std::mem::forget(fs);
+
+                for position in 1..=total {
+                    let (device, fs) = start();
+                    match read_faults {
+                        true => device.fail_read_at(position),
+                        false => device.fail_at(position),
+                    }
+                    let result = FileSystemOperations::remove(&fs, path);
+                    device.allow_all();
+                    change(&fs);
+                    std::mem::forget(fs);
+
+                    let fs = FileSystem::new(device, moving_options()).unwrap();
+                    change(&fs);
+                    if read_owner(path, &fs) == Err(io_error::Kind::NotFound) {
+                        removed_with_an_error += usize::from(result.is_err());
+                        assert_eq!(
+                            count_used_blocks(&fs),
+                            expected,
+                            "read {read_faults}, {saves} saves, position {position}: {result:?}"
+                        );
+                    }
+                    std::mem::forget(fs);
+                }
+            }
+        }
+        assert!(removed_with_an_error > 0);
+    }
+
+    /// A removal that fails before it changes the volume needs no new mount. A
+    /// new mount reads each directory, so a damaged one would then stop all
+    /// operations.
+    #[test]
+    fn failed_removal_in_a_damaged_directory_does_not_stop_the_volume() {
+        use file_system::{Context, FileSystemOperations, SynchronousOperations};
+
+        let (device, fs) = prepare(0);
+        let kind = attributes(PREVIOUS_USER).set_kind(Kind::Directory);
+        fs.create_directory(Path::new("/bad"), &kind).unwrap();
+        let pair = fs
+            .operation(|native| {
+                let mut directory = crate::littlefs::lfs_dir_t::default();
+                unsafe {
+                    crate::littlefs::lfs_dir_open(native, &mut directory, c"/bad".as_ptr());
+                    crate::littlefs::lfs_dir_close(native, &mut directory);
+                }
+                Ok(directory.m.pair)
+            })
+            .unwrap();
+        for block in pair {
+            let position = Size::from(block) * 512;
+            SynchronousOperations::write_sync(
+                &device.inner,
+                &mut Context::new_empty(),
+                &[0x5A; 512],
+                position,
+            )
+            .unwrap();
+        }
+        for path in ["/bad/x", "/bad"] {
+            assert_eq!(
+                FileSystemOperations::remove(&fs, Path::new(path)),
+                Err(io_error::Kind::CorruptData)
+            );
+            assert!(read_back(&fs, Path::new("/file")).is_some(), "{path}");
+        }
+        std::mem::forget(fs);
+    }
+
     /// A full directory refuses the data of one file. The volume did not
     /// change, so the other open files continue.
     #[test]
