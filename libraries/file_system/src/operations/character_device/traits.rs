@@ -45,10 +45,9 @@ pub trait CharacterDevice: BaseOperations + MountOperations {
 
 pub trait DirectCharacterDevice: DirectBaseOperations + MountOperations {
     /// See [`CharacterDevice::readiness`] for the default and notification contract.
-    /// The context of a direct device is always empty.
+    /// A direct device keeps no data for each opening, so its probe has no context.
     fn readiness(
         &self,
-        _context: &crate::Context,
         _interests: crate::ReadyEvents,
     ) -> io_error::Result<Option<crate::ReadyEvents>> {
         Ok(None)
@@ -58,9 +57,9 @@ pub trait DirectCharacterDevice: DirectBaseOperations + MountOperations {
 impl<T: DirectCharacterDevice> CharacterDevice for T {
     fn readiness(
         &self,
-        context: &crate::Context,
+        _context: &crate::Context,
         interests: crate::ReadyEvents,
     ) -> io_error::Result<Option<crate::ReadyEvents>> {
-        DirectCharacterDevice::readiness(self, context, interests)
+        DirectCharacterDevice::readiness(self, interests)
     }
 }
