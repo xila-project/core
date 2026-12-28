@@ -403,8 +403,11 @@ fn accounts(root: &Path) {
 
 fn console_protocol(root: &Path) {
     use console_protocol::{
-        EntryKind, FailureCode, MAXIMUM_LINE, Message, VERSION, debugging::Request, encode_frame,
+        EntryKind, FailureCode, MAXIMUM_LINE, Message, Password, Services, SessionState, VERSION,
+        debugging::Request, encode_frame, property,
     };
+    let password = String::from_utf8((b'a'..=b'h').collect()).expect("letters are valid text");
+    let password = Password(&password);
     let messages = [
         Message::Hello {
             minimum_version: VERSION,
@@ -431,10 +434,31 @@ fn console_protocol(root: &Path) {
             name: "file",
         },
         Message::DebugRequest(Request::Screenshot),
+        Message::Describe,
+        Message::Authenticate {
+            user_name: "alice",
+            password,
+        },
+        Message::CreateFirstAccount {
+            user_name: "alice",
+            password,
+        },
+        Message::Enable,
+        Message::Welcome {
+            version: VERSION,
+            state: SessionState::SignInRequired,
+            maximum_data: 512,
+            services: Services::default(),
+        },
+        Message::Property {
+            identifier: property::BOARD,
+            value: "esp32-generic",
+        },
     ];
     for (index, message) in messages.iter().enumerate() {
         let mut line = [0; MAXIMUM_LINE];
-        let length = encode_frame(message, &mut line).expect("a seed message encodes");
+        let length =
+            encode_frame(index as u8 + 1, message, &mut line).expect("a seed message encodes");
         let mut seed = b"[INFO] log line\r\n".to_vec();
         seed.extend_from_slice(&line[..length]);
         write(root, "console_protocol", &format!("seed-{index:03}"), &seed);

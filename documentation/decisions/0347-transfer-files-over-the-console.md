@@ -1,8 +1,11 @@
 # 0347. Transfer files over the console
 
 - Date: 2026-12-06, updated 2026-12-25 (release images and scope of a session)
+  and 2026-12-28 (sign-in with frames)
 - Status: Accepted
-- Updated by: [0370. Share the console protocol](0370-share-the-console-protocol.md)
+- Updated by: [0370. Share the console protocol](0370-share-the-console-protocol.md),
+  [0435. Negotiate the console protocol version range and tag digests](0435-negotiate-console-protocol-version-and-tag-digests.md),
+  [0469. Identify a board and sign in with frames](0469-identify-a-board-and-sign-in-with-frames.md)
 - Issue: [Tools #30](https://github.com/xila-project/tools/issues/30),
   [Core #1248](https://github.com/xila-project/core/issues/1248)
 - Crates: `xila-console-protocol` (Core), the `transfer` executable (Applications), `xila device` (Tools)
@@ -35,8 +38,12 @@ console user starts it from the command line shell (`transfer serve`); the
 `xila device` command types that line. The responder uses the standard streams
 of the shell session, so it does not compete with the shell for console input,
 and it runs as the session user. The console login of the shell (Core
-authentication) is the authentication of the session. The responder has no
-password exchange of its own.
+authentication) is the authentication of the session.
+
+Since 2026-12-28, a host can also sign in with frames, without a shell. The
+password check, the retry limit and the condition (root or a member of the
+`sudo` group) are the same. Record
+[0469](0469-identify-a-board-and-sign-in-with-frames.md) has the rules.
 
 - Statistics, list and read use the file system permissions of the session
   user.
@@ -50,13 +57,17 @@ password exchange of its own.
 Two gates control the responder:
 
 1. Build time: a board crate in Platforms mounts the `transfer` executable only
-   with its `development_transfer` Cargo feature. The feature is off by default.
+   with a Cargo feature, `development_transfer`. Applications and Platforms
+   rename it to `console_management` with record 0469, because release files
+   contain it. The feature is off by default.
    Without it the firmware has no responder code. Release files may enable the
    feature (see [Release images](#release-images)).
 2. Run time: `transfer serve` requires a regular file at
    `/configuration/system/device_transfer_enabled`. The file must be owned by
    root. The group and other users must have no write permission. Root creates
    the file with `transfer enable` and removes it with `transfer disable`. A
+   member of the `sudo` group who signed in with frames creates it with the
+   request `Enable`. A
    seeded image does not contain the marker, so the responder is off until an
    administrator enables it on the board.
 
@@ -67,7 +78,8 @@ environment variable, which any user could set.
 ### Scope of a session
 
 A session that root starts has the full scope of root. A member of the `sudo`
-group gets such a session with `sudo transfer serve`. The session can:
+group gets such a session with `sudo transfer serve`, or when this person signs
+in with frames. The session can:
 
 - read and write each file, the password hashes included;
 - run each program with each argument, `package install --allow-untrusted`
@@ -75,8 +87,8 @@ group gets such a session with `sudo transfer serve`. The session can:
 - replace the trust files.
 
 A session can therefore skip the package signature chain. The responder does
-not limit this scope. The shell login, the check of the `sudo` group and the
-marker protect it.
+not limit this scope. The login, in the shell or with frames, the check of the
+`sudo` group and the marker protect it.
 
 ### Release images
 
@@ -145,18 +157,17 @@ the size and the SHA-256 digest at `WriteEnd`, then replaces the target
 with a rename. A failed or interrupted write leaves the target unchanged and
 removes the temporary file.
 
-A corrupted frame fails its checksum and is dropped. The host then times out
-and reports the error; it does not retransmit. Retransmission adds sequence
-numbers and state to the board for a link that rarely loses bytes.
+A corrupted frame fails its checksum and is dropped. The host then times out.
+Since version 5, each request has a number, and the host can repeat it (record
+0469).
 
 ### TCP transport (later)
 
 The same lines can run over a TCP stream. A `transfer serve --listen PORT`
-mode would accept one connection with the Core network subsystem. Because no
-shell login precedes it, the `Hello` request must then carry a user name and a
-password that the responder checks with Core authentication, and the link
-needs Transport Layer Security or a trusted development network. The protocol
-version changes when this is added.
+mode would accept one connection with the Core network subsystem. The host can
+sign in with `Authenticate` (record 0469). The link needs Transport Layer
+Security or a trusted development network, and the retry limit of the network
+logins.
 
 ## Impact on the design priorities
 
@@ -174,7 +185,7 @@ version changes when this is added.
   baud a frame of 512 data bytes takes about 60 ms on the wire, so the console
   speed limits the rate, not the processor.
 - Security: writes, removal and execution need root or the `sudo` group, a
-  console login, the Cargo feature and the run-time marker. A session that
+  login in the shell or with frames, the Cargo feature and the run-time marker. A session that
   root starts has the full scope of root.
 
 ## Alternatives that were rejected
@@ -203,8 +214,8 @@ version changes when this is added.
 - An administrator who enables the marker on a device in service accepts the
   scope above for each privileged console user. `transfer disable` removes the
   marker.
-- The host must log in on the console before a transfer. `xila device`
-  reports a login prompt instead of a frame.
+- A host that starts `transfer serve` must log in on the console first.
+  `xila device` reports a login prompt instead of a frame.
 - While `run` executes a program, the host shows its output. The host does not
   forward its own input to the program yet.
 - A frame lost to a log line written in the middle of it fails the checksum,

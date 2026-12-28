@@ -5,7 +5,8 @@
 - Date: 2026-12-26
 - Crates: xila-console-protocol
 - Amends: [0370. Share the console protocol](0370-share-the-console-protocol.md)
-- Review trigger: a second hash algorithm is added or the protocol version moves past 4.
+- Updated by: [0469. Identify a board and sign in with frames](0469-identify-a-board-and-sign-in-with-frames.md) (version 5)
+- Review trigger: a second hash algorithm is added or the protocol version moves past 5.
 
 ## Context
 
