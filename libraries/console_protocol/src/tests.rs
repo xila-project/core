@@ -251,7 +251,7 @@ fn messages_match_the_test_vectors() {
         (
             "failure",
             Message::Failure {
-                code: FailureCode::RetryLater,
+                code: FailureCode::AuthenticationFailed,
                 text: "wait",
             },
         ),
@@ -471,7 +471,6 @@ fn the_wire_values_do_not_change() {
         (FailureCode::SizeMismatch, 4),
         (FailureCode::Failed, 5),
         (FailureCode::AuthenticationFailed, 6),
-        (FailureCode::RetryLater, 7),
     ] {
         let message = Message::Failure { code, text: "" };
         let length = message.encode(&mut body).unwrap();

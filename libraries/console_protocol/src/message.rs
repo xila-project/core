@@ -60,10 +60,11 @@ pub enum FailureCode {
     /// A file system or execution error. The text gives the details. A code
     /// that this version does not know decodes to this value.
     Failed = 5,
-    /// The user name or the password is not correct.
+    /// The responder refuses the sign-in: the user name or the password is not
+    /// correct, the account cannot sign in, or there were too many attempts. The
+    /// responder does not tell which one, because the difference shows the accounts.
+    /// The user must wait before the next attempt.
     AuthenticationFailed = 6,
-    /// The retry limit refuses a password check for now.
-    RetryLater = 7,
 }
 
 impl FailureCode {
@@ -75,7 +76,6 @@ impl FailureCode {
             3 => Self::DigestMismatch,
             4 => Self::SizeMismatch,
             6 => Self::AuthenticationFailed,
-            7 => Self::RetryLater,
             _ => Self::Failed,
         }
     }
