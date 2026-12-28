@@ -378,27 +378,6 @@ impl<'a> File<'a> {
         Ok(written)
     }
 
-    pub async fn display_content<W: embedded_io_async::Write>(
-        &mut self,
-        w: &mut W,
-        buffer_size: usize,
-    ) -> Result<()> {
-        let mut buffer = vec![0u8; buffer_size];
-        loop {
-            let bytes_read = self.read(&mut buffer).await?;
-
-            if bytes_read == 0 {
-                break;
-            }
-
-            w.write(&buffer[..bytes_read])
-                .await
-                .map_err(|_| Kind::WriteZero)?;
-        }
-
-        Ok(())
-    }
-
     pub fn read(&mut self, buffer: &mut [u8]) -> impl Future<Output = Result<usize>> {
         self.read_with_offset(buffer, None)
     }

@@ -5,7 +5,7 @@ use super::utilities::{
 use super::{MountOptions, VirtualFileSystem};
 use crate::ItemStatic;
 use crate::pipe::Pipe;
-use ::file_system::{BlockDevice, CharacterDevice, Permission, Permissions};
+use ::file_system::{CharacterDevice, Permission, Permissions};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use file_system::{AttributeFlags, Attributes, FileSystemOperations, Kind, MountOperations, Path};
@@ -585,20 +585,6 @@ impl VirtualFileSystem {
         }
 
         Ok(())
-    }
-
-    pub async fn mount_block_device(
-        &self,
-        task: TaskIdentifier,
-        path: impl AsRef<Path>,
-        device: impl BlockDevice + 'static,
-    ) -> Result<()> {
-        self.mount_static(
-            task,
-            path,
-            ItemStatic::BlockDevice(Box::leak(Box::new(device))),
-        )
-        .await
     }
 
     pub async fn mount_character_device(

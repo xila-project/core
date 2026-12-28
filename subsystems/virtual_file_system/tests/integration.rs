@@ -375,7 +375,11 @@ async fn test_device() {
     let device = MemoryDevice::<512>::new(512);
 
     virtual_file_system
-        .mount_block_device(task, &DEVICE_PATH, device)
+        .mount_static(
+            task,
+            &DEVICE_PATH,
+            virtual_file_system::ItemStatic::BlockDevice(Box::leak(Box::new(device))),
+        )
         .await
         .unwrap();
 
@@ -1465,10 +1469,12 @@ async fn symlink_resolution_and_entry_operations_follow_vfs_semantics() {
         file_system::Kind::Pipe
     );
 
-    vfs.mount_block_device(
+    vfs.mount_static(
         task,
         &Path::from_str("/links/block-device"),
-        MemoryDevice::<512>::new(512),
+        virtual_file_system::ItemStatic::BlockDevice(Box::leak(Box::new(
+            MemoryDevice::<512>::new(512),
+        ))),
     )
     .await
     .unwrap();
@@ -6829,11 +6835,19 @@ async fn zero_sized_devices_release_references_on_their_own_mount() {
         .await
         .unwrap();
     virtual_file_system
-        .mount_block_device(task, "/block_a", zero_sized_device::Device)
+        .mount_static(
+            task,
+            "/block_a",
+            virtual_file_system::ItemStatic::BlockDevice(&zero_sized_device::Device),
+        )
         .await
         .unwrap();
     virtual_file_system
-        .mount_block_device(task, "/block_b", zero_sized_device::Device)
+        .mount_static(
+            task,
+            "/block_b",
+            virtual_file_system::ItemStatic::BlockDevice(&zero_sized_device::Device),
+        )
         .await
         .unwrap();
 
