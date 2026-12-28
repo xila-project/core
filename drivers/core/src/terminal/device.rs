@@ -55,11 +55,14 @@ impl PendingInput {
     }
 
     /// Drop the first `count` bytes, which were fed to the line editor.
+    ///
+    /// The bytes can be a password, so the buffer keeps none of them.
     fn consume(&mut self, count: usize) {
-        self.start = (self.start + count).min(self.end);
+        let start = self.start;
+        self.start = (start + count).min(self.end);
+        self.bytes[start..self.start].fill(0);
         if self.is_empty() {
-            self.start = 0;
-            self.end = 0;
+            *self = Self::new();
         }
     }
 
@@ -311,6 +314,9 @@ impl<I: DirectCharacterDevice, O: DirectCharacterDevice, const N: usize, const Q
                         self.feed_pending_input(state);
                         Ok(())
                     });
+                    // The stack must not keep a password.
+                    raw_buf = [0; RAW_CHUNK_CAPACITY];
+                    core::hint::black_box(&raw_buf);
 
                     if let Err(e) = feed_res {
                         return Poll::Ready(Err(e));
@@ -427,4 +433,20 @@ impl<I: DirectCharacterDevice, O: DirectCharacterDevice, const N: usize, const Q
 impl<I: DirectCharacterDevice, O: DirectCharacterDevice, const N: usize, const Q: usize>
     DirectCharacterDevice for TerminalInputDevice<I, O, N, Q>
 {
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pending_input_keeps_no_consumed_byte() {
+        let mut pending = PendingInput::new();
+        pending.append(b"password\rx");
+        pending.consume(9);
+        assert_eq!(pending.as_slice(), b"x");
+        assert_eq!(pending.bytes[..9], [0; 9]);
+        pending.consume(1);
+        assert_eq!(pending.bytes, [0; RAW_CHUNK_CAPACITY]);
+    }
 }

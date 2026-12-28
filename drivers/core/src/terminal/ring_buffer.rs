@@ -7,6 +7,8 @@
 //! [`RingBuffer::drop_oldest`] and [`RingBuffer::clear`].
 
 /// A fixed-capacity FIFO byte ring with no heap allocation.
+///
+/// The bytes can be a password, so a read and [`RingBuffer::clear`] overwrite them.
 #[derive(Debug, Clone, Copy)]
 pub struct RingBuffer<const N: usize> {
     storage: [u8; N],
@@ -59,6 +61,7 @@ impl<const N: usize> RingBuffer<N> {
 
     /// Remove every stored byte.
     pub const fn clear(&mut self) {
+        self.storage = [0; N];
         self.read_position = 0;
         self.write_position = 0;
         self.length = 0;
@@ -104,7 +107,7 @@ impl<const N: usize> RingBuffer<N> {
         if self.is_empty() {
             return None;
         }
-        let byte = self.storage[self.read_position];
+        let byte = core::mem::take(&mut self.storage[self.read_position]);
         self.read_position = (self.read_position + 1) % N;
         self.length -= 1;
         Some(byte)
@@ -116,7 +119,7 @@ impl<const N: usize> RingBuffer<N> {
     pub fn pop_slice(&mut self, out: &mut [u8]) -> usize {
         let to_read = out.len().min(self.length);
         for byte in &mut out[..to_read] {
-            *byte = self.storage[self.read_position];
+            *byte = core::mem::take(&mut self.storage[self.read_position]);
             self.read_position = (self.read_position + 1) % N;
         }
         self.length -= to_read;
@@ -224,6 +227,17 @@ mod tests {
         assert!(ring.is_empty());
         assert_eq!(ring.push_slice(b"wxyz"), 4);
         assert_eq!(drain(&mut ring), b"wxyz");
+    }
+
+    #[test]
+    fn a_read_or_cleared_byte_leaves_the_storage() {
+        let mut ring: RingBuffer<4> = RingBuffer::new();
+        ring.push_slice(b"abcd");
+        assert_eq!(ring.pop_byte(), Some(b'a'));
+        assert_eq!(ring.pop_slice(&mut [0; 2]), 2);
+        assert_eq!(ring.storage, [0, 0, 0, b'd']);
+        ring.clear();
+        assert_eq!(ring.storage, [0; 4]);
     }
 
     #[test]
