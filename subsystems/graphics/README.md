@@ -84,8 +84,8 @@ rules:
 ## Software renderer formats
 
 LVGL links blend code for each pixel format that its software renderer can
-draw. [`include/lv_conf.h`](include/lv_conf.h) sets only the formats that
-Xila draws itself:
+draw. [`include/lv_conf.h`](include/lv_conf.h) turns off each format that
+Xila does not draw itself. These formats stay on:
 
 | Format | Drawn by |
 |---|---|
@@ -466,6 +466,7 @@ An event's target may have been deleted, by safe code too, after the window queu
 ## LVGL bindings (lvgl-rust)
 
 Graphics builds LVGL 9.6 through `lvgl-rust-sys`, using `include/lv_conf.h`.
+The header holds only the options whose value differs from the default of LVGL.
 Core's LVGL header disables animated images, arc labels, image buttons,
 menus and tables. No bundled application or guest call creates these widgets.
 A consumer that supplies its own header controls which native widgets it links.
