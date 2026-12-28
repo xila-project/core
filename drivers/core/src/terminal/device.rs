@@ -108,6 +108,8 @@ impl<const N: usize, const Q: usize> TerminalState<N, Q> {
 /// `N` is the maximum line capacity in bytes (default 256).
 /// `Q` is the type-ahead completed line queue capacity in bytes (default 512).
 pub struct TerminalInputDevice<I, O, const N: usize = 256, const Q: usize = 512> {
+    #[cfg(feature = "terminal_interrupt")]
+    interrupt: Option<&'static super::TerminalInterrupt>,
     inner_in: I,
     inner_out: O,
     state: Mutex<RefCell<TerminalState<N, Q>>>,
@@ -129,10 +131,37 @@ impl<I, O, const N: usize, const Q: usize> TerminalInputDevice<I, O, N, Q> {
             )
         };
         Self {
+            #[cfg(feature = "terminal_interrupt")]
+            interrupt: None,
             inner_in,
             inner_out,
             state: Mutex::new(RefCell::new(TerminalState::new())),
         }
+    }
+
+    /// Connect the line discipline to the receive path of this console.
+    #[cfg(feature = "terminal_interrupt")]
+    pub fn enable_interrupts(
+        &mut self,
+        interrupt: &'static super::TerminalInterrupt,
+        manager: &'static task::Manager,
+    ) {
+        interrupt.initialize(manager);
+        self.interrupt = Some(interrupt);
+    }
+
+    #[cfg(feature = "terminal_interrupt")]
+    fn cancel_line(&self, state: &mut TerminalState<N, Q>) -> bool {
+        if !self
+            .interrupt
+            .is_some_and(super::TerminalInterrupt::take_cancelled)
+        {
+            return false;
+        }
+        state.editor.cancel_line();
+        state.pending_input.consume(RAW_CHUNK_CAPACITY);
+        state.reader_waker = None;
+        true
     }
 
     /// Access the underlying raw input device.
@@ -203,6 +232,11 @@ impl<I: DirectCharacterDevice, O: DirectCharacterDevice, const N: usize, const Q
             let mut data_to_return = None;
             let mut fed_pending_input = false;
             let lock_res = self.with_state(|state| {
+                #[cfg(feature = "terminal_interrupt")]
+                if self.cancel_line(state) {
+                    data_to_return = Some(Ok(0));
+                    return Ok(());
+                }
                 if state.editor.is_readable() {
                     state.reader_waker = None;
                 }
@@ -312,6 +346,18 @@ impl<I: DirectCharacterDevice, O: DirectCharacterDevice, const N: usize, const Q
         output: &mut AnyByLayout,
     ) -> Poll<Result<()>> {
         match command {
+            #[cfg(feature = "terminal_interrupt")]
+            file_system::character_device::SET_FOREGROUND_TASK::IDENTIFIER => {
+                file_system::ready(|| {
+                    let interrupt = self.interrupt.ok_or(Kind::Unsupported)?;
+                    let generation =
+                        *file_system::character_device::SET_FOREGROUND_TASK::cast_input(input)?;
+                    self.with_state(|state| {
+                        self.cancel_line(state);
+                        interrupt.select(context, generation)
+                    })
+                })
+            }
             GET_TERMINAL_ATTRIBUTES::IDENTIFIER => file_system::ready(|| {
                 let attributes = GET_TERMINAL_ATTRIBUTES::cast_output(output)?;
                 *attributes = self.with_state(|state| Ok(state.editor.attributes()))?;
@@ -323,6 +369,11 @@ impl<I: DirectCharacterDevice, O: DirectCharacterDevice, const N: usize, const Q
                     return Err(Kind::InvalidArgument);
                 }
                 let reader_waker = self.with_state(|state| {
+                    #[cfg(feature = "terminal_interrupt")]
+                    if let Some(interrupt) = self.interrupt {
+                        self.cancel_line(state);
+                        interrupt.set_canonical(attributes.is_canonical());
+                    }
                     state.editor.set_attributes(attributes);
                     Ok(if state.editor.is_readable() {
                         state.reader_waker.take()

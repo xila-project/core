@@ -50,6 +50,8 @@ log_writer = ["dep:portable-atomic-util"]
 # The line discipline of a terminal: line editing, echo, raw input and the
 # translation of line ends.
 terminal = ["dep:critical-section", "dep:shared"]
+# Control+C interrupts the foreground task of the terminal.
+terminal_interrupt = ["terminal", "dep:task", "task/terminal_interrupt"]
 hash = ["dep:device", "dep:sha2", "dep:shared"]
 bluetooth_mock = [
   "dep:bt-hci",

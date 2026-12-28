@@ -5,11 +5,15 @@
 //! [`TerminalOutputDevice`] ends each line with `\r\n`.
 
 mod device;
+#[cfg(feature = "terminal_interrupt")]
+mod interrupt;
 mod logic;
 mod output;
 mod ring_buffer;
 
 pub use device::TerminalInputDevice;
+#[cfg(feature = "terminal_interrupt")]
+pub use interrupt::TerminalInterrupt;
 pub use logic::{EchoBuffer, EchoSink, EscapeState, LineEditor, ProcessResult};
 pub use output::TerminalOutputDevice;
 pub use ring_buffer::RingBuffer;
