@@ -92,7 +92,7 @@ pub enum SessionState {
     /// Nobody signed in. The responder accepts [`Message::Authenticate`].
     SignInRequired = 1,
     /// A user signed in, but the board does not allow management sessions yet.
-    /// The responder accepts [`Message::Enable`].
+    /// The responder accepts [`Message::Describe`] and [`Message::Enable`].
     Disabled = 2,
     /// The user can read what the file permissions allow, but cannot write,
     /// remove or run.
