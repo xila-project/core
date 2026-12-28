@@ -94,7 +94,7 @@ Each rule needs a test.
 2. Give each request the number after the one before, from 1 to 255, then 1 again. Ignore an answer with another number.
 3. Without an answer, send the same frame again after 3 seconds, with the same number. The last frame of `List`, `Read` and `Describe` is not the complete answer: send these with a new number, also when a frame of the answer is damaged.
 4. Do not repeat `Run` after its `Done`, and send no frame before `Exited`. The console belongs to the program, which receives each byte as input. If the `Done` of `Run` is lost, wait for `Exited` or send Control+C: a repeat would go to the program too. The responder cannot remove it without a filter on the input of the program.
-5. Send `Authenticate` and `CreateFirstAccount` only after a `Welcome` of the locked state, and immediately after a `Hello`. The terminal echoes each byte at the prompt for the user name before the shell has the line, so a password that arrives there goes back to the host.
+5. Send `Authenticate` and `CreateFirstAccount` only after a `Welcome` of the locked state, and immediately after a `Hello`. The terminal echoes each byte at the prompt for the user name before the shell has the line, so a password that arrives there goes back to the host. The line editor of `xila-drivers-core` also stops the echo of a line after the prefix of a frame. This does not protect a frame that comes after other text on the same line.
 6. While a session is open, send `Hello` every 3 seconds when no request waits for an answer.
 7. When there is no answer to `End`, take the session as ended.
 8. On a serial bridge, refuse a user name and a password that do not fit in a frame of 256 characters, with a clear message.

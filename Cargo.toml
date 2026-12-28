@@ -41,6 +41,7 @@ audio = { package = "xila-audio", path = "libraries/audio" }
 drivers_neural_network = { package = "xila-drivers-neural-network", path = "drivers/neural_network" }
 neural_network = { package = "xila-neural-network", path = "libraries/neural_network" }
 nanoaudio = { version = "0.2.2", default-features = false }
+console_protocol = { package = "xila-console-protocol", path = "libraries/console_protocol" }
 c_support = { package = "xila-c-support", path = "libraries/c_support" }
 abi_application = { package = "xila-abi-application", path = "libraries/abi/application" }
 little_fs = { package = "xila-little-fs", path = "libraries/little_fs" }

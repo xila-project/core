@@ -840,6 +840,26 @@ fn echo_off_still_edits_the_line_silently() {
     assert_eq!(&buffer[..count], b"x y\n");
 }
 
+/// A frame can have a password. Only its prefix is visible at a prompt.
+#[test]
+fn a_console_frame_has_no_echo_after_its_prefix() {
+    let mut editor = LineEditor::<256>::new();
+    let mut echo = Vec::new();
+
+    editor.feed_slice(b"~XCAQwB\n~XX\n", &mut echo);
+    assert_eq!(echo, b"~X\r\n~XX\r\n");
+
+    let mut buffer = [0u8; 32];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"~XCAQwB\n~XX\n");
+
+    // The bell of a line that is too long is not visible either.
+    echo.clear();
+    editor.feed_slice(b"~XC", &mut echo);
+    editor.feed_slice(&[b'A'; 300], &mut echo);
+    assert_eq!(echo, b"~X");
+}
+
 #[test]
 fn echo_off_ctrl_c_writes_only_the_line_break() {
     let mut editor = LineEditor::<256>::new();

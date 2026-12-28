@@ -20,6 +20,8 @@ sha2 = { version = "0.11", optional = true }
 log = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
+# `terminal`
+console_protocol = { workspace = true, optional = true }
 # `bluetooth_mock`
 bt-hci = { workspace = true, optional = true }
 bt-hci-transport = { version = "0.1", optional = true }
@@ -49,7 +51,7 @@ log_device = [
 log_writer = ["dep:portable-atomic-util"]
 # The line discipline of a terminal: line editing, echo, raw input and the
 # translation of line ends.
-terminal = ["dep:critical-section", "dep:shared"]
+terminal = ["dep:console_protocol", "dep:critical-section", "dep:shared"]
 # Control+C interrupts the foreground task of the terminal.
 terminal_interrupt = ["terminal", "dep:task", "task/terminal_interrupt"]
 hash = ["dep:device", "dep:sha2", "dep:shared"]

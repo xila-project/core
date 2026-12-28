@@ -3267,6 +3267,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "sha2",
+ "xila-console-protocol",
  "xila-device",
  "xila-file-system",
  "xila-io-error",

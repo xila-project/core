@@ -16,6 +16,10 @@
 //!   sequences reach the reader unchanged. With echo on, each byte is written
 //!   back verbatim.
 //!
+//! A line that starts with the prefix of a console protocol frame has no echo
+//! after the prefix, as if echo were off. No person reads a frame, and it can
+//! have a password. See decision record 0469.
+//!
 //! Switching from canonical to raw mode releases the partially typed line to
 //! the reader, as POSIX does when `ICANON` is cleared.
 
@@ -213,9 +217,10 @@ impl<const N: usize, const Q: usize> LineEditor<N, Q> {
         self.attributes = attributes;
     }
 
-    /// Emit `bytes` only when echo is on.
+    /// Emit `bytes` only when echo is on and the line is not a frame.
     fn echo<E: EchoSink>(&self, echo: &mut E, bytes: &[u8]) {
-        if self.attributes.is_echo_enabled() {
+        let is_frame = self.line_buf[..self.line_len].starts_with(console_protocol::FRAME_PREFIX);
+        if self.attributes.is_echo_enabled() && !is_frame {
             echo.emit(bytes);
         }
     }
