@@ -1567,21 +1567,24 @@ async fn end_of(socket: &mut TcpSocket) -> io_error::Result<usize> {
     }
 }
 
-/// How the session of [`a_session_closes_its_connection_and_aborts_it_after_an_error`] ends.
+/// How the session of [`a_session_closes_or_aborts_its_connection`] ends.
 enum End {
     Disconnect,
+    /// The application closes the device while a publication waits for room.
+    Interrupted,
     Refused,
     InvalidPacket,
 }
 
 #[task::test]
-async fn a_session_closes_its_connection_and_aborts_it_after_an_error() {
+async fn a_session_closes_or_aborts_its_connection() {
     within(async {
         let manager = initialize().await;
         for (port, end) in [
             (51274, End::Disconnect),
             (51275, End::Refused),
             (51276, End::InvalidPacket),
+            (51279, End::Interrupted),
         ] {
             let mut listener = listen(port).await;
             let shared = Shared::new();
@@ -1606,6 +1609,17 @@ async fn a_session_closes_its_connection_and_aborts_it_after_an_error() {
                         assert_eq!(packet(&mut listener).await, [0xe0, 0]);
                         assert_eq!(end_of(&mut listener).await, Ok(0));
                     }
+                    End::Interrupted => {
+                        send(&mut listener, &[0x20, 2, 0, 0]).await;
+                        // The broker acknowledges none of the eight publications.
+                        for _ in 0..8 {
+                            shared.commands.send(publish(0b1, "n", b"1")).await;
+                            packet(&mut listener).await;
+                        }
+                        shared.commands.send(publish(0b1, "n", b"1")).await;
+                        shared.close();
+                        assert_eq!(end_of(&mut listener).await, Ok(0));
+                    }
                     End::Refused => {
                         send(&mut listener, &[0x20, 2, 0, 5]).await;
                         assert!(end_of(&mut listener).await.is_err());
@@ -1617,7 +1631,7 @@ async fn a_session_closes_its_connection_and_aborts_it_after_an_error() {
                 }
             };
             embassy_futures::join::join(client, broker).await;
-            if matches!(end, End::Disconnect) {
+            if matches!(end, End::Disconnect | End::Interrupted) {
                 assert_eq!(warning_count(), warnings);
             }
             listener.close_forced().await;
@@ -1638,8 +1652,8 @@ async fn a_plain_stream_ends_in_time_and_without_a_warning() {
                 .await
                 .is_err()
         );
-        // Drop the attempt while the connection opens.
-        let attempt = Stream::connect_tcp(manager, "127.0.0.1", 51277);
+        // Drop the attempt while the connection opens. No interface has this address.
+        let attempt = Stream::connect_tcp(manager, "192.0.2.1", 51277);
         assert!(matches!(
             select(attempt, ready(())).await,
             Either::Second(())
@@ -1666,6 +1680,27 @@ async fn a_plain_stream_ends_in_time_and_without_a_warning() {
         drop(stream);
         assert!(end_of(&mut listener).await.is_err());
         assert_eq!(warning_count(), warnings);
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+/// The stream aborts the socket only while the connection opens.
+#[task::test]
+async fn a_dropped_plain_stream_closes_with_a_warning() {
+    within(async {
+        const PORT: u16 = 51280;
+        let manager = initialize().await;
+        let mut listener = listen(PORT).await;
+        let (stream, ()) = embassy_futures::join::join(
+            Stream::connect_tcp(manager, "127.0.0.1", PORT),
+            accept(&mut listener, PORT),
+        )
+        .await;
+        let warnings = warning_count();
+        drop(stream.unwrap());
+        assert_eq!(warning_count(), warnings + 1);
+        assert_eq!(end_of(&mut listener).await, Ok(0));
         listener.close_forced().await;
     })
     .await;

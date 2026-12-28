@@ -26,19 +26,24 @@
 //! command that cannot fit an empty buffer. See "Size of a command".
 //!
 //! The application writes `DISCONNECT`, or closes the device, to end the session. When the
-//! application closes the device, the session sends the commands that the device accepted, for
-//! at most two seconds after the close, then sends the `DISCONNECT` packet. A session with a
-//! last will sends that packet only after the `DISCONNECT` command. After a close without this
-//! command, the broker publishes the will. A connection that is
-//! still under way keeps its limit of fifteen seconds. The name resolution, the connection, the
-//! TLS handshake and the MQTT handshake share that limit, so a close during the connection
-//! takes at most fifteen seconds. It does not wait for acknowledgements.
+//! application closes the device, the session sends the commands that the device accepted: the
+//! command that runs has two seconds to finish, and the commands that wait have two more. The
+//! session then sends the `DISCONNECT` packet. A session with a last will sends that packet
+//! only after the `DISCONNECT` command. After a close without this command, the broker
+//! publishes the will. A connection that is still under way keeps its limit of fifteen
+//! seconds. The name resolution, the connection, the TLS handshake and the MQTT handshake
+//! share that limit. The session does not wait for acknowledgements.
 //! The application must write `DISCONNECT` and read until `DISCONNECTED` when it needs the end
 //! state of the session. It must wait for the results of its commands before `DISCONNECT`.
 //!
 //! A session without an error then closes the connection, over TLS with `close_notify`. It
-//! waits at most two seconds for the broker, then aborts the connection. A session with an
-//! error aborts it at once.
+//! waits at most two seconds for the broker, then aborts the connection. When a command does
+//! not finish in time after a close of the device, the session sends no `DISCONNECT` packet,
+//! but closes the connection in the same way. A session with another error aborts it at once.
+//!
+//! The `DISCONNECT` packet also has two seconds. Thus a session with a connection ends at most
+//! eight seconds after a close of the device, and at most four seconds after the `DISCONNECT`
+//! command. A close while the connection opens takes at most 21 seconds.
 //!
 //! # Readiness
 //!

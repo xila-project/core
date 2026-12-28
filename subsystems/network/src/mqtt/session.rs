@@ -299,8 +299,7 @@ async fn execute(
         session.connect(&mut stream).await.map_err(error_kind)
     })
     .await
-    .map_err(|_| Kind::TimedOut)
-    .and_then(|connected| connected);
+    .unwrap_or(Err(Kind::TimedOut));
     // A block, and not a future of its own, which would make the session task larger. Each
     // failure leaves the block and reaches the close.
     let result = 'session: {
@@ -332,9 +331,11 @@ async fn execute(
         }
         Ok(())
     };
+    // `Interrupted` means that a command did not finish in time after the close of the device.
+    // The connection still works, and the close sends the bytes that wait in the socket.
     stream
         .end(
-            result.is_ok(),
+            matches!(result, Ok(()) | Err(Kind::Interrupted)),
             embassy_time::Duration::try_from(CLOSE_TIMEOUT).unwrap(),
         )
         .await;
@@ -354,7 +355,8 @@ async fn send_event(shared: &Shared, event: Vec<u8>) {
 ///
 /// A command comes before the incoming packets, so that a broker that never pauses does not
 /// delay the commands. After the application closes the device, the commands that the device
-/// accepted still run, within [`CLOSE_TIMEOUT`].
+/// accepted still run. The command that runs and the commands that wait each have
+/// [`CLOSE_TIMEOUT`].
 pub(super) async fn serve(
     shared: &Shared,
     connection: &mut Connection<'_, '_, impl Io<Error = Kind>>,

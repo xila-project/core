@@ -1096,7 +1096,7 @@ pub(crate) mod native {
                 }
                 // The server does not answer.
                 Failure::TimeLimit => {
-                    let connect = service.connect("127.0.0.1", port, Duration::from_millis(300));
+                    let connect = service.connect("127.0.0.1", port, Duration::from_secs(1));
                     let accept = socket.accept(None::<crate::IpAddress>, port_number);
                     let (connection, accepted) = embassy_futures::join::join(connect, accept).await;
                     accepted.unwrap();
@@ -1130,6 +1130,21 @@ pub(crate) mod native {
             assert_eq!(testing_support::logger::warning_count(), warnings);
             socket.close_forced().await;
         }
+        server.remove(manager).await;
+    }
+
+    /// The service aborts the socket only while the connection opens.
+    #[task::test]
+    async fn a_dropped_connection_closes_with_a_warning() {
+        let manager = crate::tests::initialize().await;
+        let server = TrustedServer::install(manager).await;
+        let (connection, mut peer) = Peer::connect(&server, 51281).await;
+        let warnings = testing_support::logger::warning_count();
+        drop(connection);
+        assert_eq!(testing_support::logger::warning_count(), warnings + 1);
+        assert_eq!(end_of(&mut peer.socket).await, Ok(0));
+        peer.socket.close().await;
+        expect_free_slot(server.service).await;
         server.remove(manager).await;
     }
 
