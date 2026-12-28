@@ -1028,6 +1028,111 @@ pub(crate) mod native {
             .unwrap();
     }
 
+    /// Read `socket` until the connection ends. A closed connection gives `Ok(0)`, and an
+    /// aborted connection gives an error.
+    async fn end_of(socket: &mut TcpSocket) -> Result<usize> {
+        let mut bytes = [0; 512];
+        loop {
+            match socket.read(&mut bytes).await {
+                Ok(count) if count > 0 => {}
+                end => return end,
+            }
+        }
+    }
+
+    enum Failure {
+        RefusedCertificate,
+        TimeLimit,
+        CancelledCaller,
+    }
+
+    /// The server keeps its end open. A socket that the client closes and does not abort
+    /// then holds its slot for 15 seconds.
+    #[task::test]
+    async fn a_failed_connection_frees_its_slot_without_a_warning() {
+        let manager = crate::tests::initialize().await;
+        let server = TrustedServer::install(manager).await;
+        let service = server.service;
+        let mut warnings = testing_support::logger::warning_count();
+
+        // Nothing listens on this port, so the TCP connection fails.
+        let refused = service.connect("127.0.0.1", 51270, Duration::from_secs(5));
+        assert!(refused.await.is_err());
+        expect_free_slot(service).await;
+        assert_eq!(testing_support::logger::warning_count(), warnings);
+
+        for (port, failure) in [
+            (51271, Failure::RefusedCertificate),
+            (51272, Failure::TimeLimit),
+            (51273, Failure::CancelledCaller),
+        ] {
+            let mut socket = manager.new_tcp_socket(1024, 1024, None).await.unwrap();
+            socket
+                .with_mutable(|socket| socket.listen(port).unwrap())
+                .await;
+            let port_number = crate::Port::from_inner(port);
+            let end = match failure {
+                // The certificate of the server does not name this address.
+                Failure::RefusedCertificate => {
+                    let connect = service.connect("127.0.0.2", port, Duration::from_secs(5));
+                    let serve = async {
+                        let address = None::<crate::IpAddress>;
+                        socket.accept(address, port_number).await.unwrap();
+                        let mut peer = Peer {
+                            socket,
+                            server: ServerConnection::new(server.configuration.clone()).unwrap(),
+                        };
+                        loop {
+                            peer.send().await;
+                            match peer.receive().await {
+                                Ok(true) => {}
+                                end => return (peer.socket, end.map(usize::from)),
+                            }
+                        }
+                    };
+                    let (connection, end) = embassy_futures::join::join(connect, serve).await;
+                    assert!(connection.is_err());
+                    end
+                }
+                // The server does not answer.
+                Failure::TimeLimit => {
+                    let connect = service.connect("127.0.0.1", port, Duration::from_millis(300));
+                    let accept = socket.accept(None::<crate::IpAddress>, port_number);
+                    let (connection, accepted) = embassy_futures::join::join(connect, accept).await;
+                    accepted.unwrap();
+                    assert!(matches!(connection, Err(Kind::TimedOut)));
+                    let end = end_of(&mut socket).await;
+                    (socket, end)
+                }
+                Failure::CancelledCaller => {
+                    let connect = service.connect("127.0.0.1", port, Duration::from_secs(30));
+                    let cancel = async {
+                        let address = None::<crate::IpAddress>;
+                        socket.accept(address, port_number).await.unwrap();
+                        task::sleep(Duration::from_millis(100)).await;
+                    };
+                    // `select` drops both futures, and thus the connection attempt.
+                    let outcome = embassy_futures::select::select(connect, cancel).await;
+                    assert!(matches!(
+                        outcome,
+                        embassy_futures::select::Either::Second(())
+                    ));
+                    drop(outcome);
+                    let end = end_of(&mut socket).await;
+                    (socket, end)
+                }
+            };
+            let (mut socket, end) = end;
+            assert!(end.is_err(), "the client did not abort: {end:?}");
+            expect_free_slot(service).await;
+            // TLS reports the refused certificate. The socket adds no warning.
+            warnings += usize::from(matches!(failure, Failure::RefusedCertificate));
+            assert_eq!(testing_support::logger::warning_count(), warnings);
+            socket.close_forced().await;
+        }
+        server.remove(manager).await;
+    }
+
     #[task::test]
     async fn close_sends_the_waiting_data_and_close_notify() {
         let manager = crate::tests::initialize().await;

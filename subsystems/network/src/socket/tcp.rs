@@ -10,15 +10,35 @@ use embassy_futures::block_on;
 use io_error::{Kind, Result};
 use smoltcp::socket::tcp;
 
-#[repr(transparent)]
 pub struct TcpSocket {
     context: SocketContext,
+    /// Set while a connection is not established. See [`abort_on_drop`](Self::abort_on_drop).
+    abort_on_drop: bool,
 }
 
 impl TcpSocket {
     pub(crate) fn new(context: SocketContext) -> Self {
-        Self { context }
+        Self {
+            context,
+            abort_on_drop: false,
+        }
     }
+
+    /// Let a drop abort the connection, without a warning. Set this while a
+    /// connection is not established: a failed or cancelled connection then
+    /// frees the socket at once. A drop cannot wait, so it cannot close.
+    #[cfg_attr(
+        not(any(
+            feature = "mqtt",
+            feature = "tcp_client_device",
+            feature = "transport_layer_security"
+        )),
+        expect(dead_code, reason = "no client is built")
+    )]
+    pub(crate) fn abort_on_drop(&mut self, abort: bool) {
+        self.abort_on_drop = abort;
+    }
+
     #[cfg(feature = "transport_layer_security")]
     pub(crate) fn retain_tls_slot(&mut self, slot: crate::tls::ConnectionSlot) {
         self.context.tls_slot = Some(slot);
@@ -362,8 +382,14 @@ impl Drop for TcpSocket {
         if self.context.closed {
             return;
         }
-        log::warning!("TCP socket dropped without being closed. Forcing closure.");
-        block_on(self.with_mutable(tcp::Socket::close));
+        // One `block_on` serves both ends, which saves flash.
+        let end: fn(&mut tcp::Socket<'static>) = if self.abort_on_drop {
+            tcp::Socket::abort
+        } else {
+            log::warning!("TCP socket dropped without being closed. Forcing closure.");
+            tcp::Socket::close
+        };
+        block_on(self.with_mutable(end));
     }
 }
 

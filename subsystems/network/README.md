@@ -90,7 +90,8 @@ and restart the device. See
 [0448](../../documentation/decisions/0448-keep-a-lower-limit-of-the-time-from-certificates.md).
 
 `Service::connect` waits for a slot, resolves and connects to the server, then
-authenticates it before returning a byte stream. Use the host name from the
+authenticates it before returning a byte stream. A failed connection, the time
+limit and a cancelled call abort the socket. Use the host name from the
 request as the server name. The stream implements `embedded_io_async`. The
 caller limits read and write times and drops the stream when it cancels a
 write. Call `Connection::close` at the end of each connection, also after an

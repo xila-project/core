@@ -36,6 +36,10 @@
 //! The application must write `DISCONNECT` and read until `DISCONNECTED` when it needs the end
 //! state of the session. It must wait for the results of its commands before `DISCONNECT`.
 //!
+//! A session without an error then closes the connection, over TLS with `close_notify`. It
+//! waits at most two seconds for the broker, then aborts the connection. A session with an
+//! error aborts it at once.
+//!
 //! # Readiness
 //!
 //! A readiness probe looks at the session of its opening. During a session, the device is ready
