@@ -115,3 +115,42 @@ define_command!(GET_VOLUME, Read, kind::AUDIO, 0x05, (), u8);
 define_command!(START, Write, kind::AUDIO, 0x06, (), ());
 define_command!(STOP, Write, kind::AUDIO, 0x07, (), ());
 define_command!(GET_UNDERRUNS, Read, kind::AUDIO, 0x08, (), u32);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::mem::offset_of;
+    use file_system::ControlCommand;
+
+    #[test]
+    fn sample_formats_keep_their_values() {
+        assert_eq!(SampleFormat::U8 as u8, 0);
+        assert_eq!(SampleFormat::I16 as u8, 1);
+        assert_eq!(SampleFormat::I24 as u8, 2);
+        assert_eq!(SampleFormat::I32 as u8, 3);
+        assert_eq!(SampleFormat::F32 as u8, 4);
+    }
+
+    #[test]
+    fn configuration_keeps_its_layout() {
+        assert_eq!(size_of::<Configuration>(), 8);
+        assert_eq!(offset_of!(Configuration, sample_rate), 0);
+        assert_eq!(offset_of!(Configuration, channels), 4);
+        assert_eq!(offset_of!(Configuration, format), 5);
+        assert_eq!(offset_of!(Configuration, reserved), 6);
+    }
+
+    /// An identifier holds the direction (bit 30 for a read, bit 31 for a
+    /// write), the size of the payload, the kind of the device and the number.
+    #[test]
+    fn commands_keep_their_identifiers() {
+        assert_eq!(SET_CONFIGURATION::IDENTIFIER.raw(), 0x8008_4101);
+        assert_eq!(GET_CONFIGURATION::IDENTIFIER.raw(), 0x4008_4102);
+        assert_eq!(GET_WRITABLE::IDENTIFIER.raw(), 0x4004_4103);
+        assert_eq!(SET_VOLUME::IDENTIFIER.raw(), 0x8001_4104);
+        assert_eq!(GET_VOLUME::IDENTIFIER.raw(), 0x4001_4105);
+        assert_eq!(START::IDENTIFIER.raw(), 0x8000_4106);
+        assert_eq!(STOP::IDENTIFIER.raw(), 0x8000_4107);
+        assert_eq!(GET_UNDERRUNS::IDENTIFIER.raw(), 0x4004_4108);
+    }
+}
