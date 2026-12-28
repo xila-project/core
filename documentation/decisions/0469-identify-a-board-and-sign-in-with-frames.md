@@ -36,7 +36,7 @@ Move the console protocol to version 5 with no support for version 4.
 - **Session state.** One byte of `Welcome` replaces the byte that told only whether the user is privileged. The host needs it to select the next request: `AccountRequired`, `SignInRequired`, `Disabled`, `Unprivileged` or `Privileged`.
 - **Properties.** `property.rs` lists the identifiers. The host ignores an unknown identifier, so a new property needs no new version. A value is text for a program and is never translated.
 - **Unknown requests.** The responder answers a frame with a correct checksum and an unknown content with `Failure(InvalidRequest)`. A later version can thus add a request, and the host knows at once that a board does not have it.
-- **Failure codes.** `AuthenticationFailed` and `RetryLater` are new. An unknown code decodes to `Failed`.
+- **Failure codes.** `AuthenticationFailed` is new. It is also the answer when there were too many attempts. An unknown code decodes to `Failed`.
 - **Test vectors.** `vectors.txt` has a frame for each message, for implementations in other languages. It does not have the messages of the `debugging` feature.
 
 ### Numbered requests
@@ -70,7 +70,7 @@ Each rule needs a test.
 3. Without the marker file, a signed-in session is in the state `Disabled`. Refuse each request except `Hello`, `Enable` and `End`. The services are empty. `Enable` needs a member of `sudo`.
 4. After the sign-in, refuse `Authenticate` and `CreateFirstAccount` without a check of the password.
 5. Refuse `Authenticate` with the same code, the same text and the time of a wrong password for an unknown account, a wrong password, a disabled login and an account without a password.
-6. Count each refused name in the same way for the retry limit. The login in the shell does not count an account without a password. If the responder does the same, only this account never gets `RetryLater`, and four attempts show it.
+6. Count each refused name in the same way for the retry limit. The login in the shell does not count an account without a password. If the responder does the same, only this account never reaches the limit. The limit also forgets the count of an invented name before the count of an account. Give a refusal by the limit the same code, the same text and the same time as each other refusal.
 7. Create the first account with `authentication::user::create_first_user` and sign in with it. The check for an account and the creation are one operation under the lock of the accounts, so one of two requests at the same time is refused. Refuse a control character in the password, because nobody can type it at a prompt.
 8. Answer the `Hello` that started the responder, with its number.
 9. Keep nothing at the start. Treat the number of the last request as a repeat, except for `Hello`, which replaces the kept number and frame.
