@@ -31,8 +31,13 @@ impl Stream {
             let mut socket = manager
                 .new_tcp_socket(SOCKET_BUFFER_SIZE, SOCKET_BUFFER_SIZE, None)
                 .await?;
+            // A failure and a cancelled call drop the socket.
+            socket.abort_on_drop(true);
             match socket.connect(address, port).await {
-                Ok(()) => return Ok(Self::Tcp(socket)),
+                Ok(()) => {
+                    socket.abort_on_drop(false);
+                    return Ok(Self::Tcp(socket));
+                }
                 Err(error) => last_error = error,
             }
         }
@@ -77,6 +82,35 @@ impl Stream {
         socket
             .set_timeout(Some(crate::Duration::from_milliseconds(3 * milliseconds)))
             .await;
+    }
+}
+
+#[cfg(feature = "mqtt")]
+impl Stream {
+    /// End the connection. With `clean`, close it: the peer gets the data that waits, then
+    /// the end of the stream. Abort it without `clean`, and when the close takes too long.
+    /// `limit` applies to a plain connection. A TLS connection has the limit of its `close`.
+    pub(crate) async fn end(&mut self, clean: bool, limit: embassy_time::Duration) {
+        match self {
+            Self::Tcp(socket) => {
+                let closed = clean
+                    && matches!(
+                        embassy_time::with_timeout(limit, async {
+                            socket.close().await;
+                            socket.flush().await
+                        })
+                        .await,
+                        Ok(Ok(()))
+                    );
+                if !closed {
+                    socket.close_forced().await;
+                }
+            }
+            #[cfg(feature = "transport_layer_security")]
+            Self::Tls(connection) if clean => connection.close().await,
+            #[cfg(feature = "transport_layer_security")]
+            Self::Tls(connection) => connection.socket_mut().close_forced().await,
+        }
     }
 }
 

@@ -6,21 +6,27 @@
 extern crate std;
 
 use alloc::vec::Vec;
-use core::{future::Future, future::poll_fn, time::Duration};
+use core::{
+    future::{Future, poll_fn, ready},
+    time::Duration,
+};
 
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use file_system::{BaseOperations, CharacterDevice, Context, ReadyEvents};
 use io_error::Kind;
 use minimq::{Buffers, ConfigBuilder, Protocol, Session};
+use testing_support::logger::warning_count;
+use zeroize::Zeroizing;
 
 use super::{
     frame::{self, Command},
-    session::{Shared, serve},
+    session::{self, Shared, serve},
     *,
 };
 use crate::{
     Port, TcpSocket,
+    stream::Stream,
     tests::{initialize, task_manager, wait_ready},
 };
 
@@ -1544,6 +1550,162 @@ fn malformed_wills_are_rejected() {
     }
 }
 
+#[cfg(feature = "transport_layer_security")]
+const NO_TLS: session::Tls = None;
+#[cfg(not(feature = "transport_layer_security"))]
+const NO_TLS: session::Tls = ();
+
+/// Read until the connection ends. A closed connection gives `Ok(0)`, and an aborted
+/// connection gives an error.
+async fn end_of(socket: &mut TcpSocket) -> io_error::Result<usize> {
+    let mut bytes = [0; 64];
+    loop {
+        match socket.read(&mut bytes).await {
+            Ok(count) if count > 0 => {}
+            end => return end,
+        }
+    }
+}
+
+/// How the session of [`a_session_closes_or_aborts_its_connection`] ends.
+enum End {
+    Disconnect,
+    /// The application closes the device while a publication waits for room.
+    Interrupted,
+    Refused,
+    InvalidPacket,
+}
+
+#[task::test]
+async fn a_session_closes_or_aborts_its_connection() {
+    within(async {
+        let manager = initialize().await;
+        for (port, end) in [
+            (51274, End::Disconnect),
+            (51275, End::Refused),
+            (51276, End::InvalidPacket),
+            (51279, End::Interrupted),
+        ] {
+            let mut listener = listen(port).await;
+            let shared = Shared::new();
+            if matches!(end, End::Disconnect) {
+                shared.commands.try_send(build(0x05, b"")).unwrap();
+            }
+            let warnings = warning_count();
+            // The session runs on the thread of the test, which thus counts its warnings.
+            let client = session::run(
+                manager,
+                NO_TLS,
+                &shared,
+                Configuration::DEFAULT,
+                Zeroizing::new(connect(4, 1, 0, port, "x")),
+            );
+            let broker = async {
+                accept(&mut listener, port).await;
+                packet(&mut listener).await;
+                match end {
+                    End::Disconnect => {
+                        send(&mut listener, &[0x20, 2, 0, 0]).await;
+                        assert_eq!(packet(&mut listener).await, [0xe0, 0]);
+                        assert_eq!(end_of(&mut listener).await, Ok(0));
+                    }
+                    End::Interrupted => {
+                        send(&mut listener, &[0x20, 2, 0, 0]).await;
+                        // The broker acknowledges none of the eight publications.
+                        for _ in 0..8 {
+                            shared.commands.send(publish(0b1, "n", b"1")).await;
+                            packet(&mut listener).await;
+                        }
+                        shared.commands.send(publish(0b1, "n", b"1")).await;
+                        shared.close();
+                        assert_eq!(end_of(&mut listener).await, Ok(0));
+                    }
+                    End::Refused => {
+                        send(&mut listener, &[0x20, 2, 0, 5]).await;
+                        assert!(end_of(&mut listener).await.is_err());
+                    }
+                    End::InvalidPacket => {
+                        send(&mut listener, &[0x20, 2, 0, 0, 0, 0]).await;
+                        assert!(end_of(&mut listener).await.is_err());
+                    }
+                }
+            };
+            embassy_futures::join::join(client, broker).await;
+            if matches!(end, End::Disconnect | End::Interrupted) {
+                assert_eq!(warning_count(), warnings);
+            }
+            listener.close_forced().await;
+        }
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_plain_stream_ends_in_time_and_without_a_warning() {
+    within(async {
+        let manager = initialize().await;
+        let warnings = warning_count();
+
+        // Nothing listens on this port.
+        assert!(
+            Stream::connect_tcp(manager, "127.0.0.1", 51277)
+                .await
+                .is_err()
+        );
+        // Drop the attempt while the connection opens. No interface has this address.
+        let attempt = Stream::connect_tcp(manager, "192.0.2.1", 51277);
+        assert!(matches!(
+            select(attempt, ready(())).await,
+            Either::Second(())
+        ));
+
+        // The peer reads nothing and its buffer is small, so the close cannot finish.
+        const PORT: u16 = 51278;
+        let mut listener = manager.new_tcp_socket(64, 64, None).await.unwrap();
+        listener
+            .with_mutable(|socket| socket.listen(PORT).unwrap())
+            .await;
+        let (stream, ()) = embassy_futures::join::join(
+            Stream::connect_tcp(manager, "127.0.0.1", PORT),
+            accept(&mut listener, PORT),
+        )
+        .await;
+        let mut stream = stream.unwrap();
+        embedded_io_async::Write::write_all(&mut stream, &[0; 512])
+            .await
+            .unwrap();
+        stream
+            .end(true, embassy_time::Duration::from_millis(200))
+            .await;
+        drop(stream);
+        assert!(end_of(&mut listener).await.is_err());
+        assert_eq!(warning_count(), warnings);
+        listener.close_forced().await;
+    })
+    .await;
+}
+
+/// The stream aborts the socket only while the connection opens.
+#[task::test]
+async fn a_dropped_plain_stream_closes_with_a_warning() {
+    within(async {
+        const PORT: u16 = 51280;
+        let manager = initialize().await;
+        let mut listener = listen(PORT).await;
+        let (stream, ()) = embassy_futures::join::join(
+            Stream::connect_tcp(manager, "127.0.0.1", PORT),
+            accept(&mut listener, PORT),
+        )
+        .await;
+        let warnings = warning_count();
+        drop(stream.unwrap());
+        assert_eq!(warning_count(), warnings + 1);
+        assert_eq!(end_of(&mut listener).await, Ok(0));
+        listener.close_forced().await;
+    })
+    .await;
+}
+
 /// The scripted broker behind a TLS server.
 #[cfg(all(
     feature = "transport_layer_security",
@@ -1620,6 +1782,22 @@ mod tls {
             self.server.writer().write_all(bytes).unwrap();
             self.flush().await;
         }
+
+        /// Read until the client closed. Return whether `close_notify` came first.
+        async fn closed_with_close_notify(&mut self) -> bool {
+            loop {
+                let mut records = [0; 512];
+                let count = self.socket.read(&mut records).await.unwrap();
+                let mut records = &records[..count];
+                while !records.is_empty() {
+                    self.server.read_tls(&mut records).unwrap();
+                    self.server.process_new_packets().unwrap();
+                }
+                if count == 0 {
+                    return self.server.process_new_packets().unwrap().peer_has_closed();
+                }
+            }
+        }
     }
 
     #[task::test]
@@ -1673,6 +1851,7 @@ mod tls {
                 .await
                 .unwrap();
             assert_eq!(broker.packet().await, [0xe0, 0]);
+            assert!(broker.closed_with_close_notify().await);
             assert_eq!(event(&device, &mut context, 64).await, [0x83, 2, 0, 0, 0]);
             device.close(&mut context).unwrap();
             broker.socket.close_forced().await;

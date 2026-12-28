@@ -155,6 +155,9 @@ impl Service {
     /// Resolve the peer and return an authenticated connection. Wait for a slot
     /// before allocating socket or TLS buffers. Each socket keeps its slot
     /// until the stack reclaims its buffers, including after drop or cancellation.
+    ///
+    /// A failure, the time limit and a cancelled call abort the socket. The stack
+    /// reclaims it when the reset left, at most 15 seconds later.
     pub async fn connect(
         &'static self,
         host: &str,
@@ -183,9 +186,12 @@ impl Service {
                         .new_tcp_socket(SOCKET_CAPACITY, SOCKET_CAPACITY, None)
                         .await?;
                     socket.retain_tls_slot(slot);
+                    // A failure, the time limit and a cancelled call drop the socket.
+                    socket.abort_on_drop(true);
                     let error = match socket.connect(address, port).await {
                         Ok(()) => {
-                            let session = self.open(Socket(socket), name).await?;
+                            let mut session = self.open(Socket(socket), name).await?;
+                            session.transport_mut().0.abort_on_drop(false);
                             return Ok(Connection { session });
                         }
                         Err(error) => error,

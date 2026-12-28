@@ -286,34 +286,60 @@ async fn execute(
 
     // One time limit covers name resolution, the connection, the TLS handshake and the MQTT
     // handshake.
-    let mut connection = embassy_time::with_timeout(
-        embassy_time::Duration::try_from(CONNECT_TIMEOUT).unwrap(),
-        async {
-            let mut stream = open_stream(manager, tls, &connect).await?;
-            // The client library sends no ping while the application publishes often, and
-            // waits without a limit for an acknowledgement. The socket finds a lost network.
-            stream.set_keep_alive(connect.keep_alive).await;
-            session.connect(stream).await.map_err(error_kind)
-        },
-    )
+    let deadline =
+        embassy_time::Instant::now() + embassy_time::Duration::try_from(CONNECT_TIMEOUT).unwrap();
+    let mut stream = embassy_time::with_deadline(deadline, open_stream(manager, tls, &connect))
+        .await
+        .map_err(|_| Kind::TimedOut)??;
+    // The client library borrows the stream, so that each end of the session reaches the close.
+    let connected = embassy_time::with_deadline(deadline, async {
+        // The client library sends no ping while the application publishes often, and
+        // waits without a limit for an acknowledgement. The socket finds a lost network.
+        stream.set_keep_alive(connect.keep_alive).await;
+        session.connect(&mut stream).await.map_err(error_kind)
+    })
     .await
-    .map_err(|_| Kind::TimedOut)??;
-    drop(connect_frame);
+    .unwrap_or(Err(Kind::TimedOut));
+    // A block, and not a future of its own, which would make the session task larger. Each
+    // failure leaves the block and reaches the close.
+    let result = 'session: {
+        let mut connection = match connected {
+            Ok(connection) => connection,
+            Err(error) => break 'session Err(error),
+        };
+        drop(connect_frame);
 
-    let resumed = connection.connect_event() == ConnectEvent::Reconnected;
-    send_event(shared, frame::connected(resumed)?).await;
+        let resumed = connection.connect_event() == ConnectEvent::Reconnected;
+        match frame::connected(resumed) {
+            Ok(event) => send_event(shared, event).await,
+            Err(error) => break 'session Err(error),
+        }
 
-    let requested = serve(shared, &mut connection).await?;
-    // The broker discards the will when it receives the `DISCONNECT` packet.
-    if requested || !has_will {
-        // Best effort: the broker also detects a closed connection.
-        let _ = embassy_time::with_timeout(
+        let requested = match serve(shared, &mut connection).await {
+            Ok(requested) => requested,
+            Err(error) => break 'session Err(error),
+        };
+        // The broker discards the will when it receives the `DISCONNECT` packet. It publishes
+        // the will when the connection closes without this packet.
+        if requested || !has_will {
+            // Best effort: the broker also detects a closed connection.
+            let _ = embassy_time::with_timeout(
+                embassy_time::Duration::try_from(CLOSE_TIMEOUT).unwrap(),
+                connection.disconnect(),
+            )
+            .await;
+        }
+        Ok(())
+    };
+    // `Interrupted` means that a command did not finish in time after the close of the device.
+    // The connection still works, and the close sends the bytes that wait in the socket.
+    stream
+        .end(
+            matches!(result, Ok(()) | Err(Kind::Interrupted)),
             embassy_time::Duration::try_from(CLOSE_TIMEOUT).unwrap(),
-            connection.disconnect(),
         )
         .await;
-    }
-    Ok(())
+    result
 }
 
 /// Queue an event for the application. Drop it when the application closed the device.
@@ -329,7 +355,8 @@ async fn send_event(shared: &Shared, event: Vec<u8>) {
 ///
 /// A command comes before the incoming packets, so that a broker that never pauses does not
 /// delay the commands. After the application closes the device, the commands that the device
-/// accepted still run, within [`CLOSE_TIMEOUT`].
+/// accepted still run. The command that runs and the commands that wait each have
+/// [`CLOSE_TIMEOUT`].
 pub(super) async fn serve(
     shared: &Shared,
     connection: &mut Connection<'_, '_, impl Io<Error = Kind>>,
