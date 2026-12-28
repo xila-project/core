@@ -134,6 +134,13 @@ impl InternalAttributes {
         self.kind().map(drop)
     }
 
+    /// The 48 bytes that storage holds for these attributes.
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        // SAFETY: the structure is `repr(C)`, has no padding (see the size
+        // assertion) and all its fields are plain integers.
+        unsafe { core::slice::from_raw_parts((self as *const Self).cast(), size_of::<Self>()) }
+    }
+
     /// A write stores the known fields only, so it must not state a later
     /// version. Call this after each load from storage.
     pub(crate) fn drop_later_version(&mut self) {

@@ -25,6 +25,7 @@ use configuration::Configuration;
 use directory::Directory;
 use error::convert_result;
 use file::File;
+pub use file::MAXIMUM_SAVE_SIZE;
 pub use file_system::{FileSystem, Options, mount_disk};
 use flags::convert_flags;
 mod stubs;
