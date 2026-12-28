@@ -4,6 +4,7 @@
 - Status: Accepted
 - Issue: [Platforms #450](https://github.com/xila-project/platforms/issues/450)
 - Updates: [0347. Transfer files over the console](0347-transfer-files-over-the-console.md)
+- Updated by: [0469. Identify a board and sign in with frames](0469-identify-a-board-and-sign-in-with-frames.md) (sign-in, numbered requests)
 - Related: [0358. Optional graphics diagnostics](0358-optional-graphics-diagnostics.md)
 
 ## Context
