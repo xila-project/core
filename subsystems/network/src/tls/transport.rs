@@ -20,6 +20,7 @@ enum Operation<'a> {
     Handshake,
     Read(&'a mut [u8]),
     Write(&'a [u8]),
+    Close,
 }
 
 enum Action {
@@ -83,7 +84,6 @@ impl<T: Transport> Session<T> {
         })
     }
 
-    #[cfg(feature = "mqtt")]
     pub(super) fn transport_mut(&mut self) -> &mut T {
         &mut self.transport
     }
@@ -167,6 +167,12 @@ impl<T: Transport> Session<T> {
     pub(super) async fn flush(&mut self) -> Result<()> {
         self.transmit().await?;
         self.transport.flush().await
+    }
+
+    /// Give the records that wait and `close_notify` to the transport.
+    pub(super) async fn close(&mut self) -> Result<()> {
+        self.transfer(Operation::Close).await?;
+        self.transmit().await
     }
 
     async fn transfer(&mut self, mut operation: Operation<'_>) -> Result<usize> {
@@ -325,11 +331,23 @@ impl<T: Transport> Session<T> {
                         .map_err(|_| Kind::ProtocolError)?;
                     Ok(Action::Written(source.len()))
                 }
+                Operation::Close => {
+                    self.pending = data
+                        .queue_close_notify(&mut self.outgoing)
+                        .map_err(|_| Kind::ProtocolError)?;
+                    Ok(Action::Written(0))
+                }
             },
-            ConnectionState::PeerClosed | ConnectionState::Closed => {
+            state @ (ConnectionState::PeerClosed | ConnectionState::Closed) => {
                 self.peer_closed = true;
                 match operation {
                     Operation::Read(_) => Ok(Action::Finished(0)),
+                    // Rustls reports the close of the peer one time. Then it permits
+                    // our `close_notify`. `Closed` means that we sent it.
+                    Operation::Close if matches!(state, ConnectionState::PeerClosed) => {
+                        Ok(Action::Continue)
+                    }
+                    Operation::Close => Ok(Action::Finished(0)),
                     _ => Ok(Action::PeerClosed),
                 }
             }

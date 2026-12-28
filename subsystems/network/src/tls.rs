@@ -35,6 +35,8 @@ const RECEIVE_CAPACITY: usize = 16_384 + 256 + 5;
 const TRANSMIT_CAPACITY: usize = 3072;
 const MAXIMUM_PLAINTEXT_WRITE: usize = 2048;
 const SOCKET_CAPACITY: usize = 4096;
+/// Time limit of [`Connection::close`].
+const CLOSE_TIMEOUT: embassy_time::Duration = embassy_time::Duration::from_secs(2);
 type Slots = FairSemaphore<CriticalSectionRawMutex, 8>;
 pub(crate) type ConnectionSlot = SemaphoreReleaser<'static, Slots>;
 
@@ -233,12 +235,34 @@ impl Service {
 ///
 /// After an error of the TLS protocol, each `write` returns the same error. A `read`
 /// returns it after the unread plaintext.
+///
+/// Call [`close`](Self::close) at the end of each connection, also after an error. A drop
+/// cannot wait: a dropped connection sends no `close_notify`, and its socket writes a
+/// warning.
 pub struct Connection {
     session: transport::Session<Socket>,
 }
 
-#[cfg(feature = "mqtt")]
 impl Connection {
+    /// Send the records that wait and `close_notify`, close the socket and wait until
+    /// the peer acknowledged these bytes. Do not wait for the `close_notify` of the peer.
+    ///
+    /// After an error, or after 2 seconds, abort the socket: bytes that the peer did not
+    /// acknowledge are lost. Drop the connection after this call. The network stack then
+    /// frees the socket buffers and the TLS slot, within 15 seconds at most.
+    pub async fn close(&mut self) {
+        let closed = embassy_time::with_timeout(CLOSE_TIMEOUT, async {
+            self.session.close().await?;
+            let socket = self.socket_mut();
+            socket.close().await;
+            socket.flush().await
+        })
+        .await;
+        if !matches!(closed, Ok(Ok(()))) {
+            self.socket_mut().close_forced().await;
+        }
+    }
+
     pub(crate) fn socket_mut(&mut self) -> &mut TcpSocket {
         &mut self.session.transport_mut().0
     }
