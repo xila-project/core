@@ -45,6 +45,8 @@ log_device = [
 # The write side of `/devices/log`, for the output of the packaged services. No
 # effect without `log_device`. The feature `services_log` of `xila` enables it.
 log_writer = ["dep:portable-atomic-util"]
+# The output device and the ring buffer of a terminal.
+terminal = ["dep:shared"]
 hash = ["dep:device", "dep:sha2", "dep:shared"]
 bluetooth_mock = [
   "dep:bt-hci",

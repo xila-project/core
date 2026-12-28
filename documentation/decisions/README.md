@@ -212,3 +212,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0403](0403-bound-http-server-framing.md) | Bound HTTP server request heads and responses | Accepted | 2026-12-24 |
 | [0406](0406-restart-an-always-service-without-a-limit.md) | Restart an always service without a limit | Accepted | 2026-12-24 |
 | [0443](0443-erase-the-versioned-wifi-profile.md) | Erase the versioned Wi-Fi profile at a factory reset | Accepted | 2026-12-26 |
+| [0468](0468-keep-the-line-discipline-of-a-terminal-in-core.md) | Keep the line discipline of a terminal in Core | Accepted | 2026-12-27 |
