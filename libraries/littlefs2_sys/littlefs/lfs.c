@@ -2424,7 +2424,10 @@ fixmlist:;
                 }
             }
 
-            while (d->id >= d->m.count && d->m.split) {
+            // Xila: a removed file has no pair. Do not give it the next one: its
+            // sync would write to the entry of another file (XILA.md).
+            while (!lfs_pair_isnull(d->m.pair)
+                    && d->id >= d->m.count && d->m.split) {
                 // we split and id is on tail now
                 if (lfs_pair_cmp(d->m.tail, lfs->root) != 0) {
                     d->id -= d->m.count;

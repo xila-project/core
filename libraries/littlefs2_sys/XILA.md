@@ -75,3 +75,13 @@ places that need it. littlefs-project/littlefs#1241 corrects the null pointer
 only: an empty pair then stays in a source directory with more than one pair, and
 this directory cannot be removed. Remove the patch when an update of LittleFS
 corrects both.
+
+A removed file that is still open keeps no pair (xila-project/core#1659). After a
+commit that deletes an entry, `lfs_dir_relocatingcommit` gives the handles of this
+entry a null pair, and moves the other handles to the pair that now holds their
+entry. Upstream then also moved the handle without a pair to the next pair of a
+directory with more than one pair. The next synchronization or the close of the
+removed file wrote its data to another file and returned success. The same
+occurred when a rename replaced an open file. littlefs-project/littlefs#1237 and
+littlefs-project/littlefs#1249 are the upstream proposals. Remove the patch when
+an update of LittleFS contains one of them.

@@ -2225,3 +2225,58 @@ mod rename_empties_pair {
         }
     }
 }
+
+/// A removed file that is still open has no entry. Its data must not reach the
+/// entry of another file (xila-project/core#1659).
+#[test]
+fn removed_open_file_changes_no_other_file() {
+    use file_system::{BaseOperations, Context, FileSystemOperations, SynchronousOperations};
+
+    // The files need more than one metadata pair.
+    const COUNT: u8 = 12;
+    let open = |fs: &FileSystem, path: &str, create| {
+        let mut file = Context::new_empty();
+        let flags = Flags::new(AccessFlags::READ_WRITE, create, None);
+        fs.lookup_file(&mut file, Path::new(path), flags).unwrap();
+        file
+    };
+    let name = |index: u8| alloc::format!("/file_{index:02}");
+    for victim in 0..COUNT {
+        for replace in [false, true] {
+            let device = FaultDevice::new(DEVICE_SIZE);
+            let fs = format_and_mount(device);
+            for index in 0..=COUNT {
+                let mut file = open(&fs, &name(index), Some(CreateFlags::Create));
+                assert_eq!(fs.write_sync(&mut file, &[index; 20], 0), Ok(20));
+                fs.close(&mut file).unwrap();
+            }
+
+            let path = name(victim);
+            let mut file = open(&fs, &path, None);
+            assert_eq!(fs.write_sync(&mut file, &[0xEE; 20], 0), Ok(20));
+            if replace {
+                fs.rename(Path::new(&name(COUNT)), Path::new(&path))
+            } else {
+                FileSystemOperations::remove(&fs, Path::new(&path))
+            }
+            .unwrap();
+            assert_eq!(fs.flush_sync(&mut file), Ok(()));
+            assert_eq!(fs.write_sync(&mut file, &[0xDD; 20], 0), Ok(20));
+            fs.close(&mut file).unwrap();
+
+            drop(fs);
+            let fs = FileSystem::new(device, options()).unwrap();
+            for index in 0..COUNT {
+                if index == victim && !replace {
+                    continue;
+                }
+                let value = if index == victim { COUNT } else { index };
+                let mut data = [0; 21];
+                let mut file = open(&fs, &name(index), None);
+                assert_eq!(fs.read_sync(&mut file, &mut data, 0), Ok(20));
+                fs.close(&mut file).unwrap();
+                assert_eq!(data[..20], [value; 20], "{path}, {replace}, file {index}");
+            }
+        }
+    }
+}
