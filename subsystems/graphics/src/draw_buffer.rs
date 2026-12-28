@@ -5,8 +5,7 @@ use crate::color::{ColorRGB888, RenderingColor};
 use device::screen::Point;
 
 /// Alignment of the start of a draw buffer, in bytes. LVGL refuses buffers
-/// that are not aligned to `LV_DRAW_BUF_ALIGN` (`include/lv_conf.h`), which
-/// must not exceed this.
+/// that are not aligned to `LV_DRAW_BUF_ALIGN`, which must not exceed this.
 pub const DRAW_BUFFER_ALIGNMENT: usize = 4;
 
 /// A unit of draw buffer storage: its alignment gives the buffer
@@ -129,14 +128,8 @@ mod tests {
 
     #[test]
     fn alignment_covers_lvgl_configuration() {
-        let configuration = include_str!("../include/lv_conf.h");
-        let alignment: usize = configuration
-            .lines()
-            .find_map(|line| line.trim().strip_prefix("#define LV_DRAW_BUF_ALIGN "))
-            .expect("LV_DRAW_BUF_ALIGN is defined")
-            .trim()
-            .parse()
-            .expect("LV_DRAW_BUF_ALIGN is a number");
+        // The value of the selected header, or the default of LVGL.
+        let alignment = crate::lvgl::LV_DRAW_BUF_ALIGN as usize;
         assert!(alignment <= DRAW_BUFFER_ALIGNMENT);
         assert!(DRAW_BUFFER_ALIGNMENT.is_multiple_of(alignment));
     }
