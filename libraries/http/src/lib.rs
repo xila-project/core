@@ -1,9 +1,6 @@
 #![warn(unreachable_pub, clippy::wildcard_imports)]
 #![no_std]
 
-#[cfg(feature = "alloc")]
-extern crate alloc;
-
 pub mod framing;
 mod request;
 mod response;
@@ -11,8 +8,6 @@ mod response;
 pub mod server;
 mod url;
 
-#[cfg(feature = "alloc")]
-use alloc::string::String;
 pub use request::{HttpRequestBuilder, HttpRequestParser};
 pub use response::HttpResponseParser;
 pub use url::Url;
@@ -86,38 +81,4 @@ pub fn get_body(buffer: &[u8]) -> Option<&[u8]> {
         }
     }
     None
-}
-
-#[cfg(feature = "alloc")]
-pub fn format_url<'a>(
-    scheme: &str,
-    host: &str,
-    query_parameters: impl Iterator<Item = (&'a str, &'a str)> + Clone,
-) -> String {
-    let total_query_length: usize = query_parameters
-        .clone()
-        .map(|(key, value)| key.len() + value.len() + 2) // +2 for '=' and '&'
-        .sum();
-
-    let mut url = String::with_capacity(
-        scheme.len() + 3 + host.len() + 1 + total_query_length.saturating_sub(1),
-    ); // 3 for "://", 1 for "?",
-
-    url.push_str(scheme);
-    url.push_str("://");
-    url.push_str(host);
-    if total_query_length > 0 {
-        url.push('?');
-
-        for (i, (key, value)) in query_parameters.enumerate() {
-            if i > 0 {
-                url.push('&');
-            }
-            url.push_str(key);
-            url.push('=');
-            url.push_str(value);
-        }
-    }
-
-    url
 }
