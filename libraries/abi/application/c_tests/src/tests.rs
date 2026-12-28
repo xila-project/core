@@ -1402,7 +1402,6 @@ async fn process_exit_cancels_suspended_pipe_poll() {
     let host = Box::leak(Box::new(TestHost { tasks, vfs }));
     let (reader, writer) = vfs
         .create_unnamed_pipe(XILA_PIPE_CAPACITY, StateFlags::empty())
-        .await
         .unwrap();
     let reader = File::new(reader.into_synchronous_file()).into_raw();
     READER.set(reader);
@@ -1740,15 +1739,12 @@ async fn standard_streams_stay_off_the_coroutine_stack() {
     ] {
         let (input, kept_input) = vfs
             .create_unnamed_pipe(XILA_PIPE_CAPACITY, StateFlags::empty())
-            .await
             .unwrap();
         let (kept_output, output) = vfs
             .create_unnamed_pipe(XILA_PIPE_CAPACITY, StateFlags::empty())
-            .await
             .unwrap();
         let (kept_error, error) = vfs
             .create_unnamed_pipe(XILA_PIPE_CAPACITY, StateFlags::empty())
-            .await
             .unwrap();
         let stream = |file: virtual_file_system::File<'static>| {
             Some(File::new(file.into_synchronous_file()))

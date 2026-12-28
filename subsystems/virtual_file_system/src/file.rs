@@ -107,12 +107,12 @@ impl<'a> File<'a> {
             .await
     }
 
-    pub async fn create_unnamed_pipe(
+    pub fn create_unnamed_pipe(
         file_system: &'a VirtualFileSystem,
         size: usize,
         status: StateFlags,
     ) -> Result<(Self, Self)> {
-        file_system.create_unnamed_pipe(size, status).await
+        file_system.create_unnamed_pipe(size, status)
     }
 
     pub async fn set_position(&mut self, position: &Position) -> Result<Size> {

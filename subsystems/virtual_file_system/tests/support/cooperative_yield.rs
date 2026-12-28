@@ -506,8 +506,9 @@ fn pipe_transfers_do_not_trigger_storage_cooperative_yields() {
     let (_executor, _task_manager, virtual_file_system) =
         initialize_single_executor_with_file_system(file_system);
 
-    let (mut reader, mut writer) =
-        task::block_on(virtual_file_system.create_unnamed_pipe(512, StateFlags::empty())).unwrap();
+    let (mut reader, mut writer) = virtual_file_system
+        .create_unnamed_pipe(512, StateFlags::empty())
+        .unwrap();
 
     let waker = task_waker();
     let mut context = core::task::Context::from_waker(&waker);
@@ -738,7 +739,6 @@ fn text_received_through_pipe<F: Future<Output = ()> + 'static>(
                 task_manager.spawn(root, "writer", None, move |driver| async move {
                     let (mut reader, writer) = virtual_file_system
                         .create_unnamed_pipe(512, StateFlags::empty())
-                        .await
                         .unwrap();
                     let (peer, _) = task_manager
                         .spawn(driver, "reader", None, move |_| async move {

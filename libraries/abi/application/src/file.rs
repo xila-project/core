@@ -495,7 +495,7 @@ pub unsafe extern "C" fn xila_pipe_create(
     let mut state = StateFlags::empty();
     state.set(StateFlags::NonBlocking, flags & XILA_OPEN_NON_BLOCKING != 0);
     let vfs = unsafe { (*process).host }.virtual_file_system();
-    match crate::suspend_on(vfs.create_unnamed_pipe(XILA_PIPE_CAPACITY, state)) {
+    match vfs.create_unnamed_pipe(XILA_PIPE_CAPACITY, state) {
         Ok((input, output)) => {
             unsafe {
                 reader.write(File::new(input.into_synchronous_file()).into_raw());

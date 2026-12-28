@@ -33,9 +33,7 @@ fn counter() -> (Arc<Counter>, Waker) {
 #[task::test]
 async fn vfs_pending_read_is_woken_once_and_cancel_unregisters() {
     let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty())
-        .await
-        .unwrap();
+    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty()).unwrap();
     let (count, waker) = counter();
     let mut cx = Context::from_waker(&waker);
     let mut byte = [0];
@@ -63,9 +61,7 @@ async fn vfs_pending_read_is_woken_once_and_cancel_unregisters() {
 #[task::test]
 async fn vfs_full_write_waits_then_reports_last_reader_close() {
     let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty())
-        .await
-        .unwrap();
+    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty()).unwrap();
     writer.write(b"x").await.unwrap();
     let (count, waker) = counter();
     let mut cx = Context::from_waker(&waker);
@@ -91,9 +87,8 @@ async fn vfs_full_write_waits_then_reports_last_reader_close() {
 #[task::test]
 async fn vfs_nonblocking_read_and_write_return_busy_without_waking() {
     let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::NonBlocking)
-        .await
-        .unwrap();
+    let (mut reader, mut writer) =
+        File::create_unnamed_pipe(vfs, 1, StateFlags::NonBlocking).unwrap();
     let (count, waker) = counter();
     let mut cx = Context::from_waker(&waker);
     let mut byte = [0];
@@ -114,9 +109,7 @@ async fn vfs_nonblocking_read_and_write_return_busy_without_waking() {
 #[task::test]
 async fn vfs_duplicate_readers_wake_independently_and_last_writer_produces_eof() {
     let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 2, StateFlags::empty())
-        .await
-        .unwrap();
+    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 2, StateFlags::empty()).unwrap();
     let mut second = reader.duplicate().await.unwrap();
     let mut last_writer = writer.duplicate().await.unwrap();
     let (first_count, first_waker) = counter();
@@ -155,9 +148,7 @@ async fn vfs_duplicate_readers_wake_independently_and_last_writer_produces_eof()
 #[task::test]
 async fn vfs_write_line_keeps_partial_progress_across_waits() {
     let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty())
-        .await
-        .unwrap();
+    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty()).unwrap();
     let (_, waker) = counter();
     let mut cx = Context::from_waker(&waker);
     let mut byte = [0];
@@ -178,9 +169,7 @@ async fn vfs_write_line_keeps_partial_progress_across_waits() {
 #[task::test]
 async fn vfs_read_to_end_keeps_bytes_and_cursor_across_waits() {
     let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 2, StateFlags::empty())
-        .await
-        .unwrap();
+    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 2, StateFlags::empty()).unwrap();
     writer.write(b"ab").await.unwrap();
     let (count, waker) = counter();
     let mut cx = Context::from_waker(&waker);
@@ -201,9 +190,7 @@ async fn vfs_read_to_end_keeps_bytes_and_cursor_across_waits() {
 #[task::test]
 async fn vfs_read_until_waits_for_first_byte_and_returns_available_progress() {
     let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 8, StateFlags::empty())
-        .await
-        .unwrap();
+    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 8, StateFlags::empty()).unwrap();
     let (count, waker) = counter();
     let mut cx = Context::from_waker(&waker);
     let mut output = [0; 8];
@@ -224,9 +211,7 @@ async fn vfs_read_until_waits_for_first_byte_and_returns_available_progress() {
 #[task::test]
 async fn vfs_steady_state_poll_wake_and_cancel_allocate_nothing() {
     let (_, vfs) = initialize().await;
-    let (reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty())
-        .await
-        .unwrap();
+    let (reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty()).unwrap();
     let mut reader = reader.duplicate().await.unwrap(); // Exercise shared cursor storage.
     let (_, waker) = counter();
     let mut cx = Context::from_waker(&waker);
@@ -273,9 +258,7 @@ async fn vfs_steady_state_poll_wake_and_cancel_allocate_nothing() {
 async fn external_deadline_cancels_pending_registration() {
     use std::sync::atomic::AtomicBool;
     let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty())
-        .await
-        .unwrap();
+    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty()).unwrap();
     let expired = AtomicBool::new(false);
     let (count, waker) = counter();
     let mut cx = Context::from_waker(&waker);
@@ -304,9 +287,7 @@ async fn external_deadline_cancels_pending_registration() {
 #[task::test]
 async fn cancelling_compound_read_preserves_consumed_bytes_and_cursor() {
     let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 2, StateFlags::empty())
-        .await
-        .unwrap();
+    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 2, StateFlags::empty()).unwrap();
     writer.write(b"ab").await.unwrap();
     let (count, waker) = counter();
     let mut cx = Context::from_waker(&waker);
@@ -328,9 +309,8 @@ async fn cancelling_compound_read_preserves_consumed_bytes_and_cursor() {
 #[task::test]
 async fn nonblocking_compound_helpers_return_partial_progress() {
     let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 2, StateFlags::NonBlocking)
-        .await
-        .unwrap();
+    let (mut reader, mut writer) =
+        File::create_unnamed_pipe(vfs, 2, StateFlags::NonBlocking).unwrap();
     assert_eq!(writer.write_line(b"abcd").await.unwrap(), 2);
     let mut bytes = std::vec::Vec::new();
     assert_eq!(reader.read_to_end(&mut bytes, 1).await.unwrap(), 2);
@@ -341,9 +321,7 @@ async fn nonblocking_compound_helpers_return_partial_progress() {
 #[task::test]
 async fn duplicate_capacity_failure_leaves_existing_descriptors_usable() {
     let (_, vfs) = initialize().await;
-    let (reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty())
-        .await
-        .unwrap();
+    let (reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty()).unwrap();
     let mut readers = std::vec::Vec::from([reader]);
     for _ in 0..14 {
         readers.push(readers[0].duplicate().await.unwrap());
