@@ -51,6 +51,12 @@ pub struct TaskAuthority<'a> {
 }
 
 impl TaskAuthority<'_> {
+    /// The nonzero number of this registration. No other task of the manager
+    /// gets it, also not a later task with the same identifier.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub(super) fn validate<'a>(&self, inner: &'a Inner) -> Result<&'a Metadata> {
         let metadata = Manager::get_task(inner, self.task)?;
         if metadata.generation != self.generation {

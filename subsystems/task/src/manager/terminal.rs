@@ -1,6 +1,6 @@
 //! Terminal interrupts for one command and its explicit pipeline stages.
 
-use super::{Inner, Manager, Metadata, TaskAuthority, signals::wake};
+use super::{Inner, Manager, Metadata, signals::wake};
 use crate::{Error, Result, signal::Signal};
 use core::task::Context;
 
@@ -10,13 +10,6 @@ pub struct ForegroundTask {
     manager: &'static Manager,
     caller: u64,
     target: u64,
-}
-
-impl TaskAuthority<'_> {
-    /// The nonzero registration number for SET_FOREGROUND_TASK.
-    pub fn generation(&self) -> u64 {
-        self.generation
-    }
 }
 
 impl Inner {
