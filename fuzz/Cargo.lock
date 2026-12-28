@@ -2116,7 +2116,6 @@ dependencies = [
  "xila-shared",
  "xila-task",
  "xila-time-zone",
- "xila-users",
  "xila-virtual-file-system",
 ]
 
