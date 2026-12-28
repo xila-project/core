@@ -5,7 +5,7 @@ use crate::{
     property, select_version,
 };
 extern crate std;
-use std::{format, vec::Vec};
+use std::{format, string::String, vec::Vec};
 
 /// Letters from `a`. The tests make each password at run time.
 fn letters<const N: usize>() -> [u8; N] {
@@ -489,9 +489,35 @@ fn the_wire_values_do_not_change() {
             property::STORAGE_SIZE,
             property::STORAGE_FREE,
             property::STORAGE_FORMAT,
+            property::USER_NAME,
         ],
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     );
+}
+
+#[test]
+fn a_new_account_needs_a_password_that_a_login_prompt_can_read() {
+    let letters = letters::<{ MAXIMUM_PASSWORD + 1 }>();
+    let letters = core::str::from_utf8(&letters).unwrap();
+    for (password, valid) in [
+        (letters[..0].into(), false),
+        (letters[..1].into(), true),
+        (letters[..MAXIMUM_PASSWORD].into(), true),
+        (letters.into(), false),
+        (format!("{}é ~X", &letters[..5]), true),
+        (format!("{}~XC", &letters[..5]), true),
+        (format!("~XC{}", &letters[..5]), false),
+        (format!("{}\n", &letters[..5]), false),
+        (format!("{}\u{85}", &letters[..5]), false),
+    ] {
+        let password: String = password;
+        assert_eq!(
+            Password(&password).is_valid_for_new_account(),
+            valid,
+            "a password of {} bytes",
+            password.len()
+        );
+    }
 }
 
 #[test]

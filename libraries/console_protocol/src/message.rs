@@ -4,8 +4,8 @@
 //! followed by its bytes. Text fields are UTF-8.
 
 use crate::{
-    Error, MAXIMUM_ARGUMENTS, MAXIMUM_DATA, MAXIMUM_PASSWORD, MAXIMUM_PATH, MAXIMUM_TEXT,
-    MAXIMUM_USER_NAME,
+    Error, FRAME_PREFIX, MAXIMUM_ARGUMENTS, MAXIMUM_DATA, MAXIMUM_PASSWORD, MAXIMUM_PATH,
+    MAXIMUM_TEXT, MAXIMUM_USER_NAME,
 };
 
 /// Read, write and execute bits of the owner, the group and the other users.
@@ -117,6 +117,19 @@ impl SessionState {
 /// A password in a message. Its debug text does not show the password.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Password<'a>(pub &'a str);
+
+impl Password<'_> {
+    /// Whether a new account can have this password. The host checks it before
+    /// [`Message::CreateFirstAccount`], and the responder checks it again.
+    ///
+    /// A login prompt cannot read a control character, and discards a line that
+    /// starts with the prefix of a frame.
+    pub fn is_valid_for_new_account(self) -> bool {
+        (1..=MAXIMUM_PASSWORD).contains(&self.0.len())
+            && !self.0.as_bytes().starts_with(FRAME_PREFIX)
+            && !self.0.chars().any(char::is_control)
+    }
+}
 
 impl core::fmt::Debug for Password<'_> {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
