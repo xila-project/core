@@ -48,6 +48,11 @@ pub(crate) const FILE_DUSTY: u32 = littlefs::lfs_open_flags_LFS_F_DUSTY as u32;
 /// A write or commit failed; LittleFS no longer syncs the file.
 pub(crate) const FILE_ERRORED: u32 = littlefs::lfs_open_flags_LFS_F_ERRED as u32;
 
+// `tag` field of `lfs_gstate_t` (`uint32_t`).
+
+/// A rename is pending: `lfs_gstate_hasmove`, which has no binding.
+pub(crate) const PENDING_RENAME: u32 = 0x7000_0000;
+
 // `type` field of `lfs_info` and `lfs_mlist` (`uint8_t`).
 
 pub(crate) const TYPE_REGULAR: u8 = littlefs::lfs_type_LFS_TYPE_REG as u8;

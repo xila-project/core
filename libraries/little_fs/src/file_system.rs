@@ -142,8 +142,16 @@ impl MountedFileSystem {
             return Err(io_error::Kind::InputOutput);
         }
 
-        // Mount reads the committed move state from disk. Keep the old mount
-        // blocked if recovery fails, so the next operation can try again.
+        self.mount_again()?;
+        self.complete_rename()
+    }
+
+    /// Replace the mount with a new one that reads the committed state from the
+    /// disk. No file or directory can be open.
+    fn mount_again(&mut self) -> Result<()> {
+        // Keep the old mount blocked if this fails, so the next operation can
+        // try again.
+        self.recovery_required = true;
         let mut recovered = littlefs::lfs_t::default();
         unsafe {
             convert_result(littlefs::lfs_mount(&mut recovered, self.native.cfg))?;
@@ -152,6 +160,28 @@ impl MountedFileSystem {
         self.native = recovered;
         self.recovery_required = false;
         Ok(())
+    }
+
+    /// Complete a rename that a power cut interrupted. Call this after a mount,
+    /// before a file or a directory is open: the repair changes the entry
+    /// numbers that open handles hold (xila-project/core#1613).
+    ///
+    /// When the device refuses the repair, the rename stays pending and the
+    /// volume is mounted again. The first change then does the next repair.
+    fn complete_rename(&mut self) -> Result<()> {
+        if self.native.gdisk.tag & constants::PENDING_RENAME != 0
+            && unsafe { littlefs::lfs_fs_mkconsistent(&mut self.native) } < 0
+        {
+            self.mount_again()?;
+        }
+        Ok(())
+    }
+
+    /// Whether LittleFS started to complete a rename and failed. The disk can
+    /// already contain the result. A second repair with the same mount would
+    /// then delete another file (xila-project/core#1620).
+    fn repair_failed(&self) -> bool {
+        self.native.gdisk.tag & !self.native.gstate.tag & constants::PENDING_RENAME != 0
     }
 }
 
@@ -227,6 +257,8 @@ impl FileSystem {
     /// Mounts an existing LittleFS file system.
     ///
     /// Writes directory attributes to the root if its attributes are missing.
+    /// Completes a rename that a power cut interrupted. If the device refuses
+    /// this, for example because it is full or read-only, the mount continues.
     /// The device block size must be at least 128 bytes.
     ///
     /// # Errors
@@ -257,12 +289,16 @@ impl FileSystem {
             return Err(error);
         }
 
-        let mut file_system = MountWrapper::new();
-        file_system.mount(MountedFileSystem {
+        let mut mounted = MountedFileSystem {
             native,
             recovery_required: false,
             last_inode: 0,
-        })?;
+        };
+        // If this fails, the first operation mounts the volume again.
+        let _ = mounted.complete_rename();
+
+        let mut file_system = MountWrapper::new();
+        file_system.mount(mounted)?;
 
         Ok(Self {
             file_system: Mutex::new(file_system),
@@ -411,6 +447,11 @@ impl FileSystem {
         mount.recover()?;
         let result = operation(mount);
         Self::drop_read_cache_on_error(&mut mount.native, &result);
+        // Not for each error: recovery blocks all operations while a file or a
+        // directory is open.
+        if result.is_err() && mount.repair_failed() {
+            mount.recovery_required = true;
+        }
         result
     }
 
@@ -988,6 +1029,12 @@ mod pending_move_tests;
 
 #[cfg(test)]
 mod interrupted_move_tests;
+
+#[cfg(test)]
+mod pending_move_repair_tests;
+
+#[cfg(test)]
+mod mount_repair_tests;
 
 #[cfg(test)]
 mod symlink_tests {

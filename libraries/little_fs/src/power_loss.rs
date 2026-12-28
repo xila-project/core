@@ -90,11 +90,11 @@ impl FaultDevice {
         self.progs.store(0, Ordering::SeqCst);
     }
 
-    fn reads(&self) -> usize {
+    pub(crate) fn reads(&self) -> usize {
         self.reads.load(Ordering::SeqCst)
     }
 
-    fn reset_reads(&self) {
+    pub(crate) fn reset_reads(&self) {
         self.reads.store(0, Ordering::SeqCst);
     }
 
@@ -115,7 +115,7 @@ impl FaultDevice {
 
     /// Fail the `count`-th read and the `len` reads after it (a transient read
     /// error window), then recover.
-    fn fail_read_at(&self, count: usize) {
+    pub(crate) fn fail_read_at(&self, count: usize) {
         self.fail_read_at.store(count, Ordering::SeqCst);
     }
 

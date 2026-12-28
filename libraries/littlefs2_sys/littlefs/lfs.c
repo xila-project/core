@@ -1381,12 +1381,16 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
         }
 
         // synthetic move
+        //
+        // Xila: dir->count contains the moved entry, the reduced id does not
+        uint16_t moved = 0;
         if (lfs_gstate_hasmovehere(&lfs->gdisk, dir->pair)) {
             if (lfs_tag_id(lfs->gdisk.tag) == lfs_tag_id(besttag)) {
                 besttag |= 0x80000000;
             } else if (besttag != -1 &&
                     lfs_tag_id(lfs->gdisk.tag) < lfs_tag_id(besttag)) {
                 besttag -= LFS_MKTAG(0, 1, 0);
+                moved = 1;
             }
         }
 
@@ -1397,7 +1401,7 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
 
         if (lfs_tag_isvalid(besttag)) {
             return besttag;
-        } else if (lfs_tag_id(besttag) < dir->count) {
+        } else if (lfs_tag_id(besttag) + moved < dir->count) {
             return LFS_ERR_NOENT;
         } else {
             return 0;
@@ -1916,8 +1920,17 @@ static int lfs_dir_split(lfs_t *lfs,
     tail.tail[0] = dir->tail[0];
     tail.tail[1] = dir->tail[1];
 
+    // Xila: only dir names the tail. The commit that makes dir visible must
+    // contain the gstate, and this can be the commit of the parent.
+    lfs_gstate_t gstate = lfs->gstate;
+    lfs_gstate_t gdelta = lfs->gdelta;
+    lfs->gstate = lfs->gdisk;
+    lfs->gdelta = (lfs_gstate_t){0};
+
     // note we don't care about LFS_OK_RELOCATED
     int res = lfs_dir_compact(lfs, &tail, attrs, attrcount, source, split, end);
+    lfs->gstate = gstate;
+    lfs->gdelta = gdelta;
     if (res < 0) {
         return res;
     }
@@ -4223,6 +4236,12 @@ static lfs_ssize_t lfs_getattr_(lfs_t *lfs, const char *path,
 #ifndef LFS_READONLY
 static int lfs_commitattr(lfs_t *lfs, const char *path,
         uint8_t type, const void *buffer, lfs_size_t size) {
+    // Xila: as each other change, complete a pending move first
+    int err = lfs_fs_forceconsistency(lfs);
+    if (err) {
+        return err;
+    }
+
     lfs_mdir_t cwd;
     lfs_stag_t tag = lfs_dir_find(lfs, &cwd, &path, NULL);
     if (tag < 0) {
@@ -4233,7 +4252,7 @@ static int lfs_commitattr(lfs_t *lfs, const char *path,
     if (id == 0x3ff) {
         // special case for root
         id = 0;
-        int err = lfs_dir_fetch(lfs, &cwd, lfs->root);
+        err = lfs_dir_fetch(lfs, &cwd, lfs->root);
         if (err) {
             return err;
         }

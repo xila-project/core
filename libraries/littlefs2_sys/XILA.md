@@ -85,3 +85,28 @@ removed file wrote its data to another file and returned success. The same
 occurred when a rename replaced an open file. littlefs-project/littlefs#1237 and
 littlefs-project/littlefs#1249 are the upstream proposals. Remove the patch when
 an update of LittleFS contains one of them.
+
+`lfs_dir_split` does not write the global state in the new pair
+(xila-project/core#1610). If the directory also moves to another block, only its
+new block names the new pair, and the list of directories does not contain them
+yet. After a power cut at that time, the record of a pending rename was lost, and
+the file had the old name and the new name. The commit that makes the new pair
+visible now contains the state.
+
+A change of an attribute first completes a pending rename, as
+each other change does (xila-project/core#1611). While a rename is pending, the
+search returns the number of an entry without the moved entry before it. After a
+power cut during a rename, the first change of an attribute thus went to another
+file of the directory.
+
+Limit: after a device error in the repair of a pending rename, the next change can
+do the repair a second time and delete another file (xila-project/core#1620).
+`FileSystem` in `libraries/little_fs` prevents this. It completes a pending rename
+at the mount, and mounts the volume again after a failed repair. Another user of
+LittleFS must do the same.
+
+`lfs_dir_fetchmatch` counts the moved entry when it decides if the
+search continues in the next pair of a directory (xila-project/core#1612). After
+a power cut during a rename, a file that was removed and created again could be
+missing until the first change of the volume. The patch of
+`lfs_dir_getslice` does not correct this.
