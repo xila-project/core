@@ -173,9 +173,15 @@ impl<const N: usize, const Q: usize> LineEditor<N, Q> {
         }
     }
 
+    /// Empty the line and overwrite its bytes, because they can be a password.
+    fn clear_line(&mut self) {
+        self.line_buf = [0; N];
+        self.line_len = 0;
+    }
+
     #[cfg(feature = "terminal_interrupt")]
     pub(super) fn cancel_line(&mut self) {
-        self.line_len = 0;
+        self.clear_line();
         self.completed.clear();
         self.prev_was_cr = false;
         self.escape_state = EscapeState::None;
@@ -199,7 +205,7 @@ impl<const N: usize, const Q: usize> LineEditor<N, Q> {
             if !attributes.is_canonical() {
                 self.completed.push_slice(&self.line_buf[..self.line_len]);
             }
-            self.line_len = 0;
+            self.clear_line();
             self.prev_was_cr = false;
             self.escape_state = EscapeState::None;
             self.discard_continuation = 0;
@@ -299,7 +305,7 @@ impl<const N: usize, const Q: usize> LineEditor<N, Q> {
                 .iter()
                 .filter(|&&b| (b & 0xC0) != 0x80)
                 .count();
-            self.line_len = 0;
+            self.clear_line();
             for _ in 0..char_count {
                 self.echo(echo, b"\x08 \x08");
             }
@@ -308,7 +314,7 @@ impl<const N: usize, const Q: usize> LineEditor<N, Q> {
 
         // 6. Ctrl-C (0x03): discard line, echo ^C\r\n (\r\n with echo off), make EMPTY line (\n) available.
         if byte == 0x03 {
-            self.line_len = 0;
+            self.clear_line();
             // With echo off, only the line break is written (POSIX `ECHONL`).
             if self.attributes.is_echo_enabled() {
                 echo.emit(b"^C\r\n");
@@ -471,7 +477,7 @@ impl<const N: usize, const Q: usize> LineEditor<N, Q> {
         if self.completed.available_space() >= needed {
             self.completed.push_slice(&self.line_buf[..self.line_len]);
             self.completed.push_byte(b'\n');
-            self.line_len = 0;
+            self.clear_line();
             // The line break is written even with echo off (POSIX `ECHONL`).
             echo.emit(b"\r\n");
             ProcessResult {
@@ -522,5 +528,37 @@ impl<const N: usize, const Q: usize> LineEditor<N, Q> {
     /// Number of completed bytes queued for the reader.
     pub fn completed_len(&self) -> usize {
         self.completed.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoEcho;
+
+    impl EchoSink for NoEcho {
+        fn emit(&mut self, _: &[u8]) {}
+    }
+
+    #[test]
+    fn an_empty_line_keeps_no_typed_byte() {
+        // Enter, Control+U and Control+C.
+        for end in [b'\r', 0x15, 0x03] {
+            let mut editor: LineEditor<16, 16> = LineEditor::new();
+            editor.feed_slice(b"password", &mut NoEcho);
+            assert_eq!(editor.current_line(), b"password");
+            editor.feed_byte(end, &mut NoEcho);
+            assert_eq!(editor.line_buf, [0; 16], "after byte {end}");
+        }
+    }
+
+    #[test]
+    fn a_change_to_raw_mode_keeps_no_typed_byte_in_the_line() {
+        let mut editor: LineEditor<16, 16> = LineEditor::new();
+        editor.feed_slice(b"password", &mut NoEcho);
+        editor.set_attributes(TerminalAttributes::RAW);
+        assert_eq!(editor.line_buf, [0; 16]);
+        assert_eq!(editor.completed_len(), 8);
     }
 }
