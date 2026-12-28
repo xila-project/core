@@ -162,7 +162,10 @@ fn every_message_survives_a_round_trip() {
             algorithm: HashAlgorithm::Sha256,
             digest: [9; 32],
         },
-        Message::Exited { status: -1 },
+        Message::Exited {
+            status: -1,
+            output_size: u32::MAX,
+        },
         Message::UnsupportedVersion {
             minimum_version: 2,
             maximum_version: VERSION,
@@ -272,7 +275,13 @@ fn messages_match_the_test_vectors() {
         ),
         ("data", Message::Data { data: b"abc" }),
         ("data_end", Message::DataEnd { algorithm, digest }),
-        ("exited", Message::Exited { status: -1 }),
+        (
+            "exited",
+            Message::Exited {
+                status: -1,
+                output_size: 700,
+            },
+        ),
         (
             "unsupported_version",
             Message::UnsupportedVersion {

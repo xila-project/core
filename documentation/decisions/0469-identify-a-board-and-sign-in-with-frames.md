@@ -31,9 +31,11 @@ Move the console protocol to version 5 with no support for version 4.
 | `CreateFirstAccount` | `0x0D` | user name, password | `Welcome` with the new state |
 | `Enable` | `0x0E` | none | `Welcome` with the new state |
 | `Welcome` | `0x81`, changed | version, session state, largest data, services | |
+| `Exited` | `0x88`, changed | status `i32`, output size `u32` | |
 | `Property` | `0x8A` | identifier `u8`, value (text) | |
 
 - **Session state.** One byte of `Welcome` replaces the byte that told only whether the user is privileged. The host needs it to select the next request: `AccountRequired`, `SignInRequired`, `Disabled`, `Unprivileged` or `Privileged`.
+- **Output of a program.** The answer to `Run` is `Done`, `Data` (zero or more), then `Exited`. The program has the null device as input and a pipe as output and error output. The host can thus tell the output from the log. The responder does not send the output again, so a damaged or lost frame leaves a gap. `Exited` thus has the number of the output bytes that the responder sent. The number continues at 0 after `u32::MAX`. The host compares it with the number of the bytes that it received, and tells the person when the output is not complete.
 - **Properties.** `property.rs` lists the identifiers. The host ignores an unknown identifier, so a new property needs no new version. A value is text for a program and is never translated. The name of the user is a property and not a field of `Welcome`, so the layout of `Welcome` stays small. The board sends it only after the sign-in: a host that started `transfer serve` in the shell of a person does not know it.
 - **Unknown requests.** The responder answers a frame with a correct checksum and an unknown content with `Failure(InvalidRequest)`. A later version can thus add a request, and the host knows at once that a board does not have it.
 - **Failure codes.** `AuthenticationFailed` is new. It is also the answer when there were too many attempts. An unknown code decodes to `Failed`.
@@ -57,7 +59,7 @@ A login shell that reads `Hello` at its prompt starts the responder in a locked 
 - `Authenticate` checks the password in the same request, with the check, the retry limit and the delays of the login in the shell and of `sudo`. A member of the group `sudo` can thus have a session of root without a second question. This is the session that `sudo transfer serve` gives to the same person.
 - Another user has a session with the identity of this user and the state `Unprivileged`. It can read what the user can read, and cannot write, remove or run.
 - The rights belong to the session only. The session is one task, and its identity ends with this task. Only a program that the user started with `Run` can have the identity of root after that.
-- A board cannot see that a person removed the cable. A signed-in session thus ends after 10 seconds without a request. This is the largest time in which the next person on the cable can use an idle session. During `Read`, `List` or `Run`, the 10 seconds start at the end of the request, because the console belongs to the answer or to the program.
+- A board cannot see that a person removed the cable. A signed-in session thus ends after 10 seconds without a request. This is the largest time in which the next person on the cable can use an idle session. During `Read`, `List` or `Run`, the 10 seconds start at the end of the request, because the responder does not read a request before that.
 - The marker file of record 0347 stays. `Enable` creates it for a member of `sudo`. This person can already create it in the shell.
 - `transfer serve` does not change: a session that a user starts in the shell keeps the identity of this user, and ends after 60 seconds without a request.
 
@@ -93,7 +95,7 @@ Each rule needs a test.
 1. Start with `Hello`. Do not repeat a request that was sent before it.
 2. Give each request the number after the one before, from 1 to 255, then 1 again. Ignore an answer with another number.
 3. Without an answer, send the same frame again after 3 seconds, with the same number. The last frame of `List`, `Read` and `Describe` is not the complete answer: send these with a new number, also when a frame of the answer is damaged.
-4. Do not repeat `Run` after its `Done`, and send no frame before `Exited`. The console belongs to the program, which receives each byte as input. If the `Done` of `Run` is lost, wait for `Exited` or send Control+C: a repeat would go to the program too. The responder cannot remove it without a filter on the input of the program.
+4. Do not repeat `Run`, and send no frame before `Exited`. The responder reads no request while the program runs, and a program of root can open the input of the console and read each byte. A repeat with a new number would start the program again. If the `Done` of `Run` is lost, wait for `Data` or `Exited`, or send Control+C. Do not use a frame of the console as proof of what a program did: a program of any user can write false frames.
 5. Send `Authenticate` and `CreateFirstAccount` only after a `Welcome` of the locked state, and immediately after a `Hello`. The terminal echoes each byte at the prompt for the user name before the shell has the line, so a password that arrives there goes back to the host. The line editor of `xila-drivers-core` also stops the echo of a line after the prefix of a frame. This does not protect a frame that comes after other text on the same line.
 6. While a session is open, send `Hello` every 3 seconds when no request waits for an answer.
 7. When there is no answer to `End`, take the session as ended.

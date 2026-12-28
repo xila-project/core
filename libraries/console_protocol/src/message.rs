@@ -217,9 +217,9 @@ pub enum Message<'a> {
     },
     /// Remove a file or an empty directory. Answer: [`Message::Done`].
     Remove { path: &'a str },
-    /// Run an executable on the console. `arguments` separates the arguments
-    /// with NUL bytes. Answer: [`Message::Done`] when it starts, its console
-    /// output, then [`Message::Exited`].
+    /// Run an executable. `arguments` separates the arguments with NUL bytes.
+    /// Answer: [`Message::Done`] when it starts, [`Message::Data`] for its output
+    /// and error output, then [`Message::Exited`].
     Run { path: &'a str, arguments: &'a str },
     /// End the session. Answer: [`Message::Done`].
     End,
@@ -262,7 +262,7 @@ pub enum Message<'a> {
         size: u64,
         name: &'a str,
     },
-    /// Next bytes of a file that the host reads.
+    /// Next bytes of a file that the host reads, or of the output of a program.
     Data { data: &'a [u8] },
     /// End of a file that the host reads, with its digest.
     DataEnd {
@@ -270,7 +270,11 @@ pub enum Message<'a> {
         digest: [u8; 32],
     },
     /// The executable started by [`Message::Run`] ended.
-    Exited { status: i32 },
+    ///
+    /// `output_size` is the number of bytes in all [`Message::Data`] of the
+    /// answer. It continues at 0 after `u32::MAX`. A host that received another
+    /// number of bytes does not have the complete output.
+    Exited { status: i32, output_size: u32 },
     /// Answer to [`Message::Hello`] when no protocol version is common.
     /// Carries the supported version range of the responder.
     UnsupportedVersion {
@@ -533,9 +537,13 @@ impl<'a> Message<'a> {
                 writer.bytes(&[kind::DATA_END, algorithm as u8])?;
                 writer.bytes(&digest)?;
             }
-            Self::Exited { status } => {
+            Self::Exited {
+                status,
+                output_size,
+            } => {
                 writer.bytes(&[kind::EXITED])?;
                 writer.bytes(&status.to_le_bytes())?;
+                writer.bytes(&output_size.to_le_bytes())?;
             }
             Self::UnsupportedVersion {
                 minimum_version,
@@ -658,6 +666,7 @@ impl<'a> Message<'a> {
             },
             kind::EXITED => Self::Exited {
                 status: i32::from_le_bytes(reader.array()?),
+                output_size: u32::from_le_bytes(reader.array()?),
             },
             kind::UNSUPPORTED_VERSION => {
                 let minimum_version = reader.byte()?;

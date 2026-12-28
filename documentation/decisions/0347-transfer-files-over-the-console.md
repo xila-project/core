@@ -141,7 +141,7 @@ The host sends one request and waits for its answer (stop and wait).
 | `Read` | `Data` frames, then `DataEnd` with the SHA-256 digest of the file |
 | `WriteBegin`, `WriteData`, `WriteEnd` | `Done` for each frame; `WriteEnd` carries the SHA-256 digest |
 | `Remove` | `Done` |
-| `Run` | `Done`, the console output of the executable, then `Exited` with its status |
+| `Run` | `Done`, `Data` frames with the output and the error output of the executable, then `Exited` with its status and the size of the output |
 | `End` | `Done`, then the shell prompt returns |
 
 `WriteBegin` can carry the permission bits of the file, at most `0o777`.
