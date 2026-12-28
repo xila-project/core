@@ -97,6 +97,8 @@ pub(crate) mod native {
     };
     use virtual_file_system::File;
 
+    use crate::TcpSocket;
+
     /// The cryptographic provider of the test servers and clients.
     #[expect(
         deprecated,
@@ -947,6 +949,154 @@ pub(crate) mod native {
             .unwrap();
         file.close(file_system).await.unwrap();
         hash
+    }
+
+    /// The server end of a connection on the loopback link.
+    struct Peer {
+        socket: TcpSocket,
+        server: ServerConnection,
+    }
+
+    impl Peer {
+        /// Connect the service to a new server on `port`.
+        async fn connect(server: &TrustedServer, port: u16) -> (super::super::Connection, Self) {
+            let manager = crate::tests::initialize().await;
+            let socket = manager.new_tcp_socket(1024, 1024, None).await.unwrap();
+            socket
+                .with_mutable(|socket| socket.listen(port).unwrap())
+                .await;
+            let mut peer = Self {
+                socket,
+                server: ServerConnection::new(server.configuration.clone()).unwrap(),
+            };
+            let accept = async {
+                peer.socket
+                    .accept(Some([127, 0, 0, 1]), crate::Port::from_inner(port))
+                    .await
+                    .unwrap();
+                while peer.server.is_handshaking() {
+                    peer.send().await;
+                    assert!(matches!(peer.receive().await, Ok(true)));
+                }
+            };
+            let connect = server
+                .service
+                .connect("127.0.0.1", port, Duration::from_secs(10));
+            let (connection, ()) = embassy_futures::join::join(connect, accept).await;
+            (connection.unwrap(), peer)
+        }
+
+        async fn send(&mut self) {
+            while self.server.wants_write() {
+                let mut records = Vec::new();
+                self.server.write_tls(&mut records).unwrap();
+                let mut records = &records[..];
+                while !records.is_empty() {
+                    records = &records[self.socket.write(records).await.unwrap()..];
+                }
+            }
+        }
+
+        /// Receive records. Return `false` at the end of the stream.
+        async fn receive(&mut self) -> Result<bool> {
+            let mut records = [0; 512];
+            let count = self.socket.read(&mut records).await?;
+            let mut records = &records[..count];
+            while !records.is_empty() {
+                self.server.read_tls(&mut records).unwrap();
+                self.server.process_new_packets().unwrap();
+            }
+            Ok(count != 0)
+        }
+
+        /// Receive until the client closed, and check that `close_notify` came first.
+        async fn expect_close(&mut self, data: &[u8]) {
+            while self.receive().await.unwrap() {}
+            let mut received = vec![];
+            // Without `close_notify`, the reader reports an error at the end.
+            self.server.reader().read_to_end(&mut received).unwrap();
+            assert_eq!(received, data);
+        }
+    }
+
+    /// Fail when the only slot of `service` does not become free soon. A socket that
+    /// the stack keeps holds it for 15 seconds.
+    async fn expect_free_slot(service: &'static Service) {
+        embassy_time::with_timeout(embassy_time::Duration::from_secs(1), service.acquire_slot())
+            .await
+            .expect("the connection keeps its slot")
+            .unwrap();
+    }
+
+    #[task::test]
+    async fn close_sends_the_waiting_data_and_close_notify() {
+        let manager = crate::tests::initialize().await;
+        let server = TrustedServer::install(manager).await;
+        let (mut connection, mut peer) = Peer::connect(&server, 51240).await;
+        // The record waits in the session.
+        assert_eq!(
+            embedded_io_async::Write::write(&mut connection, b"last").await,
+            Ok(4)
+        );
+        // The server does not answer at the TLS level. The close does not wait for it.
+        let started = std::time::Instant::now();
+        connection.close().await;
+        assert!(started.elapsed() < Duration::from_secs(1));
+        drop(connection);
+        peer.expect_close(b"last").await;
+        peer.socket.close().await;
+        expect_free_slot(server.service).await;
+        server.remove(manager).await;
+    }
+
+    #[task::test]
+    async fn close_after_the_server_closed_sends_close_notify() {
+        let manager = crate::tests::initialize().await;
+        let server = TrustedServer::install(manager).await;
+        let (mut connection, mut peer) = Peer::connect(&server, 51241).await;
+        peer.server.send_close_notify();
+        peer.send().await;
+        peer.socket.close().await;
+        // The client gets the close of the server and does not read it.
+        task::sleep(Duration::from_millis(50)).await;
+        connection.close().await;
+        drop(connection);
+        peer.expect_close(b"").await;
+        expect_free_slot(server.service).await;
+        server.remove(manager).await;
+    }
+
+    #[task::test]
+    async fn close_aborts_when_the_server_takes_no_more_bytes() {
+        let manager = crate::tests::initialize().await;
+        let server = TrustedServer::install(manager).await;
+        let (mut connection, mut peer) = Peer::connect(&server, 51242).await;
+        // The server reads nothing, so its window fills and bytes stay in the client.
+        for _ in 0..2 {
+            assert_eq!(
+                embedded_io_async::Write::write(&mut connection, &[0; 2000]).await,
+                Ok(2000)
+            );
+        }
+        let started = std::time::Instant::now();
+        connection.close().await;
+        let elapsed = started.elapsed();
+        assert!(elapsed >= Duration::from_secs(2), "{elapsed:?}");
+        assert!(elapsed < Duration::from_secs(4), "{elapsed:?}");
+        drop(connection);
+        // The abort frees the client while the server still takes no byte.
+        expect_free_slot(server.service).await;
+        let mut bytes = [0; 512];
+        let end = loop {
+            match peer.socket.read(&mut bytes).await {
+                Ok(0) => break Ok(()),
+                Ok(_) => {}
+                Err(error) => break Err(error),
+            }
+        };
+        assert_eq!(end, Err(Kind::ConnectionReset));
+        peer.socket.close().await;
+        server.remove(manager).await;
     }
 
     async fn exchange(service: &Service, fixture: &Fixture, name: &str) -> Result<()> {

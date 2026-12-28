@@ -93,7 +93,10 @@ and restart the device. See
 authenticates it before returning a byte stream. Use the host name from the
 request as the server name. The stream implements `embedded_io_async`. The
 caller limits read and write times and drops the stream when it cancels a
-write. The slot remains in use until the network stack frees the TCP buffers.
+write. Call `Connection::close` at the end of each connection, also after an
+error or a cancellation. It sends `close_notify` and closes the socket within 2
+seconds, else it aborts the socket. A drop sends no `close_notify`. The slot
+remains in use until the network stack frees the TCP buffers.
 A socket can remain in the stack for up to 15 seconds after drop, or 16 seconds while the interface is disabled or its link is down.
 
 The service uses TLS 1.3 with AES-128-GCM, SHA-256 and P-256 key exchange. It
