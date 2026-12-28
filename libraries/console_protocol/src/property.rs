@@ -32,6 +32,7 @@ pub const STORAGE_FREE: u8 = 9;
 /// A firmware with another number cannot read the storage of this one. This value
 /// belongs to the firmware and not to the volume, so it needs no sign-in.
 pub const STORAGE_FORMAT: u8 = 10;
-/// Name of the user of the session. Only after the sign-in. A member of the
-/// group `sudo` who signed in with frames has a session of `root`.
+/// Name of the user of the session. Only after the sign-in, and not in the state
+/// `Disabled`. A member of the group `sudo` who signed in with frames has a
+/// session of `root`.
 pub const USER_NAME: u8 = 11;
