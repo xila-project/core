@@ -737,11 +737,15 @@ mod tests {
         assert_eq!(keyboard::NUMBER_0, 0x27);
         assert_eq!(keyboard::ENTER, 0x28);
         assert_eq!(keyboard::ESCAPE, 0x29);
+        assert_eq!(keyboard::BACKSPACE, 0x2A);
         assert_eq!(keyboard::TAB, 0x2B);
         assert_eq!(keyboard::SPACE, 0x2C);
+        assert_eq!(keyboard::CAPS_LOCK, 0x39);
         assert_eq!(keyboard::F1, 0x3A);
         assert_eq!(keyboard::F12, 0x45);
         assert_eq!(keyboard::PRINT_SCREEN, 0x46);
+        assert_eq!(keyboard::SCROLL_LOCK, 0x47);
+        assert_eq!(keyboard::PAUSE, 0x48);
         assert_eq!(keyboard::INSERT, 0x49);
         assert_eq!(keyboard::HOME, 0x4A);
         assert_eq!(keyboard::PAGE_UP, 0x4B);
