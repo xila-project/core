@@ -83,6 +83,7 @@ enum lfs_error {
     LFS_ERR_NOMEM       = -12,  // No more memory available
     LFS_ERR_NOATTR      = -61,  // No data/attr available
     LFS_ERR_NAMETOOLONG = -36,  // File name too long
+    LFS_ERR_BUSY        = -16,  // Xila: a file is open for writing
 };
 
 // File types
@@ -610,6 +611,30 @@ int lfs_file_open(lfs_t *lfs, lfs_file_t *file,
 int lfs_file_opencfg(lfs_t *lfs, lfs_file_t *file,
         const char *path, int flags,
         const struct lfs_file_config *config);
+
+#ifndef LFS_READONLY
+// Xila: create or replace a regular file in one commit
+//
+// Writes size bytes to new blocks, then stores the name (for a new entry),
+// the file structure and the custom attributes of the config in one metadata
+// commit. After a power loss the volume holds the previous entry or the
+// complete new one. The config is used only during the call.
+//
+// With exclusive, an existing entry returns LFS_ERR_EXIST. A file that is
+// open for writing returns LFS_ERR_BUSY. A file that is open for reading
+// keeps the previous data until it closes.
+//
+// committing is false when the function returns an error before it changes
+// metadata: the volume and the state in RAM are unchanged. When it is true
+// after an error, the commit can be on the volume or not, and the state in
+// RAM can differ from the volume: mount again, then read the entry.
+//
+// Returns a negative error code on failure.
+int lfs_file_save(lfs_t *lfs, const char *path,
+        const void *buffer, lfs_size_t size,
+        const struct lfs_file_config *config, bool exclusive,
+        bool *committing);
+#endif
 
 // Close a file
 //
