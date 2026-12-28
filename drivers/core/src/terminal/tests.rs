@@ -1,11 +1,20 @@
 extern crate std;
 
+use alloc::vec;
 use alloc::vec::Vec;
 use core::task::{Context, Poll, Waker};
-use file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations, Size};
+use file_system::{
+    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
+    MountOperations, Size,
+    character_device::{
+        GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes, TerminalFlags,
+    },
+};
 use io_error::{Kind, Result};
-use portable_atomic::Ordering;
+use portable_atomic::{AtomicUsize, Ordering};
+use shared::AnyByLayout;
 
+use super::device::TerminalInputDevice;
 use super::logic::{EchoBuffer, EchoSink, LineEditor};
 use super::output::TerminalOutputDevice;
 
@@ -426,6 +435,70 @@ fn echo_buffer_fixed_capacity() {
     assert!(echo.is_empty());
 }
 
+// -----------------------------------------------------------------------------
+// Layer 2 Device Tests: Mocks and VFS operations
+// -----------------------------------------------------------------------------
+
+struct ScriptedState {
+    chunks: Vec<Vec<u8>>,
+    current_index: usize,
+}
+
+struct ScriptedInputDevice {
+    state: std::sync::Mutex<ScriptedState>,
+    waker_count: AtomicUsize,
+}
+
+impl ScriptedInputDevice {
+    fn new(chunks: Vec<&[u8]>) -> Self {
+        Self {
+            state: std::sync::Mutex::new(ScriptedState {
+                chunks: chunks.into_iter().map(|c| c.to_vec()).collect(),
+                current_index: 0,
+            }),
+            waker_count: AtomicUsize::new(0),
+        }
+    }
+
+    fn waker_registrations(&self) -> usize {
+        self.waker_count.load(Ordering::SeqCst)
+    }
+}
+
+impl DirectBaseOperations for ScriptedInputDevice {
+    fn read(
+        &self,
+        _context: &mut Context<'_>,
+        buffer: &mut [u8],
+        _absolute_position: Size,
+    ) -> Poll<Result<usize>> {
+        let mut state = self.state.lock().unwrap();
+        if state.current_index < state.chunks.len() {
+            let idx = state.current_index;
+            state.current_index += 1;
+            let chunk = &state.chunks[idx];
+            let n = buffer.len().min(chunk.len());
+            buffer[..n].copy_from_slice(&chunk[..n]);
+            Poll::Ready(Ok(n))
+        } else {
+            self.waker_count.fetch_add(1, Ordering::SeqCst);
+            Poll::Pending
+        }
+    }
+
+    fn write(
+        &self,
+        _context: &mut Context<'_>,
+        _buffer: &[u8],
+        _absolute_position: Size,
+    ) -> Poll<Result<usize>> {
+        Poll::Ready(Err(Kind::Unsupported))
+    }
+}
+
+impl MountOperations for ScriptedInputDevice {}
+impl DirectCharacterDevice for ScriptedInputDevice {}
+
 struct RecordingOutputDevice {
     output: std::sync::Mutex<Vec<u8>>,
 }
@@ -490,6 +563,134 @@ impl DirectBaseOperations for StalledOutputDevice {
 
 impl MountOperations for StalledOutputDevice {}
 impl DirectCharacterDevice for StalledOutputDevice {}
+
+#[test]
+fn device_pending_only_after_inner_input_pending() {
+    let input = ScriptedInputDevice::new(vec![b"hel", b"lo"]);
+    let output = RecordingOutputDevice::new();
+    let terminal = TerminalInputDevice::new(input, output);
+
+    let mut buf = [0u8; 32];
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+
+    // Initial read: pulls "hel", then pulls "lo", neither completes line.
+    // Script is exhausted, inner input returns Pending, registering waker.
+    // TerminalInputDevice returns Pending!
+    let poll_res = terminal.read(&mut context, &mut buf, 0);
+    assert_eq!(poll_res, Poll::Pending);
+
+    // Inner input was polled until Pending and registered the waker once
+    assert_eq!(terminal.inner_in().waker_registrations(), 1);
+}
+
+#[test]
+fn device_line_arriving_in_chunks_delivered_when_complete() {
+    let input = ScriptedInputDevice::new(vec![b"ab", b"cd", b"\n"]);
+    let output = RecordingOutputDevice::new();
+    let terminal = TerminalInputDevice::new(input, output);
+
+    let mut buf = [0u8; 32];
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+
+    let poll_res = terminal.read(&mut context, &mut buf, 0);
+    assert_eq!(poll_res, Poll::Ready(Ok(5)));
+    assert_eq!(&buf[..5], b"abcd\n");
+}
+
+#[test]
+fn device_echo_bytes_reach_output_in_order() {
+    let input = ScriptedInputDevice::new(vec![b"a\x08b\r"]);
+    let output = RecordingOutputDevice::new();
+    let terminal = TerminalInputDevice::new(input, output);
+
+    let mut buf = [0u8; 32];
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+
+    let poll_res = terminal.read(&mut context, &mut buf, 0);
+    assert_eq!(poll_res, Poll::Ready(Ok(2)));
+    assert_eq!(&buf[..2], b"b\n");
+
+    // Echo: "a" + "\x08 \x08" + "b" + "\r\n"
+    assert_eq!(&terminal.inner_out().recorded()[..], b"a\x08 \x08b\r\n");
+}
+
+#[test]
+fn device_stalled_output_does_not_prevent_delivery() {
+    let input = ScriptedInputDevice::new(vec![b"command\n"]);
+    let output = StalledOutputDevice;
+    let terminal = TerminalInputDevice::new(input, output);
+
+    let mut buf = [0u8; 32];
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+
+    // Output write returns Pending, which is dropped per echo policy.
+    // Line delivery succeeds without stalling!
+    let poll_res = terminal.read(&mut context, &mut buf, 0);
+    assert_eq!(poll_res, Poll::Ready(Ok(8)));
+    assert_eq!(&buf[..8], b"command\n");
+}
+
+#[test]
+fn device_control_forwarding() {
+    struct MockTerminalDevice;
+    impl DirectBaseOperations for MockTerminalDevice {
+        fn read(
+            &self,
+            _context: &mut Context<'_>,
+            _buf: &mut [u8],
+            _pos: Size,
+        ) -> Poll<Result<usize>> {
+            Poll::Pending
+        }
+        fn write(
+            &self,
+            _context: &mut Context<'_>,
+            _buf: &[u8],
+            _pos: Size,
+        ) -> Poll<Result<usize>> {
+            Poll::Ready(Ok(0))
+        }
+        fn control(
+            &self,
+            _context: &mut Context<'_>,
+            command: ControlCommandIdentifier,
+            _input: &AnyByLayout,
+            output: &mut AnyByLayout,
+        ) -> Poll<Result<()>> {
+            if command == file_system::character_device::IS_A_TERMINAL::IDENTIFIER {
+                let out: &mut u8 =
+                    file_system::character_device::IS_A_TERMINAL::cast_output(output).unwrap();
+                *out = 1;
+                Poll::Ready(Ok(()))
+            } else {
+                Poll::Ready(Err(Kind::Unsupported))
+            }
+        }
+    }
+    impl MountOperations for MockTerminalDevice {}
+    impl DirectCharacterDevice for MockTerminalDevice {}
+
+    let terminal = TerminalInputDevice::new(MockTerminalDevice, MockTerminalDevice);
+    let mut is_terminal = 0u8;
+    let out = AnyByLayout::from_mutable(&mut is_terminal);
+    let input = ();
+    let in_layout = AnyByLayout::from(&input);
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+
+    let res = terminal.control(
+        &mut context,
+        file_system::character_device::IS_A_TERMINAL::IDENTIFIER,
+        in_layout,
+        out,
+    );
+    assert_eq!(res, Poll::Ready(Ok(())));
+    assert_eq!(is_terminal, 1);
+}
 
 // -----------------------------------------------------------------------------
 // Output translation: `\n` is written as `\r\n`
@@ -588,4 +789,345 @@ fn output_is_pending_when_inner_is_pending_before_any_progress() {
     let waker = Waker::noop();
     let mut context = Context::from_waker(waker);
     assert_eq!(terminal.write(&mut context, b"text\n", 0), Poll::Pending);
+}
+
+// -----------------------------------------------------------------------------
+// Terminal attributes: echo off and raw (non-canonical) input
+// -----------------------------------------------------------------------------
+
+fn without_echo() -> TerminalAttributes {
+    TerminalAttributes::INTERACTIVE.with_echo(false)
+}
+
+#[test]
+fn editor_starts_interactive() {
+    let editor = LineEditor::<256>::new();
+    assert_eq!(editor.attributes(), TerminalAttributes::INTERACTIVE);
+}
+
+#[test]
+fn echo_off_hides_typed_characters_but_ends_the_line() {
+    let mut editor = LineEditor::<256>::new();
+    editor.set_attributes(without_echo());
+    let mut echo = Vec::new();
+
+    let result = editor.feed_slice("sécret\r".as_bytes(), &mut echo);
+    assert!(result.line_ready);
+    assert_eq!(echo, b"\r\n");
+
+    let mut buffer = [0u8; 32];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], "sécret\n".as_bytes());
+}
+
+#[test]
+fn echo_off_still_edits_the_line_silently() {
+    let mut editor = LineEditor::<256>::new();
+    editor.set_attributes(without_echo());
+    let mut echo = Vec::new();
+
+    // Backspace, Ctrl-U, Tab and an escape sequence are applied without output.
+    editor.feed_slice(b"ab\x08c\x15x\ty\x1b[D\r\n", &mut echo);
+    assert_eq!(echo, b"\r\n");
+
+    let mut buffer = [0u8; 32];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"x y\n");
+}
+
+#[test]
+fn echo_off_ctrl_c_writes_only_the_line_break() {
+    let mut editor = LineEditor::<256>::new();
+    editor.set_attributes(without_echo());
+    let mut echo = Vec::new();
+
+    let result = editor.feed_slice(b"secret\x03", &mut echo);
+    assert!(result.line_ready);
+    assert_eq!(echo, b"\r\n");
+
+    let mut buffer = [0u8; 32];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"\n");
+}
+
+#[test]
+fn echo_off_does_not_ring_the_bell_on_overflow() {
+    let mut editor = LineEditor::<4>::new();
+    editor.set_attributes(without_echo());
+    let mut echo = Vec::new();
+
+    editor.feed_slice(b"abcdef", &mut echo);
+    assert!(echo.is_empty());
+    assert_eq!(editor.current_line(), b"abcd");
+}
+
+#[test]
+fn echo_back_on_restores_echo() {
+    let mut editor = LineEditor::<256>::new();
+    let mut echo = Vec::new();
+
+    editor.set_attributes(without_echo());
+    editor.feed_slice(b"secret\r", &mut echo);
+    editor.set_attributes(TerminalAttributes::INTERACTIVE);
+    echo.clear();
+    editor.feed_slice(b"ls\r", &mut echo);
+    assert_eq!(echo, b"ls\r\n");
+
+    let mut buffer = [0u8; 32];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"secret\nls\n");
+}
+
+#[test]
+fn raw_mode_delivers_every_byte_unchanged_and_at_once() {
+    let mut editor = LineEditor::<256>::new();
+    editor.set_attributes(TerminalAttributes::RAW);
+    let mut echo = Vec::new();
+
+    let input = b"a\r\x03\x04\x08\x7f\x15\x1b[A\n";
+    for &byte in input {
+        let result = editor.feed_byte(byte, &mut echo);
+        assert!(result.line_ready);
+        assert!(!result.eof);
+    }
+    assert!(echo.is_empty());
+    assert!(!editor.has_eof());
+
+    let mut buffer = [0u8; 32];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], input);
+}
+
+#[test]
+fn raw_mode_with_echo_writes_bytes_back_verbatim() {
+    let mut editor = LineEditor::<256>::new();
+    editor.set_attributes(TerminalAttributes::INTERACTIVE.with_canonical(false));
+    let mut echo = Vec::new();
+
+    editor.feed_slice(b"q\r\x08", &mut echo);
+    assert_eq!(echo, b"q\r\x08");
+}
+
+#[test]
+fn raw_mode_drops_bytes_when_the_reader_queue_is_full() {
+    let mut editor = LineEditor::<16, 4>::new();
+    editor.set_attributes(TerminalAttributes::INTERACTIVE.with_canonical(false));
+    let mut echo = Vec::new();
+
+    editor.feed_slice(b"abcdef", &mut echo);
+    // Dropped bytes are not echoed either.
+    assert_eq!(echo, b"abcd");
+
+    let mut buffer = [0u8; 8];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"abcd");
+}
+
+#[test]
+fn full_queue_rejects_a_line_and_keeps_the_queued_bytes() {
+    // The terminal policy is to reject what does not fit, never to drop queued bytes.
+    let mut editor = LineEditor::<16, 6>::new();
+    let mut echo = Vec::new();
+
+    assert!(editor.feed_slice(b"abc\n", &mut echo).line_ready);
+    echo.clear();
+
+    // "defg\n" needs five bytes and only two are left: the line is kept, the bell rings.
+    let result = editor.feed_slice(b"defg\n", &mut echo);
+    assert!(!result.line_ready);
+    assert_eq!(echo, b"defg\x07");
+    assert_eq!(editor.current_line(), b"defg");
+    assert_eq!(editor.completed_len(), 4);
+
+    // Once the reader drains the queue, the same line commits whole.
+    let mut buffer = [0u8; 8];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"abc\n");
+    assert!(editor.feed_byte(b'\n', &mut echo).line_ready);
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"defg\n");
+}
+
+#[test]
+fn ctrl_c_on_a_full_queue_drops_the_oldest_byte() {
+    // Ctrl-C is the one input that overwrites: the oldest queued byte makes room.
+    let mut editor = LineEditor::<16, 4>::new();
+    let mut echo = Vec::new();
+
+    editor.feed_slice(b"abc\n", &mut echo);
+    assert_eq!(editor.completed_len(), 4);
+
+    echo.clear();
+    let result = editor.feed_byte(0x03, &mut echo);
+    assert!(result.line_ready);
+    assert_eq!(echo, b"^C\r\n");
+    assert_eq!(editor.completed_len(), 4);
+
+    let mut buffer = [0u8; 8];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"bc\n\n");
+}
+
+#[test]
+fn leaving_canonical_mode_releases_the_partial_line() {
+    let mut editor = LineEditor::<256>::new();
+    let mut echo = Vec::new();
+
+    editor.feed_slice(b"first\npart", &mut echo);
+    editor.set_attributes(TerminalAttributes::RAW);
+    assert_eq!(editor.current_line(), b"");
+    editor.feed_slice(b"!", &mut echo);
+
+    let mut buffer = [0u8; 32];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"first\npart!");
+}
+
+#[test]
+fn returning_to_canonical_mode_edits_lines_again() {
+    let mut editor = LineEditor::<256>::new();
+    let mut echo = Vec::new();
+
+    editor.set_attributes(TerminalAttributes::RAW);
+    editor.feed_slice(b"x\r", &mut echo);
+    editor.set_attributes(TerminalAttributes::INTERACTIVE);
+    // The '\n' of the raw "\r" must not be swallowed as a CR LF pair.
+    let result = editor.feed_slice(b"\nab\x08c\r", &mut echo);
+    assert!(result.line_ready);
+    assert_eq!(echo, b"\r\nab\x08 \x08c\r\n");
+
+    let mut buffer = [0u8; 32];
+    let count = editor.pop_completed(&mut buffer);
+    assert_eq!(&buffer[..count], b"x\r\nac\n");
+}
+
+fn get_attributes<D: DirectBaseOperations>(device: &D) -> TerminalAttributes {
+    let mut attributes = TerminalAttributes::RAW;
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+    let result = device.control(
+        &mut context,
+        GET_TERMINAL_ATTRIBUTES::IDENTIFIER,
+        AnyByLayout::from(&()),
+        AnyByLayout::from_mutable(&mut attributes),
+    );
+    assert_eq!(result, Poll::Ready(Ok(())));
+    attributes
+}
+
+fn set_attributes<D: DirectBaseOperations + ?Sized>(
+    device: &D,
+    attributes: TerminalAttributes,
+) -> Poll<Result<()>> {
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+    device.control(
+        &mut context,
+        SET_TERMINAL_ATTRIBUTES::IDENTIFIER,
+        AnyByLayout::from(&attributes),
+        AnyByLayout::from_mutable(&mut ()),
+    )
+}
+
+#[test]
+fn device_gets_and_sets_terminal_attributes() {
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![]),
+        RecordingOutputDevice::new(),
+    );
+    assert_eq!(get_attributes(&terminal), TerminalAttributes::INTERACTIVE);
+
+    assert_eq!(
+        set_attributes(&terminal, without_echo()),
+        Poll::Ready(Ok(()))
+    );
+    assert_eq!(get_attributes(&terminal), without_echo());
+
+    assert_eq!(
+        set_attributes(&terminal, TerminalAttributes::INTERACTIVE),
+        Poll::Ready(Ok(()))
+    );
+    assert_eq!(get_attributes(&terminal), TerminalAttributes::INTERACTIVE);
+}
+
+#[test]
+fn device_rejects_unknown_terminal_flags() {
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![]),
+        RecordingOutputDevice::new(),
+    );
+    let unknown = TerminalAttributes::new(TerminalFlags::from_bits_retain(1 << 31));
+    assert_eq!(
+        set_attributes(&terminal, unknown),
+        Poll::Ready(Err(Kind::InvalidArgument))
+    );
+    assert_eq!(get_attributes(&terminal), TerminalAttributes::INTERACTIVE);
+}
+
+#[test]
+fn device_reads_a_password_without_echo() {
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![b"hunter2\r"]),
+        RecordingOutputDevice::new(),
+    );
+    assert_eq!(
+        set_attributes(&terminal, without_echo()),
+        Poll::Ready(Ok(()))
+    );
+
+    let mut buffer = [0u8; 32];
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+    assert_eq!(
+        terminal.read(&mut context, &mut buffer, 0),
+        Poll::Ready(Ok(8))
+    );
+    assert_eq!(&buffer[..8], b"hunter2\n");
+    assert_eq!(terminal.inner_out().recorded(), b"\r\n");
+}
+
+#[test]
+fn device_raw_mode_returns_bytes_without_waiting_for_enter() {
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![b"\x1b[A"]),
+        RecordingOutputDevice::new(),
+    );
+    assert_eq!(
+        set_attributes(&terminal, TerminalAttributes::RAW),
+        Poll::Ready(Ok(()))
+    );
+
+    let mut buffer = [0u8; 32];
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+    assert_eq!(
+        terminal.read(&mut context, &mut buffer, 0),
+        Poll::Ready(Ok(3))
+    );
+    assert_eq!(&buffer[..3], b"\x1b[A");
+    assert!(terminal.inner_out().recorded().is_empty());
+
+    // Nothing more is buffered: the next read waits for the inner device.
+    assert_eq!(terminal.read(&mut context, &mut buffer, 0), Poll::Pending);
+}
+
+#[test]
+fn device_forwards_other_control_commands_to_the_input_device() {
+    let terminal = TerminalInputDevice::new(
+        ScriptedInputDevice::new(vec![]),
+        RecordingOutputDevice::new(),
+    );
+    let mut block_size = 0u32;
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+    // The scripted device keeps the default control, which rejects every command.
+    assert_eq!(
+        terminal.control(
+            &mut context,
+            file_system::block_device::GET_BLOCK_SIZE::IDENTIFIER,
+            AnyByLayout::from(&()),
+            AnyByLayout::from_mutable(&mut block_size),
+        ),
+        Poll::Ready(Err(Kind::Unsupported))
+    );
 }
