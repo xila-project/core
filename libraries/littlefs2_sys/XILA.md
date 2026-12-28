@@ -134,3 +134,36 @@ missed block can lose data without an error. Compare the two functions after an
 update of LittleFS. `lfs_scan_pairs` and `lfs_scan_files` use the rules of its two
 loops, but the order of the blocks is different. LittleFS 3 (branch `v3-alpha`) has steps in
 `lfs3_fs_gc` with the same rule to start again.
+
+The creation of a directory stores its custom attributes in the same commit
+(xila-project/core#1600). `lfs_mkdir` has no attributes, so a second commit
+stored them, and a power cut between the two commits left a directory without
+attributes. `lfs_mkdir_attributes` is `lfs_mkdir` with an attribute list. The
+attributes go in the commit that adds the directory to its parent. It returns
+`LFS_ERR_NOSPC` before a write when an attribute is larger than `attr_max`. Its
+output `committing` is that of `lfs_file_save`.
+
+`lfs_file_save` creates or replaces a regular file in one commit
+(xila-project/core#1600). It writes the contents through a file handle that has
+no directory entry (a null metadata pair, the state of a file that was removed
+while it was open). The handle is in the list of open files, so the scan for
+free blocks sees its blocks. Then one commit stores the name (for a new file),
+the structure and the attributes. A power cut before the commit leaves the
+previous entry, and the new blocks are free at the next scan, because LittleFS
+stores no list of free blocks.
+
+- The function looks the name up before it writes the contents. `LFS_ERR_EXIST`,
+  `LFS_ERR_ISDIR`, `LFS_ERR_NOENT` and `LFS_ERR_NAMETOOLONG` thus write nothing.
+- A handle with write access on the same entry gives the new error
+  `LFS_ERR_BUSY` (-16). The sync of that handle would store its old structure
+  again.
+- A handle with read access on the same entry is marked `LFS_F_DUSTY` before the
+  commit, because a commit that splits the directory changes the pair and the
+  identifier of the entry. The handle keeps the previous contents, and the scan
+  for free blocks keeps its blocks until it closes.
+- The contents come from one buffer. Core limits them to 4,096 bytes.
+- The output `committing` tells if an error came after the start of a metadata
+  change. The commit can then be on the volume or not, and the state in RAM can
+  differ from the volume: Core mounts the volume again and reads the entry.
+
+Both changes are local. They are not proposed to the upstream project yet.

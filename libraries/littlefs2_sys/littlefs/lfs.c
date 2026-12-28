@@ -2762,11 +2762,25 @@ static int lfs_dir_commit(lfs_t *lfs, lfs_mdir_t *dir,
 
 /// Top level directory operations ///
 #ifndef LFS_READONLY
-static int lfs_mkdir_(lfs_t *lfs, const char *path) {
+// Xila: the commit that adds the directory to its parent also stores the
+// custom attributes (XILA.md).
+static int lfs_mkdir_(lfs_t *lfs, const char *path,
+        const struct lfs_attr *attrs, lfs_size_t attr_count,
+        bool *committing) {
+    // an error from here can leave a metadata change partly written
+    *committing = true;
     // deorphan if we haven't yet, needed at most once after poweron
     int err = lfs_fs_forceconsistency(lfs);
     if (err) {
         return err;
+    }
+    // the lookup and the allocation of the pair change no metadata
+    *committing = false;
+
+    for (lfs_size_t i = 0; i < attr_count; i++) {
+        if (attrs[i].size > lfs->attr_max) {
+            return LFS_ERR_NOSPC;
+        }
     }
 
     struct lfs_mlist cwd;
@@ -2800,6 +2814,7 @@ static int lfs_mkdir_(lfs_t *lfs, const char *path) {
         }
     }
 
+    *committing = true;
     // setup dir
     lfs_pair_tole32(pred.tail);
     err = lfs_dir_commit(lfs, &dir, LFS_MKATTRS(
@@ -2847,6 +2862,7 @@ static int lfs_mkdir_(lfs_t *lfs, const char *path) {
             {LFS_MKTAG(LFS_TYPE_CREATE, id, 0), NULL},
             {LFS_MKTAG(LFS_TYPE_DIR, id, nlen), path},
             {LFS_MKTAG(LFS_TYPE_DIRSTRUCT, id, 8), dir.pair},
+            {LFS_MKTAG(LFS_FROM_USERATTRS, id, attr_count), attrs},
             {LFS_MKTAG_IF(!cwd.m.split,
                 LFS_TYPE_SOFTTAIL, 0x3ff, 8), dir.pair}));
     lfs_pair_fromle32(dir.pair);
@@ -3642,6 +3658,149 @@ static int lfs_file_sync_(lfs_t *lfs, lfs_file_t *file) {
 
     file->flags &= ~LFS_F_ERRED & ~LFS_F_DUSTY;
     return 0;
+}
+#endif
+
+#ifndef LFS_READONLY
+// Xila: create or replace a regular file in one commit (XILA.md).
+//
+// The data goes to new blocks through a file without a name: a file with a
+// null pair, as a removed file that is still open. It is in the list of open
+// files, so the allocator sees its blocks. Then one commit stores the name
+// (for a new entry), the structure and the custom attributes. Before that
+// commit the volume holds the previous entry, after it the new one.
+static int lfs_file_save_(lfs_t *lfs, const char *path,
+        const void *buffer, lfs_size_t size,
+        const struct lfs_file_config *cfg, bool exclusive,
+        bool *committing) {
+    // an error from here can leave a metadata change partly written
+    *committing = true;
+    // deorphan if we haven't yet, needed at most once after poweron
+    int err = lfs_fs_forceconsistency(lfs);
+    if (err) {
+        return err;
+    }
+    // the lookup and the data write change no metadata
+    *committing = false;
+
+    for (unsigned i = 0; i < cfg->attr_count; i++) {
+        if (cfg->attrs[i].size > lfs->attr_max) {
+            return LFS_ERR_NOSPC;
+        }
+    }
+
+    // find the entry, or the slot of a new one. No commit happens between
+    // this lookup and the commit below, so cwd stays current.
+    lfs_mdir_t cwd;
+    uint16_t id;
+    lfs_stag_t tag = lfs_dir_find(lfs, &cwd, &path, &id);
+    if (tag < 0 && !(tag == LFS_ERR_NOENT && lfs_path_islast(path))) {
+        return tag;
+    }
+
+    bool create = (tag == LFS_ERR_NOENT);
+    lfs_size_t nlen = lfs_path_namelen(path);
+    if (create) {
+        // don't allow trailing slashes
+        if (lfs_path_isdir(path)) {
+            return LFS_ERR_NOTDIR;
+        }
+
+        // check that name fits
+        if (nlen > lfs->name_max) {
+            return LFS_ERR_NAMETOOLONG;
+        }
+    } else if (exclusive) {
+        return LFS_ERR_EXIST;
+    } else if (lfs_tag_type3(tag) != LFS_TYPE_REG) {
+        return LFS_ERR_ISDIR;
+    } else {
+        // a handle with write access commits its own structure and
+        // attributes when it closes, which would bring the old file back
+        for (lfs_file_t *f = (lfs_file_t*)lfs->mlist; f; f = f->next) {
+            if (f->type == LFS_TYPE_REG
+                    && lfs_pair_cmp(f->m.pair, cwd.pair) == 0
+                    && f->id == id
+                    && (f->flags & LFS_O_WRONLY) == LFS_O_WRONLY) {
+                return LFS_ERR_BUSY;
+            }
+        }
+    }
+
+    // setup a file without a name
+    lfs_file_t file;
+    memset(&file, 0, sizeof(file));
+    file.cfg = cfg;
+    file.type = LFS_TYPE_REG;
+    file.m.pair[0] = LFS_BLOCK_NULL;
+    file.m.pair[1] = LFS_BLOCK_NULL;
+    file.flags = LFS_O_WRONLY | LFS_F_INLINE | LFS_F_DIRTY;
+    file.ctz.head = LFS_BLOCK_INLINE;
+
+    // allocate buffer if needed
+    if (cfg->buffer) {
+        file.cache.buffer = cfg->buffer;
+    } else {
+        file.cache.buffer = lfs_malloc(lfs->cfg->cache_size);
+        if (!file.cache.buffer) {
+            return LFS_ERR_NOMEM;
+        }
+    }
+
+    // zero to avoid information leak
+    lfs_cache_zero(lfs, &file.cache);
+    file.cache.block = file.ctz.head;
+    file.cache.off = 0;
+    file.cache.size = lfs->cfg->cache_size;
+
+    // the allocator must see the blocks of this file
+    lfs_mlist_append(lfs, (struct lfs_mlist*)&file);
+
+    lfs_ssize_t res = lfs_file_write_(lfs, &file, buffer, size);
+    err = (res < 0) ? (int)res : lfs_file_flush(lfs, &file);
+    if (!err && !(file.flags & LFS_F_INLINE)) {
+        // data writes must complete before the metadata write
+        err = lfs_bd_sync(lfs, &lfs->pcache, &lfs->rcache, false);
+    }
+
+    if (!err) {
+        if (!create) {
+            // a handle that reads the old file keeps its blocks. Mark it
+            // before the commit: a split can change the pair and the id.
+            for (lfs_file_t *f = (lfs_file_t*)lfs->mlist; f; f = f->next) {
+                if (f->type == LFS_TYPE_REG
+                        && lfs_pair_cmp(f->m.pair, cwd.pair) == 0
+                        && f->id == id) {
+                    f->flags |= LFS_F_DUSTY;
+                }
+            }
+        }
+
+        // copy ctz so alloc will work during a relocate
+        bool inlined = (file.flags & LFS_F_INLINE);
+        struct lfs_ctz ctz = file.ctz;
+        lfs_ctz_tole32(&ctz);
+
+        // commit the name, the file data and the attributes
+        *committing = true;
+        err = lfs_dir_commit(lfs, &cwd, LFS_MKATTRS(
+                {LFS_MKTAG_IF(create, LFS_TYPE_CREATE, id, 0), NULL},
+                {LFS_MKTAG_IF(create, LFS_TYPE_REG, id, nlen), path},
+                {LFS_MKTAG(
+                    inlined ? LFS_TYPE_INLINESTRUCT : LFS_TYPE_CTZSTRUCT,
+                    id, inlined ? file.ctz.size : sizeof(ctz)),
+                    inlined ? (const void*)file.cache.buffer
+                        : (const void*)&ctz},
+                {LFS_MKTAG(LFS_FROM_USERATTRS, id, cfg->attr_count),
+                    cfg->attrs}));
+    }
+
+    lfs_mlist_remove(lfs, (struct lfs_mlist*)&file);
+    if (!cfg->buffer) {
+        lfs_free(file.cache.buffer);
+    }
+
+    return err;
 }
 #endif
 
@@ -6812,9 +6971,48 @@ int lfs_mkdir(lfs_t *lfs, const char *path) {
     }
     LFS_TRACE("lfs_mkdir(%p, \"%s\")", (void*)lfs, path);
 
-    err = lfs_mkdir_(lfs, path);
+    bool committing;
+    err = lfs_mkdir_(lfs, path, NULL, 0, &committing);
 
     LFS_TRACE("lfs_mkdir -> %d", err);
+    LFS_UNLOCK(lfs->cfg);
+    return err;
+}
+
+// Xila: see XILA.md
+int lfs_mkdir_attributes(lfs_t *lfs, const char *path,
+        const struct lfs_attr *attrs, lfs_size_t attr_count,
+        bool *committing) {
+    int err = LFS_LOCK(lfs->cfg);
+    if (err) {
+        return err;
+    }
+    LFS_TRACE("lfs_mkdir_attributes(%p, \"%s\", %p, %"PRIu32")",
+            (void*)lfs, path, (void*)attrs, attr_count);
+
+    err = lfs_mkdir_(lfs, path, attrs, attr_count, committing);
+
+    LFS_TRACE("lfs_mkdir_attributes -> %d", err);
+    LFS_UNLOCK(lfs->cfg);
+    return err;
+}
+
+// Xila: see XILA.md
+int lfs_file_save(lfs_t *lfs, const char *path,
+        const void *buffer, lfs_size_t size,
+        const struct lfs_file_config *config, bool exclusive,
+        bool *committing) {
+    int err = LFS_LOCK(lfs->cfg);
+    if (err) {
+        return err;
+    }
+    LFS_TRACE("lfs_file_save(%p, \"%s\", %p, %"PRIu32", %p, %d)",
+            (void*)lfs, path, buffer, size, (void*)config, exclusive);
+
+    err = lfs_file_save_(lfs, path, buffer, size, config, exclusive,
+            committing);
+
+    LFS_TRACE("lfs_file_save -> %d", err);
     LFS_UNLOCK(lfs->cfg);
     return err;
 }

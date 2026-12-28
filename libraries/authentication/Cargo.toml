@@ -48,7 +48,7 @@ subtle.workspace = true
 [dev-dependencies]
 shared = { workspace = true }
 testing_support = { workspace = true }
-little_fs = { workspace = true }
+little_fs = { workspace = true, features = ["test_harness"] }
 time = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 

@@ -3,14 +3,12 @@
 //! a chosen number of them (a simulated power loss).
 //!
 //! A LittleFS "commit" is one metadata commit (`lfs_dir_commit`), which lands
-//! as one program operation on the device in these tests. Creating a file
-//! with its attributes through `lfs_file_config.attrs` costs two commits: the
-//! entry commit (name plus empty inline struct, no attributes) and the
-//! following commit that writes the file struct and the custom attributes
-//! atomically. The public LittleFS API cannot attach custom attributes to the
-//! entry commit itself, so a power loss between the two leaves an entry
-//! without attributes; that state fails closed (`MissingAttribute`) and never
-//! reports wrong owner or permissions.
+//! as one program operation on the device in these tests. The creation of a
+//! file is one commit: the name, the empty structure and the custom attributes
+//! (`lfs_file_save`). The creation of a directory stores the attributes in the
+//! commit that adds the directory to its parent (`lfs_mkdir_attributes`). A
+//! power loss thus leaves no entry or the complete entry, and never an entry
+//! without attributes.
 //!
 //! What the fault device models: a power cut at program-operation granularity.
 //! After the cut, every later program and erase fails (the power is gone). The
@@ -275,8 +273,8 @@ fn read_owner(path: &Path, fs: &FileSystem) -> Result<Attributes> {
 }
 
 /// After a power cut during a create, remount and classify the entry: absent,
-/// complete with exactly the requested attributes, or attribute-less (fail
-/// closed, but present and removable).
+/// or complete with exactly the requested attributes. An entry without
+/// attributes is an error.
 fn classify_after_cut(device: &'static FaultDevice, path: &Path) -> CutState {
     device.allow_all();
     let fs = FileSystem::new(device, options()).unwrap();
@@ -291,15 +289,6 @@ fn classify_after_cut(device: &'static FaultDevice, path: &Path) -> CutState {
             );
             CutState::Complete
         }
-        Err(io_error::Kind::MissingAttribute) => {
-            // Fail closed for stored metadata, but the name exists and the
-            // kind is still reported from the directory entry.
-            let mut kind = Attributes::new().set_mask(AttributeFlags::Kind | AttributeFlags::Inode);
-            file_system::FileSystemOperations::get_attributes(&fs, path, &mut kind).unwrap();
-            assert_eq!(kind.get_kind(), Some(&Kind::File));
-            assert_eq!(kind.get_inode(), Some(&0));
-            CutState::AttributeLess
-        }
         Err(error) => panic!("unexpected error after power loss: {error:?}"),
     };
     std::mem::forget(fs);
@@ -309,7 +298,6 @@ fn classify_after_cut(device: &'static FaultDevice, path: &Path) -> CutState {
 enum CutState {
     Absent,
     Complete,
-    AttributeLess,
 }
 
 #[test]
@@ -321,9 +309,9 @@ fn create_commits_file_and_attributes_together() {
     device.reset_progs();
     let before = device.progs();
     file_system::FileSystemOperations::create_file(&fs, path, &creation_attributes()).unwrap();
-    // Three commits: the reservation of inodes (the first create of a mount),
-    // the entry commit, then the struct plus attributes commit.
-    assert_eq!(device.progs() - before, 3);
+    // Two commits: the reservation of inodes (the first create of a mount),
+    // then the name, the empty structure and the attributes.
+    assert_eq!(device.progs() - before, 2);
 
     let attributes = read_owner(path, &fs).unwrap();
     assert_eq!(attributes.get_user(), Some(&UserIdentifier::new(42)));
@@ -559,14 +547,12 @@ fn create_directory_commits_attributes_with_the_entry() {
     let before = device.progs();
     let erases_before = device.erases.load(Ordering::SeqCst);
     file_system::FileSystemOperations::create_directory(&fs, path, &attributes).unwrap();
-    // The first create of a mount reserves inodes with one commit.
-    // `lfs_mkdir` has no attribute configuration: one commit for the directory
-    // entry (plus a metadata relocation erase when the root pair is full) and
-    // one for the attributes. The window between them leaves the directory
-    // without attributes (fail closed), never root with no rights.
+    // The first create of a mount reserves inodes with one commit. Then one
+    // commit for the block pair of the new directory (plus its erase) and one
+    // for the entry in the parent, which also stores the attributes.
     let progs = device.progs() - before;
     let erases = device.erases.load(Ordering::SeqCst) - erases_before;
-    assert_eq!(progs, 4);
+    assert_eq!(progs, 3);
     assert!(erases >= 1);
 
     let mut read = Attributes::new().set_mask(
@@ -593,7 +579,7 @@ fn power_loss_during_create_never_leaves_wrong_attributes() {
     probe.reset_progs();
     file_system::FileSystemOperations::create_file(&fs, path, &creation_attributes()).unwrap();
     let total = probe.progs();
-    assert_eq!(total, 3);
+    assert_eq!(total, 2);
     std::mem::forget(fs);
 
     for allowed in 0..=total {
@@ -611,23 +597,6 @@ fn power_loss_during_create_never_leaves_wrong_attributes() {
             CutState::Absent => {}
             // The file exists with exactly the requested owner and permissions.
             CutState::Complete => {}
-            // The entry commit landed but the attribute commit did not: the
-            // entry exists without attributes and fails closed. It is never
-            // reported with wrong (for example root/none) attributes, its kind
-            // is still available, and it can be removed through its parent.
-            CutState::AttributeLess => {
-                let fs = FileSystem::new(device, options()).unwrap();
-                fs.operation(|native| {
-                    let mut info = crate::littlefs::lfs_info::default();
-                    let result =
-                        unsafe { crate::littlefs::lfs_stat(native, c"/file".as_ptr(), &mut info) };
-                    assert_eq!(result, 0, "entry exists without attributes");
-                    Ok(())
-                })
-                .unwrap();
-                file_system::FileSystemOperations::remove(&fs, path).unwrap();
-                std::mem::forget(fs);
-            }
         }
     }
 }
@@ -655,7 +624,7 @@ fn torn_program_during_create_never_leaves_wrong_attributes() {
         std::mem::forget(fs);
 
         match classify_after_cut(device, path) {
-            CutState::Absent | CutState::Complete | CutState::AttributeLess => {}
+            CutState::Absent | CutState::Complete => {}
         }
     }
 }
@@ -701,16 +670,6 @@ fn power_loss_during_directory_create_never_leaves_wrong_attributes() {
                     Some(&Permissions::DIRECTORY_DEFAULT)
                 );
             }
-            Err(io_error::Kind::MissingAttribute) => {
-                // The directory entry exists without attributes: kind is still
-                // reported from the directory entry, and the entry is removable.
-                let mut kind =
-                    Attributes::new().set_mask(AttributeFlags::Kind | AttributeFlags::Inode);
-                file_system::FileSystemOperations::get_attributes(&fs, path, &mut kind).unwrap();
-                assert_eq!(kind.get_kind(), Some(&Kind::Directory));
-                assert_eq!(kind.get_inode(), Some(&0));
-                file_system::FileSystemOperations::remove(&fs, path).unwrap();
-            }
             Err(error) => panic!("unexpected error after power loss: {error:?}"),
         }
         std::mem::forget(fs);
@@ -718,7 +677,7 @@ fn power_loss_during_directory_create_never_leaves_wrong_attributes() {
 }
 
 #[test]
-fn failed_create_removes_the_half_created_entry() {
+fn failed_create_reports_the_state_of_the_volume() {
     let path = Path::new("/file");
 
     let probe = FaultDevice::new(DEVICE_SIZE);
@@ -729,7 +688,8 @@ fn failed_create_removes_the_half_created_entry() {
     std::mem::forget(fs);
 
     // A transient I/O error (not a power loss) at any program operation of the
-    // create: the half-created name is removed again, so the path is absent.
+    // create: an error means that the path has no entry, and `Ok` means that
+    // the entry is complete. No entry without attributes stays.
     for failure in 1..=total {
         let device = FaultDevice::new(DEVICE_SIZE);
         let fs = format_and_mount(device);
@@ -737,20 +697,22 @@ fn failed_create_removes_the_half_created_entry() {
         device.fail_at(failure);
         let result =
             file_system::FileSystemOperations::create_file(&fs, path, &creation_attributes());
-        assert!(result.is_err(), "create must fail at program {failure}");
         device.allow_all();
-        let mut kind = Attributes::new().set_mask(AttributeFlags::Kind);
-        assert_eq!(
-            file_system::FileSystemOperations::get_attributes(&fs, path, &mut kind),
-            Err(io_error::Kind::NotFound),
-            "half-created entry must be removed after failure at program {failure}"
-        );
+        match (result, read_owner(path, &fs)) {
+            (Ok(()), Ok(attributes)) => {
+                assert_eq!(attributes.get_user(), Some(&UserIdentifier::new(42)));
+            }
+            (Err(_), Err(io_error::Kind::NotFound)) => {}
+            (result, read) => {
+                panic!("create at program {failure}: {result:?}, but the entry reads {read:?}")
+            }
+        }
         std::mem::forget(fs);
     }
 }
 
 #[test]
-fn failed_directory_create_removes_the_half_created_entry() {
+fn failed_directory_create_reports_the_state_of_the_volume() {
     let path = Path::new("/directory");
 
     let attributes = || {
@@ -772,14 +734,14 @@ fn failed_directory_create_removes_the_half_created_entry() {
         device.reset_progs();
         device.fail_at(failure);
         let result = file_system::FileSystemOperations::create_directory(&fs, path, &attributes());
-        assert!(result.is_err(), "create must fail at program {failure}");
         device.allow_all();
-        let mut kind = Attributes::new().set_mask(AttributeFlags::Kind);
-        assert_eq!(
-            file_system::FileSystemOperations::get_attributes(&fs, path, &mut kind),
-            Err(io_error::Kind::NotFound),
-            "half-created entry must be removed after failure at program {failure}"
-        );
+        match (result, read_owner(path, &fs)) {
+            (Ok(()), Ok(read)) => assert_eq!(read.get_user(), Some(&UserIdentifier::new(7))),
+            (Err(_), Err(io_error::Kind::NotFound)) => {}
+            (result, read) => {
+                panic!("create at program {failure}: {result:?}, but the entry reads {read:?}")
+            }
+        }
         std::mem::forget(fs);
     }
 }
@@ -2015,6 +1977,1022 @@ mod randomised_sweep {
             std::println!("retry: {checks} retried reads, {wrong} with wrong bytes");
             assert_eq!(wrong, 0);
         }
+    }
+}
+
+/// `FileSystem::save_file`: the previous file or the new file, and no other
+/// state, after a power loss or an error of the device.
+mod save {
+    use super::*;
+    use crate::attributes::InternalAttributes;
+    use alloc::format;
+    use alloc::vec;
+    use alloc::vec::Vec;
+    use file_system::FileSystemOperations;
+
+    const PREVIOUS_USER: u16 = 42;
+    const NEW_USER: u16 = 77;
+
+    fn attributes(user: u16) -> Attributes {
+        creation_attributes().set_user(UserIdentifier::new(user))
+    }
+
+    fn pattern(length: usize, seed: u8) -> Vec<u8> {
+        (0..length)
+            .map(|index| (index as u8).wrapping_mul(31).wrapping_add(seed))
+            .collect()
+    }
+
+    /// The contents and the owner of the file, or `None` when the path has no
+    /// entry. Each other error is a test failure.
+    fn read_back(fs: &FileSystem, path: &Path) -> Option<(Vec<u8>, u16)> {
+        let owner = match read_owner(path, fs) {
+            Ok(attributes) => attributes.get_user().unwrap().as_u16(),
+            Err(io_error::Kind::NotFound) => return None,
+            Err(error) => panic!("the entry is not readable: {error:?}"),
+        };
+        let contents = fs
+            .operation(|native| {
+                let mut file = File::lookup(native, path, AccessFlags::Read.into())?;
+                let mut contents = vec![0u8; crate::MAXIMUM_SAVE_SIZE + 1];
+                let count = file.read(native, &mut contents, 0)?;
+                contents.truncate(count);
+                file.close(native)?;
+                Ok(contents)
+            })
+            .unwrap();
+        Some((contents, owner))
+    }
+
+    /// A mounted volume with the previous file, when there is one.
+    fn prepare(previous: Option<&[u8]>, path: &Path) -> (&'static FaultDevice, FileSystem) {
+        let device = FaultDevice::new(DEVICE_SIZE);
+        let fs = format_and_mount(device);
+        if let Some(previous) = previous {
+            fs.save_file(path, &attributes(PREVIOUS_USER), previous, true)
+                .unwrap();
+        }
+        device.reset_progs();
+        (device, fs)
+    }
+
+    fn assert_previous_or_new(
+        state: Option<(Vec<u8>, u16)>,
+        previous: Option<&[u8]>,
+        new: &[u8],
+        case: &str,
+    ) -> bool {
+        match state {
+            None => {
+                assert!(previous.is_none(), "{case}: the previous file is lost");
+                false
+            }
+            Some((contents, NEW_USER)) => {
+                assert_eq!(contents, new, "{case}: new owner with other contents");
+                true
+            }
+            Some((contents, PREVIOUS_USER)) => {
+                assert_eq!(
+                    Some(contents.as_slice()),
+                    previous,
+                    "{case}: previous owner with other contents"
+                );
+                false
+            }
+            Some((_, owner)) => panic!("{case}: unexpected owner {owner}"),
+        }
+    }
+
+    #[test]
+    fn save_is_one_commit_for_a_new_and_for_an_existing_file() {
+        let path = Path::new("/file");
+        let (device, fs) = prepare(None, path);
+
+        // The contents fit in the directory block (at most one eighth of a
+        // block): one program operation, after the one that reserves inodes.
+        let first = pattern(40, 1);
+        fs.save_file(path, &attributes(PREVIOUS_USER), &first, true)
+            .unwrap();
+        assert_eq!(device.progs(), 2);
+        assert_eq!(read_back(&fs, path), Some((first, PREVIOUS_USER)));
+
+        device.reset_progs();
+        let second = pattern(60, 2);
+        fs.save_file(path, &attributes(NEW_USER), &second, false)
+            .unwrap();
+        assert_eq!(device.progs(), 1);
+        assert_eq!(read_back(&fs, path), Some((second.clone(), NEW_USER)));
+
+        // Contents of one block: one program operation for the block, then
+        // one for the commit.
+        device.reset_progs();
+        let second = pattern(200, 4);
+        fs.save_file(path, &attributes(NEW_USER), &second, false)
+            .unwrap();
+        assert_eq!(device.progs(), 2);
+        assert_eq!(read_back(&fs, path), Some((second, NEW_USER)));
+
+        // Larger contents go to new blocks first. One commit follows.
+        let third = pattern(crate::MAXIMUM_SAVE_SIZE, 3);
+        fs.save_file(path, &attributes(PREVIOUS_USER), &third, false)
+            .unwrap();
+        assert_eq!(read_back(&fs, path), Some((third, PREVIOUS_USER)));
+    }
+
+    #[test]
+    fn replacement_keeps_the_attributes_that_the_mask_does_not_select() {
+        let path = Path::new("/file");
+        let (_, fs) = prepare(Some(&pattern(10, 1)), path);
+
+        let change = Attributes::new().set_modification(Time::new(9_000));
+        fs.save_file(path, &change, &pattern(20, 2), false).unwrap();
+
+        let mut stored = Attributes::new().set_mask(
+            owner_mask() | AttributeFlags::CreationTime | AttributeFlags::ModificationTime,
+        );
+        FileSystemOperations::get_attributes(&fs, path, &mut stored).unwrap();
+        assert_eq!(stored.get_user(), Some(&UserIdentifier::new(PREVIOUS_USER)));
+        assert_eq!(stored.get_group(), Some(&GroupIdentifier::new(43)));
+        assert_eq!(
+            stored.get_permissions(),
+            Some(&Permissions::USER_READ_WRITE)
+        );
+        assert_eq!(stored.get_creation(), Some(&Time::new(1_000)));
+        assert_eq!(stored.get_modification(), Some(&Time::new(9_000)));
+    }
+
+    #[test]
+    fn save_refuses_without_a_change() {
+        let path = Path::new("/file");
+        let previous = pattern(10, 1);
+        let (device, fs) = prepare(Some(&previous), path);
+        FileSystemOperations::create_directory(
+            &fs,
+            Path::new("/directory"),
+            &attributes(PREVIOUS_USER).set_kind(Kind::Directory),
+        )
+        .unwrap();
+        device.reset_progs();
+
+        assert_eq!(
+            fs.save_file(path, &attributes(NEW_USER), b"new", true),
+            Err(io_error::Kind::AlreadyExists)
+        );
+        assert_eq!(
+            fs.save_file(
+                Path::new("/directory"),
+                &attributes(NEW_USER),
+                b"new",
+                false
+            ),
+            Err(io_error::Kind::IsADirectory)
+        );
+        // A replacement does not change the kind of the entry.
+        assert_eq!(
+            fs.save_file(
+                path,
+                &attributes(NEW_USER).set_kind(Kind::SymbolicLink),
+                b"new",
+                false
+            ),
+            Err(io_error::Kind::InvalidArgument)
+        );
+        let too_large = pattern(crate::MAXIMUM_SAVE_SIZE + 1, 2);
+        assert_eq!(
+            fs.save_file(path, &attributes(NEW_USER), &too_large, false),
+            Err(io_error::Kind::FileTooLarge)
+        );
+        assert_eq!(device.progs(), 0);
+        assert_eq!(read_back(&fs, path), Some((previous, PREVIOUS_USER)));
+    }
+
+    #[test]
+    fn save_refuses_another_kind_without_a_change() {
+        let link = Path::new("/link");
+        let target = pattern(10, 1);
+        let (device, fs) = prepare(None, link);
+        let link_attributes = attributes(PREVIOUS_USER).set_kind(Kind::SymbolicLink);
+        // An exclusive save makes each kind of entry, but not a directory.
+        fs.save_file(link, &link_attributes, &target, true).unwrap();
+        device.reset_progs();
+
+        // The entry is not a regular file, also when the attributes agree.
+        for new in [attributes(NEW_USER), link_attributes] {
+            assert_eq!(
+                fs.save_file(link, &new, b"new", false),
+                Err(io_error::Kind::InvalidArgument)
+            );
+        }
+        let other = Path::new("/other");
+        for exclusive in [false, true] {
+            assert_eq!(
+                fs.save_file(
+                    other,
+                    &attributes(NEW_USER).set_kind(Kind::Directory),
+                    b"new",
+                    exclusive
+                ),
+                Err(io_error::Kind::InvalidArgument)
+            );
+        }
+        assert_eq!(device.progs(), 0);
+        assert_eq!(read_back(&fs, link), Some((target, PREVIOUS_USER)));
+        assert_eq!(read_back(&fs, other), None);
+    }
+
+    /// Store `attributes` as the attributes of `/file`, without a check.
+    fn store_attributes(fs: &FileSystem, attributes: &InternalAttributes) {
+        fs.operation(|native| {
+            crate::convert_result(unsafe {
+                crate::littlefs::lfs_setattr(
+                    native,
+                    c"/file".as_ptr(),
+                    InternalAttributes::IDENTIFIER,
+                    attributes.as_bytes().as_ptr().cast(),
+                    attributes.as_bytes().len() as u32,
+                )
+            })
+        })
+        .unwrap();
+    }
+
+    /// The entry of a replacement of `/file` that changes no attribute.
+    fn stored_entry(fs: &FileSystem) -> crate::file::Entry {
+        fs.operation(|native| {
+            File::prepare_save(native, Path::new("/file"), &Attributes::new(), 0, false)
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn save_refuses_an_entry_with_an_unknown_kind() {
+        let path = Path::new("/file");
+        let previous = pattern(10, 1);
+        let (device, fs) = prepare(Some(&previous), path);
+        let entry = stored_entry(&fs);
+        let mut unknown = entry.attributes.clone();
+        unknown.kind = 200;
+        store_attributes(&fs, &unknown);
+        device.reset_progs();
+
+        assert_eq!(
+            fs.save_file(path, &attributes(NEW_USER), b"new", false),
+            Err(io_error::Kind::CorruptData)
+        );
+        assert_eq!(device.progs(), 0);
+        store_attributes(&fs, &entry.attributes);
+        assert_eq!(read_back(&fs, path), Some((previous, PREVIOUS_USER)));
+    }
+
+    /// The comparison that gives the result of a save after an error of its
+    /// commit.
+    #[test]
+    fn holds_compares_the_attributes_and_the_contents() {
+        let path = Path::new("/file");
+        // More than one part of the comparison (64 bytes).
+        let contents = pattern(150, 1);
+        let (_, fs) = prepare(Some(&contents), path);
+        let entry = stored_entry(&fs);
+        let holds = |entry: &crate::file::Entry, contents: &[u8]| {
+            fs.operation(|native| File::holds(native, entry, contents))
+        };
+
+        assert_eq!(holds(&entry, &contents), Ok(true));
+        for position in [0, 64, 149] {
+            let mut other = contents.clone();
+            other[position] ^= 1;
+            assert_eq!(holds(&entry, &other), Ok(false), "byte {position}");
+        }
+        for length in [0, 64, 128, 149] {
+            assert_eq!(holds(&entry, &contents[..length]), Ok(false), "{length}");
+        }
+        let longer = pattern(151, 1);
+        assert_eq!(holds(&entry, &longer), Ok(false));
+
+        let mut other = stored_entry(&fs);
+        other.attributes.user = UserIdentifier::new(NEW_USER);
+        assert_eq!(holds(&other, &contents), Ok(false));
+
+        let mut unknown = entry.attributes.clone();
+        unknown.kind = 200;
+        store_attributes(&fs, &unknown);
+        assert_eq!(holds(&entry, &contents), Err(io_error::Kind::CorruptData));
+
+        // An entry without attributes, then no entry.
+        fs.operation(|native| {
+            crate::convert_result(unsafe {
+                crate::littlefs::lfs_removeattr(
+                    native,
+                    c"/file".as_ptr(),
+                    InternalAttributes::IDENTIFIER,
+                )
+            })
+        })
+        .unwrap();
+        assert_eq!(holds(&entry, &contents), Ok(false));
+        FileSystemOperations::remove(&fs, path).unwrap();
+        assert_eq!(holds(&entry, &contents), Ok(false));
+    }
+
+    /// One failed program operation in the commit, then each read from a given
+    /// position fails. The driver cannot always read the entry back.
+    fn check_each_failed_check(
+        path: &Path,
+        change: impl Fn(&FileSystem) -> Result<()>,
+        state: impl Fn(&FileSystem) -> Option<u16>,
+    ) {
+        let volume = || {
+            let (device, fs) = prepare(Some(&pattern(40, 1)), Path::new("/file"));
+            device.reset_reads();
+            (device, fs)
+        };
+        let (probe, fs) = volume();
+        let previous = state(&fs);
+        probe.reset_progs();
+        change(&fs).unwrap();
+        assert_eq!(state(&fs), Some(NEW_USER));
+        let commit = probe.progs();
+
+        // Without failed reads, the check finds the previous state.
+        let (device, fs) = volume();
+        device.fail_at(commit);
+        assert_eq!(change(&fs), Err(io_error::Kind::InputOutput));
+        let reads = device.reads();
+
+        let mut unknown = 0;
+        for position in 1..=reads {
+            let (device, fs) = volume();
+            device.fail_at(commit);
+            device.fail_read_window(position, usize::MAX);
+            let result = change(&fs);
+            let programmed = device.progs() == commit;
+            device.allow_all();
+            let case = format!("{path:?}, read {position} of {reads}: {result:?}");
+            match result {
+                Err(io_error::Kind::InvalidState) => unknown += 1,
+                // Only a failed read before the program operation of the
+                // commit tells that the volume has the previous state.
+                Err(io_error::Kind::InputOutput) => assert!(!programmed, "{case}"),
+                _ => panic!("{case}"),
+            }
+            assert_eq!(state(&fs), previous, "{case}");
+            // The device works again, and so does the same mount.
+            assert_eq!(change(&fs), Ok(()), "{case}");
+            assert_eq!(state(&fs), Some(NEW_USER), "{case}");
+            std::mem::forget(fs);
+        }
+        assert!(unknown > 1, "the check of {path:?} has no failed read");
+    }
+
+    #[test]
+    fn failed_check_of_the_volume_gives_an_invalid_state() {
+        let owner = |fs: &FileSystem, path: &Path| match read_owner(path, fs) {
+            Ok(attributes) => Some(attributes.get_user().unwrap().as_u16()),
+            Err(io_error::Kind::NotFound) => None,
+            Err(error) => panic!("the entry is not readable: {error:?}"),
+        };
+
+        let path = Path::new("/file");
+        check_each_failed_check(
+            path,
+            |fs| fs.save_file(path, &attributes(NEW_USER), &pattern(300, 2), false),
+            |fs| owner(fs, path),
+        );
+        let path = Path::new("/directory");
+        check_each_failed_check(
+            path,
+            |fs| {
+                let attributes = attributes(NEW_USER).set_kind(Kind::Directory);
+                FileSystemOperations::create_directory(fs, path, &attributes)
+            },
+            |fs| owner(fs, path),
+        );
+    }
+
+    #[test]
+    fn power_loss_during_save_leaves_the_previous_or_the_new_file() {
+        let path = Path::new("/file");
+        let previous_states = [None, Some(pattern(40, 1)), Some(pattern(700, 2))];
+        let mut saw_previous = false;
+        let mut saw_new = false;
+
+        for previous in &previous_states {
+            let previous = previous.as_deref();
+            for length in [0, 90, 300, 2_000] {
+                let new = pattern(length, 9);
+
+                let (probe, fs) = prepare(previous, path);
+                fs.save_file(path, &attributes(NEW_USER), &new, false)
+                    .unwrap();
+                let total = probe.progs();
+                std::mem::forget(fs);
+
+                // `torn == false`: the power loss comes after `position`
+                // program operations. `torn == true`: half of the program
+                // operation `position` reaches the device.
+                for torn in [false, true] {
+                    for position in (torn as usize)..=total {
+                        let (device, fs) = prepare(previous, path);
+                        if torn {
+                            device.torn_at(position);
+                        } else {
+                            device.fail_after(position);
+                        }
+                        let _ = fs.save_file(path, &attributes(NEW_USER), &new, false);
+                        std::mem::forget(fs);
+
+                        device.allow_all();
+                        let fs = FileSystem::new(device, options()).unwrap();
+                        let case = format!(
+                            "previous {:?}, new {length}, torn {torn}, position {position}",
+                            previous.map(<[u8]>::len)
+                        );
+                        if assert_previous_or_new(read_back(&fs, path), previous, &new, &case) {
+                            saw_new = true;
+                        } else {
+                            saw_previous = true;
+                        }
+                        // The volume accepts a save after the recovery.
+                        fs.save_file(path, &attributes(NEW_USER), &new, false)
+                            .unwrap();
+                        assert_eq!(read_back(&fs, path), Some((new.clone(), NEW_USER)));
+                        std::mem::forget(fs);
+                    }
+                }
+            }
+        }
+        assert!(saw_previous && saw_new);
+    }
+
+    #[test]
+    fn failed_program_during_save_reports_the_state_of_the_volume() {
+        let path = Path::new("/file");
+        let previous_states = [None, Some(pattern(40, 1)), Some(pattern(700, 2))];
+
+        for previous in &previous_states {
+            let previous = previous.as_deref();
+            for length in [90, 2_000] {
+                let new = pattern(length, 9);
+
+                let (probe, fs) = prepare(previous, path);
+                fs.save_file(path, &attributes(NEW_USER), &new, false)
+                    .unwrap();
+                let total = probe.progs();
+                std::mem::forget(fs);
+
+                for position in 1..=total {
+                    let (device, fs) = prepare(previous, path);
+                    device.fail_at(position);
+                    let result = fs.save_file(path, &attributes(NEW_USER), &new, false);
+                    device.allow_all();
+
+                    let case = format!(
+                        "previous {:?}, new {length}, position {position}: {result:?}",
+                        previous.map(<[u8]>::len)
+                    );
+                    // The same mount continues, and the result tells the state.
+                    let is_new =
+                        assert_previous_or_new(read_back(&fs, path), previous, &new, &case);
+                    match result {
+                        Ok(()) => assert!(is_new, "{case}"),
+                        Err(io_error::Kind::InvalidState) => {}
+                        Err(_) => assert!(!is_new, "{case}"),
+                    }
+
+                    let last = pattern(length + 1, 5);
+                    fs.save_file(path, &attributes(NEW_USER), &last, false)
+                        .unwrap();
+                    drop(fs);
+                    let fs = FileSystem::new(device, options()).unwrap();
+                    assert_eq!(read_back(&fs, path), Some((last, NEW_USER)));
+                    std::mem::forget(fs);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn open_reader_keeps_the_previous_contents() {
+        let path = Path::new("/file");
+        let previous = pattern(700, 1);
+        let (_, fs) = prepare(Some(&previous), path);
+
+        let mut reader = fs
+            .operation(|native| File::lookup(native, path, AccessFlags::Read.into()))
+            .unwrap();
+        // A flush must not release the blocks that the reader uses.
+        let other = Path::new("/other");
+        fs.save_file(path, &attributes(NEW_USER), &pattern(900, 39), false)
+            .unwrap();
+        fs.operation(|native| reader.flush(native)).unwrap();
+        for round in 0..40 {
+            fs.save_file(other, &attributes(NEW_USER), &pattern(900, round), false)
+                .unwrap();
+        }
+        let read = fs
+            .operation(|native| {
+                let mut contents = vec![0u8; 1_024];
+                let count = reader.read(native, &mut contents, 0)?;
+                contents.truncate(count);
+                reader.close(native)?;
+                Ok(contents)
+            })
+            .unwrap();
+        assert_eq!(read, previous);
+        assert_eq!(read_back(&fs, path), Some((pattern(900, 39), NEW_USER)));
+    }
+
+    #[test]
+    fn open_writer_makes_the_save_fail() {
+        let path = Path::new("/file");
+        let previous = pattern(40, 1);
+        let (device, fs) = prepare(Some(&previous), path);
+
+        let mut writer = fs
+            .operation(|native| File::lookup(native, path, AccessFlags::READ_WRITE.into()))
+            .unwrap();
+        assert_eq!(
+            fs.save_file(path, &attributes(NEW_USER), b"new", false),
+            Err(io_error::Kind::ResourceBusy)
+        );
+        assert_eq!(device.progs(), 0);
+        fs.operation(|native| writer.close(native)).unwrap();
+
+        fs.save_file(path, &attributes(NEW_USER), b"new", false)
+            .unwrap();
+        assert_eq!(read_back(&fs, path), Some((b"new".to_vec(), NEW_USER)));
+    }
+
+    #[test]
+    fn full_volume_keeps_the_previous_file() {
+        let path = Path::new("/file");
+        let previous = pattern(40, 1);
+        let (_, fs) = prepare(Some(&previous), path);
+
+        let filler = pattern(crate::MAXIMUM_SAVE_SIZE, 7);
+        let mut count = 0;
+        let error = loop {
+            let name = format!("/filler{count}");
+            match fs.save_file(Path::new(&name), &attributes(PREVIOUS_USER), &filler, true) {
+                Ok(()) => count += 1,
+                Err(error) => {
+                    assert_eq!(read_back(&fs, Path::new(&name)), None);
+                    break error;
+                }
+            }
+        };
+        assert_eq!(error, io_error::Kind::NoSpace);
+        assert!(count > 4);
+
+        assert_eq!(
+            fs.save_file(path, &attributes(NEW_USER), &filler, false),
+            Err(io_error::Kind::NoSpace)
+        );
+        assert_eq!(read_back(&fs, path), Some((previous, PREVIOUS_USER)));
+
+        // The blocks of the failed saves are free again.
+        FileSystemOperations::remove(&fs, Path::new("/filler0")).unwrap();
+        fs.save_file(path, &attributes(NEW_USER), &filler, false)
+            .unwrap();
+        assert_eq!(read_back(&fs, path), Some((filler, NEW_USER)));
+    }
+}
+
+/// `FileSystem::save_file` while directories move and split. With a wear
+/// levelling count of 2, each second commit moves the directory to new blocks,
+/// and LittleFS then changes its root in RAM before the volume names the new
+/// blocks.
+mod save_with_moves {
+    use super::*;
+    use alloc::format;
+    use alloc::vec::Vec;
+
+    const PREVIOUS_USER: u16 = 42;
+    const NEW_USER: u16 = 77;
+
+    fn moving_options() -> Options {
+        options().set_block_cycles(2)
+    }
+
+    fn attributes(user: u16) -> Attributes {
+        creation_attributes().set_user(UserIdentifier::new(user))
+    }
+
+    fn pattern(length: usize, seed: u8) -> Vec<u8> {
+        (0..length).map(|index| (index as u8) ^ seed).collect()
+    }
+
+    fn read_back(fs: &FileSystem, path: &Path) -> Option<(Vec<u8>, u16)> {
+        let owner = match read_owner(path, fs) {
+            Ok(attributes) => attributes.get_user().unwrap().as_u16(),
+            Err(io_error::Kind::NotFound) => return None,
+            Err(error) => panic!("the entry is not readable: {error:?}"),
+        };
+        let contents = fs
+            .operation(|native| {
+                let mut file = File::lookup(native, path, AccessFlags::Read.into())?;
+                let mut contents = alloc::vec![0u8; 128];
+                let count = file.read(native, &mut contents, 0)?;
+                contents.truncate(count);
+                file.close(native)?;
+                Ok(contents)
+            })
+            .unwrap();
+        Some((contents, owner))
+    }
+
+    /// A volume after `saves` saves of `/file`, so that the next save meets
+    /// each phase of the moves of the root.
+    fn prepare(saves: u8) -> (&'static FaultDevice, FileSystem) {
+        let device = FaultDevice::new(DEVICE_SIZE);
+        FileSystem::format(device, moving_options()).unwrap();
+        let fs = FileSystem::new(device, moving_options()).unwrap();
+        for round in 0..=saves {
+            fs.save_file(
+                Path::new("/file"),
+                &attributes(PREVIOUS_USER),
+                &pattern(40, round),
+                false,
+            )
+            .unwrap();
+        }
+        device.reset_progs();
+        device.reset_reads();
+        (device, fs)
+    }
+
+    /// Fail one program operation or one read of a save, at each position.
+    /// `Ok` must mean the new file on the volume, and an error the previous
+    /// one. The mount then continues: a later save that returns `Ok` must be
+    /// on the volume too.
+    fn check_each_failed_operation(read_faults: bool, steps: usize) {
+        let path = Path::new("/file");
+        let other = Path::new("/other");
+        let new = pattern(41, 200);
+
+        for saves in (0..40u8).step_by(steps) {
+            let (probe, fs) = prepare(saves);
+            fs.save_file(path, &attributes(NEW_USER), &new, false)
+                .unwrap();
+            let total = if read_faults {
+                probe.reads()
+            } else {
+                probe.progs()
+            };
+            std::mem::forget(fs);
+
+            for position in 1..=total {
+                let (device, fs) = prepare(saves);
+                if read_faults {
+                    device.fail_read_at(position);
+                } else {
+                    device.fail_at(position);
+                }
+                let result = fs.save_file(path, &attributes(NEW_USER), &new, false);
+                device.allow_all();
+                let later = fs.save_file(other, &attributes(NEW_USER), &new, false);
+                std::mem::forget(fs);
+
+                // A new mount shows what the volume holds.
+                let fs = FileSystem::new(device, moving_options()).unwrap();
+                let case = format!("{saves} saves, position {position} of {total}: {result:?}");
+                let stored = read_back(&fs, path);
+                let is_new = stored == Some((new.clone(), NEW_USER));
+                let is_previous = stored == Some((pattern(40, saves), PREVIOUS_USER));
+                match result {
+                    Ok(()) => assert!(is_new, "{case}, but the volume has {stored:?}"),
+                    Err(io_error::Kind::InvalidState) => assert!(is_new || is_previous, "{case}"),
+                    Err(_) => assert!(is_previous, "{case}, but the volume has {stored:?}"),
+                }
+                // No handle is open and the device works again: the mount
+                // continues or is replaced, and the later save is stored.
+                assert_eq!(later, Ok(()), "{case}: the volume stopped");
+                assert_eq!(
+                    read_back(&fs, other),
+                    Some((new.clone(), NEW_USER)),
+                    "{case}: a later save is lost"
+                );
+                std::mem::forget(fs);
+            }
+        }
+    }
+
+    #[test]
+    fn failed_program_during_a_move_reports_the_state_of_the_volume() {
+        check_each_failed_operation(false, 1);
+    }
+
+    #[test]
+    fn failed_read_during_a_move_reports_the_state_of_the_volume() {
+        check_each_failed_operation(true, 1);
+    }
+
+    /// The same check for the creation of a directory in the root.
+    fn check_each_failed_operation_of_a_directory(read_faults: bool) {
+        let path = Path::new("/directory");
+        let new = || attributes(NEW_USER).set_kind(Kind::Directory);
+
+        for saves in 0..12u8 {
+            let (probe, fs) = prepare(saves);
+            file_system::FileSystemOperations::create_directory(&fs, path, &new()).unwrap();
+            let total = if read_faults {
+                probe.reads()
+            } else {
+                probe.progs()
+            };
+            std::mem::forget(fs);
+
+            for position in 1..=total {
+                let (device, fs) = prepare(saves);
+                if read_faults {
+                    device.fail_read_at(position);
+                } else {
+                    device.fail_at(position);
+                }
+                let result = file_system::FileSystemOperations::create_directory(&fs, path, &new());
+                device.allow_all();
+                std::mem::forget(fs);
+
+                let fs = FileSystem::new(device, moving_options()).unwrap();
+                let stored = read_owner(path, &fs).map(|read| read.get_user().unwrap().as_u16());
+                let case = format!("{saves} saves, position {position} of {total}: {result:?}");
+                match (result, stored) {
+                    (Ok(()), Ok(NEW_USER)) => {}
+                    (Err(io_error::Kind::InvalidState), Ok(NEW_USER)) => {}
+                    (Err(_), Err(io_error::Kind::NotFound)) => {}
+                    (_, stored) => panic!("{case}, but the volume has {stored:?}"),
+                }
+                std::mem::forget(fs);
+            }
+        }
+    }
+
+    #[test]
+    fn failed_operation_during_a_move_reports_the_state_of_a_new_directory() {
+        check_each_failed_operation_of_a_directory(false);
+        check_each_failed_operation_of_a_directory(true);
+    }
+
+    /// One failed read at each position of a save, while a directory, a reader
+    /// and a writer are open, as a service has them.
+    ///
+    /// - An error before the commit: the mount continues. The reader reads,
+    ///   the writer stores its data, and a later save works.
+    /// - An error during the commit: each operation returns `InputOutput`
+    ///   until all handles are closed (xila-project/core#1629). The volume
+    ///   then works again, and the result of the save matches it.
+    #[test]
+    fn failed_read_during_a_save_with_open_handles() {
+        use file_system::{
+            BaseOperations, Context, DirectoryOperations, FileSystemOperations,
+            SynchronousOperations,
+        };
+
+        let directory = Path::new("/directory");
+        let path = Path::new("/directory/file");
+        let read_path = Path::new("/directory/read");
+        let write_path = Path::new("/directory/write");
+        let previous = pattern(40, 1);
+        let new = pattern(41, 200);
+        let (mut continued, mut blocked) = (0, 0);
+
+        for position in 1.. {
+            let device = FaultDevice::new(DEVICE_SIZE);
+            let fs = format_and_mount(device);
+            let kind = attributes(PREVIOUS_USER).set_kind(Kind::Directory);
+            FileSystemOperations::create_directory(&fs, directory, &kind).unwrap();
+            for file in [path, read_path, write_path] {
+                fs.save_file(file, &attributes(PREVIOUS_USER), &previous, true)
+                    .unwrap();
+            }
+            let mut root = Context::new_empty();
+            fs.lookup_directory(&mut root, Path::new("/")).unwrap();
+            let mut reader = Context::new_empty();
+            fs.lookup_file(&mut reader, read_path, AccessFlags::Read.into())
+                .unwrap();
+            let mut writer = Context::new_empty();
+            fs.lookup_file(&mut writer, write_path, AccessFlags::Write.into())
+                .unwrap();
+            assert_eq!(fs.write_sync(&mut writer, &new, 0), Ok(new.len()));
+
+            device.reset_reads();
+            device.fail_read_at(position);
+            let result = fs.save_file(path, &attributes(NEW_USER), &new, false);
+            let reads = device.reads();
+            device.allow_all();
+            let finished = reads < position;
+
+            let case = format!("read {position}: {result:?}");
+            let is_blocked = read_owner(directory, &fs) == Err(io_error::Kind::InputOutput);
+            let mut contents = [0u8; 64];
+            if is_blocked {
+                blocked += 1;
+                assert!(!finished, "{case}");
+                // Each operation fails until the last handle is closed.
+                assert_eq!(
+                    fs.read_sync(&mut reader, &mut contents, 0),
+                    Err(io_error::Kind::InputOutput),
+                    "{case}"
+                );
+                assert_eq!(
+                    fs.save_file(path, &attributes(NEW_USER), &new, false),
+                    Err(io_error::Kind::InputOutput),
+                    "{case}"
+                );
+                let _ = BaseOperations::close(&fs, &mut writer);
+                BaseOperations::close(&fs, &mut reader).unwrap();
+                DirectoryOperations::close(&fs, &mut root).unwrap();
+            } else {
+                continued += 1;
+                assert_eq!(result.is_ok(), finished, "{case}");
+                assert_eq!(
+                    fs.read_sync(&mut reader, &mut contents, 0),
+                    Ok(previous.len()),
+                    "{case}"
+                );
+                assert_eq!(contents[..previous.len()], previous[..], "{case}");
+                BaseOperations::close(&fs, &mut writer).unwrap();
+                BaseOperations::close(&fs, &mut reader).unwrap();
+                DirectoryOperations::close(&fs, &mut root).unwrap();
+                assert_eq!(
+                    read_back(&fs, write_path),
+                    Some((new.clone(), PREVIOUS_USER)),
+                    "{case}: the data of the writer is lost"
+                );
+            }
+
+            // With no handle open, the volume works, and the result of the
+            // save matches it.
+            let stored = read_back(&fs, path);
+            match result {
+                Ok(()) => assert_eq!(stored, Some((new.clone(), NEW_USER)), "{case}"),
+                Err(io_error::Kind::InvalidState) => {}
+                Err(_) => assert_eq!(stored, Some((previous.clone(), PREVIOUS_USER)), "{case}"),
+            }
+            fs.save_file(path, &attributes(NEW_USER), &new, false)
+                .unwrap();
+            std::mem::forget(fs);
+            if finished {
+                break;
+            }
+        }
+        // An error of the lookup must not stop the volume. An error during
+        // the commit does. This commit compacts the directory, so most reads
+        // of the save are in it.
+        assert!(continued > 0 && blocked > 0, "{continued} {blocked}");
+    }
+
+    /// A directory with two damaged blocks. A creation in it fails before the
+    /// commit, so the other directories continue to work, with and without an
+    /// open handle. A new mount of this volume would fail.
+    #[test]
+    fn creation_in_a_damaged_directory_does_not_stop_the_volume() {
+        use file_system::{
+            Context, DirectoryOperations, FileSystemOperations, SynchronousOperations,
+        };
+
+        for open in [false, true] {
+            let device = FaultDevice::new(DEVICE_SIZE);
+            let fs = format_and_mount(device);
+            let kind = attributes(PREVIOUS_USER).set_kind(Kind::Directory);
+            for path in ["/good", "/bad"] {
+                FileSystemOperations::create_directory(&fs, Path::new(path), &kind).unwrap();
+            }
+            let pair = fs
+                .operation(|native| {
+                    let mut opened = crate::littlefs::lfs_dir_t::default();
+                    unsafe {
+                        assert_eq!(
+                            crate::littlefs::lfs_dir_open(native, &mut opened, c"/bad".as_ptr()),
+                            0
+                        );
+                        crate::littlefs::lfs_dir_close(native, &mut opened);
+                    }
+                    Ok(opened.m.pair)
+                })
+                .unwrap();
+            for block in pair {
+                SynchronousOperations::write_sync(
+                    &device.inner,
+                    &mut Context::new_empty(),
+                    &[0x5a; 512],
+                    block as Size * 512,
+                )
+                .unwrap();
+            }
+            let mut root = Context::new_empty();
+            if open {
+                fs.lookup_directory(&mut root, Path::new("/")).unwrap();
+            }
+
+            let created = fs.save_file(
+                Path::new("/bad/file"),
+                &attributes(NEW_USER),
+                &pattern(40, 1),
+                true,
+            );
+            assert!(created.is_err(), "open {open}");
+            read_owner(Path::new("/good"), &fs).unwrap();
+            fs.save_file(
+                Path::new("/good/file"),
+                &attributes(NEW_USER),
+                &pattern(40, 1),
+                true,
+            )
+            .unwrap();
+            if open {
+                DirectoryOperations::close(&fs, &mut root).unwrap();
+            }
+            std::mem::forget(fs);
+        }
+    }
+
+    /// A power loss at each program operation, while the root fills, splits
+    /// and moves: each earlier file is complete, and the file of the save is
+    /// absent or complete.
+    #[test]
+    fn power_loss_during_a_save_that_moves_or_splits_a_directory() {
+        const FILES: u8 = 14;
+        let name = |index: u8| format!("/record{index}");
+        let build = |count: u8| {
+            let device = FaultDevice::new(DEVICE_SIZE);
+            FileSystem::format(device, moving_options()).unwrap();
+            let fs = FileSystem::new(device, moving_options()).unwrap();
+            for index in 0..count {
+                fs.save_file(
+                    Path::new(&name(index)),
+                    &attributes(PREVIOUS_USER),
+                    &pattern(40, index),
+                    true,
+                )
+                .unwrap();
+            }
+            device.reset_progs();
+            (device, fs)
+        };
+        let mut largest = 0;
+
+        for count in 0..FILES {
+            // The next save creates a file, or replaces the oldest one.
+            for replace in [false, true] {
+                if replace && count == 0 {
+                    continue;
+                }
+                let target = if replace { 0 } else { count };
+                let path = name(target);
+                let path = Path::new(&path);
+                let new = pattern(50, 99);
+
+                let (probe, fs) = build(count);
+                fs.save_file(path, &attributes(NEW_USER), &new, false)
+                    .unwrap();
+                let total = probe.progs();
+                largest = largest.max(total);
+                std::mem::forget(fs);
+
+                for torn in [false, true] {
+                    for position in (torn as usize)..total {
+                        let (device, fs) = build(count);
+                        if torn {
+                            device.torn_at(position);
+                        } else {
+                            device.fail_after(position);
+                        }
+                        let _ = fs.save_file(path, &attributes(NEW_USER), &new, false);
+                        std::mem::forget(fs);
+
+                        device.allow_all();
+                        let fs = FileSystem::new(device, moving_options()).unwrap();
+                        let case = format!(
+                            "{count} files, replace {replace}, torn {torn}, position {position}"
+                        );
+                        for index in 0..count {
+                            let stored = read_back(&fs, Path::new(&name(index)));
+                            let previous = Some((pattern(40, index), PREVIOUS_USER));
+                            if index == target {
+                                assert!(
+                                    stored == previous || stored == Some((new.clone(), NEW_USER)),
+                                    "{case}: {stored:?}"
+                                );
+                            } else {
+                                assert_eq!(stored, previous, "{case}: file {index}");
+                            }
+                        }
+                        if !replace {
+                            let stored = read_back(&fs, path);
+                            assert!(
+                                stored.is_none() || stored == Some((new.clone(), NEW_USER)),
+                                "{case}: {stored:?}"
+                            );
+                        }
+                        std::mem::forget(fs);
+                    }
+                }
+            }
+        }
+        // A commit in place is one program operation. A commit that splits or
+        // moves the directory writes other blocks first.
+        assert!(largest >= 3, "no save moved or split the directory");
     }
 }
 

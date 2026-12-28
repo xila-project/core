@@ -17,6 +17,7 @@ pub(crate) fn convert_result(error: i32) -> Result<u32> {
         littlefs::lfs_error_LFS_ERR_NOMEM => Err(Kind::OutOfMemory),
         littlefs::lfs_error_LFS_ERR_NOATTR => Err(Kind::MissingAttribute),
         littlefs::lfs_error_LFS_ERR_NAMETOOLONG => Err(Kind::NameTooLong),
+        littlefs::lfs_error_LFS_ERR_BUSY => Err(Kind::ResourceBusy),
         _ => {
             if error >= littlefs::lfs_error_LFS_ERR_OK {
                 Ok(error as u32)

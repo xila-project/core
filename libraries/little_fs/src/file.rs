@@ -1,11 +1,11 @@
 use super::{convert_flags, convert_result, littlefs};
-use crate::attributes::{
-    InternalAttributes, drop_file_cache, drop_read_cache, entry_is_attribute_less,
-};
+use crate::attributes::{InternalAttributes, drop_file_cache};
 use crate::constants;
 use alloc::{boxed::Box, ffi::CString};
 use core::ffi::c_void;
-use file_system::{AttributeFlags, Attributes, Flags, Inode, Path, Position, Size};
+use file_system::{
+    AttributeFlags, Attributes, Flags, Inode, Kind as EntryKind, Path, Position, Size,
+};
 use io_error::{Kind, Result};
 
 // LittleFS uses signed 32-bit offsets. Reject what it cannot represent
@@ -30,6 +30,26 @@ fn convert_position(position: &Position) -> Result<(i32, i32)> {
 // signed 32-bit value.
 fn convert_length(length: usize) -> u32 {
     length.min(i32::MAX as usize) as u32
+}
+
+/// The largest contents of one save, which holds the mount: two blocks of 4 KiB.
+pub const MAXIMUM_SAVE_SIZE: usize = 4096;
+
+/// The result of an operation that changes an entry in one commit.
+pub(crate) enum Saved {
+    /// The volume holds the new state.
+    Done,
+    /// Nothing was written: the volume and LittleFS hold the previous state.
+    Unchanged(Kind),
+    /// An error came after the start of a metadata change. The volume can
+    /// hold the commit or not, and the state in RAM can differ from it.
+    Unknown(Kind),
+}
+
+/// The path and the attributes that a save stores.
+pub(crate) struct Entry {
+    pub(crate) path: CString,
+    pub(crate) attributes: InternalAttributes,
 }
 
 pub(crate) struct File {
@@ -109,56 +129,94 @@ impl File {
         Ok(file)
     }
 
-    /// Create a file, committing `attributes` together with the file.
-    ///
-    /// The attribute buffer is attached through `lfs_file_config.attrs`, so
-    /// LittleFS writes it atomically with the file on close: the entry commit
-    /// and the following struct+attributes commit never leave the file with
-    /// default or missing owner and permissions. The buffer only has to
-    /// outlive this call because the file is closed before returning.
-    ///
-    /// If a step fails after the entry commit landed (cache allocation, the
-    /// attributes commit, close), the half-created name is removed again on a
-    /// best-effort basis, so the path is either fully created or absent. The
-    /// name is looked up before the create: a name that exists is never ours
-    /// to clean up (this also protects a legacy attribute-less file, which the
-    /// probe below could not tell from an entry this call half-created), and a
-    /// failed lookup commits nothing. After a lookup that reports the name
-    /// absent, an entry that exists after a failure is this call's own, and
-    /// it is removed only when it is attribute-less on a clean read cache: a
-    /// stale cache left by a failed read can show an older twin of a metadata
-    /// pair and report a pre-existing entry as attribute-less, so the probe
-    /// empties the cache first and a pre-existing entry is never deleted, even
-    /// when a transient read error fails the create.
+    /// Create an empty file in one commit, as [`crate::FileSystem`] does.
+    #[cfg(test)]
     pub(crate) fn create(
         file_system: &mut littlefs::lfs_t,
         path: &Path,
         attributes: &Attributes,
     ) -> Result<()> {
+        let entry = Self::prepare_save(file_system, path, attributes, 0, true)?;
+        match Self::save(file_system, &entry, &[], true) {
+            Saved::Done => Ok(()),
+            Saved::Unchanged(error) | Saved::Unknown(error) => Err(error),
+        }
+    }
+
+    /// Check a save and make its attributes. This writes nothing.
+    ///
+    /// For a replacement, the fields that the mask selects replace the stored
+    /// ones, and the others stay. An entry without attributes gets the defaults.
+    ///
+    /// # Errors
+    ///
+    /// - [`Kind::FileTooLarge`]: more than [`MAXIMUM_SAVE_SIZE`] bytes.
+    /// - [`Kind::IsADirectory`]: the entry is a directory.
+    /// - [`Kind::InvalidArgument`]: the entry or `attributes` has another kind
+    ///   than a regular file. An exclusive save refuses only a directory.
+    pub(crate) fn prepare_save(
+        file_system: &mut littlefs::lfs_t,
+        path: &Path,
+        attributes: &Attributes,
+        length: usize,
+        exclusive: bool,
+    ) -> Result<Entry> {
         let path = CString::new(path.as_str()).map_err(|_| Kind::InvalidArgument)?;
         InternalAttributes::validate_attribute_mask(attributes.get_mask())?;
+        if length > MAXIMUM_SAVE_SIZE {
+            return Err(Kind::FileTooLarge);
+        }
 
-        // Look the name up before the create, under the file system lock held
-        // by the caller: a name that exists answers AlreadyExists, and a
-        // lookup error other than "absent" is returned with nothing committed.
-        {
-            let mut information = littlefs::lfs_info::default();
-            let status =
-                unsafe { littlefs::lfs_stat(file_system, path.as_ptr(), &mut information) };
-            if status == 0 {
-                return Err(Kind::AlreadyExists);
-            }
-            if status != littlefs::lfs_error_LFS_ERR_NOENT {
-                return convert_result(status).map(|_| ());
+        // An exclusive save has no previous attributes to keep.
+        let mut internal_attributes = InternalAttributes::new();
+        if !exclusive {
+            match internal_attributes.read(file_system, &path) {
+                Ok(()) => match internal_attributes.kind()? {
+                    EntryKind::File => {}
+                    EntryKind::Directory => return Err(Kind::IsADirectory),
+                    _ => return Err(Kind::InvalidArgument),
+                },
+                Err(Kind::NotFound | Kind::MissingAttribute) => {
+                    internal_attributes = InternalAttributes::new();
+                }
+                Err(error) => return Err(error),
             }
         }
-        // Local drop, kept because a failed read during the lookup above can
-        // leave the failed block's key in the cache with stale bytes, and the
-        // create right after must not be served from them, even when the
-        // lookup error makes the operation-level drop not fire.
-        drop_read_cache(file_system);
+        internal_attributes.update_with_attributes(attributes)?;
+        match internal_attributes.kind()? {
+            EntryKind::File => {}
+            EntryKind::Directory => return Err(Kind::InvalidArgument),
+            // A replacement never changes the kind of an entry.
+            _ if !exclusive => return Err(Kind::InvalidArgument),
+            _ => {}
+        }
+        Ok(Entry {
+            path,
+            attributes: internal_attributes,
+        })
+    }
 
-        let mut internal_attributes = InternalAttributes::from_attributes(attributes);
+    /// Create or replace the regular file of `entry` with `contents` in one
+    /// commit (`lfs_file_save`). A power cut leaves the previous or the new entry.
+    ///
+    /// [`Saved::Unchanged`] holds, for example:
+    ///
+    /// - [`Kind::AlreadyExists`]: `exclusive` is set and the path has an entry.
+    /// - [`Kind::ResourceBusy`]: a handle with write access is open on the
+    ///   file. Its close would store the old contents and attributes again.
+    /// - [`Kind::NoSpace`]: the volume has no block for the contents.
+    /// - An error of the device before the commit. The same mount continues.
+    ///
+    /// [`Saved::Unknown`] holds an error that came after the start of a
+    /// metadata change (`committing` of `lfs_file_save`). The caller mounts
+    /// the volume again and reads the entry with [`Self::holds`].
+    pub(crate) fn save(
+        file_system: &mut littlefs::lfs_t,
+        entry: &Entry,
+        contents: &[u8],
+        exclusive: bool,
+    ) -> Saved {
+        let mut internal_attributes = entry.attributes.clone();
         let mut entry_attributes = littlefs::lfs_attr {
             type_: InternalAttributes::IDENTIFIER,
             buffer: &mut internal_attributes as *mut _ as *mut c_void,
@@ -169,51 +227,79 @@ impl File {
             attrs: &mut entry_attributes,
             ..littlefs::lfs_file_config::default()
         };
+        let mut committing = false;
+        let result = convert_result(unsafe {
+            littlefs::lfs_file_save(
+                file_system,
+                entry.path.as_ptr(),
+                contents.as_ptr().cast(),
+                contents.len() as u32,
+                &configuration,
+                exclusive,
+                &mut committing,
+            )
+        });
+        match result {
+            Ok(_) => Saved::Done,
+            Err(error) if committing => Saved::Unknown(error),
+            Err(error) => Saved::Unchanged(error),
+        }
+    }
+
+    /// Whether the volume of `file_system` holds exactly the attributes of
+    /// `entry` and `contents`.
+    pub(crate) fn holds(
+        file_system: &mut littlefs::lfs_t,
+        entry: &Entry,
+        contents: &[u8],
+    ) -> Result<bool> {
+        let (path, attributes) = (&entry.path, &entry.attributes);
+        let mut stored = InternalAttributes::new();
+        match stored.read(file_system, path) {
+            Ok(()) => {}
+            Err(Kind::NotFound | Kind::MissingAttribute) => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        if stored.as_bytes() != attributes.as_bytes() {
+            return Ok(false);
+        }
 
         let mut file = littlefs::lfs_file_t::default();
-
-        let result = unsafe {
-            convert_result(littlefs::lfs_file_opencfg(
+        let configuration = littlefs::lfs_file_config::default();
+        convert_result(unsafe {
+            littlefs::lfs_file_opencfg(
                 file_system,
                 &mut file,
                 path.as_ptr(),
-                constants::OPEN_READ_WRITE | constants::OPEN_CREATE | constants::OPEN_EXCLUSIVE,
+                constants::OPEN_READ_ONLY,
                 &configuration,
-            ))
-            .map(|_| ())
-            .and_then(|_| {
-                convert_result(littlefs::lfs_file_close(file_system, &mut file)).map(|_| ())
-            })
-        };
-        match result {
-            Ok(()) => Ok(()),
-            // The exclusive check failed before any commit: the existing
-            // entry must not be removed.
-            Err(error) if error == Kind::AlreadyExists => Err(error),
-            Err(error) => {
-                // The entry commit may have landed before the failure. Remove
-                // the name best effort, but only when the entry is
-                // attribute-less on a clean cache; the probe empties the read
-                // cache first, so a stale cache left by a failed read cannot
-                // report a pre-existing entry as attribute-less. An unreadable
-                // device leaves the fail-closed entry for the caller to handle
-                // through the VFS. No second cache drop is needed before the
-                // remove: the probe only answers from successful reads, so the
-                // cache can hold fresh bytes only.
-                if entry_is_attribute_less(file_system, &path) {
-                    unsafe {
-                        let _ = littlefs::lfs_remove(file_system, path.as_ptr());
-                    }
+            )
+        })?;
+        let compared: Result<bool> = (|| {
+            let mut remaining = contents;
+            let mut chunk = [0u8; 64];
+            loop {
+                let count = convert_result(unsafe {
+                    littlefs::lfs_file_read(
+                        file_system,
+                        &mut file,
+                        chunk.as_mut_ptr().cast(),
+                        chunk.len() as u32,
+                    )
+                })? as usize;
+                if count == 0 {
+                    return Ok(remaining.is_empty());
                 }
-                // The probe and the remove ignore their own read errors, and
-                // the error returned here may not be an I/O error (for example
-                // NotFound for a missing parent directory), so the operation
-                // would not empty the read cache for it. A read that failed in
-                // the cleanup must not leave stale bytes behind.
-                drop_read_cache(file_system);
-                Err(error)
+                if count > remaining.len() || chunk[..count] != remaining[..count] {
+                    return Ok(false);
+                }
+                remaining = &remaining[count..];
             }
-        }
+        })();
+        let closed = convert_result(unsafe { littlefs::lfs_file_close(file_system, &mut file) });
+        let equal = compared?;
+        closed?;
+        Ok(equal)
     }
 
     pub(crate) fn inode_mut(&mut self) -> &mut Inode {
@@ -462,6 +548,11 @@ impl File {
     }
 
     pub(crate) fn flush(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
+        // A file without changes has no data to store. Its synchronization
+        // clears `LFS_F_DUSTY`: other files would then get the blocks it reads.
+        if self.file.flags & constants::FILE_PENDING == 0 {
+            return Ok(());
+        }
         // Publish only when this handle had pending state before the sync: a
         // clean handle's copy may be stale and must not revert another
         // handle's pending metadata.

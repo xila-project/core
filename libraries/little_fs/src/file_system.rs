@@ -5,6 +5,7 @@ use crate::{
     File,
     attributes::{self, InternalAttributes},
     constants,
+    file::Saved,
 };
 use alloc::{boxed::Box, ffi::CString};
 use embassy_sync::{
@@ -138,6 +139,8 @@ impl MountedFileSystem {
         if !self.recovery_required {
             return Ok(());
         }
+        // A handle that never closes blocks the volume here until a restart
+        // (xila-project/core#1629).
         if !self.native.mlist.is_null() {
             return Err(io_error::Kind::InputOutput);
         }
@@ -182,6 +185,62 @@ impl MountedFileSystem {
     /// then delete another file (xila-project/core#1620).
     fn repair_failed(&self) -> bool {
         self.native.gdisk.tag & !self.native.gstate.tag & constants::PENDING_RENAME != 0
+    }
+}
+
+impl MountedFileSystem {
+    /// Take the result of a creation or a save. `holds` tells if a volume has
+    /// the new state.
+    ///
+    /// After [`Saved::Unknown`], the state in RAM can be ahead of the volume.
+    /// Thus a second, plain mount of the device reads the entry (it writes
+    /// nothing and needs its own buffers), and this mount is replaced before
+    /// the next operation, as after a failed rename.
+    fn finish(
+        &mut self,
+        saved: Saved,
+        holds: impl FnOnce(&mut littlefs::lfs_t) -> Result<bool>,
+    ) -> Result<()> {
+        let error = match saved {
+            Saved::Done => return Ok(()),
+            Saved::Unchanged(error) => return Err(error),
+            Saved::Unknown(error) => error,
+        };
+        self.recovery_required = true;
+
+        let mut volume = littlefs::lfs_t::default();
+        if convert_result(unsafe { littlefs::lfs_mount(&mut volume, self.native.cfg) }).is_err() {
+            return Err(io_error::Kind::InvalidState);
+        }
+        let stored = holds(&mut volume);
+        unsafe { littlefs::lfs_unmount(&mut volume) };
+        match stored {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(error),
+            Err(_) => Err(io_error::Kind::InvalidState),
+        }
+    }
+
+    fn save_file(
+        &mut self,
+        path: &Path,
+        attributes: &Attributes,
+        contents: &[u8],
+        exclusive: bool,
+    ) -> Result<()> {
+        let mut entry = File::prepare_save(
+            &mut self.native,
+            path,
+            attributes,
+            contents.len(),
+            exclusive,
+        )?;
+        // A new entry, or an old one from before the inodes.
+        if entry.attributes.inode == 0 {
+            entry.attributes.inode = self.allocate_inode()?;
+        }
+        let saved = File::save(&mut self.native, &entry, contents, exclusive);
+        self.finish(saved, |volume| File::holds(volume, &entry, contents))
     }
 }
 
@@ -374,6 +433,54 @@ impl FileSystem {
         self.operation_with_mount(|mount| operation(&mut mount.native))
     }
 
+    /// Create or replace the regular file at `path` with `contents` and
+    /// `attributes`, so that a power cut leaves the previous entry or the
+    /// complete new one. LittleFS writes the data to new blocks, then stores
+    /// the name, the structure and the attributes in one commit.
+    ///
+    /// For a replacement, the fields of `attributes` that the mask selects
+    /// replace the stored ones, and the others stay. With `exclusive`, an
+    /// existing entry is an error. A file that is open for reading keeps the
+    /// previous contents until it closes.
+    ///
+    /// # Errors
+    ///
+    /// - [`io_error::Kind::AlreadyExists`]: `exclusive` is set and the path
+    ///   has an entry.
+    /// - [`io_error::Kind::IsADirectory`], [`io_error::Kind::InvalidArgument`]:
+    ///   the entry is not a regular file, or `attributes` gives another kind.
+    /// - [`io_error::Kind::ResourceBusy`]: the file is open for writing.
+    /// - [`io_error::Kind::FileTooLarge`]: `contents` has more than
+    ///   [`crate::MAXIMUM_SAVE_SIZE`] bytes.
+    /// - [`io_error::Kind::InvalidState`]: the device failed and the entry
+    ///   could not be read back. The volume holds the previous or the new
+    ///   state: read the file again before you rely on one of them.
+    /// - Each other error, also [`io_error::Kind::NoSpace`] and an error of
+    ///   the device: the volume holds the previous state.
+    ///
+    /// # Errors of the device
+    ///
+    /// An error before the commit, for example a failed read of the lookup
+    /// or of the data blocks, means the previous state. The mount continues.
+    ///
+    /// An error after the start of the commit does not tell the state. A
+    /// second mount of the volume then reads the entry: the result is `Ok`
+    /// when the volume holds the new state. The file system mounts the volume
+    /// again before the next operation, also after `Ok`. While a file or a
+    /// directory of this volume is open, it cannot do that: each operation
+    /// returns [`io_error::Kind::InputOutput`] until all of them are closed,
+    /// and data that an open file did not store yet is lost
+    /// (xila-project/core#1629).
+    pub fn save_file(
+        &self,
+        path: &Path,
+        attributes: &Attributes,
+        contents: &[u8],
+        exclusive: bool,
+    ) -> Result<()> {
+        self.operation_with_mount(|mount| mount.save_file(path, attributes, contents, exclusive))
+    }
+
     /// Create an entry without Xila attributes: a file with `content`, or a
     /// directory when `content` is `None`. Firmware that wrote the attributes
     /// after the entry can leave this state on a disk.
@@ -453,24 +560,6 @@ impl FileSystem {
             mount.recovery_required = true;
         }
         result
-    }
-
-    /// Creates a file or a directory, with a new inode when the caller gives
-    /// none. Zero is not an inode.
-    #[inline(never)]
-    fn create(
-        &self,
-        path: &Path,
-        attributes: &Attributes,
-        create: fn(&mut littlefs::lfs_t, &Path, &Attributes) -> Result<()>,
-    ) -> Result<()> {
-        self.operation_with_mount(|mount| {
-            let mut attributes = attributes.clone();
-            if attributes.get_inode().is_none_or(|&inode| inode == 0) {
-                attributes = attributes.set_inode(mount.allocate_inode()?);
-            }
-            create(&mut mount.native, path, &attributes)
-        })
     }
 
     fn drop_read_cache_on_error<T>(file_system: &mut littlefs::lfs_t, result: &Result<T>) {
@@ -649,7 +738,16 @@ impl FileSystemOperations for FileSystem {
     }
 
     fn create_directory(&self, path: &Path, attributes: &Attributes) -> Result<()> {
-        self.create(path, attributes, Directory::create)
+        self.operation_with_mount(|mount| {
+            // A new inode when the caller gives none. Zero is not an inode.
+            let mut attributes = attributes.clone();
+            if attributes.get_inode().is_none_or(|&inode| inode == 0) {
+                attributes = attributes.set_inode(mount.allocate_inode()?);
+            }
+            let entry = Directory::prepare_create(path, &attributes)?;
+            let created = Directory::create(&mut mount.native, &entry);
+            mount.finish(created, |volume| Directory::holds(volume, &entry))
+        })
     }
 
     fn lookup_directory(&self, context: &mut Context, path: &Path) -> Result<()> {
@@ -683,7 +781,7 @@ impl FileSystemOperations for FileSystem {
     }
 
     fn create_file(&self, path: &Path, attributes: &Attributes) -> Result<()> {
-        self.create(path, attributes, File::create)
+        self.operation_with_mount(|mount| mount.save_file(path, attributes, &[], true))
     }
 
     fn get_attributes(&self, path: &Path, attributes: &mut Attributes) -> Result<()> {

@@ -693,7 +693,6 @@ async fn first_login_recovers_after_each_account_creation_write() {
     let writes = device.state.lock().unwrap().writes;
 
     let mut recovered_group = false;
-    let mut recovered_home = false;
     let mut published_account = false;
     for cut in 0..=writes {
         assert_eq!(device.memory.write_sync(&image, 0), Ok(CutDevice::CAPACITY));
@@ -719,9 +718,8 @@ async fn first_login_recovers_after_each_account_creation_write() {
                 assert_eq!(identifier.as_u16(), group.as_u16());
                 recovered_group = true;
             }
-            if home == Err(io_error::Kind::MissingAttribute) {
-                recovered_home = true;
-            }
+            // One commit creates the home with its attributes.
+            assert_ne!(home, Err(io_error::Kind::MissingAttribute), "cut {cut}");
         }
         let account = authentication::user::authenticate_user(&boot, "chosen", &password)
             .await
@@ -736,9 +734,44 @@ async fn first_login_recovers_after_each_account_creation_write() {
         );
     }
     assert!(recovered_group);
-    assert!(recovered_home);
     assert!(published_account);
     eprintln!("Verified {} LittleFS power-cut points", writes + 1);
+}
+
+/// An older version could leave a home without attributes after a power cut.
+#[task::test]
+async fn first_login_recovers_a_home_without_attributes() {
+    let (device, seed) = seeded_disk().await;
+    let password = random_password(&seed).await;
+    // The creation of an account first writes its private group.
+    File::write_to_path(
+        seed.virtual_file_system,
+        seed.task,
+        "/system/accounts/groups/chosen",
+        br#"{"identifier":1,"name":"chosen","users":[],"private":true}"#,
+    )
+    .await
+    .unwrap();
+    little_fs::FileSystem::new(device, little_fs::Options::new(256))
+        .unwrap()
+        .create_entry_without_attributes(file_system::Path::new("/users/chosen"), None)
+        .unwrap();
+
+    let boot = remount_seeded_disk(device).await;
+    let home = file_system::Path::new("/users/chosen");
+    assert_eq!(
+        boot.virtual_file_system.get_statistics(&home).await,
+        Err(io_error::Kind::MissingAttribute)
+    );
+    let account = authentication::user::create_first_user(&boot, "chosen", &password)
+        .await
+        .unwrap();
+    let statistics = boot
+        .virtual_file_system
+        .get_statistics(&home)
+        .await
+        .unwrap();
+    assert_eq!(statistics.user, account);
 }
 
 #[task::test]
