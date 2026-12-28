@@ -1,8 +1,16 @@
 use crate::{
-    EntryKind, Error, Event, FailureCode, HashAlgorithm, LineDecoder, MAXIMUM_ARGUMENTS,
-    MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_PATH, Message, Services, VERSION, base64, crc32,
-    decode_frame, encode_frame, select_version,
+    EntryKind, Error, Event, FailureCode, Frame, HashAlgorithm, LineDecoder, MAXIMUM_ARGUMENTS,
+    MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_PASSWORD, MAXIMUM_PATH, MAXIMUM_TEXT, MAXIMUM_USER_NAME,
+    Message, Password, Services, SessionState, VERSION, base64, crc32, decode_frame, encode_frame,
+    property, select_version,
 };
+extern crate std;
+use std::{format, vec::Vec};
+
+/// Letters from `a`. The tests make each password at run time.
+fn letters<const N: usize>() -> [u8; N] {
+    core::array::from_fn(|index| b'a' + (index % 26) as u8)
+}
 
 fn feed<'d>(decoder: &'d mut LineDecoder, bytes: &[u8]) -> Option<Event<'d>> {
     let (last, head) = bytes.split_last().unwrap();
@@ -12,9 +20,19 @@ fn feed<'d>(decoder: &'d mut LineDecoder, bytes: &[u8]) -> Option<Event<'d>> {
     decoder.push(*last)
 }
 
+/// Number of a request, where a test does not need a specific one.
+const NUMBER: u8 = 0xA7;
+
+fn frame(message: Message<'_>) -> Result<Frame<'_>, Error> {
+    Ok(Frame {
+        number: NUMBER,
+        message: Ok(message),
+    })
+}
+
 fn round_trip(message: Message<'_>) {
     let mut line = [0; MAXIMUM_LINE];
-    let length = encode_frame(&message, &mut line).unwrap();
+    let length = encode_frame(NUMBER, &message, &mut line).unwrap();
     assert!(
         line[..length]
             .iter()
@@ -26,7 +44,7 @@ fn round_trip(message: Message<'_>) {
         event,
         Event::Line {
             text: b"",
-            frame: Some(Ok(message))
+            frame: Some(frame(message))
         }
     );
 }
@@ -77,6 +95,8 @@ fn every_message_survives_a_round_trip() {
     let data = [0xA5; MAXIMUM_DATA];
     let path = core::str::from_utf8(&[b'a'; MAXIMUM_PATH]).unwrap();
     let arguments = core::str::from_utf8(&[b'b'; MAXIMUM_ARGUMENTS]).unwrap();
+    let password = letters::<MAXIMUM_PASSWORD>();
+    let password = Password(core::str::from_utf8(&password).unwrap());
     for message in [
         Message::Hello {
             minimum_version: VERSION,
@@ -104,9 +124,19 @@ fn every_message_survives_a_round_trip() {
         Message::Remove { path: "/a" },
         Message::Run { path, arguments },
         Message::End,
+        Message::Describe,
+        Message::Authenticate {
+            user_name: &path[..MAXIMUM_USER_NAME],
+            password,
+        },
+        Message::CreateFirstAccount {
+            user_name: "",
+            password,
+        },
+        Message::Enable,
         Message::Welcome {
             version: VERSION,
-            privileged: true,
+            state: SessionState::Privileged,
             maximum_data: MAXIMUM_DATA as u16,
             services: Services {
                 file_transfer: true,
@@ -137,8 +167,398 @@ fn every_message_survives_a_round_trip() {
             minimum_version: 2,
             maximum_version: VERSION,
         },
+        Message::Property {
+            identifier: u8::MAX,
+            value: &path[..MAXIMUM_TEXT],
+        },
     ] {
         round_trip(message);
+    }
+}
+
+/// `vectors.txt` has a line for each message without a Cargo feature: a name, the
+/// number and the frame. The frames come from a separate encoder.
+#[test]
+fn messages_match_the_test_vectors() {
+    let password = letters::<8>();
+    let password = Password(core::str::from_utf8(&password).unwrap());
+    let digest = [7; 32];
+    let algorithm = HashAlgorithm::Sha256;
+    let messages = [
+        (
+            "hello",
+            Message::Hello {
+                minimum_version: 5,
+                maximum_version: 5,
+            },
+        ),
+        ("statistics", Message::Statistics { path: "/" }),
+        ("list", Message::List { path: "/users" }),
+        ("read", Message::Read { path: "/a" }),
+        (
+            "write_begin",
+            Message::WriteBegin {
+                path: "/a",
+                size: 3,
+                mode: Some(0o755),
+            },
+        ),
+        (
+            "write_begin_without_mode",
+            Message::WriteBegin {
+                path: "/a",
+                size: 3,
+                mode: None,
+            },
+        ),
+        ("write_data", Message::WriteData { data: b"abc" }),
+        ("write_end", Message::WriteEnd { algorithm, digest }),
+        ("remove", Message::Remove { path: "/a" }),
+        (
+            "run",
+            Message::Run {
+                path: "package",
+                arguments: "list\0-v",
+            },
+        ),
+        ("end", Message::End),
+        ("describe", Message::Describe),
+        (
+            "authenticate",
+            Message::Authenticate {
+                user_name: "alice",
+                password,
+            },
+        ),
+        (
+            "create_first_account",
+            Message::CreateFirstAccount {
+                user_name: "alice",
+                password,
+            },
+        ),
+        ("enable", Message::Enable),
+        (
+            "welcome",
+            Message::Welcome {
+                version: 5,
+                state: SessionState::SignInRequired,
+                maximum_data: 512,
+                services: Services::default(),
+            },
+        ),
+        ("done", Message::Done),
+        (
+            "failure",
+            Message::Failure {
+                code: FailureCode::RetryLater,
+                text: "wait",
+            },
+        ),
+        (
+            "file_statistics",
+            Message::FileStatistics {
+                kind: EntryKind::File,
+                size: 12,
+            },
+        ),
+        (
+            "entry",
+            Message::Entry {
+                kind: EntryKind::Directory,
+                size: 0,
+                name: "users",
+            },
+        ),
+        ("data", Message::Data { data: b"abc" }),
+        ("data_end", Message::DataEnd { algorithm, digest }),
+        ("exited", Message::Exited { status: -1 }),
+        (
+            "unsupported_version",
+            Message::UnsupportedVersion {
+                minimum_version: 5,
+                maximum_version: 5,
+            },
+        ),
+        (
+            "property",
+            Message::Property {
+                identifier: property::BOARD,
+                value: "wt32-sc01-plus",
+            },
+        ),
+    ];
+    let vectors: Vec<_> = include_str!("../vectors.txt").lines().collect();
+    assert_eq!(vectors.len(), messages.len());
+    let mut line = [0; MAXIMUM_LINE];
+    for ((number, (name, message)), vector) in (1..).zip(messages).zip(vectors) {
+        let length = encode_frame(number, &message, &mut line).unwrap();
+        let frame = core::str::from_utf8(&line[..length - 1]).unwrap();
+        assert_eq!(format!("{name} {number} {frame}"), vector);
+        assert_eq!(
+            decode_frame(&mut line[crate::FRAME_PREFIX.len()..length - 1]),
+            Ok(Frame {
+                number,
+                message: Ok(message)
+            })
+        );
+    }
+}
+
+#[test]
+fn requests_have_a_kind_below_the_responses() {
+    let mut line = [0; MAXIMUM_LINE];
+    for vector in include_str!("../vectors.txt").lines() {
+        let (_, frame) = vector.split_once(" ~XC").unwrap();
+        line[..frame.len()].copy_from_slice(frame.as_bytes());
+        let frame = decode_frame(&mut line[..frame.len()]).unwrap();
+        let message = frame.message.unwrap();
+        let mut body = [0; crate::MAXIMUM_PAYLOAD];
+        message.encode(&mut body).unwrap();
+        assert_eq!(message.is_request(), body[0] < 0x80, "{vector}");
+    }
+}
+
+#[test]
+fn credentials_over_their_limit_are_rejected() {
+    let mut line = [0; MAXIMUM_LINE];
+    let long = letters::<{ MAXIMUM_PASSWORD + 1 }>();
+    let long = core::str::from_utf8(&long).unwrap();
+    for (user_name, password) in [(&long[..MAXIMUM_USER_NAME + 1], ""), ("alice", long)] {
+        let password = Password(password);
+        for message in [
+            Message::Authenticate {
+                user_name,
+                password,
+            },
+            Message::CreateFirstAccount {
+                user_name,
+                password,
+            },
+        ] {
+            line.fill(b'x');
+            assert_eq!(
+                encode_frame(NUMBER, &message, &mut line),
+                Err(Error::TooLarge)
+            );
+            assert_eq!(line, [0; MAXIMUM_LINE], "the user name stays");
+        }
+    }
+    for kind in [0x0C, 0x0D] {
+        let mut body = [b'a'; 3 + MAXIMUM_USER_NAME + 1];
+        body[0] = kind;
+        body[1..3].copy_from_slice(&(MAXIMUM_USER_NAME as u16 + 1).to_le_bytes());
+        assert_eq!(Message::decode(&body), Err(Error::TooLarge));
+        let mut body = [b'a'; 5 + MAXIMUM_PASSWORD + 1];
+        body[0] = kind;
+        body[1..3].fill(0);
+        body[3..5].copy_from_slice(&(MAXIMUM_PASSWORD as u16 + 1).to_le_bytes());
+        assert_eq!(Message::decode(&body), Err(Error::TooLarge));
+        // The password is not UTF-8, and it is missing.
+        assert_eq!(
+            Message::decode(&[kind, 0, 0, 1, 0, 0xFF]),
+            Err(Error::InvalidMessage)
+        );
+        assert_eq!(Message::decode(&[kind, 0, 0]), Err(Error::InvalidMessage));
+    }
+}
+
+#[test]
+fn debug_text_does_not_show_a_password() {
+    let password = letters::<8>();
+    let password = core::str::from_utf8(&password).unwrap();
+    for message in [
+        Message::Authenticate {
+            user_name: "root",
+            password: Password(password),
+        },
+        Message::CreateFirstAccount {
+            user_name: "root",
+            password: Password(password),
+        },
+    ] {
+        let text = format!("{message:?}");
+        assert!(text.contains("root"));
+        assert!(!text.contains(password), "{text}");
+    }
+}
+
+#[test]
+fn a_password_does_not_stay_in_the_decoder() {
+    let password = letters::<64>();
+    let message = Message::Authenticate {
+        user_name: "alice",
+        password: Password(core::str::from_utf8(&password).unwrap()),
+    };
+    let mut line = [0; MAXIMUM_LINE];
+    let length = encode_frame(NUMBER, &message, &mut line).unwrap();
+    let too_long = [b'x'; MAXIMUM_LINE + 1];
+    // The bytes of the frame, then what comes after them.
+    for (end, rest) in [
+        // The caller erases a complete frame and the start of a frame.
+        (length, &b""[..]),
+        (length - 8, b""),
+        // The decoder erases each line that it loses.
+        (length - 8, &[crate::INTERRUPT]),
+        (length - 8, crate::FRAME_PREFIX),
+        (length - 8, &[&too_long[..], b"\n"].concat()),
+    ] {
+        let mut decoder = LineDecoder::new();
+        for &byte in &line[..end] {
+            decoder.push(byte);
+        }
+        assert_ne!(decoder.line, [0; MAXIMUM_LINE]);
+        for &byte in rest {
+            decoder.push(byte);
+        }
+        if rest.is_empty() {
+            decoder.erase();
+        }
+        assert_eq!(decoder.line, [0; MAXIMUM_LINE]);
+        decoder.push(b'\n');
+        assert_eq!(decoder.partial_line(), b"");
+        assert_eq!(
+            feed(&mut decoder, b"ok\n"),
+            Some(Event::Line {
+                text: b"ok",
+                frame: None
+            })
+        );
+    }
+    crate::erase(&mut line);
+    assert_eq!(line, [0; MAXIMUM_LINE]);
+}
+
+#[test]
+fn a_dropped_decoder_erases_its_buffer() {
+    let mut decoder = core::mem::ManuallyDrop::new(LineDecoder::new());
+    for &byte in b"~XCAAAA" {
+        decoder.push(byte);
+    }
+    assert_ne!(decoder.line, [0; MAXIMUM_LINE]);
+    // SAFETY: Nothing drops the decoder again, and its fields have no drop code:
+    // the array stays valid.
+    unsafe { core::ptr::drop_in_place(&mut *decoder) };
+    assert_eq!(decoder.line, [0; MAXIMUM_LINE]);
+}
+
+/// The values never change: a board keeps the ones of its firmware.
+#[test]
+fn the_wire_values_do_not_change() {
+    let mut body = [0; crate::MAXIMUM_PAYLOAD];
+    for (state, value) in [
+        (SessionState::AccountRequired, 0),
+        (SessionState::SignInRequired, 1),
+        (SessionState::Disabled, 2),
+        (SessionState::Unprivileged, 3),
+        (SessionState::Privileged, 4),
+    ] {
+        let message = Message::Welcome {
+            version: VERSION,
+            state,
+            maximum_data: 512,
+            services: Services::default(),
+        };
+        let length = message.encode(&mut body).unwrap();
+        assert_eq!(body[..length], [0x81, 5, value, 0, 2, 0]);
+        assert_eq!(Message::decode(&body[..length]), Ok(message));
+    }
+    for (code, value) in [
+        (FailureCode::InvalidRequest, 0),
+        (FailureCode::NotFound, 1),
+        (FailureCode::PermissionDenied, 2),
+        (FailureCode::DigestMismatch, 3),
+        (FailureCode::SizeMismatch, 4),
+        (FailureCode::Failed, 5),
+        (FailureCode::AuthenticationFailed, 6),
+        (FailureCode::RetryLater, 7),
+    ] {
+        let message = Message::Failure { code, text: "" };
+        let length = message.encode(&mut body).unwrap();
+        assert_eq!(body[..length], [0x83, value, 0, 0]);
+        assert_eq!(Message::decode(&body[..length]), Ok(message));
+    }
+    assert_eq!(
+        [
+            property::BOARD,
+            property::VERSION,
+            property::COMMIT,
+            property::BUILD_DATE,
+            property::TARGET,
+            property::FLASH_LAYOUT,
+            property::LOCALE,
+            property::STORAGE_SIZE,
+            property::STORAGE_FREE,
+        ],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    );
+}
+
+#[test]
+fn a_later_failure_code_is_a_general_failure() {
+    assert_eq!(
+        Message::decode(&[0x83, 0xFF, 0, 0]),
+        Ok(Message::Failure {
+            code: FailureCode::Failed,
+            text: "",
+        })
+    );
+    assert_eq!(
+        Message::decode(&[0x81, VERSION, 5, 0, 2, 0]),
+        Err(Error::InvalidMessage),
+        "an unknown session state"
+    );
+}
+
+#[test]
+fn only_a_correct_checksum_gives_the_number_of_an_unknown_request() {
+    // An unknown kind, `End` with a byte too many, and a path over its limit.
+    for (content, error) in [
+        (&[NUMBER, 0x3F][..], Error::InvalidMessage),
+        (&[NUMBER, 0x0A, 0], Error::InvalidMessage),
+        (&[NUMBER, 0x02, 0xFF, 0xFF], Error::TooLarge),
+    ] {
+        let mut text = [0; 16];
+        text[..content.len()].copy_from_slice(content);
+        let length = content.len() + 4;
+        text[content.len()..length].copy_from_slice(&crc32(content).to_le_bytes());
+        let length = base64::encode(&mut text, length).unwrap();
+        assert_eq!(
+            decode_frame(&mut text[..length]),
+            Ok(Frame {
+                number: NUMBER,
+                message: Err(error)
+            })
+        );
+    }
+    // Text that a person can type, and a number without a message.
+    let mut number = [NUMBER, 0, 0, 0, 0, 0, 0, 0];
+    number[1..5].copy_from_slice(&crc32(&[NUMBER]).to_le_bytes());
+    base64::encode(&mut number, 5).unwrap();
+    for text in [&b""[..], b"AAAA", b"AAAAAAAA", &number] {
+        assert_eq!(
+            decode_frame(&mut text.to_vec()),
+            Err(Error::InvalidChecksum),
+            "{text:?}"
+        );
+    }
+    // Two lines without the line feed between them.
+    assert_eq!(
+        decode_frame(&mut [b'A'; MAXIMUM_LINE - 3]),
+        Err(Error::InvalidEncoding)
+    );
+}
+
+#[test]
+fn a_welcome_of_version_4_is_not_a_state_of_this_version() {
+    for privileged in [0, 1] {
+        let content = [0x81, 4, privileged, 0, 2, 1];
+        let mut text = [0; 16];
+        text[..6].copy_from_slice(&content);
+        text[6..10].copy_from_slice(&crc32(&content).to_le_bytes());
+        let length = base64::encode(&mut text, 10).unwrap();
+        let frame = decode_frame(&mut text[..length]).unwrap();
+        assert_eq!(frame.message, Err(Error::InvalidMessage));
     }
 }
 
@@ -147,8 +567,13 @@ fn the_largest_frame_fits_the_line_limit() {
     let path = core::str::from_utf8(&[b'a'; MAXIMUM_PATH]).unwrap();
     let arguments = core::str::from_utf8(&[b'b'; MAXIMUM_ARGUMENTS]).unwrap();
     let mut line = [0; MAXIMUM_LINE];
-    let length = encode_frame(&Message::Run { path, arguments }, &mut line).unwrap();
-    assert_eq!(length, MAXIMUM_LINE);
+    let run = Message::Run { path, arguments };
+    let write = Message::WriteData {
+        data: &[0; MAXIMUM_DATA],
+    };
+    for message in [run, write] {
+        assert_eq!(encode_frame(NUMBER, &message, &mut line), Ok(MAXIMUM_LINE));
+    }
 }
 
 #[test]
@@ -156,7 +581,7 @@ fn fields_over_their_limit_are_rejected() {
     let mut line = [0; MAXIMUM_LINE];
     let data = [0; MAXIMUM_DATA + 1];
     assert_eq!(
-        encode_frame(&Message::WriteData { data: &data }, &mut line),
+        encode_frame(NUMBER, &Message::WriteData { data: &data }, &mut line),
         Err(Error::TooLarge)
     );
     // A declared length over the limit, with the bytes present.
@@ -193,7 +618,7 @@ fn version_ranges_must_be_ordered() {
         },
     ] {
         assert_eq!(
-            encode_frame(&message, &mut line),
+            encode_frame(NUMBER, &message, &mut line),
             Err(Error::InvalidMessage)
         );
     }
@@ -255,7 +680,7 @@ fn a_write_mode_has_only_permission_bits() {
             mode: Some(mode),
         };
         assert_eq!(
-            encode_frame(&message, &mut line),
+            encode_frame(NUMBER, &message, &mut line),
             Err(Error::InvalidMessage)
         );
     }
@@ -269,7 +694,7 @@ fn a_write_mode_has_only_permission_bits() {
 #[test]
 fn a_changed_byte_fails_the_checksum() {
     let mut line = [0; MAXIMUM_LINE];
-    let length = encode_frame(&Message::Read { path: "/file" }, &mut line).unwrap();
+    let length = encode_frame(NUMBER, &Message::Read { path: "/file" }, &mut line).unwrap();
     let text = &mut line[3..length - 1];
     text[4] = if text[4] == b'A' { b'B' } else { b'A' };
     assert_eq!(decode_frame(text), Err(Error::InvalidChecksum));
@@ -295,12 +720,12 @@ fn text_lines_echo_and_carriage_returns_are_separated_from_frames() {
     );
 
     let mut line = [0; MAXIMUM_LINE];
-    let length = encode_frame(&Message::Done, &mut line).unwrap();
+    let length = encode_frame(NUMBER, &Message::Done, &mut line).unwrap();
     assert_eq!(
         feed(&mut decoder, &line[crate::FRAME_PREFIX.len()..length]),
         Some(Event::Line {
             text: b"",
-            frame: Some(Ok(Message::Done)),
+            frame: Some(frame(Message::Done)),
         })
     );
     assert_eq!(
@@ -341,9 +766,9 @@ fn long_lines_overflow_and_the_decoder_recovers() {
 fn full_frames_survive_console_prefixes_and_carriage_returns() {
     let mut decoder = LineDecoder::new();
     let data = [42; MAXIMUM_DATA];
-    let message = Message::Data { data: &data };
+    let message = Message::WriteData { data: &data };
     let mut line = [0; MAXIMUM_LINE];
-    let length = encode_frame(&message, &mut line).unwrap();
+    let length = encode_frame(NUMBER, &message, &mut line).unwrap();
     assert_eq!(length, MAXIMUM_LINE);
 
     for text in [
@@ -363,7 +788,7 @@ fn full_frames_survive_console_prefixes_and_carriage_returns() {
             decoder.push(b'\n'),
             Some(Event::Line {
                 text: b"",
-                frame: Some(Ok(message)),
+                frame: Some(frame(message)),
             })
         );
     }
@@ -413,11 +838,11 @@ fn welcome_ignores_unknown_service_bits() {
         (0xFF, true, true),
     ] {
         assert_eq!(
-            Message::decode(&[0x81, VERSION, 0, 0, 2, bits]),
+            Message::decode(&[0x81, VERSION, 3, 0, 2, bits]),
             Ok(Message::Welcome {
                 version: VERSION,
-                privileged: false,
-                maximum_data: MAXIMUM_DATA as u16,
+                state: SessionState::Unprivileged,
+                maximum_data: 512,
                 services: Services {
                     file_transfer,
                     debugging,

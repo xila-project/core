@@ -3,7 +3,10 @@
 //! Integers are little-endian. A text or byte field is a two-byte length
 //! followed by its bytes. Text fields are UTF-8.
 
-use crate::{Error, MAXIMUM_ARGUMENTS, MAXIMUM_DATA, MAXIMUM_PATH, MAXIMUM_TEXT};
+use crate::{
+    Error, MAXIMUM_ARGUMENTS, MAXIMUM_DATA, MAXIMUM_PASSWORD, MAXIMUM_PATH, MAXIMUM_TEXT,
+    MAXIMUM_USER_NAME,
+};
 
 /// Read, write and execute bits of the owner, the group and the other users.
 const PERMISSION_BITS: u16 = 0o777;
@@ -43,7 +46,8 @@ impl EntryKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FailureCode {
-    /// The responder does not know the request, or it came out of order.
+    /// The responder does not know the request, a value in it is not valid, or
+    /// it came out of order.
     InvalidRequest = 0,
     /// The path does not exist.
     NotFound = 1,
@@ -53,21 +57,70 @@ pub enum FailureCode {
     DigestMismatch = 3,
     /// The written bytes are not the announced size.
     SizeMismatch = 4,
-    /// A file system or execution error. The text gives the details.
+    /// A file system or execution error. The text gives the details. A code
+    /// that this version does not know decodes to this value.
     Failed = 5,
+    /// The user name or the password is not correct.
+    AuthenticationFailed = 6,
+    /// The retry limit refuses a password check for now.
+    RetryLater = 7,
 }
 
 impl FailureCode {
-    fn from_byte(byte: u8) -> Result<Self, Error> {
-        Ok(match byte {
+    fn from_byte(byte: u8) -> Self {
+        match byte {
             0 => Self::InvalidRequest,
             1 => Self::NotFound,
             2 => Self::PermissionDenied,
             3 => Self::DigestMismatch,
             4 => Self::SizeMismatch,
-            5 => Self::Failed,
+            6 => Self::AuthenticationFailed,
+            7 => Self::RetryLater,
+            _ => Self::Failed,
+        }
+    }
+}
+
+/// What a session can do now. The responder checks the rights of each request:
+/// this value only tells the host what to offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SessionState {
+    /// Nobody signed in, and no account exists. The responder accepts
+    /// [`Message::CreateFirstAccount`].
+    AccountRequired = 0,
+    /// Nobody signed in. The responder accepts [`Message::Authenticate`].
+    SignInRequired = 1,
+    /// A user signed in, but the board does not allow management sessions yet.
+    /// The responder accepts [`Message::Enable`].
+    Disabled = 2,
+    /// The user can read what the file permissions allow, but cannot write,
+    /// remove or run.
+    Unprivileged = 3,
+    /// The user can also write, remove and run.
+    Privileged = 4,
+}
+
+impl SessionState {
+    fn from_byte(byte: u8) -> Result<Self, Error> {
+        Ok(match byte {
+            0 => Self::AccountRequired,
+            1 => Self::SignInRequired,
+            2 => Self::Disabled,
+            3 => Self::Unprivileged,
+            4 => Self::Privileged,
             _ => return Err(Error::InvalidMessage),
         })
+    }
+}
+
+/// A password in a message. Its debug text does not show the password.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Password<'a>(pub &'a str);
+
+impl core::fmt::Debug for Password<'_> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str("Password(..)")
     }
 }
 
@@ -157,12 +210,30 @@ pub enum Message<'a> {
     Run { path: &'a str, arguments: &'a str },
     /// End the session. Answer: [`Message::Done`].
     End,
+    /// Ask which board and firmware this is. Permitted before the sign-in.
+    /// Answer: [`Message::Property`] frames, then [`Message::Done`].
+    Describe,
+    /// Sign in with an account. Answer: [`Message::Welcome`] with the new state.
+    Authenticate {
+        user_name: &'a str,
+        password: Password<'a>,
+    },
+    /// Create the first account of the board, a member of the group `sudo`, and
+    /// sign in with it. The responder refuses this when an account exists.
+    /// Answer: [`Message::Welcome`] with the new state.
+    CreateFirstAccount {
+        user_name: &'a str,
+        password: Password<'a>,
+    },
+    /// Allow management sessions on this board. Only for a member of the group
+    /// `sudo`. Answer: [`Message::Welcome`] with the new state.
+    Enable,
 
-    /// Answer to [`Message::Hello`]. `privileged` tells whether the session
-    /// user may write, remove and run.
+    /// Answer to [`Message::Hello`] and to each request that changes the state
+    /// of the session.
     Welcome {
         version: u8,
-        privileged: bool,
+        state: SessionState,
         maximum_data: u16,
         services: Services,
     },
@@ -193,6 +264,9 @@ pub enum Message<'a> {
         minimum_version: u8,
         maximum_version: u8,
     },
+    /// One property of the board, see [`crate::property`]. The host ignores an
+    /// identifier that it does not know.
+    Property { identifier: u8, value: &'a str },
     #[cfg(feature = "debugging")]
     DebugRequest(crate::debugging::Request<'a>),
     #[cfg(feature = "debugging")]
@@ -210,6 +284,10 @@ mod kind {
     pub const REMOVE: u8 = 0x08;
     pub const RUN: u8 = 0x09;
     pub const END: u8 = 0x0A;
+    pub const DESCRIBE: u8 = 0x0B;
+    pub const AUTHENTICATE: u8 = 0x0C;
+    pub const CREATE_FIRST_ACCOUNT: u8 = 0x0D;
+    pub const ENABLE: u8 = 0x0E;
     pub const WELCOME: u8 = 0x81;
     pub const DONE: u8 = 0x82;
     pub const FAILURE: u8 = 0x83;
@@ -219,6 +297,7 @@ mod kind {
     pub const DATA_END: u8 = 0x87;
     pub const EXITED: u8 = 0x88;
     pub const UNSUPPORTED_VERSION: u8 = 0x89;
+    pub const PROPERTY: u8 = 0x8A;
     #[cfg(feature = "debugging")]
     pub const DEBUG_REQUEST: u8 = 0x40;
     #[cfg(feature = "debugging")]
@@ -247,6 +326,17 @@ impl Writer<'_> {
         }
         self.bytes(&(bytes.len() as u16).to_le_bytes())?;
         self.bytes(bytes)
+    }
+
+    fn credentials(
+        &mut self,
+        kind: u8,
+        user_name: &str,
+        password: Password<'_>,
+    ) -> Result<(), Error> {
+        self.bytes(&[kind])?;
+        self.field(user_name.as_bytes(), MAXIMUM_USER_NAME)?;
+        self.field(password.0.as_bytes(), MAXIMUM_PASSWORD)
     }
 }
 
@@ -291,6 +381,12 @@ impl<'a> Reader<'a> {
         core::str::from_utf8(self.field(limit)?).map_err(|_| Error::InvalidMessage)
     }
 
+    fn credentials(&mut self) -> Result<(&'a str, Password<'a>), Error> {
+        let user_name = self.text(MAXIMUM_USER_NAME)?;
+        Ok((user_name, Password(self.text(MAXIMUM_PASSWORD)?)))
+    }
+
+    #[cfg(feature = "debugging")]
     pub(crate) fn boolean(&mut self) -> Result<bool, Error> {
         match self.byte()? {
             0 => Ok(false),
@@ -320,6 +416,10 @@ impl<'a> Message<'a> {
                 | Self::Remove { .. }
                 | Self::Run { .. }
                 | Self::End
+                | Self::Describe
+                | Self::Authenticate { .. }
+                | Self::CreateFirstAccount { .. }
+                | Self::Enable
         )
     }
 
@@ -378,13 +478,23 @@ impl<'a> Message<'a> {
                 writer.field(arguments.as_bytes(), MAXIMUM_ARGUMENTS)?;
             }
             Self::End => writer.bytes(&[kind::END])?,
+            Self::Describe => writer.bytes(&[kind::DESCRIBE])?,
+            Self::Authenticate {
+                user_name,
+                password,
+            } => writer.credentials(kind::AUTHENTICATE, user_name, password)?,
+            Self::CreateFirstAccount {
+                user_name,
+                password,
+            } => writer.credentials(kind::CREATE_FIRST_ACCOUNT, user_name, password)?,
+            Self::Enable => writer.bytes(&[kind::ENABLE])?,
             Self::Welcome {
                 version,
-                privileged,
+                state,
                 maximum_data,
                 services,
             } => {
-                writer.bytes(&[kind::WELCOME, version, u8::from(privileged)])?;
+                writer.bytes(&[kind::WELCOME, version, state as u8])?;
                 writer.bytes(&maximum_data.to_le_bytes())?;
                 writer.bytes(&[services.to_byte()])?;
             }
@@ -422,6 +532,10 @@ impl<'a> Message<'a> {
                     return Err(Error::InvalidMessage);
                 }
                 writer.bytes(&[kind::UNSUPPORTED_VERSION, minimum_version, maximum_version])?;
+            }
+            Self::Property { identifier, value } => {
+                writer.bytes(&[kind::PROPERTY, identifier])?;
+                writer.field(value.as_bytes(), MAXIMUM_TEXT)?;
             }
             #[cfg(feature = "debugging")]
             Self::DebugRequest(request) => {
@@ -486,15 +600,31 @@ impl<'a> Message<'a> {
                 arguments: reader.text(MAXIMUM_ARGUMENTS)?,
             },
             kind::END => Self::End,
+            kind::DESCRIBE => Self::Describe,
+            kind::AUTHENTICATE => {
+                let (user_name, password) = reader.credentials()?;
+                Self::Authenticate {
+                    user_name,
+                    password,
+                }
+            }
+            kind::CREATE_FIRST_ACCOUNT => {
+                let (user_name, password) = reader.credentials()?;
+                Self::CreateFirstAccount {
+                    user_name,
+                    password,
+                }
+            }
+            kind::ENABLE => Self::Enable,
             kind::WELCOME => Self::Welcome {
                 version: reader.byte()?,
-                privileged: reader.boolean()?,
+                state: SessionState::from_byte(reader.byte()?)?,
                 maximum_data: u16::from_le_bytes(reader.array()?),
                 services: Services::from_byte(reader.byte()?),
             },
             kind::DONE => Self::Done,
             kind::FAILURE => Self::Failure {
-                code: FailureCode::from_byte(reader.byte()?)?,
+                code: FailureCode::from_byte(reader.byte()?),
                 text: reader.text(MAXIMUM_TEXT)?,
             },
             kind::FILE_STATISTICS => Self::FileStatistics {
@@ -527,6 +657,10 @@ impl<'a> Message<'a> {
                     maximum_version,
                 }
             }
+            kind::PROPERTY => Self::Property {
+                identifier: reader.byte()?,
+                value: reader.text(MAXIMUM_TEXT)?,
+            },
             #[cfg(feature = "debugging")]
             kind::DEBUG_REQUEST => {
                 Self::DebugRequest(crate::debugging::Request::decode(&mut reader)?)

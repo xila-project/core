@@ -373,10 +373,11 @@ fn probe_console(input: &[u8]) {
     let mut output = [0; MAXIMUM_LINE];
     for &byte in input {
         if let Some(Event::Line {
-            frame: Some(Ok(message)),
+            frame: Some(Ok(frame)),
             ..
         }) = decoder.push(byte)
-            && let Ok(length) = encode_frame(&message, &mut output)
+            && let Ok(message) = frame.message
+            && let Ok(length) = encode_frame(frame.number, &message, &mut output)
         {
             black_box(&output[..length]);
         }
