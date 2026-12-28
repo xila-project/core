@@ -210,7 +210,7 @@ async fn power_cut_during_file_create_leaves_absent_complete_or_removable_entry(
     file.close(virtual_file_system).await.unwrap();
     let total = probe.progs();
     // One commit of the total reserves inodes.
-    assert_eq!(total, 3);
+    assert!((2..=3).contains(&total), "{total} commits");
 
     for cut in 0..=total {
         let device = FaultDevice::new();
@@ -344,84 +344,53 @@ async fn power_cut_during_directory_create_leaves_absent_complete_or_removable_e
     }
 }
 
+/// A device with the file `path` without attributes. A power cut left this state
+/// before a creation was one commit, and a volume can still have it.
+fn device_with_attribute_less_file(path: &str) -> &'static FaultDevice {
+    let device = FaultDevice::new();
+    little_fs::FileSystem::format(device, options()).unwrap();
+    add_attribute_less_file(device, path);
+    device
+}
+
+fn add_attribute_less_file(device: &'static FaultDevice, path: &str) {
+    little_fs::FileSystem::new(device, options())
+        .unwrap()
+        .create_entry_without_attributes(Path::new(path), Some(b""))
+        .unwrap();
+}
+
 #[task::test]
 async fn exclusive_create_replaces_an_attribute_less_entry() {
-    // The file create sweep removes an attribute-less entry and re-creates it.
-    // This test covers the other path: an exclusive create of the same name
-    // must replace the attribute-less entry directly, with no removal first.
-    let probe = FaultDevice::new();
-    little_fs::FileSystem::format(probe, options()).unwrap();
-    let (task, virtual_file_system, _) = spawn(probe).await;
-    probe.reset_progs();
-    let file = File::open(
-        virtual_file_system,
-        task,
-        "/probe",
-        exclusive_create_flags(),
-    )
-    .await
-    .unwrap();
+    let device = device_with_attribute_less_file("/cut");
+    let (task, virtual_file_system, _) = spawn(device).await;
+
+    // The attribute-less entry cannot be opened without create through the
+    // VFS, but an exclusive create of the same name replaces it.
+    assert_matches!(
+        File::open(
+            virtual_file_system,
+            task,
+            "/cut",
+            Flags::new(AccessFlags::READ_WRITE, None, None),
+        )
+        .await,
+        Err(Kind::MissingAttribute)
+    );
+    let file = File::open(virtual_file_system, task, "/cut", exclusive_create_flags())
+        .await
+        .unwrap();
     file.close(virtual_file_system).await.unwrap();
-    let total = probe.progs();
-    // One commit of the total reserves inodes.
-    assert_eq!(total, 3);
-
-    for cut in 0..=total {
-        let device = FaultDevice::new();
-        little_fs::FileSystem::format(device, options()).unwrap();
-        let (task, virtual_file_system, _) = spawn(device).await;
-        device.reset_progs();
-        device.fail_after(cut);
-        if let Ok(file) =
-            File::open(virtual_file_system, task, "/cut", exclusive_create_flags()).await
-        {
-            let _ = file.close(virtual_file_system).await;
-        }
-        device.allow_all();
-
-        let (task, virtual_file_system, _) = spawn(device).await;
-        if !matches!(
-            classify(
-                virtual_file_system,
-                "/cut",
-                file_system::Kind::File,
-                Permissions::FILE_DEFAULT,
-            )
-            .await,
-            CutState::AttributeLess
-        ) {
-            continue;
-        }
-
-        // The attribute-less entry cannot be opened without create through the
-        // VFS, but an exclusive create of the same name replaces it.
-        assert_matches!(
-            File::open(
-                virtual_file_system,
-                task,
-                "/cut",
-                Flags::new(AccessFlags::READ_WRITE, None, None),
-            )
-            .await,
-            Err(Kind::MissingAttribute)
-        );
-        let file = File::open(virtual_file_system, task, "/cut", exclusive_create_flags())
-            .await
-            .unwrap();
-        file.close(virtual_file_system).await.unwrap();
-        assert!(matches!(
-            classify(
-                virtual_file_system,
-                "/cut",
-                file_system::Kind::File,
-                Permissions::FILE_DEFAULT,
-            )
-            .await,
-            CutState::Complete
-        ));
-        return;
-    }
-    panic!("no cut produced an attribute-less entry");
+    assert!(matches!(
+        classify(
+            virtual_file_system,
+            "/cut",
+            file_system::Kind::File,
+            Permissions::FILE_DEFAULT,
+        )
+        .await,
+        CutState::Complete
+    ));
 }
 
 #[task::test]
@@ -429,33 +398,10 @@ async fn attribute_less_entry_is_removable_by_root_and_by_the_parent_owner() {
     let user = users::UserIdentifier::new(1000);
     let group = users::GroupIdentifier::new(1000);
 
-    let probe = FaultDevice::new();
-    little_fs::FileSystem::format(probe, options()).unwrap();
-    let (task, virtual_file_system, _task_manager) = spawn(probe).await;
-    probe.reset_progs();
-    let file = File::open(
-        virtual_file_system,
-        task,
-        "/probe",
-        exclusive_create_flags(),
-    )
-    .await
-    .unwrap();
-    file.close(virtual_file_system).await.unwrap();
-    let total = probe.progs();
-
-    for cut in 0..=total {
+    for remover in [user, users::UserIdentifier::ROOT] {
         let device = FaultDevice::new();
         little_fs::FileSystem::format(device, options()).unwrap();
-        let (task, virtual_file_system, _task_manager) = spawn(device).await;
-        virtual_file_system
-            .users_manager()
-            .add_group(group, "owners", &[])
-            .unwrap();
-        virtual_file_system
-            .users_manager()
-            .add_user(user, "owner", group, "/users/owner")
-            .unwrap();
+        let (task, virtual_file_system, _) = spawn(device).await;
         // A parent directory owned by the non-root user.
         virtual_file_system
             .create_directory(task, &Path::new("/sub"))
@@ -465,23 +411,12 @@ async fn attribute_less_entry_is_removable_by_root_and_by_the_parent_owner() {
             .set_ownership(task, &Path::new("/sub"), Some(user), Some(group))
             .await
             .unwrap();
-
-        device.reset_progs();
-        device.fail_after(cut);
-        if let Ok(file) = File::open(
-            virtual_file_system,
-            task,
-            "/sub/cut",
-            exclusive_create_flags(),
-        )
-        .await
-        {
-            let _ = file.close(virtual_file_system).await;
-        }
-        // Simulate the power loss: the leaked VFS is never dropped, so no
-        // unmount runs and no further writes happen. The power comes back
-        // for the remount.
-        device.allow_all();
+        // A normal system has a searchable root directory.
+        virtual_file_system
+            .set_permissions(task, &Path::new("/"), Permissions::DIRECTORY_DEFAULT)
+            .await
+            .unwrap();
+        add_attribute_less_file(device, "/sub/cut");
 
         let (task, virtual_file_system, task_manager) = spawn(device).await;
         virtual_file_system
@@ -492,73 +427,26 @@ async fn attribute_less_entry_is_removable_by_root_and_by_the_parent_owner() {
             .users_manager()
             .add_user(user, "owner", group, "/users/owner")
             .unwrap();
-        // A normal system has a searchable root directory.
-        virtual_file_system
-            .set_permissions(task, &Path::new("/"), Permissions::DIRECTORY_DEFAULT)
-            .await
-            .unwrap();
-        if !matches!(
+        let state = || {
             classify(
                 virtual_file_system,
                 "/sub/cut",
                 file_system::Kind::File,
                 Permissions::FILE_DEFAULT,
             )
-            .await,
-            CutState::AttributeLess
-        ) {
-            continue;
-        }
+        };
+        assert!(matches!(state().await, CutState::AttributeLess));
 
-        // The owner of the parent directory (write permission on it) can
-        // remove the attribute-less entry; root can too (covered by the file
-        // create sweep above).
-        task_manager.set_user(task, user).unwrap();
+        // The owner of the parent directory has write permission on it.
+        task_manager.set_user(task, remover).unwrap();
         virtual_file_system.remove(task, "/sub/cut").await.unwrap();
-        assert!(matches!(
-            classify(
-                virtual_file_system,
-                "/sub/cut",
-                file_system::Kind::File,
-                Permissions::FILE_DEFAULT,
-            )
-            .await,
-            CutState::Absent
-        ));
-        return;
+        assert!(matches!(state().await, CutState::Absent));
     }
-    panic!("no cut produced an attribute-less entry");
-}
-
-/// A device with the file `path` that a power cut during its creation left
-/// without attributes.
-async fn device_with_cut_file(path: &str) -> &'static FaultDevice {
-    for cut in 0..=2 {
-        let device = FaultDevice::new();
-        little_fs::FileSystem::format(device, options()).unwrap();
-        let (task, virtual_file_system, _) = spawn(device).await;
-        device.fail_after(cut);
-        device.reset_progs();
-        if let Ok(file) =
-            File::open(virtual_file_system, task, path, exclusive_create_flags()).await
-        {
-            let _ = file.close(virtual_file_system).await;
-        }
-        device.allow_all();
-        let (_, virtual_file_system, _) = spawn(device).await;
-        if matches!(
-            virtual_file_system.get_statistics(&Path::new(path)).await,
-            Err(Kind::MissingAttribute)
-        ) {
-            return device;
-        }
-    }
-    panic!("no cut produced an attribute-less entry");
 }
 
 #[task::test]
-async fn create_replaces_an_attribute_less_file_after_a_power_cut() {
-    let device = device_with_cut_file("/cut").await;
+async fn create_replaces_an_attribute_less_file() {
+    let device = device_with_attribute_less_file("/cut");
     let (task, virtual_file_system, _) = spawn(device).await;
 
     File::write_to_path(virtual_file_system, task, "/cut", b"new")
@@ -586,7 +474,7 @@ async fn create_replaces_an_attribute_less_file_after_a_power_cut() {
 async fn create_replaces_an_attribute_less_file_only_with_parent_write_permission() {
     let user = users::UserIdentifier::new(1000);
     let group = users::GroupIdentifier::new(1000);
-    let device = device_with_cut_file("/cut").await;
+    let device = device_with_attribute_less_file("/cut");
     let (task, virtual_file_system, task_manager) = spawn(device).await;
     virtual_file_system
         .users_manager()

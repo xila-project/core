@@ -59,6 +59,9 @@ pub(crate) fn read_until<'file, 'buffer, 'delimiter, 'virtual_file_system>(
 
 /// Write `buffer`. When `charge` is `false`, the write is not charged and
 /// cannot yield (see [`crate::File::write_to_path`]).
+///
+/// With the feature `stepped_block_scan`, a charged write also yields between
+/// the steps of a scan for free blocks.
 pub(crate) fn write<'file, 'buffer, 'virtual_file_system>(
     file: &'file mut SynchronousFile<'virtual_file_system>,
     buffer: &'buffer [u8],
@@ -74,6 +77,10 @@ pub(crate) fn write<'file, 'buffer, 'virtual_file_system>(
     poll_fn(move |context| {
         if guard.file.consume_yield(&mut guard.pending_yield, context) {
             return Poll::Pending;
+        }
+        #[cfg(feature = "stepped_block_scan")]
+        if charge {
+            core::task::ready!(guard.file.poll_prepare_write(context, buffer.len(), offset))?;
         }
         guard.file.poll_write(context, buffer, offset)
     })

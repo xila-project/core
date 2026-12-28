@@ -60,6 +60,10 @@ mod storage_format;
 #[path = "support/namespace_capability.rs"]
 mod namespace_capability;
 
+#[cfg(all(target_os = "linux", feature = "stepped_block_scan"))]
+#[path = "support/stepped_block_scan.rs"]
+mod stepped_block_scan;
+
 #[cfg(all(target_os = "linux", feature = "volume_statistics"))]
 #[path = "support/volume_statistics.rs"]
 mod volume_statistics;
