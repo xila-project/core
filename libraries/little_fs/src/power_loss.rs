@@ -1984,6 +1984,7 @@ mod randomised_sweep {
 /// state, after a power loss or an error of the device.
 mod save {
     use super::*;
+    use crate::attributes::InternalAttributes;
     use alloc::format;
     use alloc::vec;
     use alloc::vec::Vec;
@@ -2163,6 +2164,209 @@ mod save {
         );
         assert_eq!(device.progs(), 0);
         assert_eq!(read_back(&fs, path), Some((previous, PREVIOUS_USER)));
+    }
+
+    #[test]
+    fn save_refuses_another_kind_without_a_change() {
+        let link = Path::new("/link");
+        let target = pattern(10, 1);
+        let (device, fs) = prepare(None, link);
+        let link_attributes = attributes(PREVIOUS_USER).set_kind(Kind::SymbolicLink);
+        // An exclusive save makes each kind of entry, but not a directory.
+        fs.save_file(link, &link_attributes, &target, true).unwrap();
+        device.reset_progs();
+
+        // The entry is not a regular file, also when the attributes agree.
+        for new in [attributes(NEW_USER), link_attributes] {
+            assert_eq!(
+                fs.save_file(link, &new, b"new", false),
+                Err(io_error::Kind::InvalidArgument)
+            );
+        }
+        let other = Path::new("/other");
+        for exclusive in [false, true] {
+            assert_eq!(
+                fs.save_file(
+                    other,
+                    &attributes(NEW_USER).set_kind(Kind::Directory),
+                    b"new",
+                    exclusive
+                ),
+                Err(io_error::Kind::InvalidArgument)
+            );
+        }
+        assert_eq!(device.progs(), 0);
+        assert_eq!(read_back(&fs, link), Some((target, PREVIOUS_USER)));
+        assert_eq!(read_back(&fs, other), None);
+    }
+
+    /// Store `attributes` as the attributes of `/file`, without a check.
+    fn store_attributes(fs: &FileSystem, attributes: &InternalAttributes) {
+        fs.operation(|native| {
+            crate::convert_result(unsafe {
+                crate::littlefs::lfs_setattr(
+                    native,
+                    c"/file".as_ptr(),
+                    InternalAttributes::IDENTIFIER,
+                    attributes.as_bytes().as_ptr().cast(),
+                    attributes.as_bytes().len() as u32,
+                )
+            })
+        })
+        .unwrap();
+    }
+
+    /// The entry of a replacement of `/file` that changes no attribute.
+    fn stored_entry(fs: &FileSystem) -> crate::file::Entry {
+        fs.operation(|native| {
+            File::prepare_save(native, Path::new("/file"), &Attributes::new(), 0, false)
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn save_refuses_an_entry_with_an_unknown_kind() {
+        let path = Path::new("/file");
+        let previous = pattern(10, 1);
+        let (device, fs) = prepare(Some(&previous), path);
+        let entry = stored_entry(&fs);
+        let mut unknown = entry.attributes.clone();
+        unknown.kind = 200;
+        store_attributes(&fs, &unknown);
+        device.reset_progs();
+
+        assert_eq!(
+            fs.save_file(path, &attributes(NEW_USER), b"new", false),
+            Err(io_error::Kind::CorruptData)
+        );
+        assert_eq!(device.progs(), 0);
+        store_attributes(&fs, &entry.attributes);
+        assert_eq!(read_back(&fs, path), Some((previous, PREVIOUS_USER)));
+    }
+
+    /// The comparison that gives the result of a save after an error of its
+    /// commit.
+    #[test]
+    fn holds_compares_the_attributes_and_the_contents() {
+        let path = Path::new("/file");
+        // More than one part of the comparison (64 bytes).
+        let contents = pattern(150, 1);
+        let (_, fs) = prepare(Some(&contents), path);
+        let entry = stored_entry(&fs);
+        let holds = |entry: &crate::file::Entry, contents: &[u8]| {
+            fs.operation(|native| File::holds(native, entry, contents))
+        };
+
+        assert_eq!(holds(&entry, &contents), Ok(true));
+        for position in [0, 64, 149] {
+            let mut other = contents.clone();
+            other[position] ^= 1;
+            assert_eq!(holds(&entry, &other), Ok(false), "byte {position}");
+        }
+        for length in [0, 64, 128, 149] {
+            assert_eq!(holds(&entry, &contents[..length]), Ok(false), "{length}");
+        }
+        let longer = pattern(151, 1);
+        assert_eq!(holds(&entry, &longer), Ok(false));
+
+        let mut other = stored_entry(&fs);
+        other.attributes.user = UserIdentifier::new(NEW_USER);
+        assert_eq!(holds(&other, &contents), Ok(false));
+
+        let mut unknown = entry.attributes.clone();
+        unknown.kind = 200;
+        store_attributes(&fs, &unknown);
+        assert_eq!(holds(&entry, &contents), Err(io_error::Kind::CorruptData));
+
+        // An entry without attributes, then no entry.
+        fs.operation(|native| {
+            crate::convert_result(unsafe {
+                crate::littlefs::lfs_removeattr(
+                    native,
+                    c"/file".as_ptr(),
+                    InternalAttributes::IDENTIFIER,
+                )
+            })
+        })
+        .unwrap();
+        assert_eq!(holds(&entry, &contents), Ok(false));
+        FileSystemOperations::remove(&fs, path).unwrap();
+        assert_eq!(holds(&entry, &contents), Ok(false));
+    }
+
+    /// One failed program operation in the commit, then each read from a given
+    /// position fails. The driver cannot always read the entry back.
+    fn check_each_failed_check(
+        path: &Path,
+        change: impl Fn(&FileSystem) -> Result<()>,
+        state: impl Fn(&FileSystem) -> Option<u16>,
+    ) {
+        let volume = || {
+            let (device, fs) = prepare(Some(&pattern(40, 1)), Path::new("/file"));
+            device.reset_reads();
+            (device, fs)
+        };
+        let (probe, fs) = volume();
+        let previous = state(&fs);
+        probe.reset_progs();
+        change(&fs).unwrap();
+        assert_eq!(state(&fs), Some(NEW_USER));
+        let commit = probe.progs();
+
+        // Without failed reads, the check finds the previous state.
+        let (device, fs) = volume();
+        device.fail_at(commit);
+        assert_eq!(change(&fs), Err(io_error::Kind::InputOutput));
+        let reads = device.reads();
+
+        let mut unknown = 0;
+        for position in 1..=reads {
+            let (device, fs) = volume();
+            device.fail_at(commit);
+            device.fail_read_window(position, usize::MAX);
+            let result = change(&fs);
+            let programmed = device.progs() == commit;
+            device.allow_all();
+            let case = format!("{path:?}, read {position} of {reads}: {result:?}");
+            match result {
+                Err(io_error::Kind::InvalidState) => unknown += 1,
+                // Only a failed read before the program operation of the
+                // commit tells that the volume has the previous state.
+                Err(io_error::Kind::InputOutput) => assert!(!programmed, "{case}"),
+                _ => panic!("{case}"),
+            }
+            assert_eq!(state(&fs), previous, "{case}");
+            // The device works again, and so does the same mount.
+            assert_eq!(change(&fs), Ok(()), "{case}");
+            assert_eq!(state(&fs), Some(NEW_USER), "{case}");
+            std::mem::forget(fs);
+        }
+        assert!(unknown > 1, "the check of {path:?} has no failed read");
+    }
+
+    #[test]
+    fn failed_check_of_the_volume_gives_an_invalid_state() {
+        let owner = |fs: &FileSystem, path: &Path| match read_owner(path, fs) {
+            Ok(attributes) => Some(attributes.get_user().unwrap().as_u16()),
+            Err(io_error::Kind::NotFound) => None,
+            Err(error) => panic!("the entry is not readable: {error:?}"),
+        };
+
+        let path = Path::new("/file");
+        check_each_failed_check(
+            path,
+            |fs| fs.save_file(path, &attributes(NEW_USER), &pattern(300, 2), false),
+            |fs| owner(fs, path),
+        );
+        let path = Path::new("/directory");
+        check_each_failed_check(
+            path,
+            |fs| {
+                let attributes = attributes(NEW_USER).set_kind(Kind::Directory);
+                FileSystemOperations::create_directory(fs, path, &attributes)
+            },
+            |fs| owner(fs, path),
+        );
     }
 
     #[test]
