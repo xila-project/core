@@ -694,6 +694,115 @@ async fn accept_keeps_a_connection_that_its_peer_closed_after_a_request() {
     assert_eq!(listener.read(&mut request).await, Ok(0));
 }
 
+/// Return whether the socket ended, whether its reader was woken and whether the hub notified.
+#[expect(clippy::disallowed_types, reason = "`Wake` takes an alloc::sync::Arc")]
+async fn end_of_a_connection(
+    stack: &Stack,
+    run: &mut Pin<&mut impl Future>,
+    client: &mut TcpSocket,
+    end: impl FnOnce(),
+) -> (bool, bool, bool) {
+    use alloc::{sync::Arc, task::Wake};
+    #[derive(Default)]
+    struct Flag(AtomicBool);
+    impl Wake for Flag {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    polls_during(run, Duration::from_millis(100)).await;
+    let (read, hub) = (Arc::new(Flag::default()), Arc::new(Flag::default()));
+    let mut buffer = [0; 1];
+    {
+        let read_waker = read.clone().into();
+        let mut reading = pin!(client.read(&mut buffer));
+        assert!(
+            reading
+                .as_mut()
+                .poll(&mut Context::from_waker(&read_waker))
+                .is_pending()
+        );
+    }
+    let hub_waker: Waker = hub.clone().into();
+    let waiter = pin!(file_system::readiness::ReadinessWaiter::default());
+    waiter.as_ref().register(&hub_waker).unwrap();
+    end();
+    stack.wake_runner();
+    polls_during(run, Duration::from_millis(1500)).await;
+    let ended = client.with(|socket| !socket.is_active()).await;
+    (
+        ended,
+        read.0.load(Ordering::Relaxed),
+        hub.0.load(Ordering::Relaxed),
+    )
+}
+
+#[task::test]
+async fn a_removed_address_notifies_the_hub() {
+    let (stack, mut runner, _, _) = setup();
+    let (mut server, mut client) = (socket(&stack), socket(&stack));
+    let mut run = pin!(runner.run());
+    let connected = embassy_futures::join::join(
+        server.accept(Some(ADDRESS), PORT),
+        client.connect(ADDRESS, PORT),
+    );
+    finish_operation(&mut run, connected).await.1.unwrap();
+    let result = end_of_a_connection(&stack, &mut run, &mut client, || {
+        block_on(stack.with_mutable_no_wake(|inner| inner.remove_ip_address(0)));
+    })
+    .await;
+    assert_eq!(result, (true, true, true));
+}
+
+/// A link that is down gives no transmit token, as the Wi-Fi driver does.
+struct SilentLink(Loopback, &'static Link);
+impl Device for SilentLink {
+    type RxToken<'a> = <Loopback as Device>::RxToken<'a>;
+    type TxToken<'a> = <Loopback as Device>::TxToken<'a>;
+    fn capabilities(&self) -> DeviceCapabilities {
+        self.0.capabilities()
+    }
+    fn receive(&mut self, now: Instant) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
+        self.1
+            .up
+            .load(Ordering::Relaxed)
+            .then(|| self.0.receive(now))
+            .flatten()
+    }
+    fn transmit(&mut self, now: Instant) -> Option<Self::TxToken<'_>> {
+        self.1
+            .up
+            .load(Ordering::Relaxed)
+            .then(|| self.0.transmit(now))
+            .flatten()
+    }
+}
+
+#[task::test]
+async fn a_time_limit_without_a_link_notifies_the_hub() {
+    let (stack, mut runner, link, clock) =
+        setup_with_device(|link| SilentLink(Loopback::new(Medium::Ip), link));
+    let (mut server, mut client) = (socket(&stack), socket(&stack));
+    client
+        .set_timeout(Some(crate::Duration::from_seconds(180)))
+        .await;
+    client
+        .set_keep_alive(Some(crate::Duration::from_seconds(60)))
+        .await;
+    let mut run = pin!(runner.run());
+    let connected = embassy_futures::join::join(
+        server.accept(Some(ADDRESS), PORT),
+        client.connect(ADDRESS, PORT),
+    );
+    finish_operation(&mut run, connected).await.1.unwrap();
+    let result = end_of_a_connection(&stack, &mut run, &mut client, || {
+        link.up.store(false, Ordering::Relaxed);
+        clock.0.store(200_000_000, Ordering::Relaxed);
+    })
+    .await;
+    assert_eq!(result, (true, true, true));
+}
+
 #[task::test]
 async fn accept_refuses_a_connection_that_both_sides_closed() {
     let (stack, mut runner, _, _) = setup();

@@ -18,6 +18,14 @@ use smoltcp::{
     wire::{self, DnsQueryType, EthernetAddress, Ipv4Address, Ipv4Cidr},
 };
 
+/// The number of TCP sockets with a connection that did not end.
+fn active_connections(sockets: &SocketSet<'_>) -> usize {
+    sockets
+        .iter()
+        .filter(|(_, socket)| matches!(socket, Socket::Tcp(socket) if socket.is_active()))
+        .count()
+}
+
 /// A DHCP lease and what it added to the stack, so that exactly that can be
 /// removed again. Entries that were already present, such as static ones, are
 /// never owned and are never touched. Ownership ends as soon as a caller
@@ -134,6 +142,12 @@ impl Stack {
     pub(crate) async fn with_mutable_no_wake<R, F: FnOnce(&mut StackInner) -> R>(&self, f: F) -> R {
         let mut stack = self.inner.lock().await;
         f(&mut stack)
+    }
+
+    /// Run `f` unless another task holds the stack.
+    #[cfg(feature = "tcp_client_device")]
+    pub(crate) fn try_with<R>(&self, f: impl FnOnce(&StackInner) -> R) -> Option<R> {
+        self.inner.try_lock().ok().map(|stack| f(&stack))
     }
 
     pub(crate) fn poll_with<R, F: FnOnce(&StackInner, &mut Context<'_>) -> Poll<R>>(
@@ -782,8 +796,12 @@ impl StackInner {
     pub(crate) fn poll(&mut self, device: &mut impl Device) -> (Option<Duration>, bool) {
         let now = crate::get_smoltcp_time(self.time_manager);
 
+        // smoltcp reports no change when it ends a connection without a packet: the time limit
+        // expired and the link is down, or the interface lost the address of the connection.
+        let connections = active_connections(&self.sockets);
         let mut changed = self.interface.poll(now, device, &mut self.sockets)
-            == iface::PollResult::SocketStateChanged;
+            == iface::PollResult::SocketStateChanged
+            || active_connections(&self.sockets) != connections;
         changed |= self.poll_dhcp();
         changed |= self.retry_pending_dhcp_lease();
         // After the interface poll, so that a received acknowledgement counts.

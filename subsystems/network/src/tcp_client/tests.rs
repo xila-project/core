@@ -13,7 +13,7 @@ use virtual_file_system::File;
 use super::*;
 use crate::{
     Port,
-    tests::{initialize, task_manager},
+    tests::{initialize, task_manager, wait_ready},
 };
 
 const HOST: [u8; 4] = [127, 0, 0, 1];
@@ -298,7 +298,7 @@ async fn closing_ends_a_pending_read_and_a_pending_connection() {
         })
         .await;
         assert!(pending);
-        let shared = TcpClientDevice::shared(&context).unwrap().clone();
+        let shared = TcpClientDevice::owned(&context).unwrap();
         device.close(&mut context).unwrap();
         // The connection task ends long before the time limit and drops its state.
         while Arc::strong_count(&shared) != 1 {
@@ -327,6 +327,90 @@ async fn two_connections_are_independent() {
         second_device.close(&mut second).unwrap();
         first_server.close().await;
         second_server.close().await;
+    })
+    .await;
+}
+
+const BOTH: ReadyEvents = ReadyEvents::READ.union(ReadyEvents::WRITE);
+const ENDED: ReadyEvents = ReadyEvents::ERROR.union(ReadyEvents::HANGUP);
+
+/// Probe one time. The result is also empty while the stack is busy.
+fn probe(device: &TcpClientDevice, context: &Context, interests: ReadyEvents) -> ReadyEvents {
+    device.readiness(context, interests).unwrap().unwrap()
+}
+
+#[task::test]
+async fn each_connection_has_its_own_readiness() {
+    within(async {
+        let (device, mut first, mut first_server) = connected(52012).await;
+        let (_, mut second, mut second_server) = connected(52013).await;
+        for context in [&first, &second] {
+            assert_eq!(
+                probe(&device, context, ReadyEvents::READ),
+                ReadyEvents::empty()
+            );
+            assert_eq!(wait_ready(&device, context, BOTH).await, ReadyEvents::WRITE);
+        }
+
+        // Data for one connection ends the wait for this connection only.
+        let (events, ()) =
+            embassy_futures::join::join(wait_ready(&device, &first, ReadyEvents::READ), async {
+                task::sleep(Duration::from_millis(50)).await;
+                first_server.write(b"data").await.unwrap();
+            })
+            .await;
+        assert_eq!(events, ReadyEvents::READ);
+        assert_eq!(
+            probe(&device, &second, ReadyEvents::READ),
+            ReadyEvents::empty()
+        );
+        let mut buffer = [0; 8];
+        assert_eq!(read(&device, &mut first, &mut buffer).await, Ok(4));
+        assert_eq!(
+            probe(&device, &first, ReadyEvents::READ),
+            ReadyEvents::empty()
+        );
+
+        // The server closes its side: a read returns the end of the stream.
+        let (events, ()) =
+            embassy_futures::join::join(wait_ready(&device, &second, ReadyEvents::READ), async {
+                task::sleep(Duration::from_millis(50)).await;
+                second_server.close().await;
+            })
+            .await;
+        assert_eq!(events, ReadyEvents::READ);
+        assert_eq!(read(&device, &mut second, &mut buffer).await, Ok(0));
+
+        // A reset ends both directions.
+        let (events, ()) =
+            embassy_futures::join::join(wait_ready(&device, &first, ReadyEvents::READ), async {
+                task::sleep(Duration::from_millis(50)).await;
+                first_server.close_forced().await;
+            })
+            .await;
+        assert_eq!(events, ReadyEvents::READ | ReadyEvents::HANGUP);
+        device.close(&mut first).unwrap();
+        device.close(&mut second).unwrap();
+    })
+    .await;
+}
+
+#[task::test]
+async fn readiness_follows_the_connection_attempt() {
+    within(async {
+        let device = device().await;
+        let mut context = open(&device);
+        assert_eq!(probe(&device, &context, BOTH), BOTH);
+
+        let mut slow = parameters(SILENT_HOST, 52014);
+        slow.timeout_milliseconds = 100;
+        let pending =
+            poll_fn(|cx| Poll::Ready(poll_connect(&device, &mut context, cx, &slow).is_pending()))
+                .await;
+        assert!(pending);
+        assert_eq!(probe(&device, &context, BOTH), ReadyEvents::empty());
+        assert_eq!(wait_ready(&device, &context, BOTH).await, BOTH | ENDED);
+        device.close(&mut context).unwrap();
     })
     .await;
 }
@@ -397,7 +481,19 @@ async fn a_mounted_node_works_without_blocking() {
         let length = retry(async || file.read(&mut buffer).await).await.unwrap();
         assert_eq!(&buffer[..length], b"answer");
 
+        // The probe of the file looks at the connection. It does not keep the connection, and
+        // it stays valid after the close.
+        let probe = file.as_synchronous_file_mut().readiness();
+        assert_eq!(
+            probe.events(ReadyEvents::READ),
+            Ok((ReadyEvents::empty(), true))
+        );
+
         file.close(virtual_file_system).await.unwrap();
+        assert_eq!(
+            probe.clone().events(ReadyEvents::READ),
+            Ok((ReadyEvents::READ | ENDED, true))
+        );
         assert_eq!(server.read(&mut buffer).await, Ok(0));
         server.close().await;
     })

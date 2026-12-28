@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 embassy-sync = { workspace = true }
+portable-atomic-util = { workspace = true }
 bitflags = { version = "2", default-features = false }
 io_error.workspace = true
 users = { workspace = true }

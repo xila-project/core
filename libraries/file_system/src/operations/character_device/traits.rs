@@ -27,10 +27,16 @@ pub trait CharacterDevice: BaseOperations + MountOperations {
     /// the VFS fallback, which reports the requested read/write directions
     /// allowed by the opening's access mode. I/O on such devices may still suspend.
     ///
+    /// `context` has the shared data of the opening ([`crate::Context::new_shared`]). It is
+    /// empty when the opening keeps private data, because another task can use the file during
+    /// the probe. The probe can run after [`BaseOperations::close`], and it must then return
+    /// without an access to a released resource.
+    ///
     /// Drivers overriding this with a precise probe must call
     /// [`crate::readiness::notify_readiness`] after changes that can wake a poller.
     fn readiness(
         &self,
+        _context: &crate::Context,
         _interests: crate::ReadyEvents,
     ) -> io_error::Result<Option<crate::ReadyEvents>> {
         Ok(None)
@@ -39,6 +45,7 @@ pub trait CharacterDevice: BaseOperations + MountOperations {
 
 pub trait DirectCharacterDevice: DirectBaseOperations + MountOperations {
     /// See [`CharacterDevice::readiness`] for the default and notification contract.
+    /// A direct device keeps no data for each opening, so its probe has no context.
     fn readiness(
         &self,
         _interests: crate::ReadyEvents,
@@ -50,6 +57,7 @@ pub trait DirectCharacterDevice: DirectBaseOperations + MountOperations {
 impl<T: DirectCharacterDevice> CharacterDevice for T {
     fn readiness(
         &self,
+        _context: &crate::Context,
         interests: crate::ReadyEvents,
     ) -> io_error::Result<Option<crate::ReadyEvents>> {
         DirectCharacterDevice::readiness(self, interests)

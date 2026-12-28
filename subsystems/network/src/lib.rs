@@ -62,6 +62,27 @@ mod tests {
     pub(crate) static TEST_TASK_MANAGER: embassy_sync::once_lock::OnceLock<&'static task::Manager> =
         embassy_sync::once_lock::OnceLock::new();
 
+    /// Wait as a poll does, until the probe of one opening reports an event.
+    #[cfg(any(feature = "mqtt", feature = "tcp_client_device"))]
+    pub(crate) async fn wait_ready(
+        device: &dyn file_system::CharacterDevice,
+        context: &file_system::Context,
+        interests: file_system::ReadyEvents,
+    ) -> file_system::ReadyEvents {
+        let probe = context.share();
+        let waiter = core::pin::pin!(file_system::readiness::ReadinessWaiter::default());
+        core::future::poll_fn(|cx| {
+            waiter.as_ref().register(cx.waker()).unwrap();
+            let events = device.readiness(&probe, interests).unwrap().unwrap();
+            if events.is_empty() {
+                core::task::Poll::Pending
+            } else {
+                core::task::Poll::Ready(events)
+            }
+        })
+        .await
+    }
+
     pub(crate) async fn initialize() -> &'static crate::Manager {
         static INITIALIZE_MUTEX: Mutex<CriticalSectionRawMutex, bool> = Mutex::new(false);
 

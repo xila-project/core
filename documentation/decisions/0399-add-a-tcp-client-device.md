@@ -85,5 +85,5 @@ when it opens the node. The owner, which is root on the current boards, can
 change the mode. The change lasts until the next boot, because device nodes are
 volatile (see [0044](0044-volatile-device-mount.md)).
 
-A readiness probe (`poll`) of the node reports the directions of the opening,
-not the state of the connection, as for the MQTT client device.
+A readiness probe (`poll`) looks at the connection of its opening since decision
+[0465](0465-give-the-opening-to-the-readiness-probe.md).

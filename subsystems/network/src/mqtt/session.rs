@@ -10,6 +10,7 @@ use embassy_sync::{
     channel::Channel,
     signal::Signal,
 };
+use file_system::readiness::notify_readiness;
 use io_error::{Kind, Result};
 use minimq::{
     Buffers, ConfigBuilder, ConnectEvent, Connection, Error, InboundPublish, Io, Op, Protocol,
@@ -77,9 +78,8 @@ pub(super) struct State {
     pub can_resume: bool,
     /// The event frame that the application reads, and the number of bytes read.
     pub partial: Option<(Event, usize)>,
-    /// The worker has sent the end marker. The stream ends after `partial`.
-    pub end_of_stream: bool,
-    /// The last event, which the reader builds from the end marker.
+    /// The last event of a finished session. The reader takes it when the event queue is empty.
+    /// The stream ends after it.
     pub disconnected: Option<[u8; frame::DISCONNECTED_SIZE]>,
 }
 
@@ -107,7 +107,6 @@ impl Shared {
                 room: 0,
                 can_resume: false,
                 partial: None,
-                end_of_stream: false,
                 disconnected: None,
             })),
             openings: AtomicUsize::new(1),
@@ -199,12 +198,10 @@ pub(super) async fn run(
     });
     // Release a writer that waits for room in the command queue.
     shared.commands.clear();
-    if !closed {
-        // An empty frame ends the stream. The reader builds the last event from the state,
-        // so the end of the session needs no allocation. The application may never read
-        // it: stop when it closes the device.
-        let _ = select(shared.events.send(Vec::new()), shared.wait_closed()).await;
-    }
+    notify_readiness();
+    // Wake a reader that waits. The reader takes the last event from the state, so the end of the
+    // session needs no allocation. When the queue is full, no reader waits.
+    let _ = shared.events.try_send(Vec::new());
 }
 
 #[cfg_attr(
@@ -323,6 +320,7 @@ async fn execute(
 async fn send_event(shared: &Shared, event: Vec<u8>) {
     if !shared.closed.load(Ordering::Acquire) {
         let _ = select(shared.events.send(event), shared.wait_closed()).await;
+        notify_readiness();
     }
 }
 
@@ -347,7 +345,13 @@ pub(super) async fn serve(
                 Err(error) => Err(error_kind(error)),
             }
         };
-        match select3(shared.commands.receive(), shared.wait_closed(), progress).await {
+        let command = async {
+            let command = shared.commands.receive().await;
+            // The queue has room again.
+            notify_readiness();
+            command
+        };
+        match select3(command, shared.wait_closed(), progress).await {
             Either3::First(command) => match Command::parse(&command)? {
                 Command::Disconnect => return Ok(true),
                 command => {
