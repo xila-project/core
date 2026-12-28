@@ -16,25 +16,16 @@ pub fn warning_count() -> usize {
 
 pub struct Logger;
 
-/// The output of [`Logger`], with the record format of [`LoggerTrait::log`].
-struct Console;
-
-impl LoggerTrait for Console {
-    fn enabled(&self, level: Level) -> bool {
-        Logger.enabled(level)
-    }
-
-    fn write(&self, arguments: fmt::Arguments) {
-        Logger.write(arguments);
-    }
-}
-
 impl LoggerTrait for Logger {
     fn log(&self, record: &Record) {
         if record.level == Level::Warning {
             WARNINGS.set(WARNINGS.get() + 1);
         }
-        Console.log(record);
+        // The default format of the trait is not available to a type that replaces `log`.
+        self.write(format_args!(
+            "{:?} | {} | {}",
+            record.level, record.target, record.arguments
+        ));
     }
 
     fn enabled(&self, level: Level) -> bool {
@@ -67,4 +58,17 @@ pub fn test_log(logger: &impl LoggerTrait) {
 /// Flushes `logger`.
 pub fn test_flush(logger: &impl LoggerTrait) {
     logger.flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_warning_counts() {
+        let warnings = warning_count();
+        // One record of each level, thus one warning and one error.
+        test_log(&Logger);
+        assert_eq!(warning_count(), warnings + 1);
+    }
 }
