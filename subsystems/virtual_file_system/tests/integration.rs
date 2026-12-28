@@ -214,9 +214,7 @@ async fn test_unnamed_pipe() {
     let (_, virtual_file_system) = initialize().await;
 
     let (mut pipe_read, mut pipe_write) =
-        File::create_unnamed_pipe(virtual_file_system, 512, StateFlags::empty())
-            .await
-            .unwrap();
+        File::create_unnamed_pipe(virtual_file_system, 512, StateFlags::empty()).unwrap();
 
     let data = b"Hello, world!";
 
@@ -4104,9 +4102,7 @@ async fn vfs_keeps_not_found_and_permission_denied_through_embedded_io() {
 async fn readiness_and_administrative_busy_stay_distinct() {
     use io_error::PosixErrno;
     let (task, vfs) = initialize().await;
-    let (mut reader, _writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::NonBlocking)
-        .await
-        .unwrap();
+    let (mut reader, _writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::NonBlocking).unwrap();
     let mut byte = [0];
     let not_ready = reader.read(&mut byte).await.err().unwrap();
     assert_eq!(not_ready, io_error::Kind::WouldBlock);

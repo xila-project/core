@@ -860,14 +860,8 @@ async fn exclusive_executable_fails_a_concurrent_launch_with_busy_then_relaunche
     let (context, parent) = setup().await;
     let vfs = context.virtual_file_system;
     let create = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);
-    let (mut out_reader, out_writer) = vfs
-        .create_unnamed_pipe(512, StateFlags::empty())
-        .await
-        .unwrap();
-    let (in_reader, mut in_writer) = vfs
-        .create_unnamed_pipe(512, StateFlags::empty())
-        .await
-        .unwrap();
+    let (mut out_reader, out_writer) = vfs.create_unnamed_pipe(512, StateFlags::empty()).unwrap();
+    let (in_reader, mut in_writer) = vfs.create_unnamed_pipe(512, StateFlags::empty()).unwrap();
     let error = File::open(vfs, parent, "/slow-first.err", create)
         .await
         .unwrap();

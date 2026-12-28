@@ -63,9 +63,7 @@ async fn a_volume_without_a_size_reports_an_error() {
     let (task, vfs) = fixture().await;
     assert_eq!(read(vfs, task, "/memory").await, Err(Kind::Unsupported));
 
-    let (mut reader, _writer) = File::create_unnamed_pipe(vfs, 512, StateFlags::empty())
-        .await
-        .unwrap();
+    let (mut reader, _writer) = File::create_unnamed_pipe(vfs, 512, StateFlags::empty()).unwrap();
     assert_eq!(reader.get_volume_statistics().await, Err(Kind::Unsupported));
 }
 

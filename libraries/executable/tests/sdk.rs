@@ -520,7 +520,6 @@ async fn registers_sdk_image_symbols() {
     for outcome in [Some((b'r', 7)), Some((b'e', 8)), None] {
         let (reader, mut writer) = vfs
             .create_unnamed_pipe(512, file_system::StateFlags::empty())
-            .await
             .unwrap();
         let startup = Startup {
             arguments: vec!["jit-probe".into()],
@@ -1635,10 +1634,7 @@ mod hexdump {
     /// A pipe holding `bytes` whose writer is already closed: a non-seekable stdin that
     /// ends in EOF after the bytes.
     async fn pipe_input(vfs: &'static VirtualFileSystem, bytes: &[u8]) -> File<'static> {
-        let (reader, mut writer) = vfs
-            .create_unnamed_pipe(512, StateFlags::empty())
-            .await
-            .unwrap();
+        let (reader, mut writer) = vfs.create_unnamed_pipe(512, StateFlags::empty()).unwrap();
         assert_eq!(writer.write(bytes).await.unwrap(), bytes.len());
         writer.close(vfs).await.unwrap();
         reader
@@ -2019,14 +2015,10 @@ mod hexdump {
             // until close). hexdump prints and flushes the first two full 16-byte rows
             // (stdout is line-buffered) and then blocks in fread waiting for more bytes
             // of the third row.
-            let (in_reader, mut in_writer) = vfs
-                .create_unnamed_pipe(512, StateFlags::empty())
-                .await
-                .unwrap();
-            let (mut out_reader, out_writer) = vfs
-                .create_unnamed_pipe(512, StateFlags::empty())
-                .await
-                .unwrap();
+            let (in_reader, mut in_writer) =
+                vfs.create_unnamed_pipe(512, StateFlags::empty()).unwrap();
+            let (mut out_reader, out_writer) =
+                vfs.create_unnamed_pipe(512, StateFlags::empty()).unwrap();
             let create = Flags::new(
                 AccessFlags::READ_WRITE,
                 Some(CreateFlags::CREATE_TRUNCATE),
@@ -2071,14 +2063,10 @@ mod hexdump {
 
             // One instance suspended on a pipe read holds the exclusive slot: a concurrent
             // launch fails with BUSY_FAILURE without running the entry.
-            let (in_reader, mut in_writer) = vfs
-                .create_unnamed_pipe(512, StateFlags::empty())
-                .await
-                .unwrap();
-            let (mut out_reader, out_writer) = vfs
-                .create_unnamed_pipe(512, StateFlags::empty())
-                .await
-                .unwrap();
+            let (in_reader, mut in_writer) =
+                vfs.create_unnamed_pipe(512, StateFlags::empty()).unwrap();
+            let (mut out_reader, out_writer) =
+                vfs.create_unnamed_pipe(512, StateFlags::empty()).unwrap();
             let error = File::open(vfs, parent, "/busy-first.err", create)
                 .await
                 .unwrap();

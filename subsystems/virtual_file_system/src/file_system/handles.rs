@@ -642,11 +642,11 @@ impl VirtualFileSystem {
         })
     }
 
-    pub async fn create_unnamed_pipe<'a>(
-        &'a self,
+    pub fn create_unnamed_pipe(
+        &self,
         size: usize,
         status: StateFlags,
-    ) -> Result<(File<'a>, File<'a>)> {
+    ) -> Result<(File<'_>, File<'_>)> {
         if size == 0 {
             return Err(io_error::Kind::InvalidArgument);
         }
