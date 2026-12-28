@@ -23,3 +23,5 @@ software-intrinsics = []
 multiversion = []
 # Calculate the blocks of a file from its size in `lfs_fs_size` (XILA.md).
 volume_statistics = []
+# `lfs_fs_scan_step`: the scan for free blocks in steps (XILA.md).
+stepped_block_scan = []

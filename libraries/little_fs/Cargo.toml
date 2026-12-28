@@ -15,6 +15,11 @@ volume_statistics = [
   "file_system/volume_statistics",
   "littlefs2-sys/volume_statistics",
 ]
+# Scan for free blocks in steps before a write (decision record 0451).
+stepped_block_scan = [
+  "file_system/stepped_block_scan",
+  "littlefs2-sys/stepped_block_scan",
+]
 # Test hooks for tests in other crates:
 # `FileSystem::create_entry_without_attributes`.
 test_harness = []
