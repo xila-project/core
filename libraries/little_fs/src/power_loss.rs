@@ -2893,17 +2893,13 @@ mod save_with_moves {
     /// A directory moves to a new block, and its parent has no space for the
     /// commit that names this block. There is no error of the device. Return
     /// the number of volumes with this state.
-    fn check_no_space_in_the_parent(
-        device_size: usize,
-        cycles: &[u16],
-        lengths: impl Iterator<Item = usize> + Clone,
-    ) -> usize {
+    fn check_no_space_in_the_parent(device_size: usize, cycles: &[u16]) -> usize {
         use file_system::{BaseOperations, Context, FileSystemOperations, SynchronousOperations};
 
         let kind = attributes(PREVIOUS_USER).set_kind(Kind::Directory);
         let mut states = 0;
         for &block_cycles in cycles {
-            for length in lengths.clone() {
+            for length in 0..40 {
                 let options = options().set_block_cycles(block_cycles);
                 let device = FaultDevice::new(device_size);
                 FileSystem::format(device, options).unwrap();
@@ -2969,13 +2965,13 @@ mod save_with_moves {
 
     #[test]
     fn no_space_in_the_parent_of_a_moved_directory_loses_no_file() {
-        let states = check_no_space_in_the_parent(512 * 40, &[4, 10], 0..40);
+        let states = check_no_space_in_the_parent(512 * 40, &[4, 10]);
         assert!(states > 0);
     }
 
     #[test]
     fn no_space_in_the_parent_loses_no_file_with_large_blocks() {
-        let states = check_no_space_in_the_parent(4096 * 40, &[4], 0..40);
+        let states = check_no_space_in_the_parent(4096 * 40, &[4]);
         assert!(states > 0);
     }
 
