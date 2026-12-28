@@ -1,4 +1,5 @@
 use crate::Status;
+use crate::metadata::{validate_output, write_output};
 use core::mem::size_of;
 
 /// Total and free bytes of the memory that all tasks of the device allocate from.
@@ -16,19 +17,15 @@ pub struct MemoryStatistics {
 }
 
 /// Size of the first version. It never changes: later fields are appended.
-const FIRST_SIZE: usize = 3 * size_of::<usize>();
-// The call writes the complete structure. With an appended field, it must write only the
-// part that the declared size holds.
-const _: () = assert!(size_of::<MemoryStatistics>() == FIRST_SIZE);
+const FIRST_SIZE: u32 = 3 * size_of::<usize>() as u32;
 
 /// Read the total and the free memory of the device. No capability is necessary.
 /// # Safety
 /// A non-null output must be aligned, initialized with size and writable for it.
 pub(crate) unsafe extern "C" fn xila_memory_statistics(output: *mut MemoryStatistics) -> Status {
-    // SAFETY: the caller initialized the size of a non-null output. Read only the size: the
-    // declared size can be smaller than the structure.
-    if output.is_null() || (unsafe { output.cast::<u32>().read() } as usize) < FIRST_SIZE {
-        return Status::InvalidArgument;
+    // SAFETY: the caller initialized the size of a non-null output.
+    if let Err(error) = unsafe { validate_output(output, FIRST_SIZE) } {
+        return error;
     }
     let manager = memory::global_manager();
     let value = MemoryStatistics {
@@ -36,7 +33,7 @@ pub(crate) unsafe extern "C" fn xila_memory_statistics(output: *mut MemoryStatis
         total_size: manager.get_total_size(),
         free_size: manager.get_free(),
     };
-    // SAFETY: the declared size holds the structure.
-    unsafe { output.write(value) };
+    // SAFETY: the output is valid, and the caller guarantees its declared size.
+    unsafe { write_output(output, &value) };
     Status::Ok
 }

@@ -179,6 +179,9 @@ fn execute_in_session(
         .map_err(|_| Error::NativeFailure)?
 }
 
+/// Size of the first `AbiInformation`. Later fields are appended and never change it.
+const ABI_INFORMATION_FIRST_SIZE: usize = 16;
+
 /// Validate the call before looking up a display or waiting for the lock.
 /// The ABI information call completes here and returns `None`.
 pub fn prepare<'call>(
@@ -213,10 +216,11 @@ pub fn prepare<'call>(
         let [buffer, capacity, required, ..] = call.arguments;
         let output = transport::SizedOutput::new(transport, buffer, capacity, required)?;
         const FEATURES: u64 = 1 | ((cfg!(feature = "file_browser") as u64) << 1);
-        let bytes = output.bytes(transport, 16)?;
-        bytes[..8].copy_from_slice(&[16, 0, 0, 0, 1, 0, 1, 0]);
-        bytes[8..].copy_from_slice(&FEATURES.to_le_bytes());
-        output.complete(transport, 16);
+        const SIZE: u8 = 16;
+        let mut information = [0; SIZE as usize];
+        information[..8].copy_from_slice(&[SIZE, 0, 0, 0, 1, 0, 1, 0]);
+        information[8..].copy_from_slice(&FEATURES.to_le_bytes());
+        output.record(transport, ABI_INFORMATION_FIRST_SIZE, &information)?;
         return Ok(None);
     }
     Ok(Some(Prepared { call, function }))

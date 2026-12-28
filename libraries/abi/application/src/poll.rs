@@ -27,7 +27,7 @@ pub const XILA_POLL_NVAL: u16 = 16;
 
 /// One poll entry. Only IN and OUT are requested. ERR, HUP and NVAL are
 /// reported regardless of the request. IGNORE entries always return zero.
-/// A null file/directory/socket or unknown kind reports NVAL.
+/// A null file/directory/socket, unknown kind or other bit in events reports NVAL.
 #[repr(C)]
 pub struct PollEntry {
     /// Opaque object of the type named by kind.
@@ -57,7 +57,8 @@ impl<'a> Source<'a> {
         if entry.kind == XILA_POLL_IGNORE {
             return Self::Ignore;
         }
-        if entry.handle.is_null() {
+        // The other bits are the only space for a later option of an entry.
+        if entry.handle.is_null() || entry.events & !(XILA_POLL_IN | XILA_POLL_OUT) != 0 {
             return Self::Invalid;
         }
         match entry.kind {
@@ -86,7 +87,7 @@ impl<'a> Source<'a> {
 
     // The boolean marks events backed by an actual readiness check.
     fn events(&self, _cx: &mut Context<'_>, wanted: u16) -> (u16, bool) {
-        let interests = ReadyEvents::from_bits_truncate(wanted & (XILA_POLL_IN | XILA_POLL_OUT));
+        let interests = ReadyEvents::from_bits_truncate(wanted);
         let result = match self {
             Self::Ignore => return (0, true),
             Self::Invalid => return (XILA_POLL_NVAL, true),

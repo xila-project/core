@@ -13,9 +13,9 @@ use core::mem::size_of;
 #[cfg(any(test, not(feature = "linked")))]
 use core::ptr;
 
-#[cfg(not(feature = "linked"))]
-use crate::XILA_HEAP_ALIGNMENT;
 use crate::{MemoryStatistics, Status, XilaStartup, XilaSystemTable};
+#[cfg(not(feature = "linked"))]
+use crate::{XILA_HEAP_ALIGNMENT, XILA_LIFECYCLE_FINALIZE};
 use crate::{XILA_VERSION_MAJOR, XILA_VERSION_MINOR};
 
 /// The Xila version this crate was generated for, packed as `(major << 16) | minor`.
@@ -237,7 +237,7 @@ pub unsafe fn start(
     let lifecycle = unsafe { (*startup).lifecycle.as_ref() };
     #[cfg(not(feature = "linked"))]
     if let Some(lifecycle) = lifecycle {
-        unsafe { (lifecycle.run)(lifecycle, false) };
+        let _ = unsafe { (lifecycle.run)(lifecycle, 0) };
     }
     let result = unsafe { main(startup) };
     #[cfg(not(feature = "linked"))]
@@ -245,7 +245,7 @@ pub unsafe fn start(
         let mut live = false;
         unsafe { ((*system_table).thread_has_workers)(&mut live) };
         if !live {
-            unsafe { (lifecycle.run)(lifecycle, true) };
+            let _ = unsafe { (lifecycle.run)(lifecycle, XILA_LIFECYCLE_FINALIZE) };
         }
     }
     #[cfg(test)]
