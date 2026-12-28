@@ -82,3 +82,24 @@ impl SynchronousFile<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_of_a_probe_answers_as_its_original() {
+        let read = ReadyEvents::READ;
+        for (source, expected) in [
+            (Source::Immediate, Ok((read, true))),
+            (Source::Invalid, Err(Kind::BadDescriptor)),
+        ] {
+            let probe = FileReadiness {
+                source,
+                access: AccessFlags::Read,
+            };
+            assert_eq!(probe.events(read), expected);
+            assert_eq!(probe.clone().events(read), expected);
+        }
+    }
+}
