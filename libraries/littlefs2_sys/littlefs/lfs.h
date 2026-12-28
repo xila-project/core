@@ -145,6 +145,11 @@ enum lfs_open_flags {
     LFS_F_ERRED   = 0x00100000, // An error occurred during write
 #endif
     LFS_F_INLINE  = 0x01000000, // Currently inlined in directory entry
+    // Xila: the file has write access and is from a mount that the driver
+    // replaced (XILA.md). LittleFS does not read or change this bit.
+    LFS_F_DETACHED = 0x40000000,
+    // Xila: the driver synchronizes a change of attributes only (XILA.md).
+    LFS_F_SAME_DATA = 0x20000000,
 };
 
 // File seek flags
@@ -462,6 +467,10 @@ typedef struct lfs {
     // Xila: the list of directories can name the old block of a directory that
     // moved, so a scan can miss the blocks of its files
     bool desynced;
+    // Xila: a commit stopped after an error of the device or between two of its
+    // steps, so this state can differ from the volume. Only a new mount clears
+    // it.
+    bool commit_failed;
 
 #ifdef XILA_STEPPED_BLOCK_SCAN
     // Xila: the position of lfs_fs_scan_step

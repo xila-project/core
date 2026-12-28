@@ -2202,6 +2202,9 @@ relocate:
         if (lfs_pair_cmp(dir->pair, (const lfs_block_t[2]){0, 1}) == 0) {
             LFS_WARN("Superblock 0x%"PRIx32" has become unwritable",
                     dir->pair[1]);
+            // Xila: this is a damaged block, and lfs_dir_split can have moved
+            // the root in RAM
+            lfs->commit_failed = true;
             return LFS_ERR_NOSPC;
         }
 
@@ -2481,6 +2484,11 @@ fixmlist:;
                             d->type != LFS_TYPE_DIR) {
                         d->m.pair[0] = LFS_BLOCK_NULL;
                         d->m.pair[1] = LFS_BLOCK_NULL;
+                        // Xila: an open file keeps its blocks after its
+                        // removal (xila-project/core#1634, XILA.md).
+                        if (d->type == LFS_TYPE_REG) {
+                            ((lfs_file_t*)d)->flags |= LFS_F_DUSTY;
+                        }
                     } else if (lfs_tag_type3(attrs[i].tag) == LFS_TYPE_DELETE &&
                             d->id > lfs_tag_id(attrs[i].tag)) {
                         d->id -= 1;
@@ -2542,7 +2550,7 @@ static int lfs_dir_dropcommit(lfs_t *lfs, lfs_mdir_t *dir, lfs_mdir_t *pdir,
 #endif
 
 #ifndef LFS_READONLY
-static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
+static int lfs_dir_orphaningcommit_(lfs_t *lfs, lfs_mdir_t *dir,
         const struct lfs_mattr *attrs, int attrcount) {
     // check for any inline files that aren't RAM backed and
     // forcefully evict them, needed for filesystem consistency
@@ -2571,6 +2579,11 @@ static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
     if (state < 0) {
         return state;
     }
+
+    // Xila: a move or a drop needs more commits. Until the last one, the state
+    // in RAM differs from the volume, also after LFS_ERR_NOSPC.
+    bool failed = lfs->commit_failed;
+    lfs->commit_failed = failed || state != 0;
 
     // update if we're not in mlist, note we may have already been
     // updated if we are in mlist
@@ -2733,7 +2746,24 @@ static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
     }
 
     lfs->desynced = desynced || orphans;
+    lfs->commit_failed = failed;
     return orphans ? LFS_OK_ORPHANED : 0;
+}
+#endif
+
+#ifndef LFS_READONLY
+static int lfs_dir_orphaningcommit(lfs_t *lfs, lfs_mdir_t *dir,
+        const struct lfs_mattr *attrs, int attrcount) {
+    int state = lfs_dir_orphaningcommit_(lfs, dir, attrs, attrcount);
+    // Xila: the commit can be on the volume or not (XILA.md). LFS_ERR_NOSPC in
+    // the first commit changed nothing, but a second try would add gdelta again.
+    // Limit: on a full volume, the repair of a removal that did not end can fail
+    // each time, and each change does it first (xila-project/core#1657).
+    if (state < 0 && (state != LFS_ERR_NOSPC
+            || !lfs_gstate_iszero(&lfs->gdelta))) {
+        lfs->commit_failed = true;
+    }
+    return state;
 }
 #endif
 
@@ -3602,8 +3632,8 @@ static int lfs_file_sync_(lfs_t *lfs, lfs_file_t *file) {
         return err;
     }
 
-    if ((file->flags & LFS_F_DIRTY) &&
-            !lfs_pair_isnull(file->m.pair)) {
+    bool changed = file->flags & LFS_F_DIRTY;
+    if (changed && !lfs_pair_isnull(file->m.pair)) {
         // before we commit metadata, we need sync the disk to make sure
         // data writes don't complete after metadata writes
         if (!(file->flags & LFS_F_INLINE)) {
@@ -3646,6 +3676,15 @@ static int lfs_file_sync_(lfs_t *lfs, lfs_file_t *file) {
         file->flags &= ~LFS_F_DIRTY;
     }
 
+    // Xila: a removed file keeps LFS_F_DUSTY, and marks no other file: all
+    // removed files have the same pair (xila-project/core#1634). A file without
+    // changes did not replace the contents that the other handles have.
+    file->flags &= ~LFS_F_ERRED;
+    if (!changed || (file->flags & LFS_F_SAME_DATA)
+            || lfs_pair_isnull(file->m.pair)) {
+        return 0;
+    }
+
     // mark any other file handles as dirty + desync
     for (lfs_file_t *f = (lfs_file_t*)lfs->mlist; f; f = f->next) {
         if (file != f
@@ -3656,7 +3695,7 @@ static int lfs_file_sync_(lfs_t *lfs, lfs_file_t *file) {
         }
     }
 
-    file->flags &= ~LFS_F_ERRED & ~LFS_F_DUSTY;
+    file->flags &= ~LFS_F_DUSTY;
     return 0;
 }
 #endif
@@ -4007,7 +4046,11 @@ static lfs_ssize_t lfs_file_write_(lfs_t *lfs, lfs_file_t *file,
         return nsize;
     }
 
-    file->flags &= ~LFS_F_ERRED & ~LFS_F_DUSTY;
+    // Xila: a removed file keeps LFS_F_DUSTY (xila-project/core#1634).
+    file->flags &= ~LFS_F_ERRED;
+    if (!lfs_pair_isnull(file->m.pair)) {
+        file->flags &= ~LFS_F_DUSTY;
+    }
     return nsize;
 }
 #endif
@@ -4252,12 +4295,19 @@ static int lfs_remove_(lfs_t *lfs, const char *path) {
         LFS_ASSERT(lfs_tag_type3(tag) == LFS_TYPE_DIR);
 
         // fix orphan
-        err = lfs_fs_preporphans(lfs, -1);
+        //
+        // Xila: search before the count changes. After an error, the orphan is
+        // still counted, and the next change removes it without a new mount.
+        err = lfs_fs_pred(lfs, dir.m.pair, &cwd);
         if (err) {
             return err;
         }
 
-        err = lfs_fs_pred(lfs, dir.m.pair, &cwd);
+        // Xila: from here, only the volume counts the orphan. After an error,
+        // the next commit would remove the count, and no mount would find it.
+        bool failed = lfs->commit_failed;
+        lfs->commit_failed = true;
+        err = lfs_fs_preporphans(lfs, -1);
         if (err) {
             return err;
         }
@@ -4266,6 +4316,7 @@ static int lfs_remove_(lfs_t *lfs, const char *path) {
         if (err) {
             return err;
         }
+        lfs->commit_failed = failed;
     }
 
     return 0;
@@ -4679,6 +4730,7 @@ static int lfs_init(lfs_t *lfs, const struct lfs_config *cfg) {
     lfs->gstate = (lfs_gstate_t){0};
     lfs->gdelta = (lfs_gstate_t){0};
     lfs->desynced = false;
+    lfs->commit_failed = false;
 #ifdef LFS_MIGRATE
     lfs->lfs1 = NULL;
 #endif
@@ -5110,8 +5162,12 @@ int lfs_fs_traverse_(lfs_t *lfs,
         }
 
         if ((f->flags & LFS_F_WRITING) && !(f->flags & LFS_F_INLINE)) {
+            // Xila: a block that the file just got contains no data yet, and
+            // pos - 1 is in the block before it. The byte at pos is in f->block,
+            // if this block is not full.
             int err = lfs_ctz_traverse(lfs, &f->cache, &lfs->rcache,
-                    f->block, f->pos, cb, data);
+                    f->block, f->pos + (f->off < lfs->cfg->block_size),
+                    cb, data);
             if (err) {
                 return err;
             }

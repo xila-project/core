@@ -115,14 +115,15 @@ impl File {
         // LittleFS marks a write open with configured attributes dirty so the
         // attributes are rewritten on close. When the open neither creates nor
         // truncates the file, drop that flag again: an open for writing that
-        // writes nothing must not cost a metadata commit. Writes and truncates
-        // set the flag again, and the attributes are then committed atomically
-        // with the data on sync or close.
+        // writes nothing must not cost a metadata commit, and must not make the
+        // other opens of the file stale. A file with an inode existed before.
+        // Writes and truncates set the flag again, and the attributes are then
+        // committed atomically with the data on sync or close.
         let write_access =
             (little_fs_flags as u32) & constants::FILE_ACCESS_MASK != constants::FILE_READ_ONLY;
-        if write_access
-            && little_fs_flags & (constants::OPEN_CREATE | constants::OPEN_TRUNCATE) == 0
-        {
+        let created =
+            little_fs_flags & constants::OPEN_CREATE != 0 && file.internal_attributes.inode == 0;
+        if write_access && !created && little_fs_flags & constants::OPEN_TRUNCATE == 0 {
             file.file.flags &= !constants::FILE_DIRTY;
         }
 
@@ -306,11 +307,45 @@ impl File {
         &mut self.internal_attributes.inode
     }
 
+    /// Whether the file has write access and is from a mount that the driver
+    /// replaced (`MountedFileSystem::mount_again`). Its data is lost.
+    pub(crate) fn is_detached(&self) -> bool {
+        self.file.flags & constants::FILE_DETACHED != 0
+    }
+
+    /// Each use of a detached file is an error. The close releases it, and is an
+    /// error too when the volume did not get all data. The same is true
+    /// after a failed write or a failed flush. The handle can then name blocks
+    /// and a size that do not match: a read returns wrong data, and a second
+    /// write or a flush can store a damaged file and return success
+    /// (xila-project/core#1596). The program must open the file again: it has
+    /// the contents of its last successful flush.
+    ///
+    /// Not inlined: flash memory is more important here than the time of one
+    /// call.
+    #[inline(never)]
+    fn check_usable(&self) -> Result<()> {
+        if self.file.flags & (constants::FILE_DETACHED | constants::FILE_ERRORED) != 0 {
+            return Err(Kind::InputOutput);
+        }
+        Ok(())
+    }
+
+    /// Whether another open changed the file, so that this one holds old
+    /// contents (`LFS_F_DUSTY`). The program must open the file again.
+    ///
+    /// A removed file is dusty too, to keep its blocks. It has no other open
+    /// that could hold newer data (xila-project/core#1634).
+    fn is_stale(&self) -> bool {
+        self.file.flags & constants::FILE_DUSTY != 0 && self.file.m.pair != [u32::MAX; 2]
+    }
+
     pub(crate) fn get_attributes(
         &mut self,
         file_system: &mut littlefs::lfs_t,
         attributes: &mut Attributes,
     ) -> Result<()> {
+        self.check_usable()?;
         let requested = attributes.get_mask();
         self.internal_attributes.update_attributes(attributes)?;
 
@@ -332,6 +367,7 @@ impl File {
         if mask.is_empty() {
             return Ok(());
         }
+        self.check_usable()?;
         InternalAttributes::validate_attribute_mask(mask.difference(AttributeFlags::Size))?;
 
         // Read-only opens cannot persist configured attributes. Never report a
@@ -339,12 +375,8 @@ impl File {
         if self.file.flags & constants::FILE_ACCESS_MASK == constants::FILE_READ_ONLY {
             return Err(Kind::Unsupported);
         }
-        // sync skips errored files and commits data together with attributes.
         // A dusty independent open has stale data; callers must reopen it.
-        if self.file.flags & constants::FILE_ERRORED != 0 {
-            return Err(Kind::InputOutput);
-        }
-        if self.file.flags & constants::FILE_DUSTY != 0 {
+        if self.is_stale() {
             return Err(Kind::ResourceBusy);
         }
         if let Some(size) = attributes.get_size() {
@@ -374,9 +406,15 @@ impl File {
             .update_with_attributes(attributes)?;
         self.file.flags |= constants::FILE_DIRTY;
         if !defer {
-            if let Err(error) =
-                convert_result(unsafe { littlefs::lfs_file_sync(file_system, &mut self.file) })
-            {
+            // Without pending data, the stored contents stay the same. The other
+            // opens must not become stale.
+            if !already_pending {
+                self.file.flags |= constants::FILE_SAME_DATA;
+            }
+            let result =
+                convert_result(unsafe { littlefs::lfs_file_sync(file_system, &mut self.file) });
+            self.file.flags &= !constants::FILE_SAME_DATA;
+            if let Err(error) = result {
                 self.internal_attributes = previous;
                 return Err(error);
             }
@@ -388,6 +426,8 @@ impl File {
         Ok(())
     }
 
+    /// Release the handle and store nothing. This is an error when the file had
+    /// data that the volume did not get.
     pub(crate) fn close_without_sync(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
         // Native handles can retain stale metadata after a failed rename.
         // Close releases the handle when FILE_ERRORED prevents it from syncing.
@@ -401,22 +441,21 @@ impl File {
     }
 
     pub(crate) fn close(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
+        if self.file.flags & constants::FILE_ERRORED != 0 {
+            return self.close_without_sync(file_system);
+        }
         unsafe {
             // Publish this handle's metadata to the other open handles only
             // when it had pending state: a clean handle (for example a
             // read-only one) holds a possibly stale copy, and publishing it
             // would revert times another handle has pending.
             let pending = self.file.flags & constants::FILE_PENDING != 0;
-            let mut result: Result<()> = Ok(());
-            if self.file.flags & constants::FILE_ERRORED == 0 {
-                result = convert_result(littlefs::lfs_file_sync(file_system, &mut self.file))
-                    .map(|_| ());
-                if result.is_ok() && pending {
-                    // The close below commits pending data and attributes
-                    // atomically; publish them to the other open handles first.
-                    let current = self.internal_attributes.clone();
-                    crate::open_metadata::synchronize(file_system, &self.file, &current);
-                }
+            let result = convert_result(littlefs::lfs_file_sync(file_system, &mut self.file));
+            if result.is_ok() && pending {
+                // The close below commits pending data and attributes
+                // atomically; publish them to the other open handles first.
+                let current = self.internal_attributes.clone();
+                crate::open_metadata::synchronize(file_system, &self.file, &current);
             }
             let close = convert_result(littlefs::lfs_file_close(file_system, &mut self.file));
             result?;
@@ -432,6 +471,7 @@ impl File {
         buffer: &mut [u8],
         absolute_position: Size,
     ) -> Result<usize> {
+        self.check_usable()?;
         let position = i32::try_from(absolute_position).map_err(|_| Kind::FileTooLarge)?;
         let result = unsafe {
             convert_result(littlefs::lfs_file_seek(
@@ -496,6 +536,17 @@ impl File {
         ((end - first).div_ceil(block_size) + 1) as u32
     }
 
+    /// Whether the file refuses a write.
+    pub(crate) fn check_write(&self) -> Result<()> {
+        self.check_usable()?;
+        // A write clears `LFS_F_DUSTY`, but the file still uses its old blocks.
+        // Other files would then get them (xila-project/core#1577).
+        if self.is_stale() {
+            return Err(Kind::ResourceBusy);
+        }
+        Ok(())
+    }
+
     pub(crate) fn write(
         &mut self,
         file_system: &mut littlefs::lfs_t,
@@ -508,6 +559,7 @@ impl File {
         if buffer.is_empty() {
             return Ok(0);
         }
+        self.check_write()?;
         let bytes_written = unsafe {
             convert_result(littlefs::lfs_file_seek(
                 file_system,
@@ -533,6 +585,7 @@ impl File {
         _: Size,
         position: &Position,
     ) -> Result<Size> {
+        self.check_usable()?;
         let (offset, whence) = convert_position(position)?;
 
         let offset = unsafe {
@@ -548,6 +601,7 @@ impl File {
     }
 
     pub(crate) fn flush(&mut self, file_system: &mut littlefs::lfs_t) -> Result<()> {
+        self.check_usable()?;
         // A file without changes has no data to store. Its synchronization
         // clears `LFS_F_DUSTY`: other files would then get the blocks it reads.
         if self.file.flags & constants::FILE_PENDING == 0 {
@@ -622,8 +676,7 @@ mod tests {
             File::create(native, path, &Attributes::new())?;
             let mut file = File::lookup(native, path, file_system::AccessFlags::READ_WRITE.into())?;
             let original = file.internal_attributes.permissions;
-            // Fault state left by LittleFS after a failed write/commit. Its
-            // sync function returns success immediately in this state.
+            // Fault state left by LittleFS after a failed write/commit.
             file.file.flags |= constants::FILE_ERRORED;
             assert_eq!(
                 file.set_attributes(

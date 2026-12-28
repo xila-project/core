@@ -166,4 +166,89 @@ stores no list of free blocks.
   change. The commit can then be on the volume or not, and the state in RAM can
   differ from the volume: Core mounts the volume again and reads the entry.
 
-Both changes are local. They are not proposed to the upstream project yet.
+These changes are local. They are not proposed to the upstream project yet.
+
+An open file keeps its blocks after its removal (xila-project/core#1634).
+Upstream sets the metadata pair of such a handle to null, and the scan for free
+blocks then does not see its blocks: later writes used them, and the handle read
+the data of other files. Three local changes in `lfs.c`:
+
+- `lfs_dir_commit` sets `LFS_F_DUSTY` on a regular file handle when it sets its
+  pair to null. The scan for free blocks reads the blocks of a dusty file.
+- `lfs_file_sync_` does not clear `LFS_F_DUSTY` of a file with a null pair, and
+  does not mark other files from it. All removed files have the same pair, so
+  the mark went to a file of another directory that had the same entry number.
+  The scan then read data as block numbers and each allocation failed.
+- `lfs_file_write_` does not clear `LFS_F_DUSTY` of a file with a null pair.
+
+The blocks are free again when the handle closes.
+
+A handle whose file another handle changed is dusty too, with a pair that is not
+null. Upstream clears the mark at its synchronization and at its write, but the
+handle still uses its old blocks (xila-project/core#1577). The driver refuses a
+write through such a handle. `lfs_file_sync_` of a handle without changes does not
+clear the mark, and does not mark the other handles. Upstream does both, also in
+`lfs_file_close`. The driver then refused the next write of a program after
+another program only read the file. For a change of the owner or the time without a
+change of the data, the driver sets `LFS_F_SAME_DATA` during the synchronization.
+The other handles then keep their contents too.
+
+A file that grows keeps its earlier blocks when its new block is damaged
+(xila-project/core#1654). A block can accept a program operation without storing
+it. LittleFS finds this when it reads the data back, and looks for another block.
+If the file just got the damaged block, its position is still the end of the block
+before. `lfs_fs_traverse_` then took the new block for the block before, and
+counted the real one as free. The file could get that block again and overwrite
+its own data, and its close returned success. The function now counts one byte
+more while the present block is not full, so it starts at the right index.
+`lfs_fs_scan_step` still uses the position only: it does not run in the middle of a
+write, so it sees this state only for a file whose write failed.
+
+The field `commit_failed` of `lfs_t` records that a commit stopped
+(`lfs_dir_orphaningcommit`). The commit can then be on the volume or not, and the
+state in RAM can differ from the volume, for example when the directory moved to
+other blocks. Without a new mount, a later operation returned success, but its
+data was not on the volume. LittleFS uses the field only to restore its earlier
+value. The driver `libraries/little_fs` mounts the volume again before the next
+operation. Only `lfs_init` clears the field. These errors set it:
+
+- each error but `LFS_ERR_NOSPC`;
+- `LFS_ERR_NOSPC` after the first step of a commit with more steps. For example,
+  a directory moved to a new block, and its parent has no space for the new
+  address. The open handles then name a pair that the volume does not name;
+- `LFS_ERR_NOSPC` while `gdelta` is not zero. A removed pair gave its part of the
+  global state to `gdelta`, and no commit stored it. A second try adds the part
+  again, which cancels it. The next commit then wrote a rename that was complete
+  as a pending one, and the next mount deleted another file;
+- `LFS_ERR_NOSPC` of `lfs_dir_compact` for a superblock pair that does not store
+  the data. `lfs_dir_split` can have moved the root in RAM before;
+- each error of `lfs_remove_` when it takes the empty pair of a directory from the
+  list. `lfs_fs_preporphans` already removed the count of the pair in RAM, so the
+  next commit removed the count on the volume, no mount looked for the pair, and
+  its two blocks stayed in use.
+
+Another `LFS_ERR_NOSPC` does not set the field: nothing changed, and a full volume
+must not stop the open files.
+
+`lfs_remove_` searches the list (`lfs_fs_pred`) before `lfs_fs_preporphans` changes
+this count. Upstream does it after. An error of the search, for example a damaged
+directory, then keeps the count, and the next change removes the pair. The mount
+stays, so the reads and the open files continue.
+
+The flag `LFS_F_DETACHED` of `lfs.h` is for the driver `libraries/little_fs`
+only (xila-project/core#1629). LittleFS does not read or change it. After an
+error during a commit, the driver mounts the volume again and moves the list of
+open handles (`mlist`) from the old `lfs_t` to the new one. It gives each handle
+a null metadata pair, the state of an open file that was removed. A file with
+write access gets this flag and `LFS_F_INLINE`. A file without write access gets
+`LFS_F_DUSTY`. This depends on these properties of LittleFS, to check at each
+update:
+
+- no function writes a file whose metadata pair is null, and no commit changes
+  such a handle;
+- the scan for free blocks reads the blocks of a file with `LFS_F_DUSTY`, and
+  not those of a file with `LFS_F_INLINE`;
+- a file with a null pair keeps `LFS_F_DUSTY` and marks no other file (the
+  changes above);
+- `lfs_file_close` and `lfs_dir_close` accept a handle of the list of another
+  mount of the same volume.
