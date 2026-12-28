@@ -1,7 +1,8 @@
 use super::{Backend, Digest, Error, GRANULE, Layout, Result, SLOTS};
 
 const SEAL: u8 = 0xc2;
-/// The version of a slot record. Zero is not a version.
+/// The version of a slot record. Zero is not a version. A reader refuses each other
+/// version, so a new one also increases `xila_version::STORAGE_FORMAT`.
 const VERSION: u8 = 1;
 
 pub(super) struct Journal<'a> {

@@ -62,6 +62,17 @@ pub const RUNNING: Version = Version::new(
     parse(env!("CARGO_PKG_VERSION_MINOR")),
 );
 
+/// The number of the storage formats that this build of Core reads and writes: the
+/// LittleFS volume with the attributes of Xila, and the code store.
+///
+/// A program that updates the firmware and keeps the storage compares this number
+/// of the two firmwares, because the partition table does not show the formats.
+///
+/// Increase it by one when an older or a newer firmware cannot read the volume or
+/// the code store. A field that an older firmware can ignore does not change it.
+/// It never decreases, and it does not depend on [`RUNNING`].
+pub const STORAGE_FORMAT: u16 = 1;
+
 /// Parse a decimal version component at compile time.
 const fn parse(text: &str) -> u16 {
     let bytes = text.as_bytes();

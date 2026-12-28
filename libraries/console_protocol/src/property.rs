@@ -27,3 +27,7 @@ pub const STORAGE_SIZE: u8 = 8;
 /// Free space of the system volume in bytes, a decimal number. Only after the
 /// sign-in.
 pub const STORAGE_FREE: u8 = 9;
+/// Number of the storage formats that the firmware reads and writes, a decimal number.
+/// A firmware with another number cannot read the storage of this one. This value
+/// belongs to the firmware and not to the volume, so it needs no sign-in.
+pub const STORAGE_FORMAT: u8 = 10;

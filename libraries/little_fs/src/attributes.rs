@@ -11,7 +11,8 @@ use crate::{error::convert_result, littlefs};
 /// Assigning it to a cache block empties that cache.
 const BLOCK_NULL: littlefs::lfs_block_t = u32::MAX;
 
-/// The version of the stored attributes that this code writes.
+/// The version of the stored attributes that this code writes. If an older or a newer
+/// firmware then cannot read the volume, also increase `xila_version::STORAGE_FORMAT`.
 const VERSION: u8 = 1;
 
 /// Empty the read cache. A failed device read leaves the failed block's key in

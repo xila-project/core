@@ -489,8 +489,9 @@ fn the_wire_values_do_not_change() {
             property::LOCALE,
             property::STORAGE_SIZE,
             property::STORAGE_FREE,
+            property::STORAGE_FORMAT,
         ],
-        [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     );
 }
 
