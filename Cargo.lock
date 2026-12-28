@@ -3185,6 +3185,7 @@ dependencies = [
 name = "xila-bootsplash"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "xila-device",
  "xila-file-system",
  "xila-graphics",

@@ -12,9 +12,11 @@ workspace = true
 io_error.workspace = true
 
 graphics = { workspace = true }
+task = { workspace = true }
 
 [dev-dependencies]
 device = { workspace = true }
+embassy-futures = { workspace = true }
 testing_support = { workspace = true }
 graphics = { workspace = true, features = ["rendering_xrgb8888"] }
 task = { workspace = true, features = ["test_harness"] }
