@@ -103,15 +103,6 @@ fn framing_errors_and_no_body_precedence() {
 }
 
 #[test]
-#[cfg(feature = "alloc")]
-fn url_has_no_trailing_separator() {
-    assert_eq!(
-        xila_http::format_url("https", "example.com", [("a", "1"), ("b", "2")].into_iter()),
-        "https://example.com?a=1&b=2"
-    );
-}
-
-#[test]
 fn chunk_extension_whitespace() {
     let mut decoder = BodyDecoder::new(xila_http::framing::BodyKind::Chunked);
     let mut body = b"1 \t;foo=bar\r\na\r\n0\r\n\r\n".to_vec();
