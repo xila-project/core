@@ -22,10 +22,11 @@ pub const TARGET: u8 = 5;
 pub const FLASH_LAYOUT: u8 = 6;
 /// Locale of the firmware, for example `en`.
 pub const LOCALE: u8 = 7;
-/// Size of the system volume in bytes, a decimal number. Only after the sign-in.
+/// Size of the system volume in bytes, a decimal number. Only in a session with the
+/// state `Unprivileged` or `Privileged`.
 pub const STORAGE_SIZE: u8 = 8;
-/// Free space of the system volume in bytes, a decimal number. Only after the
-/// sign-in.
+/// Free space of the system volume in bytes, a decimal number. Only in the same
+/// states as [`STORAGE_SIZE`].
 pub const STORAGE_FREE: u8 = 9;
 /// Number of the storage formats that the firmware reads and writes, a decimal number.
 /// A firmware with another number cannot read the storage of this one. This value

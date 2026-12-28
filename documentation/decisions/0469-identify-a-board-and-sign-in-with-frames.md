@@ -67,7 +67,7 @@ Each rule needs a test.
 
 1. Before the sign-in, do not use the identity of the task or of the parent task. The login shell runs as root.
 2. Before the sign-in, refuse each request except `Hello`, `Describe`, `Authenticate`, `CreateFirstAccount` and `End`. `Describe` gives no storage values and no account names. The services in `Welcome` are empty.
-3. Without the marker file, a signed-in session is in the state `Disabled`. Refuse each request except `Hello`, `Enable` and `End`. The services are empty. `Enable` needs a member of `sudo`.
+3. Without the marker file, a signed-in session is in the state `Disabled`. Refuse each request except `Hello`, `Describe`, `Enable` and `End`. `Describe` gives the same values as before the sign-in: a refusal would protect nothing, because everybody gets them before the sign-in. The services are empty. `Enable` needs a member of `sudo`.
 4. After the sign-in, refuse `Authenticate` and `CreateFirstAccount` without a check of the password.
 5. Refuse `Authenticate` with the same code, the same text and the time of a wrong password for an unknown account, a wrong password, a disabled login and an account without a password.
 6. Count each refused name in the same way for the retry limit. The login in the shell does not count an account without a password. If the responder does the same, only this account never reaches the limit. The limit also forgets the count of an invented name before the count of an account. Give a refusal by the limit the same code, the same text and the same time as each other refusal.
