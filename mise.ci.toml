@@ -33,14 +33,6 @@ tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal", compone
   "wasm32-unknown-unknown",
 ] }
 
-[task_templates."ci:rust-wasi-lint"]
-tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
-  "clippy",
-  "rustfmt",
-], targets = [
-  "wasm32-wasip1",
-] }
-
 [task_templates."ci:node"]
 tools.node = "{{ vars.node_version }}"
 
