@@ -79,17 +79,6 @@ env = { MBX_CARGO_SHIM_MODE = "1" }
 description = "Install continuous integration linker packages only when missing"
 run = "python3 tools/ci/install_packages.py ci"
 
-[tasks."ci:toolchain"]
-description = "Prepare the pinned stable compiler and report its cache key"
-tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
-run = """
-set -eu
-rustc --version
-if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  echo "version={{ vars.rust_version }}" >> "$GITHUB_OUTPUT"
-fi
-"""
-
 # espup needs rustup. The task does not install it: the ubuntu-latest runner
 # provides it. A local run replaces an existing `esp` toolchain of rustup and
 # writes ~/.espup/esp-clang.
