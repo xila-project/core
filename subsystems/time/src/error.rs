@@ -21,14 +21,12 @@ pub enum Error {
 impl Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Error::Unsynchronized => write!(f, "{}", t!("errors.utc_unsynchronized")),
-            Error::Overflow => write!(f, "{}", t!("errors.timestamp_overflow")),
-            Error::InvalidResolution => write!(f, "{}", t!("errors.invalid_clock_resolution")),
-            Error::NotInitialized => write!(f, "{}", t!("errors.time_module_not_initialized")),
-            Error::AlreadyInitialized => {
-                write!(f, "{}", t!("errors.time_module_already_initialized"))
-            }
-            Error::DeviceError(e) => write!(f, "{}", t!("errors.device_error", arg0 = e)),
+            Error::Unsynchronized => f.write_str(t!("errors.utc_unsynchronized")),
+            Error::Overflow => f.write_str(t!("errors.timestamp_overflow")),
+            Error::InvalidResolution => f.write_str(t!("errors.invalid_clock_resolution")),
+            Error::NotInitialized => f.write_str(t!("errors.time_module_not_initialized")),
+            Error::AlreadyInitialized => f.write_str(t!("errors.time_module_already_initialized")),
+            Error::DeviceError(e) => t!("errors.device_error", arg0 = e).fmt(f),
         }
     }
 }
@@ -44,6 +42,31 @@ impl From<Error> for io_error::Kind {
             Error::InvalidResolution => Self::InvalidArgument,
             Error::AlreadyInitialized => Self::InvalidState,
             Error::DeviceError(kind) => kind,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error::*;
+    use alloc::string::ToString;
+
+    #[test]
+    fn each_error_has_its_own_text() {
+        let cause = io_error::Kind::NotFound;
+        let texts = [
+            Unsynchronized,
+            Overflow,
+            InvalidResolution,
+            NotInitialized,
+            AlreadyInitialized,
+            DeviceError(cause),
+        ]
+        .map(|error| error.to_string());
+        assert!(texts[5].contains(&cause.to_string()));
+        for (index, text) in texts.iter().enumerate() {
+            assert!(!text.is_empty());
+            assert!(!texts[..index].contains(text), "{text}");
         }
     }
 }

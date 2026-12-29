@@ -21,25 +21,21 @@ pub enum Error {
 }
 
 impl Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
-            Error::FileSystem(error) => write!(formatter, "{error}"),
-            Error::Task(error) => write!(formatter, "{error}"),
-            Error::FailedToGetMainFunction => {
-                write!(formatter, "{}", t!("errors.failed_to_get_main_function"))
-            }
-            Error::InvalidStackSize => write!(formatter, "{}", t!("errors.invalid_stack_size")),
+            Error::FileSystem(error) => write!(f, "{error}"),
+            Error::Task(error) => write!(f, "{error}"),
+            Error::FailedToGetMainFunction => f.write_str(t!("errors.failed_to_get_main_function")),
+            Error::InvalidStackSize => f.write_str(t!("errors.invalid_stack_size")),
             #[cfg(feature = "native-executables")]
-            Error::Native(error) => write!(formatter, "{} ({error:?})", t!("errors.native_load")),
+            Error::Native(error) => write!(f, "{} ({error:?})", t!("errors.native_load")),
             #[cfg(feature = "native-executables")]
-            Error::NativeFileTooLarge => {
-                write!(formatter, "{}", t!("errors.native_file_too_large"))
-            }
+            Error::NativeFileTooLarge => f.write_str(t!("errors.native_file_too_large")),
             #[cfg(feature = "native-stored-executables")]
             Error::StoredProgram(error) => {
-                write!(formatter, "{} ({error:?})", t!("errors.stored_program"))
+                write!(f, "{} ({error:?})", t!("errors.stored_program"))
             }
-            Error::PermissionDenied => write!(formatter, "{}", t!("errors.permission_denied")),
+            Error::PermissionDenied => f.write_str(t!("errors.permission_denied")),
         }
     }
 }
@@ -53,5 +49,43 @@ impl From<io_error::Kind> for Error {
 impl From<task::Error> for Error {
     fn from(error: task::Error) -> Self {
         Error::Task(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::string::ToString;
+
+    #[test]
+    fn each_error_has_its_own_text() {
+        // These two give the text of their cause.
+        let kind = io_error::Kind::NotFound;
+        assert_eq!(Error::FileSystem(kind).to_string(), kind.to_string());
+        let task = task::Error::NotInitialized;
+        assert_eq!(Error::Task(task).to_string(), task.to_string());
+
+        let texts = [
+            (Error::FailedToGetMainFunction, ""),
+            (Error::InvalidStackSize, ""),
+            (Error::PermissionDenied, ""),
+            #[cfg(feature = "native-executables")]
+            (Error::NativeFileTooLarge, ""),
+            #[cfg(feature = "native-executables")]
+            (
+                Error::Native(native_loader::Error::InvalidHeader),
+                " (InvalidHeader)",
+            ),
+            #[cfg(feature = "native-stored-executables")]
+            (
+                Error::StoredProgram(native_loader::Error::InvalidHeader),
+                " (InvalidHeader)",
+            ),
+        ]
+        .map(|(error, cause)| error.to_string().strip_suffix(cause).unwrap().to_string());
+        for (index, text) in texts.iter().enumerate() {
+            assert!(!text.is_empty());
+            assert!(!texts[..index].contains(text), "{text}");
+        }
     }
 }
