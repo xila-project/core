@@ -7,10 +7,10 @@ use alloc::{
 use base16ct::lower;
 use pbkdf2::hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
-use shared::slice::wipe_bytes;
 use subtle::ConstantTimeEq;
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
+use zeroize::Zeroize;
 
 use crate::{Error, RANDOM_DEVICE_PATH, Result};
 
@@ -31,7 +31,7 @@ struct Secret([u8; DERIVED_LENGTH]);
 
 impl Drop for Secret {
     fn drop(&mut self) {
-        wipe_bytes(&mut self.0);
+        self.0.zeroize();
     }
 }
 
@@ -58,7 +58,7 @@ pub(crate) async fn hash_password(password: &str, salt: &str) -> String {
     let mut encoded = [0; DERIVED_LENGTH * 2];
     let digest = lower::encode_str(&derived.0, &mut encoded).unwrap();
     let hash = format!("{ALGORITHM}${ITERATIONS}${digest}");
-    wipe_bytes(&mut encoded);
+    encoded.zeroize();
     hash
 }
 

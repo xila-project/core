@@ -11,7 +11,7 @@ use file_system::{
     DirectSynchronousOperations, MountOperations,
 };
 use io_error::{Kind, Result};
-use shared::{AnyByLayout, poll_pin_ready};
+use shared::AnyByLayout;
 
 #[repr(transparent)]
 pub(crate) struct NetworkDevice {
@@ -63,7 +63,7 @@ impl DirectBaseOperations for NetworkDevice {
         // synchronous sections. Wait for it: a blocking caller must not fail
         // because of this. A synchronous caller probes once and gets
         // `WouldBlock`.
-        let mut stack = poll_pin_ready!(self.stack.lock(), cx);
+        let mut stack = core::task::ready!(core::pin::pin!(self.stack.lock()).poll(cx));
 
         file_system::ready(|| {
             match command {

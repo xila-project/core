@@ -1961,6 +1961,7 @@ dependencies = [
  "xila-task",
  "xila-users",
  "xila-virtual-file-system",
+ "zeroize",
 ]
 
 [[package]]
@@ -2049,6 +2050,7 @@ dependencies = [
 name = "xila-graphics"
 version = "0.1.0"
 dependencies = [
+ "base16ct",
  "cc",
  "embassy-sync",
  "embedded-i18n",

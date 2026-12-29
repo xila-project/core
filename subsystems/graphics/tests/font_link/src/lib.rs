@@ -157,7 +157,13 @@ mod tests {
 
     #[test]
     fn terminal_fonts_draw_the_marker_for_invalid_utf8() {
-        let text: String = shared::utf8::utf8_chunks(b"a\xFF").collect();
+        let mut text = String::new();
+        for chunk in b"a\xFF".utf8_chunks() {
+            text.push_str(chunk.valid());
+            if !chunk.invalid().is_empty() {
+                text.push('?');
+            }
+        }
         for font in [
             graphics::fonts::get_font_monospace_small(),
             graphics::fonts::get_font_monospace_medium(),

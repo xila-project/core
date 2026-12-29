@@ -6,7 +6,8 @@ use file_system::{
 };
 use io_error::{Kind, Result};
 use sha2::{Digest, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, digest::DynDigest};
-use shared::{AnyByLayout, slice::wipe_bytes};
+use shared::AnyByLayout;
+use zeroize::Zeroize;
 
 /// The per-open state of the hash device.
 ///
@@ -56,7 +57,7 @@ impl HashDeviceContext {
         let bytes = unsafe {
             core::slice::from_raw_parts_mut((hasher as *mut dyn DynDigest) as *mut u8, size)
         };
-        wipe_bytes(bytes);
+        bytes.zeroize();
     }
 }
 

@@ -9,7 +9,6 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{DirectCharacterDevice, DirectSynchronousOperations};
 use io_error::{Kind, ResolveError, Result};
 use portable_atomic_util::Arc;
-use shared::poll_pin_ready;
 use smoltcp::{
     config::{DNS_MAX_SERVER_COUNT, IFACE_MAX_ADDR_COUNT},
     iface::{self, SocketHandle, SocketSet},
@@ -155,7 +154,7 @@ impl Stack {
         context: &mut Context<'_>,
         f: F,
     ) -> Poll<R> {
-        let stack = poll_pin_ready!(self.inner.lock(), context);
+        let stack = core::task::ready!(core::pin::pin!(self.inner.lock()).poll(context));
         f(&stack, context)
     }
 
@@ -165,7 +164,7 @@ impl Stack {
         f: F,
         wake: bool,
     ) -> Poll<R> {
-        let mut stack = poll_pin_ready!(self.inner.lock(), context);
+        let mut stack = core::task::ready!(core::pin::pin!(self.inner.lock()).poll(context));
 
         let r = f(&mut stack, context);
         if wake {

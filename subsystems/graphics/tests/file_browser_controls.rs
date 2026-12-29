@@ -362,11 +362,11 @@ mod component_tests {
                     let item_height = lvgl::lv_obj_get_height(first);
                     let columns =
                         lvgl::lv_obj_get_content_width(list) / lvgl::lv_obj_get_width(first);
-                    let visible =
-                        (lvgl::lv_obj_get_content_height(list) + item_height - 1) / item_height;
+                    let visible = (lvgl::lv_obj_get_content_height(list).max(0) as usize)
+                        .div_ceil(item_height as usize);
                     assert_eq!(
                         browser.as_ref().row_count(),
-                        (columns * (visible + 1).max(3)).min(16) as usize
+                        ((columns as usize) * (visible + 1).max(3)).min(16)
                     );
                 }
                 Ok(())

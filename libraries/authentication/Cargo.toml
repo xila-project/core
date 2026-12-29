@@ -41,6 +41,7 @@ embassy-futures = { workspace = true, optional = true }
 miniserde = { workspace = true }
 embedded-i18n = { workspace = true }
 base16ct.workspace = true
+zeroize = { workspace = true }
 pbkdf2 = { workspace = true, features = ["hmac"] }
 sha2 = { workspace = true, features = ["zeroize"] }
 subtle.workspace = true

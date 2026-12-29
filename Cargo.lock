@@ -3154,6 +3154,7 @@ dependencies = [
  "xila-time",
  "xila-users",
  "xila-virtual-file-system",
+ "zeroize",
 ]
 
 [[package]]
@@ -3280,6 +3281,7 @@ dependencies = [
  "xila-time",
  "xila-users",
  "xila-virtual-file-system",
+ "zeroize",
 ]
 
 [[package]]
@@ -3402,6 +3404,7 @@ dependencies = [
 name = "xila-graphics"
 version = "0.1.0"
 dependencies = [
+ "base16ct",
  "cc",
  "embassy-sync 0.8.0",
  "embedded-i18n",
@@ -3566,6 +3569,7 @@ name = "xila-network"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "base16ct",
  "bitflags 2.13.2",
  "ed25519-dalek",
  "embassy-futures",

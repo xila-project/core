@@ -9,14 +9,11 @@ use std::{
 };
 
 fn hex_digest(hash: Sha256) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
     let digest = hash.finalize();
-    let mut encoded = String::with_capacity(digest.len() * 2);
-    for &byte in digest.iter() {
-        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
-        encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    encoded
+    let mut encoded = [0u8; 64];
+    base16ct::lower::encode_str(&digest, &mut encoded)
+        .unwrap()
+        .to_owned()
 }
 
 pub fn digest(parts: &[&[u8]]) -> String {
