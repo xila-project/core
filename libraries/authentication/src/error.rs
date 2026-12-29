@@ -137,290 +137,128 @@ pub enum Error {
 }
 
 impl Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
             Self::FailedToGetCurrentTaskIdentifier(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_current_task_identifier", arg0 = error)
-                )
+                t!("errors.failed_to_get_current_task_identifier", arg0 = error).fmt(f)
             }
             Self::FailedToReadUsersDirectory(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_users_directory", arg0 = error)
-                )
+                t!("errors.failed_to_read_users_directory", arg0 = error).fmt(f)
             }
-            Self::FailedToGetUserFilePath => {
-                write!(formatter, "{}", t!("errors.failed_to_get_user_file_path"))
-            }
+            Self::FailedToGetUserFilePath => f.write_str(t!("errors.failed_to_get_user_file_path")),
             Self::FailedToReadUserFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_user_file", arg0 = error)
-                )
+                t!("errors.failed_to_read_user_file", arg0 = error).fmt(f)
             }
             Self::FailedToOpenUserFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_open_user_file", arg0 = error)
-                )
+                t!("errors.failed_to_open_user_file", arg0 = error).fmt(f)
             }
             Self::FailedToParseUserFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_parse_user_file", arg0 = error)
-                )
+                t!("errors.failed_to_parse_user_file", arg0 = error).fmt(f)
             }
-            Self::FailedToAddUser(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_add_user", arg0 = error)
-                )
-            }
+            Self::FailedToAddUser(error) => t!("errors.failed_to_add_user", arg0 = error).fmt(f),
             Self::FailedToProvisionUserHome(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_provision_user_home", arg0 = error)
-                )
+                t!("errors.failed_to_provision_user_home", arg0 = error).fmt(f)
             }
             Self::FailedToCreateUsersDirectory(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_create_users_directory", arg0 = error)
-                )
+                t!("errors.failed_to_create_users_directory", arg0 = error).fmt(f)
             }
             Self::FailedToReadGroupDirectory(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_group_directory", arg0 = error)
-                )
+                t!("errors.failed_to_read_group_directory", arg0 = error).fmt(f)
             }
             Self::FailedToGetGroupFilePath => {
-                write!(formatter, "{}", t!("errors.failed_to_get_group_file_path"))
+                f.write_str(t!("errors.failed_to_get_group_file_path"))
             }
             Self::FailedToOpenGroupFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_open_group_file", arg0 = error)
-                )
+                t!("errors.failed_to_open_group_file", arg0 = error).fmt(f)
             }
             Self::FailedToReadGroupFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_group_file", arg0 = error)
-                )
+                t!("errors.failed_to_read_group_file", arg0 = error).fmt(f)
             }
             Self::FailedToParseGroupFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_parse_group_file", arg0 = error)
-                )
+                t!("errors.failed_to_parse_group_file", arg0 = error).fmt(f)
             }
-            Self::FailedToAddGroup(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_add_group", arg0 = error)
-                )
-            }
+            Self::FailedToAddGroup(error) => t!("errors.failed_to_add_group", arg0 = error).fmt(f),
             Self::FailedToCreateGroupsDirectory(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_create_group_directory", arg0 = error)
-                )
+                t!("errors.failed_to_create_group_directory", arg0 = error).fmt(f)
             }
-            Self::InvalidPassword => {
-                write!(formatter, "{}", t!("errors.invalid_password"))
-            }
+            Self::InvalidPassword => f.write_str(t!("errors.invalid_password")),
             Self::FailedToOpenRandomDevice(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_open_random_device", arg0 = error)
-                )
+                t!("errors.failed_to_open_random_device", arg0 = error).fmt(f)
             }
             Self::FailedToReadRandomDevice(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_random_device", arg0 = error)
-                )
+                t!("errors.failed_to_read_random_device", arg0 = error).fmt(f)
             }
             Self::FailedToCreateUser(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_create_user", arg0 = error)
-                )
+                t!("errors.failed_to_create_user", arg0 = error).fmt(f)
             }
             Self::FailedToGetNewUserIdentifier(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_new_user_identifier", arg0 = error)
-                )
+                t!("errors.failed_to_get_new_user_identifier", arg0 = error).fmt(f)
             }
             Self::FailedToWriteUserFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_write_user_file", arg0 = error)
-                )
+                t!("errors.failed_to_write_user_file", arg0 = error).fmt(f)
             }
             Self::FailedToGetNewGroupIdentifier(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_new_groupe_identifier", arg0 = error)
-                )
+                t!("errors.failed_to_get_new_groupe_identifier", arg0 = error).fmt(f)
             }
             Self::FailedToCreateGroup(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_create_group", arg0 = error)
-                )
+                t!("errors.failed_to_create_group", arg0 = error).fmt(f)
             }
             Self::FailedToWriteGroupFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_write_group_file", arg0 = error)
-                )
+                t!("errors.failed_to_write_group_file", arg0 = error).fmt(f)
             }
             Self::FailedToGetUserIdentifier(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_user_identifier", arg0 = error)
-                )
+                t!("errors.failed_to_get_user_identifier", arg0 = error).fmt(f)
             }
             Self::FailedToCloseFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_close_file", arg0 = error)
-                )
+                t!("errors.failed_to_close_file", arg0 = error).fmt(f)
             }
-            Self::InvalidUserName => {
-                write!(formatter, "{}", t!("errors.invalid_user_name"))
-            }
-            Self::InvalidUserHome => {
-                write!(formatter, "{}", t!("errors.invalid_user_home"))
-            }
-            Self::InvalidUserRecord => {
-                write!(formatter, "{}", t!("errors.invalid_user_record"))
-            }
+            Self::InvalidUserName => f.write_str(t!("errors.invalid_user_name")),
+            Self::InvalidUserHome => f.write_str(t!("errors.invalid_user_home")),
+            Self::InvalidUserRecord => f.write_str(t!("errors.invalid_user_record")),
             Self::UnsupportedUserRecordVersion => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.unsupported_user_record_version")
-                )
+                f.write_str(t!("errors.unsupported_user_record_version"))
             }
-            Self::UserHomeAlreadyUsed => {
-                write!(formatter, "{}", t!("errors.user_home_already_used"))
-            }
+            Self::UserHomeAlreadyUsed => f.write_str(t!("errors.user_home_already_used")),
             Self::FailedToRenameUser(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_rename_user", arg0 = error)
-                )
+                t!("errors.failed_to_rename_user", arg0 = error).fmt(f)
             }
-            Self::PasswordNotSet => {
-                write!(formatter, "{}", t!("errors.password_not_set"))
-            }
-            Self::EmptyPassword => {
-                write!(formatter, "{}", t!("errors.empty_password"))
-            }
-            Self::AccountAlreadyExists => {
-                write!(formatter, "{}", t!("errors.account_already_exists"))
-            }
-            Self::LoginDisabled => {
-                write!(formatter, "{}", t!("errors.login_disabled"))
-            }
-            Self::PasswordAlreadySet => {
-                write!(formatter, "{}", t!("errors.password_already_set"))
-            }
+            Self::PasswordNotSet => f.write_str(t!("errors.password_not_set")),
+            Self::EmptyPassword => f.write_str(t!("errors.empty_password")),
+            Self::AccountAlreadyExists => f.write_str(t!("errors.account_already_exists")),
+            Self::LoginDisabled => f.write_str(t!("errors.login_disabled")),
+            Self::PasswordAlreadySet => f.write_str(t!("errors.password_already_set")),
             #[cfg(feature = "user_management")]
-            Self::PermissionDenied => {
-                write!(formatter, "{}", t!("errors.permission_denied"))
-            }
+            Self::PermissionDenied => f.write_str(t!("errors.permission_denied")),
             #[cfg(feature = "user_management")]
-            Self::UnknownAccount => {
-                write!(formatter, "{}", t!("errors.unknown_account"))
-            }
+            Self::UnknownAccount => f.write_str(t!("errors.unknown_account")),
             #[cfg(feature = "user_management")]
-            Self::UnknownGroup => {
-                write!(formatter, "{}", t!("errors.unknown_group"))
-            }
+            Self::UnknownGroup => f.write_str(t!("errors.unknown_group")),
             #[cfg(feature = "user_management")]
-            Self::LastSudoMember => {
-                write!(formatter, "{}", t!("errors.last_sudo_member"))
-            }
+            Self::LastSudoMember => f.write_str(t!("errors.last_sudo_member")),
             #[cfg(feature = "user_management")]
-            Self::PrimaryGroup => {
-                write!(formatter, "{}", t!("errors.primary_group"))
-            }
+            Self::PrimaryGroup => f.write_str(t!("errors.primary_group")),
             #[cfg(feature = "user_management")]
-            Self::ReservedGroup => {
-                write!(formatter, "{}", t!("errors.reserved_group"))
-            }
+            Self::ReservedGroup => f.write_str(t!("errors.reserved_group")),
             #[cfg(feature = "user_management")]
             Self::FailedToRemoveUser(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_remove_user", arg0 = error)
-                )
+                t!("errors.failed_to_remove_user", arg0 = error).fmt(f)
             }
             #[cfg(feature = "user_management")]
             Self::FailedToRemoveGroup(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_remove_group", arg0 = error)
-                )
+                t!("errors.failed_to_remove_group", arg0 = error).fmt(f)
             }
             #[cfg(feature = "user_management")]
             Self::FailedToRemoveGroupMember(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_remove_group_member", arg0 = error)
-                )
+                t!("errors.failed_to_remove_group_member", arg0 = error).fmt(f)
             }
             #[cfg(feature = "user_management")]
-            Self::InvalidGroupName => {
-                write!(formatter, "{}", t!("errors.invalid_group_name"))
-            }
+            Self::InvalidGroupName => f.write_str(t!("errors.invalid_group_name")),
             #[cfg(feature = "user_management")]
             Self::FailedToRemoveUserHome(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_remove_user_home", arg0 = error)
-                )
+                t!("errors.failed_to_remove_user_home", arg0 = error).fmt(f)
             }
             #[cfg(feature = "user_management")]
-            Self::HomeRemovalIncomplete => {
-                write!(formatter, "{}", t!("errors.home_removal_incomplete"))
-            }
+            Self::HomeRemovalIncomplete => f.write_str(t!("errors.home_removal_incomplete")),
         }
     }
 }

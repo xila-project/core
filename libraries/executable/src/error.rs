@@ -21,25 +21,21 @@ pub enum Error {
 }
 
 impl Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
-            Error::FileSystem(error) => write!(formatter, "{error}"),
-            Error::Task(error) => write!(formatter, "{error}"),
-            Error::FailedToGetMainFunction => {
-                write!(formatter, "{}", t!("errors.failed_to_get_main_function"))
-            }
-            Error::InvalidStackSize => write!(formatter, "{}", t!("errors.invalid_stack_size")),
+            Error::FileSystem(error) => write!(f, "{error}"),
+            Error::Task(error) => write!(f, "{error}"),
+            Error::FailedToGetMainFunction => f.write_str(t!("errors.failed_to_get_main_function")),
+            Error::InvalidStackSize => f.write_str(t!("errors.invalid_stack_size")),
             #[cfg(feature = "native-executables")]
-            Error::Native(error) => write!(formatter, "{} ({error:?})", t!("errors.native_load")),
+            Error::Native(error) => write!(f, "{} ({error:?})", t!("errors.native_load")),
             #[cfg(feature = "native-executables")]
-            Error::NativeFileTooLarge => {
-                write!(formatter, "{}", t!("errors.native_file_too_large"))
-            }
+            Error::NativeFileTooLarge => f.write_str(t!("errors.native_file_too_large")),
             #[cfg(feature = "native-stored-executables")]
             Error::StoredProgram(error) => {
-                write!(formatter, "{} ({error:?})", t!("errors.stored_program"))
+                write!(f, "{} ({error:?})", t!("errors.stored_program"))
             }
-            Error::PermissionDenied => write!(formatter, "{}", t!("errors.permission_denied")),
+            Error::PermissionDenied => f.write_str(t!("errors.permission_denied")),
         }
     }
 }

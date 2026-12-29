@@ -43,26 +43,22 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Error::InvalidTaskIdentifier => write!(f, "{}", t!("errors.invalid_task_identifier")),
-            Error::InvalidSpawnerIdentifier => {
-                write!(f, "{}", t!("errors.invalid_spawner_identifier"))
-            }
-            Error::ThreadNotRegistered => write!(f, "{}", t!("errors.thread_not_registered")),
-            Error::ThreadAlreadyRegistered => {
-                write!(f, "{}", t!("errors.thread_already_registered"))
-            }
-            Error::FailedToCreateThread => write!(f, "{}", t!("errors.failed_to_create_thread")),
-            Error::NoThreadForTask => write!(f, "{}", t!("errors.no_thread_for_task")),
-            Error::FailedToSpawnThread => write!(f, "{}", t!("errors.failed_to_spawn_thread")),
+            Error::InvalidTaskIdentifier => f.write_str(t!("errors.invalid_task_identifier")),
+            Error::InvalidSpawnerIdentifier => f.write_str(t!("errors.invalid_spawner_identifier")),
+            Error::ThreadNotRegistered => f.write_str(t!("errors.thread_not_registered")),
+            Error::ThreadAlreadyRegistered => f.write_str(t!("errors.thread_already_registered")),
+            Error::FailedToCreateThread => f.write_str(t!("errors.failed_to_create_thread")),
+            Error::NoThreadForTask => f.write_str(t!("errors.no_thread_for_task")),
+            Error::FailedToSpawnThread => f.write_str(t!("errors.failed_to_spawn_thread")),
             Error::InvalidEnvironmentVariable => {
-                write!(f, "{}", t!("errors.invalid_environment_variable"))
+                f.write_str(t!("errors.invalid_environment_variable"))
             }
-            Error::TooManyTasks => write!(f, "{}", t!("errors.too_many_tasks")),
-            Error::TooManySpawners => write!(f, "{}", t!("errors.too_many_spawners")),
-            Error::AlreadyInitialized => write!(f, "{}", t!("errors.already_initialized")),
-            Error::AlreadySet => write!(f, "{}", t!("errors.already_set")),
-            Error::NotInitialized => write!(f, "{}", t!("errors.not_initialized")),
-            Error::NoSpawnerAvailable => write!(f, "{}", t!("errors.no_spawner_available")),
+            Error::TooManyTasks => f.write_str(t!("errors.too_many_tasks")),
+            Error::TooManySpawners => f.write_str(t!("errors.too_many_spawners")),
+            Error::AlreadyInitialized => f.write_str(t!("errors.already_initialized")),
+            Error::AlreadySet => f.write_str(t!("errors.already_set")),
+            Error::NotInitialized => f.write_str(t!("errors.not_initialized")),
+            Error::NoSpawnerAvailable => f.write_str(t!("errors.no_spawner_available")),
             Error::OperationNotPermitted => io_error::Kind::OperationNotPermitted.fmt(f),
         }
     }

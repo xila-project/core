@@ -33,41 +33,19 @@ pub enum Error {
 }
 
 impl Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
-            Self::DuplicateGroupIdentifier => {
-                write!(formatter, "{}", t!("errors.duplicate_group_identifier"))
-            }
-            Self::DuplicateGroupName => {
-                write!(formatter, "{}", t!("errors.duplicate_group_name"))
-            }
-            Self::DuplicateUserIdentifier => {
-                write!(formatter, "{}", t!("errors.duplicate_user_identifier"))
-            }
-            Self::DuplicateUserName => {
-                write!(formatter, "{}", t!("errors.duplicate_user_name"))
-            }
-            Self::InvalidGroupIdentifier => {
-                write!(formatter, "{}", t!("errors.invalid_group_identifier"))
-            }
-            Self::InvalidUserIdentifier => {
-                write!(formatter, "{}", t!("errors.invalid_user_identifier"))
-            }
-            Self::TooManyGroups => {
-                write!(formatter, "{}", t!("errors.too_many_groups"))
-            }
-            Self::TooManyUsers => {
-                write!(formatter, "{}", t!("errors.too_many_users"))
-            }
-            Self::PoisonedLock => {
-                write!(formatter, "{}", t!("errors.poisoned_lock"))
-            }
-            Self::NotInitialized => {
-                write!(formatter, "{}", t!("errors.not_initialized"))
-            }
-            Self::AlreadyInitialized => {
-                write!(formatter, "{}", t!("errors.already_initialized"))
-            }
+            Self::DuplicateGroupIdentifier => f.write_str(t!("errors.duplicate_group_identifier")),
+            Self::DuplicateGroupName => f.write_str(t!("errors.duplicate_group_name")),
+            Self::DuplicateUserIdentifier => f.write_str(t!("errors.duplicate_user_identifier")),
+            Self::DuplicateUserName => f.write_str(t!("errors.duplicate_user_name")),
+            Self::InvalidGroupIdentifier => f.write_str(t!("errors.invalid_group_identifier")),
+            Self::InvalidUserIdentifier => f.write_str(t!("errors.invalid_user_identifier")),
+            Self::TooManyGroups => f.write_str(t!("errors.too_many_groups")),
+            Self::TooManyUsers => f.write_str(t!("errors.too_many_users")),
+            Self::PoisonedLock => f.write_str(t!("errors.poisoned_lock")),
+            Self::NotInitialized => f.write_str(t!("errors.not_initialized")),
+            Self::AlreadyInitialized => f.write_str(t!("errors.already_initialized")),
         }
     }
 }
