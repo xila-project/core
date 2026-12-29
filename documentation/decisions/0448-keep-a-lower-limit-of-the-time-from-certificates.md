@@ -1,6 +1,6 @@
 # 0448. Keep a lower limit of the time from verified certificates
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: Recorded ([Core #1008](https://github.com/xila-project/core/issues/1008), [Core #1556](https://github.com/xila-project/core/issues/1556))
 - Crates: `network`

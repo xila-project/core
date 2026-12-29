@@ -1,6 +1,6 @@
 # 0459. Let typed characters give up their slot in the window queue
 
-- Status: Proposed
+- Status: Accepted
 - Source: [Core #1619](https://github.com/xila-project/core/issues/1619)
 - Date: 2026-12-26
 - Crates: xila-graphics

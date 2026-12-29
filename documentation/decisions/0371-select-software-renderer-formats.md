@@ -1,7 +1,7 @@
 # 0371. Link only the software renderer formats that Xila draws
 
 - Date: 2026-12-13
-- Status: Proposed
+- Status: Accepted
 - Source: [Core #1006](https://github.com/xila-project/core/issues/1006)
 - Crates: `xila-graphics`, `xila`
 - Review trigger: Xila code, a theme or a guest call starts to draw images, canvas buffers, transforms or blend modes.

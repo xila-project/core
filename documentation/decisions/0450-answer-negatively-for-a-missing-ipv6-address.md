@@ -1,6 +1,6 @@
 # 0450. Answer negatively for a missing IPv6 address
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: Recorded ([Core #1128](https://github.com/xila-project/core/issues/1128))
 - Crates: `xila-network`

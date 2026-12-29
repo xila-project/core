@@ -183,7 +183,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0368](0368-launch-an-executable-with-one-future.md)         | Launch an executable with one future                               | Accepted                   | 2026-12-12 |
 | [0369](0369-rename-the-function-table-to-xilasystemtable.md) | Rename the application function table to XilaSystemTable             | Accepted                   | 2026-12-12 |
 | [0370](0370-share-the-console-protocol.md)                   | Share the console protocol                                         | Accepted                   | 2026-12-12 |
-| [0371](0371-select-software-renderer-formats.md)             | Link only the software renderer formats that Xila draws            | Proposed                   | 2026-12-13 |
+| [0371](0371-select-software-renderer-formats.md)             | Link only the software renderer formats that Xila draws            | Accepted                   | 2026-12-13 |
 | [0372](0372-capture-the-display-in-bands.md)                  | Capture the display in bands                                        | Accepted                   | 2026-12-13 |
 | [0373](0373-hold-model-states-in-the-loader.md)               | Hold model states in the loader                                     | Accepted                   | 2026-12-14 |
 | [0374](0374-use-polling-for-uart-device-nodes.md)             | Use polling for UART device nodes                                   | Accepted                   | 2026-12-15 |
@@ -198,8 +198,8 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0383](0383-bounded-analog-reads.md) | Bound analog reads | Accepted | 2026-12-15 |
 | [0384](0384-report-pulse-width-controls.md) | Report pulse-width controls | Accepted | 2026-12-19 |
 | [0388](0388-sample-heap-fragmentation-on-request.md) | Sample heap fragmentation on request | Accepted | 2026-12-20 |
-| [0389](0389-read-one-sensor-quantity.md) | Read one sensor quantity at a time | Proposed | 2026-12-18 |
-| [0390](0390-wait-for-the-littlefs-mount-in-close.md) | Wait for the LittleFS mount in a close | Proposed | 2026-12-22 |
+| [0389](0389-read-one-sensor-quantity.md) | Read one sensor quantity at a time | Accepted | 2026-12-18 |
+| [0390](0390-wait-for-the-littlefs-mount-in-close.md) | Wait for the LittleFS mount in a close | Accepted | 2026-12-22 |
 | [0392](0392-keep-one-copy-of-shared-asynchronous-code.md) | Keep one copy of shared asynchronous code | Accepted | 2026-12-22 |
 | [0393](0393-scale-the-interface-with-the-screen-density.md) | Scale the interface with the screen density | Accepted | 2026-12-23 |
 | [0394](0394-select-the-on-screen-keyboard-layout.md) | Select the layout of the on-screen keyboard | Accepted | 2026-12-23 |
@@ -210,7 +210,63 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0400](0400-store-immutable-images.md) | Store immutable images outside LittleFS | Accepted | 2026-12-24 |
 | [0401](0401-run-native-images-from-the-code-store.md) | Run native images from the code store | Accepted | 2026-12-24 |
 | [0403](0403-bound-http-server-framing.md) | Bound HTTP server request heads and responses | Accepted | 2026-12-24 |
+| [0404](0404-free-the-entry-of-a-removed-device.md) | Free the entry of a removed device node | Accepted | 2026-12-24 |
+| [0405](0405-size-the-on-screen-keyboard-by-density.md) | Size the on-screen keyboard by the screen density | Accepted | 2026-12-24 |
 | [0406](0406-restart-an-always-service-without-a-limit.md) | Restart an always service without a limit | Accepted | 2026-12-24 |
+| [0407](0407-set-the-mqtt-last-will-in-the-connect-command.md) | Set the MQTT last will in the connect command | Accepted | 2026-12-24 |
+| [0408](0408-make-account-records-without-a-kernel.md) | Make account records without a running kernel | Accepted | 2026-12-24 |
+| [0409](0409-start-installed-native-programs.md) | Start the native programs of installed packages | Accepted | 2026-12-24 |
+| [0410](0410-run-each-packaged-service-as-its-own-user.md) | Run each packaged service as its own user | Accepted | 2026-12-24 |
+| [0411](0411-give-the-startup-accessor-a-fixed-address.md) | Give the startup accessor a fixed address | Accepted | 2026-12-24 |
+| [0412](0412-store-one-payload-in-a-window-event.md) | Store one payload in a window event | Accepted | 2026-12-24 |
+| [0413](0413-keep-user-data-at-an-executable-path.md) | Keep user data at an executable path | Accepted | 2026-12-25 |
+| [0416](0416-free-the-start-state-of-a-program-when-it-runs.md) | Free the start state of a program when it runs | Accepted | 2026-12-25 |
+| [0417](0417-resolve-local-names-with-a-one-shot-query.md) | Resolve `.local` names with a one-shot multicast DNS query | Accepted | 2026-12-25 |
+| [0418](0418-report-the-size-and-free-space-of-a-volume.md) | Report the size and the free space of a volume | Accepted | 2026-12-25 |
+| [0419](0419-stop-a-sensor-after-the-last-close.md) | Stop a sensor after the last close | Accepted | 2026-12-25 |
+| [0420](0420-announce-services-with-dns-sd.md) | Announce services with DNS-SD in the multicast DNS responder | Accepted | 2026-12-25 |
+| [0421](0421-store-network-configuration.md) | Store the address configuration of an interface in Core | Accepted | 2026-12-25 |
+| [0422](0422-limit-address-requests-for-each-host.md) | Limit address requests for each host | Accepted | 2026-12-25 |
+| [0423](0423-give-a-result-for-each-mqtt-command.md) | Give a result for each MQTT command | Accepted | 2026-12-25 |
+| [0424](0424-relocate-native-images-during-installation.md) | Relocate native images during installation | Proposed | 2026-12-25 |
+| [0425](0425-keep-option-parser-state-in-each-native-process.md) | Keep option parser state in each native process | Accepted | 2026-12-25 |
+| [0426](0426-validate-pull-requests-in-a-merge-queue.md) | Validate pull requests in a merge queue | Accepted | 2026-12-25 |
+| [0427](0427-start-installed-programs-from-store-records.md) | Start installed programs from store records | Proposed | 2026-12-25 |
 | 0428 | Give a loaded native program the home of its user by default | Superseded by 0432 | 2026-12-25 |
+| [0429](0429-refuse-the-network-devices-to-services-without-the-right.md) | Refuse the network devices to services without the right | Accepted | 2026-12-25 |
+| [0430](0430-identify-the-mount-in-file-statistics.md) | Identify the mount of an entry in the file statistics | Accepted | 2026-12-25 |
+| [0431](0431-keep-cryptography-crates-without-a-wrapper-library.md) | Keep the cryptography crates without a wrapper library | Accepted | 2026-12-25 |
+| [0432](0432-give-a-native-program-the-root-of-the-system.md) | Give a native program the root directory of the system | Accepted | 2026-12-26 |
+| [0433](0433-change-password-in-one-operation.md) | Check the current password and set the new one in one operation | Accepted | 2026-12-25 |
+| [0434](0434-keep-the-synchronous-adapters-outside-of-the-operation-traits.md) | Keep the synchronous adapters outside of the operation traits | Accepted | 2026-12-26 |
+| [0435](0435-negotiate-console-protocol-version-and-tag-digests.md) | Negotiate the console protocol version range and tag digests | Accepted | 2026-12-26 |
+| [0438](0438-version-the-stored-records.md) | Version the file attributes and the code store records | Accepted | 2026-12-26 |
+| [0439](0439-give-each-little-fs-entry-a-persistent-inode.md) | Give each LittleFS entry a persistent inode | Accepted | 2026-12-26 |
+| [0440](0440-let-the-structures-of-the-native-interface-grow.md) | Let the structures of the native interface grow | Accepted | 2026-12-26 |
+| [0441](0441-check-the-minor-version-only-in-the-host.md) | Check the minor version of a loaded program only in the host | Accepted | 2026-12-26 |
+| [0442](0442-load-libraries-through-a-typed-structure.md) | Load shared libraries through a typed structure | Accepted | 2026-12-26 |
 | [0443](0443-erase-the-versioned-wifi-profile.md) | Erase the versioned Wi-Fi profile at a factory reset | Accepted | 2026-12-26 |
+| [0444](0444-send-packaged-service-output-to-the-log.md) | Send packaged service output to the log | Accepted | 2026-12-26 |
+| [0445](0445-open-the-first-installation-from-the-stored-records.md) | Open the first installation from the stored records | Accepted | 2026-12-26 |
+| [0447](0447-give-a-device-the-program-that-opens-it.md) | Give a device the program that opens it | Accepted | 2026-12-26 |
+| [0448](0448-keep-a-lower-limit-of-the-time-from-certificates.md) | Keep a lower limit of the time from verified certificates | Accepted | 2026-12-26 |
+| [0449](0449-limit-multicast-dns-answers-for-each-record.md) | Limit multicast DNS answers for each record | Accepted | 2026-12-26 |
+| [0450](0450-answer-negatively-for-a-missing-ipv6-address.md) | Answer negatively for a missing IPv6 address | Accepted | 2026-12-26 |
+| [0451](0451-scan-for-free-blocks-in-steps.md) | Scan for free blocks in steps | Accepted | 2026-12-26 |
+| [0452](0452-yield-during-the-password-derivation.md) | Yield during the password derivation | Accepted | 2026-12-26 |
+| [0453](0453-add-led-strip-device-class.md) | Add an addressable LED strip device class | Accepted | 2026-12-26 |
+| [0454](0454-let-a-native-program-declare-its-stack-size.md) | Let a native program declare its stack size | Accepted | 2026-12-26 |
+| [0455](0455-limit-an-incomplete-tcp-handshake.md) | Limit the time of an incomplete TCP handshake | Accepted | 2026-12-26 |
+| [0456](0456-save-persistent-data-completely-or-not-at-all.md) | Save persistent data completely or not at all | Proposed | 2026-12-26 |
+| [0457](0457-limit-the-processor-time-of-one-poll-in-the-tests.md) | Limit the processor time of one poll in the tests | Accepted | 2026-12-26 |
+| [0458](0458-adapt-chip-drivers-to-the-sensor-class.md) | Adapt chip drivers to the sensor class | Accepted | 2026-12-26 |
+| [0459](0459-let-typed-characters-give-up-their-slot.md) | Let typed characters give up their slot in the window queue | Accepted | 2026-12-26 |
+| [0460](0460-check-the-right-in-the-operation.md) | Check the right in the operation | Accepted | 2026-12-26 |
+| [0461](0461-continue-the-shutdown-after-the-limit-of-a-stage.md) | Continue the shutdown after the limit of a stage | Accepted | 2026-12-27 |
+| [0462](0462-refuse-unknown-program-notes.md) | Refuse unknown program notes | Accepted | 2026-12-27 |
+| [0464](0464-limit-a-silent-tcp-connection.md) | Limit a silent TCP connection | Accepted | 2026-12-27 |
+| [0465](0465-give-the-opening-to-the-readiness-probe.md) | Give the opening to the readiness probe | Accepted | 2026-12-27 |
+| [0467](0467-limit-coroutine-stacks-with-the-processor-register.md) | Limit coroutine stacks with the stack limit register | Accepted | 2026-12-27 |
 | [0468](0468-keep-the-line-discipline-of-a-terminal-in-core.md) | Keep the line discipline of a terminal in Core | Accepted | 2026-12-27 |
+| [0469](0469-identify-a-board-and-sign-in-with-frames.md) | Identify a board and sign in with frames | Accepted | 2026-12-28 |
+| [0470](0470-give-the-storage-one-format-number.md) | Give the storage one format number | Accepted | 2026-12-28 |

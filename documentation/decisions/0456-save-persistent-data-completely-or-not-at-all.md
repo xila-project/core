@@ -1,6 +1,7 @@
 # 0456. Save persistent data completely or not at all
 
 - Status: Proposed
+- Open part: `lfs_file_save` is in `libraries/little_fs`, while `File::save` in `virtual_file_system` and account-record migration in `authentication` and `users` are not on `main` yet.
 - Date: 2026-12-26
 - Source: Recorded ([Core #1600](https://github.com/xila-project/core/issues/1600))
 - Crates: `littlefs2-sys`, `xila-little-fs`. Later: `xila-file-system`, `xila-virtual-file-system`, `xila-authentication`, `xila-users`.

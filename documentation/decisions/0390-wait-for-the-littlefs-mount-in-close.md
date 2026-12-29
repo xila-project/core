@@ -1,6 +1,6 @@
 # 0390. Wait for the LittleFS mount in a close
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 - Source: Recorded ([Core #1343](https://github.com/xila-project/core/issues/1343))
 - Crates: `xila-little-fs`

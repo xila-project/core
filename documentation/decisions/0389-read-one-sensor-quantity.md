@@ -1,6 +1,6 @@
 # 0389. Read one sensor quantity at a time
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
 - Source: Recorded ([Issue 1290](https://github.com/xila-project/core/issues/1290))
 - Crates: `device`, `peripherals`, `drivers_peripherals`

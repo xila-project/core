@@ -1,6 +1,6 @@
 # 0434. Keep the synchronous adapters outside of the operation traits
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: Recorded
 - Crates: `xila-file-system`

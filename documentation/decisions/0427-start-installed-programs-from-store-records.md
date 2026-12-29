@@ -1,6 +1,7 @@
 # 0427. Start installed programs from store records
 
 - Status: Proposed
+- Open part: no board registers this format yet, and the installer checks (refusing record magic in `executables/` and reading records before retiring images) live outside Core.
 - Source: [Core #689](https://github.com/xila-project/core/issues/689)
 - Date: 2026-12-25
 - Crates: xila-executable, xila-native-loader

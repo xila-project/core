@@ -1,6 +1,6 @@
 # 0425. Keep option parser state in each native process
 
-- Status: Proposed
+- Status: Accepted
 - Source: [Core #689](https://github.com/xila-project/core/issues/689)
 - Date: 2026-12-25
 - Crate: xila-abi-application

@@ -1,6 +1,6 @@
 # 0460. Check the right in the operation
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: Recorded with the change
 - Crates: `xila-task`, `xila-users`, `xila-authentication`, `xila-crash`, `xila-local-time`, `xila-network`, `xila-time`, `xila-virtual-file-system`

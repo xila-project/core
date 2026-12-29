@@ -1,6 +1,6 @@
 # 0454. Let a native program declare its stack size
 
-- Status: Proposed
+- Status: Accepted
 - Source: [Core #1578](https://github.com/xila-project/core/issues/1578)
 - Date: 2026-12-26
 - Crates: xila-native-loader, xila-executable, xila-sys

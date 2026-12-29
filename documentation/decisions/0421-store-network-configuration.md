@@ -1,6 +1,6 @@
 # 0421. Store the address configuration of an interface in Core
 
-- Status: Proposed
+- Status: Accepted
 - Source: [Core #1479](https://github.com/xila-project/core/issues/1479)
 - Date: 2026-12-25
 - Crate: xila-network

@@ -1,6 +1,6 @@
 # 0416. Free the start state of a program when it runs
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded ([Core #1353](https://github.com/xila-project/core/issues/1353))
 - Crates: `xila-executable`
