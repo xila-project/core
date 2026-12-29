@@ -66,7 +66,7 @@ run = "cargo check --workspace --all-targets --target x86_64-unknown-linux-gnu -
 
 [tasks."localization:guest-check"]
 description = "Strictly check Wasm guest API localization"
-run = "cargo check --manifest-path \"${XILA_APPLICATIONS_ROOT:-.application-src}/Cargo.toml\" --target wasm32-unknown-unknown --package xila-wasm --no-default-features --features default_guest"
+depends = ["check:guest"]
 
 [tasks."localization:lint"]
 description = "Check semantic translation keys, catalogs and Rust macro references"
