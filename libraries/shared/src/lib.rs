@@ -24,5 +24,7 @@ pub mod unit;
 
 pub use any::AnyByLayout;
 pub use plain_data::PlainData;
-pub use time::decompose_unix_timestamp;
+pub use time::{
+    civil_from_days, days_from_civil, days_in_month, decompose_unix_timestamp, is_leap_year,
+};
 pub use try_mutex::{TryMutex, TryMutexGuard};

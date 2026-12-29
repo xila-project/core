@@ -2260,6 +2260,9 @@ dependencies = [
 [[package]]
 name = "xila-time-zone"
 version = "0.1.0"
+dependencies = [
+ "xila-shared",
+]
 
 [[package]]
 name = "xila-users"

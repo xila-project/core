@@ -114,13 +114,7 @@ fn valid_calendar_date(year: u32, month: u32, day: u32) -> bool {
     if year == 0 || year > u16::MAX as u32 || !(1..=12).contains(&month) {
         return false;
     }
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let days_in_month = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
+    let days_in_month = u32::from(shared::days_in_month(i64::from(year), month as u8));
     (1..=days_in_month).contains(&day)
 }
 
