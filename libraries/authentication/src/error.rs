@@ -268,3 +268,105 @@ impl From<task::Error> for Error {
         Self::FailedToGetCurrentTaskIdentifier(error)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::{
+        string::{String, ToString},
+        vec::Vec,
+    };
+
+    /// The text of an error that contains this value, without the value.
+    fn without(error: Error, value: &impl Display) -> String {
+        let (text, value) = (error.to_string(), value.to_string());
+        assert!(text.contains(&value), "{text}");
+        text.replace(&value, "")
+    }
+
+    #[test]
+    fn each_error_has_its_own_text() {
+        use Error::*;
+        let kind = io_error::Kind::NotFound;
+        let task = task::Error::NotInitialized;
+        let user = users::Error::DuplicateUserName;
+        let json = miniserde::json::from_str::<u8>("").unwrap_err();
+        let mut texts = Vec::from(
+            [
+                FailedToGetUserFilePath,
+                FailedToGetGroupFilePath,
+                InvalidPassword,
+                InvalidUserName,
+                InvalidUserHome,
+                InvalidUserRecord,
+                UnsupportedUserRecordVersion,
+                UserHomeAlreadyUsed,
+                PasswordNotSet,
+                EmptyPassword,
+                AccountAlreadyExists,
+                PasswordAlreadySet,
+                LoginDisabled,
+            ]
+            .map(|error| error.to_string()),
+        );
+        texts.push(without(FailedToGetCurrentTaskIdentifier(task), &task));
+        texts.push(without(FailedToParseUserFile(json), &json));
+        texts.push(without(FailedToParseGroupFile(json), &json));
+        texts.extend(
+            [
+                FailedToReadUsersDirectory,
+                FailedToOpenUserFile,
+                FailedToReadUserFile,
+                FailedToWriteUserFile,
+                FailedToProvisionUserHome,
+                FailedToCreateUsersDirectory,
+                FailedToReadGroupDirectory,
+                FailedToOpenGroupFile,
+                FailedToReadGroupFile,
+                FailedToWriteGroupFile,
+                FailedToCreateGroupsDirectory,
+                FailedToOpenRandomDevice,
+                FailedToReadRandomDevice,
+                FailedToCloseFile,
+            ]
+            .map(|error: fn(_) -> _| without(error(kind), &kind)),
+        );
+        texts.extend(
+            [
+                FailedToAddUser,
+                FailedToGetNewUserIdentifier,
+                FailedToCreateUser,
+                FailedToAddGroup,
+                FailedToGetNewGroupIdentifier,
+                FailedToCreateGroup,
+                FailedToGetUserIdentifier,
+                FailedToRenameUser,
+            ]
+            .map(|error: fn(_) -> _| without(error(user), &user)),
+        );
+        #[cfg(feature = "user_management")]
+        {
+            texts.extend(
+                [
+                    PermissionDenied,
+                    UnknownAccount,
+                    UnknownGroup,
+                    LastSudoMember,
+                    PrimaryGroup,
+                    ReservedGroup,
+                    InvalidGroupName,
+                    HomeRemovalIncomplete,
+                ]
+                .map(|error| error.to_string()),
+            );
+            texts.push(without(FailedToRemoveUserHome(kind), &kind));
+            texts.push(without(FailedToRemoveUser(user), &user));
+            texts.push(without(FailedToRemoveGroup(user), &user));
+            texts.push(without(FailedToRemoveGroupMember(user), &user));
+        }
+        for (index, text) in texts.iter().enumerate() {
+            assert!(!text.is_empty());
+            assert!(!texts[..index].contains(text), "{text}");
+        }
+    }
+}

@@ -51,3 +51,41 @@ impl From<task::Error> for Error {
         Error::Task(error)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::string::ToString;
+
+    #[test]
+    fn each_error_has_its_own_text() {
+        // These two give the text of their cause.
+        let kind = io_error::Kind::NotFound;
+        assert_eq!(Error::FileSystem(kind).to_string(), kind.to_string());
+        let task = task::Error::NotInitialized;
+        assert_eq!(Error::Task(task).to_string(), task.to_string());
+
+        let texts = [
+            (Error::FailedToGetMainFunction, ""),
+            (Error::InvalidStackSize, ""),
+            (Error::PermissionDenied, ""),
+            #[cfg(feature = "native-executables")]
+            (Error::NativeFileTooLarge, ""),
+            #[cfg(feature = "native-executables")]
+            (
+                Error::Native(native_loader::Error::InvalidHeader),
+                " (InvalidHeader)",
+            ),
+            #[cfg(feature = "native-stored-executables")]
+            (
+                Error::StoredProgram(native_loader::Error::InvalidHeader),
+                " (InvalidHeader)",
+            ),
+        ]
+        .map(|(error, cause)| error.to_string().strip_suffix(cause).unwrap().to_string());
+        for (index, text) in texts.iter().enumerate() {
+            assert!(!text.is_empty());
+            assert!(!texts[..index].contains(text), "{text}");
+        }
+    }
+}

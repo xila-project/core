@@ -45,3 +45,28 @@ impl From<Error> for io_error::Kind {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Error::*;
+    use alloc::string::ToString;
+
+    #[test]
+    fn each_error_has_its_own_text() {
+        let cause = io_error::Kind::NotFound;
+        let texts = [
+            Unsynchronized,
+            Overflow,
+            InvalidResolution,
+            NotInitialized,
+            AlreadyInitialized,
+            DeviceError(cause),
+        ]
+        .map(|error| error.to_string());
+        assert!(texts[5].contains(&cause.to_string()));
+        for (index, text) in texts.iter().enumerate() {
+            assert!(!text.is_empty());
+            assert!(!texts[..index].contains(text), "{text}");
+        }
+    }
+}

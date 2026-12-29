@@ -70,6 +70,7 @@ impl From<Error> for io_error::Kind {
 #[cfg(test)]
 mod tests {
     use super::Error;
+    use alloc::string::ToString;
 
     #[test]
     fn users_errors_keep_their_cause() {
@@ -83,6 +84,29 @@ mod tests {
             (AlreadyInitialized, io_error::Kind::InvalidState),
         ] {
             assert_eq!(io_error::Kind::from(error), kind);
+        }
+    }
+
+    #[test]
+    fn each_error_has_its_own_text() {
+        use Error::*;
+        let texts = [
+            DuplicateGroupIdentifier,
+            DuplicateGroupName,
+            DuplicateUserIdentifier,
+            DuplicateUserName,
+            InvalidGroupIdentifier,
+            InvalidUserIdentifier,
+            TooManyGroups,
+            TooManyUsers,
+            PoisonedLock,
+            NotInitialized,
+            AlreadyInitialized,
+        ]
+        .map(|error| error.to_string());
+        for (index, text) in texts.iter().enumerate() {
+            assert!(!text.is_empty());
+            assert!(!texts[..index].contains(text), "{text}");
         }
     }
 }
