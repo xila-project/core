@@ -400,6 +400,7 @@ async fn test_set_group() {
     assert_eq!(manager.get_group(task).unwrap(), group);
 }
 
+#[cfg_attr(miri, ignore = "the timer queue of Embassy, see core#1726")]
 #[test(task_path = crate)]
 async fn test_signal() {
     let manager = initialize();
@@ -581,6 +582,7 @@ async fn test_get_parent() {
     child_handle.join().await;
 }
 
+#[cfg_attr(miri, ignore = "the timer queue of Embassy, see core#1726")]
 #[test(task_path = crate)]
 async fn test_get_children() {
     let manager = initialize();
@@ -705,6 +707,7 @@ async fn test_root_task_parent() {
     assert_eq!(parent, Manager::ROOT_TASK_IDENTIFIER);
 }
 
+#[cfg_attr(miri, ignore = "the timer queue of Embassy, see core#1726")]
 #[test(task_path = crate)]
 async fn test_multiple_generation_relationships() {
     let manager = initialize();
@@ -1181,8 +1184,10 @@ async fn storage_is_reused_and_future_captures_are_dropped() {
         .join()
         .await;
     let before = manager.with(|inner| inner.slots.len());
+    // Miri is far slower, and a few tasks already reuse the storage.
+    let spawns = if cfg!(miri) { 20 } else { 1000 };
     let before_counts = CountingAllocator::counts();
-    for _ in 0..1000 {
+    for _ in 0..spawns {
         let capture = capture.clone();
         manager
             .spawn(root, "reused", None, move |id| async move {
@@ -1202,14 +1207,14 @@ async fn storage_is_reused_and_future_captures_are_dropped() {
     #[cfg(all(feature = "profiling", target_os = "linux"))]
     assert!(
         retained < 32 * 1024,
-        "profiling retained {retained} bytes for 1000 completed tasks"
+        "profiling retained {retained} bytes for {spawns} completed tasks"
     );
     assert_eq!(portable_atomic_util::Arc::strong_count(&capture), 1);
     let slots = manager.with(|inner| inner.slots.len());
     assert_eq!(slots, before);
     assert!(slots <= 4, "sequential spawning grew storage to {slots}");
     std::println!(
-        "slot_size={} retained_slots={slots} sequential_spawns=1000 allocations={allocations} retained_bytes={retained}",
+        "slot_size={} retained_slots={slots} sequential_spawns={spawns} allocations={allocations} retained_bytes={retained}",
         core::mem::size_of::<embassy_executor::raw::TaskStorage<super::lifecycle::TaskFuture>>()
     );
 }
@@ -1918,6 +1923,7 @@ async fn runtime_memory_reports_kind_and_restores_by_generation() {
     second_handle.join().await;
 }
 
+#[cfg_attr(miri, ignore = "the timer queue of Embassy, see core#1726")]
 #[test(task_path = crate)]
 async fn send_signal_wakes_task_waiting_without_deadline() {
     use portable_atomic::{AtomicBool, Ordering};

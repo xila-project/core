@@ -195,7 +195,9 @@ fn a_changed_byte_rejects_the_record() {
     let mut memory = Retained::after_power_on();
     memory.panic("Panic with a long enough message to cover every region");
     let length = Record::read(&memory.slot).unwrap().bytes().len();
-    for index in 0..length {
+    // Miri is far slower: it changes a part of the bytes only.
+    let step = if cfg!(miri) { 13 } else { 1 };
+    for index in (0..length).step_by(step) {
         let mut damaged = memory.reset();
         damaged.slot[index] ^= 0x01;
         assert!(

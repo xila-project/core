@@ -292,9 +292,8 @@ pub unsafe extern "C" fn xila_heap_free(heap: *mut Heap, pointer: *mut c_void) -
 mod tests {
     use super::*;
 
-    // Stackful switches stacks with inline assembly, which Miri cannot run.
     #[test]
-    #[cfg_attr(miri, ignore)]
+    #[cfg_attr(miri, ignore = "switches stacks with inline assembly")]
     fn owner_reclaims_heap_after_coroutine_cancellation() {
         let before = testing_support::MemoryManager::thread_allocations();
         let mut heap = Heap::new();
@@ -382,10 +381,9 @@ mod regression_tests {
         }
     }
 
-    // Reads freed memory, which is the trusted native contract of the tag
-    // check and undefined behavior as far as Miri is concerned.
+    // The tag check reads freed memory. This is the contract for trusted native code.
     #[test]
-    #[cfg_attr(miri, ignore)]
+    #[cfg_attr(miri, ignore = "reads the freed block's header")]
     fn double_free_is_rejected() {
         let mut heap = Heap::new();
         unsafe {
@@ -414,9 +412,8 @@ mod regression_tests {
         );
     }
 
-    // Miri aborts on the near-isize::MAX request instead of failing it.
     #[test]
-    #[cfg_attr(miri, ignore)]
+    #[cfg_attr(miri, ignore = "Miri stops on a request near isize::MAX")]
     fn reallocate_failure_keeps_old_block_and_output() {
         let mut heap = Heap::new();
         unsafe {

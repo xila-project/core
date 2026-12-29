@@ -9,7 +9,8 @@ use log::ring::{self, RingBuffer};
 use log::{Level, LoggerTrait};
 
 const WRITERS: usize = 3;
-const LINES: usize = 20_000;
+// Miri is far slower, and its checks need only a few overlaps.
+const LINES: usize = if cfg!(miri) { 40 } else { 20_000 };
 
 static RING: RingBuffer<256> = RingBuffer::new();
 

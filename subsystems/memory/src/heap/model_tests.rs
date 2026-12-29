@@ -268,10 +268,10 @@ fn model_run<const S: usize>(seed: u64, operations: usize, offset: usize, counts
 
 #[test]
 fn model_and_first_fit_oracle() {
-    let operations = if cfg!(miri) { 300 } else { 4000 };
+    let operations = if cfg!(miri) { 60 } else { 4000 };
     // About 4 s in release mode, 4 s in debug mode.
     let seeds = if cfg!(miri) {
-        2
+        1
     } else if cfg!(debug_assertions) {
         16
     } else {
