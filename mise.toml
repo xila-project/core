@@ -59,7 +59,7 @@ run = "cargo check --target x86_64-unknown-linux-gnu --features graphics,graphic
 
 [tasks."check:guest"]
 description = "Check the WASM guest target"
-run = "cargo check --manifest-path \"${XILA_APPLICATIONS_ROOT:-.application-src}/Cargo.toml\" --target wasm32-unknown-unknown --package xila-wasm --no-default-features --features default_guest"
+run = "cargo check --manifest-path \"${XILA_APPLICATIONS_ROOT:-.application-src}/Cargo.toml\" --target wasm32-wasip1 --package xila-wasm --no-default-features --features default_guest"
 
 [tasks."localization:host-check"]
 description = "Strictly check host localization"
@@ -83,7 +83,7 @@ run = "cargo clippy --workspace --target x86_64-unknown-linux-gnu --features xil
 
 [tasks."clippy:guest"]
 description = "Run Clippy for the WASM guest target"
-run = "cargo clippy --manifest-path \"${XILA_APPLICATIONS_ROOT:-.application-src}/Cargo.toml\" --package xila-wasm --no-default-features --features default_guest --target wasm32-unknown-unknown --all-targets -- -D warnings"
+run = "cargo clippy --manifest-path \"${XILA_APPLICATIONS_ROOT:-.application-src}/Cargo.toml\" --package xila-wasm --no-default-features --features default_guest --target wasm32-wasip1 --all-targets -- -D warnings"
 
 [tasks."clippy:all"]
 description = "Run host and guest Clippy"

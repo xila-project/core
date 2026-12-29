@@ -25,12 +25,12 @@ tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal", compone
   "wasm32-unknown-unknown",
 ] }
 
-[task_templates."ci:rust-browser-lint"]
+[task_templates."ci:rust-wasi-lint"]
 tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
   "clippy",
   "rustfmt",
 ], targets = [
-  "wasm32-unknown-unknown",
+  "wasm32-wasip1",
 ] }
 
 [task_templates."ci:node"]
@@ -286,7 +286,6 @@ done
 rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
   "rustfmt",
 ], targets = [
-  "wasm32-unknown-unknown",
   "wasm32-wasip1",
 ] }
 node = "{{ vars.node_version }}"
@@ -526,7 +525,7 @@ extends = "ci:rust-lint"
 tools.node = "{{ vars.node_version }}"
 
 [tasks."ci:wasm-clippy"]
-extends = "ci:rust-browser-lint"
+extends = "ci:rust-wasi-lint"
 description = "Lint WASM guest targets"
 depends = ["ci:packages-linker"]
 run = "mise run clippy:guest"
@@ -614,7 +613,7 @@ esac
 extends = "ci:rust-lint"
 
 [tasks."clippy:guest"]
-extends = "ci:rust-browser-lint"
+extends = "ci:rust-wasi-lint"
 
 [tasks."docs:host".tools]
 rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
