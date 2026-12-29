@@ -1166,7 +1166,7 @@ class WorkflowPolicy(unittest.TestCase):
                     self.assertRegex(task["run"], r"cargo test [^\n]*--doc")
 
     def test_setup_rust_pins_current_workspace_revision_across_workflows(self):
-        expected_ref = "2f2b246e4e8ab4a06c83d989418d038904986dce"
+        expected_ref = "c74a2903794b3ba96bb74ba25eef3c7b6e19dec8"
         refs = []
         for workflow in ["ci.yml", "coverage.yml", "extended.yml", "pages.yml"]:
             text = (ROOT / ".github/workflows" / workflow).read_text()
