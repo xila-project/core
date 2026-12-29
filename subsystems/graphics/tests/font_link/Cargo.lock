@@ -77,6 +77,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex 2.0.1",
 ]
 
@@ -539,6 +541,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "getrandom"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "r-efi",
+]
+
+[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -619,6 +632,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
+name = "jobserver"
+version = "0.1.36"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
+dependencies = [
+ "getrandom",
+ "libc",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -687,9 +710,9 @@ dependencies = [
 
 [[package]]
 name = "lvgl-rust"
-version = "0.5.1+lvgl.9.6.1"
+version = "0.5.2+lvgl.9.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "388201f93a394c962582161fd80b7c59d289fa3eeb95d5a1b67a1d149b5a52c3"
+checksum = "59ab9343f1108b247fbfc6319f0c2ecb7c00577d0a13f790d537ab43b8e7fd1b"
 dependencies = [
  "critical-section",
  "loom",
@@ -713,9 +736,9 @@ dependencies = [
 
 [[package]]
 name = "lvgl-rust-sys"
-version = "0.5.1+lvgl.9.6.1"
+version = "0.5.2+lvgl.9.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ec00ed6d42fdd755681c989a74d91fda1b6c7c99e1da3904886f10e2f5c6218"
+checksum = "ba2276b6b8efd1e37af772ed4092c69402e1cc25aa0071d9fd39ee34f2669bd6"
 dependencies = [
  "bindgen",
  "cc",
@@ -867,6 +890,12 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "r-efi"
+version = "7.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "redox_syscall"
