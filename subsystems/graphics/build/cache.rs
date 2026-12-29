@@ -6,6 +6,7 @@ use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 fn hex_digest(hash: Sha256) -> String {
@@ -65,6 +66,16 @@ fn remove(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Cargo runs the build script again when a watched file is newer than the start
+/// of the last run. A file that the run writes is newer, so give it an old time.
+/// A later change or removal of the file still runs the script.
+fn date_before_run(path: &Path) -> io::Result<()> {
+    fs::File::options()
+        .write(true)
+        .open(path)?
+        .set_modified(SystemTime::UNIX_EPOCH)
+}
+
 pub fn ensure_output(
     path: &Path,
     identity: &str,
@@ -108,6 +119,8 @@ pub fn ensure_output(
             serde_json::json!({"version": 1, "identity": identity, "output": output}).to_string(),
         )?;
         fs::rename(&temporary_marker, &marker)?;
+        date_before_run(path)?;
+        date_before_run(&marker)?;
         Ok(true)
     })();
     let cleanup = remove(&temporary).and_then(|()| remove(&temporary_marker));
