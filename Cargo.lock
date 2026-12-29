@@ -3657,6 +3657,7 @@ dependencies = [
 name = "xila-shared"
 version = "0.1.0"
 dependencies = [
+ "portable-atomic",
  "xila-log",
 ]
 

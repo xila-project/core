@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 log = { workspace = true }
+portable-atomic = { workspace = true }
 
 [lib]
 name = "shared"
