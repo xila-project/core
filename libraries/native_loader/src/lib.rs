@@ -242,7 +242,8 @@ impl LoadedImage {
             loading: None,
         };
         let data_addr = allocation.as_ptr().addr();
-        let exec_addr = execution_base.as_ptr().addr();
+        // The lifecycle functions make their pointers from this exposed address.
+        let exec_addr = execution_base.as_ptr().expose_provenance();
         if exec_addr != data_addr
             && (!exec_addr.is_multiple_of(elf.layout.align())
                 || exec_addr.checked_add(elf.layout.size()).is_none())
