@@ -8,15 +8,12 @@ use crate::{
     file::Saved,
 };
 use alloc::{boxed::Box, ffi::CString};
-use embassy_sync::{
-    blocking_mutex::raw::CriticalSectionRawMutex,
-    mutex::{Mutex, MutexGuard},
-};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{
     AccessFlags, AttributeFlags, AttributeOperations, Attributes, BaseOperations, Context,
     CreateFlags, DirectBlockDevice, DirectoryOperations, Entry, FileOperations,
     FileSystemOperations, Flags, Inode, Kind, MountOperations, Path, Position, Size,
-    mount::MountWrapper,
+    mount::{MountCell, MountGuard},
 };
 use io_error::Result;
 use portable_atomic_util::Arc;
@@ -70,7 +67,7 @@ impl Options {
 /// is busy. A close of a file or a directory waits instead. Do not close from a
 /// context that preempts a holder of the mount on the same core.
 pub struct FileSystem {
-    file_system: Mutex<CriticalSectionRawMutex, MountWrapper<MountedFileSystem>>,
+    file_system: MountCell<MountedFileSystem>,
 }
 
 struct MountedFileSystem {
@@ -397,11 +394,8 @@ impl FileSystem {
         // If this fails, the first operation mounts the volume again.
         let _ = mounted.complete_rename();
 
-        let mut file_system = MountWrapper::new();
-        file_system.mount(mounted)?;
-
         Ok(Self {
-            file_system: Mutex::new(file_system),
+            file_system: MountCell::new(mounted),
         })
     }
 
@@ -566,29 +560,18 @@ impl FileSystem {
         })
     }
 
-    #[inline(never)]
-    fn lock_mount(
-        &self,
-    ) -> Result<MutexGuard<'_, CriticalSectionRawMutex, MountWrapper<MountedFileSystem>>> {
-        self.file_system
-            .try_lock()
-            .map_err(|_| io_error::Kind::WouldBlock)
-    }
-
     /// Lock the mount for a close. Waits while another executor holds it.
     ///
     /// A close must not fail on a busy mount: its caller then frees the handle,
     /// and LittleFS keeps a pointer to each open handle. A close cannot await,
     /// because destructors call it. No holder awaits while it holds the lock,
     /// so the wait ends after one call into LittleFS.
-    fn wait_for_mount(
-        &self,
-    ) -> MutexGuard<'_, CriticalSectionRawMutex, MountWrapper<MountedFileSystem>> {
+    fn wait_for_mount(&self) -> Result<MountGuard<'_, MountedFileSystem>> {
         loop {
-            if let Ok(guard) = self.lock_mount() {
-                return guard;
+            match self.file_system.try_get() {
+                Err(io_error::Kind::WouldBlock) => core::hint::spin_loop(),
+                result => return result,
             }
-            core::hint::spin_loop();
         }
     }
 
@@ -596,8 +579,7 @@ impl FileSystem {
         &self,
         operation: impl FnOnce(&mut MountedFileSystem) -> Result<T>,
     ) -> Result<T> {
-        let mut guard = self.lock_mount()?;
-        let mount = guard.try_get_mutable()?;
+        let mount = &mut *self.file_system.try_get()?;
         mount.recover()?;
         let result = operation(mount);
         Self::drop_read_cache_on_error(&mut mount.native, &result);
@@ -656,22 +638,22 @@ impl MountOperations for FileSystem {
     /// A sync error leaves the file system mounted. A forced detach leaves
     /// open handles' unsynchronized data uncommitted.
     fn unmount(&self) -> Result<()> {
-        let mut guard = self.lock_mount()?;
-        let file_system = &mut guard.try_get_mutable()?.native;
-        if file_system.mlist.is_null()
-            && unsafe { super::callbacks::flush_callback(file_system.cfg) } != 0
+        let mount = self.file_system.try_get()?;
+        if mount.native.mlist.is_null()
+            && unsafe { super::callbacks::flush_callback(mount.native.cfg) } != 0
         {
             return Err(io_error::Kind::InputOutput);
         }
-        guard.unmount()
+        mount.unmount();
+        Ok(())
     }
 }
 
 impl FileSystemOperations for FileSystem {
     #[cfg(feature = "storage-format")]
     fn uses_block_device(&self, device: &dyn DirectBlockDevice) -> Result<bool> {
-        let guard = self.lock_mount()?;
-        let configuration = guard.try_get()?.native.cfg;
+        let mount = self.file_system.try_get()?;
+        let configuration = mount.native.cfg;
         let backing = unsafe { Configuration::device(configuration) };
         Ok(core::ptr::addr_eq(backing, device))
     }
@@ -1078,8 +1060,7 @@ impl BaseOperations for FileSystem {
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        let mut guard = self.wait_for_mount();
-        let mount = guard.try_get_mutable()?;
+        let mount = &mut *self.wait_for_mount()?;
         let file = context
             .get_private_data_of_type::<SharedContext<File>>()
             .ok_or(io_error::Kind::InvalidArgument)?;
@@ -1126,8 +1107,7 @@ impl DirectoryOperations for FileSystem {
     }
 
     fn close(&self, context: &mut Context) -> Result<()> {
-        let mut guard = self.wait_for_mount();
-        let mount = guard.try_get_mutable()?;
+        let mount = &mut *self.wait_for_mount()?;
         let directory = context
             .get_private_data_of_type::<SharedContext<Directory>>()
             .ok_or(io_error::Kind::InvalidArgument)?;
