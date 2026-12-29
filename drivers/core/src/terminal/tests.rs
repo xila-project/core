@@ -23,46 +23,87 @@ use super::output::TerminalOutputDevice;
 // -----------------------------------------------------------------------------
 
 #[test]
-fn plain_line_cr() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-    let res = editor.feed_slice(b"hello\r", &mut echo);
-    assert!(res.line_ready);
-    assert!(!res.eof);
-    assert_eq!(echo, b"hello\r\n");
+fn line_editor_processes_input_line() {
+    type LineCase = (&'static str, &'static [u8], &'static [u8], &'static [u8]);
+    let cases: &[LineCase] = &[
+        ("plain_line_cr", b"hello\r", b"hello\r\n", b"hello\n"),
+        ("plain_line_lf", b"world\n", b"world\r\n", b"world\n"),
+        (
+            "plain_line_crlf_together",
+            b"hello\r\n",
+            b"hello\r\n",
+            b"hello\n",
+        ),
+        (
+            "consecutive_cr_cr_produces_two_line_ends",
+            b"one\r\r",
+            b"one\r\n\r\n",
+            b"one\n\n",
+        ),
+        (
+            "backspace_ascii",
+            b"ab\x08c\n",
+            b"ab\x08 \x08c\r\n",
+            b"ac\n",
+        ),
+        (
+            "backspace_del_ascii",
+            b"xy\x7Fz\n",
+            b"xy\x08 \x08z\r\n",
+            b"xz\n",
+        ),
+        (
+            "backspace_utf8_2byte",
+            "aé\x08b\n".as_bytes(),
+            "aé\x08 \x08b\r\n".as_bytes(),
+            b"ab\n",
+        ),
+        (
+            "backspace_utf8_3byte",
+            "a€\x08b\n".as_bytes(),
+            "a€\x08 \x08b\r\n".as_bytes(),
+            b"ab\n",
+        ),
+        (
+            "backspace_utf8_4byte",
+            "a🦀\x08b\n".as_bytes(),
+            "a🦀\x08 \x08b\r\n".as_bytes(),
+            b"ab\n",
+        ),
+        (
+            "escape_sequences_swallowed",
+            b"a\x1B[Ab\x1B[Bc\x1BOHd\n",
+            b"abcd\r\n",
+            b"abcd\n",
+        ),
+        (
+            "other_control_bytes_ignored",
+            b"a\x00\x01b\x07\x1Ac\n",
+            b"abc\r\n",
+            b"abc\n",
+        ),
+    ];
 
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"hello\n");
-    assert!(!editor.has_completed_bytes());
-}
+    for &(name, input, expected_echo, expected_line) in cases {
+        let mut editor = LineEditor::<256>::new();
+        let mut echo = Vec::new();
+        let result = editor.feed_slice(input, &mut echo);
+        assert!(result.line_ready, "case {name}: expected line_ready");
+        assert!(!result.eof, "case {name}: unexpected eof");
+        assert_eq!(echo, expected_echo, "case {name}: echo mismatch");
 
-#[test]
-fn plain_line_lf() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-    let res = editor.feed_slice(b"world\n", &mut echo);
-    assert!(res.line_ready);
-    assert!(!res.eof);
-    assert_eq!(echo, b"world\r\n");
-
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"world\n");
-}
-
-#[test]
-fn plain_line_crlf_together() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-    let res = editor.feed_slice(b"hello\r\n", &mut echo);
-    assert!(res.line_ready);
-    assert_eq!(echo, b"hello\r\n");
-
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"hello\n");
-    assert!(!editor.has_completed_bytes());
+        let mut buffer = [0u8; 32];
+        let count = editor.pop_completed(&mut buffer);
+        assert_eq!(
+            &buffer[..count],
+            expected_line,
+            "case {name}: completed line mismatch"
+        );
+        assert!(
+            !editor.has_completed_bytes(),
+            "case {name}: unexpected trailing completed bytes"
+        );
+    }
 }
 
 #[test]
@@ -83,118 +124,6 @@ fn plain_line_crlf_split_across_calls() {
     let n = editor.pop_completed(&mut buf);
     assert_eq!(&buf[..n], b"hello\n");
     assert!(!editor.has_completed_bytes());
-}
-
-#[test]
-fn consecutive_cr_cr_produces_two_line_ends() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-
-    editor.feed_slice(b"one\r\r", &mut echo);
-    assert_eq!(echo, b"one\r\n\r\n");
-
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"one\n\n");
-}
-
-#[test]
-fn backspace_ascii() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-
-    editor.feed_slice(b"ab\x08c\n", &mut echo);
-    assert_eq!(echo, b"ab\x08 \x08c\r\n");
-
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"ac\n");
-}
-
-#[test]
-fn backspace_del_ascii() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-
-    editor.feed_slice(b"xy\x7Fz\n", &mut echo);
-    assert_eq!(echo, b"xy\x08 \x08z\r\n");
-
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"xz\n");
-}
-
-#[test]
-fn backspace_utf8_2byte() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-
-    // 'é' in UTF-8 is [0xC3, 0xA9]
-    let mut input = Vec::new();
-    input.extend_from_slice(b"a");
-    input.extend_from_slice("é".as_bytes());
-    input.push(0x08); // backspace
-    input.extend_from_slice(b"b\n");
-
-    editor.feed_slice(&input, &mut echo);
-    // Echo: "a" + "é" + "\b \b" + "b\r\n"
-    let mut expected_echo = Vec::new();
-    expected_echo.extend_from_slice(b"a");
-    expected_echo.extend_from_slice("é".as_bytes());
-    expected_echo.extend_from_slice(b"\x08 \x08b\r\n");
-    assert_eq!(echo, expected_echo);
-
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"ab\n");
-}
-
-#[test]
-fn backspace_utf8_3byte() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-
-    // '€' in UTF-8 is [0xE2, 0x82, 0xAC]
-    let mut input = Vec::new();
-    input.extend_from_slice(b"a");
-    input.extend_from_slice("€".as_bytes());
-    input.push(0x08); // backspace
-    input.extend_from_slice(b"b\n");
-
-    editor.feed_slice(&input, &mut echo);
-    let mut expected_echo = Vec::new();
-    expected_echo.extend_from_slice(b"a");
-    expected_echo.extend_from_slice("€".as_bytes());
-    expected_echo.extend_from_slice(b"\x08 \x08b\r\n");
-    assert_eq!(echo, expected_echo);
-
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"ab\n");
-}
-
-#[test]
-fn backspace_utf8_4byte() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-
-    // '🦀' in UTF-8 is [0xF0, 0x9F, 0xA6, 0x80]
-    let mut input = Vec::new();
-    input.extend_from_slice(b"a");
-    input.extend_from_slice("🦀".as_bytes());
-    input.push(0x08); // backspace
-    input.extend_from_slice(b"b\n");
-
-    editor.feed_slice(&input, &mut echo);
-    let mut expected_echo = Vec::new();
-    expected_echo.extend_from_slice(b"a");
-    expected_echo.extend_from_slice("🦀".as_bytes());
-    expected_echo.extend_from_slice(b"\x08 \x08b\r\n");
-    assert_eq!(echo, expected_echo);
-
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"ab\n");
 }
 
 #[test]
@@ -356,34 +285,6 @@ fn tab_stored_and_echoed_as_space() {
     editor.feed_byte(0x09, &mut echo);
     assert_eq!(echo, b" ");
     assert_eq!(editor.current_line(), b" ");
-}
-
-#[test]
-fn escape_sequences_swallowed() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-
-    // "a" + UpArrow (\x1B[A) + "b" + DownArrow (\x1B[B) + "c" + SS3 Home (\x1BOH) + "d\n"
-    editor.feed_slice(b"a\x1B[Ab\x1B[Bc\x1BOHd\n", &mut echo);
-    assert_eq!(echo, b"abcd\r\n");
-
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"abcd\n");
-}
-
-#[test]
-fn other_control_bytes_ignored() {
-    let mut editor = LineEditor::<256>::new();
-    let mut echo = Vec::new();
-
-    // Controls: 0x00 (NUL), 0x01 (Ctrl-A), 0x07 (BEL), 0x1A (Ctrl-Z)
-    editor.feed_slice(b"a\x00\x01b\x07\x1Ac\n", &mut echo);
-    assert_eq!(echo, b"abc\r\n");
-
-    let mut buf = [0u8; 32];
-    let n = editor.pop_completed(&mut buf);
-    assert_eq!(&buf[..n], b"abc\n");
 }
 
 #[test]

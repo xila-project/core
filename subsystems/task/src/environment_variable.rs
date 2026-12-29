@@ -66,65 +66,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_environment_variable_creation() {
-        let env_var = EnvironmentVariable::new("PATH", "/usr/bin:/bin");
-
-        assert_eq!(env_var.get_name(), "PATH");
-        assert_eq!(env_var.get_value(), "/usr/bin:/bin");
-    }
-
-    #[test]
-    fn test_environment_variable_empty_name() {
-        let env_var = EnvironmentVariable::new("", "some_value");
-
-        assert_eq!(env_var.get_name(), "");
-        assert_eq!(env_var.get_value(), "some_value");
-    }
-
-    #[test]
-    fn test_environment_variable_empty_value() {
-        let env_var = EnvironmentVariable::new("EMPTY_VAR", "");
-
-        assert_eq!(env_var.get_name(), "EMPTY_VAR");
-        assert_eq!(env_var.get_value(), "");
-    }
-
-    #[test]
-    fn test_environment_variable_both_empty() {
-        let env_var = EnvironmentVariable::new("", "");
-
-        assert_eq!(env_var.get_name(), "");
-        assert_eq!(env_var.get_value(), "");
-    }
-
-    #[test]
-    fn test_environment_variable_special_characters() {
-        let name = "TEST_VAR";
-        let value = "value with spaces and !@#$%^&*()";
-        let env_var = EnvironmentVariable::new(name, value);
-
-        assert_eq!(env_var.get_name(), name);
-        assert_eq!(env_var.get_value(), value);
-    }
-
-    #[test]
-    fn test_environment_variable_equals_in_value() {
-        let name = "CONFIG";
-        let value = "key=value=another=part";
-        let env_var = EnvironmentVariable::new(name, value);
-
-        assert_eq!(env_var.get_name(), name);
-        assert_eq!(env_var.get_value(), value);
-    }
-
-    #[test]
-    fn test_environment_variable_unicode() {
-        let name = "UNICODE_VAR";
-        let value = "🦀 Rust is awesome! 中文测试";
-        let env_var = EnvironmentVariable::new(name, value);
-
-        assert_eq!(env_var.get_name(), name);
-        assert_eq!(env_var.get_value(), value);
+    fn test_environment_variable_stores_name_and_value() {
+        for (case, name, value) in [
+            ("creation", "PATH", "/usr/bin:/bin"),
+            ("empty_name", "", "some_value"),
+            ("empty_value", "EMPTY_VAR", ""),
+            ("both_empty", "", ""),
+            (
+                "special_characters",
+                "TEST_VAR",
+                "value with spaces and !@#$%^&*()",
+            ),
+            ("equals_in_value", "CONFIG", "key=value=another=part"),
+            ("unicode", "UNICODE_VAR", "🦀 Rust is awesome! 中文测试"),
+            ("single_character", "A", "B"),
+            ("newlines_and_tabs", "MULTILINE", "line1\nline2\tvalue"),
+        ] {
+            let env_var = EnvironmentVariable::new(name, value);
+            assert_eq!(env_var.get_name(), name, "case {case}: name mismatch");
+            assert_eq!(env_var.get_value(), value, "case {case}: value mismatch");
+        }
     }
 
     #[test]
@@ -198,24 +159,6 @@ mod tests {
 
         assert_eq!(env_var.get_name(), long_name);
         assert_eq!(env_var.get_value(), long_value);
-    }
-
-    #[test]
-    fn test_environment_variable_single_character() {
-        let env_var = EnvironmentVariable::new("A", "B");
-
-        assert_eq!(env_var.get_name(), "A");
-        assert_eq!(env_var.get_value(), "B");
-    }
-
-    #[test]
-    fn test_environment_variable_newlines_and_tabs() {
-        let name = "MULTILINE";
-        let value = "line1\nline2\tvalue";
-        let env_var = EnvironmentVariable::new(name, value);
-
-        assert_eq!(env_var.get_name(), name);
-        assert_eq!(env_var.get_value(), value);
     }
 
     #[test]
