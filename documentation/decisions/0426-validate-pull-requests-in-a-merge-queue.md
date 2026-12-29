@@ -1,6 +1,6 @@
 # 0426. Validate pull requests in a merge queue
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded ([Core #1158](https://github.com/xila-project/core/issues/1158), [Core #480](https://github.com/xila-project/core/issues/480))
 - Crates: none

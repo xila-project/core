@@ -1,6 +1,6 @@
 # 0447. Give a device the program that opens it
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: Recorded ([Core #1292](https://github.com/xila-project/core/issues/1292))
 - Crates: `xila-file-system`, `xila-virtual-file-system`, `xila-task`, `xila-users`

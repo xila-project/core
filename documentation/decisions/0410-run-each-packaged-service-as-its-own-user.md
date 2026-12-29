@@ -1,6 +1,6 @@
 # 0410. Run each packaged service as its own user
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Source: Recorded ([Core #1304](https://github.com/xila-project/core/issues/1304))
 - Crates: `xila-services`, `xila-users`, `xila-task`, `xila-executable`, `xila-network`

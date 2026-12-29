@@ -1,6 +1,7 @@
 # 0424. Relocate native images during installation
 
 - Status: Proposed
+- Open part: the claim and trial rule was replaced by 0427, and the installer permanent-refusal and retry policy lives outside Core.
 - Source: [Core #689](https://github.com/xila-project/core/issues/689)
 - Date: 2026-12-25
 - Crates: xila-native-loader, xila-code-store

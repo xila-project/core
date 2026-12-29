@@ -1,6 +1,6 @@
 # 0467. Limit coroutine stacks with the stack limit register
 
-- Status: Proposed
+- Status: Accepted
 - Source: [Core #1287](https://github.com/xila-project/core/issues/1287)
 - Date: 2026-12-27
 - Crates: xila-stackful

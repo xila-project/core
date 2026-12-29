@@ -1,6 +1,6 @@
 # 0418. Report the size and the free space of a volume
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded ([Core #1177](https://github.com/xila-project/core/issues/1177))
 - Crates: `xila-file-system`, `xila-little-fs`, `xila-virtual-file-system`, `littlefs2-sys`

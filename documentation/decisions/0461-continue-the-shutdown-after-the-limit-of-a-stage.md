@@ -1,6 +1,6 @@
 # 0461. Continue the shutdown after the limit of a stage
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Source: Recorded ([Core #1601](https://github.com/xila-project/core/issues/1601))
 - Crates: `xila-lifecycle`

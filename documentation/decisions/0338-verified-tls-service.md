@@ -1,6 +1,7 @@
 # 0338. Verify TLS in the network service
 
 - Status: Proposed
+- Open part: still pins `rustls-webpki = "=0.104.0-alpha.9"` (`subsystems/network/Cargo.toml:67`); requires a stable WebPKI release with Key Usage checks (Core #1011), registry publication of signed anchors, and a verified board build.
 - Date: 2026-11-29
 - Source: Recorded ([Core #822](https://github.com/xila-project/core/issues/822))
 - Crates: `xila-network`, `xila`

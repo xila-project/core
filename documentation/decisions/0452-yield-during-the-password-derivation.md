@@ -1,6 +1,6 @@
 # 0452. Yield during the password derivation
 
-- Status: Proposed
+- Status: Accepted
 - Source: [Platforms #591](https://github.com/xila-project/platforms/issues/591)
 - Date: 2026-12-26
 - Crates: xila-authentication

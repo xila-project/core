@@ -1,6 +1,6 @@
 # 0458. Adapt chip drivers to the sensor class
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: Recorded ([Core #1323](https://github.com/xila-project/core/issues/1323))
 - Crates: `xila-drivers-peripherals`

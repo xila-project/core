@@ -1,6 +1,6 @@
 # 0451. Scan for free blocks in steps
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: Recorded ([Core #1496](https://github.com/xila-project/core/issues/1496))
 - Crates: `xila-file-system`, `xila-little-fs`, `xila-virtual-file-system`, `littlefs2-sys`
