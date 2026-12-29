@@ -1,38 +1,38 @@
 {
   "dialog": {
     "button": {
-      "ok": "Aceptar",
       "cancel": "Cancelar",
-      "yes": "Sí",
-      "no": "No"
+      "no": "No",
+      "ok": "Aceptar",
+      "yes": "Sí"
     }
   },
   "errors": {
     "already_in_use": "Ya está en uso",
     "already_initialized": "Ya está inicializado",
+    "device_failure": "Error del dispositivo",
     "failed_to_create_object": "No se pudo crear el objeto",
     "failed_to_get_resolution": "No se pudo obtener la resolución",
     "failed_to_register": "No se pudo registrar",
-    "invalid_reference": "Referencia no válida",
     "invalid_parameter": "Parámetro no válido",
+    "invalid_reference": "Referencia no válida",
     "invalid_window_identifier": "Identificador de ventana no válido",
     "not_available": "No disponible",
     "not_initialized": "No inicializado",
     "not_registered": "No registrado",
     "out_of_memory": "Memoria agotada",
-    "device_failure": "Error del dispositivo",
     "unsupported": "No compatible"
   },
   "file_browser": {
     "cancel": "Cancelar",
+    "empty": "Carpeta vacía",
     "error": "No se puede seleccionar la ruta",
-    "open": "Abrir",
-    "save": "Guardar",
-    "select_directory": "Seleccionar carpeta",
     "file_name": "Nombre del archivo",
     "folder_name": "Nombre de la nueva carpeta",
-    "empty": "Carpeta vacía",
+    "open": "Abrir",
     "replace": "Reemplazar",
-    "replace_question": "¿Reemplazar el archivo?"
+    "replace_question": "¿Reemplazar el archivo?",
+    "save": "Guardar",
+    "select_directory": "Seleccionar carpeta"
   }
 }

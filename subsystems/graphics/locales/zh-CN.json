@@ -1,15 +1,16 @@
 {
   "dialog": {
     "button": {
-      "ok": "确定",
       "cancel": "取消",
-      "yes": "是",
-      "no": "否"
+      "no": "否",
+      "ok": "确定",
+      "yes": "是"
     }
   },
   "errors": {
     "already_in_use": "已被使用",
     "already_initialized": "已初始化",
+    "device_failure": "设备故障",
     "failed_to_create_object": "创建对象失败",
     "failed_to_get_resolution": "获取分辨率失败",
     "failed_to_register": "注册失败",
@@ -20,19 +21,18 @@
     "not_initialized": "未初始化",
     "not_registered": "未注册",
     "out_of_memory": "内存不足",
-    "device_failure": "设备故障",
     "unsupported": "不支持"
   },
   "file_browser": {
     "cancel": "取消",
+    "empty": "空文件夹",
     "error": "无法选择路径",
-    "open": "打开",
-    "save": "保存",
-    "select_directory": "选择文件夹",
     "file_name": "文件名",
     "folder_name": "新文件夹名称",
-    "empty": "空文件夹",
+    "open": "打开",
     "replace": "替换",
-    "replace_question": "替换此文件？"
+    "replace_question": "替换此文件？",
+    "save": "保存",
+    "select_directory": "选择文件夹"
   }
 }

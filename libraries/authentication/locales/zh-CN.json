@@ -1,23 +1,23 @@
 {
   "errors": {
+    "account_already_exists": "已存在一个账户",
+    "empty_password": "密码不能为空",
+    "home_removal_incomplete": "主目录尚未完全删除。请再次删除该账户。",
+    "invalid_group_name": "组名无效",
     "invalid_password": "密码无效",
+    "invalid_record": "账户或组记录已损坏",
     "invalid_user_home": "用户主目录无效",
     "invalid_user_name": "用户名无效",
-    "invalid_record": "账户或组记录已损坏",
-    "unsupported_user_record_version": "不支持的用户记录版本",
-    "user_home_already_used": "用户主目录已被使用",
-    "login_disabled": "此账户已禁止登录。",
-    "password_not_set": "该账户没有密码。请设置新密码。",
-    "empty_password": "密码不能为空",
-    "password_already_set": "该账户已有密码",
-    "account_already_exists": "已存在一个账户",
-    "permission_denied": "只有 root 可以管理账户和组",
-    "unknown_account": "没有使用此名称的账户",
-    "unknown_group": "没有使用此名称的组",
     "last_sudo_member": "不能移除或禁用最后一个可以登录的 sudo 成员",
+    "login_disabled": "此账户已禁止登录。",
+    "password_already_set": "该账户已有密码",
+    "password_not_set": "该账户没有密码。请设置新密码。",
+    "permission_denied": "只有 root 可以管理账户和组",
     "primary_group": "该组是某个账户的主组",
     "reserved_group": "该组为保留组",
-    "invalid_group_name": "组名无效",
-    "home_removal_incomplete": "主目录尚未完全删除。请再次删除该账户。"
+    "unknown_account": "没有使用此名称的账户",
+    "unknown_group": "没有使用此名称的组",
+    "unsupported_user_record_version": "不支持的用户记录版本",
+    "user_home_already_used": "用户主目录已被使用"
   }
 }

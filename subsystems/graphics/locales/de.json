@@ -1,38 +1,38 @@
 {
   "dialog": {
     "button": {
-      "ok": "OK",
       "cancel": "Abbrechen",
-      "yes": "Ja",
-      "no": "Nein"
+      "no": "Nein",
+      "ok": "OK",
+      "yes": "Ja"
     }
   },
   "errors": {
     "already_in_use": "Bereits in Verwendung",
     "already_initialized": "Bereits initialisiert",
+    "device_failure": "Gerätefehler",
     "failed_to_create_object": "Objekt konnte nicht erstellt werden",
     "failed_to_get_resolution": "Auflösung konnte nicht ermittelt werden",
     "failed_to_register": "Registrierung fehlgeschlagen",
-    "invalid_reference": "Ungültige Referenz",
     "invalid_parameter": "Ungültiger Parameter",
+    "invalid_reference": "Ungültige Referenz",
     "invalid_window_identifier": "Ungültige Fensterkennung",
     "not_available": "Nicht verfügbar",
     "not_initialized": "Nicht initialisiert",
     "not_registered": "Nicht registriert",
     "out_of_memory": "Arbeitsspeicher erschöpft",
-    "device_failure": "Gerätefehler",
     "unsupported": "Nicht unterstützt"
   },
   "file_browser": {
     "cancel": "Abbrechen",
+    "empty": "Leerer Ordner",
     "error": "Pfad kann nicht ausgewählt werden",
-    "open": "Öffnen",
-    "save": "Speichern",
-    "select_directory": "Ordner auswählen",
     "file_name": "Dateiname",
     "folder_name": "Name des neuen Ordners",
-    "empty": "Leerer Ordner",
+    "open": "Öffnen",
     "replace": "Ersetzen",
-    "replace_question": "Datei ersetzen?"
+    "replace_question": "Datei ersetzen?",
+    "save": "Speichern",
+    "select_directory": "Ordner auswählen"
   }
 }

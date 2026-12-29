@@ -1,23 +1,23 @@
 {
   "errors": {
+    "account_already_exists": "アカウントが既に存在します",
+    "empty_password": "パスワードを空にすることはできません",
+    "home_removal_incomplete": "ホームディレクトリはまだ完全には削除されていません。もう一度アカウントを削除してください。",
+    "invalid_group_name": "グループ名が無効です",
     "invalid_password": "無効なパスワード",
+    "invalid_record": "アカウントまたはグループのレコードが破損しています",
     "invalid_user_home": "無効なホームディレクトリです",
     "invalid_user_name": "無効なユーザー名です",
-    "invalid_record": "アカウントまたはグループのレコードが破損しています",
-    "unsupported_user_record_version": "サポートされていないユーザーレコードのバージョンです",
-    "user_home_already_used": "ホームディレクトリは既に使用されています",
-    "login_disabled": "このアカウントではログインが無効です。",
-    "password_not_set": "このアカウントにはパスワードがありません。新しいパスワードを設定してください。",
-    "empty_password": "パスワードを空にすることはできません",
-    "password_already_set": "このアカウントには既にパスワードがあります",
-    "account_already_exists": "アカウントが既に存在します",
-    "permission_denied": "アカウントとグループを管理できるのは root だけです",
-    "unknown_account": "この名前のアカウントはありません",
-    "unknown_group": "この名前のグループはありません",
     "last_sudo_member": "ログインできる最後の sudo メンバーは削除または無効化できません",
+    "login_disabled": "このアカウントではログインが無効です。",
+    "password_already_set": "このアカウントには既にパスワードがあります",
+    "password_not_set": "このアカウントにはパスワードがありません。新しいパスワードを設定してください。",
+    "permission_denied": "アカウントとグループを管理できるのは root だけです",
     "primary_group": "このグループはアカウントのプライマリグループです",
     "reserved_group": "このグループは予約されています",
-    "invalid_group_name": "グループ名が無効です",
-    "home_removal_incomplete": "ホームディレクトリはまだ完全には削除されていません。もう一度アカウントを削除してください。"
+    "unknown_account": "この名前のアカウントはありません",
+    "unknown_group": "この名前のグループはありません",
+    "unsupported_user_record_version": "サポートされていないユーザーレコードのバージョンです",
+    "user_home_already_used": "ホームディレクトリは既に使用されています"
   }
 }

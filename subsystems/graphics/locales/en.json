@@ -1,38 +1,38 @@
 {
   "dialog": {
     "button": {
-      "ok": "OK",
       "cancel": "Cancel",
-      "yes": "Yes",
-      "no": "No"
+      "no": "No",
+      "ok": "OK",
+      "yes": "Yes"
     }
   },
   "errors": {
     "already_in_use": "Already in use",
     "already_initialized": "Already initialized",
+    "device_failure": "Device failure",
     "failed_to_create_object": "Failed to create object",
     "failed_to_get_resolution": "Failed to get resolution",
     "failed_to_register": "Failed to register",
-    "invalid_reference": "Invalid reference",
     "invalid_parameter": "Invalid parameter",
+    "invalid_reference": "Invalid reference",
     "invalid_window_identifier": "Invalid window identifier",
     "not_available": "Not available",
     "not_initialized": "Not initialized",
     "not_registered": "Not registered",
     "out_of_memory": "Out of memory",
-    "device_failure": "Device failure",
     "unsupported": "Unsupported"
   },
   "file_browser": {
     "cancel": "Cancel",
+    "empty": "Empty folder",
     "error": "Unable to select path",
-    "open": "Open",
-    "save": "Save",
-    "select_directory": "Select folder",
     "file_name": "File name",
     "folder_name": "New folder name",
-    "empty": "Empty folder",
+    "open": "Open",
     "replace": "Replace",
-    "replace_question": "Replace the file?"
+    "replace_question": "Replace the file?",
+    "save": "Save",
+    "select_directory": "Select folder"
   }
 }

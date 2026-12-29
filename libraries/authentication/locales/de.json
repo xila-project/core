@@ -1,23 +1,23 @@
 {
   "errors": {
+    "account_already_exists": "Ein Konto ist bereits vorhanden",
+    "empty_password": "Das Passwort darf nicht leer sein",
+    "home_removal_incomplete": "Das Home-Verzeichnis ist noch nicht vollständig entfernt. Löschen Sie das Konto erneut.",
+    "invalid_group_name": "Ungültiger Gruppenname",
     "invalid_password": "Ungültiges Passwort",
+    "invalid_record": "Beschädigter Konto- oder Gruppeneintrag",
     "invalid_user_home": "Ungültiges Benutzerverzeichnis",
     "invalid_user_name": "Ungültiger Benutzername",
-    "invalid_record": "Beschädigter Konto- oder Gruppeneintrag",
-    "unsupported_user_record_version": "Nicht unterstützte Version des Benutzereintrags",
-    "user_home_already_used": "Benutzerverzeichnis wird bereits verwendet",
-    "login_disabled": "Die Anmeldung für dieses Konto ist deaktiviert.",
-    "password_not_set": "Das Konto hat kein Passwort. Legen Sie ein neues Passwort fest.",
-    "empty_password": "Das Passwort darf nicht leer sein",
-    "password_already_set": "Das Konto hat bereits ein Passwort",
-    "account_already_exists": "Ein Konto ist bereits vorhanden",
-    "permission_denied": "Nur root kann Konten und Gruppen verwalten",
-    "unknown_account": "Kein Konto hat diesen Namen",
-    "unknown_group": "Keine Gruppe hat diesen Namen",
     "last_sudo_member": "Das letzte sudo-Mitglied, das sich anmelden kann, kann nicht entfernt oder deaktiviert werden",
+    "login_disabled": "Die Anmeldung für dieses Konto ist deaktiviert.",
+    "password_already_set": "Das Konto hat bereits ein Passwort",
+    "password_not_set": "Das Konto hat kein Passwort. Legen Sie ein neues Passwort fest.",
+    "permission_denied": "Nur root kann Konten und Gruppen verwalten",
     "primary_group": "Die Gruppe ist die primäre Gruppe eines Kontos",
     "reserved_group": "Diese Gruppe ist reserviert",
-    "invalid_group_name": "Ungültiger Gruppenname",
-    "home_removal_incomplete": "Das Home-Verzeichnis ist noch nicht vollständig entfernt. Löschen Sie das Konto erneut."
+    "unknown_account": "Kein Konto hat diesen Namen",
+    "unknown_group": "Keine Gruppe hat diesen Namen",
+    "unsupported_user_record_version": "Nicht unterstützte Version des Benutzereintrags",
+    "user_home_already_used": "Benutzerverzeichnis wird bereits verwendet"
   }
 }
