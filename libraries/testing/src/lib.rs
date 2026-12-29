@@ -108,7 +108,7 @@ pub async fn initialize(graphics_enabled: bool, network_enabled: bool) -> Standa
     )
     .unwrap();
     let virtual_file_system: &'static VirtualFileSystem = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users, time, file_system).unwrap(),
+        virtual_file_system::initialize(task_manager, users, time, file_system, 1).unwrap(),
     ));
     let task = task_manager.get_current_task_identifier().await;
     create_default_hierarchy(virtual_file_system, task)

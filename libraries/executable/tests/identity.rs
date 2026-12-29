@@ -84,7 +84,7 @@ async fn environment() -> (
     let file_system =
         little_fs::FileSystem::new_format(device, little_fs::Options::new(64)).unwrap();
     let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(tasks, users, time, file_system).unwrap(),
+        virtual_file_system::initialize(tasks, users, time, file_system, 1).unwrap(),
     ));
     // Other users may traverse the root directory.
     vfs.set_permissions(task, "/", Permissions::from_octal(0o755).unwrap())

@@ -37,7 +37,7 @@ async fn imports_rotates_and_protects_reports() {
     let filesystem =
         little_fs::FileSystem::get_or_format(disk, little_fs::Options::new(256)).unwrap();
     let vfs: &'static VirtualFileSystem = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users, time, filesystem).unwrap(),
+        virtual_file_system::initialize(task_manager, users, time, filesystem, 1).unwrap(),
     ));
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, root)
         .await
@@ -131,7 +131,7 @@ async fn imports_a_retained_record_once_after_a_reset() {
     let filesystem =
         little_fs::FileSystem::get_or_format(disk, little_fs::Options::new(256)).unwrap();
     let vfs: &'static VirtualFileSystem = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users, time, filesystem).unwrap(),
+        virtual_file_system::initialize(task_manager, users, time, filesystem, 1).unwrap(),
     ));
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, root)
         .await

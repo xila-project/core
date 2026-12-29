@@ -42,6 +42,7 @@ async fn simulated_controller_through_the_virtual_file_system() {
         users_manager,
         time_manager,
         memory_file_system::FileSystem::new(),
+        1,
     )
     .unwrap();
     file_system

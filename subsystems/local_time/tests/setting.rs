@@ -46,7 +46,7 @@ async fn boot() -> (TaskIdentifier, &'static VirtualFileSystem) {
     let file_system =
         little_fs::FileSystem::get_or_format(disk, little_fs::Options::new(256)).unwrap();
     let vfs: &'static VirtualFileSystem = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users, time, file_system).unwrap(),
+        virtual_file_system::initialize(task_manager, users, time, file_system, 1).unwrap(),
     ));
     virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
         .await

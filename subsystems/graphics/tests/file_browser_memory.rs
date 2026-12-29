@@ -56,7 +56,7 @@ async fn browser_memory_does_not_grow_with_the_directory_size() {
     little_fs::FileSystem::format(device, options).unwrap();
     let fs = little_fs::FileSystem::new(device, options).unwrap();
     let vfs: &'static virtual_file_system::VirtualFileSystem = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users, time, fs).unwrap(),
+        virtual_file_system::initialize(task_manager, users, time, fs, 1).unwrap(),
     ));
     vfs.set_permissions(caller, "/", Permissions::from_octal(0o755).unwrap())
         .await

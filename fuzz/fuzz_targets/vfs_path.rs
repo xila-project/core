@@ -135,6 +135,7 @@ async fn run(managers: &'static Managers, task: TaskIdentifier, data: &[u8]) {
             managers.users,
             managers.time,
             little_fs::FileSystem::new(managers.device, OPTIONS).unwrap(),
+            1,
         )
         .unwrap();
         let root = Path::new(ROOT);
