@@ -6,7 +6,8 @@ mod registers;
 use drivers_peripherals::sensor::bme280::{Address, Bme280Sensor};
 use embedded_hal::delay::DelayNs;
 use embedded_hal::i2c::ErrorKind;
-use peripherals::sensor::{Error, Quantity, Sensor};
+use io_error::Kind;
+use peripherals::sensor::{Quantity, Sensor};
 use registers::{Bus, NO_ANSWER, NoDelay, Registers};
 
 /// The raw values are the example of the compensation formulas.
@@ -36,7 +37,7 @@ fn sensor(registers: &Registers) -> Bme280Sensor<Bus<'_>> {
     Bme280Sensor::new(Bus(registers), Address::SdoGnd, NoDelay).unwrap()
 }
 
-fn value<S: Sensor>(sensor: &mut S, quantity: Quantity) -> Result<i32, Error> {
+fn value<S: Sensor>(sensor: &mut S, quantity: Quantity) -> io_error::Result<i32> {
     sensor.sample(quantity).map(|sample| sample.values[0])
 }
 
@@ -93,7 +94,10 @@ fn a_value_outside_the_range_is_an_error() {
     let mut sensor = sensor(&registers);
     // About 135 degrees Celsius.
     registers.set(0xfa, &[0xe0, 0x00, 0x00]);
-    assert_eq!(value(&mut sensor, Quantity::Temperature), Err(Error::Other));
+    assert_eq!(
+        value(&mut sensor, Quantity::Temperature),
+        Err(Kind::InputOutput)
+    );
 }
 
 #[test]
@@ -104,10 +108,16 @@ fn a_chip_without_a_result_gets_its_configuration_again() {
     registers.set(0xf4, &[0]);
     registers.set(0xfd, &[0x80, 0x00]);
     // A conversion can still run, so an immediate read does not restart it.
-    assert_eq!(value(&mut sensor, Quantity::Temperature), Err(Error::Other));
+    assert_eq!(
+        value(&mut sensor, Quantity::Temperature),
+        Err(Kind::InputOutput)
+    );
     assert_eq!(registers.get(0xf4), 0);
     std::thread::sleep(core::time::Duration::from_millis(15));
-    assert_eq!(value(&mut sensor, Quantity::Temperature), Err(Error::Other));
+    assert_eq!(
+        value(&mut sensor, Quantity::Temperature),
+        Err(Kind::InputOutput)
+    );
     assert_eq!(registers.get(0xf4), 0x27);
 }
 
@@ -131,10 +141,13 @@ fn a_bus_error_is_reported() {
     registers.fault.set(Some(NO_ANSWER));
     assert_eq!(
         value(&mut sensor, Quantity::Temperature),
-        Err(Error::Disconnected)
+        Err(Kind::DeviceUnavailable)
     );
     registers.fault.set(Some(ErrorKind::Bus));
-    assert_eq!(value(&mut sensor, Quantity::Temperature), Err(Error::Other));
+    assert_eq!(
+        value(&mut sensor, Quantity::Temperature),
+        Err(Kind::InputOutput)
+    );
 }
 
 #[test]
@@ -143,7 +156,7 @@ fn another_chip_is_refused_without_a_write() {
     // The identifier of the BMP280.
     registers.set(0xd0, &[0x58]);
     let result = Bme280Sensor::new(Bus(&registers), Address::SdoGnd, NoDelay);
-    assert_eq!(result.err(), Some(Error::Other));
+    assert_eq!(result.err(), Some(Kind::InputOutput));
     assert!(registers.writes.borrow().is_empty());
 }
 
@@ -186,7 +199,7 @@ fn a_copy_that_does_not_finish_is_an_error() {
     let registers = chip();
     registers.set(0xf3, &[0x01]);
     let result = Bme280Sensor::new(Bus(&registers), Address::SdoGnd, NoDelay);
-    assert_eq!(result.err(), Some(Error::Other));
+    assert_eq!(result.err(), Some(Kind::InputOutput));
     // Only the reset.
     assert_eq!(*registers.writes.borrow(), [(0xe0, 0xb6)]);
 }

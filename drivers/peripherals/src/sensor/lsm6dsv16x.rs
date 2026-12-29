@@ -6,8 +6,9 @@
 use embassy_time::Instant;
 use embedded_hal::delay::DelayNs;
 use embedded_hal::i2c::{ErrorKind, I2c};
+use io_error::{Kind, Result};
 use lsm6dsv16x_rs::blocking::{Error as ChipError, ID, Lsm6dsv16x, prelude::MainBank};
-use peripherals::sensor::{Error, Quantity, Sample, SamplingLimits, Sensor};
+use peripherals::sensor::{BUSY, Quantity, Sample, SamplingLimits, Sensor};
 use st_mems_bus::blocking::SensorOperation;
 use st_mems_bus::blocking::i2c::I2cBus;
 
@@ -69,11 +70,11 @@ pub struct Lsm6dsv16xSensor<I: I2c, D: DelayNs> {
 
 impl<I: I2c, D: DelayNs> Lsm6dsv16xSensor<I, D> {
     /// Stops both parts of the chip at `address`. A chip with another
-    /// identifier gets no write and gives [`Error::Other`].
-    pub fn new(bus: I, address: I2CAddress, delay: D) -> Result<Self, Error> {
+    /// identifier gets no write and gives [`Kind::InputOutput`].
+    pub fn new(bus: I, address: I2CAddress, delay: D) -> Result<Self> {
         let mut chip = Lsm6dsv16x::new_i2c(bus, address, delay);
         if chip.device_id_get().map_err(map_error)? != ID {
-            return Err(Error::Other);
+            return Err(Kind::InputOutput);
         }
         // A restart of the processor does not reset the chip.
         let mut sensor = Self {
@@ -85,13 +86,13 @@ impl<I: I2c, D: DelayNs> Lsm6dsv16xSensor<I, D> {
         Ok(sensor)
     }
 
-    fn write(&mut self, register: u8, value: u8) -> Result<(), Error> {
+    fn write(&mut self, register: u8, value: u8) -> Result<()> {
         self.chip
             .write_to_register(register, &[value])
             .map_err(map_error)
     }
 
-    fn read_raw(&mut self, part: Part) -> Result<[i16; 3], Error> {
+    fn read_raw(&mut self, part: Part) -> Result<[i16; 3]> {
         match part {
             Part::Accelerometer => self.chip.acceleration_raw_get(),
             Part::Gyroscope => self.chip.angular_rate_raw_get(),
@@ -100,7 +101,7 @@ impl<I: I2c, D: DelayNs> Lsm6dsv16xSensor<I, D> {
     }
 
     /// Writes the settings again, because a loss of power loses them.
-    fn start(&mut self, part: Part) -> Result<(), Error> {
+    fn start(&mut self, part: Part) -> Result<()> {
         // The read clears the data ready flag of an earlier conversion.
         self.read_raw(part)?;
         self.write(CTRL3, BLOCK_DATA_UPDATE)?;
@@ -115,7 +116,7 @@ impl<I: I2c, D: DelayNs> Lsm6dsv16xSensor<I, D> {
     }
 
     /// A chip that restarted has both parts off and reads constant values.
-    fn is_off(&mut self, part: Part) -> Result<bool, Error> {
+    fn is_off(&mut self, part: Part) -> Result<bool> {
         let register = match part {
             Part::Accelerometer => CTRL1,
             Part::Gyroscope => CTRL2,
@@ -127,13 +128,13 @@ impl<I: I2c, D: DelayNs> Lsm6dsv16xSensor<I, D> {
         Ok(control[0] & DATA_RATE_FIELD == 0)
     }
 
-    /// Returns the raw values of `part`, or [`Error::Busy`] during its start.
-    fn convert(&mut self, part: Part) -> Result<[i16; 3], Error> {
+    /// Returns the raw values of `part`, or [`BUSY`] during its start.
+    fn convert(&mut self, part: Part) -> Result<[i16; 3]> {
         match self.states[part as usize] {
             State::Off => {
                 self.start(part)?;
                 self.states[part as usize] = State::Starting(microseconds());
-                Err(Error::Busy)
+                Err(BUSY)
             }
             State::Starting(since) => {
                 let ready = self.chip.flag_data_ready_get().map_err(map_error)?;
@@ -145,9 +146,9 @@ impl<I: I2c, D: DelayNs> Lsm6dsv16xSensor<I, D> {
                     // A chip that restarted never sets the flag.
                     return Err(
                         if microseconds().wrapping_sub(since) > START_LIMIT_MICROSECONDS {
-                            Error::Other
+                            Kind::InputOutput
                         } else {
-                            Error::Busy
+                            BUSY
                         },
                     );
                 }
@@ -159,7 +160,7 @@ impl<I: I2c, D: DelayNs> Lsm6dsv16xSensor<I, D> {
                 let values = self.read_raw(part)?;
                 // Only look at the data rate for values that are suspect.
                 if values == [0; 3] && self.is_off(part)? {
-                    return Err(Error::Other);
+                    return Err(Kind::InputOutput);
                 }
                 Ok(values)
             }
@@ -182,15 +183,15 @@ impl<I: I2c, D: DelayNs> Sensor for Lsm6dsv16xSensor<I, D> {
         )
     }
 
-    fn sample(&mut self, quantity: Quantity) -> Result<Sample, Error> {
+    fn sample(&mut self, quantity: Quantity) -> Result<Sample> {
         let part = match quantity {
             Quantity::Acceleration => Part::Accelerometer,
             Quantity::AngularVelocity => Part::Gyroscope,
-            _ => return Err(Error::Other),
+            _ => return Err(Kind::InputOutput),
         };
         let raw = self.convert(part).inspect_err(|&error| {
             // After a bus error, the next read configures the part again.
-            if error != Error::Busy {
+            if error != BUSY {
                 self.states[part as usize] = State::Off;
             }
         })?;
@@ -199,7 +200,7 @@ impl<I: I2c, D: DelayNs> Sensor for Lsm6dsv16xSensor<I, D> {
             .iter()
             .any(|&value| matches!(value, i16::MIN | i16::MAX))
         {
-            return Err(Error::Other);
+            return Err(Kind::InputOutput);
         }
         Ok(Sample {
             values: raw.map(|value| millionths(part, value)),
@@ -242,11 +243,11 @@ fn millionths(part: Part, raw: i16) -> i32 {
     }
 }
 
-fn map_error<E: embedded_hal::i2c::Error>(error: ChipError<E>) -> Error {
+fn map_error<E: embedded_hal::i2c::Error>(error: ChipError<E>) -> Kind {
     match error {
         ChipError::Bus(error) if matches!(error.kind(), ErrorKind::NoAcknowledge(_)) => {
-            Error::Disconnected
+            Kind::DeviceUnavailable
         }
-        _ => Error::Other,
+        _ => Kind::InputOutput,
     }
 }

@@ -14,6 +14,7 @@ embassy-sync = { workspace = true, optional = true }
 embassy-usb = { workspace = true, features = ["device"], optional = true }
 embedded-can = { workspace = true, optional = true }
 heapless = { version = "0.9", optional = true }
+io_error = { workspace = true, optional = true }
 nb = { workspace = true, optional = true }
 embedded-hal = { workspace = true, optional = true }
 embedded-hal-async = { workspace = true, optional = true }
@@ -28,34 +29,35 @@ critical-section = { workspace = true, features = ["std"] }
 [features]
 default = []
 # Xila-owned one-shot ADC contract.
-adc = []
+adc = ["dep:io_error"]
 can = ["dep:embedded-can", "dep:nb"]
 # Xila-owned single-value DAC output contract.
-dac = []
+dac = ["dep:io_error"]
 gpio = ["dep:embedded-hal"]
 # Edge detection on GPIO input lines (`gpio::EdgeInput`).
 gpio-events = ["gpio"]
 # Human interface emulation controller (keyboard, media remote, mouse toward the connected
 # computer), backed by USB or Bluetooth Low Energy on the target.
-human-interface = []
+human-interface = ["dep:io_error"]
 i2c = ["dep:embedded-hal", "dep:embedded-hal-async"]
 # Xila-owned Inter-IC Sound (I2S) sample stream contract.
-i2s = []
+i2s = ["dep:io_error"]
 # Xila-owned contract for one addressable LED strip.
-led-strip = []
+led-strip = ["dep:io_error"]
 # Xila-owned contract for one sensor with fixed-point samples.
-sensor = []
+sensor = ["dep:io_error"]
 spi = ["dep:embedded-hal", "dep:embedded-hal-async"]
 one_wire = [
   "dep:critical-section",
   "dep:embedded-hal",
   "dep:embedded-io",
+  "dep:io_error",
   "dep:one-wire-bus",
 ]
-power = []
+power = ["dep:io_error"]
 pwm = ["dep:embedded-hal"]
 # Real-time clock (wall-clock UTC across resets) lower-half contract.
-real-time-clock = []
+real-time-clock = ["dep:io_error"]
 uart = ["dep:embedded-io", "dep:embedded-io-async"]
 # USB device controller and class registration contracts.
 usb-device = ["dep:embassy-usb", "dep:portable-atomic"]

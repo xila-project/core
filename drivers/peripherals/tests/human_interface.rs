@@ -22,8 +22,8 @@ use device::human_interface::{
 use drivers_peripherals::{DeviceClass, human_interface::HumanInterfaceHandle};
 use io_error::Kind;
 use peripherals::human_interface::{
-    Error as ControllerError, HumanInterfaceController, REPORT_IDENTIFIER_CONSUMER,
-    REPORT_IDENTIFIER_KEYBOARD, REPORT_IDENTIFIER_MOUSE,
+    BUSY, HumanInterfaceController, REPORT_IDENTIFIER_CONSUMER, REPORT_IDENTIFIER_KEYBOARD,
+    REPORT_IDENTIFIER_MOUSE,
 };
 use support::{initialize, open};
 use users::{
@@ -37,7 +37,7 @@ struct Recorded {
     reports: Vec<(u8, Vec<u8>)>,
     connected: bool,
     indicators: u8,
-    fail_with: Option<ControllerError>,
+    fail_with: Option<Kind>,
 }
 
 /// `Send` controller with shared state, so a test can inspect what the mounted node sent.
@@ -47,7 +47,7 @@ struct SharedController {
 }
 
 impl HumanInterfaceController for SharedController {
-    fn send_report(&mut self, identifier: u8, report: &[u8]) -> Result<(), ControllerError> {
+    fn send_report(&mut self, identifier: u8, report: &[u8]) -> io_error::Result<()> {
         let mut state = self.state.lock().unwrap();
         if let Some(error) = state.fail_with {
             return Err(error);
@@ -192,7 +192,7 @@ async fn controller_failures_map_to_file_system_errors() {
     let (task, vfs) = initialize().await;
 
     let controller = SharedController::default();
-    controller.state.lock().unwrap().fail_with = Some(ControllerError::NotConnected);
+    controller.state.lock().unwrap().fail_with = Some(Kind::NotConnected);
     HumanInterfaceHandle::new(controller.clone())
         .mount(vfs, task, "emulation")
         .await
@@ -212,7 +212,7 @@ async fn controller_failures_map_to_file_system_errors() {
     );
     assert!(controller.state.lock().unwrap().reports.is_empty());
 
-    controller.state.lock().unwrap().fail_with = Some(ControllerError::Other);
+    controller.state.lock().unwrap().fail_with = Some(Kind::InputOutput);
     assert_eq!(
         file.write(
             &Message::System {
@@ -226,7 +226,7 @@ async fn controller_failures_map_to_file_system_errors() {
     );
 
     // A full transport queue surfaces as WouldBlock, not as a silent drop.
-    controller.state.lock().unwrap().fail_with = Some(ControllerError::Busy);
+    controller.state.lock().unwrap().fail_with = Some(BUSY);
     assert_eq!(
         file.write(
             &Message::System {

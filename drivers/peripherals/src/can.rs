@@ -375,3 +375,13 @@ fn map_error(error: Error) -> Kind {
 impl<C: CanController + Send + 'static> crate::DeviceClass for CanHandle<C> {
     const DIRECTORY: &'static file_system::Path = file_system::Path::CAN_DEVICES;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_running_controller_is_a_busy_resource() {
+        assert_eq!(map_error(Error::Busy), Kind::ResourceBusy);
+    }
+}

@@ -1,13 +1,15 @@
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 
-use super::{Configuration, Error, LedStrip};
+use io_error::{Kind, Result};
+
+use super::{BUSY, Configuration, LedStrip};
 
 struct Inner<const CAPACITY: usize> {
     frame: [u8; CAPACITY],
     writes: usize,
     busy: bool,
     hold_busy: bool,
-    next_error: Option<Error>,
+    next_error: Option<Kind>,
     notify: Option<fn()>,
 }
 
@@ -39,7 +41,7 @@ impl<const CAPACITY: usize> LedStripMockState<CAPACITY> {
     pub fn writes(&self) -> usize {
         self.0.try_lock().expect("locked").writes
     }
-    pub fn set_next_error(&self, error: Option<Error>) {
+    pub fn set_next_error(&self, error: Option<Kind>) {
         self.0.try_lock().expect("locked").next_error = error;
     }
     pub fn set_hold_busy(&self, hold: bool) {
@@ -90,16 +92,16 @@ impl<const CAPACITY: usize> LedStrip for LedStripMock<'_, CAPACITY> {
     fn set_readiness_callback(&mut self, notify: fn()) {
         self.state.0.try_lock().expect("locked").notify = Some(notify);
     }
-    fn frame(&mut self) -> Result<&mut [u8], Error> {
+    fn frame(&mut self) -> Result<&mut [u8]> {
         if !self.ready() {
-            return Err(Error::Busy);
+            return Err(BUSY);
         }
         Ok(&mut self.frame[..self.length])
     }
-    fn start(&mut self) -> Result<(), Error> {
+    fn start(&mut self) -> Result<()> {
         let mut inner = self.state.0.try_lock().expect("locked");
         if inner.busy {
-            return Err(Error::Busy);
+            return Err(BUSY);
         }
         if let Some(error) = inner.next_error.take() {
             return Err(error);
@@ -129,7 +131,7 @@ mod tests {
         strip.frame().unwrap().copy_from_slice(&[1, 2, 3, 4, 5, 6]);
         strip.start().unwrap();
         assert!(!strip.ready());
-        assert_eq!(strip.frame(), Err(Error::Busy));
+        assert_eq!(strip.frame(), Err(BUSY));
         state.finish();
         assert!(strip.ready());
         assert_eq!(state.writes(), 1);

@@ -11,7 +11,7 @@ use alloc::boxed::Box;
 use device::dac::{ABI_VERSION, DISABLE, GET_INFO, InfoAbi, VersionAbi};
 use drivers_peripherals::{DeviceClass, dac::DacHandle};
 use io_error::Kind;
-use peripherals::dac::{DacController, DacMock, Error};
+use peripherals::dac::{DacController, DacMock};
 use support::{initialize, open};
 
 fn version() -> VersionAbi {
@@ -30,11 +30,11 @@ impl DacController for SharedDac {
         self.0.resolution_bits()
     }
 
-    fn set_value(&self, value: u16) -> Result<(), Error> {
+    fn set_value(&self, value: u16) -> io_error::Result<()> {
         self.0.set_value(value)
     }
 
-    fn disable(&self) -> Result<(), Error> {
+    fn disable(&self) -> io_error::Result<()> {
         self.0.disable()
     }
 }

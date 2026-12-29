@@ -33,6 +33,11 @@ mod mock;
 #[cfg(feature = "mock")]
 pub use mock::{I2sMock, I2sMockLine};
 
+use io_error::{Kind, Result};
+
+/// The operation needs a stopped stream.
+pub const BUSY: Kind = Kind::ResourceBusy;
+
 /// Frame format on the wire.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +107,7 @@ impl Configuration {
     }
 
     /// Checks the values that no controller can accept.
-    pub const fn validate(&self) -> Result<(), Error> {
+    pub const fn validate(&self) -> Result<()> {
         let sample_bits_valid = matches!(self.sample_bits, 8 | 16 | 24 | 32);
         if !sample_bits_valid
             || self.slot_bits < self.sample_bits
@@ -113,7 +118,7 @@ impl Configuration {
             || self.directions.is_empty()
             || !Directions::BOTH.contains(self.directions)
         {
-            return Err(Error::InvalidArgument);
+            return Err(Kind::InvalidArgument);
         }
         Ok(())
     }
@@ -155,7 +160,7 @@ pub struct Capabilities {
 impl Capabilities {
     /// Checks `configuration` against the reported limits. A controller can
     /// still reject a combination that its hardware cannot produce.
-    pub const fn check(&self, configuration: &Configuration) -> Result<(), Error> {
+    pub const fn check(&self, configuration: &Configuration) -> Result<()> {
         if let Err(error) = configuration.validate() {
             return Err(error);
         }
@@ -168,7 +173,7 @@ impl Capabilities {
             || configuration.channels > self.maximum_channels
             || !self.directions.contains(configuration.directions)
         {
-            return Err(Error::Unsupported);
+            return Err(Kind::Unsupported);
         }
         Ok(())
     }
@@ -186,38 +191,6 @@ pub struct Status {
     pub overruns: u32,
 }
 
-/// Errors reported by a controller.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    /// The configuration has a value that no controller accepts.
-    InvalidArgument,
-    /// The controller cannot produce the configuration.
-    Unsupported,
-    /// The operation needs a stopped stream.
-    Busy,
-    /// The direction of the transfer is not running.
-    NotStarted,
-    /// The controller could not reserve its buffers.
-    OutOfMemory,
-    /// Any other hardware or driver failure.
-    Other,
-}
-
-impl core::fmt::Display for Error {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Self::InvalidArgument => "invalid I2S configuration",
-            Self::Unsupported => "unsupported I2S configuration",
-            Self::Busy => "I2S stream running",
-            Self::NotStarted => "I2S direction stopped",
-            Self::OutOfMemory => "no memory for I2S buffers",
-            Self::Other => "I2S error",
-        })
-    }
-}
-
-impl core::error::Error for Error {}
-
 /// Xila-owned contract for one I2S controller.
 pub trait I2sController {
     fn capabilities(&self) -> Capabilities;
@@ -225,21 +198,22 @@ pub trait I2sController {
     /// Returns the last configuration applied with success.
     fn configuration(&self) -> Configuration;
 
-    /// Applies `configuration` to a stopped stream. Returns [`Error::Busy`]
+    /// Applies `configuration` to a stopped stream. Returns [`BUSY`]
     /// while a direction runs and keeps the current configuration on error.
-    fn configure(&mut self, configuration: Configuration) -> Result<(), Error>;
+    fn configure(&mut self, configuration: Configuration) -> Result<()>;
 
     /// Reserves the buffers, starts the configured directions and resets the
-    /// counters. Transmission begins when writes have queued enough samples
+    /// counters. Returns [`Kind::OutOfMemory`] when it cannot reserve the buffers.
+    /// Transmission begins when writes have queued enough samples
     /// for the first transfer, which can take more than one block (see
-    /// [Transfer blocks](crate::i2s#transfer-blocks)). Returns [`Error::Busy`] while
+    /// [Transfer blocks](crate::i2s#transfer-blocks)). Returns [`BUSY`] while
     /// a direction runs.
-    fn start(&mut self) -> Result<(), Error>;
+    fn start(&mut self) -> Result<()>;
 
     /// Stops both directions, discards queued samples, also accepted samples
     /// that were not sent, and frees the buffers. Stopping a stopped stream
     /// succeeds.
-    fn stop(&mut self) -> Result<(), Error>;
+    fn stop(&mut self) -> Result<()>;
 
     fn status(&self) -> Status;
 
@@ -257,7 +231,7 @@ pub trait I2sController {
     /// `fill` returns less than the region length or when no space is left,
     /// and returns the total. Starts transmission after a start or an
     /// underrun, when enough samples are queued. Returns
-    /// [`Error::NotStarted`] while transmit is stopped.
+    /// [`Kind::InvalidState`] while transmit is stopped.
     ///
     /// The buffer size need not be a multiple of the frame size, so a region
     /// can end in the middle of a frame. A producer that writes whole frames
@@ -269,17 +243,17 @@ pub trait I2sController {
     /// The controller can call `fill` with interrupts masked and with its
     /// state borrowed. `fill` must return quickly and must not call the
     /// controller.
-    fn write_with(&mut self, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<usize, Error>;
+    fn write_with(&mut self, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<usize>;
 
     /// Lends received samples to `drain`, one contiguous region at a time,
     /// in stream order. `drain` returns the bytes that it consumed. The
     /// controller stops when `drain` returns less than the region length or
     /// when no samples are left, and returns the total. Returns
-    /// [`Error::NotStarted`] while receive is stopped.
+    /// [`Kind::InvalidState`] while receive is stopped.
     ///
     /// A region can end in the middle of a frame, as for
     /// [`Self::write_with`]. `drain` has the same rules as `fill`.
-    fn read_with(&mut self, drain: &mut dyn FnMut(&[u8]) -> usize) -> Result<usize, Error>;
+    fn read_with(&mut self, drain: &mut dyn FnMut(&[u8]) -> usize) -> Result<usize>;
 
     /// Sets a callback for changes that can make a transfer ready: free
     /// transmit space, received samples or a stopped stream. Call it outside
@@ -333,7 +307,7 @@ mod tests {
         ] {
             assert_eq!(
                 capabilities().check(&configuration),
-                Err(Error::InvalidArgument)
+                Err(Kind::InvalidArgument)
             );
         }
     }
@@ -367,10 +341,7 @@ mod tests {
                 ..Configuration::default()
             },
         ] {
-            assert_eq!(
-                capabilities().check(&configuration),
-                Err(Error::Unsupported)
-            );
+            assert_eq!(capabilities().check(&configuration), Err(Kind::Unsupported));
         }
     }
 }

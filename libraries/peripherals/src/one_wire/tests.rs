@@ -3,10 +3,10 @@ use embedded_hal::{
     digital::{ErrorType as DigitalErrorType, InputPin, OutputPin},
 };
 use embedded_io::{ErrorKind, ErrorType, Read, Write};
+use io_error::Kind;
 
 use super::{
-    Bus, Error, GpioBus, MockBus, MockDevice, RomCode, SearchMode, SearchState, UartBus, UartPort,
-    crc8,
+    Bus, GpioBus, MockBus, MockDevice, RomCode, SearchMode, SearchState, UartBus, UartPort, crc8,
 };
 
 fn rom(serial: u8) -> RomCode {
@@ -49,7 +49,7 @@ fn search_visits_all_conflicts_in_wire_order() {
 fn empty_search_and_invalid_crc() {
     let mut bus = MockBus::new([]);
     assert!(!bus.reset().unwrap());
-    assert_eq!(bus.skip_rom(), Err(Error::NoPresence));
+    assert_eq!(bus.skip_rom(), Err(Kind::NotConnected));
 
     let mut state = SearchState::Start;
     assert_eq!(bus.search_next(SearchMode::All, &mut state), Ok(None));
@@ -61,10 +61,10 @@ fn empty_search_and_invalid_crc() {
     let mut state = SearchState::Start;
     assert_eq!(
         bus.search_next(SearchMode::All, &mut state),
-        Err(Error::CrcMismatch)
+        Err(Kind::CorruptData)
     );
     assert_eq!(state, SearchState::Start);
-    assert_eq!(bus.match_rom(bad_rom), Err(Error::InvalidRom));
+    assert_eq!(bus.match_rom(bad_rom), Err(Kind::InvalidArgument));
 }
 
 fn read_scratchpad(bus: &mut impl Bus) -> [u8; 9] {
@@ -187,7 +187,7 @@ fn uart_uses_reset_frames_and_least_significant_bit_first() {
     bus.write_byte(0x85).unwrap();
     assert!(!bus.read_bit().unwrap());
     assert!(bus.read_bit().unwrap());
-    assert_eq!(bus.reset(), Err(Error::Bus));
+    assert_eq!(bus.reset(), Err(Kind::InputOutput));
     let serial = bus.into_inner();
     assert_eq!(serial.index, serial.frames.len());
     assert_eq!(serial.configurations, 3);
@@ -199,7 +199,7 @@ fn uart_restores_receive_configuration_after_timeout() {
         (9_600, 0xF0, Err(ErrorKind::TimedOut)),
         (9_600, 0xF0, Ok(0xE0)),
     ]));
-    assert_eq!(bus.reset(), Err(Error::Timeout));
+    assert_eq!(bus.reset(), Err(Kind::TimedOut));
     assert_eq!(bus.reset(), Ok(true));
     assert_eq!(bus.into_inner().configurations, 2);
 }
@@ -290,7 +290,15 @@ fn search_rejects_a_disappearing_branch() {
     let mut bus = MockBus::new([MockDevice::new(rom(0), 0, false)]);
     assert_eq!(
         bus.search_next(SearchMode::All, &mut state),
-        Err(Error::UnexpectedResponse)
+        Err(Kind::ProtocolError)
     );
     assert_eq!(state, previous);
+
+    let mut bus = MockBus::new([]);
+    assert_eq!(
+        bus.search_next(SearchMode::All, &mut state),
+        Err(Kind::NotConnected)
+    );
+    assert_eq!(state, previous);
+    assert_eq!(bus.match_rom(rom(0)), Err(Kind::NotConnected));
 }

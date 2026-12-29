@@ -2,7 +2,7 @@ use super::*;
 use alloc::vec::Vec;
 use device::human_interface::INDICATOR_NUM_LOCK;
 use device::human_interface::{Modifiers, VersionAbi, consumer, keyboard, system};
-use peripherals::human_interface::REPORT_DESCRIPTOR;
+use peripherals::human_interface::{BUSY, REPORT_DESCRIPTOR};
 
 /// Controller that records reports and can fail with a chosen error.
 struct RecordingController {
@@ -10,7 +10,7 @@ struct RecordingController {
     count: usize,
     connected: bool,
     indicators: u8,
-    fail_with: Option<ControllerError>,
+    fail_with: Option<Kind>,
     /// Fail only from the `fail_after`-th report on, to test partial writes.
     fail_after: Option<usize>,
 }
@@ -29,18 +29,14 @@ impl RecordingController {
 }
 
 impl HumanInterfaceController for RecordingController {
-    fn send_report(
-        &mut self,
-        identifier: u8,
-        report: &[u8],
-    ) -> core::result::Result<(), ControllerError> {
+    fn send_report(&mut self, identifier: u8, report: &[u8]) -> Result<()> {
         if let Some(error) = self.fail_with {
             return Err(error);
         }
         if let Some(limit) = self.fail_after
             && self.count >= limit
         {
-            return Err(ControllerError::Busy);
+            return Err(BUSY);
         }
         let mut bytes = [0u8; 8];
         bytes[..report.len()].copy_from_slice(report);
@@ -193,23 +189,6 @@ fn an_invalid_later_message_returns_the_accepted_byte_count() {
     buffer[MESSAGE_SIZE] = 200;
     assert_eq!(handle.write(&buffer), Ok(MESSAGE_SIZE));
     assert_eq!(handle.0.count, 1);
-}
-
-#[test]
-fn controller_errors_map_to_file_system_errors() {
-    let mut handle = HumanInterfaceHandle::new(RecordingController::new());
-    for (error, expected) in [
-        (ControllerError::NotConnected, Kind::NotConnected),
-        (ControllerError::Busy, Kind::WouldBlock),
-        (ControllerError::Other, Kind::InputOutput),
-    ] {
-        handle.0.fail_with = Some(error);
-        assert_eq!(
-            handle.write(&Message::System { usage: 0 }.encode()),
-            Err(expected)
-        );
-    }
-    assert_eq!(handle.0.count, 0);
 }
 
 #[test]

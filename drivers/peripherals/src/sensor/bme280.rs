@@ -11,7 +11,8 @@ use bme280_multibus::{
 use embassy_time::Instant;
 use embedded_hal::delay::DelayNs;
 use embedded_hal::i2c::{ErrorKind, I2c};
-use peripherals::sensor::{Error, Quantity, Sample, SamplingLimits, Sensor};
+use io_error::{Kind, Result};
+use peripherals::sensor::{Quantity, Sample, SamplingLimits, Sensor};
 
 pub use bme280_multibus::i2c1::Address;
 
@@ -46,15 +47,15 @@ pub struct Bme280Sensor<I> {
 impl<I: I2c> Bme280Sensor<I> {
     /// Resets and configures the chip at `address`. This waits with `delay`
     /// for at least 12 ms. A chip with another identifier gets no write and
-    /// gives [`Error::Other`]. A chip that does not finish the copy of its
-    /// calibration also gives [`Error::Other`].
-    pub fn new(bus: I, address: Address, mut delay: impl DelayNs) -> Result<Self, Error> {
+    /// gives [`Kind::InputOutput`]. A chip that does not finish the copy of its
+    /// calibration also gives [`Kind::InputOutput`].
+    pub fn new(bus: I, address: Address, mut delay: impl DelayNs) -> Result<Self> {
         let mut bus = Bus::new(bus, address);
         let mut identifier = [0];
         bus.read_regs(IDENTIFIER_REGISTER, &mut identifier)
             .map_err(map_error)?;
         if identifier != [CHIP_ID] {
-            return Err(Error::Other);
+            return Err(Kind::InputOutput);
         }
         // A restart of the processor does not reset the chip.
         bus.write_reg(RESET_REGISTER, RESET_COMMAND)
@@ -72,7 +73,7 @@ impl<I: I2c> Bme280Sensor<I> {
 
     /// The chip can ignore its `config` register in normal mode. The first
     /// pass writes it in sleep mode, the second pass starts the conversions.
-    fn configure(&mut self) -> Result<(), Error> {
+    fn configure(&mut self) -> Result<()> {
         for mode in [Mode::Sleep, Mode::Normal] {
             self.chip
                 .settings(&Settings {
@@ -102,7 +103,7 @@ impl<I: I2c> Sensor for Bme280Sensor<I> {
         })
     }
 
-    fn sample(&mut self, quantity: Quantity) -> Result<Sample, Error> {
+    fn sample(&mut self, quantity: Quantity) -> Result<Sample> {
         let sample = match self.chip.sample() {
             Ok(sample) => sample,
             Err(ChipError::Bus(error)) => return Err(map_error(error)),
@@ -117,7 +118,7 @@ impl<I: I2c> Sensor for Bme280Sensor<I> {
                 {
                     self.configure()?;
                 }
-                return Err(Error::Other);
+                return Err(Kind::InputOutput);
             }
         };
         let timestamp_microseconds = Instant::now().as_micros();
@@ -126,11 +127,11 @@ impl<I: I2c> Sensor for Bme280Sensor<I> {
             Quantity::Temperature => (sample.temperature, -40_000..=85_000),
             Quantity::RelativeHumidity => (sample.humidity, 0..=100_000),
             Quantity::Pressure => (sample.pressure, 30_000_000..=110_000_000),
-            _ => return Err(Error::Other),
+            _ => return Err(Kind::InputOutput),
         };
         let value = thousandths(value);
         if !range.contains(&value) {
-            return Err(Error::Other);
+            return Err(Kind::InputOutput);
         }
         Ok(Sample {
             values: [value, 0, 0],
@@ -148,7 +149,7 @@ impl<I: I2c> Sensor for Bme280Sensor<I> {
 
 /// Waits until the calibration registers are complete. The start time of the
 /// data sheet does not include the copy.
-fn wait_for_calibration<I: I2c>(bus: &mut Bus<I>, delay: &mut impl DelayNs) -> Result<(), Error> {
+fn wait_for_calibration<I: I2c>(bus: &mut Bus<I>, delay: &mut impl DelayNs) -> Result<()> {
     for _ in 0..COPY_ATTEMPTS {
         let mut status = [0];
         bus.read_regs(STATUS_REGISTER, &mut status)
@@ -158,7 +159,7 @@ fn wait_for_calibration<I: I2c>(bus: &mut Bus<I>, delay: &mut impl DelayNs) -> R
         }
         delay.delay_ms(1);
     }
-    Err(Error::Other)
+    Err(Kind::InputOutput)
 }
 
 /// The low 32 bits of the clock. A count in milliseconds needs a 64-bit
@@ -175,9 +176,9 @@ fn thousandths(value: f32) -> i32 {
     (scaled + if scaled < 0.0 { -0.5 } else { 0.5 }) as i32
 }
 
-fn map_error<E: embedded_hal::i2c::Error>(error: E) -> Error {
+fn map_error<E: embedded_hal::i2c::Error>(error: E) -> Kind {
     match error.kind() {
-        ErrorKind::NoAcknowledge(_) => Error::Disconnected,
-        _ => Error::Other,
+        ErrorKind::NoAcknowledge(_) => Kind::DeviceUnavailable,
+        _ => Kind::InputOutput,
     }
 }

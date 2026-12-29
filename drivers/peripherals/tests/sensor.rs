@@ -9,7 +9,7 @@ use device::sensor::{
 use drivers_peripherals::{DeviceClass, sensor::SensorHandle};
 use file_system::{AccessFlags, Flags, ReadyEvents, readiness::ReadinessWaiter};
 use io_error::Kind;
-use peripherals::sensor::{Error, Quantity, Sample, SamplingLimits, Sensor, SensorMock};
+use peripherals::sensor::{BUSY, Quantity, Sample, SamplingLimits, Sensor, SensorMock};
 use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 use support::{initialize, open};
 use virtual_file_system::File;
@@ -238,7 +238,7 @@ async fn a_poll_waits_for_a_conversion() {
                 maximum_rate_millihertz: 1000,
             })
         }
-        fn sample(&mut self, _: Quantity) -> Result<Sample, Error> {
+        fn sample(&mut self, _: Quantity) -> io_error::Result<Sample> {
             // The first call starts the conversion. The test completes it.
             if COMPLETE.swap(false, Ordering::Relaxed) {
                 return Ok(Sample {
@@ -247,7 +247,7 @@ async fn a_poll_waits_for_a_conversion() {
                 });
             }
             RUNNING.store(true, Ordering::Relaxed);
-            Err(Error::Busy)
+            Err(BUSY)
         }
         fn sample_ready(&self, quantity: Quantity) -> bool {
             // Only the temperature needs a conversion.
@@ -346,13 +346,13 @@ async fn the_last_close_stops_a_sensor_and_discards_its_result() {
                 maximum_rate_millihertz: 1000,
             })
         }
-        fn sample(&mut self, _: Quantity) -> Result<Sample, Error> {
+        fn sample(&mut self, _: Quantity) -> io_error::Result<Sample> {
             let Some(stops) = self.result.take() else {
                 if !REACHABLE.load(Ordering::Relaxed) {
-                    return Err(Error::Disconnected);
+                    return Err(Kind::DeviceUnavailable);
                 }
                 self.result = Some(STOPS.load(Ordering::Relaxed));
-                return Err(Error::Busy);
+                return Err(BUSY);
             };
             Ok(Sample {
                 values: [stops.cast_signed(), 0, 0],
@@ -425,8 +425,8 @@ async fn a_poll_of_a_sensor_without_readiness_is_not_precise() {
                 maximum_rate_millihertz: 1000,
             })
         }
-        fn sample(&mut self, _: Quantity) -> Result<Sample, Error> {
-            Err(Error::Busy)
+        fn sample(&mut self, _: Quantity) -> io_error::Result<Sample> {
+            Err(BUSY)
         }
         fn sample_ready(&self, _: Quantity) -> bool {
             unreachable!("the node has no readiness")

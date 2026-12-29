@@ -3,7 +3,9 @@ use embassy_sync::{
     mutex::{Mutex, MutexGuard},
 };
 
-use super::{DacController, Error, maximum_value};
+use io_error::{Kind, Result};
+
+use super::{DacController, maximum_value};
 
 /// Simulated DAC output that records its most recent raw code.
 pub struct DacMock {
@@ -41,15 +43,15 @@ impl DacController for DacMock {
         self.resolution_bits
     }
 
-    fn set_value(&self, value: u16) -> Result<(), Error> {
+    fn set_value(&self, value: u16) -> Result<()> {
         if value > maximum_value(self.resolution_bits) {
-            return Err(Error::InvalidValue);
+            return Err(Kind::InvalidArgument);
         }
         *self.lock() = Some(value);
         Ok(())
     }
 
-    fn disable(&self) -> Result<(), Error> {
+    fn disable(&self) -> Result<()> {
         *self.lock() = None;
         Ok(())
     }
@@ -57,7 +59,9 @@ impl DacController for DacMock {
 
 #[cfg(test)]
 mod tests {
-    use super::{DacController, DacMock, Error};
+    use io_error::Kind;
+
+    use super::{DacController, DacMock};
 
     #[test]
     fn output_value_is_recorded_and_disabled() {
@@ -76,7 +80,7 @@ mod tests {
         let mock = DacMock::new(8);
         mock.set_value(200).unwrap();
 
-        assert_eq!(mock.set_value(256), Err(Error::InvalidValue));
+        assert_eq!(mock.set_value(256), Err(Kind::InvalidArgument));
         assert_eq!(mock.value(), Some(200));
     }
 }

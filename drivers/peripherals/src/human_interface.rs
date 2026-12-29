@@ -26,9 +26,8 @@
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
 use peripherals::human_interface::{
-    Error as ControllerError, HumanInterfaceController, REPORT_IDENTIFIER_CONSUMER,
-    REPORT_IDENTIFIER_KEYBOARD, REPORT_IDENTIFIER_MOUSE, REPORT_IDENTIFIER_SYSTEM,
-    REPORT_MAX_BYTES,
+    HumanInterfaceController, REPORT_IDENTIFIER_CONSUMER, REPORT_IDENTIFIER_KEYBOARD,
+    REPORT_IDENTIFIER_MOUSE, REPORT_IDENTIFIER_SYSTEM, REPORT_MAX_BYTES,
 };
 use shared::AnyByLayout;
 
@@ -127,9 +126,7 @@ where
                 .map_err(|_| Kind::InvalidArgument)
                 .and_then(|message| {
                     let report = Report::from_message(&message);
-                    self.0
-                        .send_report(report.identifier(), report.bytes())
-                        .map_err(map_error)
+                    self.0.send_report(report.identifier(), report.bytes())
                 });
             match result {
                 Ok(()) => sent += 1,
@@ -162,15 +159,6 @@ where
         } else {
             Err(Kind::Unsupported)
         }
-    }
-}
-
-/// Maps a controller error to the file system error seen by applications.
-fn map_error(error: ControllerError) -> Kind {
-    match error {
-        ControllerError::NotConnected => Kind::NotConnected,
-        ControllerError::Busy => Kind::WouldBlock,
-        ControllerError::Other => Kind::InputOutput,
     }
 }
 

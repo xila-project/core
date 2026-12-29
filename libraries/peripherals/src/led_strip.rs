@@ -1,5 +1,10 @@
 //! Hardware contract for one addressable LED strip.
 
+use io_error::{Kind, Result};
+
+/// A previous frame is still transmitting. Wait for readiness and try again.
+pub const BUSY: Kind = Kind::WouldBlock;
+
 /// LED controller chip family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChipType {
@@ -56,15 +61,6 @@ impl Configuration {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    InvalidLength,
-    /// A previous frame is still transmitting; wait for readiness and retry.
-    Busy,
-    Unsupported,
-    Other,
-}
-
 /// Scales a channel byte by `brightness` with rounded integer arithmetic (`u16` max: `65152`).
 pub const fn scale_channel(value: u8, brightness: u8) -> u8 {
     (((value as u16) * (brightness as u16) + 127) / 255) as u8
@@ -87,11 +83,12 @@ pub trait LedStrip {
     /// defer notification because the readiness hub can free waiter storage.
     fn set_readiness_callback(&mut self, _notify: fn()) {}
 
-    /// Lends the driver's wire frame buffer. Returns [`Error::Busy`] while active.
-    fn frame(&mut self) -> Result<&mut [u8], Error>;
+    /// Lends the driver's wire frame buffer. Returns [`BUSY`] while active.
+    fn frame(&mut self) -> Result<&mut [u8]>;
 
-    /// Starts transmitting the frame buffer and returns without waiting.
-    fn start(&mut self) -> Result<(), Error>;
+    /// Starts transmitting the frame buffer and returns without waiting. Returns
+    /// [`Kind::InvalidArgument`] for a frame length that the hardware cannot send.
+    fn start(&mut self) -> Result<()>;
 }
 
 #[cfg(feature = "mock")]

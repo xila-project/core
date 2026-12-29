@@ -24,13 +24,18 @@
 //! because boot reports carry no identifier.
 //!
 //! A lower half must never drop a report silently: when its queue is full it returns
-//! [`Error::Busy`], and the caller sees `WouldBlock`.
+//! [`BUSY`], and the caller sees `WouldBlock`.
 
 #[cfg(feature = "mock")]
 mod mock;
 
 #[cfg(feature = "mock")]
 pub use mock::HumanInterfaceMock;
+
+use io_error::{Kind, Result};
+
+/// The transport queue is full and the report was not accepted. The caller can try again.
+pub const BUSY: Kind = Kind::WouldBlock;
 
 /// Report identifier of the keyboard report. Equals the keyboard message kind byte.
 pub const REPORT_IDENTIFIER_KEYBOARD: u8 = 1;
@@ -44,30 +49,6 @@ pub const REPORT_IDENTIFIER_SYSTEM: u8 = 4;
 /// Largest input report of [`REPORT_DESCRIPTOR`] in bytes: the 8-byte keyboard report.
 pub const REPORT_MAX_BYTES: usize = 8;
 
-/// Error of a human interface controller.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    /// No computer is connected and listening.
-    NotConnected,
-    /// The transport queue is full; the report was not accepted. A lower half must not
-    /// drop a report silently.
-    Busy,
-    /// Any other transport failure.
-    Other,
-}
-
-impl core::fmt::Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str(match self {
-            Self::NotConnected => "no computer is connected",
-            Self::Busy => "human interface transport queue is full",
-            Self::Other => "human interface report failed",
-        })
-    }
-}
-
-impl core::error::Error for Error {}
-
 /// Hardware-facing controller of the human interface emulation device.
 ///
 /// The upper half validates every message, so `send_report` only receives a known report
@@ -76,8 +57,9 @@ impl core::error::Error for Error {}
 pub trait HumanInterfaceController {
     /// Send one HID report to the computer. `identifier` is one of the
     /// `REPORT_IDENTIFIER_*` constants and `report` holds the report bytes without the
-    /// identifier byte.
-    fn send_report(&mut self, identifier: u8, report: &[u8]) -> Result<(), Error>;
+    /// identifier byte. Returns [`Kind::NotConnected`] when no computer is connected and
+    /// listening, and [`BUSY`] when the transport queue is full.
+    fn send_report(&mut self, identifier: u8, report: &[u8]) -> Result<()>;
 
     /// `true` when a computer is connected and listening.
     fn is_connected(&self) -> bool;

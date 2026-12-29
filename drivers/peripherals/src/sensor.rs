@@ -10,7 +10,7 @@ use device::check_request;
 use device::sensor::{self, ABI_VERSION, CapabilitiesAbi, GET_CAPABILITIES, SELECT_QUANTITY};
 use file_system::{ControlCommand, ControlCommandIdentifier, ReadyEvents};
 use io_error::{Kind, Result};
-use peripherals::sensor::{Error, Quantity, Sensor};
+use peripherals::sensor::{Quantity, Sensor};
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
@@ -94,10 +94,7 @@ impl<C: Sensor + Send> PeripheralHandle for SensorHandle<C> {
             .first_chunk_mut::<{ sensor::READING_SIZE }>()
             .ok_or(Kind::InvalidArgument)?;
         let channel = self.selected.ok_or(Kind::InvalidState)?;
-        let sample = self
-            .controller
-            .sample(channel.quantity)
-            .map_err(map_error)?;
+        let sample = self.controller.sample(channel.quantity)?;
         let mut values = sample.values;
         // A scalar quantity has one value. The others are zero in the record.
         if !matches!(
@@ -153,28 +150,7 @@ impl<C: Sensor + Send> PeripheralHandle for SensorHandle<C> {
     }
 }
 
-/// Maps a sensor error to the file system error seen by applications.
-fn map_error(error: Error) -> Kind {
-    match error {
-        Error::Busy => Kind::WouldBlock,
-        Error::Disconnected => Kind::DeviceUnavailable,
-        Error::Other => Kind::InputOutput,
-    }
-}
-
 #[cfg(feature = "vfs")]
 impl<C: Sensor + Send + 'static> crate::DeviceClass for SensorHandle<C> {
     const DIRECTORY: &'static file_system::Path = file_system::Path::SENSOR_DEVICES;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sensor_errors_map_to_file_system_kinds() {
-        assert_eq!(map_error(Error::Busy), Kind::WouldBlock);
-        assert_eq!(map_error(Error::Disconnected), Kind::DeviceUnavailable);
-        assert_eq!(map_error(Error::Other), Kind::InputOutput);
-    }
 }

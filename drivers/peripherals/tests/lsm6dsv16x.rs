@@ -5,7 +5,8 @@ mod registers;
 
 use drivers_peripherals::sensor::lsm6dsv16x::{I2CAddress, Lsm6dsv16xSensor};
 use embedded_hal::i2c::ErrorKind;
-use peripherals::sensor::{Error, Quantity, Sensor};
+use io_error::Kind;
+use peripherals::sensor::{BUSY, Quantity, Sensor};
 use registers::{Bus, NO_ANSWER, NoDelay, Registers};
 
 const WHO_AM_I: u8 = 0x0f;
@@ -37,7 +38,7 @@ fn sensor(registers: &Registers) -> Lsm6dsv16xSensor<Bus<'_>, NoDelay> {
     Lsm6dsv16xSensor::new(Bus(registers), I2CAddress::I2cAddL, NoDelay).unwrap()
 }
 
-fn values<S: Sensor>(sensor: &mut S, quantity: Quantity) -> Result<[i32; 3], Error> {
+fn values<S: Sensor>(sensor: &mut S, quantity: Quantity) -> io_error::Result<[i32; 3]> {
     sensor.sample(quantity).map(|sample| sample.values)
 }
 
@@ -47,10 +48,7 @@ fn each_part_starts_at_its_first_read_and_stops_together() {
     let mut sensor = sensor(&registers);
     registers.set(ACCELEROMETER_OUTPUT, &bytes([8197, -8197, 0]));
     registers.set(GYROSCOPE_OUTPUT, &bytes([10_000, -10_000, 1]));
-    assert_eq!(
-        values(&mut sensor, Quantity::Acceleration),
-        Err(Error::Busy)
-    );
+    assert_eq!(values(&mut sensor, Quantity::Acceleration), Err(BUSY));
     // Complete registers: 60 Hz, 4 g, and each reserved bit at 0.
     assert_eq!(registers.get(CONTROL_ACCELEROMETER), 0x05);
     assert_eq!(registers.get(CONTROL_GYROSCOPE), 0x00);
@@ -59,10 +57,7 @@ fn each_part_starts_at_its_first_read_and_stops_together() {
     assert_eq!(registers.get(CONTROL_4), 0x08);
     assert_eq!(registers.get(CONTROL_8), 0x01);
     // No result before the data ready flag.
-    assert_eq!(
-        values(&mut sensor, Quantity::Acceleration),
-        Err(Error::Busy)
-    );
+    assert_eq!(values(&mut sensor, Quantity::Acceleration), Err(BUSY));
     registers.set(STATUS, &[0x03]);
     assert_eq!(
         values(&mut sensor, Quantity::Acceleration),
@@ -71,10 +66,7 @@ fn each_part_starts_at_its_first_read_and_stops_together() {
     // A later result needs no new flag.
     registers.set(STATUS, &[0]);
     assert!(values(&mut sensor, Quantity::Acceleration).is_ok());
-    assert_eq!(
-        values(&mut sensor, Quantity::AngularVelocity),
-        Err(Error::Busy)
-    );
+    assert_eq!(values(&mut sensor, Quantity::AngularVelocity), Err(BUSY));
     // 60 Hz and 500 degrees per second.
     assert_eq!(registers.get(CONTROL_GYROSCOPE), 0x05);
     assert_eq!(registers.get(CONTROL_6), 0x02);
@@ -86,10 +78,7 @@ fn each_part_starts_at_its_first_read_and_stops_together() {
     sensor.stop();
     assert_eq!(registers.get(CONTROL_ACCELEROMETER) & 0x0f, 0);
     assert_eq!(registers.get(CONTROL_GYROSCOPE) & 0x0f, 0);
-    assert_eq!(
-        values(&mut sensor, Quantity::Acceleration),
-        Err(Error::Busy)
-    );
+    assert_eq!(values(&mut sensor, Quantity::Acceleration), Err(BUSY));
     assert_eq!(sensor.limits(Quantity::Temperature), None);
 }
 
@@ -103,7 +92,7 @@ fn a_value_at_the_end_of_the_range_is_an_error() {
         registers.set(ACCELEROMETER_OUTPUT, &bytes([0, end, 0]));
         assert_eq!(
             values(&mut sensor, Quantity::Acceleration),
-            Err(Error::Other)
+            Err(Kind::InputOutput)
         );
     }
 }
@@ -118,39 +107,30 @@ fn a_bus_error_is_reported_and_the_part_starts_again() {
     registers.fault.set(Some(NO_ANSWER));
     assert_eq!(
         values(&mut sensor, Quantity::Acceleration),
-        Err(Error::Disconnected)
+        Err(Kind::DeviceUnavailable)
     );
     registers.fault.set(Some(ErrorKind::Bus));
     assert_eq!(
         values(&mut sensor, Quantity::Acceleration),
-        Err(Error::Other)
+        Err(Kind::InputOutput)
     );
     registers.fault.set(None);
-    assert_eq!(
-        values(&mut sensor, Quantity::Acceleration),
-        Err(Error::Busy)
-    );
+    assert_eq!(values(&mut sensor, Quantity::Acceleration), Err(BUSY));
 }
 
 #[test]
 fn a_chip_that_restarts_during_a_start_gives_an_error() {
     let registers = chip();
     let mut sensor = sensor(&registers);
-    assert_eq!(
-        values(&mut sensor, Quantity::AngularVelocity),
-        Err(Error::Busy)
-    );
+    assert_eq!(values(&mut sensor, Quantity::AngularVelocity), Err(BUSY));
     // The restart switched the part off, so the flag stays clear.
     registers.set(CONTROL_GYROSCOPE, &[0]);
     std::thread::sleep(core::time::Duration::from_millis(260));
     assert_eq!(
         values(&mut sensor, Quantity::AngularVelocity),
-        Err(Error::Other)
+        Err(Kind::InputOutput)
     );
-    assert_eq!(
-        values(&mut sensor, Quantity::AngularVelocity),
-        Err(Error::Busy)
-    );
+    assert_eq!(values(&mut sensor, Quantity::AngularVelocity), Err(BUSY));
     assert_eq!(registers.get(CONTROL_GYROSCOPE) & 0x0f, 0x05);
 }
 
@@ -166,12 +146,9 @@ fn a_chip_that_restarted_does_not_give_zeros() {
     registers.set(CONTROL_ACCELEROMETER, &[0]);
     assert_eq!(
         values(&mut sensor, Quantity::Acceleration),
-        Err(Error::Other)
+        Err(Kind::InputOutput)
     );
-    assert_eq!(
-        values(&mut sensor, Quantity::Acceleration),
-        Err(Error::Busy)
-    );
+    assert_eq!(values(&mut sensor, Quantity::Acceleration), Err(BUSY));
 }
 
 #[test]
@@ -182,7 +159,7 @@ fn a_stop_after_an_error_switches_the_part_off() {
     registers.fault.set(Some(NO_ANSWER));
     assert_eq!(
         values(&mut sensor, Quantity::Acceleration),
-        Err(Error::Disconnected)
+        Err(Kind::DeviceUnavailable)
     );
     // This stop fails. The next stop writes again.
     sensor.stop();
@@ -200,7 +177,7 @@ fn another_chip_is_refused_without_a_write() {
     let registers = chip();
     registers.set(WHO_AM_I, &[0x6c]);
     let result = Lsm6dsv16xSensor::new(Bus(&registers), I2CAddress::I2cAddL, NoDelay);
-    assert_eq!(result.err(), Some(Error::Other));
+    assert_eq!(result.err(), Some(Kind::InputOutput));
     assert!(registers.writes.borrow().is_empty());
 }
 

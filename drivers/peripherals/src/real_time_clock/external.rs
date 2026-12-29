@@ -25,7 +25,8 @@
 use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
-use peripherals::real_time_clock::{Error, RealTimeClockController, Time};
+use io_error::Kind;
+use peripherals::real_time_clock::{self, RealTimeClockController, Time};
 use rtcc::{DateTime, DateTimeAccess};
 
 /// Adapter from an `rtcc` chip driver to Xila's real-time clock controller.
@@ -35,7 +36,7 @@ use rtcc::{DateTime, DateTimeAccess};
 /// The mutex is only held for the short take/put-back of the chip: a chip
 /// transaction blocks on its I2C bus and must never run inside a critical
 /// section, so the transaction runs with the chip taken out and a concurrent
-/// access finds the slot empty and fails with [`Error::Busy`]. The chip is
+/// access finds the slot empty and fails with [`real_time_clock::BUSY`]. The chip is
 /// stored by value; a board that also uses the chip elsewhere keeps it in an
 /// `Arc` and implements `DateTimeAccess` on the guard.
 pub struct ExternalRealTimeClock<D> {
@@ -51,20 +52,20 @@ impl<D> ExternalRealTimeClock<D> {
 
     /// Runs `f` with the chip taken out of its slot, so the (blocking) call
     /// never runs inside a critical section. A concurrent access finds the
-    /// slot empty and fails with [`Error::Busy`].
-    fn with_chip<R, E>(&self, f: impl FnOnce(&mut D) -> Result<R, E>) -> Result<R, Error> {
+    /// slot empty and fails with [`real_time_clock::BUSY`].
+    fn with_chip<R, E>(&self, f: impl FnOnce(&mut D) -> Result<R, E>) -> io_error::Result<R> {
         let chip = self.chip.lock(|slot| slot.borrow_mut().take());
         let Some(mut chip) = chip else {
-            return Err(Error::Busy);
+            return Err(real_time_clock::BUSY);
         };
         let result = f(&mut chip);
         self.chip.lock(|slot| *slot.borrow_mut() = Some(chip));
-        result.map_err(|_| Error::Other)
+        result.map_err(|_| Kind::InputOutput)
     }
 }
 
 impl<D: DateTimeAccess + Send + Sync> RealTimeClockController for ExternalRealTimeClock<D> {
-    fn read(&self) -> Result<Option<Time>, Error> {
+    fn read(&self) -> io_error::Result<Option<Time>> {
         let datetime = self.with_chip(|chip| chip.datetime())?;
         // `NaiveDateTime` is interpreted as UTC; both accessors are checked
         // conversions of the same value.
@@ -81,9 +82,9 @@ impl<D: DateTimeAccess + Send + Sync> RealTimeClockController for ExternalRealTi
         Ok(Some(Time::new(seconds, nanoseconds)))
     }
 
-    fn write(&self, time: Time) -> Result<(), Error> {
+    fn write(&self, time: Time) -> io_error::Result<()> {
         let datetime = DateTime::from_timestamp(time.seconds, time.nanoseconds)
-            .ok_or(Error::Invalid)?
+            .ok_or(Kind::InvalidArgument)?
             .naive_utc();
         self.with_chip(|chip| chip.set_datetime(&datetime))
     }
