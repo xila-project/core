@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+bitflags = { version = "2", default-features = false }
 io_error.workspace = true
 device = { workspace = true }
 file_system = { workspace = true }

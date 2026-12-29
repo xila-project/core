@@ -57,13 +57,12 @@ impl Service {
         };
         let mut network = NetworkRights::NONE;
         for right in file.network.iter().flatten() {
-            network = network
-                | match right.as_str() {
-                    "connect" => NetworkRights::CONNECT,
-                    "listen" => NetworkRights::LISTEN,
-                    "resolve" => NetworkRights::RESOLVE,
-                    _ => return None,
-                };
+            network |= match right.as_str() {
+                "connect" => NetworkRights::CONNECT,
+                "listen" => NetworkRights::LISTEN,
+                "resolve" => NetworkRights::RESOLVE,
+                _ => return None,
+            };
         }
         Some(Self {
             executable: file.executable,
@@ -138,6 +137,18 @@ mod tests {
         assert_eq!(service.restart, Restart::Never);
         let rights = NetworkRights::CONNECT | NetworkRights::RESOLVE;
         assert_eq!(service.network, rights);
+    }
+
+    #[test]
+    fn each_network_right_has_its_name() {
+        for (name, right) in [
+            ("connect", NetworkRights::CONNECT),
+            ("listen", NetworkRights::LISTEN),
+            ("resolve", NetworkRights::RESOLVE),
+        ] {
+            let text = alloc::format!(r#"{{"executable":"/a","network":["{name}"]}}"#);
+            assert_eq!(Service::from_json(&text).unwrap().network, right, "{name}");
+        }
     }
 
     #[test]
