@@ -111,9 +111,6 @@ extends = "dev:rust-browser"
 [tasks."localization:host-check"]
 extends = "dev:rust"
 
-[tasks."localization:guest-check"]
-extends = "dev:rust-wasi"
-
 [tasks."clippy:host"]
 extends = "dev:rust-lint"
 
