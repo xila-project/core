@@ -1,47 +1,26 @@
-//! Mount helper for peripheral device nodes.
+//! The mount of peripheral device nodes.
 
 use alloc::boxed::Box;
 use file_system::{CharacterDevice, Path, Permissions};
-use io_error::Result;
+use io_error::{Kind, Result};
 use task::TaskIdentifier;
 use users::GroupIdentifier;
-use virtual_file_system::{ItemStatic, VirtualFileSystem};
+use virtual_file_system::{ItemStatic, VirtualFileSystem, hierarchy::ignore_already_exists_error};
 
 use crate::{PeripheralDevice, PeripheralHandle};
 
-/// Mounts `handle` as a character device at `path`, for example
-/// `/devices/uart/uart0`, with the default device permissions. The caller
-/// chooses the class directory; this helper adds no permission policy beyond
-/// the VFS mount defaults.
+/// Mounts `handle` as a character device at `path`, for example `/devices/watchdog`, with
+/// the default device permissions. For a node of a peripheral class use
+/// [`DeviceClass::mount`], which applies the access of the class.
+///
+/// The virtual file system owns the handle only after a successful mount. When the
+/// mount fails, for example with `AlreadyExists` on an occupied path, the function
+/// drops the handle before it returns the error.
 pub async fn mount_peripheral<H: PeripheralHandle + 'static>(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
     path: impl AsRef<Path>,
     handle: H,
-) -> Result<()> {
-    mount_peripheral_with_permissions(
-        virtual_file_system,
-        task,
-        path,
-        handle,
-        Permissions::DEVICE_DEFAULT,
-    )
-    .await
-}
-
-/// Mounts `handle` as a character device at `path` with explicit `permissions`,
-/// for device classes whose writes are reserved to the mounting user (for
-/// example the real-time clock with [`Permissions::PRIVILEGED_DEVICE`]).
-///
-/// The virtual file system owns the handle only after a successful mount. When the
-/// mount fails, for example with `AlreadyExists` on an occupied path, the function
-/// drops the handle before it returns the error.
-pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
-    virtual_file_system: &VirtualFileSystem,
-    task: TaskIdentifier,
-    path: impl AsRef<Path>,
-    handle: H,
-    permissions: Permissions,
 ) -> Result<()> {
     mount_character_device(
         virtual_file_system,
@@ -49,7 +28,7 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
         path.as_ref(),
         Box::new(PeripheralDevice::new(handle)),
         None,
-        permissions,
+        Permissions::DEVICE_DEFAULT,
     )
     .await
 }
@@ -57,7 +36,7 @@ pub async fn mount_peripheral_with_permissions<H: PeripheralHandle + 'static>(
 /// Mounts `device` with `group`, or with the primary group of the mounting user.
 ///
 /// Not generic: a firmware with several peripheral classes has one copy (Core #1333).
-pub(crate) async fn mount_character_device(
+async fn mount_character_device(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
     path: &Path,
@@ -89,54 +68,61 @@ pub(crate) async fn mount_character_device(
     result
 }
 
-#[cfg(any(
-    feature = "adc",
-    feature = "can",
-    feature = "dac",
-    feature = "gpio",
-    feature = "human-interface",
-    feature = "i2s",
-    feature = "led-strip",
-    feature = "one_wire",
-    feature = "pwm",
-    feature = "sensor",
-    feature = "uart",
-    feature = "usb-device",
-))]
-pub(crate) fn device_path(directory: &Path, name: &str) -> Result<file_system::PathOwned> {
-    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
-        return Err(io_error::Kind::InvalidPath);
-    }
+/// Where the nodes of a peripheral class are mounted, and who can open them.
+pub trait DeviceClass: PeripheralHandle + Sized + 'static {
+    /// The directory of the class, for example `/devices/adc`.
+    const DIRECTORY: &'static Path;
+    /// The group of the nodes. `None` selects the primary group of the mounting user.
+    const GROUP: Option<GroupIdentifier> = None;
+    const PERMISSIONS: Permissions = Permissions::DEVICE_DEFAULT;
 
-    directory.join(name).ok_or(io_error::Kind::InvalidPath)
+    /// Mounts the handle with the name `name` in the directory of the class, for example
+    /// `/devices/adc/adc0`, always with the access of the class. Creates `/devices` and the
+    /// directory of the class when they do not exist.
+    ///
+    /// `name` must be a single path component, otherwise the result is `InvalidPath`. When
+    /// the mount fails, the handle is dropped before the error is returned.
+    fn mount(
+        self,
+        virtual_file_system: &VirtualFileSystem,
+        task: TaskIdentifier,
+        name: &str,
+    ) -> impl Future<Output = Result<()>> {
+        mount_in_directory(
+            virtual_file_system,
+            task,
+            (Self::DIRECTORY, name),
+            Box::new(PeripheralDevice::new(self)),
+            Self::GROUP,
+            Self::PERMISSIONS,
+        )
+    }
 }
 
-#[cfg(any(
-    feature = "adc",
-    feature = "can",
-    feature = "dac",
-    feature = "gpio",
-    feature = "human-interface",
-    feature = "i2s",
-    feature = "led-strip",
-    feature = "one_wire",
-    feature = "pwm",
-    feature = "real-time-clock",
-    feature = "sensor",
-    feature = "uart",
-    feature = "usb-device",
-))]
-pub(crate) async fn prepare_device_directory(
+/// Not generic: a firmware with several peripheral classes has one copy.
+pub(crate) async fn mount_in_directory(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
-    directory: &Path,
+    (directory, name): (&Path, &str),
+    device: Box<dyn CharacterDevice>,
+    group: Option<GroupIdentifier>,
+    permissions: Permissions,
 ) -> Result<()> {
-    use virtual_file_system::hierarchy::ignore_already_exists_error;
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
+        return Err(Kind::InvalidPath);
+    }
+    let path = directory.join(name).ok_or(Kind::InvalidPath)?;
 
-    ignore_already_exists_error(
-        virtual_file_system
-            .create_directory(task, &Path::DEVICES)
-            .await,
-    )?;
-    ignore_already_exists_error(virtual_file_system.create_directory(task, &directory).await)
+    for directory in [Path::DEVICES, directory] {
+        ignore_already_exists_error(virtual_file_system.create_directory(task, &directory).await)?;
+    }
+    mount_character_device(
+        virtual_file_system,
+        task,
+        path.as_ref(),
+        device,
+        group,
+        permissions,
+    )
+    .await
 }

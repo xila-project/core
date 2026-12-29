@@ -16,7 +16,7 @@ use std::{
 use device::gpio::{
     ABI_VERSION, CONFIGURE, ConfigureAbi, GET_CAPABILITIES, GET_LEVEL, RELEASE, VersionAbi,
 };
-use drivers_peripherals::gpio::mount_gpio;
+use drivers_peripherals::{DeviceClass, gpio::GpioHandle};
 use file_system::{AccessFlags, Flags, ReadyEvents, StateFlags, readiness::ReadinessWaiter};
 use io_error::Kind;
 use peripherals::gpio::{GpioMock, LineCapabilities, LineId, PinState};
@@ -93,7 +93,8 @@ async fn line(
 ) {
     let (task, virtual_file_system) = initialize().await;
     let controller = Box::leak(Box::new(GpioMock::new([CAPABILITIES])));
-    mount_gpio(virtual_file_system, task, "pin0", controller, LINE)
+    GpioHandle::new(controller, LINE)
+        .mount(virtual_file_system, task, "pin0")
         .await
         .unwrap();
     let flags = Flags::new(AccessFlags::READ_WRITE, None, state);

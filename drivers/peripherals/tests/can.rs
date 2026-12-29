@@ -18,7 +18,7 @@ use device::can::{
     GET_CAPABILITIES, GET_CONFIGURATION, MODE_LISTEN_ONLY, MODE_NORMAL, ModeAbi, RECOVER_BUS_OFF,
     SET_CONFIGURATION, SET_FILTERS, SET_MODE, STATE_BUS_OFF, STATE_ERROR_ACTIVE, VersionAbi,
 };
-use drivers_peripherals::can::mount_can;
+use drivers_peripherals::{DeviceClass, can::CanHandle};
 use file_system::{ReadyEvents, readiness::ReadinessWaiter};
 use io_error::Kind;
 use peripherals::can::{
@@ -70,15 +70,11 @@ async fn vfs_transfers_one_frame_and_notifies_readiness() {
     let (task, vfs) = initialize().await;
     let bus = Box::leak(Box::new(MockCanBus::<2>::new()));
     for (index, name) in ["can0", "can1"].into_iter().enumerate() {
-        mount_can(
-            vfs,
-            task,
-            name,
-            bus.controller(index).unwrap(),
-            CONFIGURATION,
-        )
-        .await
-        .unwrap();
+        CanHandle::new(bus.controller(index).unwrap(), CONFIGURATION)
+            .unwrap()
+            .mount(vfs, task, name)
+            .await
+            .unwrap();
     }
     let mut sender = open(vfs, task, "/devices/can/can0").await.unwrap();
     let mut receiver = open(vfs, task, "/devices/can/can1").await.unwrap();
@@ -149,7 +145,9 @@ async fn vfs_transfers_one_frame_and_notifies_readiness() {
 async fn controls_forward_configuration_filters_and_bus_status() {
     let (task, vfs) = initialize().await;
     let bus = Box::leak(Box::new(MockCanBus::<2, 2, 1>::new()));
-    mount_can(vfs, task, "can0", bus.controller(0).unwrap(), CONFIGURATION)
+    CanHandle::new(bus.controller(0).unwrap(), CONFIGURATION)
+        .unwrap()
+        .mount(vfs, task, "can0")
         .await
         .unwrap();
     let mut peer = bus.controller(1).unwrap();

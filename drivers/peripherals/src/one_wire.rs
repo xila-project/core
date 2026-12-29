@@ -176,19 +176,7 @@ fn map_error(error: Error) -> Kind {
     }
 }
 
-/// Mounts the bus at `/devices/one_wire/<name>`. The name must be one path
-/// component, such as `one_wire0`.
 #[cfg(feature = "vfs")]
-pub async fn mount_one_wire<B: Bus + Send + 'static>(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    bus: B,
-) -> Result<()> {
-    use file_system::Path;
-
-    let path = crate::mount::device_path(Path::ONE_WIRE_DEVICES, name)?;
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::ONE_WIRE_DEVICES)
-        .await?;
-    crate::mount_peripheral(virtual_file_system, task, path, OneWireHandle::new(bus)).await
+impl<B: Bus + Send + 'static> crate::DeviceClass for OneWireHandle<B> {
+    const DIRECTORY: &'static file_system::Path = file_system::Path::ONE_WIRE_DEVICES;
 }

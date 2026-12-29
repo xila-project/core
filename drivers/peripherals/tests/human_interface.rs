@@ -19,7 +19,7 @@ use device::human_interface::{
     ABI_VERSION, EMULATION_PATH, GET_STATUS, INDICATOR_CAPS_LOCK, MESSAGE_SIZE, Message, Modifiers,
     MouseButtons, StatusAbi, VersionAbi, keyboard, system,
 };
-use drivers_peripherals::human_interface::mount_human_interface;
+use drivers_peripherals::{DeviceClass, human_interface::HumanInterfaceHandle};
 use io_error::Kind;
 use peripherals::human_interface::{
     Error as ControllerError, HumanInterfaceController, REPORT_IDENTIFIER_CONSUMER,
@@ -79,7 +79,8 @@ async fn mounted_node_forwards_messages_as_reports_and_rejects_invalid_writes() 
     let controller = SharedController::default();
     controller.state.lock().unwrap().connected = true;
     controller.state.lock().unwrap().indicators = INDICATOR_CAPS_LOCK;
-    mount_human_interface(vfs, task, "emulation", controller.clone())
+    HumanInterfaceHandle::new(controller.clone())
+        .mount(vfs, task, "emulation")
         .await
         .unwrap();
 
@@ -192,7 +193,8 @@ async fn controller_failures_map_to_file_system_errors() {
 
     let controller = SharedController::default();
     controller.state.lock().unwrap().fail_with = Some(ControllerError::NotConnected);
-    mount_human_interface(vfs, task, "emulation", controller.clone())
+    HumanInterfaceHandle::new(controller.clone())
+        .mount(vfs, task, "emulation")
         .await
         .unwrap();
 
@@ -244,17 +246,20 @@ async fn controller_failures_map_to_file_system_errors() {
 async fn mounting_twice_or_with_a_bad_name_is_refused() {
     let (task, vfs) = initialize().await;
 
-    mount_human_interface(vfs, task, "emulation", SharedController::default())
+    HumanInterfaceHandle::new(SharedController::default())
+        .mount(vfs, task, "emulation")
         .await
         .unwrap();
     assert!(
-        mount_human_interface(vfs, task, "emulation", SharedController::default())
+        HumanInterfaceHandle::new(SharedController::default())
+            .mount(vfs, task, "emulation")
             .await
             .is_err()
     );
     for bad_name in ["", ".", "..", "a/b"] {
         assert_eq!(
-            mount_human_interface(vfs, task, bad_name, SharedController::default())
+            HumanInterfaceHandle::new(SharedController::default())
+                .mount(vfs, task, bad_name)
                 .await
                 .err(),
             Some(Kind::InvalidPath)
@@ -265,7 +270,8 @@ async fn mounting_twice_or_with_a_bad_name_is_refused() {
 #[task::test]
 async fn only_the_sudo_group_opens_the_node() {
     let (task, vfs) = initialize().await;
-    mount_human_interface(vfs, task, "emulation", SharedController::default())
+    HumanInterfaceHandle::new(SharedController::default())
+        .mount(vfs, task, "emulation")
         .await
         .unwrap();
     let node = vfs.get_statistics(&EMULATION_PATH).await.unwrap();

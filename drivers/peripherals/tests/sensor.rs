@@ -6,7 +6,7 @@ use device::sensor::{
     self, ABI_VERSION, CapabilitiesAbi, GET_CAPABILITIES, QuantityAbi, READING_SIZE,
     SELECT_QUANTITY,
 };
-use drivers_peripherals::sensor::mount_sensor;
+use drivers_peripherals::{DeviceClass, sensor::SensorHandle};
 use file_system::{AccessFlags, Flags, ReadyEvents, readiness::ReadinessWaiter};
 use io_error::Kind;
 use peripherals::sensor::{Error, Quantity, Sample, SamplingLimits, Sensor, SensorMock};
@@ -54,7 +54,8 @@ async fn read_every_quantity_through_a_read_only_descriptor() {
         (Quantity::AngularVelocity, [-500, 250, 750]),
     ];
     let (task, system) = initialize().await;
-    mount_sensor(system, task, "test", SensorMock::new(CHANNELS, &CONNECTED))
+    SensorHandle::new(SensorMock::new(CHANNELS, &CONNECTED))
+        .mount(system, task, "test")
         .await
         .unwrap();
     let mut file = File::open(
@@ -127,7 +128,8 @@ async fn failed_requests_and_reads_preserve_the_selection_and_sample() {
         (Quantity::Pressure, [100, 0, 0]),
     ];
     let (task, system) = initialize().await;
-    mount_sensor(system, task, "test", SensorMock::new(CHANNELS, &CONNECTED))
+    SensorHandle::new(SensorMock::new(CHANNELS, &CONNECTED))
+        .mount(system, task, "test")
         .await
         .unwrap();
     let mut file = open(system, task, PATH).await.unwrap();
@@ -186,7 +188,8 @@ async fn two_readers_share_one_opening_until_the_last_close() {
     static CONNECTED: AtomicBool = AtomicBool::new(true);
     static CHANNELS: &[(Quantity, [i32; 3])] = &[(Quantity::Pressure, [100_000_000, 0, 0])];
     let (task, system) = initialize().await;
-    mount_sensor(system, task, "test", SensorMock::new(CHANNELS, &CONNECTED))
+    SensorHandle::new(SensorMock::new(CHANNELS, &CONNECTED))
+        .mount(system, task, "test")
         .await
         .unwrap();
     let mut first = open(system, task, PATH).await.unwrap();
@@ -262,7 +265,10 @@ async fn a_poll_waits_for_a_conversion() {
     }
 
     let (task, system) = initialize().await;
-    mount_sensor(system, task, "test", Slow).await.unwrap();
+    SensorHandle::new(Slow)
+        .mount(system, task, "test")
+        .await
+        .unwrap();
     let mut file = open(system, task, PATH).await.unwrap();
     let probe = file.as_synchronous_file_mut().readiness();
     // Without a selection a read fails at once, so a poll does not wait.
@@ -364,7 +370,8 @@ async fn the_last_close_stops_a_sensor_and_discards_its_result() {
     }
 
     let (task, system) = initialize().await;
-    mount_sensor(system, task, "test", Continuous { result: None })
+    SensorHandle::new(Continuous { result: None })
+        .mount(system, task, "test")
         .await
         .unwrap();
     let selection = request(sensor::TEMPERATURE);
@@ -428,7 +435,10 @@ async fn a_poll_of_a_sensor_without_readiness_is_not_precise() {
     }
 
     let (task, system) = initialize().await;
-    mount_sensor(system, task, "test", Starting).await.unwrap();
+    SensorHandle::new(Starting)
+        .mount(system, task, "test")
+        .await
+        .unwrap();
     let mut file = open(system, task, PATH).await.unwrap();
     file.control(SELECT_QUANTITY, &request(sensor::TEMPERATURE))
         .await

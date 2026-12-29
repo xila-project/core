@@ -220,28 +220,11 @@ fn map_error(error: PwmError) -> Kind {
     }
 }
 
-/// Mounts `controller` channel `channel` at `/devices/pwm/<name>`, creating
-/// `/devices` and `/devices/pwm` when they do not exist. `name` must be a single
-/// path component such as `pwm0`. The channel is opened here, so a busy or
-/// missing channel fails the mount.
 #[cfg(feature = "vfs")]
-pub async fn mount_pwm<C>(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    controller: &'static C,
-    channel: ChannelId,
-) -> io_error::Result<()>
+impl<C> crate::DeviceClass for PwmHandle<'static, C>
 where
-    C: PwmController + Sync + 'static,
+    C: PwmController + Sync,
     C::Channel<'static>: Send,
 {
-    use file_system::Path;
-
-    let path = crate::mount::device_path(Path::PWM_DEVICES, name)?;
-    let handle = PwmHandle::new(controller, channel)?;
-
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::PWM_DEVICES).await?;
-
-    crate::mount_peripheral(virtual_file_system, task, path, handle).await
+    const DIRECTORY: &'static file_system::Path = file_system::Path::PWM_DEVICES;
 }

@@ -258,22 +258,7 @@ fn notify_readiness() {
     file_system::readiness::notify_readiness();
 }
 
-/// Mounts `controller` at `/devices/i2s/<name>`, creating `/devices` and
-/// `/devices/i2s` when they do not exist. `name` must be a single path
-/// component such as `amplifier`.
 #[cfg(feature = "vfs")]
-pub async fn mount_i2s<C>(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    controller: C,
-) -> Result<()>
-where
-    C: I2sController + Send + 'static,
-{
-    use file_system::Path;
-
-    let path = crate::mount::device_path(Path::I2S_DEVICES, name)?;
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::I2S_DEVICES).await?;
-    crate::mount_peripheral(virtual_file_system, task, path, I2sHandle::new(controller)).await
+impl<C: I2sController + Send + 'static> crate::DeviceClass for I2sHandle<C> {
+    const DIRECTORY: &'static file_system::Path = file_system::Path::I2S_DEVICES;
 }

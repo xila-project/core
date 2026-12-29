@@ -191,7 +191,7 @@ fn a_copy_that_does_not_finish_is_an_error() {
     assert_eq!(*registers.writes.borrow(), [(0xe0, 0xb6)]);
 }
 
-/// `mount_sensor` needs a sensor that can move to another thread.
+/// `SensorHandle` needs a sensor that can move to another thread.
 const fn _can_be_mounted<I>()
 where
     I: embedded_hal::i2c::I2c + Send + 'static,

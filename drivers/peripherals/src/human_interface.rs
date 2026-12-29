@@ -177,46 +177,19 @@ fn map_error(error: ControllerError) -> Kind {
     }
 }
 
-/// Mounts `controller` at `/devices/human_interface/<name>` (for example `emulation`),
-/// creating `/devices` and `/devices/human_interface` when they do not exist. `name` must be
-/// a single path component. The task must run as root, which then owns the node. Only root and
-/// the members of the `sudo` group can open the node.
 #[cfg(feature = "vfs")]
-pub async fn mount_human_interface<C>(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    controller: C,
-) -> io_error::Result<()>
-where
-    C: HumanInterfaceController + Send + 'static,
-{
-    use file_system::{Path, Permission, Permissions, Special};
+impl<C: HumanInterfaceController + Send + 'static> crate::DeviceClass for HumanInterfaceHandle<C> {
+    const DIRECTORY: &'static file_system::Path = file_system::Path::HUMAN_INTERFACE_DEVICES;
 
-    let path = crate::mount::device_path(Path::HUMAN_INTERFACE_DEVICES, name)?;
-    let handle = HumanInterfaceHandle::new(controller);
-
-    crate::mount::prepare_device_directory(
-        virtual_file_system,
-        task,
-        Path::HUMAN_INTERFACE_DEVICES,
-    )
-    .await?;
-
-    crate::mount::mount_character_device(
-        virtual_file_system,
-        task,
-        path.as_ref(),
-        alloc::boxed::Box::new(crate::PeripheralDevice::new(handle)),
-        Some(users::names::SUDO_GROUP_IDENTIFIER),
-        Permissions::new(
-            Permission::READ_WRITE,
-            Permission::READ_WRITE,
-            Permission::empty(),
-            Special::NONE,
-        ),
-    )
-    .await
+    /// Only root and the members of the `sudo` group can open the node. The mounting task
+    /// must run as root, which then owns the node.
+    const GROUP: Option<users::GroupIdentifier> = Some(users::names::SUDO_GROUP_IDENTIFIER);
+    const PERMISSIONS: file_system::Permissions = file_system::Permissions::new(
+        file_system::Permission::READ_WRITE,
+        file_system::Permission::READ_WRITE,
+        file_system::Permission::empty(),
+        file_system::Special::NONE,
+    );
 }
 
 #[cfg(test)]

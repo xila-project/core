@@ -9,7 +9,7 @@ mod support;
 use alloc::boxed::Box;
 
 use device::dac::{ABI_VERSION, DISABLE, GET_INFO, InfoAbi, VersionAbi};
-use drivers_peripherals::dac::mount_dac;
+use drivers_peripherals::{DeviceClass, dac::DacHandle};
 use io_error::Kind;
 use peripherals::dac::{DacController, DacMock, Error};
 use support::{initialize, open};
@@ -43,7 +43,10 @@ impl DacController for SharedDac {
 async fn writes_set_the_output_code_and_disable_clears_it() {
     let (task, vfs) = initialize().await;
     let mock: &'static DacMock = Box::leak(Box::new(DacMock::new(8)));
-    mount_dac(vfs, task, "dac0", SharedDac(mock)).await.unwrap();
+    DacHandle::new(SharedDac(mock))
+        .mount(vfs, task, "dac0")
+        .await
+        .unwrap();
 
     let mut file = open(vfs, task, "/devices/dac/dac0").await.unwrap();
 
@@ -69,7 +72,7 @@ async fn writes_set_the_output_code_and_disable_clears_it() {
 async fn info_reports_resolution_and_rejects_bad_abi_headers() {
     let (task, vfs) = initialize().await;
     let dac = DacMock::new(12);
-    mount_dac(vfs, task, "dac1", dac).await.unwrap();
+    DacHandle::new(dac).mount(vfs, task, "dac1").await.unwrap();
 
     let mut file = open(vfs, task, "/devices/dac/dac1").await.unwrap();
     assert_eq!(

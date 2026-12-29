@@ -260,11 +260,15 @@ impl<C: SpiController + Sync + 'static> PeripheralHandle for SpiDevice<C> {
     }
 }
 
+#[cfg(feature = "vfs")]
+impl<C: SpiController + Sync + 'static> crate::DeviceClass for SpiDevice<C> {
+    const DIRECTORY: &'static file_system::Path = file_system::Path::SPI_DEVICES;
+}
+
 /// Mounts the SPI device `spi<bus>.<chip_select>` at `/devices/spi/spi<bus>.<chip_select>`.
 ///
-/// Creates `/devices` and `/devices/spi` when missing. `config` is the initial
-/// device configuration. A chip select without an endpoint on the bus fails
-/// on first use with `NotFound`, not at mount time.
+/// `config` is the initial device configuration. A chip select without an endpoint on the
+/// bus fails on first use with `NotFound`, not at mount time.
 #[cfg(feature = "vfs")]
 pub async fn mount_spi_device<C>(
     virtual_file_system: &virtual_file_system::VirtualFileSystem,
@@ -273,27 +277,13 @@ pub async fn mount_spi_device<C>(
     chip_select: u8,
     controller: &'static C,
     config: DeviceConfig,
-) -> io_error::Result<()>
+) -> Result<()>
 where
     C: SpiController + Sync + 'static,
 {
-    use file_system::Path;
-
-    for directory in [Path::DEVICES, Path::SPI_DEVICES] {
-        match virtual_file_system.create_directory(task, &directory).await {
-            Ok(()) | Err(io_error::Kind::AlreadyExists) => {}
-            Err(error) => return Err(error),
-        }
-    }
-
-    let path = alloc::format!("{}/spi{bus}.{chip_select}", Path::SPI_DEVICES.as_str());
-    crate::mount_peripheral(
-        virtual_file_system,
-        task,
-        path.as_str(),
-        SpiDevice::new(controller, ChipSelect::new(chip_select), config),
-    )
-    .await
+    let name = alloc::format!("spi{bus}.{chip_select}");
+    let device = SpiDevice::new(controller, ChipSelect::new(chip_select), config);
+    crate::DeviceClass::mount(device, virtual_file_system, task, &name).await
 }
 
 #[cfg(test)]

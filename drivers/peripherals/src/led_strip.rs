@@ -162,17 +162,7 @@ fn map_error(error: Error) -> Kind {
     }
 }
 
-/// Mounts `controller` at `/devices/led/<name>`.
 #[cfg(feature = "vfs")]
-pub async fn mount_led_strip<C: LedStrip + Send + 'static>(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    controller: C,
-) -> Result<()> {
-    use file_system::Path;
-    let path = crate::mount::device_path(Path::LED_DEVICES, name)?;
-    let handle = LedStripHandle::new(controller)?;
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::LED_DEVICES).await?;
-    crate::mount_peripheral(virtual_file_system, task, path, handle).await
+impl<C: LedStrip + Send + 'static> crate::DeviceClass for LedStripHandle<C> {
+    const DIRECTORY: &'static file_system::Path = file_system::Path::LED_DEVICES;
 }

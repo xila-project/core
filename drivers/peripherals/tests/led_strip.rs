@@ -6,7 +6,7 @@ use device::led_strip::{
     ABI_VERSION, BrightnessAbi, CHIP_SK6812_RGBW, CHIP_WS2812, COLOR_ORDER_BGR, COLOR_ORDER_GRB,
     COLOR_ORDER_GRBW, DEFAULT_BRIGHTNESS, GET_INFO, InfoAbi, SET_BRIGHTNESS, VersionAbi,
 };
-use drivers_peripherals::led_strip::mount_led_strip;
+use drivers_peripherals::{DeviceClass, led_strip::LedStripHandle};
 use file_system::{ReadyEvents, readiness::ReadinessWaiter};
 use io_error::Kind;
 use peripherals::led_strip::{
@@ -56,31 +56,28 @@ async fn led_strip_scaling_readiness_and_exclusive_open() {
     static RGBW: LedStripMockState<4> = LedStripMockState::new();
     static BGR: LedStripMockState<3> = LedStripMockState::new();
     let (task, system) = initialize().await;
-    mount_led_strip(
-        system,
-        task,
-        "status",
-        LedStripMock::new(strip_config(2, ColorOrder::Grb, ChipType::Ws2812), &GRB),
-    )
+    LedStripHandle::new(LedStripMock::new(
+        strip_config(2, ColorOrder::Grb, ChipType::Ws2812),
+        &GRB,
+    ))
+    .unwrap()
+    .mount(system, task, "status")
     .await
     .unwrap();
-    mount_led_strip(
-        system,
-        task,
-        "rgbw",
-        LedStripMock::new(
-            strip_config(1, ColorOrder::Grbw, ChipType::Sk6812Rgbw),
-            &RGBW,
-        ),
-    )
+    LedStripHandle::new(LedStripMock::new(
+        strip_config(1, ColorOrder::Grbw, ChipType::Sk6812Rgbw),
+        &RGBW,
+    ))
+    .unwrap()
+    .mount(system, task, "rgbw")
     .await
     .unwrap();
-    mount_led_strip(
-        system,
-        task,
-        "bgr",
-        LedStripMock::new(strip_config(1, ColorOrder::Bgr, ChipType::Ws2812), &BGR),
-    )
+    LedStripHandle::new(LedStripMock::new(
+        strip_config(1, ColorOrder::Bgr, ChipType::Ws2812),
+        &BGR,
+    ))
+    .unwrap()
+    .mount(system, task, "bgr")
     .await
     .unwrap();
     let mut file = open(system, task, PATH).await.unwrap();

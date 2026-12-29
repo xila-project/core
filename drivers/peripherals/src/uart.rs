@@ -421,18 +421,11 @@ pub async fn mount_uart<U>(
 where
     U: UartControl + Send + 'static,
 {
-    use file_system::Path;
-
-    let path = crate::mount::device_path(Path::UART_DEVICES, name)?;
-    let handle = UartHandle::new(uart)?;
-
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::UART_DEVICES).await?;
-
-    crate::mount::mount_character_device(
+    crate::mount::mount_in_directory(
         virtual_file_system,
         task,
-        path.as_ref(),
-        alloc::boxed::Box::new(handle),
+        (file_system::Path::UART_DEVICES, name),
+        alloc::boxed::Box::new(UartHandle::new(uart)?),
         None,
         file_system::Permissions::DEVICE_DEFAULT,
     )

@@ -6,7 +6,7 @@ use device::one_wire::{
     ABI_VERSION, MAX_TRANSFER_BYTES, RESET, SEARCH, SELECT_ROM, SKIP_ROM, SearchInputAbi,
     SelectRomAbi, VersionAbi,
 };
-use drivers_peripherals::one_wire::mount_one_wire;
+use drivers_peripherals::{DeviceClass, one_wire::OneWireHandle};
 use io_error::Kind;
 use peripherals::one_wire::{MockBus, MockDevice, RomCode, crc8};
 use support::{initialize, open};
@@ -30,7 +30,10 @@ async fn search_and_transfer_through_the_device_node() {
         MockDevice::new(rom(2), 320, true),
     ]);
     let path = "/devices/one_wire/one_wire0";
-    mount_one_wire(vfs, task, "one_wire0", bus).await.unwrap();
+    OneWireHandle::new(bus)
+        .mount(vfs, task, "one_wire0")
+        .await
+        .unwrap();
     let mut file = open(vfs, task, path).await.unwrap();
     assert_eq!(open(vfs, task, path).await.err(), Some(Kind::ResourceBusy));
     assert_eq!(file.write(&[0xBE]).await, Err(Kind::NotConnected));
@@ -89,7 +92,10 @@ async fn search_and_transfer_through_the_device_node() {
 async fn skip_reset_and_invalid_search_requests() {
     let (task, vfs) = initialize().await;
     let bus = MockBus::new([MockDevice::new(rom(1), 320, false)]);
-    mount_one_wire(vfs, task, "one_wire1", bus).await.unwrap();
+    OneWireHandle::new(bus)
+        .mount(vfs, task, "one_wire1")
+        .await
+        .unwrap();
     let mut file = open(vfs, task, "/devices/one_wire/one_wire1")
         .await
         .unwrap();
