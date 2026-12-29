@@ -296,6 +296,13 @@ fn messages_match_the_test_vectors() {
                 value: "wt32-sc01-plus",
             },
         ),
+        (
+            "failure_no_space",
+            Message::Failure {
+                code: FailureCode::NoSpace,
+                text: "full",
+            },
+        ),
     ];
     let vectors: Vec<_> = include_str!("../vectors.txt").lines().collect();
     assert_eq!(vectors.len(), messages.len());
@@ -480,6 +487,7 @@ fn the_wire_values_do_not_change() {
         (FailureCode::SizeMismatch, 4),
         (FailureCode::Failed, 5),
         (FailureCode::AuthenticationFailed, 6),
+        (FailureCode::NoSpace, 7),
     ] {
         let message = Message::Failure { code, text: "" };
         let length = message.encode(&mut body).unwrap();
