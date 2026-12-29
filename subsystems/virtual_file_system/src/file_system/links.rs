@@ -1,9 +1,10 @@
 use super::VirtualFileSystem;
+use super::entry::Entry;
 use super::utilities::LookupRoot;
 use ::file_system::{Permission, Permissions, SynchronousOperations};
 use alloc::borrow::ToOwned;
 use file_system::BaseOperations;
-use file_system::{AccessFlags, AttributeFlags, Attributes, Context, Flags, Kind, Path};
+use file_system::{AccessFlags, AttributeFlags, Attributes, Context, Kind, Path};
 use io_error::Result;
 use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
@@ -109,11 +110,9 @@ impl VirtualFileSystem {
                 Err(error) => return Err(error),
             }
 
-            let relative_link = resolved_link.relative_path(&file_systems)?;
-            let stage_parent = relative_link
-                .go_parent()
-                .ok_or(io_error::Kind::InvalidPath)?;
-            let (time, _, _) = self.get_time_user_group(task).await?;
+            let link = resolved_link.entry(&file_systems)?;
+            let stage_parent = link.path.go_parent().ok_or(io_error::Kind::InvalidPath)?;
+            let time = self.get_time()?;
             let attributes = Attributes::new()
                 .set_kind(Kind::SymbolicLink)
                 .set_user(user)
@@ -123,9 +122,11 @@ impl VirtualFileSystem {
                 .set_modification(time)
                 .set_access(time)
                 .set_status(time);
+            let mask = attributes
+                .get_mask()
+                .intersection(target_file_system.writable_attributes());
+            let attributes = attributes.set_mask(mask);
 
-            let mut published = false;
-            let mut last_error = io_error::Kind::AlreadyExists;
             for attempt in 0..64 {
                 // The first candidates stay deterministic for simple
                 // collision handling. Time-qualified candidates make stale
@@ -137,123 +138,29 @@ impl VirtualFileSystem {
                 } else {
                     alloc::format!(".xila-link-stage-{}-{}", time.as_u64(), attempt - 8)
                 };
-                if let Some(parent) = resolved_link.parent_directory.as_ref() {
-                    let entry_name = resolved_link.entry_name(&file_systems)?;
-                    let stage_attributes = attributes.clone().set_mask(
-                        attributes
-                            .get_mask()
-                            .intersection(target_file_system.writable_attributes()),
-                    );
-                    match target_file_system.create_file_entry(
-                        parent.context(),
-                        &stage_name,
-                        &stage_attributes,
-                    ) {
-                        Ok(()) => {}
-                        Err(io_error::Kind::AlreadyExists) => continue,
-                        Err(error) => return Err(error),
-                    }
-                    let result = async {
-                        let mut context = Context::new_empty();
-                        target_file_system.lookup_file_entry(
-                            parent.context(),
-                            &stage_name,
-                            &mut context,
-                            Flags::from(AccessFlags::Write),
-                        )?;
-                        let write = target_file_system.write_sync(
-                            &mut context,
-                            target.as_str().as_bytes(),
-                            0,
-                        );
-                        let flush = target_file_system.flush_sync(&mut context);
-                        let close = BaseOperations::close(target_file_system, &mut context);
-                        let written = write?;
-                        flush?;
-                        close?;
-                        if written != target.get_length() {
-                            return Err(io_error::Kind::InputOutput);
-                        }
-                        // The stage entry was created with the final attributes
-                        // already persisted, so no second metadata commit here.
-                        target_file_system.rename_entry(
-                            parent.context(),
-                            &stage_name,
-                            parent.context(),
-                            entry_name,
-                        )
-                    }
-                    .await;
-                    match result {
-                        Ok(()) => {
-                            published = true;
-                            break;
-                        }
-                        Err(error) => {
-                            last_error = error;
-                            let _ = target_file_system.remove_entry(parent.context(), &stage_name);
-                            break;
-                        }
-                    }
-                } else {
-                    let stage_path = stage_parent
-                        .to_owned()
-                        .join(Path::from_str(&stage_name))
-                        .ok_or(io_error::Kind::InvalidPath)?;
-                    let stage_attributes = attributes.clone().set_mask(
-                        attributes
-                            .get_mask()
-                            .intersection(target_file_system.writable_attributes()),
-                    );
-                    match target_file_system.create_file(&stage_path, &stage_attributes) {
-                        Ok(()) => {}
-                        Err(io_error::Kind::AlreadyExists) => continue,
-                        Err(error) => return Err(error),
-                    }
-
-                    let result = async {
-                        let mut context = Context::new_empty();
-                        target_file_system.lookup_file(
-                            &mut context,
-                            &stage_path,
-                            Flags::from(AccessFlags::Write),
-                        )?;
-                        let write = target_file_system.write_sync(
-                            &mut context,
-                            target.as_str().as_bytes(),
-                            0,
-                        );
-                        let flush = target_file_system.flush_sync(&mut context);
-                        let close = BaseOperations::close(target_file_system, &mut context);
-                        let written = write?;
-                        flush?;
-                        close?;
-                        if written != target.get_length() {
-                            return Err(io_error::Kind::InputOutput);
-                        }
-
-                        // The stage entry was created with the final attributes
-                        // already persisted, so no second metadata commit here.
-                        target_file_system.rename(&stage_path, relative_link)
-                    }
-                    .await;
-
-                    match result {
-                        Ok(()) => {
-                            published = true;
-                            break;
-                        }
-                        Err(error) => {
-                            last_error = error;
-                            let _ = target_file_system.remove(&stage_path);
-                            break;
-                        }
-                    }
+                let stage_path = stage_parent
+                    .to_owned()
+                    .join(Path::from_str(&stage_name))
+                    .ok_or(io_error::Kind::InvalidPath)?;
+                let stage = Entry {
+                    path: &stage_path,
+                    ..link
+                };
+                match stage.create_file(&attributes) {
+                    Ok(()) => {}
+                    Err(io_error::Kind::AlreadyExists) => continue,
+                    Err(error) => return Err(error),
                 }
+                let result = Self::write_stage(stage, target)
+                    // The stage entry was created with the final attributes
+                    // already persisted, so no second metadata commit here.
+                    .and_then(|()| stage.rename(&link));
+                if result.is_err() {
+                    let _ = stage.remove();
+                }
+                return result;
             }
-            if !published {
-                return Err(last_error);
-            }
+            Err(io_error::Kind::AlreadyExists)
         } else {
             // Native symlink support is an adapter detail for filesystems such
             // as HostFS that cannot persist Xila Kind metadata on ordinary files.
@@ -297,22 +204,26 @@ impl VirtualFileSystem {
                         | AttributeFlags::Group
                         | AttributeFlags::Permissions,
                 );
-            if let Some(parent) = resolved_link.parent_directory.as_ref() {
-                let entry_name = resolved_link.entry_name(&file_systems)?;
-                target_file_system.create_symlink_entry(
-                    native_target,
-                    parent.context(),
-                    entry_name,
-                    &symlink_attributes,
-                )?;
-            } else {
-                let relative_link = resolved_link.relative_path(&file_systems)?;
-                target_file_system.create_symlink(
-                    native_target,
-                    relative_link,
-                    &symlink_attributes,
-                )?;
-            }
+            resolved_link
+                .entry(&file_systems)?
+                .create_symlink(native_target, &symlink_attributes)
+        }
+    }
+
+    /// Write the target of a link into its staged file.
+    fn write_stage(stage: Entry<'_>, target: &Path) -> Result<()> {
+        let mut context = Context::new_empty();
+        stage.open_file(&mut context, AccessFlags::Write.into())?;
+        let write = stage
+            .file_system
+            .write_sync(&mut context, target.as_str().as_bytes(), 0);
+        let flush = stage.file_system.flush_sync(&mut context);
+        let close = BaseOperations::close(stage.file_system, &mut context);
+        let written = write?;
+        flush?;
+        close?;
+        if written != target.get_length() {
+            return Err(io_error::Kind::InputOutput);
         }
         Ok(())
     }
@@ -387,53 +298,9 @@ impl VirtualFileSystem {
         if size > MAX_SYMLINK_TARGET_LENGTH || size > buffer.len() {
             return Err(io_error::Kind::NameTooLong);
         }
-        let target_file_system = file_systems[resolved_link.mount_index].file_system;
-        if let Some(parent) = resolved_link.parent_directory.as_ref() {
-            let entry_name = resolved_link.entry_name(&file_systems)?;
-            match target_file_system.read_symlink_entry(parent.context(), entry_name, buffer) {
-                Ok(read) => Ok(read),
-                Err(io_error::Kind::Unsupported) => {
-                    let mut context = Context::new_empty();
-                    target_file_system.lookup_file_entry(
-                        parent.context(),
-                        entry_name,
-                        &mut context,
-                        Flags::from(AccessFlags::Read),
-                    )?;
-                    let read = target_file_system.read_sync(&mut context, &mut buffer[..size], 0);
-                    let close = BaseOperations::close(target_file_system, &mut context);
-                    let read = read?;
-                    close?;
-                    if read != size {
-                        return Err(io_error::Kind::CorruptData);
-                    }
-                    Ok(read)
-                }
-                Err(error) => Err(error),
-            }
-        } else {
-            let relative_link = resolved_link.relative_path(&file_systems)?;
-            match target_file_system.read_symlink(relative_link, buffer) {
-                Ok(read) => Ok(read),
-                Err(io_error::Kind::Unsupported) => {
-                    let mut context = Context::new_empty();
-                    target_file_system.lookup_file(
-                        &mut context,
-                        relative_link,
-                        Flags::from(AccessFlags::Read),
-                    )?;
-                    let read = target_file_system.read_sync(&mut context, &mut buffer[..size], 0);
-                    let close = BaseOperations::close(target_file_system, &mut context);
-                    let read = read?;
-                    close?;
-                    if read != size {
-                        return Err(io_error::Kind::CorruptData);
-                    }
-                    Ok(read)
-                }
-                Err(error) => Err(error),
-            }
-        }
+        resolved_link
+            .entry(&file_systems)?
+            .read_symlink(buffer, size)
     }
 
     /// Create `new_path` as a hard link to the non-directory object at `existing`.
@@ -532,23 +399,8 @@ impl VirtualFileSystem {
             task,
         )?;
 
-        let target_file_system = file_systems[new_resolved.mount_index].file_system;
-        if let (Some(existing_parent), Some(new_parent)) = (
-            existing_resolved.parent_directory.as_ref(),
-            new_resolved.parent_directory.as_ref(),
-        ) {
-            let existing_name = existing_resolved.entry_name(&file_systems)?;
-            let new_name = new_resolved.entry_name(&file_systems)?;
-            target_file_system.link_entry(
-                existing_parent.context(),
-                existing_name,
-                new_parent.context(),
-                new_name,
-            )
-        } else {
-            let existing_relative = existing_resolved.relative_path(&file_systems)?;
-            let new_relative = new_resolved.relative_path(&file_systems)?;
-            target_file_system.link(existing_relative, new_relative)
-        }
+        existing_resolved
+            .entry(&file_systems)?
+            .link(&new_resolved.entry(&file_systems)?)
     }
 }

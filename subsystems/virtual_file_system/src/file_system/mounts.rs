@@ -1,5 +1,5 @@
 use super::utilities::{
-    InternalBlockDevice, InternalCharacterDevice, InternalFileSystem, InternalPipe,
+    InternalBlockDevice, InternalCharacterDevice, InternalFileSystem, InternalPipe, OWNERSHIP,
     attributes_equal, free_mount_identifier,
 };
 use super::{MountOptions, VirtualFileSystem};
@@ -398,15 +398,15 @@ impl VirtualFileSystem {
             Self::authorize_metadata_change(user, user, &Attributes::new().set_group(group))?;
         }
 
-        self.check_permissions(
+        let mut ownership = Attributes::new().set_mask(OWNERSHIP);
+        Self::get_attributes(
             parent_file_system.file_system,
             relative_path
                 .go_parent()
                 .ok_or(io_error::Kind::InvalidPath)?,
-            Permission::Write,
-            user,
-            task,
+            &mut ownership,
         )?;
+        self.check_attributes_permissions(&ownership, Permission::Write, user)?;
 
         let operations = item
             .as_mount_operations()

@@ -426,14 +426,7 @@ impl VirtualFileSystem {
                 // replace is allowed for anyone with write permission on the
                 // parent, exactly like the remove path for root and the
                 // parent owner.
-                let target_file_system = file_systems[resolved.mount_index].file_system;
-                if let Some(parent) = resolved.parent_directory.as_ref() {
-                    let entry_name = resolved.entry_name(&file_systems)?;
-                    target_file_system.remove_entry(parent.context(), entry_name)?;
-                } else {
-                    let relative_path = resolved.relative_path(&file_systems)?;
-                    target_file_system.remove(relative_path)?;
-                }
+                resolved.entry(&file_systems)?.remove()?;
             }
             let time = time?;
             // The backend persists these attributes with the new entry itself
@@ -454,15 +447,7 @@ impl VirtualFileSystem {
                     .writable_attributes(),
             );
             let attributes = attributes.set_mask(mask);
-            if let Some(parent) = resolved.parent_directory.as_ref() {
-                let entry_name = resolved.entry_name(&file_systems)?;
-                let target_file_system = file_systems[resolved.mount_index].file_system;
-                target_file_system.create_file_entry(parent.context(), entry_name, &attributes)?;
-            } else {
-                let target_file_system = file_systems[resolved.mount_index].file_system;
-                let relative_path = resolved.relative_path(&file_systems)?;
-                target_file_system.create_file(relative_path, &attributes)?;
-            }
+            resolved.entry(&file_systems)?.create_file(&attributes)?;
         }
 
         // Preserve previous timestamps while UTC is unavailable; never publish
@@ -554,20 +539,9 @@ impl VirtualFileSystem {
                     }),
                     Some(flags.get_state()),
                 );
-                if let Some(parent) = resolved.parent_directory.as_ref() {
-                    let entry_name = resolved.entry_name(&file_systems)?;
-                    let target_file_system = file_systems[resolved.mount_index].file_system;
-                    target_file_system.lookup_file_entry(
-                        parent.context(),
-                        entry_name,
-                        &mut context,
-                        lookup_flags,
-                    )?;
-                } else {
-                    let target_file_system = file_systems[resolved.mount_index].file_system;
-                    let relative_path = resolved.relative_path(&file_systems)?;
-                    target_file_system.lookup_file(&mut context, relative_path, lookup_flags)?;
-                }
+                resolved
+                    .entry(&file_systems)?
+                    .open_file(&mut context, lookup_flags)?;
 
                 // O_TRUNC mutates the file: record the modification and status
                 // times on the handle. The backend commits them atomically with

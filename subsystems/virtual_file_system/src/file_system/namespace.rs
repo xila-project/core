@@ -120,14 +120,7 @@ impl VirtualFileSystem {
             None
         };
 
-        let target_file_system = file_systems[resolved.mount_index].file_system;
-        if let Some(parent) = resolved.parent_directory.as_ref() {
-            let entry_name = resolved.entry_name(&file_systems)?;
-            target_file_system.remove_entry(parent.context(), entry_name)?;
-        } else {
-            let relative_path = resolved.relative_path(&file_systems)?;
-            target_file_system.remove(relative_path)?;
-        }
+        resolved.entry(&file_systems)?.remove()?;
         if let Some(pipes) = named_pipes.as_mut() {
             pipes.remove(&inode);
         }
@@ -373,17 +366,10 @@ impl VirtualFileSystem {
             // no readable owner, so on a sticky parent the replace is allowed
             // for anyone with write permission on the parent, exactly like
             // the remove path for root and the parent owner.
-            let target_file_system = file_systems[resolved.mount_index].file_system;
-            if let Some(parent) = resolved.parent_directory.as_ref() {
-                let entry_name = resolved.entry_name(file_systems)?;
-                target_file_system.remove_entry(parent.context(), entry_name)?;
-            } else {
-                let relative_path = resolved.relative_path(file_systems)?;
-                target_file_system.remove(relative_path)?;
-            }
+            resolved.entry(file_systems)?.remove()?;
         }
 
-        let target_file_system = file_systems[resolved.mount_index].file_system;
+        let entry = resolved.entry(file_systems)?;
         // The backend persists these attributes with the new directory entry
         // itself, so no separate metadata commit follows the creation.
         let attributes = Attributes::new()
@@ -399,16 +385,8 @@ impl VirtualFileSystem {
             .set_permissions(permissions);
         let mask = attributes
             .get_mask()
-            .intersection(target_file_system.writable_attributes());
-        let attributes = attributes.set_mask(mask);
-
-        if let Some(parent) = resolved.parent_directory.as_ref() {
-            let entry_name = resolved.entry_name(file_systems)?;
-            target_file_system.create_directory_entry(parent.context(), entry_name, &attributes)?;
-        } else {
-            let relative_path = resolved.relative_path(file_systems)?;
-            target_file_system.create_directory(relative_path, &attributes)?;
-        }
+            .intersection(entry.file_system.writable_attributes());
+        entry.create_directory(&attributes.set_mask(mask))?;
 
         Ok(true)
     }
@@ -591,24 +569,9 @@ impl VirtualFileSystem {
         {
             return Err(io_error::Kind::ResourceBusy);
         }
-        let target_file_system = mount.file_system;
-        if let (Some(old_parent), Some(new_parent)) = (
-            old_resolved.parent_directory.as_ref(),
-            new_resolved.parent_directory.as_ref(),
-        ) {
-            let old_name = old_resolved.entry_name(&file_systems)?;
-            let new_name = new_resolved.entry_name(&file_systems)?;
-            target_file_system.rename_entry(
-                old_parent.context(),
-                old_name,
-                new_parent.context(),
-                new_name,
-            )?;
-        } else {
-            let old_relative = old_resolved.relative_path(&file_systems)?;
-            let new_relative = new_resolved.relative_path(&file_systems)?;
-            target_file_system.rename(old_relative, new_relative)?;
-        }
+        old_resolved
+            .entry(&file_systems)?
+            .rename(&new_resolved.entry(&file_systems)?)?;
         if let Some((kind, inode)) = replaced {
             self.release_device_node(kind, inode).await;
         }

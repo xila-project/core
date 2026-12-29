@@ -10,7 +10,8 @@ use alloc::borrow::ToOwned;
 use alloc::vec::Vec;
 use core::ptr;
 use file_system::{
-    AccessFlags, AttributeFlags, Attributes, Context, Flags, Kind, Path, PathOwned, Statistics,
+    AccessFlags, AttributeFlags, Attributes, Context, Flags, Kind, OpenDirectory, Path, PathOwned,
+    Statistics,
 };
 use io_error::Result;
 use portable_atomic_util::Arc;
@@ -241,7 +242,7 @@ impl VirtualFileSystem {
         let path = Arc::new(resolved.path.as_ref().to_owned());
         let context = Self::open_resolved_directory_context(&file_systems, &mut resolved)?;
         let mount = &mut file_systems[resolved.mount_index];
-        let pins_path = !mount.file_system.supports_directory_entry_operations();
+        let pins_path = !OpenDirectory::is_supported_by(mount.file_system);
         if pins_path {
             self.path_pins.lock(|pins| {
                 pins.borrow_mut().push(DirectoryPathPin {
@@ -440,18 +441,11 @@ impl VirtualFileSystem {
         file_systems: &FileSystemsArray,
         resolved: &mut ResolvedTarget<'_>,
     ) -> Result<Context> {
-        let backend = file_systems[resolved.mount_index].file_system;
-        if let Some(directory_handle) = resolved.current_directory.take() {
-            return Ok(directory_handle.into_context());
+        if let Some(directory) = resolved.current_directory.take() {
+            return Ok(directory.into_context());
         }
         let mut context = Context::new_empty();
-        if let Some(parent) = resolved.parent_directory.as_ref() {
-            let entry_name = resolved.entry_name(file_systems)?;
-            backend.lookup_directory_entry(parent.context(), entry_name, &mut context)?;
-        } else {
-            let relative_path = resolved.relative_path(file_systems)?;
-            backend.lookup_directory(&mut context, relative_path)?;
-        }
+        resolved.entry(file_systems)?.open_directory(&mut context)?;
         Ok(context)
     }
 

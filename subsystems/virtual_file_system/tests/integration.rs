@@ -4237,9 +4237,9 @@ mod symlink_confinement_regression_tests {
         task::{Context as TaskContext, Poll, Waker},
     };
     use file_system::{
-        AttributeFlags, AttributeOperations, Attributes, BaseOperations, DirectoryOperations,
-        Entry, FileOperations, FileSystemOperations, Inode, Kind, MountOperations, Permissions,
-        Size, Time,
+        AttributeFlags, AttributeOperations, Attributes, BaseOperations, DirectoryEntryOperations,
+        DirectoryOperations, Entry, FileOperations, FileSystemOperations, Inode, Kind,
+        MountOperations, Permissions, Size, Time,
     };
     use std::{
         collections::BTreeMap,
@@ -4881,8 +4881,8 @@ mod symlink_confinement_regression_tests {
             self.confined_namespace
         }
 
-        fn supports_directory_entry_operations(&self) -> bool {
-            true
+        fn directory_entry_operations(&self) -> Option<&dyn DirectoryEntryOperations> {
+            Some(self)
         }
 
         fn lookup_directory(&self, context: &mut Context, path: &Path) -> io_error::Result<()> {
@@ -4897,6 +4897,79 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
+        fn lookup_file(
+            &self,
+            _context: &mut Context,
+            _path: &Path,
+            _flags: Flags,
+        ) -> io_error::Result<()> {
+            panic!("directory-entry backend must not receive path-based lookup_file");
+        }
+
+        fn create_directory(&self, path: &Path, _attributes: &Attributes) -> io_error::Result<()> {
+            // Mount registration creates the mount point through entry
+            // operations first and only asks here whether it already exists.
+            let state = self.state();
+            if Self::walk_path(&state, path).is_ok() {
+                return Err(io_error::Kind::AlreadyExists);
+            }
+            panic!("directory-entry backend must not receive path-based create_directory");
+        }
+
+        fn create_file(&self, _path: &Path, _attributes: &Attributes) -> io_error::Result<()> {
+            panic!("directory-entry backend must not receive path-based create_file");
+        }
+
+        fn remove(&self, _path: &Path) -> io_error::Result<()> {
+            panic!("directory-entry backend must not receive path-based remove");
+        }
+
+        fn rename(&self, _old_path: &Path, _new_path: &Path) -> io_error::Result<()> {
+            panic!("directory-entry backend must not receive path-based rename");
+        }
+
+        fn create_symlink(
+            &self,
+            _target: &Path,
+            _link: &Path,
+            _attributes: &Attributes,
+        ) -> io_error::Result<()> {
+            panic!("directory-entry backend must not receive path-based create_symlink");
+        }
+
+        fn read_symlink(&self, _link: &Path, _buffer: &mut [u8]) -> io_error::Result<usize> {
+            panic!("directory-entry backend must not receive path-based read_symlink");
+        }
+
+        fn get_attributes(&self, path: &Path, attributes: &mut Attributes) -> io_error::Result<()> {
+            // Mount registration reads the mount point attributes by path.
+            let state = self.state();
+            let inode = Self::walk_path(&state, path)?;
+            let node = state.nodes.get(&inode).ok_or(io_error::Kind::StaleHandle)?;
+            Self::read_node_attributes(node, attributes);
+            Ok(())
+        }
+
+        fn set_attributes(&self, _path: &Path, _attributes: &Attributes) -> io_error::Result<()> {
+            panic!("directory-entry backend must not receive path-based set_attributes");
+        }
+
+        fn writable_attributes(&self) -> AttributeFlags {
+            AttributeFlags::User
+                | AttributeFlags::Group
+                | AttributeFlags::Permissions
+                | AttributeFlags::CreationTime
+                | AttributeFlags::ModificationTime
+                | AttributeFlags::AccessTime
+                | AttributeFlags::StatusTime
+        }
+
+        fn persistent_attributes(&self) -> AttributeFlags {
+            self.writable_attributes()
+        }
+    }
+
+    impl DirectoryEntryOperations for SimulatedDirectoryEntryFileSystem {
         fn lookup_directory_entry(
             &self,
             parent: &Context,
@@ -4921,15 +4994,6 @@ mod symlink_confinement_regression_tests {
                 SimulatedNodeKind::SymbolicLink { .. } => Err(io_error::Kind::SymlinkLoop),
                 SimulatedNodeKind::File { .. } => Err(io_error::Kind::NotADirectory),
             }
-        }
-
-        fn lookup_file(
-            &self,
-            _context: &mut Context,
-            _path: &Path,
-            _flags: Flags,
-        ) -> io_error::Result<()> {
-            panic!("directory-entry backend must not receive path-based lookup_file");
         }
 
         fn lookup_file_entry(
@@ -4977,16 +5041,6 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn create_directory(&self, path: &Path, _attributes: &Attributes) -> io_error::Result<()> {
-            // Mount registration creates the mount point through entry
-            // operations first and only asks here whether it already exists.
-            let state = self.state();
-            if Self::walk_path(&state, path).is_ok() {
-                return Err(io_error::Kind::AlreadyExists);
-            }
-            panic!("directory-entry backend must not receive path-based create_directory");
-        }
-
         fn create_directory_entry(
             &self,
             parent: &Context,
@@ -5006,10 +5060,6 @@ mod symlink_confinement_regression_tests {
                 attributes,
             )?;
             Ok(())
-        }
-
-        fn create_file(&self, _path: &Path, _attributes: &Attributes) -> io_error::Result<()> {
-            panic!("directory-entry backend must not receive path-based create_file");
         }
 
         fn create_file_entry(
@@ -5033,10 +5083,6 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn remove(&self, _path: &Path) -> io_error::Result<()> {
-            panic!("directory-entry backend must not receive path-based remove");
-        }
-
         fn remove_entry(&self, parent: &Context, name: &str) -> io_error::Result<()> {
             let parent_inode = Self::context_inode(parent)?;
             let mut state = self.state();
@@ -5058,10 +5104,6 @@ mod symlink_confinement_regression_tests {
             }
             state.nodes.remove(&child_inode);
             Ok(())
-        }
-
-        fn rename(&self, _old_path: &Path, _new_path: &Path) -> io_error::Result<()> {
-            panic!("directory-entry backend must not receive path-based rename");
         }
 
         fn rename_entry(
@@ -5105,15 +5147,6 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn create_symlink(
-            &self,
-            _target: &Path,
-            _link: &Path,
-            _attributes: &Attributes,
-        ) -> io_error::Result<()> {
-            panic!("directory-entry backend must not receive path-based create_symlink");
-        }
-
         fn create_symlink_entry(
             &self,
             target: &Path,
@@ -5136,10 +5169,6 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn read_symlink(&self, _link: &Path, _buffer: &mut [u8]) -> io_error::Result<usize> {
-            panic!("directory-entry backend must not receive path-based read_symlink");
-        }
-
         fn read_symlink_entry(
             &self,
             parent: &Context,
@@ -5159,15 +5188,6 @@ mod symlink_confinement_regression_tests {
             let length = target.len().min(buffer.len());
             buffer[..length].copy_from_slice(&target.as_bytes()[..length]);
             Ok(length)
-        }
-
-        fn get_attributes(&self, path: &Path, attributes: &mut Attributes) -> io_error::Result<()> {
-            // Mount registration reads the mount point attributes by path.
-            let state = self.state();
-            let inode = Self::walk_path(&state, path)?;
-            let node = state.nodes.get(&inode).ok_or(io_error::Kind::StaleHandle)?;
-            Self::read_node_attributes(node, attributes);
-            Ok(())
         }
 
         fn get_entry_attributes(
@@ -5213,10 +5233,6 @@ mod symlink_confinement_regression_tests {
             Ok(())
         }
 
-        fn set_attributes(&self, _path: &Path, _attributes: &Attributes) -> io_error::Result<()> {
-            panic!("directory-entry backend must not receive path-based set_attributes");
-        }
-
         fn set_entry_attributes(
             &self,
             parent: &Context,
@@ -5232,20 +5248,6 @@ mod symlink_confinement_regression_tests {
                 .ok_or(io_error::Kind::StaleHandle)?;
             Self::write_node_attributes(child, attributes);
             Ok(())
-        }
-
-        fn writable_attributes(&self) -> AttributeFlags {
-            AttributeFlags::User
-                | AttributeFlags::Group
-                | AttributeFlags::Permissions
-                | AttributeFlags::CreationTime
-                | AttributeFlags::ModificationTime
-                | AttributeFlags::AccessTime
-                | AttributeFlags::StatusTime
-        }
-
-        fn persistent_attributes(&self) -> AttributeFlags {
-            self.writable_attributes()
         }
     }
 
