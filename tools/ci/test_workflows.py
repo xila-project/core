@@ -322,7 +322,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_build_cache_payloads_cover_all_cargo_target_layouts(self):
         builds = {
-            "ci.yml": {"host": "target", "wasm": "target", "abi-memory-32": "target", "localization": "objects", "xtensa": "objects"},
+            "ci.yml": {"host": "objects", "wasm": "target", "abi-memory-32": "target", "xtensa": "objects"},
             "extended.yml": {"coverage": "objects", "abi-deep": "objects"},
             "pages.yml": {"build": "objects"},
         }
@@ -340,7 +340,7 @@ class WorkflowPolicy(unittest.TestCase):
                     self.assertNotIn("RUSTC_WRAPPER:", text)
                     self.assertNotIn("RUSTC_WORKSPACE_WRAPPER:", text)
 
-    def test_host_target_cache_includes_standalone_test_crates(self):
+    def test_host_shares_its_target_directory_with_standalone_test_crates(self):
         self.assertIn("CARGO_TARGET_DIR: ${{ github.workspace }}/target", job("ci.yml", "host"))
 
     def test_abi_target_cache_uses_translation_workspace(self):
@@ -388,7 +388,7 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_mbx_key_toolchain_matches_build_toolchain(self):
         for workflow, names in {
-            "ci.yml": ["host", "wasm", "abi-memory-32", "localization"],
+            "ci.yml": ["host", "wasm", "abi-memory-32"],
             "extended.yml": ["coverage"],
             "pages.yml": ["build"],
         }.items():
@@ -770,7 +770,7 @@ class WorkflowPolicy(unittest.TestCase):
                     self.assertFalse(uses.startswith("actions/cache@"))
                     if uses.startswith("actions/cache/save@"):
                         self.assertIn("github.ref == 'refs/heads/main'", step["if"])
-                    if "/setup-rust@" in uses:
+                    if "/setup-rust@" in uses and step["with"].get("cache-enabled") != "false":
                         self.assertEqual(
                             step["with"]["save-on-workflow-dispatch"], "${{ github.ref == 'refs/heads/main' }}"
                         )
