@@ -45,6 +45,10 @@ mod metadata_authorization;
 mod mutation_times;
 
 #[cfg(target_os = "linux")]
+#[path = "support/path_walk.rs"]
+mod path_walk;
+
+#[cfg(target_os = "linux")]
 #[path = "support/permission_classes.rs"]
 mod permission_classes;
 
@@ -4264,7 +4268,11 @@ mod symlink_confinement_regression_tests {
     }
 
     #[derive(Clone)]
-    enum EntrySwapAction {
+    pub(super) enum EntrySwapAction {
+        Remove {
+            parent_inode: Inode,
+            name: String,
+        },
         RenameDirectoryAndReplaceWithSymlink {
             parent_inode: Inode,
             old_name: String,
@@ -4298,13 +4306,13 @@ mod symlink_confinement_regression_tests {
     }
 
     #[derive(Clone, Copy)]
-    struct SimulatedDirectoryEntryFileSystem {
+    pub(super) struct SimulatedDirectoryEntryFileSystem {
         state: &'static Mutex<SimulatedState>,
         confined_namespace: bool,
     }
 
     impl SimulatedDirectoryEntryFileSystem {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             Self::with_confinement(true)
         }
 
@@ -4345,7 +4353,7 @@ mod symlink_confinement_regression_tests {
             self.state.lock().unwrap()
         }
 
-        fn schedule_hook_on_entry_check(
+        pub(super) fn schedule_hook_on_entry_check(
             &self,
             trigger_name: &str,
             action: EntrySwapAction,
@@ -4401,7 +4409,11 @@ mod symlink_confinement_regression_tests {
             Ok(inode)
         }
 
-        fn populate_directory(&self, parent_inode: Inode, name: &str) -> io_error::Result<Inode> {
+        pub(super) fn populate_directory(
+            &self,
+            parent_inode: Inode,
+            name: &str,
+        ) -> io_error::Result<Inode> {
             let mut state = self.state();
             Self::insert_node(
                 &mut state,
@@ -4415,7 +4427,7 @@ mod symlink_confinement_regression_tests {
             )
         }
 
-        fn populate_file(
+        pub(super) fn populate_file(
             &self,
             parent_inode: Inode,
             name: &str,
@@ -4434,7 +4446,27 @@ mod symlink_confinement_regression_tests {
             )
         }
 
-        fn populate_symlink(
+        /// The inode of the entry at `path`, from the volume root.
+        pub(super) fn find(&self, path: &Path) -> io_error::Result<Inode> {
+            Self::walk_path(&self.state(), path)
+        }
+
+        /// Remove an entry of any kind, if it exists.
+        pub(super) fn remove_child(&self, parent_inode: Inode, name: &str) {
+            Self::remove_name(&mut self.state(), parent_inode, name);
+        }
+
+        fn remove_name(state: &mut SimulatedState, parent_inode: Inode, name: &str) {
+            if let Some(SimulatedNode {
+                kind: SimulatedNodeKind::Directory { entries },
+                ..
+            }) = state.nodes.get_mut(&parent_inode)
+            {
+                entries.remove(name);
+            }
+        }
+
+        pub(super) fn populate_symlink(
             &self,
             parent_inode: Inode,
             name: &str,
@@ -4455,6 +4487,9 @@ mod symlink_confinement_regression_tests {
 
         fn apply_action(state: &mut SimulatedState, action: EntrySwapAction) {
             match action {
+                EntrySwapAction::Remove { parent_inode, name } => {
+                    Self::remove_name(state, parent_inode, &name);
+                }
                 EntrySwapAction::RenameDirectoryAndReplaceWithSymlink {
                     parent_inode,
                     old_name,
