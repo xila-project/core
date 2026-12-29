@@ -396,13 +396,13 @@ class WorkflowPolicy(unittest.TestCase):
                 text = job(workflow, name)
                 self.assertIn("xila-project/workspace/.github/actions/setup-rust@", text)
                 self.assertIn("cache-generation: v1-", text)
+                self.assertNotIn("toolchain-task:", text)
         self.assertIn("toolchain-task: ci:toolchain-nightly", job("extended.yml", "abi-deep"))
         self.assertIn("xila-project/workspace/.github/actions/setup-rust@", job("extended.yml", "abi-deep"))
         pins = tomllib.loads((ROOT / "mise.toml").read_text())["vars"]
-        for task_name, pin in [("ci:toolchain", "rust_version"), ("ci:toolchain-nightly", "nightly_version")]:
-            task = configured_tasks("ci")[task_name]
-            self.assertEqual(task["tools"]["rust"], {"version": pins[pin], "profile": "minimal"})
-            self.assertIn('echo "version={{ vars.' + pin + ' }}"', task["run"])
+        task = configured_tasks("ci")["ci:toolchain-nightly"]
+        self.assertEqual(task["tools"]["rust"], {"version": pins["nightly_version"], "profile": "minimal"})
+        self.assertIn('echo "version={{ vars.nightly_version }}"', task["run"])
 
     def test_quality_does_not_enable_compilation_cache(self):
         quality = job("ci.yml", "quality")
@@ -1166,7 +1166,7 @@ class WorkflowPolicy(unittest.TestCase):
                     self.assertRegex(task["run"], r"cargo test [^\n]*--doc")
 
     def test_setup_rust_pins_current_workspace_revision_across_workflows(self):
-        expected_ref = "3b8f009688cb47f14a85048f8174f4cc225a47c5"
+        expected_ref = "2f2b246e4e8ab4a06c83d989418d038904986dce"
         refs = []
         for workflow in ["ci.yml", "coverage.yml", "extended.yml", "pages.yml"]:
             text = (ROOT / ".github/workflows" / workflow).read_text()
