@@ -441,12 +441,7 @@ async fn only_root_can_reset() {
         .set_user(context.task, UserIdentifier::ROOT)
         .unwrap();
     for result in [accounts.map(|_| ()), factory] {
-        assert_matches!(
-            result,
-            Err(Error::FailedToWriteUserFile(
-                io_error::Kind::OperationNotPermitted
-            ))
-        );
+        assert_matches!(result, Err(Error::Task(task::Error::OperationNotPermitted)));
     }
     assert!(authentication::has_accounts(&context).await.unwrap());
 }

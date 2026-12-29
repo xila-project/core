@@ -59,8 +59,8 @@ pub struct AccountRecords {
 ///
 /// - `InvalidUserName` - The name does not satisfy [`users::names::is_valid_user_name`]
 /// - `EmptyPassword` - `password` is empty
-/// - `FailedToCreateUser(DuplicateUserName)` - The name belongs to a built-in account
-/// - `FailedToAddGroup(DuplicateGroupName)` - The name is `sudo`
+/// - `Users(DuplicateUserName)` - The name belongs to a built-in account
+/// - `Users(DuplicateGroupName)` - The name is `sudo`
 pub fn create_account_records(
     user_name: &str,
     password: &str,
@@ -72,11 +72,11 @@ pub fn create_account_records(
         return Err(Error::EmptyPassword);
     }
     if user_name == SUDO_GROUP_NAME {
-        return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName));
+        return Err(Error::Users(users::Error::DuplicateGroupName));
     }
     // A new manager contains only the built-in accounts.
     if users::Manager::new().get_user_identifier(user_name).is_ok() {
-        return Err(Error::FailedToCreateUser(users::Error::DuplicateUserName));
+        return Err(Error::Users(users::Error::DuplicateUserName));
     }
 
     let identifier = UserIdentifier::MINIMUM;

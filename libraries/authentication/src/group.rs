@@ -23,7 +23,7 @@ use users::{
     GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
 };
-use virtual_file_system::{Directory, File};
+use virtual_file_system::{Directory, File, hierarchy::ignore_already_exists_error};
 
 use crate::{
     ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, create_record, read_record,
@@ -133,15 +133,15 @@ impl Group {
 /// # Returns
 ///
 /// Returns `Ok(Path_owned_type)` with the complete path to the group file,
-/// or `Err(Error::Failed_to_get_group_file_path)` if path construction fails.
+/// or [`Error::InvalidGroupName`] if the name cannot name a record.
 pub fn get_group_file_path(group_name: &str) -> Result<PathOwned> {
     if !crate::is_record_name(group_name) {
-        return Err(Error::FailedToGetGroupFilePath);
+        return Err(Error::InvalidGroupName);
     }
     Path::new(GROUP_FOLDER_PATH)
         .to_owned()
         .append(group_name)
-        .ok_or(Error::FailedToGetGroupFilePath)
+        .ok_or(Error::InvalidGroupName)
 }
 
 /// Reads and parses a group file from the filesystem.
@@ -191,28 +191,26 @@ async fn read_group_file_body(
         group_file_path,
         AccessFlags::Read.into(),
     )
-    .await
-    .map_err(Error::FailedToOpenGroupFile)?;
+    .await?;
 
     let read = read_record(&mut group_file, buffer).await;
     let close = group_file.close(virtual_file_system).await;
-    read.map_err(Error::FailedToReadGroupFile)?;
-    close.map_err(Error::FailedToCloseFile)?;
+    read?;
+    close?;
 
     parse_group_record(buffer)
 }
 
 /// Parses a group record read from a group file.
 pub(crate) fn parse_group_record(buffer: &[u8]) -> Result<Group> {
-    let text = core::str::from_utf8(buffer)
-        .map_err(|_| Error::FailedToParseGroupFile(miniserde::Error))?;
+    let text = core::str::from_utf8(buffer).map_err(|_| Error::InvalidRecord)?;
 
     if !shared::json::has_supported_nesting(text) {
-        return Err(Error::FailedToParseGroupFile(miniserde::Error));
+        return Err(Error::InvalidRecord);
     }
-    let group: Group = miniserde::json::from_str(text).map_err(Error::FailedToParseGroupFile)?;
+    let group: Group = miniserde::json::from_str(text).map_err(|_| Error::InvalidRecord)?;
     if !crate::is_record_name(group.get_name()) {
-        return Err(Error::FailedToParseGroupFile(miniserde::Error));
+        return Err(Error::InvalidRecord);
     }
     Ok(group)
 }
@@ -268,27 +266,18 @@ pub(crate) async fn create_group_locked(
     let group_identifier = if let Some(group_identifier) = group_identifier {
         group_identifier
     } else {
-        users_manager
-            .get_new_group_identifier()
-            .map_err(Error::FailedToGetNewGroupIdentifier)?
+        users_manager.get_new_group_identifier()?
     };
 
     if (group_name == SUDO_GROUP_NAME) != (group_identifier == SUDO_GROUP_IDENTIFIER) {
-        return Err(Error::FailedToAddGroup(
-            users::Error::InvalidGroupIdentifier,
-        ));
+        return Err(Error::Users(users::Error::InvalidGroupIdentifier));
     }
 
-    if users_manager
-        .exists_group(group_identifier)
-        .map_err(Error::FailedToAddGroup)?
-    {
-        return Err(Error::FailedToAddGroup(
-            users::Error::DuplicateGroupIdentifier,
-        ));
+    if users_manager.exists_group(group_identifier)? {
+        return Err(Error::Users(users::Error::DuplicateGroupIdentifier));
     }
     if users_manager.get_group_identifier(group_name).is_ok() {
-        return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName));
+        return Err(Error::Users(users::Error::DuplicateGroupName));
     }
 
     let mut group = Group::new(group_identifier.as_u16(), group_name.to_string(), vec![]);
@@ -296,20 +285,17 @@ pub(crate) async fn create_group_locked(
 
     let task = context.task;
 
-    match Directory::create(virtual_file_system, task, GROUP_FOLDER_PATH).await {
-        Ok(_) | Err(io_error::Kind::AlreadyExists) => {}
-        Err(error) => Err(Error::FailedToCreateGroupsDirectory(error))?,
-    };
+    ignore_already_exists_error(
+        Directory::create(virtual_file_system, task, GROUP_FOLDER_PATH).await,
+    )?;
 
     let group_json = miniserde::json::to_string(&group);
 
-    create_record(context, &group_file_path, group_json.as_bytes())
-        .await
-        .map_err(Error::FailedToWriteGroupFile)?;
+    create_record(context, &group_file_path, group_json.as_bytes()).await?;
 
     if let Err(error) = users_manager.add_group(group_identifier, group_name, &[]) {
         remove_created_entry(context, &group_file_path).await;
-        return Err(Error::FailedToAddGroup(error));
+        return Err(Error::Users(error));
     }
 
     Ok((group_identifier, group_file_path))
@@ -323,7 +309,7 @@ pub(crate) async fn recover_private_group(
 ) -> Result<Option<GroupIdentifier>> {
     let group = match read_group_file(context, &mut Vec::new(), name).await {
         Ok(group) => group,
-        Err(Error::FailedToOpenGroupFile(io_error::Kind::NotFound)) => return Ok(None),
+        Err(Error::FileSystem(io_error::Kind::NotFound)) => return Ok(None),
         Err(error) => return Err(error),
     };
     let identifier = group.get_identifier();
@@ -337,27 +323,16 @@ pub(crate) async fn recover_private_group(
             GroupIdentifier::ROOT | SUDO_GROUP_IDENTIFIER | GroupIdentifier::MAXIMUM
         )
         || requested_user.is_some_and(|requested| requested != user)
-        || manager
-            .exists_user(user)
-            .map_err(Error::FailedToCreateUser)?
+        || manager.exists_user(user)?
     {
-        return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName));
+        return Err(Error::Users(users::Error::DuplicateGroupName));
     }
 
     match manager.get_group_identifier(name) {
         Ok(registered)
-            if registered == identifier
-                && manager
-                    .get_group_users(identifier)
-                    .map_err(Error::FailedToAddGroup)?
-                    .is_empty() => {}
-        Err(users::Error::InvalidGroupIdentifier) => {
-            manager
-                .add_group(identifier, name, &[])
-                .map_err(Error::FailedToAddGroup)?;
-        }
-        Ok(_) => return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName)),
-        Err(error) => return Err(Error::FailedToAddGroup(error)),
+            if registered == identifier && manager.get_group_users(identifier)?.is_empty() => {}
+        Ok(_) => return Err(Error::Users(users::Error::DuplicateGroupName)),
+        Err(_) => manager.add_group(identifier, name, &[])?,
     }
     Ok(Some(identifier))
 }

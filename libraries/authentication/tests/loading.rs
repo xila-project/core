@@ -103,7 +103,7 @@ async fn record_readers_stop_at_one_byte_over_the_limit() {
     let mut buffer = Vec::new();
     assert_matches!(
         authentication::user::read_user_file(&context, &mut buffer, "oversize").await,
-        Err(Error::FailedToReadUserFile(io_error::Kind::FileTooLarge))
+        Err(Error::FileSystem(io_error::Kind::FileTooLarge))
     );
     assert_eq!(
         core::mem::take(&mut *source.0.lock().unwrap()),
@@ -111,7 +111,7 @@ async fn record_readers_stop_at_one_byte_over_the_limit() {
     );
     assert_matches!(
         authentication::group::read_group_file(&context, &mut buffer, "oversize").await,
-        Err(Error::FailedToReadGroupFile(io_error::Kind::FileTooLarge))
+        Err(Error::FileSystem(io_error::Kind::FileTooLarge))
     );
     assert_eq!(*source.0.lock().unwrap(), MAXIMUM_ACCOUNT_RECORD_SIZE + 1);
 }
@@ -356,7 +356,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     );
     assert_matches!(
         authentication::user::authenticate_user(&boot, "bob", &password).await,
-        Err(authentication::Error::FailedToGetUserIdentifier(_))
+        Err(authentication::Error::Users(_))
     );
     let unset = authentication::user::User::new(
         alice.as_u16(),
@@ -376,7 +376,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     .unwrap();
     assert_matches!(
         authentication::user::set_first_password(&boot, "bob", "new password").await,
-        Err(authentication::Error::FailedToGetUserIdentifier(_))
+        Err(authentication::Error::Users(_))
     );
     let conflicts: Vec<_> = messages()
         .into_iter()
@@ -435,7 +435,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     );
     assert_matches!(
         authentication::user::set_first_password(&root_boot, "root", "new password").await,
-        Err(authentication::Error::FailedToGetUserIdentifier(_))
+        Err(authentication::Error::Users(_))
     );
 }
 
@@ -498,10 +498,7 @@ async fn root_record_cannot_authenticate_or_change_password() {
             .await
             .map(|_| ()),
     ] {
-        assert_matches!(
-            result,
-            Err(authentication::Error::FailedToGetUserIdentifier(_))
-        );
+        assert_matches!(result, Err(authentication::Error::Users(_)));
     }
 }
 

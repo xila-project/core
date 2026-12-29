@@ -389,9 +389,7 @@ async fn an_unreadable_users_directory_is_a_storage_error() {
         .unwrap();
     assert_matches!(
         result,
-        Err(Error::FailedToReadUsersDirectory(
-            io_error::Kind::PermissionDenied
-        ))
+        Err(Error::FileSystem(io_error::Kind::PermissionDenied))
     );
 }
 
@@ -1026,9 +1024,7 @@ async fn a_wrong_seed_marker_does_not_open_a_device_with_a_trace_of_an_account()
         let password = random_password(&context).await;
         assert_matches!(
             authentication::user::create_first_user(&context, "first", &password).await,
-            Err(Error::FailedToCreateUser(
-                users::Error::InvalidGroupIdentifier
-            ))
+            Err(Error::Users(users::Error::InvalidGroupIdentifier))
         );
 
         // A device with accounts loads them.
@@ -1079,8 +1075,5 @@ async fn a_seed_marker_that_cannot_be_read_is_a_storage_error() {
     )
     .await
     .unwrap();
-    assert_matches!(
-        initialize_seeded(&context).await,
-        Err(Error::FailedToReadUserFile(_))
-    );
+    assert_matches!(initialize_seeded(&context).await, Err(Error::FileSystem(_)));
 }

@@ -126,7 +126,7 @@ async fn private_group_collisions_are_refused() {
     let password = random_password(&context).await;
     assert_matches!(
         authentication::user::create_user(&context, "people", &password, None).await,
-        Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName))
+        Err(Error::Users(users::Error::DuplicateGroupName))
     );
     assert_matches!(
         authentication::user::create_user(
@@ -136,9 +136,7 @@ async fn private_group_collisions_are_refused() {
             Some(UserIdentifier::new(1000))
         )
         .await,
-        Err(Error::FailedToAddGroup(
-            users::Error::DuplicateGroupIdentifier
-        ))
+        Err(Error::Users(users::Error::DuplicateGroupIdentifier))
     );
     assert!(!authentication::has_accounts(&context).await.unwrap());
     assert!(!exists(&context, "/users/people").await);
@@ -185,7 +183,7 @@ async fn invalid_user_names_are_rejected() {
     // Lookups cannot escape the accounts directory either.
     assert_matches!(
         authentication::user::authenticate_user(&context, "../groups/people", &password).await,
-        Err(Error::FailedToGetUserFilePath)
+        Err(Error::InvalidUserName)
     );
 }
 
@@ -308,7 +306,7 @@ async fn renaming_keeps_the_recorded_home() {
 
     assert_matches!(
         authentication::user::change_user_name(&context, "alice", "bob").await,
-        Err(Error::FailedToRenameUser(users::Error::DuplicateUserName))
+        Err(Error::Users(users::Error::DuplicateUserName))
     );
     authentication::user::change_user_name(&context, "alice", "alicia")
         .await
@@ -433,7 +431,7 @@ async fn a_missing_home_parent_prevents_account_creation() {
 
     assert_matches!(
         authentication::user::create_user(&context, "carol", &password, Some(identifier)).await,
-        Err(Error::FailedToProvisionUserHome(io_error::Kind::NotFound))
+        Err(Error::FileSystem(io_error::Kind::NotFound))
     );
     assert!(!context.users_manager.exists_user(identifier).unwrap());
     assert!(!exists(&context, "/system/accounts/users/carol").await);
@@ -512,7 +510,7 @@ async fn a_failed_rewrite_still_commits_the_rename() {
     );
     assert_matches!(
         authentication::user::create_user(&context, "alicia", &password, None).await,
-        Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
+        Err(Error::Users(users::Error::DuplicateUserName))
     );
     assert_eq!(
         authentication::user::authenticate_user(&context, "alicia", &password)
@@ -541,7 +539,7 @@ async fn an_existing_record_is_never_overwritten() {
 
     assert_matches!(
         authentication::user::create_user(&context, "dave", &password, None).await,
-        Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
+        Err(Error::Users(users::Error::DuplicateUserName))
     );
     assert_eq!(read(&context, "/system/accounts/users/dave").await, record);
 }
@@ -627,7 +625,7 @@ async fn a_failed_record_save_leaves_the_home_available_for_retry() {
 
         assert_matches!(
             create.await,
-            Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
+            Err(Error::Users(users::Error::DuplicateUserName))
         );
         assert_eq!(read(&context, record).await, "existing");
         assert!(!context.users_manager.exists_user(first_identifier).unwrap());
@@ -701,7 +699,7 @@ async fn renaming_waits_for_a_creation_with_the_same_destination() {
     let created = create.await.unwrap();
     assert_matches!(
         rename.await,
-        Err(Error::FailedToRenameUser(users::Error::DuplicateUserName))
+        Err(Error::Users(users::Error::DuplicateUserName))
     );
     assert_ne!(original, created);
     assert_eq!(
@@ -755,7 +753,7 @@ async fn a_failed_random_read_leaves_no_account() {
     let context = fixture_with_random(&FailingRandomDevice).await;
     assert_matches!(
         authentication::user::create_user(&context, "alice", "password", None).await,
-        Err(Error::FailedToReadRandomDevice(io_error::Kind::InputOutput))
+        Err(Error::FileSystem(io_error::Kind::InputOutput))
     );
     for path in [
         "/system/accounts/users/alice",
@@ -883,10 +881,262 @@ async fn an_existing_group_record_is_never_overwritten() {
     let identifier = GroupIdentifier::new(1001);
     assert_matches!(
         authentication::group::create_group(&context, "unloaded", Some(identifier)).await,
-        Err(Error::FailedToWriteGroupFile(io_error::Kind::AlreadyExists))
+        Err(Error::FileSystem(io_error::Kind::AlreadyExists))
     );
     assert_eq!(read(&context, path).await, record);
     assert!(!context.users_manager.exists_group(identifier).unwrap());
+}
+
+/// A caller sees the cause of a failed read, not the step that failed.
+#[task::test]
+async fn a_record_that_cannot_be_read_gives_the_cause() {
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    let mut buffer = Vec::new();
+    for (name, content) in [("text", b"\xff" as &[u8]), ("syntax", b"{")] {
+        for directory in ["users", "groups"] {
+            File::write_to_path(
+                context.virtual_file_system,
+                context.task,
+                format!("/system/accounts/{directory}/{name}").as_str(),
+                content,
+            )
+            .await
+            .unwrap();
+        }
+        assert_matches!(
+            authentication::user::authenticate_user(&context, name, &password).await,
+            Err(Error::InvalidRecord),
+            "{name}"
+        );
+        assert_matches!(
+            authentication::group::read_group_file(&context, &mut buffer, name).await,
+            Err(Error::InvalidRecord),
+            "{name}"
+        );
+    }
+    assert_matches!(
+        authentication::user::authenticate_user(&context, "absent", &password).await,
+        Err(Error::FileSystem(io_error::Kind::NotFound))
+    );
+    assert_matches!(
+        authentication::group::read_group_file(&context, &mut buffer, "absent").await,
+        Err(Error::FileSystem(io_error::Kind::NotFound))
+    );
+}
+
+#[task::test]
+async fn names_and_identifiers_in_use_or_reserved_are_refused() {
+    use authentication::{
+        group::create_group,
+        user::{authenticate_user, change_user_name, create_user},
+    };
+    use users::{Error::*, names::SUDO_GROUP_IDENTIFIER as SUDO};
+
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    let alice = create_user(&context, "alice", &password, None)
+        .await
+        .unwrap();
+    // A user and a group without a record, then a record that is not loaded.
+    let manager = context.users_manager;
+    manager
+        .add_group(GroupIdentifier::new(2000), "registered", &[])
+        .unwrap();
+    let group = GroupIdentifier::new(1000);
+    manager
+        .add_user(UserIdentifier::new(2001), "present", group, "/users/2001")
+        .unwrap();
+    let unloaded = read(&context, "/system/accounts/users/alice")
+        .await
+        .replace("alice", "unloaded");
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        "/system/accounts/users/unloaded",
+        unloaded.as_bytes(),
+    )
+    .await
+    .unwrap();
+
+    let sudo = UserIdentifier::new(SUDO.as_u16());
+    for (name, identifier, expected) in [
+        ("present", None, DuplicateUserName),
+        // The name is checked before the identifier.
+        ("present", Some(alice), DuplicateUserName),
+        ("unloaded", None, DuplicateUserName),
+        ("sudo", None, DuplicateGroupName),
+        ("registered", None, DuplicateGroupName),
+        ("carol", Some(alice), DuplicateUserIdentifier),
+        ("carol", Some(sudo), DuplicateGroupIdentifier),
+    ] {
+        assert_matches!(
+            create_user(&context, name, &password, identifier).await,
+            Err(Error::Users(error)) if error == expected,
+            "user {name}"
+        );
+    }
+    for (name, identifier, expected) in [
+        ("registered", None, DuplicateGroupName),
+        ("carol", Some(group), DuplicateGroupIdentifier),
+        ("carol", Some(SUDO), InvalidGroupIdentifier),
+        (
+            "sudo",
+            Some(GroupIdentifier::new(1500)),
+            InvalidGroupIdentifier,
+        ),
+        // The users manager refuses this one after the record is written.
+        (
+            "carol",
+            Some(GroupIdentifier::MAXIMUM),
+            InvalidGroupIdentifier,
+        ),
+    ] {
+        assert_matches!(
+            create_group(&context, name, identifier).await,
+            Err(Error::Users(error)) if error == expected,
+            "group {name}"
+        );
+    }
+    for (name, new_name, expected) in [
+        ("alice", "present", DuplicateUserName),
+        ("alice", "unloaded", DuplicateUserName),
+        ("unloaded", "carol", InvalidUserIdentifier),
+    ] {
+        assert_matches!(
+            change_user_name(&context, name, new_name).await,
+            Err(Error::Users(error)) if error == expected,
+            "{name} to {new_name}"
+        );
+    }
+
+    // No refusal leaves a record or changes the account.
+    for name in ["present", "registered", "sudo", "carol"] {
+        for directory in ["users", "groups"] {
+            let path = format!("/system/accounts/{directory}/{name}");
+            assert!(!exists(&context, &path).await, "{path}");
+        }
+    }
+    assert_eq!(
+        authenticate_user(&context, "alice", &password)
+            .await
+            .unwrap(),
+        alice
+    );
+    let free = create_group(&context, "carol", None).await.unwrap();
+    assert_eq!(manager.get_group_name(free).as_deref(), Ok("carol"));
+}
+
+/// A power cut can leave the private group of an account that was not created.
+#[task::test]
+async fn an_account_takes_its_unused_private_group() {
+    let context = fixture().await;
+    let password = random_password(&context).await;
+    for name in ["carol", "dora"] {
+        File::write_to_path(
+            context.virtual_file_system,
+            context.task,
+            format!("/system/accounts/groups/{name}").as_str(),
+            format!(r#"{{"identifier":1500,"name":"{name}","users":[],"private":true}}"#)
+                .as_bytes(),
+        )
+        .await
+        .unwrap();
+    }
+    let manager = context.users_manager;
+    manager
+        .add_group(GroupIdentifier::new(1600), "dora", &[])
+        .unwrap();
+
+    // Another group has the name.
+    assert_matches!(
+        authentication::user::create_user(&context, "dora", &password, None).await,
+        Err(Error::Users(users::Error::DuplicateGroupName))
+    );
+    let carol = authentication::user::create_user(&context, "carol", &password, None)
+        .await
+        .unwrap();
+    assert_eq!(carol, UserIdentifier::new(1500));
+    assert!(manager.is_in_group(carol, GroupIdentifier::new(1500)));
+}
+
+/// Each operation returns `expected`, the error of the storage.
+async fn assert_storage_error(context: &Context<'_>, password: &str, expected: io_error::Kind) {
+    use authentication::{group::create_group, user};
+    type Operation<'a> = Pin<Box<dyn Future<Output = authentication::Result<()>> + 'a>>;
+    let operations: [(&str, Operation<'_>); 4] = [
+        (
+            "create a group",
+            Box::pin(async { create_group(context, "carol", None).await.map(|_| ()) }),
+        ),
+        (
+            "create a user",
+            Box::pin(async {
+                user::create_user(context, "carol", password, None)
+                    .await
+                    .map(|_| ())
+            }),
+        ),
+        (
+            "change a password",
+            Box::pin(user::change_user_password(context, "alice", password)),
+        ),
+        (
+            "change a name",
+            Box::pin(user::change_user_name(context, "alice", "carol")),
+        ),
+    ];
+    for (name, operation) in operations {
+        assert_matches!(
+            operation.await,
+            Err(Error::FileSystem(error)) if error == expected,
+            "{name}"
+        );
+    }
+    let manager = context.users_manager;
+    assert!(manager.get_user_identifier("alice").is_ok());
+    assert!(manager.get_user_identifier("carol").is_err());
+    assert!(manager.get_group_identifier("carol").is_err());
+}
+
+#[task::test]
+async fn a_storage_error_is_the_error_of_the_operation() {
+    let (device, context, alice, password) = cut_disk().await;
+    device.set_limit(0);
+    assert_storage_error(&context, &password, io_error::Kind::InputOutput).await;
+    device.set_limit(usize::MAX);
+    let context = remount(device).await;
+    assert_eq!(
+        authentication::user::authenticate_user(&context, "alice", &password)
+            .await
+            .unwrap(),
+        alice
+    );
+
+    // Files in the place of the two directories.
+    let vfs = context.virtual_file_system;
+    for directory in ["/system/accounts/users", "/system/accounts/groups"] {
+        vfs.rename(
+            context.task,
+            &directory,
+            &format!("{directory}.old").as_str(),
+        )
+        .await
+        .unwrap();
+        File::write_to_path(vfs, context.task, directory, b"file")
+            .await
+            .unwrap();
+    }
+    let expected = io_error::Kind::NotADirectory;
+    assert_storage_error(&context, &password, expected).await;
+    assert_matches!(
+        authentication::has_accounts(&context).await,
+        Err(Error::FileSystem(error)) if error == expected
+    );
+    assert_matches!(
+        authentication::load_all_users_and_groups(&context).await,
+        Err(Error::FileSystem(error)) if error == expected
+    );
 }
 
 #[task::test]
@@ -903,7 +1153,7 @@ async fn group_names_must_be_single_path_components() {
     ] {
         assert_matches!(
             authentication::group::create_group(&context, name, None).await,
-            Err(Error::FailedToGetGroupFilePath),
+            Err(Error::InvalidGroupName),
             "accepted group name {name:?}"
         );
     }
@@ -919,7 +1169,7 @@ async fn group_names_must_be_single_path_components() {
     .unwrap();
     assert_matches!(
         authentication::group::read_group_file(&context, &mut Vec::new(), "invalid").await,
-        Err(Error::FailedToParseGroupFile(_))
+        Err(Error::InvalidRecord)
     );
 }
 
@@ -1320,9 +1570,7 @@ async fn verify_and_change_user_password_refuses_a_record_of_another_identifier(
             &new_password
         )
         .await,
-        Err(Error::FailedToGetUserIdentifier(
-            users::Error::InvalidUserIdentifier
-        ))
+        Err(Error::Users(users::Error::InvalidUserIdentifier))
     );
     assert_eq!(
         read(&context, "/system/accounts/users/alice").await,

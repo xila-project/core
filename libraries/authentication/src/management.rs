@@ -73,7 +73,7 @@ fn require_root(context: &Context<'_>) -> Result<()> {
     let result = context.task_manager.require_root(context.task);
     result.map_err(|error| match error {
         task::Error::OperationNotPermitted => Error::PermissionDenied,
-        error => Error::FailedToGetCurrentTaskIdentifier(error),
+        error => Error::Task(error),
     })
 }
 
@@ -82,9 +82,7 @@ async fn read_account(context: &Context<'_>, name: &str) -> Result<(User, PathOw
     let path = get_user_file_path(name).map_err(|_| Error::UnknownAccount)?;
     let user = match read_user_file(context, &mut Vec::new(), name).await {
         Ok(user) => user,
-        Err(Error::FailedToReadUserFile(io_error::Kind::NotFound)) => {
-            return Err(Error::UnknownAccount);
-        }
+        Err(Error::FileSystem(io_error::Kind::NotFound)) => return Err(Error::UnknownAccount),
         Err(error) => return Err(error),
     };
     let identifier = user.get_identifier();
@@ -100,10 +98,9 @@ async fn read_account(context: &Context<'_>, name: &str) -> Result<(User, PathOw
 async fn read_group(context: &Context<'_>, name: &str) -> Result<Group> {
     let group = match read_group_file(context, &mut Vec::new(), name).await {
         Ok(group) => group,
-        Err(
-            Error::FailedToGetGroupFilePath
-            | Error::FailedToOpenGroupFile(io_error::Kind::NotFound),
-        ) => return Err(Error::UnknownGroup),
+        Err(Error::InvalidGroupName | Error::FileSystem(io_error::Kind::NotFound)) => {
+            return Err(Error::UnknownGroup);
+        }
         Err(error) => return Err(error),
     };
     if context.users_manager.get_group_identifier(name) != Ok(group.get_identifier()) {
@@ -133,10 +130,6 @@ async fn write_group(context: &Context<'_>, group: &Group) -> Result<()> {
         miniserde::json::to_string(group).as_bytes(),
     )
     .await
-    .map_err(|error| match error {
-        Error::FailedToWriteUserFile(error) => Error::FailedToWriteGroupFile(error),
-        error => error,
-    })
 }
 
 /// Return whether `identifier` is the only `sudo` member that can log in.
@@ -187,14 +180,9 @@ pub async fn list_accounts(context: &Context<'_>) -> Result<Vec<Account>> {
         if user.get_identifier() != identifier {
             continue;
         }
-        let primary_group = manager
-            .get_user_primary_group(identifier)
-            .map_err(Error::FailedToGetUserIdentifier)?;
-        let mut supplementary_groups: Vec<GroupIdentifier> = manager
-            .get_user_groups(identifier)
-            .map_err(Error::FailedToGetUserIdentifier)?
-            .into_iter()
-            .collect();
+        let primary_group = manager.get_user_primary_group(identifier)?;
+        let mut supplementary_groups: Vec<GroupIdentifier> =
+            manager.get_user_groups(identifier)?.into_iter().collect();
         supplementary_groups.retain(|group| *group != primary_group);
         accounts.push(Account {
             identifier,
@@ -285,7 +273,7 @@ pub async fn rename_account(
     crate::user::change_user_name_locked(context, current_name, new_name)
         .await
         .map_err(|error| match error {
-            Error::FailedToReadUserFile(io_error::Kind::NotFound) => Error::UnknownAccount,
+            Error::FileSystem(io_error::Kind::NotFound) => Error::UnknownAccount,
             error => error,
         })
 }
@@ -306,7 +294,7 @@ pub async fn rename_account(
 /// exists, so that an interrupted removal can be retried. If the removal
 /// reaches its work limit, it returns `HomeRemovalIncomplete`: call the
 /// function again. A retry does not help for another error. For example,
-/// `FailedToRemoveUserHome(ResourceBusy)` reports a mount point or a directory
+/// `FileSystem(ResourceBusy)` reports a mount point or a directory
 /// that a task holds open.
 /// If a power cut happens after the account record is removed, the private
 /// group stays. [`delete_group`] removes it, and [`create_account`] with the
@@ -321,11 +309,10 @@ pub async fn rename_account(
 /// - `LastSudoMember` - The account is the last `sudo` member that can log in
 /// - `UserHomeAlreadyUsed` - `remove_home` is set and the home is not a
 ///   directory owned by the account. Nothing is changed.
-/// - `FailedToRemoveUserHome` - The home or an entry in it cannot be removed
-/// - `FailedToProvisionUserHome` - A kept home cannot go to root. The account
-///   stays, without its supplementary groups. Call the function again.
 /// - `HomeRemovalIncomplete` - The removal reached its work limit
-/// - File system errors when records are written or removed
+/// - `FileSystem` - The home, an entry in it or a record cannot be removed or
+///   written, or a kept home cannot go to root. In the last case the account
+///   stays, without its supplementary groups. Call the function again.
 pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool) -> Result<()> {
     require_root(context)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
@@ -342,9 +329,7 @@ pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool
     }
 
     let primary_group = user.get_primary_group();
-    let groups = manager
-        .get_user_groups(identifier)
-        .map_err(Error::FailedToGetUserIdentifier)?;
+    let groups = manager.get_user_groups(identifier)?;
     let mut buffer = Vec::new();
     for group_identifier in groups {
         if group_identifier == primary_group {
@@ -357,7 +342,7 @@ pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool
             Ok(group) => group,
             // The membership comes from the account record or a group
             // registered without a record.
-            Err(Error::FailedToOpenGroupFile(io_error::Kind::NotFound)) => continue,
+            Err(Error::FileSystem(io_error::Kind::NotFound)) => continue,
             Err(error) => return Err(error),
         };
         if remove_member(&mut group, identifier) {
@@ -366,9 +351,7 @@ pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool
         // The account record may still grant sudo. Removing the user
         // clears that membership after the record is gone.
         if group_identifier != SUDO_GROUP_IDENTIFIER || !user.has_sudo_grant() {
-            manager
-                .remove_from_group(identifier, group_identifier)
-                .map_err(Error::FailedToRemoveGroupMember)?;
+            manager.remove_from_group(identifier, group_identifier)?;
         }
     }
 
@@ -376,13 +359,8 @@ pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool
     if !remove_home {
         keep_home_for_root(context, user.get_home(), identifier).await?;
     }
-    virtual_file_system
-        .remove(context.task, &path)
-        .await
-        .map_err(Error::FailedToWriteUserFile)?;
-    manager
-        .remove_user(identifier)
-        .map_err(Error::FailedToRemoveUser)?;
+    virtual_file_system.remove(context.task, &path).await?;
+    manager.remove_user(identifier)?;
 
     remove_private_group(context, primary_group, identifier).await
 }
@@ -405,7 +383,7 @@ async fn remove_private_group(
     };
     let group = match read_group_file(context, &mut Vec::new(), &group_name).await {
         Ok(group) => group,
-        Err(Error::FailedToOpenGroupFile(io_error::Kind::NotFound)) => return Ok(()),
+        Err(Error::FileSystem(io_error::Kind::NotFound)) => return Ok(()),
         Err(error) => return Err(error),
     };
     // Keep a shared primary group, and a private group with other members.
@@ -423,11 +401,8 @@ async fn remove_private_group(
     context
         .virtual_file_system
         .remove(context.task, &path)
-        .await
-        .map_err(Error::FailedToWriteGroupFile)?;
-    manager
-        .remove_group(primary_group)
-        .map_err(Error::FailedToRemoveGroup)
+        .await?;
+    manager.remove_group(primary_group).map_err(Error::Users)
 }
 
 /// Give a kept home to root. Without search permission on the home, nobody
@@ -446,13 +421,12 @@ async fn keep_home_for_root(
     {
         Ok(statistics) if statistics.kind == Kind::Directory && statistics.user == identifier => {}
         Ok(_) | Err(io_error::Kind::NotFound) => return Ok(()),
-        Err(error) => return Err(Error::FailedToProvisionUserHome(error)),
+        Err(error) => return Err(Error::FileSystem(error)),
     }
     // The owner changes last, so that a retry does both changes again.
     virtual_file_system
         .set_permissions(task, home, Permissions::USER_FULL)
-        .await
-        .map_err(Error::FailedToProvisionUserHome)?;
+        .await?;
     virtual_file_system
         .set_ownership(
             task,
@@ -461,7 +435,7 @@ async fn keep_home_for_root(
             Some(GroupIdentifier::ROOT),
         )
         .await
-        .map_err(Error::FailedToProvisionUserHome)
+        .map_err(Error::FileSystem)
 }
 
 /// Remove a home directory and keep all descendant lookups beneath it.
@@ -480,7 +454,7 @@ async fn remove_home_directory(
         Ok(statistics) if statistics.kind == Kind::Directory && statistics.user == identifier => {}
         Ok(_) => return Err(Error::UserHomeAlreadyUsed),
         Err(io_error::Kind::NotFound) => return Ok(()),
-        Err(error) => return Err(Error::FailedToRemoveUserHome(error)),
+        Err(error) => return Err(Error::FileSystem(error)),
     }
 
     // Reopen after each removal because directory positions can change.
@@ -506,8 +480,8 @@ async fn remove_home_directory(
             }
         };
         let close = handle.close(virtual_file_system).await;
-        let entry = entry.map_err(Error::FailedToRemoveUserHome)?;
-        close.map_err(Error::FailedToRemoveUserHome)?;
+        let entry = entry?;
+        close?;
         match entry {
             None if directory.is_empty() => {
                 let name = home
@@ -516,13 +490,12 @@ async fn remove_home_directory(
                 return virtual_file_system
                     .remove_beneath_with_mode(task, name, Path::USERS, RemovalMode::Directory)
                     .await
-                    .map_err(Error::FailedToRemoveUserHome);
+                    .map_err(Error::FileSystem);
             }
             None => {
                 virtual_file_system
                     .remove_beneath_with_mode(task, &directory, home, RemovalMode::Directory)
-                    .await
-                    .map_err(Error::FailedToRemoveUserHome)?;
+                    .await?;
                 directory.revert_parent_directory();
             }
             Some(entry) => {
@@ -532,7 +505,7 @@ async fn remove_home_directory(
                 } else {
                     directory
                         .append(&entry.name)
-                        .ok_or(Error::FailedToRemoveUserHome(io_error::Kind::InvalidPath))?
+                        .ok_or(Error::FileSystem(io_error::Kind::InvalidPath))?
                 };
                 if entry.kind != Kind::Directory {
                     match virtual_file_system
@@ -571,7 +544,7 @@ async fn shorten_path(
     // A short parent means that the error has another cause, for example an
     // invalid name. This also prevents a second move of the same directory.
     if !too_long || entry.get_length() <= SHORT_PATH_LENGTH {
-        return Err(Error::FailedToRemoveUserHome(error));
+        return Err(Error::FileSystem(error));
     }
     let short_name = format!("~{step}");
     match context
@@ -590,7 +563,7 @@ async fn shorten_path(
             | io_error::Kind::IsADirectory
             | io_error::Kind::DirectoryNotEmpty,
         ) => Ok(()),
-        Err(error) => Err(Error::FailedToRemoveUserHome(error)),
+        Err(error) => Err(Error::FileSystem(error)),
     }
 }
 
@@ -623,7 +596,7 @@ pub async fn set_password(context: &Context<'_>, name: &str, password: &str) -> 
     context
         .users_manager
         .set_login_disabled(user.get_identifier(), false)
-        .map_err(Error::FailedToGetUserIdentifier)
+        .map_err(Error::Users)
 }
 
 /// Disable the login of an account, like `usermod --lock`.
@@ -655,7 +628,7 @@ pub async fn disable_login(context: &Context<'_>, name: &str) -> Result<()> {
     context
         .users_manager
         .set_login_disabled(identifier, true)
-        .map_err(Error::FailedToGetUserIdentifier)
+        .map_err(Error::Users)
 }
 
 /// Create a group without members, like `groupadd`.
@@ -707,16 +680,11 @@ pub async fn delete_group(context: &Context<'_>, name: &str) -> Result<()> {
     context
         .virtual_file_system
         .remove(context.task, &get_group_file_path(name)?)
-        .await
-        .map_err(Error::FailedToWriteGroupFile)?;
+        .await?;
     for member in manager.get_group_users(identifier).unwrap_or_default() {
-        manager
-            .remove_from_group(member, identifier)
-            .map_err(Error::FailedToRemoveGroupMember)?;
+        manager.remove_from_group(member, identifier)?;
     }
-    manager
-        .remove_group(identifier)
-        .map_err(Error::FailedToRemoveGroup)
+    manager.remove_group(identifier).map_err(Error::Users)
 }
 
 /// Add an account to a group, like `gpasswd --add`.
@@ -760,7 +728,7 @@ pub async fn add_group_member(
     context
         .users_manager
         .add_to_group(identifier, group_identifier)
-        .map_err(Error::FailedToAddGroup)
+        .map_err(Error::Users)
 }
 
 /// Remove an account from a group, like `gpasswd --delete`.
@@ -803,5 +771,5 @@ pub async fn remove_group_member(
     context
         .users_manager
         .remove_from_group(identifier, group_identifier)
-        .map_err(Error::FailedToRemoveGroupMember)
+        .map_err(Error::Users)
 }

@@ -424,8 +424,25 @@ async fn renaming_an_account() {
     );
     assert_matches!(
         rename_account(&context, "alicia", "bob").await,
-        Err(Error::FailedToRenameUser(users::Error::DuplicateUserName))
+        Err(Error::Users(users::Error::DuplicateUserName))
     );
+}
+
+#[task::test]
+async fn an_account_without_a_record_is_not_renamed() {
+    let (context, alice, _, _) = fixture().await;
+    context
+        .virtual_file_system
+        .remove(context.task, &"/system/accounts/users/alice")
+        .await
+        .unwrap();
+    assert_matches!(
+        rename_account(&context, "alice", "alicia").await,
+        Err(Error::UnknownAccount)
+    );
+    let users = context.users_manager;
+    assert_eq!(users.get_user_identifier("alice"), Ok(alice));
+    assert!(users.get_user_identifier("alicia").is_err());
 }
 
 #[task::test]
@@ -504,7 +521,7 @@ async fn groups_are_created_and_deleted() {
     );
     assert_matches!(
         create_group(&context, "audio", None).await,
-        Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName))
+        Err(Error::Users(users::Error::DuplicateGroupName))
     );
     add_group_member(&context, "audio", "bob").await.unwrap();
 

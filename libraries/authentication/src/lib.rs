@@ -197,9 +197,8 @@ async fn holds_account_body(context: &Context<'_>, path: &'static str) -> Result
 
     let mut directory = match Directory::open(context.virtual_file_system, context.task, path).await
     {
-        Ok(directory) => directory,
         Err(io_error::Kind::NotFound) => return Ok(false),
-        Err(error) => return Err(Error::FailedToReadUsersDirectory(error)),
+        directory => directory?,
     };
 
     let homes = path == Path::USERS.as_str();
@@ -208,15 +207,11 @@ async fn holds_account_body(context: &Context<'_>, path: &'static str) -> Result
             Ok(Some(entry)) if homes && is_account_home(&entry.name) => break Ok(true),
             Ok(Some(entry)) if !homes && is_record(&entry) => break Ok(true),
             Ok(Some(_)) => {}
-            Ok(None) => break Ok(false),
-            Err(error) => break Err(Error::FailedToReadUsersDirectory(error)),
+            end => break end.map(|_| false),
         }
     };
-    directory
-        .close(context.virtual_file_system)
-        .await
-        .map_err(Error::FailedToCloseFile)?;
-    result
+    directory.close(context.virtual_file_system).await?;
+    Ok(result?)
 }
 
 /// Whether the entry `name` of `/users` can be the home of an account. The start
@@ -233,9 +228,7 @@ async fn load_groups(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> 
     let users_manager = context.users_manager;
 
     let groups_directory =
-        Directory::open(context.virtual_file_system, context.task, GROUP_FOLDER_PATH)
-            .await
-            .map_err(Error::FailedToReadGroupDirectory)?;
+        Directory::open(context.virtual_file_system, context.task, GROUP_FOLDER_PATH).await?;
 
     // Read all groups.
     for group_entry in groups_directory.filter(is_record) {
@@ -261,7 +254,6 @@ async fn load_groups(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> 
             continue;
         }
         match users_manager.add_group(identifier, group.get_name(), group.get_users()) {
-            Ok(()) => {}
             // An error here would stop the boot of the device. The name is not
             // logged: it can be personal data.
             Err(
@@ -270,7 +262,7 @@ async fn load_groups(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> 
                 "Skipped the group record of identifier {}: {error}",
                 identifier.as_u16()
             ),
-            Err(error) => return Err(Error::FailedToAddGroup(error)),
+            result => result?,
         }
     }
 
@@ -283,9 +275,7 @@ async fn load_users(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> {
     let users_manager = context.users_manager;
 
     let users_directory =
-        Directory::open(context.virtual_file_system, context.task, USERS_FOLDER_PATH)
-            .await
-            .map_err(Error::FailedToReadUsersDirectory)?;
+        Directory::open(context.virtual_file_system, context.task, USERS_FOLDER_PATH).await?;
 
     // A record can hold another name than its file: a rename moves the record before
     // it writes the new name, and a copy keeps the name of the original. Register
@@ -324,7 +314,6 @@ async fn load_users(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> {
 
         let identifier = user.get_identifier();
         match user.register(users_manager).await {
-            Ok(()) => {}
             Err(users::Error::DuplicateUserIdentifier) => {
                 log::error!(
                     "Skipped an account record with duplicate user identifier {}",
@@ -340,11 +329,34 @@ async fn load_users(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<()> {
             Err(users::Error::InvalidGroupIdentifier) => {
                 log::warning!("Skipped an account record with an invalid group");
             }
-            Err(error) => return Err(Error::FailedToAddUser(error)),
+            result => result?,
         }
     }
 
     Ok(())
+}
+
+async fn exists(context: &Context<'_>, path: &Path) -> io_error::Result<bool> {
+    match context
+        .virtual_file_system
+        .get_statistics_for_task(context.task, &path)
+        .await
+    {
+        Err(io_error::Kind::NotFound) => Ok(false),
+        result => result.map(|_| true),
+    }
+}
+
+/// Remove `path`. An absent entry is not an error.
+async fn remove_if_exists(context: &Context<'_>, path: &str) -> io_error::Result<()> {
+    match context
+        .virtual_file_system
+        .remove(context.task, &path)
+        .await
+    {
+        Err(io_error::Kind::NotFound) => Ok(()),
+        result => result,
+    }
 }
 
 fn is_record_name(name: &str) -> bool {
@@ -399,10 +411,7 @@ async fn create_record(
     const TEMPORARY: &str = "/system/accounts/.record-create.tmp";
     let virtual_file_system = context.virtual_file_system;
     let task = context.task;
-    match virtual_file_system.remove(task, &TEMPORARY).await {
-        Ok(()) | Err(io_error::Kind::NotFound) => {}
-        Err(error) => return Err(error),
-    }
+    remove_if_exists(context, TEMPORARY).await?;
     let mut file = File::open_with_permissions(
         virtual_file_system,
         task,
@@ -475,23 +484,19 @@ async fn atomic_write_body(
     contents: &[u8],
 ) -> Result<()> {
     if contents.len() > MAXIMUM_ACCOUNT_RECORD_SIZE {
-        return Err(Error::FailedToWriteUserFile(io_error::Kind::FileTooLarge));
+        return Err(Error::FileSystem(io_error::Kind::FileTooLarge));
     }
     let virtual_file_system = context.virtual_file_system;
     // A power cut can leave the temporary file without attributes, and such a
     // file cannot be opened again: discard it first, as `create_record` does.
-    match virtual_file_system.remove(context.task, &temporary).await {
-        Ok(()) | Err(io_error::Kind::NotFound) => {}
-        Err(error) => return Err(Error::FailedToWriteUserFile(error)),
-    }
+    remove_if_exists(context, temporary).await?;
     let mut file = File::open(
         virtual_file_system,
         context.task,
         temporary,
         Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None),
     )
-    .await
-    .map_err(Error::FailedToWriteUserFile)?;
+    .await?;
 
     let write = async {
         file.set_permissions(Permissions::USER_READ_WRITE).await?;
@@ -499,10 +504,10 @@ async fn atomic_write_body(
     }
     .await;
     let close = file.close(virtual_file_system).await;
-    write.map_err(Error::FailedToWriteUserFile)?;
-    close.map_err(Error::FailedToCloseFile)?;
+    write?;
+    close?;
     virtual_file_system
         .rename(context.task, &temporary, &destination)
         .await
-        .map_err(Error::FailedToWriteUserFile)
+        .map_err(Error::FileSystem)
 }

@@ -111,12 +111,12 @@ pub enum Choice {
 ///
 /// # Errors
 ///
-/// - [`Error::FailedToWriteUserFile`] with [`ErrorKind::OperationNotPermitted`]
-///   when the task does not run as root.
-/// - [`Error::FailedToReadUsersDirectory`] when the record directory cannot be read.
-/// - [`Error::FailedToWriteUserFile`] when a record cannot be removed.
+/// - [`Error::Task`] with [`task::Error::OperationNotPermitted`] when the task
+///   does not run as root.
+/// - [`Error::FileSystem`] when the record directory cannot be read or a record
+///   cannot be removed.
 pub async fn reset_accounts(context: &Context<'_>) -> Result<usize> {
-    require_root(context)?;
+    context.task_manager.require_root(context.task)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     remove_account_records(context).await
 }
@@ -139,17 +139,13 @@ pub async fn reset_accounts(context: &Context<'_>) -> Result<usize> {
 /// # Errors
 ///
 /// - The errors of [`reset_accounts`].
-/// - [`Error::FailedToReadGroupDirectory`] or [`Error::FailedToWriteGroupFile`]
-///   when a group record cannot be removed.
-/// - [`Error::FailedToWriteUserFile`] when personal data cannot be removed or
-///   the seed marker cannot be written. A busy entry, for example an open file,
-///   stops the reset.
+/// - [`Error::FileSystem`] when a group record or personal data cannot be
+///   removed, or the seed marker cannot be written. A busy entry, for example an
+///   open file, stops the reset.
 pub async fn factory_reset(context: &Context<'_>) -> Result<()> {
-    require_root(context)?;
+    context.task_manager.require_root(context.task)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    erase_personal_data(context)
-        .await
-        .map_err(Removal::into_error)?;
+    erase_personal_data(context).await?;
     // An atomic replacement: a partial marker would authorize no seed.
     atomic_write(
         context,
@@ -161,16 +157,8 @@ pub async fn factory_reset(context: &Context<'_>) -> Result<()> {
     remove_account_records(context).await?;
     // The `sudo` record goes first. A remaining one could give its privileges
     // to a new account that gets the identifier of a former member.
-    let group_error = |error| match error {
-        Removal::Read(error) => Error::FailedToReadGroupDirectory(error),
-        Removal::Remove(error) => Error::FailedToWriteGroupFile(error),
-    };
-    remove_file(context, &join(GROUP_FOLDER_PATH, SUDO_GROUP_NAME))
-        .await
-        .map_err(group_error)?;
-    remove_entries(context, GROUP_FOLDER_PATH, &mut Vec::new(), |_| true)
-        .await
-        .map_err(group_error)?;
+    remove_file(context, &join(GROUP_FOLDER_PATH, SUDO_GROUP_NAME)).await?;
+    remove_entries(context, GROUP_FOLDER_PATH, &mut Vec::new(), |_| true).await?;
     Ok(())
 }
 
@@ -178,14 +166,11 @@ pub async fn factory_reset(context: &Context<'_>) -> Result<()> {
 async fn remove_account_records(context: &Context<'_>) -> Result<usize> {
     remove_entries(context, USERS_FOLDER_PATH, &mut Vec::new(), |_| true)
         .await
-        .map_err(|error| match error {
-            Removal::Read(error) => Error::FailedToReadUsersDirectory(error),
-            Removal::Remove(error) => Error::FailedToWriteUserFile(error),
-        })
+        .map_err(Error::FileSystem)
 }
 
 /// Remove the personal data that is not an account or group record.
-async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), Removal> {
+async fn erase_personal_data(context: &Context<'_>) -> io_error::Result<()> {
     // The root home stays, so it is emptied first, then kept.
     remove_entries(context, users::ROOT_HOME, &mut Vec::new(), |_| true).await?;
     let mut kept = alloc::vec![String::from(users::ROOT_HOME)];
@@ -219,7 +204,6 @@ async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), 
             .create_directory(context.task, &ACCOUNTS_PATH)
             .await,
     )
-    .map_err(Removal::Remove)
 }
 
 /// Wait up to `window` for [`REQUEST_LINE`] on the console `input`.
@@ -268,9 +252,7 @@ pub async fn wait_for_request(context: &Context<'_>, input: &str, window: Durati
 ///
 /// # Errors
 ///
-/// - [`Error::FailedToOpenUserFile`] when the console cannot be opened.
-/// - [`Error::FailedToReadUserFile`] or [`Error::FailedToWriteUserFile`] when
-///   the console fails.
+/// - [`Error::FileSystem`] when the console cannot be opened or fails.
 /// - The errors of the chosen operation are written to the console, and the
 ///   prompt asks again.
 pub async fn run_prompt(context: &Context<'_>, input: &str, output: &str) -> Result<Choice> {
@@ -281,16 +263,14 @@ pub async fn run_prompt(context: &Context<'_>, input: &str, output: &str) -> Res
         input,
         AccessFlags::Read.into(),
     )
-    .await
-    .map_err(Error::FailedToOpenUserFile)?;
+    .await?;
     let mut output = File::open(
         virtual_file_system,
         context.task,
         output,
         AccessFlags::Write.into(),
     )
-    .await
-    .map_err(Error::FailedToOpenUserFile)?;
+    .await?;
     let result = prompt(context, &mut input, &mut output).await;
     let _ = input.close(virtual_file_system).await;
     let _ = output.close(virtual_file_system).await;
@@ -317,10 +297,7 @@ async fn prompt(
              Choice: ",
         )
         .await?;
-        if !read_line(input, &mut line)
-            .await
-            .map_err(Error::FailedToReadUserFile)?
-        {
+        if !read_line(input, &mut line).await? {
             return Ok(Choice::Continue);
         }
         let choice = match line.as_str() {
@@ -330,10 +307,7 @@ async fn prompt(
             _ => continue,
         };
         write(output, "Type yes to confirm: ").await?;
-        if !read_line(input, &mut line)
-            .await
-            .map_err(Error::FailedToReadUserFile)?
-        {
+        if !read_line(input, &mut line).await? {
             return Ok(Choice::Continue);
         }
         if line.as_str() != "yes" {
@@ -364,12 +338,9 @@ async fn prompt(
 async fn write(output: &mut File<'_>, text: &str) -> Result<()> {
     let mut remaining = text.as_bytes();
     while !remaining.is_empty() {
-        let written = output
-            .write(remaining)
-            .await
-            .map_err(Error::FailedToWriteUserFile)?;
+        let written = output.write(remaining).await?;
         if written == 0 {
-            return Err(Error::FailedToWriteUserFile(ErrorKind::WriteZero));
+            return Err(Error::FileSystem(ErrorKind::WriteZero));
         }
         remaining = &remaining[written..];
     }
@@ -429,34 +400,16 @@ async fn read_line(input: &mut File<'_>, line: &mut Line) -> io_error::Result<bo
     }
 }
 
-fn require_root(context: &Context<'_>) -> Result<()> {
-    let result = context.task_manager.require_root(context.task);
-    result.map_err(|error| Error::FailedToWriteUserFile(error.into()))
-}
-
-enum Removal {
-    Read(ErrorKind),
-    Remove(ErrorKind),
-}
-
-impl Removal {
-    fn into_error(self) -> Error {
-        match self {
-            Self::Read(error) | Self::Remove(error) => Error::FailedToWriteUserFile(error),
-        }
-    }
-}
-
 /// Remove one file. An absent file is not an error. A path below a file is
 /// absent too.
-async fn remove_file(context: &Context<'_>, path: &str) -> core::result::Result<(), Removal> {
+async fn remove_file(context: &Context<'_>, path: &str) -> io_error::Result<()> {
     match context
         .virtual_file_system
         .remove(context.task, Path::from_str(path))
         .await
     {
-        Ok(()) | Err(ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(()),
-        Err(error) => Err(Removal::Remove(error)),
+        Err(ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(()),
+        result => result,
     }
 }
 
@@ -475,7 +428,7 @@ async fn remove_entries(
     root: &str,
     kept: &mut Vec<String>,
     wanted: fn(&str) -> bool,
-) -> core::result::Result<usize, Removal> {
+) -> io_error::Result<usize> {
     let virtual_file_system = context.virtual_file_system;
     match virtual_file_system
         .get_link_statistics(&Path::from_str(root))
@@ -487,7 +440,7 @@ async fn remove_entries(
             return Ok(1);
         }
         Err(ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(0),
-        Err(error) => return Err(Removal::Read(error)),
+        Err(error) => return Err(error),
     }
     if is_mounted(context, root).await {
         return Ok(0);
@@ -531,8 +484,7 @@ async fn remove_entries(
         };
         virtual_file_system
             .remove(context.task, Path::from_str(&path))
-            .await
-            .map_err(Removal::Remove)?;
+            .await?;
         removed += 1;
     }
     Ok(removed)
@@ -560,12 +512,12 @@ async fn first_entry(
     directory: &str,
     kept: &[String],
     wanted: fn(&str) -> bool,
-) -> core::result::Result<Option<(String, Kind)>, Removal> {
+) -> io_error::Result<Option<(String, Kind)>> {
     let virtual_file_system = context.virtual_file_system;
     let mut handle = match Directory::open(virtual_file_system, context.task, directory).await {
         Ok(handle) => handle,
         Err(ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(None),
-        Err(error) => return Err(Removal::Read(error)),
+        Err(error) => return Err(error),
     };
     let found = loop {
         match handle.read().await {
@@ -582,12 +534,12 @@ async fn first_entry(
                 break Ok(Some((entry.name, entry.kind)));
             }
             Ok(None) => break Ok(None),
-            Err(error) => break Err(Removal::Read(error)),
+            Err(error) => break Err(error),
         }
     };
     let closed = handle.close(virtual_file_system).await;
     let found = found?;
-    closed.map_err(Removal::Read)?;
+    closed?;
     Ok(found)
 }
 

@@ -23,10 +23,11 @@ use users::{
     GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
 };
-use virtual_file_system::{Directory, File};
+use virtual_file_system::{Directory, File, hierarchy::ignore_already_exists_error};
 
 use crate::{
     ACCOUNT_MUTATIONS, Context, Error, Result, USERS_FOLDER_PATH, atomic_write, create_record,
+    exists,
     hash::{generate_salt, hash_password, password_matches},
     read_record, remove_created_entry,
 };
@@ -252,12 +253,12 @@ fn legacy_user_home(identifier: UserIdentifier) -> String {
 /// file first, so an interrupted rename leaves the previous name inside it.
 /// The flag is `true` when the record holds another name than `file_name`.
 pub(crate) fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<(User, bool)> {
-    let text = core::str::from_utf8(buffer).map_err(|_| Error::InvalidUserRecord)?;
+    let text = core::str::from_utf8(buffer).map_err(|_| Error::InvalidRecord)?;
     if !shared::json::has_supported_nesting(text) {
-        return Err(Error::FailedToParseUserFile(miniserde::Error));
+        return Err(Error::InvalidRecord);
     }
     let mut user = miniserde::json::from_str::<UserRecord>(text)
-        .map_err(Error::FailedToParseUserFile)?
+        .map_err(|_| Error::InvalidRecord)?
         .into_user()?;
     let renamed = user.name != file_name;
     if renamed {
@@ -275,15 +276,15 @@ pub(crate) fn parse_user_record(buffer: &[u8], file_name: &str) -> Result<(User,
 ///
 /// # Errors
 ///
-/// Returns [`Error::FailedToGetUserFilePath`] for an unusable name.
+/// Returns [`Error::InvalidUserName`] for an unusable name.
 pub fn get_user_file_path(user_name: &str) -> Result<PathOwned> {
     if !crate::is_record_name(user_name) {
-        return Err(Error::FailedToGetUserFilePath);
+        return Err(Error::InvalidUserName);
     }
     Path::new(USERS_FOLDER_PATH)
         .to_owned()
         .append(user_name)
-        .ok_or(Error::FailedToGetUserFilePath)
+        .ok_or(Error::InvalidUserName)
 }
 
 // Only a registered record can grant access to its identifier.
@@ -293,9 +294,7 @@ async fn check_login(context: &Context<'_>, user: &User) -> Result<()> {
     if identifier == UserIdentifier::ROOT
         || context.users_manager.get_user_identifier(user.get_name()) != Ok(identifier)
     {
-        return Err(Error::FailedToGetUserIdentifier(
-            users::Error::InvalidUserIdentifier,
-        ));
+        return Err(Error::Users(users::Error::InvalidUserIdentifier));
     }
     if user.is_login_disabled() {
         return Err(Error::LoginDisabled);
@@ -311,12 +310,11 @@ async fn check_login(context: &Context<'_>, user: &User) -> Result<()> {
 ///
 /// # Errors
 ///
-/// - `FailedToGetUserFilePath` - Invalid username or path construction failure
-/// - `FailedToOpenUserFile` - User file doesn't exist or permission denied
-/// - `FailedToReadUserFile` - I/O error reading user file
-/// - `FailedToParseUserFile` - Invalid JSON format in user file
+/// - `InvalidUserName` - The name cannot name a record
+/// - `FileSystem` - The account record does not exist or cannot be read
+/// - `InvalidRecord` - The account record is damaged
 /// - `InvalidPassword` - Password doesn't match stored hash
-/// - `FailedToGetUserIdentifier` - The record does not match a registered account
+/// - `Users` - The record does not match a registered account
 /// - `LoginDisabled` - The account does not permit logins
 /// - `PasswordNotSet` - The account has no password. The caller must ask for
 ///   a new password and call [`set_first_password`].
@@ -336,7 +334,7 @@ async fn authenticate_user_body(
 ) -> Result<UserIdentifier> {
     let path = get_user_file_path(user_name)?;
 
-    let (user, _) = read_user_file_for_login(context, &mut Vec::new(), &path, user_name).await?;
+    let (user, _) = read_user_file_at_path(context, &mut Vec::new(), &path, user_name).await?;
     check_login(context, &user).await?;
     verify_password(&user, password).await?;
     let identifier = user.get_identifier();
@@ -398,7 +396,7 @@ async fn replace_user_password(
 /// # Errors
 ///
 /// - `EmptyPassword` - `new_password` is empty
-/// - `FailedToGetUserIdentifier` - The record does not match a registered account
+/// - `Users` - The record does not match a registered account
 /// - `LoginDisabled` - The account does not permit logins
 /// - `PasswordAlreadySet` - The account has a password: use
 ///   [`authenticate_user`] and [`change_user_password`] instead
@@ -466,9 +464,9 @@ async fn set_first_password_body(
 /// - `UserHomeAlreadyUsed` - Another account records that home (for example a
 ///   renamed account that kept it), or it exists and is not a directory owned
 ///   by the new account
-/// - `FailedToCreateUser(DuplicateUserName)` - An account record with that
-///   name already exists, even one this firmware could not load
-/// - `FailedToAddGroup` - The private group name or identifier is in use or reserved
+/// - `Users(DuplicateUserName)` - An account record with that name already
+///   exists, even one this firmware could not load
+/// - `Users` - The private group name or identifier is in use or reserved
 /// - User identifier generation or assignment failures
 /// - File system operations (directory creation, file writing)
 /// - Random salt generation failures
@@ -510,9 +508,7 @@ async fn create_first_user_body(
         return Err(Error::AccountAlreadyExists);
     }
     if context.users_manager.get_group_identifier(SUDO_GROUP_NAME) != Ok(SUDO_GROUP_IDENTIFIER) {
-        return Err(Error::FailedToCreateUser(
-            users::Error::InvalidGroupIdentifier,
-        ));
+        return Err(Error::Users(users::Error::InvalidGroupIdentifier));
     }
     create_user_locked(context, user_name, password, None, true).await
 }
@@ -539,43 +535,31 @@ pub(crate) async fn create_user_locked(
     // - Never overwrite an existing record, including one that was skipped
     //   at load time (unsupported version, invalid home).
     let user_file_path = get_user_file_path(user_name)?;
-    match virtual_file_system.get_statistics(&user_file_path).await {
-        Ok(_) => {
-            return Err(Error::FailedToCreateUser(users::Error::DuplicateUserName));
-        }
-        Err(io_error::Kind::NotFound) => {}
-        Err(error) => return Err(Error::FailedToReadUserFile(error)),
+    if users_manager.get_user_identifier(user_name).is_ok()
+        || exists(context, &user_file_path).await?
+    {
+        return Err(Error::Users(users::Error::DuplicateUserName));
     }
 
     if user_name == SUDO_GROUP_NAME {
-        return Err(Error::FailedToAddGroup(users::Error::DuplicateGroupName));
+        return Err(Error::Users(users::Error::DuplicateGroupName));
     }
     let recovered_group =
         crate::group::recover_private_group(context, user_name, user_identifier).await?;
     let user_identifier = match (recovered_group, user_identifier) {
         (Some(group), _) => UserIdentifier::new(group.as_u16()),
         (None, Some(identifier)) => identifier,
-        (None, None) => users_manager
-            .get_new_private_user_identifier(&home_owners(context).await?)
-            .map_err(Error::FailedToGetNewUserIdentifier)?,
+        (None, None) => {
+            users_manager.get_new_private_user_identifier(&home_owners(context).await?)?
+        }
     };
 
-    if users_manager
-        .exists_user(user_identifier)
-        .map_err(Error::FailedToCreateUser)?
-    {
-        return Err(Error::FailedToCreateUser(
-            users::Error::DuplicateUserIdentifier,
-        ));
-    }
-    if users_manager.get_user_identifier(user_name).is_ok() {
-        return Err(Error::FailedToCreateUser(users::Error::DuplicateUserName));
+    if users_manager.exists_user(user_identifier)? {
+        return Err(Error::Users(users::Error::DuplicateUserIdentifier));
     }
     let primary_group = GroupIdentifier::new(user_identifier.as_u16());
     if primary_group == SUDO_GROUP_IDENTIFIER {
-        return Err(Error::FailedToAddGroup(
-            users::Error::DuplicateGroupIdentifier,
-        ));
+        return Err(Error::Users(users::Error::DuplicateGroupIdentifier));
     }
 
     // - Hash password.
@@ -595,10 +579,9 @@ pub(crate) async fn create_user_locked(
     );
     user.sudo = sudo;
 
-    match Directory::create(virtual_file_system, task, USERS_FOLDER_PATH).await {
-        Ok(_) | Err(io_error::Kind::AlreadyExists) => {}
-        Err(error) => Err(Error::FailedToCreateUsersDirectory(error))?,
-    }
+    ignore_already_exists_error(
+        Directory::create(virtual_file_system, task, USERS_FOLDER_PATH).await,
+    )?;
 
     let created_group_file = if recovered_group.is_none() {
         let (_, path) =
@@ -629,9 +612,7 @@ pub(crate) async fn create_user_locked(
 async fn home_owners(context: &Context<'_>) -> Result<Vec<UserIdentifier>> {
     let virtual_file_system = context.virtual_file_system;
     let task = context.task;
-    let mut directory = Directory::open(virtual_file_system, task, Path::USERS)
-        .await
-        .map_err(Error::FailedToProvisionUserHome)?;
+    let mut directory = Directory::open(virtual_file_system, task, Path::USERS).await?;
     let mut owners = Vec::new();
     let result = async {
         while let Some(entry) = directory.read().await? {
@@ -652,9 +633,7 @@ async fn home_owners(context: &Context<'_>) -> Result<Vec<UserIdentifier>> {
     }
     .await;
     let closed = directory.close(virtual_file_system).await;
-    result
-        .and(closed)
-        .map_err(Error::FailedToProvisionUserHome)?;
+    result.and(closed)?;
     Ok(owners)
 }
 
@@ -676,12 +655,10 @@ async fn save_new_user(
             if registration.is_err() {
                 remove_created_entry(context, user_file_path).await;
             }
-            registration.map_err(Error::FailedToCreateUser)
+            registration.map_err(Error::Users)
         }
-        Err(io_error::Kind::AlreadyExists) => {
-            Err(Error::FailedToCreateUser(users::Error::DuplicateUserName))
-        }
-        Err(error) => Err(Error::FailedToWriteUserFile(error)),
+        Err(io_error::Kind::AlreadyExists) => Err(Error::Users(users::Error::DuplicateUserName)),
+        Err(error) => Err(Error::FileSystem(error)),
     };
     if result.is_err() && created_home {
         remove_created_entry(context, Path::from_str(user.get_home())).await;
@@ -707,7 +684,7 @@ async fn provision_user_home(context: &Context<'_>, user: &User, recover: bool) 
         io_error::Kind::NotADirectory | io_error::Kind::PermissionDenied => {
             Error::UserHomeAlreadyUsed
         }
-        error => Error::FailedToProvisionUserHome(error),
+        error => Error::FileSystem(error),
     })
 }
 
@@ -719,7 +696,7 @@ async fn provision_user_home(context: &Context<'_>, user: &User, recover: bool) 
 ///
 /// # Errors
 ///
-/// - `FailedToGetUserIdentifier` - The record does not match a registered account
+/// - `Users` - The record does not match a registered account
 /// - `LoginDisabled` - The account does not permit password changes
 /// - `EmptyPassword` - `new_password` is empty
 /// - File system errors (opening, reading, writing user file)
@@ -760,8 +737,8 @@ pub async fn change_user_password(
 /// # Errors
 ///
 /// - `EmptyPassword` - `new_password` is empty
-/// - `FailedToGetUserIdentifier` - `user_identifier` is not registered, or
-///   does not match the stored record
+/// - `Users` - `user_identifier` is not registered, or does not match the
+///   stored record
 /// - `LoginDisabled` - The account does not permit password changes
 /// - `PasswordNotSet` - The account has no password
 /// - `InvalidPassword` - `current_password` is empty or does not match
@@ -779,10 +756,7 @@ pub async fn verify_and_change_user_password(
     }
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
 
-    let user_name = context
-        .users_manager
-        .get_user_name(user_identifier)
-        .map_err(Error::FailedToGetUserIdentifier)?;
+    let user_name = context.users_manager.get_user_name(user_identifier)?;
     let user_file_path = get_user_file_path(&user_name)?;
     let (user, _) =
         read_user_file_at_path(context, &mut Vec::new(), &user_file_path, &user_name).await?;
@@ -814,8 +788,7 @@ pub async fn verify_and_change_user_password(
 /// # Errors
 ///
 /// - `InvalidUserName` - The new name does not satisfy [`users::names::is_valid_user_name`]
-/// - `FailedToRenameUser` - The new name is already used, or the account is
-///   not registered
+/// - `Users` - The new name is already used, or the account is not registered
 /// - File system errors (reading, moving, writing user file)
 /// - JSON parsing errors
 pub async fn change_user_name(
@@ -851,28 +824,15 @@ pub(crate) async fn change_user_name_locked(
     let identifier = user.get_identifier();
 
     if users_manager.get_user_name(identifier).as_deref() != Ok(current_name) {
-        return Err(Error::FailedToRenameUser(
-            users::Error::InvalidUserIdentifier,
-        ));
+        return Err(Error::Users(users::Error::InvalidUserIdentifier));
     }
-    if users_manager.get_user_identifier(new_name).is_ok() {
-        return Err(Error::FailedToRenameUser(users::Error::DuplicateUserName));
-    }
-    match virtual_file_system
-        .get_statistics_for_task(task, &new_path)
-        .await
-    {
-        Ok(_) => {
-            return Err(Error::FailedToRenameUser(users::Error::DuplicateUserName));
-        }
-        Err(io_error::Kind::NotFound) => {}
-        Err(error) => return Err(Error::FailedToReadUserFile(error)),
+    if users_manager.get_user_identifier(new_name).is_ok() || exists(context, &new_path).await? {
+        return Err(Error::Users(users::Error::DuplicateUserName));
     }
 
     virtual_file_system
         .rename(task, &current_path, &new_path)
-        .await
-        .map_err(Error::FailedToWriteUserFile)?;
+        .await?;
 
     if let Err(error) = users_manager.rename_user(identifier, new_name) {
         if let Err(rollback_error) = virtual_file_system
@@ -883,7 +843,7 @@ pub(crate) async fn change_user_name_locked(
                 "Failed to move an account record back after a rename failed: {rollback_error}"
             );
         }
-        return Err(Error::FailedToRenameUser(error));
+        return Err(Error::Users(error));
     }
 
     user.set_name(new_name.to_string());
@@ -935,34 +895,17 @@ pub(crate) async fn read_user_record(
     read_user_file_at_path(context, buffer, &path, file).await
 }
 
-async fn read_user_file_at_path(
-    context: &Context<'_>,
-    buffer: &mut Vec<u8>,
-    path: &Path,
-    name: &str,
-) -> Result<(User, bool)> {
-    read_user_file_for_login(context, buffer, path, name)
-        .await
-        .map_err(|error| match error {
-            Error::FailedToOpenUserFile(kind) | Error::FailedToCloseFile(kind) => {
-                Error::FailedToReadUserFile(kind)
-            }
-            error => error,
-        })
-}
-
-// Login reports open and close errors separately.
 #[inline(never)]
-fn read_user_file_for_login(
+fn read_user_file_at_path(
     context: &Context<'_>,
     buffer: &mut Vec<u8>,
     path: &Path,
     name: &str,
 ) -> SingleCopy<impl Future<Output = Result<(User, bool)>>> {
-    single_copy(read_user_file_for_login_body(context, buffer, path, name))
+    single_copy(read_user_file_at_path_body(context, buffer, path, name))
 }
 
-async fn read_user_file_for_login_body(
+async fn read_user_file_at_path_body(
     context: &Context<'_>,
     buffer: &mut Vec<u8>,
     path: &Path,
@@ -975,12 +918,11 @@ async fn read_user_file_for_login_body(
         path,
         AccessFlags::Read.into(),
     )
-    .await
-    .map_err(Error::FailedToOpenUserFile)?;
+    .await?;
     let read = read_record(&mut file, buffer).await;
     let close = file.close(virtual_file_system).await;
-    read.map_err(Error::FailedToReadUserFile)?;
-    close.map_err(Error::FailedToCloseFile)?;
+    read?;
+    close?;
     parse_user_record(buffer, name)
 }
 
