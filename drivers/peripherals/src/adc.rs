@@ -36,6 +36,9 @@ use device::adc::{
     self, ABI_VERSION, CONFIGURE, GET_CAPABILITIES, GET_INFO, InfoAbi, MillivoltsAbi,
     READ_MILLIVOLTS, RELEASE_CHANNEL, RESERVE_CHANNEL, SELECT_CHANNEL, VersionAbi,
 };
+use device::check_request;
+
+const VERSION: VersionAbi = VersionAbi::new(ABI_VERSION);
 
 /// Adapts an ADC converter to [`PeripheralHandle`]. The selected channel starts at 0.
 pub struct AdcHandle<C> {
@@ -195,14 +198,14 @@ where
         output: &mut AnyByLayout,
     ) -> Result<()> {
         if command == GET_INFO::IDENTIFIER {
-            check_version(GET_INFO::cast_input(input)?)?;
+            GET_INFO::cast_input(input)?.check(ABI_VERSION)?;
             *GET_INFO::cast_output(output)? = self.info();
         } else if command == GET_CAPABILITIES::IDENTIFIER {
-            check_version(GET_CAPABILITIES::cast_input(input)?)?;
+            GET_CAPABILITIES::cast_input(input)?.check(ABI_VERSION)?;
             *GET_CAPABILITIES::cast_output(output)? = self.capabilities();
         } else if command == CONFIGURE::IDENTIFIER {
             let request = CONFIGURE::cast_input(input)?;
-            check_abi(request.version, request.resolution_bits <= 16)?;
+            check_request(request.version == ABI_VERSION && request.resolution_bits <= 16)?;
             let response = CONFIGURE::cast_output(output)?;
             let attenuation = request.attenuation_tenths_decibel;
             let configuration = peripherals::adc::Configuration {
@@ -218,9 +221,10 @@ where
             *response = self.info();
         } else if command == RESERVE_CHANNEL::IDENTIFIER {
             let request = RESERVE_CHANNEL::cast_input(input)?;
-            check_abi(
-                request.version,
-                request.reserved == 0 && request.channel < self.controller.channel_count(),
+            check_request(
+                request.version == ABI_VERSION
+                    && request.reserved == 0
+                    && request.channel < self.controller.channel_count(),
             )?;
             let response = RESERVE_CHANNEL::cast_output(output)?;
             if self.reserved {
@@ -236,39 +240,40 @@ where
             self.channel = request.channel;
             self.reserved = true;
             self.clear_pending();
-            *response = version_abi();
+            *response = VERSION;
         } else if command == RELEASE_CHANNEL::IDENTIFIER {
-            check_version(RELEASE_CHANNEL::cast_input(input)?)?;
+            RELEASE_CHANNEL::cast_input(input)?.check(ABI_VERSION)?;
             let response = RELEASE_CHANNEL::cast_output(output)?;
             self.release();
-            *response = version_abi();
+            *response = VERSION;
         } else if command == adc::SET_SAMPLING::IDENTIFIER {
             #[cfg(not(feature = "buffered-sampling"))]
             return Err(Kind::Unsupported);
             #[cfg(feature = "buffered-sampling")]
             {
                 let request = adc::SET_SAMPLING::cast_input(input)?;
-                check_abi(
-                    request.version,
-                    request.reserved == 0 && (1..=adc::MAXIMUM_SAMPLES).contains(&request.samples),
+                check_request(
+                    request.version == ABI_VERSION
+                        && request.reserved == 0
+                        && (1..=adc::MAXIMUM_SAMPLES).contains(&request.samples),
                 )?;
-                *adc::SET_SAMPLING::cast_output(output)? = version_abi();
+                *adc::SET_SAMPLING::cast_output(output)? = VERSION;
                 self.samples = request.samples;
             }
         } else if command == SELECT_CHANNEL::IDENTIFIER {
             let request = SELECT_CHANNEL::cast_input(input)?;
-            check_abi(request.version, request.reserved == 0)?;
+            check_request(request.version == ABI_VERSION && request.reserved == 0)?;
             if request.channel >= self.controller.channel_count() {
                 return Err(Kind::InvalidArgument);
             }
             if self.reserved && request.channel != self.channel {
                 return Err(Kind::ResourceBusy);
             }
-            *SELECT_CHANNEL::cast_output(output)? = version_abi();
+            *SELECT_CHANNEL::cast_output(output)? = VERSION;
             self.channel = request.channel;
             self.clear_pending();
         } else if command == READ_MILLIVOLTS::IDENTIFIER {
-            check_version(READ_MILLIVOLTS::cast_input(input)?)?;
+            READ_MILLIVOLTS::cast_input(input)?.check(ABI_VERSION)?;
             let millivolts = self
                 .controller
                 .read_millivolts(self.channel)
@@ -282,25 +287,6 @@ where
             return Err(Kind::Unsupported);
         }
         Ok(())
-    }
-}
-
-fn version_abi() -> VersionAbi {
-    VersionAbi {
-        version: ABI_VERSION,
-        reserved: 0,
-    }
-}
-
-fn check_version(request: &VersionAbi) -> Result<()> {
-    check_abi(request.version, request.reserved == 0)
-}
-
-fn check_abi(version: u16, reserved_is_zero: bool) -> Result<()> {
-    if version == ABI_VERSION && reserved_is_zero {
-        Ok(())
-    } else {
-        Err(Kind::InvalidArgument)
     }
 }
 

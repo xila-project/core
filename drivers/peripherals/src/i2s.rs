@@ -9,6 +9,7 @@
 //! The controller keeps its configuration across file opens. A new opening
 //! starts with a stopped stream.
 
+use device::check_request;
 use device::i2s::{
     ABI_VERSION, CapabilitiesAbi, ConfigurationAbi, GET_CAPABILITIES, GET_CONFIGURATION,
     GET_STATUS, SET_CONFIGURATION, START, STOP, StatusAbi, VersionAbi,
@@ -19,6 +20,8 @@ use peripherals::i2s::{Configuration, Directions, Error, I2sController, Role, St
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
+
+const VERSION: VersionAbi = VersionAbi::new(ABI_VERSION);
 
 /// Adapts one owned I2S controller to a character device.
 pub struct I2sHandle<C> {
@@ -106,7 +109,7 @@ impl<C: I2sController + Send> PeripheralHandle for I2sHandle<C> {
         match command {
             GET_CAPABILITIES::IDENTIFIER => {
                 let (input, output) = GET_CAPABILITIES::cast(input, output)?;
-                check_version(input)?;
+                input.check(ABI_VERSION)?;
                 let capabilities = self.controller.capabilities();
                 *output = CapabilitiesAbi {
                     version: ABI_VERSION,
@@ -124,7 +127,7 @@ impl<C: I2sController + Send> PeripheralHandle for I2sHandle<C> {
             }
             GET_CONFIGURATION::IDENTIFIER => {
                 let (input, output) = GET_CONFIGURATION::cast(input, output)?;
-                check_version(input)?;
+                input.check(ABI_VERSION)?;
                 *output = encode_configuration(&self.controller.configuration());
             }
             SET_CONFIGURATION::IDENTIFIER => {
@@ -133,23 +136,23 @@ impl<C: I2sController + Send> PeripheralHandle for I2sHandle<C> {
                 self.controller
                     .configure(configuration)
                     .map_err(map_error)?;
-                *output = version();
+                *output = VERSION;
             }
             START::IDENTIFIER => {
                 let (input, output) = START::cast(input, output)?;
-                check_version(input)?;
+                input.check(ABI_VERSION)?;
                 self.controller.start().map_err(map_error)?;
-                *output = version();
+                *output = VERSION;
             }
             STOP::IDENTIFIER => {
                 let (input, output) = STOP::cast(input, output)?;
-                check_version(input)?;
+                input.check(ABI_VERSION)?;
                 self.controller.stop().map_err(map_error)?;
-                *output = version();
+                *output = VERSION;
             }
             GET_STATUS::IDENTIFIER => {
                 let (input, output) = GET_STATUS::cast(input, output)?;
-                check_version(input)?;
+                input.check(ABI_VERSION)?;
                 let status = self.controller.status();
                 *output = StatusAbi {
                     version: ABI_VERSION,
@@ -181,21 +184,6 @@ fn saturate(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-fn version() -> VersionAbi {
-    VersionAbi {
-        version: ABI_VERSION,
-        reserved: 0,
-    }
-}
-
-fn check_version(request: &VersionAbi) -> Result<()> {
-    if request.version == ABI_VERSION && request.reserved == 0 {
-        Ok(())
-    } else {
-        Err(Kind::InvalidArgument)
-    }
-}
-
 fn encode_configuration(configuration: &Configuration) -> ConfigurationAbi {
     ConfigurationAbi {
         version: ABI_VERSION,
@@ -210,9 +198,7 @@ fn encode_configuration(configuration: &Configuration) -> ConfigurationAbi {
 }
 
 fn decode_configuration(abi: &ConfigurationAbi) -> Result<Configuration> {
-    if abi.version != ABI_VERSION {
-        return Err(Kind::InvalidArgument);
-    }
+    check_request(abi.version == ABI_VERSION)?;
     let standard = match abi.standard {
         0 => Standard::Philips,
         1 => Standard::LeftJustified,

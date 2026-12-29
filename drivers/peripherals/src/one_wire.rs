@@ -5,6 +5,7 @@
 //! [`MAX_TRANSFER_BYTES`] bytes. A bus error ends the selection. If an error
 //! occurs after one or more bytes, the transfer returns the completed count.
 
+use device::check_request;
 use device::one_wire::{
     ABI_VERSION, MAX_SEARCH_RESULTS, MAX_TRANSFER_BYTES, RESET, ResetAbi, SEARCH, SELECT_ROM,
     SKIP_ROM, SearchInputAbi, SearchOutputAbi, VersionAbi,
@@ -15,6 +16,8 @@ use peripherals::one_wire::{Bus, Error, SearchMode, SearchState};
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
+
+const VERSION: VersionAbi = VersionAbi::new(ABI_VERSION);
 
 pub struct OneWireHandle<B> {
     bus: B,
@@ -38,7 +41,7 @@ impl<B: Bus> OneWireHandle<B> {
 
     fn search(&mut self, request: &SearchInputAbi) -> Result<SearchOutputAbi> {
         let capacity = usize::from(request.capacity);
-        check_abi(request.version, request.reserved == [0; 3])?;
+        check_request(request.version == ABI_VERSION && request.reserved == [0; 3])?;
         if !(1..=MAX_SEARCH_RESULTS).contains(&capacity) {
             return Err(Kind::InvalidArgument);
         }
@@ -120,7 +123,7 @@ impl<B: Bus + Send> PeripheralHandle for OneWireHandle<B> {
     ) -> Result<()> {
         if command == RESET::IDENTIFIER {
             let (request, response) = RESET::cast(input, output)?;
-            check_abi(request.version, request.reserved == 0)?;
+            request.check(ABI_VERSION)?;
             self.clear_session();
             *response = ResetAbi {
                 version: ABI_VERSION,
@@ -132,36 +135,22 @@ impl<B: Bus + Send> PeripheralHandle for OneWireHandle<B> {
             *response = self.search(request)?;
         } else if command == SELECT_ROM::IDENTIFIER {
             let (request, response) = SELECT_ROM::cast(input, output)?;
-            check_abi(request.version, request.reserved == 0)?;
+            check_request(request.version == ABI_VERSION && request.reserved == 0)?;
             self.clear_session();
             self.bus.match_rom(request.rom).map_err(map_error)?;
             self.selected = true;
-            *response = version_abi();
+            *response = VERSION;
         } else if command == SKIP_ROM::IDENTIFIER {
             let (request, response) = SKIP_ROM::cast(input, output)?;
-            check_abi(request.version, request.reserved == 0)?;
+            request.check(ABI_VERSION)?;
             self.clear_session();
             self.bus.skip_rom().map_err(map_error)?;
             self.selected = true;
-            *response = version_abi();
+            *response = VERSION;
         } else {
             return Err(Kind::Unsupported);
         }
         Ok(())
-    }
-}
-
-fn check_abi(version: u16, reserved_is_zero: bool) -> Result<()> {
-    if version != ABI_VERSION || !reserved_is_zero {
-        return Err(Kind::InvalidArgument);
-    }
-    Ok(())
-}
-
-fn version_abi() -> VersionAbi {
-    VersionAbi {
-        version: ABI_VERSION,
-        reserved: 0,
     }
 }
 

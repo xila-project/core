@@ -30,5 +30,8 @@ pub mod tcp_client;
 pub mod uart;
 #[cfg(feature = "usb-device")]
 pub mod usb_device;
+mod version;
 pub mod watchdog;
 pub mod wifi;
+
+pub use version::{VersionAbi, check_request};

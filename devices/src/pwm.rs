@@ -4,12 +4,12 @@
 //!
 //! | Number | Command            | Direction | Input              | Output        | Effect                                        |
 //! |--------|--------------------|-----------|--------------------|---------------|-----------------------------------------------|
-//! | `0x00` | `GET_INFO`         | Read      | `PwmVersionAbi`    | `PwmInfoAbi`  | Returns channel count, max duty and period.   |
+//! | `0x00` | `GET_INFO`         | Read      | `VersionAbi`    | `PwmInfoAbi`  | Returns channel count, max duty and period.   |
 //! | `0x01` | `SET_FREQUENCY`    | Write     | `PwmFrequencyAbi`  | `PwmInfoAbi`  | Sets the channel period in hertz.             |
 //! | `0x02` | `SET_DUTY_PERMILLE`| Write     | `PwmDutyPermilleAbi`| `PwmInfoAbi` | Sets duty as 0..=1000 per mille of max duty.  |
-//! | `0x03` | `GET_CAPABILITIES` | Read | `PwmVersionAbi` | `PwmCapabilitiesAbi` | Reports controls and timer sharing. |
-//! | `0x04` | `SET_ENABLED` | Write | `PwmSwitchAbi` | `PwmVersionAbi` | Enables the output. Write only. |
-//! | `0x05` | `SET_INVERTED` | Write | `PwmSwitchAbi` | `PwmVersionAbi` | Inverts polarity. Write only. |
+//! | `0x03` | `GET_CAPABILITIES` | Read | `VersionAbi` | `PwmCapabilitiesAbi` | Reports controls and timer sharing. |
+//! | `0x04` | `SET_ENABLED` | Write | `PwmSwitchAbi` | `VersionAbi` | Enables the output. Write only. |
+//! | `0x05` | `SET_INVERTED` | Write | `PwmSwitchAbi` | `VersionAbi` | Inverts polarity. Write only. |
 //! | `0x06` | `APPLY` | Write | `PwmUpdateAbi` | `PwmInfoAbi` | Latches frequency and duty together. |
 //!
 //! Every struct starts with a `version` field equal to [`ABI_VERSION`] and
@@ -19,21 +19,13 @@
 
 use file_system::define_command;
 
+pub use crate::VersionAbi;
+
 /// Version of every PWM control ABI struct in this module.
 pub const ABI_VERSION: u16 = 1;
 
 /// Largest value accepted by [`SET_DUTY_PERMILLE`].
 pub const PERMILLE_FULL_SCALE: u16 = 1_000;
-
-shared::plain_data! {
-    #[repr(C)]
-    /// Carries only the ABI version and a reserved field. Input of [`GET_INFO`].
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct PwmVersionAbi {
-        pub version: u16,
-        pub reserved: u16,
-    }
-}
 
 shared::plain_data! {
     #[repr(C)]
@@ -77,7 +69,7 @@ define_command!(
     Read,
     crate::kind::PWM,
     0x00,
-    PwmVersionAbi,
+    VersionAbi,
     PwmInfoAbi
 );
 define_command!(
@@ -142,7 +134,7 @@ define_command!(
     Read,
     crate::kind::PWM,
     3,
-    PwmVersionAbi,
+    VersionAbi,
     PwmCapabilitiesAbi
 );
 define_command!(
@@ -151,7 +143,7 @@ define_command!(
     crate::kind::PWM,
     4,
     PwmSwitchAbi,
-    PwmVersionAbi
+    VersionAbi
 );
 define_command!(
     SET_INVERTED,
@@ -159,6 +151,6 @@ define_command!(
     crate::kind::PWM,
     5,
     PwmSwitchAbi,
-    PwmVersionAbi
+    VersionAbi
 );
 define_command!(APPLY, Write, crate::kind::PWM, 6, PwmUpdateAbi, PwmInfoAbi);

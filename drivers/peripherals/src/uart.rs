@@ -25,6 +25,7 @@ use shared::AnyByLayout;
 
 use crate::device::Holders;
 
+use device::check_request;
 use device::uart::{
     ABI_VERSION, ConfigAbi, DRAIN, FLOW_CONTROL_NONE, FLOW_CONTROL_RTS_CTS, FLOW_CONTROL_XON_XOFF,
     FLUSH_RX, FLUSH_TX, GET_CONFIG, PARITY_EVEN, PARITY_NONE, PARITY_ODD, SET_CONFIG, VersionAbi,
@@ -252,7 +253,7 @@ impl<U: UartControl + Send> BaseOperations for UartHandle<U> {
         output: &mut AnyByLayout,
     ) -> Poll<Result<()>> {
         if command == DRAIN::IDENTIFIER {
-            check_version(DRAIN::cast_input(input)?.version)?;
+            check_request(DRAIN::cast_input(input)?.version == ABI_VERSION)?;
             let output = DRAIN::cast_output(output)?;
             self.poll_io(context, task, TRANSMIT, UartControl::poll_drain)
                 .map_ok(|()| {
@@ -285,22 +286,22 @@ impl<U: UartControl> Endpoint<U> {
     ) -> Result<()> {
         if command == GET_CONFIG::IDENTIFIER {
             let request = GET_CONFIG::cast_input(input)?;
-            check_version(request.version)?;
+            check_request(request.version == ABI_VERSION)?;
             *GET_CONFIG::cast_output(output)? = config_to_abi(self.uart.config());
         } else if command == SET_CONFIG::IDENTIFIER {
             let request = SET_CONFIG::cast_input(input)?;
-            check_version(request.version)?;
+            check_request(request.version == ABI_VERSION)?;
             let config = config_from_abi(request)?;
             // `configure` validates against the capabilities and leaves the
             // current configuration unchanged on error.
             self.uart.configure(config).map_err(map_error)?;
             *SET_CONFIG::cast_output(output)? = version_abi();
         } else if command == FLUSH_RX::IDENTIFIER {
-            check_version(FLUSH_RX::cast_input(input)?.version)?;
+            check_request(FLUSH_RX::cast_input(input)?.version == ABI_VERSION)?;
             self.uart.flush_rx().map_err(map_error)?;
             *FLUSH_RX::cast_output(output)? = version_abi();
         } else if command == FLUSH_TX::IDENTIFIER {
-            check_version(FLUSH_TX::cast_input(input)?.version)?;
+            check_request(FLUSH_TX::cast_input(input)?.version == ABI_VERSION)?;
             self.uart.flush_tx().map_err(map_error)?;
             *FLUSH_TX::cast_output(output)? = version_abi();
         } else {
@@ -321,14 +322,6 @@ fn occupied_direction(task: &TaskContext<'_>) -> Kind {
 fn version_abi() -> VersionAbi {
     VersionAbi {
         version: ABI_VERSION,
-    }
-}
-
-fn check_version(version: u32) -> Result<()> {
-    if version == ABI_VERSION {
-        Ok(())
-    } else {
-        Err(Kind::InvalidArgument)
     }
 }
 

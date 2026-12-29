@@ -36,19 +36,10 @@
 
 use file_system::define_command;
 
+pub use crate::VersionAbi;
+
 /// Version of every GPIO control ABI struct in this module.
 pub const ABI_VERSION: u16 = 1;
-
-shared::plain_data! {
-    #[repr(C)]
-    /// Carries only the ABI version. Used as input of commands without payload and
-    /// as output of commands that report success.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct VersionAbi {
-        pub version: u16,
-        pub reserved: u16,
-    }
-}
 
 shared::plain_data! {
     #[repr(C)]

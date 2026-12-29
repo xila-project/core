@@ -13,6 +13,8 @@
 
 use file_system::define_command;
 
+pub use crate::VersionAbi;
+
 pub const ABI_VERSION: u16 = 1;
 pub const FRAME_SIZE: usize = 76;
 /// Maximum filters per version 1 request. The controller can impose a lower limit.
@@ -100,15 +102,6 @@ impl FrameAbi {
 }
 
 const _: () = assert!(size_of::<FrameAbi>() == FRAME_SIZE);
-
-shared::plain_data! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct VersionAbi {
-        pub version: u16,
-        pub reserved: u16,
-    }
-}
 
 shared::plain_data! {
     #[repr(C)]

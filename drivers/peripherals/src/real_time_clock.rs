@@ -32,6 +32,7 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
+use device::check_request;
 use device::real_time_clock::{
     ABI_VERSION, GET_TIME, MAX_NANOSECONDS, NOT_VALID, RealTimeClockTimeAbi, SET_TIME, VALID,
 };
@@ -93,18 +94,17 @@ where
     ) -> Result<()> {
         if command == GET_TIME::IDENTIFIER {
             let request = GET_TIME::cast_input(input)?;
-            check_header(request.version, request.reserved)?;
+            check_request(request.version == ABI_VERSION && request.reserved == 0)?;
             let time = self.controller.read().map_err(map_error)?;
             *GET_TIME::cast_output(output)? = Self::payload(time);
         } else if command == SET_TIME::IDENTIFIER {
             let request = SET_TIME::cast_input(input)?;
-            if request.version != ABI_VERSION
-                || request.reserved != 0
-                || request.valid != VALID
-                || request.nanoseconds >= MAX_NANOSECONDS
-            {
-                return Err(Kind::InvalidArgument);
-            }
+            check_request(
+                request.version == ABI_VERSION
+                    && request.reserved == 0
+                    && request.valid == VALID
+                    && request.nanoseconds < MAX_NANOSECONDS,
+            )?;
             let time = Time::new(request.seconds, request.nanoseconds);
             self.controller.write(time).map_err(map_error)?;
             let read_back = self.controller.read().map_err(map_error)?;
@@ -113,14 +113,6 @@ where
             return Err(Kind::Unsupported);
         }
         Ok(())
-    }
-}
-
-fn check_header(version: u16, reserved: u8) -> Result<()> {
-    if version == ABI_VERSION && reserved == 0 {
-        Ok(())
-    } else {
-        Err(Kind::InvalidArgument)
     }
 }
 

@@ -27,6 +27,7 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
+use device::check_request;
 use device::spi::{
     SPI_ABI_VERSION, SPI_GET_CONFIGURATION, SPI_MAX_SEGMENTS, SPI_MAX_TRANSACTION_BYTES,
     SPI_MAX_TRANSFER_BYTES, SPI_SEGMENT_READ, SPI_SEGMENT_TRANSFER, SPI_SEGMENT_WRITE,
@@ -54,12 +55,11 @@ fn configuration_to_abi(config: DeviceConfig) -> SpiConfigurationAbi {
 }
 
 fn configuration_from_abi(abi: SpiConfigurationAbi) -> Result<DeviceConfig> {
-    if abi.version != SPI_ABI_VERSION
-        || abi.reserved != [0; 3]
-        || !(1..=32).contains(&abi.bits_per_word)
-    {
-        return Err(Kind::InvalidArgument);
-    }
+    check_request(
+        abi.version == SPI_ABI_VERSION
+            && abi.reserved == [0; 3]
+            && (1..=32).contains(&abi.bits_per_word),
+    )?;
     let mode = match abi.mode {
         0 => Mode::Mode0,
         1 => Mode::Mode1,
@@ -97,9 +97,7 @@ fn map_error(error: SpiError) -> Kind {
 
 /// Checks the header of a transaction input and returns (segment count, total length).
 fn validate_transaction(input: &SpiTransactionInputAbi) -> Result<(usize, usize)> {
-    if input.version != SPI_ABI_VERSION || input.reserved != 0 {
-        return Err(Kind::InvalidArgument);
-    }
+    check_request(input.version == SPI_ABI_VERSION && input.reserved == 0)?;
     let count = usize::from(input.segment_count);
     if count == 0 || count > SPI_MAX_SEGMENTS {
         return Err(Kind::InvalidArgument);
@@ -229,9 +227,7 @@ impl<C: SpiController + Sync + 'static> PeripheralHandle for SpiDevice<C> {
         } else if command == SPI_TRANSFER::IDENTIFIER {
             let (input, output) = SPI_TRANSFER::cast(input, output)?;
             let length = usize::from(input.length);
-            if input.version != SPI_ABI_VERSION || length > SPI_MAX_TRANSFER_BYTES {
-                return Err(Kind::InvalidArgument);
-            }
+            check_request(input.version == SPI_ABI_VERSION && length <= SPI_MAX_TRANSFER_BYTES)?;
 
             output.version = SPI_ABI_VERSION;
             output.length = input.length;

@@ -9,6 +9,7 @@
 //! after close. Opening is exclusive (`ResourceBusy` for a second open) and
 //! resets brightness to [`DEFAULT_BRIGHTNESS`].
 
+use device::check_request;
 use device::led_strip::{self, ABI_VERSION, DEFAULT_BRIGHTNESS, GET_INFO, InfoAbi, SET_BRIGHTNESS};
 use file_system::{ControlCommand, ControlCommandIdentifier, ReadyEvents};
 use io_error::{Kind, Result};
@@ -110,26 +111,17 @@ impl<C: LedStrip + Send> PeripheralHandle for LedStripHandle<C> {
         output: &mut AnyByLayout,
     ) -> Result<()> {
         if command == GET_INFO::IDENTIFIER {
-            let request = GET_INFO::cast_input(input)?;
-            check_header(request.version, request.reserved)?;
+            GET_INFO::cast_input(input)?.check(ABI_VERSION)?;
             *GET_INFO::cast_output(output)? = self.info();
         } else if command == SET_BRIGHTNESS::IDENTIFIER {
             let request = SET_BRIGHTNESS::cast_input(input)?;
-            check_header(request.version, u16::from(request.reserved))?;
+            check_request(request.version == ABI_VERSION && request.reserved == 0)?;
             self.brightness = request.brightness;
             *SET_BRIGHTNESS::cast_output(output)? = self.info();
         } else {
             return Err(Kind::Unsupported);
         }
         Ok(())
-    }
-}
-
-fn check_header(version: u16, reserved: u16) -> Result<()> {
-    if version == ABI_VERSION && reserved == 0 {
-        Ok(())
-    } else {
-        Err(Kind::InvalidArgument)
     }
 }
 
