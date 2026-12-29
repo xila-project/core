@@ -124,7 +124,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0304](0304-caller-owned-audio-queues.md)                     | Use caller-owned bounded audio queues                               | Accepted                   | 2026-10-17 |
 | [0305](0305-mise-tasks-for-builds-and-checks.md)              | Run builds and checks through mise tasks                            | Accepted                   | 2026-10-23 |
 | [0306](0306-separate-primary-and-extended-checks.md)          | Separate primary and extended checks                                | Accepted                   | 2026-10-23 |
-| [0308](0308-stable-translation-identifiers.md)                | Use stable translation identifiers                                  | Accepted                   | 2026-10-24 |
+| [0308](0308-stable-translation-identifiers.md)                | Use stable translation identifiers                                  | Accepted. Partly superseded by 0475 | 2026-10-24 |
 | [0309](0309-bounded-http-response-framing.md)                 | Decode HTTP response bodies with bounded storage                    | Accepted                   | 2026-10-25 |
 | [0310](0310-explicit-firmware-update-transactions.md)         | Separate firmware verification from activation                      | Accepted                   | 2026-10-26 |
 | [0311](0311-vendor-littlefs-with-core-configuration.md)       | Vendor LittleFS with a default Core configuration                   | Accepted                   | 2026-10-27 |
@@ -274,4 +274,5 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0472](0472-return-the-shared-error-kind-from-peripheral-drivers.md) | Return the shared error kind from peripheral drivers | Accepted | 2026-12-29 |
 | [0473](0473-keep-only-replaced-operations-in-the-device-traits.md) | Keep only the operations that a device replaces in the device traits | Accepted | 2026-12-29 |
 | [0474](0474-follow-the-standard-path-rules.md) | Follow the rules of the standard path type | Accepted | 2026-12-29 |
+| [0475](0475-check-the-catalogs-with-the-library-command.md) | Check the catalogs with the command of the localization library | Accepted | 2026-12-30 |
 | [0476](0476-keep-directory-entry-operations-for-host-file-systems-only.md) | Keep directory entry operations for host file systems only | Accepted | 2026-12-30 |

@@ -1,6 +1,8 @@
 [vars]
 # Version pins only: these declarations never install or activate a tool.
 rust_version = "1.100.0"
+# Must match the `embedded-i18n` crate version in Cargo.lock (checked by `tools/ci/test_workflows.py`).
+embedded_i18n_version = "0.2.2"
 size_probe_clang_version = "22.1.8"
 size_probe_clang_sha256 = "df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384"
 size_probe_python_version = "3.13.18"
@@ -70,8 +72,10 @@ description = "Strictly check Wasm guest API localization"
 depends = ["check:guest"]
 
 [tasks."localization:lint"]
-description = "Check semantic translation keys, catalogs and Rust macro references"
-run = "node tools/localization/check.mjs"
+description = "Check translation keys, catalogs and Rust macro references"
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
+tools."cargo:embedded-i18n-cli" = "{{ vars.embedded_i18n_version }}"
+run = "cargo i18n check --deny warnings --enable key-style --enable french-typography"
 
 [tasks."localization:check"]
 description = "Run strict host and guest localization checks"

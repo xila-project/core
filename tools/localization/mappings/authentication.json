@@ -1,6 +1,0 @@
-{
-  "namespace": "libraries/authentication",
-  "old_to_new": {
-    "Invalid password": "errors.invalid_password"
-  }
-}
