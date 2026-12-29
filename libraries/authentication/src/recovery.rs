@@ -64,6 +64,9 @@ pub const WIFI_CONFIGURATION_PATH: &str = "/configuration/system/wifi.json";
 /// New Wi-Fi configuration that the Espressif driver did not publish yet.
 const WIFI_TEMPORARY_PATH: &str = "/configuration/system/.wifi-new";
 
+/// Temporary file of a transfer.
+const WIFI_TRANSFER_PATH: &str = "/configuration/system/wifi.json.transfer";
+
 /// Directory of the system configuration files.
 const SYSTEM_CONFIGURATION_PATH: &str = "/configuration/system";
 
@@ -192,6 +195,7 @@ async fn erase_personal_data(context: &Context<'_>) -> core::result::Result<(), 
     }
     remove_file(context, WIFI_CONFIGURATION_PATH).await?;
     remove_file(context, WIFI_TEMPORARY_PATH).await?;
+    remove_file(context, WIFI_TRANSFER_PATH).await?;
     remove_file(context, DEVICE_TRANSFER_MARKER_PATH).await?;
     remove_entries(
         context,
