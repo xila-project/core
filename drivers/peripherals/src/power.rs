@@ -9,7 +9,7 @@
 
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
-use peripherals::power::{Error as PowerError, PowerController};
+use peripherals::power::PowerController;
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
@@ -56,13 +56,13 @@ where
             }
             POWER_OFF::IDENTIFIER => {
                 let status = *POWER_OFF::cast_input(input)?;
-                self.0.power_off(status).map_err(map_error)
+                self.0.power_off(status)
             }
             RESTART::IDENTIFIER => {
                 let status = *RESTART::cast_input(input)?;
-                self.0.restart(status).map_err(map_error)
+                self.0.restart(status)
             }
-            SLEEP::IDENTIFIER => self.0.sleep().map_err(map_error),
+            SLEEP::IDENTIFIER => self.0.sleep(),
             #[cfg(feature = "power_management")]
             GET_SLEEP_POLICY::IDENTIFIER => {
                 *GET_SLEEP_POLICY::cast_output(output)? = power::policy() as u8;
@@ -92,7 +92,7 @@ where
             #[cfg(feature = "power_management")]
             GET_WAKE::IDENTIFIER => {
                 let output = GET_WAKE::cast_output(output)?;
-                let (timer_seconds, sources) = self.0.wake().map_err(map_error)?;
+                let (timer_seconds, sources) = self.0.wake()?;
                 *output = Wake {
                     timer_seconds,
                     sources,
@@ -103,20 +103,10 @@ where
             #[cfg(feature = "power_management")]
             SET_WAKE::IDENTIFIER => {
                 let wake = SET_WAKE::cast_input(input)?;
-                self.0
-                    .set_wake(wake.timer_seconds, wake.sources)
-                    .map_err(map_error)
+                self.0.set_wake(wake.timer_seconds, wake.sources)
             }
             _ => Err(Kind::Unsupported),
         }
-    }
-}
-
-/// Maps a power controller error to the file system error seen by callers.
-fn map_error(error: PowerError) -> Kind {
-    match error {
-        PowerError::Unsupported => Kind::Unsupported,
-        PowerError::Other => Kind::InputOutput,
     }
 }
 
@@ -139,7 +129,7 @@ mod tests {
             Capabilities::RESTART.0
         }
 
-        fn restart(&mut self, status: u8) -> core::result::Result<(), PowerError> {
+        fn restart(&mut self, status: u8) -> Result<()> {
             self.restarted = Some(status);
             Ok(())
         }
@@ -160,17 +150,13 @@ mod tests {
 
         // Only the power management tests read the wake configuration.
         #[cfg(feature = "power_management")]
-        fn set_wake(
-            &mut self,
-            timer_seconds: u32,
-            sources: u8,
-        ) -> core::result::Result<(), PowerError> {
+        fn set_wake(&mut self, timer_seconds: u32, sources: u8) -> Result<()> {
             self.wake = (timer_seconds, sources);
             Ok(())
         }
 
         #[cfg(feature = "power_management")]
-        fn wake(&self) -> core::result::Result<(u32, u8), PowerError> {
+        fn wake(&self) -> Result<(u32, u8)> {
             Ok(self.wake)
         }
     }

@@ -18,7 +18,8 @@
 
 use core::time::Duration;
 
-use peripherals::real_time_clock::{Error as ControllerError, RealTimeClockController, Time};
+use io_error::Kind;
+use peripherals::real_time_clock::{RealTimeClockController, Time};
 
 use crate::{ClockSource, Manager, RealtimeSample, Timestamp};
 
@@ -30,7 +31,7 @@ pub const WRITE_BACK_INTERVAL: Duration = Duration::from_secs(3_600);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SynchronizeError {
     /// The clock controller failed.
-    Controller(ControllerError),
+    Controller(Kind),
     /// The manager rejected the sample (overflow or zero resolution).
     Manager(crate::Error),
 }
@@ -244,7 +245,7 @@ mod tests {
         rtc.fail_reads(true);
         assert_eq!(
             synchronize_from_real_time_clock(&manager, &rtc, Timestamp::from_seconds(BUILD_DATE)),
-            Err(SynchronizeError::Controller(ControllerError::Other))
+            Err(SynchronizeError::Controller(Kind::InputOutput))
         );
         assert_eq!(manager.synchronization(), None);
     }

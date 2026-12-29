@@ -2,9 +2,9 @@ use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
-use super::{
-    Capabilities, Configuration, Directions, Error, I2sController, Role, Standard, Status,
-};
+use io_error::{Kind, Result};
+
+use super::{BUSY, Capabilities, Configuration, Directions, I2sController, Role, Standard, Status};
 
 /// Byte ring of `N` bytes.
 struct Ring<const N: usize> {
@@ -218,21 +218,21 @@ impl<const N: usize> I2sController for I2sMock<N> {
         self.line.with(|state| state.configuration)
     }
 
-    fn configure(&mut self, configuration: Configuration) -> Result<(), Error> {
+    fn configure(&mut self, configuration: Configuration) -> Result<()> {
         self.capabilities().check(&configuration)?;
         self.line.with(|state| {
             if !state.running.is_empty() {
-                return Err(Error::Busy);
+                return Err(BUSY);
             }
             state.configuration = configuration;
             Ok(())
         })
     }
 
-    fn start(&mut self) -> Result<(), Error> {
+    fn start(&mut self) -> Result<()> {
         self.line.with(|state| {
             if !state.running.is_empty() {
-                return Err(Error::Busy);
+                return Err(BUSY);
             }
             state.running = state.configuration.directions;
             state.transmit.clear();
@@ -243,7 +243,7 @@ impl<const N: usize> I2sController for I2sMock<N> {
         })
     }
 
-    fn stop(&mut self) -> Result<(), Error> {
+    fn stop(&mut self) -> Result<()> {
         let callback = self.line.with(|state| {
             state.running = Directions::NONE;
             state.transmitting = false;
@@ -281,10 +281,10 @@ impl<const N: usize> I2sController for I2sMock<N> {
         })
     }
 
-    fn write_with(&mut self, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<usize, Error> {
+    fn write_with(&mut self, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<usize> {
         self.line.with(|state| {
             if !state.running.contains(Directions::TRANSMIT) {
-                return Err(Error::NotStarted);
+                return Err(Kind::InvalidState);
             }
             let written = state.transmit.produce(fill);
             state.transmitting |= written != 0;
@@ -292,10 +292,10 @@ impl<const N: usize> I2sController for I2sMock<N> {
         })
     }
 
-    fn read_with(&mut self, drain: &mut dyn FnMut(&[u8]) -> usize) -> Result<usize, Error> {
+    fn read_with(&mut self, drain: &mut dyn FnMut(&[u8]) -> usize) -> Result<usize> {
         self.line.with(|state| {
             if !state.running.contains(Directions::RECEIVE) {
-                return Err(Error::NotStarted);
+                return Err(Kind::InvalidState);
             }
             Ok(state.receive.consume(drain))
         })
@@ -380,11 +380,11 @@ mod tests {
             Ok(8)
         );
         assert_eq!(read, 8);
-        assert_eq!(mock.write_with(&mut |_| 0), Err(Error::NotStarted));
-        assert_eq!(mock.configure(Configuration::default()), Err(Error::Busy));
+        assert_eq!(mock.write_with(&mut |_| 0), Err(Kind::InvalidState));
+        assert_eq!(mock.configure(Configuration::default()), Err(BUSY));
 
         mock.stop().unwrap();
-        assert_eq!(mock.read_with(&mut |_| 0), Err(Error::NotStarted));
+        assert_eq!(mock.read_with(&mut |_| 0), Err(Kind::InvalidState));
         assert_eq!(LINE.receive(&[1]), 0);
     }
 
@@ -421,7 +421,7 @@ mod tests {
         assert_eq!(mock.readable(), 0);
 
         mock.start().unwrap();
-        assert_eq!(mock.start(), Err(Error::Busy));
+        assert_eq!(mock.start(), Err(BUSY));
         assert_eq!(mock.writable(), 0);
         assert_eq!(LINE.receive(&[1, 2]), 2);
         assert_eq!(mock.status().overruns, 0);

@@ -3,7 +3,9 @@ use embassy_sync::{
     mutex::{Mutex, MutexGuard},
 };
 
-use super::{AdcController, Capabilities, Configuration, Error, full_scale};
+use io_error::{Kind, Result};
+
+use super::{AdcController, Capabilities, Configuration, full_scale};
 
 /// Simulated ADC with `N` channels. Each channel holds a settable raw value;
 /// values above full scale are clamped to the resolution on read.
@@ -35,7 +37,7 @@ impl<const N: usize> AdcMock<N> {
     }
 
     /// Sets the simulated raw value of `channel`.
-    pub fn set_sample(&self, channel: u8, value: u16) -> Result<(), Error> {
+    pub fn set_sample(&self, channel: u8, value: u16) -> Result<()> {
         let index = self.index(channel)?;
         self.samples()[index] = value;
         Ok(())
@@ -47,12 +49,12 @@ impl<const N: usize> AdcMock<N> {
             .expect("ADC mock samples are already locked")
     }
 
-    fn index(&self, channel: u8) -> Result<usize, Error> {
+    fn index(&self, channel: u8) -> Result<usize> {
         let index = usize::from(channel);
         if index < N {
             Ok(index)
         } else {
-            Err(Error::InvalidChannel)
+            Err(Kind::InvalidArgument)
         }
     }
 }
@@ -82,12 +84,12 @@ impl<const N: usize> AdcController for AdcMock<N> {
         (self.resolution_bits, self.reference_millivolts) = self.defaults;
     }
 
-    fn configure(&mut self, configuration: Configuration) -> Result<(), Error> {
+    fn configure(&mut self, configuration: Configuration) -> Result<()> {
         if configuration.attenuation_tenths_decibel.is_some()
             || matches!(configuration.resolution_bits, Some(0 | 17..))
             || configuration.reference_millivolts == Some(0)
         {
-            return Err(Error::Unsupported);
+            return Err(Kind::Unsupported);
         }
         if let Some(bits) = configuration.resolution_bits {
             self.resolution_bits = bits;
@@ -98,7 +100,7 @@ impl<const N: usize> AdcController for AdcMock<N> {
         Ok(())
     }
 
-    fn read_raw(&mut self, channel: u8) -> Result<u16, Error> {
+    fn read_raw(&mut self, channel: u8) -> Result<u16> {
         let index = self.index(channel)?;
         Ok(self.samples()[index].min(full_scale(self.resolution_bits)))
     }
@@ -106,8 +108,10 @@ impl<const N: usize> AdcController for AdcMock<N> {
 
 #[cfg(test)]
 mod tests {
+    use io_error::Kind;
+
     use super::AdcMock;
-    use crate::adc::{AdcController, Configuration, Error};
+    use crate::adc::{AdcController, Configuration};
 
     #[test]
     fn read_returns_set_value() {
@@ -120,8 +124,8 @@ mod tests {
     #[test]
     fn invalid_channel_is_rejected() {
         let mut mock = AdcMock::new(12, None, [0; 2]);
-        assert_eq!(mock.read_raw(2), Err(Error::InvalidChannel));
-        assert_eq!(mock.set_sample(2, 1), Err(Error::InvalidChannel));
+        assert_eq!(mock.read_raw(2), Err(Kind::InvalidArgument));
+        assert_eq!(mock.set_sample(2, 1), Err(Kind::InvalidArgument));
         assert_eq!(mock.channel_count(), 2);
     }
 
@@ -194,7 +198,7 @@ mod tests {
                 ..Configuration::default()
             },
         ] {
-            assert_eq!(mock.configure(configuration), Err(Error::Unsupported));
+            assert_eq!(mock.configure(configuration), Err(Kind::Unsupported));
         }
         // An empty change is accepted and keeps every setting.
         assert_eq!(mock.configure(Configuration::default()), Ok(()));

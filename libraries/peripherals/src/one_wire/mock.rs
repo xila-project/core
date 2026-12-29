@@ -1,4 +1,6 @@
-use super::{ALARM_SEARCH, Bus, Error, MATCH_ROM, RomCode, SEARCH_ROM, SKIP_ROM, crc8};
+use io_error::{Kind, Result};
+
+use super::{ALARM_SEARCH, Bus, MATCH_ROM, RomCode, SEARCH_ROM, SKIP_ROM, crc8};
 
 /// A simulated device with a ROM code and a DS18B20-style scratchpad.
 pub struct MockDevice {
@@ -122,7 +124,7 @@ impl<const DEVICES: usize> MockBus<DEVICES> {
 }
 
 impl<const DEVICES: usize> Bus for MockBus<DEVICES> {
-    fn reset(&mut self) -> Result<bool, Error> {
+    fn reset(&mut self) -> Result<bool> {
         self.active.fill(true);
         self.state = State::RomCommand;
         self.write_byte = 0;
@@ -130,7 +132,7 @@ impl<const DEVICES: usize> Bus for MockBus<DEVICES> {
         Ok(DEVICES != 0)
     }
 
-    fn read_bit(&mut self) -> Result<bool, Error> {
+    fn read_bit(&mut self) -> Result<bool> {
         match self.state {
             State::Search { index, reads } if reads < 2 => {
                 let bit = self.active_devices().all(|device| {
@@ -143,7 +145,7 @@ impl<const DEVICES: usize> Bus for MockBus<DEVICES> {
                 };
                 Ok(bit)
             }
-            State::Search { .. } => Err(Error::UnexpectedResponse),
+            State::Search { .. } => Err(Kind::ProtocolError),
             State::ReadScratchpad(index) => {
                 let bit = self
                     .active_devices()
@@ -159,10 +161,10 @@ impl<const DEVICES: usize> Bus for MockBus<DEVICES> {
         }
     }
 
-    fn write_bit(&mut self, bit: bool) -> Result<(), Error> {
+    fn write_bit(&mut self, bit: bool) -> Result<()> {
         if let State::Search { index, reads } = self.state {
             if reads != 2 {
-                return Err(Error::UnexpectedResponse);
+                return Err(Kind::ProtocolError);
             }
             for (device, active) in self.devices.iter().zip(&mut self.active) {
                 let rom_bit = device.rom[index / 8] & (1 << (index % 8)) != 0;

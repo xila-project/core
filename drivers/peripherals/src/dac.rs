@@ -7,7 +7,7 @@
 
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
-use peripherals::dac::{DacController, Error as DacError, maximum_value};
+use peripherals::dac::{DacController, maximum_value};
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
@@ -38,7 +38,7 @@ impl<C: DacController + Send> PeripheralHandle for DacHandle<C> {
         if value > maximum_value(self.controller.resolution_bits()) {
             return Err(Kind::InvalidArgument);
         }
-        self.controller.set_value(value).map_err(map_error)?;
+        self.controller.set_value(value)?;
         Ok(2)
     }
 
@@ -57,7 +57,7 @@ impl<C: DacController + Send> PeripheralHandle for DacHandle<C> {
             };
         } else if command == DISABLE::IDENTIFIER {
             DISABLE::cast_input(input)?.check(ABI_VERSION)?;
-            self.controller.disable().map_err(map_error)?;
+            self.controller.disable()?;
             *DISABLE::cast_output(output)? = VERSION;
         } else {
             return Err(Kind::Unsupported);
@@ -66,28 +66,7 @@ impl<C: DacController + Send> PeripheralHandle for DacHandle<C> {
     }
 }
 
-/// Maps a DAC error to the file system error seen by applications.
-fn map_error(error: DacError) -> Kind {
-    match error {
-        DacError::InvalidValue => Kind::InvalidArgument,
-        DacError::Unsupported => Kind::Unsupported,
-        DacError::Other => Kind::InputOutput,
-    }
-}
-
 #[cfg(feature = "vfs")]
 impl<C: DacController + Send + 'static> crate::DeviceClass for DacHandle<C> {
     const DIRECTORY: &'static file_system::Path = file_system::Path::DAC_DEVICES;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn controller_errors_map_to_file_system_kinds() {
-        assert_eq!(map_error(DacError::InvalidValue), Kind::InvalidArgument);
-        assert_eq!(map_error(DacError::Unsupported), Kind::Unsupported);
-        assert_eq!(map_error(DacError::Other), Kind::InputOutput);
-    }
 }

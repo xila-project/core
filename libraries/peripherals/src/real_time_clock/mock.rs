@@ -2,7 +2,9 @@ use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 
-use super::{Error, RealTimeClockController, Time};
+use io_error::{Kind, Result};
+
+use super::{RealTimeClockController, Time};
 
 struct State {
     time: Option<Time>,
@@ -46,13 +48,13 @@ impl MockRealTimeClock {
         self.state.lock(|state| state.borrow().write_count)
     }
 
-    /// When set, `read` fails with [`Error::Other`] instead of returning the time.
+    /// When set, `read` fails with [`Kind::InputOutput`] instead of returning the time.
     pub fn fail_reads(&self, fail: bool) {
         self.state
             .lock(|state| state.borrow_mut().fail_reads = fail);
     }
 
-    /// When set, `write` fails with [`Error::Other`] and records nothing.
+    /// When set, `write` fails with [`Kind::InputOutput`] and records nothing.
     pub fn fail_writes(&self, fail: bool) {
         self.state
             .lock(|state| state.borrow_mut().fail_writes = fail);
@@ -60,22 +62,22 @@ impl MockRealTimeClock {
 }
 
 impl RealTimeClockController for MockRealTimeClock {
-    fn read(&self) -> Result<Option<Time>, Error> {
+    fn read(&self) -> Result<Option<Time>> {
         self.state.lock(|state| {
             let state = state.borrow();
             if state.fail_reads {
-                Err(Error::Other)
+                Err(Kind::InputOutput)
             } else {
                 Ok(state.time)
             }
         })
     }
 
-    fn write(&self, time: Time) -> Result<(), Error> {
+    fn write(&self, time: Time) -> Result<()> {
         self.state.lock(|state| {
             let mut state = state.borrow_mut();
             if state.fail_writes {
-                return Err(Error::Other);
+                return Err(Kind::InputOutput);
             }
             state.time = Some(time);
             state.write_count += 1;

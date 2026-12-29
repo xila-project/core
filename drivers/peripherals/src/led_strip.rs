@@ -13,7 +13,7 @@ use device::check_request;
 use device::led_strip::{self, ABI_VERSION, DEFAULT_BRIGHTNESS, GET_INFO, InfoAbi, SET_BRIGHTNESS};
 use file_system::{ControlCommand, ControlCommandIdentifier, ReadyEvents};
 use io_error::{Kind, Result};
-use peripherals::led_strip::{ChipType, ColorOrder, Configuration, Error, LedStrip, scale_channel};
+use peripherals::led_strip::{ChipType, ColorOrder, Configuration, LedStrip, scale_channel};
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
@@ -90,7 +90,7 @@ impl<C: LedStrip + Send> PeripheralHandle for LedStripHandle<C> {
         if buffer.len() != self.byte_length {
             return Err(Kind::InvalidArgument);
         }
-        let destination = self.controller.frame().map_err(map_error)?;
+        let destination = self.controller.frame()?;
         if destination.len() != self.byte_length {
             return Err(Kind::InputOutput);
         }
@@ -100,7 +100,7 @@ impl<C: LedStrip + Send> PeripheralHandle for LedStripHandle<C> {
             buffer,
             destination,
         );
-        self.controller.start().map_err(map_error)?;
+        self.controller.start()?;
         Ok(buffer.len())
     }
 
@@ -142,15 +142,6 @@ fn encode_pixels(color_order: ColorOrder, brightness: u8, source: &[u8], destina
         if let (Some(out), Some(&value)) = (dst.get_mut(3), src.get(3)) {
             *out = scale_channel(value, brightness);
         }
-    }
-}
-
-fn map_error(error: Error) -> Kind {
-    match error {
-        Error::InvalidLength => Kind::InvalidArgument,
-        Error::Busy => Kind::WouldBlock,
-        Error::Unsupported => Kind::Unsupported,
-        Error::Other => Kind::InputOutput,
     }
 }
 

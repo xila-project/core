@@ -239,14 +239,14 @@ async fn calibrated_voltage_uses_the_selected_channel_without_changing_raw_reads
             }
         }
 
-        fn read_raw(&mut self, _: u8) -> Result<u16, peripherals::adc::Error> {
+        fn read_raw(&mut self, _: u8) -> io_error::Result<u16> {
             Ok(0x0123)
         }
 
-        fn read_millivolts(&mut self, channel: u8) -> Result<u32, peripherals::adc::Error> {
+        fn read_millivolts(&mut self, channel: u8) -> io_error::Result<u32> {
             match channel {
                 1 => Ok(874),
-                _ => Err(peripherals::adc::Error::Other),
+                _ => Err(Kind::InputOutput),
             }
         }
     }
@@ -412,13 +412,13 @@ async fn batch_reads_keep_whole_samples_and_reset_on_close() {
 async fn queued_samples_wake_a_reader_and_preserve_conversion_errors() {
     use device::adc::{RELEASE_CHANNEL, RESERVE_CHANNEL, SET_SAMPLING, SamplingAbi};
     use file_system::{ReadyEvents, readiness::ReadinessWaiter};
-    use peripherals::adc::{AdcController, Error};
+    use peripherals::adc::{AdcController, BUSY};
     use std::{
         collections::VecDeque,
         sync::{Arc, Mutex, OnceLock},
         task::{Wake, Waker},
     };
-    static QUEUE: Mutex<VecDeque<Result<u16, Error>>> = Mutex::new(VecDeque::new());
+    static QUEUE: Mutex<VecDeque<io_error::Result<u16>>> = Mutex::new(VecDeque::new());
     static NOTIFY: OnceLock<fn()> = OnceLock::new();
     struct Queued;
     impl AdcController for Queued {
@@ -437,16 +437,12 @@ async fn queued_samples_wake_a_reader_and_preserve_conversion_errors() {
         fn sample_ready(&self, _: u8) -> bool {
             !QUEUE.lock().unwrap().is_empty()
         }
-        fn read_raw(&mut self, _: u8) -> Result<u16, Error> {
+        fn read_raw(&mut self, _: u8) -> io_error::Result<u16> {
             let mut queue = QUEUE.lock().unwrap();
-            queue.pop_front().unwrap_or(Err(Error::Busy))
+            queue.pop_front().unwrap_or(Err(BUSY))
         }
-        fn reserve(&mut self, channel: u8) -> Result<(), Error> {
-            if channel == 0 {
-                Err(Error::Busy)
-            } else {
-                Ok(())
-            }
+        fn reserve(&mut self, channel: u8) -> io_error::Result<()> {
+            if channel == 0 { Err(BUSY) } else { Ok(()) }
         }
     }
     struct Signal(std::sync::mpsc::Sender<()>);
@@ -478,7 +474,7 @@ async fn queued_samples_wake_a_reader_and_preserve_conversion_errors() {
     waiter.as_ref().register(&waker).unwrap();
     let read = || probe.events(ReadyEvents::READ);
     assert_eq!(read(), Ok((ReadyEvents::empty(), true)));
-    let samples = [Ok(7), Ok(9), Err(Error::Other)];
+    let samples = [Ok(7), Ok(9), Err(Kind::InputOutput)];
     QUEUE.lock().unwrap().extend(samples);
     NOTIFY.get().unwrap()();
     receiver.try_recv().unwrap();
@@ -497,7 +493,10 @@ async fn queued_samples_wake_a_reader_and_preserve_conversion_errors() {
         assert_eq!(read(), Ok((ReadyEvents::empty(), true)));
         // A new selection or reservation drops a stored error.
         for release in [false, true] {
-            QUEUE.lock().unwrap().extend([Ok(7), Err(Error::Other)]);
+            QUEUE
+                .lock()
+                .unwrap()
+                .extend([Ok(7), Err(Kind::InputOutput)]);
             assert_eq!(file.read(&mut bytes).await, Ok(2));
             if release {
                 file.control(RELEASE_CHANNEL, &version()).await.unwrap();

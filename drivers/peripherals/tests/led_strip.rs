@@ -10,7 +10,7 @@ use drivers_peripherals::{DeviceClass, led_strip::LedStripHandle};
 use file_system::{ReadyEvents, readiness::ReadinessWaiter};
 use io_error::Kind;
 use peripherals::led_strip::{
-    ChipType, ColorOrder, Configuration, Error, LedStripMock, LedStripMockState,
+    BUSY, ChipType, ColorOrder, Configuration, LedStripMock, LedStripMockState,
 };
 use portable_atomic::{AtomicBool, Ordering};
 use support::{initialize, open};
@@ -149,10 +149,10 @@ async fn led_strip_scaling_readiness_and_exclusive_open() {
     );
     assert_eq!(file.control(GET_INFO, &VER).await, Ok(updated));
     for (error, kind) in [
-        (Error::InvalidLength, Kind::InvalidArgument),
-        (Error::Busy, Kind::WouldBlock),
-        (Error::Unsupported, Kind::Unsupported),
-        (Error::Other, Kind::InputOutput),
+        (Kind::InvalidArgument, Kind::InvalidArgument),
+        (BUSY, Kind::WouldBlock),
+        (Kind::Unsupported, Kind::Unsupported),
+        (Kind::InputOutput, Kind::InputOutput),
     ] {
         GRB.set_next_error(Some(error));
         assert_eq!(file.write(&frame).await, Err(kind));

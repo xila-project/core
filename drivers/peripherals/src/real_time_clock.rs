@@ -15,9 +15,8 @@
 //! | `0x01` | `SET_TIME` | Write     | `RealTimeClockTimeAbi` | `RealTimeClockTimeAbi` | Sets the clock, then returns the time it now holds. |
 //!
 //! A wrong `version`, a non-zero `reserved` or, for `SET_TIME`, `valid != 1` or
-//! `nanoseconds >= 1_000_000_000` is `InvalidArgument`. A controller failure is
-//! `InputOutput`, except `Busy` which is `ResourceBusy` and `Invalid` which is
-//! `InvalidArgument`.
+//! `nanoseconds >= 1_000_000_000` is `InvalidArgument`. The caller sees the
+//! kind of a controller failure without a change.
 
 #[cfg(feature = "external-real-time-clock")]
 mod external;
@@ -27,7 +26,7 @@ pub use external::ExternalRealTimeClock;
 
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
-use peripherals::real_time_clock::{Error as ControllerError, RealTimeClockController, Time};
+use peripherals::real_time_clock::{RealTimeClockController, Time};
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
@@ -95,7 +94,7 @@ where
         if command == GET_TIME::IDENTIFIER {
             let request = GET_TIME::cast_input(input)?;
             check_request(request.version == ABI_VERSION && request.reserved == 0)?;
-            let time = self.controller.read().map_err(map_error)?;
+            let time = self.controller.read()?;
             *GET_TIME::cast_output(output)? = Self::payload(time);
         } else if command == SET_TIME::IDENTIFIER {
             let request = SET_TIME::cast_input(input)?;
@@ -106,22 +105,13 @@ where
                     && request.nanoseconds < MAX_NANOSECONDS,
             )?;
             let time = Time::new(request.seconds, request.nanoseconds);
-            self.controller.write(time).map_err(map_error)?;
-            let read_back = self.controller.read().map_err(map_error)?;
+            self.controller.write(time)?;
+            let read_back = self.controller.read()?;
             *SET_TIME::cast_output(output)? = Self::payload(read_back);
         } else {
             return Err(Kind::Unsupported);
         }
         Ok(())
-    }
-}
-
-/// Maps a controller error to the file system error seen by applications.
-fn map_error(error: ControllerError) -> Kind {
-    match error {
-        ControllerError::Invalid => Kind::InvalidArgument,
-        ControllerError::Busy => Kind::ResourceBusy,
-        ControllerError::Other => Kind::InputOutput,
     }
 }
 

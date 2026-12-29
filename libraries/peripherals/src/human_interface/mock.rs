@@ -6,9 +6,11 @@ use embassy_sync::{
 };
 use portable_atomic::{AtomicBool, AtomicU8, Ordering};
 
-use super::{Error, HumanInterfaceController, REPORT_MAX_BYTES};
+use io_error::{Kind, Result};
 
-/// How many reports a [`HumanInterfaceMock`] records before failing with `Error::Busy`.
+use super::{BUSY, HumanInterfaceController, REPORT_MAX_BYTES};
+
+/// How many reports a [`HumanInterfaceMock`] records before failing with `BUSY`.
 pub const MOCK_MAX_REPORTS: usize = 64;
 
 type RecordedReport = (u8, [u8; REPORT_MAX_BYTES], usize);
@@ -19,7 +21,7 @@ pub struct HumanInterfaceMock {
     sent: Mutex<CriticalSectionRawMutex, ([Option<RecordedReport>; MOCK_MAX_REPORTS], usize)>,
     connected: AtomicBool,
     indicators: AtomicU8,
-    fail_with: Mutex<CriticalSectionRawMutex, Option<Error>>,
+    fail_with: Mutex<CriticalSectionRawMutex, Option<Kind>>,
 }
 
 impl HumanInterfaceMock {
@@ -53,7 +55,7 @@ impl HumanInterfaceMock {
     }
 
     /// Make `send_report` fail with `error` while set, to test partial writes.
-    pub fn set_fail_with(&self, error: Option<Error>) {
+    pub fn set_fail_with(&self, error: Option<Kind>) {
         *self
             .fail_with
             .try_lock()
@@ -78,7 +80,7 @@ impl Default for HumanInterfaceMock {
 }
 
 impl HumanInterfaceController for HumanInterfaceMock {
-    fn send_report(&mut self, identifier: u8, report: &[u8]) -> Result<(), Error> {
+    fn send_report(&mut self, identifier: u8, report: &[u8]) -> Result<()> {
         let fail_with = *self
             .fail_with
             .try_lock()
@@ -88,7 +90,7 @@ impl HumanInterfaceController for HumanInterfaceMock {
         }
         let mut sent = self.sent();
         if sent.1 == MOCK_MAX_REPORTS {
-            return Err(Error::Busy);
+            return Err(BUSY);
         }
         let mut bytes = [0u8; REPORT_MAX_BYTES];
         bytes[..report.len()].copy_from_slice(report);
@@ -104,5 +106,23 @@ impl HumanInterfaceController for HumanInterfaceMock {
 
     fn indicators(&self) -> u8 {
         self.indicators.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_or_a_full_queue_records_no_report() {
+        let mut mock = HumanInterfaceMock::new();
+        mock.set_fail_with(Some(Kind::NotConnected));
+        assert_eq!(mock.send_report(1, &[0]), Err(Kind::NotConnected));
+        mock.set_fail_with(None);
+        for _ in 0..MOCK_MAX_REPORTS {
+            mock.send_report(1, &[0]).unwrap();
+        }
+        assert_eq!(mock.send_report(1, &[0]), Err(BUSY));
+        assert_eq!(mock.sent_len(), MOCK_MAX_REPORTS);
     }
 }

@@ -316,7 +316,7 @@ mod external {
     //! The `rtcc` adapter with a mock `DateTimeAccess` chip.
     use super::*;
     use drivers_peripherals::real_time_clock::ExternalRealTimeClock;
-    use peripherals::real_time_clock::{Error, RealTimeClockController};
+    use peripherals::real_time_clock::RealTimeClockController;
     use rtcc::{DateTimeAccess, NaiveDate, NaiveDateTime};
     use std::sync::{Arc, Mutex as StdMutex};
 
@@ -399,11 +399,14 @@ mod external {
         // Beyond chrono's date range (about +/-262,000 years).
         assert_eq!(
             clock.write(Time::new(i64::MAX, 0)).unwrap_err(),
-            Error::Invalid
+            Kind::InvalidArgument
         );
         let (failing_chip, _) = MockChip::new(naive(1970, 1, 1, 0, 0, 0, 0), true);
         let failing = ExternalRealTimeClock::new(failing_chip);
-        assert_eq!(failing.read().unwrap_err(), Error::Other);
-        assert_eq!(failing.write(Time::new(0, 0)).unwrap_err(), Error::Other);
+        assert_eq!(failing.read().unwrap_err(), Kind::InputOutput);
+        assert_eq!(
+            failing.write(Time::new(0, 0)).unwrap_err(),
+            Kind::InputOutput
+        );
     }
 }

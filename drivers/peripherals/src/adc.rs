@@ -27,7 +27,7 @@
 
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
-use peripherals::adc::{AdcController, Error as AdcError};
+use peripherals::adc::{AdcController, BUSY};
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
@@ -48,7 +48,7 @@ pub struct AdcHandle<C> {
     #[cfg(feature = "buffered-sampling")]
     samples: u8,
     #[cfg(feature = "buffered-sampling")]
-    pending: Option<AdcError>,
+    pending: Option<Kind>,
 }
 
 impl<C: AdcController> AdcHandle<C> {
@@ -164,7 +164,7 @@ where
         }
         #[cfg(feature = "buffered-sampling")]
         if let Some(error) = self.pending.take() {
-            return Err(map_error(error));
+            return Err(error);
         }
         #[cfg(feature = "buffered-sampling")]
         let count = usize::from(self.samples);
@@ -177,10 +177,10 @@ where
                 #[cfg(feature = "buffered-sampling")]
                 Err(error) if written != 0 => {
                     // An empty queue ends the batch without a conversion failure.
-                    self.pending = (error != AdcError::Busy).then_some(error);
+                    self.pending = (error != BUSY).then_some(error);
                     break;
                 }
-                Err(error) => return Err(map_error(error)),
+                Err(error) => return Err(error),
             }
             written += 2;
         }
@@ -215,9 +215,7 @@ where
                 attenuation_tenths_decibel: (attenuation != adc::KEEP_ATTENUATION)
                     .then_some(attenuation),
             };
-            self.controller
-                .configure(configuration)
-                .map_err(map_error)?;
+            self.controller.configure(configuration)?;
             *response = self.info();
         } else if command == RESERVE_CHANNEL::IDENTIFIER {
             let request = RESERVE_CHANNEL::cast_input(input)?;
@@ -231,10 +229,10 @@ where
                 return Err(Kind::ResourceBusy);
             }
             self.controller.reserve(request.channel).map_err(|error| {
-                if error == AdcError::Busy {
+                if error == BUSY {
                     Kind::ResourceBusy
                 } else {
-                    map_error(error)
+                    error
                 }
             })?;
             self.channel = request.channel;
@@ -274,10 +272,7 @@ where
             self.clear_pending();
         } else if command == READ_MILLIVOLTS::IDENTIFIER {
             READ_MILLIVOLTS::cast_input(input)?.check(ABI_VERSION)?;
-            let millivolts = self
-                .controller
-                .read_millivolts(self.channel)
-                .map_err(map_error)?;
+            let millivolts = self.controller.read_millivolts(self.channel)?;
             *READ_MILLIVOLTS::cast_output(output)? = MillivoltsAbi {
                 version: ABI_VERSION,
                 reserved: 0,
@@ -290,28 +285,7 @@ where
     }
 }
 
-/// Maps an ADC error to the file system error seen by applications.
-fn map_error(error: AdcError) -> Kind {
-    match error {
-        AdcError::InvalidChannel => Kind::InvalidArgument,
-        // A conversion cannot start now; the caller may retry.
-        AdcError::Busy => Kind::WouldBlock,
-        AdcError::Unsupported => Kind::Unsupported,
-        AdcError::Other => Kind::InputOutput,
-    }
-}
-
 #[cfg(feature = "vfs")]
 impl<C: AdcController + Send + 'static> crate::DeviceClass for AdcHandle<C> {
     const DIRECTORY: &'static file_system::Path = file_system::Path::ADC_DEVICES;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn contention_is_retryable() {
-        assert_eq!(map_error(AdcError::Busy), Kind::WouldBlock);
-    }
 }

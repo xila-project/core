@@ -1,6 +1,8 @@
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::{Error, Quantity, Sample, SamplingLimits, Sensor};
+use io_error::{Kind, Result};
+
+use super::{Quantity, Sample, SamplingLimits, Sensor};
 
 /// Simulated sensor with fixed values and a simulated clock. Each successful
 /// sample advances the clock by one second. A test can disconnect the sensor.
@@ -37,11 +39,11 @@ impl Sensor for SensorMock<'_> {
         })
     }
 
-    fn sample(&mut self, quantity: Quantity) -> Result<Sample, Error> {
+    fn sample(&mut self, quantity: Quantity) -> Result<Sample> {
         if !self.connected.load(Ordering::Relaxed) {
-            return Err(Error::Disconnected);
+            return Err(Kind::DeviceUnavailable);
         }
-        let values = self.values(quantity).ok_or(Error::Other)?;
+        let values = self.values(quantity).ok_or(Kind::InputOutput)?;
         self.timestamp_microseconds += 1_000_000;
         Ok(Sample {
             values,

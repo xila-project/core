@@ -14,7 +14,7 @@ use file_system::{
     MountOperations, Permissions, Size,
 };
 use lifecycle::{Action, Controller, Error, State, Supervisor};
-use peripherals::power::{Error as PowerError, PowerController};
+use peripherals::power::PowerController;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use task::{TaskIdentifier, test};
 use virtual_file_system::{File, VirtualFileSystem};
@@ -73,7 +73,7 @@ impl PowerController for Recorder {
         device::power::Capabilities::POWER_OFF.0
     }
 
-    fn power_off(&mut self, status: u8) -> Result<(), PowerError> {
+    fn power_off(&mut self, status: u8) -> io_error::Result<()> {
         self.0.store(
             (Action::PowerOff as u16) << 8 | status as u16,
             Ordering::SeqCst,

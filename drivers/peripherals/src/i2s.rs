@@ -16,7 +16,7 @@ use device::i2s::{
 };
 use file_system::{ControlCommand, ControlCommandIdentifier, ReadyEvents};
 use io_error::{Kind, Result};
-use peripherals::i2s::{Configuration, Directions, Error, I2sController, Role, Standard};
+use peripherals::i2s::{Configuration, Directions, I2sController, Role, Standard};
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
@@ -133,21 +133,19 @@ impl<C: I2sController + Send> PeripheralHandle for I2sHandle<C> {
             SET_CONFIGURATION::IDENTIFIER => {
                 let (input, output) = SET_CONFIGURATION::cast(input, output)?;
                 let configuration = decode_configuration(input)?;
-                self.controller
-                    .configure(configuration)
-                    .map_err(map_error)?;
+                self.controller.configure(configuration)?;
                 *output = VERSION;
             }
             START::IDENTIFIER => {
                 let (input, output) = START::cast(input, output)?;
                 input.check(ABI_VERSION)?;
-                self.controller.start().map_err(map_error)?;
+                self.controller.start()?;
                 *output = VERSION;
             }
             STOP::IDENTIFIER => {
                 let (input, output) = STOP::cast(input, output)?;
                 input.check(ABI_VERSION)?;
-                self.controller.stop().map_err(map_error)?;
+                self.controller.stop()?;
                 *output = VERSION;
             }
             GET_STATUS::IDENTIFIER => {
@@ -172,11 +170,10 @@ impl<C: I2sController + Send> PeripheralHandle for I2sHandle<C> {
 
 /// Maps the result of a transfer. A transfer of zero bytes on a running
 /// direction waits for the hardware: `WouldBlock`.
-fn transferred(result: core::result::Result<usize, Error>) -> Result<usize> {
+fn transferred(result: Result<usize>) -> Result<usize> {
     match result {
         Ok(0) => Err(Kind::WouldBlock),
-        Ok(count) => Ok(count),
-        Err(error) => Err(map_error(error)),
+        result => result,
     }
 }
 
@@ -224,20 +221,8 @@ fn decode_configuration(abi: &ConfigurationAbi) -> Result<Configuration> {
         channels: abi.channels,
         directions: Directions(abi.directions),
     };
-    configuration.validate().map_err(map_error)?;
+    configuration.validate()?;
     Ok(configuration)
-}
-
-/// Maps an I2S error to the file system error seen by applications.
-fn map_error(error: Error) -> Kind {
-    match error {
-        Error::InvalidArgument => Kind::InvalidArgument,
-        Error::Unsupported => Kind::Unsupported,
-        Error::Busy => Kind::ResourceBusy,
-        Error::NotStarted => Kind::InvalidState,
-        Error::OutOfMemory => Kind::OutOfMemory,
-        Error::Other => Kind::InputOutput,
-    }
 }
 
 fn notify_readiness() {

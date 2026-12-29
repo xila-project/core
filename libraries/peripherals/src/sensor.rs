@@ -1,5 +1,10 @@
 //! Hardware contract for one sensor. Motion axes follow the sensor frame.
 
+use io_error::{Kind, Result};
+
+/// No result is available yet. The caller can try again.
+pub const BUSY: Kind = Kind::WouldBlock;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Quantity {
@@ -28,17 +33,10 @@ pub struct Sample {
     /// Millionths of the unit for [`Quantity::Acceleration`] and
     /// [`Quantity::AngularVelocity`]: X, Y and Z from one conversion.
     /// Thousandths of the unit for other quantities, which use the first value
-    /// only. Return [`Error::Other`] for a measurement outside `i32`.
+    /// only. Return [`Kind::InputOutput`] for a measurement outside `i32`.
     pub values: [i32; 3],
     /// Monotonic time since boot at acquisition.
     pub timestamp_microseconds: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    Busy,
-    Disconnected,
-    Other,
 }
 
 pub trait Sensor {
@@ -56,13 +54,14 @@ pub trait Sensor {
     fn limits(&self, quantity: Quantity) -> Option<SamplingLimits>;
 
     /// Try once without waiting or allocating. When no result is available,
-    /// start a conversion if none runs and return [`Error::Busy`]. The next
+    /// start a conversion if none runs and return [`BUSY`]. The next
     /// successful call returns the result of that conversion. Without
     /// [`Self::HAS_STOP`], it can be older than this opening of the node.
     /// Return only a result of the
     /// requested quantity. When a conversion of another quantity runs, return
-    /// [`Error::Busy`]. The caller requests only quantities that have limits.
-    fn sample(&mut self, quantity: Quantity) -> Result<Sample, Error>;
+    /// [`BUSY`]. Return [`Kind::DeviceUnavailable`] when the sensor does not answer.
+    /// The caller requests only quantities that have limits.
+    fn sample(&mut self, quantity: Quantity) -> Result<Sample>;
 
     /// Return false only if a later change to true invokes the callback.
     /// Return true when no conversion runs, so that [`Self::sample`] can start

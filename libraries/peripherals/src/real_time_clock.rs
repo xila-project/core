@@ -28,6 +28,11 @@ mod mock;
 #[cfg(feature = "mock")]
 pub use mock::MockRealTimeClock;
 
+use io_error::{Kind, Result};
+
+/// The clock is busy with another operation.
+pub const BUSY: Kind = Kind::ResourceBusy;
+
 /// Nanoseconds in one second; the exclusive upper bound of [`Time::nanoseconds`].
 pub const NANOSECONDS_PER_SECOND: u32 = 1_000_000_000;
 
@@ -57,30 +62,6 @@ impl Time {
     }
 }
 
-/// Error of a real-time clock controller.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    /// The time is out of range for the clock (for example a date the chip
-    /// cannot store).
-    Invalid,
-    /// The clock is busy with another operation.
-    Busy,
-    /// Any other hardware or driver failure, including a lost or unpowered clock.
-    Other,
-}
-
-impl core::fmt::Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str(match self {
-            Self::Invalid => "real-time clock time is out of range",
-            Self::Busy => "real-time clock is busy",
-            Self::Other => "real-time clock operation failed",
-        })
-    }
-}
-
-impl core::error::Error for Error {}
-
 /// Hardware-facing real-time clock controller.
 ///
 /// Implementations are shared (`&'static` in practice) between the device node
@@ -89,10 +70,11 @@ impl core::error::Error for Error {}
 pub trait RealTimeClockController: Send + Sync {
     /// Reads the time the clock holds. `Ok(None)` when the clock holds no
     /// valid time; an error when the clock cannot be read at all.
-    fn read(&self) -> Result<Option<Time>, Error>;
+    fn read(&self) -> Result<Option<Time>>;
 
-    /// Sets the time the clock holds.
-    fn write(&self, time: Time) -> Result<(), Error>;
+    /// Sets the time the clock holds. Returns [`Kind::InvalidArgument`] for a time that the
+    /// clock cannot store.
+    fn write(&self, time: Time) -> Result<()>;
 
     /// Nominal quantization of the clock's readings, reported as the
     /// resolution of the synchronization sample when the clock seeds UTC.

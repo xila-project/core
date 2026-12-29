@@ -12,7 +12,7 @@ use device::one_wire::{
 };
 use file_system::{ControlCommand, ControlCommandIdentifier};
 use io_error::{Kind, Result};
-use peripherals::one_wire::{Bus, Error, SearchMode, SearchState};
+use peripherals::one_wire::{Bus, SearchMode, SearchState};
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
@@ -62,7 +62,7 @@ impl<B: Bus> OneWireHandle<B> {
             ..SearchOutputAbi::default()
         };
         for rom in &mut response.roms[..capacity] {
-            let Some(found) = self.bus.search_next(mode, &mut state).map_err(map_error)? else {
+            let Some(found) = self.bus.search_next(mode, &mut state)? else {
                 break;
             };
             *rom = found;
@@ -78,7 +78,7 @@ impl<B: Bus> OneWireHandle<B> {
     fn transfer<T>(
         &mut self,
         bytes: impl IntoIterator<Item = T>,
-        mut operation: impl FnMut(&mut B, T) -> core::result::Result<(), Error>,
+        mut operation: impl FnMut(&mut B, T) -> Result<()>,
     ) -> Result<usize> {
         if !self.selected {
             return Err(Kind::NotConnected);
@@ -88,7 +88,7 @@ impl<B: Bus> OneWireHandle<B> {
             if let Err(error) = operation(&mut self.bus, byte) {
                 self.selected = false;
                 return if completed == 0 {
-                    Err(map_error(error))
+                    Err(error)
                 } else {
                     Ok(completed)
                 };
@@ -127,7 +127,7 @@ impl<B: Bus + Send> PeripheralHandle for OneWireHandle<B> {
             self.clear_session();
             *response = ResetAbi {
                 version: ABI_VERSION,
-                presence: u8::from(self.bus.reset().map_err(map_error)?),
+                presence: u8::from(self.bus.reset()?),
                 reserved: 0,
             };
         } else if command == SEARCH::IDENTIFIER {
@@ -137,31 +137,20 @@ impl<B: Bus + Send> PeripheralHandle for OneWireHandle<B> {
             let (request, response) = SELECT_ROM::cast(input, output)?;
             check_request(request.version == ABI_VERSION && request.reserved == 0)?;
             self.clear_session();
-            self.bus.match_rom(request.rom).map_err(map_error)?;
+            self.bus.match_rom(request.rom)?;
             self.selected = true;
             *response = VERSION;
         } else if command == SKIP_ROM::IDENTIFIER {
             let (request, response) = SKIP_ROM::cast(input, output)?;
             request.check(ABI_VERSION)?;
             self.clear_session();
-            self.bus.skip_rom().map_err(map_error)?;
+            self.bus.skip_rom()?;
             self.selected = true;
             *response = VERSION;
         } else {
             return Err(Kind::Unsupported);
         }
         Ok(())
-    }
-}
-
-fn map_error(error: Error) -> Kind {
-    match error {
-        Error::Bus => Kind::InputOutput,
-        Error::Timeout => Kind::TimedOut,
-        Error::NoPresence => Kind::NotConnected,
-        Error::InvalidRom => Kind::InvalidArgument,
-        Error::CrcMismatch => Kind::CorruptData,
-        Error::UnexpectedResponse => Kind::ProtocolError,
     }
 }
 

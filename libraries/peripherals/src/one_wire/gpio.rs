@@ -2,9 +2,10 @@ use embedded_hal::{
     delay::DelayNs,
     digital::{InputPin, OutputPin},
 };
+use io_error::{Kind, Result};
 use one_wire_bus::OneWire;
 
-use super::{Bus, Error};
+use super::Bus;
 
 /// GPIO fallback for targets without a suitable hardware peripheral.
 ///
@@ -21,8 +22,8 @@ pub struct GpioBus<Pin, Delay> {
 
 impl<Pin: InputPin + OutputPin, Delay: DelayNs> GpioBus<Pin, Delay> {
     /// Releases the bus before the first transaction.
-    pub fn new(pin: Pin, delay: Delay) -> Result<Self, Error> {
-        let wire = OneWire::new(pin).map_err(|_| Error::Bus)?;
+    pub fn new(pin: Pin, delay: Delay) -> Result<Self> {
+        let wire = OneWire::new(pin).map_err(|_| Kind::InputOutput)?;
         Ok(Self { wire, delay })
     }
 
@@ -32,9 +33,9 @@ impl<Pin: InputPin + OutputPin, Delay: DelayNs> GpioBus<Pin, Delay> {
 }
 
 impl<Pin: InputPin + OutputPin, Delay: DelayNs> Bus for GpioBus<Pin, Delay> {
-    fn reset(&mut self) -> Result<bool, Error> {
-        if self.wire.is_bus_low().map_err(|_| Error::Bus)? {
-            return Err(Error::Bus);
+    fn reset(&mut self) -> Result<bool> {
+        if self.wire.is_bus_low().map_err(|_| Kind::InputOutput)? {
+            return Err(Kind::InputOutput);
         }
 
         let presence = critical_section::with(|_| {
@@ -47,18 +48,19 @@ impl<Pin: InputPin + OutputPin, Delay: DelayNs> Bus for GpioBus<Pin, Delay> {
 
         // Leave time for the presence pulse to end before the next slot.
         self.delay.delay_us(410);
-        if self.wire.is_bus_low().map_err(|_| Error::Bus)? {
-            return Err(Error::Bus);
+        if self.wire.is_bus_low().map_err(|_| Kind::InputOutput)? {
+            return Err(Kind::InputOutput);
         }
-        presence.map_err(|_| Error::Bus)
+        presence.map_err(|_| Kind::InputOutput)
     }
 
-    fn read_bit(&mut self) -> Result<bool, Error> {
-        critical_section::with(|_| self.wire.read_bit(&mut self.delay)).map_err(|_| Error::Bus)
+    fn read_bit(&mut self) -> Result<bool> {
+        critical_section::with(|_| self.wire.read_bit(&mut self.delay))
+            .map_err(|_| Kind::InputOutput)
     }
 
-    fn write_bit(&mut self, bit: bool) -> Result<(), Error> {
+    fn write_bit(&mut self, bit: bool) -> Result<()> {
         critical_section::with(|_| self.wire.write_bit(bit, &mut self.delay))
-            .map_err(|_| Error::Bus)
+            .map_err(|_| Kind::InputOutput)
     }
 }

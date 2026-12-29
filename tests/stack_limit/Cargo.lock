@@ -1023,6 +1023,9 @@ dependencies = [
 [[package]]
 name = "xila-peripherals"
 version = "0.1.0"
+dependencies = [
+ "xila-io-error",
+]
 
 [[package]]
 name = "xila-stack-limit-test"

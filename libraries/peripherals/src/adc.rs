@@ -10,31 +10,10 @@ mod mock;
 #[cfg(feature = "mock")]
 pub use mock::AdcMock;
 
-/// Error categories reported by a converter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    /// The channel index is not implemented by the converter.
-    InvalidChannel,
-    /// The converter cannot start a conversion now.
-    Busy,
-    /// The converter does not provide the requested operation.
-    Unsupported,
-    /// Any other hardware or driver failure.
-    Other,
-}
+use io_error::{Kind, Result};
 
-impl core::fmt::Display for Error {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Self::InvalidChannel => "invalid ADC channel",
-            Self::Busy => "ADC busy",
-            Self::Unsupported => "unsupported ADC operation",
-            Self::Other => "ADC error",
-        })
-    }
-}
-
-impl core::error::Error for Error {}
+/// The converter cannot start a conversion now. The caller can try again.
+pub const BUSY: Kind = Kind::WouldBlock;
 
 /// Largest raw code for `resolution_bits`, saturating at 16 bits.
 const fn full_scale(resolution_bits: u8) -> u16 {
@@ -99,8 +78,8 @@ pub trait AdcController {
     }
 
     /// Apply all requested changes or leave the converter unchanged.
-    fn configure(&mut self, _configuration: Configuration) -> Result<(), Error> {
-        Err(Error::Unsupported)
+    fn configure(&mut self, _configuration: Configuration) -> Result<()> {
+        Err(Kind::Unsupported)
     }
 
     /// Restore the initial resolution, reference and attenuation on close.
@@ -109,9 +88,9 @@ pub trait AdcController {
 
     /// Claim one channel until release. An exclusively owned converter already
     /// holds all of its inputs. Shared controllers must reject a conflicting claim.
-    fn reserve(&mut self, channel: u8) -> Result<(), Error> {
+    fn reserve(&mut self, channel: u8) -> Result<()> {
         if channel >= self.channel_count() {
-            return Err(Error::InvalidChannel);
+            return Err(Kind::InvalidArgument);
         }
         Ok(())
     }
@@ -127,17 +106,18 @@ pub trait AdcController {
     /// defer notification because the readiness hub can free waiter storage.
     fn set_readiness_callback(&mut self, _notify: fn()) {}
 
-    /// Return one raw conversion or `Busy` when the queue is empty.
-    fn read_raw(&mut self, channel: u8) -> Result<u16, Error>;
+    /// Return one raw conversion, [`BUSY`] when the queue is empty, or
+    /// [`Kind::InvalidArgument`] for a channel that the converter does not have.
+    fn read_raw(&mut self, channel: u8) -> Result<u16>;
 
     /// Measures the voltage at the input pin in millivolts. The result is zero
     /// or more: a controller clamps a negative corrected value to zero.
     /// A controller with calibration overrides this method. The default method
-    /// needs a fixed reference. It returns [`Error::Unsupported`] before it
+    /// needs a fixed reference. It returns [`Kind::Unsupported`] before it
     /// starts a conversion when the controller has neither calibration nor a
     /// fixed reference. Otherwise it performs one raw conversion.
-    fn read_millivolts(&mut self, channel: u8) -> Result<u32, Error> {
-        let reference = self.reference_millivolts().ok_or(Error::Unsupported)?;
+    fn read_millivolts(&mut self, channel: u8) -> Result<u32> {
+        let reference = self.reference_millivolts().ok_or(Kind::Unsupported)?;
         let raw = self.read_raw(channel)?;
         Ok(raw_to_millivolts(raw, self.resolution_bits(), reference))
     }
@@ -145,7 +125,9 @@ pub trait AdcController {
 
 #[cfg(test)]
 mod tests {
-    use super::{AdcController, Capabilities, Configuration, Error, raw_to_millivolts};
+    use io_error::{Kind, Result};
+
+    use super::{AdcController, Capabilities, Configuration, raw_to_millivolts};
 
     struct Fixed {
         reference: Option<u32>,
@@ -166,7 +148,7 @@ mod tests {
             self.reference
         }
 
-        fn read_raw(&mut self, _: u8) -> Result<u16, Error> {
+        fn read_raw(&mut self, _: u8) -> Result<u16> {
             self.conversions += 1;
             Ok(self.raw)
         }
@@ -193,7 +175,7 @@ mod tests {
             raw: 100,
             conversions: 0,
         };
-        assert_eq!(adc.read_millivolts(0), Err(Error::Unsupported));
+        assert_eq!(adc.read_millivolts(0), Err(Kind::Unsupported));
         assert_eq!(adc.conversions, 0);
     }
 
@@ -230,7 +212,7 @@ mod tests {
                 reference_millivolts: None,
                 attenuation_tenths_decibel: None,
             }),
-            Err(Error::Unsupported)
+            Err(Kind::Unsupported)
         );
         // The no-op session hooks and the readiness callback stay callable.
         adc.reset_configuration();
@@ -239,7 +221,7 @@ mod tests {
         adc.set_readiness_callback(notify);
         // Reservations are bounded by the channel count.
         assert_eq!(adc.reserve(0), Ok(()));
-        assert_eq!(adc.reserve(1), Err(Error::InvalidChannel));
+        assert_eq!(adc.reserve(1), Err(Kind::InvalidArgument));
     }
 
     fn notify() {}

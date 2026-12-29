@@ -16,6 +16,8 @@ pub use uart::{UartBus, UartPort};
 #[cfg(feature = "mock")]
 pub use mock::{MockBus, MockDevice};
 
+use io_error::{Kind, Result};
+
 /// Family byte, six serial number bytes, then the Maxim CRC8, in wire order.
 pub type RomCode = [u8; 8];
 
@@ -23,37 +25,6 @@ const SEARCH_ROM: u8 = 0xF0;
 const ALARM_SEARCH: u8 = 0xEC;
 const MATCH_ROM: u8 = 0x55;
 const SKIP_ROM: u8 = 0xCC;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    /// The backend failed to drive or sample the bus.
-    Bus,
-    /// The backend did not complete an operation in time.
-    Timeout,
-    /// A ROM command requires a device, but no presence pulse was detected.
-    NoPresence,
-    /// The supplied ROM code has an invalid CRC.
-    InvalidRom,
-    /// A ROM code read from the bus has an invalid CRC.
-    CrcMismatch,
-    /// The devices stopped responding during a search.
-    UnexpectedResponse,
-}
-
-impl core::fmt::Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str(match self {
-            Self::Bus => "1-Wire bus error",
-            Self::Timeout => "1-Wire operation timed out",
-            Self::NoPresence => "no 1-Wire presence pulse",
-            Self::InvalidRom => "invalid 1-Wire ROM code",
-            Self::CrcMismatch => "1-Wire ROM CRC mismatch",
-            Self::UnexpectedResponse => "unexpected 1-Wire search response",
-        })
-    }
-}
-
-impl core::error::Error for Error {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchMode {
@@ -79,18 +50,23 @@ pub enum SearchState {
 /// Exclusive access to a standard-speed bus. A backend can override the
 /// default operations when its hardware implements them directly. Operations
 /// are synchronous and must return after a bounded time.
+///
+/// Errors: `InputOutput` when the backend cannot drive or sample the bus, `TimedOut` when an
+/// operation takes too long, `NotConnected` when no device answers a reset before a ROM
+/// command, `InvalidArgument` for a given ROM code with a wrong checksum, `CorruptData` for a
+/// received one, and `ProtocolError` when the devices stop answering during a search.
 pub trait Bus {
     /// Sends a reset pulse. Returns true if any device replied.
-    fn reset(&mut self) -> Result<bool, Error>;
+    fn reset(&mut self) -> Result<bool>;
 
     /// Samples one read slot.
-    fn read_bit(&mut self) -> Result<bool, Error>;
+    fn read_bit(&mut self) -> Result<bool>;
 
     /// Sends one write slot.
-    fn write_bit(&mut self, bit: bool) -> Result<(), Error>;
+    fn write_bit(&mut self, bit: bool) -> Result<()>;
 
     /// Reads one byte, least significant bit first.
-    fn read_byte(&mut self) -> Result<u8, Error> {
+    fn read_byte(&mut self) -> Result<u8> {
         let mut byte = 0;
         for index in 0..8 {
             byte |= u8::from(self.read_bit()?) << index;
@@ -99,7 +75,7 @@ pub trait Bus {
     }
 
     /// Writes one byte, least significant bit first.
-    fn write_byte(&mut self, byte: u8) -> Result<(), Error> {
+    fn write_byte(&mut self, byte: u8) -> Result<()> {
         for index in 0..8 {
             self.write_bit(byte & (1 << index) != 0)?;
         }
@@ -108,12 +84,12 @@ pub trait Bus {
 
     /// Resets the bus and sends Match ROM. Presence confirms that at least
     /// one device answered the reset. Match ROM itself has no acknowledgement.
-    fn match_rom(&mut self, rom: RomCode) -> Result<(), Error> {
+    fn match_rom(&mut self, rom: RomCode) -> Result<()> {
         if crc8(&rom) != 0 {
-            return Err(Error::InvalidRom);
+            return Err(Kind::InvalidArgument);
         }
         if !self.reset()? {
-            return Err(Error::NoPresence);
+            return Err(Kind::NotConnected);
         }
         self.write_byte(MATCH_ROM)?;
         for byte in rom {
@@ -124,9 +100,9 @@ pub trait Bus {
 
     /// Resets the bus and sends Skip ROM to address all devices. Use this
     /// before a read only when a single device is on the bus.
-    fn skip_rom(&mut self) -> Result<(), Error> {
+    fn skip_rom(&mut self) -> Result<()> {
         if !self.reset()? {
-            return Err(Error::NoPresence);
+            return Err(Kind::NotConnected);
         }
         self.write_byte(SKIP_ROM)
     }
@@ -138,7 +114,7 @@ pub trait Bus {
         &mut self,
         mode: SearchMode,
         state: &mut SearchState,
-    ) -> Result<Option<RomCode>, Error> {
+    ) -> Result<Option<RomCode>> {
         let (previous_rom, discrepancy) = match *state {
             SearchState::Start => ([0; 8], None),
             SearchState::Branch {
@@ -149,7 +125,7 @@ pub trait Bus {
         };
         if !self.reset()? {
             if discrepancy.is_some() {
-                return Err(Error::NoPresence);
+                return Err(Kind::NotConnected);
             }
             *state = SearchState::Finished;
             return Ok(None);
@@ -178,10 +154,10 @@ pub trait Bus {
                     *state = SearchState::Finished;
                     return Ok(None);
                 }
-                (true, true) => return Err(Error::UnexpectedResponse),
+                (true, true) => return Err(Kind::ProtocolError),
                 (bit, complement) if bit != complement => {
                     if on_saved_path && bit != preferred {
-                        return Err(Error::UnexpectedResponse);
+                        return Err(Kind::ProtocolError);
                     }
                     bit
                 }
@@ -199,7 +175,7 @@ pub trait Bus {
         }
 
         if crc8(&rom) != 0 {
-            return Err(Error::CrcMismatch);
+            return Err(Kind::CorruptData);
         }
         *state = match last_zero {
             Some(discrepancy) => SearchState::Branch {
