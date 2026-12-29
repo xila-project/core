@@ -2,9 +2,10 @@
 //!
 //! A class adapter (UART, I2C, SPI, ...) implements [`PeripheralHandle`] over the
 //! embedded-hal or embedded-io handle it owns, then wraps it in
-//! [`PeripheralDevice`] and mounts it under `/devices/<class>/<name>` with
-//! [`mount_peripheral`]. Applications use the ordinary `File` API (open, read,
-//! write, poll, close) and receive no new public API from this crate.
+//! [`PeripheralDevice`]. The class also implements [`DeviceClass`], whose `mount`
+//! method mounts the handle under `/devices/<class>/<name>`. Applications use the
+//! ordinary `File` API (open, read, write, poll, close) and receive no new public
+//! API from this crate.
 //!
 //! The base defines no control commands. Each class defines its own commands
 //! with `file_system::define_command!` using a distinct kind byte (for example
@@ -56,4 +57,4 @@ pub mod watchdog;
 
 pub use device::{PeripheralDevice, PeripheralHandle};
 #[cfg(feature = "vfs")]
-pub use mount::{mount_peripheral, mount_peripheral_with_permissions};
+pub use mount::{DeviceClass, mount_peripheral};

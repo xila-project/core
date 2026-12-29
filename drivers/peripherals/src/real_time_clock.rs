@@ -133,34 +133,27 @@ fn map_error(error: ControllerError) -> Kind {
     }
 }
 
-/// Mounts `controller` at `/devices/time/real_time_clock`, creating `/devices`
-/// and `/devices/time` when they do not exist.
-///
-/// The node is mounted with [`file_system::Permissions::PRIVILEGED_DEVICE`]:
-/// the mounting task (root at boot) may write, everyone else may only read, so
-/// `SET_TIME` and a write-mode open are reserved to root while `GET_TIME` stays
-/// readable by all users.
+#[cfg(feature = "vfs")]
+impl<C: RealTimeClockController + ?Sized + 'static> crate::DeviceClass
+    for RealTimeClockHandle<'static, C>
+{
+    const DIRECTORY: &'static file_system::Path = file_system::Path::TIME_DEVICES;
+
+    /// Only the mounting user, root at boot, can set the time. All users can read it.
+    const PERMISSIONS: file_system::Permissions = file_system::Permissions::PRIVILEGED_DEVICE;
+}
+
+/// Mounts `controller` at [`file_system::Path::REAL_TIME_CLOCK`], the path that the
+/// applications open.
 #[cfg(feature = "vfs")]
 pub async fn mount_real_time_clock<C>(
     virtual_file_system: &virtual_file_system::VirtualFileSystem,
     task: task::TaskIdentifier,
     controller: &'static C,
-) -> io_error::Result<()>
+) -> Result<()>
 where
     C: RealTimeClockController + ?Sized + 'static,
 {
-    use file_system::Path;
-
     let handle = RealTimeClockHandle::new(controller);
-
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::TIME_DEVICES).await?;
-
-    crate::mount_peripheral_with_permissions(
-        virtual_file_system,
-        task,
-        Path::REAL_TIME_CLOCK,
-        handle,
-        file_system::Permissions::PRIVILEGED_DEVICE,
-    )
-    .await
+    crate::DeviceClass::mount(handle, virtual_file_system, task, "real_time_clock").await
 }

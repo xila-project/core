@@ -11,7 +11,7 @@ use device::adc::{
     ABI_VERSION, GET_INFO, InfoAbi, MillivoltsAbi, READ_MILLIVOLTS, SELECT_CHANNEL,
     SelectChannelAbi, VersionAbi,
 };
-use drivers_peripherals::adc::mount_adc;
+use drivers_peripherals::{DeviceClass, adc::AdcHandle};
 use io_error::Kind;
 use peripherals::adc::AdcMock;
 use support::{initialize, open};
@@ -37,7 +37,7 @@ async fn plain_read_returns_selected_channel_as_little_endian_u16() {
 
     // Channel 2 holds 0xFFFF, which 12-bit resolution clamps to 0x0FFF.
     let adc = AdcMock::<3>::new(12, Some(3300), [0x0123, 0x0800, 0xFFFF]);
-    mount_adc(vfs, task, "adc0", adc).await.unwrap();
+    AdcHandle::new(adc).mount(vfs, task, "adc0").await.unwrap();
 
     let mut file = open(vfs, task, "/devices/adc/adc0").await.unwrap();
 
@@ -67,7 +67,7 @@ async fn info_and_millivolts_use_the_converter_reference() {
     let (task, vfs) = initialize().await;
 
     let adc = AdcMock::<3>::new(12, Some(3300), [0x0800, 0x0000, 0xFFFF]);
-    mount_adc(vfs, task, "adc1", adc).await.unwrap();
+    AdcHandle::new(adc).mount(vfs, task, "adc1").await.unwrap();
 
     let mut file = open(vfs, task, "/devices/adc/adc1").await.unwrap();
 
@@ -119,7 +119,7 @@ async fn converter_without_reference_reports_it_and_refuses_millivolts() {
     let (task, vfs) = initialize().await;
 
     let adc = AdcMock::<1>::new(10, None, [512]);
-    mount_adc(vfs, task, "adc2", adc).await.unwrap();
+    AdcHandle::new(adc).mount(vfs, task, "adc2").await.unwrap();
 
     let mut file = open(vfs, task, "/devices/adc/adc2").await.unwrap();
 
@@ -149,7 +149,7 @@ async fn invalid_channel_and_bad_abi_are_rejected_and_keep_selection() {
     let (task, vfs) = initialize().await;
 
     let adc = AdcMock::<2>::new(12, Some(3300), [0x0111, 0x0222]);
-    mount_adc(vfs, task, "adc3", adc).await.unwrap();
+    AdcHandle::new(adc).mount(vfs, task, "adc3").await.unwrap();
 
     let mut file = open(vfs, task, "/devices/adc/adc3").await.unwrap();
 
@@ -198,7 +198,7 @@ async fn second_open_of_the_same_node_is_busy() {
     let (task, vfs) = initialize().await;
 
     let adc = AdcMock::<1>::new(12, Some(3300), [0]);
-    mount_adc(vfs, task, "adc4", adc).await.unwrap();
+    AdcHandle::new(adc).mount(vfs, task, "adc4").await.unwrap();
 
     let first = open(vfs, task, "/devices/adc/adc4").await.unwrap();
     assert_eq!(
@@ -252,7 +252,8 @@ async fn calibrated_voltage_uses_the_selected_channel_without_changing_raw_reads
     }
 
     let (task, vfs) = initialize().await;
-    mount_adc(vfs, task, "calibrated", Calibrated)
+    AdcHandle::new(Calibrated)
+        .mount(vfs, task, "calibrated")
         .await
         .unwrap();
     let mut file = open(vfs, task, "/devices/adc/calibrated").await.unwrap();
@@ -291,7 +292,8 @@ async fn calibrated_voltage_uses_the_selected_channel_without_changing_raw_reads
 async fn configure_and_reserve_until_release_or_close() {
     use device::adc::{self, CONFIGURE, GET_CAPABILITIES, RELEASE_CHANNEL, RESERVE_CHANNEL};
     let (task, vfs) = initialize().await;
-    mount_adc(vfs, task, "settings", AdcMock::new(12, None, [7, 4095]))
+    AdcHandle::new(AdcMock::new(12, None, [7, 4095]))
+        .mount(vfs, task, "settings")
         .await
         .unwrap();
     let path = "/devices/adc/settings";
@@ -367,7 +369,8 @@ async fn configure_and_reserve_until_release_or_close() {
 async fn batch_reads_keep_whole_samples_and_reset_on_close() {
     use device::adc::{SET_SAMPLING, SamplingAbi};
     let (task, vfs) = initialize().await;
-    mount_adc(vfs, task, "batch", AdcMock::new(12, None, [0x234]))
+    AdcHandle::new(AdcMock::new(12, None, [0x234]))
+        .mount(vfs, task, "batch")
         .await
         .unwrap();
     let path = "/devices/adc/batch";
@@ -453,7 +456,10 @@ async fn queued_samples_wake_a_reader_and_preserve_conversion_errors() {
         }
     }
     let (task, vfs) = initialize().await;
-    mount_adc(vfs, task, "queue", Queued).await.unwrap();
+    AdcHandle::new(Queued)
+        .mount(vfs, task, "queue")
+        .await
+        .unwrap();
     let mut file = open(vfs, task, "/devices/adc/queue").await.unwrap();
     let busy = Err(Kind::ResourceBusy);
     assert_eq!(file.control(RESERVE_CHANNEL, &select(0)).await, busy);

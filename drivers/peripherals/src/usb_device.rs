@@ -55,20 +55,9 @@ impl PeripheralHandle for UsbDeviceHandle<'_> {
     }
 }
 
-/// Mounts a USB controller status node under `/devices/usb`.
-/// `name` must be a single path component.
 #[cfg(feature = "vfs")]
-pub async fn mount_usb_device(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    state: &'static BusState,
-) -> Result<()> {
-    use device::usb_device::DIRECTORY;
-
-    let path = crate::mount::device_path(DIRECTORY, name)?;
-    crate::mount::prepare_device_directory(virtual_file_system, task, DIRECTORY).await?;
-    crate::mount_peripheral(virtual_file_system, task, path, UsbDeviceHandle::new(state)).await
+impl crate::DeviceClass for UsbDeviceHandle<'static> {
+    const DIRECTORY: &'static file_system::Path = device::usb_device::DIRECTORY;
 }
 
 #[cfg(test)]

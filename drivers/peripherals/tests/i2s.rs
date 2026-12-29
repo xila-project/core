@@ -20,7 +20,7 @@ use device::i2s::{
     GET_CONFIGURATION, GET_STATUS, ROLE_TARGET, SET_CONFIGURATION, STANDARD_PCM_SHORT, START, STOP,
     StatusAbi, VersionAbi,
 };
-use drivers_peripherals::i2s::mount_i2s;
+use drivers_peripherals::{DeviceClass, i2s::I2sHandle};
 use file_system::{ReadyEvents, readiness::ReadinessWaiter};
 use io_error::Kind;
 use peripherals::i2s::{I2sMock, I2sMockLine};
@@ -61,7 +61,8 @@ fn line() -> &'static I2sMockLine<16> {
 async fn configuration_round_trips_and_needs_a_stopped_stream() {
     let (task, vfs) = initialize().await;
     let line = line();
-    mount_i2s(vfs, task, "codec", I2sMock::new(line))
+    I2sHandle::new(I2sMock::new(line))
+        .mount(vfs, task, "codec")
         .await
         .unwrap();
     let mut file = open(vfs, task, "/devices/i2s/codec").await.unwrap();
@@ -133,7 +134,8 @@ async fn configuration_round_trips_and_needs_a_stopped_stream() {
 async fn transfers_whole_frames_and_reports_underruns_and_overruns() {
     let (task, vfs) = initialize().await;
     let line = line();
-    mount_i2s(vfs, task, "codec", I2sMock::new(line))
+    I2sHandle::new(I2sMock::new(line))
+        .mount(vfs, task, "codec")
         .await
         .unwrap();
     let mut file = open(vfs, task, "/devices/i2s/codec").await.unwrap();
@@ -195,7 +197,8 @@ async fn transfers_whole_frames_and_reports_underruns_and_overruns() {
 async fn readiness_follows_buffer_space_and_samples() {
     let (task, vfs) = initialize().await;
     let line = line();
-    mount_i2s(vfs, task, "codec", I2sMock::new(line))
+    I2sHandle::new(I2sMock::new(line))
+        .mount(vfs, task, "codec")
         .await
         .unwrap();
     let mut file = open(vfs, task, "/devices/i2s/codec").await.unwrap();

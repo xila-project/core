@@ -89,8 +89,8 @@ controller to the speaker or to an I2S node, not to both.
 
 ## Consequences
 
-- Platforms implements `I2sController` for each chip and mounts it with
-  `mount_i2s`.
+- Platforms implements `I2sController` for each chip and mounts it with the
+  `mount` method of `I2sHandle`.
 - `PeripheralHandle` gets `end_session` and `HAS_SESSION_END`, so a node can
   free resources when its opening closes. Other handles get no code for it.
   When another operation holds the handle at that moment, the device calls

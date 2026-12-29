@@ -315,27 +315,9 @@ fn map_error(error: AdcError) -> Kind {
     }
 }
 
-/// Mounts `controller` at `/devices/adc/<name>`, creating `/devices` and
-/// `/devices/adc` when they do not exist. `name` must be a single path
-/// component such as `adc0`.
 #[cfg(feature = "vfs")]
-pub async fn mount_adc<C>(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    controller: C,
-) -> io_error::Result<()>
-where
-    C: AdcController + Send + 'static,
-{
-    use file_system::Path;
-
-    let path = crate::mount::device_path(Path::ADC_DEVICES, name)?;
-    let handle = AdcHandle::new(controller);
-
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::ADC_DEVICES).await?;
-
-    crate::mount_peripheral(virtual_file_system, task, path, handle).await
+impl<C: AdcController + Send + 'static> crate::DeviceClass for AdcHandle<C> {
+    const DIRECTORY: &'static file_system::Path = file_system::Path::ADC_DEVICES;
 }
 
 #[cfg(test)]

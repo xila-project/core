@@ -270,3 +270,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0468](0468-keep-the-line-discipline-of-a-terminal-in-core.md) | Keep the line discipline of a terminal in Core | Accepted | 2026-12-27 |
 | [0469](0469-identify-a-board-and-sign-in-with-frames.md) | Identify a board and sign in with frames | Accepted | 2026-12-28 |
 | [0470](0470-give-the-storage-one-format-number.md) | Give the storage one format number | Accepted | 2026-12-28 |
+| [0471](0471-let-the-class-choose-the-access-to-its-nodes.md) | Let the class choose the access to its nodes | Accepted | 2026-12-29 |

@@ -382,19 +382,7 @@ fn map_error(error: Error) -> Kind {
     }
 }
 
-/// Mounts a controller at `/devices/can/<name>` with the default device permissions.
 #[cfg(feature = "vfs")]
-pub async fn mount_can<C: CanController + Send + 'static>(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    controller: C,
-    configuration: BusConfiguration,
-) -> Result<()> {
-    use file_system::Path;
-
-    let path = crate::mount::device_path(Path::CAN_DEVICES, name)?;
-    let handle = CanHandle::new(controller, configuration)?;
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::CAN_DEVICES).await?;
-    crate::mount_peripheral(virtual_file_system, task, path, handle).await
+impl<C: CanController + Send + 'static> crate::DeviceClass for CanHandle<C> {
+    const DIRECTORY: &'static file_system::Path = file_system::Path::CAN_DEVICES;
 }

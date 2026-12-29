@@ -42,13 +42,6 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
-#[cfg(feature = "vfs")]
-use file_system::Path;
-#[cfg(feature = "vfs")]
-use task::TaskIdentifier;
-#[cfg(feature = "vfs")]
-use virtual_file_system::VirtualFileSystem;
-
 use device::i2c::{
     ABI_VERSION, FrequencyOutput, GET_FREQUENCY, MAX_TRANSACTION_LENGTH, MAX_TRANSACTION_SEGMENTS,
     SELECT_ADDRESS, SET_FREQUENCY, SelectAddressInput, SetFrequencyInput, TRANSACTION,
@@ -286,51 +279,9 @@ where
     }
 }
 
-/// Creates `/devices/i2c` if needed, then mounts `controller` at
-/// `/devices/i2c/<name>` with `config` as its bus frequency.
-///
-/// `name` must be non-empty and use only ASCII letters, digits, `_` or `-`;
-/// otherwise the call fails with `InvalidPath`. The caller chooses the
-/// controller, so this helper adds no permission policy beyond the VFS
-/// mount defaults.
 #[cfg(feature = "vfs")]
-pub async fn mount_i2c_device<C>(
-    virtual_file_system: &VirtualFileSystem,
-    task: TaskIdentifier,
-    name: &str,
-    controller: C,
-    config: BusConfig,
-) -> Result<()>
-where
-    C: I2cController + Send + 'static,
-{
-    let valid_name = !name.is_empty()
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
-    if !valid_name {
-        return Err(Kind::InvalidPath);
-    }
-
-    ensure_directory(virtual_file_system, task, Path::DEVICES).await?;
-    ensure_directory(virtual_file_system, task, Path::I2C_DEVICES).await?;
-
-    let path = Path::I2C_DEVICES.join(name).ok_or(Kind::InvalidPath)?;
-    let handle = I2cHandle::new(controller, config)?;
-    crate::mount_peripheral(virtual_file_system, task, path, handle).await
-}
-
-#[cfg(feature = "vfs")]
-async fn ensure_directory(
-    virtual_file_system: &VirtualFileSystem,
-    task: TaskIdentifier,
-    path: &Path,
-) -> Result<()> {
-    match virtual_file_system.create_directory(task, &path).await {
-        Ok(()) => Ok(()),
-        Err(Kind::AlreadyExists) => Ok(()),
-        Err(error) => Err(error),
-    }
+impl<C: I2cController + Send + 'static> crate::DeviceClass for I2cHandle<C> {
+    const DIRECTORY: &'static file_system::Path = file_system::Path::I2C_DEVICES;
 }
 
 #[cfg(test)]

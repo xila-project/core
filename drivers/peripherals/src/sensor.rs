@@ -163,25 +163,9 @@ fn map_error(error: Error) -> Kind {
     }
 }
 
-/// Mount one sensor at `/devices/sensors/<name>`.
 #[cfg(feature = "vfs")]
-pub async fn mount_sensor<C: Sensor + Send + 'static>(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    controller: C,
-) -> Result<()> {
-    use file_system::Path;
-
-    let path = crate::mount::device_path(Path::SENSOR_DEVICES, name)?;
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::SENSOR_DEVICES).await?;
-    crate::mount_peripheral(
-        virtual_file_system,
-        task,
-        path,
-        SensorHandle::new(controller),
-    )
-    .await
+impl<C: Sensor + Send + 'static> crate::DeviceClass for SensorHandle<C> {
+    const DIRECTORY: &'static file_system::Path = file_system::Path::SENSOR_DEVICES;
 }
 
 #[cfg(test)]

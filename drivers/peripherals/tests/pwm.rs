@@ -11,7 +11,7 @@ use device::pwm::{
     GET_INFO, PwmDutyPermilleAbi, PwmFrequencyAbi, PwmInfoAbi, PwmVersionAbi, SET_DUTY_PERMILLE,
     SET_FREQUENCY,
 };
-use drivers_peripherals::pwm::mount_pwm;
+use drivers_peripherals::{DeviceClass, pwm::PwmHandle};
 use embedded_hal::pwm::{ErrorType, SetDutyCycle};
 use io_error::Kind;
 use peripherals::pwm::{
@@ -43,7 +43,9 @@ fn version() -> PwmVersionAbi {
 async fn plain_write_and_read_round_trip_the_duty() {
     let (task, vfs) = initialize().await;
     let mock = leaked_mock();
-    mount_pwm(vfs, task, "pwm0", mock, ChannelId::new(0))
+    PwmHandle::new(mock, ChannelId::new(0))
+        .unwrap()
+        .mount(vfs, task, "pwm0")
         .await
         .unwrap();
 
@@ -63,7 +65,9 @@ async fn plain_write_and_read_round_trip_the_duty() {
 async fn out_of_range_and_partial_writes_are_rejected() {
     let (task, vfs) = initialize().await;
     let mock = leaked_mock();
-    mount_pwm(vfs, task, "range0", mock, ChannelId::new(0))
+    PwmHandle::new(mock, ChannelId::new(0))
+        .unwrap()
+        .mount(vfs, task, "range0")
         .await
         .unwrap();
 
@@ -88,7 +92,9 @@ async fn out_of_range_and_partial_writes_are_rejected() {
 async fn permille_maps_to_the_channel_max_duty() {
     let (task, vfs) = initialize().await;
     let mock = leaked_mock();
-    mount_pwm(vfs, task, "permille0", mock, ChannelId::new(0))
+    PwmHandle::new(mock, ChannelId::new(0))
+        .unwrap()
+        .mount(vfs, task, "permille0")
         .await
         .unwrap();
 
@@ -127,7 +133,9 @@ async fn permille_maps_to_the_channel_max_duty() {
 async fn frequency_is_set_and_reported_by_get_info() {
     let (task, vfs) = initialize().await;
     let mock = leaked_mock();
-    mount_pwm(vfs, task, "freq0", mock, ChannelId::new(1))
+    PwmHandle::new(mock, ChannelId::new(1))
+        .unwrap()
+        .mount(vfs, task, "freq0")
         .await
         .unwrap();
 
@@ -206,7 +214,9 @@ async fn frequency_is_set_and_reported_by_get_info() {
 async fn second_open_of_the_node_is_busy() {
     let (task, vfs) = initialize().await;
     let mock = leaked_mock();
-    mount_pwm(vfs, task, "busy0", mock, ChannelId::new(0))
+    PwmHandle::new(mock, ChannelId::new(0))
+        .unwrap()
+        .mount(vfs, task, "busy0")
         .await
         .unwrap();
 
@@ -220,16 +230,13 @@ async fn second_open_of_the_node_is_busy() {
     open(vfs, task, "/devices/pwm/busy0").await.unwrap();
 }
 
-#[task::test]
-async fn channel_held_by_another_user_fails_the_mount() {
-    let (task, vfs) = initialize().await;
+#[test]
+fn a_channel_held_by_another_user_has_no_handle() {
     let mock = leaked_mock();
     let _held = mock.open(ChannelId::new(0)).unwrap();
-
-    assert!(
-        mount_pwm(vfs, task, "held0", mock, ChannelId::new(0))
-            .await
-            .is_err()
+    assert_eq!(
+        PwmHandle::new(mock, ChannelId::new(0)).err(),
+        Some(Kind::ResourceBusy)
     );
 }
 
@@ -241,7 +248,9 @@ async fn channel_controls_and_atomic_update_are_independent() {
     let (task, vfs) = initialize().await;
     let mock = leaked_mock();
     let channel = ChannelId::new(1);
-    mount_pwm(vfs, task, "control", mock, channel)
+    PwmHandle::new(mock, channel)
+        .unwrap()
+        .mount(vfs, task, "control")
         .await
         .unwrap();
     let mut file = open(vfs, task, "/devices/pwm/control").await.unwrap();
@@ -378,7 +387,9 @@ async fn close_writes_nothing_to_the_output() {
         writes: AtomicUsize::new(0),
     }));
     let channel = ChannelId::new(0);
-    mount_pwm(vfs, task, "kept0", controller, channel)
+    PwmHandle::new(controller, channel)
+        .unwrap()
+        .mount(vfs, task, "kept0")
         .await
         .unwrap();
     let switch = |value| PwmSwitchAbi {

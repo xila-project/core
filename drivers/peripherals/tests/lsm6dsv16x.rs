@@ -204,7 +204,7 @@ fn another_chip_is_refused_without_a_write() {
     assert!(registers.writes.borrow().is_empty());
 }
 
-/// `mount_sensor` needs a sensor that can move to another thread.
+/// `SensorHandle` needs a sensor that can move to another thread.
 const fn _can_be_mounted<I, D>()
 where
     I: embedded_hal::i2c::I2c + Send + 'static,

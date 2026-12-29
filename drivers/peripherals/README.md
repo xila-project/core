@@ -3,6 +3,20 @@
 Enable `adc` for analog inputs and `pwm` for pulse-width modulation.
 Both nodes accept version 1 commands. Use `GET_CAPABILITIES` before a change.
 
+## Mount a node
+
+With the default `vfs` feature, the `mount` method of `DeviceClass` mounts the handle of
+a driver in the directory of its class. The name must be one path component.
+
+```rust
+AdcHandle::new(controller).mount(virtual_file_system, task, "adc0").await?;
+```
+
+`DeviceClass` gives the directory, the group and the permissions of each class. Only root
+and the group `sudo` can open the nodes of `human-interface`. `mount_spi_device` and
+`mount_real_time_clock` also select the name of the node. `mount_uart` mounts a UART,
+which has its own device type.
+
 ## Analog inputs
 
 `CONFIGURE` changes the resolution, reference voltage or attenuation together.
@@ -43,9 +57,8 @@ outputs on the same controller that share frequency.
 
 ## Addressable LED strips
 
-Enable `led-strip` for `LedStripHandle` and, with `vfs`, `mount_led_strip` at
-`/devices/led/<name>`. `xila-peripherals`'s `mock` feature adds `LedStripMock`
-and `LedStripMockState`. `GET_INFO` (`b'R'`, `0x00`, read) returns version, LED
+Enable `led-strip` for `LedStripHandle` at `/devices/led/<name>`. The `mock`
+feature of `xila-peripherals` adds `LedStripMock` and `LedStripMockState`. `GET_INFO` (`b'R'`, `0x00`, read) returns version, LED
 count, chip type, color order, brightness and bytes per LED. `SET_BRIGHTNESS`
 (`0x01`, write) sets the brightness (`0..=255`) for subsequent writes. Writes
 carry packed logical bytes (`[R, G, B]` or `[R, G, B, W]`) for the complete
@@ -62,8 +75,8 @@ board on a 500 mA USB 2.0 port. Longer strips need external 5 V.
 
 ## Sensors
 
-Enable `sensor` to use `SensorHandle`. With the default `vfs` feature,
-`mount_sensor` creates one node for each sensor at `/devices/sensors/<name>`.
+Enable `sensor` to use `SensorHandle`. Each sensor has one node at
+`/devices/sensors/<name>`.
 The feature enables the contract in `xila-device` and the `Sensor` trait in
 `xila-peripherals`. The `mock` feature of `xila-peripherals` provides
 `SensorMock`. It reads a table of fixed values and advances its simulated
@@ -109,7 +122,7 @@ the last descriptor closes, also when a program ends without a close. See the
 ### Chip drivers
 
 Each chip driver implements `Sensor`. Each has a Cargo feature that is off by
-default and enables `sensor`. Give the driver to `mount_sensor`. No driver has
+default and enables `sensor`. Give the driver to `SensorHandle`. No driver has
 been run on a board.
 
 | Feature | Chip | Quantities |

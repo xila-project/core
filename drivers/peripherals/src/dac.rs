@@ -88,26 +88,9 @@ fn map_error(error: DacError) -> Kind {
     }
 }
 
-/// Mounts `controller` at `/devices/dac/<name>`, creating `/devices` and
-/// `/devices/dac` when they do not exist. `name` must be one path component.
 #[cfg(feature = "vfs")]
-pub async fn mount_dac<C>(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    controller: C,
-) -> io_error::Result<()>
-where
-    C: DacController + Send + 'static,
-{
-    use file_system::Path;
-
-    let path = crate::mount::device_path(Path::DAC_DEVICES, name)?;
-    let handle = DacHandle::new(controller);
-
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::DAC_DEVICES).await?;
-
-    crate::mount_peripheral(virtual_file_system, task, path, handle).await
+impl<C: DacController + Send + 'static> crate::DeviceClass for DacHandle<C> {
+    const DIRECTORY: &'static file_system::Path = file_system::Path::DAC_DEVICES;
 }
 
 #[cfg(test)]

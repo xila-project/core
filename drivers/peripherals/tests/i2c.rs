@@ -17,7 +17,7 @@ use device::i2c::{
 use portable_atomic::{AtomicUsize, Ordering};
 
 use drivers_peripherals::PeripheralHandle;
-use drivers_peripherals::i2c::{I2cHandle, mount_i2c_device};
+use drivers_peripherals::{DeviceClass, i2c::I2cHandle};
 use file_system::ControlCommand;
 use io_error::Kind;
 use peripherals::i2c::{
@@ -115,7 +115,9 @@ fn controller() -> TestController {
 }
 
 async fn mount_bus(vfs: &VirtualFileSystem, task: TaskIdentifier, name: &str) {
-    mount_i2c_device(vfs, task, name, controller(), BusConfig::new(100_000))
+    I2cHandle::new(controller(), BusConfig::new(100_000))
+        .unwrap()
+        .mount(vfs, task, name)
         .await
         .unwrap();
 }
@@ -164,10 +166,7 @@ fn transaction(segments: &[(u8, u8)], write: &[u8]) -> TransactionInput {
 async fn transaction_returns_reads_in_segment_order() {
     static OPENS: AtomicUsize = AtomicUsize::new(0);
     let (task, vfs) = initialize().await;
-    mount_i2c_device(
-        vfs,
-        task,
-        "transaction",
+    I2cHandle::new(
         DiscreteController {
             inner: controller(),
             accepted: &[100_000],
@@ -175,6 +174,8 @@ async fn transaction_returns_reads_in_segment_order() {
         },
         BusConfig::new(100_000),
     )
+    .unwrap()
+    .mount(vfs, task, "transaction")
     .await
     .unwrap();
     let mut file = open(vfs, task, "/devices/i2c/transaction").await.unwrap();
@@ -250,15 +251,11 @@ async fn mount_traced_bus(
     controller
         .attach(peripherals::i2c::Address::SevenBit(0x50), target)
         .unwrap();
-    mount_i2c_device(
-        vfs,
-        task,
-        name,
-        TestController(controller),
-        BusConfig::new(100_000),
-    )
-    .await
-    .unwrap();
+    I2cHandle::new(TestController(controller), BusConfig::new(100_000))
+        .unwrap()
+        .mount(vfs, task, name)
+        .await
+        .unwrap();
     events
 }
 
@@ -643,10 +640,7 @@ fn set_frequency(frequency_hz: u32) -> SetFrequencyInput {
 async fn discrete_frequency_is_checked_with_the_controller() {
     static OPENS: AtomicUsize = AtomicUsize::new(0);
     let (task, vfs) = initialize().await;
-    mount_i2c_device(
-        vfs,
-        task,
-        "bus6",
+    I2cHandle::new(
         DiscreteController {
             inner: controller(),
             accepted: &[100_000, 400_000],
@@ -654,6 +648,8 @@ async fn discrete_frequency_is_checked_with_the_controller() {
         },
         BusConfig::new(100_000),
     )
+    .unwrap()
+    .mount(vfs, task, "bus6")
     .await
     .unwrap();
     let mut file = open(vfs, task, "/devices/i2c/bus6").await.unwrap();
@@ -712,10 +708,7 @@ fn zero_length_transfer_does_not_reach_the_controller() {
 async fn zero_length_file_transfer_returns_zero_for_a_selected_address() {
     static OPENS: AtomicUsize = AtomicUsize::new(0);
     let (task, vfs) = initialize().await;
-    mount_i2c_device(
-        vfs,
-        task,
-        "bus7",
+    I2cHandle::new(
         DiscreteController {
             inner: controller(),
             accepted: &[100_000],
@@ -723,6 +716,8 @@ async fn zero_length_file_transfer_returns_zero_for_a_selected_address() {
         },
         BusConfig::new(100_000),
     )
+    .unwrap()
+    .mount(vfs, task, "bus7")
     .await
     .unwrap();
     let mut file = open(vfs, task, "/devices/i2c/bus7").await.unwrap();

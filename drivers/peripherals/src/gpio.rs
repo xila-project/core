@@ -316,28 +316,12 @@ fn check_abi(version: u16, reserved_is_zero: bool) -> Result<()> {
     }
 }
 
-/// Mounts `controller` line `line` at `/devices/gpio/<name>`, creating
-/// `/devices` and `/devices/gpio` when they do not exist. `name` must be a single
-/// path component such as `pin4`.
 #[cfg(feature = "vfs")]
-pub async fn mount_gpio<C>(
-    virtual_file_system: &virtual_file_system::VirtualFileSystem,
-    task: task::TaskIdentifier,
-    name: &str,
-    controller: &'static C,
-    line: LineId,
-) -> io_error::Result<()>
+impl<C> crate::DeviceClass for GpioHandle<C>
 where
     C: GpioController + Sync + 'static,
     C::Input<'static>: LineInput,
     C::Output<'static>: Send,
 {
-    use file_system::Path;
-
-    let path = crate::mount::device_path(Path::GPIO_DEVICES, name)?;
-    let handle = GpioHandle::new(controller, line);
-
-    crate::mount::prepare_device_directory(virtual_file_system, task, Path::GPIO_DEVICES).await?;
-
-    crate::mount_peripheral(virtual_file_system, task, path, handle).await
+    const DIRECTORY: &'static file_system::Path = file_system::Path::GPIO_DEVICES;
 }
