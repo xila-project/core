@@ -901,7 +901,7 @@ async fn a_confined_walk_does_not_enter_a_mount_without_the_guarantee() {
 async fn a_link_with_an_invalid_target_is_corrupt() {
     let fixture = Fixture::new(true).await;
     let long = "n".repeat(MAXIMUM_PATH_LENGTH + 1);
-    for (index, target) in ["", "a:b", "a/", long.as_str()].into_iter().enumerate() {
+    for (index, target) in ["", "a\0b", "a/", long.as_str()].into_iter().enumerate() {
         let name = format!("corrupt_{index}");
         fixture.link(target, &format!("{GUEST}/{name}")).await;
         fixture.check_each(&name, Err(Kind::CorruptData)).await;

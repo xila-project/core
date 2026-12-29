@@ -11,7 +11,7 @@ use executable::{
     Error, ExecutableContext, Launch, RootDirectory, Standard, StoredNativeFormat, execute,
     execute_with,
 };
-use file_system::{AccessFlags, PathOwned, Permissions, Special};
+use file_system::{AccessFlags, Permissions, Special};
 use native_loader::{Error as Loader, Installation, StoredRecord, prefix_size};
 use task::{JoinHandle, TaskIdentifier};
 use users::{GroupIdentifier, UserIdentifier};
@@ -238,7 +238,7 @@ async fn runs_a_packaged_service_as_its_own_user() {
     }
     // The program must not start outside the directory that confines it.
     let home = RootDirectory {
-        path: PathOwned::new("/users/service.example".into()).unwrap(),
+        path: "/users/service.example".into(),
         rights: RootDirectory::READ_WRITE,
     };
     let program = start(service, Launch::default().with_root(home))

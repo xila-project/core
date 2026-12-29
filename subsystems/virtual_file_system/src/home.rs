@@ -33,7 +33,7 @@ impl VirtualFileSystem {
         if !users::is_valid_user_home(&home) {
             return Err(io_error::Kind::InvalidPath);
         }
-        PathOwned::new(home).ok_or(io_error::Kind::InvalidPath)
+        Ok(home.into())
     }
 
     /// The private directory of an application inside the user's recorded home.
@@ -47,8 +47,8 @@ impl VirtualFileSystem {
         }
         self.get_user_home(user)
             .await?
-            .append("applications")
-            .and_then(|path| path.append(application_id))
+            .join("applications")
+            .and_then(|path| path.join(application_id))
             .ok_or(io_error::Kind::InvalidPath)
     }
 
@@ -72,20 +72,20 @@ impl VirtualFileSystem {
             .get_user_application_directory(user, application_id)
             .await?;
         let paths = [
-            home.append("applications")
+            home.join("applications")
                 .ok_or(io_error::Kind::InvalidPath)?,
             application.clone(),
             application
                 .clone()
-                .append("configuration")
+                .join("configuration")
                 .ok_or(io_error::Kind::InvalidPath)?,
             application
                 .clone()
-                .append("data")
+                .join("data")
                 .ok_or(io_error::Kind::InvalidPath)?,
             application
                 .clone()
-                .append("cache")
+                .join("cache")
                 .ok_or(io_error::Kind::InvalidPath)?,
         ];
 

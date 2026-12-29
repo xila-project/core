@@ -140,7 +140,7 @@ pub fn get_group_file_path(group_name: &str) -> Result<PathOwned> {
     }
     Path::new(GROUP_FOLDER_PATH)
         .to_owned()
-        .append(group_name)
+        .join(group_name)
         .ok_or(Error::InvalidGroupName)
 }
 

@@ -253,7 +253,7 @@ impl Appearance {
         let path = vfs
             .get_user_home(user)
             .await?
-            .append(".appearance")
+            .join(".appearance")
             .ok_or(io_error::Kind::InvalidPath)?;
         let mut file = match File::open(vfs, task, &path, AccessFlags::Read.into()).await {
             Ok(file) => file,
@@ -295,10 +295,10 @@ impl Appearance {
         let home = vfs.ensure_user_home(task, user).await?;
         let path = home
             .clone()
-            .append(".appearance")
+            .join(".appearance")
             .ok_or(io_error::Kind::InvalidPath)?;
         let temporary = home
-            .append(".appearance.tmp")
+            .join(".appearance.tmp")
             .ok_or(io_error::Kind::InvalidPath)?;
         // Remove any temporary file left by an interrupted save.
         match vfs.remove(task, &temporary).await {

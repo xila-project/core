@@ -112,7 +112,7 @@ pub(crate) fn validate_rights(rights: u32) -> Result<(), Status> {
 pub(crate) fn relative_path(path: &str, entry: bool) -> Result<&Path, Status> {
     let path = Path::new(path);
     if path.is_absolute()
-        || !Path::new(path.as_str().trim_end_matches('/')).is_valid()
+        || !path.is_valid()
         || (entry
             && path
                 .as_str()

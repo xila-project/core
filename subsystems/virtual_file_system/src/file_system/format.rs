@@ -1,6 +1,6 @@
 use super::{
     MountOptions, VirtualFileSystem,
-    utilities::{InternalFileSystem, free_mount_identifier},
+    utilities::{InternalFileSystem, free_mount_identifier, is_normal},
 };
 use alloc::{borrow::ToOwned, boxed::Box};
 use file_system::{
@@ -46,7 +46,7 @@ impl VirtualFileSystem {
     pub async fn register_format_target(&self, target: FormatTarget) -> Result<()> {
         for path in [&target.device_path, &target.mount_point] {
             let path: &Path = path.as_ref();
-            if !path.is_valid()
+            if !is_normal(path)
                 || !path.is_absolute()
                 || path.is_root()
                 || path.as_str()[1..]
@@ -83,7 +83,7 @@ impl VirtualFileSystem {
         kind: &str,
     ) -> Result<FormatOutcome> {
         let device_path = device_path.as_ref();
-        if !device_path.is_valid() || !device_path.is_absolute() || device_path.is_root() {
+        if !is_normal(device_path) || !device_path.is_absolute() || device_path.is_root() {
             return Err(ErrorKind::InvalidPath);
         }
         self.task_manager.require_root(task)?;

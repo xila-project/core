@@ -487,7 +487,7 @@ async fn native_process_spawns_waits_and_exits_through_the_host() {
         sink.duplicate().await.unwrap(),
     );
     let launch = executable::Launch::default().with_root(RootDirectory {
-        path: file_system::PathOwned::new("/".into()).unwrap(),
+        path: "/".into(),
         rights: 3,
     });
     let handle = execute_with(

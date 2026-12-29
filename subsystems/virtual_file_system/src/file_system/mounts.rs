@@ -1,6 +1,6 @@
 use super::utilities::{
     InternalBlockDevice, InternalCharacterDevice, InternalFileSystem, InternalPipe, OWNERSHIP,
-    attributes_equal, free_mount_identifier,
+    attributes_equal, free_mount_identifier, is_normal,
 };
 use super::{MountOptions, VirtualFileSystem};
 use crate::ItemStatic;
@@ -144,7 +144,7 @@ impl VirtualFileSystem {
     }
 
     async fn unmount_inner(&self, path: &Path, force: bool) -> Result<()> {
-        if !path.is_valid() || !path.is_absolute() || path.is_root() {
+        if !is_normal(path) || !path.is_absolute() || path.is_root() {
             return Err(io_error::Kind::InvalidPath);
         }
 
@@ -371,7 +371,7 @@ impl VirtualFileSystem {
         access: NodeAccess,
         options: MountOptions,
     ) -> Result<()> {
-        if !path.is_valid() || !path.is_absolute() || path.is_root() {
+        if !is_normal(path) || !path.is_absolute() || path.is_root() {
             return Err(io_error::Kind::InvalidPath);
         }
 
