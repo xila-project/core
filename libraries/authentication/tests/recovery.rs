@@ -23,7 +23,10 @@ testing_support::instantiate_global_allocator!();
 
 #[path = "support/cut_device.rs"]
 mod cut_device;
+#[path = "support/mod.rs"]
+mod support;
 use cut_device::CutDevice;
+use support::{exists, random_password};
 
 /// Personal data that a factory reset removes, with the files of the accounts.
 const PERSONAL_FILES: [&str; 17] = [
@@ -47,19 +50,6 @@ const PERSONAL_FILES: [&str; 17] = [
     "/system/accounts/.record-create.tmp",
     "/system/accounts/.user-1000.tmp",
 ];
-
-async fn random_password(context: &Context<'_>) -> String {
-    let mut bytes = [0; 16];
-    File::read_slice_from_path(
-        context.virtual_file_system,
-        context.task,
-        "/devices/random/source",
-        &mut bytes,
-    )
-    .await
-    .unwrap();
-    format!("{:032x}", u128::from_ne_bytes(bytes))
-}
 
 async fn write_files(context: &Context<'_>, paths: &[&str]) {
     for path in paths {
@@ -164,36 +154,12 @@ async fn fixture() -> Context<'static> {
 }
 
 async fn mount(file_system: little_fs::FileSystem, create_hierarchy: bool) -> Context<'static> {
-    let task_manager = task::test_manager();
-    let users_manager = Box::leak(Box::new(users::Manager::new()));
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time, file_system, 1).unwrap(),
-    ));
-    let task = task_manager.get_current_task_identifier().await;
-    if create_hierarchy {
-        virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
-            .await
-            .unwrap();
-    } else {
-        // The device entries of the previous mount stay on the disk.
-        vfs.remove(task, &"/devices/random/source").await.unwrap();
-    }
-    vfs.mount_static(
-        task,
-        &"/devices/random/source",
-        ItemStatic::CharacterDevice(&testing_support::RandomDevice),
+    support::mount(
+        file_system,
+        &testing_support::RandomDevice,
+        create_hierarchy,
     )
     .await
-    .unwrap();
-    Context {
-        virtual_file_system: vfs,
-        task_manager,
-        users_manager,
-        task,
-    }
 }
 
 /// A fresh users manager on the same storage, as after a restart.
@@ -202,14 +168,6 @@ fn restarted(context: &Context<'static>) -> Context<'static> {
         users_manager: Box::leak(Box::new(users::Manager::new())),
         ..*context
     }
-}
-
-async fn exists(context: &Context<'_>, path: &str) -> bool {
-    context
-        .virtual_file_system
-        .get_statistics(&path)
-        .await
-        .is_ok()
 }
 
 async fn create_first_account_with_files(context: &Context<'_>) -> UserIdentifier {
