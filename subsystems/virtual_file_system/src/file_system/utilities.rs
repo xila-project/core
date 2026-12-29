@@ -162,17 +162,21 @@ pub(super) struct OpenDirectoryHandle {
 }
 
 impl OpenDirectoryHandle {
-    pub(super) fn open_root(file_system: &'static dyn FileSystemOperations) -> Result<Self> {
+    /// Open the root of a file system, or return nothing if its backend takes paths.
+    fn open_root(file_system: &'static dyn FileSystemOperations) -> Result<Option<Self>> {
+        if !file_system.supports_directory_entry_operations() {
+            return Ok(None);
+        }
         let mut context = Context::new_empty();
         file_system.lookup_directory(&mut context, Path::ROOT)?;
-        Ok(Self {
+        Ok(Some(Self {
             file_system,
             context,
             closed: false,
-        })
+        }))
     }
 
-    pub(super) fn open_child(&self, name: &str) -> Result<Self> {
+    fn open_child(&self, name: &str) -> Result<Self> {
         let mut context = Context::new_empty();
         self.file_system
             .lookup_directory_entry(&self.context, name, &mut context)?;
@@ -183,7 +187,7 @@ impl OpenDirectoryHandle {
         })
     }
 
-    pub(super) fn duplicate(&self) -> Result<Self> {
+    fn duplicate(&self) -> Result<Self> {
         let context = self.file_system.clone_context(&self.context)?;
         Ok(Self {
             file_system: self.file_system,
@@ -276,15 +280,32 @@ pub(super) struct ConfinedRoot {
     directory: Option<OpenDirectoryHandle>,
 }
 
+/// The directory that a path walk reached.
+struct Position {
+    mount_index: usize,
+    /// The open directory. Nothing if the backend takes paths, and after the last
+    /// component: the operation opens that entry itself.
+    current: Option<OpenDirectoryHandle>,
+    /// The directory that contains the entry, on the same mount.
+    parent: Option<OpenDirectoryHandle>,
+}
+
+/// The result of one step of a path walk.
+#[derive(PartialEq, Eq)]
+enum Step {
+    /// The walk is at the entry.
+    Entered,
+    /// The entry is a link to follow. The walk is still at the directory of the link.
+    Link,
+}
+
 struct ResolutionState {
     resolved: String,
     candidate: String,
     pending: String,
     links_followed: usize,
     target_buffer: Vec<u8>,
-    mount_index: usize,
-    current_directory: Option<OpenDirectoryHandle>,
-    parent_directory: Option<OpenDirectoryHandle>,
+    position: Position,
     root_mount_index: usize,
     root_directory: Option<OpenDirectoryHandle>,
 }
@@ -304,6 +325,12 @@ impl AsRef<Path> for ResolvedPath<'_> {
     fn as_ref(&self) -> &Path {
         self
     }
+}
+
+/// The end of the first component of `path` and of the separators that follow it.
+fn component_end(path: &str) -> usize {
+    let end = path.find('/').unwrap_or(path.len());
+    path.len() - path[end..].trim_start_matches('/').len()
 }
 
 impl VirtualFileSystem {
@@ -482,143 +509,61 @@ impl VirtualFileSystem {
             return Err(io_error::Kind::InvalidPath);
         }
 
-        let (root_file_system, _, mut mount_index) =
-            Self::get_file_system_from_path(file_systems, Path::ROOT)?;
-        if !root_file_system.file_system.supports_confined_namespace() {
+        let (mount, _, mount_index) = Self::get_file_system_from_path(file_systems, Path::ROOT)?;
+        if !mount.file_system.supports_confined_namespace() {
             return Err(io_error::Kind::PathEscapesRoot);
         }
-        let mut current_directory = if root_file_system
-            .file_system
-            .supports_directory_entry_operations()
-        {
-            Some(OpenDirectoryHandle::open_root(
-                root_file_system.file_system,
-            )?)
-        } else {
-            None
+        let mut position = Position {
+            mount_index,
+            current: OpenDirectoryHandle::open_root(mount.file_system)?,
+            parent: None,
         };
-
         if root.is_root() {
             let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
-            if let Some(directory) = current_directory.as_mut() {
-                AttributeOperations::get_attributes(
-                    root_file_system.file_system,
-                    directory.context_mutable(),
-                    &mut attributes,
-                )?;
-            } else {
-                Self::get_attributes(root_file_system.file_system, Path::ROOT, &mut attributes)?;
-            }
+            Self::directory_attributes(
+                mount.file_system,
+                position.current.as_mut(),
+                root,
+                &mut attributes,
+            )?;
             if attributes.get_kind() != Some(&Kind::Directory) {
                 return Err(io_error::Kind::NotADirectory);
             }
-            return Ok(ConfinedRoot {
-                path: PathOwned::root(),
-                mount_index,
-                directory: current_directory,
-            });
         }
-
+        let options = ResolutionOptions {
+            follow_final: true,
+            allow_missing_final: false,
+            user,
+            task,
+            root: Some(root),
+            pinned_mount: None,
+        };
         let text = root.as_str();
-        let mut parent_end = 1usize;
-        let mut component_start = 1usize;
-        while component_start < text.len() {
-            let component_end = text[component_start..]
+        let mut start = 1;
+        while start < text.len() {
+            let end = text[start..]
                 .find('/')
-                .map_or(text.len(), |offset| component_start + offset);
-            let component = &text[component_start..component_end];
-            if component.is_empty() || component == "." || component == ".." {
+                .map_or(text.len(), |offset| start + offset);
+            if matches!(&text[start..end], "" | "." | "..") {
                 return Err(io_error::Kind::InvalidPath);
             }
-
-            let parent_path = Path::from_str(&text[..parent_end]);
-            self.check_directory_execute_permission(
+            // No component is the last one, so that the root must be a directory.
+            if self.step(
                 file_systems,
-                mount_index,
-                parent_path,
-                current_directory.as_mut(),
-                user,
-                task,
-            )?;
-
-            let candidate_path = Path::from_str(&text[..component_end]);
-            let (candidate_file_system, candidate_relative, candidate_mount_index) =
-                Self::get_file_system_from_path(file_systems, candidate_path)?;
-            if !candidate_file_system
-                .file_system
-                .supports_confined_namespace()
+                &mut position,
+                Path::from_str(&text[..end]),
+                false,
+                options,
+            )? == Step::Link
             {
                 return Err(io_error::Kind::PathEscapesRoot);
             }
-
-            let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
-            if candidate_mount_index != mount_index {
-                let mut new_directory = if candidate_file_system
-                    .file_system
-                    .supports_directory_entry_operations()
-                {
-                    Some(OpenDirectoryHandle::open_root(
-                        candidate_file_system.file_system,
-                    )?)
-                } else {
-                    None
-                };
-                if let Some(directory) = new_directory.as_mut() {
-                    AttributeOperations::get_attributes(
-                        candidate_file_system.file_system,
-                        directory.context_mutable(),
-                        &mut attributes,
-                    )?;
-                } else {
-                    Self::get_attributes(
-                        candidate_file_system.file_system,
-                        Path::ROOT,
-                        &mut attributes,
-                    )?;
-                }
-                let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
-                if kind == Kind::SymbolicLink {
-                    return Err(io_error::Kind::PathEscapesRoot);
-                }
-                if kind != Kind::Directory {
-                    return Err(io_error::Kind::NotADirectory);
-                }
-                current_directory = new_directory;
-                mount_index = candidate_mount_index;
-            } else {
-                if let Some(directory) = current_directory.as_ref() {
-                    candidate_file_system.file_system.get_entry_attributes(
-                        directory.context(),
-                        component,
-                        &mut attributes,
-                    )?;
-                } else {
-                    Self::get_attributes(
-                        candidate_file_system.file_system,
-                        candidate_relative,
-                        &mut attributes,
-                    )?;
-                }
-                let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
-                if kind == Kind::SymbolicLink {
-                    return Err(io_error::Kind::PathEscapesRoot);
-                }
-                if kind != Kind::Directory {
-                    return Err(io_error::Kind::NotADirectory);
-                }
-                if let Some(directory) = current_directory.as_ref() {
-                    current_directory = Some(directory.open_child(component)?);
-                }
-            }
-
-            parent_end = component_end;
-            component_start = component_end + 1;
+            start = end + 1;
         }
-
         Ok(ConfinedRoot {
             path: root.to_owned(),
-            mount_index,
-            directory: current_directory,
+            mount_index: position.mount_index,
+            directory: position.current,
         })
     }
 
@@ -698,6 +643,8 @@ impl VirtualFileSystem {
                 }
             }
         };
+        // An open root skips the validation above, and its permissions can change after it
+        // was opened.
         if matches!(root, LookupRoot::Pinned(_)) {
             self.check_directory_execute_permission(
                 file_systems,
@@ -804,298 +751,230 @@ impl VirtualFileSystem {
         }
 
         let text = path.as_str();
-        let (
-            mut parent_end,
-            mut mount_index,
-            mut current_directory,
-            root_mount_index,
-            root_directory,
-        ) = if let Some(confined) = confined_root {
-            let root_length = confined.path.as_str().len().max(1);
-            let root_mount_index = confined.mount_index;
-            let current_directory = if text.len() > root_length {
-                confined
-                    .directory
-                    .as_ref()
-                    .map(OpenDirectoryHandle::duplicate)
-                    .transpose()?
+        let (mut parent_end, mount_index, current, root_directory) =
+            if let Some(confined) = confined_root {
+                let root_length = confined.path.as_str().len();
+                let (current, root_directory) = if text.len() > root_length {
+                    let current = confined
+                        .directory
+                        .as_ref()
+                        .map(OpenDirectoryHandle::duplicate)
+                        .transpose()?;
+                    (current, confined.directory)
+                } else {
+                    (confined.directory, None)
+                };
+                (root_length, confined.mount_index, current, root_directory)
             } else {
-                None
+                let (mount, _, mount_index) =
+                    Self::get_file_system_from_path(file_systems, Path::ROOT)?;
+                let current = OpenDirectoryHandle::open_root(mount.file_system)?;
+                (1, mount_index, current, None)
             };
-            let (current_directory, root_directory) = if text.len() > root_length {
-                (current_directory, confined.directory)
-            } else {
-                (confined.directory, None)
-            };
-            (
-                root_length,
-                root_mount_index,
-                current_directory,
-                root_mount_index,
-                root_directory,
-            )
-        } else {
-            let (root_file_system, _, root_mount_index) =
-                Self::get_file_system_from_path(file_systems, Path::ROOT)?;
-            let current_directory = if root_file_system
-                .file_system
-                .supports_directory_entry_operations()
-            {
-                Some(OpenDirectoryHandle::open_root(
-                    root_file_system.file_system,
-                )?)
-            } else {
-                None
-            };
-            (
-                1usize,
-                root_mount_index,
-                current_directory,
-                root_mount_index,
-                None,
-            )
+        let root_mount_index = mount_index;
+        let mut position = Position {
+            mount_index,
+            current,
+            parent: None,
         };
-
-        let mut parent_directory: Option<OpenDirectoryHandle> = None;
-        let mut component_start = if parent_end > 1 { parent_end + 1 } else { 1 };
-        let mut target_buffer = Vec::new();
 
         // Fast path: walk borrowed canonical prefixes first. This avoids
         // allocating working Strings or a target buffer for ordinary paths.
-        while component_start < text.len() {
-            let component_end = text[component_start..]
+        let mut start = if parent_end > 1 { parent_end + 1 } else { 1 };
+        let mut candidate = String::new();
+        while start < text.len() {
+            let end = text[start..]
                 .find('/')
-                .map_or(text.len(), |offset| component_start + offset);
-            let component = &text[component_start..component_end];
-            if component.is_empty() || component == "." || component == ".." {
+                .map_or(text.len(), |offset| start + offset);
+            if matches!(&text[start..end], "" | "." | "..") {
                 break;
             }
-            let has_remaining = component_end < text.len();
-            let parent_path = Path::from_str(&text[..parent_end]);
-            self.check_directory_execute_permission(
-                file_systems,
-                mount_index,
-                parent_path,
-                current_directory.as_mut(),
-                options.user,
-                options.task,
-            )?;
-
-            let candidate_path = Path::from_str(&text[..component_end]);
-            let (candidate_file_system, candidate_relative, candidate_mount_index) =
-                Self::get_lookup_mount(file_systems, candidate_path, options.pinned_mount)?;
-            if options.root.is_some()
-                && !candidate_file_system
-                    .file_system
-                    .supports_confined_namespace()
-            {
-                return Err(io_error::Kind::PathEscapesRoot);
+            let entry = Path::from_str(&text[..end]);
+            let last = end == text.len();
+            if self.step(file_systems, &mut position, entry, last, options)? == Step::Link {
+                candidate.push_str(entry.as_str());
+                break;
             }
-
-            let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
-            let crossed_mount = candidate_mount_index != mount_index;
-            let mut entered_mount_directory = None;
-            let found = if crossed_mount {
-                if candidate_file_system
-                    .file_system
-                    .supports_directory_entry_operations()
-                {
-                    let mut new_directory =
-                        OpenDirectoryHandle::open_root(candidate_file_system.file_system)?;
-                    let result = AttributeOperations::get_attributes(
-                        candidate_file_system.file_system,
-                        new_directory.context_mutable(),
-                        &mut attributes,
-                    );
-                    entered_mount_directory = Some(new_directory);
-                    result
-                } else {
-                    Self::get_attributes(
-                        candidate_file_system.file_system,
-                        Path::ROOT,
-                        &mut attributes,
-                    )
-                }
-            } else if let Some(directory) = current_directory.as_ref() {
-                candidate_file_system.file_system.get_entry_attributes(
-                    directory.context(),
-                    component,
-                    &mut attributes,
-                )
-            } else {
-                Self::get_attributes(
-                    candidate_file_system.file_system,
-                    candidate_relative,
-                    &mut attributes,
-                )
-            };
-
-            match found {
-                Ok(()) => {}
-                Err(io_error::Kind::NotFound) if !has_remaining && options.allow_missing_final => {
-                    return Ok(ResolvedTarget {
-                        path: ResolvedPath::Borrowed(path),
-                        mount_index: if crossed_mount {
-                            candidate_mount_index
-                        } else {
-                            mount_index
-                        },
-                        current_directory: None,
-                        parent_directory: if crossed_mount {
-                            None
-                        } else {
-                            current_directory
-                        },
-                    });
-                }
-                Err(error) => return Err(error),
-            }
-
-            let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
-            if kind == Kind::SymbolicLink && (has_remaining || options.follow_final) {
-                let length = if let Some(directory) = current_directory.as_ref()
-                    && !crossed_mount
-                {
-                    Self::read_entry_link_payload(
-                        candidate_file_system.file_system,
-                        directory.context(),
-                        component,
-                        &mut target_buffer,
-                    )?
-                } else {
-                    Self::read_link_payload(
-                        candidate_file_system.file_system,
-                        candidate_relative,
-                        &mut target_buffer,
-                    )?
-                };
-                let target = core::str::from_utf8(&target_buffer[..length])
-                    .map_err(|_| io_error::Kind::CorruptData)?;
-                if !Path::new(target).is_valid() || target.is_empty() {
-                    return Err(io_error::Kind::CorruptData);
-                }
-                if options.root.is_some() && target.starts_with('/') {
-                    return Err(io_error::Kind::PathEscapesRoot);
-                }
-
-                // A relative target continues from the link's containing directory,
-                // so keep its open handle and parent handle: a later permission
-                // check must not re-resolve the recorded path by name, which can
-                // name a different directory after a rename.
-                let (resolved, mount_index, current_directory, parent_directory) =
-                    if target.starts_with('/') {
-                        let (root_file_system, _, root_mount) =
-                            Self::get_file_system_from_path(file_systems, Path::ROOT)?;
-                        let root_directory = if root_file_system
-                            .file_system
-                            .supports_directory_entry_operations()
-                        {
-                            Some(OpenDirectoryHandle::open_root(
-                                root_file_system.file_system,
-                            )?)
-                        } else {
-                            None
-                        };
-                        (String::from("/"), root_mount, root_directory, None)
-                    } else {
-                        (
-                            String::from(&text[..parent_end]),
-                            mount_index,
-                            current_directory,
-                            parent_directory,
-                        )
-                    };
-
-                let target_trimmed = target.trim_start_matches('/');
-                let suffix = text[component_end..].trim_start_matches('/');
-                let needs_separator = !target_trimmed.is_empty() && !suffix.is_empty();
-                let pending_length =
-                    target_trimmed.len() + usize::from(needs_separator) + suffix.len();
-                if resolved.len().saturating_add(pending_length) > MAX_PATH_LENGTH {
-                    return Err(io_error::Kind::NameTooLong);
-                }
-                let mut pending = String::with_capacity(pending_length);
-                pending.push_str(target_trimmed);
-                if needs_separator {
-                    pending.push('/');
-                }
-                pending.push_str(suffix);
-
-                return self.resolve_pending(
-                    file_systems,
-                    ResolutionState {
-                        resolved,
-                        candidate: String::new(),
-                        pending,
-                        links_followed: 1,
-                        target_buffer,
-                        mount_index,
-                        current_directory,
-                        parent_directory,
-                        root_mount_index,
-                        root_directory,
-                    },
-                    options,
-                );
-            }
-
-            if has_remaining && kind != Kind::Directory {
-                return Err(io_error::Kind::NotADirectory);
-            }
-
-            if crossed_mount {
-                mount_index = candidate_mount_index;
-                parent_directory = None;
-                current_directory = entered_mount_directory;
-            } else if candidate_file_system
-                .file_system
-                .supports_directory_entry_operations()
-            {
-                if has_remaining {
-                    let next_directory = current_directory
-                        .as_ref()
-                        .ok_or(io_error::Kind::InvalidState)?
-                        .open_child(component)?;
-                    parent_directory = current_directory.take();
-                    current_directory = Some(next_directory);
-                } else {
-                    parent_directory = current_directory.take();
-                    current_directory = None;
-                }
-            }
-
-            parent_end = component_end;
-            component_start = component_end + 1;
+            parent_end = end;
+            start = end + 1;
         }
 
-        if component_start >= text.len() {
+        if start >= text.len() {
             return Ok(ResolvedTarget {
                 path: ResolvedPath::Borrowed(path),
-                mount_index,
-                current_directory,
-                parent_directory,
+                mount_index: position.mount_index,
+                current_directory: position.current,
+                parent_directory: position.parent,
             });
         }
 
-        // Dot components and repeated separators need a normalized working path.
-        // Resume from the already-validated prefix instead of re-walking it.
-        let pending = String::from(text[component_start..].trim_start_matches('/'));
-        self.resolve_pending(
+        // Links, dot components and repeated separators need a normalized working
+        // path. Resume from the already-validated prefix instead of re-walking it.
+        let mut state = ResolutionState {
+            resolved: String::from(&text[..parent_end]),
+            candidate,
+            pending: String::from(&text[start..]),
+            links_followed: 0,
+            target_buffer: Vec::new(),
+            position,
+            root_mount_index,
+            root_directory,
+        };
+        if !state.candidate.is_empty() {
+            Self::follow_link(file_systems, &mut state, options)?;
+        }
+        self.resolve_pending(file_systems, state, options)
+    }
+
+    /// Go from the directory of `position` to its entry `candidate`.
+    ///
+    /// Each walk uses this function for each component, so that the checks and their
+    /// order are the same: the search permission of the directory, the length, the
+    /// mount, and the kind of the entry. `last` tells that no component follows: only
+    /// then can the entry be absent or of another kind than a directory, and only then
+    /// does the walk not open it.
+    fn step(
+        &self,
+        file_systems: &FileSystemsArray,
+        position: &mut Position,
+        candidate: &Path,
+        last: bool,
+        options: ResolutionOptions<'_>,
+    ) -> Result<Step> {
+        // Otherwise the walk would give a path to a backend that needs open directories.
+        debug_assert_eq!(
+            position.current.is_some(),
+            file_systems[position.mount_index]
+                .file_system
+                .supports_directory_entry_operations()
+        );
+        self.check_directory_execute_permission(
             file_systems,
-            ResolutionState {
-                resolved: String::from(&text[..parent_end]),
-                candidate: String::new(),
-                pending,
-                links_followed: 0,
-                target_buffer,
+            position.mount_index,
+            candidate.go_parent().ok_or(io_error::Kind::InvalidPath)?,
+            position.current.as_mut(),
+            options.user,
+            options.task,
+        )?;
+        if candidate.get_length() > MAX_PATH_LENGTH {
+            return Err(io_error::Kind::InvalidPath);
+        }
+
+        let (mount, relative, mount_index) =
+            Self::get_lookup_mount(file_systems, candidate, options.pinned_mount)?;
+        let file_system = mount.file_system;
+        if options.root.is_some() && !file_system.supports_confined_namespace() {
+            return Err(io_error::Kind::PathEscapesRoot);
+        }
+
+        let name = candidate
+            .get_file_name()
+            .ok_or(io_error::Kind::InvalidPath)?;
+        let crossed_mount = mount_index != position.mount_index;
+        let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
+        let mut next = None;
+        let found = if crossed_mount {
+            next = OpenDirectoryHandle::open_root(file_system)?;
+            Self::directory_attributes(file_system, next.as_mut(), relative, &mut attributes)
+        } else if let Some(directory) = position.current.as_ref() {
+            file_system.get_entry_attributes(directory.context(), name, &mut attributes)
+        } else {
+            Self::get_attributes(file_system, relative, &mut attributes)
+        };
+        match found {
+            Err(io_error::Kind::NotFound) if last && options.allow_missing_final => next = None,
+            result => {
+                result?;
+                let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
+                if kind == Kind::SymbolicLink && (!last || options.follow_final) {
+                    return Ok(Step::Link);
+                }
+                if !last && kind != Kind::Directory {
+                    return Err(io_error::Kind::NotADirectory);
+                }
+            }
+        }
+
+        let directory = position.current.take();
+        if crossed_mount {
+            position.parent = None;
+        } else {
+            if !last && let Some(directory) = directory.as_ref() {
+                next = Some(directory.open_child(name)?);
+            }
+            position.parent = directory;
+        }
+        position.current = next;
+        position.mount_index = mount_index;
+        Ok(Step::Entered)
+    }
+
+    /// Replace the link `candidate`, the first component of `pending`, by its target.
+    fn follow_link(
+        file_systems: &FileSystemsArray,
+        state: &mut ResolutionState,
+        options: ResolutionOptions<'_>,
+    ) -> Result<()> {
+        // Counted before the read, so that a loop gives `SymlinkLoop` and not an error of
+        // its target.
+        state.links_followed += 1;
+        if state.links_followed > MAX_SYMLINKS {
+            return Err(io_error::Kind::SymlinkLoop);
+        }
+        let link = Path::from_str(&state.candidate);
+        let (mount, relative, mount_index) = Self::get_file_system_from_path(file_systems, link)?;
+        let length = if let Some(directory) = state.position.current.as_ref()
+            && mount_index == state.position.mount_index
+        {
+            let name = link.get_file_name().ok_or(io_error::Kind::InvalidPath)?;
+            Self::read_entry_link_payload(
+                mount.file_system,
+                directory.context(),
+                name,
+                &mut state.target_buffer,
+            )?
+        } else {
+            Self::read_link_payload(mount.file_system, relative, &mut state.target_buffer)?
+        };
+        let target = core::str::from_utf8(&state.target_buffer[..length])
+            .map_err(|_| io_error::Kind::CorruptData)?;
+        if target.is_empty() || !Path::new(target).is_valid() {
+            return Err(io_error::Kind::CorruptData);
+        }
+
+        // A relative target continues from the link's containing directory,
+        // so keep its open handle and parent handle: a later permission
+        // check must not re-resolve the recorded path by name, which can
+        // name a different directory after a rename.
+        if target.starts_with('/') {
+            if options.root.is_some() {
+                return Err(io_error::Kind::PathEscapesRoot);
+            }
+            let (mount, _, mount_index) =
+                Self::get_file_system_from_path(file_systems, Path::ROOT)?;
+            state.resolved.truncate(1);
+            state.position = Position {
                 mount_index,
-                current_directory,
-                parent_directory,
-                root_mount_index,
-                root_directory,
-            },
-            options,
-        )
+                current: OpenDirectoryHandle::open_root(mount.file_system)?,
+                parent: None,
+            };
+        }
+
+        let target = target.trim_start_matches('/');
+        let consumed = component_end(&state.pending);
+        let remaining_length = state.pending.len() - consumed;
+        let separator = if !target.is_empty() && remaining_length > 0 {
+            "/"
+        } else {
+            ""
+        };
+        let pending_length = target.len() + separator.len() + remaining_length;
+        if state.resolved.len().saturating_add(pending_length) > MAX_PATH_LENGTH {
+            return Err(io_error::Kind::NameTooLong);
+        }
+        state.pending.replace_range(..consumed, separator);
+        state.pending.insert_str(0, target);
+        Ok(())
     }
 
     fn rewalk_handles_to_resolved(
@@ -1104,44 +983,37 @@ impl VirtualFileSystem {
         options: ResolutionOptions<'_>,
     ) -> Result<()> {
         let resolved_path = Path::from_str(&state.resolved);
+        // A second barrier: each step already refused another mount below an open root.
         let (target_file_system, relative_path, mount_index) =
             Self::get_lookup_mount(file_systems, resolved_path, options.pinned_mount)?;
-        state.mount_index = mount_index;
-        if !target_file_system
-            .file_system
-            .supports_directory_entry_operations()
-        {
-            state.parent_directory = None;
-            state.current_directory = None;
-            return Ok(());
-        }
-
-        let (mut current, walk_relative) = if let Some(root_directory) =
-            state.root_directory.as_ref()
+        let (directory, walk_relative) = if let Some(root_directory) = state.root_directory.as_ref()
             && mount_index == state.root_mount_index
             && let Some(root_path) = options.root
         {
+            // From the open root and not from its path: the directory can move during the lookup.
             let suffix = resolved_path.strip_prefix(root_path).unwrap_or(Path::EMPTY);
-            (root_directory.duplicate()?, suffix)
+            (Some(root_directory.duplicate()?), suffix)
         } else {
-            (
-                OpenDirectoryHandle::open_root(target_file_system.file_system)?,
-                relative_path,
-            )
+            let directory = OpenDirectoryHandle::open_root(target_file_system.file_system)?;
+            (directory, relative_path)
         };
-
-        let mut parent = None;
+        let mut position = Position {
+            mount_index,
+            current: directory,
+            parent: None,
+        };
         for part in walk_relative
             .as_str()
             .split('/')
             .filter(|part| !part.is_empty())
         {
-            let next = current.open_child(part)?;
-            parent = Some(current);
-            current = next;
+            let Some(directory) = position.current.take() else {
+                break;
+            };
+            position.current = Some(directory.open_child(part)?);
+            position.parent = Some(directory);
         }
-        state.parent_directory = parent;
-        state.current_directory = Some(current);
+        state.position = position;
         Ok(())
     }
 
@@ -1152,228 +1024,76 @@ impl VirtualFileSystem {
         options: ResolutionOptions<'_>,
     ) -> Result<ResolvedTarget<'a>> {
         while !state.pending.is_empty() {
-            let separator = state.pending.find('/').unwrap_or(state.pending.len());
-            let mut consumed = separator;
-            while consumed < state.pending.len() && state.pending.as_bytes()[consumed] == b'/' {
-                consumed += 1;
-            }
-            let has_remaining = consumed < state.pending.len();
-            let component_length = separator;
-
-            if component_length == 0 || (component_length == 1 && &state.pending[..1] == ".") {
-                state.pending.drain(..consumed.max(1));
-                continue;
-            }
-
-            self.check_directory_execute_permission(
-                file_systems,
-                state.mount_index,
-                Path::from_str(&state.resolved),
-                state.current_directory.as_mut(),
-                options.user,
-                options.task,
-            )?;
-
-            if component_length == 2 && &state.pending[..2] == ".." {
-                if options
-                    .root
-                    .is_some_and(|root| state.resolved.as_str() == root.as_str())
-                {
-                    return Err(io_error::Kind::PathEscapesRoot);
-                }
-                if let Some(last_separator) = state.resolved.rfind('/') {
-                    if last_separator == 0 {
-                        state.resolved.truncate(1);
-                    } else {
-                        state.resolved.truncate(last_separator);
-                    }
-                }
-                state.pending.drain(..consumed.max(1));
-                Self::rewalk_handles_to_resolved(file_systems, &mut state, options)?;
-                continue;
-            }
-
-            let component = &state.pending[..component_length];
-            state.candidate.clear();
-            state.candidate.push_str(&state.resolved);
-            if !state.resolved.ends_with('/') {
-                state.candidate.push('/');
-            }
-            state.candidate.push_str(component);
-            if !Path::new(&state.candidate).is_valid() || state.candidate.len() > MAX_PATH_LENGTH {
-                return Err(io_error::Kind::InvalidPath);
-            }
-
-            let (file_system, relative_path, candidate_mount_index) = Self::get_lookup_mount(
-                file_systems,
-                Path::from_str(&state.candidate),
-                options.pinned_mount,
-            )?;
-            if options.root.is_some() && !file_system.file_system.supports_confined_namespace() {
-                return Err(io_error::Kind::PathEscapesRoot);
-            }
-
-            let crossed_mount = candidate_mount_index != state.mount_index;
-            let mut entered_mount_directory = None;
-            let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
-            let found = if crossed_mount {
-                if file_system
-                    .file_system
-                    .supports_directory_entry_operations()
-                {
-                    let mut new_directory =
-                        OpenDirectoryHandle::open_root(file_system.file_system)?;
-                    let result = AttributeOperations::get_attributes(
-                        file_system.file_system,
-                        new_directory.context_mutable(),
-                        &mut attributes,
-                    );
-                    entered_mount_directory = Some(new_directory);
-                    result
-                } else {
-                    Self::get_attributes(file_system.file_system, Path::ROOT, &mut attributes)
-                }
-            } else if let Some(directory) = state.current_directory.as_ref() {
-                file_system.file_system.get_entry_attributes(
-                    directory.context(),
-                    component,
-                    &mut attributes,
-                )
-            } else {
-                Self::get_attributes(file_system.file_system, relative_path, &mut attributes)
-            };
-
-            match found {
-                Ok(()) => {}
-                Err(io_error::Kind::NotFound) if !has_remaining && options.allow_missing_final => {
-                    let owned = PathOwned::try_from(core::mem::take(&mut state.candidate))
-                        .map_err(|_| io_error::Kind::InvalidPath)?;
-                    return Ok(ResolvedTarget {
-                        path: ResolvedPath::Owned(owned),
-                        mount_index: if crossed_mount {
-                            candidate_mount_index
-                        } else {
-                            state.mount_index
-                        },
-                        current_directory: None,
-                        parent_directory: if crossed_mount {
-                            None
-                        } else {
-                            state.current_directory
-                        },
-                    });
-                }
-                Err(error) => return Err(error),
-            }
-
-            let kind = *attributes.get_kind().ok_or(io_error::Kind::InputOutput)?;
-            if kind == Kind::SymbolicLink && (has_remaining || options.follow_final) {
-                state.links_followed += 1;
-                if state.links_followed > MAX_SYMLINKS {
-                    return Err(io_error::Kind::SymlinkLoop);
-                }
-                let target_length = if let Some(directory) = state.current_directory.as_ref()
-                    && !crossed_mount
-                {
-                    Self::read_entry_link_payload(
-                        file_system.file_system,
-                        directory.context(),
-                        component,
-                        &mut state.target_buffer,
-                    )?
-                } else {
-                    Self::read_link_payload(
-                        file_system.file_system,
-                        relative_path,
-                        &mut state.target_buffer,
-                    )?
-                };
-                let target = core::str::from_utf8(&state.target_buffer[..target_length])
-                    .map_err(|_| io_error::Kind::CorruptData)?;
-                if target.is_empty()
-                    || target_length > MAX_PATH_LENGTH
-                    || !Path::new(target).is_valid()
-                {
-                    return Err(io_error::Kind::CorruptData);
-                }
-
-                if options.root.is_some() && target.starts_with('/') {
-                    return Err(io_error::Kind::PathEscapesRoot);
-                }
-                if target.starts_with('/') {
-                    state.resolved.clear();
-                    state.resolved.push('/');
-                    state.parent_directory = None;
-                    let (root_file_system, _, root_mount) =
-                        Self::get_file_system_from_path(file_systems, Path::ROOT)?;
-                    state.mount_index = root_mount;
-                    state.current_directory = if root_file_system
-                        .file_system
-                        .supports_directory_entry_operations()
+            let consumed = component_end(&state.pending);
+            let component = state.pending[..consumed].trim_end_matches('/');
+            match component {
+                "" | "." => {}
+                // `..` is an entry of the directory, so it needs the search permission. `.`
+                // is the directory itself.
+                ".." => {
+                    self.check_directory_execute_permission(
+                        file_systems,
+                        state.position.mount_index,
+                        Path::from_str(&state.resolved),
+                        state.position.current.as_mut(),
+                        options.user,
+                        options.task,
+                    )?;
+                    if options
+                        .root
+                        .is_some_and(|root| state.resolved == root.as_str())
                     {
-                        Some(OpenDirectoryHandle::open_root(
-                            root_file_system.file_system,
-                        )?)
-                    } else {
-                        None
-                    };
+                        return Err(io_error::Kind::PathEscapesRoot);
+                    }
+                    let parent_end = state.resolved.rfind('/').unwrap_or_default().max(1);
+                    state.resolved.truncate(parent_end);
+                    Self::rewalk_handles_to_resolved(file_systems, &mut state, options)?;
                 }
-
-                let target_trimmed = target.trim_start_matches('/');
-                let remaining_length = state.pending.len() - consumed;
-                let needs_separator = !target_trimmed.is_empty() && remaining_length > 0;
-                let new_pending_length =
-                    target_trimmed.len() + usize::from(needs_separator) + remaining_length;
-                if state.resolved.len().saturating_add(new_pending_length) > MAX_PATH_LENGTH {
-                    return Err(io_error::Kind::NameTooLong);
-                }
-
-                state.pending.drain(..consumed);
-                if needs_separator {
-                    state.pending.insert(0, '/');
-                }
-                state.pending.insert_str(0, target_trimmed);
-                continue;
-            }
-
-            if has_remaining && kind != Kind::Directory {
-                return Err(io_error::Kind::NotADirectory);
-            }
-
-            if crossed_mount {
-                state.mount_index = candidate_mount_index;
-                state.parent_directory = None;
-                state.current_directory = entered_mount_directory;
-            } else if file_system
-                .file_system
-                .supports_directory_entry_operations()
-            {
-                if has_remaining {
-                    let next_directory = state
-                        .current_directory
-                        .as_ref()
-                        .ok_or(io_error::Kind::InvalidState)?
-                        .open_child(component)?;
-                    state.parent_directory = state.current_directory.take();
-                    state.current_directory = Some(next_directory);
-                } else {
-                    state.parent_directory = state.current_directory.take();
-                    state.current_directory = None;
+                _ => {
+                    state.candidate.clear();
+                    state.candidate.push_str(&state.resolved);
+                    if !state.resolved.ends_with('/') {
+                        state.candidate.push('/');
+                    }
+                    state.candidate.push_str(component);
+                    let last = consumed == state.pending.len();
+                    let candidate = Path::from_str(&state.candidate);
+                    if self.step(file_systems, &mut state.position, candidate, last, options)?
+                        == Step::Link
+                    {
+                        Self::follow_link(file_systems, &mut state, options)?;
+                        continue;
+                    }
+                    core::mem::swap(&mut state.resolved, &mut state.candidate);
                 }
             }
-
-            core::mem::swap(&mut state.resolved, &mut state.candidate);
             state.pending.drain(..consumed);
         }
 
-        let owned = PathOwned::try_from(core::mem::take(&mut state.resolved))
-            .map_err(|_| io_error::Kind::InvalidPath)?;
+        let owned = PathOwned::try_from(state.resolved).map_err(|_| io_error::Kind::InvalidPath)?;
         Ok(ResolvedTarget {
             path: ResolvedPath::Owned(owned),
-            mount_index: state.mount_index,
-            current_directory: state.current_directory,
-            parent_directory: state.parent_directory,
+            mount_index: state.position.mount_index,
+            current_directory: state.position.current,
+            parent_directory: state.position.parent,
         })
+    }
+
+    /// Read the attributes of an open directory, or of `path` if the backend takes paths.
+    fn directory_attributes(
+        file_system: &dyn FileSystemOperations,
+        directory: Option<&mut OpenDirectoryHandle>,
+        path: &Path,
+        attributes: &mut Attributes,
+    ) -> Result<()> {
+        match directory {
+            Some(directory) => AttributeOperations::get_attributes(
+                file_system,
+                directory.context_mutable(),
+                attributes,
+            ),
+            None => Self::get_attributes(file_system, path, attributes),
+        }
     }
 
     pub(super) fn target_attributes(
@@ -1540,11 +1260,8 @@ impl VirtualFileSystem {
         let parent_path = target.path.go_parent().ok_or(io_error::Kind::InvalidPath)?;
         let (parent_file_system, relative_path, _) =
             Self::get_file_system_from_path(file_systems, parent_path)?;
-        if parent_file_system
-            .file_system
-            .supports_directory_entry_operations()
+        if let Some(mut directory) = OpenDirectoryHandle::open_root(parent_file_system.file_system)?
         {
-            let mut directory = OpenDirectoryHandle::open_root(parent_file_system.file_system)?;
             for component in relative_path
                 .as_str()
                 .split('/')
