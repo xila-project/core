@@ -114,7 +114,7 @@ again.
 
 ## Design decisions
 
-- [0084. Create the seeded administrator account without a password](../../documentation/decisions/0084-seeded-administrator-without-password.md)
+- 0084. Create the seeded administrator account without a password (superseded by 0340; see the index)
 - [0340. Create the first account at login](../../documentation/decisions/0340-create-first-account-at-login.md)
 - [0085. Reserve a hash for accounts with login disabled](../../documentation/decisions/0085-reserve-a-hash-for-login-disabled-accounts.md)
 - [0346. Manage accounts and groups as root](../../documentation/decisions/0346-account-management-operations.md)

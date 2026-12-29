@@ -65,5 +65,5 @@ identifier conflict before the skipped record can load.
 ## References
 
 - [Accounts without a password](../../libraries/authentication/README.md#accounts-without-a-password)
-- [Seeded administrator without a password](0084-seeded-administrator-without-password.md)
+- 0084. Create the seeded administrator account without a password (superseded by 0340; see the index)
 - [Clock profile account](https://github.com/xila-project/platforms/pull/293)

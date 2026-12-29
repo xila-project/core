@@ -8,7 +8,7 @@
 
 ## Context
 
-[0222](0222-check-risc-v-image-extensions.md) made the loader read `Tag_RISCV_arch` from `.riscv.attributes`. It accepted an image that has no such section and checked only the ELF header flags. The flags give the float ABI, RVC, RVE and TSO. They do not give atomics, multiplication or bit manipulation. An image that uses atomics could load on an `rv32imc` firmware and stop at the first illegal instruction.
+0222 (superseded by this record; see the index) made the loader read `Tag_RISCV_arch` from `.riscv.attributes`. It accepted an image that has no such section and checked only the ELF header flags. The flags give the float ABI, RVC, RVE and TSO. They do not give atomics, multiplication or bit manipulation. An image that uses atomics could load on an `rv32imc` firmware and stop at the first illegal instruction.
 
 The base extension set of each SDK target was written in two places: the loader build script derived it from the Rust target, and the SDK tool wrote it in Python. No check compared the two. The `link-archive` command did not read the attributes of its input objects.
 

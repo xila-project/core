@@ -37,4 +37,4 @@ A task that does not yield can stall its executor. The task manager supplies ide
 - [Issue 69](https://github.com/xila-project/core/issues/69)
 - [Issue 484](https://github.com/xila-project/core/issues/484)
 - [`subsystems/task/README.md`](../../subsystems/task/README.md)
-- [0002. Map early Rust tasks to host threads](0002-host-thread-per-task.md)
+- 0002. Map early Rust tasks to host threads (superseded by 0012; see the index)

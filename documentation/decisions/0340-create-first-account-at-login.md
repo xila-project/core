@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Source: [Core #1023](https://github.com/xila-project/core/issues/1023)
-- Supersedes: [0084. Create the seeded administrator account without a password](0084-seeded-administrator-without-password.md)
+- Supersedes: 0084. Create the seeded administrator account without a password (see the index)
 - Crates: `xila-authentication`, `xila-users`, `xila-local-time`, `xila-virtual-file-system`, `xila-crash`, `xila-testing`
 - Review trigger: Account management needs to change supplementary group membership.
 
@@ -102,6 +102,11 @@ that lacks ownership attributes when it recovers a home.
 - Platforms must update device mounts that still assign group identifier 1000.
 - Reflash or migrate images that used the earlier seeded layout.
   `set_first_password` and `PasswordNotSet` still support an account
-  record without a password.
+  record without a password. That earlier empty-hash design
+  ([Core #972](https://github.com/xila-project/core/pull/972), 2026-11-29; 0084)
+  added 886 B of `.text` and 214 B of `.rodata` to `xila-authentication` on
+  `riscv32imac-unknown-none-elf`, and rejected a "password change required"
+  field because it needed record version 2 and still accepted the empty
+  password until changed.
 - A device can provision an account in its image before first boot.
   See [Tools #29](https://github.com/xila-project/tools/issues/29).

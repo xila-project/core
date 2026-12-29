@@ -276,14 +276,14 @@ read-only as `/devices/watchdog`.
 
 ## Design decisions
 
-- [0002. Map early Rust tasks to host threads](../../documentation/decisions/0002-host-thread-per-task.md)
+- 0002. Map early Rust tasks to host threads (superseded by 0012; see the index)
 - [0004. Associate running tasks with user and group identities](../../documentation/decisions/0004-task-identity.md)
-- [0007. Keep subsystem managers in process-wide singletons](../../documentation/decisions/0007-manager-singletons.md)
+- 0007. Keep subsystem managers in process-wide singletons (superseded by 0017; see the index)
 - [0010. Accumulate cooperative task signals](../../documentation/decisions/0010-task-signals.md)
 - [0012. Run Core tasks on a cooperative async executor](../../documentation/decisions/0012-cooperative-task-runtime.md)
 - [0015. Wake window consumers when events arrive](../../documentation/decisions/0015-window-wakeup.md)
 - [0017. Pass runtime managers explicitly](../../documentation/decisions/0017-explicit-managers.md)
-- [0020. Authorize shared state through application identities](../../documentation/decisions/0020-application-identity.md)
+- 0020. Authorize shared state through application identities (superseded by 0032; see the index)
 - [0025. Bind descriptor metadata changes to the opening task](../../documentation/decisions/0025-descriptor-authority.md)
 - [0029. Separate monotonic time from adjustable UTC](../../documentation/decisions/0029-clock-domains.md)
 - [0032. Use user and group permissions for application state](../../documentation/decisions/0032-posix-applications.md)

@@ -14,8 +14,10 @@ needs the same formatter, and its SDK fork has its own copy. The formatter must
 be C: a Rust function that receives a `va_list` from C reads wrong data on
 Xtensa (xila-project/applications#469).
 
-Record 0207 kept `xila-c-support` as plain Rust functions with no C symbols.
-A C formatter cannot follow that rule.
+Record 0207 kept `xila-c-support` as plain Rust functions with no C symbols
+([Core #739](https://github.com/xila-project/core/pull/739), 2026-11-19, which
+saved 8 B of RAM and 1,488 B of code and read-only data on Arduino Nano 33 BLE:
+405,600 to 404,112 B). A C formatter cannot follow that rule.
 
 On the ESP32 and ESP32-S3 with Wi-Fi, the radio libraries always link
 `libprintf.a`, which defines the `printf` family with strong symbols. Hosted

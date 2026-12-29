@@ -8,7 +8,7 @@
 
 ## Context
 
-A hardcoded application identifier catalog made the kernel responsible for identifying application bundles. Its VFS bypass added a second permission rule.
+A hardcoded application identifier catalog made the kernel responsible for identifying application bundles. Its VFS bypass added a second permission rule. That design (0020, 2026-10-20; [Issue 255](https://github.com/xila-project/core/issues/255), [pull request 477](https://github.com/xila-project/core/pull/477)) used `/data/applications`, read-only `/configuration/applications`, and private `/users/<uid>/applications/<id>` with mode 0700.
 
 ## Decision
 
@@ -36,4 +36,4 @@ Tasks with the same user identity share its access. POSIX permissions do not iso
 
 - [`subsystems/virtual_file_system/README.md`](../../subsystems/virtual_file_system/README.md)
 - [Pull request 477](https://github.com/xila-project/core/pull/477)
-- [0020. Authorize shared state through application identities](0020-application-identity.md)
+- 0020. Authorize shared state through application identities (superseded by 0032; see the index)

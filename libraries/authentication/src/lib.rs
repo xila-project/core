@@ -47,7 +47,7 @@
 //! accounts again.
 //! [`user::create_user`] and [`user::create_first_user`] refuse an empty
 //! password with [`Error::EmptyPassword`]. Decision record 0084
-//! (`documentation/decisions/0084-seeded-administrator-without-password.md`)
+//! (superseded by 0340; see `documentation/decisions/README.md`)
 //! gives the reasons.
 //!
 //! A record with the reserved hash [`user::LOGIN_DISABLED_HASH`] identifies a

@@ -8,7 +8,7 @@
 
 ## Context
 
-By [0428](0428-give-a-native-program-the-home-of-its-user.md), the paths of a native program started at the home of its user. The path `/users/alice/notes.txt` of the shell was `/notes.txt` in the program, and a relative path did not start at the current directory of the shell. Shell completion, scripts and ported programs gave the wrong file or an error. A program could not open `/temporary`, a device or a storage card.
+By 0428 (superseded by this record; see the index), the paths of a native program started at the home of its user. The path `/users/alice/notes.txt` of the shell was `/notes.txt` in the program, and a relative path did not start at the current directory of the shell. Shell completion, scripts and ported programs gave the wrong file or an error. A program could not open `/temporary`, a device or a storage card.
 
 The shell writes its current directory in the variable `Current_directory` before each command. A new task copies the environment of its parent.
 
