@@ -65,6 +65,9 @@ pub enum FailureCode {
     /// responder does not tell which one, because the difference shows the accounts.
     /// The user must wait before the next attempt.
     AuthenticationFailed = 6,
+    /// The storage has no space for the request. Other causes of a file system
+    /// error give [`FailureCode::Failed`].
+    NoSpace = 7,
 }
 
 impl FailureCode {
@@ -76,6 +79,7 @@ impl FailureCode {
             3 => Self::DigestMismatch,
             4 => Self::SizeMismatch,
             6 => Self::AuthenticationFailed,
+            7 => Self::NoSpace,
             _ => Self::Failed,
         }
     }
