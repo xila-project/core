@@ -8,7 +8,7 @@
 
 ## Context
 
-Raw object pointers do not express a valid lifetime or exclusive access to LVGL. Core needs to handle objects that a parent can delete.
+Raw object pointers do not express a valid lifetime or exclusive access to LVGL. Core needs to handle objects that a parent can delete. The earlier official LVGL Rust wrapper had build problems, so [pull request 34](https://github.com/xila-project/core/pull/34) (2024-09-23) moved first to generated `lvgl_rust_sys` bindings and direct C calls (0008).
 
 ## Decision
 
@@ -37,4 +37,4 @@ A borrowed view is valid only during a session. Handle lookup can fail when LVGL
 - [`subsystems/graphics/README.md`](../../subsystems/graphics/README.md)
 - [0067. Require an LVGL session for access to window state](0067-graphics-session.md)
 - [0042. Use process-scoped LVGL handles](0042-lvgl-object-identity.md)
-- [0008. Use the LVGL C interface through generated Rust bindings](0008-raw-lvgl-bindings.md)
+- 0008. Use the LVGL C interface through generated Rust bindings (superseded by 0041; see the index)

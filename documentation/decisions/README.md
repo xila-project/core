@@ -7,13 +7,13 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | Number                                                        | Title                                                               | Status                     | Date       |
 | ------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------- | ---------- |
 | [0001](0001-portable-file-system-trait.md)                    | Separate file operations from the host implementation               | Accepted                   | 2023-11-20 |
-| [0002](0002-host-thread-per-task.md)                          | Map early Rust tasks to host threads                                | Superseded by 0012         | 2023-12-27 |
+| 0002                                                          | Map early Rust tasks to host threads                                | Superseded by 0012         | 2023-12-27 |
 | [0003](0003-independent-screen-contract.md)                   | Keep screen device contracts independent of LVGL                    | Accepted                   | 2024-06-06 |
 | [0004](0004-task-identity.md)                                 | Associate running tasks with user and group identities              | Accepted                   | 2024-06-16 |
 | [0005](0005-borrowed-paths.md)                                | Use borrowed paths for file system operations                       | Accepted                   | 2024-06-26 |
 | [0006](0006-virtual-file-system.md)                           | Separate file paths from file system implementations                | Accepted                   | 2024-06-26 |
-| [0007](0007-manager-singletons.md)                            | Keep subsystem managers in process-wide singletons                  | Superseded by 0017         | 2024-07-06 |
-| [0008](0008-raw-lvgl-bindings.md)                             | Use the LVGL C interface through generated Rust bindings            | Superseded by 0041         | 2024-09-23 |
+| 0007                                                          | Keep subsystem managers in process-wide singletons                  | Superseded by 0017         | 2024-07-06 |
+| 0008                                                          | Use the LVGL C interface through generated Rust bindings            | Superseded by 0041         | 2024-09-23 |
 | [0009](0009-file-system-policy.md)                            | Keep task and user policy above file system backends                | Accepted                   | 2024-11-28 |
 | [0010](0010-task-signals.md)                                  | Accumulate cooperative task signals                                 | Accepted                   | 2025-02-10 |
 | [0011](0011-no-standard-library.md)                           | Keep Core usable without the Rust standard library                  | Accepted                   | 2025-02-12 |
@@ -25,17 +25,17 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0017](0017-explicit-managers.md)                             | Pass runtime managers explicitly                                    | Accepted                   | 2026-10-09 |
 | [0018](0018-core-layout.md)                                   | Classify Core crates by runtime ownership                           | Accepted                   | 2026-10-17 |
 | [0019](0019-polling-input-output.md)                          | Use one polling contract for device input and output                | Accepted                   | 2026-10-19 |
-| [0020](0020-application-identity.md)                          | Authorize shared state through application identities               | Superseded by 0032         | 2026-10-20 |
+| 0020                                                          | Authorize shared state through application identities               | Superseded by 0032         | 2026-10-20 |
 | [0021](0021-runtime-hierarchy.md)                             | Separate executable payloads from mutable data                      | Accepted                   | 2026-10-20 |
 | [0022](0022-symbolic-links.md)                                | Resolve symbolic links in the VFS namespace                         | Accepted                   | 2026-10-20 |
 | [0023](0023-shutdown-control-device.md)                       | Expose system shutdown as a device command                          | Rejected                   | 2026-10-22 |
-| [0024](0024-font-linking.md)                                  | Link only the selected font variants                                | Superseded by 0356         | 2026-10-24 |
+| 0024                                                          | Link only the selected font variants                                | Superseded by 0356         | 2026-10-24 |
 | [0025](0025-descriptor-authority.md)                          | Bind descriptor metadata changes to the opening task                | Accepted                   | 2026-10-25 |
 | [0026](0026-mount-namespace.md)                               | Protect mount points from namespace changes                         | Accepted                   | 2026-10-25 |
 | [0027](0027-permission-classes.md)                            | Select one permission class for each access check                   | Accepted                   | 2026-10-25 |
 | [0028](0028-wifi-control.md)                                  | Use bounded asynchronous Wi-Fi controls                             | Accepted                   | 2026-10-25 |
 | [0029](0029-clock-domains.md)                                 | Separate monotonic time from adjustable UTC                         | Accepted                   | 2026-10-26 |
-| [0030](0030-file-picker.md)                                   | Provide a reusable file picker with bounded directory pages         | Superseded by 0083         | 2026-10-26 |
+| 0030                                                          | Provide a reusable file picker with bounded directory pages         | Superseded by 0083         | 2026-10-26 |
 | [0031](0031-virtual-cargo-workspace.md)                       | Keep the public xila facade in a dedicated crate                    | Accepted                   | 2026-10-27 |
 | [0032](0032-posix-applications.md)                            | Use user and group permissions for application state                | Accepted                   | 2026-11-02 |
 | [0033](0033-portable-device-mocks.md)                         | Keep reusable simulated devices in Core drivers                     | Accepted                   | 2026-11-03 |
@@ -45,7 +45,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0037](0037-task-storage.md)                                  | Reuse bounded executor task storage                                 | Accepted                   | 2026-11-12 |
 | [0038](0038-bounded-window-events.md)                         | Bound window events and preserve complete input gestures            | Accepted                   | 2026-11-13 |
 | [0039](0039-lvgl-heap.md)                                     | Use the system heap for LVGL by default                             | Accepted                   | 2026-11-13 |
-| [0040](0040-owner-tagged-graphics-handles.md)                 | Encode the client owner in graphics handles                         | Superseded by 0042         | 2026-11-13 |
+| 0040                                                          | Encode the client owner in graphics handles                         | Superseded by 0042         | 2026-11-13 |
 | [0041](0041-safe-lvgl-bindings.md)                            | Adopt typed sessions for access to LVGL                             | Accepted                   | 2026-11-13 |
 | [0042](0042-lvgl-object-identity.md)                          | Use process-scoped LVGL handles                                     | Accepted                   | 2026-11-15 |
 | [0043](0043-shared-sticky-directories.md)                     | Allow shared writes with sticky directory protection                | Accepted                   | 2026-11-17 |
@@ -88,8 +88,8 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0080](0080-portable-hash-driver.md)                          | Give the portable hash device one owner in Core                     | Accepted                   | 2026-11-29 |
 | [0081](0081-synchronous-backend-probes.md)                    | Keep synchronous VFS backend operations out of async state machines | Accepted                   | 2026-11-28 |
 | [0082](0082-montserrat-single-ui-font.md)                     | Use Montserrat as the single UI font                                | Accepted                   | 2026-10-17 |
-| [0083](0083-shared-file-browser.md)                           | Share one bounded file browser component                            | Superseded by 0339         | 2026-11-30 |
-| [0084](0084-seeded-administrator-without-password.md)         | Create the seeded administrator account without a password          | Superseded by 0340        | 2026-11-29 |
+| 0083                                                          | Share one bounded file browser component                            | Superseded by 0339         | 2026-11-30 |
+| 0084                                                          | Create the seeded administrator account without a password          | Superseded by 0340         | 2026-11-29 |
 | [0085](0085-reserve-a-hash-for-login-disabled-accounts.md)    | Reserve a hash for accounts with login disabled                     | Accepted                   | 2026-11-30 |
 | [0200](0200-native-application-portability.md)                | Build portable native applications outside the firmware             | Accepted                   | 2026-10-16 |
 | [0201](0201-opaque-native-handles.md)                         | Pass typed opaque handles in the native interface                   | Accepted                   | 2026-11-12 |
@@ -97,8 +97,8 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0203](0203-suspend-blocking-native-calls.md)                 | Suspend blocking native calls on stackful coroutines                | Accepted                   | 2026-11-12 |
 | [0204](0204-generate-the-application-abi.md)                  | Generate the native interface from XilaSystemTable                  | Accepted                   | 2026-11-19 |
 | [0205](0205-load-static-position-independent-images.md)       | Load static position-independent images into executable memory      | Accepted                   | 2026-11-19 |
-| [0206](0206-reject-static-image-initializers.md)              | Reject lifecycle functions in the first loader                      | Superseded by 0221         | 2026-11-19 |
-| [0207](0207-keep-c-support-internal.md)                       | Remove the legacy public C interface and keep internal C support    | Superseded by 0365         | 2026-11-19 |
+| 0206                                                          | Reject lifecycle functions in the first loader                      | Superseded by 0221         | 2026-11-19 |
+| 0207                                                          | Remove the legacy public C interface and keep internal C support    | Superseded by 0365         | 2026-11-19 |
 | [0208](0208-build-target-specific-posix-kits.md)              | Build target-specific SDK archives with picolibc and a POSIX layer  | Accepted                   | 2026-11-20 |
 | [0209](0209-keep-c-state-per-coroutine.md)                    | Keep C library thread state in the coroutine                        | Accepted                   | 2026-11-20 |
 | [0210](0210-build-rust-executables-without-std.md)            | Start native Rust support with no_std                               | Accepted                   | 2026-11-19 |
@@ -113,7 +113,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0219](0219-link-packaged-sdk-examples.md)                    | Build linked examples from the SDK archive                          | Accepted                   | 2026-11-28 |
 | [0220](0220-tag-native-handle-links.md)                       | Store native handle kinds in link pointer bits                      | Accepted                   | 2026-11-28 |
 | [0221](0221-run-declared-lifecycle-arrays.md)                 | Run lifecycle arrays when the native entry declares support         | Accepted                   | 2026-11-28 |
-| [0222](0222-check-risc-v-image-extensions.md)                 | Check RISC-V image extensions against the firmware target           | Superseded by 0335         | 2026-11-28 |
+| 0222                                                          | Check RISC-V image extensions against the firmware target           | Superseded by 0335         | 2026-11-28 |
 | [0223](0223-register-loaded-symbols-with-gdb.md)              | Register relocated image symbols through the GDB JIT interface      | Accepted                   | 2026-11-28 |
 | [0224](0224-deny-network-access-unless-a-launch-grants-it.md) | Deny network access unless a launch grants it                       | Accepted                   | 2026-11-22 |
 | [0225](0225-give-each-native-process-its-own-heap.md)         | Give each native process its own heap                               | Accepted                   | 2026-11-19 |
@@ -142,7 +142,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0324](0324-convert-civil-time-with-posix-rules.md)           | Convert civil time with compact time zone rules                     | Accepted                   | 2026-11-25 |
 | [0327](0327-serialize-account-changes.md)                     | Serialize persistent account changes                                | Accepted                   | 2026-11-27 |
 | [0328](0328-reload-littlefs-after-rename-failure.md)          | Reload LittleFS after a failed rename                               | Accepted                   | 2026-11-27 |
-| [0329](0329-restrict-littlefs-string-stub-to-bare-metal.md)   | Restrict the LittleFS string stub to bare metal                     | Superseded by 0366         | 2026-11-28 |
+| 0329                                                          | Restrict the LittleFS string stub to bare metal                     | Superseded by 0366         | 2026-11-28 |
 | [0330](0330-inherit-core-workspace-lints.md)                  | Inherit Core's workspace lint levels                                | Accepted                   | 2026-11-28 |
 | [0331](0331-reject-full-httparse-replacement.md)              | Reject the full httparse parser replacement                         | Rejected                   | 2026-11-29 |
 | [0332](0332-firmware-update-trust-boundary.md)                | Keep trust material out of the firmware update API                  | Accepted                   | 2026-10-26 |
@@ -211,5 +211,6 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0401](0401-run-native-images-from-the-code-store.md) | Run native images from the code store | Accepted | 2026-12-24 |
 | [0403](0403-bound-http-server-framing.md) | Bound HTTP server request heads and responses | Accepted | 2026-12-24 |
 | [0406](0406-restart-an-always-service-without-a-limit.md) | Restart an always service without a limit | Accepted | 2026-12-24 |
+| 0428 | Give a loaded native program the home of its user by default | Superseded by 0432 | 2026-12-25 |
 | [0443](0443-erase-the-versioned-wifi-profile.md) | Erase the versioned Wi-Fi profile at a factory reset | Accepted | 2026-12-26 |
 | [0468](0468-keep-the-line-discipline-of-a-terminal-in-core.md) | Keep the line discipline of a terminal in Core | Accepted | 2026-12-27 |

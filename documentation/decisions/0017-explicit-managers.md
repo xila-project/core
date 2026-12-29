@@ -35,4 +35,4 @@ The caller supplies the correct manager instances. Tests can supply independent 
 ## References
 
 - [`subsystems/README.md`](../../subsystems/README.md)
-- [0007. Keep subsystem managers in process-wide singletons](0007-manager-singletons.md)
+- 0007. Keep subsystem managers in process-wide singletons (superseded by 0017; see the index)

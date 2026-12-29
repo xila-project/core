@@ -1,6 +1,6 @@
 # 0339. Add a bounded grid view to the shared file browser
 
-- Status: Accepted. Supersedes [0083](0083-shared-file-browser.md).
+- Status: Accepted. Supersedes 0083.
 - Date: 2026-12-01
 - Source: [Core #1021](https://github.com/xila-project/core/issues/1021)
 - Crates: `xila-graphics`, `xila`
@@ -74,6 +74,14 @@ sources, Platforms revision `3a37c07a` and Applications revision
 3,793,504 B to 3,796,420 B. The feature adds 2,916 B of application flash
 payload, including 2,084 B of code and 832 B of read-only data. This
 measurement excludes image alignment, headers and the bootloader.
+
+Earlier measurements kept from superseded records: the picker bounded entry
+paths to 1,023 UTF-8 bytes and returned a save path without creating or
+truncating a file ([pull request 539](https://github.com/xila-project/core/pull/539),
+2026-10-26; 0030). The shared list browser (2026-11-30; 0083) used 25,494 B
+for 10 entries and 25,176 B for 128 or 500 entries without a home directory
+(Home button +873 B; one event handler per part -1,111 B; WT32-SC01 Plus image
+-7,264 B).
 
 ## Consequences
 

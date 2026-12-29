@@ -28,7 +28,7 @@ A second typeface for web or headings: rejected because one family keeps the ide
 
 ## Consequences
 
-Font work keeps the brand subsets and the Unscii terminal font unless a task explicitly needs more weights. See [0024](0024-font-linking.md) for how the selected variants are linked.
+Font work keeps the brand subsets and the Unscii terminal font unless a task explicitly needs more weights. See 0024 (superseded by [0356](0356-alphabet-glyph-sets.md)) for how the selected variants were linked.
 
 ## References
 
@@ -37,4 +37,4 @@ Font work keeps the brand subsets and the Unscii terminal font unless a task exp
 - [Brand commit `a7f0b444`](https://github.com/xila-project/brand/commit/a7f0b4441c2328935d92970a585cdfe999f0537e)
 - [Visual identity in AGENTS.md](../../AGENTS.md)
 - [`subsystems/graphics/fonts/README.md`](../../subsystems/graphics/fonts/README.md)
-- [0024. Link only the selected font variants](0024-font-linking.md)
+- 0024. Link only the selected font variants (superseded by 0356; see the index)

@@ -37,8 +37,10 @@ remain.
 
 ## Alternatives that were rejected
 
-Replace the blanket rejection of arrays. Keep legacy `DT_INIT` and `DT_FINI`
-unsupported. Reject arrays in linked archives because the firmware could run
+Replace the blanket rejection of arrays (the first loader rejected nonempty
+arrays before allocation so constructors were never silently skipped;
+[Core #725](https://github.com/xila-project/core/pull/725), 2026-11-19; 0206).
+Keep legacy `DT_INIT` and `DT_FINI` unsupported. Reject arrays in linked archives because the firmware could run
 them outside the process.
 
 ## Consequences

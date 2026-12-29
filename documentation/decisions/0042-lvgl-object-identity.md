@@ -26,7 +26,7 @@ Keep the handle identifier in LVGL's object ID field. Validate it against the ca
 
 ## Alternatives that were rejected
 
-A raw pointer gives no process membership check. A whole-tree lookup can cross process boundaries. An owner tag in the handle reduced its generation range.
+A raw pointer gives no process membership check. A whole-tree lookup can cross process boundaries. An owner tag in the handle reduced its generation range from 65,536 to 4,096 slot reuses ([pull request 627](https://github.com/xila-project/core/pull/627), 2026-11-15; 0040).
 
 ## Consequences
 
@@ -39,4 +39,4 @@ The merged code uses a growable registry and a sorted array per process. The mer
 - [Pull request 783](https://github.com/xila-project/core/pull/783)
 - [`subsystems/graphics/README.md`](../../subsystems/graphics/README.md)
 - [`subsystems/graphics/src/call/state.rs`](../../subsystems/graphics/src/call/state.rs)
-- [0040. Encode the client owner in graphics handles](0040-owner-tagged-graphics-handles.md)
+- 0040. Encode the client owner in graphics handles (superseded by 0042; see the index)

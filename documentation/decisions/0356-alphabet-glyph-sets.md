@@ -1,6 +1,6 @@
 # 0356. Build the fonts for the alphabets of the board
 
-- Status: Accepted. Supersedes [0024](0024-font-linking.md).
+- Status: Accepted. Supersedes 0024.
 - Date: 2026-12-07
 - Source: [Core #1098](https://github.com/xila-project/core/issues/1098), [Core #1100](https://github.com/xila-project/core/issues/1100)
 - Crates: `xila-graphics`, `xila`
@@ -75,6 +75,10 @@ feature rows is against English before this change.
   Cyrillic another 38,908 bytes.
 - CPU time: no change at run time. Each build compiles 6 font objects
   instead of 24. A switch to a new glyph set runs the converter for 6 fonts.
+  Before this change, [pull request 508](https://github.com/xila-project/core/pull/508)
+  (2026-10-24, host build) measured 62,234 bitmap bytes linked for English
+  with English fallback and 222,238 bitmap bytes with French coverage across
+  24 archive objects with 6 fonts linked (0024).
 - Security and stability: missing glyphs draw a placeholder; no new code runs
   on the device.
 - Maintainability: one alphabet table to keep complete. A test checks that the
@@ -114,6 +118,6 @@ missing glyphs.
 - [Core #1101: glyph bit depth and font sizes](https://github.com/xila-project/core/issues/1101)
 - [Core #443: font coverage for each locale](https://github.com/xila-project/core/issues/443)
 - [workspace#32: optional features](https://github.com/xila-project/workspace/issues/32)
-- [0024. Link only the selected font variants](0024-font-linking.md)
+- 0024. Link only the selected font variants (superseded by 0356; see the index)
 - [0082. Use Montserrat as the single UI font](0082-montserrat-single-ui-font.md)
 - [`subsystems/graphics/README.md`](../../subsystems/graphics/README.md#glyph-sets)
