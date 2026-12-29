@@ -8,8 +8,8 @@ extern crate alloc;
 mod support;
 
 use device::pwm::{
-    GET_INFO, PwmDutyPermilleAbi, PwmFrequencyAbi, PwmInfoAbi, PwmVersionAbi, SET_DUTY_PERMILLE,
-    SET_FREQUENCY,
+    GET_INFO, PwmDutyPermilleAbi, PwmFrequencyAbi, PwmInfoAbi, SET_DUTY_PERMILLE, SET_FREQUENCY,
+    VersionAbi,
 };
 use drivers_peripherals::{DeviceClass, pwm::PwmHandle};
 use embedded_hal::pwm::{ErrorType, SetDutyCycle};
@@ -32,8 +32,8 @@ fn leaked_mock() -> &'static PwmMock<2> {
     )))
 }
 
-fn version() -> PwmVersionAbi {
-    PwmVersionAbi {
+fn version() -> VersionAbi {
+    VersionAbi {
         version: 1,
         reserved: 0,
     }
@@ -185,7 +185,7 @@ async fn frequency_is_set_and_reported_by_get_info() {
     assert_eq!(
         file.control(
             GET_INFO,
-            &PwmVersionAbi {
+            &VersionAbi {
                 version: 2,
                 reserved: 0
             }
@@ -197,7 +197,7 @@ async fn frequency_is_set_and_reported_by_get_info() {
     assert_eq!(
         file.control(
             GET_INFO,
-            &PwmVersionAbi {
+            &VersionAbi {
                 version: 1,
                 reserved: 7
             }

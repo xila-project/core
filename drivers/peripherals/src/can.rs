@@ -13,6 +13,7 @@ use device::can::{
     SET_CONFIGURATION, SET_FILTERS, SET_MODE, STATE_BUS_OFF, STATE_ERROR_ACTIVE,
     STATE_ERROR_PASSIVE, VersionAbi,
 };
+use device::check_request;
 use file_system::{ControlCommand, ControlCommandIdentifier, ReadyEvents};
 use io_error::{Kind, Result};
 use peripherals::can::{
@@ -22,6 +23,8 @@ use peripherals::can::{
 use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
+
+const VERSION: VersionAbi = VersionAbi::new(ABI_VERSION);
 
 /// Adapts one owned CAN controller to a character device.
 pub struct CanHandle<C> {
@@ -136,36 +139,36 @@ impl<C: CanController + Send> PeripheralHandle for CanHandle<C> {
         match command {
             GET_CAPABILITIES::IDENTIFIER => {
                 let (input, output) = GET_CAPABILITIES::cast(input, output)?;
-                check_header(input.version, input.reserved == 0)?;
+                input.check(ABI_VERSION)?;
                 *output = self.capabilities();
             }
             GET_CONFIGURATION::IDENTIFIER => {
                 let (input, output) = GET_CONFIGURATION::cast(input, output)?;
-                check_header(input.version, input.reserved == 0)?;
+                input.check(ABI_VERSION)?;
                 *output = configuration_to_abi(self.configuration);
             }
             SET_CONFIGURATION::IDENTIFIER => {
                 let (input, output) = SET_CONFIGURATION::cast(input, output)?;
-                check_header(input.version, input.reserved == 0)?;
+                check_request(input.version == ABI_VERSION && input.reserved == 0)?;
                 self.configure(BusConfiguration {
                     nominal_bit_rate: input.nominal_bit_rate,
                     data_bit_rate: (input.data_bit_rate != 0).then_some(input.data_bit_rate),
                     mode: decode_mode(input.mode)?,
                 })?;
-                *output = version();
+                *output = VERSION;
             }
             SET_MODE::IDENTIFIER => {
                 let (input, output) = SET_MODE::cast(input, output)?;
-                check_header(input.version, input.reserved == 0)?;
+                check_request(input.version == ABI_VERSION && input.reserved == 0)?;
                 self.configure(BusConfiguration {
                     mode: decode_mode(input.mode)?,
                     ..self.configuration
                 })?;
-                *output = version();
+                *output = VERSION;
             }
             SET_FILTERS::IDENTIFIER => {
                 let (input, output) = SET_FILTERS::cast(input, output)?;
-                check_header(input.version, input.reserved == 0)?;
+                check_request(input.version == ABI_VERSION && input.reserved == 0)?;
                 let count = usize::from(input.count);
                 let source = input.filters.get(..count).ok_or(Kind::InvalidArgument)?;
                 let mut filters = [AcceptanceFilter::Standard {
@@ -191,14 +194,14 @@ impl<C: CanController + Send> PeripheralHandle for CanHandle<C> {
             }
             GET_BUS_STATUS::IDENTIFIER => {
                 let (input, output) = GET_BUS_STATUS::cast(input, output)?;
-                check_header(input.version, input.reserved == 0)?;
+                input.check(ABI_VERSION)?;
                 *output = self.bus_status()?;
             }
             RECOVER_BUS_OFF::IDENTIFIER => {
                 let (input, output) = RECOVER_BUS_OFF::cast(input, output)?;
-                check_header(input.version, input.reserved == 0)?;
+                input.check(ABI_VERSION)?;
                 self.controller.recover_bus_off().map_err(map_error)?;
-                *output = version();
+                *output = VERSION;
             }
             _ => return Err(Kind::Unsupported),
         }
@@ -208,20 +211,6 @@ impl<C: CanController + Send> PeripheralHandle for CanHandle<C> {
 
 fn notify_readiness() {
     file_system::readiness::notify_readiness();
-}
-
-fn version() -> VersionAbi {
-    VersionAbi {
-        version: ABI_VERSION,
-        reserved: 0,
-    }
-}
-
-fn check_header(version: u16, reserved_is_zero: bool) -> Result<()> {
-    if version != ABI_VERSION || !reserved_is_zero {
-        return Err(Kind::InvalidArgument);
-    }
-    Ok(())
 }
 
 fn decode_mode(mode: u8) -> Result<Mode> {
@@ -288,7 +277,7 @@ fn decode_frame<C: CanController>(
     frame: FrameAbi,
     fd_enabled: bool,
 ) -> Result<C::Frame> {
-    check_header(frame.version, frame.reserved == [0; 3])?;
+    check_request(frame.version == ABI_VERSION && frame.reserved == [0; 3])?;
     if frame.flags & !FRAME_FLAGS != 0 {
         return Err(Kind::InvalidArgument);
     }

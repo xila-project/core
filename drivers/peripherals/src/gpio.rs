@@ -47,6 +47,7 @@ mod events;
 
 use crate::PeripheralHandle;
 
+use device::check_request;
 use device::gpio::{
     ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, RELEASE, VersionAbi,
 };
@@ -73,6 +74,8 @@ enum Pin<C: GpioController + 'static> {
     Input(C::Input<'static>),
     Output(C::Output<'static>),
 }
+
+const VERSION: VersionAbi = VersionAbi::new(ABI_VERSION);
 
 /// Adapts one GPIO line to [`PeripheralHandle`]. The line starts unconfigured.
 pub struct GpioHandle<C: GpioController + 'static> {
@@ -122,9 +125,10 @@ impl<C: GpioController + Sync + 'static> GpioHandle<C> {
         C::Input<'static>: LineInput,
     {
         // A system without edge events rejects `edge`.
-        check_abi(
-            request.version,
-            request.reserved == 0 && (cfg!(feature = "gpio-events") || request.edge == 0),
+        check_request(
+            request.version == ABI_VERSION
+                && request.reserved == 0
+                && (cfg!(feature = "gpio-events") || request.edge == 0),
         )?;
         #[cfg(feature = "gpio-events")]
         let edges = events::edges(request.edge, request.direction)?;
@@ -271,18 +275,18 @@ where
     ) -> Result<()> {
         if command == CONFIGURE::IDENTIFIER {
             self.configure(CONFIGURE::cast_input(input)?)?;
-            *CONFIGURE::cast_output(output)? = version_abi();
+            *CONFIGURE::cast_output(output)? = VERSION;
         } else if command == RELEASE::IDENTIFIER {
-            check_version(RELEASE::cast_input(input)?)?;
+            RELEASE::cast_input(input)?.check(ABI_VERSION)?;
             self.release();
-            *RELEASE::cast_output(output)? = version_abi();
+            *RELEASE::cast_output(output)? = VERSION;
         } else if command == GET_CAPABILITIES::IDENTIFIER {
-            check_version(GET_CAPABILITIES::cast_input(input)?)?;
+            GET_CAPABILITIES::cast_input(input)?.check(ABI_VERSION)?;
             *GET_CAPABILITIES::cast_output(output)? = self.capabilities()?;
         } else {
             #[cfg(feature = "gpio-events")]
             if command == GET_LEVEL::IDENTIFIER {
-                check_version(GET_LEVEL::cast_input(input)?)?;
+                GET_LEVEL::cast_input(input)?.check(ABI_VERSION)?;
                 *GET_LEVEL::cast_output(output)? = LevelAbi {
                     version: ABI_VERSION,
                     level: u8::from(self.level()?),
@@ -294,25 +298,6 @@ where
         }
 
         Ok(())
-    }
-}
-
-fn version_abi() -> VersionAbi {
-    VersionAbi {
-        version: ABI_VERSION,
-        reserved: 0,
-    }
-}
-
-fn check_version(request: &VersionAbi) -> Result<()> {
-    check_abi(request.version, request.reserved == 0)
-}
-
-fn check_abi(version: u16, reserved_is_zero: bool) -> Result<()> {
-    if version == ABI_VERSION && reserved_is_zero {
-        Ok(())
-    } else {
-        Err(Kind::InvalidArgument)
     }
 }
 

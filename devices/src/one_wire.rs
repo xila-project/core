@@ -7,19 +7,12 @@
 
 use file_system::{ControlDirectionFlags, define_command};
 
+pub use crate::VersionAbi;
+
 pub const ABI_VERSION: u16 = 1;
 pub const MAX_SEARCH_RESULTS: usize = 8;
 /// Maximum bytes transferred per plain read or write.
 pub const MAX_TRANSFER_BYTES: usize = 32;
-
-shared::plain_data! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct VersionAbi {
-        pub version: u16,
-        pub reserved: u16,
-    }
-}
 
 shared::plain_data! {
     #[repr(C)]

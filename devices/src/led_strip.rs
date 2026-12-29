@@ -8,6 +8,8 @@
 
 use file_system::define_command;
 
+pub use crate::VersionAbi;
+
 pub const ABI_VERSION: u16 = 1;
 /// Safe default on a 500 mA USB 2.0 port (`60 * (1 + 60 * 16 / 255) = 286 mA`).
 pub const DEFAULT_BRIGHTNESS: u8 = 16;
@@ -22,11 +24,6 @@ pub const COLOR_ORDER_BGR: u8 = 3;
 pub const COLOR_ORDER_RGBW: u8 = 4;
 pub const COLOR_ORDER_GRBW: u8 = 5;
 
-shared::plain_data! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct VersionAbi { pub version: u16, pub reserved: u16 }
-}
 shared::plain_data! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -6,6 +6,7 @@ pub mod bme280;
 #[cfg(feature = "lsm6dsv16x-motion-sensor")]
 pub mod lsm6dsv16x;
 
+use device::check_request;
 use device::sensor::{self, ABI_VERSION, CapabilitiesAbi, GET_CAPABILITIES, SELECT_QUANTITY};
 use file_system::{ControlCommand, ControlCommandIdentifier, ReadyEvents};
 use io_error::{Kind, Result};
@@ -130,9 +131,7 @@ impl<C: Sensor + Send> PeripheralHandle for SensorHandle<C> {
             SELECT_QUANTITY::IDENTIFIER => SELECT_QUANTITY::cast(input, output)?,
             _ => return Err(Kind::Unsupported),
         };
-        if request.version != ABI_VERSION || request.reserved != 0 {
-            return Err(Kind::InvalidArgument);
-        }
+        check_request(request.version == ABI_VERSION && request.reserved == 0)?;
         let channel = decode(request.quantity)?;
         let limits = self
             .controller

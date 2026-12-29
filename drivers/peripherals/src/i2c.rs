@@ -42,6 +42,7 @@ use shared::AnyByLayout;
 
 use crate::PeripheralHandle;
 
+use device::check_request;
 use device::i2c::{
     ABI_VERSION, FrequencyOutput, GET_FREQUENCY, MAX_TRANSACTION_LENGTH, MAX_TRANSACTION_SEGMENTS,
     SELECT_ADDRESS, SET_FREQUENCY, SelectAddressInput, SetFrequencyInput, TRANSACTION,
@@ -92,7 +93,7 @@ impl<C: I2cController> I2cHandle<C> {
     }
 
     fn select_address(&mut self, input: &SelectAddressInput) -> Result<()> {
-        check_header(input.version, input.reserved as u16)?;
+        check_request(input.version == ABI_VERSION && input.reserved == 0)?;
         let capabilities = self.controller.capabilities();
         let address = match input.ten_bit {
             0 => {
@@ -128,7 +129,7 @@ impl<C: I2cController> I2cHandle<C> {
     }
 
     fn set_frequency(&mut self, input: &SetFrequencyInput) -> Result<()> {
-        check_header(input.version, input.reserved)?;
+        check_request(input.version == ABI_VERSION && input.reserved == 0)?;
         let capabilities = self.controller.capabilities();
         let frequency_hz = validate_frequency(&capabilities, input.frequency_hz)?;
         // The capabilities give only the maximum. A controller can accept discrete
@@ -151,7 +152,7 @@ fn build_operations<'buffer>(
     read: &'buffer mut [u8; MAX_TRANSACTION_LENGTH],
     operations: &mut [Operation<'buffer>; MAX_TRANSACTION_SEGMENTS],
 ) -> Result<(usize, u8)> {
-    check_header(input.version, u16::from(input.reserved))?;
+    check_request(input.version == ABI_VERSION && input.reserved == 0)?;
     let count = usize::from(input.segment_count);
     let segments = input.segments.get(..count).ok_or(Kind::InvalidArgument)?;
     if segments.is_empty() {
@@ -184,14 +185,6 @@ fn build_operations<'buffer>(
     let read_length = MAX_TRANSACTION_LENGTH - read.len();
 
     Ok((count, read_length as u8))
-}
-
-/// Rejects a version other than [`ABI_VERSION`] or a non-zero reserved field.
-fn check_header(version: u16, reserved: u16) -> Result<()> {
-    if version != ABI_VERSION || reserved != 0 {
-        return Err(Kind::InvalidArgument);
-    }
-    Ok(())
 }
 
 /// Validates a frequency against the controller capabilities.

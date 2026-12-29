@@ -17,18 +17,10 @@
 
 use file_system::define_command;
 
+pub use crate::VersionAbi;
+
 /// Version of every DAC control ABI structure in this module.
 pub const ABI_VERSION: u16 = 1;
-
-shared::plain_data! {
-    #[repr(C)]
-    /// Carries the ABI version and a reserved field.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct VersionAbi {
-        pub version: u16,
-        pub reserved: u16,
-    }
-}
 
 shared::plain_data! {
     #[repr(C)]

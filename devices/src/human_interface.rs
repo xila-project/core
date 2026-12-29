@@ -52,6 +52,8 @@ use core::ops::{BitAnd, BitOr};
 
 use file_system::define_command;
 
+pub use crate::VersionAbi;
+
 /// Path of the emulation device node in the virtual file system.
 pub const EMULATION_PATH: &str = "/devices/human_interface/emulation";
 
@@ -492,16 +494,6 @@ pub mod system {
     pub const SLEEP: u8 = 0x82;
     /// System wake up.
     pub const WAKE_UP: u8 = 0x83;
-}
-
-shared::plain_data! {
-    #[repr(C)]
-    /// Carries only the ABI version and a reserved field. Input of [`GET_STATUS`].
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct VersionAbi {
-        pub version: u16,
-        pub reserved: u16,
-    }
 }
 
 shared::plain_data! {

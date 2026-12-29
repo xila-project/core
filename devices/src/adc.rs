@@ -22,19 +22,10 @@
 
 use file_system::define_command;
 
+pub use crate::VersionAbi;
+
 /// Version of every ADC control ABI struct in this module.
 pub const ABI_VERSION: u16 = 1;
-
-shared::plain_data! {
-    #[repr(C)]
-    /// Carries only the ABI version. Used as input of queries and output of commands
-    /// that have no other payload.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct VersionAbi {
-        pub version: u16,
-        pub reserved: u16,
-    }
-}
 
 shared::plain_data! {
     #[repr(C)]

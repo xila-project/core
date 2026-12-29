@@ -49,6 +49,8 @@
 
 use file_system::define_command;
 
+pub use crate::VersionAbi;
+
 use crate::kind;
 
 /// Version of every I2S control ABI structure in this module.
@@ -72,17 +74,6 @@ pub const ROLE_TARGET: u8 = 1;
 pub const DIRECTION_TRANSMIT: u8 = 1 << 0;
 /// The node receives samples (data input line).
 pub const DIRECTION_RECEIVE: u8 = 1 << 1;
-
-shared::plain_data! {
-    #[repr(C)]
-    /// Carries only the ABI version. Input of queries and output of commands
-    /// that have no other payload.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct VersionAbi {
-        pub version: u16,
-        pub reserved: u16,
-    }
-}
 
 shared::plain_data! {
     #[repr(C)]

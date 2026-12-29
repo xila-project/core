@@ -151,10 +151,7 @@ where
         output: &mut AnyByLayout,
     ) -> Result<()> {
         if command == GET_STATUS::IDENTIFIER {
-            let request = GET_STATUS::cast_input(input)?;
-            if request.version != ABI_VERSION || request.reserved != 0 {
-                return Err(Kind::InvalidArgument);
-            }
+            GET_STATUS::cast_input(input)?.check(ABI_VERSION)?;
             *GET_STATUS::cast_output(output)? = StatusAbi {
                 version: ABI_VERSION,
                 connected: self.0.is_connected() as u8,

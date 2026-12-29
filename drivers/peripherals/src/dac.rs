@@ -14,6 +14,8 @@ use crate::PeripheralHandle;
 
 use device::dac::{ABI_VERSION, DISABLE, GET_INFO, InfoAbi, VersionAbi};
 
+const VERSION: VersionAbi = VersionAbi::new(ABI_VERSION);
+
 /// Adapts one DAC output channel to [`PeripheralHandle`].
 pub struct DacHandle<C> {
     controller: C,
@@ -47,35 +49,20 @@ impl<C: DacController + Send> PeripheralHandle for DacHandle<C> {
         output: &mut AnyByLayout,
     ) -> Result<()> {
         if command == GET_INFO::IDENTIFIER {
-            check_version(GET_INFO::cast_input(input)?)?;
+            GET_INFO::cast_input(input)?.check(ABI_VERSION)?;
             *GET_INFO::cast_output(output)? = InfoAbi {
                 version: ABI_VERSION,
                 resolution_bits: self.controller.resolution_bits(),
                 reserved: 0,
             };
         } else if command == DISABLE::IDENTIFIER {
-            check_version(DISABLE::cast_input(input)?)?;
+            DISABLE::cast_input(input)?.check(ABI_VERSION)?;
             self.controller.disable().map_err(map_error)?;
-            *DISABLE::cast_output(output)? = version_abi();
+            *DISABLE::cast_output(output)? = VERSION;
         } else {
             return Err(Kind::Unsupported);
         }
         Ok(())
-    }
-}
-
-fn version_abi() -> VersionAbi {
-    VersionAbi {
-        version: ABI_VERSION,
-        reserved: 0,
-    }
-}
-
-fn check_version(request: &VersionAbi) -> Result<()> {
-    if request.version == ABI_VERSION && request.reserved == 0 {
-        Ok(())
-    } else {
-        Err(Kind::InvalidArgument)
     }
 }
 
