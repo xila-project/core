@@ -8,17 +8,12 @@ testing_support::instantiate_global_allocator!();
 use core::{
     future::Future,
     pin::pin,
-    task::{Context, Poll, Waker},
+    task::{Context, Waker},
 };
-use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
-use file_system::{
-    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations, Size,
-};
+use device::screen::Point;
 use graphics::{EventKind, Manager, WINDOW_EVENT_QUEUE_CAPACITY, lvgl};
 use lvgl_rust::{self, Obj, ScreenAnim, ScreenLoadAnim, WidgetExt};
 use portable_atomic::{AtomicU32, Ordering};
-use shared::AnyByLayout;
 
 static TEST_TICKS: AtomicU32 = AtomicU32::new(0);
 
@@ -26,32 +21,10 @@ extern "C" fn test_ticks() -> u32 {
     TEST_TICKS.load(Ordering::Relaxed)
 }
 
-struct Screen;
-impl MountOperations for Screen {}
-impl DirectCharacterDevice for Screen {}
-impl DirectBaseOperations for Screen {
-    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(0))
-    }
-    fn write(&self, _: &mut Context<'_>, bytes: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(bytes.len()))
-    }
-    fn control(
-        &self,
-        _: &mut Context<'_>,
-        command: ControlCommandIdentifier,
-        _: &AnyByLayout,
-        output: &mut AnyByLayout,
-    ) -> Poll<io_error::Result<()>> {
-        Poll::Ready(match command {
-            GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
-                .map(|resolution| *resolution = Point::new(320, 240)),
-            WAS_RESIZED::IDENTIFIER => WAS_RESIZED::cast_output(output).map(|resized| *resized = 0),
-            SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-            _ => Err(io_error::Kind::Unsupported),
-        })
-    }
-}
+#[path = "support/mod.rs"]
+mod support;
+
+const SCREEN: support::PlainScreen = support::PlainScreen::with_empty_read(Point::new(320, 240));
 
 fn child_count(manager: &Manager, object: *mut lvgl::lv_obj_t) -> u32 {
     manager
@@ -97,16 +70,11 @@ fn safe_edits_of_first_child(manager: &Manager) -> [Result<(), lvgl_rust::Error>
 
 #[test]
 fn safe_code_cannot_delete_an_owned_window() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let manager: &'static Manager = Box::leak(Box::new(task::block_on(
-        graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false),
-    )));
+    let (_, manager) = task::block_on(support::initialize_with_screen(&SCREEN, &[], 1024));
     // Input registration waits for the same guard as the LVGL loop.
     let guard = manager.synchronous_lock();
     let mut register_input =
-        pin!(manager.add_input_device(&Screen, graphics::input::InputKind::Keypad));
+        pin!(manager.add_input_device(&SCREEN, graphics::input::InputKind::Keypad));
     let mut context = Context::from_waker(Waker::noop());
     assert!(register_input.as_mut().poll(&mut context).is_pending());
     drop(guard);

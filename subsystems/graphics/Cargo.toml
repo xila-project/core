@@ -38,6 +38,7 @@ task = { workspace = true }
 [dev-dependencies]
 # Tests render in XRGB8888; production builds still select a format explicitly.
 graphics = { workspace = true, features = [
+  "headless_screen",
   "rendering_xrgb8888",
   "file_browser",
   "modal_dialog",

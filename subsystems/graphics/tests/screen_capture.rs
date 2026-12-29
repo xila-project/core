@@ -1,53 +1,21 @@
 #![cfg(target_os = "linux")]
 
-use core::{
-    cell::Cell,
-    ptr::NonNull,
-    task::{Context, Poll},
-};
-use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
-use file_system::{
-    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations, Size,
-};
+use core::{cell::Cell, ptr::NonNull};
+use device::screen::Point;
 use graphics::{
     Error, Manager, lvgl,
     screenshot::{DEFAULT_SCREEN_CAPTURE_BAND_ROWS, ScreenCaptureFormat, ScreenCaptureMetadata},
 };
 use memory::{CapabilityFlags, Layout, ManagerTrait};
-use shared::AnyByLayout;
 
 const WIDTH: usize = 320;
 const HEIGHT: usize = 480;
 
-struct Screen;
-impl MountOperations for Screen {}
-impl DirectCharacterDevice for Screen {}
-impl DirectBaseOperations for Screen {
-    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Err(io_error::Kind::Unsupported))
-    }
+#[path = "support/mod.rs"]
+mod support;
 
-    fn write(&self, _: &mut Context<'_>, bytes: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(bytes.len()))
-    }
-
-    fn control(
-        &self,
-        _: &mut Context<'_>,
-        command: ControlCommandIdentifier,
-        _: &AnyByLayout,
-        output: &mut AnyByLayout,
-    ) -> Poll<io_error::Result<()>> {
-        Poll::Ready(match command {
-            GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
-                .map(|resolution| *resolution = Point::new(WIDTH as i16, HEIGHT as i16)),
-            WAS_RESIZED::IDENTIFIER => WAS_RESIZED::cast_output(output).map(|resized| *resized = 0),
-            SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-            _ => Err(io_error::Kind::Unsupported),
-        })
-    }
-}
+const SCREEN: support::PlainScreen =
+    support::PlainScreen::new(Point::new(WIDTH as i16, HEIGHT as i16));
 
 static ALLOCATOR: MeasuredHeap = MeasuredHeap(testing_support::MemoryManager::new());
 memory::instantiate_global_allocator!(&ALLOCATOR);
@@ -348,16 +316,7 @@ fn reports_a_low_memory_reserve(manager: &Manager) {
 
 #[test]
 fn capture_matches_the_full_frame_across_band_boundaries() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let manager = task::block_on(graphics::initialize_with_input_devices(
-        time,
-        &Screen,
-        &[],
-        1024,
-        false,
-    ));
+    let (_, manager) = task::block_on(support::initialize_owned_with_screen(&SCREEN, &[], 1024));
     manager
         .with_lvgl_sync(|_| unsafe {
             prepare_scene(

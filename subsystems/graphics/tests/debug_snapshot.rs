@@ -2,50 +2,19 @@
 
 testing_support::instantiate_global_allocator!();
 
-use core::task::{Context, Poll};
-use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
-use file_system::{
-    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations, Size,
-};
+use device::screen::Point;
 use graphics::lvgl;
-use shared::AnyByLayout;
 
-struct Screen;
-impl MountOperations for Screen {}
-impl DirectCharacterDevice for Screen {}
-impl DirectBaseOperations for Screen {
-    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Err(io_error::Kind::Unsupported))
-    }
-    fn write(&self, _: &mut Context<'_>, bytes: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(bytes.len()))
-    }
-    fn control(
-        &self,
-        _: &mut Context<'_>,
-        command: ControlCommandIdentifier,
-        _: &AnyByLayout,
-        output: &mut AnyByLayout,
-    ) -> Poll<io_error::Result<()>> {
-        Poll::Ready(match command {
-            GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
-                .map(|resolution| *resolution = Point::new(320, 240)),
-            WAS_RESIZED::IDENTIFIER => WAS_RESIZED::cast_output(output).map(|resized| *resized = 0),
-            SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-            _ => Err(io_error::Kind::Unsupported),
-        })
-    }
-}
+#[path = "support/mod.rs"]
+mod support;
 
 #[test]
 fn snapshot_describes_widget_roles_labels_and_explicit_state() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    let (_, manager) = task::block_on(support::initialize_headless(
+        Point::new(320, 240),
+        &[],
+        1024,
     ));
-    let manager = Box::leak(Box::new(task::block_on(
-        graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false),
-    )));
     graphics::set_ffi_manager(manager);
     // The safe session and raw compatibility API share one LVGL and lock.
     use lvgl_rust::{Error, Obj, WidgetExt};

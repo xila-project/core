@@ -7,49 +7,18 @@ use core::{
     ffi::CStr,
     future::{Future, pending},
     pin::pin,
-    task::{Context, Poll, Waker},
+    task::{Context, Waker},
     time::Duration,
 };
-use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
-use file_system::{
-    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations, Size,
-};
+use device::screen::Point;
 use graphics::{KeyboardLayout, Manager, lvgl, symbol};
-use shared::AnyByLayout;
 
 /// The narrowest screen that shows the keyboard.
 const WIDTH: i16 = 320;
 const HEIGHT: i16 = 240;
 
-struct Screen;
-impl MountOperations for Screen {}
-impl DirectCharacterDevice for Screen {}
-impl DirectBaseOperations for Screen {
-    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Err(io_error::Kind::Unsupported))
-    }
-
-    fn write(&self, _: &mut Context<'_>, bytes: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(bytes.len()))
-    }
-
-    fn control(
-        &self,
-        _: &mut Context<'_>,
-        command: ControlCommandIdentifier,
-        _: &AnyByLayout,
-        output: &mut AnyByLayout,
-    ) -> Poll<io_error::Result<()>> {
-        Poll::Ready(match command {
-            GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
-                .map(|resolution| *resolution = Point::new(WIDTH, HEIGHT)),
-            WAS_RESIZED::IDENTIFIER => WAS_RESIZED::cast_output(output).map(|resized| *resized = 0),
-            SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-            _ => Err(io_error::Kind::Unsupported),
-        })
-    }
-}
+#[path = "support/mod.rs"]
+mod support;
 
 /// Run turns of the graphics loop until `condition` is true.
 fn run_until(manager: &Manager, what: &str, mut condition: impl FnMut() -> bool) {
@@ -75,12 +44,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let time = Box::leak(Box::new(
-            time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        let (_, manager) = task::block_on(support::initialize_headless(
+            Point::new(WIDTH, HEIGHT),
+            &[],
+            32 * 1024,
         ));
-        let manager: &'static Manager = Box::leak(Box::new(task::block_on(
-            graphics::initialize_with_input_devices(time, &Screen, &[], 32 * 1024, false),
-        )));
         task::block_on(manager.enable_on_screen_keyboard());
         let field = manager
             .with_lvgl_sync(|_| unsafe {

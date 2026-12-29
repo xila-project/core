@@ -7,47 +7,17 @@
 
 testing_support::instantiate_global_allocator!();
 
-use core::task::{Context, Poll};
-use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
-use file_system::{
-    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations, Size,
-};
+use device::screen::Point;
 use graphics::{Manager, lvgl, theme::RenderingMode};
 use portable_atomic::{AtomicU32, Ordering};
-use shared::AnyByLayout;
 
 static TEST_TICKS: AtomicU32 = AtomicU32::new(0);
 extern "C" fn test_ticks() -> u32 {
     TEST_TICKS.load(Ordering::Relaxed)
 }
 
-struct Screen;
-impl MountOperations for Screen {}
-impl DirectCharacterDevice for Screen {}
-impl DirectBaseOperations for Screen {
-    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(0))
-    }
-    fn write(&self, _: &mut Context<'_>, bytes: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(bytes.len()))
-    }
-    fn control(
-        &self,
-        _: &mut Context<'_>,
-        command: ControlCommandIdentifier,
-        _: &AnyByLayout,
-        output: &mut AnyByLayout,
-    ) -> Poll<io_error::Result<()>> {
-        Poll::Ready(match command {
-            GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
-                .map(|resolution| *resolution = Point::new(320, 240)),
-            WAS_RESIZED::IDENTIFIER => WAS_RESIZED::cast_output(output).map(|resized| *resized = 0),
-            SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-            _ => Err(io_error::Kind::Unsupported),
-        })
-    }
-}
+#[path = "support/mod.rs"]
+mod support;
 
 fn step(manager: &Manager, times: u32) {
     for _ in 0..times {
@@ -78,12 +48,11 @@ fn background(manager: &Manager, object: *mut lvgl::lv_obj_t) -> (u32, u8) {
 
 #[test]
 fn a_newly_selected_tab_never_takes_a_color_that_is_not_its_own() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    let (_, manager) = task::block_on(support::initialize_headless(
+        Point::new(320, 240),
+        &[],
+        320 * 16 * 4,
     ));
-    let manager: &'static Manager = Box::leak(Box::new(task::block_on(
-        graphics::initialize_with_input_devices(time, &Screen, &[], 320 * 16 * 4, false),
-    )));
     manager
         .with_lvgl_sync(|access| {
             access.set_tick_cb(test_ticks);

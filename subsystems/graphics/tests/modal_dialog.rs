@@ -13,15 +13,10 @@ use core::{
     ptr,
     task::{Context, Poll, Waker},
 };
-use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
-use file_system::{
-    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations, Size,
-};
+use device::screen::Point;
 use graphics::modal_dialog::{Dialog, DialogOptions, DialogStatus};
 use graphics::{Error, InputGroup, lvgl::*};
 use portable_atomic::{AtomicBool, Ordering};
-use shared::AnyByLayout;
 use std::sync::Arc;
 use std::task::Wake;
 
@@ -32,35 +27,8 @@ impl Wake for Notification {
     }
 }
 
-struct Screen;
-impl MountOperations for Screen {}
-impl DirectCharacterDevice for Screen {}
-impl DirectBaseOperations for Screen {
-    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(0))
-    }
-
-    fn write(&self, _: &mut Context<'_>, bytes: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(bytes.len()))
-    }
-
-    fn control(
-        &self,
-        _: &mut Context<'_>,
-        command: ControlCommandIdentifier,
-        _: &AnyByLayout,
-        output: &mut AnyByLayout,
-    ) -> Poll<io_error::Result<()>> {
-        Poll::Ready(match command {
-            GET_RESOLUTION::IDENTIFIER => {
-                GET_RESOLUTION::cast_output(output).map(|size| *size = Point::new(480, 320))
-            }
-            WAS_RESIZED::IDENTIFIER => WAS_RESIZED::cast_output(output).map(|resized| *resized = 0),
-            SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-            _ => Err(io_error::Kind::Unsupported),
-        })
-    }
-}
+#[path = "support/mod.rs"]
+mod support;
 
 fn options(message: &CStr) -> DialogOptions<'_> {
     DialogOptions {
@@ -122,15 +90,10 @@ fn injected_escape_cancels_open_dialog(manager: &graphics::Manager) {
 
 #[test]
 fn results_focus_and_layout_follow_dialog_lifecycle() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let manager = task::block_on(graphics::initialize_with_input_devices(
-        time,
-        &Screen,
+    let (_, manager) = task::block_on(support::initialize_owned_headless(
+        Point::new(480, 320),
         &[],
         1024,
-        false,
     ));
     #[cfg(feature = "input_injection")]
     injected_escape_cancels_open_dialog(&manager);

@@ -5,15 +5,8 @@
 
 testing_support::instantiate_global_allocator!();
 
-use core::{
-    ffi::CStr,
-    task::{Context, Poll},
-};
-use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
-use file_system::{
-    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations, Size,
-};
+use core::ffi::CStr;
+use device::screen::Point;
 use graphics::{
     Manager,
     call::{
@@ -22,34 +15,9 @@ use graphics::{
     },
     lvgl,
 };
-use shared::AnyByLayout;
 
-struct Screen;
-impl MountOperations for Screen {}
-impl DirectCharacterDevice for Screen {}
-impl DirectBaseOperations for Screen {
-    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Err(io_error::Kind::Unsupported))
-    }
-    fn write(&self, _: &mut Context<'_>, bytes: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(bytes.len()))
-    }
-    fn control(
-        &self,
-        _: &mut Context<'_>,
-        command: ControlCommandIdentifier,
-        _: &AnyByLayout,
-        output: &mut AnyByLayout,
-    ) -> Poll<io_error::Result<()>> {
-        Poll::Ready(match command {
-            GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
-                .map(|resolution| *resolution = Point::new(320, 240)),
-            WAS_RESIZED::IDENTIFIER => WAS_RESIZED::cast_output(output).map(|resized| *resized = 0),
-            SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-            _ => Err(io_error::Kind::Unsupported),
-        })
-    }
-}
+#[path = "support/mod.rs"]
+mod support;
 
 /// Native-style memory: addresses are host pointers, trusted as they are.
 struct HostMemory;
@@ -139,12 +107,11 @@ fn child_count(manager: &Manager, object: *mut lvgl::lv_obj_t) -> u32 {
 
 #[test]
 fn executor_runs_calls_for_independent_processes() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    let (_, manager) = task::block_on(support::initialize_headless(
+        Point::new(320, 240),
+        &[],
+        1024,
     ));
-    let manager: &'static Manager = Box::leak(Box::new(task::block_on(
-        graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false),
-    )));
     graphics::set_ffi_manager(manager);
 
     foreign_free_observer_fails_initialization(manager);

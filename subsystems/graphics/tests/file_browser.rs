@@ -6,6 +6,8 @@ testing_support::instantiate_global_allocator!();
 use graphics::file_browser::{FileBrowserMode, FileBrowserStatus};
 #[path = "../src/file_browser/model.rs"]
 mod model;
+#[path = "support/mod.rs"]
+mod support;
 
 #[task::test]
 async fn privileged_worker_cannot_browse_or_select_for_unprivileged_caller() {
@@ -336,57 +338,19 @@ async fn virtual_file_system_pages_reach_every_entry_once() {
 #[cfg(target_os = "linux")]
 mod component_tests {
     use core::task::{Context, Poll};
-    use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
+    use device::screen::Point;
     use file_system::{
-        AccessFlags, ControlCommand, CreateFlags, DirectBaseOperations, DirectCharacterDevice,
-        Flags, MountOperations, Size,
+        AccessFlags, CreateFlags, DirectBaseOperations, DirectCharacterDevice, Flags,
+        MountOperations, Size,
     };
     use graphics::{
         FileBrowser, FileBrowserMode, FileBrowserStatus, Manager,
         input::{InputData, InputKind, Key, State},
     };
     use lvgl_rust::Component;
-    use shared::AnyByLayout;
     use std::{collections::VecDeque, sync::Mutex};
 
-    struct Screen;
-    impl MountOperations for Screen {}
-    impl DirectCharacterDevice for Screen {}
-    impl DirectBaseOperations for Screen {
-        fn read(
-            &self,
-            _: &mut Context<'_>,
-            _: &mut [u8],
-            _: Size,
-        ) -> Poll<io_error::Result<usize>> {
-            Poll::Ready(Ok(0))
-        }
-        fn write(
-            &self,
-            _: &mut Context<'_>,
-            bytes: &[u8],
-            _: Size,
-        ) -> Poll<io_error::Result<usize>> {
-            Poll::Ready(Ok(bytes.len()))
-        }
-        fn control(
-            &self,
-            _: &mut Context<'_>,
-            command: file_system::ControlCommandIdentifier,
-            _: &AnyByLayout,
-            output: &mut AnyByLayout,
-        ) -> Poll<io_error::Result<()>> {
-            Poll::Ready(match command {
-                GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
-                    .map(|resolution| *resolution = Point::new(320, 240)),
-                WAS_RESIZED::IDENTIFIER => {
-                    WAS_RESIZED::cast_output(output).map(|resized| *resized = 0)
-                }
-                SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-                _ => Err(io_error::Kind::Unsupported),
-            })
-        }
-    }
+    use super::support;
 
     /// A keypad that gives the queued key events to LVGL.
     struct Keypad(Mutex<VecDeque<InputData>>);
@@ -457,19 +421,12 @@ mod component_tests {
 
     #[task::test]
     async fn file_browser_works_with_a_keypad_and_reports_dead_roots() {
-        let time = Box::leak(Box::new(
-            time::Manager::new(&testing_support::TimeDevice).unwrap(),
-        ));
-        let manager: &'static Manager = Box::leak(Box::new(
-            graphics::initialize_with_input_devices(
-                time,
-                &Screen,
-                &[(&KEYPAD, InputKind::Keypad)],
-                1024,
-                false,
-            )
-            .await,
-        ));
+        let (time, manager) = support::initialize_headless(
+            Point::new(320, 240),
+            &[(&KEYPAD, InputKind::Keypad)],
+            1024,
+        )
+        .await;
         let task_manager = task::test_manager();
         let caller = task_manager.get_current_task_identifier().await;
         let users = Box::leak(Box::new(users::Manager::new()));

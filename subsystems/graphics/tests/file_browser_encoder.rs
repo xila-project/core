@@ -9,63 +9,22 @@
 extern crate alloc;
 testing_support::instantiate_global_allocator!();
 
+#[path = "support/mod.rs"]
+mod support;
+
 mod encoder_tests {
-    use core::{
-        ptr::NonNull,
-        task::{Context, Poll},
-    };
-    use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
-    use file_system::{
-        AccessFlags, ControlCommand, CreateFlags, DirectBaseOperations, DirectCharacterDevice,
-        Flags, MountOperations, Size,
-    };
+    use core::ptr::NonNull;
+    use device::screen::Point;
+    use file_system::{AccessFlags, CreateFlags, Flags};
     use graphics::{
         FileBrowser, FileBrowserMode, FileBrowserSort, FileBrowserStatus, Manager, lvgl,
     };
     use portable_atomic::{AtomicI32, Ordering};
-    use shared::AnyByLayout;
 
     /// Entries in the test directory: three pages of 16 entries overlap to cover them.
     const ENTRIES: usize = 40;
 
-    struct Screen;
-    impl MountOperations for Screen {}
-    impl DirectCharacterDevice for Screen {}
-    impl DirectBaseOperations for Screen {
-        fn read(
-            &self,
-            _: &mut Context<'_>,
-            _: &mut [u8],
-            _: Size,
-        ) -> Poll<io_error::Result<usize>> {
-            Poll::Ready(Ok(0))
-        }
-        fn write(
-            &self,
-            _: &mut Context<'_>,
-            bytes: &[u8],
-            _: Size,
-        ) -> Poll<io_error::Result<usize>> {
-            Poll::Ready(Ok(bytes.len()))
-        }
-        fn control(
-            &self,
-            _: &mut Context<'_>,
-            command: file_system::ControlCommandIdentifier,
-            _: &AnyByLayout,
-            output: &mut AnyByLayout,
-        ) -> Poll<io_error::Result<()>> {
-            Poll::Ready(match command {
-                GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
-                    .map(|resolution| *resolution = Point::new(320, 240)),
-                WAS_RESIZED::IDENTIFIER => {
-                    WAS_RESIZED::cast_output(output).map(|resized| *resized = 0)
-                }
-                SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-                _ => Err(io_error::Kind::Unsupported),
-            })
-        }
-    }
+    use super::support;
 
     /// Rotation steps that the next read of the encoder reports.
     static STEPS: AtomicI32 = AtomicI32::new(0);
@@ -224,12 +183,7 @@ mod encoder_tests {
 
     #[task::test]
     async fn the_encoder_reaches_every_entry_in_both_directions() {
-        let time = Box::leak(Box::new(
-            time::Manager::new(&testing_support::TimeDevice).unwrap(),
-        ));
-        let manager: &'static Manager = Box::leak(Box::new(
-            graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false).await,
-        ));
+        let (time, manager) = support::initialize_headless(Point::new(320, 240), &[], 1024).await;
         let encoder = install_encoder(manager);
 
         let task_manager = task::test_manager();
