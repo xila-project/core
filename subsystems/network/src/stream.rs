@@ -77,10 +77,10 @@ impl Stream {
         };
         let milliseconds = u64::from(keep_alive) * 500;
         socket
-            .set_keep_alive(Some(crate::Duration::from_milliseconds(milliseconds)))
+            .set_keep_alive(Some(core::time::Duration::from_millis(milliseconds)))
             .await;
         socket
-            .set_timeout(Some(crate::Duration::from_milliseconds(3 * milliseconds)))
+            .set_timeout(Some(core::time::Duration::from_millis(3 * milliseconds)))
             .await;
     }
 }

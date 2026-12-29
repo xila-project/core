@@ -18,10 +18,7 @@ use task::TaskIdentifier;
 use virtual_file_system::VirtualFileSystem;
 
 use super::{Manager, stack::StackInner};
-use crate::{
-    GET_HARDWARE_ADDRESS, GET_KIND, InterfaceKind, IpAddress, IpCidr, MacAddress, Route,
-    configuration_file,
-};
+use crate::{GET_HARDWARE_ADDRESS, GET_KIND, InterfaceKind, MacAddress, Route, configuration_file};
 
 /// The largest file is shorter than 160 bytes.
 const MAXIMUM_SIZE: usize = 256;
@@ -194,7 +191,6 @@ impl StackInner {
         let Some(removed) = self.remove_ip_address(index) else {
             return;
         };
-        let removed = removed.into_smoltcp();
         let is_ipv4 = |address: &wire::IpCidr| matches!(address, wire::IpCidr::Ipv4(_));
         let last_ipv4 = is_ipv4(&removed) && !self.interface.ip_addrs().iter().any(is_ipv4);
         for index in (0..self.get_route_count()).rev() {
@@ -233,12 +229,12 @@ impl StackInner {
                 gateway,
                 name_server,
             } => {
-                self.add_ip_address(IpCidr::new_ipv4(address, prefix))?;
+                self.add_ip_address(wire::Ipv4Cidr::new(address.into(), prefix).into())?;
                 if let Some(gateway) = gateway {
                     self.add_route(Route::new_default_ipv4(gateway))?;
                 }
                 if let Some(server) = name_server {
-                    self.add_dns_server(IpAddress::new_ipv4(server))?;
+                    self.add_dns_server(server.into())?;
                 }
             }
         }

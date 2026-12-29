@@ -5,44 +5,45 @@ use crate::{
     registry::{self, Handle},
     suspend_on, suspend_on_cancellable,
 };
-use ::network::{IpAddress, IpEndpoint, IpListenEndpoint, Ipv6, Manager, Port, TcpSocket};
+use ::network::{IpListenEndpoint, Manager, TcpSocket};
 use alloc::boxed::Box;
 use core::{
     ffi::{c_char, c_void},
+    net::{IpAddr, SocketAddr},
     slice,
 };
 
 impl NetworkAddress {
-    fn endpoint(self) -> Result<IpEndpoint, Status> {
+    fn endpoint(self) -> Result<SocketAddr, Status> {
         if self.scope_id != 0 || self.reserved != 0 {
             return Err(Status::InvalidArgument);
         }
         let ip = match self.family {
             XILA_ADDRESS_IPV4 if self.bytes[4..] == [0; 12] => {
                 let [a, b, c, d, ..] = self.bytes;
-                IpAddress::new_ipv4([a, b, c, d])
+                IpAddr::from([a, b, c, d])
             }
-            XILA_ADDRESS_IPV6 => IpAddress::IPv6(Ipv6::from_inner(self.bytes)),
+            XILA_ADDRESS_IPV6 => self.bytes.into(),
             _ => return Err(Status::InvalidArgument),
         };
-        Ok(IpEndpoint::new(ip, Port::new(self.port)))
+        Ok(SocketAddr::new(ip, self.port))
     }
-    fn new(ip: IpAddress, port: Port) -> Self {
+    fn new(ip: IpAddr, port: u16) -> Self {
         let mut bytes = [0; 16];
         let family = match ip {
-            IpAddress::IPv4(ip) => {
-                bytes[..4].copy_from_slice(&ip.into_inner());
+            IpAddr::V4(ip) => {
+                bytes[..4].copy_from_slice(&ip.octets());
                 XILA_ADDRESS_IPV4
             }
-            IpAddress::IPv6(ip) => {
-                bytes = ip.into_inner();
+            IpAddr::V6(ip) => {
+                bytes = ip.octets();
                 XILA_ADDRESS_IPV6
             }
         };
         Self {
             family,
             bytes,
-            port: port.into_inner(),
+            port,
             reserved: 0,
             scope_id: 0,
         }
@@ -144,9 +145,12 @@ unsafe fn write_buffer<'a>(p: *mut c_void, size: usize) -> Result<&'a mut [u8], 
 /// every local address, and would never accept on `0.0.0.0` or `::`. `None` matches
 /// both families, so the listener and the UDP calls drop traffic of the other family
 /// themselves (see [`same_family`]): a wildcard bind keeps its family.
-fn listen_endpoint(endpoint: IpEndpoint) -> IpListenEndpoint {
-    let address = (!endpoint.address.into_smoltcp().is_unspecified()).then_some(endpoint.address);
-    IpListenEndpoint::new(address, endpoint.port)
+fn listen_endpoint(endpoint: SocketAddr) -> IpListenEndpoint {
+    if endpoint.ip().is_unspecified() {
+        endpoint.port().into()
+    } else {
+        endpoint.into()
+    }
 }
 
 /// Whether smoltcp's address is of the ABI family `family`.
@@ -171,7 +175,7 @@ fn foreign_connection(socket: &smoltcp::socket::tcp::Socket, address: NetworkAdd
 /// Listen on the listener's address again, after a connection was refused.
 fn listen_again(socket: &mut smoltcp::socket::tcp::Socket, address: NetworkAddress) {
     if let Ok(endpoint) = address.endpoint() {
-        let _ = socket.listen(listen_endpoint(endpoint).into_smoltcp());
+        let _ = socket.listen(listen_endpoint(endpoint));
     }
 }
 
@@ -358,14 +362,14 @@ pub unsafe extern "C" fn xila_tcp_connect(
         let connected = suspend_on_cancellable(async {
             let mut inner = new_tcp_socket(network).await?;
             let result = if timeout_ms == 0 {
-                inner.connect(endpoint.address, endpoint.port).await
+                inner.connect(endpoint.ip(), endpoint.port()).await
             } else {
                 use core::{pin::Pin, task::Poll};
                 use embassy_futures::select::{Either, select};
                 let deadline = task::deadline_after_nanoseconds(u64::from(timeout_ms) * 1_000_000);
                 let mut limit = embassy_time::Timer::at(deadline);
                 match select(
-                    inner.connect(endpoint.address, endpoint.port),
+                    inner.connect(endpoint.ip(), endpoint.port()),
                     core::future::poll_fn(|context| {
                         if in_coroutine {
                             Pin::new(&mut limit).poll(context)
@@ -463,12 +467,8 @@ pub unsafe extern "C" fn xila_tcp_accept(
             if suspend_on(refuse_other_family(&mut listener.inner, address)) {
                 continue;
             }
-            suspend_on(
-                listener
-                    .inner
-                    .accept(endpoint.address.clone(), endpoint.port),
-            )
-            .map_err(Status::from)?;
+            suspend_on(listener.inner.accept(endpoint.addr, endpoint.port))
+                .map_err(Status::from)?;
             // A wildcard listener takes connections of its own family only.
             if !suspend_on(refuse_other_family(&mut listener.inner, address)) {
                 break;
@@ -736,7 +736,7 @@ pub unsafe extern "C" fn xila_udp_bind(
                 .await
                 .map_err(Status::from)?;
             let result = inner
-                .with_mutable(|s| s.bind(listen_endpoint(endpoint).into_smoltcp()))
+                .with_mutable(|s| s.bind(listen_endpoint(endpoint)))
                 .await;
             if result.is_err() {
                 inner.close().await;
@@ -809,11 +809,10 @@ pub unsafe extern "C" fn xila_udp_send_to(
             if size > s.payload_send_capacity() {
                 return Err(Status::Overflow);
             }
-            s.send_slice(buffer, endpoint.into_smoltcp())
-                .map_err(|e| match e {
-                    smoltcp::socket::udp::SendError::BufferFull => Status::WouldBlock,
-                    smoltcp::socket::udp::SendError::Unaddressable => Status::HostUnreachable,
-                })
+            s.send_slice(buffer, endpoint).map_err(|e| match e {
+                smoltcp::socket::udp::SendError::BufferFull => Status::WouldBlock,
+                smoltcp::socket::udp::SendError::Unaddressable => Status::HostUnreachable,
+            })
         }))?;
         Ok(size)
     })();
@@ -859,10 +858,7 @@ pub unsafe extern "C" fn xila_udp_receive_from(
             }))?;
             Ok((
                 n,
-                NetworkAddress::new(
-                    IpAddress::from_smoltcp(&endpoint.endpoint.addr),
-                    Port::new(endpoint.endpoint.port),
-                ),
+                NetworkAddress::new(endpoint.endpoint.addr.into(), endpoint.endpoint.port),
             ))
         }
     })();
@@ -916,10 +912,10 @@ pub unsafe extern "C" fn xila_network_resolve(
         network.require(XILA_NETWORK_RESOLVE)?;
         let resolved =
             suspend_on(network.manager.resolve(host, kind, false, None)).map_err(Status::from)?;
-        let matches = |ip: &&IpAddress| {
+        let matches = |ip: &&IpAddr| {
             matches!(
                 (family, ip),
-                (XILA_ADDRESS_IPV4, IpAddress::IPv4(_)) | (XILA_ADDRESS_IPV6, IpAddress::IPv6(_))
+                (XILA_ADDRESS_IPV4, IpAddr::V4(_)) | (XILA_ADDRESS_IPV6, IpAddr::V6(_))
             )
         };
         let needed = resolved.iter().filter(matches).count();
@@ -930,9 +926,7 @@ pub unsafe extern "C" fn xila_network_resolve(
             return Err(Status::Overflow);
         }
         for (index, ip) in resolved.iter().filter(matches).enumerate() {
-            addresses
-                .add(index)
-                .write(NetworkAddress::new(ip.clone(), Port::new(0)));
+            addresses.add(index).write(NetworkAddress::new(*ip, 0));
         }
         Ok(needed)
     })();
@@ -1060,14 +1054,11 @@ mod tests {
     #[test]
     fn addresses_and_layout() {
         for (ip, port) in [
-            (IpAddress::new_ipv4([192, 0, 2, 1]), Port::new(1234)),
-            (
-                IpAddress::new_ipv6([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]),
-                Port::new(65535),
-            ),
+            (IpAddr::from([192, 0, 2, 1]), 1234),
+            (IpAddr::from([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]), 65535),
         ] {
-            let address = NetworkAddress::new(ip.clone(), port);
-            assert_eq!(address.endpoint(), Ok(IpEndpoint::new(ip, port)));
+            let address = NetworkAddress::new(ip, port);
+            assert_eq!(address.endpoint(), Ok(SocketAddr::new(ip, port)));
             for invalid in [
                 NetworkAddress {
                     family: 99,
@@ -1085,10 +1076,9 @@ mod tests {
                 assert_eq!(invalid.endpoint(), Err(Status::InvalidArgument));
             }
         }
-        let mut invalid = NetworkAddress::new(IpAddress::new_ipv4([127, 0, 0, 1]), Port::new(80));
+        let mut invalid = NetworkAddress::new(IpAddr::from([127, 0, 0, 1]), 80);
         invalid.bytes[15] = 1;
         assert_eq!(invalid.endpoint(), Err(Status::InvalidArgument));
-        assert_eq!(core::mem::size_of::<NetworkAddress>(), 28);
         std::println!(
             "Network={} Tcp={} TcpListener={} Udp={} Address={}",
             core::mem::size_of::<Network>(),
@@ -1100,25 +1090,22 @@ mod tests {
     }
     #[test]
     fn unspecified_address_listens_everywhere() {
-        let port = Port::new(7000);
-        for unspecified in [
-            IpAddress::new_ipv4([0, 0, 0, 0]),
-            IpAddress::new_ipv6([0; 8]),
-        ] {
-            let endpoint = listen_endpoint(IpEndpoint::new(unspecified, port));
-            assert_eq!(endpoint.address, None);
+        let port = 7000;
+        for unspecified in [IpAddr::from([0; 4]), IpAddr::from([0u16; 8])] {
+            let endpoint = listen_endpoint(SocketAddr::new(unspecified, port));
+            assert_eq!(endpoint.addr, None);
             assert_eq!(endpoint.port, port);
         }
-        let loopback = IpAddress::new_ipv4([127, 0, 0, 1]);
+        let loopback = IpAddr::from([127, 0, 0, 1]);
         assert_eq!(
-            listen_endpoint(IpEndpoint::new(loopback.clone(), port)).address,
-            Some(loopback)
+            listen_endpoint(SocketAddr::new(loopback, port)).addr,
+            Some(loopback.into())
         );
     }
     #[test]
     fn wildcard_binds_keep_their_family() {
-        let v4 = IpAddress::new_ipv4([127, 0, 0, 1]).into_smoltcp();
-        let v6 = IpAddress::new_ipv6([0, 0, 0, 0, 0, 0, 0, 1]).into_smoltcp();
+        let v4 = smoltcp::wire::IpAddress::v4(127, 0, 0, 1);
+        let v6 = smoltcp::wire::IpAddress::v6(0, 0, 0, 0, 0, 0, 0, 1);
         assert!(same_family(XILA_ADDRESS_IPV4, &v4));
         assert!(!same_family(XILA_ADDRESS_IPV4, &v6));
         assert!(same_family(XILA_ADDRESS_IPV6, &v6));

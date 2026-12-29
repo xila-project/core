@@ -5,15 +5,14 @@
 //! the time manager, and the application of the result to the system UTC
 //! clock.
 
-use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
 
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
-use smoltcp::phy::PacketMeta;
 use time::{ClockSource, RealtimeSample, Timestamp};
 
-use crate::{IpAddress, Ipv4, Ipv6, Manager, Port, UdpMetadata, UdpSocket};
+use crate::{Manager, UdpSocket};
 use io_error::{Kind, Result};
 
 /// UDP port of the NTP servers.
@@ -65,7 +64,7 @@ pub(crate) struct Exchange {
     pub result: sntpc::NtpResult,
     pub received_monotonic: Duration,
     /// The address the answer came from.
-    pub answered_from: IpAddress,
+    pub answered_from: IpAddr,
 }
 
 /// What applying an exchange changed.
@@ -95,7 +94,6 @@ pub(crate) struct Applied {
 pub(crate) struct SntpUdpSocket {
     socket: Mutex<CriticalSectionRawMutex, UdpSocket>,
     last_io_error: Mutex<CriticalSectionRawMutex, Option<Kind>>,
-    last_response_source: Mutex<CriticalSectionRawMutex, Option<SocketAddr>>,
 }
 
 impl SntpUdpSocket {
@@ -103,7 +101,6 @@ impl SntpUdpSocket {
         Self {
             socket: Mutex::new(socket),
             last_io_error: Mutex::new(None),
-            last_response_source: Mutex::new(None),
         }
     }
 
@@ -120,18 +117,13 @@ impl SntpUdpSocket {
 
     /// Bind a fresh ephemeral source port, so that every exchange sends from a
     /// new port. This also drops queued datagrams.
-    pub(crate) async fn rebind_ephemeral(&self) -> Result<Port> {
+    pub(crate) async fn rebind_ephemeral(&self) -> Result<u16> {
         self.socket.lock().await.rebind_ephemeral().await
     }
 
     /// The kind of the last socket error, if any.
     pub(crate) async fn last_io_error(&self) -> Option<Kind> {
         *self.last_io_error.lock().await
-    }
-
-    /// The source address of the last received datagram, if any.
-    pub(crate) async fn last_response_source(&self) -> Option<SocketAddr> {
-        *self.last_response_source.lock().await
     }
 
     /// Record a socket error and map it to the `sntpc` error.
@@ -148,13 +140,7 @@ impl SntpUdpSocket {
 impl sntpc::NtpUdpSocket for SntpUdpSocket {
     async fn send_to(&self, packet: &[u8], destination: SocketAddr) -> sntpc::Result<usize> {
         let mut socket = self.socket.lock().await;
-        let metadata = UdpMetadata::new(
-            from_core_ip(destination.ip()),
-            Port::from_inner(destination.port()),
-            None,
-            PacketMeta::default(),
-        );
-        match socket.write_to(packet, &metadata).await {
+        match socket.write_to(packet, &destination.into()).await {
             Ok(()) => Ok(packet.len()),
             Err(kind) => Err(self.record_io_error(kind).await),
         }
@@ -163,14 +149,7 @@ impl sntpc::NtpUdpSocket for SntpUdpSocket {
     async fn recv_from(&self, packet: &mut [u8]) -> sntpc::Result<(usize, SocketAddr)> {
         let socket = self.socket.lock().await;
         match socket.read_from(packet).await {
-            Ok((size, remote)) => {
-                let source = SocketAddr::new(
-                    to_core_ip(remote.remote_address),
-                    remote.remote_port.into_inner(),
-                );
-                *self.last_response_source.lock().await = Some(source);
-                Ok((size, source))
-            }
+            Ok((size, remote)) => Ok((size, remote.endpoint.into())),
             Err(kind) => Err(self.record_io_error(kind).await),
         }
     }
@@ -282,7 +261,7 @@ impl<'a> Client<'a> {
     /// preference to the errors of the later addresses.
     pub(crate) async fn exchange_addresses(
         &self,
-        addresses: &[IpAddress],
+        addresses: &[IpAddr],
         socket: &SntpUdpSocket,
     ) -> core::result::Result<Exchange, Failure> {
         let total_deadline = self.time.monotonic_now() + RESPONSE_TIMEOUT;
@@ -292,7 +271,7 @@ impl<'a> Client<'a> {
         let mut last_error = Failure::Protocol(sntpc::Error::Network);
         let mut kiss_of_death: Option<sntpc::Error> = None;
         for address in addresses {
-            let destination = SocketAddr::new(to_core_ip(address.clone()), SERVER_PORT);
+            let destination = SocketAddr::new(*address, SERVER_PORT);
             let deadline = (self.time.monotonic_now() + share).min(total_deadline);
             match self.exchange_one(destination, socket, deadline).await {
                 Ok(exchange) => return Ok(exchange),
@@ -346,15 +325,11 @@ impl<'a> Client<'a> {
             let answer = sntpc::sntp_process_response(destination, socket, context, sent);
             match select(answer, task::sleep(deadline - now)).await {
                 Either::First(Ok(result)) => {
-                    let answered_from = socket
-                        .last_response_source()
-                        .await
-                        .map(|source| from_core_ip(source.ip()))
-                        .unwrap_or_else(|| from_core_ip(destination.ip()));
                     return Ok(Exchange {
                         result,
                         received_monotonic: self.time.monotonic_now(),
-                        answered_from,
+                        // `sntpc` refuses an answer from another address.
+                        answered_from: destination.ip(),
                     });
                 }
                 Either::First(Err(error)) => {
@@ -508,20 +483,6 @@ pub(crate) fn invalidates_socket(failure: Failure) -> bool {
     )
 }
 
-fn to_core_ip(address: IpAddress) -> IpAddr {
-    match address {
-        IpAddress::IPv4(value) => IpAddr::V4(Ipv4Addr::from(value.into_inner())),
-        IpAddress::IPv6(value) => IpAddr::V6(Ipv6Addr::from(value.into_inner())),
-    }
-}
-
-fn from_core_ip(address: IpAddr) -> IpAddress {
-    match address {
-        IpAddr::V4(value) => IpAddress::IPv4(Ipv4::from_inner(value.octets())),
-        IpAddr::V6(value) => IpAddress::IPv6(Ipv6::from_inner(value.octets())),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,18 +507,6 @@ mod tests {
             6,
             0,
         )
-    }
-
-    #[test]
-    fn ip_addresses_convert_to_and_from_core_net() {
-        let v4 = IpAddress::new_ipv4([192, 0, 2, 1]);
-        assert_eq!(
-            to_core_ip(v4.clone()),
-            IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1))
-        );
-        assert_eq!(from_core_ip(to_core_ip(v4.clone())), v4);
-        let v6 = IpAddress::new_ipv6([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]);
-        assert_eq!(from_core_ip(to_core_ip(v6.clone())), v6);
     }
 
     #[test]
@@ -604,7 +553,7 @@ mod tests {
         let exchange = Exchange {
             result: result(20_000, 3_600_000_000),
             received_monotonic: received,
-            answered_from: IpAddress::new_ipv4([192, 0, 2, 1]),
+            answered_from: IpAddr::from([192, 0, 2, 1]),
         };
         let applied = apply(&time_manager, &exchange, None).unwrap();
         let synchronization = time_manager
@@ -637,7 +586,7 @@ mod tests {
         let exchange = Exchange {
             result: result(0, 0),
             received_monotonic: time_manager.monotonic_now(),
-            answered_from: IpAddress::new_ipv4([192, 0, 2, 1]),
+            answered_from: IpAddr::from([192, 0, 2, 1]),
         };
         let applied = apply(&time_manager, &exchange, None).unwrap();
         let offset = applied.offset_nanos.expect("clock was set before");
@@ -655,7 +604,7 @@ mod tests {
         let exchange = Exchange {
             result: result(60_000_000, 0),
             received_monotonic: time_manager.monotonic_now(),
-            answered_from: IpAddress::new_ipv4([192, 0, 2, 1]),
+            answered_from: IpAddr::from([192, 0, 2, 1]),
         };
         assert_eq!(
             apply(&time_manager, &exchange, None),
@@ -674,7 +623,7 @@ mod tests {
         let exchange = Exchange {
             result: result(1_000, 0),
             received_monotonic: time_manager.monotonic_now(),
-            answered_from: IpAddress::new_ipv4([192, 0, 2, 1]),
+            answered_from: IpAddr::from([192, 0, 2, 1]),
         };
         assert_eq!(
             apply(&time_manager, &exchange, Some(minimum)),

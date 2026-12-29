@@ -18,12 +18,10 @@ fn has_socket(
     sockets.iter().any(|(other, _)| other == handle)
 }
 
-async fn connected_tcp_pair(port: Port) -> (TcpSocket, TcpSocket) {
+async fn connected_tcp_pair(port: u16) -> (TcpSocket, TcpSocket) {
     let manager = initialize().await;
     let mut listener = manager.new_tcp_socket(128, 128, None).await.unwrap();
-    listener
-        .with_mutable(|s| s.listen(port.into_inner()).unwrap())
-        .await;
+    listener.with_mutable(|s| s.listen(port).unwrap()).await;
     let mut client = manager.new_tcp_socket(128, 128, None).await.unwrap();
 
     let handshake = embassy_futures::join::join(
@@ -56,7 +54,7 @@ async fn empty_tcp_writes_complete_and_local_shutdown_breaks_writes() {
     use core::future::Future;
 
     let _lock = TEST_MUTEX.lock().await;
-    let (mut listener, mut client) = connected_tcp_pair(Port::from_inner(51011)).await;
+    let (mut listener, mut client) = connected_tcp_pair(51011).await;
 
     let poll = core::pin::pin!(client.write(&[]))
         .poll(&mut Context::from_waker(core::task::Waker::noop()));
@@ -72,7 +70,7 @@ async fn empty_tcp_writes_complete_and_local_shutdown_breaks_writes() {
 #[task::test]
 async fn tcp_io_reports_peer_reset() {
     let _lock = TEST_MUTEX.lock().await;
-    let (mut listener, mut client) = connected_tcp_pair(Port::from_inner(51012)).await;
+    let (mut listener, mut client) = connected_tcp_pair(51012).await;
     listener.close_forced().await;
 
     let mut buffer = [0; 1];
@@ -120,7 +118,7 @@ async fn read_result(socket: &mut TcpSocket) -> Result<usize> {
 #[task::test]
 async fn a_reset_after_a_half_close_reports_a_reset() {
     let _lock = TEST_MUTEX.lock().await;
-    let (mut listener, mut client) = connected_tcp_pair(Port::from_inner(51013)).await;
+    let (mut listener, mut client) = connected_tcp_pair(51013).await;
 
     client.close().await;
     task::sleep(core::time::Duration::from_millis(100)).await;
@@ -162,7 +160,7 @@ async fn a_held_stack_lock_does_not_record_a_connection() {
 #[task::test]
 async fn a_reset_after_the_peer_closed_reports_the_end_of_the_stream() {
     let _lock = TEST_MUTEX.lock().await;
-    let (mut listener, mut client) = connected_tcp_pair(Port::from_inner(51015)).await;
+    let (mut listener, mut client) = connected_tcp_pair(51015).await;
 
     listener.close().await;
     wait_for_state(&client, tcp::State::CloseWait).await;
@@ -180,12 +178,10 @@ async fn a_cancelled_connect_still_reports_a_reset() {
     use core::future::Future;
 
     let _lock = TEST_MUTEX.lock().await;
-    let port = Port::from_inner(51014);
+    let port = 51014;
     let manager = initialize().await;
     let mut listener = manager.new_tcp_socket(128, 128, None).await.unwrap();
-    listener
-        .with_mutable(|s| s.listen(port.into_inner()).unwrap())
-        .await;
+    listener.with_mutable(|s| s.listen(port).unwrap()).await;
     let mut client = manager.new_tcp_socket(128, 128, None).await.unwrap();
 
     // One poll starts the handshake, and the drop cancels the connect. Another
@@ -227,10 +223,7 @@ async fn close_then_drop_delivers_queued_data_and_fin() {
             None,
             move |_| async move {
                 let mut socket = manager.new_tcp_socket(1024, 1024, None).await.unwrap();
-                socket
-                    .connect([127, 0, 0, 1], Port::from_inner(51010))
-                    .await
-                    .unwrap();
+                socket.connect([127, 0, 0, 1], 51010).await.unwrap();
                 assert_eq!(socket.write(b"queued").await.unwrap(), 6);
                 socket.close().await;
                 drop(socket);
@@ -238,10 +231,7 @@ async fn close_then_drop_delivers_queued_data_and_fin() {
         )
         .unwrap();
     let exchange = async {
-        listener
-            .accept(Some([127, 0, 0, 1]), Port::from_inner(51010))
-            .await
-            .unwrap();
+        listener.accept(Some([127, 0, 0, 1]), 51010).await.unwrap();
         let mut received = [0; 6];
         let mut n = 0;
         while n < received.len() {
@@ -296,7 +286,7 @@ async fn dropped_tcp_socket_releases_stack_buffers() {
 async fn test_tcp_connect() {
     let _lock = TEST_MUTEX.lock().await;
     let network_manager = initialize().await;
-    let port = Port::from_inner(51001);
+    let port = 51001;
     use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
     use portable_atomic_util::Arc;
     let server_ready = Arc::new(Signal::<CriticalSectionRawMutex, ()>::new());
@@ -324,10 +314,10 @@ async fn test_tcp_connect() {
         })
         .unwrap();
     for _ in 0..5 {
-        task::sleep(Duration::from_milliseconds(20)).await;
+        task::sleep(Duration::from_millis(20)).await;
     }
     server_ready.wait().await;
-    task::sleep(Duration::from_milliseconds(200)).await;
+    task::sleep(Duration::from_millis(200)).await;
     let mut client = network_manager
         .new_tcp_socket(1024, 1024, None)
         .await
@@ -338,7 +328,7 @@ async fn test_tcp_connect() {
     }
     connection_established.wait().await;
     let _endpoint = client.get_local_endpoint().await;
-    task::sleep(Duration::from_milliseconds(100)).await;
+    task::sleep(Duration::from_millis(100)).await;
     client.close_forced().await;
     client_done.signal(());
     listen_task.join().await;
@@ -350,7 +340,7 @@ async fn test_tcp_send_receive() {
     use portable_atomic_util::Arc;
     let _lock = TEST_MUTEX.lock().await;
     let network_manager = initialize().await;
-    let port = Port::from_inner(51002);
+    let port = 51002;
     let mut listener = network_manager
         .new_tcp_socket(2048, 2048, None)
         .await
@@ -382,7 +372,7 @@ async fn test_tcp_send_receive() {
             if listener.flush().await.is_err() {
                 return;
             }
-            task::sleep(Duration::from_milliseconds(100)).await;
+            task::sleep(Duration::from_millis(100)).await;
             listener.close_forced().await;
         })
         .unwrap();
@@ -395,7 +385,7 @@ async fn test_tcp_send_receive() {
     if connect_result.is_err() {
         return;
     }
-    task::sleep(Duration::from_milliseconds(100)).await;
+    task::sleep(Duration::from_millis(100)).await;
     if client.write(b"Hello, TCP!").await.is_err() {
         return;
     }
@@ -442,7 +432,7 @@ async fn test_tcp_endpoints() {
         remote.is_none(),
         "Remote endpoint should be None before connection"
     );
-    let port = Port::from_inner(51003);
+    let port = 51003;
     let mut listener = network_manager
         .new_tcp_socket(1024, 1024, None)
         .await
@@ -470,23 +460,23 @@ async fn test_tcp_endpoints() {
                 }
                 connection_ready_clone.signal(());
                 endpoints_checked_clone.wait().await;
-                task::sleep(Duration::from_milliseconds(100)).await;
+                task::sleep(Duration::from_millis(100)).await;
                 listener.close_forced().await;
             },
         )
         .unwrap();
     for _ in 0..5 {
-        task::sleep(Duration::from_milliseconds(20)).await;
+        task::sleep(Duration::from_millis(20)).await;
     }
     server_ready.wait().await;
-    task::sleep(Duration::from_milliseconds(200)).await;
+    task::sleep(Duration::from_millis(200)).await;
     let connect_result = socket.connect([127, 0, 0, 1], port).await;
     if connect_result.is_err() {
         return;
     }
-    task::sleep(Duration::from_milliseconds(50)).await;
+    task::sleep(Duration::from_millis(50)).await;
     connection_ready.wait().await;
-    task::sleep(Duration::from_milliseconds(50)).await;
+    task::sleep(Duration::from_millis(50)).await;
     let local = socket
         .get_local_endpoint()
         .await
@@ -506,13 +496,13 @@ async fn test_tcp_endpoints() {
     if let Some((addr, p)) = remote {
         assert_eq!(
             addr,
-            IpAddress::from([127, 0, 0, 1]),
+            IpAddr::from([127, 0, 0, 1]),
             "Remote address mismatch"
         );
         assert_eq!(p, port, "Remote port mismatch");
     }
     endpoints_checked.signal(());
-    task::sleep(Duration::from_milliseconds(100)).await;
+    task::sleep(Duration::from_millis(100)).await;
     socket.close_forced().await;
     listen_task.join().await;
 }
@@ -542,7 +532,7 @@ async fn test_tcp_capacities() {
 async fn test_tcp_flush() {
     let _lock = TEST_MUTEX.lock().await;
     let network_manager = initialize().await;
-    let port = Port::from_inner(51004);
+    let port = 51004;
     let mut listener = network_manager
         .new_tcp_socket(1024, 1024, None)
         .await
@@ -561,12 +551,12 @@ async fn test_tcp_flush() {
                 }
                 let mut buffer = [0u8; 1024];
                 let _ = listener.read(&mut buffer).await;
-                task::sleep(Duration::from_milliseconds(200)).await;
+                task::sleep(Duration::from_millis(200)).await;
                 listener.close_forced().await;
             },
         )
         .unwrap();
-    task::sleep(Duration::from_milliseconds(300)).await;
+    task::sleep(Duration::from_millis(300)).await;
     let mut client = network_manager
         .new_tcp_socket(1024, 1024, None)
         .await
@@ -575,7 +565,7 @@ async fn test_tcp_flush() {
     if connect_result.is_err() {
         return;
     }
-    task::sleep(Duration::from_milliseconds(100)).await;
+    task::sleep(Duration::from_millis(100)).await;
     let write_result = client.write(b"Test data").await;
     if write_result.is_err() {
         return;
@@ -583,6 +573,6 @@ async fn test_tcp_flush() {
     if client.flush().await.is_err() {
         return;
     }
-    task::sleep(Duration::from_milliseconds(200)).await;
+    task::sleep(Duration::from_millis(200)).await;
     client.close_forced().await;
 }

@@ -27,7 +27,7 @@ use super::{
     groups,
     message::{self, Addresses, Event, Name, Question},
 };
-use crate::{Manager, Port, UdpSocket};
+use crate::{Manager, UdpSocket};
 use io_error::Result;
 
 cfg_select! {
@@ -409,7 +409,7 @@ async fn open_socket(network: &'static Manager, message_size: usize) -> Result<U
             None,
         )
         .await?;
-    if let Err(error) = socket.bind(Port::from_inner(PORT)).await {
+    if let Err(error) = socket.bind(PORT).await {
         socket.close().await;
         return Err(error);
     }
@@ -788,7 +788,6 @@ mod tests {
     use alloc::vec::Vec;
     use core::net::Ipv4Addr;
     use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
-    use smoltcp::phy::PacketMeta;
 
     /// The tests share the port of multicast DNS on the loopback interface.
     static TEST_MUTEX: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
@@ -803,12 +802,7 @@ mod tests {
     }
 
     fn group() -> UdpMetadata {
-        UdpMetadata::new(
-            crate::IpAddress::from([224, 0, 0, 251]),
-            Port::from_inner(PORT),
-            None,
-            PacketMeta::default(),
-        )
+        (IPV4_GROUP, PORT).into()
     }
 
     #[task::test]

@@ -971,7 +971,7 @@ pub(crate) mod native {
             };
             let accept = async {
                 peer.socket
-                    .accept(Some([127, 0, 0, 1]), crate::Port::from_inner(port))
+                    .accept(Some([127, 0, 0, 1]), port)
                     .await
                     .unwrap();
                 while peer.server.is_handshaking() {
@@ -1070,14 +1070,13 @@ pub(crate) mod native {
             socket
                 .with_mutable(|socket| socket.listen(port).unwrap())
                 .await;
-            let port_number = crate::Port::from_inner(port);
             let end = match failure {
                 // The certificate of the server does not name this address.
                 Failure::RefusedCertificate => {
                     let connect = service.connect("127.0.0.2", port, Duration::from_secs(5));
                     let serve = async {
-                        let address = None::<crate::IpAddress>;
-                        socket.accept(address, port_number).await.unwrap();
+                        let address = None::<core::net::IpAddr>;
+                        socket.accept(address, port).await.unwrap();
                         let mut peer = Peer {
                             socket,
                             server: ServerConnection::new(server.configuration.clone()).unwrap(),
@@ -1097,7 +1096,7 @@ pub(crate) mod native {
                 // The server does not answer.
                 Failure::TimeLimit => {
                     let connect = service.connect("127.0.0.1", port, Duration::from_secs(1));
-                    let accept = socket.accept(None::<crate::IpAddress>, port_number);
+                    let accept = socket.accept(None::<core::net::IpAddr>, port);
                     let (connection, accepted) = embassy_futures::join::join(connect, accept).await;
                     accepted.unwrap();
                     assert!(matches!(connection, Err(Kind::TimedOut)));
@@ -1107,8 +1106,8 @@ pub(crate) mod native {
                 Failure::CancelledCaller => {
                     let connect = service.connect("127.0.0.1", port, Duration::from_secs(30));
                     let cancel = async {
-                        let address = None::<crate::IpAddress>;
-                        socket.accept(address, port_number).await.unwrap();
+                        let address = None::<core::net::IpAddr>;
+                        socket.accept(address, port).await.unwrap();
                         task::sleep(Duration::from_millis(100)).await;
                     };
                     // `select` drops both futures, and thus the connection attempt.

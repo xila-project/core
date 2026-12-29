@@ -1,11 +1,11 @@
 use core::{
     future::poll_fn,
+    net::IpAddr,
     task::{Context, Poll},
+    time::Duration,
 };
 
-use crate::{
-    Duration, IpAddress, IpEndpoint, IpListenEndpoint, Port, SocketContext, manager::StackInner,
-};
+use crate::{IpListenEndpoint, SocketContext, manager::StackInner};
 use embassy_futures::block_on;
 use io_error::{Kind, Result};
 use smoltcp::socket::tcp;
@@ -84,7 +84,7 @@ impl TcpSocket {
     /// limit. A living peer answers each keep-alive packet, so a limit below the interval
     /// of [`set_keep_alive`](Self::set_keep_alive) also ends a silent, healthy connection.
     pub async fn set_timeout(&mut self, timeout: Option<Duration>) {
-        let timeout = timeout.map(Duration::into_smoltcp);
+        let timeout = timeout.map(Into::into);
 
         self.with_mutable(|socket| socket.set_timeout(timeout))
             .await
@@ -94,7 +94,6 @@ impl TcpSocket {
     /// record 0455). Do not listen on the smoltcp socket directly, because
     /// that does not start the limit.
     pub async fn listen(&mut self, endpoint: IpListenEndpoint) -> Result<()> {
-        let endpoint = endpoint.into_smoltcp();
         self.context
             .stack
             .with_mutable(|stack| {
@@ -115,12 +114,11 @@ impl TcpSocket {
     ///
     /// Return `ConnectionReset` if the connection ended before this call saw it. A new
     /// call on the closed socket listens again.
-    pub async fn accept(
-        &mut self,
-        address: Option<impl Into<IpAddress>>,
-        port: impl Into<Port>,
-    ) -> Result<()> {
-        let endpoint = IpListenEndpoint::new(address.map(Into::into), port.into());
+    pub async fn accept(&mut self, address: Option<impl Into<IpAddr>>, port: u16) -> Result<()> {
+        let endpoint = IpListenEndpoint {
+            addr: address.map(|address| address.into().into()),
+            port,
+        };
 
         if self.with(|s| s.state() == tcp::State::Closed).await {
             self.listen(endpoint).await?;
@@ -143,17 +141,13 @@ impl TcpSocket {
         Ok(())
     }
 
-    pub async fn connect(
-        &mut self,
-        address: impl Into<IpAddress>,
-        port: impl Into<Port>,
-    ) -> Result<()> {
-        let endpoint = IpEndpoint::new(address.into(), port.into()).into_smoltcp();
+    pub async fn connect(&mut self, address: impl Into<IpAddr>, port: u16) -> Result<()> {
+        let endpoint = (address.into(), port);
 
         self.context
             .stack
             .with_mutable(|stack| {
-                let local_port = stack.get_next_port().into_inner();
+                let local_port = stack.get_next_port();
 
                 let socket: &mut tcp::Socket<'static> = stack.sockets.get_mut(self.context.handle);
 
@@ -337,20 +331,20 @@ impl TcpSocket {
         self.with(tcp::Socket::recv_queue).await
     }
 
-    pub async fn get_local_endpoint(&self) -> Result<Option<(IpAddress, Port)>> {
+    pub async fn get_local_endpoint(&self) -> Result<Option<(IpAddr, u16)>> {
         let endpoint = self.with(tcp::Socket::local_endpoint).await;
 
-        Ok(endpoint.map(|e| (IpAddress::from_smoltcp(&e.addr), Port::from_inner(e.port))))
+        Ok(endpoint.map(|e| (e.addr.into(), e.port)))
     }
 
-    pub async fn get_remote_endpoint(&self) -> Result<Option<(IpAddress, Port)>> {
+    pub async fn get_remote_endpoint(&self) -> Result<Option<(IpAddr, u16)>> {
         let endpoint = self.with(tcp::Socket::remote_endpoint).await;
 
-        Ok(endpoint.map(|e| (IpAddress::from_smoltcp(&e.addr), Port::from_inner(e.port))))
+        Ok(endpoint.map(|e| (e.addr.into(), e.port)))
     }
 
     pub async fn set_keep_alive(&mut self, keep_alive: Option<Duration>) {
-        let keep_alive = keep_alive.map(Duration::into_smoltcp);
+        let keep_alive = keep_alive.map(Into::into);
         self.with_mutable(|socket| socket.set_keep_alive(keep_alive))
             .await
     }

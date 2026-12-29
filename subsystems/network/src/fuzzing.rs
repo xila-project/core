@@ -51,7 +51,7 @@ pub fn read_multicast_dns_answer(packet: &[u8], control: u8) {
     };
     if let Some(addresses) = crate::multicast_dns::message::query::read_answer(packet, kind) {
         assert!((1..=8).contains(&addresses.len()));
-        assert!(addresses.is_sorted_by_key(|address| matches!(address, crate::IpAddress::IPv6(_))));
+        assert!(addresses.is_sorted_by_key(|address| address.is_ipv6()));
     }
 }
 

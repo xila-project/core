@@ -64,7 +64,6 @@ pub(crate) mod support {
         blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex, signal::Signal,
     };
     use portable_atomic_util::Arc;
-    use smoltcp::phy::PacketMeta;
 
     use super::client::SERVER_PORT;
     use crate::UdpMetadata;
@@ -133,12 +132,7 @@ pub(crate) mod support {
                         assert_eq!(buffer[0], 0x23, "leap 0, version 4, mode 3");
                         let mut request = [0u8; 48];
                         request.copy_from_slice(&buffer[..48]);
-                        let metadata = UdpMetadata::new(
-                            remote.remote_address,
-                            remote.remote_port,
-                            None,
-                            PacketMeta::default(),
-                        );
+                        let metadata = UdpMetadata::from(remote.endpoint);
                         for response in answer(request) {
                             server_socket
                                 .write_to(&response, &metadata)
@@ -182,8 +176,9 @@ mod tests {
 
     use super::client::{Client, Failure};
     use super::support::*;
+    use crate::DnsQueryKind;
     use crate::tests::initialize;
-    use crate::{DnsQueryKind, IpAddress};
+    use core::net::IpAddr;
 
     /// Resolve `server` and run one exchange against its addresses.
     async fn exchange(
@@ -316,10 +311,7 @@ mod tests {
         let socket = client.ensure_socket(&mut adapter).await.unwrap();
         // The first address answers DENY; the second one is silent and burns
         // the rest of the shared deadline.
-        let addresses = [
-            IpAddress::new_ipv4([127, 0, 0, 1]),
-            IpAddress::new_ipv4([127, 0, 0, 2]),
-        ];
+        let addresses = [IpAddr::from([127, 0, 0, 1]), IpAddr::from([127, 0, 0, 2])];
         let result = client.exchange_addresses(&addresses, socket).await;
         assert_matches!(
             result,
@@ -352,10 +344,7 @@ mod tests {
 
         let mut adapter = None;
         let socket = client.ensure_socket(&mut adapter).await.unwrap();
-        let addresses = [
-            IpAddress::new_ipv4([127, 0, 0, 1]),
-            IpAddress::new_ipv4([127, 0, 0, 2]),
-        ];
+        let addresses = [IpAddr::from([127, 0, 0, 1]), IpAddr::from([127, 0, 0, 2])];
         let start = time_manager.monotonic_now();
         let exchange = client
             .exchange_addresses(&addresses, socket)
@@ -364,7 +353,7 @@ mod tests {
         let elapsed = time_manager.monotonic_now() - start;
         server_task.join().await;
 
-        assert_eq!(exchange.answered_from, IpAddress::new_ipv4([127, 0, 0, 2]));
+        assert_eq!(exchange.answered_from, IpAddr::from([127, 0, 0, 2]));
         assert!(
             elapsed < super::client::RESPONSE_TIMEOUT,
             "the silent first address did not consume the whole deadline: {elapsed:?}"

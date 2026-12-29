@@ -2,10 +2,11 @@ use crate::{
     ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, CHECK_DHCP_LEASE, GET_DHCP_STATE, GET_DNS_SERVER,
     GET_DNS_SERVER_COUNT, GET_HARDWARE_ADDRESS, GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT,
     GET_MAXIMUM_BURST_SIZE, GET_MAXIMUM_TRANSMISSION_UNIT, GET_ROUTE, GET_ROUTE_COUNT, GET_STATE,
-    IS_LINK_UP, IpAddress, IpAddressAbi, IpCidr, IpCidrAbi, MacAddress, OptionalUsizeAbi,
-    REMOVE_DNS_SERVER, REMOVE_IP_ADDRESS, REMOVE_ROUTE, Route, RouteAbi, SET_DHCP_STATE,
-    SET_HARDWARE_ADDRESS, SET_STATE, manager::stack::Stack,
+    IS_LINK_UP, IpAddressAbi, IpCidr, IpCidrAbi, MacAddress, OptionalUsizeAbi, REMOVE_DNS_SERVER,
+    REMOVE_IP_ADDRESS, REMOVE_ROUTE, Route, RouteAbi, SET_DHCP_STATE, SET_HARDWARE_ADDRESS,
+    SET_STATE, manager::stack::Stack,
 };
+use core::net::IpAddr;
 use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     DirectSynchronousOperations, MountOperations,
@@ -147,7 +148,7 @@ impl DirectBaseOperations for NetworkDevice {
                     );
                 }
                 ADD_DNS_SERVER::IDENTIFIER => {
-                    let dns_server = IpAddress::try_from(*ADD_DNS_SERVER::cast_input(input)?)?;
+                    let dns_server = IpAddr::try_from(*ADD_DNS_SERVER::cast_input(input)?)?;
                     stack
                         .add_dns_server(dns_server)
                         .map_err(|_| Kind::InputOutput)?;
@@ -301,9 +302,12 @@ mod tests {
         let enable = 1u8;
         let hardware_address = [0x02, 0x00, 0x00, 0x00, 0x00, 0x42];
         let dhcp_enable = 1u8;
-        let ip_address = IpCidrAbi::from(IpCidr::new_ipv4([192, 168, 1, 10], 24));
+        let ip_address = IpCidrAbi::from(IpCidr::new(
+            core::net::Ipv4Addr::new(192, 168, 1, 10).into(),
+            24,
+        ));
         let route = RouteAbi::from(Route::new_default_ipv4([192, 168, 1, 1]));
-        let dns_server = IpAddressAbi::from(IpAddress::new_ipv4([8, 8, 8, 8]));
+        let dns_server = IpAddressAbi::from(IpAddr::from([8, 8, 8, 8]));
         let index = 0usize;
 
         let mut state_output = 0u8;
@@ -659,43 +663,46 @@ mod tests {
         );
     }
 
-    #[test]
-    fn route_and_address_outputs_convert_back() {
-        let device = test_network_device();
-        let index = 0usize;
-        let mut output = RouteAbi::default();
-        if control(
-            &device,
-            GET_ROUTE::IDENTIFIER,
+    /// The value at `index` of a list of the interface.
+    fn read_command<C: ControlCommand<Input = usize>>(
+        device: &NetworkDevice,
+        _: C,
+        index: usize,
+    ) -> Result<C::Output>
+    where
+        C::Output: Default,
+    {
+        let mut output = C::Output::default();
+        control(
+            device,
+            C::IDENTIFIER,
             AnyByLayout::from(&index),
             AnyByLayout::from_mutable(&mut output),
-        )
-        .is_ok()
-        {
-            let _: Route = output.try_into().unwrap();
-        }
-        let mut address_output = IpAddressAbi::default();
-        if control(
-            &device,
-            GET_DNS_SERVER::IDENTIFIER,
-            AnyByLayout::from(&index),
-            AnyByLayout::from_mutable(&mut address_output),
-        )
-        .is_ok()
-        {
-            let _: IpAddress = address_output.try_into().unwrap();
-        }
-        let mut cidr_output = IpCidrAbi::default();
-        if control(
-            &device,
-            GET_IP_ADDRESS::IDENTIFIER,
-            AnyByLayout::from(&index),
-            AnyByLayout::from_mutable(&mut cidr_output),
-        )
-        .is_ok()
-        {
-            let _: IpCidr = cidr_output.try_into().unwrap();
-        }
+        )?;
+        Ok(output)
+    }
+
+    #[test]
+    fn routes_and_addresses_come_back_as_they_were_added() {
+        let device = test_network_device();
+        let address = IpAddr::from([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]);
+        let cidr = IpCidrAbi::from(IpCidr::new(address.into(), 64));
+        let route = RouteAbi::from(Route::new_default_ipv4([192, 168, 1, 1]));
+        let server = IpAddressAbi::from(address);
+        write_command(&device, ADD_IP_ADDRESS, &cidr).unwrap();
+        write_command(&device, ADD_ROUTE, &route).unwrap();
+        write_command(&device, ADD_DNS_SERVER, &server).unwrap();
+
+        assert_eq!(read_command(&device, GET_IP_ADDRESS, 0), Ok(cidr));
+        assert_eq!(read_command(&device, GET_ROUTE, 0), Ok(route));
+        assert_eq!(read_command(&device, GET_DNS_SERVER, 0), Ok(server));
+        let missing = Err(Kind::InvalidArgument);
+        assert_eq!(read_command(&device, GET_ROUTE, 1), missing);
+
+        let multicast = RouteAbi::from(Route::new_default_ipv4([224, 0, 0, 1]));
+        let refused = Err(Kind::InvalidArgument);
+        assert_eq!(write_command(&device, ADD_ROUTE, &multicast), refused);
+        assert_eq!(read_command(&device, GET_ROUTE, 1), missing);
     }
 
     /// The result of one command that writes a value.
@@ -712,18 +719,8 @@ mod tests {
         )
     }
 
-    fn add_address(device: &NetworkDevice, address: IpAddress) -> Result<()> {
-        let address = match address {
-            IpAddress::IPv4(address) => IpCidr::new_ipv4(address.into_inner(), 24),
-            address @ IpAddress::IPv6(_) => {
-                let IpAddressAbi { address, .. } = address.into();
-                let mut segments = [0u16; 8];
-                for (segment, bytes) in segments.iter_mut().zip(address.as_chunks::<2>().0) {
-                    *segment = u16::from_be_bytes(*bytes);
-                }
-                IpCidr::new_ipv6(segments, 64)
-            }
-        };
+    fn add_address(device: &NetworkDevice, address: IpAddr) -> Result<()> {
+        let address = IpCidr::new(address.into(), 24);
         write_command(device, ADD_IP_ADDRESS, &IpCidrAbi::from(address))
     }
 
@@ -731,8 +728,8 @@ mod tests {
     fn a_multicast_address_is_refused() {
         let device = test_network_device();
         for address in [
-            IpAddress::new_ipv4([224, 0, 0, 1]),
-            IpAddress::new_ipv6([0xff02, 0, 0, 0, 0, 0, 0, 1]),
+            IpAddr::from([224, 0, 0, 1]),
+            IpAddr::from([0xff02, 0, 0, 0, 0, 0, 0, 1]),
         ] {
             assert_eq!(add_address(&device, address), Err(Kind::InvalidArgument));
         }
@@ -742,7 +739,7 @@ mod tests {
     fn the_broadcast_address_is_refused() {
         let device = test_network_device();
         assert_eq!(
-            add_address(&device, IpAddress::new_ipv4([255; 4])),
+            add_address(&device, IpAddr::from([255; 4])),
             Err(Kind::InvalidArgument)
         );
     }
@@ -751,10 +748,10 @@ mod tests {
     fn only_the_ipv4_unspecified_address_is_accepted() {
         let device = test_network_device();
         assert_eq!(
-            add_address(&device, IpAddress::new_ipv6([0; 8])),
+            add_address(&device, IpAddr::from([0u16; 8])),
             Err(Kind::InvalidArgument)
         );
-        assert_eq!(add_address(&device, IpAddress::new_ipv4([0; 4])), Ok(()));
+        assert_eq!(add_address(&device, IpAddr::from([0; 4])), Ok(()));
     }
 
     #[test]

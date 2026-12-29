@@ -7,13 +7,13 @@ use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use smoltcp::{
-    phy::{Device, DeviceCapabilities, Loopback, Medium, PacketMeta, TxToken},
+    phy::{Device, DeviceCapabilities, Loopback, Medium, TxToken},
     time::Instant as SmoltcpInstant,
     wire::{EthernetFrame, EthernetProtocol, IpProtocol, Ipv4Packet, Ipv6Packet, UdpPacket},
 };
 
 use super::*;
-use crate::{IpAddress as Address, IpCidr as Prefix, UdpMetadata};
+use crate::UdpMetadata;
 
 /// The frames that the interface sent.
 type Frames = Mutex<CriticalSectionRawMutex, RefCell<Vec<Vec<u8>>>>;
@@ -75,13 +75,13 @@ const OWN: [u8; 4] = [127, 0, 0, 1];
 const PEER: [u8; 4] = [127, 0, 0, 2];
 const SILENT: [u8; 4] = [127, 0, 0, 9];
 
-fn group() -> Address {
-    Address::from_smoltcp(&IPV4_GROUP.into())
+fn group() -> IpAddress {
+    IPV4_GROUP.into()
 }
 
 /// A manager with one interface, named `name`, with these prefixes, and the
 /// responder on it. Each test needs its own name.
-async fn link(name: &'static str, prefixes: &[Prefix], services: Services) -> Link {
+async fn link(name: &'static str, prefixes: &[IpCidr], services: Services) -> Link {
     let sent: &'static Frames = Box::leak(Box::new(Mutex::new(RefCell::new(Vec::new()))));
     let device = Tap {
         device: Loopback::new(Medium::Ethernet),
@@ -96,7 +96,7 @@ async fn link(name: &'static str, prefixes: &[Prefix], services: Services) -> Li
     let addresses = socket.interface_addresses().await;
     assert!(join_groups(&socket, &addresses).await);
     let mut peer = network.new_udp_socket(1024, 64, 1, 4, None).await.unwrap();
-    peer.bind(Port::from_inner(PORT)).await.unwrap();
+    peer.bind(PORT).await.unwrap();
 
     Link {
         responder: Responder {
@@ -117,8 +117,8 @@ async fn link(name: &'static str, prefixes: &[Prefix], services: Services) -> Li
     }
 }
 
-fn ipv4_prefix() -> [Prefix; 2] {
-    [Prefix::new_ipv4(OWN, 8), Prefix::new_ipv4(PEER, 8)]
+fn ipv4_prefix() -> [IpCidr; 2] {
+    [OWN, PEER].map(|address| IpCidr::new(core::net::IpAddr::from(address).into(), 8))
 }
 
 /// A question about `test-host.local`.
@@ -134,13 +134,15 @@ fn question_for(name: &[u8], question_type: u8, unicast: bool) -> Vec<u8> {
     packet
 }
 
-async fn send_from(socket: &mut UdpSocket, source: [u8; 4], destination: Address, packet: &[u8]) {
-    let metadata = UdpMetadata::new(
-        destination,
-        Port::from_inner(PORT),
-        Some(source.into()),
-        PacketMeta::default(),
-    );
+fn metadata(source: impl Into<core::net::IpAddr>, destination: IpAddress) -> UdpMetadata {
+    UdpMetadata {
+        local_address: Some(source.into().into()),
+        ..(destination, PORT).into()
+    }
+}
+
+async fn send_from(socket: &mut UdpSocket, source: [u8; 4], destination: IpAddress, packet: &[u8]) {
+    let metadata = metadata(source, destination);
     socket.write_to(packet, &metadata).await.unwrap();
 }
 
@@ -187,12 +189,7 @@ async fn ask_and_stay_silent(link: &mut Link) {
         .unwrap();
     silent.bind_ephemeral().await.unwrap();
     // A query from another port gets a unicast answer.
-    let metadata = UdpMetadata::new(
-        group(),
-        Port::from_inner(PORT),
-        Some(SILENT.into()),
-        PacketMeta::default(),
-    );
+    let metadata = metadata(SILENT, group());
     silent
         .write_to(&question(1, false), &metadata)
         .await
@@ -249,19 +246,11 @@ async fn a_probe_is_not_answered_behind_a_silent_host() {
 #[task::test]
 async fn an_answer_on_one_group_does_not_delay_the_other_group() {
     let local = core::net::Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
-    let prefixes = [
-        Prefix::new_ipv4(OWN, 8),
-        Prefix::new_ipv6(local.segments(), 64),
-    ];
+    let prefixes = [ipv4_prefix()[0], IpCidr::new(local.into(), 64)];
     let mut link = link("families0", &prefixes, Services::default()).await;
 
     send_from(&mut link.peer, PEER, group(), &question(1, false)).await;
-    let metadata = UdpMetadata::new(
-        Address::from_smoltcp(&IPV6_GROUP.into()),
-        Port::from_inner(PORT),
-        Some(Address::from_smoltcp(&local.into())),
-        PacketMeta::default(),
-    );
+    let metadata = metadata(local, IPV6_GROUP.into());
     link.peer
         .write_to(&question(1, false), &metadata)
         .await

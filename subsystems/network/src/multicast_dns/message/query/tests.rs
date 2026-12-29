@@ -61,7 +61,7 @@ fn an_answer_has_a_limited_number_of_addresses_and_ipv4_first() {
         ("host", TYPE_AAAA, 120, &ipv6),
     ];
     records.extend(ipv4.iter().map(|data| ("host", TYPE_A, 10, &data[..])));
-    let mut expected: Vec<IpAddress> = ipv4[..4].iter().map(IpAddress::from).collect();
+    let mut expected: Vec<IpAddr> = ipv4[..4].iter().copied().map(IpAddr::from).collect();
     expected.push(ipv6.into());
     assert_eq!(query.read(&response(IDENTIFIER, &records)), Some(expected));
 }
