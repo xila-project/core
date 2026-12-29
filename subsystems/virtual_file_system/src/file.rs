@@ -415,13 +415,6 @@ impl<'a> File<'a> {
         crate::operation::read(&mut self.0, buffer, offset).await
     }
 
-    pub async fn read_until(&mut self, buffer: &mut [u8], delimiter: &[u8]) -> Result<usize> {
-        if self.nonblocking() {
-            return self.0.read_until(buffer, delimiter);
-        }
-        crate::operation::read_until(&mut self.0, buffer, delimiter).await
-    }
-
     pub async fn read_to_end(&mut self, buffer: &mut Vec<u8>, chunk_size: usize) -> Result<usize> {
         if chunk_size == 0 {
             return Err(Kind::InvalidArgument);

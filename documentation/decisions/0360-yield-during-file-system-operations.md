@@ -51,9 +51,9 @@ Place one lock-safe cooperative yield budget inside `VirtualFileSystem`
     asynchronous `Directory::read`, and each asynchronous `File::flush` on a
     regular file or block device.
   - `ceil(bytes / 4096)` units, clamped to `1..=8`, for each asynchronous
-    `File::read`, `File::read_at`, `File::read_until`, `File::write`, and
-    `File::write_at` on a regular file or block device. The 4,096-byte block
-    matches the erase block of internal flash memories that Xila supports.
+    `File::read`, `File::read_at`, `File::write`, and `File::write_at` on a
+    regular file or block device. The 4,096-byte block matches the erase block
+    of internal flash memories that Xila supports.
   - Pipes and character devices are not charged because they already suspend
     when empty or full.
   - `File::write_to_path` bounds each internal `File::write` slice to
@@ -103,7 +103,7 @@ Place one lock-safe cooperative yield budget inside `VirtualFileSystem`
   the future again immediately and completes without deadlocking, including on
   `wasm32` where `task::yield_now()` relies on a JavaScript `MessageChannel` or
   a 10 ms WASI timer.
-- **Future layout and code size.** `operation::{read, read_until, write, flush}`
+- **Future layout and code size.** `operation::{read, write, flush}`
   return `poll_fn` futures directly instead of wrapping `poll_fn` inside an
   `async fn`, and store the `pending_yield` flag in the existing padding of
   `Guard`. `YieldThen::poll` and `VirtualFileSystem::{read_file_systems,

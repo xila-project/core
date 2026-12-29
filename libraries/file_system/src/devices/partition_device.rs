@@ -173,26 +173,6 @@ impl<'a, D: DirectBaseOperations> DirectBaseOperations for PartitionDevice<'a, D
         DirectBaseOperations::write(self.base_device, cx, &buffer[..length], position)
     }
 
-    fn write_pattern(
-        &self,
-        cx: &mut core::task::Context<'_>,
-        pattern: &[u8],
-        count: usize,
-        absolute_position: Size,
-    ) -> core::task::Poll<Result<usize>> {
-        let Some(position) = self.get_device_position(absolute_position) else {
-            return core::task::Poll::Ready(Ok(0));
-        };
-        if pattern.is_empty() {
-            return core::task::Poll::Ready(Ok(0));
-        }
-        let count = count.min(
-            self.get_total_buffer_length(absolute_position, pattern.len().saturating_mul(count))
-                / pattern.len(),
-        );
-        DirectBaseOperations::write_pattern(self.base_device, cx, pattern, count, position)
-    }
-
     fn set_position(&self, current_position: Size, position: &Position) -> Result<Size> {
         let position = block_device::set_position(current_position, position, self.size)?;
 

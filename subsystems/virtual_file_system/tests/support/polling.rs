@@ -188,27 +188,6 @@ async fn vfs_read_to_end_keeps_bytes_and_cursor_across_waits() {
 }
 
 #[task::test]
-async fn vfs_read_until_waits_for_first_byte_and_returns_available_progress() {
-    let (_, vfs) = initialize().await;
-    let (mut reader, mut writer) = File::create_unnamed_pipe(vfs, 8, StateFlags::empty()).unwrap();
-    let (count, waker) = counter();
-    let mut cx = Context::from_waker(&waker);
-    let mut output = [0; 8];
-    {
-        let mut read = pin!(reader.read_until(&mut output, b"\r\n"));
-        assert!(read.as_mut().poll(&mut cx).is_pending());
-        assert_eq!(count.0.load(Ordering::SeqCst), 0);
-        writer.write(b"ab\r\nx").await.unwrap();
-        assert_eq!(read.as_mut().poll(&mut cx), Poll::Ready(Ok(4)));
-    }
-    assert_eq!(&output[..4], b"ab\r\n");
-    assert_eq!(reader.read_until(&mut output, b"\r\n").await.unwrap(), 1);
-    assert_eq!(output[0], b'x');
-    assert_eq!(reader.set_position(&Position::Current(0)).await.unwrap(), 5);
-    assert!(reader.read_until(&mut output, b"").await.is_err());
-}
-
-#[task::test]
 async fn vfs_steady_state_poll_wake_and_cancel_allocate_nothing() {
     let (_, vfs) = initialize().await;
     let (reader, mut writer) = File::create_unnamed_pipe(vfs, 1, StateFlags::empty()).unwrap();

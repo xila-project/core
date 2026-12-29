@@ -51,26 +51,6 @@ pub trait SynchronousOperations: BaseOperations {
         input: &AnyByLayout,
         output: &mut AnyByLayout,
     ) -> Result<()>;
-    fn read_until_sync(
-        &self,
-        context: &mut Context,
-        buffer: &mut [u8],
-        absolute_position: Size,
-        delimiter: &[u8],
-    ) -> Result<usize>;
-    fn write_pattern_sync(
-        &self,
-        context: &mut Context,
-        pattern: &[u8],
-        count: usize,
-        absolute_position: Size,
-    ) -> Result<usize>;
-    fn write_vectored_sync(
-        &self,
-        context: &mut Context,
-        buffers: &[&[u8]],
-        absolute_position: Size,
-    ) -> Result<usize>;
 }
 
 impl<T: BaseOperations + ?Sized> SynchronousOperations for T {
@@ -114,41 +94,6 @@ impl<T: BaseOperations + ?Sized> SynchronousOperations for T {
         self.cancel_operation(context, Operation::Control);
         immediate(result)
     }
-    fn read_until_sync(
-        &self,
-        context: &mut Context,
-        buffer: &mut [u8],
-        absolute_position: Size,
-        delimiter: &[u8],
-    ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(PROBE_WAKER);
-        let result = self.read_until(context, &mut cx, buffer, absolute_position, delimiter);
-        self.cancel_operation(context, Operation::Read);
-        immediate(result)
-    }
-    fn write_pattern_sync(
-        &self,
-        context: &mut Context,
-        pattern: &[u8],
-        count: usize,
-        absolute_position: Size,
-    ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(PROBE_WAKER);
-        let result = self.write_pattern(context, &mut cx, pattern, count, absolute_position);
-        self.cancel_operation(context, Operation::Write);
-        immediate(result)
-    }
-    fn write_vectored_sync(
-        &self,
-        context: &mut Context,
-        buffers: &[&[u8]],
-        absolute_position: Size,
-    ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(PROBE_WAKER);
-        let result = self.write_vectored(context, &mut cx, buffers, absolute_position);
-        self.cancel_operation(context, Operation::Write);
-        immediate(result)
-    }
 }
 
 /// Synchronous adapters of [`DirectBaseOperations`]; see [`SynchronousOperations`].
@@ -162,19 +107,6 @@ pub trait DirectSynchronousOperations: DirectBaseOperations {
         input: &AnyByLayout,
         output: &mut AnyByLayout,
     ) -> Result<()>;
-    fn read_until_sync(
-        &self,
-        buffer: &mut [u8],
-        absolute_position: Size,
-        delimiter: &[u8],
-    ) -> Result<usize>;
-    fn write_pattern_sync(
-        &self,
-        pattern: &[u8],
-        count: usize,
-        absolute_position: Size,
-    ) -> Result<usize>;
-    fn write_vectored_sync(&self, buffers: &[&[u8]], absolute_position: Size) -> Result<usize>;
 }
 
 impl<T: DirectBaseOperations + ?Sized> DirectSynchronousOperations for T {
@@ -205,34 +137,6 @@ impl<T: DirectBaseOperations + ?Sized> DirectSynchronousOperations for T {
         let mut cx = TaskContext::from_waker(PROBE_WAKER);
         let result = self.control(&mut cx, command, input, output);
         self.cancel_operation(Operation::Control);
-        immediate(result)
-    }
-    fn read_until_sync(
-        &self,
-        buffer: &mut [u8],
-        absolute_position: Size,
-        delimiter: &[u8],
-    ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(PROBE_WAKER);
-        let result = self.read_until(&mut cx, buffer, absolute_position, delimiter);
-        self.cancel_operation(Operation::Read);
-        immediate(result)
-    }
-    fn write_pattern_sync(
-        &self,
-        pattern: &[u8],
-        count: usize,
-        absolute_position: Size,
-    ) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(PROBE_WAKER);
-        let result = self.write_pattern(&mut cx, pattern, count, absolute_position);
-        self.cancel_operation(Operation::Write);
-        immediate(result)
-    }
-    fn write_vectored_sync(&self, buffers: &[&[u8]], absolute_position: Size) -> Result<usize> {
-        let mut cx = TaskContext::from_waker(PROBE_WAKER);
-        let result = self.write_vectored(&mut cx, buffers, absolute_position);
-        self.cancel_operation(Operation::Write);
         immediate(result)
     }
 }
@@ -336,18 +240,6 @@ mod tests {
             ),
             Err(Kind::Unsupported)
         );
-        assert_eq!(
-            SynchronousOperations::read_until_sync(&device, &mut context, &mut buffer, 0, b"\n"),
-            Ok(1)
-        );
-        assert_eq!(
-            SynchronousOperations::write_pattern_sync(&device, &mut context, b"ab", 2, 0),
-            Ok(4)
-        );
-        assert_eq!(
-            SynchronousOperations::write_vectored_sync(&device, &mut context, &[b"xy", b"z"], 0),
-            Ok(3)
-        );
 
         assert_eq!(
             DirectSynchronousOperations::read_sync(&device, &mut buffer, 0),
@@ -367,24 +259,11 @@ mod tests {
             ),
             Err(Kind::Unsupported)
         );
-        assert_eq!(
-            DirectSynchronousOperations::read_until_sync(&device, &mut buffer, 0, b"\n"),
-            Ok(1)
-        );
-        assert_eq!(
-            DirectSynchronousOperations::write_pattern_sync(&device, b"ab", 2, 0),
-            Ok(4)
-        );
-        assert_eq!(
-            DirectSynchronousOperations::write_vectored_sync(&device, &[b"xy", b"z"], 0),
-            Ok(3)
-        );
 
-        // No call used a task waker, and each of the 14 adapter calls cancelled once.
-        // The probe total is also 14 by coincidence: `flush` and `control` record no
-        // probe, and some adapters poll the device more than once.
-        assert_eq!(device.probes.load(Ordering::SeqCst), 14);
+        // No call used a task waker, and each of the 8 adapter calls cancelled once.
+        // `flush` and `control` record no probe.
+        assert_eq!(device.probes.load(Ordering::SeqCst), 4);
         assert_eq!(device.tasks.load(Ordering::SeqCst), 0);
-        assert_eq!(device.cancellations.load(Ordering::SeqCst), 14);
+        assert_eq!(device.cancellations.load(Ordering::SeqCst), 8);
     }
 }
