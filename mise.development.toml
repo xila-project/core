@@ -19,12 +19,12 @@ rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = 
 ], mr_boxington = true }
 "mr-boxington" = "1.26.0"
 
-[task_templates."dev:rust-browser-lint".tools]
+[task_templates."dev:rust-wasi-lint".tools]
 rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
   "clippy",
   "rustfmt",
 ], targets = [
-  "wasm32-unknown-unknown",
+  "wasm32-wasip1",
 ], mr_boxington = true }
 "mr-boxington" = "1.26.0"
 
@@ -106,7 +106,7 @@ extends = "dev:node"
 extends = "dev:rust"
 
 [tasks."check:guest"]
-extends = "dev:rust-browser"
+extends = "dev:rust-wasi"
 
 [tasks."localization:host-check"]
 extends = "dev:rust"
@@ -115,7 +115,7 @@ extends = "dev:rust"
 extends = "dev:rust-lint"
 
 [tasks."clippy:guest"]
-extends = "dev:rust-browser-lint"
+extends = "dev:rust-wasi-lint"
 
 [tasks."docs:host"]
 extends = "dev:rust"
