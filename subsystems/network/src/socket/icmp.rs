@@ -158,6 +158,13 @@ impl IcmpSocket {
             return Err(Kind::InvalidArgument);
         }
 
+        // The packet also has a header, for IPv4 and for IPv6.
+        const HEADER_SIZE: usize = 8;
+        let capacity = self.get_payload_write_capacity().await;
+        if payload_size > capacity.saturating_sub(HEADER_SIZE) {
+            return Err(Kind::WouldBlock);
+        }
+
         let mut echo_payload = vec![0u8; payload_size];
         let start_time = self.context.stack.time_manager().monotonic_now();
 
@@ -444,5 +451,26 @@ mod argument_tests {
             socket.write_to(&packet, [0; 4]).await,
             Err(Kind::DestinationRequired)
         );
+    }
+
+    #[task::test]
+    async fn ping_checks_the_payload_size_before_the_allocation() {
+        let socket = initialize()
+            .await
+            .new_icmp_socket(256, 256, 1, 1, Some("loopback0"))
+            .await
+            .unwrap();
+        for (payload_size, error) in [
+            (248, Kind::TimedOut),
+            (249, Kind::WouldBlock),
+            (usize::MAX, Kind::WouldBlock),
+        ] {
+            let timeout = Duration::from_millis(1);
+            let address = IpAddr::from([127, 0, 0, 1]);
+            assert_eq!(
+                socket.ping(address, 0, 1, timeout, payload_size).await,
+                Err(error)
+            );
+        }
     }
 }
