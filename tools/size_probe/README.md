@@ -82,7 +82,9 @@ static RAM. These totals exclude other allocated sections such as
 Each feature set can grow by up to 1,024 bytes of flash and must stay within
 1,024 bytes below the flash baseline. Static RAM must match the checked-in
 baseline with no growth and no decrease, because a baseline that is too large
-hides later growth.
+hides later growth. In the merge queue and on `main`, only growth fails: the queue adds the
+decreases of several pull requests, and none of them can record the sum. The
+next pull request then records the new sizes.
 
 The committed `tools/size_probe/baseline.json` records the sizes that the
 Bare metal job measures on the GitHub hosted runner. The job summary prints
