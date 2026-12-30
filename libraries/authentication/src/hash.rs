@@ -12,7 +12,7 @@ use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 use zeroize::Zeroize;
 
-use crate::{Error, RANDOM_DEVICE_PATH, Result};
+use crate::{RANDOM_DEVICE_PATH, Result};
 
 const ALGORITHM: &str = "pbkdf2-sha256";
 // Core #1164 measured 10,855 Thumb instructions per iteration. At
@@ -40,9 +40,7 @@ pub(crate) async fn generate_salt(
     task: TaskIdentifier,
 ) -> Result<String> {
     let mut random = [0; SALT_LENGTH];
-    File::read_slice_from_path(virtual_file_system, task, RANDOM_DEVICE_PATH, &mut random)
-        .await
-        .map_err(Error::FailedToReadRandomDevice)?;
+    File::read_slice_from_path(virtual_file_system, task, RANDOM_DEVICE_PATH, &mut random).await?;
 
     Ok(encode_salt(&random))
 }

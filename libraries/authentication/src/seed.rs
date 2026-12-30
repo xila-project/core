@@ -1,7 +1,7 @@
 //! First installation of a device: the `sudo` group for the first account.
 use crate::{
-    ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, USERS_FOLDER_PATH, holds_account,
-    load_groups, load_users,
+    ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, USERS_FOLDER_PATH, exists,
+    holds_account, load_groups, load_users, remove_if_exists,
 };
 /// Marker for an explicitly provisioned reference image. Not application metadata.
 pub const SEED_PENDING_PATH: &str = "/system/accounts/.seed-pending";
@@ -37,16 +37,13 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
             let mut length = 0;
             // A longer file fills `data`, so it is not equal to the content.
             while length < data.len() {
-                let read = file
-                    .read(&mut data[length..])
-                    .await
-                    .map_err(Error::FailedToReadUserFile)?;
+                let read = file.read(&mut data[length..]).await?;
                 if read == 0 {
                     break;
                 }
                 length += read;
             }
-            file.close(vfs).await.map_err(Error::FailedToCloseFile)?;
+            file.close(vfs).await?;
             // An error would stop the boot.
             let valid = &data[..length] == SEED_PENDING_CONTENT;
             if !valid {
@@ -55,7 +52,7 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
             valid
         }
         Err(io_error::Kind::NotFound) => false,
-        Err(error) => return Err(Error::FailedToReadUserFile(error)),
+        Err(error) => return Err(Error::FileSystem(error)),
     };
     let mut pending = true;
     if !marked {
@@ -74,10 +71,7 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
     let seeded = pending && seed_sudo_group(context, &mut buffer).await?;
     load_users(context, &mut buffer).await?;
     if seeded {
-        match vfs.remove(task, &SEED_PENDING_PATH).await {
-            Ok(()) | Err(io_error::Kind::NotFound) => {}
-            Err(error) => return Err(Error::FailedToWriteUserFile(error)),
-        }
+        remove_if_exists(context, SEED_PENDING_PATH).await?;
     }
     Ok(())
 }
@@ -85,12 +79,11 @@ pub async fn initialize_seeded(context: &Context<'_>) -> Result<()> {
 async fn seed_sudo_group(context: &Context<'_>, buffer: &mut Vec<u8>) -> Result<bool> {
     let group_id = SUDO_GROUP_IDENTIFIER;
     let group_path = crate::group::get_group_file_path(SUDO_GROUP_NAME)?;
-    if exists(context, group_path.as_str()).await? {
+    if exists(context, &group_path).await? {
         let group = match crate::group::read_group_file(context, buffer, SUDO_GROUP_NAME).await {
             Ok(group) => group,
             Err(
-                error @ (Error::FailedToReadGroupFile(io_error::Kind::FileTooLarge)
-                | Error::FailedToParseGroupFile(_)),
+                error @ (Error::FileSystem(io_error::Kind::FileTooLarge) | Error::InvalidRecord),
             ) => {
                 log::warning!("Seed installation remains pending: {error}");
                 return Ok(false);
@@ -115,8 +108,7 @@ pub(crate) async fn create_sudo_group(context: &Context<'_>) -> Result<()> {
     let group_id = SUDO_GROUP_IDENTIFIER;
     context
         .users_manager
-        .add_group(group_id, SUDO_GROUP_NAME, &[])
-        .map_err(Error::FailedToAddGroup)?;
+        .add_group(group_id, SUDO_GROUP_NAME, &[])?;
     let group = crate::group::Group::new(group_id.as_u16(), SUDO_GROUP_NAME.into(), Vec::new());
     let path = crate::group::get_group_file_path(SUDO_GROUP_NAME)?;
     crate::atomic_write(
@@ -126,12 +118,4 @@ pub(crate) async fn create_sudo_group(context: &Context<'_>) -> Result<()> {
         miniserde::json::to_string(&group).as_bytes(),
     )
     .await
-}
-
-async fn exists(context: &Context<'_>, path: &str) -> Result<bool> {
-    match context.virtual_file_system.get_statistics(&path).await {
-        Ok(_) => Ok(true),
-        Err(io_error::Kind::NotFound) => Ok(false),
-        Err(error) => Err(Error::FailedToReadUserFile(error)),
-    }
 }

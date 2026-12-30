@@ -159,10 +159,10 @@ fn refuses_what_account_creation_refuses() {
     assert_matches!(error("owner", &empty), Some(Error::EmptyPassword));
     assert_matches!(
         error("root", &password),
-        Some(Error::FailedToCreateUser(users::Error::DuplicateUserName))
+        Some(Error::Users(users::Error::DuplicateUserName))
     );
     assert_matches!(
         error("sudo", &password),
-        Some(Error::FailedToAddGroup(users::Error::DuplicateGroupName))
+        Some(Error::Users(users::Error::DuplicateGroupName))
     );
 }

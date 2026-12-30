@@ -50,4 +50,4 @@ their own errors with a more precise text. They use the same check.
 
 A caller that compares the error of `local_time::set`, `Manager::save_configuration`,
 `format_block_device` or `crash::persistence::clear` must use `OperationNotPermitted`. The two resets of
-`xila-authentication` give this kind in `FailedToWriteUserFile`.
+`xila-authentication` give the task error `OperationNotPermitted` in `Error::Task`.
