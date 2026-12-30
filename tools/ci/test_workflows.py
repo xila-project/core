@@ -475,6 +475,22 @@ class WorkflowPolicy(unittest.TestCase):
         locked = {package["version"] for package in packages if package["name"] == "wasm-bindgen"}
         self.assertEqual(locked, {pinned}, "update `wasm_bindgen_version` in mise.toml with Cargo.lock")
 
+    def test_localization_command_matches_the_locked_embedded_i18n_crate(self):
+        pinned = tomllib.loads((ROOT / "mise.toml").read_text())["vars"]["embedded_i18n_version"]
+        packages = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+        locked = {package["version"] for package in packages if package["name"] == "embedded-i18n"}
+        self.assertEqual(locked, {pinned}, "update `embedded_i18n_version` in mise.toml with Cargo.lock")
+
+    def test_each_locales_directory_has_the_same_catalogs(self):
+        listed = subprocess.check_output(["git", "ls-files", "*/locales/*.json"], cwd=ROOT, text=True)
+        catalogs = {}
+        for path in map(pathlib.Path, listed.splitlines()):
+            catalogs.setdefault(path.parent.as_posix(), set()).add(path.name)
+        self.assertTrue(catalogs)
+        every = set().union(*catalogs.values())
+        missing = {directory: sorted(every - names) for directory, names in catalogs.items() if every - names}
+        self.assertEqual(missing, {}, "add the missing catalogs")
+
     def test_graphics_inttypes_shim_yields_to_a_c_library(self):
         """Hosted bare-metal toolchains (ESP-IDF, NuttX, Zephyr) ship <inttypes.h>.
 

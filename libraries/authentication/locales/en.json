@@ -1,23 +1,23 @@
 {
   "errors": {
+    "account_already_exists": "An account already exists",
+    "empty_password": "The password must not be empty",
+    "home_removal_incomplete": "The home directory is not fully removed yet. Delete the account again.",
+    "invalid_group_name": "Invalid group name",
     "invalid_password": "Invalid password",
+    "invalid_record": "Damaged account or group record",
     "invalid_user_home": "Invalid user home",
     "invalid_user_name": "Invalid user name",
-    "invalid_record": "Damaged account or group record",
-    "unsupported_user_record_version": "Unsupported user record version",
-    "user_home_already_used": "User home already used",
-    "login_disabled": "Login is disabled for this account.",
-    "password_not_set": "The account has no password. Set a new password.",
-    "empty_password": "The password must not be empty",
-    "password_already_set": "The account already has a password",
-    "account_already_exists": "An account already exists",
-    "permission_denied": "Only root can manage accounts and groups",
-    "unknown_account": "No account has this name",
-    "unknown_group": "No group has this name",
     "last_sudo_member": "The last sudo member that can log in cannot be removed or disabled",
+    "login_disabled": "Login is disabled for this account.",
+    "password_already_set": "The account already has a password",
+    "password_not_set": "The account has no password. Set a new password.",
+    "permission_denied": "Only root can manage accounts and groups",
     "primary_group": "The group is the primary group of an account",
     "reserved_group": "This group is reserved",
-    "invalid_group_name": "Invalid group name",
-    "home_removal_incomplete": "The home directory is not fully removed yet. Delete the account again."
+    "unknown_account": "No account has this name",
+    "unknown_group": "No group has this name",
+    "unsupported_user_record_version": "Unsupported user record version",
+    "user_home_already_used": "User home already used"
   }
 }

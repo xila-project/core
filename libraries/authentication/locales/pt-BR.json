@@ -1,23 +1,23 @@
 {
   "errors": {
+    "account_already_exists": "Já existe uma conta",
+    "empty_password": "A senha não pode ficar vazia",
+    "home_removal_incomplete": "O diretório pessoal ainda não foi removido por completo. Exclua a conta novamente.",
+    "invalid_group_name": "Nome de grupo inválido",
     "invalid_password": "Senha inválida",
+    "invalid_record": "Registro de conta ou de grupo danificado",
     "invalid_user_home": "Pasta pessoal do usuário inválida",
     "invalid_user_name": "Nome de usuário inválido",
-    "invalid_record": "Registro de conta ou de grupo danificado",
-    "unsupported_user_record_version": "Versão do registro de usuário não suportada",
-    "user_home_already_used": "A pasta pessoal já está em uso",
-    "login_disabled": "O acesso a esta conta está desativado.",
-    "password_not_set": "A conta não tem senha. Defina uma nova senha.",
-    "empty_password": "A senha não pode ficar vazia",
-    "password_already_set": "A conta já tem uma senha",
-    "account_already_exists": "Já existe uma conta",
-    "permission_denied": "Somente root pode gerenciar contas e grupos",
-    "unknown_account": "Nenhuma conta tem este nome",
-    "unknown_group": "Nenhum grupo tem este nome",
     "last_sudo_member": "O último membro do sudo que pode entrar não pode ser removido nem desativado",
+    "login_disabled": "O acesso a esta conta está desativado.",
+    "password_already_set": "A conta já tem uma senha",
+    "password_not_set": "A conta não tem senha. Defina uma nova senha.",
+    "permission_denied": "Somente root pode gerenciar contas e grupos",
     "primary_group": "O grupo é o grupo principal de uma conta",
     "reserved_group": "Este grupo é reservado",
-    "invalid_group_name": "Nome de grupo inválido",
-    "home_removal_incomplete": "O diretório pessoal ainda não foi removido por completo. Exclua a conta novamente."
+    "unknown_account": "Nenhuma conta tem este nome",
+    "unknown_group": "Nenhum grupo tem este nome",
+    "unsupported_user_record_version": "Versão do registro de usuário não suportada",
+    "user_home_already_used": "A pasta pessoal já está em uso"
   }
 }

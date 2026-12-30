@@ -1,23 +1,23 @@
 {
   "errors": {
+    "account_already_exists": "Ya existe una cuenta",
+    "empty_password": "La contraseña no puede estar vacía",
+    "home_removal_incomplete": "El directorio personal aún no se ha eliminado por completo. Elimine la cuenta de nuevo.",
+    "invalid_group_name": "Nombre de grupo no válido",
     "invalid_password": "Contraseña incorrecta",
+    "invalid_record": "Registro de cuenta o de grupo dañado",
     "invalid_user_home": "Carpeta personal del usuario no válida",
     "invalid_user_name": "Nombre de usuario no válido",
-    "invalid_record": "Registro de cuenta o de grupo dañado",
-    "unsupported_user_record_version": "Versión del registro de usuario no compatible",
-    "user_home_already_used": "La carpeta personal ya está en uso",
-    "login_disabled": "El inicio de sesión está deshabilitado para esta cuenta.",
-    "password_not_set": "La cuenta no tiene contraseña. Defina una contraseña nueva.",
-    "empty_password": "La contraseña no puede estar vacía",
-    "password_already_set": "La cuenta ya tiene una contraseña",
-    "account_already_exists": "Ya existe una cuenta",
-    "permission_denied": "Solo root puede gestionar cuentas y grupos",
-    "unknown_account": "Ninguna cuenta tiene este nombre",
-    "unknown_group": "Ningún grupo tiene este nombre",
     "last_sudo_member": "El último miembro de sudo que puede iniciar sesión no se puede quitar ni desactivar",
+    "login_disabled": "El inicio de sesión está deshabilitado para esta cuenta.",
+    "password_already_set": "La cuenta ya tiene una contraseña",
+    "password_not_set": "La cuenta no tiene contraseña. Defina una contraseña nueva.",
+    "permission_denied": "Solo root puede gestionar cuentas y grupos",
     "primary_group": "El grupo es el grupo principal de una cuenta",
     "reserved_group": "Este grupo está reservado",
-    "invalid_group_name": "Nombre de grupo no válido",
-    "home_removal_incomplete": "El directorio personal aún no se ha eliminado por completo. Elimine la cuenta de nuevo."
+    "unknown_account": "Ninguna cuenta tiene este nombre",
+    "unknown_group": "Ningún grupo tiene este nombre",
+    "unsupported_user_record_version": "Versión del registro de usuario no compatible",
+    "user_home_already_used": "La carpeta personal ya está en uso"
   }
 }

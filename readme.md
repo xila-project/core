@@ -133,7 +133,7 @@ JP subset. Continuous integration does not build the Japanese locale
 [Japanese build notes](subsystems/graphics/fonts/README.md#japanese-builds).
 
 See [localized build and contribution instructions](tools/localization/README.md) for
-validation commands, translation review and artifact compatibility.
+validation commands, translation review and artifact compatibility. After a conflict in a catalog, keep the messages of both sides, then run `mise run localization:lint -- --fix` to sort the keys again.
 
 ## Graphics theme
 

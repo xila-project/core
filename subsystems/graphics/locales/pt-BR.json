@@ -1,38 +1,38 @@
 {
   "dialog": {
     "button": {
-      "ok": "OK",
       "cancel": "Cancelar",
-      "yes": "Sim",
-      "no": "Não"
+      "no": "Não",
+      "ok": "OK",
+      "yes": "Sim"
     }
   },
   "errors": {
     "already_in_use": "Já em uso",
     "already_initialized": "Já inicializado",
+    "device_failure": "Falha do dispositivo",
     "failed_to_create_object": "Não foi possível criar o objeto",
     "failed_to_get_resolution": "Não foi possível obter a resolução",
     "failed_to_register": "Não foi possível registrar",
-    "invalid_reference": "Referência inválida",
     "invalid_parameter": "Parâmetro inválido",
+    "invalid_reference": "Referência inválida",
     "invalid_window_identifier": "Identificador de janela inválido",
     "not_available": "Indisponível",
     "not_initialized": "Não inicializado",
     "not_registered": "Não registrado",
     "out_of_memory": "Memória esgotada",
-    "device_failure": "Falha do dispositivo",
     "unsupported": "Não suportado"
   },
   "file_browser": {
     "cancel": "Cancelar",
+    "empty": "Pasta vazia",
     "error": "Não foi possível selecionar o caminho",
-    "open": "Abrir",
-    "save": "Salvar",
-    "select_directory": "Selecionar pasta",
     "file_name": "Nome do arquivo",
     "folder_name": "Nome da nova pasta",
-    "empty": "Pasta vazia",
+    "open": "Abrir",
     "replace": "Substituir",
-    "replace_question": "Substituir o arquivo?"
+    "replace_question": "Substituir o arquivo?",
+    "save": "Salvar",
+    "select_directory": "Selecionar pasta"
   }
 }

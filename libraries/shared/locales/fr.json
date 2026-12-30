@@ -1,9 +1,0 @@
-{
-  "errors": {
-    "buffer_too_small": "Tampon trop petit",
-    "failed_to_convert_length": "Impossible de convertir la longueur",
-    "invalid_utf_8_string": "Chaîne UTF-8 invalide",
-    "invalid_length": "Longueur invalide",
-    "invalid_pointer": "Pointeur invalide"
-  }
-}

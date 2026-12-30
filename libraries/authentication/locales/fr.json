@@ -1,23 +1,23 @@
 {
   "errors": {
+    "account_already_exists": "Un compte existe déjà",
+    "empty_password": "Le mot de passe ne doit pas être vide",
+    "home_removal_incomplete": "Le répertoire personnel n’est pas encore entièrement supprimé. Supprimez à nouveau le compte.",
+    "invalid_group_name": "Nom de groupe invalide",
     "invalid_password": "Mot de passe invalide",
+    "invalid_record": "Fiche de compte ou de groupe endommagée",
     "invalid_user_home": "Dossier personnel de l’utilisateur invalide",
     "invalid_user_name": "Nom d’utilisateur invalide",
-    "invalid_record": "Fiche de compte ou de groupe endommagée",
-    "unsupported_user_record_version": "Version de fiche utilisateur non prise en charge",
-    "user_home_already_used": "Dossier personnel déjà utilisé",
-    "login_disabled": "La connexion est désactivée pour ce compte.",
-    "password_not_set": "Le compte n’a pas de mot de passe. Définissez un nouveau mot de passe.",
-    "empty_password": "Le mot de passe ne doit pas être vide",
-    "password_already_set": "Le compte a déjà un mot de passe",
-    "account_already_exists": "Un compte existe déjà",
-    "permission_denied": "Seul root peut gérer les comptes et les groupes",
-    "unknown_account": "Aucun compte ne porte ce nom",
-    "unknown_group": "Aucun groupe ne porte ce nom",
     "last_sudo_member": "Le dernier membre de sudo qui peut se connecter ne peut pas être retiré ni désactivé",
+    "login_disabled": "La connexion est désactivée pour ce compte.",
+    "password_already_set": "Le compte a déjà un mot de passe",
+    "password_not_set": "Le compte n’a pas de mot de passe. Définissez un nouveau mot de passe.",
+    "permission_denied": "Seul root peut gérer les comptes et les groupes",
     "primary_group": "Le groupe est le groupe principal d’un compte",
     "reserved_group": "Ce groupe est réservé",
-    "invalid_group_name": "Nom de groupe invalide",
-    "home_removal_incomplete": "Le répertoire personnel n’est pas encore entièrement supprimé. Supprimez à nouveau le compte."
+    "unknown_account": "Aucun compte ne porte ce nom",
+    "unknown_group": "Aucun groupe ne porte ce nom",
+    "unsupported_user_record_version": "Version de fiche utilisateur non prise en charge",
+    "user_home_already_used": "Dossier personnel déjà utilisé"
   }
 }

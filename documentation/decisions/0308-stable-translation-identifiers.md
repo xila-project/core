@@ -1,6 +1,6 @@
 # 0308. Use stable translation identifiers
 
-- Status: Accepted
+- Status: Accepted. [0475](0475-check-the-catalogs-with-the-library-command.md) supersedes the migration maps and the extractor.
 - Date: 2026-10-24
 - Source: Recorded ([Core #517](https://github.com/xila-project/core/pull/517))
 - Crates: all
@@ -35,4 +35,4 @@ A change in meaning or placeholders can require a new identifier. The extractor 
 
 - [Identifier migration](https://github.com/xila-project/core/pull/517)
 - [Translation identifier rules](../../tools/localization/README.md)
-- [Migration maps](../../tools/localization/mappings)
+- Decision [0475](0475-check-the-catalogs-with-the-library-command.md) removes the migration maps.

@@ -192,9 +192,9 @@ tools.taplo = "{{ vars.taplo_version }}"
 run = "taplo format --check"
 
 [tasks."ci:quality-js"]
-description = "Check JSON formatting and localization extractor tests"
+description = "Check JSON formatting and translation catalogs"
 extends = "ci:node"
-run = "npm exec prettier -- --check \"**/*.json\" && node --test translation.extractor.test.mjs tools/localization/catalog.test.mjs && node tools/localization/check.mjs"
+run = "npm exec prettier -- --check \"**/*.json\" && mise run localization:lint"
 
 [tasks."deps:npm"]
 extends = "ci:node"

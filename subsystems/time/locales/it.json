@@ -1,10 +1,10 @@
 {
   "errors": {
     "device_error": "Errore del dispositivo: {arg0}",
+    "invalid_clock_resolution": "La risoluzione dell’orologio deve essere positiva",
     "time_module_already_initialized": "Modulo orario già inizializzato",
     "time_module_not_initialized": "Modulo orario non inizializzato",
-    "utc_unsynchronized": "L’orologio UTC non è sincronizzato",
     "timestamp_overflow": "La marca temporale è fuori intervallo",
-    "invalid_clock_resolution": "La risoluzione dell’orologio deve essere positiva"
+    "utc_unsynchronized": "L’orologio UTC non è sincronizzato"
   }
 }

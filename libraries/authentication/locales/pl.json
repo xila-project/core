@@ -1,23 +1,23 @@
 {
   "errors": {
+    "account_already_exists": "Konto już istnieje",
+    "empty_password": "Hasło nie może być puste",
+    "home_removal_incomplete": "Katalog domowy nie został jeszcze w całości usunięty. Usuń konto ponownie.",
+    "invalid_group_name": "Nieprawidłowa nazwa grupy",
     "invalid_password": "Nieprawidłowe hasło",
+    "invalid_record": "Uszkodzony rekord konta lub grupy",
     "invalid_user_home": "Nieprawidłowy katalog domowy użytkownika",
     "invalid_user_name": "Nieprawidłowa nazwa użytkownika",
-    "invalid_record": "Uszkodzony rekord konta lub grupy",
-    "unsupported_user_record_version": "Nieobsługiwana wersja rekordu użytkownika",
-    "user_home_already_used": "Katalog domowy jest już używany",
-    "login_disabled": "Logowanie na to konto jest wyłączone.",
-    "password_not_set": "Konto nie ma hasła. Ustaw nowe hasło.",
-    "empty_password": "Hasło nie może być puste",
-    "password_already_set": "Konto ma już hasło",
-    "account_already_exists": "Konto już istnieje",
-    "permission_denied": "Tylko root może zarządzać kontami i grupami",
-    "unknown_account": "Żadne konto nie ma tej nazwy",
-    "unknown_group": "Żadna grupa nie ma tej nazwy",
     "last_sudo_member": "Ostatniego członka sudo, który może się zalogować, nie można usunąć ani wyłączyć",
+    "login_disabled": "Logowanie na to konto jest wyłączone.",
+    "password_already_set": "Konto ma już hasło",
+    "password_not_set": "Konto nie ma hasła. Ustaw nowe hasło.",
+    "permission_denied": "Tylko root może zarządzać kontami i grupami",
     "primary_group": "Grupa jest grupą podstawową konta",
     "reserved_group": "Ta grupa jest zarezerwowana",
-    "invalid_group_name": "Nieprawidłowa nazwa grupy",
-    "home_removal_incomplete": "Katalog domowy nie został jeszcze w całości usunięty. Usuń konto ponownie."
+    "unknown_account": "Żadne konto nie ma tej nazwy",
+    "unknown_group": "Żadna grupa nie ma tej nazwy",
+    "unsupported_user_record_version": "Nieobsługiwana wersja rekordu użytkownika",
+    "user_home_already_used": "Katalog domowy jest już używany"
   }
 }

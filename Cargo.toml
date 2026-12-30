@@ -65,7 +65,7 @@ network = { package = "xila-network", path = "subsystems/network" }
 bluetooth = { package = "xila-bluetooth", path = "subsystems/bluetooth" }
 peripherals = { package = "xila-peripherals", path = "libraries/peripherals" }
 bootsplash = { package = "xila-bootsplash", path = "libraries/bootsplash" }
-embedded-i18n = { version = "=0.2.1", default-features = false, features = [
+embedded-i18n = { version = "=0.2.2", default-features = false, features = [
   "backend-json",
 ] }
 testing_support = { package = "xila-testing-support", path = "libraries/testing/support" }

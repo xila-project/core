@@ -1,38 +1,38 @@
 {
   "dialog": {
     "button": {
-      "ok": "OK",
       "cancel": "Anuluj",
-      "yes": "Tak",
-      "no": "Nie"
+      "no": "Nie",
+      "ok": "OK",
+      "yes": "Tak"
     }
   },
   "errors": {
     "already_in_use": "Już w użyciu",
     "already_initialized": "Już zainicjalizowano",
+    "device_failure": "Błąd urządzenia",
     "failed_to_create_object": "Nie udało się utworzyć obiektu",
     "failed_to_get_resolution": "Nie udało się odczytać rozdzielczości",
     "failed_to_register": "Nie udało się zarejestrować",
-    "invalid_reference": "Nieprawidłowe odwołanie",
     "invalid_parameter": "Nieprawidłowy parametr",
+    "invalid_reference": "Nieprawidłowe odwołanie",
     "invalid_window_identifier": "Nieprawidłowy identyfikator okna",
     "not_available": "Niedostępny",
     "not_initialized": "Nie zainicjalizowano",
     "not_registered": "Nie zarejestrowano",
     "out_of_memory": "Wyczerpano pamięć",
-    "device_failure": "Błąd urządzenia",
     "unsupported": "Nieobsługiwane"
   },
   "file_browser": {
     "cancel": "Anuluj",
+    "empty": "Pusty folder",
     "error": "Nie można wybrać ścieżki",
-    "open": "Otwórz",
-    "save": "Zapisz",
-    "select_directory": "Wybierz folder",
     "file_name": "Nazwa pliku",
     "folder_name": "Nazwa nowego folderu",
-    "empty": "Pusty folder",
+    "open": "Otwórz",
     "replace": "Zastąp",
-    "replace_question": "Zastąpić plik?"
+    "replace_question": "Zastąpić plik?",
+    "save": "Zapisz",
+    "select_directory": "Wybierz folder"
   }
 }

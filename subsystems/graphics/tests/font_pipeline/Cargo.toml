@@ -5,7 +5,10 @@ edition = "2024"
 
 [dependencies]
 toml = "1"
-embedded-i18n = { version = "=0.2.1", default-features = false, features = [
+# Not `=`: `font_link` also builds `xila-graphics`, which pins the version of the
+# root manifest. Alone, this crate has no lock file and takes a release that is
+# at least 7 days old.
+embedded-i18n = { version = "0.2.1", default-features = false, features = [
   "std",
 ] }
 serde_json = "1"
