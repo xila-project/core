@@ -11,7 +11,7 @@
 //! is cheap: a disabled control scales the opacity of what it draws, without an
 //! intermediate layer, and a scrollbar is a few pixels wide.
 
-use core::{cell::UnsafeCell, ffi::c_void, ptr};
+use core::{ffi::c_void, ptr};
 
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -35,20 +35,16 @@ pub enum RenderingMode {
 /// Light rendering is on. Read and written under the LVGL lock.
 static LIGHT: AtomicBool = AtomicBool::new(false);
 
-/// Static data that LVGL reads, and that only changes under the LVGL lock.
+/// Constant static data that LVGL reads from read-only memory.
 #[repr(transparent)]
-struct Shared<T>(UnsafeCell<T>);
+struct Shared<T>(T);
 
-// SAFETY: every access happens under the LVGL lock.
+// SAFETY: the value is never mutated after initialization.
 unsafe impl<T> Sync for Shared<T> {}
 
 impl<T> Shared<T> {
-    const fn new(value: T) -> Self {
-        Self(UnsafeCell::new(value))
-    }
-
-    const fn get(&self) -> *mut T {
-        self.0.get()
+    const fn get(&self) -> *const T {
+        &self.0
     }
 }
 
@@ -81,7 +77,7 @@ static TRANSITION_PROPERTIES: [lvgl::lv_style_prop_t; 4] = [
 ];
 
 static INSTANT_TRANSITION: Shared<lvgl::lv_style_transition_dsc_t> =
-    Shared::new(lvgl::lv_style_transition_dsc_t {
+    Shared(lvgl::lv_style_transition_dsc_t {
         props: TRANSITION_PROPERTIES.as_ptr(),
         user_data: ptr::null_mut(),
         path_xcb: Some(lvgl::lv_anim_path_step),
@@ -89,21 +85,22 @@ static INSTANT_TRANSITION: Shared<lvgl::lv_style_transition_dsc_t> =
         delay: 0,
     });
 
-static INSTANT_TRANSITION_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> = Shared::new([
+static INSTANT_TRANSITION_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> = Shared([
     lvgl::lv_style_const_prop_t {
         prop: lvgl::_lv_style_id_t_LV_STYLE_TRANSITION as lvgl::lv_style_prop_t,
         value: lvgl::lv_style_value_t {
-            ptr: INSTANT_TRANSITION.get() as *const c_void,
+            ptr: INSTANT_TRANSITION.get().cast::<c_void>(),
         },
     },
     END,
 ]);
 
 /// Replaces the theme's 150 ms transition: the new state shows in one frame.
-static INSTANT: Shared<lvgl::lv_style_t> =
-    Shared::new(constant_style(INSTANT_TRANSITION_PROPERTIES.get().cast()));
+static INSTANT: Shared<lvgl::lv_style_t> = Shared(constant_style(
+    INSTANT_TRANSITION_PROPERTIES.get().cast_mut().cast(),
+));
 
-static UNBLENDED_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> = Shared::new([
+static UNBLENDED_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> = Shared([
     number(
         lvgl::_lv_style_id_t_LV_STYLE_BG_OPA,
         lvgl::LV_OPA_TRANSP as i32,
@@ -114,15 +111,15 @@ static UNBLENDED_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> = Shared::
 /// Replaces the half-transparent black of a modal backdrop: blending it costs a
 /// pass over the whole screen.
 static UNBLENDED: Shared<lvgl::lv_style_t> =
-    Shared::new(constant_style(UNBLENDED_PROPERTIES.get().cast()));
+    Shared(constant_style(UNBLENDED_PROPERTIES.get().cast_mut().cast()));
 
 static UNCLIPPED_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> =
-    Shared::new([number(lvgl::_lv_style_id_t_LV_STYLE_CLIP_CORNER, 0), END]);
+    Shared([number(lvgl::_lv_style_id_t_LV_STYLE_CLIP_CORNER, 0), END]);
 
 /// Stops clipping children to rounded corners, which LVGL does by rendering the
 /// top and bottom bands of the object into layers.
 static UNCLIPPED: Shared<lvgl::lv_style_t> =
-    Shared::new(constant_style(UNCLIPPED_PROPERTIES.get().cast()));
+    Shared(constant_style(UNCLIPPED_PROPERTIES.get().cast_mut().cast()));
 
 const MAIN: lvgl::lv_style_selector_t = lvgl::LV_PART_MAIN;
 const ITEMS: lvgl::lv_style_selector_t = lvgl::LV_PART_ITEMS;
