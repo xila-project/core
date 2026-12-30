@@ -1,6 +1,9 @@
 use abi_application::{Status, XILA_LIFECYCLE_FINALIZE, XilaLifecycle};
 use core::{ops::Range, ptr, ptr::NonNull};
 
+/// A constructor or a finalizer of the image.
+type Function = unsafe extern "C" fn();
+
 #[derive(Clone, Copy)]
 struct Array {
     start: *const usize,
@@ -9,9 +12,16 @@ struct Array {
 
 impl Array {
     unsafe fn call(self, index: usize) {
-        // SAFETY: the loader verified this slot and its relocated code address.
+        // The alignment of the image can be smaller than a word.
+        // SAFETY: the caller gives the index of a slot, and the loader verified the slots.
         let address = unsafe { self.start.add(index).read_unaligned() };
-        let function: unsafe extern "C" fn() = unsafe { core::mem::transmute(address) };
+        // The loader writes each slot as an integer, so the pointer takes the exposed
+        // provenance of the code. A transmute of the integer gives a pointer without one.
+        let code = ptr::with_exposed_provenance::<()>(address);
+        // SAFETY: the loader verified that the address is in the code of the image and is
+        // not zero.
+        let function = unsafe { core::mem::transmute::<*const (), Function>(code) };
+        // SAFETY: the entries of these arrays are functions without arguments or a result.
         unsafe { function() };
     }
 }
@@ -58,11 +68,13 @@ unsafe extern "C" fn run_arrays(lifecycle: *const XilaLifecycle, flags: u32) -> 
         unsafe { (*lifecycle.cast::<Lifecycle>()).arrays };
     if flags == XILA_LIFECYCLE_FINALIZE {
         for index in (0..finalize_array.count).rev() {
+            // SAFETY: the index is less than the count, and the image stays loaded.
             unsafe { finalize_array.call(index) };
         }
     } else {
         for array in [preinitialize, initialize] {
             for index in 0..array.count {
+                // SAFETY: as above.
                 unsafe { array.call(index) };
             }
         }
@@ -91,9 +103,10 @@ mod tests {
 
     #[test]
     fn the_interface_runs_the_arrays_of_the_record() {
+        // Integers, as the loader writes them.
         let slots = [
-            initialize as unsafe extern "C" fn() as usize,
-            finalize as unsafe extern "C" fn() as usize,
+            initialize as Function as usize,
+            finalize as Function as usize,
         ];
         let base = NonNull::from(&slots).cast::<u8>();
         let word = size_of::<usize>();
