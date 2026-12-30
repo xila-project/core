@@ -1,5 +1,5 @@
 //! The graphics guard suppresses cooperative file system yields.
-#![cfg(all(target_os = "linux", feature = "headless_screen"))]
+#![cfg(target_os = "linux")]
 
 testing_support::instantiate_global_allocator!();
 
@@ -8,20 +8,16 @@ use core::{
     pin::pin,
     task::{Context, Poll},
 };
+#[path = "support/mod.rs"]
+mod support;
+
 use device::screen::Point;
 use file_system::{AccessFlags, CreateFlags, Flags, MemoryDevice};
-use graphics::headless_screen::HeadlessScreenDevice;
 use virtual_file_system::File;
 
 #[task::test]
 async fn file_writes_do_not_yield_while_the_graphics_guard_is_held() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let screen = Box::leak(Box::new(
-        HeadlessScreenDevice::new(Point::new(320, 240)).unwrap(),
-    ));
-    let manager = graphics::initialize_with_input_devices(time, screen, &[], 1024, false).await;
+    let (time, manager) = support::initialize_owned_headless(Point::new(320, 240), &[], 1024).await;
 
     let task_manager = task::test_manager();
     let caller = task_manager.get_current_task_identifier().await;

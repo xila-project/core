@@ -16,7 +16,7 @@ use file_system::{
 };
 use graphics::appearance::{Appearance, ScreenIdle};
 use graphics::input::{InputData, InputKind, Key, State};
-use graphics::{Manager, ScreenState, lvgl};
+use graphics::{ScreenState, lvgl};
 use portable_atomic::{AtomicU8, AtomicUsize, Ordering};
 use shared::AnyByLayout;
 use std::collections::VecDeque;
@@ -132,20 +132,16 @@ fn touch(states: &[State]) {
     );
 }
 
+#[path = "support/mod.rs"]
+mod support;
+
 #[test]
 fn the_backlight_dims_and_turns_off_and_the_waking_touch_is_withheld() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    let (_, manager) = task::block_on(support::initialize_with_screen(
+        &SCREEN,
+        &[(&POINTER, InputKind::Pointer)],
+        1024,
     ));
-    let manager: &'static Manager = Box::leak(Box::new(task::block_on(
-        graphics::initialize_with_input_devices(
-            time,
-            &SCREEN,
-            &[(&POINTER, InputKind::Pointer)],
-            1024,
-            false,
-        ),
-    )));
     // A button that covers the screen counts the presses that reach it.
     task::block_on(async {
         let _guard = manager.lock().await;

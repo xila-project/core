@@ -5,63 +5,24 @@
 extern crate alloc;
 testing_support::instantiate_global_allocator!();
 
+#[path = "support/mod.rs"]
+mod support;
+
 mod tests {
     use core::{
         ffi::CStr,
         ptr::{NonNull, null_mut},
-        task::{Context, Poll},
     };
-    use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
-    use file_system::{
-        AccessFlags, ControlCommand, CreateFlags, DirectBaseOperations, DirectCharacterDevice,
-        Flags, MountOperations, Size,
-    };
+    use device::screen::Point;
+    use file_system::{AccessFlags, CreateFlags, Flags};
     use graphics::{
         EventKind, FileBrowser, FileBrowserMode, FileBrowserStatus, Manager, OwnedWindow,
         file_browser::BrowseAction, lvgl,
     };
     use lvgl_rust::Component;
     use portable_atomic::{AtomicBool, AtomicI32, Ordering};
-    use shared::AnyByLayout;
 
-    struct Screen;
-    impl MountOperations for Screen {}
-    impl DirectCharacterDevice for Screen {}
-    impl DirectBaseOperations for Screen {
-        fn read(
-            &self,
-            _: &mut Context<'_>,
-            _: &mut [u8],
-            _: Size,
-        ) -> Poll<io_error::Result<usize>> {
-            Poll::Ready(Ok(0))
-        }
-        fn write(
-            &self,
-            _: &mut Context<'_>,
-            bytes: &[u8],
-            _: Size,
-        ) -> Poll<io_error::Result<usize>> {
-            Poll::Ready(Ok(bytes.len()))
-        }
-        fn control(
-            &self,
-            _: &mut Context<'_>,
-            command: file_system::ControlCommandIdentifier,
-            _: &AnyByLayout,
-            output: &mut AnyByLayout,
-        ) -> Poll<io_error::Result<()>> {
-            Poll::Ready(match command {
-                GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
-                    .map(|resolution| *resolution = Point::new(320, 240)),
-                WAS_RESIZED::IDENTIFIER => {
-                    WAS_RESIZED::cast_output(output).map(|resized| *resized = 0)
-                }
-                SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-                _ => Err(io_error::Kind::Unsupported),
-            })
-        }
-    }
+    use super::support;
 
     struct Fixture {
         manager: &'static Manager,
@@ -302,12 +263,7 @@ mod tests {
 
     #[task::test]
     async fn long_press_and_name_entry_report_actions() {
-        let time = Box::leak(Box::new(
-            time::Manager::new(&testing_support::TimeDevice).unwrap(),
-        ));
-        let manager: &'static Manager = Box::leak(Box::new(
-            graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false).await,
-        ));
+        let (time, manager) = support::initialize_headless(Point::new(320, 240), &[], 1024).await;
         let task_manager = task::test_manager();
         let caller = task_manager.get_current_task_identifier().await;
         let users = Box::leak(Box::new(users::Manager::new()));

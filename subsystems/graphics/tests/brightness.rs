@@ -13,8 +13,8 @@ use file_system::{
     ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
     MountOperations, Size,
 };
+use graphics::Error;
 use graphics::appearance::{Appearance, MINIMUM_BRIGHTNESS};
-use graphics::{Error, Manager};
 use portable_atomic::{AtomicBool, AtomicU8, Ordering};
 use shared::AnyByLayout;
 
@@ -59,14 +59,12 @@ static SCREEN: Screen = Screen {
     level: AtomicU8::new(BRIGHTNESS_FULL),
 };
 
+#[path = "support/mod.rs"]
+mod support;
+
 #[test]
 fn brightness_reaches_the_screen_and_appearances_keep_a_visible_minimum() {
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let manager: &'static Manager = Box::leak(Box::new(task::block_on(
-        graphics::initialize_with_input_devices(time, &SCREEN, &[], 1024, false),
-    )));
+    let (_, manager) = task::block_on(support::initialize_with_screen(&SCREEN, &[], 1024));
 
     task::block_on(async {
         assert_eq!(manager.get_brightness().await, Ok(BRIGHTNESS_FULL));

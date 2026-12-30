@@ -11,16 +11,8 @@
 //!   scenarios runs in its own process, because the assertion cannot return.
 #![cfg(target_os = "linux")]
 
-use core::{
-    ptr::NonNull,
-    sync::atomic::Ordering,
-    task::{Context, Poll},
-};
-use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
-use file_system::{
-    ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-    MountOperations, Size,
-};
+use core::{ptr::NonNull, sync::atomic::Ordering};
+use device::screen::Point;
 use graphics::{
     Manager,
     call::{Call, Error, Function, LinearMemory, State, Transport, Word, execute},
@@ -28,7 +20,6 @@ use graphics::{
 };
 use memory::{CapabilityFlags, Layout, ManagerTrait};
 use portable_atomic::AtomicUsize;
-use shared::AnyByLayout;
 use std::{
     alloc::{GlobalAlloc, System},
     sync::OnceLock,
@@ -90,42 +81,15 @@ fn remove_limit() {
     LIMIT.store(usize::MAX, Ordering::Relaxed);
 }
 
-struct Screen;
-impl MountOperations for Screen {}
-impl DirectCharacterDevice for Screen {}
-impl DirectBaseOperations for Screen {
-    fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Err(io_error::Kind::Unsupported))
-    }
-    fn write(&self, _: &mut Context<'_>, bytes: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
-        Poll::Ready(Ok(bytes.len()))
-    }
-    fn control(
-        &self,
-        _: &mut Context<'_>,
-        command: ControlCommandIdentifier,
-        _: &AnyByLayout,
-        output: &mut AnyByLayout,
-    ) -> Poll<io_error::Result<()>> {
-        Poll::Ready(match command {
-            GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
-                .map(|resolution| *resolution = Point::new(320, 240)),
-            WAS_RESIZED::IDENTIFIER => WAS_RESIZED::cast_output(output).map(|resized| *resized = 0),
-            SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-            _ => Err(io_error::Kind::Unsupported),
-        })
-    }
-}
+#[path = "support/mod.rs"]
+mod support;
+
+const SCREEN: support::PlainScreen = support::PlainScreen::new(Point::new(320, 240));
 
 fn manager() -> &'static Manager {
     static MANAGER: OnceLock<&'static Manager> = OnceLock::new();
     MANAGER.get_or_init(|| {
-        let time = Box::leak(Box::new(
-            time::Manager::new(&testing_support::TimeDevice).unwrap(),
-        ));
-        let manager: &'static Manager = Box::leak(Box::new(task::block_on(
-            graphics::initialize_with_input_devices(time, &Screen, &[], 1024, false),
-        )));
+        let (_, manager) = task::block_on(support::initialize_with_screen(&SCREEN, &[], 1024));
         graphics::set_ffi_manager(manager);
         manager
     })
