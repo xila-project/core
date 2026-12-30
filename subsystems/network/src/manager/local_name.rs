@@ -7,6 +7,7 @@
 use alloc::vec::Vec;
 use core::{
     future::poll_fn,
+    net::IpAddr,
     task::{Context, Poll},
     time::Duration,
 };
@@ -20,7 +21,7 @@ use smoltcp::{
 
 use super::{add_udp_socket, context::SocketContext, stack::Stack};
 use crate::{
-    DnsQueryKind, IpAddress, ResolveResult,
+    DnsQueryKind, ResolveResult,
     multicast_dns::{
         HOP_LIMIT, PORT, groups,
         message::{Addresses, query::Query},
@@ -62,7 +63,7 @@ pub(super) async fn lookup(
     name: &str,
     kind: DnsQueryKind,
     identifier: u16,
-) -> ResolveResult<Vec<IpAddress>> {
+) -> ResolveResult<Vec<IpAddr>> {
     let addresses = stack
         .with(|stack| Addresses::from(stack.interface.ip_addrs()))
         .await;
@@ -100,10 +101,10 @@ async fn bind(context: &SocketContext) -> ResolveResult<()> {
     context
         .stack
         .with_mutable(|stack| {
-            let mut port = stack.get_next_port().into_inner();
+            let mut port = stack.get_next_port();
             if port == PORT {
                 // A query from this port asks for a multicast answer.
-                port = stack.get_next_port().into_inner();
+                port = stack.get_next_port();
             }
             let socket = stack.sockets.get_mut::<udp::Socket>(context.handle);
             socket.set_hop_limit(Some(HOP_LIMIT));
@@ -143,7 +144,7 @@ fn poll_answer(
     socket: &SocketContext,
     query: &Query<'_>,
     context: &mut Context<'_>,
-) -> Poll<Vec<IpAddress>> {
+) -> Poll<Vec<IpAddr>> {
     socket.stack.poll_with_mutable(context, |stack, context| {
         let subnets = stack.interface.ip_addrs();
         let socket = stack.sockets.get_mut::<udp::Socket>(socket.handle);

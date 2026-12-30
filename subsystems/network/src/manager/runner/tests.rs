@@ -28,12 +28,12 @@ use smoltcp::{
 
 use super::{Duration, Stack, StackRunner, WakeSignal};
 use crate::{
-    IS_LINK_UP, IpListenEndpoint, Port, SET_STATE, SocketContext, TcpSocket,
+    IS_LINK_UP, SET_STATE, SocketContext, TcpSocket,
     manager::{device::NetworkDevice, stack::StackInner},
 };
 
 const ADDRESS: [u8; 4] = [127, 0, 0, 1];
-const PORT: Port = Port::from_inner(51020);
+const PORT: u16 = 51020;
 
 /// The most polls in 300 ms of a runner that does not poll every 20 ms.
 const IDLE_POLLS: u32 = 4;
@@ -310,7 +310,7 @@ async fn a_signal_between_the_check_and_the_wait_is_kept() {
 async fn a_disabled_interface_processes_no_packets() {
     let (stack, mut runner, _, _) = setup();
     let listener = socket(&stack);
-    block_on(listener.with_mutable(|socket| socket.listen(PORT.into_inner()).unwrap()));
+    block_on(listener.with_mutable(|socket| socket.listen(PORT).unwrap()));
     let mut client = socket(&stack);
     let mut connect = pin!(client.connect(ADDRESS, PORT));
     let mut context = Context::from_waker(Waker::noop());
@@ -349,7 +349,7 @@ async fn a_silent_host_does_not_delay_a_connection_to_another_host() {
 
     let listener = socket(&stack);
     listener
-        .with_mutable(|socket| socket.listen(PORT.into_inner()).unwrap())
+        .with_mutable(|socket| socket.listen(PORT).unwrap())
         .await;
     let mut client = socket(&stack);
     finish_operation(&mut run, client.connect(ADDRESS, PORT))
@@ -362,7 +362,7 @@ async fn a_silent_host_does_not_delay_a_connection_to_another_host() {
 async fn a_disabled_interface_frees_a_dropped_socket_after_its_deadline() {
     let (stack, mut runner, _, clock) = setup();
     let listener = socket(&stack);
-    block_on(listener.with_mutable(|socket| socket.listen(PORT.into_inner()).unwrap()));
+    block_on(listener.with_mutable(|socket| socket.listen(PORT).unwrap()));
     let mut client = socket(&stack);
     finish_connection(&mut runner, client.connect(ADDRESS, PORT)).await;
     set_enabled(&stack, false);
@@ -392,7 +392,7 @@ async fn tcp_read_times_out_on_link_loss_and_new_connection_works_after_return()
     });
     let mut listener = socket(&stack);
     listener
-        .with_mutable(|socket| socket.listen(PORT.into_inner()).unwrap())
+        .with_mutable(|socket| socket.listen(PORT).unwrap())
         .await;
     let mut client = socket(&stack);
     let mut run = pin!(runner.run());
@@ -407,9 +407,7 @@ async fn tcp_read_times_out_on_link_loss_and_new_connection_works_after_return()
         .await,
         (Ok(()), Ok(()))
     );
-    client
-        .set_timeout(Some(Duration::from_millis(200).into()))
-        .await;
+    client.set_timeout(Some(Duration::from_millis(200))).await;
     // Unacknowledged data starts the established socket's TCP timeout.
     assert_eq!(client.write(b"request").await, Ok(7));
     let mut reply = [0; 5];
@@ -433,10 +431,10 @@ async fn tcp_read_times_out_on_link_loss_and_new_connection_works_after_return()
     );
 
     link.up.store(true, Ordering::Relaxed);
-    let port = Port::from_inner(51021);
+    let port = 51021;
     let mut listener = socket(&stack);
     listener
-        .with_mutable(|socket| socket.listen(port.into_inner()).unwrap())
+        .with_mutable(|socket| socket.listen(port).unwrap())
         .await;
     let mut client = socket(&stack);
     assert_eq!(
@@ -468,16 +466,14 @@ async fn a_flush_ends_when_the_time_limit_expires_on_a_lost_network() {
     });
     let listener = socket(&stack);
     listener
-        .with_mutable(|socket| socket.listen(PORT.into_inner()).unwrap())
+        .with_mutable(|socket| socket.listen(PORT).unwrap())
         .await;
     let mut client = socket(&stack);
     let mut run = pin!(runner.run());
     finish_operation(&mut run, client.connect(ADDRESS, PORT))
         .await
         .unwrap();
-    client
-        .set_timeout(Some(Duration::from_millis(200).into()))
-        .await;
+    client.set_timeout(Some(Duration::from_millis(200))).await;
     link.up.store(false, Ordering::Relaxed);
     // The neighbor entry of smoltcp lives 60 seconds.
     clock.0.store(61_000_000, Ordering::Relaxed);
@@ -498,7 +494,7 @@ async fn a_flush_after_an_abort_without_a_time_limit_waits_for_the_reset() {
     let (stack, mut runner, _, _) = setup();
     let listener = socket(&stack);
     listener
-        .with_mutable(|socket| socket.listen(PORT.into_inner()).unwrap())
+        .with_mutable(|socket| socket.listen(PORT).unwrap())
         .await;
     let mut client = socket(&stack);
     finish_connection(&mut runner, client.connect(ADDRESS, PORT)).await;
@@ -520,7 +516,7 @@ fn send_segment(device: &mut Loopback, control: TcpControl, sequence_number: i32
     let destination = Ipv4Address::from(ADDRESS);
     let tcp = TcpRepr {
         src_port: 40000,
-        dst_port: PORT.into_inner(),
+        dst_port: PORT,
         control,
         seq_number: TcpSeqNumber(sequence_number),
         ack_number: None,
@@ -557,10 +553,7 @@ fn send_segment(device: &mut Loopback, control: TcpControl, sequence_number: i32
 async fn a_handshake_without_an_end_does_not_hold_the_listener() {
     let (stack, mut runner, _, clock) = setup();
     let mut listener = socket(&stack);
-    listener
-        .listen(IpListenEndpoint::new(None, PORT))
-        .await
-        .unwrap();
+    listener.listen(PORT.into()).await.unwrap();
     send_segment(&mut runner.device, TcpControl::Syn, 1);
     let mut run = pin!(runner.run());
 
@@ -599,10 +592,7 @@ async fn a_handshake_without_an_end_does_not_hold_the_listener() {
 async fn a_reset_handshake_does_not_shorten_the_next_one() {
     let (stack, mut runner, _, clock) = setup();
     let mut listener = socket(&stack);
-    listener
-        .listen(IpListenEndpoint::new(None, PORT))
-        .await
-        .unwrap();
+    listener.listen(PORT.into()).await.unwrap();
 
     for (time, control, sequence_number, state) in [
         (0, TcpControl::Syn, 1, tcp::State::SynReceived),
@@ -784,10 +774,10 @@ async fn a_time_limit_without_a_link_notifies_the_hub() {
         setup_with_device(|link| SilentLink(Loopback::new(Medium::Ip), link));
     let (mut server, mut client) = (socket(&stack), socket(&stack));
     client
-        .set_timeout(Some(crate::Duration::from_seconds(180)))
+        .set_timeout(Some(core::time::Duration::from_secs(180)))
         .await;
     client
-        .set_keep_alive(Some(crate::Duration::from_seconds(60)))
+        .set_keep_alive(Some(core::time::Duration::from_secs(60)))
         .await;
     let mut run = pin!(runner.run());
     let connected = embassy_futures::join::join(

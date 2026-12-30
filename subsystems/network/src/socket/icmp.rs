@@ -1,41 +1,16 @@
-use crate::{Duration, IpAddress, Port, SocketContext};
+use crate::{IcmpEndpoint, SocketContext};
 use alloc::vec;
 use core::{
     future::poll_fn,
+    net::IpAddr,
     task::{Context, Poll},
+    time::Duration,
 };
 use io_error::{Kind, Result};
-use smoltcp::{socket::icmp, wire};
-
-#[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Clone)]
-pub enum IcmpEndpoint {
-    #[default]
-    Unspecified,
-    Identifier(u16),
-    Udp((Option<IpAddress>, Port)),
-}
-
-impl IcmpEndpoint {
-    pub const fn into_smoltcp(&self) -> icmp::Endpoint {
-        match self {
-            IcmpEndpoint::Unspecified => icmp::Endpoint::Unspecified,
-            IcmpEndpoint::Identifier(id) => icmp::Endpoint::Ident(*id),
-            IcmpEndpoint::Udp((addr_opt, port)) => {
-                let addr = match addr_opt {
-                    Some(a) => Some(a.into_smoltcp()),
-                    None => None,
-                };
-
-                let endpoint = wire::IpListenEndpoint {
-                    addr,
-                    port: port.into_inner(),
-                };
-
-                icmp::Endpoint::Udp(endpoint)
-            }
-        }
-    }
-}
+use smoltcp::{
+    socket::icmp,
+    wire::{self, IpAddress},
+};
 
 pub struct IcmpSocket {
     context: SocketContext,
@@ -78,15 +53,13 @@ impl IcmpSocket {
         &self,
         context: &mut Context<'_>,
         buffer: &[u8],
-        remote_endpoint: &IpAddress,
+        remote_endpoint: IpAddress,
     ) -> Poll<Result<()>> {
         self.poll_with_mutable(context, |socket, context| {
             let send_capacity_too_small = socket.payload_send_capacity() < buffer.len();
             if send_capacity_too_small {
                 return Poll::Ready(Err(Kind::MessageTooLarge));
             }
-
-            let remote_endpoint = remote_endpoint.into_smoltcp();
 
             match socket.send_slice(buffer, remote_endpoint) {
                 Ok(()) => Poll::Ready(Ok(())),
@@ -109,12 +82,9 @@ impl IcmpSocket {
         &self,
         context: &mut Context<'_>,
         buffer: &mut [u8],
-    ) -> Poll<Result<(usize, IpAddress)>> {
+    ) -> Poll<Result<(usize, IpAddr)>> {
         self.poll_with_mutable(context, |socket, context| match socket.recv_slice(buffer) {
-            Ok((size, remote_endpoint)) => {
-                let remote_endpoint = IpAddress::from_smoltcp(&remote_endpoint);
-                Poll::Ready(Ok((size, remote_endpoint)))
-            }
+            Ok((size, remote_endpoint)) => Poll::Ready(Ok((size, remote_endpoint.into()))),
             Err(icmp::RecvError::Truncated) => Poll::Ready(Err(Kind::DatagramTruncated)),
             Err(icmp::RecvError::Exhausted) => {
                 socket.register_recv_waker(context.waker());
@@ -126,8 +96,6 @@ impl IcmpSocket {
     }
 
     pub async fn bind(&self, endpoint: IcmpEndpoint) -> Result<()> {
-        let endpoint = endpoint.into_smoltcp();
-
         self.with_mutable(|socket: &mut icmp::Socket| socket.bind(endpoint))
             .await
             .map_err(crate::error::icmp_bind_error)?;
@@ -142,25 +110,25 @@ impl IcmpSocket {
         self.with(icmp::Socket::can_recv).await
     }
 
-    pub async fn write_to(&self, buffer: &[u8], endpoint: impl Into<IpAddress>) -> Result<()> {
-        let address: IpAddress = endpoint.into();
+    pub async fn write_to(&self, buffer: &[u8], endpoint: impl Into<IpAddr>) -> Result<()> {
+        let address = endpoint.into().into();
 
-        poll_fn(|context| self.poll_send_to(context, buffer, &address)).await
+        poll_fn(|context| self.poll_send_to(context, buffer, address)).await
     }
 
-    pub async fn read_from(&self, buffer: &mut [u8]) -> Result<(usize, IpAddress)> {
+    pub async fn read_from(&self, buffer: &mut [u8]) -> Result<(usize, IpAddr)> {
         poll_fn(|context| self.poll_receive_from(context, buffer)).await
     }
 
     pub async fn read_from_with_timeout(
         &self,
         buffer: &mut [u8],
-        timeout: impl Into<Duration>,
-    ) -> Result<(usize, IpAddress)> {
+        timeout: Duration,
+    ) -> Result<(usize, IpAddr)> {
         use embassy_futures::select::{Either, select};
 
         let receive = poll_fn(|context| self.poll_receive_from(context, buffer));
-        let sleep = task::sleep(timeout.into());
+        let sleep = task::sleep(timeout);
 
         match select(receive, sleep).await {
             Either::First(result) => result,
@@ -176,7 +144,7 @@ impl IcmpSocket {
     /// Returns an error if the ping request fails or times out.
     pub async fn ping(
         &self,
-        remote_address: &IpAddress,
+        remote_address: IpAddr,
         sequence_number: u16,
         identifier: u16,
         timeout: Duration,
@@ -186,7 +154,7 @@ impl IcmpSocket {
 
         // smoltcp stops the program for the unspecified address, and the
         // payload starts with a time of 8 bytes.
-        if remote_address.into_smoltcp().is_unspecified() || payload_size < 8 {
+        if remote_address.is_unspecified() || payload_size < 8 {
             return Err(Kind::InvalidArgument);
         }
 
@@ -198,12 +166,8 @@ impl IcmpSocket {
 
         let mut stack_lock = self.context.stack.lock().await;
 
-        let src_addr_v6 = if let IpAddress::IPv6(v6_addr) = remote_address {
-            Some(
-                stack_lock
-                    .interface
-                    .get_source_address_ipv6(&v6_addr.into_smoltcp()),
-            )
+        let src_addr_v6 = if let IpAddr::V6(v6_addr) = remote_address {
+            Some(stack_lock.interface.get_source_address_ipv6(&v6_addr))
         } else {
             None
         };
@@ -212,12 +176,12 @@ impl IcmpSocket {
             .sockets
             .get_mut::<icmp::Socket>(self.context.handle);
 
-        let remote_endpoint = remote_address.into_smoltcp();
+        let remote_endpoint = IpAddress::from(remote_address);
 
         let checksum_caps = smoltcp::phy::ChecksumCapabilities::default();
 
         match remote_address {
-            IpAddress::IPv4(_) => {
+            IpAddr::V4(_) => {
                 let icmp_repr = Icmpv4Repr::EchoRequest {
                     ident: identifier,
                     seq_no: sequence_number,
@@ -233,7 +197,7 @@ impl IcmpSocket {
                 let mut icmp_packet = Icmpv4Packet::new_unchecked(icmp_payload);
                 icmp_repr.emit(&mut icmp_packet, &checksum_caps);
             }
-            IpAddress::IPv6(v6_addr) => {
+            IpAddr::V6(v6_addr) => {
                 let icmp_repr = Icmpv6Repr::EchoRequest {
                     ident: identifier,
                     seq_no: sequence_number,
@@ -248,20 +212,13 @@ impl IcmpSocket {
 
                 let src_addr = src_addr_v6.unwrap();
                 let mut icmp_packet = Icmpv6Packet::new_unchecked(icmp_payload);
-                icmp_repr.emit(
-                    &src_addr,
-                    &v6_addr.into_smoltcp(),
-                    &mut icmp_packet,
-                    &checksum_caps,
-                );
+                icmp_repr.emit(&src_addr, &v6_addr, &mut icmp_packet, &checksum_caps);
             }
         }
 
         drop(stack_lock);
 
         self.context.stack.wake_runner();
-
-        let timeout = core::time::Duration::from(timeout);
 
         loop {
             let now = self.context.stack.time_manager().monotonic_now();
@@ -273,10 +230,10 @@ impl IcmpSocket {
                 .await;
 
             match result {
-                Ok((size, addr)) if addr == *remote_address => {
+                Ok((size, addr)) if addr == remote_address => {
                     // Parse the received packet
                     let is_valid_reply = match remote_address {
-                        IpAddress::IPv4(_) => {
+                        IpAddr::V4(_) => {
                             if let Ok(packet) = Icmpv4Packet::new_checked(&recv_buffer[..size]) {
                                 if let Ok(repr) = Icmpv4Repr::parse(&packet, &checksum_caps) {
                                     matches!(
@@ -294,20 +251,17 @@ impl IcmpSocket {
                                 false
                             }
                         }
-                        IpAddress::IPv6(v6_addr) => {
+                        IpAddr::V6(v6_addr) => {
                             if let Ok(packet) = Icmpv6Packet::new_checked(&recv_buffer[..size]) {
                                 let src_addr = self
                                     .context
                                     .stack
-                                    .with_mutable(|s| s.get_source_ip_v6_address(*v6_addr))
+                                    .with_mutable(|s| s.interface.get_source_address_ipv6(&v6_addr))
                                     .await;
 
-                                if let Ok(repr) = Icmpv6Repr::parse(
-                                    &v6_addr.into_smoltcp(),
-                                    &src_addr.into_smoltcp(),
-                                    &packet,
-                                    &checksum_caps,
-                                ) {
+                                if let Ok(repr) =
+                                    Icmpv6Repr::parse(&v6_addr, &src_addr, &packet, &checksum_caps)
+                                {
                                     matches!(
                                         repr,
                                         Icmpv6Repr::EchoReply {
@@ -328,7 +282,7 @@ impl IcmpSocket {
                     if is_valid_reply {
                         let end_time = self.context.stack.time_manager().monotonic_now();
                         let rtt = end_time - start_time;
-                        return Ok(rtt.into());
+                        return Ok(rtt);
                     }
                 }
                 Ok(_) => {
@@ -385,11 +339,7 @@ impl IcmpSocket {
     }
 }
 
-fn remaining_timeout(
-    start: core::time::Duration,
-    now: core::time::Duration,
-    timeout: core::time::Duration,
-) -> Result<core::time::Duration> {
+fn remaining_timeout(start: Duration, now: Duration, timeout: Duration) -> Result<Duration> {
     let remaining = timeout.saturating_sub(now.saturating_sub(start));
     if remaining.is_zero() {
         Err(Kind::TimedOut)
@@ -401,22 +351,21 @@ fn remaining_timeout(
 #[cfg(test)]
 mod timeout_tests {
     use super::*;
-    use core::time::Duration as StdDuration;
 
     #[test]
     fn unrelated_packets_do_not_restart_ping_timeout_budget() {
-        let start = StdDuration::from_secs(10);
-        let timeout = StdDuration::from_secs(30);
+        let start = Duration::from_secs(10);
+        let timeout = Duration::from_secs(30);
         assert_eq!(
-            remaining_timeout(start, StdDuration::from_secs(39), timeout).unwrap(),
-            StdDuration::from_secs(1)
+            remaining_timeout(start, Duration::from_secs(39), timeout).unwrap(),
+            Duration::from_secs(1)
         );
         assert_eq!(
-            remaining_timeout(start, StdDuration::from_secs(40), timeout),
+            remaining_timeout(start, Duration::from_secs(40), timeout),
             Err(Kind::TimedOut)
         );
         assert_eq!(
-            remaining_timeout(start, StdDuration::from_secs(41), timeout),
+            remaining_timeout(start, Duration::from_secs(41), timeout),
             Err(Kind::TimedOut)
         );
     }
@@ -426,7 +375,6 @@ mod timeout_tests {
 mod argument_tests {
     use super::*;
     use crate::tests::initialize;
-    use core::time::Duration as StdDuration;
 
     #[task::test]
     async fn ping_refuses_arguments_that_stop_the_program() {
@@ -436,22 +384,65 @@ mod argument_tests {
             .await
             .unwrap();
         for (address, payload_size) in [
-            (IpAddress::new_ipv4([0; 4]), 32),
-            (IpAddress::new_ipv6([0; 8]), 32),
-            (IpAddress::new_ipv4([127, 0, 0, 1]), 7),
+            (IpAddr::from([0; 4]), 32),
+            (IpAddr::from([0u16; 8]), 32),
+            (IpAddr::from([127, 0, 0, 1]), 7),
         ] {
             assert_eq!(
                 socket
-                    .ping(
-                        &address,
-                        0,
-                        1,
-                        StdDuration::from_secs(1).into(),
-                        payload_size
-                    )
+                    .ping(address, 0, 1, Duration::from_secs(1), payload_size)
                     .await,
                 Err(Kind::InvalidArgument)
             );
         }
+    }
+
+    #[task::test]
+    async fn an_interface_answers_requests_of_both_address_families() {
+        use smoltcp::{phy, wire::Icmpv4Message};
+
+        let addresses = [
+            IpAddr::from([127, 0, 0, 1]),
+            core::net::Ipv6Addr::LOCALHOST.into(),
+        ];
+        let prefixes = addresses.map(|address| crate::IpCidr::new(address.into(), 8));
+        let device = phy::Loopback::new(phy::Medium::Ethernet);
+        let manager = crate::tests::second_manager("icmp0", device, &prefixes).await;
+        let socket = manager.new_icmp_socket(1024, 1024, 4, 4, None).await;
+        let socket = socket.unwrap();
+        socket.bind(IcmpEndpoint::Ident(7)).await.unwrap();
+        for address in addresses {
+            let limit = Duration::from_secs(5);
+            let time = socket.ping(address, 1, 7, limit, 56).await.unwrap();
+            assert!(time < limit);
+        }
+
+        // The same with a packet of the caller.
+        let request = wire::Icmpv4Repr::EchoRequest {
+            ident: 7,
+            seq_no: 2,
+            data: b"datagram",
+        };
+        let mut packet = [0; 16];
+        request.emit(
+            &mut wire::Icmpv4Packet::new_unchecked(&mut packet[..]),
+            &phy::ChecksumCapabilities::default(),
+        );
+        socket.write_to(&packet, addresses[0]).await.unwrap();
+        loop {
+            let mut buffer = [0; 64];
+            let (size, source) = socket.read_from(&mut buffer).await.unwrap();
+            assert_eq!(source, addresses[0]);
+            let answer = wire::Icmpv4Packet::new_checked(&buffer[..size]).unwrap();
+            assert_eq!(answer.data(), b"datagram");
+            // The socket also gets the request.
+            if answer.msg_type() == Icmpv4Message::EchoReply {
+                break;
+            }
+        }
+        assert_eq!(
+            socket.write_to(&packet, [0; 4]).await,
+            Err(Kind::DestinationRequired)
+        );
     }
 }

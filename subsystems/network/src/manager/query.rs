@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 use core::{
     future::poll_fn,
+    net::IpAddr,
     task::{Context, Poll},
     time::Duration,
 };
@@ -8,7 +9,7 @@ use embassy_futures::select::{Either, select};
 use smoltcp::socket::dns::QueryHandle;
 
 use super::stack::Stack;
-use crate::{DnsQueryKind, IpAddress, ResolveResult};
+use crate::{DnsQueryKind, ResolveResult};
 
 /// Interval between two checks of the interface state during a query.
 const STATE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
@@ -38,7 +39,7 @@ impl<'a> Query<'a> {
 
     /// Wait for the result. A disabled interface ends the query with
     /// `NetworkDown`. No event reports that state, so a timer checks it.
-    pub(super) async fn result(mut self) -> ResolveResult<Vec<IpAddress>> {
+    pub(super) async fn result(mut self) -> ResolveResult<Vec<IpAddr>> {
         loop {
             let result = poll_fn(|context| self.poll(context));
             if let Either::First(result) = select(result, task::sleep(STATE_CHECK_INTERVAL)).await {
@@ -47,7 +48,7 @@ impl<'a> Query<'a> {
         }
     }
 
-    fn poll(&mut self, context: &mut Context<'_>) -> Poll<ResolveResult<Vec<IpAddress>>> {
+    fn poll(&mut self, context: &mut Context<'_>) -> Poll<ResolveResult<Vec<IpAddr>>> {
         let Some(handle) = self.handle else {
             return Poll::Pending;
         };
@@ -100,7 +101,7 @@ mod tests {
         Stack::new(inner, WakeSignal::default())
     }
 
-    async fn lookup(stack: &Stack) -> ResolveResult<Vec<IpAddress>> {
+    async fn lookup(stack: &Stack) -> ResolveResult<Vec<IpAddr>> {
         Query::start(stack, "xila.example", DnsQueryKind::A)
             .await?
             .result()

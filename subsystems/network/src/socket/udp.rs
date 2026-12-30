@@ -1,12 +1,13 @@
 use core::{
     future::poll_fn,
+    net::IpAddr,
     task::{Context, Poll},
 };
 
 use embassy_futures::block_on;
 use smoltcp::socket::udp;
 
-use crate::{IpAddress, Port, SocketContext, UdpMetadata};
+use crate::{SocketContext, UdpMetadata};
 use io_error::{Kind, Result};
 
 pub struct UdpSocket {
@@ -48,7 +49,7 @@ impl UdpSocket {
 
     /// Bind to the next ephemeral port the stack allocates, for a client that
     /// sends first. Returns the bound port.
-    pub async fn bind_ephemeral(&mut self) -> Result<Port> {
+    pub async fn bind_ephemeral(&mut self) -> Result<u16> {
         let port = self
             .context
             .stack
@@ -60,14 +61,12 @@ impl UdpSocket {
 
     /// Close the current binding and bind a fresh ephemeral port, dropping
     /// any queued datagrams: each exchange then sends from a new source port.
-    pub async fn rebind_ephemeral(&mut self) -> Result<Port> {
+    pub async fn rebind_ephemeral(&mut self) -> Result<u16> {
         self.with_mutable(|socket| socket.close()).await;
         self.bind_ephemeral().await
     }
 
-    pub async fn bind(&mut self, port: Port) -> Result<()> {
-        let port = port.into_inner();
-
+    pub async fn bind(&mut self, port: u16) -> Result<()> {
         self.with_mutable(|socket| socket.bind(port))
             .await
             .map_err(crate::error::udp_bind_error)?;
@@ -95,9 +94,7 @@ impl UdpSocket {
                 return Poll::Ready(Err(Kind::MessageTooLarge));
             }
 
-            let metadata = metadata.to_smoltcp();
-
-            match socket.send_slice(buffer, metadata) {
+            match socket.send_slice(buffer, *metadata) {
                 Ok(()) => {
                     log::debug!("UDP send_slice succeeded");
                     Poll::Ready(Ok(()))
@@ -135,7 +132,7 @@ impl UdpSocket {
             match socket.recv_slice(buffer) {
                 Ok((n, meta)) => {
                     log::information!("UDP received {} bytes", n);
-                    Poll::Ready(Ok((n, UdpMetadata::from_smoltcp(&meta))))
+                    Poll::Ready(Ok((n, meta)))
                 }
                 Err(udp::RecvError::Truncated) => {
                     log::warning!("UDP receive truncated");
@@ -201,13 +198,10 @@ impl UdpSocket {
         .await;
     }
 
-    pub async fn get_endpoint(&self) -> Result<(Option<IpAddress>, Port)> {
+    pub async fn get_endpoint(&self) -> Result<(Option<IpAddr>, u16)> {
         let endpoint = self.with(udp::Socket::endpoint).await;
 
-        let ip_address = endpoint.addr.as_ref().map(IpAddress::from_smoltcp);
-        let port = Port::from_inner(endpoint.port);
-
-        Ok((ip_address, port))
+        Ok((endpoint.addr.map(Into::into), endpoint.port))
     }
 
     pub async fn get_packet_read_capacity(&self) -> usize {
@@ -256,7 +250,7 @@ impl UdpSocket {
 
     /// Join a multicast group on the interface of this socket. The interface
     /// reports the membership to the network at its next poll.
-    pub(crate) async fn join_multicast_group(&self, group: core::net::IpAddr) -> Result<()> {
+    pub(crate) async fn join_multicast_group(&self, group: IpAddr) -> Result<()> {
         self.context
             .stack
             .with_mutable(|stack| stack.interface.join_multicast_group(group))
@@ -309,9 +303,6 @@ mod tests {
 
     use crate::tests::initialize;
 
-    use super::*;
-    use smoltcp::phy::PacketMeta;
-
     #[task::test]
     async fn test_udp_bind() {
         let network_manager = initialize().await;
@@ -321,7 +312,7 @@ mod tests {
             .await
             .expect("Failed to create UDP socket");
 
-        let port = Port::from_inner(10001);
+        let port = 10001;
         let result = socket.bind(port).await;
 
         assert!(result.is_ok(), "Failed to bind UDP socket");
@@ -349,7 +340,7 @@ mod tests {
             .expect("Failed to create receiver socket");
 
         // Bind receiver to a specific port
-        let receiver_port = Port::from_inner(10003);
+        let receiver_port = 10003;
         receiver
             .bind(receiver_port)
             .await
@@ -358,14 +349,9 @@ mod tests {
         // Prepare test data
         let test_data = b"Hello, UDP!";
 
-        let remote_ip: IpAddress = [127, 0, 0, 1].into();
+        let metadata = (core::net::Ipv4Addr::LOCALHOST, receiver_port).into();
 
-        let metadata = UdpMetadata::new(remote_ip, receiver_port, None, PacketMeta::default());
-
-        sender
-            .bind(Port::from_inner(10002))
-            .await
-            .expect("Failed to bind sender");
+        sender.bind(10002).await.expect("Failed to bind sender");
 
         log::information!("Sending data");
 
@@ -404,10 +390,10 @@ mod tests {
             .get_endpoint()
             .await
             .expect("Failed to get initial endpoint");
-        assert_eq!(port.into_inner(), 0, "Initial port should be 0");
+        assert_eq!(port, 0, "Initial port should be 0");
 
         // After binding, endpoint should have the bound port
-        let bind_port = Port::from_inner(10004);
+        let bind_port = 10004;
         socket.bind(bind_port).await.expect("Failed to bind");
 
         let (_, bound_port) = socket

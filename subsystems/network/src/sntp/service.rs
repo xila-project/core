@@ -28,6 +28,7 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::net::IpAddr;
 use core::time::Duration;
 
 use sntpc::{Error as SntpError, KissOfDeathCode};
@@ -35,7 +36,7 @@ use task::{Manager as TaskManager, TaskIdentifier};
 use time::Timestamp;
 
 use crate::{
-    DnsQueryKind, IpAddress, Manager,
+    DnsQueryKind, Manager,
     sntp::{
         client::{self, Applied, Client, Failure, MAXIMUM_CLOCK_STEP, STEP_CONFIRMATION_TOLERANCE},
         configuration::{self, Configuration, MAXIMUM_RESYNC_INTERVAL},
@@ -221,7 +222,7 @@ enum Attempt {
 struct PendingStep {
     offset_nanos: i128,
     server: usize,
-    address: Option<IpAddress>,
+    address: Option<IpAddr>,
     recorded_at: Duration,
 }
 
@@ -246,7 +247,7 @@ fn pending_step_expired(pending: &PendingStep, now: Duration, limit: Duration) -
 /// A cached name resolution.
 struct DnsEntry {
     name: String,
-    addresses: Vec<IpAddress>,
+    addresses: Vec<IpAddr>,
     resolved_at: Duration,
 }
 
@@ -257,7 +258,7 @@ async fn resolve_cached(
     cache: &mut Vec<DnsEntry>,
     name: &str,
     now: Duration,
-) -> core::result::Result<Vec<IpAddress>, Failure> {
+) -> core::result::Result<Vec<IpAddr>, Failure> {
     if let Some(entry) = cache.iter().find(|entry| entry.name == name)
         && now.saturating_sub(entry.resolved_at) < DNS_CACHE_LIFETIME
     {
@@ -515,7 +516,7 @@ async fn attempt(
                         if confirmed {
                             if let Some(pending) = pending_step.take()
                                 && (pending.server != index
-                                    || pending.address != Some(exchange.answered_from.clone()))
+                                    || pending.address != Some(exchange.answered_from))
                             {
                                 log::information!(
                                     "SNTP: the large clock step is confirmed by a second server or address"
@@ -525,7 +526,7 @@ async fn attempt(
                             *pending_step = Some(PendingStep {
                                 offset_nanos,
                                 server: index,
-                                address: Some(exchange.answered_from.clone()),
+                                address: Some(exchange.answered_from),
                                 recorded_at: now,
                             });
                             unconfirmed = true;

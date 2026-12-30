@@ -9,7 +9,7 @@ use super::{
     CLASS_INTERNET, HEADER_SIZE, MAXIMUM_HOST_NAME_LENGTH, Name, TOP_BIT, TYPE_A, TYPE_AAAA,
     Writer, read_record, read_u16, record_address,
 };
-use crate::{DnsQueryKind, IpAddress, ResolveResult};
+use crate::{DnsQueryKind, ResolveResult};
 
 /// The longest name in a message, with the length bytes.
 const MAXIMUM_NAME_SIZE: usize = 255;
@@ -79,7 +79,7 @@ impl<'a> Query<'a> {
 
     /// The addresses in an answer to this query. `None` when the message is
     /// malformed, does not belong to the query or has no usable address.
-    pub(crate) fn read(&self, packet: &[u8]) -> Option<Vec<IpAddress>> {
+    pub(crate) fn read(&self, packet: &[u8]) -> Option<Vec<IpAddr>> {
         // The bits for a response, the operation and the error.
         const FLAGS_MASK: u16 = 0xF80F;
         const RESPONSE: u16 = 0x8000;
@@ -119,20 +119,17 @@ impl<'a> Query<'a> {
             if address.is_unspecified() || address.is_multicast() || address.is_loopback() {
                 continue;
             }
-            let (address, family) = match address {
+            let family = match address {
                 IpAddr::V4(address) if address.is_broadcast() => continue,
-                IpAddr::V4(address) => (IpAddress::from(address.octets()), 0..ipv4_count),
-                IpAddr::V6(address) => (
-                    IpAddress::from(address.octets()),
-                    ipv4_count..addresses.len(),
-                ),
+                IpAddr::V4(_) => 0..ipv4_count,
+                IpAddr::V6(_) => ipv4_count..addresses.len(),
             };
             if family.len() == MAXIMUM_FAMILY_ADDRESSES
                 || addresses[family.clone()].contains(&address)
             {
                 continue;
             }
-            ipv4_count += usize::from(matches!(address, IpAddress::IPv4(_)));
+            ipv4_count += usize::from(address.is_ipv4());
             addresses.insert(family.end, address);
         }
         (!addresses.is_empty()).then_some(addresses)
@@ -142,7 +139,7 @@ impl<'a> Query<'a> {
 /// Read a packet as the answer to a query for `kind` with the identifier of the
 /// packet, for the fuzz harness.
 #[cfg(feature = "fuzzing")]
-pub(crate) fn read_answer(packet: &[u8], kind: DnsQueryKind) -> Option<Vec<IpAddress>> {
+pub(crate) fn read_answer(packet: &[u8], kind: DnsQueryKind) -> Option<Vec<IpAddr>> {
     let query = Query::new("homeassistant", kind, read_u16(packet, 0)?).ok()?;
     let mut buffer = alloc::vec![0; query.size];
     query.write(&mut buffer);

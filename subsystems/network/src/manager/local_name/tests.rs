@@ -78,7 +78,7 @@ async fn look_up(
     addresses: &[IpCidr],
     name: &str,
     answer: impl FnMut(&[u8], wire::IpAddress) -> Vec<Reply>,
-) -> ResolveResult<Vec<IpAddress>> {
+) -> ResolveResult<Vec<IpAddr>> {
     let (stack, mut runner) = interface(addresses);
     let background = select(runner.run(), host(&stack, answer));
     match select(background, lookup(&stack, name, BOTH, IDENTIFIER)).await {

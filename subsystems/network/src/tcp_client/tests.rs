@@ -11,10 +11,7 @@ use file_system::{AccessFlags, Flags, StateFlags};
 use virtual_file_system::File;
 
 use super::*;
-use crate::{
-    Port,
-    tests::{initialize, task_manager, wait_ready},
-};
+use crate::tests::{initialize, task_manager, wait_ready};
 
 const HOST: [u8; 4] = [127, 0, 0, 1];
 /// An address of the loopback network that no interface has: the SYN gets no answer.
@@ -84,10 +81,7 @@ async fn listen(port: u16) -> TcpSocket {
 }
 
 async fn accept(listener: &mut TcpSocket, port: u16) {
-    listener
-        .accept(Some(HOST), Port::from_inner(port))
-        .await
-        .unwrap();
+    listener.accept(Some(HOST), port).await.unwrap();
 }
 
 /// Open a device and connect it to a new server on `port`.

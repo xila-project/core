@@ -1512,14 +1512,11 @@ async fn setup_network() -> (&'static ExecutableContext, TaskIdentifier) {
     .await
     .unwrap();
     for address in [
-        network::IpCidr::new_ipv4([127, 0, 0, 1], 8),
-        network::IpCidr::new_ipv6([0, 0, 0, 0, 0, 0, 0, 1], 128),
+        network::IpCidr::new(core::net::Ipv4Addr::LOCALHOST.into(), 8),
+        network::IpCidr::new(core::net::Ipv6Addr::LOCALHOST.into(), 128),
     ] {
         interface
-            .control(
-                network::ADD_IP_ADDRESS,
-                &network::IpCidrAbi::from(address.clone()),
-            )
+            .control(network::ADD_IP_ADDRESS, &network::IpCidrAbi::from(address))
             .await
             .unwrap();
     }

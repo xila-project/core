@@ -120,8 +120,8 @@ struct Inputs {
     group_name: &'static str,
     group_users: &'static [users::UserIdentifier],
     network: &'static network::Manager,
-    address: network::IpAddress,
-    port: network::Port,
+    address: core::net::IpAddr,
+    port: u16,
     #[cfg(feature = "console_protocol")]
     console_input: &'static [u8],
     #[cfg(feature = "graphics")]

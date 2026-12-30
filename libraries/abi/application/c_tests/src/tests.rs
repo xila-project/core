@@ -495,8 +495,8 @@ async fn loopback_network(
     .await
     .unwrap();
     for address in [
-        network::IpCidr::new_ipv4([127, 0, 0, 1], 8),
-        network::IpCidr::new_ipv6([0, 0, 0, 0, 0, 0, 0, 1], 128),
+        network::IpCidr::new(core::net::Ipv4Addr::LOCALHOST.into(), 8),
+        network::IpCidr::new(core::net::Ipv6Addr::LOCALHOST.into(), 128),
     ] {
         interface
             .control(network::ADD_IP_ADDRESS, &network::IpCidrAbi::from(address))
@@ -915,8 +915,9 @@ async fn wildcard_listener_resets_a_client_of_the_other_family() {
             }
             assert!(start.elapsed() < Duration::from_secs(2));
 
+            // Zero is no time limit.
             let mut connection = ptr::null_mut();
-            let status = xila_tcp_connect(&client_authority, &ipv4, 2000, &mut connection);
+            let status = xila_tcp_connect(&client_authority, &ipv4, 0, &mut connection);
             assert_eq!(status as i32, Status::Ok as i32);
             byte = 4;
             let status = xila_tcp_send(connection, (&raw const byte).cast(), 1, &mut count);

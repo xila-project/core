@@ -705,7 +705,7 @@ async fn the_service_loop_synchronizes_the_clock() {
         let mut adapter = None;
         let socket = client.ensure_socket(&mut adapter).await.unwrap();
         let _ = client
-            .exchange_addresses(&[IpAddress::new_ipv4([127, 0, 0, 1])], socket)
+            .exchange_addresses(&[IpAddr::from([127, 0, 0, 1])], socket)
             .await;
     }
     server_task.join().await;

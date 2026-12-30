@@ -1,7 +1,8 @@
 use super::runner::WakeSignal;
-use crate::{DnsQueryKind, IpAddress, IpCidr, Ipv6, MacAddress, Port, ResolveResult, Route};
+use crate::{DnsQueryKind, IpCidr, MacAddress, ResolveResult, Route};
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::{
+    net::IpAddr,
     task::{Context, Poll, Waker},
     time::Duration,
 };
@@ -57,6 +58,9 @@ const DHCP_CHECK_LIMIT: smoltcp::time::Duration = smoltcp::time::Duration::from_
 /// 0455). The limit does not apply to an established connection.
 const HANDSHAKE_LIMIT: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(10);
 
+/// The first local port that the stack gives to a client.
+const MINIMUM_LOCAL_PORT: u16 = 1025;
+
 struct RetiredSocket {
     handle: SocketHandle,
     deadline: smoltcp::time::Instant,
@@ -82,7 +86,7 @@ pub(crate) struct StackInner {
     dhcp_check_limit: Option<smoltcp::time::Instant>,
     pub maximum_transmission_unit: usize,
     pub maximum_burst_size: Option<usize>,
-    pub next_local_port: Port,
+    pub next_local_port: u16,
     time_manager: &'static time::Manager<'static>,
     retired_sockets: Vec<RetiredSocket>,
     /// [`Self::limit_handshake`], after the first listener. Without a listener,
@@ -212,10 +216,8 @@ impl StackInner {
 
         let sockets = SocketSet::new(vec![]);
 
-        let next_local_port = (random_seed
-            % (Port::MAXIMUM.into_inner() - Port::MINIMUM_USER.into_inner()) as u64)
-            as u16
-            + Port::MINIMUM_USER.into_inner();
+        let next_local_port =
+            (random_seed % (u16::MAX - MINIMUM_LOCAL_PORT) as u64) as u16 + MINIMUM_LOCAL_PORT;
 
         StackInner {
             name: name.as_ref().into(),
@@ -235,7 +237,7 @@ impl StackInner {
             dhcp_check_limit: None,
             maximum_transmission_unit: capabilities.max_transmission_unit,
             maximum_burst_size: capabilities.max_burst_size,
-            next_local_port: Port::from_inner(next_local_port),
+            next_local_port,
             time_manager,
         }
     }
@@ -335,12 +337,12 @@ impl StackInner {
         self.dns_servers.len()
     }
 
-    pub(crate) fn get_dns_server(&self, index: usize) -> Option<IpAddress> {
-        self.dns_servers.get(index).map(IpAddress::from_smoltcp)
+    pub(crate) fn get_dns_server(&self, index: usize) -> Option<IpAddr> {
+        self.dns_servers.get(index).copied().map(Into::into)
     }
 
-    pub(crate) fn add_dns_server(&mut self, server: IpAddress) -> Result<()> {
-        let server = server.into_smoltcp();
+    pub(crate) fn add_dns_server(&mut self, server: IpAddr) -> Result<()> {
+        let server = server.into();
         if let wire::IpAddress::Ipv4(address) = server
             && let Some(lease) = &mut self.dhcp_lease
             && let Some(position) = lease
@@ -362,7 +364,7 @@ impl StackInner {
         Ok(())
     }
 
-    pub(crate) fn remove_dns_server(&mut self, index: usize) -> Option<IpAddress> {
+    pub(crate) fn remove_dns_server(&mut self, index: usize) -> Option<IpAddr> {
         if index >= self.dns_servers.len() {
             return None;
         }
@@ -378,7 +380,7 @@ impl StackInner {
             lease.owned_dns_servers.remove(position);
         }
         self.update_socket_dns_servers();
-        Some(IpAddress::from_smoltcp(&server))
+        Some(server.into())
     }
 
     fn update_socket_dns_servers(&mut self) {
@@ -646,14 +648,10 @@ impl StackInner {
     }
 
     pub(crate) fn get_ip_address(&self, index: usize) -> Option<IpCidr> {
-        self.interface
-            .ip_addrs()
-            .get(index)
-            .map(IpCidr::from_smoltcp)
+        self.interface.ip_addrs().get(index).copied()
     }
 
     pub(crate) fn add_ip_address(&mut self, cidr: IpCidr) -> Result<()> {
-        let cidr = cidr.into_smoltcp();
         // smoltcp stops the program for a multicast or broadcast address, and
         // for the unspecified IPv6 address. It accepts 0.0.0.0.
         let address = cidr.address();
@@ -698,7 +696,7 @@ impl StackInner {
             lease.owns_address = false;
         }
 
-        cidr.as_ref().map(IpCidr::from_smoltcp)
+        cidr
     }
 
     /// The hardware address. `Unsupported` for an interface without Ethernet
@@ -740,14 +738,6 @@ impl StackInner {
         socket: impl AnySocket<'static>,
     ) -> smoltcp::iface::SocketHandle {
         self.sockets.add(socket)
-    }
-
-    pub(crate) fn get_source_ip_v6_address(&mut self, remote: Ipv6) -> Ipv6 {
-        let ip = self
-            .interface
-            .get_source_address_ipv6(&remote.into_smoltcp());
-
-        Ipv6::from_smoltcp(&ip)
     }
 
     /// Release datagram sockets immediately; let TCP dispatch queued data and
@@ -850,14 +840,10 @@ impl StackInner {
         }
     }
 
-    pub(crate) fn get_next_port(&mut self) -> Port {
+    pub(crate) fn get_next_port(&mut self) -> u16 {
         let port = self.next_local_port;
 
-        self.next_local_port = if port.into_inner() == Port::MAXIMUM.into_inner() {
-            Port::MINIMUM_USER
-        } else {
-            Port::from_inner(port.into_inner() + 1)
-        };
+        self.next_local_port = port.checked_add(1).unwrap_or(MINIMUM_LOCAL_PORT);
 
         port
     }
@@ -913,7 +899,7 @@ impl StackInner {
         &mut self,
         query_handle: dns::QueryHandle,
         waker: Option<&Waker>,
-    ) -> Poll<ResolveResult<Vec<IpAddress>>> {
+    ) -> Poll<ResolveResult<Vec<IpAddr>>> {
         let socket_handle = self.get_dns_socket_handle();
         let socket = self.sockets.get_mut::<dns::Socket>(socket_handle);
 
@@ -931,10 +917,9 @@ impl StackInner {
                 Poll::Pending
             }
             Err(e) => Poll::Ready(Err(crate::error::dns_result_error(e))),
-            Ok(query_result) => Poll::Ready(Ok(query_result
-                .iter()
-                .map(IpAddress::from_smoltcp)
-                .collect())),
+            Ok(query_result) => {
+                Poll::Ready(Ok(query_result.iter().copied().map(Into::into).collect()))
+            }
         }
     }
 }

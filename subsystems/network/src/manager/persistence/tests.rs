@@ -158,11 +158,11 @@ async fn a_saved_configuration_is_applied_at_the_next_mount() {
     .await
     .unwrap();
     file.control(crate::SET_DHCP_STATE, &0).await.unwrap();
-    let address = IpCidrAbi::from(IpCidr::new_ipv4([192, 168, 1, 2], 24));
+    let address = IpCidrAbi::from(crate::IpCidr::new(Ipv4Addr::new(192, 168, 1, 2).into(), 24));
     file.control(ADD_IP_ADDRESS, &address).await.unwrap();
     let gateway = RouteAbi::from(Route::new_default_ipv4([192, 168, 1, 1]));
     file.control(ADD_ROUTE, &gateway).await.unwrap();
-    let server = IpAddressAbi::from(IpAddress::new_ipv4([1, 1, 1, 1]));
+    let server = IpAddressAbi::from(core::net::IpAddr::from([1, 1, 1, 1]));
     file.control(ADD_DNS_SERVER, &server).await.unwrap();
     file.close(virtual_file_system).await.unwrap();
 
@@ -190,7 +190,7 @@ fn a_value_that_the_mount_rejects_is_not_saved() {
     let mut stack = stack("test0", Ethernet);
     stack.apply(&STATIC).unwrap();
     stack.remove_dns_server(0);
-    stack.add_dns_server(IpAddress::new_ipv4([0; 4])).unwrap();
+    stack.add_dns_server(Ipv4Addr::UNSPECIFIED.into()).unwrap();
     assert_eq!(stack.stored_configuration(), Err(Kind::InvalidData));
 }
 

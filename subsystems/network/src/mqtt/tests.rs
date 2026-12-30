@@ -25,7 +25,7 @@ use super::{
     *,
 };
 use crate::{
-    Port, TcpSocket,
+    TcpSocket,
     stream::Stream,
     tests::{initialize, task_manager, wait_ready},
 };
@@ -154,10 +154,7 @@ async fn listen(port: u16) -> TcpSocket {
 }
 
 async fn accept(listener: &mut TcpSocket, port: u16) {
-    listener
-        .accept(Some(HOST), Port::from_inner(port))
-        .await
-        .unwrap();
+    listener.accept(Some(HOST), port).await.unwrap();
 }
 
 async fn read_exact(socket: &mut TcpSocket, buffer: &mut [u8]) {

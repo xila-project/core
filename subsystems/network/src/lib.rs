@@ -38,19 +38,23 @@ pub use device::{
 };
 pub use error::ResolveResult;
 pub use fundamentals::{
-    Cidr, DnsQueryKind, Duration, InterfaceKind, IpAddress, IpAddressAbi, IpCidr, IpCidrAbi,
-    IpEndpoint, IpListenEndpoint, Ipv4, Ipv6, MacAddress, OptionalDurationAbi, Port, Route,
-    RouteAbi, UdpMetadata,
+    DnsQueryKind, InterfaceKind, IpAddressAbi, IpCidrAbi, MacAddress, OptionalDurationAbi, Route,
+    RouteAbi,
 };
 pub use manager::{Manager, initialize};
 pub(crate) use manager::{SocketContext, get_smoltcp_time};
 #[cfg(test)]
 pub(crate) use manager::{TEST_MANAGER, test_manager};
-pub use socket::{IcmpEndpoint, IcmpSocket, TcpSocket, UdpSocket};
+pub use smoltcp::{
+    socket::{icmp::Endpoint as IcmpEndpoint, udp::UdpMetadata},
+    wire::{IpCidr, IpListenEndpoint},
+};
+pub use socket::{IcmpSocket, TcpSocket, UdpSocket};
 
 #[cfg(test)]
 mod tests {
     use alloc::boxed::Box;
+    use core::net::Ipv4Addr;
     use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
     use file_system::AccessFlags;
     use virtual_file_system::{File, hierarchy::create_default_hierarchy};
@@ -172,13 +176,13 @@ mod tests {
 
         file.control(
             ADD_IP_ADDRESS,
-            &IpCidrAbi::from(IpCidr::new_ipv4([127, 0, 0, 1], 8)),
+            &IpCidrAbi::from(IpCidr::new(Ipv4Addr::new(127, 0, 0, 1).into(), 8)),
         )
         .await
         .unwrap();
         file.control(
             ADD_IP_ADDRESS,
-            &IpCidrAbi::from(IpCidr::new_ipv4([127, 0, 0, 2], 8)),
+            &IpCidrAbi::from(IpCidr::new(Ipv4Addr::new(127, 0, 0, 2).into(), 8)),
         )
         .await
         .unwrap();
@@ -234,7 +238,6 @@ mod tests {
 
     /// A second manager whose only interface is `device`, named `name`, with
     /// `prefixes`. Each test needs its own name.
-    #[cfg(any(feature = "mqtt", feature = "multicast_dns"))]
     pub(crate) async fn second_manager(
         name: &'static str,
         device: impl smoltcp::phy::Device + Send + 'static,
@@ -275,7 +278,7 @@ mod tests {
         .await
         .unwrap();
         for prefix in prefixes {
-            file.control(ADD_IP_ADDRESS, &IpCidrAbi::from(prefix.clone()))
+            file.control(ADD_IP_ADDRESS, &IpCidrAbi::from(*prefix))
                 .await
                 .unwrap();
         }
@@ -300,7 +303,7 @@ mod tests {
             ),
             lost,
         };
-        let prefixes = [IpCidr::new_ipv4([127, 0, 0, 1], 8)];
+        let prefixes = [IpCidr::new(Ipv4Addr::new(127, 0, 0, 1).into(), 8)];
 
         (second_manager("lossy0", device, &prefixes).await, lost)
     }

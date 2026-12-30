@@ -30,6 +30,8 @@ The previous `embassy-net` integration had a separate network stack adapter. Use
 
 Core owns the runtime network manager. Device and socket code use the same protocol implementation across backends.
 
+The public interface of the subsystem uses `core::net` for an address, `core::time::Duration` for a time and `u16` for a port. It uses the types of smoltcp for a network prefix, a listening endpoint, the metadata of a datagram and an ICMP endpoint, because `core` has no such types. A new version of smoltcp that changes these types also changes the callers. The payloads of the control commands (`IpAddressAbi`, `IpCidrAbi`, `RouteAbi`) have their own layout and do not depend on these types.
+
 ## References
 
 - [Issue 105](https://github.com/xila-project/core/issues/105)

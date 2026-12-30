@@ -20,6 +20,17 @@ pub struct NetworkAddress {
     pub reserved: u16,
     pub scope_id: u32,
 }
+
+const _: () = {
+    assert!(size_of::<NetworkAddress>() == 28);
+    assert!(align_of::<NetworkAddress>() == 4);
+    assert!(core::mem::offset_of!(NetworkAddress, family) == 0);
+    assert!(core::mem::offset_of!(NetworkAddress, bytes) == 4);
+    assert!(core::mem::offset_of!(NetworkAddress, port) == 20);
+    assert!(core::mem::offset_of!(NetworkAddress, reserved) == 22);
+    assert!(core::mem::offset_of!(NetworkAddress, scope_id) == 24);
+};
+
 /// Host-granted network authority. Future host/port restrictions belong here.
 pub struct Network {
     #[cfg(not(feature = "network"))]

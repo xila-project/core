@@ -314,10 +314,7 @@ fn lease_applies_the_address_route_and_dns_servers() {
 #[test]
 fn disabling_dhcp_removes_the_socket_and_exactly_what_the_lease_added() {
     let mut scenario = Scenario::new();
-    scenario
-        .stack
-        .add_ip_address(crate::IpCidr::from_smoltcp(&static_cidr()))
-        .unwrap();
+    scenario.stack.add_ip_address(static_cidr()).unwrap();
     scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
     assert_eq!(scenario.addresses(), vec![static_cidr(), leased_cidr()]);
@@ -422,20 +419,14 @@ fn static_configuration_is_kept_when_the_lease_comes_and_goes() {
     let mut scenario = Scenario::new();
     let static_router = Ipv4Address::new(192, 168, 50, 1);
     let static_server = IpAddress::Ipv4(Ipv4Address::new(192, 168, 50, 2));
-    scenario
-        .stack
-        .add_ip_address(crate::IpCidr::from_smoltcp(&static_cidr()))
-        .unwrap();
+    scenario.stack.add_ip_address(static_cidr()).unwrap();
     scenario
         .stack
         .interface
         .routes_mut()
         .add_default_ipv4_route(static_router)
         .unwrap();
-    scenario
-        .stack
-        .add_dns_server(crate::IpAddress::from_smoltcp(&static_server))
-        .unwrap();
+    scenario.stack.add_dns_server(static_server.into()).unwrap();
 
     scenario.stack.set_dhcp_state(true).unwrap();
     scenario.run();
@@ -487,10 +478,7 @@ fn other_static_cidr() -> IpCidr {
 }
 
 fn add_static(scenario: &mut Scenario, cidr: IpCidr) {
-    scenario
-        .stack
-        .add_ip_address(crate::IpCidr::from_smoltcp(&cidr))
-        .unwrap();
+    scenario.stack.add_ip_address(cidr).unwrap();
 }
 
 #[test]
@@ -647,9 +635,7 @@ fn removing_a_lease_entry_by_index_ends_the_lease_ownership_of_it() {
     scenario.stack.remove_dns_server(0).unwrap();
     scenario
         .stack
-        .add_dns_server(crate::IpAddress::from_smoltcp(&IpAddress::Ipv4(
-            DOMAIN_NAME_SERVER,
-        )))
+        .add_dns_server(DOMAIN_NAME_SERVER.into())
         .unwrap();
     scenario.stack.remove_route(0).unwrap();
     scenario
@@ -709,9 +695,7 @@ fn adding_a_static_entry_equal_to_a_lease_entry_takes_it_over() {
     add_static(&mut scenario, leased_cidr());
     scenario
         .stack
-        .add_dns_server(crate::IpAddress::from_smoltcp(&IpAddress::Ipv4(
-            DOMAIN_NAME_SERVER,
-        )))
+        .add_dns_server(DOMAIN_NAME_SERVER.into())
         .unwrap();
     scenario
         .stack
@@ -742,7 +726,7 @@ fn taking_over_the_lease_route_keeps_the_callers_lifetimes() {
     let mut route = crate::Route::new_default_ipv4(SERVER.octets());
     route.preferred_until = Some(core::time::Duration::from_secs(30));
     route.expires_at = Some(core::time::Duration::from_secs(60));
-    scenario.stack.add_route(route.clone()).unwrap();
+    scenario.stack.add_route(route).unwrap();
 
     assert_eq!(scenario.stack.get_route_count(), 1);
     assert!(scenario.stack.get_route(0) == Some(route));

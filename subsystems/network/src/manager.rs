@@ -10,6 +10,7 @@ mod stack;
 
 use alloc::{boxed::Box, vec, vec::Vec};
 pub(crate) use context::SocketContext;
+use core::net::IpAddr;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock, signal::Signal};
 use file_system::{
     DirectCharacterDevice, DirectSynchronousOperations, Path, Permission, Permissions, Special,
@@ -28,7 +29,7 @@ use users::names::SUDO_GROUP_IDENTIFIER;
 use virtual_file_system::{ItemStatic, VirtualFileSystem};
 
 use crate::{
-    DnsQueryKind, IcmpSocket, IpAddress, ResolveResult, TcpSocket, UdpSocket,
+    DnsQueryKind, IcmpSocket, ResolveResult, TcpSocket, UdpSocket,
     manager::{device::NetworkDevice, stack::Stack},
 };
 use io_error::{Kind, ResolveError, Result};
@@ -111,7 +112,7 @@ pub fn initialize(
 
 impl Manager {
     /// The managers and devices of this manager, for a second test manager.
-    #[cfg(all(test, any(feature = "mqtt", feature = "multicast_dns")))]
+    #[cfg(test)]
     pub(crate) fn test_parts(
         &self,
     ) -> (
@@ -383,7 +384,7 @@ impl Manager {
         kind: DnsQueryKind,
         stop_on_first_match: bool,
         interface_name: Option<&str>,
-    ) -> SingleCopy<impl Future<Output = ResolveResult<Vec<IpAddress>>>> {
+    ) -> SingleCopy<impl Future<Output = ResolveResult<Vec<IpAddr>>>> {
         single_copy(self.resolve_body(host, kind, stop_on_first_match, interface_name))
     }
 
@@ -393,8 +394,8 @@ impl Manager {
         kind: DnsQueryKind,
         stop_on_first_match: bool,
         interface_name: Option<&str>,
-    ) -> ResolveResult<Vec<IpAddress>> {
-        if let Ok(host) = IpAddress::try_from(host) {
+    ) -> ResolveResult<Vec<IpAddr>> {
+        if let Ok(host) = host.parse() {
             return Ok(vec![host]);
         }
 
@@ -555,11 +556,11 @@ async fn add_udp_socket(
     }
 }
 
-async fn resolve_queries<F: core::future::Future<Output = ResolveResult<Vec<IpAddress>>>>(
+async fn resolve_queries<F: core::future::Future<Output = ResolveResult<Vec<IpAddr>>>>(
     kind: DnsQueryKind,
     stop_on_first_match: bool,
     mut query: impl FnMut(DnsQueryKind) -> F,
-) -> ResolveResult<Vec<IpAddress>> {
+) -> ResolveResult<Vec<IpAddr>> {
     let query_types = [
         DnsQueryKind::A,
         DnsQueryKind::Aaaa,
@@ -638,9 +639,28 @@ mod dns_tests {
 
     use super::*;
 
+    #[task::test]
+    async fn an_address_needs_no_query() {
+        let manager = crate::tests::initialize().await;
+        // A query needs an interface, and this one does not exist.
+        let resolve = async |host| {
+            let kind = DnsQueryKind::A | DnsQueryKind::Aaaa;
+            manager.resolve(host, kind, true, Some("absent0")).await
+        };
+
+        assert_eq!(resolve("192.0.2.1").await, Ok(vec![[192, 0, 2, 1].into()]));
+        assert_eq!(
+            resolve("::1").await,
+            Ok(vec![core::net::Ipv6Addr::LOCALHOST.into()])
+        );
+        for name in ["192.168.001.001", "+192.0.2.1"] {
+            assert_eq!(resolve(name).await, Err(ResolveError::NoInterface));
+        }
+    }
+
     #[test]
     fn resolves_aaaa_after_a_fails() {
-        let ipv6 = IpAddress::from([0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        let ipv6 = IpAddr::from([0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
         let mut queries = vec![];
 
         let result = block_on(resolve_queries(
@@ -650,7 +670,7 @@ mod dns_tests {
                 queries.push(kind);
                 core::future::ready(match kind {
                     DnsQueryKind::A => Err(ResolveError::Failure),
-                    DnsQueryKind::Aaaa => Ok(vec![ipv6.clone()]),
+                    DnsQueryKind::Aaaa => Ok(vec![ipv6]),
                     _ => panic!("unexpected query: {kind:?}"),
                 })
             },
@@ -662,24 +682,24 @@ mod dns_tests {
 
     #[test]
     fn stops_after_first_address_when_requested() {
-        let ipv4 = IpAddress::from([192, 0, 2, 1]);
-        let ipv6 = IpAddress::from([0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        let ipv4 = IpAddr::from([192, 0, 2, 1]);
+        let ipv6 = IpAddr::from([0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
 
         for stop_on_first_match in [true, false] {
             let result = block_on(resolve_queries(
                 DnsQueryKind::A | DnsQueryKind::Aaaa,
                 stop_on_first_match,
                 async |kind| match kind {
-                    DnsQueryKind::A => Ok(vec![ipv4.clone()]),
-                    DnsQueryKind::Aaaa => Ok(vec![ipv6.clone()]),
+                    DnsQueryKind::A => Ok(vec![ipv4]),
+                    DnsQueryKind::Aaaa => Ok(vec![ipv6]),
                     _ => panic!("unexpected query: {kind:?}"),
                 },
             ));
 
             let expected = if stop_on_first_match {
-                vec![ipv4.clone()]
+                vec![ipv4]
             } else {
-                vec![ipv4.clone(), ipv6.clone()]
+                vec![ipv4, ipv6]
             };
             assert_eq!(result, Ok(expected));
         }
