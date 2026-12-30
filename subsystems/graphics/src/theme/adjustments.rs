@@ -11,7 +11,7 @@
 //! is cheap: a disabled control scales the opacity of what it draws, without an
 //! intermediate layer, and a scrollbar is a few pixels wide.
 
-use core::{cell::UnsafeCell, ffi::c_void, ptr};
+use core::{ffi::c_void, ptr};
 
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -35,20 +35,20 @@ pub enum RenderingMode {
 /// Light rendering is on. Read and written under the LVGL lock.
 static LIGHT: AtomicBool = AtomicBool::new(false);
 
-/// Static data that LVGL reads, and that only changes under the LVGL lock.
+/// Constant static data that LVGL reads from read-only memory.
 #[repr(transparent)]
-struct Shared<T>(UnsafeCell<T>);
+struct Shared<T>(T);
 
-// SAFETY: every access happens under the LVGL lock.
+// SAFETY: the value is never mutated after initialization.
 unsafe impl<T> Sync for Shared<T> {}
 
 impl<T> Shared<T> {
     const fn new(value: T) -> Self {
-        Self(UnsafeCell::new(value))
+        Self(value)
     }
 
-    const fn get(&self) -> *mut T {
-        self.0.get()
+    const fn get(&self) -> *const T {
+        &self.0
     }
 }
 
@@ -64,9 +64,9 @@ const END: lvgl::lv_style_const_prop_t = number(lvgl::_lv_style_id_t_LV_STYLE_PR
 
 /// A style in LVGL's constant layout (`LV_STYLE_CONST_INIT`): its properties are
 /// a static list instead of memory from LVGL's heap.
-const fn constant_style(properties: *mut lvgl::lv_style_const_prop_t) -> lvgl::lv_style_t {
+const fn constant_style(properties: *const lvgl::lv_style_const_prop_t) -> lvgl::lv_style_t {
     lvgl::lv_style_t {
-        values_and_props: properties.cast(),
+        values_and_props: properties.cast_mut().cast(),
         has_group: u32::MAX,
         prop_cnt: 255,
     }
@@ -93,7 +93,7 @@ static INSTANT_TRANSITION_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> =
     lvgl::lv_style_const_prop_t {
         prop: lvgl::_lv_style_id_t_LV_STYLE_TRANSITION as lvgl::lv_style_prop_t,
         value: lvgl::lv_style_value_t {
-            ptr: INSTANT_TRANSITION.get() as *const c_void,
+            ptr: INSTANT_TRANSITION.get().cast::<c_void>(),
         },
     },
     END,

@@ -99,7 +99,8 @@ impl Metrics {
         let x = self.map_distance(x - CENTER) - self.arm_inner as f32;
         let y = (self.size / 2) as f32 - self.map_distance(CENTER - y);
 
-        (x.clamp(0.0, arm_size), y.clamp(0.0, arm_size))
+        // Avoid `f32::clamp`: its panic message formats floats (about 12 KB).
+        (x.max(0.0).min(arm_size), y.max(0.0).min(arm_size))
     }
 }
 
@@ -741,8 +742,9 @@ mod tests {
             assert!(metrics.square_half < size / 2);
         }
         // Integer factors used by the bootsplash and the desktop.
+        let metrics = Metrics::new(160);
         assert_eq!(
-            Metrics::new(160),
+            metrics,
             Metrics {
                 size: 160,
                 arm_inner: 7,
@@ -751,5 +753,8 @@ mod tests {
                 square_radius: 1,
             }
         );
+        let side = f32::from(metrics.arm_size());
+        assert_eq!(metrics.map_arm_point((0.0, 0.0)), (0.0, 0.0));
+        assert_eq!(metrics.map_arm_point((EXTENT, EXTENT)), (side, side));
     }
 }

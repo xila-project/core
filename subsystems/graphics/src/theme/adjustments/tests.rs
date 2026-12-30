@@ -523,7 +523,7 @@ fn light_mode_overrides_theme_styles_and_can_be_left() {
         let scene = Scene::new(Theme::Mode(RenderingMode::Light));
         assert_eq!(get_rendering_mode(), RenderingMode::Light);
         let transition = |object| lvgl::lv_obj_get_style_transition(object, MAIN);
-        let instant = INSTANT_TRANSITION.get().cast_const();
+        let instant = INSTANT_TRANSITION.get();
 
         let button = lvgl::lv_button_create(scene.screen);
         let list = lvgl::lv_list_create(scene.screen);
