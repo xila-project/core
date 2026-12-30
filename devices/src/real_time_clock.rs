@@ -153,15 +153,15 @@ mod tests {
         assert_eq!(bytes[3], 0);
         assert_eq!(&bytes[4..8], &123_456_789u32.to_le_bytes());
         assert_eq!(&bytes[8..16], &(-1i64).to_le_bytes());
-        // SAFETY: every byte pattern is a valid `RealTimeClockTimeAbi`.
+        // SAFETY: every byte pattern is a valid `RealTimeClockTimeAbi`. A byte array
+        // has no alignment, so the read is unaligned.
         let decoded: RealTimeClockTimeAbi =
-            unsafe { core::ptr::read(bytes.as_ptr() as *const RealTimeClockTimeAbi) };
+            unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast()) };
         assert_eq!(decoded, time);
         // Any byte pattern decodes: the payload is plain data, so a guest can
         // never send an invalid value such as `2` for the validity byte.
         let garbage = [0xFFu8; 16];
         // SAFETY: every byte pattern is valid.
-        let _: RealTimeClockTimeAbi =
-            unsafe { core::ptr::read(garbage.as_ptr() as *const RealTimeClockTimeAbi) };
+        let _: RealTimeClockTimeAbi = unsafe { core::ptr::read_unaligned(garbage.as_ptr().cast()) };
     }
 }

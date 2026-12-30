@@ -231,6 +231,8 @@ mod tests {
             core::mem::size_of::<f32>() + core::mem::size_of::<u32>() + core::mem::size_of::<i64>()
         );
         assert_eq!(core::mem::size_of::<QuantizationEntry>(), 16);
-        assert_eq!(core::mem::align_of::<QuantizationEntry>(), 8);
+        // Only 32-bit x86, which no board uses, aligns a 64-bit integer to 4 bytes.
+        let alignment = if cfg!(target_arch = "x86") { 4 } else { 8 };
+        assert_eq!(core::mem::align_of::<QuantizationEntry>(), alignment);
     }
 }

@@ -36,6 +36,7 @@ mod tests {
         }};
     }
 
+    #[cfg_attr(miri, ignore = "Miri cannot call the C formatter")]
     #[test]
     fn conversions_of_lvgl_and_wamr() {
         assert_eq!(formatted!(c"%d", -42 as c_int).0, "-42");
@@ -72,6 +73,7 @@ mod tests {
         assert_eq!(formatted!(c"100%%").0, "100%");
     }
 
+    #[cfg_attr(miri, ignore = "Miri cannot call the C formatter")]
     #[test]
     fn length_query_and_truncation() {
         // LVGL measures the text first (`lv_text_set_text_vfmt`).

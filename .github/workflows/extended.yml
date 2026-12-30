@@ -115,6 +115,8 @@ jobs:
         run: mise run ci:abi-miri
       - name: "Test | Cross-architecture Miri ABI"
         run: mise run ci:abi-miri-cross
+      - name: "Test | Miri on the crates with unsafe code"
+        run: mise run ci:crates-miri
 
   release-gate:
     name: Deep validation gate

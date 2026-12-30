@@ -238,7 +238,7 @@ class WorkflowPolicy(unittest.TestCase):
         groups = {
             ("ci.yml", "host"): ["ci:host-clippy", "ci:host-clippy-tls-recovery", "ci:host-wasm-clippy", "ci:host-tests", "ci:firmware", "ci:bare-metal", "ci:bare-metal-no-cas", "ci:native-loader-targets", "ci:stack-limit", "ci:profiling-task-tests", "ci:host-font-tests"],
             ("ci.yml", "wasm"): ["ci:wasm-clippy", "ci:wasm-audio-check", "ci:wasm-link-check", "ci:wasm-task-tests"],
-            ("extended.yml", "abi-deep"): ["ci:abi-coverage", "ci:abi-miri", "ci:abi-miri-cross"],
+            ("extended.yml", "abi-deep"): ["ci:abi-coverage", "ci:abi-miri", "ci:abi-miri-cross", "ci:crates-miri"],
         }
         for (workflow, group), leaves in groups.items():
             with self.subTest(group=group):
@@ -974,6 +974,7 @@ class WorkflowPolicy(unittest.TestCase):
             "ci:packages-host-sdk": "ci,host,sdk",
             "ci:packages-sdk": "ci,sdk",
             "ci:packages-sdk-riscv": "ci,sdk,sdk-riscv",
+            "ci:packages-miri": "ci,miri",
         }.items():
             self.assertIn(name, tasks)
             self.assertEqual(tasks[name]["run"], f"python3 tools/ci/install_packages.py {environment}")

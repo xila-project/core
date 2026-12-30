@@ -144,10 +144,14 @@ mod measured_future {
         type Output = F::Output;
 
         fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
-            let origin = self.origin;
             // SAFETY: `future` is pinned with this value: nothing moves it out,
-            // and this type has no `Drop` implementation.
-            let future = unsafe { self.map_unchecked_mut(|this| &mut this.future) };
+            // and this type has no `Drop` implementation. Read `origin` through the
+            // same exclusive reference: a shared reference to the whole value would
+            // conflict with the references that a suspended `future` keeps to itself.
+            let (origin, future) = unsafe {
+                let this = self.get_unchecked_mut();
+                (this.origin, Pin::new_unchecked(&mut this.future))
+            };
             let start = processor_time();
             let result = future.poll(context);
             if let (Some(start), Some(end)) = (start, processor_time()) {

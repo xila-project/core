@@ -740,7 +740,9 @@ fn for_32_bit(slot: impl Fn(&[u8], usize) -> usize + Copy) {
 }
 
 fn byte_mutations_do_not_panic<A: Abi, const LENGTH: usize>(file: [u8; LENGTH]) {
-    for index in 0..file.len() {
+    // Miri is far slower: it changes a part of the bytes only.
+    let step = if cfg!(miri) { 13 } else { 1 };
+    for index in (0..file.len()).step_by(step) {
         for byte in [0, 0x55, 0xff] {
             let mut mutated = file;
             mutated[index] = byte;

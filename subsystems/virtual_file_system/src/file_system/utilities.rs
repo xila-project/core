@@ -1455,8 +1455,6 @@ mod tests {
 
     #[test]
     fn path_resolution_skips_detached_mounts_after_remount() {
-        let old = Box::leak(Box::new(DummyFileSystem));
-        let replacement = Box::leak(Box::new(DummyFileSystem));
         let file_systems: FileSystemsArray = vec![
             InternalFileSystem {
                 #[cfg(feature = "storage-format")]
@@ -1476,7 +1474,7 @@ mod tests {
                 identifier: ROOT_MOUNT_IDENTIFIER,
                 mount_point: "/Foo".into(),
                 access_time_policy: AccessTimePolicy::default(),
-                file_system: old,
+                file_system: Box::leak(Box::new(DummyFileSystem)),
             },
             InternalFileSystem {
                 #[cfg(feature = "storage-format")]
@@ -1486,15 +1484,17 @@ mod tests {
                 identifier: ROOT_MOUNT_IDENTIFIER,
                 mount_point: "/Foo".into(),
                 access_time_policy: AccessTimePolicy::default(),
-                file_system: replacement,
+                file_system: Box::leak(Box::new(DummyFileSystem)),
             },
         ];
 
-        let (file_system, relative_path, index) =
+        // Compare the entries of the mounts, not their file systems: these have no size, so
+        // they can all have the same address.
+        let (mount, relative_path, index) =
             VirtualFileSystem::get_file_system_from_path(&file_systems, "/Foo/app".as_ref())
                 .unwrap();
         assert_eq!(index, 2);
-        assert!(core::ptr::eq(file_system.file_system, replacement));
+        assert!(core::ptr::eq(mount, &file_systems[2]));
         assert_eq!(relative_path.as_str(), "/app");
     }
 }

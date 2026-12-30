@@ -791,6 +791,7 @@ unsafe extern "C" fn exit_entry(startup: *const XilaStartup) -> i32 {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+#[cfg_attr(miri, ignore = "Miri cannot switch stacks")]
 #[task::test]
 async fn exit_and_return_release_the_same_memory() {
     let tasks = task::test_manager();
@@ -869,6 +870,7 @@ unsafe extern "C" fn stack_position_entry(_: *const XilaStartup) -> i32 {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+#[cfg_attr(miri, ignore = "Miri cannot switch stacks")]
 #[task::test]
 async fn process_setup_leaves_the_stack_to_the_program() {
     const MAXIMUM: i32 = 1024;
@@ -1011,6 +1013,7 @@ unsafe extern "C" fn located_exit_entry(startup: *const XilaStartup) -> i32 {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+#[cfg_attr(miri, ignore = "Miri cannot switch stacks")]
 #[task::test]
 async fn startup_block_and_capability_stay_off_the_coroutine_stack() {
     let tasks = task::test_manager();

@@ -73,6 +73,7 @@ env = { MBX_CARGO_SHIM_MODE = "1" }
 "apt:gcc-arm-none-eabi" = { env = "sdk-arm" }
 "apt:gcc-riscv64-unknown-elf" = { env = "sdk-riscv" }
 "apt:qemu-system-arm" = { env = "emulator" }
+"apt:libc6-dev-i386" = { env = "miri" }
 
 [tasks."ci:packages-linker"]
 description = "Install continuous integration linker packages only when missing"
@@ -163,6 +164,11 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
 fi
 python3 tools/ci/install_packages.py ci,emulator
 """
+
+# Miri does not run C code, but Cargo builds the C libraries of a crate for the target.
+[tasks."ci:packages-miri"]
+description = "Install the linker packages and the C headers for the 32-bit Miri target"
+run = "python3 tools/ci/install_packages.py ci,miri"
 
 [tasks."ci:format-rust"]
 description = "Check Rust formatting without native build dependencies"
@@ -336,6 +342,7 @@ set -euo pipefail
 mise run ci:abi-coverage
 mise run ci:abi-miri
 mise run ci:abi-miri-cross
+mise run ci:crates-miri
 """
 
 [tasks."ci:abi-deep".tools]
@@ -348,6 +355,7 @@ rust = { version = "{{ vars.nightly_version }}", profile = "minimal", components
   "powerpc-unknown-linux-gnu",
 ] }
 "aqua:taiki-e/cargo-llvm-cov" = "{{ vars.llvm_cov_version }}"
+"github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 
 [tasks."ci:host-clippy"]
 extends = "ci:rust-lint"
@@ -602,6 +610,59 @@ case "$memory" in
     exit 2
     ;;
 esac
+"""
+
+# Miri cannot call C code (LittleFS, LVGL, the C formatter) or switch stacks. A crate
+# joins the list when its tests pass, with a mark and a reason on each test that needs
+# one of these. `memory_32` runs the list on a 32-bit target, `memory_64` on the 64-bit
+# host, so each job of the matrix does a half of the work.
+[tasks."ci:crates-miri"]
+description = "Test the Core crates with their own unsafe code with Miri, on the host or on a 32-bit target"
+shell = "bash -c"
+depends = ["ci:packages-miri"]
+tools.rust = { version = "{{ vars.nightly_version }}", profile = "minimal", components = [
+  "miri",
+  "rust-src",
+], targets = [
+  "i686-unknown-linux-gnu",
+] }
+tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
+# The tests leak their managers to get static references. The signal table and the C
+# heap of the tests keep pointers as integers, so strict provenance is not possible.
+# The header test of `xila-abi-application` reads files of the host, which the isolation
+# of Miri refuses.
+env.MIRIFLAGS = "-Zmiri-ignore-leaks -Zmiri-permissive-provenance -Zmiri-disable-isolation"
+run = """
+set -euo pipefail
+packages=(
+  xila-c-support
+  xila-console-protocol
+  xila-crash
+  xila-device
+  xila-drivers-core
+  xila-file-system
+  xila-log
+  xila-memory
+  xila-native-loader
+  xila-neural-network
+  xila-shared
+  xila-task
+)
+arguments=(--locked --no-fail-fast --features xila-drivers-core/hash,xila-log/ring_buffer)
+case "${CI_ABI_MEMORY:-memory_32}" in
+  memory_32)
+    arguments+=(--target i686-unknown-linux-gnu)
+    ;;
+  memory_64)
+    # Stack switching does not build for the 32-bit target.
+    packages+=(xila-abi-application)
+    ;;
+  *)
+    echo "Unsupported ABI memory mode: $CI_ABI_MEMORY" >&2
+    exit 2
+    ;;
+esac
+cargo miri nextest run "${arguments[@]}" "${packages[@]/#/--package=}"
 """
 
 [tasks."clippy:host"]

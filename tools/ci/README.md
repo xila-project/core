@@ -40,6 +40,13 @@ manually. Version-tag image publication calls this workflow on the tag commit an
 requires its exact SHA to pass. Main image publication waits for successful
 primary CI and image smoke tests, but not extended validation.
 
+`ci:crates-miri` runs the tests of the crates that contain `unsafe` code with Miri. Its
+package list is in `mise.ci.toml`. The `memory_32` job runs the list on
+`i686-unknown-linux-gnu` and the `memory_64` job runs it on the 64-bit host. Miri cannot
+call C code or switch stacks: a test that needs this has
+`#[cfg_attr(miri, ignore = "<reason>")]`. Add a crate to the list when all its other tests
+pass. Miri does not run in pull requests.
+
 Each workflow that builds Applications sources has one `APPLICATIONS_REVISION` value.
 `ci.yml` and `coverage.yml` pin the same commit, so that a change in Applications does not
 block a pull request of Core. The nightly run of `extended.yml` uses `main`, so it shows

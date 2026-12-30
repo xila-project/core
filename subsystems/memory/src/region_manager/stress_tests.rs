@@ -372,18 +372,19 @@ fn stress(seed: u64, operations: usize, counts: &mut Counts) {
 
 #[test]
 fn random_reallocation_sequences_keep_every_invariant() {
-    // About 6 s in release mode, 15 s in debug mode; Miri is far slower and a short run still
-    // reaches every path.
+    // About 6 s in release mode, 15 s in debug mode; Miri is far slower. Seed 289 was
+    // chosen for Miri because 40 operations with it reach every path that the end of this
+    // test checks. Search for a new seed when a change of the allocator breaks this.
     let seeds = if cfg!(miri) {
-        1
+        289..=289
     } else if cfg!(debug_assertions) {
-        30
+        1..=30
     } else {
-        300
+        1..=300
     };
-    let operations = if cfg!(miri) { 300 } else { 4000 };
+    let operations = if cfg!(miri) { 40 } else { 4000 };
     let mut counts = Counts::default();
-    for seed in 1..=seeds {
+    for seed in seeds {
         let seed = 0x9E37_79B9_7F4A_7C15u64.wrapping_mul(seed) | 1;
         stress(seed, operations, &mut counts);
     }
@@ -402,9 +403,14 @@ fn random_reallocation_sequences_keep_every_invariant() {
 
 /// Several threads resize their own blocks while others allocate: a block being copied must
 /// never be handed out.
-#[cfg(not(miri))]
 #[test]
 fn concurrent_reallocations_keep_data() {
+    // Miri is far slower, but it also reports data races.
+    let (threads, steps) = if cfg!(miri) {
+        (3u64, 60u32)
+    } else {
+        (6, 60_000)
+    };
     let manager: &'static RegionManager<2> =
         alloc::boxed::Box::leak(alloc::boxed::Box::new(RegionManager::new(
             [
@@ -416,12 +422,12 @@ fn concurrent_reallocations_keep_data() {
     assert!(manager.init_region_from_slice(0, leak::<65536>()));
     assert!(manager.init_region_from_slice(1, leak::<65536>()));
 
-    let threads: Vec<_> = (0..6u64)
+    let threads: Vec<_> = (0..threads)
         .map(|thread| {
             std::thread::spawn(move || {
                 let mut random = Rng(0x1234_5678_9ABC_DEF1 ^ (thread + 1).wrapping_mul(0x9E37));
                 let mut blocks: Vec<(NonNull<u8>, Layout, u8)> = Vec::new();
-                for step in 0..60_000u32 {
+                for step in 0..steps {
                     let seed = (step as u8).wrapping_mul(7).wrapping_add(thread as u8);
                     match random.below(3) {
                         0 if blocks.len() < 20 => {

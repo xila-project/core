@@ -651,6 +651,7 @@ mod tests {
     use crate::{Condition, Mutex};
     use core::{future::Future, task::Context};
 
+    #[cfg_attr(miri, ignore = "Miri cannot switch stacks")]
     #[test]
     fn coroutine_tls_survives_yield_and_key_reuse_starts_empty() {
         let mut id = 99;
@@ -723,6 +724,7 @@ mod tests {
         ptr::null_mut()
     }
 
+    #[cfg_attr(miri, ignore = "Miri cannot switch stacks")]
     #[test]
     fn probe_destroy_after_broadcast() {
         for reinit in [false, true] {
@@ -782,6 +784,7 @@ mod tests {
         ptr::null_mut()
     }
 
+    #[cfg_attr(miri, ignore = "Miri cannot switch stacks")]
     #[test]
     fn probe_mutex_starvation() {
         let seen = run_probe(|| unsafe {
@@ -853,6 +856,7 @@ mod tests {
     /// A worker's Local lives in the record its group owns, not on the worker's coroutine
     /// stack, so an overflow there cannot reach what `xila_process_exit` reads through the
     /// native context (#778).
+    #[cfg_attr(miri, ignore = "Miri cannot switch stacks")]
     #[test]
     fn worker_local_stays_off_the_worker_stack() {
         let result = run_probe(|| unsafe {
@@ -896,6 +900,7 @@ mod tests {
         panic!("stopped worker resumed");
     }
 
+    #[cfg_attr(miri, ignore = "Miri cannot switch stacks")]
     #[test]
     fn only_shutdown_caller_can_resume() {
         let result = run_probe(|| unsafe {

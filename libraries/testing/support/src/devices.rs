@@ -15,26 +15,15 @@ impl DirectBaseOperations for TimeDevice {
         _: Size,
     ) -> core::task::Poll<Result<usize>> {
         file_system::ready(|| {
-            if buffer.len() < size_of::<Duration>() {
-                return Err(Kind::InvalidArgument);
-            }
-
-            let duration = SystemTime::now()
+            // The seconds, the nanoseconds and four zero bytes.
+            let value = buffer.get_mut(..16).ok_or(Kind::InvalidArgument)?;
+            let time = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_err(|_| Kind::InputOutput)?;
-
-            let duration: Duration = Duration::new(duration.as_secs(), duration.subsec_nanos());
-
-            let duration_bytes = unsafe {
-                core::slice::from_raw_parts(
-                    &duration as *const Duration as *const u8,
-                    size_of::<Duration>(),
-                )
-            };
-
-            buffer[..duration_bytes.len()].copy_from_slice(duration_bytes);
-
-            Ok(buffer.len())
+            value.fill(0);
+            value[..8].copy_from_slice(&time.as_secs().to_le_bytes());
+            value[8..12].copy_from_slice(&time.subsec_nanos().to_le_bytes());
+            Ok(value.len())
         })
     }
 
@@ -163,3 +152,21 @@ impl DirectBaseOperations for ConsoleDevice {
 impl MountOperations for ConsoleDevice {}
 
 impl DirectCharacterDevice for ConsoleDevice {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use file_system::DirectSynchronousOperations;
+
+    #[test]
+    fn the_time_value_has_a_fixed_layout() {
+        let mut buffer = [0xFF; 17];
+        assert_eq!(TimeDevice.read_sync(&mut buffer, 0), Ok(16));
+        assert!(u32::from_le_bytes(buffer[8..12].try_into().unwrap()) < 1_000_000_000);
+        assert_eq!(buffer[12..], [0, 0, 0, 0, 0xFF]);
+        assert_eq!(
+            TimeDevice.read_sync(&mut buffer[..15], 0),
+            Err(Kind::InvalidArgument)
+        );
+    }
+}
