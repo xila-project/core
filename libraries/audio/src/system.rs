@@ -1,62 +1,12 @@
-use core::{
-    cell::UnsafeCell,
-    marker::PhantomPinned,
-    ops::{Deref, DerefMut},
-    pin::Pin,
-};
+use core::{cell::UnsafeCell, marker::PhantomPinned, pin::Pin};
 use device::audio::{Configuration, SampleFormat};
 use io_error::{Kind, Result};
 use nanoaudio::{Consumer, Mixer, Producer, RingBuffer, Volume};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
+use shared::{TryMutex, TryMutexGuard};
 
 const MIX_CONFIGURATION: Configuration = Configuration::new(48_000, 2, SampleFormat::F32);
 const FRAME_BYTES: usize = 2 * size_of::<f32>();
-
-// Contention is reported immediately; audio work never waits for another caller.
-struct TryMutex<T> {
-    locked: AtomicBool,
-    value: UnsafeCell<T>,
-}
-
-// SAFETY: access to value requires the unique guard acquired with the atomic
-// flag; Release on drop pairs with Acquire on the next successful attempt.
-unsafe impl<T: Send> Sync for TryMutex<T> {}
-
-impl<T> TryMutex<T> {
-    fn new(value: T) -> Self {
-        Self {
-            locked: AtomicBool::new(false),
-            value: UnsafeCell::new(value),
-        }
-    }
-
-    fn lock(&self) -> Result<Guard<'_, T>> {
-        self.locked
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .map_err(|_| Kind::WouldBlock)?;
-        Ok(Guard(self))
-    }
-}
-
-struct Guard<'a, T>(&'a TryMutex<T>);
-impl<T> Deref for Guard<'_, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        // SAFETY: this guard exclusively owns the lock until drop.
-        unsafe { &*self.0.value.get() }
-    }
-}
-impl<T> DerefMut for Guard<'_, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        // SAFETY: this guard exclusively owns the lock until drop.
-        unsafe { &mut *self.0.value.get() }
-    }
-}
-impl<T> Drop for Guard<'_, T> {
-    fn drop(&mut self) {
-        self.0.locked.store(false, Ordering::Release);
-    }
-}
 
 struct Stream<const N: usize> {
     bytes: [u8; N],
@@ -152,13 +102,17 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
         })
     }
 
+    /// Audio work never waits for another caller.
+    fn lock(&self) -> Result<TryMutexGuard<'_, Core<S, B, O, Q>>> {
+        self.streams.try_lock().ok_or(Kind::WouldBlock)
+    }
+
     /// Sets the master gain, from 0 to 100 percent.
     pub fn set_master_volume(&self, volume: u8) -> Result<()> {
         if volume > 100 {
             return Err(Kind::InvalidArgument);
         }
-        self.streams
-            .lock()?
+        self.lock()?
             .mixer
             .set_master_volume(Volume::from_percent(volume));
         Ok(())
@@ -167,7 +121,7 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
     /// Mixes one quantum and copies it to every output with room for a full block.
     /// A full output drops this block without affecting any other output.
     pub fn mix_next_block(self: Pin<&Self>) -> Result<()> {
-        let mut core = self.streams.lock()?;
+        let mut core = self.lock()?;
         let frame_size = FRAME_BYTES;
         let format = nanoaudio::Format::F32;
         let admitted: [bool; O] = core::array::from_fn(|index| {
@@ -230,7 +184,7 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
     /// when a write or a start makes it true. Returns [`Kind::WouldBlock`]
     /// while another caller holds the core lock.
     pub fn has_queued_frames(&self) -> Result<bool> {
-        let core = self.streams.lock()?;
+        let core = self.lock()?;
         Ok(core
             .streams
             .iter()
@@ -243,7 +197,7 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
     /// Reserves a sink and resets its queue and drop counter.
     pub fn open_output(self: Pin<&Self>) -> Result<OutputHandle<'_, S, B, F, O, Q>> {
         let this = self.get_ref();
-        let mut core = self.streams.lock()?;
+        let mut core = self.lock()?;
         let index = self
             .outputs
             .iter()
@@ -275,7 +229,7 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
 
     /// Reserves an empty, paused application stream at 100 percent volume.
     pub fn open_stream(&self) -> Result<StreamHandle<'_, S, B, F, O, Q>> {
-        let mut streams = self.streams.lock()?;
+        let mut streams = self.lock()?;
         let index = self
             .occupied
             .iter()
@@ -313,15 +267,15 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
         MIX_CONFIGURATION
     }
     pub fn start(&self) -> Result<()> {
-        self.system.streams.lock()?.streams[self.index].started = true;
+        self.system.lock()?.streams[self.index].started = true;
         Ok(())
     }
     pub fn stop(&self) -> Result<()> {
-        self.system.streams.lock()?.streams[self.index].started = false;
+        self.system.lock()?.streams[self.index].started = false;
         Ok(())
     }
     pub fn flush(&self) -> Result<()> {
-        if self.system.streams.lock()?.streams[self.index].length == 0 {
+        if self.system.lock()?.streams[self.index].length == 0 {
             Ok(())
         } else {
             Err(Kind::WouldBlock)
@@ -332,7 +286,6 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
             return Err(Kind::InvalidArgument);
         }
         self.system
-            .streams
             .lock()?
             .mixer
             .set_volume(self.index, Volume::from_percent(volume))
@@ -341,7 +294,6 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
     pub fn volume(&self) -> Result<u8> {
         Ok(self
             .system
-            .streams
             .lock()?
             .mixer
             .volume(self.index)
@@ -351,7 +303,6 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
     /// Returns frame-aligned writable bytes, or zero while the core is busy.
     pub fn writable(&self) -> usize {
         self.system
-            .streams
             .lock()
             .map(|streams| B - streams.streams[self.index].length)
             .unwrap_or(0)
@@ -363,7 +314,7 @@ impl<const S: usize, const B: usize, const F: usize, const O: usize, const Q: us
         if !bytes.len().is_multiple_of(frame_size) {
             return Err(Kind::InvalidArgument);
         }
-        let mut streams = self.system.streams.lock()?;
+        let mut streams = self.system.lock()?;
         let stream = &mut streams.streams[self.index];
         let count = bytes.len().min(B - stream.length);
         let write = (stream.read + stream.length) % B;
