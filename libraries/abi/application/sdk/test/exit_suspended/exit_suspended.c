@@ -36,7 +36,7 @@ int main(void) {
         uint32_t required = 0;
         /* While the host holds the lock, main is suspended inside this call. */
         int32_t status = xila_graphics_window_pop_event(
-            window, XilaGraphicsEVENT_RECORD_VERSION, (uint8_t *)&event, sizeof(event), &required
+            window, XILA_GRAPHICS_EVENT_RECORD_VERSION, (uint8_t *)&event, sizeof(event), &required
         );
         if (status != XILA_STATUS_OK && status != XILA_STATUS_END)
             return 5;

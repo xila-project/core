@@ -16,14 +16,32 @@ use crate::{
 };
 use proc_macro2::TokenStream;
 use quote::{ToTokens, format_ident, quote};
-use std::fmt::Write;
-use syn::{FnArg, Ident, Type};
+use std::{collections::HashMap, fmt::Write};
+use syn::{FnArg, Ident, Item, Type};
 
 /// Guest-visible types, as Rust source. Every transport's bindings include it.
 pub const TYPES_SOURCE: &str = include_str!("guest_types.rs");
 
-/// The prefix of every exported C name and of every C type.
+/// The prefix of every C type.
 pub const C_PREFIX: &str = "XilaGraphics";
+
+/// The prefix of every C constant.
+pub const C_CONSTANT_PREFIX: &str = "XILA_GRAPHICS_";
+
+/// The rename table of cbindgen that puts `prefix` before the constants of the Rust
+/// `sources`. cbindgen has one prefix for all items, so without this table a constant gets
+/// the prefix of a type.
+pub fn c_constant_names(prefix: &str, sources: &[&str]) -> HashMap<String, String> {
+    sources
+        .iter()
+        .flat_map(|source| syn::parse_file(source).expect("Rust source").items)
+        .filter_map(|item| match item {
+            Item::Const(item) => Some(item.ident.to_string()),
+            _ => None,
+        })
+        .map(|name| (name.clone(), format!("{prefix}{name}")))
+        .collect()
+}
 
 /// How a guest value becomes one call word.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

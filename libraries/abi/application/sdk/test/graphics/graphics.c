@@ -33,7 +33,7 @@
 
 /* The close request lives beside LVGL's own events; a macro the C compiler cannot evaluate
  * would fail here. */
-_Static_assert(XilaGraphicsEVENT_CLOSE_REQUESTED == XILA_GRAPHICS_EVENT_CODE_LAST + 3,
+_Static_assert(XILA_GRAPHICS_EVENT_CLOSE_REQUESTED == XILA_GRAPHICS_EVENT_CODE_LAST + 3,
                "close request event code");
 
 /* Longer than any string the host accepts, and with no terminator. */
@@ -55,9 +55,9 @@ int main(int argc, char **argv) {
                              &required) == XILA_STATUS_UNSUPPORTED);
     CHECK(required >= sizeof(information));
     CALL(xila_graphics_abi_information((uint8_t *)&information, sizeof(information), &required));
-    CHECK(information.size == required && information.major == XilaGraphicsABI_MAJOR);
-    CHECK(information.minor == XilaGraphicsABI_MINOR);
-    CHECK((information.features & XilaGraphicsFEATURE_GRAPHICS) != 0);
+    CHECK(information.size == required && information.major == XILA_GRAPHICS_ABI_MAJOR);
+    CHECK(information.minor == XILA_GRAPHICS_ABI_MINOR);
+    CHECK((information.features & XILA_GRAPHICS_FEATURE_GRAPHICS) != 0);
 
     CALL(xila_graphics_window_create(&window));
     CALL(xila_graphics_button_create(window, &button));
@@ -105,12 +105,12 @@ int main(int argc, char **argv) {
         XilaGraphicsEventRecord event = {0};
         _Static_assert(sizeof(event) == 32, "graphics event record size");
         int32_t status = xila_graphics_window_pop_event(
-            window, XilaGraphicsEVENT_RECORD_VERSION, (uint8_t *)&event, sizeof(event), &required
+            window, XILA_GRAPHICS_EVENT_RECORD_VERSION, (uint8_t *)&event, sizeof(event), &required
         );
         CHECK(status == XILA_STATUS_OK || status == XILA_STATUS_END);
         if (status == XILA_STATUS_OK && event.kind == XILA_GRAPHICS_EVENT_CODE_CLICKED) {
             CHECK(required == sizeof(event) && event.size == sizeof(event));
-            CHECK((event.flags & XilaGraphicsEVENT_HAS_TARGET) && event.target == button);
+            CHECK((event.flags & XILA_GRAPHICS_EVENT_HAS_TARGET) && event.target == button);
             break;
         }
         if (status == XILA_STATUS_END) {

@@ -611,7 +611,7 @@ the terminating NUL for strings. Keep the memory live for the duration
 of the call, including any suspension.
 
 Use `xila_graphics_window_pop_event` with `XilaGraphicsEventRecord` and
-`XilaGraphicsEVENT_RECORD_VERSION`. Check the presence flags before using
+`XILA_GRAPHICS_EVENT_RECORD_VERSION`. Check the presence flags before using
 the target, key or pointer fields. Sleep with `xila_time_sleep` when the
 call returns `XILA_STATUS_END`.
 
