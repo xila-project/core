@@ -6,44 +6,7 @@ use device::audio::{
 use file_system::{ControlCommand, DirectBaseOperations, DirectSynchronousOperations};
 use io_error::Kind;
 use shared::AnyByLayout;
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    cell::Cell,
-};
-
-struct CountingAllocator;
-
-thread_local! {
-    static TRACKING: Cell<bool> = const { Cell::new(false) };
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-}
-
-fn record_allocation() {
-    if TRACKING.try_with(Cell::get).unwrap_or(false) {
-        let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-    }
-}
-
-unsafe impl GlobalAlloc for CountingAllocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        record_allocation();
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        record_allocation();
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        record_allocation();
-        unsafe { System.realloc(ptr, layout, size) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
+use testing_support::CountingAllocator;
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -213,16 +176,14 @@ fn playback_hot_path_has_zero_allocations() {
     let mut output = [0.0f32; 512];
     // Warm up the platform critical-section implementation before measuring.
     start(&device);
-    TRACKING.with(|tracking| tracking.set(true));
-    ALLOCATIONS.with(|count| count.set(0));
+    let before = CountingAllocator::allocations();
     for _ in 0..1000 {
         assert_eq!(device.write_sync(&input, 0), Ok(1024));
         control::<SET_VOLUME>(&device, &50, &mut ()).unwrap();
         assert_eq!(renderer.render_f32(&mut output), 256);
         assert_eq!(device.flush_sync(), Ok(()));
     }
-    TRACKING.with(|tracking| tracking.set(false));
-    assert_eq!(ALLOCATIONS.with(Cell::get), 0);
+    assert_eq!(CountingAllocator::allocations() - before, 0);
     println!(
         "4096-byte queue: storage={} B, device={} B, renderer={} B; 1000 cycles: 0 allocations",
         size_of::<PlaybackBuffer<4096>>(),

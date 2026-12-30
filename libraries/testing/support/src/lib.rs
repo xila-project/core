@@ -17,6 +17,8 @@ extern crate alloc;
 pub mod memory_tests;
 
 #[cfg(any(target_family = "unix", target_family = "windows"))]
+mod counting_allocator;
+#[cfg(any(target_family = "unix", target_family = "windows"))]
 mod devices;
 #[cfg(any(target_family = "unix", target_family = "windows"))]
 pub mod file_system_tests;
@@ -25,6 +27,8 @@ pub mod logger;
 #[cfg(any(target_family = "unix", target_family = "windows"))]
 mod memory_manager;
 
+#[cfg(any(target_family = "unix", target_family = "windows"))]
+pub use counting_allocator::{AllocationCounts, CountingAllocator};
 #[cfg(any(target_family = "unix", target_family = "windows"))]
 pub use devices::{ConsoleDevice, RandomDevice, TimeDevice};
 #[cfg(any(target_family = "unix", target_family = "windows"))]

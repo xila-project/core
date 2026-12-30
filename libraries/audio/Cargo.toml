@@ -19,6 +19,7 @@ portable-atomic = { workspace = true }
 
 [dev-dependencies]
 critical-section = { workspace = true, features = ["std"] }
+testing_support = { workspace = true }
 
 [lib]
 name = "audio"

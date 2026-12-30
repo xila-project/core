@@ -15,3 +15,6 @@ server = []
 
 [dependencies]
 httparse = { version = "1.10", default-features = false }
+
+[dev-dependencies]
+testing_support = { workspace = true }

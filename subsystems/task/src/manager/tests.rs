@@ -1,7 +1,5 @@
 use core::assert_matches;
 
-mod allocation;
-
 #[cfg(feature = "metrics")]
 use crate::metrics::{
     ExecutorMetrics, ExecutorMetricsSlot, MetricsError, RuntimeMemory, TaskMetrics,
@@ -14,7 +12,11 @@ use super::*;
 use crate::{EnvironmentVariable, Error, JoinHandle, signal::Signal, test, yield_now};
 use alloc::{format, vec, vec::Vec};
 use core::time::Duration;
+use testing_support::CountingAllocator;
 use users::{GroupIdentifier, UserIdentifier};
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn initialize() -> &'static Manager {
     crate::manager::test_manager()
@@ -1179,7 +1181,7 @@ async fn storage_is_reused_and_future_captures_are_dropped() {
         .join()
         .await;
     let before = manager.with(|inner| inner.slots.len());
-    allocation::start();
+    let before_counts = CountingAllocator::counts();
     for _ in 0..1000 {
         let capture = capture.clone();
         manager
@@ -1193,7 +1195,7 @@ async fn storage_is_reused_and_future_captures_are_dropped() {
             .join()
             .await;
     }
-    let (allocations, retained) = allocation::finish();
+    let (allocations, retained) = CountingAllocator::counts().since(before_counts);
     #[cfg(not(all(feature = "profiling", target_os = "linux")))]
     assert_eq!(retained, 0, "completed tasks retained heap bytes");
     // Profiling keeps a bounded history of finished tasks, not one per spawn.
@@ -1525,14 +1527,13 @@ async fn metrics_sample_only_the_prefix_without_allocating() {
     // A failed sample can write records, so it has its own slices.
     let mut busy_tasks = [TaskMetrics::default(); 1];
     let mut busy_executors = [ExecutorMetricsSlot::default(); 2];
-    allocation::start();
+    let before_counts = CountingAllocator::counts();
     let sample = manager.sample_metrics(&mut executors, &mut tasks);
     let count_only = manager.sample_metrics(&mut [], &mut []);
     // A caller inside the critical section gets `Busy`, not a panic, and the
     // failure does not allocate.
     let busy = manager.with(|_| manager.sample_metrics(&mut busy_executors, &mut busy_tasks));
-    let accounting = allocation::finish();
-
+    let accounting = CountingAllocator::counts().since(before_counts);
     assert_eq!(busy, Err(MetricsError::Busy));
     let sample = sample.unwrap();
     let count_only = count_only.unwrap();
@@ -1866,9 +1867,9 @@ async fn runtime_memory_reports_kind_and_restores_by_generation() {
     };
 
     assert_eq!(runtime_memory_of(root), None);
-    allocation::start();
+    let before_counts = CountingAllocator::counts();
     let native = manager.report_runtime_memory(root, RuntimeMemory::native_stack(8192));
-    let accounting = allocation::finish();
+    let accounting = CountingAllocator::counts().since(before_counts);
     assert_eq!(accounting, (0, 0));
     assert_eq!(
         runtime_memory_of(root),

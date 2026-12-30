@@ -1,37 +1,8 @@
 use audio::AudioSystem;
 use device::audio::{Configuration, SampleFormat};
 use io_error::Kind;
-use std::{
-    alloc::{GlobalAlloc, Layout, System as NativeAllocator},
-    cell::Cell,
-};
-struct CountingAllocator;
-thread_local! {
-    static TRACKING: Cell<bool> = const { Cell::new(false) };
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-}
-fn record_allocation() {
-    if TRACKING.try_with(Cell::get).unwrap_or(false) {
-        let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-    }
-}
-unsafe impl GlobalAlloc for CountingAllocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        record_allocation();
-        unsafe { NativeAllocator.alloc(layout) }
-    }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        record_allocation();
-        unsafe { NativeAllocator.alloc_zeroed(layout) }
-    }
-    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        record_allocation();
-        unsafe { NativeAllocator.realloc(pointer, layout, size) }
-    }
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        unsafe { NativeAllocator.dealloc(pointer, layout) }
-    }
-}
+use testing_support::CountingAllocator;
+
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
@@ -255,8 +226,7 @@ fn default_capacity_hot_paths_allocate_nothing() {
     for stream in &streams {
         stream.start().unwrap();
     }
-    ALLOCATIONS.with(|count| count.set(0));
-    TRACKING.with(|tracking| tracking.set(true));
+    let before = CountingAllocator::allocations();
     for _ in 0..1000 {
         for stream in &streams {
             assert_eq!(stream.write(&input), Ok(input.len()));
@@ -271,8 +241,7 @@ fn default_capacity_hot_paths_allocate_nothing() {
             );
         }
     }
-    TRACKING.with(|tracking| tracking.set(false));
-    assert_eq!(ALLOCATIONS.with(Cell::get), 0);
+    assert_eq!(CountingAllocator::allocations() - before, 0);
     let pcm_bytes = size_of::<[[u8; 2048]; 4]>() + size_of::<[[u8; 3072]; 2]>();
     assert_eq!(pcm_bytes, 14 * 1024);
     println!(

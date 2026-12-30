@@ -3142,6 +3142,7 @@ dependencies = [
  "xila-file-system",
  "xila-io-error",
  "xila-shared",
+ "xila-testing-support",
 ]
 
 [[package]]
@@ -3686,6 +3687,7 @@ dependencies = [
  "embassy-futures",
  "embassy-sync 0.8.0",
  "xila-task",
+ "xila-testing-support",
 ]
 
 [[package]]
@@ -3715,6 +3717,7 @@ dependencies = [
  "xila-io-error",
  "xila-peripherals",
  "xila-task-macros",
+ "xila-testing-support",
  "xila-users",
 ]
 
@@ -3832,6 +3835,7 @@ name = "xila_http"
 version = "0.1.0"
 dependencies = [
  "httparse",
+ "xila-testing-support",
 ]
 
 [[package]]

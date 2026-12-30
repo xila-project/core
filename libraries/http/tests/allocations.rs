@@ -1,29 +1,11 @@
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    cell::Cell,
-};
+use testing_support::CountingAllocator;
 use xila_http::{HttpRequestBuilder, framing::BodyDecoder, framing::parse_response_head};
-thread_local! { static COUNT: Cell<Option<usize>> = const { Cell::new(None) }; }
-struct Allocator;
-unsafe impl GlobalAlloc for Allocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let _ = COUNT.try_with(|c| {
-            if let Some(n) = c.get() {
-                c.set(Some(n + 1));
-            }
-        });
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
 #[global_allocator]
-static ALLOCATOR: Allocator = Allocator;
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 #[test]
 fn parsing_decoding_and_writers_do_not_allocate() {
     let wire = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
-    COUNT.set(Some(0));
+    let before = CountingAllocator::allocations();
     for _ in 0..100 {
         let head = parse_response_head::<32>(wire, false).unwrap().unwrap();
         let mut decoder = BodyDecoder::new(head.body);
@@ -50,6 +32,5 @@ fn parsing_decoding_and_writers_do_not_allocate() {
             writer.write(&mut buffer, 200, &[], b"ok").unwrap();
         }
     }
-    let count = COUNT.replace(None).unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(CountingAllocator::allocations() - before, 0);
 }

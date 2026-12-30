@@ -83,6 +83,7 @@ loom = "0.7.3"
 [dev-dependencies]
 critical-section = { workspace = true, features = ["std"] }
 peripherals = { workspace = true, features = ["mock"] }
+testing_support = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 embassy-executor = { workspace = true, default-features = false, features = [
