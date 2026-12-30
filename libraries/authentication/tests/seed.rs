@@ -2,26 +2,21 @@
 use core::assert_matches;
 
 use authentication::{Context, Error, seed::initialize_seeded};
-use core::{
-    future::{Future, poll_fn},
-    pin::{Pin, pin},
-    task::{Context as PollContext, Poll},
-};
-use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, DirectSynchronousOperations,
-    MemoryDevice, MountOperations, Size,
-};
-use std::sync::Mutex;
+use core::pin::pin;
+use file_system::{CharacterDevice, DirectSynchronousOperations, MemoryDevice};
 use users::{
     GroupIdentifier, UserIdentifier,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
 };
-use virtual_file_system::{Directory, File, ItemStatic};
+use virtual_file_system::{Directory, File};
 testing_support::instantiate_global_allocator!();
 
 #[path = "support/cut_device.rs"]
 mod cut_device;
+#[path = "support/mod.rs"]
+mod support;
 use cut_device::CutDevice;
+use support::{PausingRandomDevice, assert_pending, mount, random_password};
 
 async fn fixture() -> Context<'static> {
     fixture_with_random(&testing_support::RandomDevice).await
@@ -43,42 +38,6 @@ async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'s
     .await
     .unwrap();
     context
-}
-
-async fn mount(
-    file_system: little_fs::FileSystem,
-    random: &'static dyn CharacterDevice,
-    create_hierarchy: bool,
-) -> Context<'static> {
-    let task_manager = task::test_manager();
-    let users_manager = Box::leak(Box::new(users::Manager::new()));
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time, file_system, 1).unwrap(),
-    ));
-    let task = task_manager.get_current_task_identifier().await;
-    if create_hierarchy {
-        virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
-            .await
-            .unwrap();
-    } else {
-        vfs.remove(task, &"/devices/random/source").await.unwrap();
-    }
-    vfs.mount_static(
-        task,
-        &"/devices/random/source",
-        ItemStatic::CharacterDevice(random),
-    )
-    .await
-    .unwrap();
-    Context {
-        virtual_file_system: vfs,
-        task_manager,
-        users_manager,
-        task,
-    }
 }
 
 #[task::test]
@@ -369,19 +328,6 @@ async fn an_existing_account_does_not_block_group_seeding() {
     );
 }
 
-async fn random_password(context: &Context<'_>) -> String {
-    let mut bytes = [0; 16];
-    File::read_slice_from_path(
-        context.virtual_file_system,
-        context.task,
-        "/devices/random/source",
-        &mut bytes,
-    )
-    .await
-    .unwrap();
-    format!("{:032x}", u128::from_ne_bytes(bytes))
-}
-
 #[task::test]
 async fn registered_account_blocks_first_setup_without_its_record() {
     let context = fixture().await;
@@ -584,45 +530,6 @@ async fn a_first_password_is_refused_for_an_account_with_a_password() {
             .await
             .is_err()
     );
-}
-
-/// Suspend the next salt read for one poll.
-#[derive(Default)]
-struct PausingRandomDevice(Mutex<bool>);
-
-impl DirectBaseOperations for PausingRandomDevice {
-    fn read(
-        &self,
-        context: &mut PollContext<'_>,
-        buffer: &mut [u8],
-        position: Size,
-    ) -> Poll<io_error::Result<usize>> {
-        if core::mem::take(&mut *self.0.lock().unwrap()) {
-            context.waker().wake_by_ref();
-            return Poll::Pending;
-        }
-        testing_support::RandomDevice.read(context, buffer, position)
-    }
-
-    fn write(
-        &self,
-        context: &mut PollContext<'_>,
-        buffer: &[u8],
-        position: Size,
-    ) -> Poll<io_error::Result<usize>> {
-        testing_support::RandomDevice.write(context, buffer, position)
-    }
-}
-
-impl MountOperations for PausingRandomDevice {}
-impl DirectCharacterDevice for PausingRandomDevice {}
-
-async fn assert_pending<F: Future>(mut operation: Pin<&mut F>) {
-    poll_fn(|context| {
-        assert!(operation.as_mut().poll(context).is_pending());
-        Poll::Ready(())
-    })
-    .await;
 }
 
 #[task::test]

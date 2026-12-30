@@ -16,64 +16,27 @@ use core::{
     task::{Context as PollContext, Poll},
 };
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectBlockDevice, DirectSynchronousOperations,
-    MemoryDevice, MountOperations, Path, Permissions, Size,
+    DirectBaseOperations, DirectBlockDevice, DirectSynchronousOperations, MemoryDevice,
+    MountOperations, Path, Permissions, Size,
 };
 use std::sync::Mutex;
 use users::{
     GroupIdentifier, UserIdentifier,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
 };
-use virtual_file_system::{Directory, File, ItemStatic};
+use virtual_file_system::{Directory, File};
 testing_support::instantiate_global_allocator!();
 
-async fn random_password(context: &Context<'_>) -> String {
-    let mut bytes = [0; 16];
-    File::read_slice_from_path(
-        context.virtual_file_system,
-        context.task,
-        "/devices/random/source",
-        &mut bytes,
-    )
-    .await
-    .unwrap();
-    format!("{:032x}", u128::from_ne_bytes(bytes))
-}
+#[path = "support/mod.rs"]
+mod support;
+use support::{mount, random_password, read, remount};
 
-async fn mount(
-    file_system: little_fs::FileSystem,
-    random: &'static dyn CharacterDevice,
-    create_hierarchy: bool,
-) -> Context<'static> {
-    let task_manager = task::test_manager();
-    let users_manager = Box::leak(Box::new(users::Manager::new()));
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time, file_system, 1).unwrap(),
-    ));
-    let task = task_manager.get_current_task_identifier().await;
-    if create_hierarchy {
-        virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
-            .await
-            .unwrap();
-    } else {
-        vfs.remove(task, &"/devices/random/source").await.unwrap();
-    }
-    vfs.mount_static(
-        task,
-        &"/devices/random/source",
-        ItemStatic::CharacterDevice(random),
-    )
-    .await
-    .unwrap();
-    Context {
-        virtual_file_system: vfs,
-        task_manager,
-        users_manager,
-        task,
-    }
+async fn link_exists(context: &Context<'_>, path: &str) -> bool {
+    context
+        .virtual_file_system
+        .get_link_statistics(&path)
+        .await
+        .is_ok()
 }
 
 /// A disk with the `sudo` group, an `alice` account in `sudo` and a `bob` account.
@@ -119,31 +82,10 @@ fn copy(context: &Context<'static>) -> Context<'static> {
 
 /// Reload every account into a fresh registry, as a reboot does.
 async fn reload(context: &Context<'static>) -> Context<'static> {
-    let users_manager: &'static users::Manager = Box::leak(Box::new(users::Manager::new()));
-    let context = Context {
-        users_manager,
+    Context {
+        users_manager: support::reload(context).await,
         ..copy(context)
-    };
-    authentication::load_all_users_and_groups(&context)
-        .await
-        .unwrap();
-    context
-}
-
-async fn exists(context: &Context<'_>, path: &str) -> bool {
-    context
-        .virtual_file_system
-        .get_link_statistics(&path)
-        .await
-        .is_ok()
-}
-
-async fn read(context: &Context<'_>, path: &str) -> String {
-    let mut bytes = Vec::new();
-    File::read_from_path(context.virtual_file_system, context.task, &path, &mut bytes)
-        .await
-        .unwrap();
-    String::from_utf8(bytes).unwrap()
+    }
 }
 
 async fn group(context: &Context<'_>, name: &str) -> GroupIdentifier {
@@ -241,7 +183,7 @@ async fn sudo_membership_requires_the_sudo_group() {
         create_account(&context, "alice", &password, None, true).await,
         Err(Error::UnknownGroup)
     );
-    assert!(!exists(&context, "/system/accounts/users/alice").await);
+    assert!(!link_exists(&context, "/system/accounts/users/alice").await);
 }
 
 #[task::test]
@@ -253,9 +195,9 @@ async fn deleting_an_account_keeps_its_home_by_default() {
 
     delete_account(&context, "bob", false).await.unwrap();
 
-    assert!(!exists(&context, "/system/accounts/users/bob").await);
-    assert!(!exists(&context, "/system/accounts/groups/bob").await);
-    assert!(exists(&context, "/users/bob").await);
+    assert!(!link_exists(&context, "/system/accounts/users/bob").await);
+    assert!(!link_exists(&context, "/system/accounts/groups/bob").await);
+    assert!(link_exists(&context, "/users/bob").await);
     assert!(
         read(&context, "/system/accounts/groups/audio")
             .await
@@ -342,7 +284,7 @@ async fn deleting_an_account_can_remove_its_home() {
     .unwrap();
 
     delete_account(&context, "bob", true).await.unwrap();
-    assert!(!exists(&context, "/users/bob").await);
+    assert!(!link_exists(&context, "/users/bob").await);
     assert_eq!(read(&context, target).await, "saved");
 }
 
@@ -369,9 +311,9 @@ async fn a_large_home_is_removed_by_a_second_attempt() {
         delete_account(&context, "bob", true).await,
         Err(Error::HomeRemovalIncomplete)
     );
-    assert!(exists(&context, "/users/bob").await);
+    assert!(link_exists(&context, "/users/bob").await);
     delete_account(&context, "bob", true).await.unwrap();
-    assert!(!exists(&context, "/users/bob").await);
+    assert!(!link_exists(&context, "/users/bob").await);
 }
 
 /// Make nested directories under `top` and one file whose path has the largest
@@ -411,7 +353,7 @@ async fn a_home_with_long_paths_is_removed() {
     .unwrap();
 
     delete_account(&context, "bob", true).await.unwrap();
-    assert!(!exists(&context, "/users/bob").await);
+    assert!(!link_exists(&context, "/users/bob").await);
 }
 
 #[task::test]
@@ -431,8 +373,8 @@ async fn a_home_owned_by_another_account_is_not_removed() {
         delete_account(&context, "bob", true).await,
         Err(Error::UserHomeAlreadyUsed)
     );
-    assert!(exists(&context, "/system/accounts/users/bob").await);
-    assert!(exists(&context, "/users/bob").await);
+    assert!(link_exists(&context, "/system/accounts/users/bob").await);
+    assert!(link_exists(&context, "/users/bob").await);
 }
 
 #[task::test]
@@ -567,7 +509,7 @@ async fn groups_are_created_and_deleted() {
     add_group_member(&context, "audio", "bob").await.unwrap();
 
     delete_group(&context, "audio").await.unwrap();
-    assert!(!exists(&context, "/system/accounts/groups/audio").await);
+    assert!(!link_exists(&context, "/system/accounts/groups/audio").await);
     assert!(!context.users_manager.exists_group(audio).unwrap());
     assert!(!context.users_manager.is_in_group(bob, audio));
 
@@ -674,8 +616,8 @@ async fn only_root_manages_accounts_and_groups() {
     }
     // Listing groups reads only memory and is available to every account.
     assert_eq!(list_groups(&context).await.len(), 4);
-    assert!(exists(&context, "/system/accounts/users/bob").await);
-    assert!(!exists(&context, "/system/accounts/users/carol").await);
+    assert!(link_exists(&context, "/system/accounts/users/bob").await);
+    assert!(!link_exists(&context, "/system/accounts/users/carol").await);
 }
 
 /// Rewritable storage that stops accepting writes at the selected cut.
@@ -733,15 +675,6 @@ impl DirectBaseOperations for CutDevice {
 
 impl MountOperations for CutDevice {}
 impl DirectBlockDevice for CutDevice {}
-
-async fn remount(device: &'static CutDevice) -> Context<'static> {
-    let disk = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
-    let boot = mount(disk, &testing_support::RandomDevice, false).await;
-    authentication::load_all_users_and_groups(&boot)
-        .await
-        .unwrap();
-    boot
-}
 
 #[task::test]
 async fn account_deletion_recovers_after_each_write() {
@@ -808,7 +741,7 @@ async fn account_deletion_recovers_after_each_write() {
         let manager = boot.users_manager;
         assert!(!manager.exists_user(bob).unwrap(), "{cut}/{writes}");
         assert!(manager.get_group_identifier("bob").is_err());
-        assert!(!exists(&boot, "/users/bob").await, "{cut}/{writes}");
+        assert!(!link_exists(&boot, "/users/bob").await, "{cut}/{writes}");
         assert!(
             manager
                 .get_group_users(group(&boot, "audio").await)

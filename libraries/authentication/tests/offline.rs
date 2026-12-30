@@ -8,9 +8,13 @@ use authentication::{
 };
 use file_system::{AccessFlags, MemoryDevice, Path};
 use users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
-use virtual_file_system::{Directory, File, ItemStatic};
+use virtual_file_system::{Directory, File};
 
 testing_support::instantiate_global_allocator!();
+
+#[path = "support/mod.rs"]
+mod support;
+use support::{mount, random_password};
 
 /// A system with a seeded image that has no account yet.
 async fn fixture() -> Context<'static> {
@@ -19,34 +23,16 @@ async fn fixture() -> Context<'static> {
         little_fs::Options::new(256),
     )
     .unwrap();
-    let task_manager = task::test_manager();
-    let users_manager = Box::leak(Box::new(users::Manager::new()));
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time, file_system, 1).unwrap(),
-    ));
-    let task = task_manager.get_current_task_identifier().await;
-    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
-        .await
-        .unwrap();
-    vfs.mount_static(
-        task,
-        &"/devices/random/source",
-        ItemStatic::CharacterDevice(&testing_support::RandomDevice),
+    let context = mount(file_system, &testing_support::RandomDevice, true).await;
+    File::write_to_path(
+        context.virtual_file_system,
+        context.task,
+        SEED_PENDING_PATH,
+        SEED_PENDING_CONTENT,
     )
     .await
     .unwrap();
-    File::write_to_path(vfs, task, SEED_PENDING_PATH, SEED_PENDING_CONTENT)
-        .await
-        .unwrap();
-    Context {
-        virtual_file_system: vfs,
-        task_manager,
-        users_manager,
-        task,
-    }
+    context
 }
 
 async fn random_bytes(context: &Context<'_>) -> [u8; 16] {
@@ -61,10 +47,6 @@ async fn random_bytes(context: &Context<'_>) -> [u8; 16] {
     .await
     .unwrap();
     bytes
-}
-
-async fn random_password(context: &Context<'_>) -> String {
-    format!("{:032x}", u128::from_ne_bytes(random_bytes(context).await))
 }
 
 async fn read(context: &Context<'_>, path: &Path) -> Vec<u8> {

@@ -15,6 +15,10 @@ use users::{
 use virtual_file_system::{Directory, File, ItemStatic};
 testing_support::instantiate_global_allocator!();
 
+#[path = "support/mod.rs"]
+mod support;
+use support::{mount, random_password, reload};
+
 /// Collects every message written through the global logger.
 struct Capture(Mutex<Vec<String>>);
 
@@ -39,36 +43,12 @@ fn messages() -> Vec<String> {
 }
 
 async fn fixture() -> Context<'static> {
-    let task_manager = task::test_manager();
-    let users_manager = Box::leak(Box::new(users::Manager::new()));
-    let time = Box::leak(Box::new(
-        time::Manager::new(&testing_support::TimeDevice).unwrap(),
-    ));
-    let fs = little_fs::FileSystem::new_format(
+    let file_system = little_fs::FileSystem::new_format(
         file_system::MemoryDevice::<512>::new_static(512 * 1024),
         little_fs::Options::new(256),
     )
     .unwrap();
-    let vfs = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time, fs, 1).unwrap(),
-    ));
-    let task = task_manager.get_current_task_identifier().await;
-    virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
-        .await
-        .unwrap();
-    vfs.mount_static(
-        task,
-        &"/devices/random/source",
-        ItemStatic::CharacterDevice(&testing_support::RandomDevice),
-    )
-    .await
-    .unwrap();
-    Context {
-        virtual_file_system: vfs,
-        task_manager,
-        users_manager,
-        task,
-    }
+    mount(file_system, &testing_support::RandomDevice, true).await
 }
 
 async fn entries(context: &Context<'_>, path: &str) -> Vec<(String, Kind)> {
@@ -77,33 +57,6 @@ async fn entries(context: &Context<'_>, path: &str) -> Vec<(String, Kind)> {
         .unwrap()
         .map(|entry| (entry.name, entry.kind))
         .collect()
-}
-
-/// Load every account into a fresh registry, as a boot does.
-async fn load(context: &Context<'_>) -> &'static users::Manager {
-    let users_manager: &'static users::Manager = Box::leak(Box::new(users::Manager::new()));
-    authentication::load_all_users_and_groups(&Context {
-        virtual_file_system: context.virtual_file_system,
-        task_manager: context.task_manager,
-        users_manager,
-        task: context.task,
-    })
-    .await
-    .unwrap();
-    users_manager
-}
-
-async fn random_password(context: &Context<'_>) -> String {
-    let mut bytes = [0; 16];
-    File::read_slice_from_path(
-        context.virtual_file_system,
-        context.task,
-        "/devices/random/source",
-        &mut bytes,
-    )
-    .await
-    .unwrap();
-    format!("{:032x}", u128::from_ne_bytes(bytes))
 }
 
 #[derive(Default)]
@@ -212,7 +165,7 @@ async fn boot_skips_an_oversize_group_and_accounts_that_cannot_load() {
     .unwrap();
 
     clear_messages();
-    let loaded = load(&context).await;
+    let loaded = reload(&context).await;
     assert_eq!(
         loaded.get_group_identifier("people").unwrap(),
         GroupIdentifier::new(1000)
@@ -284,7 +237,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
 
     // A clean disk loads without a single skipped record.
     clear_messages();
-    let users_manager = load(&context).await;
+    let users_manager = reload(&context).await;
     assert_eq!(users_manager.get_user_name(alice).unwrap(), "alice");
     assert_eq!(
         users_manager
@@ -307,7 +260,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     .await
     .unwrap();
     clear_messages();
-    load(&context).await;
+    reload(&context).await;
     let skipped: Vec<_> = messages()
         .into_iter()
         .filter(|message| message.contains("Skipped"))
@@ -341,7 +294,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     .await
     .unwrap();
     clear_messages();
-    let users_manager = load(&context).await;
+    let users_manager = reload(&context).await;
     assert_eq!(users_manager.get_user_name(alice).unwrap(), "alice");
     let skipped: Vec<_> = messages()
         .into_iter()
@@ -384,7 +337,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
         .await
         .unwrap();
     clear_messages();
-    let users_manager = load(&context).await;
+    let users_manager = reload(&context).await;
     let boot = Context {
         users_manager,
         ..context
@@ -451,7 +404,7 @@ async fn loading_skips_special_entries_and_logs_only_real_failures() {
     .unwrap();
     clear_messages();
     let root_boot = Context {
-        users_manager: load(&context).await,
+        users_manager: reload(&context).await,
         ..context
     };
     let root_messages = messages();
@@ -520,7 +473,7 @@ async fn root_record_cannot_authenticate_or_change_password() {
 
     clear_messages();
     let boot = Context {
-        users_manager: load(&context).await,
+        users_manager: reload(&context).await,
         ..context
     };
     let log_messages = messages();
@@ -606,7 +559,7 @@ async fn boot_skips_group_records_that_cannot_be_registered() {
 
         clear_messages();
         let boot = Context {
-            users_manager: load(&context).await,
+            users_manager: reload(&context).await,
             ..context
         };
         let logs = messages();
@@ -678,7 +631,7 @@ async fn a_lost_or_damaged_sudo_record_does_not_lock_out_an_administrator() {
                 .unwrap();
         }
 
-        let loaded = load(&context).await;
+        let loaded = reload(&context).await;
         assert!(loaded.is_in_group(identifier, SUDO_GROUP_IDENTIFIER));
         let mut record = Vec::new();
         File::read_from_path(vfs, task, path, &mut record)
@@ -720,7 +673,7 @@ async fn a_copy_of_an_account_record_does_not_replace_the_original() {
     }
 
     let boot = Context {
-        users_manager: load(&context).await,
+        users_manager: reload(&context).await,
         ..context
     };
     assert_eq!(
@@ -748,7 +701,7 @@ async fn a_new_account_does_not_get_the_identifier_of_a_skipped_account() {
         .await
         .unwrap();
     let boot = Context {
-        users_manager: load(&context).await,
+        users_manager: reload(&context).await,
         ..context
     };
     assert!(!boot.users_manager.exists_user(alice).unwrap());
