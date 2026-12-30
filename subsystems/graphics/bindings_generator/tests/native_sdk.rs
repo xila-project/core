@@ -30,21 +30,13 @@ fn rust_module(calls: &[guest::GuestCall], enumeration: &str, constants: &str) -
 fn header(calls: &[guest::GuestCall], enumeration: &str, constants: &str) -> String {
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("native-sdk");
     fs::create_dir_all(&directory).unwrap();
-    let write = |name: &str, source: String| {
-        let path = directory.join(name);
-        fs::write(&path, source).unwrap();
-        path
-    };
-    let declarations = write(
-        "declarations.rs",
-        format(&format!(
-            "{}\n{}",
-            guest::TYPES_SOURCE,
-            guest::c_declarations(calls)
-        )),
-    );
-    let calls_and_constants = write("calls.rs", format(&format!("{enumeration}\n{constants}")));
-    let events = write("event_code.rs", EVENT_CODE_SOURCE.to_string());
+    let declarations = format(&format!(
+        "{}\n{}",
+        guest::TYPES_SOURCE,
+        guest::c_declarations(calls)
+    ));
+    let calls_and_constants = format(&format!("{enumeration}\n{constants}"));
+    let sources = [&declarations, &calls_and_constants, EVENT_CODE_SOURCE];
     let configuration = cbindgen::Config {
         language: cbindgen::Language::C,
         cpp_compat: true,
@@ -54,6 +46,8 @@ fn header(calls: &[guest::GuestCall], enumeration: &str, constants: &str) -> Str
         no_includes: true,
         export: cbindgen::ExportConfig {
             prefix: Some(guest::C_PREFIX.into()),
+            rename: guest::c_constant_names(guest::C_CONSTANT_PREFIX, &sources),
+            renaming_overrides_prefixing: true,
             // No declaration refers to these types: only the generated definitions
             // use the call IDs, and a set of flags is an integer.
             include: [
@@ -74,12 +68,14 @@ fn header(calls: &[guest::GuestCall], enumeration: &str, constants: &str) -> Str
         },
         ..Default::default()
     };
+    let mut builder = cbindgen::Builder::new().with_config(configuration);
+    for (index, source) in sources.iter().enumerate() {
+        let path = directory.join(format!("{index}.rs"));
+        fs::write(&path, source).unwrap();
+        builder = builder.with_src(path);
+    }
     let mut output = Vec::new();
-    cbindgen::Builder::new()
-        .with_src(declarations)
-        .with_src(calls_and_constants)
-        .with_src(events)
-        .with_config(configuration)
+    builder
         .generate()
         .expect("generate the C header")
         .write(&mut output);

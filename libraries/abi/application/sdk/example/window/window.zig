@@ -31,8 +31,8 @@ fn run() !void {
         var event: xila.XilaGraphicsEventRecord = undefined;
         var size: u32 = 0;
         try check(xila.xila_graphics_window_wait_event(window, std.math.maxInt(u32)));
-        try check(xila.xila_graphics_window_pop_event(window, xila.XilaGraphicsEVENT_RECORD_VERSION, @ptrCast(&event), @sizeOf(@TypeOf(event)), &size));
-        if (event.kind == xila.XilaGraphicsEVENT_CLOSE_REQUESTED) return;
+        try check(xila.xila_graphics_window_pop_event(window, xila.XILA_GRAPHICS_EVENT_RECORD_VERSION, @ptrCast(&event), @sizeOf(@TypeOf(event)), &size));
+        if (event.kind == xila.XILA_GRAPHICS_EVENT_CLOSE_REQUESTED) return;
         if (event.kind == xila.XILA_GRAPHICS_EVENT_CODE_CLICKED and event.target == button) {
             clicks += 1;
             try show(count, clicks);

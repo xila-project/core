@@ -19,11 +19,11 @@ class Counter {
             XilaGraphicsEventRecord event;
             uint32_t size;
             if (xila_graphics_window_wait_event(window, UINT32_MAX) != 0 ||
-                xila_graphics_window_pop_event(window, XilaGraphicsEVENT_RECORD_VERSION,
+                xila_graphics_window_pop_event(window, XILA_GRAPHICS_EVENT_RECORD_VERSION,
                                                reinterpret_cast<uint8_t *>(&event), sizeof(event),
                                                &size) != 0)
                 return 1;
-            if (event.kind == XilaGraphicsEVENT_CLOSE_REQUESTED)
+            if (event.kind == XILA_GRAPHICS_EVENT_CLOSE_REQUESTED)
                 return 0;
             if (event.kind == XILA_GRAPHICS_EVENT_CODE_CLICKED && event.target == button) {
                 ++clicks;
