@@ -6,10 +6,11 @@ use core::assert_matches;
 use std::sync::Mutex;
 
 use executable::{
-    Error, ExecutableContext, ExecutableFormat, ExecutableTrait, FormatHandler, FormatLaunch,
-    FormatRequest, Launch, MainFuture, Standard, execute_with, mount_executables,
+    Error, ExecutableContext, ExecutableFormat, ExecutableTrait, ExecutableWrapper, FormatHandler,
+    FormatLaunch, FormatRequest, Launch, MainFuture, Standard, execute_with,
+    mount_executable_with_access, mount_executables,
 };
-use file_system::{AccessFlags, CreateFlags, Flags, Permissions};
+use file_system::{AccessFlags, CreateFlags, Flags, Path, Permissions};
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, VirtualFileSystem};
@@ -46,6 +47,13 @@ impl ExecutableTrait for Identify {
             GRANTED.lock().unwrap().push((granted, child_granted));
             Ok(())
         })
+    }
+}
+
+struct Nothing;
+impl ExecutableTrait for Nothing {
+    fn main(_: Standard<'static>, _: Vec<String>) -> MainFuture {
+        Box::pin(async { Ok(()) })
     }
 }
 
@@ -171,6 +179,45 @@ async fn launch_identity_applies_to_the_child_only_and_is_checked_for_execution(
     let root = Launch::default().with_identity(UserIdentifier::ROOT, GroupIdentifier::ROOT);
     assert_eq!(run(context, &null, "/identify", root).await.unwrap(), 0);
     assert_eq!(manager.get_user(task).unwrap(), USER);
+}
+
+#[task::test]
+async fn mount_executable_with_access_limits_who_can_start_it() {
+    let (context, vfs, task, null) = environment().await;
+    let manager = context.task_manager;
+    let mount = async |group| {
+        let executable = ExecutableWrapper::new(Nothing, context).leak();
+        let mode = Permissions::from_octal(0o750).unwrap();
+        mount_executable_with_access(
+            vfs,
+            task,
+            Path::from_str("/limited"),
+            executable,
+            group,
+            mode,
+        )
+        .await
+    };
+    // The second mount uses the node of the first one, and changes its group.
+    mount(None).await.unwrap();
+    manager.set_user(task, USER).unwrap();
+    assert_matches!(
+        run(context, &null, "/limited", Launch::default()).await,
+        Err(Error::PermissionDenied)
+    );
+    assert_eq!(
+        mount(Some(GROUP)).await,
+        Err(io_error::Kind::PermissionDenied)
+    );
+    manager.set_user(task, UserIdentifier::ROOT).unwrap();
+    mount(Some(GROUP)).await.unwrap();
+    manager.set_user(task, USER).unwrap();
+    assert_eq!(
+        run(context, &null, "/limited", Launch::default())
+            .await
+            .unwrap(),
+        0
+    );
 }
 
 #[task::test]

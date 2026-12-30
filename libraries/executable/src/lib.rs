@@ -50,7 +50,7 @@ pub use standard::Standard;
 pub use stored::StoredNativeFormat;
 pub use traits::{
     ExecutableContext, ExecutableTrait, ExecutableWrapper, GET_MAIN_FUNCTION, MainFunction,
-    MainFunctionAbi, MainFuture, mount_executable,
+    MainFunctionAbi, MainFuture, mount_executable, mount_executable_with_access,
 };
 #[doc(hidden)]
 pub use virtual_file_system as exported_virtual_file_system;

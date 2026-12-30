@@ -349,6 +349,34 @@ impl VirtualFileSystem {
         .await
     }
 
+    /// Do as [`Self::mount_character_device_over_node`] does, with a `group` as in
+    /// [`Self::mount_static_with_access`].
+    ///
+    /// # Errors
+    ///
+    /// The errors of these two methods.
+    pub async fn mount_character_device_over_node_with_access(
+        &self,
+        task: TaskIdentifier,
+        path: &Path,
+        device: &'static dyn CharacterDevice,
+        group: Option<GroupIdentifier>,
+        permissions: Permissions,
+    ) -> Result<()> {
+        self.mount_static_with_access_and_options(
+            task,
+            path,
+            ItemStatic::CharacterDevice(device),
+            NodeAccess {
+                group,
+                permissions,
+                reuse_node: true,
+            },
+            MountOptions::default(),
+        )
+        .await
+    }
+
     #[inline(never)]
     fn mount_static_with_access_and_options(
         &self,

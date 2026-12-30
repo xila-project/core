@@ -7,6 +7,7 @@ use file_system::{
 };
 use shared::AnyByLayout;
 use task::TaskIdentifier;
+use users::GroupIdentifier;
 use virtual_file_system::VirtualFileSystem;
 
 pub type MainFunction = Option<
@@ -202,6 +203,30 @@ pub async fn mount_executable(
 ) -> io_error::Result<()> {
     match virtual_file_system
         .mount_character_device_over_node(task, path, executable, Permissions::EXECUTABLE)
+        .await
+    {
+        Err(io_error::Kind::AlreadyExists) => {
+            log::warning!("Executable not mounted: keep the entry at {path:?}");
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+/// Do as [`mount_executable`] does, and limit who can start the executable.
+///
+/// Only a task of root can give a `group`. Without one, the node has the
+/// primary group of the user of `task`.
+pub async fn mount_executable_with_access(
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+    path: &Path,
+    executable: &'static dyn CharacterDevice,
+    group: Option<GroupIdentifier>,
+    permissions: Permissions,
+) -> io_error::Result<()> {
+    match virtual_file_system
+        .mount_character_device_over_node_with_access(task, path, executable, group, permissions)
         .await
     {
         Err(io_error::Kind::AlreadyExists) => {
