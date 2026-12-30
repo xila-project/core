@@ -455,7 +455,7 @@ fn close_waits_for_a_busy_mount() {
 }
 
 /// The number of bytes in the log of the first metadata pair of `path`.
-fn log_length(fs: &FileSystem, path: &core::ffi::CStr) -> u32 {
+pub(super) fn log_length(fs: &FileSystem, path: &core::ffi::CStr) -> u32 {
     fs.operation(|native| {
         let mut directory = littlefs::lfs_dir_t::default();
         convert_result(unsafe { littlefs::lfs_dir_open(native, &mut directory, path.as_ptr()) })?;

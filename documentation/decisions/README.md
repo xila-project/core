@@ -276,3 +276,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0474](0474-follow-the-standard-path-rules.md) | Follow the rules of the standard path type | Accepted | 2026-12-29 |
 | [0475](0475-check-the-catalogs-with-the-library-command.md) | Check the catalogs with the command of the localization library | Accepted | 2026-12-30 |
 | [0476](0476-keep-directory-entry-operations-for-host-file-systems-only.md) | Keep directory entry operations for host file systems only | Accepted | 2026-12-30 |
+| [0477](0477-compact-long-directory-logs-at-the-mount.md) | Compact long directory logs at the mount | Accepted | 2026-12-30 |

@@ -63,7 +63,7 @@ fn check(fs: &FileSystem, values: [u8; 3], case: &str) {
 }
 
 /// The end of each directory names the present blocks of the next one.
-fn check_list(fs: &FileSystem, case: &str) {
+pub(super) fn check_list(fs: &FileSystem, case: &str) {
     let pairs = blocks(fs);
     for [_, next] in pairs {
         let present = pairs.iter().any(|[first, _]| *first == next);
