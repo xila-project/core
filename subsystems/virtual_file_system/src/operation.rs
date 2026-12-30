@@ -4,9 +4,12 @@ use core::{
     future::{Future, poll_fn},
     task::Poll,
 };
-use file_system::{ControlCommand, ControlCommandIdentifier, Operation, Size};
+use file_system::{ControlCommandIdentifier, Operation, Size};
 use io_error::Result;
-use shared::AnyByLayout;
+use shared::{
+    AnyByLayout,
+    future::{SingleCopy, single_copy},
+};
 
 struct Guard<'operation, 'virtual_file_system> {
     file: &'operation mut SynchronousFile<'virtual_file_system>,
@@ -84,36 +87,24 @@ pub(crate) fn flush<'file, 'virtual_file_system>(
     })
 }
 
-pub(crate) async fn control<C>(
-    file: &mut SynchronousFile<'_>,
-    _command: C,
-    argument: &C::Input,
-) -> Result<C::Output>
-where
-    C: ControlCommand,
-    C::Output: Default,
-{
-    let mut output = C::Output::default();
-    control_raw(
-        file,
-        C::IDENTIFIER,
-        AnyByLayout::from(argument),
-        AnyByLayout::from_mutable(&mut output),
-    )
-    .await?;
-    Ok(output)
-}
-
-pub(crate) async fn control_raw(
-    file: &mut SynchronousFile<'_>,
+#[inline(never)]
+pub(crate) fn control_raw<'file, 'input, 'output, 'virtual_file_system>(
+    file: &'file mut SynchronousFile<'virtual_file_system>,
     command: ControlCommandIdentifier,
-    input: &AnyByLayout,
-    output: &mut AnyByLayout,
-) -> Result<()> {
-    let guard = Guard {
-        file,
-        operation: Operation::Control,
-        pending_yield: false,
-    };
-    poll_fn(|context| guard.file.poll_control(context, command, input, output)).await
+    input: &'input AnyByLayout,
+    output: &'output mut AnyByLayout,
+    nonblocking: bool,
+) -> SingleCopy<impl Future<Output = Result<()>> + use<'file, 'input, 'output, 'virtual_file_system>>
+{
+    single_copy(async move {
+        if nonblocking {
+            return file.control_raw(command, input, output);
+        }
+        let guard = Guard {
+            file,
+            operation: Operation::Control,
+            pending_yield: false,
+        };
+        poll_fn(|context| guard.file.poll_control(context, command, input, output)).await
+    })
 }

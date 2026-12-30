@@ -12,9 +12,11 @@ use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 
 impl VirtualFileSystem {
-    pub async fn get_statistics(&self, path: &impl AsRef<Path>) -> Result<Statistics> {
-        let task = self.task_manager.try_get_current_task_identifier().await?;
-        self.get_statistics_for_task(task, path).await
+    pub fn get_statistics(
+        &self,
+        path: &impl AsRef<Path>,
+    ) -> impl Future<Output = Result<Statistics>> {
+        self.get_statistics_path(path.as_ref(), true)
     }
 
     /// Read path metadata for an explicit task, including from synchronous adapters
@@ -60,26 +62,40 @@ impl VirtualFileSystem {
     }
 
     /// Return metadata for the directory entry itself without following a final symbolic link.
-    pub async fn get_link_statistics(&self, path: &impl AsRef<Path>) -> Result<Statistics> {
-        let task = self.task_manager.try_get_current_task_identifier().await?;
-        self.get_link_statistics_for_task(task, path).await
+    pub fn get_link_statistics(
+        &self,
+        path: &impl AsRef<Path>,
+    ) -> impl Future<Output = Result<Statistics>> {
+        self.get_statistics_path(path.as_ref(), false)
+    }
+
+    #[inline(never)]
+    fn get_statistics_path(
+        &self,
+        path: &Path,
+        follow_final: bool,
+    ) -> SingleCopy<impl Future<Output = Result<Statistics>>> {
+        single_copy(async move {
+            let task = self.task_manager.try_get_current_task_identifier().await?;
+            self.get_statistics_for_task_with_follow_with_root(task, path, follow_final, None)
+                .await
+        })
     }
 
     /// Resolve relative paths beneath the supplied root directory.
-    pub async fn get_statistics_beneath(
+    pub fn get_statistics_beneath(
         &self,
         task: TaskIdentifier,
         path: &impl AsRef<Path>,
         follow_final: bool,
         root: &Path,
-    ) -> Result<Statistics> {
+    ) -> impl Future<Output = Result<Statistics>> {
         self.get_statistics_for_task_with_follow_with_root(
             task,
             path.as_ref(),
             follow_final,
             Some(LookupRoot::Path(root)),
         )
-        .await
     }
 
     #[inline(never)]

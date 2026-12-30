@@ -555,24 +555,11 @@ impl<'a> SynchronousFile<'a> {
         C::Output: Default,
     {
         let mut output = C::Output::default();
-
-        if C::IDENTIFIER
-            .get_direction()
-            .contains(file_system::ControlDirectionFlags::Write)
-            && !self.flags.get_access().contains(AccessFlags::Write)
-        {
-            return Err(Kind::BadDescriptor);
-        }
-        self.item
-            .as_base_operations()
-            .ok_or(Kind::Unsupported)?
-            .control_sync(
-                &mut self.context,
-                C::IDENTIFIER,
-                AnyByLayout::from(argument),
-                AnyByLayout::from_mutable(&mut output),
-            )?;
-
+        self.control_raw(
+            C::IDENTIFIER,
+            AnyByLayout::from(argument),
+            AnyByLayout::from_mutable(&mut output),
+        )?;
         Ok(output)
     }
 
