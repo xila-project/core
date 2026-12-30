@@ -18,6 +18,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+use testing_support::CountingAllocator;
 
 struct Wake(AtomicUsize);
 impl std::task::Wake for Wake {
@@ -306,22 +307,11 @@ async fn embassy_tasks_wake_native_waiters() {
     }
 }
 
-struct CountingAllocator;
-std::thread_local! { static ALLOCATIONS: Cell<usize> = const { Cell::new(0) }; }
-unsafe impl std::alloc::GlobalAlloc for CountingAllocator {
-    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
-        ALLOCATIONS.with(|n| n.set(n.get() + 1));
-        unsafe { std::alloc::System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: std::alloc::Layout) {
-        unsafe { std::alloc::System.dealloc(pointer, layout) }
-    }
-}
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 #[test]
 fn allocation_budget() {
-    let before = ALLOCATIONS.with(Cell::get);
+    let before = CountingAllocator::allocations();
     let mut c = coroutine(|| {
         for _ in 0..100 {
             suspend_on(embassy_futures::yield_now());
@@ -329,15 +319,15 @@ fn allocation_budget() {
         17
     });
     let join = c.join_handle();
-    assert_eq!(ALLOCATIONS.with(Cell::get) - before, 2);
-    let before = ALLOCATIONS.with(Cell::get);
+    assert_eq!(CountingAllocator::allocations() - before, 2);
+    let before = CountingAllocator::allocations();
     let mut cx = Context::from_waker(Waker::noop());
     for _ in 0..100 {
         assert_eq!(std::pin::Pin::new(&mut c).poll(&mut cx), Poll::Pending);
     }
     assert_eq!(std::pin::Pin::new(&mut c).poll(&mut cx), Poll::Ready(17));
     assert_eq!(embassy_futures::block_on(join), Ok(17));
-    assert_eq!(ALLOCATIONS.with(Cell::get), before);
+    assert_eq!(CountingAllocator::allocations(), before);
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -484,7 +474,7 @@ fn tls_slots_are_isolated_and_zero_allocation() {
         }));
     }
 
-    let before = ALLOCATIONS.with(Cell::get);
+    let before = CountingAllocator::allocations();
     let mut cx = Context::from_waker(Waker::noop());
     for c in &mut drivers {
         assert_eq!(std::pin::Pin::new(c).poll(&mut cx), Poll::Pending);
@@ -495,7 +485,7 @@ fn tls_slots_are_isolated_and_zero_allocation() {
             Poll::Ready((index + 1) as i32)
         );
     }
-    assert_eq!(ALLOCATIONS.with(Cell::get), before);
+    assert_eq!(CountingAllocator::allocations(), before);
 }
 
 #[test]

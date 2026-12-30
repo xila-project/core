@@ -13,35 +13,11 @@ use core::{
     task::{Context, Poll, Waker},
 };
 use stackful::{Coroutine, Stack, suspend_on, suspend_on_cancellable};
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    cell::Cell,
-    rc::Rc,
-};
-
-struct Counting;
-
-std::thread_local! {
-    /// Bytes allocated and not yet freed by this thread, as far as it has seen. Constant
-    /// initialization means reading it never allocates.
-    static LIVE: Cell<isize> = const { Cell::new(0) };
-}
-
-// SAFETY: every call forwards to the system allocator with the same arguments.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        LIVE.with(|live| live.set(live.get() + layout.size() as isize));
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        LIVE.with(|live| live.set(live.get() - layout.size() as isize));
-        unsafe { System.dealloc(pointer, layout) }
-    }
-}
+use std::{cell::Cell, rc::Rc};
+use testing_support::CountingAllocator;
 
 #[global_allocator]
-static ALLOCATOR: Counting = Counting;
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 struct DropCount(Rc<Cell<usize>>);
 
@@ -52,7 +28,7 @@ impl Drop for DropCount {
 }
 
 fn live() -> isize {
-    LIVE.with(Cell::get)
+    CountingAllocator::live()
 }
 
 const STACK: usize = 64 * 1024;
