@@ -10,7 +10,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import textwrap
 import tomllib
 import unittest
 from unittest import mock
@@ -889,47 +888,10 @@ class WorkflowPolicy(unittest.TestCase):
             self.assertEqual(abi["env"]["CI_ABI_MEMORY"], memory)
             self.assertIn("mise run ci:abi", [step.get("run") for step in abi["steps"]])
 
-    def test_localization_job_selects_catalogs_and_runs_all_locales_for_shared_changes(self):
+    def test_localization_job_checks_all_locales(self):
         localization = job("ci.yml", "localization")
-        self.assertIn("CI_LOCALES", localization)
+        self.assertIn("CI_LOCALES: en fr es de pt-BR it pl zh-CN ja", localization)
         self.assertIn("mise run ci:localization", localization)
-        self.assertIn('"$EVENT_NAME" != pull_request', localization)
-        self.assertIn("all_locales=true", localization)
-        self.assertIn("locales=(en fr es de pt-BR it pl zh-CN ja)", localization)
-        self.assertIn("locales=(en)", localization)
-
-    def test_locale_selection_handles_build_scripts_catalogs_and_unrelated_changes(self):
-        localization = job("ci.yml", "localization")
-        script = textwrap.dedent(re.search(
-            r'(?ms)^      - name: "Setup \| Select changed locales"\n.*?^        run: \|\n(.*?)(?=^      - )',
-            localization,
-        )[1])
-        for changed, expected in [
-            ("subsystems/graphics/build.rs", "en fr es de pt-BR it pl zh-CN ja"),
-            ("subsystems/graphics/build/catalogs.rs", "en fr es de pt-BR it pl zh-CN ja"),
-            ("executables/clock/locales/fr.json", "en fr"),
-            ("executables/clock/locales/zh-CN.json", "en zh-CN"),
-            ("executables/clock/locales/ja.json", "en ja"),
-            ("readme.md", ""),
-        ]:
-            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as directory:
-                def git(*args, **kwargs):
-                    return subprocess.check_output(["git", *args], cwd=directory, text=True, **kwargs).strip()
-
-                git("init", "--quiet")
-                base = git("hash-object", "-w", "-t", "tree", "--stdin", input="")
-                path = pathlib.Path(directory) / changed
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("fixture\n")
-                git("add", "--", changed)
-                head = git("write-tree")
-                output = pathlib.Path(directory) / "github-output"
-                subprocess.run(["bash", "-c", script], cwd=directory, check=True, capture_output=True, text=True, env=os.environ | {
-                    "EVENT_NAME": "pull_request", "BASE_SHA": base, "HEAD_SHA": head, "GITHUB_OUTPUT": str(output),
-                })
-                result = dict(line.split("=", 1) for line in output.read_text().splitlines())
-                self.assertEqual(result["value"], expected)
-                self.assertEqual(result["run-check"], "true" if expected else "false")
 
     def test_extended_validation_is_reusable_and_checks_all_deep_modes(self):
         extended = (ROOT / ".github/workflows/extended.yml").read_text()
