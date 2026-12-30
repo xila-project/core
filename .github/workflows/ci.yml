@@ -167,7 +167,7 @@ jobs:
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
+        uses: xila-project/workspace/.github/actions/setup-rust@98e5b3f18e7750a4cbf56db8762671cc4a6f57b0
         with:
           cache-mode: objects
           cache-generation: v1-ci-host-line-tables
@@ -226,7 +226,7 @@ jobs:
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
+        uses: xila-project/workspace/.github/actions/setup-rust@98e5b3f18e7750a4cbf56db8762671cc4a6f57b0
         with:
           # The quota of 10 GB cannot hold this entry of 1.5 GB (tools/ci/README.md).
           cache-enabled: "false"
@@ -299,7 +299,7 @@ jobs:
           path: ~/.rustup/toolchains/esp
           key: xtensa-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xtensa-pins.outputs.value }}
       - name: "Setup | Xtensa Rust, GCC, libclang and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
+        uses: xila-project/workspace/.github/actions/setup-rust@98e5b3f18e7750a4cbf56db8762671cc4a6f57b0
         with:
           toolchain-task: ci:toolchain-xtensa
           cache-mode: objects
@@ -339,7 +339,7 @@ jobs:
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
+        uses: xila-project/workspace/.github/actions/setup-rust@98e5b3f18e7750a4cbf56db8762671cc4a6f57b0
         with:
           cache-mode: target
           cache-generation: v1-ci-wasm
@@ -380,7 +380,7 @@ jobs:
           path: .application-src
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
+        uses: xila-project/workspace/.github/actions/setup-rust@98e5b3f18e7750a4cbf56db8762671cc4a6f57b0
         with:
           cache-mode: target
           cache-generation: v1-ci-abi-${{ env.CI_ABI_MEMORY }}
@@ -476,7 +476,7 @@ jobs:
             echo 'No localization-relevant files changed; checks are intentionally skipped.'
           fi
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
+        uses: xila-project/workspace/.github/actions/setup-rust@98e5b3f18e7750a4cbf56db8762671cc4a6f57b0
         if: steps.locales.outputs.run-check == 'true'
         with:
           # The quota of 10 GB cannot hold this entry of 1.9 GB (tools/ci/README.md).
@@ -606,7 +606,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
+        uses: xila-project/workspace/.github/actions/setup-rust@98e5b3f18e7750a4cbf56db8762671cc4a6f57b0
         with:
           cache-mode: objects
           cache-generation: v1-ci-documentation
