@@ -51,7 +51,7 @@ jobs:
       # The mr-boxington cache does not save on a schedule, so this workflow
       # caches the target directory itself.
       - name: "Setup | Rust toolchain"
-        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
+        uses: xila-project/workspace/.github/actions/setup-rust@98e5b3f18e7750a4cbf56db8762671cc4a6f57b0
         with:
           toolchain-task: ci:toolchain-nightly
           cache-enabled: "false"
@@ -112,7 +112,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain"
-        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
+        uses: xila-project/workspace/.github/actions/setup-rust@98e5b3f18e7750a4cbf56db8762671cc4a6f57b0
         with:
           toolchain-task: ci:toolchain-nightly
           cache-enabled: "false"

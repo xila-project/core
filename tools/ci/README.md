@@ -64,12 +64,16 @@ The Xtensa tasks call the `esp` toolchain through `rustup`, so `ci:xtensa` runs
 `mbx` for it when `XILA_MBX=1`. The Xtensa job also caches the toolchain that
 `ci:toolchain-xtensa` installs, keyed on the Rust, Xtensa GCC and espup pins.
 
-WASM and profiling use the action's `target` payload, including Cargo downloads.
-Host (which tests independent workspaces), ABI, coverage, localization, Xtensa
-and Pages use `objects` to cover multiple workspaces and custom target directories.
-Objects payloads do not carry Cargo registry downloads. Locale-specific target
-directories remain separate, while content-addressed objects share one job
-bundle. Each job family and ABI memory mode has a separate cache generation
+WASM and ABI use the action's `target` payload, including Cargo downloads.
+Host (which tests independent workspaces), coverage, documentation, Xtensa and
+Pages use `objects` to cover multiple workspaces and custom target directories.
+Objects payloads do not carry Cargo registry downloads.
+
+GitHub keeps 10 GB of cache for a repository and removes the entries that no run
+used for the longest time. The shared action keys an `objects` entry on the lock
+files, so a job saves it once for each change of them. Bare metal and
+localization have no compile cache: their entries of 1.5 GB and 1.9 GB do not fit
+beside those of host and coverage. Each job family and ABI memory mode has a separate cache generation
 (isolating both primary keys and fallback restore prefixes), and
 the action keys name the selected Rust toolchain.
 
@@ -77,7 +81,7 @@ PRs (including forks), the merge queue, tags and schedules are restore-only. A
 queue branch has its own cache scope, which no other run can read. Successful
 default-branch pushes can save: this applies to coverage and Pages. The jobs of
 `ci.yml` save only in a manual run on `main`. `main-validation.yml` starts that run
-each night, so a cache is at most one day old. After a change of a toolchain or
+each night, so a new set of lock files has its cache after one day at most. After a change of a toolchain or
 of many dependencies, start it by hand: `gh workflow run ci.yml --ref main`. To
 refresh the extended-validation caches, dispatch that workflow on `main`. Runtime image builds retain
 BuildKit/GitHub Actions caching.
