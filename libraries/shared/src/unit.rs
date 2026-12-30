@@ -351,69 +351,35 @@ mod tests {
     }
 
     #[test]
-    fn test_get_prefix_base() {
-        let prefix = get_prefix(1.0);
-        assert_eq!(prefix, (0, "", ""));
-    }
-
-    #[test]
-    fn test_get_prefix_kilo() {
-        let prefix = get_prefix(1000.0);
-        assert_eq!(prefix, (3, "kilo", "k"));
-    }
-
-    #[test]
-    fn test_get_prefix_mega() {
-        let prefix = get_prefix(1_000_000.0);
-        assert_eq!(prefix, (6, "mega", "M"));
-    }
-
-    #[test]
-    fn test_get_prefix_giga() {
-        let prefix = get_prefix(1_000_000_000.0);
-        assert_eq!(prefix, (9, "giga", "G"));
-    }
-
-    #[test]
-    fn test_get_prefix_milli() {
-        let prefix = get_prefix(0.001);
-        assert_eq!(prefix, (-3, "milli", "m"));
-    }
-
-    #[test]
-    fn test_get_prefix_micro() {
-        let prefix = get_prefix(0.000001);
-        assert_eq!(prefix, (-6, "micro", "µ"));
-    }
-
-    #[test]
-    fn test_get_prefix_nano() {
-        let prefix = get_prefix(0.000000001);
-        assert_eq!(prefix, (-9, "nano", "n"));
+    fn test_get_prefix() {
+        for (name, value, expected) in [
+            ("base", 1.0, (0, "", "")),
+            ("kilo", 1000.0, (3, "kilo", "k")),
+            ("mega", 1_000_000.0, (6, "mega", "M")),
+            ("giga", 1_000_000_000.0, (9, "giga", "G")),
+            ("tera", 1_000_000_000_000.0, (12, "tera", "T")),
+            ("milli", 0.001, (-3, "milli", "m")),
+            ("micro", 0.000001, (-6, "micro", "µ")),
+            ("nano", 0.000000001, (-9, "nano", "n")),
+            ("pico", 0.000000000001, (-12, "pico", "p")),
+        ] {
+            assert_eq!(get_prefix(value), expected, "case {name}");
+        }
     }
 
     #[test]
     fn test_unit_format() {
-        let unit = Unit::new(1500.0, "m");
-        assert_eq!(format!("{}", unit), "1.50 km");
-    }
-
-    #[test]
-    fn test_unit_format_base() {
-        let unit = Unit::new(5.0, "g");
-        assert_eq!(format!("{}", unit), "5 g");
-    }
-
-    #[test]
-    fn test_unit_format_milli() {
-        let unit = Unit::new(0.005, "A");
-        assert_eq!(format!("{}", unit), "5 mA");
-    }
-
-    #[test]
-    fn test_unit_format_mega() {
-        let unit = Unit::new(2_500_000.0, "B");
-        assert_eq!(format!("{}", unit), "2.50 MB");
+        for (name, value, suffix, expected) in [
+            ("default", 1500.0, "m", "1.50 km"),
+            ("base", 5.0, "g", "5 g"),
+            ("milli", 0.005, "A", "5 mA"),
+            ("mega", 2_500_000.0, "B", "2.50 MB"),
+            ("small_value", 0.0000025, "F", "2.50 µF"),
+            ("large_value", 5_000_000_000.0, "Hz", "5 GHz"),
+        ] {
+            let unit = Unit::new(value, suffix);
+            assert_eq!(format!("{}", unit), expected, "case {name}");
+        }
     }
 
     #[test]
@@ -422,29 +388,5 @@ mod tests {
         let debug_str = format!("{:?}", unit);
         assert!(debug_str.contains("value"));
         assert!(debug_str.contains("suffix"));
-    }
-
-    #[test]
-    fn test_get_prefix_tera() {
-        let prefix = get_prefix(1_000_000_000_000.0);
-        assert_eq!(prefix, (12, "tera", "T"));
-    }
-
-    #[test]
-    fn test_get_prefix_pico() {
-        let prefix = get_prefix(0.000000000001);
-        assert_eq!(prefix, (-12, "pico", "p"));
-    }
-
-    #[test]
-    fn test_unit_format_small_value() {
-        let unit = Unit::new(0.0000025, "F");
-        assert_eq!(format!("{}", unit), "2.50 µF");
-    }
-
-    #[test]
-    fn test_unit_format_large_value() {
-        let unit = Unit::new(5_000_000_000.0, "Hz");
-        assert_eq!(format!("{}", unit), "5 GHz");
     }
 }
