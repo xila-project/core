@@ -146,9 +146,6 @@ jobs:
     env:
       MISE_ENV: ci
       CARGO_TERM_COLOR: always
-      # Keep source locations in test backtraces while shrinking build artifacts.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
       # Share one target directory with the standalone test crates.
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       XILA_MBX: "1"
@@ -209,8 +206,6 @@ jobs:
       pull-requests: read
     env:
       MISE_ENV: ci
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
       XILA_FONT_CATALOG_ROOTS: ${{ github.workspace }}/.application-src
     steps:
       - name: "Setup | Checkout sources"
