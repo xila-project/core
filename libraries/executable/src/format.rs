@@ -50,59 +50,26 @@ pub struct Identity {
     pub group: GroupIdentifier,
 }
 
-/// The network rights a launch grants a native process: connecting (and sending
-/// datagrams), listening (and binding) and resolving names. A launch grants none by
-/// default.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct NetworkRights(u8);
-
-impl NetworkRights {
-    /// No network: the default.
-    pub const NONE: Self = Self(0);
-    /// Open TCP connections and send UDP datagrams.
-    pub const CONNECT: Self = Self(1);
-    /// Listen for TCP connections and bind UDP sockets.
-    pub const LISTEN: Self = Self(2);
-    /// Resolve host names.
-    pub const RESOLVE: Self = Self(4);
-    /// Every right.
-    pub const ALL: Self = Self(7);
-
-    /// The rights in either set.
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    /// Whether every right of `other` is in this set.
-    pub const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
-    /// The rights as the native ABI's `XILA_NETWORK_*` bits.
-    pub const fn bits(self) -> u8 {
-        self.0
-    }
-
-    /// The set from `XILA_NETWORK_*` bits, or `None` if an unknown bit is set.
-    pub const fn from_bits(bits: u8) -> Option<Self> {
-        if bits & !Self::ALL.0 == 0 {
-            Some(Self(bits))
-        } else {
-            None
-        }
+bitflags::bitflags! {
+    /// The network rights a launch grants a native process: connecting (and sending
+    /// datagrams), listening (and binding) and resolving names. A launch grants none by
+    /// default.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NetworkRights: u8 {
+        /// Open TCP connections and send UDP datagrams.
+        const CONNECT = 1;
+        /// Listen for TCP connections and bind UDP sockets.
+        const LISTEN = 2;
+        /// Resolve host names.
+        const RESOLVE = 4;
     }
 }
 
-impl core::ops::BitOr for NetworkRights {
-    type Output = Self;
-
-    fn bitor(self, other: Self) -> Self {
-        self.union(other)
-    }
+impl NetworkRights {
+    /// No network: the default.
+    pub const NONE: Self = Self::empty();
+    /// Every right.
+    pub const ALL: Self = Self::all();
 }
 
 /// Optional parameters of a launch beyond the program's arguments and streams.

@@ -3344,6 +3344,7 @@ dependencies = [
 name = "xila-executable"
 version = "0.1.0"
 dependencies = [
+ "bitflags 2.13.2",
  "embedded-i18n",
  "libc",
  "object",
