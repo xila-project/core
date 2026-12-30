@@ -13,3 +13,7 @@ link or a mount point at the path stays. The system then writes a warning and
 does not mount that executable. Record
 [0413](../../documentation/decisions/0413-keep-user-data-at-an-executable-path.md)
 states how to remove such an entry at the path of the root shell.
+
+Every user can start these executables. To limit this, call
+`mount_executable_with_access` with a group and permissions, for example the
+group `sudo` and mode `0750`.
