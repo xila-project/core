@@ -364,7 +364,7 @@ impl<T: Transport> Session<T> {
 }
 
 pub(super) fn tls_error(error: Error) -> Kind {
-    log::warning!("TLS: {error}");
+    log::warning!("TLS: {error:?}");
     match error {
         Error::InvalidCertificate(_) | Error::NoCertificatesPresented => Kind::PermissionDenied,
         Error::FailedToGetCurrentTime => Kind::InvalidState,
