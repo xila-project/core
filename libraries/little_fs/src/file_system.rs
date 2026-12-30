@@ -1212,6 +1212,9 @@ mod pending_move_repair_tests;
 mod mount_repair_tests;
 
 #[cfg(test)]
+mod directory_move_tests;
+
+#[cfg(test)]
 #[allow(
     clippy::disallowed_types,
     reason = "host-only unit test counts device reads"
