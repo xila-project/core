@@ -38,25 +38,6 @@ pub(crate) fn read<'file, 'buffer, 'virtual_file_system>(
     })
 }
 
-pub(crate) fn read_until<'file, 'buffer, 'delimiter, 'virtual_file_system>(
-    file: &'file mut SynchronousFile<'virtual_file_system>,
-    buffer: &'buffer mut [u8],
-    delimiter: &'delimiter [u8],
-) -> impl Future<Output = Result<usize>> + use<'file, 'buffer, 'delimiter, 'virtual_file_system> {
-    let pending_yield = file.charge_storage_units(transfer_units(buffer.len()));
-    let mut guard = Guard {
-        file,
-        operation: Operation::Read,
-        pending_yield,
-    };
-    poll_fn(move |context| {
-        if guard.file.consume_yield(&mut guard.pending_yield, context) {
-            return Poll::Pending;
-        }
-        guard.file.poll_read_until(context, buffer, delimiter)
-    })
-}
-
 /// Write `buffer`. When `charge` is `false`, the write is not charged and
 /// cannot yield (see [`crate::File::write_to_path`]).
 ///

@@ -96,59 +96,6 @@ pub mod tests {
         assert_eq!(position, 75);
     }
 
-    /// Generic test for write pattern functionality.
-    pub fn test_write_pattern<T: BlockDevice>(device: &T) {
-        let mut context = Context::new_empty();
-
-        let pattern = b"XY";
-        let pattern_count = 4;
-        let position = 200;
-        let bytes_written = device
-            .write_pattern_sync(&mut context, pattern, pattern_count, position)
-            .unwrap();
-        assert_eq!(bytes_written, pattern.len() * pattern_count);
-
-        let mut read_buffer = vec![0u8; pattern.len() * pattern_count];
-        let bytes_read = device
-            .read_sync(&mut context, &mut read_buffer, position)
-            .unwrap();
-        assert_eq!(bytes_read, pattern.len() * pattern_count);
-        assert_eq!(&read_buffer[..], b"XYXYXYXY");
-    }
-
-    /// Generic test for vectored write operations.
-    pub fn test_write_vectored<T: BlockDevice>(device: &T) {
-        let mut context = Context::new_empty();
-
-        let buffers = [b"Alpha".as_slice(), b"Beta".as_slice()];
-        let position = 300;
-        let total_written = device
-            .write_vectored_sync(&mut context, &buffers, position)
-            .unwrap();
-        assert_eq!(total_written, 9); // 5 + 4
-
-        let mut read_buffer = vec![0u8; 9];
-        let bytes_read = device
-            .read_sync(&mut context, &mut read_buffer, position)
-            .unwrap();
-        assert_eq!(bytes_read, 9);
-        assert_eq!(&read_buffer[..], b"AlphaBeta");
-    }
-
-    /// Generic test for read until delimiter.
-    pub fn test_read_until_delimiter<T: BlockDevice>(device: &T) {
-        let mut context = Context::new_empty();
-
-        let test_data = b"Start|Middle|End";
-        device.write_sync(&mut context, test_data, 400).unwrap();
-
-        let mut read_buffer = vec![0u8; 20];
-        let bytes_read = device
-            .read_until_sync(&mut context, &mut read_buffer, 400, b"|")
-            .unwrap();
-        assert_eq!(&read_buffer[..bytes_read], b"Start|");
-    }
-
     /// Generic test for flush operation.
     pub fn test_flush<T: BlockDevice>(device: &T) {
         let mut context = Context::new_empty();
@@ -188,89 +135,6 @@ pub mod tests {
             .unwrap();
 
         assert!(block_size > 0);
-    }
-
-    /// Generic test for read until boundary conditions.
-    pub fn test_read_until_boundary_conditions<T: BlockDevice>(device: &T) {
-        let mut context = Context::new_empty();
-
-        // Test: delimiter not found
-        let test_data = b"NoDelimiterHere";
-        device.write_sync(&mut context, test_data, 0).unwrap();
-
-        let mut read_buffer = vec![0u8; test_data.len()];
-        let bytes_read = device
-            .read_until_sync(&mut context, &mut read_buffer, 0, b"|")
-            .unwrap();
-        assert_eq!(bytes_read, test_data.len());
-        assert_eq!(&read_buffer[..], test_data);
-
-        // Test: delimiter at start
-        let test_data = b"|Start";
-        device.write_sync(&mut context, test_data, 100).unwrap();
-
-        let mut read_buffer = vec![0u8; 10];
-        let bytes_read = device
-            .read_until_sync(&mut context, &mut read_buffer, 100, b"|")
-            .unwrap();
-        assert_eq!(&read_buffer[..bytes_read], b"|");
-
-        // Test: partial delimiter match followed by different character
-        let test_data = b"ABACD";
-        device.write_sync(&mut context, test_data, 200).unwrap();
-
-        let mut read_buffer = vec![0u8; test_data.len()];
-        let bytes_read = device
-            .read_until_sync(&mut context, &mut read_buffer, 200, b"ABC")
-            .unwrap();
-        assert_eq!(bytes_read, test_data.len());
-        assert_eq!(&read_buffer[..], test_data);
-    }
-
-    /// Generic test for write pattern edge cases.
-    pub fn test_write_pattern_edge_cases<T: BlockDevice>(device: &T) {
-        let mut context = Context::new_empty();
-
-        // Test: zero count
-        let pattern = b"XYZ";
-        let bytes_written = device
-            .write_pattern_sync(&mut context, pattern, 0, 0)
-            .unwrap();
-        assert_eq!(bytes_written, 0);
-
-        // Test: single byte pattern
-        let pattern = b"A";
-        let bytes_written = device
-            .write_pattern_sync(&mut context, pattern, 10, 0)
-            .unwrap();
-        assert_eq!(bytes_written, 10);
-
-        let mut read_buffer = vec![0u8; 10];
-        device.read_sync(&mut context, &mut read_buffer, 0).unwrap();
-        assert_eq!(&read_buffer[..], b"AAAAAAAAAA");
-    }
-
-    /// Generic test for write vectored edge cases.
-    pub fn test_write_vectored_edge_cases<T: BlockDevice>(device: &T) {
-        let mut context = Context::new_empty();
-
-        // Test: empty buffers array
-        let buffers: [&[u8]; 0] = [];
-        let bytes_written = device
-            .write_vectored_sync(&mut context, &buffers, 0)
-            .unwrap();
-        assert_eq!(bytes_written, 0);
-
-        // Test: buffers with empty slices
-        let buffers = [b"First".as_slice(), b"".as_slice(), b"Third".as_slice()];
-        let bytes_written = device
-            .write_vectored_sync(&mut context, &buffers, 0)
-            .unwrap();
-        assert_eq!(bytes_written, buffers.into_iter().map(|b| b.len()).sum());
-
-        let mut read_buffer = vec![0u8; 10];
-        device.read_sync(&mut context, &mut read_buffer, 0).unwrap();
-        assert_eq!(&read_buffer[..], b"FirstThird");
     }
 
     /// Generic test for position wraparound scenarios.
@@ -370,24 +234,6 @@ pub mod tests {
             }
 
             #[test]
-            fn test_write_pattern() {
-                let device = $device;
-                 $crate::block_device::tests::test_write_pattern(&device);
-            }
-
-            #[test]
-            fn test_write_vectored() {
-                let device = $device;
-                 $crate::block_device::tests::test_write_vectored(&device);
-            }
-
-            #[test]
-            fn test_read_until_delimiter() {
-                let device = $device;
-                 $crate::block_device::tests::test_read_until_delimiter(&device);
-            }
-
-            #[test]
             fn test_flush() {
                 let device = $device;
                  $crate::block_device::tests::test_flush(&device);
@@ -403,24 +249,6 @@ pub mod tests {
             fn test_control_commands() {
                 let device = $device;
                  $crate::block_device::tests::test_control_commands(&device);
-            }
-
-            #[test]
-            fn test_read_until_boundary_conditions() {
-                let device = $device;
-                 $crate::block_device::tests::test_read_until_boundary_conditions(&device);
-            }
-
-            #[test]
-            fn test_write_pattern_edge_cases() {
-                let device = $device;
-                 $crate::block_device::tests::test_write_pattern_edge_cases(&device);
-            }
-
-            #[test]
-            fn test_write_vectored_edge_cases() {
-                let device = $device;
-                 $crate::block_device::tests::test_write_vectored_edge_cases(&device);
             }
 
             #[test]

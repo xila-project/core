@@ -155,24 +155,6 @@ impl<'a> SynchronousFile<'a> {
         })
     }
 
-    pub(crate) fn poll_read_until(
-        &mut self,
-        cx: &mut core::task::Context<'_>,
-        buffer: &mut [u8],
-        delimiter: &[u8],
-    ) -> core::task::Poll<Result<usize>> {
-        if !self.flags.get_access().contains(AccessFlags::Read) {
-            return core::task::Poll::Ready(Err(Kind::BadDescriptor));
-        }
-        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
-        let context = &mut self.context;
-        self.cursor.poll_update(|position| {
-            operations
-                .read_until(context, cx, buffer, position, delimiter)
-                .map(|result| result.map(|count| (count, position + count as Size)))
-        })
-    }
-
     fn file_system_operations(&self) -> Option<&'static dyn file_system::FileSystemOperations> {
         match &self.item {
             ItemStatic::File(file_system) => Some(*file_system),
@@ -359,24 +341,6 @@ impl<'a> SynchronousFile<'a> {
         result
     }
 
-    pub fn write_vectored(&mut self, buffers: &[&[u8]]) -> Result<usize> {
-        if !self.flags.get_access().contains(AccessFlags::Write) {
-            return Err(Kind::BadDescriptor);
-        }
-        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
-        let context = &mut self.context;
-        let result = self.cursor.update(|position| {
-            let count = operations.write_vectored_sync(context, buffers, position)?;
-            Ok((count, position + count as Size))
-        });
-        if let Ok(count) = result
-            && count > 0
-        {
-            self.touch_modification_time();
-        }
-        result
-    }
-
     pub fn write_line(&mut self, buffer: &[u8]) -> Result<usize> {
         let size = self.write(buffer)? + self.write(b"\n")?;
 
@@ -391,18 +355,6 @@ impl<'a> SynchronousFile<'a> {
         let context = &mut self.context;
         self.cursor.update(|position| {
             let count = operations.read_sync(context, buffer, position)?;
-            Ok((count, position + count as Size))
-        })
-    }
-
-    pub fn read_until(&mut self, buffer: &mut [u8], delimiter: &[u8]) -> Result<usize> {
-        if !self.flags.get_access().contains(AccessFlags::Read) {
-            return Err(Kind::BadDescriptor);
-        }
-        let operations = self.item.as_base_operations().ok_or(Kind::Unsupported)?;
-        let context = &mut self.context;
-        self.cursor.update(|position| {
-            let count = operations.read_until_sync(context, buffer, position, delimiter)?;
             Ok((count, position + count as Size))
         })
     }

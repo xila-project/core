@@ -64,10 +64,7 @@
 //! ## File I/O Tests
 //! - `test_file_read_operations` - Reading data from files
 //! - `test_file_write_operations` - Writing data to files
-//! - `test_file_write_pattern` - Pattern-based writing
-//! - `test_file_write_vectored` - Vectored (scatter-gather) I/O
 //! - `test_file_position_operations` - Position-based read/write
-//! - `test_file_read_until` - Reading until delimiter
 //! - `test_file_flush` - Flushing buffered data
 //! - `test_large_file_operations` - Large file handling
 //!
@@ -718,85 +715,6 @@ where
     fs.remove(test_file).unwrap();
 }
 
-/// Test file write pattern operations
-pub fn test_file_write_pattern<F>(fs: &F)
-where
-    F: FileSystemOperations,
-{
-    let test_file = Path::new("/pattern_test.txt");
-    let mut context = Context::new_empty();
-
-    fs.create_file(test_file, &Attributes::new()).unwrap();
-    fs.lookup_file(&mut context, test_file, AccessFlags::Write.into())
-        .unwrap();
-
-    // Write a pattern multiple times
-    let pattern = b"ABC";
-    let count = 5;
-    let result = SynchronousOperations::write_pattern_sync(fs, &mut context, pattern, count, 0);
-
-    if let Ok(bytes_written) = result {
-        assert!(
-            bytes_written <= pattern.len() * count,
-            "Should not write more than requested"
-        );
-
-        // Read back and verify pattern
-        BaseOperations::close(fs, &mut context).unwrap();
-        fs.lookup_file(&mut context, test_file, AccessFlags::Read.into())
-            .unwrap();
-
-        let mut buffer = alloc::vec![0u8; bytes_written];
-        let read_result = SynchronousOperations::read_sync(fs, &mut context, &mut buffer, 0);
-        read_result.unwrap();
-    }
-
-    // Cleanup
-    BaseOperations::close(fs, &mut context).unwrap();
-    fs.remove(test_file).unwrap();
-}
-
-/// Test file write vectored operations
-pub fn test_file_write_vectored<F>(fs: &F)
-where
-    F: FileSystemOperations,
-{
-    let test_file = Path::new("/vectored_test.txt");
-    let mut context = Context::new_empty();
-
-    fs.create_file(test_file, &Attributes::new()).unwrap();
-    fs.lookup_file(&mut context, test_file, AccessFlags::Write.into())
-        .unwrap();
-
-    // Write multiple buffers at once
-    let buf1 = b"First ";
-    let buf2 = b"Second ";
-    let buf3 = b"Third";
-    let buffers = [buf1.as_slice(), buf2.as_slice(), buf3.as_slice()];
-
-    let result = SynchronousOperations::write_vectored_sync(fs, &mut context, &buffers, 0);
-    if let Ok(total_written) = result {
-        let expected_total = buf1.len() + buf2.len() + buf3.len();
-        assert!(
-            total_written <= expected_total,
-            "Should write all buffers or partial"
-        );
-
-        // Read back and verify
-        BaseOperations::close(fs, &mut context).unwrap();
-        fs.lookup_file(&mut context, test_file, AccessFlags::Read.into())
-            .unwrap();
-
-        let mut buffer = alloc::vec![0u8; total_written];
-        let read_result = SynchronousOperations::read_sync(fs, &mut context, &mut buffer, 0);
-        read_result.unwrap();
-    }
-
-    // Cleanup
-    BaseOperations::close(fs, &mut context).unwrap();
-    fs.remove(test_file).unwrap();
-}
-
 /// Test file read/write at specific positions
 pub fn test_file_position_operations<F>(fs: &F)
 where
@@ -832,36 +750,6 @@ where
     let result = SynchronousOperations::read_sync(fs, &mut context, &mut buffer, 8);
     result.unwrap();
     assert_eq!(&buffer[..], b"CCCC", "Should read third chunk");
-
-    // Cleanup
-    BaseOperations::close(fs, &mut context).unwrap();
-    fs.remove(test_file).unwrap();
-}
-
-/// Test file read until delimiter
-pub fn test_file_read_until<F>(fs: &F)
-where
-    F: FileSystemOperations,
-{
-    let test_file = Path::new("/read_until_test.txt");
-    let mut context = Context::new_empty();
-
-    fs.create_file(test_file, &Attributes::new()).unwrap();
-    fs.lookup_file(&mut context, test_file, AccessFlags::READ_WRITE.into())
-        .unwrap();
-
-    // Write data with delimiter
-    let test_data = b"Line 1\nLine 2\nLine 3\n";
-    SynchronousOperations::write_sync(fs, &mut context, test_data, 0).unwrap();
-
-    // Read until newline
-    let mut buffer = alloc::vec![0u8; 100];
-    let result = SynchronousOperations::read_until_sync(fs, &mut context, &mut buffer, 0, b"\n");
-
-    if let Ok(bytes_read) = result {
-        assert!(bytes_read > 0, "Should read some bytes");
-        assert!(bytes_read <= 7, "Should stop at first newline");
-    }
 
     // Cleanup
     BaseOperations::close(fs, &mut context).unwrap();
@@ -1323,27 +1211,9 @@ macro_rules! implement_file_system_tests {
         }
 
         #[test]
-        fn test_file_write_pattern() {
-            let fs = $fs;
-            $crate::file_system_tests::test_file_write_pattern(&fs);
-        }
-
-        #[test]
-        fn test_file_write_vectored() {
-            let fs = $fs;
-            $crate::file_system_tests::test_file_write_vectored(&fs);
-        }
-
-        #[test]
         fn test_file_position_operations() {
             let fs = $fs;
             $crate::file_system_tests::test_file_position_operations(&fs);
-        }
-
-        #[test]
-        fn test_file_read_until() {
-            let fs = $fs;
-            $crate::file_system_tests::test_file_read_until(&fs);
         }
 
         #[test]

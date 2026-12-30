@@ -272,3 +272,4 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0470](0470-give-the-storage-one-format-number.md) | Give the storage one format number | Accepted | 2026-12-28 |
 | [0471](0471-let-the-class-choose-the-access-to-its-nodes.md) | Let the class choose the access to its nodes | Accepted | 2026-12-29 |
 | [0472](0472-return-the-shared-error-kind-from-peripheral-drivers.md) | Return the shared error kind from peripheral drivers | Accepted | 2026-12-29 |
+| [0473](0473-keep-only-replaced-operations-in-the-device-traits.md) | Keep only the operations that a device replaces in the device traits | Accepted | 2026-12-29 |

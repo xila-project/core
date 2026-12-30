@@ -56,26 +56,6 @@ impl DirectBaseOperations for CutDevice {
         self.memory.write(context, bytes, position)
     }
 
-    /// Clear a block in two writes: a cut can leave one half. The default does one
-    /// write for each byte, which gives 512 equivalent cuts for each block.
-    fn write_pattern(
-        &self,
-        context: &mut PollContext<'_>,
-        pattern: &[u8],
-        count: usize,
-        position: Size,
-    ) -> Poll<io_error::Result<usize>> {
-        let bytes = pattern.repeat(count);
-        let mut total = 0;
-        for half in bytes.chunks(256) {
-            match self.write(context, half, position + total as Size) {
-                Poll::Ready(Ok(length)) => total += length,
-                result => return result,
-            }
-        }
-        Poll::Ready(Ok(total))
-    }
-
     fn control(
         &self,
         context: &mut PollContext<'_>,

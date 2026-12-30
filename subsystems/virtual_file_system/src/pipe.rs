@@ -183,7 +183,6 @@ impl Pipe {
     fn read_inner(
         &self,
         data: &mut [u8],
-        delimiter: Option<&[u8]>,
         registration: Option<(usize, &Waker)>,
     ) -> Poll<Result<usize>> {
         self.transact(Operation::Read, registration, |state| {
@@ -200,9 +199,6 @@ impl Pipe {
                 };
                 data[length] = byte;
                 length += 1;
-                if delimiter.is_some_and(|delimiter| data[..length].ends_with(delimiter)) {
-                    break;
-                }
             }
             Ok(length)
         })
@@ -294,21 +290,7 @@ impl BaseOperations for Pipe {
         _: Size,
     ) -> Poll<Result<usize>> {
         let opening = Self::opening(context, AccessFlags::Read)?;
-        self.read_inner(data, None, Some((opening.slot, cx.waker())))
-    }
-    fn read_until(
-        &self,
-        context: &mut Context,
-        cx: &mut TaskContext<'_>,
-        data: &mut [u8],
-        _: Size,
-        delimiter: &[u8],
-    ) -> Poll<Result<usize>> {
-        let opening = Self::opening(context, AccessFlags::Read)?;
-        if delimiter.is_empty() {
-            return Poll::Ready(Err(Kind::InvalidArgument));
-        }
-        self.read_inner(data, Some(delimiter), Some((opening.slot, cx.waker())))
+        self.read_inner(data, Some((opening.slot, cx.waker())))
     }
     fn write(
         &self,
