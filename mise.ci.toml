@@ -66,7 +66,6 @@ env = { MBX_CARGO_SHIM_MODE = "1" }
 "apt:libwayland-dev" = { env = "host" }
 "apt:libx11-dev" = { env = "host" }
 "apt:libxkbcommon-x11-dev" = { env = "host" }
-"apt:time" = { env = "benchmark" }
 "apt:lld" = { env = "sdk" }
 "apt:llvm" = { env = "sdk" }
 "apt:cmake" = { env = "sdk" }
@@ -164,10 +163,6 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
 fi
 python3 tools/ci/install_packages.py ci,emulator
 """
-
-[tasks."ci:packages-benchmark"]
-description = "Install benchmark packages before timed commands"
-run = "python3 tools/ci/install_packages.py ci,host,benchmark"
 
 [tasks."ci:format-rust"]
 description = "Check Rust formatting without native build dependencies"
