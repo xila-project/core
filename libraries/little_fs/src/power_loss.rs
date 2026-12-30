@@ -367,6 +367,37 @@ fn create_commits_file_and_attributes_together() {
     assert_eq!(times.get_kind(), Some(&Kind::File));
 }
 
+/// LittleFS searches an attribute from the end of the log to its start. The
+/// reads must fill the cache, not get each tag alone.
+#[test]
+fn search_for_an_old_attribute_needs_few_reads() {
+    let device = FaultDevice::new(DEVICE_SIZE);
+    let fs = format_and_mount(device);
+    for name in ["/old", "/new"] {
+        let path = Path::new(name);
+        file_system::FileSystemOperations::create_file(&fs, path, &creation_attributes()).unwrap();
+    }
+    let set = |value: u8| {
+        fs.operation(|native| {
+            crate::convert_result(unsafe {
+                crate::littlefs::lfs_setattr(
+                    native,
+                    c"/new".as_ptr(),
+                    9,
+                    (&raw const value).cast(),
+                    1,
+                )
+            })
+        })
+        .unwrap();
+    };
+    (0..6).for_each(set);
+
+    device.reset_reads();
+    read_owner(Path::new("/old"), &fs).unwrap();
+    assert!(device.reads() <= 5, "{} reads", device.reads());
+}
+
 #[test]
 fn create_rejects_unsupported_attribute_masks() {
     let device = FaultDevice::new(DEVICE_SIZE);

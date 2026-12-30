@@ -806,9 +806,21 @@ static lfs_stag_t lfs_dir_getslice(lfs_t *lfs, const lfs_mdir_t *dir,
     while (off >= sizeof(lfs_tag_t) + lfs_tag_dsize(ntag)) {
         off -= lfs_tag_dsize(ntag);
         lfs_tag_t tag = ntag;
-        int err = lfs_bd_read(lfs,
-                NULL, &lfs->rcache, sizeof(ntag),
-                dir->pair[0], off, &ntag, sizeof(ntag));
+        int err = 0;
+        // Xila: the next tags are before this one, so fill the cache from the
+        // start of its part of the block (XILA.md)
+        if (lfs->rcache.block != dir->pair[0] || off < lfs->rcache.off
+                || off >= lfs->rcache.off + lfs->rcache.size) {
+            err = lfs_bd_read(lfs,
+                    NULL, &lfs->rcache, lfs->cfg->cache_size,
+                    dir->pair[0], lfs_aligndown(off, lfs->cfg->cache_size),
+                    &ntag, sizeof(ntag));
+        }
+        if (!err) {
+            err = lfs_bd_read(lfs,
+                    NULL, &lfs->rcache, sizeof(ntag),
+                    dir->pair[0], off, &ntag, sizeof(ntag));
+        }
         LFS_ASSERT(err <= 0);
         if (err) {
             return err;
