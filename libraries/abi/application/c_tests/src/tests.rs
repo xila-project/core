@@ -916,9 +916,17 @@ async fn wildcard_listener_resets_a_client_of_the_other_family() {
             }
             assert!(start.elapsed() < Duration::from_secs(2));
 
-            // Zero is no time limit.
+            // Zero is no time limit. The listener does not listen between the reset of the
+            // refused client and its next wait, so a connection can be reset in that time.
             let mut connection = ptr::null_mut();
-            let status = xila_tcp_connect(&client_authority, &ipv4, 0, &mut connection);
+            let status = loop {
+                let status = xila_tcp_connect(&client_authority, &ipv4, 0, &mut connection);
+                if status as i32 != Status::ConnectionReset as i32
+                    || start.elapsed() > Duration::from_secs(5)
+                {
+                    break status;
+                }
+            };
             assert_eq!(status as i32, Status::Ok as i32);
             byte = 4;
             let status = xila_tcp_send(connection, (&raw const byte).cast(), 1, &mut count);
