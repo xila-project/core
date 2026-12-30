@@ -36,12 +36,18 @@ fn set_network_clock(time: &time::Manager<'_>, nanos: i128) {
 
 #[test]
 fn retry_delay_doubles_and_is_bounded() {
-    assert_eq!(retry_delay(1), INITIAL_RETRY_DELAY);
-    assert_eq!(retry_delay(2), INITIAL_RETRY_DELAY * 2);
-    assert_eq!(retry_delay(3), INITIAL_RETRY_DELAY * 4);
-    assert_eq!(retry_delay(100), MAXIMUM_RETRY_DELAY);
-    assert_eq!(retry_delay(u32::MAX), MAXIMUM_RETRY_DELAY);
-    assert!(retry_delay(4) < MAXIMUM_RETRY_DELAY);
+    // (consecutive failures, delay in seconds, delay before the first network time)
+    for (failures, seconds, first_time_seconds) in [
+        (1, 60, 15),
+        (2, 120, 30),
+        (5, 960, 240),
+        (6, 1800, 300),
+        (u32::MAX, 1800, 300),
+    ] {
+        let delays = [true, false].map(|once| failure_delay(failures, once));
+        let expected = [seconds, first_time_seconds].map(Duration::from_secs);
+        assert_eq!(delays, expected, "{failures} failures");
+    }
 }
 
 #[test]
@@ -663,17 +669,28 @@ async fn an_attempt_without_an_answer_drops_the_socket() {
     server_task.join().await;
 }
 
-/// The service task itself, not only one attempt, sets the clock from the
-/// first answer and then keeps running.
+/// The service task itself, not only one attempt, retries soon after a first
+/// answer that it rejects, sets the clock and keeps running.
 #[task::test]
-async fn the_service_loop_synchronizes_the_clock() {
+async fn the_service_loop_retries_soon_and_synchronizes_the_clock() {
     use embassy_futures::select::{Either, select};
 
     let _lock = TEST_MUTEX.lock().await;
     let network = initialize().await;
     let time_manager = host_time_manager();
-    let (ready, server_task) =
-        spawn_scripted_server([127, 0, 0, 1], |request| vec![valid_answer(T0)(request)], 1).await;
+    let calls = Cell::new(0usize);
+    let (ready, server_task) = spawn_scripted_server(
+        [127, 0, 0, 1],
+        move |request| {
+            let mut response = valid_answer(T0)(request);
+            if calls.replace(calls.get() + 1) == 0 {
+                response[0] = 0x25; // mode 5: rejected by sntpc
+            }
+            vec![response]
+        },
+        2,
+    )
+    .await;
     ready.wait().await;
 
     let service = run(
@@ -694,19 +711,22 @@ async fn the_service_loop_synchronizes_the_clock() {
             task::sleep(Duration::from_millis(10)).await;
         }
     };
-    // The first query waits for a random time of up to two seconds.
-    let limit = task::sleep(Duration::from_secs(20));
+    // Up to 2 s before the first query and 17 s before the retry. The delay
+    // after the first synchronization is 60 s or more.
+    let limit = task::sleep(Duration::from_secs(40));
     let result = select(service, select(synchronized, limit)).await;
     let succeeded = matches!(result, Either::Second(Either::First(())));
     if !succeeded {
-        // The server ends after one request. Send it, so that this server does
-        // not answer the next test.
+        // The server ends after two requests. Send them, so that this server
+        // does not answer the next test.
         let client = Client::new(network, time_manager, None);
         let mut adapter = None;
         let socket = client.ensure_socket(&mut adapter).await.unwrap();
-        let _ = client
-            .exchange_addresses(&[IpAddr::from([127, 0, 0, 1])], socket)
-            .await;
+        for _ in 0..2 {
+            let _ = client
+                .exchange_addresses(&[IpAddr::from([127, 0, 0, 1])], socket)
+                .await;
+        }
     }
     server_task.join().await;
     assert!(
