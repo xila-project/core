@@ -454,6 +454,83 @@ fn close_waits_for_a_busy_mount() {
     FileSystemOperations::create_file(&fs, Path::new("/after"), &Attributes::new()).unwrap();
 }
 
+/// The number of bytes in the log of the first metadata pair of `path`.
+fn log_length(fs: &FileSystem, path: &core::ffi::CStr) -> u32 {
+    fs.operation(|native| {
+        let mut directory = littlefs::lfs_dir_t::default();
+        convert_result(unsafe { littlefs::lfs_dir_open(native, &mut directory, path.as_ptr()) })?;
+        let length = directory.m.off;
+        convert_result(unsafe { littlefs::lfs_dir_close(native, &mut directory) })?;
+        Ok(length)
+    })
+    .unwrap()
+}
+
+#[test]
+fn compaction_shortens_each_log_and_keeps_the_entries() {
+    let device = Box::leak(Box::new(MemoryDevice::<4096>::new(64 * 4096)));
+    let options = Options::new(CACHE_SIZE);
+    let fs = FileSystem::new_format(device, options).unwrap();
+    let attributes = |time| {
+        Attributes::new()
+            .set_user(users::UserIdentifier::new(7))
+            .set_modification(Time::new(time))
+    };
+    FileSystemOperations::create_directory(&fs, Path::new("/directory"), &attributes(1)).unwrap();
+    let paths = ["/first", "/directory/second", "/directory/third"].map(Path::new);
+    for path in paths {
+        for time in 0..8 {
+            fs.save_file(path, &attributes(time), path.as_str().as_bytes(), false)
+                .unwrap();
+        }
+    }
+    let state = |fs: &FileSystem| {
+        [
+            find_entry(fs, Path::ROOT, "directory"),
+            find_entry(fs, Path::ROOT, "first"),
+            find_entry(fs, Path::new("/directory"), "second"),
+            find_entry(fs, Path::new("/directory"), "third"),
+        ]
+        .map(|entry| (entry.inode, entry.kind, entry.size, entry.modification))
+    };
+    let expected = state(&fs);
+    let mut open = Context::new_empty();
+    fs.lookup_file(&mut open, paths[1], file_system::AccessFlags::Read.into())
+        .unwrap();
+    let logs = [c"/", c"/directory"];
+    let before = logs.map(|path| log_length(&fs, path));
+
+    fs.compact().unwrap();
+    // The next mount of this configuration must accept the threshold.
+    fs.operation(|native| {
+        assert_eq!(unsafe { (*native.cfg).compact_thresh }, 0);
+        Ok(())
+    })
+    .unwrap();
+
+    let after = logs.map(|path| log_length(&fs, path));
+    for (before, after) in before.into_iter().zip(after) {
+        assert!(after < before / 2, "{after} bytes after {before}");
+    }
+    // The block after the log is erased, so the next change adds to the log.
+    FileSystemOperations::set_attributes(&fs, paths[0], &attributes(7)).unwrap();
+    assert!(log_length(&fs, logs[0]) > after[0]);
+
+    let mut contents = [0; 32];
+    let size = fs.read_sync(&mut open, &mut contents, 0).unwrap();
+    assert_eq!(&contents[..size], paths[1].as_str().as_bytes());
+    BaseOperations::close(&fs, &mut open).unwrap();
+    drop(fs);
+
+    let fs = FileSystem::new(device, options).unwrap();
+    assert_eq!(state(&fs), expected);
+    for path in paths {
+        let mut stored = Attributes::new().set_mask(AttributeFlags::User);
+        FileSystemOperations::get_attributes(&fs, path, &mut stored).unwrap();
+        assert_eq!(stored.get_user(), Some(&users::UserIdentifier::new(7)));
+    }
+}
+
 #[test]
 fn options_block_cycles_reaches_c_configuration() {
     let device = Box::leak(Box::new(MemoryDevice::<512>::new(2048 * 512)));
