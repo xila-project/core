@@ -4,7 +4,7 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{
     AttributeFlags, AttributeOperations, Attributes, BaseOperations, Context, DirectoryOperations,
     FileOperations, FileSystemOperations, Flags, Kind, MountOperations, Path, Permissions,
-    Position, Size, mount::MutexMountWrapper,
+    Position, Size, mount::MountCell,
 };
 use io_error::Result;
 use portable_atomic_util::Arc;
@@ -431,7 +431,7 @@ impl State {
 
 /// Thread-safe in-RAM file system holding directories and metadata-only device/pipe nodes.
 pub struct FileSystem {
-    state: MutexMountWrapper<CriticalSectionRawMutex, State>,
+    state: MountCell<State>,
 }
 
 impl Default for FileSystem {
@@ -444,7 +444,7 @@ impl FileSystem {
     /// Create a new mounted in-memory file system containing an empty root directory.
     pub fn new() -> Self {
         Self {
-            state: MutexMountWrapper::new_mounted(State::new()),
+            state: MountCell::new(State::new()),
         }
     }
 
@@ -471,10 +471,7 @@ impl FileSystem {
 
 impl MountOperations for FileSystem {
     fn mount(&self) -> Result<()> {
-        if self.state.is_mounted()? {
-            return Ok(());
-        }
-        self.state.mount(State::new())
+        self.state.mount(State::new)
     }
 
     fn unmount(&self) -> Result<()> {
