@@ -364,6 +364,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex 2.0.1",
 ]
 
@@ -1370,6 +1372,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
+name = "jobserver"
+version = "0.1.36"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
+dependencies = [
+ "getrandom 0.4.4",
+ "libc",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1474,9 +1486,9 @@ dependencies = [
 
 [[package]]
 name = "lvgl-rust"
-version = "0.5.1+lvgl.9.6.1"
+version = "0.5.2+lvgl.9.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "388201f93a394c962582161fd80b7c59d289fa3eeb95d5a1b67a1d149b5a52c3"
+checksum = "59ab9343f1108b247fbfc6319f0c2ecb7c00577d0a13f790d537ab43b8e7fd1b"
 dependencies = [
  "critical-section",
  "loom",
@@ -1500,9 +1512,9 @@ dependencies = [
 
 [[package]]
 name = "lvgl-rust-sys"
-version = "0.5.1+lvgl.9.6.1"
+version = "0.5.2+lvgl.9.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ec00ed6d42fdd755681c989a74d91fda1b6c7c99e1da3904886f10e2f5c6218"
+checksum = "ba2276b6b8efd1e37af772ed4092c69402e1cc25aa0071d9fd39ee34f2669bd6"
 dependencies = [
  "bindgen 0.72.1",
  "cc",
