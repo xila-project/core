@@ -1,9 +1,10 @@
 //! Proleptic Gregorian calendar arithmetic without allocation.
 //!
-//! Days are counted from 1970-01-01, the Unix epoch. The formulas are the
-//! civil-from-days and days-from-civil algorithms published by Howard Hinnant
-//! (<https://howardhinnant.github.io/date_algorithms.html>); the variable names
-//! `mp`, `doe`, `yoe` and `doy` below are the ones of that published algorithm.
+//! Days are counted from 1970-01-01, the Unix epoch. Calendar arithmetic is
+//! provided by `shared`.
+
+pub use shared::{civil_from_days, days_from_civil};
+pub(crate) use shared::{days_in_month, is_leap_year};
 
 /// Seconds in one day.
 pub(crate) const SECONDS_PER_DAY: i64 = 86_400;
@@ -55,54 +56,9 @@ impl DateTime {
     }
 }
 
-/// Days from 1970-01-01 to the given civil date. The inverse of
-/// [`civil_from_days`]. Every `i64` second count maps to a day count that
-/// stays inside the `i64` range, so `i64` arithmetic is exact here and keeps
-/// the code small on targets without a hardware divide.
-pub const fn days_from_civil(year: i64, month: u8, day: u8) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let yoe = year - era * 400; // [0, 399]
-    let mp = (month as i64 + 9) % 12; // March is 0
-    let doy = (153 * mp + 2) / 5 + day as i64 - 1; // [0, 365]
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; // [0, 146096]
-    era * 146_097 + doe - 719_468
-}
-
-/// The civil date of a day count from 1970-01-01, as (year, month, day).
-/// The inverse of [`days_from_civil`].
-pub const fn civil_from_days(days: i64) -> (i64, u8, u8) {
-    let days = days + 719_468;
-    let era = days.div_euclid(146_097);
-    let doe = days - era * 146_097; // [0, 146096]
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // [0, 399]
-    let year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
-    let mp = (5 * doy + 2) / 153; // [0, 11]
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u8; // [1, 31]
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u8; // [1, 12]
-    (if month <= 2 { year + 1 } else { year }, month, day)
-}
-
 /// The day of the week of a day count from 1970-01-01, 0 for Sunday.
 pub(crate) const fn weekday_from_days(days: i64) -> u8 {
     ((days + 4).rem_euclid(7)) as u8
-}
-
-/// Whether a year is a leap year in the Gregorian calendar.
-pub(crate) const fn is_leap_year(year: i64) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-/// The number of days in a month, or 0 for a month outside 1 to 12.
-pub(crate) const fn days_in_month(year: i64, month: u8) -> u8 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        _ => 0,
-    }
 }
 
 #[cfg(test)]
@@ -110,33 +66,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn epoch_is_1970_01_01() {
-        assert_eq!(days_from_civil(1970, 1, 1), 0);
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(weekday_from_days(0), 4); // Thursday
-    }
-
-    #[test]
-    fn round_trip_over_a_wide_range() {
-        let mut days = -800_000;
-        while days < 800_000 {
-            let (year, month, day) = civil_from_days(days);
-            assert_eq!(days_from_civil(year, month, day), days);
-            days += 977;
-        }
-    }
-
-    #[test]
-    fn leap_rules() {
-        assert!(is_leap_year(2000));
-        assert!(!is_leap_year(1900));
-        assert!(is_leap_year(2024));
-        assert_eq!(days_in_month(2024, 2), 29);
-        assert_eq!(days_in_month(2023, 2), 28);
-        assert_eq!(
-            civil_from_days(days_from_civil(2024, 3, 1) - 1),
-            (2024, 2, 29)
-        );
+    fn weekday_of_epoch_is_thursday() {
+        assert_eq!(weekday_from_days(0), 4);
     }
 
     #[test]
