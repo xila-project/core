@@ -56,6 +56,7 @@ int main(int argc, char **argv) {
     CHECK(required >= sizeof(information));
     CALL(xila_graphics_abi_information((uint8_t *)&information, sizeof(information), &required));
     CHECK(information.size == required && information.major == XilaGraphicsABI_MAJOR);
+    CHECK(information.minor == XilaGraphicsABI_MINOR);
     CHECK((information.features & XilaGraphicsFEATURE_GRAPHICS) != 0);
 
     CALL(xila_graphics_window_create(&window));
