@@ -418,7 +418,11 @@ def main() -> int:
     if failed:
         grown, smaller = limit_failures(current, baseline)
         print(failure_message(grown, smaller), file=sys.stderr)
-        return 1
+        # The merge queue adds the decreases of several pull requests. No single
+        # one can record the sum before the merge, so there and on `main` only growth
+        # is a failure.
+        event = os.environ.get("GITHUB_EVENT_NAME", "pull_request")
+        return int(bool(grown) or event == "pull_request")
     return 0
 
 
