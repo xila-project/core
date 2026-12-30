@@ -14,12 +14,8 @@ const MAXIMUM_ANCHORS_PER_BUCKET: usize = 8;
 const ROOT_TASK: task::TaskIdentifier = task::Manager::ROOT_TASK_IDENTIFIER;
 
 pub(super) fn bucket_name(hash: &[u8; 32]) -> [u8; 64] {
-    const HEXADECIMAL: &[u8; 16] = b"0123456789abcdef";
     let mut name = [0; 64];
-    for (pair, &byte) in name.as_chunks_mut::<2>().0.iter_mut().zip(hash) {
-        pair[0] = HEXADECIMAL[usize::from(byte >> 4)];
-        pair[1] = HEXADECIMAL[usize::from(byte & 15)];
-    }
+    base16ct::lower::encode(hash, &mut name).unwrap();
     name
 }
 

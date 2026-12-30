@@ -77,8 +77,8 @@ impl Metrics {
     /// Pool items for the visible rows, plus one row for scrolling.
     pub(crate) fn pool(&self, list_height: i32) -> usize {
         let row_height = self.row_height.max(1);
-        let visible = (list_height.max(0) + row_height - 1) / row_height;
-        ((visible as usize + 1).max(MINIMUM_POOL) * self.columns()).min(PAGE_SIZE)
+        let visible = (list_height.max(0) as usize).div_ceil(row_height as usize);
+        ((visible + 1).max(MINIMUM_POOL) * self.columns()).min(PAGE_SIZE)
     }
 
     /// Page index of the first pool item at scroll position `scroll`.

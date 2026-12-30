@@ -10,6 +10,7 @@ embedded-i18n = { version = "=0.2.1", default-features = false, features = [
 ] }
 serde_json = "1"
 sha2 = "0.11"
+base16ct = { version = "1", default-features = false }
 
 [workspace]
 

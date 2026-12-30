@@ -67,6 +67,7 @@ rsa = { version = "0.10", default-features = false, features = [
   "encoding",
   "pkcs1v15",
 ], optional = true }
+base16ct = { workspace = true, optional = true }
 rustls = { version = "0.23.46", default-features = false, optional = true }
 sha2 = { version = "0.11", default-features = false, optional = true }
 webpki = { package = "rustls-webpki", version = "=0.104.0-alpha.9", default-features = false, optional = true }
@@ -101,6 +102,7 @@ ipv4_fragmentation = ["smoltcp/proto-ipv4-fragmentation"]
 stack_log = ["smoltcp/log", "sntpc/log"]
 transport_layer_security = [
   "dep:aes-gcm",
+  "dep:base16ct",
   "dep:ed25519-dalek",
   "dep:embedded-io",
   "dep:embedded-io-async",

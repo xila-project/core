@@ -16,6 +16,7 @@ embassy-sync = { workspace = true, optional = true }
 io_error.workspace = true
 file_system = { workspace = true }
 sha2 = { version = "0.11", optional = true }
+zeroize = { workspace = true, optional = true }
 # `log_device`
 log = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
@@ -54,7 +55,7 @@ log_writer = ["dep:portable-atomic-util"]
 terminal = ["dep:console_protocol", "dep:critical-section", "dep:shared"]
 # Control+C interrupts the foreground task of the terminal.
 terminal_interrupt = ["terminal", "dep:task", "task/terminal_interrupt"]
-hash = ["dep:device", "dep:sha2", "dep:shared"]
+hash = ["dep:device", "dep:sha2", "dep:shared", "dep:zeroize"]
 bluetooth_mock = [
   "dep:bt-hci",
   "dep:bt-hci-transport",

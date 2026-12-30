@@ -5,8 +5,4 @@
 //! These identifiers ensure type safety and provide a consistent way to reference
 //! file system entities across different operations.
 
-mod entry;
-
-pub use entry::EntryIdentifier;
-
 pub type Inode = u64;

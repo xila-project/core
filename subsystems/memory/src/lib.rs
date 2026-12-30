@@ -13,7 +13,6 @@ mod capability;
 mod heap;
 mod r#macro;
 mod manager;
-pub mod protection;
 mod region_manager;
 mod statistics;
 mod r#trait;

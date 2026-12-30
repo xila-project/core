@@ -20,7 +20,7 @@ Add `authentication::user::verify_and_change_user_password(context, user_identif
 - It reuses `check_login`, `verify_password` (extracted from `authenticate_user`) and `replace_user_password` (extracted from `change_user_password`). It does not duplicate password verification or hashing.
 - It refuses a record whose identifier does not equal `user_identifier`: the record must have the name of `user_identifier`, and `check_login` needs the identifier of that name.
 - It relies on `atomic_write` so each error and each power cut leaves the previous password or the new password, never a partial record.
-- It relies on `password_matches` and `hash_password` to clear derived and encoded secret buffers with `wipe_bytes`.
+- It relies on `password_matches` and `hash_password` to clear derived and encoded secret buffers with `zeroize`.
 - The retry limit stays in the caller, such as `xila-shell-authentication` in Applications.
 
 ## Alternatives that were rejected

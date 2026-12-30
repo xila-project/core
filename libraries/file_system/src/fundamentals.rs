@@ -22,7 +22,7 @@ pub use attributes::{AttributeFlags, Attributes};
 pub use control::{ControlCommand, ControlCommandIdentifier, ControlDirectionFlags};
 pub use entry::Entry;
 pub use flags::{AccessFlags, CreateFlags, Flags, StateFlags};
-pub use identifiers::{EntryIdentifier, Inode};
+pub use identifiers::Inode;
 pub use kind::Kind;
 pub use path::{Component, Components, EXTENSION_SEPARATOR, Path, PathOwned, SEPARATOR};
 pub use permission::{Permission, Permissions, Special};

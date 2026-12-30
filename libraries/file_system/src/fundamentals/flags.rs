@@ -148,16 +148,6 @@ impl Flags {
         self
     }
 
-    pub fn is_permission_granted(&self, permission: &Permission) -> bool {
-        let mode = self.get_access();
-
-        let read = permission.contains(Permission::Read) && mode.contains(AccessFlags::Read); // Read permission
-        let write = permission.contains(Permission::Write)
-            && (mode.contains(AccessFlags::Write) || self.get_state().contains(StateFlags::Append)); // Write permission
-
-        read || write
-    }
-
     pub fn split(&self) -> (AccessFlags, CreateFlags, StateFlags) {
         (self.get_access(), self.get_create(), self.get_state())
     }
@@ -194,17 +184,6 @@ mod tests {
         let new_status = StateFlags::NonBlocking | StateFlags::SynchronousDataOnly;
         let flags = flags.set_status(new_status);
         assert_eq!(flags.get_state(), new_status);
-    }
-
-    #[test]
-    fn test_flags_type_is_permission_granted() {
-        let mode = AccessFlags::READ_WRITE;
-        let status = StateFlags::empty();
-        let flags = Flags::new(mode, None, Some(status));
-
-        assert!(flags.is_permission_granted(&Permission::Read));
-        assert!(flags.is_permission_granted(&Permission::Write));
-        assert!(flags.is_permission_granted(&Permission::READ_WRITE));
     }
 
     #[test]

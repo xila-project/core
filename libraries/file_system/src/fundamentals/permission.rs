@@ -57,8 +57,8 @@ bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct Special: u8 {
         const Sticky = 1 << 0;
-        const SetUserIdentifier = 1 << 1;
-        const SetGroupIdentifier = 1 << 2;
+        const SetGroupIdentifier = 1 << 1;
+        const SetUserIdentifier = 1 << 2;
     }
 }
 
@@ -70,12 +70,12 @@ impl fmt::Display for Special {
             "-"
         };
         let set_gid = if self.contains(Special::SetGroupIdentifier) {
-            "u"
+            "g"
         } else {
             "-"
         };
         let set_uid = if self.contains(Special::SetUserIdentifier) {
-            "g"
+            "u"
         } else {
             "-"
         };
@@ -320,21 +320,9 @@ impl Permissions {
 impl Special {
     pub const NONE: Self = Self::empty();
     pub const STICKY: Self = Self::from_bits_retain(1);
-    pub const SET_USER_IDENTIFIER: Self = Self::from_bits_retain(2);
-    pub const SET_GROUP_IDENTIFIER: Self = Self::from_bits_retain(4);
 
     pub fn new(sticky: bool, set_gid: bool, set_uid: bool) -> Self {
         Self::from_bits_retain((sticky as u8) | (set_gid as u8) << 1 | (set_uid as u8) << 2)
-    }
-
-    pub fn set_sticky(mut self, sticky: bool) -> Self {
-        self = Self::from_bits_retain((self.bits() & 0b110) | sticky as u8);
-        self
-    }
-
-    pub fn set_set_group_identifier(mut self, set_gid: bool) -> Self {
-        self = Self::from_bits_retain((self.bits() & 0b101) | (set_gid as u8) << 1);
-        self
     }
 
     pub fn set_set_user_identifier(mut self, set_uid: bool) -> Self {
@@ -344,10 +332,6 @@ impl Special {
 
     pub const fn get_sticky(&self) -> bool {
         self.bits() & 0b001 != 0
-    }
-
-    pub const fn get_set_group_identifier(&self) -> bool {
-        self.bits() & 0b010 != 0
     }
 
     pub const fn get_set_user_identifier(&self) -> bool {
@@ -532,6 +516,26 @@ mod tests {
         assert_eq!(Special::from_bits(1 << 3), None);
         assert_eq!(Special::from_bits_truncate(0b1_1111), Special::all());
         assert_eq!(Special::from_bits_retain(1 << 3).bits(), 1 << 3);
+    }
+
+    #[test]
+    fn test_special_bit_values_and_display() {
+        extern crate alloc;
+        assert_eq!(Special::Sticky.bits(), 1);
+        assert_eq!(Special::SetGroupIdentifier.bits(), 2);
+        assert_eq!(Special::SetUserIdentifier.bits(), 4);
+        assert_eq!(alloc::format!("{}", Special::Sticky), "t--");
+        assert_eq!(alloc::format!("{}", Special::SetGroupIdentifier), "-g-");
+        assert_eq!(alloc::format!("{}", Special::SetUserIdentifier), "--u");
+        assert!(Special::SetUserIdentifier.get_set_user_identifier());
+        assert_eq!(
+            Special::NONE.set_set_user_identifier(true),
+            Special::SetUserIdentifier
+        );
+        assert_eq!(
+            Special::new(true, false, true),
+            Special::Sticky | Special::SetUserIdentifier
+        );
     }
 
     #[test]
