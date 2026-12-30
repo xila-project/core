@@ -447,6 +447,35 @@ impl FileSystem {
         convert_result(result).map(drop)
     }
 
+    /// Write the current entries of each directory to a new log, without the
+    /// commits that they replaced. A later mount or path search then reads
+    /// less. The entries, their attributes and the format do not change.
+    ///
+    /// This erases at least one block for each directory. LittleFS already does it
+    /// for one directory when its log is full, so a mounted device does not need
+    /// this function. It is for a program that writes an image.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io_error::Kind::WouldBlock`] if the mount is busy, or the
+    /// error of the device.
+    pub fn compact(&self) -> Result<()> {
+        self.operation(|file_system| {
+            let configuration = file_system.cfg.cast_mut();
+            // SAFETY: the mount owns its configuration, which comes from
+            // `Box::into_raw`, and the mount lock is held.
+            let result = unsafe {
+                // Only `lfs_fs_gc` uses this value. It compacts each log that
+                // is longer. A mount accepts 0 or at least half a block.
+                (*configuration).compact_thresh = 1;
+                let result = littlefs::lfs_fs_gc(file_system);
+                (*configuration).compact_thresh = 0;
+                result
+            };
+            convert_result(result).map(drop)
+        })
+    }
+
     /// Runs a synchronous closure with exclusive access to the native mount.
     ///
     /// Attempts pending mount recovery before it calls the closure.
