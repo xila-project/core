@@ -1,6 +1,8 @@
 //! The SNTP synchronization service: a task that starts when an interface has
 //! an address, sets UTC from the configured servers through `sntpc`, and
 //! resynchronizes periodically with a bounded exponential backoff on failure.
+//! The delays are shorter until the first synchronization, because TLS needs
+//! the network time.
 //!
 //! Kiss-of-death answers (RFC 5905 section 7.4) get a per-server policy:
 //! `DENY` and `RSTR` ban the server until the next configuration change or
@@ -84,6 +86,18 @@ pub(crate) fn retry_delay(failures: u32) -> Duration {
         .saturating_mul(factor)
         .min(MAXIMUM_RETRY_DELAY.as_millis() as u64);
     Duration::from_millis(millis)
+}
+
+/// The delay after a failed attempt: [`retry_delay`] if the service set the
+/// clock before, or else 15 seconds, doubled per failure up to 5 minutes.
+/// RFC 4330 does not permit a client to ask more often than each 15 seconds.
+pub(crate) fn failure_delay(failures: u32, synchronized_once: bool) -> Duration {
+    let delay = retry_delay(failures);
+    if synchronized_once {
+        delay
+    } else {
+        (delay / 4).min(Duration::from_secs(300))
+    }
 }
 
 /// A random duration from zero up to `span`, from the network manager's random
@@ -435,7 +449,8 @@ async fn run(
                         "SNTP: synchronization still failing after {failures} attempts (last error {error:?})"
                     );
                 }
-                task::sleep(add_jitter(network, retry_delay(failures))).await;
+                let delay = failure_delay(failures, synchronized_once);
+                task::sleep(add_jitter(network, delay)).await;
             }
         }
     }

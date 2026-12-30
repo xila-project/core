@@ -14,6 +14,8 @@ A network time service needs the runtime resolver, sockets, task spawner and clo
 
 Use `sntpc` for Simple Network Time Protocol (SNTP). Keep scheduling, configuration and clock updates in the network subsystem.
 
+Until the first synchronization, retry after 15 seconds, then double the delay up to 5 minutes, because TLS needs the network time. After it, retry after 60 seconds up to 30 minutes ([issue 1723](https://github.com/xila-project/core/issues/1723)).
+
 ## Impact on the design priorities
 
 - RAM: `Configuration` occupies 32 bytes on a 32-bit target. Server names are stored separately on the heap ([pull request 877](https://github.com/xila-project/core/pull/877), 2026-11-25).
