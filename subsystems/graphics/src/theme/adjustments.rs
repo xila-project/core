@@ -43,10 +43,6 @@ struct Shared<T>(T);
 unsafe impl<T> Sync for Shared<T> {}
 
 impl<T> Shared<T> {
-    const fn new(value: T) -> Self {
-        Self(value)
-    }
-
     const fn get(&self) -> *const T {
         &self.0
     }
@@ -64,9 +60,9 @@ const END: lvgl::lv_style_const_prop_t = number(lvgl::_lv_style_id_t_LV_STYLE_PR
 
 /// A style in LVGL's constant layout (`LV_STYLE_CONST_INIT`): its properties are
 /// a static list instead of memory from LVGL's heap.
-const fn constant_style(properties: *const lvgl::lv_style_const_prop_t) -> lvgl::lv_style_t {
+const fn constant_style(properties: *mut lvgl::lv_style_const_prop_t) -> lvgl::lv_style_t {
     lvgl::lv_style_t {
-        values_and_props: properties.cast_mut().cast(),
+        values_and_props: properties.cast(),
         has_group: u32::MAX,
         prop_cnt: 255,
     }
@@ -81,7 +77,7 @@ static TRANSITION_PROPERTIES: [lvgl::lv_style_prop_t; 4] = [
 ];
 
 static INSTANT_TRANSITION: Shared<lvgl::lv_style_transition_dsc_t> =
-    Shared::new(lvgl::lv_style_transition_dsc_t {
+    Shared(lvgl::lv_style_transition_dsc_t {
         props: TRANSITION_PROPERTIES.as_ptr(),
         user_data: ptr::null_mut(),
         path_xcb: Some(lvgl::lv_anim_path_step),
@@ -89,7 +85,7 @@ static INSTANT_TRANSITION: Shared<lvgl::lv_style_transition_dsc_t> =
         delay: 0,
     });
 
-static INSTANT_TRANSITION_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> = Shared::new([
+static INSTANT_TRANSITION_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> = Shared([
     lvgl::lv_style_const_prop_t {
         prop: lvgl::_lv_style_id_t_LV_STYLE_TRANSITION as lvgl::lv_style_prop_t,
         value: lvgl::lv_style_value_t {
@@ -100,10 +96,11 @@ static INSTANT_TRANSITION_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> =
 ]);
 
 /// Replaces the theme's 150 ms transition: the new state shows in one frame.
-static INSTANT: Shared<lvgl::lv_style_t> =
-    Shared::new(constant_style(INSTANT_TRANSITION_PROPERTIES.get().cast()));
+static INSTANT: Shared<lvgl::lv_style_t> = Shared(constant_style(
+    INSTANT_TRANSITION_PROPERTIES.get().cast_mut().cast(),
+));
 
-static UNBLENDED_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> = Shared::new([
+static UNBLENDED_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> = Shared([
     number(
         lvgl::_lv_style_id_t_LV_STYLE_BG_OPA,
         lvgl::LV_OPA_TRANSP as i32,
@@ -114,15 +111,15 @@ static UNBLENDED_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> = Shared::
 /// Replaces the half-transparent black of a modal backdrop: blending it costs a
 /// pass over the whole screen.
 static UNBLENDED: Shared<lvgl::lv_style_t> =
-    Shared::new(constant_style(UNBLENDED_PROPERTIES.get().cast()));
+    Shared(constant_style(UNBLENDED_PROPERTIES.get().cast_mut().cast()));
 
 static UNCLIPPED_PROPERTIES: Shared<[lvgl::lv_style_const_prop_t; 2]> =
-    Shared::new([number(lvgl::_lv_style_id_t_LV_STYLE_CLIP_CORNER, 0), END]);
+    Shared([number(lvgl::_lv_style_id_t_LV_STYLE_CLIP_CORNER, 0), END]);
 
 /// Stops clipping children to rounded corners, which LVGL does by rendering the
 /// top and bottom bands of the object into layers.
 static UNCLIPPED: Shared<lvgl::lv_style_t> =
-    Shared::new(constant_style(UNCLIPPED_PROPERTIES.get().cast()));
+    Shared(constant_style(UNCLIPPED_PROPERTIES.get().cast_mut().cast()));
 
 const MAIN: lvgl::lv_style_selector_t = lvgl::LV_PART_MAIN;
 const ITEMS: lvgl::lv_style_selector_t = lvgl::LV_PART_ITEMS;
