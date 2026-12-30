@@ -204,6 +204,12 @@ more while the present block is not full, so it starts at the right index.
 `lfs_fs_scan_step` still uses the position only: it does not run in the middle of a
 write, so it sees this state only for a file whose write failed.
 
+`lfs_dir_getslice` fills the read cache with the complete part of the block that
+contains a tag. The function searches from the end of a log to its start, but
+`lfs_bd_read` loads the bytes after a position. Each step to an earlier tag was
+thus a separate read of 16 bytes from the device. The cache has the same size as
+before. The search now reads more bytes, but in much fewer operations.
+
 The field `commit_failed` of `lfs_t` records that a commit stopped
 (`lfs_dir_orphaningcommit`). The commit can then be on the volume or not, and the
 state in RAM can differ from the volume, for example when the directory moved to
