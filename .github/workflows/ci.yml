@@ -418,7 +418,6 @@ jobs:
       - name: "Setup | Checkout sources"
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           persist-credentials: false
       - name: "Setup | Checkout pinned applications"
         uses: actions/checkout@v7
@@ -427,71 +426,19 @@ jobs:
           ref: ${{ env.APPLICATIONS_REVISION }}
           path: .application-src
           persist-credentials: false
-      - name: "Setup | Select changed locales"
-        id: locales
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.sha }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          locales=()
-          if [[ "$EVENT_NAME" != pull_request ]]; then
-            locales=(en fr es de pt-BR it pl zh-CN ja)
-          else
-            all_locales=false
-            declare -A changed=()
-            while IFS= read -r path; do
-              case "$path" in
-                *.rs|*Cargo.toml|*Cargo.lock|mise.toml|mise.*.toml|tools/mise/*|build/*|subsystems/graphics/fonts/*|translation.extractor.mjs|translation.extractor.test.mjs|*.ftl|*/i18n/*|*/localization/*|executables/wasm/src/host/translation/*|executables/wasm/tests/translation/*)
-                  all_locales=true
-                  ;;
-                *locales/en.json) changed[en]=1 ;;
-                *locales/fr.json) changed[fr]=1 ;;
-                *locales/es.json) changed[es]=1 ;;
-                *locales/de.json) changed[de]=1 ;;
-                *locales/pt-BR.json) changed[pt-BR]=1 ;;
-                *locales/it.json) changed[it]=1 ;;
-                *locales/pl.json) changed[pl]=1 ;;
-                *locales/zh-CN.json) changed[zh-CN]=1 ;;
-                *locales/ja.json) changed[ja]=1 ;;
-              esac
-            done < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
-            if [[ "$all_locales" == true ]]; then
-              locales=(en fr es de pt-BR it pl zh-CN ja)
-            elif (( ${#changed[@]} > 0 )); then
-              locales=(en)
-              for locale in fr es de pt-BR it pl zh-CN ja; do
-                [[ -n "${changed[$locale]:-}" ]] && locales+=("$locale")
-              done
-            fi
-          fi
-          if (( ${#locales[@]} > 0 )); then
-            printf 'value=%s\n' "${locales[*]}" >> "$GITHUB_OUTPUT"
-            echo 'run-check=true' >> "$GITHUB_OUTPUT"
-            printf 'Selected locale(s): %s\n' "${locales[*]}"
-          else
-            echo 'value=' >> "$GITHUB_OUTPUT"
-            echo 'run-check=false' >> "$GITHUB_OUTPUT"
-            echo 'No localization-relevant files changed; checks are intentionally skipped.'
-          fi
       - name: "Setup | Rust toolchain and build cache"
         uses: xila-project/workspace/.github/actions/setup-rust@98e5b3f18e7750a4cbf56db8762671cc4a6f57b0
-        if: steps.locales.outputs.run-check == 'true'
         with:
           # The quota of 10 GB cannot hold this entry of 1.9 GB (tools/ci/README.md).
           cache-enabled: "false"
       - name: "Setup | Locked npm dependencies"
         run: mise run deps:npm
-        if: steps.locales.outputs.run-check == 'true'
       - name: "Setup | Native packages"
-        if: steps.locales.outputs.run-check == 'true'
         timeout-minutes: 15
         run: mise run ci:packages-host
       - name: "Validate | Strict localization catalogs"
-        if: steps.locales.outputs.run-check == 'true'
         env:
-          CI_LOCALES: ${{ steps.locales.outputs.value }}
+          CI_LOCALES: en fr es de pt-BR it pl zh-CN ja
           CARGO_TARGET_ROOT: ${{ github.workspace }}/target/localization
         run: mise run ci:localization
 
