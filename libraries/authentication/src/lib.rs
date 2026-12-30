@@ -94,6 +94,7 @@ use alloc::vec::Vec;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 pub use error::{Error, Result};
 use file_system::{AccessFlags, CreateFlags, Entry, Flags, Kind, Path, Permissions};
+pub use hash::derive_for_nothing;
 use shared::future::{SingleCopy, single_copy};
 use task::TaskIdentifier;
 use users::{

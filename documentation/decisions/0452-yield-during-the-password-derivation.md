@@ -19,6 +19,7 @@
 - Check again in `authenticate_user`, after the derivation, that the account is registered and not disabled. This function does not hold `ACCOUNT_MUTATIONS`, and before this change no task could change the account during the derivation. The feature `user_management` gates this check, because only that module deletes or disables an account.
 - Keep `ACCOUNT_MUTATIONS` during both derivations of `verify_and_change_user_password` ([decision 0433](0433-change-password-in-one-operation.md)). Each function of the crate that changes an account waits for this lock, so no such change can occur between the check and the save. This function already waited for the file system and the random device under the lock.
 - Run the derivation of `offline::create_account_records` to its end with `task::block_on`. A host tool calls this function without an executor.
+- Export `derive_for_nothing`, which does the work of the check of a wrong password and drops the result. A login that refuses without a check calls it. The check of a damaged hash or salt also does a derivation. Thus each refusal takes the same path.
 
 A caller must not hold a lock that another task takes with `task::block_on`. The present callers hold `ACCOUNT_MUTATIONS` or no lock. `ACCOUNT_MUTATIONS` is an asynchronous lock, and its holders already yield during file operations.
 

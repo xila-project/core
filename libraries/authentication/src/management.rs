@@ -27,7 +27,7 @@ use virtual_file_system::RemovalMode;
 use crate::{
     ACCOUNT_MUTATIONS, Context, Error, Result, atomic_write,
     group::{Group, get_group_file_path, read_group_file},
-    hash::{generate_salt, hash_password},
+    hash::hash_new_password,
     user::{LOGIN_DISABLED_HASH, User, get_user_file_path, read_user_file, temporary_record_path},
 };
 
@@ -583,10 +583,9 @@ pub async fn set_password(context: &Context<'_>, name: &str, password: &str) -> 
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let (mut user, path) = read_account(context, name).await?;
     let virtual_file_system = context.virtual_file_system;
-    let salt = generate_salt(virtual_file_system, context.task).await?;
-    let hash = hash_password(password, &salt).await;
-    user.set_hash(hash);
-    user.set_salt(salt);
+    let new = hash_new_password(virtual_file_system, context.task, password).await?;
+    user.set_hash(new.hash);
+    user.set_salt(new.salt);
     write_user(context, &user, &path).await?;
     context
         .users_manager
