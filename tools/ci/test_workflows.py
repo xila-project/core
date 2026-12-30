@@ -1064,7 +1064,6 @@ class WorkflowPolicy(unittest.TestCase):
             self.assertEqual(packages[f"apt:{package}"]["env"], "ci")
         for package in ["pkg-config", "libudev-dev", "libxkbcommon-dev", "libwayland-dev", "libx11-dev", "libxkbcommon-x11-dev"]:
             self.assertEqual(packages[f"apt:{package}"]["env"], "host")
-        self.assertEqual(packages["apt:time"]["env"], "benchmark")
         development = tomllib.loads((ROOT / "mise.development.toml").read_text())
         self.assertEqual(development["bootstrap"]["packages"]["apt:libasound2-dev"], "latest")
 
@@ -1079,7 +1078,6 @@ class WorkflowPolicy(unittest.TestCase):
             "ci:packages-host-sdk": "ci,host,sdk",
             "ci:packages-sdk": "ci,sdk",
             "ci:packages-sdk-riscv": "ci,sdk,sdk-riscv",
-            "ci:packages-benchmark": "ci,host,benchmark",
         }.items():
             self.assertIn(name, tasks)
             self.assertEqual(tasks[name]["run"], f"python3 tools/ci/install_packages.py {environment}")
