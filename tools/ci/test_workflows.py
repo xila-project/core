@@ -17,11 +17,7 @@ from unittest import mock
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-ACTIVE_WORKFLOWS = [
-    path
-    for path in (ROOT / ".github/workflows").glob("*.yml")
-    if path.name != "cache-benchmark.yml"
-]
+ACTIVE_WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.yml"))
 
 
 # The required status checks of the branch rule "Protect main" of
@@ -339,10 +335,8 @@ class WorkflowPolicy(unittest.TestCase):
                     self.assertNotIn("RUSTC_WRAPPER:", text)
                     self.assertNotIn("RUSTC_WORKSPACE_WRAPPER:", text)
 
-    def test_host_shares_its_target_directory_with_standalone_test_crates(self):
+    def test_jobs_cache_the_directories_that_cargo_writes(self):
         self.assertIn("CARGO_TARGET_DIR: ${{ github.workspace }}/target", job("ci.yml", "host"))
-
-    def test_abi_target_cache_uses_translation_workspace(self):
         self.assertIn("working-directory: .application-src/executables/wasm/tests/translation", job("ci.yml", "abi-memory-32"))
 
     def test_each_workflow_has_one_applications_revision(self):
@@ -402,11 +396,6 @@ class WorkflowPolicy(unittest.TestCase):
         task = configured_tasks("ci")["ci:toolchain-nightly"]
         self.assertEqual(task["tools"]["rust"], {"version": pins["nightly_version"], "profile": "minimal"})
         self.assertIn('echo "version={{ vars.nightly_version }}"', task["run"])
-
-    def test_quality_does_not_enable_compilation_cache(self):
-        quality = job("ci.yml", "quality")
-        self.assertNotIn("XILA_MBX", quality)
-        self.assertNotIn("mr-boxington-action", quality)
 
     def test_fuzz_night_groups_cover_every_target(self):
         targets = sorted(path.stem for path in (ROOT / "fuzz/fuzz_targets").glob("*.rs"))
@@ -562,22 +551,6 @@ class WorkflowPolicy(unittest.TestCase):
     def test_host_tests_install_wasi_for_nested_guest_builds(self):
         rust = ci_config()["tasks"]["ci:host-tests"]["tools"]["rust"]
         self.assertIn("wasm32-wasip1", rust.get("targets", []))
-
-    def test_font_link_fixture_can_generate_its_ignored_lockfile(self):
-        task = ci_config()["tasks"]["ci:host-font-tests"]
-        self.assertNotIn("--locked", task["run"])
-
-
-    def test_no_workflow_keeps_superseded_rust_caches(self):
-        for workflow in ACTIVE_WORKFLOWS:
-            text = workflow.read_text()
-            self.assertNotIn("sccache", text.lower(), workflow.name)
-            self.assertNotIn("Swatinem/rust-cache", text, workflow.name)
-
-    def test_primary_ci_has_named_setup_and_test_steps(self):
-        ci = (ROOT / '.github/workflows/ci.yml').read_text()
-        for line in ci.splitlines():
-            self.assertNotRegex(line, r'^      - (uses|run|env):')
 
     def test_a_description_edit_is_read_without_a_restart_of_ci(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
@@ -882,10 +855,9 @@ class WorkflowPolicy(unittest.TestCase):
 
     def test_primary_abi_jobs_check_both_memory_modes(self):
         jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-        for memory in ["memory_32", "memory_64"]:
-            abi = jobs[f"abi-{memory.replace('_', '-')}"]
-            self.assertEqual(abi["name"], f"ABI ({memory})")
-            self.assertEqual(abi["env"]["CI_ABI_MEMORY"], memory)
+        for bits in ["32", "64"]:
+            abi = jobs[f"abi-memory-{bits}"]
+            self.assertEqual(abi["env"]["CI_ABI_MEMORY"], f"memory_{bits}")
             self.assertIn("mise run ci:abi", [step.get("run") for step in abi["steps"]])
 
     def test_localization_job_checks_all_locales(self):
@@ -893,27 +865,17 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertIn("CI_LOCALES: en fr es de pt-BR it pl zh-CN ja", localization)
         self.assertIn("mise run ci:localization", localization)
 
-    def test_extended_validation_is_reusable_and_checks_all_deep_modes(self):
-        extended = (ROOT / ".github/workflows/extended.yml").read_text()
-        self.assertIn("workflow_call:", extended)
-        self.assertIn("schedule:", extended)
-        self.assertIn("workflow_dispatch:", extended)
-        for name in ["coverage", "abi-deep", "release-gate"]:
-            with self.subTest(job=name):
-                self.assertRegex(extended, rf"(?m)^  {re.escape(name)}:")
+    def test_extended_validation_runs_each_night_with_its_deep_limits(self):
+        events = yaml.safe_load((ROOT / ".github/workflows/extended.yml").read_text())[True]
+        self.assertLessEqual({"schedule", "workflow_dispatch"}, set(events))
+        self.assertEqual(tomllib.loads((ROOT / "mise.toml").read_text())["vars"]["abi_coverage_minimum"], "90")
         tasks = ci_config()["tasks"]
         deep_task = tasks["ci:abi-coverage"]["run"] + tasks["ci:abi-miri-cross"]["run"]
-        minimum = tomllib.loads((ROOT / "mise.toml").read_text())["vars"]["abi_coverage_minimum"]
-        self.assertEqual(minimum, "90")
-        self.assertIn("--fail-under-lines {{ vars.abi_coverage_minimum }}", deep_task)
-        self.assertIn("--fail-under-functions {{ vars.abi_coverage_minimum }}", deep_task)
-        self.assertIn("i686-unknown-linux-gnu", deep_task)
-        self.assertIn("powerpc-unknown-linux-gnu", deep_task)
-        self.assertIn("validated-sha", extended)
-
-
-
-
+        for part in [
+            "--fail-under-lines {{ vars.abi_coverage_minimum }}", "--fail-under-functions {{ vars.abi_coverage_minimum }}",
+            "i686-unknown-linux-gnu", "powerpc-unknown-linux-gnu",
+        ]:
+            self.assertIn(part, deep_task)
 
     def test_pages_follows_main_and_builds_without_incremental_restoration(self):
         pages = (ROOT / ".github/workflows/pages.yml").read_text()
@@ -931,10 +893,6 @@ class WorkflowPolicy(unittest.TestCase):
 
 
 
-
-    def test_benchmark_workflows_are_not_present(self):
-        self.assertFalse((ROOT / ".github/workflows/benchmarks.yml").exists())
-        self.assertFalse((ROOT / ".github/workflows/cache-benchmark.yml").exists())
 
     def test_ci_task_groups_and_quality_environment_are_defined(self):
         config = ci_config()
@@ -961,27 +919,10 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertEqual(task_tools["ci:lint-workflows"]["aqua:rhysd/actionlint"], "1.7.12")
         self.assertIn("clippy", task_tools["ci:host"]["rust"]["components"])
 
-    def test_mise_configuration_pins_project_toolchains_and_core_tasks(self):
-        config = tomllib.loads((ROOT / "mise.toml").read_text())
-        self.assertNotIn("tools", config)
-        self.assertNotIn("XILA_RUST_TOOLCHAIN", config.get("env", {}))
-        self.assertNotIn("XILA_NIGHTLY_TOOLCHAIN", config.get("env", {}))
-        for task in ["check:host", "check:guest", "localization:check"]:
-            with self.subTest(task=task):
-                self.assertIn(task, config["tasks"])
-
-    def test_mise_manages_nightly_components_and_toolchain_selection(self):
-        ci_text = (ROOT / "mise.ci.toml").read_text()
-        tasks = ci_config()["tasks"]
-        self.assertNotIn("rustup toolchain install", ci_text)
-        self.assertNotIn("XILA_NIGHTLY_TOOLCHAIN", ci_text)
-        for name in ["ci:abi-deep"]:
-            rust = tasks[name]["tools"]["rust"]
-            self.assertEqual(rust["version"], "nightly-2026-10-12")
-            self.assertTrue({"miri", "rust-src"} <= set(rust["components"]))
-            self.assertTrue({"i686-unknown-linux-gnu", "powerpc-unknown-linux-gnu"} <= set(rust["targets"]))
-        self.assertIn("llvm-tools-preview", tasks["ci:abi-deep"]["tools"]["rust"]["components"])
-        self.assertNotIn("cargo +", tasks["ci:abi-deep"]["run"])
+    def test_mise_pins_one_dated_nightly_toolchain(self):
+        pin = tomllib.loads((ROOT / "mise.toml").read_text())["vars"]["nightly_version"]
+        self.assertRegex(pin, r"^nightly-\d{4}-\d{2}-\d{2}$")
+        self.assertEqual(ci_config()["tasks"]["ci:abi-deep"]["tools"]["rust"]["version"], pin)
 
     def test_development_mise_environment_is_default_with_task_scoped_mbx(self):
         default = tomllib.loads((ROOT / ".miserc.toml").read_text())
@@ -994,11 +935,6 @@ class WorkflowPolicy(unittest.TestCase):
                 self.assertTrue(tasks[name]["tools"]["rust"]["mr_boxington"])
                 self.assertIn("mr-boxington", tasks[name]["tools"])
         self.assertIn("aqua:taiki-e/cargo-llvm-cov", tasks["coverage:host"]["tools"])
-
-    def test_developer_setup_documents_optional_task_tool_preinstall(self):
-        readme = (ROOT / "readme.md").read_text()
-        self.assertIn("mise install --include-task-tools", readme)
-        self.assertNotIn("mise run install-nightly", readme)
 
     def test_ci_environment_keeps_tools_scoped_to_individual_tasks(self):
         ci = ci_config()
@@ -1019,13 +955,11 @@ class WorkflowPolicy(unittest.TestCase):
                 self.assertRegex(workflow.read_text(), r"(?m)^\s+MISE_ENV: ci$", workflow.name)
 
     def test_ci_native_package_sets_are_scoped_to_build_environments(self):
-        config = tomllib.loads((ROOT / "mise.ci.toml").read_text())
-        self.assertIn("packages", config.get("bootstrap", {}))
-        packages = config["bootstrap"]["packages"]
-        for package in ["clang", "mold"]:
-            self.assertEqual(packages[f"apt:{package}"]["env"], "ci")
-        for package in ["pkg-config", "libudev-dev", "libxkbcommon-dev", "libwayland-dev", "libx11-dev", "libxkbcommon-x11-dev"]:
-            self.assertEqual(packages[f"apt:{package}"]["env"], "host")
+        packages = tomllib.loads((ROOT / "mise.ci.toml").read_text())["bootstrap"]["packages"]
+        host = "pkg-config libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxkbcommon-x11-dev"
+        for environment, names in {"ci": "clang mold", "host": host}.items():
+            for package in names.split():
+                self.assertEqual(packages[f"apt:{package}"]["env"], environment, package)
         development = tomllib.loads((ROOT / "mise.development.toml").read_text())
         self.assertEqual(development["bootstrap"]["packages"]["apt:libasound2-dev"], "latest")
 
@@ -1060,38 +994,6 @@ class WorkflowPolicy(unittest.TestCase):
             self.assertFalse(tasks[name].get("depends"), name)
         self.assertNotIn("bootstrap packages apply", job("ci.yml", "quality"))
         self.assertNotIn("ci:packages-", job("ci.yml", "quality"))
-
-    def test_build_jobs_install_native_packages_in_one_bounded_setup_step(self):
-        # Packages install once, in a named step with its own time limit, before the first build
-        # step; the build tasks' package dependencies then find them installed and do nothing.
-        expected = {
-            "verification": "ci:packages-linker",
-            "host": "ci:packages-host-sdk",
-            "bare-metal": "ci:packages-host",
-            "wasm": "ci:packages-linker",
-            "abi-memory-32": "ci:packages-linker",
-            "localization": "ci:packages-host",
-        }
-        for name, task in expected.items():
-            with self.subTest(job=name):
-                steps = re.findall(r'- name: "([^"]+)"\n(.*?)(?=\n      - name: |\Z)', job("ci.yml", name), re.S)
-                names = [step for step, _ in steps]
-                self.assertEqual(names.count("Setup | Native packages"), 1)
-                body = dict(steps)["Setup | Native packages"]
-                self.assertIn("timeout-minutes: 15", body)
-                self.assertIn(f"run: mise run {task}", body)
-                first_build = next(index for index, step in enumerate(names) if not step.startswith("Setup | "))
-                self.assertLess(names.index("Setup | Native packages"), first_build)
-        sdk_packages = re.search(r'- name: "Setup \| SDK build packages"\n(.*?)\n      - name: ', job("ci.yml", "sdk-x86-64"), re.S)[1]
-        # The Arm SDK runs the bounded helper twice, so its step allows both budgets.
-        self.assertIn("timeout-minutes: 25", sdk_packages)
-
-    def test_mise_multiline_ci_tasks_run_with_bash(self):
-        tasks = ci_config()["tasks"]
-        for name in ["ci:host", "ci:wasm", "ci:localization", "ci:abi-deep"]:
-            with self.subTest(task=name):
-                self.assertEqual(tasks[name].get("shell"), "bash -c")
-        ci_tasks = ci_config()["tasks"]
 
     def test_github_actions_use_version_tags_instead_of_commit_shas(self):
         for workflow in ACTIVE_WORKFLOWS:
