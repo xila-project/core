@@ -993,7 +993,9 @@ def assemble(target, pin, install, crt0, crt0_linked, libraries, work):
     (root / "include/xila").mkdir(parents=True, exist_ok=True)
     (root / "lib").mkdir(exist_ok=True)
     (root / "cmake").mkdir(exist_ok=True)
-    examples = ("hello", "hexdump") if target in XTENSA_CONFIGURATIONS else ("hello", "hexdump", "library")
+    examples = ["hello", "hexdump", "window"]
+    if target not in XTENSA_CONFIGURATIONS:
+        examples.append("library")
     for example in examples:
         (root / "share/xila/example" / example).mkdir(parents=True, exist_ok=True)
 
@@ -1489,6 +1491,8 @@ def verify(args):
     verify_c_program(target, sdk, "lifecycle-direct", SDK_SOURCE / "sdk/test/lifecycle")
     if target == HOST_TARGET:
         verify_c_program(target, sdk, "lifecycle-cxx", SDK_SOURCE / "sdk/test/lifecycle")
+    for language in ("c", "cpp"):
+        verify_c_program(target, sdk, f"window_{language}", sdk / "share/xila/example/window")
     # The hexdump example, in both of its forms: the ELF the loader runs, and the
     # localized archive link-archive produces for a firmware that links it in.
     size_tool = find_target_tool(target, "size")
