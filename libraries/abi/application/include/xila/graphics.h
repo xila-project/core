@@ -191,52 +191,6 @@ typedef uint32_t XilaGraphicsGridAlign;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
-enum XilaGraphicsObjectFlag
-#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
-  : uint32_t
-#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
- {
-  XILA_GRAPHICS_OBJECT_FLAG_HIDDEN = (1 << 0),
-  XILA_GRAPHICS_OBJECT_FLAG_CLICKABLE = (1 << 1),
-  XILA_GRAPHICS_OBJECT_FLAG_CLICK_FOCUSABLE = (1 << 2),
-  XILA_GRAPHICS_OBJECT_FLAG_CHECKABLE = (1 << 3),
-  XILA_GRAPHICS_OBJECT_FLAG_SCROLLABLE = (1 << 4),
-  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_ELASTIC = (1 << 5),
-  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_MOMENTUM = (1 << 6),
-  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_ONE = (1 << 7),
-  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_CHAIN_HOR = (1 << 8),
-  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_CHAIN_VER = (1 << 9),
-  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_CHAIN = ((1 << 8) | (1 << 9)),
-  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_ON_FOCUS = (1 << 10),
-  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_WITH_ARROW = (1 << 11),
-  XILA_GRAPHICS_OBJECT_FLAG_SNAPPABLE = (1 << 12),
-  XILA_GRAPHICS_OBJECT_FLAG_PRESS_LOCK = (1 << 13),
-  XILA_GRAPHICS_OBJECT_FLAG_EVENT_BUBBLE = (1 << 14),
-  XILA_GRAPHICS_OBJECT_FLAG_GESTURE_BUBBLE = (1 << 15),
-  XILA_GRAPHICS_OBJECT_FLAG_ADV_HITTEST = (1 << 16),
-  XILA_GRAPHICS_OBJECT_FLAG_IGNORE_LAYOUT = (1 << 17),
-  XILA_GRAPHICS_OBJECT_FLAG_FLOATING = (1 << 18),
-  XILA_GRAPHICS_OBJECT_FLAG_SEND_DRAW_TASK_EVENTS = (1 << 19),
-  XILA_GRAPHICS_OBJECT_FLAG_OVERFLOW_VISIBLE = (1 << 20),
-  XILA_GRAPHICS_OBJECT_FLAG_EVENT_TRICKLE = (1 << 21),
-  XILA_GRAPHICS_OBJECT_FLAG_STATE_TRICKLE = (1 << 22),
-  XILA_GRAPHICS_OBJECT_FLAG_FLEX_IN_NEW_TRACK = (1 << 23),
-  XILA_GRAPHICS_OBJECT_FLAG_LAYOUT2 = (1 << 24),
-  XILA_GRAPHICS_OBJECT_FLAG_WIDGET1 = (1 << 25),
-  XILA_GRAPHICS_OBJECT_FLAG_WIDGET2 = (1 << 26),
-  XILA_GRAPHICS_OBJECT_FLAG_USER1 = (1 << 27),
-  XILA_GRAPHICS_OBJECT_FLAG_USER2 = (1 << 28),
-  XILA_GRAPHICS_OBJECT_FLAG_USER3 = (1 << 29),
-  XILA_GRAPHICS_OBJECT_FLAG_USER4 = (1 << 30),
-};
-#ifndef __cplusplus
-#if __STDC_VERSION__ >= 202311L
-typedef enum XilaGraphicsObjectFlag XilaGraphicsObjectFlag;
-#else
-typedef uint32_t XilaGraphicsObjectFlag;
-#endif // __STDC_VERSION__ >= 202311L
-#endif // __cplusplus
-
 enum XilaGraphicsRollerMode
 #if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
   : uint32_t
@@ -308,28 +262,6 @@ enum XilaGraphicsChartAxis
 typedef enum XilaGraphicsChartAxis XilaGraphicsChartAxis;
 #else
 typedef uint32_t XilaGraphicsChartAxis;
-#endif // __STDC_VERSION__ >= 202311L
-#endif // __cplusplus
-
-enum XilaGraphicsDir
-#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
-  : uint32_t
-#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
- {
-  XILA_GRAPHICS_DIR_NONE = 0,
-  XILA_GRAPHICS_DIR_LEFT = (1 << 0),
-  XILA_GRAPHICS_DIR_RIGHT = (1 << 1),
-  XILA_GRAPHICS_DIR_TOP = (1 << 2),
-  XILA_GRAPHICS_DIR_BOTTOM = (1 << 3),
-  XILA_GRAPHICS_DIR_HOR = ((1 << 0) | (1 << 1)),
-  XILA_GRAPHICS_DIR_VER = ((1 << 2) | (1 << 3)),
-  XILA_GRAPHICS_DIR_ALL = ((((1 << 0) | (1 << 1)) | (1 << 2)) | (1 << 3)),
-};
-#ifndef __cplusplus
-#if __STDC_VERSION__ >= 202311L
-typedef enum XilaGraphicsDir XilaGraphicsDir;
-#else
-typedef uint32_t XilaGraphicsDir;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
@@ -587,6 +519,74 @@ typedef uint32_t XilaGraphicsEventCode;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
+enum XilaGraphicsObjectFlag
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+  XILA_GRAPHICS_OBJECT_FLAG_HIDDEN = (1 << 0),
+  XILA_GRAPHICS_OBJECT_FLAG_CLICKABLE = (1 << 1),
+  XILA_GRAPHICS_OBJECT_FLAG_CLICK_FOCUSABLE = (1 << 2),
+  XILA_GRAPHICS_OBJECT_FLAG_CHECKABLE = (1 << 3),
+  XILA_GRAPHICS_OBJECT_FLAG_SCROLLABLE = (1 << 4),
+  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_ELASTIC = (1 << 5),
+  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_MOMENTUM = (1 << 6),
+  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_ONE = (1 << 7),
+  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_CHAIN_HOR = (1 << 8),
+  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_CHAIN_VER = (1 << 9),
+  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_CHAIN = ((1 << 8) | (1 << 9)),
+  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_ON_FOCUS = (1 << 10),
+  XILA_GRAPHICS_OBJECT_FLAG_SCROLL_WITH_ARROW = (1 << 11),
+  XILA_GRAPHICS_OBJECT_FLAG_SNAPPABLE = (1 << 12),
+  XILA_GRAPHICS_OBJECT_FLAG_PRESS_LOCK = (1 << 13),
+  XILA_GRAPHICS_OBJECT_FLAG_EVENT_BUBBLE = (1 << 14),
+  XILA_GRAPHICS_OBJECT_FLAG_GESTURE_BUBBLE = (1 << 15),
+  XILA_GRAPHICS_OBJECT_FLAG_ADV_HITTEST = (1 << 16),
+  XILA_GRAPHICS_OBJECT_FLAG_IGNORE_LAYOUT = (1 << 17),
+  XILA_GRAPHICS_OBJECT_FLAG_FLOATING = (1 << 18),
+  XILA_GRAPHICS_OBJECT_FLAG_SEND_DRAW_TASK_EVENTS = (1 << 19),
+  XILA_GRAPHICS_OBJECT_FLAG_OVERFLOW_VISIBLE = (1 << 20),
+  XILA_GRAPHICS_OBJECT_FLAG_EVENT_TRICKLE = (1 << 21),
+  XILA_GRAPHICS_OBJECT_FLAG_STATE_TRICKLE = (1 << 22),
+  XILA_GRAPHICS_OBJECT_FLAG_FLEX_IN_NEW_TRACK = (1 << 23),
+  XILA_GRAPHICS_OBJECT_FLAG_LAYOUT2 = (1 << 24),
+  XILA_GRAPHICS_OBJECT_FLAG_WIDGET1 = (1 << 25),
+  XILA_GRAPHICS_OBJECT_FLAG_WIDGET2 = (1 << 26),
+  XILA_GRAPHICS_OBJECT_FLAG_USER1 = (1 << 27),
+  XILA_GRAPHICS_OBJECT_FLAG_USER2 = (1 << 28),
+  XILA_GRAPHICS_OBJECT_FLAG_USER3 = (1 << 29),
+  XILA_GRAPHICS_OBJECT_FLAG_USER4 = (1 << 30),
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum XilaGraphicsObjectFlag XilaGraphicsObjectFlag;
+#else
+typedef uint32_t XilaGraphicsObjectFlag;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum XilaGraphicsDir
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+  XILA_GRAPHICS_DIR_NONE = 0,
+  XILA_GRAPHICS_DIR_LEFT = (1 << 0),
+  XILA_GRAPHICS_DIR_RIGHT = (1 << 1),
+  XILA_GRAPHICS_DIR_TOP = (1 << 2),
+  XILA_GRAPHICS_DIR_BOTTOM = (1 << 3),
+  XILA_GRAPHICS_DIR_HOR = ((1 << 0) | (1 << 1)),
+  XILA_GRAPHICS_DIR_VER = ((1 << 2) | (1 << 3)),
+  XILA_GRAPHICS_DIR_ALL = ((((1 << 0) | (1 << 1)) | (1 << 2)) | (1 << 3)),
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum XilaGraphicsDir XilaGraphicsDir;
+#else
+typedef uint32_t XilaGraphicsDir;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
 typedef uint32_t XilaGraphicsObjectHandle;
 
 typedef struct XilaGraphicsColor {
@@ -682,7 +682,7 @@ int32_t xila_graphics_file_picker_get_status(XilaGraphicsObjectHandle picker,
                                              uint32_t *__result_pointer);
 
 int32_t xila_graphics_file_picker_get_path(XilaGraphicsObjectHandle picker,
-                                           int8_t *buffer,
+                                           char *buffer,
                                            uint32_t capacity,
                                            uint32_t *required);
 
@@ -779,7 +779,7 @@ int32_t xila_graphics_tabview_add_tab(XilaGraphicsObjectHandle obj,
 int32_t xila_graphics_tabview_get_tab_active(XilaGraphicsObjectHandle obj,
                                              uint32_t *__result_pointer);
 
-int32_t xila_graphics_object_add_flag(XilaGraphicsObjectHandle obj, XilaGraphicsObjectFlag f);
+int32_t xila_graphics_object_add_flag(XilaGraphicsObjectHandle obj, uint32_t f);
 
 int32_t xila_graphics_label_create(XilaGraphicsObjectHandle parent,
                                    XilaGraphicsObjectHandle *__result_pointer);
@@ -896,7 +896,7 @@ int32_t xila_graphics_tileview_create(XilaGraphicsObjectHandle parent,
 int32_t xila_graphics_tileview_add_tile(XilaGraphicsObjectHandle tv,
                                         uint8_t col_id,
                                         uint8_t row_id,
-                                        XilaGraphicsDir dir,
+                                        uint32_t dir,
                                         XilaGraphicsObjectHandle *__result_pointer);
 
 int32_t xila_graphics_tileview_set_tile(XilaGraphicsObjectHandle obj,
@@ -929,7 +929,7 @@ int32_t xila_graphics_textarea_set_text(XilaGraphicsObjectHandle obj, const char
 int32_t xila_graphics_textarea_set_max_length(XilaGraphicsObjectHandle obj, uint32_t num);
 
 int32_t xila_graphics_textarea_get_text(XilaGraphicsObjectHandle textarea,
-                                        int8_t *buffer,
+                                        char *buffer,
                                         uint32_t capacity,
                                         uint32_t *required);
 
@@ -949,7 +949,7 @@ int32_t xila_graphics_keyboard_create(XilaGraphicsObjectHandle parent,
 int32_t xila_graphics_keyboard_set_textarea(XilaGraphicsObjectHandle keyboard,
                                             XilaGraphicsObjectHandle textarea);
 
-int32_t xila_graphics_object_remove_flag(XilaGraphicsObjectHandle obj, XilaGraphicsObjectFlag f);
+int32_t xila_graphics_object_remove_flag(XilaGraphicsObjectHandle obj, uint32_t f);
 
 int32_t xila_graphics_object_set_background(XilaGraphicsObjectHandle object,
                                             uint32_t rgb,
@@ -1033,12 +1033,12 @@ int32_t xila_graphics_spinner_get_arc_sweep(XilaGraphicsObjectHandle object,
                                             uint32_t *__result_pointer);
 
 int32_t xila_graphics_dropdown_get_selected_string(XilaGraphicsObjectHandle object,
-                                                   int8_t *output,
+                                                   char *output,
                                                    uint32_t capacity,
                                                    uint32_t *required);
 
 int32_t xila_graphics_roller_get_selected_string(XilaGraphicsObjectHandle object,
-                                                 int8_t *output,
+                                                 char *output,
                                                  uint32_t capacity,
                                                  uint32_t *required);
 

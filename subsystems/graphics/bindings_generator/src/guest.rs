@@ -209,7 +209,7 @@ pub fn c_declarations(calls: &[GuestCall]) -> TokenStream {
             .inputs
             .iter()
             .map(|input| {
-                let (name, ty) = (&input.name, &input.ty);
+                let (name, ty) = (&input.name, c_input(&input.ty));
                 quote! { #name: #ty }
             })
             .collect();
@@ -222,6 +222,16 @@ pub fn c_declarations(calls: &[GuestCall]) -> TokenStream {
         }
     });
     quote! { #(#functions)* }
+}
+
+/// The C type of an argument, where it is not the Rust one. Text is `char` in C. A set of
+/// flags is an integer: C++ does not convert `FLAG_A | FLAG_B` to an enumeration.
+fn c_input(ty: &Type) -> Type {
+    match ty.to_token_stream().to_string().as_str() {
+        "* mut i8" => syn::parse_quote!(*mut core::ffi::c_char),
+        "ObjectFlag" | "Dir" => syn::parse_quote!(u32),
+        _ => ty.clone(),
+    }
 }
 
 fn c_type(ty: &Type) -> String {
@@ -244,7 +254,6 @@ fn c_type(ty: &Type) -> String {
                 .to_string();
             match name.as_str() {
                 "bool" => "bool".into(),
-                "i8" => "int8_t".into(),
                 "u8" => "uint8_t".into(),
                 "u16" => "uint16_t".into(),
                 "u32" => "uint32_t".into(),
@@ -268,7 +277,7 @@ pub fn c_definitions(calls: &[GuestCall], process: &str) -> String {
         let mut parameters: Vec<_> = call
             .inputs
             .iter()
-            .map(|input| format!("{} {}", c_type(&input.ty), input.name))
+            .map(|input| format!("{} {}", c_type(&c_input(&input.ty)), input.name))
             .collect();
         let result = match &call.output {
             Some(ty) => {

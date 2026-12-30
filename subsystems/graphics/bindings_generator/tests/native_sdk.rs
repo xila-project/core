@@ -54,11 +54,18 @@ fn header(calls: &[guest::GuestCall], enumeration: &str, constants: &str) -> Str
         no_includes: true,
         export: cbindgen::ExportConfig {
             prefix: Some(guest::C_PREFIX.into()),
-            // Only the generated definitions refer to the call IDs, and the event
-            // constant is a literal, so nothing else refers to the event codes.
-            include: ["FunctionCall", "EventCode", "AbiInformation", "EventRecord"]
-                .map(str::to_string)
-                .to_vec(),
+            // No declaration refers to these types: only the generated definitions
+            // use the call IDs, and a set of flags is an integer.
+            include: [
+                "FunctionCall",
+                "EventCode",
+                "AbiInformation",
+                "EventRecord",
+                "ObjectFlag",
+                "Dir",
+            ]
+            .map(str::to_string)
+            .to_vec(),
             ..Default::default()
         },
         enumeration: cbindgen::EnumConfig {

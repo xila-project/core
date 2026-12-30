@@ -270,7 +270,15 @@ pub fn generate(registry: &GraphicsRegistry<'_>) -> Result<TokenStream, Generato
         });
     }
     let maximum = crate::MAX_ARGUMENTS;
+    // The version that the guest bindings declare: `ABI_MAJOR` and `ABI_MINOR`.
+    let version = syn::parse_file(crate::guest::TYPES_SOURCE)
+        .map_err(|error| GeneratorError::new(error.to_string()))?
+        .items
+        .into_iter()
+        .filter(|item| matches!(item, syn::Item::Const(item) if item.ident.to_string().starts_with("ABI_")));
     Ok(quote! {
+        #(#version)*
+
         /// The most argument words one call carries.
         pub const MAX_ARGUMENTS: usize = #maximum;
 

@@ -218,7 +218,7 @@ pub fn prepare<'call>(
         const FEATURES: u64 = 1 | ((cfg!(feature = "file_browser") as u64) << 1);
         const SIZE: u8 = 16;
         let mut information = [0; SIZE as usize];
-        information[..8].copy_from_slice(&[SIZE, 0, 0, 0, 1, 0, 1, 0]);
+        information[..8].copy_from_slice(&[SIZE, 0, 0, 0, ABI_MAJOR as u8, 0, ABI_MINOR as u8, 0]);
         information[8..].copy_from_slice(&FEATURES.to_le_bytes());
         output.record(transport, ABI_INFORMATION_FIRST_SIZE, &information)?;
         return Ok(None);
@@ -266,9 +266,9 @@ mod tests {
                             0,
                             0,
                             0,
-                            1,
+                            ABI_MAJOR as u8,
                             0,
-                            1,
+                            ABI_MINOR as u8,
                             0,
                             1 | (u8::from(cfg!(feature = "file_browser")) << 1),
                             0,
