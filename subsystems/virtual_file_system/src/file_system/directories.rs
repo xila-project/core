@@ -305,53 +305,49 @@ impl VirtualFileSystem {
         self.check_attributes_permissions(&attributes, permission, user)
     }
 
-    pub async fn open_directory<'a>(
+    pub fn open_directory<'a>(
         &'a self,
         task: TaskIdentifier,
         path: &impl AsRef<Path>,
-    ) -> Result<Directory<'a>> {
+    ) -> impl Future<Output = Result<Directory<'a>>> {
         self.open_directory_with_root(task, path.as_ref(), None, true)
-            .await
     }
 
     /// Open a directory, controlling whether a final symbolic link is followed.
-    pub async fn open_directory_with_lookup<'a>(
+    pub fn open_directory_with_lookup<'a>(
         &'a self,
         task: TaskIdentifier,
         path: &impl AsRef<Path>,
         follow_final: bool,
-    ) -> Result<Directory<'a>> {
+    ) -> impl Future<Output = Result<Directory<'a>>> {
         self.open_directory_with_root(task, path.as_ref(), None, follow_final)
-            .await
     }
 
     /// Resolve relative paths beneath the supplied root directory.
-    pub async fn open_directory_beneath<'a>(
+    pub fn open_directory_beneath<'a>(
         &'a self,
         task: TaskIdentifier,
         path: &impl AsRef<Path>,
         root: &Path,
-    ) -> Result<Directory<'a>> {
+    ) -> impl Future<Output = Result<Directory<'a>>> {
         self.open_directory_with_root(task, path.as_ref(), Some(LookupRoot::Path(root)), true)
-            .await
     }
 
     /// Resolve relative paths beneath the supplied root directory, controlling
     /// whether a final symbolic link is followed.
-    pub async fn open_directory_beneath_with_lookup<'a>(
+    pub fn open_directory_beneath_with_lookup<'a>(
         &'a self,
         task: TaskIdentifier,
         path: &impl AsRef<Path>,
         root: &Path,
         follow_final: bool,
-    ) -> Result<Directory<'a>> {
+    ) -> impl Future<Output = Result<Directory<'a>>> {
         self.open_directory_with_root(
             task,
             path.as_ref(),
             Some(LookupRoot::Path(root)),
             follow_final,
         )
-        .await
     }
 
     #[inline(never)]

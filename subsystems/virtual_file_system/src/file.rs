@@ -463,29 +463,31 @@ impl<'a> File<'a> {
         self.0.set_permissions(permissions)
     }
 
-    pub async fn control<C>(&mut self, command: C, argument: &C::Input) -> Result<C::Output>
+    pub async fn control<C>(&mut self, _command: C, argument: &C::Input) -> Result<C::Output>
     where
         C: ControlCommand,
         C::Output: Default,
     {
-        if self.nonblocking() {
-            return self.0.control(command, argument);
-        }
-        crate::operation::control(&mut self.0, command, argument).await
+        let mut output = C::Output::default();
+        self.control_raw(
+            C::IDENTIFIER,
+            shared::AnyByLayout::from(argument),
+            shared::AnyByLayout::from_mutable(&mut output),
+        )
+        .await?;
+        Ok(output)
     }
 
     /// Submit an opaque descriptor command with caller-owned payloads. A
     /// blocking descriptor waits when the command needs hardware progress.
-    pub async fn control_raw(
+    pub fn control_raw(
         &mut self,
         command: ControlCommandIdentifier,
         input: &shared::AnyByLayout,
         output: &mut shared::AnyByLayout,
-    ) -> Result<()> {
-        if self.nonblocking() {
-            return self.0.control_raw(command, input, output);
-        }
-        crate::operation::control_raw(&mut self.0, command, input, output).await
+    ) -> impl Future<Output = Result<()>> {
+        let nonblocking = self.nonblocking();
+        crate::operation::control_raw(&mut self.0, command, input, output, nonblocking)
     }
 
     pub fn get_access(&self) -> Result<AccessFlags> {

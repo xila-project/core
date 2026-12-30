@@ -391,12 +391,12 @@ impl VirtualFileSystem {
         Ok(true)
     }
 
-    pub async fn rename(
+    pub fn rename(
         &self,
         task: TaskIdentifier,
         old_path: &impl AsRef<Path>,
         new_path: &impl AsRef<Path>,
-    ) -> Result<()> {
+    ) -> impl Future<Output = Result<()>> {
         self.rename_with_root(
             task,
             old_path.as_ref(),
@@ -405,31 +405,29 @@ impl VirtualFileSystem {
             None,
             false,
         )
-        .await
     }
 
     /// Rename an entry without replacing an existing destination.
     ///
     /// The destination check and rename share the namespace write lock.
-    pub async fn rename_exclusive(
+    pub fn rename_exclusive(
         &self,
         task: TaskIdentifier,
         old_path: &impl AsRef<Path>,
         new_path: &impl AsRef<Path>,
-    ) -> Result<()> {
+    ) -> impl Future<Output = Result<()>> {
         self.rename_with_root(task, old_path.as_ref(), new_path.as_ref(), None, None, true)
-            .await
     }
 
     /// Resolve relative paths beneath the supplied root directory.
-    pub async fn rename_beneath(
+    pub fn rename_beneath(
         &self,
         task: TaskIdentifier,
         old_path: &impl AsRef<Path>,
         new_path: &impl AsRef<Path>,
         old_root: &Path,
         new_root: &Path,
-    ) -> Result<()> {
+    ) -> impl Future<Output = Result<()>> {
         self.rename_with_root(
             task,
             old_path.as_ref(),
@@ -438,7 +436,6 @@ impl VirtualFileSystem {
             Some(LookupRoot::Path(new_root)),
             false,
         )
-        .await
     }
 
     #[inline(never)]
