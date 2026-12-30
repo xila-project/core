@@ -3597,6 +3597,7 @@ dependencies = [
  "miniserde",
  "p256",
  "p384",
+ "pkcs1",
  "portable-atomic",
  "portable-atomic-util",
  "rand_core",

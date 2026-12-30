@@ -64,10 +64,10 @@ p384 = { version = "0.14", default-features = false, features = [
   "ecdsa",
 ], optional = true }
 rsa = { version = "0.10", default-features = false, features = [
-  "encoding",
   "pkcs1v15",
 ], optional = true }
 base16ct = { workspace = true, optional = true }
+pkcs1 = { version = "0.8", default-features = false, optional = true }
 rustls = { version = "0.23.46", default-features = false, optional = true }
 sha2 = { version = "0.11", default-features = false, optional = true }
 webpki = { package = "rustls-webpki", version = "=0.104.0-alpha.9", default-features = false, optional = true }
@@ -109,6 +109,7 @@ transport_layer_security = [
   "dep:hmac",
   "dep:p256",
   "dep:p384",
+  "dep:pkcs1",
   "dep:rsa",
   "dep:rustls",
   "dep:sha2",
@@ -130,6 +131,7 @@ name = "network"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 rand_core = "0.10"
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+rsa = { version = "0.10", default-features = false, features = ["encoding"] }
 rustls = { version = "0.23.46", default-features = false, features = [
   "ring",
   "std",
