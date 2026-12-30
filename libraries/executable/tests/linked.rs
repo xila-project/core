@@ -13,7 +13,7 @@ use executable::{
 };
 use file_system::{
     AccessFlags, CreateFlags, DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations,
-    PathOwned, Permissions, Size, StateFlags,
+    Permissions, Size, StateFlags,
 };
 use task::{EnvironmentVariable, TaskIdentifier};
 use testing_support::MemoryManager;
@@ -156,7 +156,7 @@ unsafe extern "C" fn c_report(startup: *const XilaStartup) -> i32 {
     }
 }
 
-linked_executable!(unsafe CReport => c_report, stack_size = STACK, root = LinkedRoot::read_write(PathOwned::new("/".into()).unwrap()));
+linked_executable!(unsafe CReport => c_report, stack_size = STACK, root = LinkedRoot::read_write("/".into()));
 
 // ---------------------------------------------------------------------------------------
 // Entries written with `xila-sys`, in linked mode.
@@ -518,7 +518,7 @@ async fn linked_program_starts_without_a_usable_home() {
 async fn linked_program_does_not_start_without_its_confining_directory() {
     let (context, parent) = setup().await;
     let standard = streams(context, parent, "absent-root").await;
-    let root = LinkedRoot::read_write(PathOwned::new("/absent".into()).unwrap());
+    let root = LinkedRoot::read_write("/absent".into());
     let options = LinkedOptions::new().stack_size(STACK).root(root);
     // SAFETY: The entry returns immediately without unwinding.
     let result = unsafe { run_linked(quick, options, standard, vec![]) }.await;
@@ -689,7 +689,7 @@ async fn cancelled_program_releases_its_stack_state_and_handles() {
     vfs.set_permissions(parent, "/probe", Permissions::ALL_READ_WRITE)
         .await
         .unwrap();
-    let root = || LinkedRoot::read_write(PathOwned::new("/".into()).unwrap());
+    let root = || LinkedRoot::read_write("/".into());
     let start = |standard| {
         // SAFETY: `blocked` is a test entry that obeys the startup rules, fits on the
         // stack and returns without unwinding.
@@ -772,7 +772,7 @@ async fn exclusive_run_fails_busy_while_suspended_and_recovers_after_cancellatio
     vfs.set_permissions(parent, "/probe", Permissions::ALL_READ_WRITE)
         .await
         .unwrap();
-    let root = || LinkedRoot::read_write(PathOwned::new("/".into()).unwrap());
+    let root = || LinkedRoot::read_write("/".into());
     // SAFETY: `blocked` and `quick` are test entries that obey the startup rules, fit on
     // the stack and return without unwinding.
     let start_blocked = |standard| unsafe {

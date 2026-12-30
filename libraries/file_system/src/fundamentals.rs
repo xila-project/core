@@ -24,7 +24,7 @@ pub use entry::Entry;
 pub use flags::{AccessFlags, CreateFlags, Flags, StateFlags};
 pub use identifiers::Inode;
 pub use kind::Kind;
-pub use path::{Component, Components, EXTENSION_SEPARATOR, Path, PathOwned, SEPARATOR};
+pub use path::{Path, PathOwned};
 pub use permission::{Permission, Permissions, Special};
 pub use position::Position;
 pub use size::Size;

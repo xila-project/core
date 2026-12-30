@@ -78,7 +78,7 @@ async fn new_identifier(
     let mut directory = Directory::open(virtual_file_system, task, Path::USERS).await?;
     let result = async {
         while let Some(entry) = directory.read().await? {
-            let Some(path) = Path::USERS.append(&entry.name) else {
+            let Some(path) = Path::USERS.join(&entry.name) else {
                 continue;
             };
             match virtual_file_system

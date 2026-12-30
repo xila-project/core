@@ -16,7 +16,7 @@
 //! member that can log in from `sudo`, to delete it, or to disable its login,
 //! with [`Error::LastSudoMember`].
 
-use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
 use file_system::{Kind, Path, PathOwned, Permissions};
 use users::{
     GroupIdentifier, UserIdentifier,
@@ -460,7 +460,7 @@ async fn remove_home_directory(
     // Reopen after each removal because directory positions can change.
     // Keep only the current relative path and one open directory. The path is
     // empty for the home, so that it adds nothing to an absolute path.
-    let mut directory = Path::from_str("").to_owned();
+    let mut directory = PathOwned::default();
     for step in 0..MAXIMUM_HOME_REMOVAL_STEPS {
         let mut handle = match virtual_file_system
             .open_directory_beneath_with_lookup(task, &directory, home, false)
@@ -496,24 +496,19 @@ async fn remove_home_directory(
                 virtual_file_system
                     .remove_beneath_with_mode(task, &directory, home, RemovalMode::Directory)
                     .await?;
-                directory.revert_parent_directory();
+                directory.pop();
             }
             Some(entry) => {
-                let parent_length = directory.get_length();
-                directory = if parent_length == 0 {
-                    Path::from_str(&entry.name).to_owned()
-                } else {
-                    directory
-                        .append(&entry.name)
-                        .ok_or(Error::FileSystem(io_error::Kind::InvalidPath))?
-                };
+                directory = directory
+                    .join(&entry.name)
+                    .ok_or(Error::FileSystem(io_error::Kind::InvalidPath))?;
                 if entry.kind != Kind::Directory {
                     match virtual_file_system
                         .remove_beneath_with_mode(task, &directory, home, RemovalMode::NonDirectory)
                         .await
                     {
                         Ok(()) => {
-                            directory.truncate(parent_length);
+                            directory.pop();
                         }
                         Err(error) => {
                             shorten_path(context, home, &mut directory, step, error).await?;
@@ -540,7 +535,7 @@ async fn shorten_path(
         error,
         io_error::Kind::InvalidPath | io_error::Kind::NameTooLong
     );
-    entry.revert_parent_directory();
+    entry.pop();
     // A short parent means that the error has another cause, for example an
     // invalid name. This also prevents a second move of the same directory.
     if !too_long || entry.get_length() <= SHORT_PATH_LENGTH {
@@ -553,7 +548,7 @@ async fn shorten_path(
         .await
     {
         Ok(()) => {
-            *entry = Path::from_str("").to_owned();
+            *entry = PathOwned::default();
             Ok(())
         }
         // The name is taken. A later step uses another one.

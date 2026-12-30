@@ -44,7 +44,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let mut budget = MAXIMUM_ENTRIES;
-    walk(&file_system, PathOwned::root(), 0, &mut budget);
+    walk(&file_system, Path::ROOT.to_owned(), 0, &mut budget);
 
     let path = Path::new("/fuzz");
     if file_system.create_file(path, &Attributes::new()).is_ok() {
@@ -79,7 +79,7 @@ fn walk(file_system: &FileSystem, directory: PathOwned, depth: usize, budget: &m
         if entry.name == "." || entry.name == ".." {
             continue;
         }
-        if let Some(path) = directory.clone().append(&entry.name) {
+        if let Some(path) = directory.join(&entry.name) {
             children.push((path, entry.kind));
         }
     }

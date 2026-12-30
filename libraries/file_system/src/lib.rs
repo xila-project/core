@@ -119,10 +119,9 @@ pub use devices::{DummyFileSystem, MemoryDevice, PartitionDevice};
 #[cfg(feature = "volume_statistics")]
 pub use fundamentals::VolumeStatistics;
 pub use fundamentals::{
-    AccessFlags, AttributeFlags, Attributes, Block, Component, Components, ControlCommand,
-    ControlCommandIdentifier, ControlDirectionFlags, CreateFlags, EXTENSION_SEPARATOR, Entry,
-    Flags, Inode, Kind, Path, PathOwned, Permission, Permissions, Position, SEPARATOR, Size,
-    Special, StateFlags, Statistics,
+    AccessFlags, AttributeFlags, Attributes, Block, ControlCommand, ControlCommandIdentifier,
+    ControlDirectionFlags, CreateFlags, Entry, Flags, Inode, Kind, Path, PathOwned, Permission,
+    Permissions, Position, Size, Special, StateFlags, Statistics,
 };
 pub use operations::{
     AttributeOperations, BaseOperations, BlockDevice, CharacterDevice, DirectBaseOperations,

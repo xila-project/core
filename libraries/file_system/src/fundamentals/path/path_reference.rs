@@ -1,13 +1,18 @@
 use core::borrow::Borrow;
 
-use alloc::{borrow::ToOwned, format, string::ToString};
+use alloc::{borrow::ToOwned, string::String};
 
-use super::path_owned::is_valid_string;
-use super::{Components, EXTENSION_SEPARATOR, PathOwned, SEPARATOR};
+use super::PathOwned;
 
-/// A borrowed path type.
-/// The implementation is very similar to the standard library's `std::path::Path`.
-/// However, this implementation is more lightweight and allows for std-less usage.
+/// A borrowed path: UTF-8 text with `/` between its components.
+///
+/// The rules are those of `std::path::Path` on Unix, with these differences:
+///
+/// - Two paths are equal when their text is equal. A `.` component and a
+///   repeated separator are part of the text; [`PathOwned::canonicalize`]
+///   removes them.
+/// - [`Self::join`] refuses an absolute path, so that the result is always
+///   below `self`, except for `..` components.
 #[derive(Debug, PartialEq, Eq, Hash)]
 #[repr(transparent)]
 pub struct Path(str);
@@ -89,20 +94,19 @@ impl Path {
     pub const TEMPORARY_CACHE: &'static Path = Self::from_str("/temporary/cache");
     pub const TEMPORARY_SESSIONS: &'static Path = Self::from_str("/temporary/sessions");
 
-    /// # Safety
-    /// The caller must ensure that the string is a valid path string.
     pub const fn from_str(path: &str) -> &Path {
+        // SAFETY: `Path` is a transparent wrapper of `str`.
         unsafe { &*(path as *const str as *const Path) }
     }
 
-    /// # Safety
-    /// The caller must ensure that the string is a valid path string.
     pub fn new<S: AsRef<str> + ?Sized>(path: &S) -> &Path {
-        unsafe { &*(path.as_ref() as *const str as *const Path) }
+        Self::from_str(path.as_ref())
     }
 
+    /// Whether a file system can have this path. Only NUL is not permitted: it
+    /// ends a string of C.
     pub fn is_valid(&self) -> bool {
-        is_valid_string(&self.0)
+        !self.0.contains('\0')
     }
 
     pub fn is_absolute(&self) -> bool {
@@ -117,126 +121,74 @@ impl Path {
         self.0.is_empty()
     }
 
-    pub fn is_canonical(&self) -> bool {
-        self.0.chars().all(|c| c != '.')
-    }
-
+    /// The path without its last component. [`None`] for the root and for an
+    /// empty path.
     pub fn go_parent(&self) -> Option<&Path> {
-        let characters_to_remove = match self.0.rfind(SEPARATOR) {
-            Some(index) => index,
-            None => {
-                // If there is no separator, the path is either empty or relative to the current directory.
-                if self.get_length() > 0 {
-                    // Relative to the current directory.
-                    return Some(Self::EMPTY);
-                } else {
-                    return None;
-                }
-            }
-        };
-
-        if characters_to_remove == 0 {
-            if self.get_length() == 1 {
-                return None;
-            }
-
-            if self.is_absolute() {
-                return Some(Self::ROOT);
-            } else {
-                return Some(Self::from_str(""));
-            }
-        }
-
-        Some(Self::from_str(&self.0[..characters_to_remove]))
-    }
-
-    pub fn get_file_prefix(&self) -> Option<&str> {
-        let extension_start = self
-            .0
-            .rfind(EXTENSION_SEPARATOR)
-            .or_else(|| Some(self.get_length()))?; // Find the extension separator.
-        let file_prefix_start = self.0.rfind(SEPARATOR).map(|i| i + 1).unwrap_or(0); // Find the file prefix start.
-
-        if extension_start <= file_prefix_start {
+        let path = self.0.trim_end_matches('/');
+        if path.is_empty() {
             return None;
         }
-
-        Some(&self.0[file_prefix_start..extension_start])
-    }
-
-    pub fn get_file_name(&self) -> Option<&str> {
-        let file_prefix_start = self.0.rfind(SEPARATOR).map(|i| i + 1).unwrap_or(0); // Find the file prefix start.
-
-        if file_prefix_start >= self.get_length() {
-            return None;
-        }
-
-        Some(&self.0[file_prefix_start..])
-    }
-
-    pub fn get_extension(&self) -> Option<&str> {
-        let extension_start = self.0.rfind(EXTENSION_SEPARATOR)?;
-
-        Some(&self.0[extension_start + 1..])
-    }
-
-    pub fn set_extension(&self, extension: &str) -> Option<PathOwned> {
-        let extension_start = self
-            .0
-            .rfind(EXTENSION_SEPARATOR)
-            .unwrap_or(self.get_length());
-
-        Some(unsafe {
-            PathOwned::new_unchecked(format!("{}{}", &self.0[..extension_start], extension))
+        Some(match path.rfind('/') {
+            Some(index) => match path[..index].trim_end_matches('/') {
+                "" => Self::ROOT,
+                parent => Self::from_str(parent),
+            },
+            None => Self::EMPTY,
         })
     }
 
-    pub fn strip_prefix<'b>(&'b self, path_prefix: &Path) -> Option<&'b Path> {
-        let mut stripped_prefix = self.0.strip_prefix(&path_prefix.0)?;
-
-        if stripped_prefix.starts_with(SEPARATOR) {
-            stripped_prefix = &stripped_prefix[1..]
-        }
-
-        Some(Self::from_str(stripped_prefix))
+    /// The last component, if it is the name of an entry.
+    pub fn get_file_name(&self) -> Option<&str> {
+        let path = self.0.trim_end_matches('/');
+        let name = path.rsplit('/').next()?;
+        (!matches!(name, "" | "." | "..")).then_some(name)
     }
 
-    pub fn strip_prefix_absolute<'b>(&'b self, path_prefix: &Path) -> Option<&'b Path> {
-        if path_prefix.is_root() {
+    /// The path below `prefix`, without a separator at its start. [`None`] when
+    /// the first components of the path are not those of `prefix`: `/users2`
+    /// is not below `/users`.
+    pub fn strip_prefix<'a>(&'a self, prefix: &Path) -> Option<&'a Path> {
+        if prefix.is_empty() {
             return Some(self);
         }
+        let rest = self.0.strip_prefix(prefix.0.trim_end_matches('/'))?;
+        let path = rest.trim_start_matches('/');
+        let is_below = rest.len() != path.len() || (rest.is_empty() && !self.is_empty());
+        is_below.then_some(Self::from_str(path))
+    }
 
-        let stripped_prefix = self.0.strip_prefix(&path_prefix.0)?;
-
-        if stripped_prefix.is_empty() {
+    /// Like [`Self::strip_prefix`] for absolute paths, with an absolute result:
+    /// the path in the file system that is mounted at `prefix`. An empty prefix
+    /// gives [`None`], because it is not an absolute path.
+    pub fn strip_prefix_absolute<'a>(&'a self, prefix: &Path) -> Option<&'a Path> {
+        let length = self.strip_prefix(prefix)?.get_length();
+        if length == 0 {
             return Some(Self::ROOT);
         }
-
-        Some(Self::from_str(stripped_prefix))
+        // The separator before the result.
+        let start = (self.get_length() - length).checked_sub(1)?;
+        Some(Self::from_str(&self.0[start..]))
     }
 
-    pub fn strip_suffix<'b>(&'b self, path_suffix: &Path) -> Option<&'b Path> {
-        let stripped_suffix = self.0.strip_suffix(&path_suffix.0)?;
-
-        if stripped_suffix.ends_with(SEPARATOR) {
-            return Some(Self::from_str(
-                &stripped_suffix[..stripped_suffix.len() - 1],
-            ));
-        }
-
-        Some(Self::from_str(stripped_suffix))
-    }
-
-    pub fn get_components(&'_ self) -> Components<'_> {
-        Components::new(self)
-    }
-
+    /// Add `path` below this path. [`None`] when `path` is absolute.
     pub fn join(&self, path: impl AsRef<Path>) -> Option<PathOwned> {
-        self.to_owned().join(path)
+        self.join_path(path.as_ref())
     }
 
-    pub fn append(&self, path: &str) -> Option<PathOwned> {
-        self.to_owned().append(path)
+    // One copy of the code for all types of `join`.
+    fn join_path(&self, path: &Path) -> Option<PathOwned> {
+        if path.is_absolute() {
+            return None;
+        }
+        let mut joined = String::with_capacity(self.get_length() + 1 + path.get_length());
+        joined.push_str(&self.0);
+        if !path.is_empty() {
+            if !joined.is_empty() && !joined.ends_with('/') {
+                joined.push('/');
+            }
+            joined.push_str(&path.0);
+        }
+        Some(joined.into())
     }
 
     pub fn get_length(&self) -> usize {
@@ -259,21 +211,23 @@ impl ToOwned for Path {
     type Owned = PathOwned;
 
     fn to_owned(&self) -> Self::Owned {
-        unsafe { PathOwned::new_unchecked(self.0.to_string()) }
-    }
-
-    fn clone_into(&self, target: &mut Self::Owned) {
-        *target = self.to_owned();
+        PathOwned::from(&self.0)
     }
 }
 
 impl Borrow<Path> for PathOwned {
     fn borrow(&self) -> &Path {
-        Path::from_str(&self.0)
+        self
     }
 }
 
 impl AsRef<Path> for str {
+    fn as_ref(&self) -> &Path {
+        Path::from_str(self)
+    }
+}
+
+impl AsRef<Path> for String {
     fn as_ref(&self) -> &Path {
         Path::from_str(self)
     }
@@ -288,141 +242,5 @@ impl AsRef<str> for &Path {
 impl AsRef<Path> for Path {
     fn as_ref(&self) -> &Path {
         self
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_strip_prefix() {
-        let path = Path::from_str("/home/user/file.txt");
-        let prefix = Path::from_str("/home/user");
-        assert_eq!(path.strip_prefix(prefix).unwrap().as_str(), "file.txt");
-
-        let path = Path::from_str("/home/user/file.txt");
-        let prefix = Path::from_str("/");
-        assert_eq!(
-            path.strip_prefix(prefix).unwrap().as_str(),
-            "home/user/file.txt"
-        );
-
-        let invalid_prefix = Path::from_str("/home/invalid/");
-        assert_eq!(path.strip_prefix(invalid_prefix), None);
-    }
-
-    #[test]
-    fn test_strip_prefix_absolute() {
-        let path = Path::from_str("/");
-        let prefix = Path::from_str("/");
-        assert_eq!(path.strip_prefix_absolute(prefix).unwrap().as_str(), "/");
-
-        let path = Path::from_str("/Foo/Bar");
-        let prefix = Path::from_str("/Foo/Bar");
-        assert_eq!(path.strip_prefix_absolute(prefix).unwrap().as_str(), "/");
-
-        let path = Path::from_str("/home/user/file.txt");
-        let prefix = Path::from_str("/home/user");
-        assert_eq!(
-            path.strip_prefix_absolute(prefix).unwrap().as_str(),
-            "/file.txt"
-        );
-
-        let path = Path::from_str("/home/user/file.txt");
-        let prefix = Path::from_str("/");
-        assert_eq!(
-            path.strip_prefix_absolute(prefix).unwrap().as_str(),
-            "/home/user/file.txt"
-        );
-
-        let invalid_prefix = Path::from_str("/home/invalid/");
-        assert_eq!(path.strip_prefix_absolute(invalid_prefix), None);
-    }
-
-    #[test]
-    fn test_strip_suffix() {
-        let path = Path::from_str("/home/user/file.txt");
-        let suffix = Path::from_str("user/file.txt");
-        assert_eq!(path.strip_suffix(suffix).unwrap().as_str(), "/home");
-
-        let invalid_suffix = Path::from_str("user/invalid.txt");
-        assert_eq!(path.strip_suffix(invalid_suffix), None);
-    }
-
-    #[test]
-    fn test_go_parent() {
-        let path = Path::from_str("/home/user/file.txt");
-        assert_eq!(&path.go_parent().unwrap().0, "/home/user");
-        assert_eq!(&path.go_parent().unwrap().go_parent().unwrap().0, "/home");
-        assert_eq!(
-            &path
-                .go_parent()
-                .unwrap()
-                .go_parent()
-                .unwrap()
-                .go_parent()
-                .unwrap()
-                .0,
-            "/"
-        );
-        assert_eq!(
-            path.go_parent()
-                .unwrap()
-                .go_parent()
-                .unwrap()
-                .go_parent()
-                .unwrap()
-                .go_parent(),
-            None
-        );
-
-        let path = Path::from_str("home/user/file.txt");
-        assert_eq!(&path.go_parent().unwrap().0, "home/user");
-        assert_eq!(&path.go_parent().unwrap().go_parent().unwrap().0, "home");
-        assert_eq!(
-            &path
-                .go_parent()
-                .unwrap()
-                .go_parent()
-                .unwrap()
-                .go_parent()
-                .unwrap()
-                .0,
-            ""
-        );
-    }
-
-    #[test]
-    fn test_path_file() {
-        // Regular case
-        let path = Path::from_str("/Directory/File.txt");
-        assert_eq!(path.get_extension(), Some("txt"));
-        assert_eq!(path.get_file_prefix(), Some("File"));
-        assert_eq!(path.get_file_name(), Some("File.txt"));
-
-        // No extension
-        let path = Path::from_str("/Directory/File");
-        assert_eq!(path.get_extension(), None);
-        assert_eq!(path.get_file_prefix(), Some("File"));
-        assert_eq!(path.get_file_name(), Some("File"));
-
-        // No file prefix
-        let path = Path::from_str("File.txt");
-        assert_eq!(path.get_extension(), Some("txt"));
-        assert_eq!(path.get_file_prefix(), Some("File"));
-        assert_eq!(path.get_file_name(), Some("File.txt"));
-
-        // No file prefix or extension
-        let path = Path::from_str("/");
-        assert_eq!(path.get_extension(), None);
-        assert_eq!(path.get_file_prefix(), None);
-        assert_eq!(path.get_file_name(), None);
-
-        // No file prefix or extension
-        let path = Path::from_str("File");
-        assert_eq!(path.get_extension(), None);
-        assert_eq!(path.get_file_prefix(), Some("File"));
-        assert_eq!(path.get_file_name(), Some("File"));
     }
 }

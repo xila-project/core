@@ -280,7 +280,7 @@ async fn write_temporary(file_system: &VirtualFileSystem, bytes: &[u8]) -> Resul
 
 fn report_path(name: &str) -> Result<file_system::PathOwned> {
     Path::SYSTEM_CRASHES
-        .append(name)
+        .join(name)
         .ok_or(io_error::Kind::InvalidPath)
 }
 

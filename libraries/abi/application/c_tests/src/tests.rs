@@ -91,6 +91,7 @@ async fn directory_capabilities_use_confined_lookup() {
         ("child/relative", "../value"),
         ("absolute", "/grant"),
         ("parent", ".."),
+        ("a name: *?", "value"),
     ] {
         let path = format!("/grant/{name}");
         vfs.create_symlink(task, Path::new(target), Path::new(&path))
@@ -123,7 +124,7 @@ async fn directory_capabilities_use_confined_lookup() {
         }
         status
     };
-    for path in ["alias/relative", "alias/../value", "link40"] {
+    for path in ["alias/relative", "alias/../value", "link40", "a name: *?"] {
         assert_eq!(open(path, XILA_OPEN_READ), Status::Ok, "{path}");
     }
     for path in ["absolute/value", "parent/value", "child/../../value"] {
@@ -1539,7 +1540,7 @@ async fn stackful_sleep_forever_does_not_return() {
 ))]
 #[task::test]
 async fn stackful_processes_spawn_wait_exit_and_inherit_environment() {
-    use file_system::{AccessFlags, CreateFlags, Flags, Path, PathOwned};
+    use file_system::{AccessFlags, CreateFlags, Flags, Path};
     use virtual_file_system::SynchronousFile;
 
     let time = Box::leak(Box::new(
@@ -1589,7 +1590,7 @@ async fn stackful_processes_spawn_wait_exit_and_inherit_environment() {
         host,
         environment: Some(vec![task::EnvironmentVariable::new("SHARED", "parent")]),
         root: Some(RootGrant::Path {
-            path: PathOwned::new("/".into()).unwrap(),
+            path: "/".into(),
             rights: 3,
         }),
         network: 0,
@@ -1963,7 +1964,7 @@ mod cancellation {
 
     fn root() -> Option<RootGrant> {
         Some(RootGrant::Path {
-            path: file_system::PathOwned::new("/".into()).unwrap(),
+            path: "/".into(),
             rights: 3,
         })
     }

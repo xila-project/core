@@ -1323,7 +1323,7 @@ async fn global_application_storage_follows_posix_and_user_app_storage_is_separa
         .await;
     assert!(second_home.is_err(), "unknown accounts must not get homes");
     assert_eq!(first_home.as_str(), "/users/test-user/applications/clock");
-    let user_data = first_home.append("data").unwrap();
+    let user_data = first_home.join("data").unwrap();
     assert_eq!(vfs.get_statistics(&user_data).await.unwrap().user, user);
     assert_ne!(global_directory.as_str(), user_data.as_str());
 
@@ -1351,7 +1351,7 @@ async fn global_application_storage_follows_posix_and_user_app_storage_is_separa
     File::open(
         vfs,
         task,
-        user_data.append("state").unwrap().as_str(),
+        user_data.join("state").unwrap().as_str(),
         Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None),
     )
     .await
@@ -4191,7 +4191,7 @@ async fn symlink_input_errors_describe_the_argument() {
     assert_eq!(too_long.posix_errno(), PosixErrno::ENAMETOOLONG);
 
     for (target, link) in [
-        ("/bad target", "/invalid-target"),
+        ("/bad\0target", "/invalid-target"),
         ("/target", "relative-link"),
         ("/target", "/"),
         ("/target", "/trailing/"),
@@ -6712,6 +6712,79 @@ mod symlink_confinement_regression_tests {
                 .unwrap_err(),
             io_error::Kind::PathEscapesRoot
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[task::test]
+    async fn an_absolute_link_is_stored_relative_to_its_directory_without_kind_attributes() {
+        let (task, virtual_file_system) = initialize().await;
+
+        let simulated = SimulatedDirectoryEntryFileSystem::new();
+        simulated.populate_file(1, "a name", b"content").unwrap();
+        let directory = simulated.populate_directory(1, "directory").unwrap();
+        simulated.populate_directory(directory, "nested").unwrap();
+        virtual_file_system
+            .create_directory(task, &"/host")
+            .await
+            .unwrap();
+        virtual_file_system
+            .mount_file_system(simulated, &"/host", task)
+            .await
+            .unwrap();
+
+        for (link, stored) in [
+            ("/host/link", "../host/a name"),
+            ("/host/directory/link", "../../host/a name"),
+            ("/host/directory/nested/link", "../../../host/a name"),
+        ] {
+            let link = Path::from_str(link);
+            virtual_file_system
+                .create_symlink(task, Path::from_str("/host/a name"), link)
+                .await
+                .unwrap();
+            let mut target = [0; 32];
+            let length = virtual_file_system
+                .read_symlink(task, link, &mut target)
+                .await
+                .unwrap();
+            assert_eq!(&target[..length], stored.as_bytes());
+
+            let mut file = File::open(virtual_file_system, task, link, AccessFlags::Read.into())
+                .await
+                .unwrap();
+            assert_eq!(read_to_vec(&mut file).await, b"content");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[task::test]
+    async fn a_stored_link_target_with_a_separator_at_its_end_is_corrupt() {
+        let (task, virtual_file_system) = initialize().await;
+
+        let simulated = SimulatedDirectoryEntryFileSystem::new();
+        let directory = simulated.populate_directory(1, "directory").unwrap();
+        simulated.populate_file(directory, "file", b"").unwrap();
+        simulated.populate_symlink(1, "good", "directory").unwrap();
+        simulated.populate_symlink(1, "bad", "directory/").unwrap();
+        virtual_file_system
+            .create_directory(task, &"/host")
+            .await
+            .unwrap();
+        virtual_file_system
+            .mount_file_system(simulated, &"/host", task)
+            .await
+            .unwrap();
+
+        for (path, expected) in [
+            ("/host/good/file", Ok(Kind::File)),
+            ("/host/bad/file", Err(io_error::Kind::CorruptData)),
+        ] {
+            let statistics = virtual_file_system
+                .get_statistics(&path)
+                .await
+                .map(|statistics| statistics.kind);
+            assert_eq!(statistics, expected, "{path}");
+        }
     }
 
     #[cfg(target_os = "linux")]

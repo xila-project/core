@@ -1,6 +1,6 @@
 use super::VirtualFileSystem;
 use super::entry::Entry;
-use super::utilities::LookupRoot;
+use super::utilities::{LookupRoot, is_normal};
 use ::file_system::{Permission, Permissions, SynchronousOperations};
 use alloc::borrow::ToOwned;
 use file_system::BaseOperations;
@@ -69,11 +69,10 @@ impl VirtualFileSystem {
         if target.get_length() > MAX_SYMLINK_TARGET_LENGTH {
             return Err(io_error::Kind::NameTooLong);
         }
-        if !target.is_valid()
-            || !link.is_valid()
+        if !is_normal(target)
+            || !is_normal(link)
             || (root.is_none() && !link.is_absolute())
             || link.is_root()
-            || link.as_str().ends_with('/')
         {
             return Err(io_error::Kind::InvalidPath);
         }
@@ -170,8 +169,9 @@ impl VirtualFileSystem {
                     .go_parent()
                     .ok_or(io_error::Kind::InvalidPath)?;
                 let parent_depth = parent
-                    .get_components()
-                    .filter(|component| matches!(component, file_system::Component::Normal(_)))
+                    .as_str()
+                    .split('/')
+                    .filter(|component| !component.is_empty())
                     .count();
                 let mut relative = alloc::string::String::with_capacity(
                     parent_depth.saturating_mul(3) + target.get_length(),
@@ -269,7 +269,7 @@ impl VirtualFileSystem {
         buffer: &mut [u8],
         root: Option<LookupRoot<'_>>,
     ) -> Result<usize> {
-        if !link.is_valid() || (root.is_none() && !link.is_absolute()) || link.is_root() {
+        if !is_normal(link) || (root.is_none() && !link.is_absolute()) || link.is_root() {
             return Err(io_error::Kind::InvalidPath);
         }
 

@@ -156,6 +156,12 @@ pub(super) enum ResolvedPath<'a> {
     Owned(PathOwned),
 }
 
+/// Whether `path` is valid and has no separator at its end. A lookup compares its path
+/// with the mount points and with its root as text.
+pub(super) fn is_normal(path: &Path) -> bool {
+    path.is_valid() && (path.is_root() || !path.as_str().ends_with('/'))
+}
+
 pub(super) struct ResolvedTarget<'a> {
     pub(super) path: ResolvedPath<'a>,
     pub(super) mount_index: usize,
@@ -167,9 +173,7 @@ impl<'a> ResolvedTarget<'a> {
     /// Copy the path if it borrows the request.
     fn into_owned<'b>(self) -> Result<ResolvedTarget<'b>> {
         let path = match self.path {
-            ResolvedPath::Borrowed(borrowed) => {
-                PathOwned::try_from(borrowed.as_str()).map_err(|_| io_error::Kind::InvalidPath)?
-            }
+            ResolvedPath::Borrowed(borrowed) => borrowed.to_owned(),
             ResolvedPath::Owned(path) => path,
         };
         Ok(ResolvedTarget {
@@ -285,8 +289,7 @@ impl VirtualFileSystem {
     ) -> Result<ResolvedTarget<'a>> {
         let require_directory = path.as_str().len() > 1 && path.as_str().ends_with('/');
         let mut resolved = if require_directory {
-            let normalized = PathOwned::try_from(path.as_str().trim_end_matches('/'))
-                .map_err(|_| io_error::Kind::InvalidPath)?;
+            let normalized = Path::from_str(path.as_str().trim_end_matches('/'));
             let ResolvedTarget {
                 path: resolved_path,
                 mount_index,
@@ -294,7 +297,7 @@ impl VirtualFileSystem {
                 parent_directory,
             } = self.resolve_path_inner(
                 file_systems,
-                &normalized,
+                normalized,
                 ResolutionOptions {
                     follow_final,
                     allow_missing_final,
@@ -305,10 +308,8 @@ impl VirtualFileSystem {
                 },
                 None,
             )?;
-            let owned = PathOwned::try_from(resolved_path.as_str())
-                .map_err(|_| io_error::Kind::InvalidPath)?;
             ResolvedTarget {
-                path: ResolvedPath::Owned(owned),
+                path: ResolvedPath::Owned(resolved_path.as_ref().to_owned()),
                 mount_index,
                 current_directory,
                 parent_directory,
@@ -362,7 +363,7 @@ impl VirtualFileSystem {
         user: UserIdentifier,
         task: TaskIdentifier,
     ) -> Result<ConfinedRoot> {
-        if !root.is_valid() || !root.is_absolute() || root.get_length() > MAX_PATH_LENGTH {
+        if !is_normal(root) || !root.is_absolute() || root.get_length() > MAX_PATH_LENGTH {
             return Err(io_error::Kind::InvalidPath);
         }
 
@@ -515,7 +516,7 @@ impl VirtualFileSystem {
         } else if joined.is_empty() {
             joined.push('/');
         }
-        let joined = PathOwned::try_from(joined).map_err(|_| io_error::Kind::InvalidPath)?;
+        let joined = PathOwned::from(joined);
         let root_path = confined_root.path.clone();
         let pinned_mount = root
             .is_handle_relative()
@@ -579,7 +580,7 @@ impl VirtualFileSystem {
         options: ResolutionOptions<'_>,
         confined_root: Option<ConfinedRoot>,
     ) -> Result<ResolvedTarget<'a>> {
-        if !path.is_valid() || !path.is_absolute() || path.get_length() > MAX_PATH_LENGTH {
+        if !is_normal(path) || !path.is_absolute() || path.get_length() > MAX_PATH_LENGTH {
             return Err(io_error::Kind::InvalidPath);
         }
 
@@ -769,7 +770,7 @@ impl VirtualFileSystem {
         .read_link_payload(&mut state.target_buffer)?;
         let target =
             core::str::from_utf8(&state.target_buffer).map_err(|_| io_error::Kind::CorruptData)?;
-        if target.is_empty() || !Path::new(target).is_valid() {
+        if target.is_empty() || !is_normal(Path::from_str(target)) {
             return Err(io_error::Kind::CorruptData);
         }
 
@@ -907,9 +908,8 @@ impl VirtualFileSystem {
             state.pending.drain(..consumed);
         }
 
-        let owned = PathOwned::try_from(state.resolved).map_err(|_| io_error::Kind::InvalidPath)?;
         Ok(ResolvedTarget {
-            path: ResolvedPath::Owned(owned),
+            path: ResolvedPath::Owned(state.resolved.into()),
             mount_index: state.position.mount_index,
             current_directory: state.position.current,
             parent_directory: state.position.parent,
@@ -1191,11 +1191,7 @@ impl VirtualFileSystem {
         file_systems.iter().any(|fs| {
             fs.is_mounted
                 && (include_self || fs.mount_point.as_str() != path.as_str())
-                && fs
-                    .mount_point
-                    .get_components()
-                    .strip_prefix(&path.get_components())
-                    .is_some()
+                && fs.mount_point.strip_prefix(path).is_some()
         })
     }
 
@@ -1203,36 +1199,16 @@ impl VirtualFileSystem {
         file_systems: &FileSystemsArray,
         path: &Path,
     ) -> usize {
-        let mut result_score = 0;
-        let mut result: usize = 0;
-
-        let path_components = path.get_components();
-
-        for (i, file_system) in file_systems.iter().enumerate() {
-            if !file_system.is_mounted {
-                continue;
-            }
-            let mount_point: &Path = file_system.mount_point.as_ref();
-            let mount_point_components = mount_point.get_components();
-
-            let striped_components = path_components
-                .clone()
-                .strip_prefix(&mount_point_components);
-
-            if striped_components.is_none() {
-                continue;
-            }
-
-            let score = mount_point_components.count();
-
-            // Only consider this file system if all mount point components match
-            if result_score < score {
-                result_score = score;
-                result = i;
-            }
-        }
-
-        result
+        // The mount points of the path are above each other, so the longest one is the
+        // deepest one.
+        file_systems
+            .iter()
+            .enumerate()
+            .filter(|(_, mount)| {
+                mount.is_mounted && path.strip_prefix(&mount.mount_point).is_some()
+            })
+            .max_by_key(|(_, mount)| mount.mount_point.get_length())
+            .map_or(0, |(index, _)| index)
     }
 
     pub(super) fn get_mutable_file_system_from_path<'b, 'c>(
@@ -1337,8 +1313,8 @@ pub(super) fn attributes_equal(current: &Attributes, desired: &Attributes) -> bo
 #[cfg(test)]
 mod tests {
 
-    use alloc::{boxed::Box, string::ToString, vec};
-    use file_system::{DummyFileSystem, PathOwned};
+    use alloc::{boxed::Box, vec};
+    use file_system::DummyFileSystem;
 
     use super::*;
 
@@ -1389,7 +1365,7 @@ mod tests {
                 reference_count: 1,
                 is_mounted: true,
                 identifier: ROOT_MOUNT_IDENTIFIER,
-                mount_point: PathOwned::try_from(path).unwrap(),
+                mount_point: path.into(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: Box::leak(Box::new(DummyFileSystem)),
             })
@@ -1424,7 +1400,7 @@ mod tests {
                 reference_count: 1,
                 is_mounted: true,
                 identifier: ROOT_MOUNT_IDENTIFIER,
-                mount_point: PathOwned::new("/".to_string()).unwrap(),
+                mount_point: "/".into(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: Box::leak(Box::new(DummyFileSystem)),
             },
@@ -1434,7 +1410,7 @@ mod tests {
                 reference_count: 1,
                 is_mounted: true,
                 identifier: ROOT_MOUNT_IDENTIFIER,
-                mount_point: PathOwned::new("/Foo".to_string()).unwrap(),
+                mount_point: "/Foo".into(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: Box::leak(Box::new(DummyFileSystem)),
             },
@@ -1444,7 +1420,7 @@ mod tests {
                 reference_count: 1,
                 is_mounted: true,
                 identifier: ROOT_MOUNT_IDENTIFIER,
-                mount_point: PathOwned::new("/Foo/Bar".to_string()).unwrap(),
+                mount_point: "/Foo/Bar".into(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: Box::leak(Box::new(DummyFileSystem)),
             },
@@ -1488,7 +1464,7 @@ mod tests {
                 reference_count: 1,
                 is_mounted: true,
                 identifier: ROOT_MOUNT_IDENTIFIER,
-                mount_point: PathOwned::new("/".to_string()).unwrap(),
+                mount_point: "/".into(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: Box::leak(Box::new(DummyFileSystem)),
             },
@@ -1498,7 +1474,7 @@ mod tests {
                 reference_count: 2,
                 is_mounted: false,
                 identifier: ROOT_MOUNT_IDENTIFIER,
-                mount_point: PathOwned::new("/Foo".to_string()).unwrap(),
+                mount_point: "/Foo".into(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: old,
             },
@@ -1508,7 +1484,7 @@ mod tests {
                 reference_count: 1,
                 is_mounted: true,
                 identifier: ROOT_MOUNT_IDENTIFIER,
-                mount_point: PathOwned::new("/Foo".to_string()).unwrap(),
+                mount_point: "/Foo".into(),
                 access_time_policy: AccessTimePolicy::default(),
                 file_system: replacement,
             },

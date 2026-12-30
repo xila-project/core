@@ -1,74 +1,60 @@
 #![no_main]
 
-use file_system::{Component, Path, PathOwned};
+use file_system::{Path, PathOwned};
 use libfuzzer_sys::fuzz_target;
 
 // Path parsing and normalization on guest-supplied path text, as the Wasm
 // host's `path_open` passes it to the virtual file system. The input is two
-// paths separated by the first NUL byte.
+// paths separated by the first NUL byte. `std::path` is the reference.
 fuzz_target!(|data: &[u8]| {
     let Ok(text) = core::str::from_utf8(data) else {
         return;
     };
     let (first, second) = text.split_once('\0').unwrap_or((text, ""));
     for text in [first, second] {
-        exercise(Path::new(text));
-        if let Some(owned) = PathOwned::new(text.to_owned()) {
-            assert!(
-                owned.is_valid(),
-                "PathOwned::new accepted an invalid path {text:?}"
-            );
-            exercise_owned(owned);
-        }
+        exercise(text);
+        canonicalize(text.into());
     }
-    let (first, second) = (Path::new(first), Path::new(second));
-    let _ = first.join(second);
-    let _ = first.append(second.as_str());
-    let _ = first.strip_prefix(second);
-    let _ = first.strip_prefix_absolute(second);
-    let _ = first.strip_suffix(second);
-    let _ = first.set_extension(second.as_str());
-    let _ = first
-        .get_components()
-        .strip_prefix(&second.get_components())
-        .map(Iterator::count);
-    let _ = first
-        .get_components()
-        .get_common_components(second.get_components());
+    let (path, other) = (Path::new(first), Path::new(second));
+    let standard = std::path::Path::new(first);
+    match path.join(other) {
+        Some(joined) => assert_eq!(standard.join(second), std::path::Path::new(joined.as_str())),
+        None => assert!(other.is_absolute()),
+    }
+    let _ = path.strip_prefix_absolute(other);
+    let stripped = path.strip_prefix(other).map(Path::as_str);
+    // Only the text of the path with each component once is the same as the standard.
+    if is_plain(first) && is_plain(second) {
+        let standard = standard.strip_prefix(second).ok();
+        assert_eq!(stripped.map(std::path::Path::new), standard);
+    }
 });
 
-fn exercise(path: &Path) {
-    let _ = (
-        path.is_valid(),
-        path.is_absolute(),
-        path.is_root(),
-        path.is_canonical(),
-    );
-    let _ = (
-        path.get_file_prefix(),
-        path.get_file_name(),
-        path.get_extension(),
-    );
-    let mut parent = path.go_parent();
-    let mut steps = 0;
-    while let Some(current) = parent {
-        assert!(current.get_length() < path.get_length() || current.is_empty());
-        steps += 1;
-        assert!(steps <= path.get_length() + 1, "go_parent does not end");
-        parent = current.go_parent();
-    }
-    let _ = path.get_components().count();
-    let _ = path.get_components().rev().count();
+/// Whether a path has no `.` component and no repeated separator.
+fn is_plain(path: &str) -> bool {
+    !path.contains("//") && !path.split('/').any(|component| component == ".")
 }
 
-fn exercise_owned(path: PathOwned) {
-    let _ = path.get_extension();
-    let _ = path.get_file_name();
-    let _ = path.get_relative_to(&PathOwned::root());
-    let mut parent = path.clone();
-    parent.revert_parent_directory();
-    assert!(parent.get_length() <= path.get_length());
+fn exercise(text: &str) {
+    let path = Path::new(text);
+    let standard = std::path::Path::new(text);
+    let _ = (path.is_valid(), path.is_root());
+    assert_eq!(path.is_absolute(), standard.is_absolute());
+    if is_plain(text) {
+        let name = standard.file_name().map(|name| name.to_str().unwrap());
+        assert_eq!(path.get_file_name(), name);
+        let parent = path.go_parent().map(|parent| parent.as_str().as_ref());
+        assert_eq!(parent, standard.parent());
+    }
+    let mut parent = PathOwned::from(text);
+    let mut steps = 0;
+    while parent.pop() {
+        steps += 1;
+        assert!(steps <= path.get_length(), "the parents do not end");
+    }
+}
 
+fn canonicalize(path: PathOwned) {
     let absolute = path.is_absolute();
     let canonical = path.canonicalize();
     assert_eq!(
@@ -80,11 +66,13 @@ fn exercise_owned(path: PathOwned) {
         return;
     }
     let mut leading_parents = !absolute;
-    for component in canonical.get_components().skip(usize::from(absolute)) {
+    for component in canonical.as_str()[usize::from(absolute)..].split('/') {
         match component {
-            Component::Parent if leading_parents => {}
-            Component::Normal(_) => leading_parents = false,
-            _ => panic!("component {component:?} left in canonical path {canonical:?}"),
+            ".." if leading_parents => {}
+            "" | "." | ".." => {
+                panic!("component {component:?} left in canonical path {canonical:?}")
+            }
+            _ => leading_parents = false,
         }
     }
 }

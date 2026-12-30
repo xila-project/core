@@ -26,7 +26,7 @@ use executable::{
     ExecutableContext, Launch, NativeFormat, NetworkRights, RootDirectory, Standard, execute,
     execute_with,
 };
-use file_system::{AccessFlags, CreateFlags, Flags, PathOwned, Permissions};
+use file_system::{AccessFlags, CreateFlags, Flags, Permissions};
 use task::TaskIdentifier;
 use virtual_file_system::{File, VirtualFileSystem};
 
@@ -198,7 +198,7 @@ async fn start_with(
     // The root directory also confines the program: an absolute link gives an error.
     let launch = Launch::default()
         .with_root(RootDirectory {
-            path: PathOwned::new("/".into()).unwrap(),
+            path: "/".into(),
             rights: XILA_RIGHT_READ | XILA_RIGHT_WRITE,
         })
         .with_network(network);
@@ -434,7 +434,7 @@ async fn confined_program_stays_in_its_directory() {
         .set_environment_variable(parent, "Current_directory", "/temporary")
         .unwrap();
     let launch = Launch::default().with_root(RootDirectory {
-        path: PathOwned::new("/work".into()).unwrap(),
+        path: "/work".into(),
         rights: RootDirectory::READ_WRITE,
     });
     let user = users::UserIdentifier::ROOT;
@@ -1740,7 +1740,7 @@ mod hexdump {
         let vfs = context.virtual_file_system;
         let standard = hexdump_standard(context, parent, label, input).await;
         let launch = Launch::default().with_root(RootDirectory {
-            path: PathOwned::new("/".into()).unwrap(),
+            path: "/".into(),
             rights: XILA_RIGHT_READ | XILA_RIGHT_WRITE,
         });
         let handle = execute_with(
@@ -1935,9 +1935,9 @@ mod hexdump {
         // The statically linked archive form of the example, mounted at /linked/hexdump.
         // Exclusive, because two concurrent launches of one localized C program would
         // share its globals.
-        linked_executable!(unsafe LinkedHexdump => linked_hexdump::xila_linked_hexdump, exclusive, stack_size = 64 * 1024, root = LinkedRoot::read_write(PathOwned::new("/".into()).unwrap()));
+        linked_executable!(unsafe LinkedHexdump => linked_hexdump::xila_linked_hexdump, exclusive, stack_size = 64 * 1024, root = LinkedRoot::read_write("/".into()));
 
-        linked_executable!(unsafe LinkedLoading => linked_hexdump::xila_linked_loading, exclusive, stack_size = 64 * 1024, root = LinkedRoot::read_write(PathOwned::new("/".into()).unwrap()));
+        linked_executable!(unsafe LinkedLoading => linked_hexdump::xila_linked_loading, exclusive, stack_size = 64 * 1024, root = LinkedRoot::read_write("/".into()));
 
         /// The error key of `dlfcn.c` belongs to one run of a linked program.
         #[task::test]

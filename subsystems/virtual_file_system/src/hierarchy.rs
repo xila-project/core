@@ -257,7 +257,7 @@ async fn clear_directory_contents(
             let result = loop {
                 // A relative name can always follow the path.
                 let target = path
-                    .append(&alloc::format!("~{moved}"))
+                    .join(alloc::format!("~{moved}"))
                     .ok_or(io_error::Kind::InvalidPath)?;
                 moved += 1;
                 match virtual_file_system
@@ -326,46 +326,6 @@ fn warn_if_not_cleared(result: Result<()>) {
     if let Err(error) = result {
         log::warning!("Cannot clear a temporary entry: {error}");
     }
-}
-
-pub async fn clean_devices_in_directory(
-    virtual_file_system: &VirtualFileSystem,
-    task: TaskIdentifier,
-    path: &Path,
-) -> Result<()> {
-    for entry in Directory::open(virtual_file_system, task, path).await? {
-        if entry.kind != Kind::File {
-            continue;
-        }
-
-        let entry_path = path
-            .append(&entry.name)
-            .ok_or(io_error::Kind::InvalidPath)?;
-        let kind = virtual_file_system.get_statistics(&entry_path).await?.kind;
-
-        if kind != Kind::CharacterDevice && kind != Kind::BlockDevice {
-            continue;
-        }
-
-        match virtual_file_system.remove(task, &entry_path).await {
-            // Main ignored `InvalidIdentifier` here: a device entry whose
-            // registration is already gone. That condition is `BadDescriptor`
-            // in the unified model. Removal opens no descriptor with an access
-            // mode, so the mode violations that moved from `PermissionDenied`
-            // to `BadDescriptor` cannot reach this arm.
-            Ok(()) | Err(io_error::Kind::BadDescriptor) => {}
-            Err(error) => return Err(error),
-        }
-    }
-
-    Ok(())
-}
-
-pub async fn clean_devices(
-    virtual_file_system: &VirtualFileSystem,
-    task: TaskIdentifier,
-) -> Result<()> {
-    clean_devices_in_directory(virtual_file_system, task, Path::DEVICES).await
 }
 
 #[cfg(test)]

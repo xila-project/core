@@ -217,7 +217,7 @@ async fn load(context: &ExecutableContext, task: TaskIdentifier) -> Vec<Entry> {
         if !item.name.ends_with(".json") {
             continue;
         }
-        let Some(path) = DIRECTORY.append(&item.name) else {
+        let Some(path) = DIRECTORY.join(&item.name) else {
             continue;
         };
         if item.kind != Kind::File {

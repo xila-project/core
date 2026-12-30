@@ -283,7 +283,7 @@ pub fn get_user_file_path(user_name: &str) -> Result<PathOwned> {
     }
     Path::new(USERS_FOLDER_PATH)
         .to_owned()
-        .append(user_name)
+        .join(user_name)
         .ok_or(Error::InvalidUserName)
 }
 
