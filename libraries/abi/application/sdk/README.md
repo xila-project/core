@@ -134,6 +134,7 @@ xila-sdk-0.1-<target>/
   cmake/xila-toolchain.cmake
   share/xila/example/hello  the example below
   share/xila/example/hexdump  the hexdump utility (hex + ASCII dump and its -r reverse)
+  share/xila/example/window  a window in C, C++ and Zig
 ```
 
 ## Building an immutable library
@@ -559,6 +560,28 @@ Call `xila_graphics_abi_information` or Rust's `graphics::check_abi`
 before using graphics. Check the major version, minimum minor version
 and required build features. See the [graphics interface](../../../../subsystems/graphics/README.md#call-executor)
 for the record layout and feature bits.
+
+`share/xila/example/window` has one program in C, C++ and Zig: a window with a button that
+counts its clicks. Its `CMakeLists.txt` builds the C and C++ programs with the toolchain
+file of the SDK. C++ needs `-fno-exceptions -fno-rtti -fno-threadsafe-statics`, because the
+SDK has no C++ library. It has no `operator new` and no `__cxa_pure_virtual`. The
+constructors and destructors of static objects run.
+
+Zig 0.16 or later builds the Zig program: `zig translate-c` converts `xila/graphics.h`, and
+the linker of the SDK links the object. Give the target with `-DZIG_TARGET`:
+
+| SDK target | `ZIG_TARGET` |
+|---|---|
+| `x86_64-unknown-linux-gnu` | `-target;x86_64-freestanding-none` (default) |
+| `thumbv7em-none-eabihf` | `-target;thumb-freestanding-eabihf;-mcpu=cortex_m4+vfp4d16sp` |
+| `riscv32imac-unknown-none-elf` | `-target;riscv32-freestanding-none;-mcpu=generic_rv32+m+a+c` |
+
+```sh
+cmake --build build --target window_zig
+```
+
+Zig has no code generator for the ESP32-S3. The Zig program was not checked for the other
+targets of the SDK.
 
 The parent of a new object must be a window, a plain object (a tab page is
 one), a card, a tile, a button, a list or an arc. Many other widgets keep

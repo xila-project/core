@@ -108,7 +108,10 @@ fn build_sdk_program(source: &Path, name: &str, format: &str) -> Vec<u8> {
         ))
         .arg(format!("-DXILA_PRINTF_FORMAT={format}"))
         .arg("-DCMAKE_BUILD_TYPE=MinSizeRel"));
-    run(Command::new("cmake").arg("--build").arg(&build));
+    run(Command::new("cmake")
+        .arg("--build")
+        .arg(&build)
+        .args(["--target", name]));
     let image = std::fs::read(build.join(format!("{name}.elf"))).unwrap();
     let _ = std::fs::remove_dir_all(&build);
     image
@@ -1336,6 +1339,70 @@ async fn graphics_calls_reach_the_executor_and_a_process_leaves_no_objects() {
     }
 
     exit_from_a_worker_waits_for_the_graphics_lock(manager, context, parent).await;
+    window_examples_count_clicks(manager, context, parent).await;
+}
+
+/// The window example of the SDK counts the clicks of its button in C and C++, and in Zig
+/// when `XILA_TEST_ZIG` is set. A close request ends it with status 0.
+#[cfg(feature = "graphics")]
+async fn window_examples_count_clicks(
+    manager: &'static graphics::Manager,
+    context: &'static ExecutableContext,
+    parent: TaskIdentifier,
+) {
+    use graphics::lvgl;
+
+    let source = sdk_directory().join("share/xila/example/window");
+    let zig = std::env::var_os("XILA_TEST_ZIG").map(|_| "window_zig");
+    for name in ["window_c", "window_cpp"].into_iter().chain(zig) {
+        let path = format!("/{name}");
+        let image = build_sdk_program(&source, name, "integer");
+        install(context.virtual_file_system, parent, &path, &image).await;
+        let handle = start_with(context, parent, &path, name, &[], NetworkRights::NONE).await;
+        for clicks in [c"0", c"1", c"2"] {
+            let mut waited = 0;
+            // Click the button when the label below it shows the number.
+            while !manager
+                .with_lvgl(|access| {
+                    if manager.get_window_count(access)? == 0 {
+                        return Ok(false);
+                    }
+                    let window = manager.get_window_identifier(access, 0)? as *mut lvgl::lv_obj_t;
+                    // SAFETY: this session holds the graphics lock and the window is alive.
+                    unsafe {
+                        let label = lvgl::lv_obj_get_child(window, 1);
+                        let shown = !label.is_null()
+                            && core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label)) == clicks;
+                        if shown {
+                            lvgl::lv_obj_send_event(
+                                lvgl::lv_obj_get_child(window, 0),
+                                lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                                core::ptr::null_mut(),
+                            );
+                        }
+                        Ok(shown)
+                    }
+                })
+                .await
+                .unwrap()
+            {
+                assert!(
+                    waited < 5000 && !handle.is_finished(),
+                    "{name} did not show {clicks:?}"
+                );
+                task::sleep(core::time::Duration::from_millis(1)).await;
+                waited += 1;
+            }
+        }
+        manager
+            .with_lvgl(|access| {
+                let window = manager.get_window_identifier(access, 0)?;
+                manager.send_window_close_request(access, window)
+            })
+            .await
+            .unwrap();
+        assert_eq!(handle.join().await, 0, "{name}");
+    }
 }
 
 /// A worker calls `exit(9)` while the main thread is suspended in a graphics call, and the
