@@ -28,7 +28,7 @@ use virtual_file_system::{Directory, File, hierarchy::ignore_already_exists_erro
 use crate::{
     ACCOUNT_MUTATIONS, Context, Error, Result, USERS_FOLDER_PATH, atomic_write, create_record,
     exists,
-    hash::{generate_salt, hash_password, password_matches},
+    hash::{hash_new_password, password_matches},
     read_record, remove_created_entry,
 };
 
@@ -370,11 +370,10 @@ async fn replace_user_password(
     user_file_path: &Path,
     new_password: &str,
 ) -> Result<()> {
-    let salt = generate_salt(context.virtual_file_system, context.task).await?;
-    let hash = hash_password(new_password, &salt).await;
+    let new = hash_new_password(context.virtual_file_system, context.task, new_password).await?;
 
-    user.set_hash(hash);
-    user.set_salt(salt);
+    user.set_hash(new.hash);
+    user.set_salt(new.salt);
 
     // Replaced atomically: a power loss leaves the old or the new password,
     // never a truncated record.
@@ -435,10 +434,9 @@ async fn set_first_password_body(
         return Err(Error::PasswordAlreadySet);
     }
 
-    let salt = generate_salt(virtual_file_system, task).await?;
-    let hash = hash_password(new_password, &salt).await;
-    user.set_hash(hash);
-    user.set_salt(salt);
+    let new = hash_new_password(virtual_file_system, task, new_password).await?;
+    user.set_hash(new.hash);
+    user.set_salt(new.salt);
 
     atomic_write(
         context,
@@ -565,17 +563,15 @@ pub(crate) async fn create_user_locked(
     // - Hash password.
     let task = context.task;
 
-    let salt = generate_salt(virtual_file_system, task).await?;
-
-    let hash = hash_password(password, &salt).await;
+    let new = hash_new_password(virtual_file_system, task, password).await?;
 
     let mut user = User::new(
         user_identifier.as_u16(),
         user_name.to_string(),
         primary_group.as_u16(),
         home,
-        hash,
-        salt,
+        new.hash,
+        new.salt,
     );
     user.sudo = sudo;
 
