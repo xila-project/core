@@ -1,17 +1,20 @@
-use super::PinnedDirectory;
+use super::{PinnedDirectory, entry::Entry};
 use crate::{AccessTimePolicy, VirtualFileSystem, pipe::Pipe};
 use ::file_system::{
-    AccessFlags, AttributeFlags, AttributeOperations, Attributes, BaseOperations, BlockDevice,
-    CharacterDevice, Context, DirectoryOperations, FileSystemOperations, Flags, Inode, Kind, Path,
-    PathOwned, Permission, Permissions, SynchronousOperations, Time,
+    AttributeFlags, Attributes, BlockDevice, CharacterDevice, FileSystemOperations, Inode, Kind,
+    OpenDirectory, Path, PathOwned, Permission, Permissions, Time,
 };
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use io_error::Result;
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 
-const MAX_PATH_LENGTH: usize = 4096;
+pub(super) const MAX_PATH_LENGTH: usize = 4096;
 const MAX_SYMLINKS: usize = 40;
+/// The attributes that a permission check needs.
+pub(super) const OWNERSHIP: AttributeFlags = AttributeFlags::User
+    .union(AttributeFlags::Group)
+    .union(AttributeFlags::Permissions);
 
 /// Registry of mounted devices or pipes, sorted by inode.
 ///
@@ -153,76 +156,11 @@ pub(super) enum ResolvedPath<'a> {
     Owned(PathOwned),
 }
 
-/// Pinned directory handle used during component-wise traversal on backends
-/// that perform entry operations relative to an opened directory [`Context`].
-pub(super) struct OpenDirectoryHandle {
-    file_system: &'static dyn FileSystemOperations,
-    context: Context,
-    closed: bool,
-}
-
-impl OpenDirectoryHandle {
-    /// Open the root of a file system, or return nothing if its backend takes paths.
-    fn open_root(file_system: &'static dyn FileSystemOperations) -> Result<Option<Self>> {
-        if !file_system.supports_directory_entry_operations() {
-            return Ok(None);
-        }
-        let mut context = Context::new_empty();
-        file_system.lookup_directory(&mut context, Path::ROOT)?;
-        Ok(Some(Self {
-            file_system,
-            context,
-            closed: false,
-        }))
-    }
-
-    fn open_child(&self, name: &str) -> Result<Self> {
-        let mut context = Context::new_empty();
-        self.file_system
-            .lookup_directory_entry(&self.context, name, &mut context)?;
-        Ok(Self {
-            file_system: self.file_system,
-            context,
-            closed: false,
-        })
-    }
-
-    fn duplicate(&self) -> Result<Self> {
-        let context = self.file_system.clone_context(&self.context)?;
-        Ok(Self {
-            file_system: self.file_system,
-            context,
-            closed: false,
-        })
-    }
-
-    pub(super) fn context(&self) -> &Context {
-        &self.context
-    }
-
-    pub(super) fn context_mutable(&mut self) -> &mut Context {
-        &mut self.context
-    }
-
-    pub(super) fn into_context(mut self) -> Context {
-        self.closed = true;
-        core::mem::replace(&mut self.context, Context::new_empty())
-    }
-}
-
-impl Drop for OpenDirectoryHandle {
-    fn drop(&mut self) {
-        if !self.closed {
-            let _ = DirectoryOperations::close(self.file_system, &mut self.context);
-        }
-    }
-}
-
 pub(super) struct ResolvedTarget<'a> {
     pub(super) path: ResolvedPath<'a>,
     pub(super) mount_index: usize,
-    pub(super) current_directory: Option<OpenDirectoryHandle>,
-    pub(super) parent_directory: Option<OpenDirectoryHandle>,
+    pub(super) current_directory: Option<OpenDirectory>,
+    pub(super) parent_directory: Option<OpenDirectory>,
 }
 
 impl<'a> ResolvedTarget<'a> {
@@ -254,13 +192,12 @@ impl<'a> ResolvedTarget<'a> {
             .ok_or(io_error::Kind::InvalidPath)
     }
 
-    pub(super) fn entry_name<'b>(&'b self, file_systems: &[InternalFileSystem]) -> Result<&'b str>
-    where
-        'a: 'b,
-    {
-        self.relative_path(file_systems)?
-            .get_file_name()
-            .ok_or(io_error::Kind::InvalidPath)
+    pub(super) fn entry(&self, file_systems: &[InternalFileSystem]) -> Result<Entry<'_>> {
+        Ok(Entry {
+            file_system: file_systems[self.mount_index].file_system,
+            parent: &self.parent_directory,
+            path: self.relative_path(file_systems)?,
+        })
     }
 }
 
@@ -277,7 +214,7 @@ struct ResolutionOptions<'a> {
 pub(super) struct ConfinedRoot {
     path: PathOwned,
     mount_index: usize,
-    directory: Option<OpenDirectoryHandle>,
+    directory: Option<OpenDirectory>,
 }
 
 /// The directory that a path walk reached.
@@ -285,9 +222,9 @@ struct Position {
     mount_index: usize,
     /// The open directory. Nothing if the backend takes paths, and after the last
     /// component: the operation opens that entry itself.
-    current: Option<OpenDirectoryHandle>,
+    current: Option<OpenDirectory>,
     /// The directory that contains the entry, on the same mount.
-    parent: Option<OpenDirectoryHandle>,
+    parent: Option<OpenDirectory>,
 }
 
 /// The result of one step of a path walk.
@@ -307,7 +244,7 @@ struct ResolutionState {
     target_buffer: Vec<u8>,
     position: Position,
     root_mount_index: usize,
-    root_directory: Option<OpenDirectoryHandle>,
+    root_directory: Option<OpenDirectory>,
 }
 
 impl core::ops::Deref for ResolvedPath<'_> {
@@ -334,86 +271,6 @@ fn component_end(path: &str) -> usize {
 }
 
 impl VirtualFileSystem {
-    /// Read persisted link payloads through ordinary file operations, falling
-    /// back to a backend adapter only for native host links.
-    pub(super) fn read_link_payload(
-        file_system: &dyn FileSystemOperations,
-        path: &Path,
-        buffer: &mut Vec<u8>,
-    ) -> Result<usize> {
-        let mut attributes = Attributes::new().set_mask(AttributeFlags::Size);
-        Self::get_attributes(file_system, path, &mut attributes)?;
-        let size = *attributes.get_size().ok_or(io_error::Kind::InputOutput)? as usize;
-        if size == 0 || size > MAX_PATH_LENGTH {
-            return Err(io_error::Kind::CorruptData);
-        }
-
-        buffer.resize(size, 0);
-        match file_system.read_symlink(path, buffer.as_mut_slice()) {
-            Ok(read) => {
-                if read != size {
-                    return Err(io_error::Kind::CorruptData);
-                }
-                return Ok(read);
-            }
-            Err(io_error::Kind::Unsupported) => {}
-            Err(error) => return Err(error),
-        }
-
-        let mut context = Context::new_empty();
-        file_system.lookup_file(&mut context, path, Flags::from(AccessFlags::Read))?;
-        let read = file_system.read_sync(&mut context, buffer.as_mut_slice(), 0);
-        let close = BaseOperations::close(file_system, &mut context);
-        let read = read?;
-        close?;
-        if read != size {
-            return Err(io_error::Kind::CorruptData);
-        }
-        Ok(read)
-    }
-
-    pub(super) fn read_entry_link_payload(
-        file_system: &dyn FileSystemOperations,
-        parent: &Context,
-        name: &str,
-        buffer: &mut Vec<u8>,
-    ) -> Result<usize> {
-        let mut attributes = Attributes::new().set_mask(AttributeFlags::Size);
-        file_system.get_entry_attributes(parent, name, &mut attributes)?;
-        let size = *attributes.get_size().ok_or(io_error::Kind::InputOutput)? as usize;
-        if size == 0 || size > MAX_PATH_LENGTH {
-            return Err(io_error::Kind::CorruptData);
-        }
-
-        buffer.resize(size, 0);
-        match file_system.read_symlink_entry(parent, name, buffer.as_mut_slice()) {
-            Ok(read) => {
-                if read != size {
-                    return Err(io_error::Kind::CorruptData);
-                }
-                return Ok(read);
-            }
-            Err(io_error::Kind::Unsupported) => {}
-            Err(error) => return Err(error),
-        }
-
-        let mut context = Context::new_empty();
-        file_system.lookup_file_entry(
-            parent,
-            name,
-            &mut context,
-            Flags::from(AccessFlags::Read),
-        )?;
-        let read = file_system.read_sync(&mut context, buffer.as_mut_slice(), 0);
-        let close = BaseOperations::close(file_system, &mut context);
-        let read = read?;
-        close?;
-        if read != size {
-            return Err(io_error::Kind::CorruptData);
-        }
-        Ok(read)
-    }
-
     /// Resolve symlinks component by component. Canonical paths without links
     /// stay borrowed on path-based backends; scratch storage is created only
     /// after normalization or a link.
@@ -515,7 +372,7 @@ impl VirtualFileSystem {
         }
         let mut position = Position {
             mount_index,
-            current: OpenDirectoryHandle::open_root(mount.file_system)?,
+            current: OpenDirectory::open_root(mount.file_system)?,
             parent: None,
         };
         if root.is_root() {
@@ -627,19 +484,10 @@ impl VirtualFileSystem {
                 if !core::ptr::eq(mount.file_system, handle.directory) {
                     return Err(io_error::Kind::StaleHandle);
                 }
-                let current = if mount.file_system.supports_directory_entry_operations() {
-                    Some(OpenDirectoryHandle {
-                        file_system: mount.file_system,
-                        context: mount.file_system.clone_context(&handle.context)?,
-                        closed: false,
-                    })
-                } else {
-                    None
-                };
                 ConfinedRoot {
                     path: directory.path.as_ref().clone(),
                     mount_index,
-                    directory: current,
+                    directory: OpenDirectory::open_again(mount.file_system, &handle.context)?,
                 }
             }
         };
@@ -697,32 +545,17 @@ impl VirtualFileSystem {
         file_systems: &FileSystemsArray,
         mount_index: usize,
         path: &Path,
-        directory_handle: Option<&mut OpenDirectoryHandle>,
+        directory: Option<&mut OpenDirectory>,
         user: UserIdentifier,
-        task: TaskIdentifier,
+        _task: TaskIdentifier,
     ) -> Result<()> {
-        let internal_file_system = &file_systems[mount_index];
-        if let Some(directory) = directory_handle {
-            let mut attributes = Attributes::default().set_mask(
-                AttributeFlags::User | AttributeFlags::Group | AttributeFlags::Permissions,
-            );
-            AttributeOperations::get_attributes(
-                internal_file_system.file_system,
-                directory.context_mutable(),
-                &mut attributes,
-            )?;
-            return self.check_attributes_permissions(&attributes, Permission::Execute, user);
-        }
+        let mount = &file_systems[mount_index];
         let relative = path
-            .strip_prefix_absolute(&internal_file_system.mount_point)
+            .strip_prefix_absolute(&mount.mount_point)
             .ok_or(io_error::Kind::InvalidPath)?;
-        self.check_permissions(
-            internal_file_system.file_system,
-            relative,
-            Permission::Execute,
-            user,
-            task,
-        )
+        let mut attributes = Attributes::new().set_mask(OWNERSHIP);
+        Self::directory_attributes(mount.file_system, directory, relative, &mut attributes)?;
+        self.check_attributes_permissions(&attributes, Permission::Execute, user)
     }
 
     fn get_lookup_mount<'mount, 'path>(
@@ -758,7 +591,7 @@ impl VirtualFileSystem {
                     let current = confined
                         .directory
                         .as_ref()
-                        .map(OpenDirectoryHandle::duplicate)
+                        .map(OpenDirectory::duplicate)
                         .transpose()?;
                     (current, confined.directory)
                 } else {
@@ -768,7 +601,7 @@ impl VirtualFileSystem {
             } else {
                 let (mount, _, mount_index) =
                     Self::get_file_system_from_path(file_systems, Path::ROOT)?;
-                let current = OpenDirectoryHandle::open_root(mount.file_system)?;
+                let current = OpenDirectory::open_root(mount.file_system)?;
                 (1, mount_index, current, None)
             };
         let root_mount_index = mount_index;
@@ -844,9 +677,7 @@ impl VirtualFileSystem {
         // Otherwise the walk would give a path to a backend that needs open directories.
         debug_assert_eq!(
             position.current.is_some(),
-            file_systems[position.mount_index]
-                .file_system
-                .supports_directory_entry_operations()
+            OpenDirectory::is_supported_by(file_systems[position.mount_index].file_system)
         );
         self.check_directory_execute_permission(
             file_systems,
@@ -874,12 +705,15 @@ impl VirtualFileSystem {
         let mut attributes = Attributes::new().set_mask(AttributeFlags::Kind);
         let mut next = None;
         let found = if crossed_mount {
-            next = OpenDirectoryHandle::open_root(file_system)?;
+            next = OpenDirectory::open_root(file_system)?;
             Self::directory_attributes(file_system, next.as_mut(), relative, &mut attributes)
-        } else if let Some(directory) = position.current.as_ref() {
-            file_system.get_entry_attributes(directory.context(), name, &mut attributes)
         } else {
-            Self::get_attributes(file_system, relative, &mut attributes)
+            Entry {
+                file_system,
+                parent: &position.current,
+                path: relative,
+            }
+            .get_attributes(&mut attributes)
         };
         match found {
             Err(io_error::Kind::NotFound) if last && options.allow_missing_final => next = None,
@@ -923,21 +757,18 @@ impl VirtualFileSystem {
         }
         let link = Path::from_str(&state.candidate);
         let (mount, relative, mount_index) = Self::get_file_system_from_path(file_systems, link)?;
-        let length = if let Some(directory) = state.position.current.as_ref()
-            && mount_index == state.position.mount_index
-        {
-            let name = link.get_file_name().ok_or(io_error::Kind::InvalidPath)?;
-            Self::read_entry_link_payload(
-                mount.file_system,
-                directory.context(),
-                name,
-                &mut state.target_buffer,
-            )?
-        } else {
-            Self::read_link_payload(mount.file_system, relative, &mut state.target_buffer)?
-        };
-        let target = core::str::from_utf8(&state.target_buffer[..length])
-            .map_err(|_| io_error::Kind::CorruptData)?;
+        Entry {
+            file_system: mount.file_system,
+            parent: if mount_index == state.position.mount_index {
+                &state.position.current
+            } else {
+                &None
+            },
+            path: relative,
+        }
+        .read_link_payload(&mut state.target_buffer)?;
+        let target =
+            core::str::from_utf8(&state.target_buffer).map_err(|_| io_error::Kind::CorruptData)?;
         if target.is_empty() || !Path::new(target).is_valid() {
             return Err(io_error::Kind::CorruptData);
         }
@@ -955,7 +786,7 @@ impl VirtualFileSystem {
             state.resolved.truncate(1);
             state.position = Position {
                 mount_index,
-                current: OpenDirectoryHandle::open_root(mount.file_system)?,
+                current: OpenDirectory::open_root(mount.file_system)?,
                 parent: None,
             };
         }
@@ -994,27 +825,33 @@ impl VirtualFileSystem {
             let suffix = resolved_path.strip_prefix(root_path).unwrap_or(Path::EMPTY);
             (Some(root_directory.duplicate()?), suffix)
         } else {
-            let directory = OpenDirectoryHandle::open_root(target_file_system.file_system)?;
+            let directory = OpenDirectory::open_root(target_file_system.file_system)?;
             (directory, relative_path)
         };
-        let mut position = Position {
+        let (current, parent) = Self::open_directories(directory, walk_relative)?;
+        state.position = Position {
             mount_index,
-            current: directory,
-            parent: None,
+            current,
+            parent,
         };
-        for part in walk_relative
-            .as_str()
-            .split('/')
-            .filter(|part| !part.is_empty())
-        {
-            let Some(directory) = position.current.take() else {
-                break;
-            };
-            position.current = Some(directory.open_child(part)?);
-            position.parent = Some(directory);
-        }
-        state.position = position;
         Ok(())
+    }
+
+    /// Open the directory at `path` below `current`, and the directory that contains it.
+    /// Return nothing if the backend takes paths.
+    fn open_directories(
+        mut current: Option<OpenDirectory>,
+        path: &Path,
+    ) -> Result<(Option<OpenDirectory>, Option<OpenDirectory>)> {
+        let mut parent = None;
+        for name in path.as_str().split('/').filter(|name| !name.is_empty()) {
+            let Some(directory) = current else {
+                return Ok((None, None));
+            };
+            current = Some(directory.open_child(name)?);
+            parent = Some(directory);
+        }
+        Ok((current, parent))
     }
 
     fn resolve_pending<'a>(
@@ -1082,16 +919,12 @@ impl VirtualFileSystem {
     /// Read the attributes of an open directory, or of `path` if the backend takes paths.
     fn directory_attributes(
         file_system: &dyn FileSystemOperations,
-        directory: Option<&mut OpenDirectoryHandle>,
+        directory: Option<&mut OpenDirectory>,
         path: &Path,
         attributes: &mut Attributes,
     ) -> Result<()> {
         match directory {
-            Some(directory) => AttributeOperations::get_attributes(
-                file_system,
-                directory.context_mutable(),
-                attributes,
-            ),
+            Some(directory) => directory.get_attributes(attributes),
             None => Self::get_attributes(file_system, path, attributes),
         }
     }
@@ -1104,19 +937,9 @@ impl VirtualFileSystem {
         if attributes.get_mask().is_empty() {
             return Ok(());
         }
-        let file_system = file_systems[target.mount_index].file_system;
-        if let Some(directory) = target.current_directory.as_mut() {
-            AttributeOperations::get_attributes(
-                file_system,
-                directory.context_mutable(),
-                attributes,
-            )
-        } else if let Some(parent) = target.parent_directory.as_ref() {
-            let entry_name = target.entry_name(file_systems)?;
-            file_system.get_entry_attributes(parent.context(), entry_name, attributes)
-        } else {
-            let relative_path = target.relative_path(file_systems)?;
-            Self::get_attributes(file_system, relative_path, attributes)
+        match target.current_directory.as_mut() {
+            Some(directory) => directory.get_attributes(attributes),
+            None => target.entry(file_systems)?.get_attributes(attributes),
         }
     }
 
@@ -1134,19 +957,9 @@ impl VirtualFileSystem {
         if attributes_equal(&current, attributes) {
             return Ok(());
         }
-        let file_system = file_systems[target.mount_index].file_system;
-        if let Some(directory) = target.current_directory.as_mut() {
-            AttributeOperations::set_attributes(
-                file_system,
-                directory.context_mutable(),
-                attributes,
-            )
-        } else if let Some(parent) = target.parent_directory.as_ref() {
-            let entry_name = target.entry_name(file_systems)?;
-            file_system.set_entry_attributes(parent.context(), entry_name, attributes)
-        } else {
-            let relative_path = target.relative_path(file_systems)?;
-            FileSystemOperations::set_attributes(file_system, relative_path, attributes)
+        match target.current_directory.as_mut() {
+            Some(directory) => directory.set_attributes(attributes),
+            None => target.entry(file_systems)?.set_attributes(attributes),
         }
     }
 
@@ -1243,49 +1056,25 @@ impl VirtualFileSystem {
         target: &mut ResolvedTarget<'_>,
         asked_permissions: Permission,
         user: UserIdentifier,
-        task: TaskIdentifier,
+        _task: TaskIdentifier,
     ) -> Result<()> {
+        let mut attributes = Attributes::new().set_mask(OWNERSHIP);
         if let Some(parent) = target.parent_directory.as_mut() {
-            let file_system = file_systems[target.mount_index].file_system;
-            let mut attributes = Attributes::default().set_mask(
-                AttributeFlags::User | AttributeFlags::Group | AttributeFlags::Permissions,
-            );
-            AttributeOperations::get_attributes(
-                file_system,
-                parent.context_mutable(),
+            parent.get_attributes(&mut attributes)?;
+        } else {
+            let parent_path = target.path.go_parent().ok_or(io_error::Kind::InvalidPath)?;
+            let (mount, relative_path, _) =
+                Self::get_file_system_from_path(file_systems, parent_path)?;
+            let root = OpenDirectory::open_root(mount.file_system)?;
+            let (mut directory, _) = Self::open_directories(root, relative_path)?;
+            Self::directory_attributes(
+                mount.file_system,
+                directory.as_mut(),
+                relative_path,
                 &mut attributes,
             )?;
-            return self.check_attributes_permissions(&attributes, asked_permissions, user);
         }
-        let parent_path = target.path.go_parent().ok_or(io_error::Kind::InvalidPath)?;
-        let (parent_file_system, relative_path, _) =
-            Self::get_file_system_from_path(file_systems, parent_path)?;
-        if let Some(mut directory) = OpenDirectoryHandle::open_root(parent_file_system.file_system)?
-        {
-            for component in relative_path
-                .as_str()
-                .split('/')
-                .filter(|component| !component.is_empty())
-            {
-                directory = directory.open_child(component)?;
-            }
-            let mut attributes = Attributes::default().set_mask(
-                AttributeFlags::User | AttributeFlags::Group | AttributeFlags::Permissions,
-            );
-            AttributeOperations::get_attributes(
-                parent_file_system.file_system,
-                directory.context_mutable(),
-                &mut attributes,
-            )?;
-            return self.check_attributes_permissions(&attributes, asked_permissions, user);
-        }
-        self.check_permissions(
-            parent_file_system.file_system,
-            relative_path,
-            asked_permissions,
-            user,
-            task,
-        )
+        self.check_attributes_permissions(&attributes, asked_permissions, user)
     }
 
     pub(super) fn check_target_permissions_with_parent(
@@ -1306,8 +1095,7 @@ impl VirtualFileSystem {
                 task,
             )?;
         }
-        let mut attributes = Attributes::default()
-            .set_mask(AttributeFlags::User | AttributeFlags::Group | AttributeFlags::Permissions);
+        let mut attributes = Attributes::new().set_mask(OWNERSHIP);
         Self::target_attributes(file_systems, target, &mut attributes)?;
         self.check_attributes_permissions(&attributes, current_permission, user)
     }
@@ -1321,49 +1109,33 @@ impl VirtualFileSystem {
         if current_user == UserIdentifier::ROOT {
             return Ok(());
         }
-        let file_system = file_systems[target.mount_index].file_system;
-        if let Some(parent) = target.parent_directory.as_mut() {
-            let mut parent_attributes = Attributes::default().set_mask(
-                AttributeFlags::User | AttributeFlags::Group | AttributeFlags::Permissions,
-            );
-            AttributeOperations::get_attributes(
-                file_system,
-                parent.context_mutable(),
-                &mut parent_attributes,
-            )?;
-            let parent_owner = *parent_attributes
-                .get_user()
-                .ok_or(io_error::Kind::InputOutput)?;
-            let parent_permissions = *parent_attributes
-                .get_permissions()
-                .ok_or(io_error::Kind::InputOutput)?;
-            if !parent_permissions.get_special().get_sticky() || parent_owner == current_user {
-                return Ok(());
-            }
-            let entry_name = target
-                .path
-                .strip_prefix_absolute(&file_systems[target.mount_index].mount_point)
-                .and_then(|relative| relative.get_file_name())
-                .ok_or(io_error::Kind::InvalidPath)?;
-            let mut entry_attributes = Attributes::default().set_mask(AttributeFlags::User);
-            file_system.get_entry_attributes(
-                parent.context(),
-                entry_name,
-                &mut entry_attributes,
-            )?;
-            let entry_owner = *entry_attributes
-                .get_user()
-                .ok_or(io_error::Kind::InputOutput)?;
-            if entry_owner != current_user {
-                return Err(io_error::Kind::PermissionDenied);
-            }
+        let mount = &file_systems[target.mount_index];
+        let parent_path = target
+            .path
+            .strip_prefix_absolute(&mount.mount_point)
+            .and_then(Path::go_parent)
+            .ok_or(io_error::Kind::InvalidPath)?;
+        let mut parent = Attributes::new().set_mask(OWNERSHIP);
+        Self::directory_attributes(
+            mount.file_system,
+            target.parent_directory.as_mut(),
+            parent_path,
+            &mut parent,
+        )?;
+        let parent_owner = *parent.get_user().ok_or(io_error::Kind::InputOutput)?;
+        let parent_permissions = *parent
+            .get_permissions()
+            .ok_or(io_error::Kind::InputOutput)?;
+        if !parent_permissions.get_special().get_sticky() || parent_owner == current_user {
             return Ok(());
         }
-        let relative_path = target.relative_path(file_systems)?;
-        let parent_path = relative_path
-            .go_parent()
-            .ok_or(io_error::Kind::InvalidPath)?;
-        self.check_sticky_permissions(file_system, parent_path, relative_path, current_user)
+
+        let mut entry = Attributes::new().set_mask(AttributeFlags::User);
+        target.entry(file_systems)?.get_attributes(&mut entry)?;
+        if *entry.get_user().ok_or(io_error::Kind::InputOutput)? != current_user {
+            return Err(io_error::Kind::PermissionDenied);
+        }
+        Ok(())
     }
 
     pub(super) fn has_permissions(
@@ -1530,91 +1302,6 @@ impl VirtualFileSystem {
         attributes: &mut Attributes,
     ) -> Result<()> {
         FileSystemOperations::get_attributes(file_system, path, attributes)
-    }
-
-    pub(super) fn check_permissions(
-        &self,
-        file_system: &dyn FileSystemOperations,
-        path: &Path,
-        asked_permissions: Permission,
-        current_user: UserIdentifier,
-        _task: TaskIdentifier,
-    ) -> Result<()> {
-        if asked_permissions.contains(Permission::Write)
-            && self.writes_frozen.load(portable_atomic::Ordering::Acquire)
-        {
-            return Err(io_error::Kind::ResourceBusy);
-        }
-        let mut attributes = Attributes::default()
-            .set_mask(AttributeFlags::User | AttributeFlags::Group | AttributeFlags::Permissions);
-
-        Self::get_attributes(file_system, path, &mut attributes)?;
-
-        let owner_user = *attributes.get_user().ok_or(io_error::Kind::InputOutput)?;
-        let owner_group = *attributes.get_group().ok_or(io_error::Kind::InputOutput)?;
-        let owner_permissions = *attributes
-            .get_permissions()
-            .ok_or(io_error::Kind::InputOutput)?;
-
-        if !Self::has_permissions(
-            self.users_manager,
-            current_user,
-            asked_permissions,
-            owner_user,
-            owner_group,
-            owner_permissions,
-        ) {
-            log::error!(
-                "Asked permissions {:?} not granted for user {:?} (owner: {:?}, group: {:?}, permissions: {:?})",
-                asked_permissions,
-                current_user,
-                owner_user,
-                owner_group,
-                owner_permissions,
-            );
-            return Err(io_error::Kind::PermissionDenied);
-        }
-
-        Ok(())
-    }
-
-    pub(super) fn check_sticky_permissions(
-        &self,
-        file_system: &dyn FileSystemOperations,
-        parent_path: &Path,
-        entry_path: &Path,
-        current_user: UserIdentifier,
-    ) -> Result<()> {
-        if current_user == UserIdentifier::ROOT {
-            return Ok(());
-        }
-
-        let mut parent_attributes = Attributes::default()
-            .set_mask(AttributeFlags::User | AttributeFlags::Group | AttributeFlags::Permissions);
-        Self::get_attributes(file_system, parent_path, &mut parent_attributes)?;
-
-        let parent_owner = *parent_attributes
-            .get_user()
-            .ok_or(io_error::Kind::InputOutput)?;
-        let parent_permissions = *parent_attributes
-            .get_permissions()
-            .ok_or(io_error::Kind::InputOutput)?;
-
-        if !parent_permissions.get_special().get_sticky() || parent_owner == current_user {
-            return Ok(());
-        }
-
-        let mut entry_attributes = Attributes::default().set_mask(AttributeFlags::User);
-        Self::get_attributes(file_system, entry_path, &mut entry_attributes)?;
-        let entry_owner = *entry_attributes
-            .get_user()
-            .ok_or(io_error::Kind::InputOutput)?;
-
-        if entry_owner != current_user {
-            return Err(io_error::Kind::PermissionDenied);
-        }
-
-        Ok(())
     }
 }
 

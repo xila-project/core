@@ -1,5 +1,6 @@
 mod attributes;
 mod directories;
+mod entry;
 #[cfg(feature = "storage-format")]
 mod format;
 mod handles;

@@ -58,6 +58,8 @@ stepped_block_scan = [
 testing_support = { workspace = true }
 drivers_core = { workspace = true }
 executable = { workspace = true }
+# For the test file system with directory entry operations.
+file_system = { workspace = true, features = ["directory_entry_operations"] }
 little_fs = { workspace = true, features = ["test_harness"] }
 memory_file_system = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }

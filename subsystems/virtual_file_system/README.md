@@ -115,6 +115,26 @@ optional `stepped_block_scan` feature, also available through the `xila` crate,
 system is not locked during a yield. A write that cannot yield does the work in
 one call. See decision record 0451 for the operations that have no steps.
 
+## Directory entry operations
+
+Another program can change the directories of some file systems, such as a
+directory of the host. A path can then name another directory after a permission
+check. Such a backend implements `file_system::DirectoryEntryOperations`. The
+virtual file system opens each directory of a path once, checks the open
+directory, and names only the entry in it.
+
+The optional `directory_entry_operations` feature of the `xila-file-system` crate
+adds `FileSystemOperations::directory_entry_operations`, with which a backend
+offers these operations. The crate of the backend enables it, as the host file
+system of the desktop does. Without the feature, such a backend does not compile,
+and the firmware contains no code for open parent directories.
+
+LittleFS and the memory file system take paths. Only the virtual file system
+changes them, and it holds the lock of the namespace from the check to the end of
+the operation. A backend that has neither its own namespace nor these operations
+must keep the default `supports_confined_namespace`: the virtual file system then
+refuses each confined lookup on it. See decision record 0476.
+
 ## Metadata mutation
 
 Path and descriptor mutations share the owner/root authorization policy.

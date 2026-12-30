@@ -32,6 +32,9 @@ volume_statistics = []
 device_opener = []
 # The search for free blocks in steps: `FileSystemOperations::prepare_write`.
 stepped_block_scan = []
+# Backends whose directories another program can change:
+# `FileSystemOperations::directory_entry_operations`.
+directory_entry_operations = []
 test_harness = []
 std = []
 default = []
