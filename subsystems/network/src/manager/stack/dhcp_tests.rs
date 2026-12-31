@@ -312,6 +312,23 @@ fn lease_applies_the_address_route_and_dns_servers() {
 }
 
 #[test]
+fn a_lost_first_request_is_repeated_after_the_offer_limit() {
+    let mut scenario = Scenario::new();
+    scenario.stack.set_dhcp_state(true).unwrap();
+    scenario.stack.poll(&mut scenario.client_device);
+    assert_eq!(scenario.client_device.transmit.borrow().len(), 1);
+    scenario.client_device.transmit.borrow_mut().clear();
+
+    let sent = crate::get_smoltcp_time(scenario.clock);
+    let StackInner {
+        interface, sockets, ..
+    } = &mut scenario.stack;
+    let delay = interface.poll_delay(sent, sockets).unwrap();
+    assert!(delay <= DHCP_OFFER_LIMIT);
+    assert!(delay + smoltcp::time::Duration::from_secs(1) > DHCP_OFFER_LIMIT);
+}
+
+#[test]
 fn disabling_dhcp_removes_the_socket_and_exactly_what_the_lease_added() {
     let mut scenario = Scenario::new();
     scenario.stack.add_ip_address(static_cidr()).unwrap();

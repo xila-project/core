@@ -44,7 +44,7 @@ A driver that joins another access point does not know if the network is the sam
 
 - The same address, router and name servers change nothing, so open connections continue.
 - Another lease replaces the present one.
-- Without an answer in 15 s, the present lease is removed. The DHCP client continues to ask.
+- Without an answer in 15 s, the present lease is removed. The DHCP client continues to ask, every 4 s.
 
 The client starts a complete DHCP exchange, because smoltcp cannot verify a lease. The command fails with `InvalidState` when DHCP is off. `SET_DHCP_STATE` with 0 and then 1 still removes the lease first.
 

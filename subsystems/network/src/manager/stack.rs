@@ -50,8 +50,15 @@ impl DhcpLease {
     }
 }
 
+/// How long the DHCP client waits for an offer before it sends the next discover
+/// message (core#1772). smoltcp waits 10 s, but the first message after the
+/// radio starts is often lost. A server can test an address for up to 3 s before
+/// it offers it, and smoltcp accepts an offer only for the last message, so the
+/// time must be longer than 3 s.
+const DHCP_OFFER_LIMIT: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(4);
+
 /// How long a lease check waits for a server before it removes the lease. The
-/// DHCP client asks two times in this time.
+/// DHCP client asks four times in this time.
 const DHCP_CHECK_LIMIT: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(15);
 
 /// How long a listening socket waits for the end of a handshake (decision record
@@ -400,7 +407,11 @@ impl StackInner {
             // smoltcp stops the program for DHCP without Ethernet frames.
             self.require_ethernet_frames()?;
             if self.dhcp_socket.is_none() {
-                let handle = self.sockets.add(dhcpv4::Socket::new());
+                let mut socket = dhcpv4::Socket::new();
+                let mut retry = socket.get_retry_config();
+                retry.discover_timeout = DHCP_OFFER_LIMIT;
+                socket.set_retry_config(retry);
+                let handle = self.sockets.add(socket);
                 self.dhcp_socket = Some(handle);
             }
         } else if let Some(handle) = self.dhcp_socket.take() {
