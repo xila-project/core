@@ -1,8 +1,8 @@
 # 0470. Give the storage one format number
 
 - Status: Accepted
-- Date: 2026-12-28
-- Source: Recorded ([Platforms #872](https://github.com/xila-project/platforms/issues/872))
+- Date: 2026-12-28, extended to the records in the volume on 2026-12-31
+- Source: Recorded ([Platforms #872](https://github.com/xila-project/platforms/issues/872), [#1600](https://github.com/xila-project/core/issues/1600))
 - Crates: xila-version, xila-console-protocol
 - Review trigger: a firmware can convert the storage of an older format, or a board has a second volume with its own format
 
@@ -12,9 +12,18 @@ An update can keep the storage of a board. If the new firmware cannot read this 
 
 ## Decision
 
-`xila_version::STORAGE_FORMAT` is one number for the volume and the code store together. It is 1 for the formats of record 0438.
+`xila_version::STORAGE_FORMAT` is one number for all persistent formats that an update keeps together: the volume, the code store, and the records in the volume that the system needs.
 
-A change that an older or a newer firmware cannot read increases the number by one. A field that an older firmware can ignore does not change it. The comments of the two record versions name this rule.
+A change of one of these formats that an older or a newer firmware cannot read increases the number by one. A field that an older firmware can ignore does not change it. The comments of the record versions name this rule.
+
+The account records are the example. Since record 0456, a firmware does not read the accounts of an earlier one. Xila starts and reads the volume, but nobody can sign in, and the device refuses a new first account.
+
+| Number | Change |
+| ------ | ------ |
+| 1      | The versions of record 0438 |
+| 2      | One record for each account (record 0456) |
+
+A program that updates the firmware compares the number of the new firmware with the number of the installed one. When the numbers differ, it must not keep the storage: it stops, or it installs the firmware with a new storage image after the user agrees to lose the files.
 
 The number has two readers. The release files of a firmware have it, and a board gives it in the answer to `Describe`, as the property `STORAGE_FORMAT` (10). It belongs to the firmware and says nothing about the content of the volume. `Describe` thus gives it before the sign-in.
 
@@ -30,4 +39,4 @@ A missing number means "unknown". An older firmware does not have the property. 
 
 - RAM: no static RAM.
 - Flash memory: Core only has constants. The responder of Applications sends one more property.
-- Security and stability: an update can refuse a firmware that cannot read the storage. No test finds a format change without a new number: the author and the reviewer must check it.
+- Security and stability: an update can refuse a firmware that cannot read the storage. A number that stays the same after such a change locks the user out of the device. No test finds a format change without a new number: the author and the reviewer must check it.
