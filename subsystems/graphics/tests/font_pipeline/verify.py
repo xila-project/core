@@ -16,9 +16,16 @@ import subprocess
 import time
 
 
+def content(path):
+    # The converter writes its command line, with the output path, in a comment.
+    # The build cache can restore a file that another target directory made.
+    data = path.read_bytes()
+    return re.sub(rb"(?m)^ \* Opts: .*$", b"", data) if path.suffix == ".c" else data
+
+
 def snapshot(paths):
     return {
-        str(path): {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        str(path): {"sha256": hashlib.sha256(content(path)).hexdigest(),
                     "mtime_ns": path.stat().st_mtime_ns}
         for path in sorted(paths)
     }
