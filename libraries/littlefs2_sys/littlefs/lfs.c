@@ -628,7 +628,7 @@ static void lfs_fs_prepmove(lfs_t *lfs,
 static int lfs_fs_pred(lfs_t *lfs, const lfs_block_t dir[2],
         lfs_mdir_t *pdir);
 static lfs_stag_t lfs_fs_parent(lfs_t *lfs, const lfs_block_t dir[2],
-        lfs_mdir_t *parent);
+        const lfs_mdir_t *moved, lfs_mdir_t *parent);
 static int lfs_fs_forceconsistency(lfs_t *lfs);
 #endif
 
@@ -2064,7 +2064,8 @@ static int lfs_dir_compact(lfs_t *lfs,
         lfs_mdir_t *source, uint16_t begin, uint16_t end) {
     // save some state in case block is bad
     bool relocated = false;
-    bool tired = lfs_dir_needsrelocation(lfs, dir);
+    // Xila: one commit moves one directory for wear levelling (XILA.md).
+    bool tired = lfs_dir_needsrelocation(lfs, dir) && !lfs->desynced;
 
     // increment revision count
     dir->rev += 1;
@@ -2225,10 +2226,10 @@ relocate:
         // Xila: a damaged block needs a new block also while the list is wrong.
         // Do not keep the window of that scan.
         bool desynced = lfs->desynced;
-        lfs->desynced = desynced && tired;
+        lfs->desynced = false;
         int err = lfs_alloc(lfs, &dir->pair[1]);
         lfs->desynced = desynced;
-        if (desynced && !tired) {
+        if (desynced) {
             lfs->lookahead.size = lfs->lookahead.next;
         }
         if (err && (err != LFS_ERR_NOSPC || !tired)) {
@@ -2624,6 +2625,8 @@ static int lfs_dir_orphaningcommit_(lfs_t *lfs, lfs_mdir_t *dir,
                     "-> {0x%"PRIx32", 0x%"PRIx32"}",
                 lpair[0], lpair[1], ldir.pair[0], ldir.pair[1]);
         state = 0;
+        // Xila: the move is not complete until the last commit (XILA.md).
+        lfs->desynced = true;
 
         // update internal root
         if (lfs_pair_cmp(lpair, lfs->root) == 0) {
@@ -2646,7 +2649,7 @@ static int lfs_dir_orphaningcommit_(lfs_t *lfs, lfs_mdir_t *dir,
         }
 
         // find parent
-        lfs_stag_t tag = lfs_fs_parent(lfs, lpair, &pdir);
+        lfs_stag_t tag = lfs_fs_parent(lfs, lpair, &ldir, &pdir);
         if (tag < 0 && tag != LFS_ERR_NOENT) {
             return tag;
         }
@@ -2682,11 +2685,6 @@ static int lfs_dir_orphaningcommit_(lfs_t *lfs, lfs_mdir_t *dir,
                         {tag, ldir.pair}),
                     NULL);
             lfs_pair_fromle32(ldir.pair);
-            if (state != LFS_OK_RELOCATED) {
-                // Xila: until the next commit, only the parent names the new
-                // pair. After an error, lfs_fs_deorphan must check the list.
-                lfs->desynced = true;
-            }
             if (state < 0) {
                 return state;
             }
@@ -5252,7 +5250,7 @@ static int lfs_fs_parent_match(void *data,
 
 #ifndef LFS_READONLY
 static lfs_stag_t lfs_fs_parent(lfs_t *lfs, const lfs_block_t pair[2],
-        lfs_mdir_t *parent) {
+        const lfs_mdir_t *moved, lfs_mdir_t *parent) {
     // use fetchmatch with callback to find pairs
     parent->tail[0] = 0;
     parent->tail[1] = 1;
@@ -5276,6 +5274,11 @@ static lfs_stag_t lfs_fs_parent(lfs_t *lfs, const lfs_block_t pair[2],
                     lfs, {pair[0], pair[1]}});
         if (tag && tag != LFS_ERR_NOENT) {
             return tag;
+        }
+        // Xila: continue after the moved directory (XILA.md).
+        if (moved && lfs_pair_cmp(parent->pair, pair) == 0) {
+            parent->tail[0] = moved->tail[0];
+            parent->tail[1] = moved->tail[1];
         }
     }
 
@@ -5418,7 +5421,7 @@ static int lfs_fs_deorphan(lfs_t *lfs, bool powerloss) {
             if (!pdir.split) {
                 // check if we have a parent
                 lfs_mdir_t parent;
-                lfs_stag_t tag = lfs_fs_parent(lfs, pdir.tail, &parent);
+                lfs_stag_t tag = lfs_fs_parent(lfs, pdir.tail, NULL, &parent);
                 if (tag < 0 && tag != LFS_ERR_NOENT) {
                     return tag;
                 }
@@ -5912,25 +5915,27 @@ static int lfs_fs_gc_(lfs_t *lfs) {
     if (lfs->cfg->compact_thresh
             < lfs->cfg->block_size - lfs->cfg->prog_size) {
         // iterate over all mdirs
-        lfs_mdir_t mdir = {.tail = {0, 1}};
-        while (!lfs_pair_isnull(mdir.tail)) {
-            err = lfs_dir_fetch(lfs, &mdir, mdir.tail);
-            if (err) {
-                return err;
-            }
+        //
+        // Xila: a commit can also move the next directory of the list. LittleFS
+        // updates the directories in mlist, so put this position there.
+        struct lfs_mlist dir = {.next = lfs->mlist, .m = {.tail = {0, 1}}};
+        lfs->mlist = &dir;
+        while (!err && !lfs_pair_isnull(dir.m.tail)) {
+            err = lfs_dir_fetch(lfs, &dir.m, dir.m.tail);
 
             // not erased? exceeds our compaction threshold?
-            if (!mdir.erased || ((lfs->cfg->compact_thresh == 0)
-                    ? mdir.off > lfs->cfg->block_size - lfs->cfg->block_size/8
-                    : mdir.off > lfs->cfg->compact_thresh)) {
+            if (!err && (!dir.m.erased || ((lfs->cfg->compact_thresh == 0)
+                    ? dir.m.off > lfs->cfg->block_size - lfs->cfg->block_size/8
+                    : dir.m.off > lfs->cfg->compact_thresh))) {
                 // the easiest way to trigger a compaction is to mark
                 // the mdir as unerased and add an empty commit
-                mdir.erased = false;
-                err = lfs_dir_commit(lfs, &mdir, NULL, 0);
-                if (err) {
-                    return err;
-                }
+                dir.m.erased = false;
+                err = lfs_dir_commit(lfs, &dir.m, NULL, 0);
             }
+        }
+        lfs->mlist = dir.next;
+        if (err) {
+            return err;
         }
     }
 

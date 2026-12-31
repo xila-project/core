@@ -147,6 +147,11 @@ impl FaultDevice {
         self.damage_count.store(count, Ordering::SeqCst);
     }
 
+    /// Damage these blocks.
+    pub(crate) fn damage(&self, blocks: impl Iterator<Item = Size>) {
+        self.damaged_blocks.lock().unwrap().extend(blocks);
+    }
+
     fn wear_out_superblock(&self) {
         self.worn_superblock.store(true, Ordering::SeqCst);
     }

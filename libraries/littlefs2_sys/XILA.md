@@ -42,12 +42,13 @@ blocks (xila-project/core#1575). To move a directory, LittleFS first writes the
 new block in the parent, then in the list of all directories. The scan follows
 the list only. After a power cut between the two commits, the scan did not see
 the files that only the new block names, and a later write could replace their
-data. The field `desynced` of `lfs_t` records this state from the first commit,
+data. The field `desynced` of `lfs_t` records this state from the start of the move,
 or from a mount that finds it, until the second commit or the repair:
 
+- `lfs_dir_compact` moves no other directory for wear levelling. It writes the
+  directory to its present blocks, and it moves when its revision count is due again.
 - `lfs_alloc` gives the blocks that it knows, but does not start a scan. It
-  returns `LFS_ERR_NOSPC`, and LittleFS then writes the directory to its present
-  blocks. Wear levelling moves it at a later time.
+  returns `LFS_ERR_NOSPC`, and LittleFS then does not split the directory.
 - `lfs_dir_compact` does not report a move when the directory did not move.
   Without this, the commit does not contain the global state, and a second power
   cut can delete another file.
@@ -65,6 +66,16 @@ file that only the new directory block names. The file is then lost, and in rare
 cases each later scan fails, so that the volume accepts no change. This needs a
 power cut between the two commits and damaged blocks at the repair. The upstream
 project has no correction for these faults.
+
+LittleFS reads the list of directories again after a directory moves. One commit can
+move a directory, its parent, and the directory before it in the list:
+
+- Only one directory moves for wear levelling in one commit (see `desynced` above).
+- A damaged block can still move a second directory. `lfs_fs_parent` then continues
+  after the moved directory with its new copy. This covers one damaged block in a
+  commit.
+- `lfs_fs_gc` keeps its position in `mlist`, as `lfs_mkdir` does. LittleFS updates the
+  directories in `mlist` after each commit.
 
 A rename to another directory also removes a pair that the
 rename makes empty (xila-project/core#1576). When the target directory moves to
