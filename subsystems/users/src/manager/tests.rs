@@ -183,9 +183,6 @@ async fn administrators_are_root_and_the_members_of_sudo() {
     manager
         .add_group(GroupIdentifier::new(1001), "audio", &[user])
         .unwrap();
-    manager
-        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[])
-        .unwrap();
     assert!(!manager.is_administrator(user));
     manager.add_to_group(user, SUDO_GROUP_IDENTIFIER).unwrap();
     assert!(manager.is_administrator(user));
@@ -218,9 +215,10 @@ async fn is_in_group() {
 #[test]
 async fn get_group_identifier() {
     let manager = Manager::new();
-    let group_id = SUDO_GROUP_IDENTIFIER;
-    manager.add_group(group_id, SUDO_GROUP_NAME, &[]).unwrap();
-    assert_eq!(manager.get_group_identifier(SUDO_GROUP_NAME), Ok(group_id));
+    assert_eq!(
+        manager.get_group_identifier(SUDO_GROUP_NAME),
+        Ok(SUDO_GROUP_IDENTIFIER)
+    );
     assert_eq!(
         manager.get_group_identifier("root"),
         Ok(GroupIdentifier::ROOT)
@@ -248,10 +246,12 @@ async fn private_group_allocation_skips_existing_and_reserved_identifiers() {
         manager.get_new_private_user_identifier(&[]),
         Ok(UserIdentifier::new(available))
     );
-    assert_eq!(
-        manager.get_new_group_identifier(),
-        Ok(GroupIdentifier::new(available))
-    );
+    for (reserved, expected) in [(500, available), (available, available + 1)] {
+        assert_eq!(
+            manager.get_new_group_identifier(&[UserIdentifier::new(reserved)]),
+            Ok(GroupIdentifier::new(expected))
+        );
+    }
 }
 
 #[test]
@@ -409,9 +409,8 @@ async fn a_service_has_a_reserved_user_and_group() {
     let (name, home) = ("service.example", "/users/service.example");
 
     // No account or group record gets a reserved identifier.
-    let root = GroupIdentifier::ROOT;
     assert_eq!(
-        manager.register_user(user, "alice", root, "/users/alice", false, false),
+        manager.register_user(user, "alice", "/users/alice", false, false),
         Err(Error::DuplicateUserIdentifier)
     );
     let offline = GroupIdentifier::OFFLINE_SERVICES;
@@ -489,7 +488,7 @@ async fn identifier_allocation_never_returns_the_maximum_identifier() {
 
     assert_eq!(manager.get_new_user_identifier(), Err(Error::TooManyUsers));
     assert_eq!(
-        manager.get_new_group_identifier(),
+        manager.get_new_group_identifier(&[]),
         Err(Error::TooManyGroups)
     );
 }
@@ -523,7 +522,6 @@ async fn maximum_identifier_is_refused_for_users_and_groups() {
         manager.register_user(
             UserIdentifier::MAXIMUM,
             "alice",
-            group,
             "/users/alice",
             false,
             false
@@ -592,9 +590,6 @@ async fn new_user_identifier_follows_the_largest_in_use_after_deletion() {
 #[test]
 async fn new_user_identifier_ignores_service_and_sudo_identifiers() {
     let manager = Manager::new();
-    manager
-        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[])
-        .unwrap();
     assert_eq!(
         manager.get_new_private_user_identifier(&[]),
         Ok(UserIdentifier::MINIMUM)
@@ -876,21 +871,77 @@ async fn tables_keep_identifier_order_after_insertions_and_removals() {
 }
 
 #[test]
-async fn register_user_keeps_the_root_group_for_root() {
+async fn an_account_is_registered_with_its_private_group() {
     let manager = Manager::new();
     let user = UserIdentifier::new(1000);
+    let group = GroupIdentifier::new(1000);
+    let register = |identifier: u16, name, sudo| {
+        let identifier = UserIdentifier::new(identifier);
+        manager.register_user(identifier, name, "/users/alice", false, sudo)
+    };
 
-    assert_eq!(
-        manager.register_user(
-            user,
-            "alice",
-            GroupIdentifier::ROOT,
-            "/users/alice",
-            false,
-            false
-        ),
-        Err(Error::InvalidGroupIdentifier)
-    );
+    // An error changes nothing.
+    assert_eq!(register(1000, "sudo", true), Err(Error::DuplicateGroupName));
     assert!(!manager.exists_user(user).unwrap());
-    assert!(!manager.is_in_group(user, GroupIdentifier::ROOT));
+    assert!(!manager.exists_group(group).unwrap());
+    assert!(!manager.is_administrator(user));
+    assert!(!manager.has_persistent_accounts());
+
+    manager
+        .add_group(GroupIdentifier::new(5), "staff", &[])
+        .unwrap();
+    register(1000, "alice", true).unwrap();
+    assert!(manager.has_persistent_accounts());
+    assert!(manager.is_administrator(user));
+    assert_eq!(manager.get_user_primary_group(user), Ok(group));
+    assert_eq!(manager.get_group_name(group).unwrap(), "alice");
+    assert_eq!(manager.get_group_users(group).unwrap(), [user]);
+
+    for (identifier, name, expected) in [
+        (0, "bob", Error::DuplicateUserIdentifier),
+        (1000, "bob", Error::DuplicateUserIdentifier),
+        (5, "bob", Error::DuplicateGroupIdentifier),
+        (
+            SUDO_GROUP_IDENTIFIER.as_u16(),
+            "bob",
+            Error::DuplicateGroupIdentifier,
+        ),
+        (1001, "alice", Error::DuplicateUserName),
+        (1001, "staff", Error::DuplicateGroupName),
+    ] {
+        assert_eq!(
+            manager.check_new_user(UserIdentifier::new(identifier), name),
+            Err(expected)
+        );
+        assert_eq!(register(identifier, name, false), Err(expected));
+    }
+
+    // The private group has the name of the account.
+    assert_eq!(
+        manager.rename_user(user, "staff"),
+        Err(Error::DuplicateGroupName)
+    );
+    assert_eq!(manager.get_user_name(user).unwrap(), "alice");
+    manager.rename_user(user, "alicia").unwrap();
+    assert_eq!(manager.get_group_name(group).unwrap(), "alicia");
+}
+
+#[test]
+async fn a_new_account_does_not_get_the_membership_of_a_lost_account() {
+    let manager = Manager::new();
+    let lost = UserIdentifier::new(1);
+    manager
+        .add_group(GroupIdentifier::new(100), "staff", &[lost])
+        .unwrap();
+    manager
+        .add_group(
+            GroupIdentifier::new(101),
+            "other",
+            &[UserIdentifier::new(102)],
+        )
+        .unwrap();
+    assert_eq!(
+        manager.get_new_private_user_identifier(&[]),
+        Ok(UserIdentifier::new(103))
+    );
 }

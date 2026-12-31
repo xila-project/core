@@ -1266,14 +1266,14 @@ async fn homes_come_from_the_account_record_not_the_current_name() {
         Err(io_error::Kind::InvalidPath)
     );
 
-    // An account saved before homes were recorded keeps its numeric home.
-    let legacy = users::UserIdentifier::new(1001);
+    // A renamed account keeps its home.
+    let renamed = users::UserIdentifier::new(1001);
     users_manager
-        .add_user(legacy, "legacy", group, "/users/1001")
+        .add_user(renamed, "renamed", group, "/users/former")
         .unwrap();
     assert_eq!(
-        vfs.ensure_user_home(task, legacy).await.unwrap().as_str(),
-        "/users/1001"
+        vfs.ensure_user_home(task, renamed).await.unwrap().as_str(),
+        "/users/former"
     );
 
     // A recorded home outside /users is never used.

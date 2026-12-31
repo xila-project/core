@@ -1,6 +1,6 @@
 # 0348. Factory reset and recovery of a lost password
 
-- Status: Accepted
+- Status: Accepted. [0456](0456-save-persistent-data-completely-or-not-at-all.md) supersedes the temporary account records and the `sudo` record.
 - Date: 2026-12-06
 - Source: [Core #1099](https://github.com/xila-project/core/issues/1099)
 - Crates: `xila-authentication`, `xila-virtual-file-system`, `xila`

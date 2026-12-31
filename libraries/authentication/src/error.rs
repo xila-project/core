@@ -42,6 +42,9 @@ pub enum Error {
     EmptyPassword,
     /// An account already exists, so the first account cannot be created
     AccountAlreadyExists,
+    /// No account exists, but the storage holds files of an earlier account.
+    /// A reset of the accounts permits a new first account
+    EarlierAccountFound,
     /// The account already has a password
     PasswordAlreadySet,
     /// The account does not permit login or password changes
@@ -88,6 +91,7 @@ impl Display for Error {
             Self::PasswordNotSet => f.write_str(t!("errors.password_not_set")),
             Self::EmptyPassword => f.write_str(t!("errors.empty_password")),
             Self::AccountAlreadyExists => f.write_str(t!("errors.account_already_exists")),
+            Self::EarlierAccountFound => f.write_str(t!("errors.earlier_account_found")),
             Self::LoginDisabled => f.write_str(t!("errors.login_disabled")),
             Self::PasswordAlreadySet => f.write_str(t!("errors.password_already_set")),
             #[cfg(feature = "user_management")]
@@ -176,6 +180,7 @@ mod tests {
             PasswordNotSet,
             EmptyPassword,
             AccountAlreadyExists,
+            EarlierAccountFound,
             PasswordAlreadySet,
             LoginDisabled,
             InvalidGroupName,

@@ -268,7 +268,7 @@ async fn writes_are_reserved_to_root_but_reads_are_open_to_all() {
     mount_real_time_clock(vfs, task, mock).await.unwrap();
 
     // A non-root user in its own group.
-    let group = users_manager.get_new_group_identifier().unwrap();
+    let group = users_manager.get_new_group_identifier(&[]).unwrap();
     users_manager.add_group(group, "guests", &[]).unwrap();
     let user = users_manager.get_new_user_identifier().unwrap();
     users_manager

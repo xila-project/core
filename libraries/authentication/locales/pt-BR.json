@@ -1,6 +1,7 @@
 {
   "errors": {
     "account_already_exists": "Já existe uma conta",
+    "earlier_account_found": "O armazenamento contém arquivos de uma conta anterior. Grave novamente a imagem de armazenamento.",
     "empty_password": "A senha não pode ficar vazia",
     "home_removal_incomplete": "O diretório pessoal ainda não foi removido por completo. Exclua a conta novamente.",
     "invalid_group_name": "Nome de grupo inválido",

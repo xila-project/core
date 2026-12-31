@@ -1,6 +1,6 @@
 # 0340. Create the first account at login
 
-- Status: Accepted
+- Status: Accepted. [0456](0456-save-persistent-data-completely-or-not-at-all.md) supersedes the records of the private group and of `sudo`, the seed and the temporary files.
 - Date: 2026-12-01
 - Source: [Core #1023](https://github.com/xila-project/core/issues/1023)
 - Supersedes: 0084. Create the seeded administrator account without a password (see the index)

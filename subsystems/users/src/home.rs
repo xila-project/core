@@ -2,9 +2,8 @@
 pub const ROOT_HOME: &str = "/users/root";
 
 /// Whether `home` is an acceptable recorded home: a single entry directly
-/// below `/users`, such as `/users/alice` or the `/users/1000` of an older
-/// account. The entry may not be `.` or `..`, nor contain `/`, NUL or control
-/// characters, and is at most 255 bytes long.
+/// below `/users`, such as `/users/alice`. The entry may not be `.` or `..`,
+/// nor contain `/`, NUL or control characters, and is at most 255 bytes long.
 pub fn is_valid_user_home(home: &str) -> bool {
     let Some(entry) = home.strip_prefix("/users/") else {
         return false;

@@ -1,6 +1,7 @@
 {
   "errors": {
     "account_already_exists": "An account already exists",
+    "earlier_account_found": "The storage holds files of an earlier account. Write the storage image again.",
     "empty_password": "The password must not be empty",
     "home_removal_incomplete": "The home directory is not fully removed yet. Delete the account again.",
     "invalid_group_name": "Invalid group name",

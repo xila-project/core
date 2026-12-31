@@ -54,7 +54,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0046](0046-portable-atomics.md)                              | Use portable atomics in runtime code                                | Accepted                   | 2026-11-18 |
 | [0047](0047-in-place-resize.md)                               | Resize heap blocks in place when possible                           | Accepted                   | 2026-11-19 |
 | [0048](0048-native-trust.md)                                  | Treat native code as trusted in Core                                | Accepted                   | 2026-10-25 |
-| [0049](0049-recorded-home.md)                                 | Store each account's home independently of its name                 | Accepted                   | 2026-11-19 |
+| [0049](0049-recorded-home.md)                                 | Store each account's home independently of its name                 | Accepted. Partly superseded by 0456 | 2026-11-19 |
 | [0050](0050-task-metrics.md)                                  | Make task activity metrics optional and portable                    | Accepted                   | 2026-11-19 |
 | [0051](0051-browser-yield.md)                                 | Yield to browser tasks when a managed task yields                   | Accepted                   | 2026-11-20 |
 | [0052](0052-shared-graphics-executor.md)                      | Use one generated graphics executor                                 | Accepted                   | 2026-11-20 |
@@ -153,15 +153,15 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0337](0337-fuzz-untrusted-parsers.md)                        | Fuzz the parsers that read untrusted data in a separate workspace   | Accepted                   | 2026-11-30 |
 | [0338](0338-verified-tls-service.md)                          | Verify TLS in the network service                                   | Proposed                   | 2026-11-29 |
 | [0339](0339-file-browser-list-and-grid.md)                  | Add a bounded grid view to the shared file browser                 | Accepted                   | 2026-12-01 |
-| [0340](0340-create-first-account-at-login.md)                 | Create the first account at login                                  | Accepted                   | 2026-12-01 |
+| [0340](0340-create-first-account-at-login.md)                 | Create the first account at login                                  | Accepted. Partly superseded by 0456 | 2026-12-01 |
 | [0341](0341-scroll-under-the-pointer.md)                     | Scroll under the pointer                                           | Accepted                   | 2026-12-01 |
 | [0342](0342-model-task-synchronization-on-the-host.md)        | Model task synchronization on the host                              | Accepted                   | 2026-12-02 |
 | [0343](0343-shared-modal-dialog.md)                          | Provide a shared modal dialog                                       | Accepted                   | 2026-12-02 |
 | [0344](0344-link-a-core-size-probe.md)                       | Link a Cortex-M probe to check Core size                            | Accepted                   | 2026-12-02 |
 | [0345](0345-stable-graphics-interface.md)                   | Freeze the graphics call interface                                  | Accepted                   | 2026-12-02 |
-| [0346](0346-account-management-operations.md)                | Manage accounts and groups as root                                  | Accepted                   | 2026-12-06 |
+| [0346](0346-account-management-operations.md)                | Manage accounts and groups as root                                  | Accepted. Partly superseded by 0456 | 2026-12-06 |
 | [0347](0347-transfer-files-over-the-console.md)               | Transfer files over the console                                     | Accepted                   | 2026-12-06 |
-| [0348](0348-factory-reset-and-password-recovery.md)          | Factory reset and recovery of a lost password                       | Accepted                   | 2026-12-06 |
+| [0348](0348-factory-reset-and-password-recovery.md)          | Factory reset and recovery of a lost password                       | Accepted. Partly superseded by 0456 | 2026-12-06 |
 | [0349](0349-write-a-minimal-multicast-dns-responder.md)      | Write a minimal multicast DNS responder                             | Accepted                   | 2026-12-06 |
 | [0350](0350-power-management.md)                              | Select sleep states in the executor idle path with sleep locks      | Accepted                   | 2026-12-18 |
 | [0351](0351-supervise-executors-with-a-hardware-watchdog.md)  | Supervise the executors with a hardware watchdog                   | Accepted                   | 2026-12-06 |
@@ -214,7 +214,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0405](0405-size-the-on-screen-keyboard-by-density.md) | Size the on-screen keyboard by the screen density | Accepted | 2026-12-24 |
 | [0406](0406-restart-an-always-service-without-a-limit.md) | Restart an always service without a limit | Accepted | 2026-12-24 |
 | [0407](0407-set-the-mqtt-last-will-in-the-connect-command.md) | Set the MQTT last will in the connect command | Accepted | 2026-12-24 |
-| [0408](0408-make-account-records-without-a-kernel.md) | Make account records without a running kernel | Accepted | 2026-12-24 |
+| [0408](0408-make-account-records-without-a-kernel.md) | Make account records without a running kernel | Accepted. Partly superseded by 0456 | 2026-12-24 |
 | [0409](0409-start-installed-native-programs.md) | Start the native programs of installed packages | Accepted | 2026-12-24 |
 | [0410](0410-run-each-packaged-service-as-its-own-user.md) | Run each packaged service as its own user | Accepted | 2026-12-24 |
 | [0411](0411-give-the-startup-accessor-a-fixed-address.md) | Give the startup accessor a fixed address | Accepted | 2026-12-24 |
@@ -247,7 +247,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0442](0442-load-libraries-through-a-typed-structure.md) | Load shared libraries through a typed structure | Accepted | 2026-12-26 |
 | [0443](0443-erase-the-versioned-wifi-profile.md) | Erase the versioned Wi-Fi profile at a factory reset | Accepted | 2026-12-26 |
 | [0444](0444-send-packaged-service-output-to-the-log.md) | Send packaged service output to the log | Accepted | 2026-12-26 |
-| [0445](0445-open-the-first-installation-from-the-stored-records.md) | Open the first installation from the stored records | Accepted | 2026-12-26 |
+| [0445](0445-open-the-first-installation-from-the-stored-records.md) | Open the first installation from the stored records | Accepted. Partly superseded by 0456 | 2026-12-26 |
 | [0447](0447-give-a-device-the-program-that-opens-it.md) | Give a device the program that opens it | Accepted | 2026-12-26 |
 | [0448](0448-keep-a-lower-limit-of-the-time-from-certificates.md) | Keep a lower limit of the time from verified certificates | Accepted | 2026-12-26 |
 | [0449](0449-limit-multicast-dns-answers-for-each-record.md) | Limit multicast DNS answers for each record | Accepted | 2026-12-26 |
@@ -257,7 +257,7 @@ Numbers 0307, 0318, 0325 and 0326 are not used. Those records duplicated 0024, 0
 | [0453](0453-add-led-strip-device-class.md) | Add an addressable LED strip device class | Accepted | 2026-12-26 |
 | [0454](0454-let-a-native-program-declare-its-stack-size.md) | Let a native program declare its stack size | Accepted | 2026-12-26 |
 | [0455](0455-limit-an-incomplete-tcp-handshake.md) | Limit the time of an incomplete TCP handshake | Accepted | 2026-12-26 |
-| [0456](0456-save-persistent-data-completely-or-not-at-all.md) | Save persistent data completely or not at all | Proposed | 2026-12-26 |
+| [0456](0456-save-persistent-data-completely-or-not-at-all.md) | Save persistent data completely or not at all | Accepted | 2026-12-26 |
 | [0457](0457-limit-the-processor-time-of-one-poll-in-the-tests.md) | Limit the processor time of one poll in the tests | Accepted | 2026-12-26 |
 | [0458](0458-adapt-chip-drivers-to-the-sensor-class.md) | Adapt chip drivers to the sensor class | Accepted | 2026-12-26 |
 | [0459](0459-let-typed-characters-give-up-their-slot.md) | Let typed characters give up their slot in the window queue | Accepted | 2026-12-26 |

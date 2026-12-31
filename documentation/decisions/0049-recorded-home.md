@@ -1,6 +1,6 @@
 # 0049. Store each account's home independently of its name
 
-- Status: Accepted
+- Status: Accepted. [0456](0456-save-persistent-data-completely-or-not-at-all.md) supersedes the numeric home of older records.
 - Date: 2026-11-19
 - Source: Recorded (maintainer decision of 2026-11-18; [Pull request 670](https://github.com/xila-project/core/pull/670))
 - Crates: `users`, `virtual_file_system`

@@ -342,10 +342,7 @@ mod tests {
     #[task::test]
     async fn only_the_group_of_the_node_changes_an_interface() {
         use io_error::Kind::{BadDescriptor, PermissionDenied};
-        use users::{
-            GroupIdentifier, UserIdentifier,
-            names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
-        };
+        use users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
 
         let files = initialize().await.virtual_file_system();
         let tasks = task_manager();
@@ -359,9 +356,7 @@ mod tests {
                 .add_user(identifier, name, GroupIdentifier::ROOT, "/")
                 .unwrap();
         }
-        users
-            .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[member])
-            .unwrap();
+        users.add_to_group(member, SUDO_GROUP_IDENTIFIER).unwrap();
         for (identifier, name) in [(client, "client.test"), (offline, "offline.test")] {
             users.register_service(identifier, name, "/").unwrap();
         }

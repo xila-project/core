@@ -1,8 +1,25 @@
 # Authentication
 
 Authentication loads user and group records and checks account passwords.
-It reads the records from `/system/accounts/users/` and
-`/system/accounts/groups/`.
+
+| Record | Contents |
+|---|---|
+| `/system/accounts/users/<identifier>.json` | One account: name, home, password verifier, `sudo` grant and a started removal |
+| `/system/accounts/groups/<name>` | One shared group with its members |
+
+Each change saves or removes one record in one step with `File::save`. After a
+power cut, the storage holds the previous or the new account. The registry in
+memory changes after the storage.
+
+When the device fails, the file system can be unable to tell which record it
+holds. The change then returns `FileSystem(InvalidState)`, and so does each later
+change of an account or a group until the next start loads the storage. The login
+of the other accounts, `recovery::reset_accounts` and `recovery::factory_reset`
+continue to work.
+
+A new record needs a clock with UTC, as each new file does. Without it, the
+creation of an account returns `FileSystem(DeviceUnavailable)` and changes
+nothing.
 
 Each record can contain up to 4,096 bytes and two levels of JSON arrays or
 objects. The top-level object counts as the first level. During start-up,
@@ -15,17 +32,32 @@ A new account has a private primary group with the same name and identifier.
 The group owns the account's new files. When no identifier is supplied,
 authentication selects an identifier available for both the account and its group.
 An existing group with the account name or requested identifier prevents creation.
+The private group has no record of its own, because the account record gives its
+name and its identifier.
 
-Account and group records become visible after their contents are flushed.
-If an interruption leaves a private group without its account, a retry with
-the same name can reuse the group and its identifier. It can also reuse the
-home that belongs to that identifier.
+The users manager always has the `sudo` group (identifier 27). It has no record.
+The account record stores the grant in the field `sudo`.
 
-The seed creates the `sudo` group (identifier 27). It creates no account.
-`create_first_user` requires this group and grants the first account
-supplementary membership. The account record stores this grant in the optional
-`sudo` field. Records without this field do not grant membership through the
-account record.
+When `/users/<name>` exists, a new account with this name gets the identifier of
+its owner, if that identifier is free. An account thus gets its files back after
+`recovery::reset_accounts`. The identifiers of the account records and of the
+owners in `/users` are reserved: no other account and no group gets them.
+
+## First account
+
+`create_first_user` creates the first account and grants it `sudo`. It returns
+`AccountAlreadyExists` when one account record exists, also a damaged one. It
+returns `EarlierAccountFound` when the storage holds a group record or the home
+of an account, unless the seed marker `/system/accounts/.seed-pending` permits
+it. An image and a reset of the accounts write the marker. The creation of the
+first account removes it. The start removes it when an account exists.
+
+## Records of older volumes
+
+The system does not read the account records from before decision record 0456,
+which are named after the user. They stay, prevent a new first account, and give
+an error in the log. Write the storage image again. An old record of `sudo` has
+no effect.
 
 ## Recovery
 
@@ -42,12 +74,11 @@ and the trigger.
 ## Records without a kernel
 
 The Cargo feature `offline_records` adds `authentication::offline`. A host
-tool uses `create_account_records` to put one account into a file system
-image. It gives the path and the content of the account record and of the
-private group record. It uses the serialization and the password derivation
-of the running system. The image must also contain the home directory, and
-the `sudo` group or the seed marker for a `sudo` account. Decision record
-0408 describes the choice.
+tool uses `create_account_record` to put one account into a file system
+image. It gives the path and the content of the account record. It uses the
+serialization and the password derivation of the running system. The first
+session creates the home if the image does not contain it. Decision record 0408
+describes the choice.
 
 ## Password records
 
@@ -58,11 +89,6 @@ uses lowercase hexadecimal. The `salt` field stores 16 random bytes as
 The derivation yields to the executor after each 64 rounds. Do not hold a lock
 that another task takes with `task::block_on` when you check or set a password,
 for example the graphics lock.
-
-Accounts with SHA-512 credentials from before this change cannot log in.
-Reinstall the storage image, or remove the account records with
-`recovery::reset_accounts` (the `recovery` feature), then create the accounts
-again.
 
 ## Accounts without a password
 
@@ -76,12 +102,12 @@ The account keeps its identifier and can own files or run tasks started by
 trusted system configuration. The users manager also exposes its login state
 so that commands that grant identities can refuse it.
 
-## Duplicate user identifiers
+## Records that do not load
 
-The loader keeps the first account in directory order for a duplicate
-identifier. It logs the identifier of each duplicate record it skips and
-continues to load the other accounts. The skipped record stays on disk. It
-cannot grant a session or change the password for the registered account.
+The loader skips a record whose identifier is not the one of its file name, a
+second account with the same name, and a damaged record. It logs the identifier
+of the record and continues. The record stays on disk and keeps its identifier
+reserved. It cannot grant a session.
 
 The loader reads the disabled-login flag from the account hash when it loads
 the record. The flag stays in the users manager for callers that grant
@@ -103,6 +129,10 @@ Every operation that changes an account or a group, and `list_accounts`,
 requires that the calling task runs as root. A `sudo` member uses `sudo`.
 The operations refuse to delete, disable or remove from `sudo` the last
 `sudo` member that can log in, because Xila has no root login.
+`delete_account` first saves the start of the removal in the account record. The
+account then has no login and no `sudo` grant. After an interruption, a second
+call or the next change of an account or a group finishes the removal.
+
 `delete_account` keeps the home unless the caller requests its removal. A
 kept home goes to root with mode `0700`, so a later account with the same
 identifier cannot read it. An account with the same name cannot be created while
@@ -120,4 +150,6 @@ again.
 - [0346. Manage accounts and groups as root](../../documentation/decisions/0346-account-management-operations.md)
 - [0361. Derive account passwords with PBKDF2](../../documentation/decisions/0361-derive-account-passwords-with-pbkdf2.md)
 - [0408. Make account records without a kernel](../../documentation/decisions/0408-make-account-records-without-a-kernel.md)
+- [0445. Open the first installation from the stored records](../../documentation/decisions/0445-open-the-first-installation-from-the-stored-records.md)
 - [0452. Yield during the password derivation](../../documentation/decisions/0452-yield-during-the-password-derivation.md)
+- [0456. Save persistent data completely or not at all](../../documentation/decisions/0456-save-persistent-data-completely-or-not-at-all.md)

@@ -12,10 +12,7 @@ use crash::{
 use file_system::{MemoryDevice, Path};
 use io_error::Kind;
 use task::test;
-use users::{
-    GroupIdentifier, UserIdentifier,
-    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
-};
+use users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
 use virtual_file_system::VirtualFileSystem;
 
 #[test]
@@ -24,9 +21,6 @@ async fn imports_rotates_and_protects_reports() {
     let root = task_manager.get_current_task_identifier().await;
     let users: &'static users::Manager = Box::leak(Box::new(users::Manager::new()));
     let user = UserIdentifier::new(1);
-    users
-        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[])
-        .unwrap();
     users
         .add_user(user, "test", GroupIdentifier::ROOT, "/users/test")
         .unwrap();
@@ -121,9 +115,6 @@ async fn imports_a_retained_record_once_after_a_reset() {
     let task_manager = task::test_manager();
     let root = task_manager.get_current_task_identifier().await;
     let users: &'static users::Manager = Box::leak(Box::new(users::Manager::new()));
-    users
-        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[])
-        .unwrap();
     let time = Box::leak(Box::new(
         time::Manager::new(&testing_support::TimeDevice).unwrap(),
     ));

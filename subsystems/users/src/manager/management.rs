@@ -28,7 +28,7 @@ impl Manager {
         })
     }
 
-    /// Remove a user and its membership in every group.
+    /// Remove a user, its private group and its membership in every group.
     ///
     /// # Errors
     ///
@@ -43,10 +43,17 @@ impl Manager {
                 .users
                 .remove(&identifier)
                 .ok_or(Error::InvalidUserIdentifier)?;
+            let group = GroupIdentifier::new(identifier.as_u16());
+            let is_private = user.primary_group == group
+                && inner
+                    .groups
+                    .get(&group)
+                    .is_some_and(|group| group.name == user.name);
+            let private = is_private.then(|| inner.groups.remove(&group));
             for group in inner.groups.values_mut() {
                 group.users.remove(&identifier);
             }
-            Ok(user)
+            Ok((user, private))
         })?;
         drop(removed);
         Ok(())
@@ -95,6 +102,7 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use crate::names::SUDO_GROUP_IDENTIFIER;
 
     #[task::test]
     async fn removal_and_login_state() {
@@ -111,7 +119,7 @@ mod tests {
         assert_eq!(manager.get_users(), [UserIdentifier::ROOT, user].as_slice());
         assert_eq!(
             manager.get_groups(),
-            [GroupIdentifier::ROOT, private, other].as_slice()
+            [GroupIdentifier::ROOT, SUDO_GROUP_IDENTIFIER, private, other].as_slice()
         );
 
         manager.set_login_disabled(user, true).unwrap();
@@ -132,7 +140,7 @@ mod tests {
         manager.add_to_group(user, other).unwrap();
         manager.remove_user(user).unwrap();
         assert!(!manager.exists_user(user).unwrap());
-        assert!(manager.get_group_users(private).unwrap().is_empty());
+        assert!(!manager.exists_group(private).unwrap());
         assert!(manager.get_group_users(other).unwrap().is_empty());
         assert_eq!(manager.remove_user(user), Err(Error::InvalidUserIdentifier));
         assert_eq!(

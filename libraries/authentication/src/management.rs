@@ -7,32 +7,29 @@
 //! root through `sudo`. An account changes its own password with
 //! [`crate::user::change_user_password`], which does not need root.
 //!
-//! Every change holds the account mutation lock. A record is replaced
-//! atomically: a power cut leaves the previous or the new record. An
-//! operation that changes several records orders the writes so that an
-//! interrupted operation leaves a valid state that a retry completes.
+//! Every change holds the account mutation lock and saves or removes one record
+//! in one step: a power cut leaves the previous or the new account. Only the
+//! removal of an account has more steps. Its first step saves the started
+//! removal in the account record. From then on, the account has no login and no
+//! `sudo` grant, and its identifier stays reserved. [`delete_account`] and the
+//! next change of an account or a group finish the removal.
 //!
 //! Xila has no root login. The operations refuse to remove the last `sudo`
 //! member that can log in from `sudo`, to delete it, or to disable its login,
 //! with [`Error::LastSudoMember`].
 
 use alloc::{format, string::String, vec::Vec};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::MutexGuard};
 use file_system::{Kind, Path, PathOwned, Permissions};
-use users::{
-    GroupIdentifier, UserIdentifier,
-    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
-};
-use virtual_file_system::RemovalMode;
+use users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
+use virtual_file_system::{RemovalMode, SaveMode};
 
 use crate::{
-    ACCOUNT_MUTATIONS, Context, Error, Result, atomic_write,
-    group::{Group, get_group_file_path, read_group_file},
-    hash::hash_new_password,
-    user::{LOGIN_DISABLED_HASH, User, get_user_file_path, read_user_file, temporary_record_path},
+    ACCOUNT_MUTATIONS, Context, Error, Result, check_registry,
+    group::{Group, create_group_locked, get_group_file_path, read_group_file, save_group},
+    lock_accounts,
+    user::{Removal, User, get_user_file_path, read_user, save_new_password, save_user},
 };
-
-/// Temporary file used to replace a group record atomically.
-const TEMPORARY_GROUP_RECORD_PATH: &str = "/system/accounts/.group-replace.tmp";
 
 /// Maximum directory visits per home removal attempt.
 const MAXIMUM_HOME_REMOVAL_STEPS: usize = 4096;
@@ -77,79 +74,84 @@ fn require_root(context: &Context<'_>) -> Result<()> {
     })
 }
 
+/// Start a change: check the caller, take the account lock and finish the
+/// removals that an interruption or an error stopped.
+async fn begin_change(
+    context: &Context<'_>,
+) -> Result<MutexGuard<'static, CriticalSectionRawMutex, ()>> {
+    require_root(context)?;
+    let mutation = lock_accounts(context).await?;
+    let manager = context.users_manager;
+    for identifier in manager.get_users() {
+        // A service has no login and no record.
+        if identifier.is_service() || manager.is_login_disabled(identifier) != Ok(true) {
+            continue;
+        }
+        if let Ok(user) = read_user(context, &mut Vec::new(), identifier).await
+            && let Some(removal) = user.get_removal()
+            && let Err(error) = finish_removal(context, &user, removal).await
+        {
+            log::warning!(
+                "The removal of account {} is not complete: {error}",
+                identifier.as_u16()
+            );
+        }
+    }
+    check_registry(context)?;
+    Ok(mutation)
+}
+
 /// Read the record of a registered account. The caller holds ACCOUNT_MUTATIONS.
-async fn read_account(context: &Context<'_>, name: &str) -> Result<(User, PathOwned)> {
-    let path = get_user_file_path(name).map_err(|_| Error::UnknownAccount)?;
-    let user = match read_user_file(context, &mut Vec::new(), name).await {
-        Ok(user) => user,
-        Err(Error::FileSystem(io_error::Kind::NotFound)) => return Err(Error::UnknownAccount),
-        Err(error) => return Err(error),
+async fn read_stored_account(context: &Context<'_>, name: &str) -> Result<User> {
+    let identifier = match context.users_manager.get_user_identifier(name) {
+        Ok(identifier) if identifier != UserIdentifier::ROOT => identifier,
+        _ => return Err(Error::UnknownAccount),
     };
-    let identifier = user.get_identifier();
-    if identifier == UserIdentifier::ROOT
-        || context.users_manager.get_user_identifier(name) != Ok(identifier)
-    {
+    match read_user(context, &mut Vec::new(), identifier).await {
+        Ok(user) if user.get_name() == name => Ok(user),
+        Ok(_) | Err(Error::FileSystem(io_error::Kind::NotFound)) => Err(Error::UnknownAccount),
+        Err(error) => Err(error),
+    }
+}
+
+/// [`read_stored_account`] for an account that can change: its removal did not start.
+async fn read_account(context: &Context<'_>, name: &str) -> Result<User> {
+    let user = read_stored_account(context, name).await?;
+    if user.get_removal().is_some() {
         return Err(Error::UnknownAccount);
     }
-    Ok((user, path))
+    Ok(user)
 }
 
-/// Read the record of a registered group. The caller holds ACCOUNT_MUTATIONS.
+/// Find a registered group.
+fn find_group(context: &Context<'_>, name: &str) -> Result<GroupIdentifier> {
+    let identifier = context.users_manager.get_group_identifier(name);
+    identifier.map_err(|_| Error::UnknownGroup)
+}
+
+/// Read the record of a shared group. The caller holds ACCOUNT_MUTATIONS.
 async fn read_group(context: &Context<'_>, name: &str) -> Result<Group> {
-    let group = match read_group_file(context, &mut Vec::new(), name).await {
-        Ok(group) => group,
-        Err(Error::InvalidGroupName | Error::FileSystem(io_error::Kind::NotFound)) => {
-            return Err(Error::UnknownGroup);
-        }
-        Err(error) => return Err(error),
-    };
-    if context.users_manager.get_group_identifier(name) != Ok(group.get_identifier()) {
-        return Err(Error::UnknownGroup);
+    match read_group_file(context, &mut Vec::new(), name).await {
+        Err(Error::FileSystem(io_error::Kind::NotFound)) => Err(Error::UnknownGroup),
+        result => result,
     }
-    Ok(group)
 }
 
-/// Replace the record of `user` through its temporary file. `atomic_write`
-/// removes a temporary file that a power cut left behind.
-async fn write_user(context: &Context<'_>, user: &User, path: &Path) -> Result<()> {
-    atomic_write(
-        context,
-        &temporary_record_path(user.get_identifier()),
-        path.as_str(),
-        miniserde::json::to_string(user).as_bytes(),
-    )
-    .await
-}
-
-async fn write_group(context: &Context<'_>, group: &Group) -> Result<()> {
-    let path = get_group_file_path(group.get_name())?;
-    atomic_write(
-        context,
-        TEMPORARY_GROUP_RECORD_PATH,
-        path.as_str(),
-        miniserde::json::to_string(group).as_bytes(),
-    )
-    .await
+/// Whether the group is the private group of an account.
+fn is_primary_group(context: &Context<'_>, group: GroupIdentifier) -> bool {
+    let manager = context.users_manager;
+    let mut users = manager.get_users().into_iter();
+    users.any(|user| manager.get_user_primary_group(user) == Ok(group))
 }
 
 /// Return whether `identifier` is the only `sudo` member that can log in.
-async fn is_last_sudo_member(context: &Context<'_>, identifier: UserIdentifier) -> bool {
+fn is_last_sudo_member(context: &Context<'_>, identifier: UserIdentifier) -> bool {
     let manager = context.users_manager;
-    let can_log_in = async |member: UserIdentifier| {
-        member != UserIdentifier::ROOT && manager.is_login_disabled(member) == Ok(false)
-    };
-    if !manager.is_in_group(identifier, SUDO_GROUP_IDENTIFIER) || !can_log_in(identifier).await {
-        return false;
-    }
-    for member in manager
+    let mut members = manager
         .get_group_users(SUDO_GROUP_IDENTIFIER)
-        .unwrap_or_default()
-    {
-        if member != identifier && can_log_in(member).await {
-            return false;
-        }
-    }
-    true
+        .unwrap_or_default();
+    members.retain(|member| manager.is_login_disabled(*member) == Ok(false));
+    members == [identifier]
 }
 
 /// List the registered accounts in ascending order of identifier.
@@ -166,20 +168,13 @@ pub async fn list_accounts(context: &Context<'_>) -> Result<Vec<Account>> {
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     let manager = context.users_manager;
     let mut accounts = Vec::new();
-    let mut buffer = Vec::new();
     for identifier in manager.get_users() {
         let Ok(name) = manager.get_user_name(identifier) else {
             continue;
         };
-        if identifier == UserIdentifier::ROOT {
-            continue;
-        }
-        let Ok(user) = read_user_file(context, &mut buffer, &name).await else {
+        let Ok(user) = read_stored_account(context, &name).await else {
             continue;
         };
-        if user.get_identifier() != identifier {
-            continue;
-        }
         let primary_group = manager.get_user_primary_group(identifier)?;
         let mut supplementary_groups: Vec<GroupIdentifier> =
             manager.get_user_groups(identifier)?.into_iter().collect();
@@ -232,7 +227,6 @@ pub async fn list_groups(context: &Context<'_>) -> Vec<GroupInformation> {
 /// # Errors
 ///
 /// - `PermissionDenied` - The caller is not root
-/// - `UnknownGroup` - `sudo` is requested and the `sudo` group does not exist
 pub async fn create_account(
     context: &Context<'_>,
     name: &str,
@@ -240,12 +234,7 @@ pub async fn create_account(
     identifier: Option<UserIdentifier>,
     sudo: bool,
 ) -> Result<UserIdentifier> {
-    require_root(context)?;
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    if sudo && read_group(context, SUDO_GROUP_NAME).await?.get_identifier() != SUDO_GROUP_IDENTIFIER
-    {
-        return Err(Error::UnknownGroup);
-    }
+    let _mutation = begin_change(context).await?;
     crate::user::create_user_locked(context, name, password, identifier, sudo).await
 }
 
@@ -262,45 +251,29 @@ pub async fn rename_account(
     current_name: &str,
     new_name: &str,
 ) -> Result<()> {
-    require_root(context)?;
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    if !matches!(
-        context.users_manager.get_user_identifier(current_name),
-        Ok(identifier) if identifier != UserIdentifier::ROOT
-    ) {
-        return Err(Error::UnknownAccount);
-    }
-    crate::user::change_user_name_locked(context, current_name, new_name)
-        .await
-        .map_err(|error| match error {
-            Error::FileSystem(io_error::Kind::NotFound) => Error::UnknownAccount,
-            error => error,
-        })
+    let _mutation = begin_change(context).await?;
+    read_account(context, current_name).await?;
+    crate::user::change_user_name_locked(context, current_name, new_name).await
 }
 
 /// Delete an account, like `userdel`, or `userdel --remove` when `remove_home` is set.
 ///
-/// The operation removes the account from the member list of every group
-/// record, then removes the account record, then the private group. A
-/// private group is removed only when it has no other member. Like `userdel`,
-/// the operation keeps a primary group that account creation did not create. The home is
-/// kept unless `remove_home` is set. A kept home goes to root with mode `0700`,
-/// because a later account can get the same identifier. Files elsewhere keep
-/// the user identifier as owner, and running tasks keep their identity.
-/// When a path in the home is too long, the removal first moves a directory to
-/// the top of the home.
+/// The operation first saves the start of the removal in the account record.
+/// The account then has no login and no `sudo` grant. The operation removes the
+/// account from each shared group, removes the home or gives it to root, and
+/// removes the account record with its private group. A kept home goes to root
+/// with mode `0700`, because a later account can get the same identifier. Files
+/// elsewhere keep the user identifier as owner, and running tasks keep their
+/// identity. When a path in the home is too long, the removal first moves a
+/// directory to the top of the home.
 ///
-/// With `remove_home`, the home is removed first, while the account still
-/// exists, so that an interrupted removal can be retried. If the removal
-/// reaches its work limit, it returns `HomeRemovalIncomplete`: call the
-/// function again. A retry does not help for another error. For example,
-/// `FileSystem(ResourceBusy)` reports a mount point or a directory
-/// that a task holds open.
-/// If a power cut happens after the account record is removed, the private
-/// group stays. [`delete_group`] removes it, and [`create_account`] with the
-/// same name reuses it after the kept home is moved. If a power cut happens
-/// after the home goes to root and before the record is removed, call the
-/// function again without `remove_home`.
+/// After an error or a power cut, the account stays without a login. Call the
+/// function again to finish the removal. The next change of an account or a
+/// group also finishes it. The first call decides if the home stays. If the
+/// removal of the home reaches its work limit, the function returns
+/// `HomeRemovalIncomplete`: call it again. A new attempt does not help for each
+/// error. For example, `FileSystem(ResourceBusy)` reports a mount point or a
+/// directory that a task holds open.
 ///
 /// # Errors
 ///
@@ -311,58 +284,89 @@ pub async fn rename_account(
 ///   directory owned by the account. Nothing is changed.
 /// - `HomeRemovalIncomplete` - The removal reached its work limit
 /// - `FileSystem` - The home, an entry in it or a record cannot be removed or
-///   written, or a kept home cannot go to root. In the last case the account
-///   stays, without its supplementary groups. Call the function again.
+///   written, or a kept home cannot go to root
 pub async fn delete_account(context: &Context<'_>, name: &str, remove_home: bool) -> Result<()> {
     require_root(context)?;
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    let (user, path) = read_account(context, name).await?;
+    let _mutation = lock_accounts(context).await?;
+    let mut user = read_stored_account(context, name).await?;
     let identifier = user.get_identifier();
-    if is_last_sudo_member(context, identifier).await {
-        return Err(Error::LastSudoMember);
-    }
+    let removal = match user.get_removal() {
+        Some(removal) => removal,
+        None => {
+            if is_last_sudo_member(context, identifier) {
+                return Err(Error::LastSudoMember);
+            }
+            let removal = if remove_home {
+                if !owns_home(context, &user).await?.unwrap_or(true) {
+                    return Err(Error::UserHomeAlreadyUsed);
+                }
+                Removal::WithHome
+            } else {
+                Removal::KeepingHome
+            };
+            user.start_removal(removal);
+            save_user(context, &user, SaveMode::Replace).await?;
+            let manager = context.users_manager;
+            manager.set_login_disabled(identifier, true)?;
+            manager.remove_from_group(identifier, SUDO_GROUP_IDENTIFIER)?;
+            removal
+        }
+    };
+    finish_removal(context, &user, removal).await
+}
+
+/// Do the steps after the start of a removal. Each step can run again.
+async fn finish_removal(context: &Context<'_>, user: &User, removal: Removal) -> Result<()> {
     let manager = context.users_manager;
-    let virtual_file_system = context.virtual_file_system;
-
-    if remove_home {
-        remove_home_directory(context, user.get_home(), identifier).await?;
-    }
-
-    let primary_group = user.get_primary_group();
-    let groups = manager.get_user_groups(identifier)?;
-    let mut buffer = Vec::new();
-    for group_identifier in groups {
-        if group_identifier == primary_group {
+    let identifier = user.get_identifier();
+    for group_identifier in manager.get_user_groups(identifier)? {
+        if group_identifier == user.get_primary_group() {
             continue;
         }
-        let Ok(group_name) = manager.get_group_name(group_identifier) else {
-            continue;
-        };
-        let mut group = match read_group_file(context, &mut buffer, &group_name).await {
-            Ok(group) => group,
-            // The membership comes from the account record or a group
-            // registered without a record.
-            Err(Error::FileSystem(io_error::Kind::NotFound)) => continue,
+        match read_group(context, &manager.get_group_name(group_identifier)?).await {
+            Ok(mut group) => {
+                if remove_member(&mut group, identifier) {
+                    save_group(context, &group, SaveMode::Replace).await?;
+                }
+            }
+            // Without a record, only the memory has the member.
+            Err(Error::UnknownGroup) => {}
             Err(error) => return Err(error),
-        };
-        if remove_member(&mut group, identifier) {
-            write_group(context, &group).await?;
         }
-        // The account record may still grant sudo. Removing the user
-        // clears that membership after the record is gone.
-        if group_identifier != SUDO_GROUP_IDENTIFIER || !user.has_sudo_grant() {
-            manager.remove_from_group(identifier, group_identifier)?;
-        }
+        manager.remove_from_group(identifier, group_identifier)?;
     }
 
     // Before the identifier is free for another account.
-    if !remove_home {
-        keep_home_for_root(context, user.get_home(), identifier).await?;
+    if owns_home(context, user).await? == Some(true) {
+        let home = Path::from_str(user.get_home());
+        match removal {
+            Removal::WithHome => remove_home_directory(context, home).await?,
+            Removal::KeepingHome => keep_home_for_root(context, home).await?,
+        }
     }
-    virtual_file_system.remove(context.task, &path).await?;
-    manager.remove_user(identifier)?;
+    let path = get_user_file_path(identifier);
+    context
+        .virtual_file_system
+        .remove(context.task, &path.as_str())
+        .await?;
+    manager.remove_user(identifier).map_err(Error::Users)
+}
 
-    remove_private_group(context, primary_group, identifier).await
+/// Whether the recorded home is a directory of the account. `None`: no entry
+/// has this path.
+async fn owns_home(context: &Context<'_>, user: &User) -> Result<Option<bool>> {
+    let home = Path::from_str(user.get_home());
+    match context
+        .virtual_file_system
+        .get_link_statistics_for_task(context.task, &home)
+        .await
+    {
+        Ok(statistics) => Ok(Some(
+            statistics.kind == Kind::Directory && statistics.user == user.get_identifier(),
+        )),
+        Err(io_error::Kind::NotFound) => Ok(None),
+        Err(error) => Err(Error::FileSystem(error)),
+    }
 }
 
 fn remove_member(group: &mut Group, identifier: UserIdentifier) -> bool {
@@ -372,57 +376,11 @@ fn remove_member(group: &mut Group, identifier: UserIdentifier) -> bool {
     users.len() != length
 }
 
-async fn remove_private_group(
-    context: &Context<'_>,
-    primary_group: GroupIdentifier,
-    identifier: UserIdentifier,
-) -> Result<()> {
-    let manager = context.users_manager;
-    let Ok(group_name) = manager.get_group_name(primary_group) else {
-        return Ok(());
-    };
-    let group = match read_group_file(context, &mut Vec::new(), &group_name).await {
-        Ok(group) => group,
-        Err(Error::FileSystem(io_error::Kind::NotFound)) => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    // Keep a shared primary group, and a private group with other members.
-    if !group.is_private()
-        || group.get_identifier().as_u16() != identifier.as_u16()
-        || !group.get_users().is_empty()
-        || !manager
-            .get_group_users(primary_group)
-            .unwrap_or_default()
-            .is_empty()
-    {
-        return Ok(());
-    }
-    let path = get_group_file_path(&group_name)?;
-    context
-        .virtual_file_system
-        .remove(context.task, &path)
-        .await?;
-    manager.remove_group(primary_group).map_err(Error::Users)
-}
-
 /// Give a kept home to root. Without search permission on the home, nobody
 /// else reaches the files in it, so the files keep their owners.
-async fn keep_home_for_root(
-    context: &Context<'_>,
-    home: &str,
-    identifier: UserIdentifier,
-) -> Result<()> {
+async fn keep_home_for_root(context: &Context<'_>, home: &Path) -> Result<()> {
     let virtual_file_system = context.virtual_file_system;
     let task = context.task;
-    let home = Path::from_str(home);
-    match virtual_file_system
-        .get_link_statistics_for_task(task, &home)
-        .await
-    {
-        Ok(statistics) if statistics.kind == Kind::Directory && statistics.user == identifier => {}
-        Ok(_) | Err(io_error::Kind::NotFound) => return Ok(()),
-        Err(error) => return Err(Error::FileSystem(error)),
-    }
     // The owner changes last, so that a retry does both changes again.
     virtual_file_system
         .set_permissions(task, home, Permissions::USER_FULL)
@@ -439,24 +397,9 @@ async fn keep_home_for_root(
 }
 
 /// Remove a home directory and keep all descendant lookups beneath it.
-async fn remove_home_directory(
-    context: &Context<'_>,
-    home: &str,
-    identifier: UserIdentifier,
-) -> Result<()> {
+async fn remove_home_directory(context: &Context<'_>, home: &Path) -> Result<()> {
     let virtual_file_system = context.virtual_file_system;
     let task = context.task;
-    let home = Path::from_str(home);
-    match virtual_file_system
-        .get_link_statistics_for_task(task, &home)
-        .await
-    {
-        Ok(statistics) if statistics.kind == Kind::Directory && statistics.user == identifier => {}
-        Ok(_) => return Err(Error::UserHomeAlreadyUsed),
-        Err(io_error::Kind::NotFound) => return Ok(()),
-        Err(error) => return Err(Error::FileSystem(error)),
-    }
-
     // Reopen after each removal because directory positions can change.
     // Keep only the current relative path and one open directory. The path is
     // empty for the home, so that it adds nothing to an absolute path.
@@ -580,22 +523,19 @@ pub async fn set_password(context: &Context<'_>, name: &str, password: &str) -> 
     if password.is_empty() {
         return Err(Error::EmptyPassword);
     }
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    let (mut user, path) = read_account(context, name).await?;
-    let virtual_file_system = context.virtual_file_system;
-    let new = hash_new_password(virtual_file_system, context.task, password).await?;
-    user.set_hash(new.hash);
-    user.set_salt(new.salt);
-    write_user(context, &user, &path).await?;
+    let _mutation = begin_change(context).await?;
+    let user = read_account(context, name).await?;
+    let identifier = user.get_identifier();
+    save_new_password(context, user, password).await?;
     context
         .users_manager
-        .set_login_disabled(user.get_identifier(), false)
+        .set_login_disabled(identifier, false)
         .map_err(Error::Users)
 }
 
 /// Disable the login of an account, like `usermod --lock`.
 ///
-/// The account record gets the reserved [`LOGIN_DISABLED_HASH`], so the
+/// The account record gets the reserved [`crate::user::LOGIN_DISABLED_HASH`], so the
 /// password is discarded: [`set_password`] enables the login again with a
 /// new password. The account keeps its files and its group membership.
 ///
@@ -606,19 +546,17 @@ pub async fn set_password(context: &Context<'_>, name: &str, password: &str) -> 
 /// - `LastSudoMember` - The account is the last `sudo` member that can log in
 /// - File system errors
 pub async fn disable_login(context: &Context<'_>, name: &str) -> Result<()> {
-    require_root(context)?;
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    let (mut user, path) = read_account(context, name).await?;
+    let _mutation = begin_change(context).await?;
+    let mut user = read_account(context, name).await?;
     if user.is_login_disabled() {
         return Ok(());
     }
     let identifier = user.get_identifier();
-    if is_last_sudo_member(context, identifier).await {
+    if is_last_sudo_member(context, identifier) {
         return Err(Error::LastSudoMember);
     }
-    user.set_hash(LOGIN_DISABLED_HASH.into());
-    user.set_salt(String::new());
-    write_user(context, &user, &path).await?;
+    user.disable_login();
+    save_user(context, &user, SaveMode::Replace).await?;
     context
         .users_manager
         .set_login_disabled(identifier, true)
@@ -639,11 +577,11 @@ pub async fn create_group(
     name: &str,
     identifier: Option<GroupIdentifier>,
 ) -> Result<GroupIdentifier> {
-    require_root(context)?;
+    let _mutation = begin_change(context).await?;
     if !users::names::is_valid_user_name(name) {
         return Err(Error::InvalidGroupName);
     }
-    crate::group::create_group(context, name, identifier).await
+    create_group_locked(context, name, identifier).await
 }
 
 /// Delete a group, like `groupdel`. Its supplementary members lose the membership.
@@ -658,23 +596,24 @@ pub async fn create_group(
 /// - `PrimaryGroup` - The group is the primary group of an account
 /// - File system errors
 pub async fn delete_group(context: &Context<'_>, name: &str) -> Result<()> {
-    require_root(context)?;
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    let group = read_group(context, name).await?;
-    let identifier = group.get_identifier();
+    let _mutation = begin_change(context).await?;
+    let identifier = find_group(context, name)?;
     if matches!(identifier, GroupIdentifier::ROOT | SUDO_GROUP_IDENTIFIER) {
         return Err(Error::ReservedGroup);
     }
-    let manager = context.users_manager;
-    for user in manager.get_users() {
-        if manager.get_user_primary_group(user) == Ok(identifier) {
-            return Err(Error::PrimaryGroup);
-        }
+    if is_primary_group(context, identifier) {
+        return Err(Error::PrimaryGroup);
     }
-    context
+    let path = get_group_file_path(name)?;
+    let removed = context
         .virtual_file_system
-        .remove(context.task, &get_group_file_path(name)?)
-        .await?;
+        .remove(context.task, &path)
+        .await;
+    match removed {
+        Err(io_error::Kind::NotFound) => return Err(Error::UnknownGroup),
+        result => result?,
+    }
+    let manager = context.users_manager;
     for member in manager.get_group_users(identifier).unwrap_or_default() {
         manager.remove_from_group(member, identifier)?;
     }
@@ -692,37 +631,58 @@ pub async fn delete_group(context: &Context<'_>, name: &str) -> Result<()> {
 /// - `PermissionDenied` - The caller is not root
 /// - `UnknownAccount`, `UnknownGroup` - The account or the group does not exist
 /// - `ReservedGroup` - The group is the root group
+/// - `PrimaryGroup` - The group is the private group of another account
 /// - File system errors
 pub async fn add_group_member(
     context: &Context<'_>,
     group_name: &str,
     account_name: &str,
 ) -> Result<()> {
-    require_root(context)?;
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    let (mut user, path) = read_account(context, account_name).await?;
-    let mut group = read_group(context, group_name).await?;
-    let identifier = user.get_identifier();
-    let group_identifier = group.get_identifier();
-    if group_identifier == GroupIdentifier::ROOT {
+    let _mutation = begin_change(context).await?;
+    let user = read_account(context, account_name).await?;
+    let group = find_group(context, group_name)?;
+    if group == GroupIdentifier::ROOT {
         return Err(Error::ReservedGroup);
     }
-    if group_identifier == user.get_primary_group() {
+    if context
+        .users_manager
+        .is_in_group(user.get_identifier(), group)
+    {
         return Ok(());
     }
-    if group_identifier == SUDO_GROUP_IDENTIFIER {
-        if !user.has_sudo_grant() {
-            user.set_sudo_grant(true);
-            write_user(context, &user, &path).await?;
+    save_membership(context, user, group, group_name, true).await
+}
+
+/// Save that `user` is a member of `group`, or that it is not. For `sudo`, the
+/// account record stores this. Another group lists its members in its record.
+async fn save_membership(
+    context: &Context<'_>,
+    mut user: User,
+    group: GroupIdentifier,
+    group_name: &str,
+    member: bool,
+) -> Result<()> {
+    let manager = context.users_manager;
+    let identifier = user.get_identifier();
+    if group == SUDO_GROUP_IDENTIFIER {
+        user.set_sudo_grant(member);
+        save_user(context, &user, SaveMode::Replace).await?;
+    } else if is_primary_group(context, group) {
+        return Err(Error::PrimaryGroup);
+    } else {
+        let mut record = read_group(context, group_name).await?;
+        remove_member(&mut record, identifier);
+        if member {
+            record.get_users_mut().push(identifier.as_u16());
         }
-    } else if !group.get_users().contains(&identifier) {
-        group.get_users_mut().push(identifier.as_u16());
-        write_group(context, &group).await?;
+        save_group(context, &record, SaveMode::Replace).await?;
     }
-    context
-        .users_manager
-        .add_to_group(identifier, group_identifier)
-        .map_err(Error::Users)
+    if member {
+        manager.add_to_group(identifier, group)?;
+    } else {
+        manager.remove_from_group(identifier, group)?;
+    }
+    Ok(())
 }
 
 /// Remove an account from a group, like `gpasswd --delete`.
@@ -741,29 +701,18 @@ pub async fn remove_group_member(
     group_name: &str,
     account_name: &str,
 ) -> Result<()> {
-    require_root(context)?;
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    let (mut user, path) = read_account(context, account_name).await?;
-    let mut group = read_group(context, group_name).await?;
+    let _mutation = begin_change(context).await?;
+    let user = read_account(context, account_name).await?;
+    let group = find_group(context, group_name)?;
     let identifier = user.get_identifier();
-    let group_identifier = group.get_identifier();
-    if group_identifier == user.get_primary_group() {
+    if group == user.get_primary_group() {
         return Err(Error::PrimaryGroup);
     }
-    if group_identifier == SUDO_GROUP_IDENTIFIER {
-        if is_last_sudo_member(context, identifier).await {
-            return Err(Error::LastSudoMember);
-        }
-        if user.has_sudo_grant() {
-            user.set_sudo_grant(false);
-            write_user(context, &user, &path).await?;
-        }
+    if !context.users_manager.is_in_group(identifier, group) {
+        return Ok(());
     }
-    if remove_member(&mut group, identifier) {
-        write_group(context, &group).await?;
+    if group == SUDO_GROUP_IDENTIFIER && is_last_sudo_member(context, identifier) {
+        return Err(Error::LastSudoMember);
     }
-    context
-        .users_manager
-        .remove_from_group(identifier, group_identifier)
-        .map_err(Error::Users)
+    save_membership(context, user, group, group_name, false).await
 }
