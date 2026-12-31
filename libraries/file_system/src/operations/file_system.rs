@@ -3,6 +3,11 @@ use crate::{
 };
 use io_error::Result;
 
+/// The largest contents of [`FileSystemOperations::save_file`], in bytes.
+///
+/// A save writes its contents in one call that does not yield.
+pub const MAXIMUM_SAVE_SIZE: usize = 4096;
+
 pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOperations {
     /// Report whether this mount uses the given block device as its backing storage.
     /// Block-backed implementations must provide this check when storage formatting is enabled.
@@ -116,19 +121,49 @@ pub trait FileSystemOperations: FileOperations + DirectoryOperations + MountOper
     /// mask already intersected with [`Self::writable_attributes`]. The backend
     /// must apply or ignore the full mask at creation: the caller no longer
     /// rewrites fields afterwards. An empty mask persists the backend defaults.
-    ///
-    /// LittleFS costs two commits for a directory: the entry commit, then the
-    /// attributes commit (`lfs_mkdir` has no attribute configuration).
     fn create_directory(&self, path: &Path, attributes: &Attributes) -> Result<()>;
 
     /// Create a regular file at `path`, persisting `attributes` with the new
     /// entry in the same commit as the entry creation where the backend can.
-    ///
-    /// LittleFS costs two commits for a file: the entry commit, then the
-    /// struct+attributes commit, which carries the custom attributes
-    /// atomically with the file through `lfs_file_config.attrs`. See
-    /// [`Self::create_directory`] for the mask contract.
+    /// See [`Self::create_directory`] for the mask contract.
     fn create_file(&self, path: &Path, attributes: &Attributes) -> Result<()>;
+
+    /// Create or replace the regular file at `path` in one step: a power cut
+    /// leaves the previous entry or the complete new one, with `contents` and
+    /// with `attributes`.
+    ///
+    /// For a replacement, the fields of `attributes` that the mask selects
+    /// replace the stored ones, and the others stay. With `exclusive`, an
+    /// existing entry is an error. A file that is open for reading keeps the
+    /// previous contents until it closes.
+    ///
+    /// A backend that cannot give this guarantee keeps the default
+    /// implementation. It must not write the file in several steps instead.
+    ///
+    /// # Errors
+    ///
+    /// - [`io_error::Kind::Unsupported`]: the backend has no such operation.
+    /// - [`io_error::Kind::AlreadyExists`]: `exclusive` is set and the path
+    ///   has an entry.
+    /// - [`io_error::Kind::IsADirectory`], [`io_error::Kind::InvalidArgument`]:
+    ///   the entry is not a regular file, or `attributes` gives another kind.
+    /// - [`io_error::Kind::ResourceBusy`]: the file is open for writing.
+    /// - [`io_error::Kind::FileTooLarge`]: `contents` has more than
+    ///   [`MAXIMUM_SAVE_SIZE`] bytes.
+    /// - [`io_error::Kind::InvalidState`]: the device failed and the entry
+    ///   could not be read back. The volume holds the previous or the new
+    ///   state: read the file again before you rely on one of them.
+    /// - Each other error, also [`io_error::Kind::NoSpace`] and an error of
+    ///   the device: the volume holds the previous state.
+    fn save_file(
+        &self,
+        _path: &Path,
+        _attributes: &Attributes,
+        _contents: &[u8],
+        _exclusive: bool,
+    ) -> Result<()> {
+        Err(io_error::Kind::Unsupported)
+    }
 
     /// Remove a file or directory from the file system.
     ///

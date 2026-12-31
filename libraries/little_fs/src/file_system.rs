@@ -505,61 +505,6 @@ impl FileSystem {
         self.operation_with_mount(|mount| operation(&mut mount.native))
     }
 
-    /// Create or replace the regular file at `path` with `contents` and
-    /// `attributes`, so that a power cut leaves the previous entry or the
-    /// complete new one. LittleFS writes the data to new blocks, then stores
-    /// the name, the structure and the attributes in one commit.
-    ///
-    /// For a replacement, the fields of `attributes` that the mask selects
-    /// replace the stored ones, and the others stay. With `exclusive`, an
-    /// existing entry is an error. A file that is open for reading keeps the
-    /// previous contents until it closes.
-    ///
-    /// # Errors
-    ///
-    /// - [`io_error::Kind::AlreadyExists`]: `exclusive` is set and the path
-    ///   has an entry.
-    /// - [`io_error::Kind::IsADirectory`], [`io_error::Kind::InvalidArgument`]:
-    ///   the entry is not a regular file, or `attributes` gives another kind.
-    /// - [`io_error::Kind::ResourceBusy`]: the file is open for writing.
-    /// - [`io_error::Kind::FileTooLarge`]: `contents` has more than
-    ///   [`crate::MAXIMUM_SAVE_SIZE`] bytes.
-    /// - [`io_error::Kind::InvalidState`]: the device failed and the entry
-    ///   could not be read back. The volume holds the previous or the new
-    ///   state: read the file again before you rely on one of them.
-    /// - Each other error, also [`io_error::Kind::NoSpace`] and an error of
-    ///   the device: the volume holds the previous state.
-    ///
-    /// # Errors of the device
-    ///
-    /// An error before the commit, for example a failed read of the lookup
-    /// or of the data blocks, means the previous state. The mount continues.
-    ///
-    /// An error after the start of the commit does not tell the state. A
-    /// second mount of the volume then reads the entry: the result is `Ok`
-    /// when the volume holds the new state. The file system mounts the volume
-    /// again before the next operation, also after `Ok`. The files and the
-    /// directories that are open at that time go to the new mount
-    /// (xila-project/core#1629):
-    ///
-    /// - A file without write access continues to read the contents that it
-    ///   had.
-    /// - A file with write access returns [`io_error::Kind::InputOutput`] for
-    ///   each read, write, position change, flush and attribute change. Its
-    ///   close returns that error when the file had data that the volume did
-    ///   not get.
-    /// - A directory returns [`io_error::Kind::InputOutput`] for each read,
-    ///   rewind and position operation. The program must open it again.
-    pub fn save_file(
-        &self,
-        path: &Path,
-        attributes: &Attributes,
-        contents: &[u8],
-        exclusive: bool,
-    ) -> Result<()> {
-        self.operation_with_mount(|mount| mount.save_file(path, attributes, contents, exclusive))
-    }
-
     /// Create an entry without Xila attributes: a file with `content`, or a
     /// directory when `content` is `None`. Firmware that wrote the attributes
     /// after the entry can leave this state on a disk.
@@ -851,6 +796,39 @@ impl FileSystemOperations for FileSystem {
 
     fn create_file(&self, path: &Path, attributes: &Attributes) -> Result<()> {
         self.operation_with_mount(|mount| mount.save_file(path, attributes, &[], true))
+    }
+
+    /// LittleFS writes the data to new blocks, then stores the name, the
+    /// structure and the attributes in one commit.
+    ///
+    /// # Errors of the device
+    ///
+    /// An error before the commit, for example a failed read of the lookup
+    /// or of the data blocks, means the previous state. The mount continues.
+    ///
+    /// An error after the start of the commit does not tell the state. A
+    /// second mount of the volume then reads the entry: the result is `Ok`
+    /// when the volume holds the new state. The file system mounts the volume
+    /// again before the next operation, also after `Ok`. The files and the
+    /// directories that are open at that time go to the new mount
+    /// (xila-project/core#1629):
+    ///
+    /// - A file without write access continues to read the contents that it
+    ///   had.
+    /// - A file with write access returns [`io_error::Kind::InputOutput`] for
+    ///   each read, write, position change, flush and attribute change. Its
+    ///   close returns that error when the file had data that the volume did
+    ///   not get.
+    /// - A directory returns [`io_error::Kind::InputOutput`] for each read,
+    ///   rewind and position operation. The program must open it again.
+    fn save_file(
+        &self,
+        path: &Path,
+        attributes: &Attributes,
+        contents: &[u8],
+        exclusive: bool,
+    ) -> Result<()> {
+        self.operation_with_mount(|mount| mount.save_file(path, attributes, contents, exclusive))
     }
 
     fn get_attributes(&self, path: &Path, attributes: &mut Attributes) -> Result<()> {

@@ -16,6 +16,7 @@ io_error.workspace = true
 [target.'cfg(any(target_family = "unix", target_family = "windows"))'.dependencies]
 file_system = { workspace = true }
 log = { workspace = true }
+shared = { workspace = true }
 time = { workspace = true }
 users = { workspace = true }
 getrandom = "0.4"

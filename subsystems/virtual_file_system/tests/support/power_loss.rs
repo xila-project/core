@@ -1,7 +1,7 @@
-//! Power-cut sweep through the VFS: a fault-injecting block device stops
-//! writes after every possible number of program operations during a file
-//! create and a directory create, the file system is remounted, and the entry
-//! must be absent or complete with the requested owner and permissions. An
+//! Power-cut sweep through the VFS: the power is cut at each program and erase
+//! operation of a file create and a directory create, the file system is
+//! remounted, and the entry must be absent or complete with the requested
+//! owner and permissions. An
 //! entry without attributes from an older volume must stay removable through
 //! the VFS (as root and as the parent owner) and replaceable by a create.
 
@@ -9,109 +9,21 @@ use core::assert_matches;
 
 use super::*;
 use alloc::vec;
-use file_system::{
-    ControlCommand, DirectBaseOperations, DirectBlockDevice, MountOperations, Permissions, Size,
-};
+use file_system::{MountOperations, Permissions, Size};
 use io_error::Kind;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use testing_support::{PowerCutDevice, check_each_power_cut};
 use virtual_file_system::{File, ItemStatic, MountOptions, VirtualFileSystem};
 
-/// In-memory flash-like device: program operations are counted, and after
-/// `fail_after` of them writes and erases fail, simulating a power loss.
-struct FaultDevice {
-    inner: &'static MemoryDevice<512>,
-    progs: AtomicUsize,
-    fail_after: AtomicUsize,
-    failed: AtomicBool,
+const DEVICE_SIZE: usize = 512 * 1024;
+
+/// A device with an empty LittleFS volume. A first mount wrote the attributes
+/// of the root.
+pub(super) fn formatted_device() -> &'static PowerCutDevice {
+    let device = PowerCutDevice::new(vec![0; DEVICE_SIZE]);
+    little_fs::FileSystem::new_format(device, options()).unwrap();
+    device
 }
-
-impl FaultDevice {
-    fn new() -> &'static Self {
-        Box::leak(Box::new(Self {
-            inner: MemoryDevice::<512>::new_static(1024 * 512),
-            progs: AtomicUsize::new(0),
-            fail_after: AtomicUsize::new(usize::MAX),
-            failed: AtomicBool::new(false),
-        }))
-    }
-
-    fn reset_progs(&self) {
-        self.progs.store(0, Ordering::SeqCst);
-    }
-
-    fn progs(&self) -> usize {
-        self.progs.load(Ordering::SeqCst)
-    }
-
-    fn fail_after(&self, count: usize) {
-        self.fail_after.store(count, Ordering::SeqCst);
-    }
-
-    fn allow_all(&self) {
-        self.fail_after.store(usize::MAX, Ordering::SeqCst);
-        self.failed.store(false, Ordering::SeqCst);
-    }
-}
-
-impl DirectBaseOperations for FaultDevice {
-    fn read(
-        &self,
-        context: &mut core::task::Context<'_>,
-        buffer: &mut [u8],
-        position: Size,
-    ) -> core::task::Poll<io_error::Result<usize>> {
-        self.inner.read(context, buffer, position)
-    }
-
-    fn write(
-        &self,
-        context: &mut core::task::Context<'_>,
-        buffer: &[u8],
-        position: Size,
-    ) -> core::task::Poll<io_error::Result<usize>> {
-        let count = self.progs.fetch_add(1, Ordering::SeqCst) + 1;
-        if self.failed.load(Ordering::SeqCst) || count > self.fail_after.load(Ordering::SeqCst) {
-            self.failed.store(true, Ordering::SeqCst);
-            return core::task::Poll::Ready(Err(Kind::InputOutput));
-        }
-        self.inner.write(context, buffer, position)
-    }
-
-    fn flush(
-        &self,
-        context: &mut core::task::Context<'_>,
-    ) -> core::task::Poll<io_error::Result<()>> {
-        self.inner.flush(context)
-    }
-
-    fn control(
-        &self,
-        context: &mut core::task::Context<'_>,
-        command: file_system::ControlCommandIdentifier,
-        input: &shared::AnyByLayout,
-        output: &mut shared::AnyByLayout,
-    ) -> core::task::Poll<io_error::Result<()>> {
-        if command == file_system::block_device::ERASE::IDENTIFIER {
-            // After the power cut, erases fail too. An erase is not a program
-            // operation: zero the block directly on the inner device so it
-            // does not count towards the program count.
-            if self.failed.load(Ordering::SeqCst) {
-                return core::task::Poll::Ready(Err(Kind::InputOutput));
-            }
-            let range = file_system::block_device::ERASE::cast_input(input)?;
-            let block = vec![0u8; range.size as usize];
-            return match self.inner.write(context, &block, range.position) {
-                core::task::Poll::Ready(Ok(_)) => core::task::Poll::Ready(Ok(())),
-                core::task::Poll::Ready(Err(error)) => core::task::Poll::Ready(Err(error)),
-                core::task::Poll::Pending => core::task::Poll::Pending,
-            };
-        }
-        self.inner.control(context, command, input, output)
-    }
-}
-
-impl MountOperations for FaultDevice {}
-impl DirectBlockDevice for FaultDevice {}
 
 fn options() -> little_fs::Options {
     little_fs::Options::new(256)
@@ -128,19 +40,34 @@ fn set_clock(time_manager: &time::Manager<'static>, seconds: i128) {
         .unwrap();
 }
 
-async fn spawn(
-    device: &'static FaultDevice,
+pub(super) async fn spawn(
+    device: &'static PowerCutDevice,
+) -> (
+    TaskIdentifier,
+    &'static VirtualFileSystem,
+    &'static task::Manager,
+) {
+    spawn_at(device, Some(1_000)).await
+}
+
+/// Mount `device`. The clock gives `seconds`, or has no UTC.
+pub(super) async fn spawn_at(
+    device: &'static PowerCutDevice,
+    seconds: Option<i128>,
 ) -> (
     TaskIdentifier,
     &'static VirtualFileSystem,
     &'static task::Manager,
 ) {
     let time_manager = Box::leak(Box::new(time::Manager::unsynchronized()));
-    set_clock(time_manager, 1_000);
+    if let Some(seconds) = seconds {
+        set_clock(time_manager, seconds);
+    }
     let task_manager = Box::leak(Box::new(task::Manager::new()));
     let users_manager = Box::leak(Box::new(users::Manager::new()));
     if !log::is_initialized() {
-        log::initialize(&testing_support::logger::Logger).unwrap();
+        // Another test can initialize it first.
+        let _ = log::initialize(&testing_support::logger::Logger);
     }
     let task = task_manager.get_current_task_identifier().await;
     let file_system = little_fs::FileSystem::new(device, options()).unwrap();
@@ -195,121 +122,87 @@ fn exclusive_create_flags() -> Flags {
 
 #[task::test]
 async fn power_cut_during_file_create_leaves_no_entry_or_a_complete_one() {
-    // Program operations a VFS file create needs on a freshly mounted device.
-    let probe = FaultDevice::new();
-    little_fs::FileSystem::format(probe, options()).unwrap();
-    let (task, virtual_file_system, _) = spawn(probe).await;
-    probe.reset_progs();
-    let file = File::open(
-        virtual_file_system,
-        task,
-        "/probe",
-        exclusive_create_flags(),
-    )
-    .await
-    .unwrap();
-    file.close(virtual_file_system).await.unwrap();
-    let total = probe.progs();
-    // One commit of the total reserves inodes.
-    assert_eq!(total, 2);
-
-    for cut in 0..=total {
-        let device = FaultDevice::new();
-        little_fs::FileSystem::format(device, options()).unwrap();
-        let (task, virtual_file_system, _) = spawn(device).await;
-        device.reset_progs();
-        device.fail_after(cut);
-        if let Ok(file) =
-            File::open(virtual_file_system, task, "/cut", exclusive_create_flags()).await
-        {
-            let _ = file.close(virtual_file_system).await;
-        }
-        // Simulate the power loss: the leaked VFS is never dropped, so no
-        // unmount runs and no further writes happen. The power comes back
-        // for the remount.
-        device.allow_all();
-
-        let (task, virtual_file_system, _) = spawn(device).await;
-        match classify(
-            virtual_file_system,
-            "/cut",
-            file_system::Kind::File,
-            Permissions::FILE_DEFAULT,
-        )
-        .await
-        {
-            CutState::Absent => {}
-            CutState::Complete => {
-                // An exclusive create over a complete entry still fails.
-                assert_matches!(
-                    File::open(virtual_file_system, task, "/cut", exclusive_create_flags()).await,
-                    Err(Kind::AlreadyExists)
-                );
+    let operations = check_each_power_cut(
+        &formatted_device().image(),
+        async |device| {
+            let (task, virtual_file_system, _) = spawn(device).await;
+            if let Ok(file) =
+                File::open(virtual_file_system, task, "/cut", exclusive_create_flags()).await
+            {
+                let _ = file.close(virtual_file_system).await;
             }
-            CutState::AttributeLess => panic!("cut {cut}: an entry without attributes"),
-        }
-    }
+        },
+        async |device, was_cut| {
+            let (task, virtual_file_system, _) = spawn(device).await;
+            match classify(
+                virtual_file_system,
+                "/cut",
+                file_system::Kind::File,
+                Permissions::FILE_DEFAULT,
+            )
+            .await
+            {
+                CutState::Absent => assert!(was_cut),
+                CutState::Complete => {
+                    // An exclusive create over a complete entry still fails.
+                    assert_matches!(
+                        File::open(virtual_file_system, task, "/cut", exclusive_create_flags())
+                            .await,
+                        Err(Kind::AlreadyExists)
+                    );
+                }
+                CutState::AttributeLess => panic!("an entry without attributes"),
+            }
+        },
+    )
+    .await;
+    // One commit reserves inodes.
+    assert_eq!(operations, 2);
 }
 
 #[task::test]
 async fn power_cut_during_directory_create_leaves_no_entry_or_a_complete_one() {
-    let probe = FaultDevice::new();
-    little_fs::FileSystem::format(probe, options()).unwrap();
-    let (task, virtual_file_system, _) = spawn(probe).await;
-    probe.reset_progs();
-    virtual_file_system
-        .create_directory(task, &Path::new("/probe"))
-        .await
-        .unwrap();
-    let total = probe.progs();
-
-    for cut in 0..=total {
-        let device = FaultDevice::new();
-        little_fs::FileSystem::format(device, options()).unwrap();
-        let (task, virtual_file_system, _) = spawn(device).await;
-        device.reset_progs();
-        device.fail_after(cut);
-        let _ = virtual_file_system
-            .create_directory(task, &Path::new("/cut"))
-            .await;
-        // Simulate the power loss: the leaked VFS is never dropped, so no
-        // unmount runs and no further writes happen. The power comes back
-        // for the remount.
-        device.allow_all();
-
-        let (task, virtual_file_system, _) = spawn(device).await;
-        match classify(
-            virtual_file_system,
-            "/cut",
-            file_system::Kind::Directory,
-            Permissions::DIRECTORY_DEFAULT,
-        )
-        .await
-        {
-            CutState::Absent => {}
-            CutState::Complete => {
-                assert_eq!(
-                    virtual_file_system
-                        .create_directory(task, &Path::new("/cut"))
-                        .await,
-                    Err(Kind::AlreadyExists)
-                );
+    let path = Path::new("/cut");
+    let operations = check_each_power_cut(
+        &formatted_device().image(),
+        async |device| {
+            let (task, virtual_file_system, _) = spawn(device).await;
+            let _ = virtual_file_system.create_directory(task, &path).await;
+        },
+        async |device, was_cut| {
+            let (task, virtual_file_system, _) = spawn(device).await;
+            match classify(
+                virtual_file_system,
+                "/cut",
+                file_system::Kind::Directory,
+                Permissions::DIRECTORY_DEFAULT,
+            )
+            .await
+            {
+                CutState::Absent => assert!(was_cut),
+                CutState::Complete => {
+                    assert_eq!(
+                        virtual_file_system.create_directory(task, &path).await,
+                        Err(Kind::AlreadyExists)
+                    );
+                }
+                CutState::AttributeLess => panic!("an entry without attributes"),
             }
-            CutState::AttributeLess => panic!("cut {cut}: an entry without attributes"),
-        }
-    }
+        },
+    )
+    .await;
+    assert!(operations > 0);
 }
 
 /// A device with the file `path` without attributes. A power cut left this state
 /// before a creation was one commit, and a volume can still have it.
-fn device_with_attribute_less_file(path: &str) -> &'static FaultDevice {
-    let device = FaultDevice::new();
-    little_fs::FileSystem::format(device, options()).unwrap();
+pub(super) fn device_with_attribute_less_file(path: &str) -> &'static PowerCutDevice {
+    let device = formatted_device();
     add_attribute_less_file(device, path);
     device
 }
 
-fn add_attribute_less_file(device: &'static FaultDevice, path: &str) {
+fn add_attribute_less_file(device: &'static PowerCutDevice, path: &str) {
     little_fs::FileSystem::new(device, options())
         .unwrap()
         .create_entry_without_attributes(Path::new(path), Some(b""))
@@ -355,8 +248,7 @@ async fn attribute_less_entry_is_removable_by_root_and_by_the_parent_owner() {
     let group = users::GroupIdentifier::new(1000);
 
     for remover in [user, users::UserIdentifier::ROOT] {
-        let device = FaultDevice::new();
-        little_fs::FileSystem::format(device, options()).unwrap();
+        let device = formatted_device();
         let (task, virtual_file_system, _) = spawn(device).await;
         // A parent directory owned by the non-root user.
         virtual_file_system
@@ -462,8 +354,7 @@ async fn create_replaces_an_attribute_less_file_only_with_parent_write_permissio
 async fn create_without_truncate_does_not_give_the_content_of_an_attribute_less_file() {
     let user = users::UserIdentifier::new(1000);
     let group = users::GroupIdentifier::new(1000);
-    let device = FaultDevice::new();
-    little_fs::FileSystem::format(device, options()).unwrap();
+    let device = formatted_device();
     little_fs::FileSystem::new(device, options())
         .unwrap()
         .create_entry_without_attributes(Path::new("/old"), Some(b"secret"))
@@ -508,8 +399,7 @@ async fn create_without_truncate_does_not_give_the_content_of_an_attribute_less_
 
 #[task::test]
 async fn create_keeps_an_attribute_less_directory() {
-    let device = FaultDevice::new();
-    little_fs::FileSystem::format(device, options()).unwrap();
+    let device = formatted_device();
     little_fs::FileSystem::new(device, options())
         .unwrap()
         .create_entry_without_attributes(Path::new("/directory"), None)
@@ -528,8 +418,7 @@ async fn create_keeps_an_attribute_less_directory() {
 
 #[task::test]
 async fn create_directory_replaces_an_attribute_less_directory() {
-    let device = FaultDevice::new();
-    little_fs::FileSystem::format(device, options()).unwrap();
+    let device = formatted_device();
     little_fs::FileSystem::new(device, options())
         .unwrap()
         .create_entry_without_attributes(Path::new("/directory"), None)
@@ -556,15 +445,14 @@ async fn create_directory_replaces_an_attribute_less_directory() {
 
 #[task::test]
 async fn failed_named_pipe_removal_keeps_its_registration() {
-    let device = FaultDevice::new();
-    little_fs::FileSystem::format(device, options()).unwrap();
+    let device = formatted_device();
     let (task, vfs, _) = spawn(device).await;
     let path = "/pipe";
     vfs.create_named_pipe(&path, 512, task).await.unwrap();
 
-    device.fail_after(0);
+    device.cut_after(0, false);
     assert_eq!(vfs.remove(task, path).await, Err(Kind::InputOutput));
-    device.allow_all();
+    device.restore_power();
 
     File::open(vfs, task, path, AccessFlags::Read.into())
         .await
@@ -647,19 +535,18 @@ fn hook_item(block: bool, device: &'static HookDevice) -> ItemStatic {
 
 #[task::test]
 async fn failed_node_creation_undoes_the_mount_hook() {
-    let device = FaultDevice::new();
-    little_fs::FileSystem::format(device, options()).unwrap();
+    let device = formatted_device();
     let (task, vfs, _) = spawn(device).await;
 
     for (path, block) in [("/block", true), ("/character", false)] {
         let hook = HookDevice::new();
-        device.fail_after(0);
+        device.cut_after(0, false);
         assert_eq!(
             vfs.mount_static(task, Path::new(path), hook_item(block, hook))
                 .await,
             Err(Kind::InputOutput)
         );
-        device.allow_all();
+        device.restore_power();
 
         assert_eq!(hook.mounts.load(Ordering::SeqCst), 1);
         assert_eq!(hook.unmounts.load(Ordering::SeqCst), 1);
@@ -682,8 +569,7 @@ async fn failed_node_creation_undoes_the_mount_hook() {
 
 #[task::test]
 async fn failed_node_removal_restores_the_device_mount() {
-    let device = FaultDevice::new();
-    little_fs::FileSystem::format(device, options()).unwrap();
+    let device = formatted_device();
     let (task, vfs, _) = spawn(device).await;
 
     for (path, block) in [("/block", true), ("/character", false)] {
@@ -693,12 +579,12 @@ async fn failed_node_removal_restores_the_device_mount() {
             .unwrap();
         assert!(hook.mounted.load(Ordering::SeqCst));
 
-        device.fail_after(0);
+        device.cut_after(0, false);
         assert_eq!(
             vfs.unmount(Path::new(path), false).await,
             Err(Kind::InputOutput)
         );
-        device.allow_all();
+        device.restore_power();
 
         assert_eq!(hook.unmounts.load(Ordering::SeqCst), 1);
         assert_eq!(hook.mounts.load(Ordering::SeqCst), 2);
@@ -725,17 +611,16 @@ async fn failed_node_removal_restores_the_device_mount() {
 
 #[task::test]
 async fn failed_named_pipe_mount_leaves_no_entry_or_registration() {
-    let device = FaultDevice::new();
-    little_fs::FileSystem::format(device, options()).unwrap();
+    let device = formatted_device();
     let (task, vfs, _) = spawn(device).await;
     let path = "/pipe";
 
-    device.fail_after(0);
+    device.cut_after(0, false);
     assert_eq!(
         vfs.create_named_pipe(&path, 512, task).await,
         Err(Kind::InputOutput)
     );
-    device.allow_all();
+    device.restore_power();
     assert_eq!(
         vfs.get_statistics(&Path::new(path)).await.unwrap_err(),
         Kind::NotFound

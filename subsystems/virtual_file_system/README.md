@@ -31,6 +31,22 @@ while a handle to a detached mount is live. It holds the namespace and block
 device locks while it detaches the old file system, formats the device, and
 mounts the new file system. A failed format leaves the old file system detached.
 
+## Save a record
+
+`File::save` creates or replaces a file of at most 4,096 bytes in one step. A
+power cut leaves the previous file or the complete new one. Use it for each
+record. Do not write a temporary file and rename it.
+
+LittleFS gives this guarantee. A file system without the operation
+(`FileSystemOperations::save_file`) returns `Unsupported` and changes nothing.
+The file system in memory is one of them: it stores no file contents.
+
+A record has the permissions of the call from its creation on. The save fails
+with `ResourceBusy` while the file is open for writing. After `InvalidState`,
+read the record again: the device failed, and the volume holds the previous or
+the new record. After each other error, it holds the previous record. See
+[decision record 0456](../../documentation/decisions/0456-save-persistent-data-completely-or-not-at-all.md).
+
 ## Mount identifier
 
 `Statistics::mount` identifies the mount that has an entry, from 1 to 255. The

@@ -1,10 +1,10 @@
 # 0456. Save persistent data completely or not at all
 
 - Status: Proposed
-- Open part: `lfs_file_save` is in `libraries/little_fs`, while `File::save` in `virtual_file_system` and account-record migration in `authentication` and `users` are not on `main` yet.
+- Open part: `File::save` is in `virtual_file_system`. The account records of `authentication` (points 8 and 9) do not use it yet.
 - Date: 2026-12-26
 - Source: Recorded ([Core #1600](https://github.com/xila-project/core/issues/1600))
-- Crates: `littlefs2-sys`, `xila-little-fs`. Later: `xila-file-system`, `xila-virtual-file-system`, `xila-authentication`, `xila-users`.
+- Crates: `littlefs2-sys`, `xila-little-fs`, `xila-file-system`, `xila-virtual-file-system`. Later: `xila-authentication`, `xila-users`.
 - Review trigger: LittleFS gets an upstream call that replaces a file in one commit; a record needs more than 4,096 bytes; a second persistent file system gets records.
 
 ## Context
@@ -25,7 +25,13 @@ A power cut, a full volume or an error of the device between two steps of a writ
    - A file without write access continues to read the contents that it had. The scan for free blocks keeps its blocks until it closes. A file that was removed while it was open keeps its blocks in the same way ([Core #1634](https://github.com/xila-project/core/issues/1634)).
    - A file with write access returns `InputOutput` for each read, write, position change and flush, and for a read or a change of its attributes. The same is true after a failed write or a failed flush. Its close returns `InputOutput` when the file had data that the volume did not get, also after a second replacement. It never returns `Ok` for lost data.
    - A directory returns `InputOutput` for each read, rewind and position operation. Its close works, and a read of its attributes too, because that read uses the path. The program opens it again by its path, with a new permission check. A WebAssembly guest sees this when it reads its open root directory: the read returns `InputOutput`, and the guest must open the directory again. The paths below a guest root or below the home of a native program continue to work, because the virtual file system resolves each path from its text and does not use the open directory.
-7. **Interface.** `FileSystem::save_file` of `xila-little-fs` is the first step. `FileSystemOperations::save_file` and `File::save` of the virtual file system follow, with these rules: rights as an open with create and truncate; a new file gets the user and the primary group of the task; a replacement keeps owner, group and creation time; only the owner or root changes the mode; a save by another user than root clears the set-user and set-group bits; a final symbolic link is refused.
+7. **Interface.** `FileSystemOperations::save_file` is the operation of a file system, and `File::save` is the function for programs. A file system that cannot save in one step returns `Unsupported` and changes nothing, for example the file system in memory. Neither function writes the file in several steps instead, because the caller could not see that it lost the guarantee. The rules of `File::save`:
+   - The rights are those of an open with create and truncate.
+   - A new file gets the user and the primary group of the task. A replacement keeps the owner, the group and the creation time.
+   - Only the owner or root changes the mode. Only root can store the set-user and set-group bits, and a save by another user clears them.
+   - A final symbolic link, a directory and a device are refused.
+   - An entry without attributes, from an older volume, counts as a missing file, as in an open.
+   - The checks and the save share the namespace lock.
 8. **Groups.** A group of files has one record file. Its save or its removal is the only commit point. One function derives each other part from the record and can run again.
 9. **Accounts.** One record for each account, `/system/accounts/users/<identifier>.json`, holds the private group and the `sudo` grant. A shared group keeps its members in its own record. A removal first saves a state that also says if the home stays.
 10. **Before 0.1:** the LittleFS function, `File::save`, the authentication records and the account format with its writers. Packages keep their journal and the service marker. The other modules move later.
@@ -44,6 +50,7 @@ A power cut, a full volume or an error of the device between two steps of a writ
 ## Impact on the design priorities
 
 - Flash memory and RAM, size probe `default` on `thumbv7em-none-eabihf`, 2026-12-27: 1,088 bytes of flash memory for the save, 176 bytes for the creation of a directory, and no static RAM. The save needs one cache buffer (`cache_size` bytes) on the heap for the time of the call. It needs no static data.
+- `File::save`, same probe, 2026-12-31: 360 bytes of flash memory in each image with the file system, and 1,072 bytes more in an image that calls it. No static RAM.
 - Wear: one commit for contents that LittleFS stores in the directory block (at most the cache size and one eighth of a block), in place of two or three. Larger contents write their blocks and one commit.
 - CPU time: one lookup, one write and one commit. After an error during the commit: one mount and one read of the entry for the check, then a second mount before the next operation. Each mount reads all metadata pairs of the volume.
 - Security: a record with a secret has its owner and its mode in the commit that makes it visible.

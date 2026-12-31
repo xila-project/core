@@ -2220,6 +2220,7 @@ dependencies = [
  "xila-io-error",
  "xila-log",
  "xila-memory",
+ "xila-shared",
  "xila-time",
  "xila-users",
 ]

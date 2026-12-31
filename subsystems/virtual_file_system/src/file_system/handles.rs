@@ -432,15 +432,7 @@ impl VirtualFileSystem {
             // The backend persists these attributes with the new entry itself
             // (LittleFS commits them atomically with the file), so no separate
             // metadata commit follows the creation.
-            let attributes = Attributes::new()
-                .set_user(user)
-                .set_group(group)
-                .set_creation(time)
-                .set_modification(time)
-                .set_status(time)
-                .set_access(time)
-                .set_permissions(create_permissions)
-                .set_kind(Kind::File);
+            let attributes = Self::new_file_attributes(user, group, time, create_permissions);
             let mask = attributes.get_mask().intersection(
                 file_systems[resolved.mount_index]
                     .file_system
